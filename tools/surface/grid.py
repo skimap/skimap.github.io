@@ -7,7 +7,6 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 CHUNK = 20000
-MIN_SPREAD_M2 = 1.0  # smallest weighted variance of point positions along any direction
 
 
 @dataclass
@@ -141,7 +140,7 @@ def _chunk(cells, cx_all, cy_all, nx, tree, xy, rel, zr, pidx, npass, heading, c
     A += 1e-6 * np.eye(3)
     b = np.stack([bc(zz), bc(dx * zz), bc(dy * zz)], axis=1)
     sol = np.linalg.solve(A, b[:, :, None])[:, :, 0]
-    good = (cnt >= cfg['fit_min_points']) & agree & ok_h & (lam_min >= MIN_SPREAD_M2)
+    good = (cnt >= cfg['fit_min_points']) & agree & ok_h & (lam_min >= cfg['fit_min_spread_m2'])
     fitted.ravel()[cells] = good  # before the coverage and uphill checks
     z.ravel()[cells] = np.where(good, sol[:, 0] + zref, np.nan)
     gx.ravel()[cells] = np.where(good, sol[:, 1], np.nan)

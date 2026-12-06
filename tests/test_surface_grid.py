@@ -140,3 +140,12 @@ def test_nan_heights_are_not_used_for_the_fit():
     s = fit_surface(a, c, CFG)
     assert s.fitted.any() and np.isfinite(s.z[s.fitted]).all()
     assert np.allclose(np.median(s.along[s.fitted]), 0.20, atol=0.01)
+
+
+def test_single_line_of_points_is_not_fitted():
+    x, y = line(0, 300.0, -300.0)
+    x = x + np.where(np.arange(len(x)) % 2, 1.2, -1.2)  # one pass, only GPS jitter sideways
+    a, c = build([(x, y)], downhill_south)
+    s = fit_surface(a, c, CFG)
+    assert s.covered.any() and not s.fitted.any()
+    assert np.isnan(s.cross[s.covered]).all()

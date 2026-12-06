@@ -23,6 +23,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Print progress as it happens; Python holds back output in CI otherwise.
+  PYTHONUNBUFFERED: "1"
   TIPPECANOE_TAG: "2.79.0"
   PMTILES_VERSION: "1.31.2"
 

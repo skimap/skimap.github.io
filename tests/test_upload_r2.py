@@ -197,3 +197,10 @@ def test_r2_client_sends_checksums_only_when_required(monkeypatch):
     assert cfg.request_checksum_calculation == 'when_required'
     assert cfg.response_checksum_validation == 'when_required'
     assert seen['endpoint_url'] == 'https://test.r2.cloudflarestorage.com'
+
+
+def test_publish_reports_each_upload(files, capsys):
+    own, base = _split(files)
+    publish(FakeClient(), 'b', 'v1', own, 'k' * 12, base)
+    out = capsys.readouterr().out
+    assert 'v/v1/tracks.pmtiles' in out and 'MB' in out

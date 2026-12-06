@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import numpy as np
 from scipy import ndimage
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
 from skimage.morphology import skeletonize
 
 N8 = np.ones((3, 3), int)
@@ -41,61 +43,90 @@ def _degree(sk):
     return ndimage.convolve(sk.astype(int), N8, mode='constant') - sk
 
 
+RING = [(-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1)]
+
+
+def _forks(sk):
+    """Real forks: three or more separate arms leave the pixel (crossing number >= 3).
+    A staircase corner of a straight band has 3 neighbours but only 2 arms."""
+    p = np.pad(sk, 1)
+    h, w = sk.shape
+    ring = [p[1 + dr:1 + dr + h, 1 + dc:1 + dc + w] for dr, dc in RING]
+    cn = np.zeros(sk.shape, int)
+    for k in range(8):
+        cn += ring[k] & ~ring[k - 1]  # a 0 -> 1 step going round the pixel
+    return sk & (cn >= 3)
+
+
 def _junctions(sk):
-    return sk & (_degree(sk) >= 3)
+    j = _forks(sk)
+    # the node is the fork pixel plus its skeleton neighbours, so arms that touch each other
+    # next to the fork still separate into branches
+    return ndimage.binary_dilation(j, N8) & sk
 
 
 def _prune(sk, spur_cells):
-    """Remove spurs (branches with a free end, touching a junction, shorter than spur_cells)
-    until nothing changes."""
+    """Remove spurs: from every free end walk along the skeleton; if a fork is reached within
+    spur_cells pixels, delete the walked pixels (not the fork). Repeat until nothing changes."""
     sk = sk.copy()
+    h, w = sk.shape
     while True:
-        jn = _junctions(sk)
-        if not jn.any():
+        forks = _forks(sk)
+        if not forks.any():
             return sk
         deg = _degree(sk)
-        jdil = ndimage.binary_dilation(jn, N8)
-        br = sk & ~jn
-        lab, n = ndimage.label(br, N8)
-        if n == 0:
+        ends = np.argwhere(sk & (deg == 1))
+        drop = []
+        for r0, c0 in ends:
+            path, seen = [(int(r0), int(c0))], {(int(r0), int(c0))}
+            r, c = path[0]
+            reached = False
+            while len(path) <= spur_cells:
+                if forks[r, c]:
+                    reached = True
+                    path.pop()
+                    break
+                cand = [(r + dr, c + dc) for dr, dc in NEIGH
+                        if 0 <= r + dr < h and 0 <= c + dc < w and sk[r + dr, c + dc]
+                        and (r + dr, c + dc) not in seen]
+                if not cand:
+                    break
+                cand.sort(key=lambda q: abs(q[0] - r) + abs(q[1] - c))
+                r, c = cand[0]
+                seen.add((r, c))
+                path.append((r, c))
+            if reached:
+                drop.extend(path)
+        if not drop:
             return sk
-        size = np.bincount(lab.ravel(), minlength=n + 1)
-        touches = np.zeros(n + 1, bool)
-        touches[np.unique(lab[jdil & br])] = True
-        free = np.zeros(n + 1, bool)
-        # a free end: a branch pixel with at most one skeleton neighbour in total
-        free[np.unique(lab[br & (deg <= 1)])] = True
-        kill = touches & free & (size < spur_cells)
-        kill[0] = False
-        if not kill.any():
-            return sk
-        sk &= ~kill[lab]
+        rr, cc = zip(*drop)
+        sk[list(rr), list(cc)] = False
         sk = skeletonize(sk)
 
 
 def _chain(pix: np.ndarray):
-    """Order the pixels of one branch into a walk. Returns indices into pix."""
+    """Order the pixels of one branch from one end: returns (order, distance in pixels along
+    the branch). Geodesic over the 8-neighbour graph, so staircase corners do not matter."""
     n = len(pix)
     if n == 1:
-        return np.array([0])
+        return np.array([0]), np.array([0.0])
     lut = {(int(r), int(c)): i for i, (r, c) in enumerate(pix)}
-    nb = [[lut[(int(r) + dr, int(c) + dc)] for dr, dc in NEIGH if (int(r) + dr, int(c) + dc) in lut]
-          for r, c in pix]
-    ends = [i for i in range(n) if len(nb[i]) <= 1]
-    cur = ends[0] if ends else 0
-    seen = np.zeros(n, bool)
-    order = []
-    while cur is not None:
-        seen[cur] = True
-        order.append(cur)
-        cand = [j for j in nb[cur] if not seen[j]]
-        if not cand:
-            cur = None
-        else:  # prefer the 4-neighbour: keeps a staircase in walk order
-            cand.sort(key=lambda j: abs(pix[j][0] - pix[cur][0]) + abs(pix[j][1] - pix[cur][1]))
-            cur = cand[0]
-    rest = np.flatnonzero(~seen)
-    return np.array(order + list(rest))
+    rows, cols, wts = [], [], []
+    for i, (r, c) in enumerate(pix):
+        for dr, dc in NEIGH:
+            j = lut.get((int(r) + dr, int(c) + dc))
+            if j is not None:
+                rows.append(i)
+                cols.append(j)
+                wts.append(float(np.hypot(dr, dc)))
+    g = csr_matrix((wts, (rows, cols)), shape=(n, n))
+    d0 = dijkstra(g, indices=0)
+    d0[~np.isfinite(d0)] = -1
+    start = int(np.argmax(d0))
+    d = dijkstra(g, indices=start)
+    d[~np.isfinite(d)] = d[np.isfinite(d)].max() + 1.0  # disconnected scraps go to the end
+    order = np.argsort(d, kind='stable')
+    return order, d[order]
 
 
 def _bearing(vx, vy):
@@ -270,8 +301,9 @@ def _component(key, mask, s, sh, cfg, counters, nseg0):
     chain_of = []
     for b in range(1, nbr + 1):
         pix = np.stack([pr[pstart[b - 1]:pstart[b]], pc[pstart[b - 1]:pstart[b]]], axis=1)
-        pix = pix[_chain(pix)]
-        d = np.cumsum(np.r_[0.0, np.hypot(*np.diff(pix, axis=0).T)] * cell)
+        order, d = _chain(pix)
+        pix = pix[order]
+        d = d * cell
         pos[pix[:, 0], pix[:, 1]] = d
         chain_of.append((pix, d))
 

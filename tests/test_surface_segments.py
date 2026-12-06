@@ -226,3 +226,24 @@ def test_empty_mask_gives_no_segments():
     sh.mask[:] = False
     segs, labels = cut_segments(a, c, s, sh, CFG)
     assert segs == [] and (labels == -1).all()
+
+
+def slanted_mask(deg, length=600.0, width=30.0, off=0.0):
+    th = np.radians(deg)
+    u = np.array([np.sin(th), -np.cos(th)])  # runs from the top-left down to the right
+
+    def f(X, Y):
+        px, py = X - 100.0 + off, Y - 330.0
+        along, perp = px * u[0] + py * u[1], -px * u[1] + py * u[0]
+        return (np.abs(along) <= length / 2) & (np.abs(perp) <= width / 2)
+    return f
+
+
+def test_slanted_straight_ribbons_have_no_false_junctions():
+    for deg in (10, 20, 30, 40, 50, 60):
+        for width in (20, 30, 45, 60):
+            for off in (0.0, 1.1):
+                segs, _ = run(make(slanted_mask(deg, width=width, off=off), steep=[(0, .2)],
+                                   ny=300, nx=300))
+                assert len(segs) == 1, (deg, width, off)
+                assert not any('-j' in e for e in segs[0].ends), (deg, width, off)

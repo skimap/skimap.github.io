@@ -1,17 +1,17 @@
 from urllib import request
-import ssl
-from js2py import eval_js
+from datetime import datetime, timedelta
 
 import json
 
-# Use JS to convert timestamp to datestring. The z param allows for manual timezone correction
+# Convert a JS millisecond timestamp to a time string in local time, shifted back z hours
+# (manual timezone correction). Same result as the former js2py `new Date(e)` call, without
+# evaluating downloaded data as JavaScript, and no negative hours around midnight.
 def toDate(e, z = 2):
-    date = eval_js(f'new Date({e})')
-    return f'{date.getHours()-z:02}:{date.getMinutes():02}:{date.getSeconds():02}'
+    date = datetime.fromtimestamp(float(e) / 1000) - timedelta(hours=z)
+    return date.strftime('%H:%M:%S')
 
 while True:
-    # The base url for iSki shares
-    ssl._create_default_https_context = ssl._create_unverified_context
+    # The base url for iSki shares (TLS certificates are verified)
     base = input("Share link: ").split('?')[0]
     if base == "":
         break

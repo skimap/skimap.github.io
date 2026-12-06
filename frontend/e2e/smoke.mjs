@@ -1,0 +1,276 @@
+// End-to-end smoke check of the vector map on a phone and a desktop viewport.
+//
+//   node e2e/smoke.mjs [--site DIR] [--out DIR]
+//
+// Builds the tile archives from the GPX archive into a local folder laid out like the R2
+// bucket (python -m tools.build_tiles --local, no basemap), builds the site against it, serves
+// both with range requests, and drives Chromium through the main paths. Prints OK per viewport
+// and exits non-zero on the first failure. Screenshots go to --out (default: a temp folder).
+import {createRequire} from 'module';
+import {spawnSync} from 'child_process';
+import fs from 'fs';
+import http from 'http';
+import os from 'os';
+import path from 'path';
+import {fileURLToPath} from 'url';
+
+const {chromium} = createRequire(import.meta.url)('playwright');
+const FRONTEND = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const REPO = path.dirname(FRONTEND);
+const TILE_PORT = 4174;
+const SITE_PORT = 4173;
+const TILES = `http://localhost:${TILE_PORT}`;
+const SITE = `http://localhost:${SITE_PORT}`;
+const KAPRUN = [47.205, 12.69];
+
+const arg = name => {
+    const i = process.argv.indexOf(name);
+    return i > 0 ? process.argv[i + 1] : undefined;
+};
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'skimap-e2e-'));
+const out = arg('--out') ?? path.join(work, 'shots');
+fs.mkdirSync(out, {recursive: true});
+
+function run(cmd, args, opts) {
+    const r = spawnSync(cmd, args, {stdio: 'inherit', ...opts});
+    if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed`);
+}
+
+// 1. Tiles and site.
+let site = arg('--site');
+if (!site) {
+    site = path.join(work, 'site');
+    run('python3', ['-m', 'tools.build_tiles', '--local', site, '--skip-basemap', '--work', path.join(work, 'build')], {cwd: REPO});
+}
+const dist = path.join(work, 'dist');
+run('npx', ['vite', 'build', '--outDir', dist, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES}});
+
+// 2. One static server per root, with CORS and range requests like R2.
+const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+    '.png': 'image/png', '.svg': 'image/svg+xml', '.pbf': 'application/x-protobuf', '.pmtiles': 'application/vnd.pmtiles'};
+
+function serve(root, port, spa) {
+    const server = http.createServer((req, res) => {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Headers', 'range, if-match');
+        res.setHeader('Access-Control-Expose-Headers', 'etag, content-length, content-range');
+        if (req.method === 'OPTIONS') return res.writeHead(204).end();
+        let file = path.resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://x').pathname));
+        if (!file.startsWith(path.resolve(root))) return res.writeHead(403).end();
+        if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+        if (!fs.existsSync(file)) {
+            if (!spa) return res.writeHead(404).end();
+            file = path.join(root, 'index.html');
+        }
+        const size = fs.statSync(file).size;
+        const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
+        const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+        if (m) {
+            const a = +m[1], b = Math.min(m[2] ? +m[2] : size - 1, size - 1);
+            res.writeHead(206, {'Content-Type': type, 'Content-Range': `bytes ${a}-${b}/${size}`, 'Content-Length': b - a + 1});
+            fs.createReadStream(file, {start: a, end: b}).pipe(res);
+        } else {
+            res.writeHead(200, {'Content-Type': type, 'Content-Length': size});
+            fs.createReadStream(file).pipe(res);
+        }
+    });
+    return new Promise(resolve => server.listen(port, '127.0.0.1', () => resolve(server)));
+}
+
+const servers = [await serve(site, TILE_PORT, false), await serve(dist, SITE_PORT, true)];
+const skiAreas = JSON.parse(fs.readFileSync(path.join(dist, 'map_data.json'), 'utf8')).ski_areas;
+const kaprunName = Object.keys(skiAreas).find(n => /kaprun/i.test(n));
+
+// 3. The checks.
+let current = '';
+const step = what => { current = what; };
+
+function check(cond, what) {
+    if (!cond) throw new Error(`FAILED: ${what}`);
+}
+
+const mapReady = page => page.waitForFunction(() => {
+    const m = window.__map;
+    return m && m.loaded() && m.areTilesLoaded() && !m.isMoving();
+}, null, {timeout: 30000});
+
+const center = page => page.evaluate(() => {
+    const c = window.__map.getCenter();
+    return [c.lat, c.lng];
+});
+
+async function tap(page, phone, x, y) {
+    if (phone) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+}
+
+/** A screen point on a descent, inside the free middle of the screen (no controls or legend). */
+const descentPoint = page => page.evaluate(() => {
+    const m = window.__map;
+    const {width, height} = m.getCanvas().getBoundingClientRect();
+    const inside = q => q.x > 40 && q.x < width - 40 && q.y > 90 && q.y < height * 0.55;
+    for (const f of m.queryRenderedFeatures({layers: ['descents-hit']})) {
+        const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
+        for (const line of lines) {
+            for (const xy of line) {
+                const q = m.project(xy);
+                if (inside(q)) {
+                    const hits = m.queryRenderedFeatures([q.x, q.y], {layers: ['descents-hit']});
+                    if (hits.length) return {x: q.x, y: q.y, d: hits[0].properties.d};
+                }
+            }
+        }
+    }
+    return null;
+});
+
+/** A screen point with nothing tappable under it. */
+const emptyPoint = page => page.evaluate(() => {
+    const m = window.__map;
+    const {width, height} = m.getCanvas().getBoundingClientRect();
+    for (let y = 100; y < height * 0.5; y += 17) {
+        for (let x = 30; x < width - 30; x += 17) {
+            const box = [[x - 12, y - 12], [x + 12, y + 12]];
+            if (!m.queryRenderedFeatures(box, {layers: ['descents-hit', 'ski-areas-clusters', 'ski-areas-points']}).length) {
+                return {x, y};
+            }
+        }
+    }
+    return null;
+});
+
+async function viewport(browser, name, size, phone) {
+    const context = await browser.newContext({
+        viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
+        geolocation: {latitude: KAPRUN[0], longitude: KAPRUN[1]},
+        permissions: ['geolocation', 'accelerometer', 'gyroscope', 'magnetometer'],
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+    page.on('pageerror', e => errors.push(String(e)));
+    const shot = step => page.screenshot({path: path.join(out, `${name}-${step}.png`)});
+
+    step('open');
+    // The map opens a shared view.
+    await page.goto(`${SITE}/#14/47.20500/12.69000`);
+    await mapReady(page);
+    check(await page.locator('canvas.maplibregl-canvas').isVisible(), 'the map canvas renders');
+    const c = await center(page);
+    check(Math.abs(c[0] - KAPRUN[0]) < 1e-3 && Math.abs(c[1] - KAPRUN[1]) < 1e-3, `#14/47.205/12.69 centres there (got ${c})`);
+    check(await page.evaluate(() => Math.round(window.__map.getZoom())) === 13, 'hash zoom 14 is MapLibre zoom 13');
+    await shot('piste');
+
+    step('descent tap');
+    // A tap on a descent opens the sheet with its numbers; a tap on empty map closes it.
+    const hit = await descentPoint(page);
+    check(hit, 'a descent is on screen at Kaprun');
+    await tap(page, phone, hit.x, hit.y);
+    const sheet = page.getByTestId('descent-sheet');
+    await sheet.getByText('Steepest').waitFor({timeout: 10000});
+    const text = await sheet.innerText();
+    check(/\d+%/.test(text) && /\d+(\.\d)? (m|km)/.test(text), `the sheet shows numbers (got ${JSON.stringify(text)})`);
+    check(await page.evaluate(() => JSON.stringify(window.__map.getFilter('descent-selected'))) === JSON.stringify(['==', ['get', 'd'], hit.d]),
+        'the tapped descent is highlighted');
+    await shot('sheet');
+    const empty = await emptyPoint(page);
+    check(empty, 'an empty spot is on screen');
+    await tap(page, phone, empty.x, empty.y);
+    await sheet.waitFor({state: 'detached', timeout: 5000});
+
+    step('heat');
+    // The heat view from a link.
+    await page.goto(`${SITE}/#14/47.20500/12.69000/heat`);
+    await mapReady(page);
+    const vis = await page.evaluate(() => ['heat', 'pieces-piste'].map(id => window.__map.getLayoutProperty(id, 'visibility') ?? 'visible'));
+    check(vis[0] === 'visible' && vis[1] === 'none', `#…/heat shows the heat layer (got ${vis})`);
+    check(/\/heat$/.test(await page.evaluate(() => location.hash)), 'the heat view stays in the address');
+    await shot('heat');
+
+    step('locate');
+    // You are here.
+    await page.goto(`${SITE}/#12/47.30000/12.80000`);
+    await mapReady(page);
+    await page.getByTestId('locate').click();
+    await page.locator('.maplibregl-user-location-dot').waitFor({timeout: 10000});
+    await mapReady(page);
+    const here = await center(page);
+    check(Math.abs(here[0] - KAPRUN[0]) < 2e-3 && Math.abs(here[1] - KAPRUN[1]) < 2e-3, `locate centres on the position (got ${here})`);
+    await shot('locate');
+
+    step('search');
+    // Search flies to a resort.
+    await page.goto(`${SITE}/#7/47.85000/16.01000`);
+    await mapReady(page);
+    const search = page.getByRole('combobox');
+    await search.fill('Kaprun');
+    await search.press('Enter');
+    await page.waitForFunction(() => window.__map.isMoving(), null, {timeout: 5000}).catch(() => {});
+    await mapReady(page);
+    const there = await center(page);
+    const [lat, lon] = skiAreas[kaprunName];
+    check(Math.abs(there[0] - lat) < 1e-3 && Math.abs(there[1] - lon) < 1e-3, `search flies to ${kaprunName} (got ${there})`);
+    await shot('search');
+
+    check(errors.length === 0, `no console errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+
+    step('locate retry');
+    // The first position attempt fails (no GPS fix yet): one more tap finds the position.
+    const flaky = await browser.newContext({
+        viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
+        geolocation: {latitude: KAPRUN[0], longitude: KAPRUN[1]}, permissions: ['geolocation'],
+    });
+    await flaky.addInitScript(() => {
+        const geo = navigator.geolocation;
+        const real = geo.watchPosition.bind(geo);
+        let first = true;
+        geo.watchPosition = (ok, fail, opts) => {
+            if (!first) return real(ok, fail, opts);
+            first = false;
+            setTimeout(() => fail({code: 2, message: 'no fix', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3}), 50);
+            return 9999;
+        };
+    });
+    const rp = await flaky.newPage();
+    await rp.goto(`${SITE}/#12/47.30000/12.80000`);
+    await mapReady(rp);
+    const locate = rp.getByTestId('locate');
+    await locate.click();
+    await rp.getByRole('alert').getByText(/position/i).waitFor({timeout: 5000});
+    await locate.click();
+    await rp.locator('.maplibregl-user-location-dot').waitFor({timeout: 10000});
+    check(await locate.getAttribute('aria-pressed') === 'true', 'the button shows the position as on');
+    await flaky.close();
+
+    step('offline');
+    // Tiles unavailable: a translated message and a retry that recovers.
+    const failing = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US'});
+    const fp = await failing.newPage();
+    let down = true;
+    await fp.route(`${TILES}/latest.json`, route => (down ? route.fulfill({status: 500, body: 'down'}) : route.continue()));
+    await fp.goto(`${SITE}/`);
+    const alert = fp.getByRole('alert');
+    await alert.getByText('The map is unavailable right now').waitFor({timeout: 10000});
+    await fp.screenshot({path: path.join(out, `${name}-offline.png`)});
+    down = false;
+    await alert.getByRole('button', {name: 'Try again'}).click();
+    await mapReady(fp);
+    await failing.close();
+    console.log(`OK ${name} ${size.width}x${size.height}`);
+}
+
+const browser = await chromium.launch();
+let code = 0;
+try {
+    await viewport(browser, 'phone', {width: 375, height: 812}, true);
+    await viewport(browser, 'desktop', {width: 1280, height: 800}, false);
+    console.log(`screenshots: ${out}`);
+} catch (e) {
+    console.error(`[${current}]`, e.message ?? e);
+    code = 1;
+} finally {
+    await browser.close();
+    servers.forEach(s => s.close());
+}
+process.exit(code);

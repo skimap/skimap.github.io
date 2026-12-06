@@ -1,0 +1,140 @@
+import {useEffect, useRef} from 'react'
+import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'maplibre-gl'
+import type {FeatureCollection, Point} from 'geojson'
+import {LayerId} from '../legend'
+import {Lang} from '../i18n'
+import {buildStyle, selectionPaint} from '../map/style'
+import {Manifest} from '../map/manifest'
+import {hashFor, parseHash} from '../map/hash'
+import {pickDescent} from '../map/descents'
+import {isMissingTile} from '../map/protocol'
+
+// Share links count zoom like the old site and most web maps (256 px tiles). MapLibre draws 512 px
+// tiles, so the same scale is one zoom level lower. Old links keep their scale this way.
+export const HASH_ZOOM_OFFSET = 1;
+const DEFAULT_VIEW = {center: [16.01, 47.85] as [number, number], zoom: 5};
+export const AREA_ZOOM = 13;
+
+interface MapViewProps {
+    manifest: Manifest;
+    skiAreas: Record<string, [number, number]>;
+    layer: LayerId;
+    lang: Lang;
+    selected: number | null;
+    onMap: (m: maplibregl.Map) => void;
+    onDescent: (id: number | null) => void;
+    onLayer: (l: LayerId) => void;
+}
+
+function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollection<Point> {
+    return {
+        type: 'FeatureCollection',
+        features: Object.entries(skiAreas).map(([name, [lat, lon]]) => ({
+            type: 'Feature', properties: {name}, geometry: {type: 'Point', coordinates: [lon, lat]},
+        })),
+    };
+}
+
+function styleFor(p: MapViewProps): StyleSpecification {
+    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected);
+    // Carry the resorts in the style itself, so a style diff never empties the source.
+    (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
+    return style;
+}
+
+export function writeHash(map: maplibregl.Map, layer: LayerId) {
+    const c = map.getCenter();
+    window.history.replaceState(null, '', hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, layer));
+}
+
+export default function MapView(props: MapViewProps) {
+    const container = useRef<HTMLDivElement>(null);
+    const mapRef = useRef<maplibregl.Map | null>(null);
+    const latest = useRef(props);
+    latest.current = props;
+    // What the current style was built from, so an unchanged render does not rebuild it.
+    const applied = useRef<unknown[]>([]);
+
+    useEffect(() => {
+        const view = parseHash(window.location.hash);
+        const map = new maplibregl.Map({
+            container: container.current!,
+            style: styleFor(latest.current),
+            center: view ? [view.center[1], view.center[0]] : DEFAULT_VIEW.center,
+            zoom: view ? view.zoom - HASH_ZOOM_OFFSET : DEFAULT_VIEW.zoom,
+            maxZoom: 18,
+            attributionControl: {compact: true},
+            dragRotate: false,
+            pitchWithRotate: false,
+        });
+        map.touchZoomRotate.disableRotation();
+        mapRef.current = map;
+        const p = latest.current;
+        applied.current = [p.manifest, p.layer, p.lang, p.skiAreas];
+        // Exposed for the end-to-end check (frontend/e2e/smoke.mjs).
+        (window as unknown as { __map?: maplibregl.Map }).__map = map;
+
+        // Tiles an archive does not hold are expected (see map/protocol.ts); report anything else.
+        map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });
+        map.on('moveend', () => writeHash(map, latest.current.layer));
+        map.on('click', (e: MapMouseEvent) => {
+            const clusters = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-clusters']});
+            if (clusters.length) {
+                const src = map.getSource('ski-areas') as GeoJSONSource;
+                const id = clusters[0].properties.cluster_id as number;
+                const at = (clusters[0].geometry as Point).coordinates as [number, number];
+                src.getClusterExpansionZoom(id).then(z => map.easeTo({center: at, zoom: z + 0.5})).catch(() => {});
+                return;
+            }
+            const points = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-points']});
+            if (points.length && map.getZoom() < AREA_ZOOM - 1) {
+                map.flyTo({center: (points[0].geometry as Point).coordinates as [number, number], zoom: AREA_ZOOM});
+                return;
+            }
+            if (latest.current.layer !== 'piste') return;
+            latest.current.onDescent(pickDescent(map.queryRenderedFeatures(e.point, {layers: ['descents-hit']})));
+        });
+        const hover = ['descents-hit', 'ski-areas-clusters', 'ski-areas-points'];
+        map.on('mousemove', e => {
+            const layers = hover.filter(id => map.getLayer(id));
+            map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, {layers}).length ? 'pointer' : '';
+        });
+
+        // A link pasted into the same tab.
+        const onHash = () => {
+            const v = parseHash(window.location.hash);
+            if (!v) return;
+            map.jumpTo({center: [v.center[1], v.center[0]], zoom: v.zoom - HASH_ZOOM_OFFSET});
+            if (v.layer) latest.current.onLayer(v.layer);
+        };
+        window.addEventListener('hashchange', onHash);
+        props.onMap(map);
+        return () => {
+            window.removeEventListener('hashchange', onHash);
+            map.remove();
+            mapRef.current = null;
+        };
+        // The map is created once; later prop changes go through the effects below.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map) return;
+        const inputs = [props.manifest, props.layer, props.lang, props.skiAreas];
+        if (inputs.every((v, i) => v === applied.current[i])) return;
+        applied.current = inputs;
+        map.setStyle(styleFor(props), {diff: true});
+        if (window.location.hash) writeHash(map, props.layer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [props.manifest, props.layer, props.lang, props.skiAreas]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map?.getLayer('descent-selected')) return;
+        map.setFilter('descent-selected', ['==', ['get', 'd'], props.selected ?? -1]);
+        for (const [id, opacity] of Object.entries(selectionPaint(props.selected))) map.setPaintProperty(id, 'line-opacity', opacity);
+    }, [props.selected]);
+
+    return <div ref={container} className="absolute inset-0" data-testid="map"/>;
+}

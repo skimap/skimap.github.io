@@ -1,0 +1,47 @@
+import {describe, expect, it} from 'vitest'
+import {geoErrorKey, headingFrom, modeFor, triggersFor} from './locate'
+
+describe('headingFrom', () => {
+    it('prefers the iPhone compass heading', () => {
+        expect(headingFrom({webkitCompassHeading: 90, alpha: 10})).toBe(90);
+    });
+    it('turns an absolute alpha into a clockwise heading', () => {
+        expect(headingFrom({alpha: 30, absolute: true})).toBe(330);
+        expect(headingFrom({alpha: 0, absolute: true})).toBe(0);
+    });
+    it('ignores a relative alpha', () => {
+        expect(headingFrom({alpha: 30, absolute: false})).toBeNull();
+        expect(headingFrom({alpha: 30})).toBeNull();
+    });
+    it('gives null without data', () => {
+        expect(headingFrom({alpha: null, absolute: true})).toBeNull();
+        expect(headingFrom({webkitCompassHeading: NaN, alpha: null})).toBeNull();
+    });
+});
+
+describe('geoErrorKey', () => {
+    it.each([[1, 'locate.denied'], [2, 'locate.unavailable'], [3, 'locate.timeout'], [99, 'locate.unavailable']])(
+        'maps %s to %s', (code, key) => {
+            expect(geoErrorKey(code)).toBe(key);
+        });
+});
+
+describe('modeFor', () => {
+    it.each([
+        ['OFF', 'off'], ['WAITING_ACTIVE', 'follow'], ['ACTIVE_LOCK', 'follow'], ['BACKGROUND', 'shown'],
+        ['ACTIVE_ERROR', 'error'], ['BACKGROUND_ERROR', 'error'], [undefined, 'off'],
+    ] as const)('shows %s as %s', (state, mode) => {
+        expect(modeFor(state)).toBe(mode);
+    });
+});
+
+describe('triggersFor', () => {
+    it('retries from an error in one tap', () => {
+        // GeolocateControl.trigger() goes from an error state to OFF; a second call starts again.
+        expect(triggersFor('ACTIVE_ERROR')).toBe(2);
+        expect(triggersFor('BACKGROUND_ERROR')).toBe(2);
+    });
+    it.each(['OFF', 'WAITING_ACTIVE', 'ACTIVE_LOCK', 'BACKGROUND'] as const)('needs one call from %s', state => {
+        expect(triggersFor(state)).toBe(1);
+    });
+});

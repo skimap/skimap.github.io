@@ -1,5 +1,6 @@
 import React from 'react';
 import Select, { SingleValue } from 'react-select';
+import { useLang } from '../i18n';
 
 interface SkiAreaSelectorProps {
   areas: Record<string, [number, number]>;
@@ -13,6 +14,7 @@ interface Option {
 }
 
 const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) => {
+  const { t } = useLang();
   const options: Option[] = Object.entries(areas)
     .sort(([nameA], [nameB]) => nameA.localeCompare(nameB))
     .map(([name, coords]) => ({
@@ -32,7 +34,8 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) =>
       <Select
         options={options}
         onChange={handleChange}
-        placeholder="Search Ski Areas..."
+        placeholder={t('search')}
+        aria-label={t('search')}
         isClearable={true}
         className="text-sm text-black"
         styles={{
@@ -41,6 +44,12 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) =>
             border: 'none',
             boxShadow: 'none',
             minHeight: '34px',
+          }),
+          placeholder: (base) => ({
+            ...base,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
           }),
           menu: (base) => ({
             ...base,

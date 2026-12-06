@@ -21,6 +21,8 @@ ski_renderer/target/release/incremental/
 main_cython.py
 tiles/
 .env
+.env.local
+*.local
 sync.py
 sync.bat
 
@@ -29,4 +31,6 @@ sync.bat
 frontend/node_modules/
 frontend/dist/
 frontend/public/map_data.json
+frontend/public/tiles
 frontend/.vite
+.superpowers/

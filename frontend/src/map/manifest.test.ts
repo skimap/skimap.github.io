@@ -1,0 +1,56 @@
+import {describe, expect, it} from 'vitest'
+import {loadManifest, Manifest, TILES_BASE, tileUrl} from './manifest'
+
+export const FULL: Manifest = {
+    version: '20261206-1200-abc1234',
+    tracks: 'v/20261206-1200-abc1234/tracks.pmtiles',
+    descents: 'v/20261206-1200-abc1234/descents.json',
+    heat: 'v/20261206-1200-abc1234/heat.pmtiles',
+    basemap: 'base/0123456789ab/basemap.pmtiles',
+    hillshade: 'base/0123456789ab/hillshade.pmtiles',
+    glyphs: 'assets/fonts/{fontstack}/{range}.pbf',
+    sprite: 'assets/sprites/v4/light',
+    built: '2026-12-06T12:00:00Z',
+};
+
+const fakeFetch = (status: number, body: unknown) =>
+    (async () => new Response(JSON.stringify(body), {status})) as unknown as typeof fetch;
+
+describe('loadManifest', () => {
+    it('rejects a server error', async () => {
+        await expect(loadManifest(fakeFetch(500, FULL))).rejects.toThrow();
+    });
+    it('rejects a manifest without tracks', async () => {
+        const {tracks: _, ...partial} = FULL;
+        await expect(loadManifest(fakeFetch(200, partial))).rejects.toThrow(/tracks/);
+    });
+    it('rejects a network failure', async () => {
+        const failing = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
+        await expect(loadManifest(failing)).rejects.toThrow();
+    });
+    it('resolves a full manifest from latest.json, bypassing the cache', async () => {
+        let asked = '';
+        let init: RequestInit | undefined;
+        const f = (async (url: string, i?: RequestInit) => {
+            asked = url;
+            init = i;
+            return new Response(JSON.stringify(FULL));
+        }) as unknown as typeof fetch;
+        expect(await loadManifest(f)).toEqual(FULL);
+        expect(asked).toBe(`${TILES_BASE}/latest.json`);
+        expect(init?.cache).toBe('no-cache');
+    });
+    it('resolves without the optional basemap, hillshade and heat', async () => {
+        const {basemap: _b, hillshade: _h, heat: _x, ...minimal} = FULL;
+        expect(await loadManifest(fakeFetch(200, minimal))).toEqual(minimal);
+    });
+});
+
+describe('tileUrl', () => {
+    it('uses the pmtiles protocol for archives', () => {
+        expect(tileUrl(FULL, 'tracks')).toBe(`pmtiles://${TILES_BASE}/${FULL.tracks}`);
+    });
+    it('uses a plain URL otherwise', () => {
+        expect(tileUrl(FULL, 'descents')).toBe(`${TILES_BASE}/${FULL.descents}`);
+    });
+});

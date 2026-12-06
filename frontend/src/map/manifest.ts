@@ -1,0 +1,39 @@
+// The tile manifest (latest.json) written last by tools/build_tiles.py. Paths are relative to
+// TILES_BASE. Keep in step with Manifest in tools/upload_r2.py.
+
+export const TILES_BASE: string = (import.meta.env.VITE_TILES_BASE ?? 'https://tiles.siterkep.hu').replace(/\/+$/, '');
+
+export interface Manifest {
+    version: string;
+    tracks: string;
+    descents: string;
+    heat?: string;
+    basemap?: string;
+    hillshade?: string;
+    glyphs: string;
+    sprite: string;
+    built: string;
+}
+
+const REQUIRED = ['version', 'tracks', 'descents', 'glyphs', 'sprite'] as const;
+
+export async function loadManifest(fetchFn: typeof fetch = fetch): Promise<Manifest> {
+    // latest.json is cached for 60 s at the edge; ask the browser to revalidate so a new build
+    // shows up within that minute.
+    const res = await fetchFn(`${TILES_BASE}/latest.json`, {cache: 'no-cache'});
+    if (!res.ok) throw new Error(`latest.json: HTTP ${res.status}`);
+    const m = await res.json();
+    for (const key of REQUIRED) {
+        if (typeof m?.[key] !== 'string') throw new Error(`latest.json: missing ${key}`);
+    }
+    return m as Manifest;
+}
+
+type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'glyphs' | 'sprite';
+
+export function tileUrl(m: Manifest, key: PathKey): string {
+    const path = m[key];
+    if (!path) throw new Error(`manifest has no ${key}`);
+    const plain = `${TILES_BASE}/${path}`;
+    return path.endsWith('.pmtiles') ? `pmtiles://${plain}` : plain;
+}

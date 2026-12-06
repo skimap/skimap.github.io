@@ -1,0 +1,59 @@
+# Tile hosting on Cloudflare R2
+
+The map reads its tiles from `https://tiles.siterkep.hu`: an R2 bucket behind Cloudflare.
+The **Build and publish tiles** workflow (`.github/workflows/tiles.yml`) fills it. This is the
+one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the free tier
+(10 GB storage, 10 million reads a month, no egress fees).
+
+1. **Bucket.** Cloudflare dashboard → R2 Object Storage → Create bucket → name `siterkep-tiles`.
+2. **Domain.** The bucket → Settings → Custom domains → Connect domain → `tiles.siterkep.hu`.
+3. **CORS.** The bucket → Settings → CORS policy → Add:
+   ```json
+   [{"AllowedOrigins": ["*"],
+     "AllowedMethods": ["GET", "HEAD"], "AllowedHeaders": ["range", "if-match"],
+     "ExposeHeaders": ["etag", "content-length", "content-range"], "MaxAgeSeconds": 86400}]
+   ```
+4. **Token.** R2 → Manage R2 API tokens → Create API token → permission *Object Read & Write*,
+   applied to the `siterkep-tiles` bucket only. Copy the Access Key ID and Secret Access Key;
+   they are shown once. Never paste them anywhere but GitHub.
+5. **GitHub secrets.** Repository → Settings → Secrets and variables → Actions → New repository secret:
+   - `R2_ACCOUNT_ID`: the account ID on the R2 overview page
+   - `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`: from step 4
+   - `R2_BUCKET`: `siterkep-tiles`
+6. **Caching.** siterkep.hu zone → Caching → Cache Rules → Create rule: hostname equals
+   `tiles.siterkep.hu` → *Eligible for cache*, edge TTL *Use cache-control header if present*.
+   By default Cloudflare does not cache `.pmtiles` or `.json`.
+7. **CORS on cached copies.** Cloudflare caches one copy of each file and keeps the CORS header
+   it was first served with. That is why step 3 allows every origin (`*`): the files are public and
+   sent without cookies, so the header is then the same for every page (siterkep.hu, www., a local
+   dev server). Cloudflare does not let a Transform Rule set `Access-Control-Allow-Origin` here,
+   so there is no rule to add.
+8. **First build.** The tiles workflow runs on its own when this branch reaches `main` (it changes
+   `tools/`); you can also start it: Repository → Actions → *Build and publish tiles* → Run workflow.
+   The first run also builds the basemap and hillshade, which takes longest; later runs reuse them.
+   The site deploy waits for it: until `latest.json` exists the deploy workflow stops at
+   *Tiles are live* and the site already online stays up, and when the tiles workflow succeeds it
+   starts the deploy again. A red deploy run before the first tiles build is expected.
+9. **Check.** Open `https://tiles.siterkep.hu/latest.json`: it should be JSON with a `version`. Then
+   check that the CORS header survives the cache, even for a request that sent no `Origin`:
+   ```sh
+   curl -s -o /dev/null https://tiles.siterkep.hu/latest.json        # warms the cache, no Origin
+   curl -sI -H "Origin: https://siterkep.hu" https://tiles.siterkep.hu/latest.json | grep -i -e access-control -e cf-cache
+   ```
+   The second command should print `access-control-allow-origin: *`. If it prints no
+   `access-control` line, the map will fail in browsers for files a crawler fetched first.
+
+## What the bucket holds
+
+- `latest.json`: the manifest the site reads first (cached for 60 s). It is written last, only
+  after every file of a build uploaded, so a failed build never shows.
+- `v/<version>/`: descent vectors, stats and heat for one build. The two newest are kept.
+- `base/<key>/`: basemap and hillshade around the tracks. Rebuilt only when tracks reach a new area,
+  or the zooms or Protomaps build in `tools/tiles_config.json` change; the current and the previous
+  one are kept, older ones are deleted.
+- `assets/`: fonts and map icons.
+
+If a run warns that the basemap was not rebuilt ("no longer exists"), the pinned Protomaps daily build
+has expired. The tracks were still published over the previous basemap, but new areas have no basemap
+until you set `protomaps_build` in `tools/tiles_config.json` to a recent date from
+https://maps.protomaps.com/builds/ and push.

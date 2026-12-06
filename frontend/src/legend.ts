@@ -1,0 +1,58 @@
+// Colour key for the tile layers. Keep in sync with PISTE_LIMITS / PISTE_COLORS /
+// HEAT_STOPS in ski_renderer/src/main.rs.
+//
+// Steepness follows the European piste colours (e.g. ÖNORM S 4611, DIN 32912):
+// blue up to 25%, red 25-40%, black above 40%, each split into lighter and darker shades.
+import type {StringKey} from './i18n'
+
+export interface LegendGroup {
+    name: StringKey;
+    items: { color: string; label: string }[];
+}
+
+export const PISTE_LEGEND: LegendGroup[] = [
+    {
+        name: 'group.blue',
+        items: [
+            {color: '#74b9f0', label: '< 10%'},
+            {color: '#2f86e0', label: '10–18%'},
+            {color: '#0d4fb0', label: '18–25%'},
+        ],
+    },
+    {
+        name: 'group.red',
+        items: [
+            {color: '#ef6f6c', label: '25–30%'},
+            {color: '#d7262b', label: '30–35%'},
+            {color: '#8e0f14', label: '35–40%'},
+        ],
+    },
+    {
+        name: 'group.black',
+        items: [
+            {color: '#4b4b4b', label: '40–50%'},
+            {color: '#000000', label: '> 50%'},
+        ],
+    },
+];
+
+/** Upper bounds (%) of the steepness classes, as PISTE_LIMITS in the renderer. */
+export const PISTE_LIMITS = [10, 18, 25, 30, 35, 40, 50];
+
+/** The legend colour for a steepness in %. */
+export function pisteColor(pct: number): string {
+    const colours = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
+    const cls = PISTE_LIMITS.findIndex(limit => pct < limit);
+    return colours[cls < 0 ? colours.length - 1 : cls];
+}
+
+export const LIFT_COLOR = '#6b7280';
+
+export const HEAT_GRADIENT = 'linear-gradient(90deg, #3b0f70, #8c2981 30%, #de4968 55%, #fe9f6d 80%, #fcfdbf)';
+
+export type LayerId = 'piste' | 'heat';
+
+export const LAYER_LABELS: Record<LayerId, StringKey> = {
+    piste: 'layer.piste',
+    heat: 'layer.heat',
+};

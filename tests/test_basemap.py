@@ -1,0 +1,108 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from pmtiles.reader import MmapSource, Reader
+from pmtiles.tile import Compression, TileType, zxy_to_tileid
+from pmtiles.writer import Writer
+
+from tools.build_basemap import (BasemapUnavailable, basemap_key, build_basemap, extract_cmds, footprint,
+                                 merge_archives, tiles_geojson)
+from tools.tilemath import tile_lat, tile_lon
+
+CFG = {"protomaps_build": "20261201", "region_zoom": 7, "detail_zoom": 12, "footprint_pad": 1,
+       "region_max_zoom": 10, "resort_max_zoom": 15}
+REGION = {(68, 44), (69, 44)}
+DETAIL = {(2192, 1437), (2193, 1437)}
+
+
+def test_basemap_key_stable():
+    k = basemap_key(REGION, DETAIL, CFG)
+    assert len(k) == 12 and int(k, 16) >= 0
+    assert basemap_key(set(reversed(sorted(REGION))), set(DETAIL), dict(CFG)) == k
+    assert basemap_key(REGION, DETAIL, {**CFG, "protomaps_build": "20261202"}) != k
+    assert basemap_key(REGION, DETAIL, {**CFG, "resort_max_zoom": 14}) != k
+    assert basemap_key(REGION, DETAIL | {(2194, 1437)}, CFG) != k
+
+
+def test_extract_cmds(tmp_path):
+    cmds = extract_cmds(CFG, tmp_path)
+    src = 'https://build.protomaps.com/20261201.pmtiles'
+    assert cmds == [
+        ['pmtiles', 'extract', src, str(tmp_path / 'region.pmtiles'), f'--region={tmp_path / "region.geojson"}',
+         '--maxzoom=10'],
+        ['pmtiles', 'extract', src, str(tmp_path / 'detail.pmtiles'), f'--region={tmp_path / "detail.geojson"}',
+         '--minzoom=11', '--maxzoom=15'],
+    ]
+
+
+def test_tiles_geojson_squares():
+    gj = tiles_geojson({(2192, 1437)}, 12)
+    assert gj['type'] == 'MultiPolygon' and len(gj['coordinates']) == 1
+    ring = gj['coordinates'][0][0]
+    assert ring[0] == ring[-1]
+    lons, lats = [p[0] for p in ring], [p[1] for p in ring]
+    assert min(lons) == tile_lon(2192, 12) and max(lons) == tile_lon(2193, 12)
+    assert min(lats) == tile_lat(1438, 12) and max(lats) == tile_lat(1437, 12)
+
+
+def _heat(path: Path, zxys):
+    with open(path, 'wb') as f:
+        w = Writer(f)
+        for tid in sorted(zxy_to_tileid(*t) for t in zxys):
+            w.write_tile(tid, b'png' + str(tid).encode())
+        w.finalize({'tile_type': TileType.PNG, 'tile_compression': Compression.NONE, 'min_zoom': 7, 'max_zoom': 12,
+                    'min_lon_e7': 0, 'min_lat_e7': 0, 'max_lon_e7': 10 ** 7, 'max_lat_e7': 10 ** 7,
+                    'center_zoom': 7, 'center_lon_e7': 0, 'center_lat_e7': 0}, {})
+
+
+def test_footprint_pads_the_tiles_with_tracks(tmp_path):
+    heat = tmp_path / 'heat.pmtiles'
+    _heat(heat, [(12, 2192, 1437), (12, 2300, 1500), (7, 68, 44)])
+    got = footprint(heat, 12, 1)
+    assert len(got) == 18
+    assert {(x, y) for x in (2191, 2192, 2193) for y in (1436, 1437, 1438)} <= got
+    assert (2190, 1437) not in got
+    assert footprint(heat, 7, 0) == {(68, 44)}
+
+
+def test_footprint_clamps_at_the_world_edge(tmp_path):
+    heat = tmp_path / 'heat.pmtiles'
+    _heat(heat, [(7, 0, 0)])
+    assert footprint(heat, 7, 1) == {(0, 0), (1, 0), (0, 1), (1, 1)}
+
+
+def test_build_basemap_raises_when_the_build_is_gone(tmp_path, monkeypatch):
+    import subprocess
+    def fail(cmd, **kw):
+        raise subprocess.CalledProcessError(1, cmd, output='', stderr='404 Not Found')
+    monkeypatch.setattr(subprocess, 'run', fail)
+    with pytest.raises(BasemapUnavailable, match='protomaps_build'):
+        build_basemap(REGION, DETAIL, CFG, tmp_path / 'b.pmtiles')
+
+
+def _archive(path: Path, tiles: dict[int, bytes], name: str):
+    with open(path, 'wb') as f:
+        w = Writer(f)
+        for tid in sorted(tiles):
+            w.write_tile(tid, tiles[tid])
+        w.finalize({'tile_type': TileType.MVT, 'tile_compression': Compression.GZIP,
+                    'min_zoom': 0, 'max_zoom': 2, 'min_lon_e7': -10 * 10**7, 'min_lat_e7': -10 * 10**7,
+                    'max_lon_e7': 10 * 10**7, 'max_lat_e7': 10 * 10**7, 'center_zoom': 1,
+                    'center_lon_e7': 0, 'center_lat_e7': 0}, {'name': name})
+
+
+def test_merge_archives_dedup(tmp_path):
+    a, b, out = tmp_path / 'a.pmtiles', tmp_path / 'b.pmtiles', tmp_path / 'out.pmtiles'
+    _archive(a, {1: b'a1', 5: b'a5', 6: b'a6'}, 'region')
+    _archive(b, {5: b'b5', 9: b'b9'}, 'resort')
+    assert merge_archives([a, b], out) == 4
+    with open(out, 'rb') as f:
+        r = Reader(MmapSource(f))
+        assert r.header()['tile_type'] == TileType.MVT
+        assert r.header()['tile_compression'] == Compression.GZIP
+        assert r.metadata()['name'] == 'region'
+        from tools.build_basemap import tile_entries
+        got = {tid: f_bytes for tid, f_bytes in tile_entries(out)}
+    assert got == {1: b'a1', 5: b'a5', 6: b'a6', 9: b'b9'}

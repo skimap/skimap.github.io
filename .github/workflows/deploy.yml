@@ -46,8 +46,7 @@ jobs:
       - name: Install Frontend dependencies
         run: |
           cd frontend
-          npm install --force
-          npm audit fix --force
+          npm ci
 
 
       - name: Build Frontend

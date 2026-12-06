@@ -97,6 +97,7 @@ const InfoModal: React.FC<InfoModalProps> = ({ isOpen, onClose }) => {
 
           <p className="text-xs text-gray-400 mt-8 border-t pt-4">
             A projekt forráskódja nyílt, elérhető a <a href='https://github.com/skimap/skimap.github.io' className='text-blue-500 hover:underline'>GitHubon</a>.
+            {' '}<a href='adatvedelem/' className='text-blue-500 hover:underline'>Adatvédelmi tájékoztató</a>
           </p>
         </div>
       </div>

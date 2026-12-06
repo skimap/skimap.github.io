@@ -32,7 +32,7 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) =>
       <Select
         options={options}
         onChange={handleChange}
-        placeholder="Search Ski Areas..."
+        placeholder="Síterep keresése..."
         isClearable={true}
         className="text-sm text-black"
         styles={{

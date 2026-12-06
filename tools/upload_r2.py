@@ -61,7 +61,9 @@ def _exists(client, bucket: str, key: str) -> bool:
         raise
 
 
-def _upload(client, bucket: str, path: Path, key: str, cache: str = IMMUTABLE):
+def _upload(client, bucket: str, path: Path, key: str, cache: str = IMMUTABLE, quiet: bool = False):
+    if not quiet:
+        print(f'uploading {key} ({path.stat().st_size / 1e6:.1f} MB)', flush=True)
     client.upload_file(Filename=str(path), Bucket=bucket, Key=key,
                        ExtraArgs={'ContentType': _content_type(path), 'CacheControl': cache})
 
@@ -86,8 +88,10 @@ def publish(client, bucket: str, version: str, files: dict[str, Path], base_key:
     if assets_dir is not None:
         marker = f'assets/.{assets_id}'
         if not _exists(client, bucket, marker):
-            for f in sorted(p for p in assets_dir.rglob('*') if p.is_file()):
-                _upload(client, bucket, f, f'assets/{f.relative_to(assets_dir).as_posix()}', ASSETS_CACHE)
+            assets = sorted(p for p in assets_dir.rglob('*') if p.is_file())
+            print(f'uploading {len(assets)} font and icon files', flush=True)
+            for f in assets:
+                _upload(client, bucket, f, f'assets/{f.relative_to(assets_dir).as_posix()}', ASSETS_CACHE, quiet=True)
             client.put_object(Bucket=bucket, Key=marker, Body=b'', ContentType='text/plain')
     manifest.update({'glyphs': GLYPHS, 'sprite': SPRITE,
                      'built': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})

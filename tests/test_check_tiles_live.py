@@ -32,3 +32,34 @@ def test_no_bucket_yet_fails():
     err = urllib.error.HTTPError('https://tiles.example/latest.json', 404, 'Not Found', {}, None)
     with pytest.raises(SystemExit, match='404'):
         check('https://tiles.example', _fetch(error=err))
+
+
+def test_the_request_does_not_look_like_a_bare_script():
+    """Cloudflare's bot check answers 403 to Python's default User-Agent."""
+    from tools.check_tiles_live import _fetch
+    seen = []
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return json.dumps(GOOD).encode()
+
+    def opener(req, timeout=None):
+        seen.append(req)
+        return Resp()
+    assert json.loads(_fetch('https://tiles.example/latest.json', opener)) == GOOD
+    ua = seen[0].get_header('User-agent')
+    assert ua and not ua.startswith('Python-urllib')
+
+
+def test_a_refusal_shows_what_cloudflare_said():
+    import io
+    err = urllib.error.HTTPError('https://tiles.example/latest.json', 403, 'Forbidden', {},
+                                 io.BytesIO(b'error code: 1010'))
+    with pytest.raises(SystemExit, match='1010'):
+        check('https://tiles.example', _fetch(error=err))

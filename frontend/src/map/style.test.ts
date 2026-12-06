@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {LayerSpecification, SourceSpecification} from 'maplibre-gl'
-import {buildStyle} from './style'
+import {buildStyle, selectionPaint} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
 
@@ -60,6 +60,17 @@ describe('buildStyle, piste view', () => {
     it('has every layer later tasks use', () => {
         for (const id of ['descents-hit', 'pieces-casing', 'pieces-lifts', 'pieces-piste', 'descent-selected', 'heat',
             'hillshade', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-count']) layer(s, id);
+    });
+
+    it('dims every other descent while one is selected', () => {
+        const sel = buildStyle(M, 'piste', 'hu', 42);
+        for (const id of ['pieces-piste', 'pieces-casing', 'pieces-lifts']) {
+            expect(layer(s, id).paint['line-opacity']).not.toEqual(expect.arrayContaining(['case']));
+            expect((sel.layers.find(l => l.id === id) as any).paint['line-opacity'])
+                .toEqual(['case', ['==', ['get', 'd'], 42], expect.any(Number), 0.3]);
+        }
+        expect(selectionPaint(null)['pieces-piste']).toBe(1);
+        expect(selectionPaint(7)['pieces-casing']).toEqual(['case', ['==', ['get', 'd'], 7], 0.92, 0.3]);
     });
 
     it('selects no descent until one is tapped', () => {

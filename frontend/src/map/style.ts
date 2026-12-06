@@ -36,6 +36,18 @@ function winterFlavor(): Flavor {
     } as Flavor;
 }
 
+const BASE_OPACITY = {'pieces-casing': 0.92, 'pieces-lifts': 1, 'pieces-piste': 1} as const;
+type PieceLayer = keyof typeof BASE_OPACITY;
+
+/** line-opacity per track layer: with a descent selected, every other one fades back. */
+export function selectionPaint(selected: number | null): Record<PieceLayer, number | ExpressionSpecification> {
+    const out = {} as Record<PieceLayer, number | ExpressionSpecification>;
+    for (const [id, base] of Object.entries(BASE_OPACITY) as [PieceLayer, number][]) {
+        out[id] = selected === null ? base : ['case', ['==', ['get', 'd'], selected], base, 0.3];
+    }
+    return out;
+}
+
 const visible = (on: boolean) => ({visibility: on ? 'visible' : 'none'} as const);
 
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null): StyleSpecification {
@@ -81,6 +93,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const groundLayers = firstRoad < 0 ? [...ground, ...relief]
         : [...ground.slice(0, firstRoad), ...relief, ...ground.slice(firstRoad)];
 
+    const dim = selectionPaint(selected);
     const tracks: LayerSpecification[] = [
         {
             id: 'descent-selected', type: 'line', source: 'tracks', 'source-layer': 'descents',
@@ -90,12 +103,12 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         {
             id: 'pieces-casing', type: 'line', source: 'tracks', 'source-layer': 'pieces',
             layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
-            paint: {'line-color': '#ffffff', 'line-width': lineWidth(1.6), 'line-opacity': 0.92},
+            paint: {'line-color': '#ffffff', 'line-width': lineWidth(1.6), 'line-opacity': dim['pieces-casing']},
         },
         {
             id: 'pieces-lifts', type: 'line', source: 'tracks', 'source-layer': 'pieces',
             filter: ['==', ['get', 'c'], 8], layout: visible(piste),
-            paint: {'line-color': LIFT_COLOR, 'line-width': lineWidth(0.8), 'line-dasharray': [2, 2]},
+            paint: {'line-color': LIFT_COLOR, 'line-width': lineWidth(0.8), 'line-dasharray': [2, 2], 'line-opacity': dim['pieces-lifts']},
         },
         {
             id: 'pieces-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
@@ -103,6 +116,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             paint: {
                 'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as unknown as ExpressionSpecification,
                 'line-width': lineWidth(),
+                'line-opacity': dim['pieces-piste'],
             },
         },
         {

@@ -1,12 +1,13 @@
 import {useEffect, useRef} from 'react'
 import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'maplibre-gl'
-import type {FeatureCollection, Point} from 'geojson'
+import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
 import {buildStyle, selectionPaint} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash} from '../map/hash'
 import {pickDescent} from '../map/descents'
+import {pickSegment} from '../map/segments'
 import {isMissingTile} from '../map/protocol'
 
 // Share links count zoom like the old site and most web maps (256 px tiles). MapLibre draws 512 px
@@ -21,8 +22,12 @@ interface MapViewProps {
     layer: LayerId;
     lang: Lang;
     selected: number | null;
+    segment: string | null;
+    /** The tilt arrow of the selected segment, if it has a fall line. */
+    arrow: FeatureCollection<Geometry> | null;
     onMap: (m: maplibregl.Map) => void;
     onDescent: (id: number | null) => void;
+    onSegment: (id: string | null) => void;
     onLayer: (l: LayerId) => void;
 }
 
@@ -36,9 +41,11 @@ function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollec
 }
 
 function styleFor(p: MapViewProps): StyleSpecification {
-    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected);
+    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
+    const arrow = style.sources['segment-arrow'] as { data: unknown } | undefined;
+    if (arrow && p.arrow) arrow.data = p.arrow;
     return style;
 }
 
@@ -92,9 +99,17 @@ export default function MapView(props: MapViewProps) {
                 return;
             }
             if (latest.current.layer !== 'piste') return;
-            latest.current.onDescent(pickDescent(map.queryRenderedFeatures(e.point, {layers: ['descents-hit']})));
+            const segment = map.getLayer('segments-hit')
+                ? pickSegment(map.queryRenderedFeatures(e.point, {layers: ['segments-hit']})) : null;
+            if (segment !== null) {
+                latest.current.onSegment(segment);
+                return;
+            }
+            const descent = pickDescent(map.queryRenderedFeatures(e.point, {layers: ['descents-hit']}));
+            latest.current.onDescent(descent);
+            if (descent === null) latest.current.onSegment(null);
         });
-        const hover = ['descents-hit', 'ski-areas-clusters', 'ski-areas-points'];
+        const hover = ['segments-hit', 'descents-hit', 'ski-areas-clusters', 'ski-areas-points'];
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
             map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, {layers}).length ? 'pointer' : '';
@@ -135,6 +150,18 @@ export default function MapView(props: MapViewProps) {
         map.setFilter('descent-selected', ['==', ['get', 'd'], props.selected ?? -1]);
         for (const [id, opacity] of Object.entries(selectionPaint(props.selected))) map.setPaintProperty(id, 'line-opacity', opacity);
     }, [props.selected]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map?.getLayer('segments-dim')) return;
+        const mine = props.segment ?? '';
+        map.setFilter('segments-dim', ['!=', ['get', 'id'], mine]);
+        map.setPaintProperty('segments-dim', 'fill-opacity', props.segment === null ? 0 : 0.6);
+        map.setFilter('segment-selected-casing', ['==', ['get', 'id'], mine]);
+        map.setFilter('segment-selected', ['==', ['get', 'id'], mine]);
+        (map.getSource('segment-arrow') as GeoJSONSource | undefined)
+            ?.setData(props.segment !== null && props.arrow ? props.arrow : {type: 'FeatureCollection', features: []});
+    }, [props.segment, props.arrow]);
 
     return <div ref={container} className="absolute inset-0" data-testid="map"/>;
 }

@@ -1,4 +1,4 @@
-import {useCallback, useState} from 'react'
+import {useCallback, useEffect, useMemo, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoModal from './InfoModal'
@@ -11,6 +11,7 @@ import {LayerId} from '../legend'
 import {useLang} from '../i18n'
 import {hashFor, parseHash} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
+import {loadSegmentStats, tiltArrow} from '../map/segments'
 
 interface SkiMapProps {
     skiAreas: Record<string, [number, number]>;
@@ -88,21 +89,38 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [layer, setLayerState] = useState<LayerId>(() => parseHash(window.location.hash)?.layer ?? loadLayer());
     const setLayer = useCallback((l: LayerId) => {
         setLayerState(l);
-        if (l !== 'piste') setSelected(null);
+        if (l !== 'piste') { setSelected(null); setSegment(null); }
         try { localStorage.setItem(LAYER_STORAGE_KEY, l); } catch { /* private mode */ }
     }, []);
     const activeLayer: LayerId = layer === 'heat' && manifest.heat ? 'heat' : 'piste';
     const [map, setMap] = useState<maplibregl.Map | null>(null);
     const [selected, setSelected] = useState<number | null>(null);
     const [isInfoOpen, setIsInfoOpen] = useState(false);
+    const [segment, setSegment] = useState<string | null>(null);
+    const [fall, setFall] = useState<{ c: [number, number]; fall: number } | null>(null);
     const closeSheet = useCallback(() => setSelected(null), []);
+    // A descent and a segment are never selected together.
+    const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) setSegment(null); }, []);
+    const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) setSelected(null); }, []);
+    const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
+
+    useEffect(() => {
+        setFall(null);
+        if (segment === null || !manifest.segstats) return;
+        let stale = false;
+        loadSegmentStats(tileUrl(manifest, 'segstats')).then(all => {
+            const s = all[segment];
+            if (!stale && s && s.fall !== null) setFall({c: s.c, fall: s.fall});
+        }).catch(() => { /* no arrow without stats */ });
+        return () => { stale = true; };
+    }, [segment, manifest]);
 
     return (
         <div className="relative w-full h-full overflow-hidden">
             <InfoModal isOpen={isInfoOpen} onClose={() => setIsInfoOpen(false)}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     onMap={setMap} onDescent={setSelected} onLayer={setLayer}/>
+                     segment={segment} arrow={arrow} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} covered={selected !== null}/>
 

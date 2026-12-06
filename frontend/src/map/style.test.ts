@@ -132,3 +132,64 @@ describe('attribution', () => {
         expect(tracks).toContain('OpenSkiData');
     });
 });
+
+const MS: Manifest = {...M, surface: 'v/v1/surface.pmtiles', segments: 'v/v1/segments.pmtiles', segstats: 'v/v1/segments.json'};
+const SURFACE_IDS = ['surface-wash', 'surface-contours-casing', 'surface-contours', 'segment-breaks', 'segments-dim',
+    'segment-selected-casing', 'segment-selected', 'segment-arrow', 'segments-hit'];
+
+describe('buildStyle, segment surfaces', () => {
+    const s = buildStyle(MS, 'piste', 'en');
+    const ids = s.layers.map(l => l.id);
+
+    it('adds the surface layers after the tracks and before the labels, in order', () => {
+        const at = SURFACE_IDS.map(id => ids.indexOf(id));
+        expect(at.every(i => i >= 0)).toBe(true);
+        expect([...at].sort((a, b) => a - b)).toEqual(at);
+        expect(at[0]).toBeGreaterThan(ids.indexOf('pieces-piste'));
+        expect(at[at.length - 1]).toBeLessThan(ids.indexOf('places_locality'));
+    });
+
+    it('reads the surface and segments archives', () => {
+        expect(url(s.sources.surface)).toBe(`pmtiles://${TILES_BASE}/${MS.surface}`);
+        expect(url(s.sources.segments)).toBe(`pmtiles://${TILES_BASE}/${MS.segments}`);
+        expect(s.sources.surface).toMatchObject({type: 'raster', tileSize: 512});
+        expect(s.sources['segment-arrow']).toMatchObject({type: 'geojson'});
+    });
+
+    it('fades the wash in from zoom 14', () => {
+        const w = layer(s, 'surface-wash') as any;
+        expect(w.minzoom).toBe(14);
+        expect(w.paint['raster-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1]);
+        expect(w.paint['raster-resampling']).toBe('linear');
+    });
+
+    it('has no surface layers or sources without the manifest keys', () => {
+        const p = buildStyle(M, 'piste', 'en');
+        for (const id of SURFACE_IDS) expect(p.layers.some(l => l.id === id)).toBe(false);
+        for (const id of ['surface', 'segments', 'segment-arrow']) expect(p.sources[id]).toBeUndefined();
+    });
+
+    it('dims all but the selected segment', () => {
+        const sel = buildStyle(MS, 'piste', 'en', null, 'k-3');
+        expect(layer(sel, 'segments-dim').filter).toEqual(['!=', ['get', 'id'], 'k-3']);
+        expect(layer(sel, 'segments-dim').paint['fill-color']).toBe('#f6f8fc');
+        expect(layer(sel, 'segments-dim').paint['fill-opacity']).toBe(0.6);
+        expect(layer(s, 'segments-dim').paint['fill-opacity']).toBe(0);
+        expect(layer(sel, 'segment-selected').filter).toEqual(['==', ['get', 'id'], 'k-3']);
+        expect(layer(sel, 'segment-selected-casing').filter).toEqual(['==', ['get', 'id'], 'k-3']);
+        expect(layer(s, 'segment-selected').filter).toEqual(['==', ['get', 'id'], '']);
+        expect(layer(s, 'segment-selected').paint['line-color']).toBe('#ffffff');
+        expect(layer(s, 'segment-selected').paint['line-width']).toBe(2);
+        expect(layer(s, 'segment-selected-casing').paint['line-width']).toBe(5);
+    });
+
+    it('has an invisible fill to tap', () => {
+        expect(layer(s, 'segments-hit')).toMatchObject({type: 'fill', paint: {'fill-opacity': 0}});
+    });
+
+    it('hides the surface in the heat view', () => {
+        const h = buildStyle(MS, 'heat', 'en');
+        for (const id of SURFACE_IDS) expect(visibility(h, id)).toBe('none');
+        for (const id of SURFACE_IDS) expect(visibility(s, id)).toBe('visible');
+    });
+});

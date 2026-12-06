@@ -54,3 +54,18 @@ describe('tileUrl', () => {
         expect(tileUrl(FULL, 'descents')).toBe(`${TILES_BASE}/${FULL.descents}`);
     });
 });
+
+describe('optional surface keys', () => {
+    const WITH = {...FULL, surface: 'v/x/surface.pmtiles', segments: 'v/x/segments.pmtiles', segstats: 'v/x/segments.json'};
+    it('keeps working without them', async () => {
+        const m = await loadManifest(fakeFetch(200, FULL));
+        expect(m.surface).toBeUndefined();
+        expect(() => tileUrl(m, 'segments')).toThrow(/segments/);
+    });
+    it('resolves them when present', async () => {
+        const m = await loadManifest(fakeFetch(200, WITH));
+        expect(tileUrl(m, 'surface')).toBe(`pmtiles://${TILES_BASE}/v/x/surface.pmtiles`);
+        expect(tileUrl(m, 'segments')).toBe(`pmtiles://${TILES_BASE}/v/x/segments.pmtiles`);
+        expect(tileUrl(m, 'segstats')).toBe(`${TILES_BASE}/v/x/segments.json`);
+    });
+});

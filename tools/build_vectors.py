@@ -11,6 +11,7 @@ from pathlib import Path
 from tools.pack_pmtiles import pack
 
 REPO = Path(__file__).resolve().parent.parent
+POINTS_NAME = 'points.csv'
 DEFAULT_RENDERER = REPO / 'ski_renderer' / 'target' / 'release' / 'ski_renderer'
 
 
@@ -23,7 +24,9 @@ def tippecanoe_cmd(pieces: Path, descents: Path, out: Path) -> list[str]:
 
 
 def build_vectors(out_dir: Path, renderer: Path, input_dir: Path | None = None) -> dict[str, Path]:
-    """Run the renderer once and return tracks.pmtiles, descents.json and heat.pmtiles."""
+    """Run the renderer once and return tracks.pmtiles, descents.json and heat.pmtiles.
+
+    points.csv is also written to out_dir but is not part of the returned (published) dict."""
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
@@ -40,6 +43,7 @@ def build_vectors(out_dir: Path, renderer: Path, input_dir: Path | None = None) 
         descents = Path(f'{pieces}.descents.geojson')
         subprocess.run(tippecanoe_cmd(pieces, descents, out['tracks']), check=True)
         shutil.copy(f'{pieces}.descents.json', out['descents'])
+        shutil.copy(f'{pieces}.points.csv', out_dir / POINTS_NAME)
     return out
 
 

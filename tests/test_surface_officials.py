@@ -68,8 +68,18 @@ def test_numbering_from_the_top():
 
 
 def test_verdicts():
-    assert verdict(2, 1) == ('steeper', 1) and verdict(2, 0) == ('steeper', 2)
-    assert verdict(0, 1) == ('within', 0) and verdict(1, 1) == ('within', 0) and verdict(1, None) is None
+    assert verdict(2, 1, .45) == ('steeper', 1) and verdict(2, 0, .45) == ('steeper', 2)
+    assert verdict(0, 1, .2) == ('within', 0) and verdict(1, 1, .3) == ('within', 0)
+    assert verdict(1, None, .3) is None
+
+
+def test_steeper_needs_the_average_two_points_over_the_signed_limit():
+    assert verdict(1, 0, .26) == ('within', 0)    # 1 point over the blue limit of 25%
+    assert verdict(1, 0, .28) == ('steeper', 1)   # 3 points over
+    assert verdict(2, 1, .41) == ('within', 0) and verdict(2, 1, .43) == ('steeper', 1)
+    assert verdict(2, 0, .30) == ('steeper', 1)   # the average has cleared one limit, not two
+    assert verdict(2, 0, .43) == ('steeper', 2)
+    assert verdict(1, 0, None) is None
 
 
 def test_load_runs(tmp_path):
@@ -89,6 +99,18 @@ def test_load_runs(tmp_path):
     assert runs['n'].name == 'Named' and runs['n'].grade == 2
     assert runs['r'].name == '7' and runs['r'].grade is None
     assert np.allclose(runs['n'].xy, to_xy(a, [10.0, 10.001], [47.0, 47.001]))
+
+
+def test_run_without_an_id_does_not_become_the_string_none(tmp_path):
+    a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+    feats = [{'type': 'Feature', 'properties': {'name': 'X'},
+              'geometry': {'type': 'LineString', 'coordinates': [[10.0, 47.0], [10.001, 47.001]]}},
+             {'type': 'Feature', 'properties': {'name': 'Y'},
+              'geometry': {'type': 'LineString', 'coordinates': [[10.0, 47.0], [10.001, 47.0]]}}]
+    p = tmp_path / 'runs.geojson'
+    p.write_text(json.dumps({'type': 'FeatureCollection', 'features': feats}))
+    ids = [r.id for r in load_runs(p, a)]
+    assert 'None' not in ids and len(set(ids)) == 2
 
 
 def test_runs_file_is_parsed_once_and_filtered_per_area(tmp_path):

@@ -4,6 +4,9 @@ import numpy as np
 LIMITS = (0.10, 0.18, 0.25, 0.30, 0.35, 0.40, 0.50)
 SHADES = ('#74b9f0', '#2f86e0', '#0d4fb0', '#ef6f6c', '#d7262b', '#8e0f14', '#4b4b4b', '#000000')
 
+GRADE_TOPS = (LIMITS[2], LIMITS[5])  # upper limit of blue (25%) and red (40%); black has none
+STEEPER_MARGIN = 0.02  # an average must clear a signed grade's limit by more than this to be "steeper"
+
 _DIFFICULTY = {'novice': 0, 'easy': 0, 'intermediate': 1, 'advanced': 2, 'expert': 2}
 
 

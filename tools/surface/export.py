@@ -268,10 +268,17 @@ def _to_lonlat_geom(a, sh, geom):
     return {'type': 'MultiPolygon', 'coordinates': [[conv(r) for r in poly] for poly in g['coordinates']]}
 
 
+def _has_numbers(sg) -> bool:
+    """A segment with no average (no phone fit and no terrain-model fill) is not published."""
+    return bool(np.isfinite(sg.avg))
+
+
 def segment_features(a, segs, labels, sh) -> list[dict]:
     out = []
     boxes = _boxes(labels)
     for i, sg in enumerate(segs):
+        if not _has_numbers(sg):
+            continue
         geom = _polygon(_rings(labels, i, boxes[i] if i < len(boxes) else None))
         if geom is None:
             continue
@@ -286,7 +293,10 @@ def break_features(a, segs, labels, sh) -> list[dict]:
             if dr * dr + dc * dc <= BREAK_REACH_CELLS ** 2 + 1e-9]
     out = []
     boxes = _boxes(labels)
+    shown = [_has_numbers(sg) for sg in segs]
     for i in range(len(segs)):
+        if not shown[i]:
+            continue
         for ring in _rings(labels, i, boxes[i] if i < len(boxes) else None):
             r = np.clip(np.rint(ring[:, 0]).astype(int), 0, ny - 1)
             c = np.clip(np.rint(ring[:, 1]).astype(int), 0, nx - 1)
@@ -294,6 +304,8 @@ def break_features(a, segs, labels, sh) -> list[dict]:
             for dr, dc in offs:
                 lab = labels[np.clip(r + dr, 0, ny - 1), np.clip(c + dc, 0, nx - 1)]
                 for j in np.unique(lab[(lab > i)]):  # pairs written once: higher label only
+                    if not shown[j]:
+                        continue
                     near.setdefault(int(j), np.zeros(len(ring), bool))[lab == j] = True
             for j, flag in sorted(near.items()):
                 for line in _runs(ring, flag):
@@ -332,11 +344,13 @@ def _r(v, nd=0):
 def segment_stats(a, segs, matches) -> dict[str, dict]:
     out = {}
     for sg in segs:
+        if not _has_numbers(sg):
+            continue
         m = matches.get(sg.id)
         run = m.run if m else None
         signed = run.grade if run is not None else None
-        measured = grade_of_steepness(sg.steepest) if np.isfinite(sg.steepest) else 0
-        v = verdict(measured, signed)
+        measured = grade_of_steepness(sg.steepest) if np.isfinite(sg.steepest) else None
+        v = None if measured is None else verdict(measured, signed, sg.avg)
         lon, lat = to_lonlat(a, *sg.centre)
         tilt = sg.tilt
         out[sg.id] = {
@@ -348,7 +362,7 @@ def segment_stats(a, segs, matches) -> dict[str, dict]:
             'c': [round(float(lon), 6), round(float(lat), 6)],
             'heading': int(round(sg.heading)) % 360,
             'fall': None if sg.fall is None else int(round(sg.fall)) % 360,
-            'run': None if run is None else (run.name or run.id),
+            'run': None if run is None else run.name or None,
             'signed': signed, 'measured': measured,
             'verdict': None if v is None else v[0], 'steps': 0 if v is None else int(v[1]),
             'k': None if m is None or m.k is None else int(m.k),

@@ -95,6 +95,7 @@ jobs:
         run: python tools/fetch_lifts.py
 
       - name: Runs from OpenSkiData
+        continue-on-error: true
         run: python tools/fetch_runs.py
 
       - name: Build and publish

@@ -166,6 +166,19 @@ def test_segment_without_fitted_cells_is_kept_as_rough():
     assert np.isnan(segs[0].steepest) and segs[0].tilt is None
 
 
+def test_segment_without_fitted_cells_takes_its_numbers_from_the_dem_fill():
+    a, c, s, sh = ribbon([(0, .20)])
+    s.along[:] = np.nan
+    s.cross[:] = np.nan
+    sh.steep[:, :] = np.where(sh.mask, np.linspace(.20, .30, sh.mask.shape[0])[:, None], np.nan)
+    sh.dem_fill[:] = sh.mask
+    segs, _ = cut_segments(a, c, s, sh, CFG)
+    sg = segs[0]
+    v = sh.steep[sh.mask]
+    assert sg.rough and abs(sg.avg - v.mean()) < 0.01 and abs(sg.steepest - np.percentile(v, 92)) < 0.01
+    assert sg.tilt is None
+
+
 def test_time_without_timestamps_is_none():
     segs, _ = run(ribbon([(0, .20)], times=False))
     assert segs[0].time_s is None

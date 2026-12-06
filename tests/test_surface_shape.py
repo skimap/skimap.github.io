@@ -94,6 +94,60 @@ def test_dem_fill_only_where_no_reliable_heights():
     assert np.isnan(sh0.steep[right_core]).all()
 
 
+def _half_fitted():
+    left = [line(x, 300.0, -300.0) for x in np.linspace(-40, -20, 8)]
+    right = [line(x, 300.0, -300.0) for x in np.linspace(20, 40, 4)]
+    a, c = build(left + right, downhill_south, unreliable=range(8, 12))
+    s = fit_surface(a, c, CFG)
+    xs = s.x0 + (np.arange(s.shape[1]) + 0.5) * s.cell
+    ys = s.y0 + (np.arange(s.shape[0]) + 0.5) * s.cell
+    X, Y = np.meshgrid(xs, ys)
+    return a, s, X, Y, (X > 25) & (X < 35) & (np.abs(Y) < 200)
+
+
+def test_dem_heights_are_levelled_to_the_phone_plane():
+    a, s, X, Y, right_core = _half_fitted()
+
+    def dem(lon, lat):  # 30 m above the phone heights
+        xy = to_xy(a, lon, lat)
+        return downhill_south(xy[..., 0], xy[..., 1]) + 30.0
+
+    sh = streamline(s, CFG, dem, a)
+    assert sh.dem_fill[right_core].all()
+    assert np.abs(sh.z[right_core] - downhill_south(X, Y)[right_core]).max() < 1.0
+
+
+def test_dem_fill_without_overlap_has_no_height_and_no_contours():
+    from tools.surface.export import contour_features
+    a, s, X, Y, right_core = _half_fitted()
+
+    def dem(lon, lat):  # the terrain model only knows the unfitted side
+        xy = to_xy(a, lon, lat)
+        return np.where(xy[..., 0] > 15, downhill_south(xy[..., 0], xy[..., 1]) + 30.0, np.nan)
+
+    sh = streamline(s, CFG, dem, a)
+    assert sh.dem_fill[right_core].all() and np.isnan(sh.z[sh.dem_fill]).all()
+    assert np.isfinite(sh.steep[right_core]).all()
+    for f in contour_features(a, sh, CFG):
+        assert (to_xy(a, *np.array(f['geometry']['coordinates']).T)[:, 0] < 20).all()
+
+
+def test_dem_levelling_reads_a_bounded_sample(monkeypatch):
+    from tools.surface import shape
+    monkeypatch.setattr(shape, 'LEVEL_SAMPLE', 50)
+    a, s, X, Y, right_core = _half_fitted()
+    seen = []
+
+    def dem(lon, lat):
+        seen.append(np.size(lon))
+        xy = to_xy(a, lon, lat)
+        return downhill_south(xy[..., 0], xy[..., 1]) + 5.0
+
+    sh = streamline(s, CFG, dem, a)
+    assert min(seen) == 50 and len(seen) == 2
+    assert np.abs(sh.z[right_core] - downhill_south(X, Y)[right_core]).max() < 1.0
+
+
 def test_only_small_holes_are_filled():
     ny = nx = 200
     covered = np.zeros((ny, nx), bool)

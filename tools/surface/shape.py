@@ -12,6 +12,7 @@ from tools.surface.area import to_lonlat
 
 MIN_WEIGHT = 0.05
 THIN_SIGMA = 2.0
+LEVEL_SAMPLE = 20000  # phone-fitted cells read from the terrain model to level it
 
 
 @dataclass
@@ -73,6 +74,21 @@ def _nsmooth(v: np.ndarray, w: np.ndarray, sigma: float):
     return num, den
 
 
+def _level_offset(s, dem, a, have, z) -> float:
+    """Median of (phone height - terrain-model height) over phone-fitted cells, read at no more than
+    LEVEL_SAMPLE cells; NaN when no fitted cell has a terrain-model height."""
+    jj, ii = np.nonzero(have & np.isfinite(z))
+    if len(jj) == 0:
+        return np.nan
+    if len(jj) > LEVEL_SAMPLE:
+        pick = np.random.default_rng(0).choice(len(jj), LEVEL_SAMPLE, replace=False)
+        jj, ii = jj[pick], ii[pick]
+    lon, lat = to_lonlat(a, s.x0 + (ii + 0.5) * s.cell, s.y0 + (jj + 0.5) * s.cell)
+    d = z[jj, ii].astype(np.float64) - np.asarray(dem(lon, lat), dtype=np.float64)
+    d = d[np.isfinite(d)]
+    return float(np.median(d)) if len(d) else np.nan
+
+
 def streamline(s, cfg: dict, dem: Callable | None, a) -> Shaped:
     mask = _clean_mask(s.covered, cfg)
     edge = ndimage.gaussian_filter(mask.astype(np.float32), cfg['edge_sigma'])
@@ -102,6 +118,8 @@ def streamline(s, cfg: dict, dem: Callable | None, a) -> Shaped:
         lon, lat = to_lonlat(a, s.x0 + (ii + c0 + 0.5) * s.cell, s.y0 + (jj + r0 + 0.5) * s.cell)
         h = np.full(region.shape, np.nan, np.float32)
         h[jj, ii] = np.asarray(dem(lon, lat), dtype=np.float32)
+        offset = _level_offset(s, dem, a, have, z)
+        h += np.float32(offset) if np.isfinite(offset) else np.float32(0)
         hs, hw = _nsmooth(h, np.isfinite(h).astype(np.float32), sig)
         hs[hw < MIN_WEIGHT] = np.nan
         gy, gx = np.gradient(hs, s.cell)
@@ -109,7 +127,9 @@ def streamline(s, cfg: dict, dem: Callable | None, a) -> Shaped:
         cross = gx * -s.hy[win] + gy * s.hx[win]
         ok = need[win] & np.isfinite(along) & np.isfinite(cross)
         sub = (steep[win], tilt[win], z[win])
-        sub[0][ok], sub[1][ok], sub[2][ok] = along[ok], cross[ok], hs[ok]
+        sub[0][ok], sub[1][ok] = along[ok], cross[ok]
+        # terrain-model heights join the contours only once levelled to the phone heights
+        sub[2][ok] = hs[ok] if np.isfinite(offset) else np.nan
         dem_fill = np.zeros_like(mask)
         dem_fill[win] = ok
     return Shaped(mask, edge, steep, z, tilt, thin, dem_fill, s.x0, s.y0, s.cell)

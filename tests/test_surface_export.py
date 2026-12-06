@@ -169,7 +169,39 @@ def test_stats_level_and_unmatched_and_steeper():
     assert st['k'] is None and st['n'] is None and st['measured'] == 1
     run_ = OfficialRun('r1', None, 0, np.zeros((2, 2)))
     st = segment_stats(a, segs, {sg.id: Match(run_, 1, 1)})[sg.id]
-    assert st['run'] == 'r1' and st['verdict'] == 'steeper' and st['steps'] == 1
+    assert st['run'] is None and st['verdict'] == 'steeper' and st['steps'] == 1
+
+
+def test_segment_without_any_number_is_not_exported():
+    a, c, s, sh = geo(ribbon([(0, .15), (300, .30)]))
+    segs, labels = cut_segments_(a, c, s, sh)
+    assert len(segs) == 2
+    segs[1].avg = segs[1].steepest = np.nan
+    feats = segment_features(a, segs, labels, sh)
+    assert [f['properties']['id'] for f in feats] == [segs[0].id]
+    assert break_features(a, segs, labels, sh) == []
+    assert set(segment_stats(a, segs, {})) == {segs[0].id}
+
+
+def test_stats_null_numbers_give_null_measured_and_verdict():
+    a, c, s, sh = geo(ribbon([(0, .20)]))
+    segs, _ = cut_segments_(a, c, s, sh)
+    sg = segs[0]
+    sg.steepest = np.nan  # a mean without a percentile cannot happen; the guard still holds
+    run_ = OfficialRun('r1', 'Hang', 0, np.zeros((2, 2)))
+    st = segment_stats(a, segs, {sg.id: Match(run_, 1, 1)})
+    assert st == {} or (st[sg.id]['measured'] is None and st[sg.id]['verdict'] is None)
+
+
+def test_run_name_is_name_or_ref_never_the_id_and_unsigned_runs_keep_k_n():
+    a, c, s, sh = geo(ribbon([(0, .30)], tilt=0.0))
+    segs, _ = cut_segments_(a, c, s, sh)
+    sg = segs[0]
+    st = segment_stats(a, segs, {sg.id: Match(OfficialRun('a3d329735f77', None, 0, np.zeros((2, 2))), 1, 1)})[sg.id]
+    assert st['run'] is None and st['k'] == 1 and st['n'] == 1 and st['verdict'] == 'steeper'
+    st = segment_stats(a, segs, {sg.id: Match(OfficialRun('x', 'Jump Run', None, np.zeros((2, 2))), 2, 3)})[sg.id]
+    assert st['run'] == 'Jump Run' and st['signed'] is None and st['verdict'] is None
+    assert st['k'] == 2 and st['n'] == 3
 
 
 def test_merge_keeps_the_more_opaque_pixel():

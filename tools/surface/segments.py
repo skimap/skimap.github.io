@@ -259,7 +259,8 @@ def cut_segments(a, c, s, sh, cfg):
         m = comp[sl] == k
         sc = replace(s, x0=s.x0 + c0 * s.cell, y0=s.y0 + r0 * s.cell, shape=m.shape,
                      along=s.along[sl], cross=s.cross[sl], hx=s.hx[sl], hy=s.hy[sl])
-        shc = SimpleNamespace(z=sh.z[sl], steep=sh.steep[sl], tilt=sh.tilt[sl], thin=sh.thin[sl])
+        shc = SimpleNamespace(z=sh.z[sl], steep=sh.steep[sl], tilt=sh.tilt[sl], thin=sh.thin[sl],
+                           dem_fill=sh.dem_fill[sl])
         lab_c = np.full(m.shape, -1, np.int32)
         for sg, (rr, cc) in _component(a.key, m, sc, shc, cfg, counters, len(segs)):
             lab_c[rr, cc] = len(segs)
@@ -378,6 +379,11 @@ def _make(s, sh, key, n, branch, rr, cc, xs, ys, length_m, ends, pix, ends_pix, 
     avg = _nan(np.mean, along)
     steepest = _nan(np.percentile, along, STEEPEST_PCT)
     rough = bool(sh.thin[rr, cc].mean() > 0.5)
+    if not np.isfinite(avg):  # no phone-fitted cell: the terrain model's steepness, and rough
+        dem = sh.steep[rr, cc][sh.dem_fill[rr, cc]]
+        avg = _nan(np.mean, dem)
+        steepest = _nan(np.percentile, dem, STEEPEST_PCT)
+        rough = bool(rough or np.isfinite(avg))
     tilt = _nan(np.median, s.cross[rr, cc])
     if rough or not np.isfinite(tilt) or abs(tilt) < cfg['level_tilt']:
         tilt = None

@@ -58,8 +58,12 @@ def main(argv=None):
     work = args.work
     files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
     runs = REPO / 'json' / 'runs' / 'runs.geojson'
-    files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
-                               work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights))
+    try:
+        files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
+                                   work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights))
+    except Exception as e:  # the surface keys are optional: the tracks still go out without them
+        print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
+              f'{type(e).__name__}: {e}', file=sys.stderr)
 
     region, detail = track_areas(files['heat'], cfg)
     key = basemap_key(region, detail, cfg)

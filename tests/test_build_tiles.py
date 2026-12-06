@@ -157,3 +157,15 @@ def test_surface_stage_with_nothing_still_publishes(fake_builders, tmp_path, mon
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert not {'surface', 'segments', 'segstats'} & set(m)
     assert (site / m['tracks']).exists() and (site / 'latest.json').exists()
+
+
+def test_surface_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise MemoryError('out of memory in the surface stage')
+    monkeypatch.setattr(build_tiles, 'build_surface', boom)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert not {'surface', 'segments', 'segstats'} & set(m)
+    assert (site / m['tracks']).exists() and (site / 'latest.json').exists()
+    out = capsys.readouterr()
+    assert 'surface stage failed' in (out.out + out.err) and 'out of memory' in (out.out + out.err)

@@ -10,7 +10,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from .area import Area, to_xy
-from .colors import grade_of_difficulty
+from .colors import GRADE_TOPS, STEEPER_MARGIN, grade_of_difficulty
 
 PAD_M = 1000.0  # runs with a vertex within this of the area's point bounding box are kept
 DENSIFY_M = 3.0
@@ -42,7 +42,7 @@ def load_runs(source, a: Area) -> list[OfficialRun]:
     xy = np.asarray(a.xy, float)
     lo, hi = xy.min(axis=0) - PAD_M, xy.max(axis=0) + PAD_M
     out = []
-    for f in features:
+    for n, f in enumerate(features):
         g, p = f['geometry'], f['properties']
         if g['type'] != 'LineString':
             continue
@@ -52,7 +52,7 @@ def load_runs(source, a: Area) -> list[OfficialRun]:
         pts = to_xy(a, c[:, 0], c[:, 1])
         if not ((pts >= lo) & (pts <= hi)).all(axis=1).any():
             continue
-        out.append(OfficialRun(str(p.get('id')), p.get('name') or p.get('ref') or None,
+        out.append(OfficialRun(str(p['id']) if p.get('id') is not None else f'unnamed-{n}', p.get('name') or p.get('ref') or None,
                                grade_of_difficulty(p.get('difficulty')), pts))
     return out
 
@@ -104,9 +104,12 @@ def match_segments(segs, labels, s, runs, cfg) -> dict[str, Match]:
     return out
 
 
-def verdict(measured: int, signed: int | None):
-    """('steeper', grades above the sign) when measured exceeds it, ('within', 0) otherwise,
-    None when the run is unsigned."""
-    if signed is None:
+def verdict(measured: int, signed: int | None, avg: float | None):
+    """('steeper', grades) when the average clears the signed grade's upper limit by more than
+    STEEPER_MARGIN (one step per limit cleared, never more than measured - signed), ('within', 0)
+    otherwise, None when the run is unsigned or there is no average."""
+    if signed is None or avg is None or not np.isfinite(avg):
         return None
-    return ('steeper', measured - signed) if measured > signed else ('within', 0)
+    steps = sum(1 for g in range(signed, len(GRADE_TOPS)) if avg > GRADE_TOPS[g] + STEEPER_MARGIN + 1e-9)
+    steps = min(steps, max(measured - signed, 0))
+    return ('steeper', steps) if steps > 0 else ('within', 0)

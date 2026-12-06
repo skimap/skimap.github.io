@@ -5,6 +5,8 @@ import InfoModal from './InfoModal'
 import Legend from './Legend'
 import MapView, {AREA_ZOOM, HASH_ZOOM_OFFSET, writeHash} from './MapView'
 import DescentSheet from './DescentSheet'
+import LocateControl from './LocateControl'
+import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
 import {useLang} from '../i18n'
 import {hashFor, parseHash} from '../map/hash'
@@ -15,8 +17,6 @@ interface SkiMapProps {
     manifest: Manifest;
 }
 
-export const controlButton = 'bg-white hover:bg-gray-100 w-11 h-11 flex items-center justify-center cursor-pointer border-none rounded-md';
-export const controlBox = 'pointer-events-auto m-0 shadow-md rounded-md bg-white relative';
 
 function ShareControl({map, layer}: { map: maplibregl.Map | null; layer: LayerId }) {
     const {t} = useLang();
@@ -111,6 +111,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     <SkiAreaSelector areas={skiAreas}
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>
                 </div>
+                <LocateControl map={map}/>
                 <ShareControl map={map} layer={activeLayer}/>
                 <LangControl/>
                 <InfoControl onClick={() => setIsInfoOpen(true)}/>

@@ -36,6 +36,10 @@ const STRINGS = {
         'sheet.loading': 'Adatok betöltése...',
         'sheet.error': 'Nem sikerült betölteni a lesiklás adatait.',
         'sheet.close': 'Bezárás',
+        'locate.denied': 'A helymeghatározás nincs engedélyezve. A böngésző beállításaiban kapcsolhatod be.',
+        'locate.unavailable': 'A helyzeted most nem határozható meg.',
+        'locate.timeout': 'A helymeghatározás túl sokáig tartott. Próbáld újra.',
+        'locate.compass': 'Iránytű nélkül csak a helyzetedet mutatjuk.',
     },
     en: {
         'layer.piste': 'Steepness',
@@ -68,6 +72,10 @@ const STRINGS = {
         'sheet.loading': 'Loading the numbers...',
         'sheet.error': 'Could not load this descent\'s numbers.',
         'sheet.close': 'Close',
+        'locate.denied': 'Location is turned off for this site. You can allow it in the browser settings.',
+        'locate.unavailable': 'Your position is not available right now.',
+        'locate.timeout': 'Finding your position took too long. Try again.',
+        'locate.compass': 'No compass: showing your position only.',
     },
 } as const;
 

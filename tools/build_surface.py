@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from tools.build_hillshade import dem_heights
 from tools.pack_pmtiles import pack
 from tools.surface.area import load_points, split_areas
 from tools.surface.correct import correct_heights
@@ -73,6 +74,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     z0, z1 = cfg['wash_zooms']
     t_all = time.time()
     areas = split_areas(load_points(Path(points_csv)), cfg)
+    rescue_dem = dem if dem is not None else (dem_heights if cfg.get('dem_rescue') else None)
     print(f'surface: {len(areas)} areas')
     stats: dict[str, dict] = {}
     n_tiles = 0
@@ -83,7 +85,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
         sink = FeatureSink(tmp)
         for n, a in enumerate(areas, 1):
             t0 = time.time()
-            c = correct_heights(a, cfg)
+            c = correct_heights(a, cfg, rescue_dem)
             s = fit_surface(a, c, cfg)
             sh = streamline(s, cfg, dem, a)
             # the segment stage reads only these grids; the rest is dead weight on the big areas

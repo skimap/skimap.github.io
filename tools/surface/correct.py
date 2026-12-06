@@ -6,9 +6,12 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import cKDTree
 
+from tools.surface.area import to_lonlat
+
 MIN_NEIGHBOURS = 3
 MIN_REF_POINTS = 5
 IRLS_ROUNDS = 3
+RESCUE_DRIFT_FACTOR = 4  # the terrain is an absolute reference, so a pass may drift further against it
 
 
 @dataclass
@@ -17,6 +20,7 @@ class Correction:
     reliable: np.ndarray
     offset: dict
     residual_m: float
+    rescued: tuple = ()
 
 
 def _pairs(xy: np.ndarray, pass_id: np.ndarray, r: float, fin: np.ndarray):
@@ -64,7 +68,7 @@ def _fit(along, r, blo, bhi):
     return a, b
 
 
-def correct_heights(a, cfg: dict) -> Correction:
+def correct_heights(a, cfg: dict, dem=None) -> Correction:
     n = len(a.z)
     raw = np.asarray(a.z, dtype=float)
     fin = np.isfinite(raw)
@@ -119,4 +123,48 @@ def correct_heights(a, cfg: dict) -> Correction:
             reliable[s:e] = False
     use = reliable & np.isfinite(resid)
     residual = float(np.median(resid[use])) if use.any() else float('nan')
-    return Correction(z, reliable, offset, residual)
+    rescued = ()
+    if cfg.get('dem_rescue') and dem is not None and not reliable.all():
+        rescued = _rescue(a, cfg, dem, raw, z, reliable, offset, spans)
+    return Correction(z, reliable, offset, residual, rescued)
+
+
+def _rescue(a, cfg, dem, raw, z, reliable, offset, spans) -> tuple:
+    """Re-test each unreliable pass against the terrain model: fit offset + drift to the terrain with
+    the same robust line, and keep the pass when it then sits within unreliable_m of the terrain and
+    of the reliable passes. Changes z, reliable and offset in place; returns the rescued pass ids."""
+    um, bmax = cfg['unreliable_m'], cfg['drift_max_m_per_m'] * RESCUE_DRIFT_FACTOR
+    ok_ref = reliable & np.isfinite(z)
+    if not ok_ref.any():
+        return ()
+    ref_idx = np.flatnonzero(ok_ref)
+    tree = cKDTree(a.xy[ref_idx])
+    done = []
+    for s, e in spans:
+        if reliable[s]:
+            continue
+        f = np.isfinite(raw[s:e])
+        lon, lat = to_lonlat(a, a.xy[s:e, 0], a.xy[s:e, 1])
+        terrain = np.asarray(dem(lon, lat), dtype=float)
+        f &= np.isfinite(terrain)
+        if f.sum() < MIN_REF_POINTS:
+            continue
+        al = a.along[s:e]
+        r = raw[s:e] - terrain
+        if np.ptp(al[f]) < cfg['drift_min_span_m']:
+            a0, b0 = float(np.median(r[f])), 0.0
+        else:
+            a0, b0 = _fit(al[f], r[f], -bmax, bmax)
+        zs = raw[s:e] - (a0 + b0 * al)
+        if np.median(np.abs(zs - terrain)[f]) > um:
+            continue
+        near = tree.query_ball_point(a.xy[s:e], cfg['corr_radius_m'])
+        ref = np.array([np.median(z[ref_idx[i]]) if len(i) >= MIN_NEIGHBOURS else np.nan for i in near])
+        g = f & np.isfinite(ref)
+        if g.sum() < MIN_REF_POINTS or np.median(np.abs(zs - ref)[g]) > um:
+            continue
+        z[s:e] = np.where(np.isfinite(raw[s:e]), zs, z[s:e])
+        reliable[s:e] = True
+        offset[int(a.pass_id[s])] = float(np.median((raw[s:e] - zs)[f]))
+        done.append(int(a.pass_id[s]))
+    return tuple(done)

@@ -1,0 +1,143 @@
+// One MapLibre style for the whole map: the self-hosted winter basemap, hillshading, the
+// descents in piste colours (or the heat map) and the clustered ski areas.
+import type {ExpressionSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
+import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
+import {LayerId, LIFT_COLOR, PISTE_LEGEND} from '../legend'
+import type {Lang} from '../i18n'
+import {Manifest, TILES_BASE, tileUrl} from './manifest'
+
+const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
+const SNOW = '#f6f8fb';
+const ICE = '#eef3f9';
+
+export const ATTRIBUTION = {
+    basemap: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    hillshade: '<a href="https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model">Copernicus DEM GLO-30</a> © DLR, Airbus',
+    tracks: 'Lifts: <a href="https://openskidata.org">OpenSkiData</a> © OpenStreetMap contributors · Tracks: siterkep.hu',
+};
+
+/** Line width at the demo's scale, multiplied by k. */
+export function lineWidth(k = 1): ExpressionSpecification {
+    return ['interpolate', ['exponential', 1.5], ['zoom'], 6, 1.1 * k, 10, 1.8 * k, 13, 3 * k, 16, 7 * k, 18, 11 * k];
+}
+
+function winterFlavor(): Flavor {
+    const light = namedFlavor('light');
+    return {
+        ...light,
+        background: SNOW,
+        earth: SNOW,
+        glacier: ICE,
+        landcover: {
+            ...light.landcover!,
+            grassland: SNOW, barren: SNOW, farmland: SNOW, scrub: SNOW,
+            urban_area: '#eceff3', glacier: ICE,
+        },
+    } as Flavor;
+}
+
+const visible = (on: boolean) => ({visibility: on ? 'visible' : 'none'} as const);
+
+export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null): StyleSpecification {
+    const piste = layer === 'piste';
+    const heat = layer === 'heat' && !!m.heat;
+    const sources: StyleSpecification['sources'] = {
+        tracks: {type: 'vector', url: tileUrl(m, 'tracks'), attribution: ATTRIBUTION.tracks},
+        'ski-areas': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, cluster: true, clusterRadius: 50},
+    };
+    let base: LayerSpecification[] = [];
+    if (m.basemap) {
+        sources.basemap = {type: 'vector', url: tileUrl(m, 'basemap'), attribution: ATTRIBUTION.basemap};
+        base = basemapLayers('basemap', piste ? winterFlavor() : namedFlavor('dark'), {lang}) as LayerSpecification[];
+    } else {
+        base = [{id: 'background', type: 'background', paint: {'background-color': piste ? SNOW : '#1e1e24'}}];
+    }
+    if (m.hillshade) {
+        sources.hillshade = {type: 'raster-dem', url: tileUrl(m, 'hillshade'), encoding: 'terrarium', tileSize: 256,
+            attribution: ATTRIBUTION.hillshade};
+    }
+    if (m.heat) {
+        sources.heat = {type: 'raster', url: tileUrl(m, 'heat'), tileSize: 512};
+    }
+
+    const ground = base.filter(l => l.type !== 'symbol');
+    const labels = base.filter(l => l.type === 'symbol');
+    const firstRoad = ground.findIndex(l => l.id.startsWith('roads'));
+    const relief: LayerSpecification[] = [];
+    if (m.basemap) {
+        relief.push({
+            id: 'winter-sports', type: 'fill', source: 'basemap', 'source-layer': 'landuse',
+            filter: ['==', ['get', 'kind'], 'winter_sports'], layout: visible(piste),
+            paint: {'fill-color': ICE, 'fill-opacity': 0.8},
+        });
+    }
+    if (m.hillshade) {
+        relief.push({
+            id: 'hillshade', type: 'hillshade', source: 'hillshade',
+            paint: {'hillshade-exaggeration': piste ? 0.35 : 0.2, 'hillshade-shadow-color': '#8a96a8',
+                'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#8a96a8'},
+        });
+    }
+    const groundLayers = firstRoad < 0 ? [...ground, ...relief]
+        : [...ground.slice(0, firstRoad), ...relief, ...ground.slice(firstRoad)];
+
+    const tracks: LayerSpecification[] = [
+        {
+            id: 'descent-selected', type: 'line', source: 'tracks', 'source-layer': 'descents',
+            filter: ['==', ['get', 'd'], selected ?? -1], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            paint: {'line-color': '#141a26', 'line-width': lineWidth(2.8), 'line-opacity': 0.85},
+        },
+        {
+            id: 'pieces-casing', type: 'line', source: 'tracks', 'source-layer': 'pieces',
+            layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            paint: {'line-color': '#ffffff', 'line-width': lineWidth(1.6), 'line-opacity': 0.92},
+        },
+        {
+            id: 'pieces-lifts', type: 'line', source: 'tracks', 'source-layer': 'pieces',
+            filter: ['==', ['get', 'c'], 8], layout: visible(piste),
+            paint: {'line-color': LIFT_COLOR, 'line-width': lineWidth(0.8), 'line-dasharray': [2, 2]},
+        },
+        {
+            id: 'pieces-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
+            filter: ['<', ['get', 'c'], 8], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            paint: {
+                'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as ExpressionSpecification,
+                'line-width': lineWidth(),
+            },
+        },
+        {
+            // Invisible and wide, so a finger finds a descent.
+            id: 'descents-hit', type: 'line', source: 'tracks', 'source-layer': 'descents', layout: visible(piste),
+            paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 14},
+        },
+    ];
+    const heatLayers: LayerSpecification[] = m.heat
+        ? [{id: 'heat', type: 'raster', source: 'heat', layout: visible(heat), paint: {'raster-fade-duration': 0}}]
+        : [];
+    const areas: LayerSpecification[] = [
+        {
+            id: 'ski-areas-clusters', type: 'circle', source: 'ski-areas', filter: ['has', 'point_count'],
+            paint: {'circle-color': '#0d4fb0', 'circle-radius': 18, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
+                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 10, 1, 12, 0]},
+        },
+        {
+            id: 'ski-areas-count', type: 'symbol', source: 'ski-areas', filter: ['has', 'point_count'],
+            layout: {'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Medium'], 'text-size': 14},
+            paint: {'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 10, 1, 12, 0]},
+        },
+        {
+            id: 'ski-areas-points', type: 'circle', source: 'ski-areas', filter: ['!', ['has', 'point_count']],
+            paint: {'circle-color': '#0d4fb0', 'circle-radius': 9, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5,
+                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, 13, 0],
+                'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, 13, 0]},
+        },
+    ];
+
+    return {
+        version: 8,
+        glyphs: `${TILES_BASE}/${m.glyphs}`,
+        sprite: `${TILES_BASE}/${m.sprite}`,
+        sources,
+        layers: [...groundLayers, ...heatLayers, ...tracks, ...labels, ...areas],
+    };
+}

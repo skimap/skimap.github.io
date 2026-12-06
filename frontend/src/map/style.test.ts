@@ -1,0 +1,109 @@
+import {describe, expect, it} from 'vitest'
+import type {LayerSpecification, SourceSpecification} from 'maplibre-gl'
+import {buildStyle} from './style'
+import {Manifest, TILES_BASE} from './manifest'
+import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
+
+const M: Manifest = {
+    version: 'v1', tracks: 'v/v1/tracks.pmtiles', descents: 'v/v1/descents.json', heat: 'v/v1/heat.pmtiles',
+    basemap: 'base/k/basemap.pmtiles', hillshade: 'base/k/hillshade.pmtiles',
+    glyphs: 'assets/fonts/{fontstack}/{range}.pbf', sprite: 'assets/sprites/v4/light', built: '2026-12-06T12:00:00Z',
+};
+
+const layer = (s: ReturnType<typeof buildStyle>, id: string) => {
+    const l = s.layers.find(x => x.id === id);
+    if (!l) throw new Error(`no layer ${id}`);
+    return l as LayerSpecification & { paint?: any; layout?: any; filter?: any };
+};
+const visibility = (s: ReturnType<typeof buildStyle>, id: string) => layer(s, id).layout?.visibility ?? 'visible';
+const url = (src: SourceSpecification) => (src as { url?: string }).url;
+
+describe('buildStyle, piste view', () => {
+    const s = buildStyle(M, 'piste', 'hu');
+
+    it('reads every archive through the pmtiles protocol', () => {
+        for (const [id, key] of [['basemap', 'basemap'], ['hillshade', 'hillshade'], ['tracks', 'tracks'], ['heat', 'heat']] as const) {
+            expect(url(s.sources[id])).toBe(`pmtiles://${TILES_BASE}/${M[key]}`);
+        }
+        expect(s.sources.hillshade).toMatchObject({type: 'raster-dem', encoding: 'terrarium'});
+        expect(s.sources.heat).toMatchObject({type: 'raster', tileSize: 512});
+    });
+
+    it('serves glyphs and sprite from the tile host', () => {
+        expect(s.glyphs).toBe(`${TILES_BASE}/${M.glyphs}`);
+        expect(s.sprite).toBe(`${TILES_BASE}/${M.sprite}`);
+    });
+
+    it('colours pieces by steepness class with the legend colours', () => {
+        const colours = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
+        expect(colours).toHaveLength(8);
+        const expr = layer(s, 'pieces-piste').paint['line-color'];
+        expect(expr.slice(0, 2)).toEqual(['match', ['get', 'c']]);
+        for (let c = 0; c < 8; c++) {
+            expect(expr[2 + 2 * c]).toBe(c);
+            expect(expr[3 + 2 * c]).toBe(colours[c]);
+        }
+    });
+
+    it('splits lifts from pistes', () => {
+        expect(layer(s, 'pieces-lifts').filter).toEqual(['==', ['get', 'c'], 8]);
+        expect(layer(s, 'pieces-piste').filter).toEqual(['<', ['get', 'c'], 8]);
+        expect(layer(s, 'pieces-lifts').paint['line-color']).toBe(LIFT_COLOR);
+        expect(layer(s, 'pieces-lifts').paint['line-dasharray']).toEqual([2, 2]);
+    });
+
+    it('hides the heat map', () => {
+        expect(visibility(s, 'heat')).toBe('none');
+        expect(visibility(s, 'pieces-piste')).toBe('visible');
+    });
+
+    it('has every layer later tasks use', () => {
+        for (const id of ['descents-hit', 'pieces-casing', 'pieces-lifts', 'pieces-piste', 'descent-selected', 'heat',
+            'hillshade', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-count']) layer(s, id);
+    });
+
+    it('selects no descent until one is tapped', () => {
+        expect(layer(s, 'descent-selected').filter).toEqual(['==', ['get', 'd'], -1]);
+        expect(buildStyle(M, 'piste', 'hu', 42).layers.find(l => l.id === 'descent-selected'))
+            .toMatchObject({filter: ['==', ['get', 'd'], 42]});
+    });
+
+    it('draws the light winter basemap with labels above the tracks', () => {
+        expect(layer(s, 'earth').paint['fill-color']).toBe('#f6f8fb');
+        const ids = s.layers.map(l => l.id);
+        expect(ids.indexOf('hillshade')).toBeLessThan(ids.indexOf('pieces-casing'));
+        expect(ids.indexOf('places_locality')).toBeGreaterThan(ids.indexOf('pieces-piste'));
+        expect(ids.indexOf('ski-areas-points')).toBeGreaterThan(ids.indexOf('places_locality'));
+    });
+
+    it('labels places in Hungarian, falling back to the local name', () => {
+        const text = JSON.stringify(layer(s, 'places_locality').layout['text-field']);
+        expect(text).toContain('"name:hu"');
+        expect(text).toContain('["get","name"]');
+    });
+});
+
+describe('buildStyle, heat view', () => {
+    const s = buildStyle(M, 'heat', 'en');
+    it('shows the heat map and hides the pistes', () => {
+        expect(visibility(s, 'heat')).toBe('visible');
+        for (const id of ['pieces-piste', 'pieces-casing', 'pieces-lifts', 'descent-selected', 'descents-hit']) {
+            expect(visibility(s, id)).toBe('none');
+        }
+    });
+    it('uses the dark flavour and English labels', () => {
+        expect(layer(s, 'earth').paint['fill-color']).not.toBe('#f6f8fb');
+        expect(JSON.stringify(layer(s, 'places_locality').layout['text-field'])).toContain('"name:en"');
+    });
+});
+
+describe('buildStyle without basemap', () => {
+    const {basemap: _b, hillshade: _h, heat: _x, ...minimal} = M;
+    const s = buildStyle(minimal, 'piste', 'hu');
+    it('still draws the tracks over a plain background', () => {
+        expect(Object.keys(s.sources).sort()).toEqual(['ski-areas', 'tracks']);
+        expect(s.layers[0]).toMatchObject({id: 'background', type: 'background'});
+        layer(s, 'pieces-piste');
+        expect(s.layers.some(l => 'source' in l && ['basemap', 'hillshade', 'heat'].includes(l.source as string))).toBe(false);
+    });
+});

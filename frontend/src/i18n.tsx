@@ -25,6 +25,8 @@ const STRINGS = {
         'lang.switch': 'English',
         'loading': 'Sítérkép betöltése...',
         'error': 'Nem sikerült betölteni a térképadatokat.',
+        'tiles.error': 'A térkép most nem érhető el. Ellenőrizd az internetkapcsolatot.',
+        'tiles.retry': 'Újrapróbálom',
     },
     en: {
         'layer.piste': 'Steepness',
@@ -46,6 +48,8 @@ const STRINGS = {
         'lang.switch': 'Magyar',
         'loading': 'Loading the ski map...',
         'error': 'Could not load the map data.',
+        'tiles.error': 'The map is unavailable right now. Check your connection.',
+        'tiles.retry': 'Try again',
     },
 } as const;
 

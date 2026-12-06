@@ -5,22 +5,15 @@ One file instead of tens of thousands: uploads become a single PUT, and the brow
 tiles out of it with HTTP range requests (Backblaze B2 supports them). Identical tiles,
 such as the many empty-edge tiles, are stored once.
 
-    python tools/pack_pmtiles.py tiles/piste tiles/piste.pmtiles
+    python -m tools.pack_pmtiles tiles/piste tiles/piste.pmtiles
 """
-import math
 import sys
 from pathlib import Path
 
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import Writer
 
-
-def tile_lon(x, z):
-    return x / 2 ** z * 360.0 - 180.0
-
-
-def tile_lat(y, z):
-    return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / 2 ** z))))
+from tools.tilemath import tile_lat, tile_lon
 
 
 def pack(src: Path, dst: Path):

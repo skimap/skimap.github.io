@@ -1,0 +1,6 @@
+pmtiles
+boto3
+numpy
+rasterio
+gpxpy
+pytest

@@ -101,7 +101,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             id: 'pieces-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
             filter: ['<', ['get', 'c'], 8], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
             paint: {
-                'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as ExpressionSpecification,
+                'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as unknown as ExpressionSpecification,
                 'line-width': lineWidth(),
             },
         },

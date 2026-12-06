@@ -132,9 +132,14 @@ def merge_archives(parts: list[Path], out: Path) -> int:
     return len(owner)
 
 
-def _run(cmd: list[str], cfg: dict) -> subprocess.CompletedProcess:
+def _run(cmd: list[str], cfg: dict, capture: bool = False) -> subprocess.CompletedProcess:
+    """Run a pmtiles command. Its output goes straight to the log, so a long download shows its
+    progress as it happens (capture only for --dry-run, whose summary is printed afterwards)."""
+    print(f'$ {" ".join(cmd)}', flush=True)
     try:
-        return subprocess.run(cmd, check=True, capture_output=True, text=True)
+        if capture:
+            return subprocess.run(cmd, check=True, capture_output=True, text=True)
+        return subprocess.run(cmd, check=True)
     except (subprocess.CalledProcessError, OSError) as e:
         out = f'{getattr(e, "stdout", "") or ""}{getattr(e, "stderr", "") or ""}' or str(e)
         raise BasemapUnavailable(
@@ -149,7 +154,7 @@ def build_basemap(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict, out: Path
         (tmp / 'detail.geojson').write_text(json.dumps(tiles_geojson(detail_tiles, cfg['detail_zoom'])))
         cmds = extract_cmds(cfg, tmp)
         for cmd in cmds:
-            res = _run(cmd + (['--dry-run'] if dry_run else []), cfg)
+            res = _run(cmd + (['--dry-run'] if dry_run else []), cfg, capture=dry_run)
             if dry_run:
                 print(' '.join(cmd[3:]), '\n', (res.stdout + res.stderr).strip(), sep='')
         if dry_run:

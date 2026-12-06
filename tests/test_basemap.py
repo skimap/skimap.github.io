@@ -106,3 +106,18 @@ def test_merge_archives_dedup(tmp_path):
         from tools.build_basemap import tile_entries
         got = {tid: f_bytes for tid, f_bytes in tile_entries(out)}
     assert got == {1: b'a1', 5: b'a5', 6: b'a6', 9: b'b9'}
+
+
+def test_build_basemap_streams_extract_progress(tmp_path, monkeypatch, capsys):
+    """pmtiles prints progress while it downloads; it must reach the CI log live, not at the end."""
+    import subprocess
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append(kw)
+        raise subprocess.CalledProcessError(1, cmd)
+    monkeypatch.setattr(subprocess, 'run', run)
+    with pytest.raises(BasemapUnavailable):
+        build_basemap(REGION, DETAIL, CFG, tmp_path / 'b.pmtiles')
+    assert seen and not seen[0].get('capture_output') and 'stdout' not in seen[0]
+    assert 'region' in capsys.readouterr().out

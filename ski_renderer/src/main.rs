@@ -32,7 +32,7 @@ use tiny_skia::{Color, ColorU8, LineCap, LineJoin, Paint, Path as SkPath, PathBu
 
 const TILE: u32 = 512;
 /// Bump when drawing changes, so cached tiles are re-rendered.
-const STYLE_VERSION: u32 = 1;
+const STYLE_VERSION: u32 = 2;
 const EARTH_RADIUS: f64 = 6371000.0;
 
 // --- CLASSIFICATION -----------------------------------------------------------------
@@ -43,6 +43,9 @@ const GRADIENT_HALF_WINDOW_M: f64 = 30.0;
 const MIN_RUN_M: f64 = 40.0;
 /// Rising faster than this (and not a lift) counts as uphill: skinning, walking, drag lifts.
 const UPHILL_GRADIENT: f64 = 0.03;
+/// Gradients steeper than this (45 degrees) are elevation glitches (barometer calibration,
+/// signal loss), not terrain: such points keep the previous class instead of painting black.
+const MAX_PLAUSIBLE_GRADIENT: f64 = 1.0;
 
 /// Upper bounds (as positive steepness) of the eight piste classes.
 /// European norm (e.g. ÖNORM S 4611 / DIN 32912): blue up to 25%, red up to 40%, black above.
@@ -85,6 +88,7 @@ struct Config {
     prune: bool,
     force: bool,
     debug_dir: Option<PathBuf>,
+    export: Option<PathBuf>,
 }
 
 const HELP: &str = "ski_renderer: render ski track tiles
@@ -100,6 +104,9 @@ Options (defaults in brackets):
   --prune              delete tiles no longer produced
   --force              re-render every tile, ignoring the cache manifest
   --debug-dir DIR      write a per-track classification CSV
+  --export-geojson F   also write classified pieces as line-delimited GeoJSON to F,
+                       descents to F.descents.geojson and stats + profiles to F.descents.json
+                       (input for vector tiles; tiles are still rendered unless --layers none)
 ";
 
 fn repo_root() -> PathBuf {
@@ -117,7 +124,7 @@ fn parse_args() -> Config {
         lifts: root.join("json/lifts/lifts.geojson"),
         min_zoom: 6, max_zoom_piste: 18, max_zoom_heat: 16,
         layers: vec![Layer::Piste, Layer::Heat],
-        prune: false, force: false, debug_dir: None,
+        prune: false, force: false, debug_dir: None, export: None,
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -132,7 +139,7 @@ fn parse_args() -> Config {
             "--max-zoom" => { c.max_zoom_piste = num(val(i)); i += 1; }
             "--heat-max-zoom" => { c.max_zoom_heat = num(val(i)); i += 1; }
             "--layers" => {
-                c.layers = val(i).split(',').map(|s| match s.trim() {
+                c.layers = val(i).split(',').filter(|s| s.trim() != "none").map(|s| match s.trim() {
                     "piste" => Layer::Piste, "heat" => Layer::Heat,
                     o => { eprintln!("unknown layer {}", o); std::process::exit(2) }
                 }).collect();
@@ -141,6 +148,7 @@ fn parse_args() -> Config {
             "--prune" => c.prune = true,
             "--force" => c.force = true,
             "--debug-dir" => { c.debug_dir = Some(val(i).into()); i += 1; }
+            "--export-geojson" => { c.export = Some(val(i).into()); i += 1; }
             "-h" | "--help" => { print!("{}", HELP); std::process::exit(0) }
             o => { eprintln!("unknown option {}\n\n{}", o, HELP); std::process::exit(2) }
         }
@@ -303,30 +311,36 @@ fn piste_class(steepness: f64) -> u8 {
 }
 
 /// Per-point class for one track segment: 0..=7 piste shade, or UP for lifts and climbing.
-fn classify(p: &[Point], lifts: &LiftDatabase, debug: &mut Option<fs::File>) -> Vec<u8> {
+/// Also returns the windowed gradient per point (rise / distance, negative downhill).
+fn classify(p: &[Point], lifts: &LiftDatabase, debug: &mut Option<fs::File>) -> (Vec<u8>, Vec<f64>) {
     let n = p.len();
     let mut cum = vec![0.0; n];
     for i in 1..n { cum[i] = cum[i - 1] + dist(&p[i - 1], &p[i]); }
 
     let (mut j, mut k) = (0usize, 0usize);
     let mut classes = Vec::with_capacity(n);
+    let mut grads = Vec::with_capacity(n);
     for i in 0..n {
         // Gradient over a distance window: robust to GPS elevation noise and sampling rate.
         while cum[i] - cum[j] > GRADIENT_HALF_WINDOW_M { j += 1; }
         if k < i { k = i; }
         while k + 1 < n && cum[k] - cum[i] < GRADIENT_HALF_WINDOW_M { k += 1; }
         let span = cum[k] - cum[j];
-        let grad = if span > 1.0 { (p[k].ele - p[j].ele) / span } else { 0.0 };
+        let raw = if span > 1.0 { (p[k].ele - p[j].ele) / span } else { 0.0 };
+        let plausible = raw.abs() <= MAX_PLAUSIBLE_GRADIENT;
+        let grad = if plausible { raw } else { 0.0 };
 
         let (is_lift, score, lift_d) = if lifts.is_empty() || i + 1 >= n { (false, 0.0, f64::MAX) } else { lift_score(p, i, grad, lifts) };
-        let class = if is_lift || grad > UPHILL_GRADIENT { UP } else { piste_class(-grad) };
+        let class = if !plausible { classes.last().copied().unwrap_or(0) }
+            else if is_lift || grad > UPHILL_GRADIENT { UP } else { piste_class(-grad) };
         if let Some(f) = debug {
             let t = p[i].time.map(|t| t.to_rfc3339()).unwrap_or_default();
             let _ = writeln!(f, "{},{:.6},{:.6},{:.1},{:.4},{:.1},{:.1},{}", t, p[i].lat, p[i].lon, p[i].ele, grad, lift_d.min(9999.0), score, class);
         }
         classes.push(class);
+        grads.push(grad);
     }
-    classes
+    (classes, grads)
 }
 
 /// Weighted lift score: proximity and alignment to a known lift, steady speed, straightness.
@@ -366,13 +380,17 @@ fn lift_score(p: &[Point], i: usize, grad: f64, lifts: &LiftDatabase) -> (bool, 
     if parallel > 0.95 { s += 30.0 } else if parallel > 0.85 { s += 15.0 } else if parallel < 0.5 { s -= 20.0 }
     if cv < 0.30 { s += 15.0 } else if cv < 0.50 { s += 5.0 }
     if sinuosity < 1.10 { s += 10.0 } else if sinuosity < 1.25 { s += 5.0 }
-    s += if grad >= 0.0 { (grad * 100.0).min(20.0) } else { grad * 200.0 };
+    // Descending normally rules a lift out, except riding one down: on the cable line,
+    // aligned with it, at a steady speed in a straight line (skiers turn and change speed).
+    let riding_down = d < 5.0 && parallel > 0.95 && cv < 0.30 && sinuosity < 1.08;
+    s += if grad >= 0.0 { (grad * 100.0).min(20.0) } else if riding_down { 0.0 } else { grad * 200.0 };
     (s >= 55.0, s, d)
 }
 
 /// Merge runs shorter than MIN_RUN_M into the previous run (or the next one at the start),
-/// then cut the track into runs. Adjacent runs share their boundary point.
-fn to_runs(p: &[Point], mut cls: Vec<u8>) -> Vec<Run> {
+/// then cut the track into runs: inclusive point index ranges (start, end, class).
+/// Adjacent runs share their boundary point.
+fn run_ranges(p: &[Point], mut cls: Vec<u8>) -> Vec<(usize, usize, u8)> {
     for _ in 0..3 {
         let mut i = 0;
         while i < cls.len() {
@@ -391,11 +409,119 @@ fn to_runs(p: &[Point], mut cls: Vec<u8>) -> Vec<Run> {
     for i in 1..=p.len() {
         if i == p.len() || cls[i] != cls[s] {
             let e = i.min(p.len() - 1);
-            if e > s { runs.push(Run { pts: p[s..=e].iter().map(|q| (q.mx, q.my)).collect(), class: cls[s] }); }
+            if e > s { runs.push((s, e, cls[s])); }
             s = i;
         }
     }
     runs
+}
+
+fn to_runs(p: &[Point], ranges: &[(usize, usize, u8)]) -> Vec<Run> {
+    ranges.iter().map(|&(s, e, c)| Run { pts: p[s..=e].iter().map(|q| (q.mx, q.my)).collect(), class: c }).collect()
+}
+
+// --- VECTOR EXPORT ------------------------------------------------------------------
+
+/// Pieces, descents and descent stats of one track segment, as JSON text, with descent ids
+/// local to the file (offset later). Pieces carry their descent id, or -1 for lifts/climbs.
+#[derive(Default)]
+struct Export { pieces: Vec<(String, i64)>, descents: Vec<(String, String)> }
+
+fn season_of(t: Option<DateTime<Utc>>, file: &str) -> (String, i32) {
+    use chrono::Datelike;
+    // Tracks without timestamps: take the date from a file name such as 2020_01_02_10_22_16.gpx.
+    let t = t.or_else(|| {
+        let digits: String = file.chars().filter(|c| c.is_ascii_digit()).take(8).collect();
+        let d = chrono::NaiveDate::parse_from_str(&digits, "%Y%m%d").ok()?;
+        Some(d.and_hms_opt(12, 0, 0)?.and_utc())
+    });
+    match t {
+        // A winter season is named after the year it ends in: Dec 2023 and Jan 2024 are both 2024.
+        Some(t) => (t.format("%Y-%m-%d").to_string(), if t.month() >= 8 { t.year() + 1 } else { t.year() }),
+        None => (String::new(), 0),
+    }
+}
+
+fn coords(p: &[Point]) -> String {
+    let v: Vec<String> = p.iter().map(|q| format!("[{:.6},{:.6}]", q.lon, q.lat)).collect();
+    format!("[{}]", v.join(","))
+}
+
+fn export_segment(out: &mut Export, file: &str, p: &[Point], grads: &[f64], piste: &[(usize, usize, u8)], down: &[(usize, usize, u8)]) {
+    let mut cum = vec![0.0; p.len()];
+    for i in 1..p.len() { cum[i] = cum[i - 1] + dist(&p[i - 1], &p[i]); }
+    let base = out.descents.len() as i64;
+    let descents: Vec<(usize, usize)> = down.iter().filter(|r| r.2 != UP).map(|r| (r.0, r.1)).collect();
+    for (k, &(s, e)) in descents.iter().enumerate() {
+        let id = base + k as i64;
+        let (date, season) = season_of(p[s].time, file);
+        let len = cum[e] - cum[s];
+        let (hi, lo) = p[s..=e].iter().fold((f64::MIN, f64::MAX), |(a, b), q| (a.max(q.ele), b.min(q.ele)));
+        let drop = (p[s].ele - p[e].ele).max(0.0);
+        let max_pct = grads[s..=e].iter().map(|g| -g).fold(0.0, f64::max) * 100.0;
+        let dur = match (p[s].time, p[e].time) { (Some(a), Some(b)) => (b - a).num_seconds().max(0), _ => 0 };
+        // Elevation profile every ~20 m: [distance m, elevation m, class].
+        let mut prof = vec![];
+        let mut next = 0.0;
+        for i in s..=e {
+            let d = cum[i] - cum[s];
+            if d >= next || i == e {
+                let c = piste.iter().find(|r| r.0 <= i && i <= r.1).map(|r| r.2).unwrap_or(0);
+                prof.push(format!("[{:.0},{:.1},{}]", d, p[i].ele, if c == UP { -1 } else { c as i32 }));
+                next = d + 20.0;
+            }
+        }
+        let stats = format!(
+            "{{\"id\":{},\"file\":{:?},\"date\":{:?},\"season\":{},\"len\":{:.0},\"drop\":{:.0},\"top\":{:.0},\"bottom\":{:.0},\"avg\":{:.1},\"max\":{:.1},\"dur\":{},\"prof\":[{}]}}",
+            id, file, date, season, len, drop, hi, lo, if len > 0.0 { drop / len * 100.0 } else { 0.0 }, max_pct, dur, prof.join(","));
+        let line = format!("{{\"type\":\"Feature\",\"properties\":{{\"d\":{},\"s\":{}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":{}}}}}", id, season, coords(&p[s..=e]));
+        out.descents.push((line, stats));
+    }
+    for &(s, e, c) in piste {
+        let mid = (s + e) / 2;
+        let d = if c == UP { -1 } else {
+            descents.iter().position(|&(a, b)| a <= mid && mid <= b).map(|k| base + k as i64).unwrap_or(-1)
+        };
+        let (_, season) = season_of(p[s].time, file);
+        let class = if c == UP { 8 } else { c as i32 };
+        out.pieces.push((format!("{{\"type\":\"Feature\",\"properties\":{{\"c\":{},\"d\":{},\"s\":{}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":{}}}}}", class, "{D}", season, coords(&p[s..=e])), d));
+    }
+}
+
+fn write_export(path: &Path, parts: Vec<Export>) {
+    let stem = path.to_string_lossy().to_string();
+    let (mut fp, mut fd, mut fs_) = (
+        fs::File::create(path).expect("create export"),
+        fs::File::create(format!("{}.descents.geojson", stem)).expect("create export"),
+        fs::File::create(format!("{}.descents.json", stem)).expect("create export"),
+    );
+    let mut offset = 0i64;
+    let mut first = true;
+    let _ = write!(fs_, "[");
+    let (mut np, mut nd) = (0, 0);
+    for part in parts {
+        // Ids in the strings are local to the part; shift them by the running offset.
+        for (line, d) in &part.pieces {
+            let gid = if *d < 0 { -1 } else { d + offset };
+            let _ = writeln!(fp, "{}", line.replace("{D}", &gid.to_string()));
+            np += 1;
+        }
+        for (line, stats) in &part.descents {
+            let shift = |t: &str, key: &str| -> String {
+                let i = t.find(key).unwrap() + key.len();
+                let j = i + t[i..].find(|ch: char| ch == ',' || ch == '}').unwrap();
+                let id: i64 = t[i..j].parse().unwrap();
+                format!("{}{}{}", &t[..i], id + offset, &t[j..])
+            };
+            let _ = writeln!(fd, "{}", shift(line, "\"d\":"));
+            let _ = write!(fs_, "{}{}", if first { "" } else { ",\n" }, shift(stats, "\"id\":"));
+            first = false;
+            nd += 1;
+        }
+        offset += part.descents.len() as i64;
+    }
+    let _ = writeln!(fs_, "]");
+    println!("Exported {} pieces and {} descents to {}(.descents.geojson/.json).", np, nd, path.display());
 }
 
 // --- RENDERING ----------------------------------------------------------------------
@@ -662,22 +788,29 @@ fn main() {
     if let Some(d) = &cfg.debug_dir { fs::create_dir_all(d).expect("create debug dir"); }
 
     // Per track: piste runs (8 shades + uphill) and heat runs (descents only, split only at climbs).
-    let per_file: Vec<(Vec<Run>, Vec<Run>)> = paths.par_iter().map(|path| {
+    let per_file: Vec<(Vec<Run>, Vec<Run>, Export)> = paths.par_iter().map(|path| {
         let mut debug = cfg.debug_dir.as_ref().and_then(|d| {
             let mut f = fs::File::create(d.join(format!("{}.csv", path.file_stem()?.to_string_lossy()))).ok()?;
             let _ = writeln!(f, "time,lat,lon,ele,gradient,nearest_lift_m,lift_score,class");
             Some(f)
         });
-        let (mut piste, mut heat) = (vec![], vec![]);
+        let (mut piste, mut heat, mut export) = (vec![], vec![], Export::default());
+        let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
         for pts in load_gpx(path) {
-            let cls = classify(&pts, &lifts, &mut debug);
+            let (cls, grads) = classify(&pts, &lifts, &mut debug);
             let down: Vec<u8> = cls.iter().map(|&c| if c == UP { UP } else { 0 }).collect();
-            piste.extend(to_runs(&pts, cls));
-            heat.extend(to_runs(&pts, down).into_iter().filter(|r| r.class != UP));
+            let piste_r = run_ranges(&pts, cls);
+            let down_r = run_ranges(&pts, down);
+            if cfg.export.is_some() { export_segment(&mut export, &file, &pts, &grads, &piste_r, &down_r); }
+            piste.extend(to_runs(&pts, &piste_r));
+            heat.extend(to_runs(&pts, &down_r).into_iter().filter(|r| r.class != UP));
         }
-        (piste, heat)
+        (piste, heat, export)
     }).collect();
-    let (piste, heat): (Vec<Run>, Vec<Run>) = per_file.into_iter().fold((vec![], vec![]), |(mut a, mut b), (p, h)| { a.extend(p); b.extend(h); (a, b) });
+    let mut exports = vec![];
+    let (mut piste, mut heat) = (vec![], vec![]);
+    for (p, h, e) in per_file { piste.extend(p); heat.extend(h); exports.push(e); }
+    if let Some(path) = &cfg.export { write_export(path, exports); }
     println!("Classified into {} piste runs and {} heat runs in {:.2?}.", piste.len(), heat.len(), start.elapsed());
 
     let mut produced = HashSet::new();

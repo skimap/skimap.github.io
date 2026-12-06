@@ -100,6 +100,8 @@ def configure_cors():
                 "allowedOrigins": ["*"],
                 "allowedOperations": ["GET", "HEAD"],
                 "allowedHeaders": ["*"],
+                # PMTiles archives are read with Range requests and checked by ETag.
+                "exposeHeaders": ["ETag", "Content-Length", "Content-Range"],
                 "maxAgeSeconds": 3600
             }
         ]
@@ -137,6 +139,20 @@ def sync_tiles_to_b2():
 
     except Exception as e:
         print(f"\n❌ B2 Sync Error: {e}")
+
+def upload_pmtiles_to_b2(layer_names):
+    """Upload tiles/<layer>.pmtiles as single files (the --pmtiles mode)."""
+    print("\n--- Uploading PMTiles archives to B2 ---")
+    _, bucket = get_b2_api()
+    if not bucket:
+        print("Cannot upload: B2 Auth failed or keys missing.")
+        return
+    for name in layer_names:
+        local = os.path.join(TILES_OUTPUT_DIR, f"{name}.pmtiles")
+        print(f"Uploading {local} ({os.path.getsize(local) / 1e6:.1f} MB)...")
+        bucket.upload_local_file(local_file=local, file_name=f"tiles/{name}.pmtiles",
+                                 content_type="application/vnd.pmtiles")
+    print("✅ PMTiles upload complete!")
 
 # -----------------------------------------------------------------------------
 # HELPERS & PROCESSING
@@ -279,11 +295,22 @@ def main():
     parser.add_argument('--deploy', action='store_true', help="Build frontend and move to root for GitHub Pages")
     parser.add_argument('--local-tiles', action='store_true',
                         help="Point the frontend at ./tiles (linked into frontend/public) instead of B2, to preview tiles before uploading")
+    parser.add_argument('--pmtiles', action='store_true',
+                        help="Pack each layer into one tiles/<layer>.pmtiles archive and point the frontend at it "
+                             "(one upload instead of tens of thousands of PNGs)")
     args = parser.parse_args()
+    LAYER_NAMES = ["piste", "heat"]
 
     # 2. GENERATE TILES (Run Rust Renderer)
     if not args.html_only:
         print("Step 1: Generating Tiles...")
+        # Lifts let the renderer tell lift rides from skiing; fetch them once from OpenSkiData.
+        if not os.path.exists(os.path.join("json", "lifts", "lifts.geojson")):
+            print("No json/lifts/lifts.geojson: fetching lifts from OpenSkiData...")
+            try:
+                subprocess.run([sys.executable, os.path.join("tools", "fetch_lifts.py")], check=True)
+            except Exception as e:
+                print(f"Could not fetch lifts ({e}); lifts will be guessed from climbing only.")
         
         binary_name = "ski_renderer.exe" if os.name == "nt" else "ski_renderer"
         target_dir = os.environ.get("CARGO_TARGET_DIR", os.path.join("ski_renderer", "target"))
@@ -316,9 +343,18 @@ def main():
             print(f"Warning: Rust renderer binary ({binary_name}) missing.")
             print("Please build it first: cd ski_renderer && cargo build --release")
 
+    if args.pmtiles:
+        from tools.pack_pmtiles import pack
+        from pathlib import Path
+        for name in LAYER_NAMES:
+            pack(Path(TILES_OUTPUT_DIR) / name, Path(TILES_OUTPUT_DIR) / f"{name}.pmtiles")
+
     # 3. UPLOAD TILES
     if args.update_tiles:
-        sync_tiles_to_b2()
+        if args.pmtiles:
+            upload_pmtiles_to_b2(LAYER_NAMES)
+        else:
+            sync_tiles_to_b2()
 
     # 4. GENERATE DATA FOR FRONTEND
     print("Step 2: Indexing Resorts...")
@@ -348,10 +384,12 @@ def main():
         tile_base = "tiles"
         print("Using Local Tiles (frontend/public/tiles). Do not deploy a build made this way.")
 
+    def layer_url(name):
+        return f"{tile_base}/{name}.pmtiles" if args.pmtiles else f"{tile_base}/{name}/{{z}}/{{x}}/{{y}}.png"
     layers = {
         # maxNativeZoom must match the renderer's --max-zoom / --heat-max-zoom defaults.
-        "piste": {"url": f"{tile_base}/piste/{{z}}/{{x}}/{{y}}.png", "maxNativeZoom": 18},
-        "heat": {"url": f"{tile_base}/heat/{{z}}/{{x}}/{{y}}.png", "maxNativeZoom": 16},
+        "piste": {"url": layer_url("piste"), "maxNativeZoom": 18},
+        "heat": {"url": layer_url("heat"), "maxNativeZoom": 16},
     }
     data_output = {
         "ski_areas": final_map,

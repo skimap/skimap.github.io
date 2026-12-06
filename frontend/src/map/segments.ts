@@ -4,10 +4,10 @@ import type {Feature, FeatureCollection, LineString, Polygon} from 'geojson'
 import type {StringKey} from '../i18n'
 
 export interface SegmentStats {
+    /** % (null when there is no number to show) */
+    avg: number | null;
     /** % */
-    avg: number;
-    /** % */
-    max: number;
+    max: number | null;
     /** % (null when level or rough) */
     tilt: number | null;
     /** metres (null with tilt) */
@@ -26,7 +26,7 @@ export interface SegmentStats {
     fall: number | null;
     run: string | null;
     signed: 0 | 1 | 2 | null;
-    measured: 0 | 1 | 2;
+    measured: 0 | 1 | 2 | null;
     verdict: 'steeper' | 'within' | null;
     steps: number;
     k: number | null;
@@ -107,7 +107,18 @@ export function dropText(s: SegmentStats): { side: 'left' | 'right'; other: 'lef
 
 /** The sentence beside the signed and measured circles. */
 export function verdictKey(s: SegmentStats): StringKey {
-    if (s.signed === null) return 'seg.offPiste';
+    if (s.signed === null) return s.k === null ? 'seg.offPiste' : 'seg.ungraded';
     if (s.verdict === 'steeper') return s.steps >= 2 ? 'seg.steeper2' : 'seg.steeper';
     return 'seg.within';
+}
+
+/** A whole-percent steepness; "–" when there is none, and "≈" ahead of a rough one. */
+export function percentText(v: number | null, rough: boolean): string {
+    if (v === null) return '–';
+    return `${rough ? '≈' : ''}${Math.round(v)}%`;
+}
+
+/** The verdict row (signed → measured and the sentence) is for well-covered segments with a measurement only. */
+export function showVerdict(s: SegmentStats): boolean {
+    return !s.rough && s.measured !== null;
 }

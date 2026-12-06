@@ -85,12 +85,16 @@ const kaprunName = Object.keys(skiAreas).find(n => /kaprun/i.test(n));
 // read from the site's segments.json. None when the site has no surface data.
 const manifest = await (await fetch(`${TILES}/latest.json`)).json();
 let segTarget = null;
+let roughTarget = null;
 if (manifest.segments && manifest.segstats) {
     const stats = JSON.parse(fs.readFileSync(path.join(site, manifest.segstats), 'utf8'));
     const near = ([, v]) => Math.abs(v.c[1] - KAPRUN[0]) < 0.05 && Math.abs(v.c[0] - KAPRUN[1]) < 0.07;
     const rank = ([, v]) => (v.rough ? 0 : 4) + (v.tilt !== null ? 2 : 0) + (v.run ? 1 : 0) + Math.min(v.len, 300) / 1000;
     const best = Object.entries(stats).filter(near).sort((a, b) => rank(b) - rank(a))[0];
     if (best) segTarget = {id: best[0], ...best[1]};
+    const rough = Object.entries(stats).filter(near).filter(([, v]) => v.rough && v.avg !== null && v.passes > 0)
+        .sort((a, b) => b[1].len - a[1].len)[0];
+    if (rough) roughTarget = {id: rough[0], ...rough[1]};
 }
 
 // 3. The checks.
@@ -181,6 +185,31 @@ const emptyPoint = page => page.evaluate(() => {
     return null;
 });
 
+/** In the page: a screen point inside the segment's shape, at its centre or the nearest point in it. */
+const findSpot = ({id, c}) => {
+    const m = window.__map;
+    const {width, height} = m.getCanvas().getBoundingClientRect();
+    const hits = q => m.queryRenderedFeatures([q.x, q.y], {layers: ['segments-hit']}).some(f => f.properties.id === id);
+    const at = m.project(c);
+    if (hits(at)) return {x: at.x, y: at.y, exact: true};
+    // the centre of a bent segment can fall outside its shape: take the nearest point inside it
+    let best = null;
+    for (let y = 90; y < height * 0.55; y += 6) for (let x = 40; x < width - 40; x += 6) {
+        const d = Math.hypot(x - at.x, y - at.y);
+        if ((!best || d < best.d) && hits({x, y})) best = {x, y, d};
+    }
+    return best && {x: best.x, y: best.y, exact: false};
+};
+
+async function segmentSpot(page, target) {
+    for (let i = 0; i < 8; i++) { // the shape tiles may still be drawing
+        const spot = await page.evaluate(findSpot, {id: target.id, c: target.c});
+        if (spot) return spot;
+        await page.waitForTimeout(500);
+    }
+    return null;
+}
+
 async function viewport(browser, name, size, phone) {
     const context = await browser.newContext({
         viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
@@ -237,31 +266,24 @@ async function viewport(browser, name, size, phone) {
     await sheet.waitFor({state: 'detached', timeout: 5000});
     check(await pageStays(page), 'after the sheet closes the controls are still on screen');
 
+    if (phone) {
+        step('legend back');
+        // The phone legend sheet closes with the back button too.
+        await page.getByRole('button', {name: 'Legend'}).click();
+        const legend = page.getByRole('dialog', {name: 'Legend'});
+        await legend.waitFor({timeout: 5000});
+        await page.goBack();
+        await legend.waitFor({state: 'detached', timeout: 5000});
+        check(page.url().startsWith(SITE) && await page.locator('canvas.maplibregl-canvas').isVisible(), `back closes the legend and stays on the map (got ${page.url()})`);
+    }
+
     if (segTarget) {
         step('segment tap');
         // A tap on a segment opens its sheet; the phone's back button closes it; a pull or the close button too.
         const [slon, slat] = segTarget.c;
         await page.goto(`${SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
         await mapReady(page);
-        const findSpot = ({id, c}) => {
-            const m = window.__map;
-            const {width, height} = m.getCanvas().getBoundingClientRect();
-            const hits = q => m.queryRenderedFeatures([q.x, q.y], {layers: ['segments-hit']}).some(f => f.properties.id === id);
-            const at = m.project(c);
-            if (hits(at)) return {x: at.x, y: at.y, exact: true};
-            // the centre of a bent segment can fall outside its shape: take the nearest point inside it
-            let best = null;
-            for (let y = 90; y < height * 0.55; y += 6) for (let x = 40; x < width - 40; x += 6) {
-                const d = Math.hypot(x - at.x, y - at.y);
-                if ((!best || d < best.d) && hits({x, y})) best = {x, y, d};
-            }
-            return best && {x: best.x, y: best.y, exact: false};
-        };
-        let spot = null;
-        for (let i = 0; i < 8 && !spot; i++) { // the shape tiles may still be drawing
-            spot = await page.evaluate(findSpot, {id: segTarget.id, c: segTarget.c});
-            if (!spot) await page.waitForTimeout(500);
-        }
+        const spot = await segmentSpot(page, segTarget);
         check(spot, `segment ${segTarget.id} is tappable near its centre`);
         console.log(`  segment ${segTarget.id} tapped ${spot.exact ? 'at its centre' : 'near its centre'}`);
         const seg = page.getByTestId('segment-sheet');
@@ -332,6 +354,25 @@ async function viewport(browser, name, size, phone) {
             const h = await page.evaluate(() => location.hash);
             const m = /^#16\/(-?[\d.]+)\/(-?[\d.]+)/.exec(h);
             check(m && Math.abs(+m[1] - target[0]) < 1e-4 && Math.abs(+m[2] - target[1]) < 1e-4, `${how} after a pan leaves the new position in the address (got ${h})`);
+        }
+
+        if (roughTarget) {
+            step('rough segment');
+            // A rough segment shows approximate numbers, says so right under them, and gives no verdict.
+            await page.goto(`${SITE}/#16/${roughTarget.c[1].toFixed(5)}/${roughTarget.c[0].toFixed(5)}`);
+            await mapReady(page);
+            const rspot = await segmentSpot(page, roughTarget);
+            check(rspot, `rough segment ${roughTarget.id} is tappable`);
+            await tap(page, phone, rspot.x, rspot.y);
+            await seg.getByText('Average').waitFor({timeout: 10000});
+            const rt = await seg.innerText();
+            check(/≈\d+%/.test(rt), `a rough segment's numbers carry ≈ (got ${JSON.stringify(rt)})`);
+            check(/Rough: few passes/.test(rt), 'a rough segment says so');
+            check(!/Steeper than signed|Within its grade|Not on a marked piste|No grade signed/.test(rt), `a rough segment has no verdict (got ${JSON.stringify(rt)})`);
+            check(rt.indexOf('Rough: few passes') < rt.indexOf('phone passes') || !/phone passes/.test(rt), 'the rough label sits above the passes line');
+            await shot('segment-rough');
+            await page.goBack();
+            await seg.waitFor({state: 'detached', timeout: 5000});
         }
 
         step('descent back');

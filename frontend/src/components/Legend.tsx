@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react'
 import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS} from '../legend'
 import {useLang} from '../i18n'
+import {useBackClose} from './useBackClose'
 import BottomSheet from './BottomSheet'
 
 interface LegendProps {
@@ -105,6 +106,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSurface = fals
     const wide = useWide();
     const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches);
     const {t} = useLang();
+    useBackClose(open && !covered && !wide, () => setOpen(false));
     const toggle = (
         <button onClick={() => setOpen(o => !o)} aria-expanded={open && !covered}
                 title={open ? t('legend.hide') : t('legend.show')} aria-label={open ? t('legend.hide') : t('legend.show')}

@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react'
 import {format, useLang} from '../i18n'
 import {pisteColor} from '../legend'
-import {dropText, GRADE_COLORS, loadSegmentStats, SegmentStats, tiltText, verdictKey} from '../map/segments'
+import {dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, tiltText, verdictKey} from '../map/segments'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
@@ -52,6 +52,50 @@ function TiltGlyph({tilt, left, right, label}: { tilt: number; left: string; rig
     );
 }
 
+/** The numbers of one segment, below the title. */
+export function SegmentBody({s}: { s: SegmentStats }) {
+    const {t} = useLang();
+    const tilt = tiltText(s);
+    const drop = dropText(s);
+    const edge = (side: 'left' | 'right') => t(side === 'left' ? 'seg.leftEdge' : 'seg.rightEdge');
+    const tiltSentence = tilt?.key === 'seg.tilt'
+        ? format(t('seg.tilt'), {pct: tilt.pct!, side: t(tilt.side === 'left' ? 'seg.left' : 'seg.right')})
+        : null;
+    return <>
+        <div className="grid grid-cols-2 gap-2.5">
+            <Tile label={t('seg.avg')} value={percentText(s.avg, s.rough)} swatch={s.avg === null ? '#c9cfda' : pisteColor(s.avg)}/>
+            <Tile label={t('seg.max')} value={percentText(s.max, s.rough)} swatch={s.max === null ? '#c9cfda' : pisteColor(s.max)}/>
+        </div>
+        {s.rough && <p className="m-0 text-[14px] font-semibold text-[#8a5a00]">{t('seg.rough')}</p>}
+        {showVerdict(s) && (
+            <div className="flex items-center gap-3">
+                <div className="flex items-start gap-1 shrink-0">
+                    {s.signed !== null && <>
+                        <Grade label={t('seg.signed')} grade={s.signed}/>
+                        <span className="mt-1.5 text-[22px] leading-9 text-[#4a5263]" aria-hidden="true">→</span>
+                    </>}
+                    <Grade label={t('seg.measured')} grade={s.measured!}/>
+                </div>
+                <p className="m-0 text-[16px] font-semibold leading-snug">{t(verdictKey(s))}</p>
+            </div>
+        )}
+        {tilt?.key === 'seg.tilt' && (
+            <div className="flex items-center gap-3">
+                <TiltGlyph tilt={s.tilt!} left={edge('left')[0].toUpperCase()} right={edge('right')[0].toUpperCase()}
+                           label={tiltSentence!}/>
+                <div className="min-w-0">
+                    <p className="m-0 text-[16px] font-semibold leading-snug">{tiltSentence}</p>
+                    {drop && <p className="m-0 mt-1 text-[14px] text-[#4a5263] leading-snug">
+                        {format(t('seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
+                    </p>}
+                </div>
+            </div>
+        )}
+        {tilt?.key === 'seg.level' && <p className="m-0 text-[16px] font-semibold">{t('seg.level')}</p>}
+        {s.passes > 0 && <p data-testid="seg-passes" className="m-0 text-[13px] text-[#6b7280]">{format(t('seg.passes'), {n: s.passes})}</p>}
+    </>;
+}
+
 /** Numbers for one tapped segment of the slope surface. */
 export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps) {
     const {t} = useLang();
@@ -72,13 +116,7 @@ export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps)
 
     const s = state.status === 'ready' ? state.stats : null;
     const len = s ? format(t('seg.long'), {len: `${Math.round(s.len)} m`}) : null;
-    const sub = s && (s.run && s.k !== null && s.n !== null ? `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}` : len);
-    const tilt = s && tiltText(s);
-    const drop = s && dropText(s);
-    const edge = (side: 'left' | 'right') => t(side === 'left' ? 'seg.leftEdge' : 'seg.rightEdge');
-    const tiltSentence = s && tilt?.key === 'seg.tilt'
-        ? format(t('seg.tilt'), {pct: tilt.pct!, side: t(tilt.side === 'left' ? 'seg.left' : 'seg.right')})
-        : null;
+    const sub = s && (s.k !== null && s.n !== null ? `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}` : len);
     return (
         <BottomSheet open={id !== null} onClose={onClose} label={t('seg.title')}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
@@ -88,37 +126,7 @@ export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps)
                 </div>
                 {state.status === 'loading' && <p role="status" className="m-0 text-[15px] text-[#4a5263]">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-[15px] text-[#b81f24]">{t('sheet.error')}</p>}
-                {s && <>
-                    <div className="grid grid-cols-2 gap-2.5">
-                        <Tile label={t('seg.avg')} value={`${Math.round(s.avg)}%`} swatch={pisteColor(s.avg)}/>
-                        <Tile label={t('seg.max')} value={`${Math.round(s.max)}%`} swatch={pisteColor(s.max)}/>
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <div className="flex items-start gap-1 shrink-0">
-                            {s.signed !== null && <>
-                                <Grade label={t('seg.signed')} grade={s.signed}/>
-                                <span className="mt-1.5 text-[22px] leading-9 text-[#4a5263]" aria-hidden="true">→</span>
-                            </>}
-                            <Grade label={t('seg.measured')} grade={s.measured}/>
-                        </div>
-                        <p className="m-0 text-[16px] font-semibold leading-snug">{t(verdictKey(s))}</p>
-                    </div>
-                    {tilt?.key === 'seg.tilt' && (
-                        <div className="flex items-center gap-3">
-                            <TiltGlyph tilt={s.tilt!} left={edge('left')[0].toUpperCase()} right={edge('right')[0].toUpperCase()}
-                                       label={tiltSentence!}/>
-                            <div className="min-w-0">
-                                <p className="m-0 text-[16px] font-semibold leading-snug">{tiltSentence}</p>
-                                {drop && <p className="m-0 mt-1 text-[14px] text-[#4a5263] leading-snug">
-                                    {format(t('seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
-                                </p>}
-                            </div>
-                        </div>
-                    )}
-                    {tilt?.key === 'seg.level' && <p className="m-0 text-[16px] font-semibold">{t('seg.level')}</p>}
-                    {s.rough && <p className="m-0 text-[14px] font-semibold text-[#8a5a00]">{t('seg.rough')}</p>}
-                    <p className="m-0 text-[13px] text-[#6b7280]">{format(t('seg.passes'), {n: s.passes})}</p>
-                </>}
+                {s && <SegmentBody s={s}/>}
             </div>
         </BottomSheet>
     );

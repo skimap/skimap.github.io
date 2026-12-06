@@ -88,8 +88,12 @@ describe('dropText', () => {
 });
 
 describe('verdictKey', () => {
-    it('is off piste without a signed grade', () => {
-        expect(verdictKey({...S, signed: null, verdict: null})).toBe('seg.offPiste');
+    it('is off piste without a matched run', () => {
+        expect(verdictKey({...S, signed: null, verdict: null, k: null, n: null, run: null})).toBe('seg.offPiste');
+    });
+    it('says no grade is signed for a matched run without one, named or not', () => {
+        expect(verdictKey({...S, signed: null, verdict: null, k: 1, n: 3, run: 'Jump Run'})).toBe('seg.ungraded');
+        expect(verdictKey({...S, signed: null, verdict: null, k: 1, n: 3, run: null})).toBe('seg.ungraded');
     });
     it('follows the verdict and the number of grades', () => {
         expect(verdictKey({...S, signed: 1, verdict: 'within'})).toBe('seg.within');

@@ -1,3 +1,4 @@
+import type {Lang} from '../i18n'
 // Per-descent numbers from descents.json (written by ski_renderer --export-geojson), and the
 // logic that turns a tap into a descent.
 
@@ -45,4 +46,13 @@ export function formatLength(m: number): string {
     if (m < 1000) return `${Math.round(m)} m`;
     const km = m / 1000;
     return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+}
+
+/** A descent's YYYY-MM-DD date written out in the language, or null when the track had no
+ *  usable date (the sheet then shows none instead of "Invalid Date"). */
+export function formatDate(date: string, lang: Lang): string | null {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const d = new Date(`${date}T12:00:00`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) return null;
+    return d.toLocaleDateString(lang === 'hu' ? 'hu-HU' : 'en-GB', {year: 'numeric', month: 'long', day: 'numeric'});
 }

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {formatLength, loadDescentStats, pickDescent} from './descents'
+import {formatDate, formatLength, loadDescentStats, pickDescent} from './descents'
 
 const ROW = {id: 3, file: 'a.gpx', date: '2019-04-06', season: 2019, len: 1234.5, drop: 310.2, top: 2000, bottom: 1690,
     avg: 21.4, max: 38.9, dur: 300, prof: [[0, 2000, 0]]};
@@ -50,5 +50,15 @@ describe('formatLength', () => {
         expect(formatLength(850.4)).toBe('850 m');
         expect(formatLength(1234.5)).toBe('1.2 km');
         expect(formatLength(12345)).toBe('12 km');
+    });
+});
+
+describe('formatDate', () => {
+    it('writes the day in the language', () => {
+        expect(formatDate('2019-04-06', 'en')).toBe('6 April 2019');
+        expect(formatDate('2019-04-06', 'hu')).toBe('2019. április 6.');
+    });
+    it.each(['', 'unknown', '2019-13-40'])('gives nothing for %j', d => {
+        expect(formatDate(d, 'en')).toBeNull();
     });
 });

@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react'
 import {useLang} from '../i18n'
 import {pisteColor} from '../legend'
-import {DescentStats, formatLength, loadDescentStats} from '../map/descents'
+import {DescentStats, formatDate, formatLength, loadDescentStats} from '../map/descents'
 import BottomSheet from './BottomSheet'
 
 interface DescentSheetProps {
@@ -42,16 +42,13 @@ export default function DescentSheet({statsUrl, id, onClose}: DescentSheetProps)
         return () => { live = false; };
     }, [statsUrl, id]);
 
-    const date = state.status === 'ready'
-        ? new Date(`${state.stats.date}T12:00:00`).toLocaleDateString(lang === 'hu' ? 'hu-HU' : 'en-GB',
-            {year: 'numeric', month: 'long', day: 'numeric'})
-        : '';
+    const date = state.status === 'ready' ? formatDate(state.stats.date, lang) : null;
     return (
         <BottomSheet open={id !== null} onClose={onClose} label={t('sheet.title')}>
             <div className="flex flex-col gap-3" data-testid="descent-sheet">
                 <div className="pr-14 min-h-[44px]">
                     <h2 className="m-0 text-[24px] leading-tight font-bold">{t('sheet.title')}</h2>
-                    {state.status === 'ready' && <p className="m-0 mt-0.5 text-[15px] text-[#4a5263]">{date}</p>}
+                    {date && <p className="m-0 mt-0.5 text-[15px] text-[#4a5263]">{date}</p>}
                 </div>
                 {state.status === 'loading' && <p role="status" className="m-0 text-[15px] text-[#4a5263]">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-[15px] text-[#b81f24]">{t('sheet.error')}</p>}

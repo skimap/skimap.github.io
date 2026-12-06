@@ -9,7 +9,7 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
 2. **Domain.** The bucket → Settings → Custom domains → Connect domain → `tiles.siterkep.hu`.
 3. **CORS.** The bucket → Settings → CORS policy → Add:
    ```json
-   [{"AllowedOrigins": ["https://siterkep.hu", "https://www.siterkep.hu", "http://localhost:5173"],
+   [{"AllowedOrigins": ["*"],
      "AllowedMethods": ["GET", "HEAD"], "AllowedHeaders": ["range", "if-match"],
      "ExposeHeaders": ["etag", "content-length", "content-range"], "MaxAgeSeconds": 86400}]
    ```
@@ -23,18 +23,25 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
 6. **Caching.** siterkep.hu zone → Caching → Cache Rules → Create rule: hostname equals
    `tiles.siterkep.hu` → *Eligible for cache*, edge TTL *Use cache-control header if present*.
    By default Cloudflare does not cache `.pmtiles` or `.json`.
-7. **CORS on cached copies.** siterkep.hu zone → Rules → Transform Rules → Modify Response Header →
-   Create rule: hostname equals `tiles.siterkep.hu` → *Set static* header
-   `Access-Control-Allow-Origin` to `*`. The cache keeps one copy per file; without this rule a copy
-   first fetched without an `Origin` header (a crawler, `curl`) lacks the CORS header and the map
-   then fails to load it in browsers until the copy expires.
+7. **CORS on cached copies.** Cloudflare caches one copy of each file and keeps the CORS header
+   it was first served with. That is why step 3 allows every origin (`*`): the files are public and
+   sent without cookies, so the header is then the same for every page (siterkep.hu, www., a local
+   dev server). Cloudflare does not let a Transform Rule set `Access-Control-Allow-Origin` here,
+   so there is no rule to add.
 8. **First build.** The tiles workflow runs on its own when this branch reaches `main` (it changes
    `tools/`); you can also start it: Repository → Actions → *Build and publish tiles* → Run workflow.
    The first run also builds the basemap and hillshade, which takes longest; later runs reuse them.
    The site deploy waits for it: until `latest.json` exists the deploy workflow stops at
    *Tiles are live* and the site already online stays up, and when the tiles workflow succeeds it
    starts the deploy again. A red deploy run before the first tiles build is expected.
-9. **Check.** Open `https://tiles.siterkep.hu/latest.json`: it should be JSON with a `version`.
+9. **Check.** Open `https://tiles.siterkep.hu/latest.json`: it should be JSON with a `version`. Then
+   check that the CORS header survives the cache, even for a request that sent no `Origin`:
+   ```sh
+   curl -s -o /dev/null https://tiles.siterkep.hu/latest.json        # warms the cache, no Origin
+   curl -sI -H "Origin: https://siterkep.hu" https://tiles.siterkep.hu/latest.json | grep -i -e access-control -e cf-cache
+   ```
+   The second command should print `access-control-allow-origin: *`. If it prints no
+   `access-control` line, the map will fail in browsers for files a crawler fetched first.
 
 ## What the bucket holds
 

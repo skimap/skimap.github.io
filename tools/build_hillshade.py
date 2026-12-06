@@ -7,6 +7,8 @@ MapLibre turns these into hillshading in the browser (`raster-dem`, encoding `te
 import io
 import math
 import sys
+import urllib.error
+import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
@@ -24,7 +26,9 @@ DEM_BASE = 'https://copernicus-dem-30m.s3.amazonaws.com'
 DEM_RES_M = 30.0
 SIZE = 256
 GDAL_ENV = {'GDAL_DISABLE_READDIR_ON_OPEN': 'EMPTY_DIR', 'CPL_VSIL_CURL_ALLOWED_EXTENSIONS': '.tif',
-            'VSI_CACHE': 'TRUE', 'GDAL_HTTP_MULTIRANGE': 'YES', 'GDAL_HTTP_MERGE_CONSECUTIVE_RANGES': 'YES'}
+            'VSI_CACHE': 'TRUE', 'GDAL_HTTP_MULTIRANGE': 'YES', 'GDAL_HTTP_MERGE_CONSECUTIVE_RANGES': 'YES',
+            # A dropped connection is retried instead of failing the whole build.
+            'GDAL_HTTP_MAX_RETRY': '5', 'GDAL_HTTP_RETRY_DELAY': '2'}
 
 
 def terrarium_encode(elev: np.ndarray) -> np.ndarray:
@@ -62,14 +66,29 @@ def hillshade_tiles(detail: set[tuple[int, int]], detail_zoom: int, zooms: list[
     return sorted(tiles, key=lambda t: zxy_to_tileid(*t))
 
 
+def cell_missing(url: str, opener=urllib.request.urlopen) -> bool:
+    """True only when the bucket says the DEM cell does not exist (open sea: 404, or 403 as S3
+    answers for a missing key without list rights). Any other error is raised."""
+    try:
+        with opener(urllib.request.Request(url, method='HEAD'), timeout=30):
+            return False
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 404):
+            return True
+        raise
+
+
 @lru_cache(maxsize=16)
 def _dem(url: str, level: int):
     """An open COG at an overview level (-1 = full resolution), or None where there is no
-    DEM cell (open sea)."""
+    DEM cell (open sea). A cell that exists but cannot be read fails the build, so a network
+    error never publishes flat land as sea level."""
     try:
         base = rasterio.open(f'/vsicurl/{url}')
     except RasterioIOError:
-        return None
+        if cell_missing(url):
+            return None
+        raise
     level = min(level, len(base.overviews(1)) - 1)
     if level < 0:
         return base

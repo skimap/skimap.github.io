@@ -1,7 +1,13 @@
-import numpy as np
-from pmtiles.tile import zxy_to_tileid
+import urllib.error
 
-from tools.build_hillshade import dem_url, hillshade_tiles, terrarium_decode, terrarium_encode
+import numpy as np
+import pytest
+from pmtiles.tile import zxy_to_tileid
+from rasterio.errors import RasterioIOError
+
+from tools import build_hillshade
+from tools.build_hillshade import (GDAL_ENV, cell_missing, dem_url, hillshade_tiles, terrarium_decode,
+                                   terrarium_encode)
 
 
 def test_terrarium_roundtrip():
@@ -36,3 +42,45 @@ def test_encode_tile_rounds_to_whole_metres():
     rgb = np.asarray(Image.open(io.BytesIO(encode_tile(elev))))
     assert np.all(rgb[..., 2] == 0)
     assert terrarium_decode(rgb)[0, 0] == 1235 and terrarium_decode(rgb)[1, 1] == 1234
+
+
+class _Resp:
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _http_error(code):
+    def opener(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, code, 'x', {}, None)
+    return opener
+
+
+def test_cell_missing_only_on_404_or_403():
+    url = dem_url(54.5, 3.5)
+    assert cell_missing(url, _http_error(404)) and cell_missing(url, _http_error(403))
+    assert not cell_missing(url, lambda req, timeout=None: _Resp())
+    with pytest.raises(urllib.error.HTTPError):
+        cell_missing(url, _http_error(503))
+
+
+def test_dem_read_error_on_land_fails_the_build(monkeypatch):
+    def broken(path):
+        raise RasterioIOError('connection reset')
+    monkeypatch.setattr(build_hillshade.rasterio, 'open', broken)
+    build_hillshade._dem.cache_clear()
+    monkeypatch.setattr(build_hillshade, 'cell_missing', lambda url: True)
+    assert build_hillshade._dem(dem_url(54.5, 3.5), 2) is None
+    build_hillshade._dem.cache_clear()
+    monkeypatch.setattr(build_hillshade, 'cell_missing', lambda url: False)
+    with pytest.raises(RasterioIOError):
+        build_hillshade._dem(dem_url(47.2, 12.7), 2)
+    build_hillshade._dem.cache_clear()
+
+
+def test_gdal_retries_transient_errors():
+    assert int(GDAL_ENV['GDAL_HTTP_MAX_RETRY']) >= 3 and float(GDAL_ENV['GDAL_HTTP_RETRY_DELAY']) > 0

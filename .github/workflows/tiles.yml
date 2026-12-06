@@ -1,6 +1,6 @@
 name: Build and publish tiles
 
-# Builds the descent vectors, heat layer, basemap and hillshade, and publishes them to
+# Builds the descent vectors, heat layer, segment surfaces, basemap and hillshade, and publishes them to
 # Cloudflare R2 (served at tiles.siterkep.hu). Setup: docs/setup-r2.md.
 
 on:
@@ -93,6 +93,9 @@ jobs:
 
       - name: Lifts from OpenSkiData
         run: python tools/fetch_lifts.py
+
+      - name: Runs from OpenSkiData
+        run: python tools/fetch_runs.py
 
       - name: Build and publish
         env:

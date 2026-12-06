@@ -23,6 +23,9 @@ class Shaped:
     tilt: np.ndarray
     thin: np.ndarray
     dem_fill: np.ndarray
+    x0: float = 0.0  # grid placement, copied from the Surface: SW corner of cell (0, 0)
+    y0: float = 0.0
+    cell: float = 3.0
 
 
 def _disk(r: int) -> np.ndarray:
@@ -52,13 +55,22 @@ def _clean_mask(covered: np.ndarray, cfg: dict) -> np.ndarray:
 
 
 def _nsmooth(v: np.ndarray, w: np.ndarray, sigma: float):
-    """Normalised convolution: smoothed value and the smoothed weight."""
+    """Normalised convolution: smoothed value and the smoothed weight. Temporaries are freed
+    early: on the largest areas this runs on grids of 70 million cells."""
     ok = (w > 0) & np.isfinite(v)
     ww = np.where(ok, w, 0.0)
-    num = ndimage.gaussian_filter(np.where(ok, v, 0.0) * ww, sigma)
+    vv = np.where(ok, v, 0.0)
+    del ok
+    vv *= ww
+    num = ndimage.gaussian_filter(vv, sigma)
+    del vv
     den = ndimage.gaussian_filter(ww, sigma)
+    del ww
+    empty = ~(den > 0)
     with np.errstate(invalid='ignore', divide='ignore'):
-        return np.where(den > 0, num / den, np.nan), den
+        num /= den
+    num[empty] = np.nan
+    return num, den
 
 
 def streamline(s, cfg: dict, dem: Callable | None, a) -> Shaped:
@@ -94,4 +106,4 @@ def streamline(s, cfg: dict, dem: Callable | None, a) -> Shaped:
         ok = need & np.isfinite(along) & np.isfinite(cross)
         steep[ok], tilt[ok], z[ok] = along[ok], cross[ok], hs[ok]
         dem_fill = ok
-    return Shaped(mask, edge, steep, z, tilt, thin, dem_fill)
+    return Shaped(mask, edge, steep, z, tilt, thin, dem_fill, s.x0, s.y0, s.cell)

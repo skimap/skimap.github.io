@@ -1,6 +1,6 @@
 # Segment surfaces: steepness from pooled phone passes
 
-Date: 2026-12-06. Status: draft for approval. This is project 2 of 4: vector map live, segment surfaces, offline packages, then route planning and sharing.
+Date: 2026-12-06. Status: approved by the owner on 2026-12-06. This is project 2 of 4: vector map live, segment surfaces, offline packages, then route planning and sharing.
 Mockups (real data, Kaprun Alpincenterpiste): https://claude.ai/artifact/9p6WNUkFDahCBzkEQXfGc5
 
 ## Intent

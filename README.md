@@ -42,22 +42,24 @@ cd ..
 Run the pipeline to process GPX files, generate tiles, and output the data for the frontend:
 
 ```bash
-python3 merge.py                 # rebuild the renderer, render tiles, write map_data.json
-python3 merge.py --local-tiles   # same, but the dev server shows your local tiles (preview before upload)
-python3 merge.py --update-tiles  # render, then upload changed tiles to B2 (needs B2_* in .env)
-python3 merge.py --pmtiles --update-tiles  # pack each layer into one tiles/<layer>.pmtiles and upload just those
+python3 merge.py --html-only     # write frontend/public/map_data.json (the resort list)
+python3 -m tools.build_tiles --local /tmp/site --skip-basemap   # build every tile archive into a folder
 ```
-*Note: Use `--html-only` to skip tile generation if you only updated the logic or data extraction.*
 
-The renderer only re-renders tiles whose tracks changed (cache in `tiles/<layer>/.manifest`) and only rewrites files whose bytes changed, so after the first run, adding a track takes seconds and the B2 sync uploads only the affected tiles. Run `ski_renderer/target/release/ski_renderer --help` for its options (`--force` re-renders everything).
+**Published tiles are built by GitHub Actions** (`.github/workflows/tiles.yml`) on every push to `main` that changes `tracks/`, `ski_renderer/` or `tools/`, and on demand. It builds the renderer, fetches lifts, then runs `python -m tools.build_tiles`, which:
 
-With `--pmtiles` the frontend reads tiles out of one archive per layer with HTTP range requests (B2 supports them, and `merge.py` exposes the needed headers in its CORS rule). That is one upload of about 240 MB instead of about 42,000 files; `tools/pack_pmtiles.py` does the packing on its own too.
+- exports the classified descents from `ski_renderer` and packs them into vector tiles with tippecanoe (`tracks.pmtiles`, about 6 MB), with per-descent stats in `descents.json`
+- packs the heat layer into `heat.pmtiles` (about 25 MB)
+- cuts a winter basemap from the Protomaps daily OpenStreetMap build (a low-zoom region plus a detailed extract around each resort) and terrarium hillshade tiles from Copernicus GLO-30, only when they changed
+- uploads everything to Cloudflare R2 under a new version and switches `latest.json` last
+
+Hosting setup and what the bucket holds: [docs/setup-r2.md](docs/setup-r2.md). Settings such as zooms and the Protomaps build are in `tools/tiles_config.json`; `pytest` runs the tile tooling tests (`pip install -r requirements-tiles.txt`).
+
+The renderer only re-renders tiles whose tracks changed (cache in `tiles/<layer>/.manifest`). Run `ski_renderer/target/release/ski_renderer --help` for its options.
 
 On first run `merge.py` downloads the lifts near your ski areas from OpenSkiData into `json/lifts/lifts.geojson` (see `json/lifts/README.md`); refresh with `python3 tools/fetch_lifts.py`.
 
-For vector tiles or analysis, `ski_renderer --layers none --export-geojson out.geojson` writes the classified pieces, the descents and per-descent stats with elevation profiles (about 1.5 s for the whole archive); `tippecanoe -o tracks.pmtiles -L pieces:out.geojson -L descents:out.geojson.descents.geojson` turns them into vector PMTiles.
-
-**Before deploying a frontend that uses new tile layers, upload them first** (`python3 merge.py --update-tiles`): the deployed site reads its tiles from B2.
+`ski_renderer --layers none --export-geojson out.geojson` writes the classified pieces, the descents and per-descent stats with elevation profiles (about 1.5 s for the whole archive).
 
 ### Basemap keys
 
@@ -108,8 +110,8 @@ The output will be in `frontend/dist`. You can serve this folder with any static
 ## Project Structure
 
 - `frontend/`: React application source.
-- `tiles/`: Generated map tiles (git-ignored; served from B2, or linked into `frontend/public/tiles/` with `--local-tiles`).
+- `tiles/`: Locally rendered raster tiles (git-ignored). Published tiles live on R2, see `docs/setup-r2.md`.
 - `ski_renderer/`: Rust tile renderer source.
-- `tools/`: `pack_pmtiles.py` (tile folder to PMTiles), `fetch_lifts.py` (lifts from OpenSkiData).
+- `tools/`: the tile build (`build_tiles.py` and its parts), `pack_pmtiles.py` (tile folder to PMTiles), `fetch_lifts.py` (lifts from OpenSkiData).
 - `tracks/`: Raw GPX data.
 - `json/`: Ski area and lift databases.

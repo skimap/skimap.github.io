@@ -92,3 +92,25 @@ def test_dem_fill_only_where_no_reliable_heights():
     sh0 = streamline(s, CFG, None, a)
     assert not sh0.dem_fill.any() and sh0.thin[right_core].all()
     assert np.isnan(sh0.steep[right_core]).all()
+
+
+def test_only_small_holes_are_filled():
+    ny = nx = 200
+    covered = np.zeros((ny, nx), bool)
+    covered[20:180, 20:40] = True      # left ribbon, 60 m wide
+    covered[20:180, 120:140] = True    # right ribbon
+    covered[20:40, 20:140] = True      # joined at the bottom
+    covered[160:180, 20:140] = True    # and at the top: encloses a 200 x 200 m meadow
+    meadow = np.zeros_like(covered)
+    meadow[45:155, 45:115] = True
+    hole = np.zeros_like(covered)
+    hole[100:102, 28:31] = True        # a 5-6 cell hole inside the left ribbon
+    covered &= ~hole
+    s, _, _ = synthetic(np.random.default_rng(4))
+    full = lambda v: np.where(covered, v, np.nan)  # noqa: E731
+    s = Surface(0.0, 0.0, 3.0, (ny, nx), full(2000.0), full(0.0), full(0.2), full(0.0),
+                full(-1.0), full(0.2), full(0.0), np.where(covered, 8, 0).astype(np.int32),
+                covered.copy(), covered.copy())
+    sh = streamline(s, CFG, None, fake_a())
+    assert not sh.mask[meadow].any()
+    assert sh.mask[hole].all()

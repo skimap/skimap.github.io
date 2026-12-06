@@ -33,7 +33,15 @@ def _disk(r: int) -> np.ndarray:
 def _clean_mask(covered: np.ndarray, cfg: dict) -> np.ndarray:
     m = ndimage.binary_closing(covered, _disk(int(cfg['close_r'])), border_value=0)
     m = ndimage.binary_opening(m, _disk(int(cfg['open_r'])))
-    m = ndimage.binary_fill_holes(m)
+    # fill only small holes: land enclosed between runs that split and rejoin stays out
+    lab, n = ndimage.label(~m)
+    if n:
+        size = np.bincount(lab.ravel())
+        edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+        fill = size <= cfg['max_hole_cells']
+        fill[0] = False
+        fill[edge] = False
+        m = m | fill[lab]
     lab, n = ndimage.label(m)
     if n:
         size = np.bincount(lab.ravel())

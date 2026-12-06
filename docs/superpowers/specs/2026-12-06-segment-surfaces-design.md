@@ -115,7 +115,7 @@ For every pass, compare each of its points with the median height of other passe
 
 Iterate about 8 times, damped (0.8 of each step). Keep the median correction across passes at zero, so the majority sets the absolute level.
 
-A pass whose leftover disagreement is still over 4 m (median of its points) is marked **unreliable** and stays out of the surface.
+A pass whose leftover disagreement is still over 4 m (median of its points) is marked **unreliable**. Its heights stay out of the surface and its points are not counted as passes, but its positions and travel directions still count. They mark where people skied (coverage) and which way (the direction field). *My call:* a phone's position is far more trustworthy than its height.
 
 *Prototype result:* corrections of up to 925 m were found and removed. Leftover disagreement was 1.4 m at the median.
 
@@ -152,9 +152,17 @@ These steps are what turned the rejected look into the approved one.
   - **Steepest** = 92nd percentile of the same. *My call:* robust to a few bad cells.
   - **Tilt** = median of the cells' tilt. Shown as "level" under 3%. The sentence gives the edge drop as tilt × segment width, rounded ("the right edge sits about 8 m lower").
   - **Measured grade** = the European grade of the steepest value: blue to 25%, red to 40%, black above. *My call:* official grading also goes by the steepest part.
-  - **Official grade** = the OpenSkiData run the segment overlaps most.
-  - **Verdict:** "As signed", "Steeper than signed" or "Gentler than signed", plus how many grades apart.
+  - **Official grade** = the grade of the OpenSkiData run the segment overlaps most. No overlap means the sheet shows "Not on a marked piste" in place of item 3.
+  - **Verdict per segment.** An official grade sets a ceiling for the whole run, so a gentle run-out on a red run is not "wrong". *My call:*
+    - **"Steeper than signed"** when the segment's measured grade is above the run's signed grade, with the number of grades.
+    - **"Within its grade"** otherwise.
+    - **"Gentler than signed"** is a whole-run verdict only: the run's steepest segment is below its signed grade. It belongs on the later comparison page, not in the segment sheet.
+  - **Run name and "Segment 3 of 6":** taken from the same overlapping official run, with segments numbered from the top along it. This is a lookup only; it never shapes the surface or the cuts. With no official run, the sheet shows the length only.
   - **Passes** = the number of distinct reliable passes within 6 m of the segment's cells.
+- **Thin data.** *My call:*
+  - A surface is drawn only where at least 3 reliable passes meet, or 1–2 passes as faded stripes inside a segment that is otherwise well covered.
+  - A segment where most cells are thin is still tappable. Its numbers carry a "Rough: few passes" label and its tilt is not shown.
+  - Wherever there is no surface, the descent lines stay visible when zoomed in, so no part of the map goes empty.
 
 ### 5. On the map
 
@@ -182,16 +190,22 @@ These steps are what turned the rejected look into the approved one.
 
 Phone data wins wherever it exists. The terrain model (Copernicus GLO-30) is used only:
 
-- **(a)** to fill gaps in the colour where no reliable pass covers a stretch that is part of a segment, drawn visibly differently. *My call:* the same faded stripes as thin data.
-- **(b)** as an absolute height reference for an unreliable pass, so its shape can be checked and possibly kept rather than thrown away. *To be tested:* in the glacier area 30% of passes were dropped, which is a lot of phone data to lose.
+- **(a) In the first version:** fill gaps in the colour where a segment is covered by passes (positions) but no reliable heights, drawn visibly differently. *My call:* the same faded stripes as thin data.
+- **(b) Tested in the first version, kept only if it passes the stability test:** use the terrain model as an absolute height reference for an unreliable pass, so its shape can be checked and kept rather than thrown away. In the glacier area 30% of passes were dropped, which is a lot of phone data to lose.
+
+The Copernicus GLO-30 tiles for the resorts become a pipeline input, downloaded once and cached like the lift file.
 
 ## Success looks like
 
 - On a 375 px phone, tapping any segment of a well-ridden run shows the sheet with the three items, and the map still shows the segment.
 - The zoomed-in map has the approved look: smooth ribbons, smooth antialiased contours, no specks or holes.
 - **Numbers are stable.** Dropping any one pass changes a segment's average by under 2 points. A tilt of 5% or more is reported consistently.
-- The official comparison per segment agrees in spirit with the earlier whole-run check, where 75% of 929 runs measured as signed.
+- The whole-run verdict (from each run's steepest segment) agrees for most runs with the earlier whole-run check, where 75% of 929 runs measured as signed.
 - Re-running the pipeline after adding new GPX files updates the affected resorts without hand work.
+
+## Inputs the new stage needs
+
+`ski_renderer --export-geojson` writes 2D coordinates, and heights only in profiles sampled every 20 m. The new stage needs every point's height and time, with its descent ID and lift/descent class. Either extend the export or read the GPX files directly, reusing the renderer's descent split. Builder's choice.
 
 ## Left to the builder
 

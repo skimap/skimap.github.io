@@ -19,9 +19,10 @@ class Correction:
     residual_m: float
 
 
-def _pairs(xy: np.ndarray, pass_id: np.ndarray, r: float):
-    """Symmetric (point, neighbour) index arrays, neighbours from other passes only."""
-    p = cKDTree(xy).query_pairs(r, output_type='ndarray')
+def _pairs(xy: np.ndarray, pass_id: np.ndarray, r: float, fin: np.ndarray):
+    """Symmetric (point, neighbour) index arrays, other passes only, finite heights only."""
+    idx = np.flatnonzero(fin)
+    p = idx[cKDTree(xy[idx]).query_pairs(r, output_type='ndarray')]
     p = p[pass_id[p[:, 0]] != pass_id[p[:, 1]]]
     return np.concatenate([p[:, 0], p[:, 1]]), np.concatenate([p[:, 1], p[:, 0]])
 
@@ -47,8 +48,8 @@ def _neighbour_median(values, pt, nb, n, min_count):
     return out
 
 
-def _fit(along, r, bmax):
-    """IRLS fit of r = a + b*along with b clipped; returns the fitted line at `along`."""
+def _fit(along, r, blo, bhi):
+    """IRLS fit of r = a + b*along with b in [blo, bhi]; returns (a, b)."""
     w = np.ones(len(r))
     a, b = float(np.median(r)), 0.0
     for _ in range(IRLS_ROUNDS):
@@ -57,47 +58,61 @@ def _fit(along, r, bmax):
         my = (w * r).sum() / sw
         sxx = (w * (along - mx) ** 2).sum()
         b = (w * (along - mx) * (r - my)).sum() / sxx if sxx > 1e-9 else 0.0
-        b = float(np.clip(b, -bmax, bmax))
+        b = float(np.clip(b, blo, bhi))
         a = my - b * mx
         w = 1.0 / np.maximum(np.abs(r - (a + b * along)), 1.0)
-    return a + b * along
+    return a, b
 
 
 def correct_heights(a, cfg: dict) -> Correction:
     n = len(a.z)
     raw = np.asarray(a.z, dtype=float)
+    fin = np.isfinite(raw)
     pid = a.pass_id
     bounds = np.flatnonzero(np.diff(pid)) + 1
     spans = list(zip(np.r_[0, bounds], np.r_[bounds, n])) if n else []
-    pt, nb = _pairs(a.xy, pid, cfg['corr_radius_m'])
-    corr = np.zeros(n)
+    pt, nb = _pairs(a.xy, pid, cfg['corr_radius_m'], fin)
     bmax, damp = cfg['drift_max_m_per_m'], cfg['corr_damping']
+    A = np.zeros(len(spans))  # accumulated per-pass offset
+    B = np.zeros(len(spans))  # accumulated per-pass drift, kept within +-bmax in total
+
+    def corr_of(k, s, e):
+        return A[k] + B[k] * a.along[s:e]
 
     for _ in range(cfg['corr_iters']):
+        corr = np.zeros(n)
+        for k, (s, e) in enumerate(spans):
+            corr[s:e] = corr_of(k, s, e)
         z = raw - corr
         ref = _neighbour_median(z, pt, nb, n, MIN_NEIGHBOURS)
         resid = z - ref
-        step = np.zeros(n)
-        for s, e in spans:
+        for k, (s, e) in enumerate(spans):
             ok = np.isfinite(resid[s:e])
             if not ok.any():
                 continue
             al, r = a.along[s:e], resid[s:e]
-            if np.ptp(al) < cfg['drift_min_span_m'] or ok.sum() < 2:
-                step[s:e] = np.median(r[ok])
+            if np.ptp(al[ok]) < cfg['drift_min_span_m'] or ok.sum() < 2:
+                A[k] += damp * np.median(r[ok])
             else:
-                step[s:e] = _fit(al[ok], r[ok], bmax) if ok.all() else np.interp(
-                    al, al[ok], _fit(al[ok], r[ok], bmax))
-        corr += damp * step
-        corr -= np.median(corr)
+                a0, b0 = _fit(al[ok], r[ok], -bmax - B[k], bmax - B[k])
+                A[k] += damp * a0
+                B[k] += damp * b0
+        # the median of the per-pass median corrections stays at zero
+        med = [np.median(corr_of(k, s, e)[fin[s:e]]) if fin[s:e].any() else np.nan
+               for k, (s, e) in enumerate(spans)]
+        A -= np.nanmedian(med) if np.isfinite(med).any() else 0.0
 
+    corr = np.zeros(n)
+    for k, (s, e) in enumerate(spans):
+        corr[s:e] = corr_of(k, s, e)
     z = raw - corr
     ref = _neighbour_median(z, pt, nb, n, MIN_NEIGHBOURS)
     resid = np.abs(z - ref)
     reliable = np.ones(n, bool)
     offset = {}
     for s, e in spans:
-        offset[int(pid[s])] = float(np.median(raw[s:e] - z[s:e]))
+        f = fin[s:e]
+        offset[int(pid[s])] = float(np.median((raw[s:e] - z[s:e])[f])) if f.any() else 0.0
         rr = resid[s:e]
         rr = rr[np.isfinite(rr)]
         if len(rr) >= MIN_REF_POINTS and np.median(rr) > cfg['unreliable_m']:

@@ -98,3 +98,37 @@ def test_short_pass_gets_offset_only():
     assert m.sum() >= 8
     d = a.z[m] - c.z[m]
     assert np.ptp(d) < 0.01
+
+
+def test_accumulated_drift_is_capped():
+    a, truth = fixture(lambda pid, al, z: z + 0.2 * al if pid == 4 else z)
+    c = correct_heights(a, CFG)
+    m = a.pass_id == 4
+    slope = np.polyfit(a.along[m], a.z[m] - c.z[m], 1)[0]
+    assert abs(slope) <= CFG['drift_max_m_per_m'] + 1e-6
+
+
+def test_level_is_median_of_pass_corrections_not_of_points():
+    offs = [-30, -10, 10, 30]
+    shorts = [make_pass(k, offs[k] / 4, length=120.0, y0=-200.0) for k in range(4)]
+    long_pass = make_pass(9, 0.0, length=600.0, y0=0.0)
+    a, truth = build(shorts + [long_pass],
+                     lambda pid, al, z: z - 30 if pid == 9 else z)
+    raw = a.z.copy()
+    c = correct_heights(a, CFG)
+    m = a.pass_id != 9
+    assert abs(np.median(c.z[m] - raw[m])) < 0.1
+
+
+def test_nan_heights_are_ignored():
+    a, truth = fixture()
+    clean = correct_heights(a, CFG)
+    idx = np.flatnonzero(a.pass_id == 2)[[3, 4, 10]]
+    a.z[idx] = np.nan
+    c = correct_heights(a, CFG)
+    assert np.isnan(c.z[idx]).all()
+    others = a.pass_id != 2
+    assert np.isfinite(c.z[others]).all()
+    assert all(np.isfinite(v) for v in c.offset.values())
+    assert c.reliable.all() and np.isfinite(c.residual_m)
+    assert abs(c.offset[2] - clean.offset[2]) < 1.5

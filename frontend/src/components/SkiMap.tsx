@@ -10,7 +10,12 @@ import MarkerClusterGroup from 'react-leaflet-cluster'
 import {SkiData} from '../App'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoModal from './InfoModal'
-import {basemap} from '../basemap'
+import {basemapFor} from '../basemap'
+import Legend from './Legend'
+import {LayerId} from '../legend'
+
+// 1x1 transparent PNG for track tiles that do not exist (areas without tracks).
+const TRANSPARENT_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 // Fix for default marker icons in React Leaflet
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -78,7 +83,26 @@ function InfoControl({ onClick }: { onClick: () => void }) {
     );
 }
 
+const LAYER_STORAGE_KEY = 'skimap.layer';
+
+function loadLayer(): LayerId {
+    try {
+        return localStorage.getItem(LAYER_STORAGE_KEY) === 'heat' ? 'heat' : 'piste';
+    } catch {
+        return 'piste';
+    }
+}
+
 export default function SkiMap({data}: SkiMapProps) {
+    const [layer, setLayerState] = useState<LayerId>(loadLayer);
+    const setLayer = (l: LayerId) => {
+        setLayerState(l);
+        try { localStorage.setItem(LAYER_STORAGE_KEY, l); } catch { /* private mode */ }
+    };
+    const layers = data.layers ?? {piste: {url: data.tile_url, maxNativeZoom: 19}};
+    const activeLayer = layer === 'heat' && layers.heat ? 'heat' : 'piste';
+    const tracks = activeLayer === 'heat' ? layers.heat! : layers.piste;
+    const basemap = basemapFor(activeLayer === 'heat' ? 'dark' : 'light');
     const [target, setTarget] = useState<[number, number] | null>(null);
     const [map, setMap] = useState<L.Map | null>(null);
     const [isInfoOpen, setIsInfoOpen] = useState(false);
@@ -96,22 +120,21 @@ export default function SkiMap({data}: SkiMapProps) {
                 ref={setMap}
             >
                 <TileLayer
+                    key={`base-${activeLayer}`}
                     attribution={basemap.attribution}
                     url={basemap.url}
                     maxNativeZoom={basemap.maxNativeZoom}
                 />
 
                 <TileLayer
+                    key={`tracks-${activeLayer}`}
                     attribution='Ski Tracks'
-                    url={data.tile_url}
+                    url={tracks.url}
                     minZoom={6}
                     maxZoom={19}
-                    opacity={0.9}
-                    eventHandlers={{
-                        tileerror: (e) => {
-                            console.log({e})
-                        }
-                    }}
+                    maxNativeZoom={tracks.maxNativeZoom}
+                    opacity={activeLayer === 'heat' ? 1 : 0.95}
+                    errorTileUrl={TRANSPARENT_PNG}
                 />
 
                 <MarkerClusterGroup chunkedLoading>
@@ -132,6 +155,8 @@ export default function SkiMap({data}: SkiMapProps) {
 
                 <FlyToLocation target={target}/>
             </MapContainer>
+
+            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!layers.heat}/>
 
             {/* Overlay Controls */}
             <div className="absolute top-2 right-2 z-[1000] flex flex-row items-center gap-2">

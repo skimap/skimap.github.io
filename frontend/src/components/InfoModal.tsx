@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { LIFT_LEGEND, PISTE_LEGEND } from '../legend';
 
 interface InfoModalProps {
   isOpen: boolean;
@@ -63,13 +64,29 @@ const InfoModal: React.FC<InfoModalProps> = ({ isOpen, onClose }) => {
           </div>
 
           <h3 className="text-xl font-semibold text-gray-800 mt-4">Színmagyarázat</h3>
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div className="flex items-center"><span className="w-4 h-4 rounded-full bg-gray-400 mr-2"></span> Hegymenet / Lapos</div>
-            <div className="flex items-center"><span className="w-4 h-4 rounded-full bg-green-500 mr-2"></span> Nagyon könnyű (Zöld)</div>
-            <div className="flex items-center"><span className="w-4 h-4 rounded-full bg-blue-500 mr-2"></span> Könnyű (Kék)</div>
-            <div className="flex items-center"><span className="w-4 h-4 rounded-full bg-red-600 mr-2"></span> Közepes (Piros)</div>
-            <div className="flex items-center"><span className="w-4 h-4 rounded-full bg-black mr-2"></span> Nehéz (Fekete)</div>
+          <p className="text-sm">
+            A színek az európai pályajelölést követik (kék 25%-ig, piros 25–40%, fekete 40% felett),
+            mindegyik árnyalatokra bontva. A meredekséget 60 méteres szakaszokra átlagoljuk.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+            {PISTE_LEGEND.map(group => (
+              <div key={group.name}>
+                <div className="font-semibold text-gray-800 mb-1">{group.name}</div>
+                {group.items.map(item => (
+                  <div key={item.label} className="flex items-center">
+                    <span className="w-6 h-1.5 rounded mr-2" style={{background: item.color}}></span>{item.label}
+                  </div>
+                ))}
+              </div>
+            ))}
           </div>
+          <div className="flex items-center text-sm">
+            <span className="w-6 h-1 mr-2" style={{background: `repeating-linear-gradient(90deg, ${LIFT_LEGEND.color} 0 5px, transparent 5px 9px)`}}></span>
+            {LIFT_LEGEND.label}
+          </div>
+          <p className="text-sm">
+            A <strong>Hőtérkép</strong> nézet azt mutatja, merre síelnek a legtöbben: minél világosabb a vonal, annál több nyomvonal halad ott.
+          </p>
 
           <h3 className="text-xl font-semibold text-gray-800 mt-4">Készítők</h3>
           <ul className="list-disc pl-5 space-y-1">

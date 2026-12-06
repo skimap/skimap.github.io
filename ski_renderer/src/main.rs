@@ -1,561 +1,693 @@
-use std::collections::HashMap;
-use std::fs::{self, File};
+//! Ski track tile renderer.
+//!
+//! Reads GPX tracks, classifies every point by measured steepness (European piste
+//! colours with intermediate shades) or as lift/uphill, and renders two XYZ raster
+//! tile sets:
+//!   <output>/piste/{z}/{x}/{y}.png  main layer: steepness, white casing, dashed lifts
+//!   <output>/heat/{z}/{x}/{y}.png   secondary layer: how often each line is skied
+//!
+//! Tiles are 512 px (shown in 256 px slots, i.e. retina density), written as 8-bit
+//! palette PNGs, and only rewritten when their bytes change, so a re-render leaves
+//! unchanged tiles alone and an upload sync only sends what changed.
+//!
+//! Run `ski_renderer --help` for options. Default paths are found from the repo root
+//! whether it is started from the repo root or from `ski_renderer/`.
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::fs;
 use std::io::{BufReader, Cursor, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use gpx::read;
-use gpx::Gpx;
-use rayon::prelude::*;
-use tiny_skia::{Pixmap, Paint, PathBuilder, Stroke, Transform, LineCap, LineJoin};
-use glob::glob;
-use indicatif::{ProgressBar, ProgressStyle};
 use chrono::{DateTime, Utc};
+use glob::glob;
+use gpx::{read, Gpx};
+use indicatif::{ProgressBar, ProgressStyle};
+use rayon::prelude::*;
 use serde_json::Value;
+use tiny_skia::{Color, ColorU8, LineCap, LineJoin, Paint, Path as SkPath, PathBuilder, Pixmap, Stroke, StrokeDash, Transform};
 
-// --- CONFIGURATION ---
-const TILE_SIZE: u32 = 512;
-const MIN_ZOOM: u8 = 6;
-const MAX_ZOOM: u8 = 19;
-
-// UPDATE THESE PATHS IF NEEDED
-const INPUT_DIR: &str = "../tracks/raw/all"; 
-const OUTPUT_DIR: &str = "../tiles"; 
-const LIFTS_FILE: &str = "../json/lifts/lifts.geojson";
+const TILE: u32 = 512;
+/// Bump when drawing changes, so cached tiles are re-rendered.
+const STYLE_VERSION: u32 = 1;
 const EARTH_RADIUS: f64 = 6371000.0;
 
-// DEBUG
-const DEBUG_MODE: bool = false; 
-const DEBUG_DIR: &str = "d:/python/skimap.github.io/tiles/debug";
+// --- CLASSIFICATION -----------------------------------------------------------------
 
-// COLORS (RGBA Hex)
-const COL_LIFT_ACCESS: u32 = 0x80808060; 
-const COL_UPHILL: u32      = 0x80808060; 
+/// Half-width of the distance window used for gradient (metres each side).
+const GRADIENT_HALF_WINDOW_M: f64 = 30.0;
+/// Colour runs shorter than this are merged into their neighbour.
+const MIN_RUN_M: f64 = 40.0;
+/// Rising faster than this (and not a lift) counts as uphill: skinning, walking, drag lifts.
+const UPHILL_GRADIENT: f64 = 0.03;
 
-const COL_ULIGHT_GREEN: u32 = 0x48B74860; 
-const COL_UDARK_GREEN: u32  = 0x00640060; 
-const COL_ULIGHT_BLUE: u32  = 0x32A2D960; 
-const COL_UBLUE: u32        = 0x0000FF60; 
-const COL_UPURPLE: u32      = 0x80008060; 
-const COL_UBRIGHT_RED: u32  = 0xff0a0060; 
-const COL_UDARK_RED: u32    = 0x8b000060; 
+/// Upper bounds (as positive steepness) of the eight piste classes.
+/// European norm (e.g. ÖNORM S 4611 / DIN 32912): blue up to 25%, red up to 40%, black above.
+const PISTE_LIMITS: [f64; 7] = [0.10, 0.18, 0.25, 0.30, 0.35, 0.40, 0.50];
 
-const COL_LIGHT_GREEN: u32 = 0x48B748FF; 
-const COL_DARK_GREEN: u32  = 0x006400FF; 
-const COL_LIGHT_BLUE: u32  = 0x32A2D9FF; 
-const COL_BLUE: u32        = 0x0000FFFF; 
-const COL_PURPLE: u32      = 0x800080FF; 
-const COL_BRIGHT_RED: u32  = 0xff0a00FF; 
-const COL_DARK_RED: u32    = 0x8b0000FF; 
-const COL_BLACK: u32       = 0x000000FF; 
+/// Eight shades: three blues, three reds, two blacks. Keep in sync with frontend/src/legend.ts.
+const PISTE_COLORS: [u32; 8] = [
+    0x74b9f0, // < 10 %   light blue
+    0x2f86e0, // 10-18 %  blue
+    0x0d4fb0, // 18-25 %  deep blue
+    0xef6f6c, // 25-30 %  light red
+    0xd7262b, // 30-35 %  red
+    0x8e0f14, // 35-40 %  deep red
+    0x4b4b4b, // 40-50 %  charcoal
+    0x000000, // > 50 %   black
+];
+const LIFT_COLOR: u32 = 0x6b7280;
+const UP: u8 = 255;
 
-// --- DATA STRUCTURES ---
-#[derive(Clone, Debug)]
-struct Point {
-    lat: f64,
-    lon: f64,
-    ele: f64,
-    time: Option<DateTime<Utc>>, 
+// Heat ramp (magma-like): few passes -> many passes.
+const HEAT_STOPS: [(f32, u32); 5] = [(0.0, 0x3b0f70), (0.3, 0x8c2981), (0.55, 0xde4968), (0.8, 0xfe9f6d), (1.0, 0xfcfdbf)];
+
+// --- CONFIG -------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Layer { Piste, Heat }
+
+impl Layer {
+    fn name(self) -> &'static str { match self { Layer::Piste => "piste", Layer::Heat => "heat" } }
 }
+
+struct Config {
+    input: PathBuf,
+    output: PathBuf,
+    lifts: PathBuf,
+    min_zoom: u8,
+    max_zoom_piste: u8,
+    max_zoom_heat: u8,
+    layers: Vec<Layer>,
+    prune: bool,
+    force: bool,
+    debug_dir: Option<PathBuf>,
+}
+
+const HELP: &str = "ski_renderer: render ski track tiles
+
+Options (defaults in brackets):
+  --input DIR          GPX folder                      [<repo>/tracks/raw/all]
+  --output DIR         tile root                       [<repo>/tiles]
+  --lifts FILE         lift GeoJSON (LineStrings)      [<repo>/json/lifts/lifts.geojson]
+  --min-zoom N                                         [6]
+  --max-zoom N         piste layer                     [18]
+  --heat-max-zoom N    heat layer                      [16]
+  --layers LIST        piste,heat                      [piste,heat]
+  --prune              delete tiles no longer produced
+  --force              re-render every tile, ignoring the cache manifest
+  --debug-dir DIR      write a per-track classification CSV
+";
+
+fn repo_root() -> PathBuf {
+    for c in [".", ".."] {
+        if Path::new(c).join("ski_renderer").join("Cargo.toml").exists() { return PathBuf::from(c); }
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn parse_args() -> Config {
+    let root = repo_root();
+    let mut c = Config {
+        input: root.join("tracks/raw/all"),
+        output: root.join("tiles"),
+        lifts: root.join("json/lifts/lifts.geojson"),
+        min_zoom: 6, max_zoom_piste: 18, max_zoom_heat: 16,
+        layers: vec![Layer::Piste, Layer::Heat],
+        prune: false, force: false, debug_dir: None,
+    };
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    let val = |i: usize| args.get(i + 1).cloned().unwrap_or_else(|| { eprintln!("missing value for {}", args[i]); std::process::exit(2) });
+    let num = |s: String| s.parse::<u8>().unwrap_or_else(|_| { eprintln!("not a zoom level: {}", s); std::process::exit(2) });
+    while i < args.len() {
+        match args[i].as_str() {
+            "--input" => { c.input = val(i).into(); i += 1; }
+            "--output" => { c.output = val(i).into(); i += 1; }
+            "--lifts" => { c.lifts = val(i).into(); i += 1; }
+            "--min-zoom" => { c.min_zoom = num(val(i)); i += 1; }
+            "--max-zoom" => { c.max_zoom_piste = num(val(i)); i += 1; }
+            "--heat-max-zoom" => { c.max_zoom_heat = num(val(i)); i += 1; }
+            "--layers" => {
+                c.layers = val(i).split(',').map(|s| match s.trim() {
+                    "piste" => Layer::Piste, "heat" => Layer::Heat,
+                    o => { eprintln!("unknown layer {}", o); std::process::exit(2) }
+                }).collect();
+                i += 1;
+            }
+            "--prune" => c.prune = true,
+            "--force" => c.force = true,
+            "--debug-dir" => { c.debug_dir = Some(val(i).into()); i += 1; }
+            "-h" | "--help" => { print!("{}", HELP); std::process::exit(0) }
+            o => { eprintln!("unknown option {}\n\n{}", o, HELP); std::process::exit(2) }
+        }
+        i += 1;
+    }
+    c
+}
+
+// --- GEOMETRY -----------------------------------------------------------------------
 
 #[derive(Clone)]
-struct Segment {
-    points: Vec<Point>,
-    color: u32, 
+struct Point { lat: f64, lon: f64, ele: f64, time: Option<DateTime<Utc>>, mx: f64, my: f64 }
+
+/// A run of consecutive points with one class. Coordinates are Web Mercator in [0, 1].
+struct Run { pts: Vec<(f64, f64)>, class: u8 }
+
+fn to_rad(d: f64) -> f64 { d.to_radians() }
+
+fn haversine(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let (dlat, dlon) = (to_rad(lat2 - lat1), to_rad(lon2 - lon1));
+    let a = (dlat / 2.0).sin().powi(2) + to_rad(lat1).cos() * to_rad(lat2).cos() * (dlon / 2.0).sin().powi(2);
+    2.0 * EARTH_RADIUS * a.sqrt().asin()
+}
+fn dist(a: &Point, b: &Point) -> f64 { haversine(a.lat, a.lon, b.lat, b.lon) }
+
+fn mercator(lat: f64, lon: f64) -> (f64, f64) {
+    ((lon + 180.0) / 360.0, (1.0 - to_rad(lat).tan().asinh() / std::f64::consts::PI) / 2.0)
 }
 
-// --- HIGH PERFORMANCE SPATIAL INDEX ---
-struct LiftPath {
-    points: Vec<(f64, f64)>, 
+fn dist_to_segment(lat: f64, lon: f64, lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let mlat = 111111.0;
+    let mlon = 111111.0 * to_rad(lat).cos();
+    let (x, y, x1, y1, x2, y2) = (lon * mlon, lat * mlat, lon1 * mlon, lat1 * mlat, lon2 * mlon, lat2 * mlat);
+    let (dx, dy) = (x2 - x1, y2 - y1);
+    if dx == 0.0 && dy == 0.0 { return ((x - x1).powi(2) + (y - y1).powi(2)).sqrt(); }
+    let t = (((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    ((x - (x1 + t * dx)).powi(2) + (y - (y1 + t * dy)).powi(2)).sqrt()
 }
 
-struct LiftDatabase {
-    lifts: Vec<LiftPath>,
-    grid: HashMap<(i32, i32), Vec<usize>>, 
-    grid_size: f64, 
-}
+// --- LIFT DATABASE ------------------------------------------------------------------
+
+/// Grid index of lift segments (not whole lifts), so a lookup only scans nearby segments.
+struct LiftDatabase { segs: Vec<((f64, f64), (f64, f64))>, grid: HashMap<(i32, i32), Vec<u32>>, cell: f64 }
 
 impl LiftDatabase {
-    fn new() -> Self {
-        LiftDatabase { 
-            lifts: Vec::new(),
-            grid: HashMap::new(),
-            grid_size: 0.005, 
-        }
-    }
+    fn new() -> Self { LiftDatabase { segs: vec![], grid: HashMap::new(), cell: 0.002 } }
+    fn is_empty(&self) -> bool { self.segs.is_empty() }
 
-    fn add_interpolated_path(&mut self, points: Vec<(f64, f64)>) {
-        if points.is_empty() { return; }
-        let lift_idx = self.lifts.len();
-        
-        for &(lat, lon) in &points {
-            let gx = (lat / self.grid_size).floor() as i32;
-            let gy = (lon / self.grid_size).floor() as i32;
-            for dx in -1..=1 {
-                for dy in -1..=1 {
-                    self.grid.entry((gx + dx, gy + dy)).or_default().push(lift_idx);
+    fn add_line(&mut self, pts: &[(f64, f64)]) {
+        for w in pts.windows(2) {
+            let id = self.segs.len() as u32;
+            self.segs.push((w[0], w[1]));
+            let (la0, la1) = (w[0].0.min(w[1].0), w[0].0.max(w[1].0));
+            let (lo0, lo1) = (w[0].1.min(w[1].1), w[0].1.max(w[1].1));
+            for gx in ((la0 / self.cell).floor() as i32 - 1)..=((la1 / self.cell).floor() as i32 + 1) {
+                for gy in ((lo0 / self.cell).floor() as i32 - 1)..=((lo1 / self.cell).floor() as i32 + 1) {
+                    self.grid.entry((gx, gy)).or_default().push(id);
                 }
             }
         }
-        self.lifts.push(LiftPath { points });
     }
 
-    // Returns: (Distance in meters, Vector of closest lift segment (dx, dy) in meters)
-    fn get_nearest_lift_info(&self, lat: f64, lon: f64) -> (f64, Option<(f64, f64)>) {
-        let gx = (lat / self.grid_size).floor() as i32;
-        let gy = (lon / self.grid_size).floor() as i32;
-        
-        let mut min_dist = f64::MAX;
-        let mut best_vector = None;
-
-        if let Some(indices) = self.grid.get(&(gx, gy)) {
-            for &idx in indices {
-                let lift = &self.lifts[idx];
-                for i in 0..lift.points.len()-1 {
-                    let p1 = lift.points[i];
-                    let p2 = lift.points[i+1];
-                    let d = dist_to_segment(lat, lon, p1.0, p1.1, p2.0, p2.1);
-                    
-                    if d < min_dist {
-                        min_dist = d;
-                        
-                        // Calculate the vector of this specific lift segment
-                        // We project to local meters to match the user's vector calculation
-                        let m_per_lat = 111111.0;
-                        let m_per_lon = 111111.0 * to_rad(p1.0).cos();
-                        
-                        let dy = (p2.0 - p1.0) * m_per_lat;
-                        let dx = (p2.1 - p1.1) * m_per_lon;
-                        
-                        best_vector = Some((dx, dy));
-
-                        // Optimization: Close enough to stop searching?
-                        if min_dist < 5.0 { return (min_dist, best_vector); }
-                    }
+    /// (distance in metres, direction of the nearest lift segment in local metres)
+    fn nearest(&self, lat: f64, lon: f64) -> (f64, Option<(f64, f64)>) {
+        let key = ((lat / self.cell).floor() as i32, (lon / self.cell).floor() as i32);
+        let mut best = (f64::MAX, None);
+        if let Some(ids) = self.grid.get(&key) {
+            for &id in ids {
+                let (p1, p2) = self.segs[id as usize];
+                let d = dist_to_segment(lat, lon, p1.0, p1.1, p2.0, p2.1);
+                if d < best.0 {
+                    let mlon = 111111.0 * to_rad(p1.0).cos();
+                    best = (d, Some(((p2.1 - p1.1) * mlon, (p2.0 - p1.0) * 111111.0)));
                 }
             }
         }
-        (min_dist, best_vector)
+        best
     }
 }
 
-fn interpolate_points(raw_points: Vec<(f64, f64)>, step_meters: f64) -> Vec<(f64, f64)> {
-    let mut result = Vec::new();
-    if raw_points.is_empty() { return result; }
-    result.push(raw_points[0]);
-    for i in 0..raw_points.len()-1 {
-        let (lat1, lon1) = raw_points[i];
-        let (lat2, lon2) = raw_points[i+1];
-        let dist = haversine_dist(lat1, lon1, lat2, lon2);
-        if dist > step_meters {
-            let num_steps = (dist / step_meters).ceil() as i32;
-            for s in 1..num_steps {
-                let fraction = s as f64 / num_steps as f64;
-                result.push((lat1 + (lat2 - lat1) * fraction, lon1 + (lon2 - lon1) * fraction));
-            }
-        }
-        result.push((lat2, lon2));
-    }
-    result
-}
-
-// --- MATH HELPERS ---
-fn to_rad(deg: f64) -> f64 { deg * std::f64::consts::PI / 180.0 }
-fn haversine_dist(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
-    let dlat = to_rad(lat2 - lat1);
-    let dlon = to_rad(lon2 - lon1);
-    let a = (dlat / 2.0).sin().powi(2) + to_rad(lat1).cos() * to_rad(lat2).cos() * (dlon / 2.0).sin().powi(2);
-    let c = 2.0 * a.sqrt().asin();
-    EARTH_RADIUS * c
-}
-fn dist_to_segment(lat: f64, lon: f64, lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
-    let meters_per_lat = 111111.0;
-    let meters_per_lon = 111111.0 * to_rad(lat).cos();
-    let x = lon * meters_per_lon; let y = lat * meters_per_lat;
-    let x1 = lon1 * meters_per_lon; let y1 = lat1 * meters_per_lat;
-    let x2 = lon2 * meters_per_lon; let y2 = lat2 * meters_per_lat;
-    let dx = x2 - x1; let dy = y2 - y1;
-    if dx == 0.0 && dy == 0.0 { return ((x - x1).powi(2) + (y - y1).powi(2)).sqrt(); }
-    let t = ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy);
-    let t_clamped = t.max(0.0).min(1.0);
-    let closest_x = x1 + t_clamped * dx;
-    let closest_y = y1 + t_clamped * dy;
-    ((x - closest_x).powi(2) + (y - closest_y).powi(2)).sqrt()
-}
-fn latlon_to_tile(lat: f64, lon: f64, zoom: u8) -> (f64, f64) {
-    let n = 2.0f64.powi(zoom as i32);
-    let x = (lon + 180.0) / 360.0 * n;
-    let lat_rad = to_rad(lat);
-    let y = (1.0 - (lat_rad.tan().asinh()) / std::f64::consts::PI) / 2.0 * n;
-    (x, y)
-}
-fn get_color_from_gradient(gradient: f64) -> u32 {
-    if gradient >= -0.07 { return COL_LIGHT_GREEN; } 
-    else if gradient >= -0.15 { return COL_DARK_GREEN; } 
-    else if gradient >= -0.20 { return COL_LIGHT_BLUE; } 
-    else if gradient >= -0.25 { return COL_BLUE; } 
-    else if gradient >= -0.30 { return COL_PURPLE; } 
-    else if gradient >= -0.37 { return COL_BRIGHT_RED; } 
-    else if gradient >= -0.45 { return COL_DARK_RED; } 
-    else { return COL_BLACK; }
-}
-
-fn get_color_from_ugradient(gradient: f64) -> u32 {
-    if gradient <= 0.07 { return COL_ULIGHT_GREEN; } 
-    else if gradient <= 0.15 { return COL_UDARK_GREEN; } 
-    else if gradient <= 0.20 { return COL_ULIGHT_BLUE; } 
-    else if gradient <= 0.25 { return COL_UBLUE; } 
-    else if gradient <= 0.30 { return COL_UPURPLE; } 
-    else if gradient <= 0.37 { return COL_UBRIGHT_RED; } 
-    else if gradient <= 0.45 { return COL_UDARK_RED; } 
-    else { return COL_BLACK; }
-}
-
-fn load_lifts() -> LiftDatabase {
+fn load_lifts(path: &Path) -> LiftDatabase {
     let mut db = LiftDatabase::new();
-    let path = Path::new(LIFTS_FILE);
-    if !path.exists() { 
-        println!("WARNING: Lifts file not found at {:?}", path);
-        return db; 
-    }
-    let file = File::open(path).expect("Failed to open lifts file");
-    let reader = BufReader::new(file);
-    let json: Value = serde_json::from_reader(reader).expect("Failed to parse GeoJSON");
-
-    println!("Parsing Lift GeoJSON...");
-    if let Some(features) = json["features"].as_array() {
-        for feature in features {
-            let geometry = &feature["geometry"];
-            let type_str = geometry["type"].as_str().unwrap_or("");
-            let coords_arrays = if type_str == "LineString" {
-                 vec![geometry["coordinates"].clone()]
-            } else if type_str == "MultiLineString" {
-                 geometry["coordinates"].as_array().unwrap_or(&vec![]).clone()
-            } else { vec![] };
-            for line in coords_arrays {
-                if let Some(pts) = line.as_array() {
-                    let mut path_vec = Vec::new();
-                    for pt in pts {
-                        if let Some(pt_arr) = pt.as_array() {
-                            if pt_arr.len() >= 2 {
-                                let lon = pt_arr[0].as_f64().unwrap_or(0.0);
-                                let lat = pt_arr[1].as_f64().unwrap_or(0.0);
-                                path_vec.push((lat, lon));
-                            }
-                        }
-                    }
-                    if !path_vec.is_empty() { 
-                        let dense_path = interpolate_points(path_vec, 5.0);
-                        db.add_interpolated_path(dense_path); 
-                    }
-                }
-            }
+    let Ok(file) = fs::File::open(path) else {
+        println!("Note: no lift file at {} - lifts are inferred from climbing sections only.", path.display());
+        return db;
+    };
+    let json: Value = match serde_json::from_reader(BufReader::new(file)) {
+        Ok(j) => j,
+        Err(e) => { println!("WARNING: could not parse {}: {}", path.display(), e); return db; }
+    };
+    let features = json["features"].as_array().cloned().unwrap_or_default();
+    for f in &features {
+        let g = &f["geometry"];
+        let lines: Vec<Value> = match g["type"].as_str() {
+            Some("LineString") => vec![g["coordinates"].clone()],
+            Some("MultiLineString") => g["coordinates"].as_array().cloned().unwrap_or_default(),
+            _ => vec![],
+        };
+        for line in lines {
+            let pts: Vec<(f64, f64)> = line.as_array().map(|a| a.iter().filter_map(|p| {
+                let p = p.as_array()?;
+                Some((p.get(1)?.as_f64()?, p.first()?.as_f64()?))
+            }).collect()).unwrap_or_default();
+            if pts.len() >= 2 { db.add_line(&pts); }
         }
     }
-    for indices in db.grid.values_mut() { indices.sort_unstable(); indices.dedup(); }
-    println!("Loaded & Interpolated {} lift segments.", db.lifts.len());
+    println!("Loaded {} lift segments from {}.", db.segs.len(), path.display());
     db
 }
 
-fn process_gpx_file(path: PathBuf, lift_db: &LiftDatabase) -> Vec<Segment> {
-    let content_res = fs::read_to_string(&path);
-    if let Err(e) = content_res { println!("Error reading file {:?}: {}", path, e); return vec![]; }
-    let mut content = content_res.unwrap();
-    if content.contains("<metadate>") { content = content.replace("<metadate>", "<metadata>").replace("</metadate>", "</metadata>"); }
-    let tags_to_remove = ["exerciseinfo"]; 
-    for tag in tags_to_remove {
-        let open_tag = format!("<{}", tag);
-        let close_tag = format!("</{}>", tag);
-        while let Some(start_idx) = content.find(&open_tag) {
-            if let Some(end_offset) = content[start_idx..].find(&close_tag) {
-                let end_idx = start_idx + end_offset + close_tag.len();
-                content.replace_range(start_idx..end_idx, "");
-            } else { break; }
-        }
+// --- GPX LOADING --------------------------------------------------------------------
+
+fn parse_time(t: &gpx::Time) -> Option<DateTime<Utc>> {
+    let s = format!("{:?}", t).replace("Time(", "").replace(')', "").replace('"', "");
+    if let Ok(dt) = DateTime::parse_from_rfc3339(&s) { return Some(dt.with_timezone(&Utc)); }
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    if parts.len() >= 2 {
+        let mut time = parts[1].to_string();
+        if time.find(':') == Some(1) { time = format!("0{}", time); }
+        if let Ok(dt) = DateTime::parse_from_rfc3339(&format!("{}T{}Z", parts[0], time)) { return Some(dt.with_timezone(&Utc)); }
     }
-
-    let reader = Cursor::new(content.as_bytes());
-    let gpx_data: Gpx = match read(reader) {
-        Ok(g) => g,
-        Err(e) => { println!("GPX Parse Error for {:?}: {}", path, e); return vec![]; }
-    };
-
-    let mut debug_writer = if DEBUG_MODE {
-        let _ = fs::create_dir_all(DEBUG_DIR);
-        let file_name = path.file_stem().unwrap().to_string_lossy();
-        let log_path = Path::new(DEBUG_DIR).join(format!("{}_debug.csv", file_name));
-        let f = fs::File::create(log_path).ok();
-        if let Some(mut file) = f {
-            let _ = writeln!(file, "time,lat,lon,ele,gradient,sinuosity,avg_speed_mps,speed_cv,nearest_lift_m,parallelness,lift_score,final_color");
-            Some(file)
-        } else { None }
-    } else { None };
-
-    let mut file_segments = Vec::new();
-
-    for track in gpx_data.tracks {
-        for segment in track.segments {
-            let raw_points: Vec<Point> = segment.points.iter().map(|p| Point {
-                lat: p.point().y(), lon: p.point().x(), ele: p.elevation.unwrap_or(0.0),
-                time: p.time.as_ref().and_then(|t| {
-                    let s_clean = format!("{:?}", t).replace("Time(", "").replace(")", "").replace("\"", "");
-                    if let Ok(dt) = DateTime::parse_from_rfc3339(&s_clean) { return Some(dt.with_timezone(&Utc)); }
-                    let parts: Vec<&str> = s_clean.split_whitespace().collect();
-                    if parts.len() >= 2 {
-                        let date = parts[0];
-                        let mut time = parts[1].to_string();
-                        if let Some(idx) = time.find(':') { if idx == 1 { time = format!("0{}", time); } }
-                        let iso = format!("{}T{}Z", date, time);
-                        if let Ok(dt) = DateTime::parse_from_rfc3339(&iso) { return Some(dt.with_timezone(&Utc)); }
-                    }
-                    None
-                }),
-            }).collect();
-
-            if raw_points.len() < 2 { continue; }
-
-            let mut descent_rates = Vec::with_capacity(raw_points.len());
-            descent_rates.push(0.0);
-            for i in 0..raw_points.len()-1 {
-                let dist = haversine_dist(raw_points[i].lat, raw_points[i].lon, raw_points[i+1].lat, raw_points[i+1].lon);
-                let diff = raw_points[i+1].ele - raw_points[i].ele;
-                descent_rates.push(if dist == 0.0 { 0.0 } else { diff / dist });
-            }
-            let mut gradient_avg = vec![0.0; descent_rates.len()];
-            let window = 5;
-            for i in 0..descent_rates.len() {
-                let start = if i < window/2 { 0 } else { i - window/2 };
-                let end = (i + window/2 + 1).min(descent_rates.len());
-                let mut sum = 0.0; let mut count = 0.0;
-                for j in start..end { sum += descent_rates[j]; count += 1.0; }
-                gradient_avg[i] = if count > 0.0 { sum / count } else { 0.0 };
-            }
-
-            let mut current_seg_points = Vec::new();
-            if !raw_points.is_empty() { current_seg_points.push(raw_points[0].clone()); }
-            let mut current_color = COL_UPHILL; 
-            let mut first_pass = true;
-            let geo_window = 4;
-
-            for i in 0..raw_points.len()-1 {
-                let start = if i < geo_window { 0 } else { i - geo_window };
-                let end = (i + geo_window + 1).min(raw_points.len());
-                
-                let mut path_dist = 0.0;
-                for k in start..end-1 {
-                    path_dist += haversine_dist(raw_points[k].lat, raw_points[k].lon, raw_points[k+1].lat, raw_points[k+1].lon);
-                }
-                let direct_dist = haversine_dist(raw_points[start].lat, raw_points[start].lon, raw_points[end-1].lat, raw_points[end-1].lon);
-                let sinuosity = if direct_dist > 0.0 { path_dist / direct_dist } else { 1.0 };
-                
-                let mut speeds = Vec::new();
-                for k in start..end-1 {
-                    if let (Some(t1), Some(t2)) = (raw_points[k].time, raw_points[k+1].time) {
-                         let d = haversine_dist(raw_points[k].lat, raw_points[k].lon, raw_points[k+1].lat, raw_points[k+1].lon);
-                         let ms = t2.signed_duration_since(t1).num_milliseconds();
-                         if ms > 100 { speeds.push(d / (ms as f64 / 1000.0)); }
-                    }
-                }
-                let mut avg_speed = 0.0;
-                let mut cv = 1.0; 
-                if !speeds.is_empty() {
-                    avg_speed = speeds.iter().sum::<f64>() / speeds.len() as f64;
-                    if avg_speed > 0.1 {
-                        let variance = speeds.iter().map(|s| (s - avg_speed).powi(2)).sum::<f64>() / speeds.len() as f64;
-                        cv = variance.sqrt() / avg_speed;
-                    }
-                }
-
-                let grad = gradient_avg[i];
-                let (nearest_lift_dist, nearest_lift_vec) = lift_db.get_nearest_lift_info(raw_points[i].lat, raw_points[i].lon);
-                
-                // --- PARALLELISM CHECK ---
-                let mut parallel_factor = 0.0;
-                
-                if let Some((lx, ly)) = nearest_lift_vec {
-                    // Calculate User Vector for this segment
-                    let m_per_lat = 111111.0;
-                    let m_per_lon = 111111.0 * to_rad(raw_points[i].lat).cos();
-                    let uy = (raw_points[i+1].lat - raw_points[i].lat) * m_per_lat;
-                    let ux = (raw_points[i+1].lon - raw_points[i].lon) * m_per_lon;
-                    
-                    let mag_u = (ux*ux + uy*uy).sqrt();
-                    let mag_l = (lx*lx + ly*ly).sqrt();
-                    
-                    if mag_u > 0.1 && mag_l > 0.1 {
-                        // Dot Product of normalized vectors
-                        // Result: 1.0 (Parallel), 0.0 (Perpendicular), -1.0 (Opposite)
-                        // We use ABS() because Lift GeoJSON direction might be arbitrary
-                        let dot = (ux*lx + uy*ly) / (mag_u * mag_l);
-                        parallel_factor = dot.abs();
-                    }
-                }
-
-                // --- WEIGHTED SCORING SYSTEM ---
-                let mut lift_score = 0.0;
-
-                // 1. Proximity Score (Max 60)
-                if nearest_lift_dist < 2.5 {
-                    lift_score += 55.0;
-                } else if nearest_lift_dist < 10.0 {
-                    lift_score += 55.0 * (1.0 - (nearest_lift_dist - 2.5) / 7.5);
-                }
-
-                // 2. Parallelism Score (Max 30)
-                // If aligned (> 0.9), big bonus. If perpendicular (< 0.5), penalty.
-                if parallel_factor > 0.95 {
-                    lift_score += 30.0; // PERFECT ALIGNMENT
-                } else if parallel_factor > 0.85 {
-                    lift_score += 15.0; // OK ALIGNMENT
-                } else if parallel_factor < 0.5 {
-                    lift_score -= 20.0; // CROSSING UNDER LIFT
-                }
-
-                // 3. Stability Score (Max 20)
-                if cv < 0.30 { lift_score += 15.0; }
-                else if cv < 0.50 { lift_score += 5.0; }
-
-                if sinuosity < 1.10 { lift_score += 10.0; }
-                else if sinuosity < 1.25 { lift_score += 5.0; }
-
-                // 4. Gradient Penalty / Bonus
-                if grad >= 0.0 {
-                     lift_score += (grad * 100.0).min(20.0);
-                } else {
-                     // Steep Downhill penalty
-                     lift_score += grad * 200.0;
-                }
-
-                // Final Decision
-                let is_lift = lift_score >= 55.0;
-
-                let next_color;
-                if is_lift {
-                    next_color = COL_LIFT_ACCESS;
-                } else if grad >= 0.0 {
-                    next_color = get_color_from_ugradient(grad); 
-                } else {
-                    next_color = get_color_from_gradient(grad);
-                }
-
-                if let Some(w) = &mut debug_writer {
-                    let time_str = raw_points[i].time.map(|t| t.to_rfc3339()).unwrap_or("".to_string());
-                    let _ = writeln!(w, "{},{},{},{},{:.4},{:.4},{:.2},{:.4},{:.2},{:.2},{:.2},{:X}",
-                        time_str, raw_points[i].lat, raw_points[i].lon, raw_points[i].ele,
-                        grad, sinuosity, avg_speed, cv, nearest_lift_dist, parallel_factor, lift_score, next_color
-                    );
-                }
-
-                if first_pass { current_color = next_color; first_pass = false; }
-                current_seg_points.push(raw_points[i+1].clone());
-
-                if next_color != current_color {
-                    if current_seg_points.len() >= 2 {
-                        file_segments.push(Segment { points: current_seg_points.clone(), color: current_color });
-                    }
-                    current_seg_points.clear();
-                    current_seg_points.push(raw_points[i].clone()); 
-                    current_seg_points.push(raw_points[i+1].clone());
-                    current_color = next_color;
-                }
-            }
-            if current_seg_points.len() >= 2 {
-                file_segments.push(Segment { points: current_seg_points, color: current_color });
-            }
-        }
-    }
-    file_segments
+    None
 }
 
-fn generate_tile(zoom: u8, tile_x: u32, tile_y: u32, segments: &[&Segment]) {
-    let dir_path = format!("{}/{}/{}", OUTPUT_DIR, zoom, tile_x);
-    let file_path = format!("{}/{}.png", dir_path, tile_y);
-    let mut pixmap = Pixmap::new(TILE_SIZE, TILE_SIZE).unwrap();
-    let base_width_algo = ((zoom as f32 - 10.0) / 2.0).floor() + 5.0;
-    let final_width = base_width_algo.max(4.0).min(10.0);
-    let line_width = final_width * 0.8; 
-    let mut paint = Paint::default(); paint.anti_alias = true;
-    let stroke = Stroke { width: line_width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
-    for seg in segments {
-        if seg.points.len() < 2 { continue; }
-        let mut pb = PathBuilder::new();
-        let mut first = true;
-        let mut points_buf = Vec::with_capacity(seg.points.len());
-        for p in &seg.points {
-            let (tx, ty) = latlon_to_tile(p.lat, p.lon, zoom);
-            let px = ((tx - tile_x as f64) * TILE_SIZE as f64) as f32;
-            let py = ((ty - tile_y as f64) * TILE_SIZE as f64) as f32;
-            points_buf.push((px, py));
-        }
-        for (px, py) in points_buf {
-            if first { pb.move_to(px, py); first = false; } else { pb.line_to(px, py); }
-        }
-        if let Some(path) = pb.finish() {
-            let color = seg.color;
-            let r = ((color >> 24) & 0xFF) as u8; let g = ((color >> 16) & 0xFF) as u8;
-            let b = ((color >> 8) & 0xFF) as u8; let a = (color & 0xFF) as u8; 
-            paint.set_color_rgba8(r, g, b, a);
-            pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+fn load_gpx(path: &Path) -> Vec<Vec<Point>> {
+    let mut content = match fs::read_to_string(path) {
+        Ok(c) => c,
+        Err(e) => { println!("Error reading {}: {}", path.display(), e); return vec![]; }
+    };
+    // Repair quirks seen in exports from some watches/apps.
+    if content.contains("<metadate>") { content = content.replace("<metadate>", "<metadata>").replace("</metadate>", "</metadata>"); }
+    while let Some(start) = content.find("<exerciseinfo") {
+        match content[start..].find("</exerciseinfo>") {
+            Some(end) => content.replace_range(start..start + end + "</exerciseinfo>".len(), ""),
+            None => break,
         }
     }
-    if pixmap.data().chunks(4).any(|p| p[3] > 10) {
-        fs::create_dir_all(&dir_path).unwrap_or_default();
-        pixmap.save_png(&file_path).unwrap();
+    let gpx: Gpx = match read(Cursor::new(content.as_bytes())) {
+        Ok(g) => g,
+        Err(e) => { println!("GPX parse error in {}: {}", path.display(), e); return vec![]; }
+    };
+    let mut out = vec![];
+    for track in gpx.tracks {
+        for seg in track.segments {
+            let pts: Vec<Point> = seg.points.iter().map(|p| {
+                let (lat, lon) = (p.point().y(), p.point().x());
+                let (mx, my) = mercator(lat, lon);
+                Point { lat, lon, ele: p.elevation.unwrap_or(0.0), time: p.time.as_ref().and_then(parse_time), mx, my }
+            }).collect();
+            if pts.len() >= 2 { out.push(pts); }
+        }
     }
+    out
+}
+
+// --- CLASSIFICATION -----------------------------------------------------------------
+
+fn piste_class(steepness: f64) -> u8 {
+    PISTE_LIMITS.iter().position(|&l| steepness < l).unwrap_or(PISTE_LIMITS.len()) as u8
+}
+
+/// Per-point class for one track segment: 0..=7 piste shade, or UP for lifts and climbing.
+fn classify(p: &[Point], lifts: &LiftDatabase, debug: &mut Option<fs::File>) -> Vec<u8> {
+    let n = p.len();
+    let mut cum = vec![0.0; n];
+    for i in 1..n { cum[i] = cum[i - 1] + dist(&p[i - 1], &p[i]); }
+
+    let (mut j, mut k) = (0usize, 0usize);
+    let mut classes = Vec::with_capacity(n);
+    for i in 0..n {
+        // Gradient over a distance window: robust to GPS elevation noise and sampling rate.
+        while cum[i] - cum[j] > GRADIENT_HALF_WINDOW_M { j += 1; }
+        if k < i { k = i; }
+        while k + 1 < n && cum[k] - cum[i] < GRADIENT_HALF_WINDOW_M { k += 1; }
+        let span = cum[k] - cum[j];
+        let grad = if span > 1.0 { (p[k].ele - p[j].ele) / span } else { 0.0 };
+
+        let (is_lift, score, lift_d) = if lifts.is_empty() || i + 1 >= n { (false, 0.0, f64::MAX) } else { lift_score(p, i, grad, lifts) };
+        let class = if is_lift || grad > UPHILL_GRADIENT { UP } else { piste_class(-grad) };
+        if let Some(f) = debug {
+            let t = p[i].time.map(|t| t.to_rfc3339()).unwrap_or_default();
+            let _ = writeln!(f, "{},{:.6},{:.6},{:.1},{:.4},{:.1},{:.1},{}", t, p[i].lat, p[i].lon, p[i].ele, grad, lift_d.min(9999.0), score, class);
+        }
+        classes.push(class);
+    }
+    classes
+}
+
+/// Weighted lift score: proximity and alignment to a known lift, steady speed, straightness.
+fn lift_score(p: &[Point], i: usize, grad: f64, lifts: &LiftDatabase) -> (bool, f64, f64) {
+    let w = 4;
+    let (start, end) = (i.saturating_sub(w), (i + w + 1).min(p.len()));
+    let mut path = 0.0;
+    let mut speeds = vec![];
+    for k in start..end - 1 {
+        let d = dist(&p[k], &p[k + 1]);
+        path += d;
+        if let (Some(t1), Some(t2)) = (p[k].time, p[k + 1].time) {
+            let ms = (t2 - t1).num_milliseconds();
+            if ms > 100 { speeds.push(d / (ms as f64 / 1000.0)); }
+        }
+    }
+    let direct = dist(&p[start], &p[end - 1]);
+    let sinuosity = if direct > 0.0 { path / direct } else { 1.0 };
+    let mut cv = 1.0;
+    if !speeds.is_empty() {
+        let avg = speeds.iter().sum::<f64>() / speeds.len() as f64;
+        if avg > 0.1 {
+            let var = speeds.iter().map(|s| (s - avg).powi(2)).sum::<f64>() / speeds.len() as f64;
+            cv = var.sqrt() / avg;
+        }
+    }
+    let (d, lift_vec) = lifts.nearest(p[i].lat, p[i].lon);
+    let mut parallel = 0.0;
+    if let Some((lx, ly)) = lift_vec {
+        let uy = (p[i + 1].lat - p[i].lat) * 111111.0;
+        let ux = (p[i + 1].lon - p[i].lon) * 111111.0 * to_rad(p[i].lat).cos();
+        let (mu, ml) = ((ux * ux + uy * uy).sqrt(), (lx * lx + ly * ly).sqrt());
+        if mu > 0.1 && ml > 0.1 { parallel = ((ux * lx + uy * ly) / (mu * ml)).abs(); }
+    }
+    let mut s = 0.0;
+    if d < 2.5 { s += 55.0 } else if d < 10.0 { s += 55.0 * (1.0 - (d - 2.5) / 7.5) }
+    if parallel > 0.95 { s += 30.0 } else if parallel > 0.85 { s += 15.0 } else if parallel < 0.5 { s -= 20.0 }
+    if cv < 0.30 { s += 15.0 } else if cv < 0.50 { s += 5.0 }
+    if sinuosity < 1.10 { s += 10.0 } else if sinuosity < 1.25 { s += 5.0 }
+    s += if grad >= 0.0 { (grad * 100.0).min(20.0) } else { grad * 200.0 };
+    (s >= 55.0, s, d)
+}
+
+/// Merge runs shorter than MIN_RUN_M into the previous run (or the next one at the start),
+/// then cut the track into runs. Adjacent runs share their boundary point.
+fn to_runs(p: &[Point], mut cls: Vec<u8>) -> Vec<Run> {
+    for _ in 0..3 {
+        let mut i = 0;
+        while i < cls.len() {
+            let mut e = i;
+            let mut len = 0.0;
+            while e + 1 < cls.len() && cls[e + 1] == cls[i] { len += dist(&p[e], &p[e + 1]); e += 1; }
+            if len < MIN_RUN_M {
+                let repl = if i > 0 { Some(cls[i - 1]) } else if e + 1 < cls.len() { Some(cls[e + 1]) } else { None };
+                if let Some(r) = repl { cls[i..=e].iter_mut().for_each(|c| *c = r); }
+            }
+            i = e + 1;
+        }
+    }
+    let mut runs = vec![];
+    let mut s = 0;
+    for i in 1..=p.len() {
+        if i == p.len() || cls[i] != cls[s] {
+            let e = i.min(p.len() - 1);
+            if e > s { runs.push(Run { pts: p[s..=e].iter().map(|q| (q.mx, q.my)).collect(), class: cls[s] }); }
+            s = i;
+        }
+    }
+    runs
+}
+
+// --- RENDERING ----------------------------------------------------------------------
+
+fn line_width(z: u8) -> f32 { (2.6 + (z as f32 - 12.0) * 0.95).clamp(2.4, 9.0) }
+
+fn rgb(c: u32, a: u8) -> Color { Color::from_rgba8((c >> 16) as u8, (c >> 8) as u8, c as u8, a) }
+
+/// Tiles each run touches at zoom z, from its segments (not its bounding box).
+fn bucket(runs: &[Run], z: u8) -> HashMap<(u32, u32), Vec<u32>> {
+    let n = 2f64.powi(z as i32);
+    let pad = (line_width(z) as f64 + 4.0) / TILE as f64;
+    let mut map: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    for (idx, r) in runs.iter().enumerate() {
+        let idx = idx as u32;
+        for w in r.pts.windows(2) {
+            let (x0, x1) = ((w[0].0 * n).min(w[1].0 * n), (w[0].0 * n).max(w[1].0 * n));
+            let (y0, y1) = ((w[0].1 * n).min(w[1].1 * n), (w[0].1 * n).max(w[1].1 * n));
+            for tx in ((x0 - pad).floor().max(0.0) as u32)..=((x1 + pad).floor() as u32) {
+                for ty in ((y0 - pad).floor().max(0.0) as u32)..=((y1 + pad).floor() as u32) {
+                    let v = map.entry((tx, ty)).or_default();
+                    if v.last() != Some(&idx) { v.push(idx); }
+                }
+            }
+        }
+    }
+    map
+}
+
+/// Run as a path in tile pixels, corners softened with quadratic curves through midpoints.
+fn run_path(run: &Run, z: u8, tx: u32, ty: u32) -> Option<SkPath> {
+    let n = 2f64.powi(z as i32);
+    let px: Vec<(f32, f32)> = run.pts.iter()
+        .map(|&(x, y)| (((x * n - tx as f64) * TILE as f64) as f32, ((y * n - ty as f64) * TILE as f64) as f32))
+        .collect();
+    let mut pb = PathBuilder::new();
+    pb.move_to(px[0].0, px[0].1);
+    if px.len() == 2 { pb.line_to(px[1].0, px[1].1); }
+    for i in 1..px.len().saturating_sub(1) {
+        if i == px.len() - 2 {
+            pb.quad_to(px[i].0, px[i].1, px[i + 1].0, px[i + 1].1);
+        } else {
+            pb.quad_to(px[i].0, px[i].1, (px[i].0 + px[i + 1].0) / 2.0, (px[i].1 + px[i + 1].1) / 2.0);
+        }
+    }
+    pb.finish()
+}
+
+fn round_stroke(w: f32) -> Stroke { Stroke { width: w, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() } }
+
+fn render_piste(z: u8, tx: u32, ty: u32, runs: &[&Run]) -> Pixmap {
+    let mut pm = Pixmap::new(TILE, TILE).unwrap();
+    let w = line_width(z);
+    let mut paint = Paint::default();
+    paint.anti_alias = true;
+    let mut sorted: Vec<&&Run> = runs.iter().collect();
+    sorted.sort_by_key(|r| if r.class == UP { -1 } else { r.class as i32 });
+    let paths: Vec<Option<SkPath>> = sorted.iter().map(|r| run_path(r, z, tx, ty)).collect();
+    let id = Transform::identity();
+
+    // 1. White casing under all runs so they separate from the basemap and each other.
+    paint.set_color(rgb(0xffffff, 235));
+    for (r, p) in sorted.iter().zip(&paths) {
+        if let (true, Some(p)) = (r.class != UP, p) { pm.stroke_path(p, &paint, &round_stroke(w + 3.0), id, None); }
+    }
+    // 2. Lifts and climbs: thin dashed grey. Each run is drawn whole from its first point,
+    //    so the dash pattern lines up across tile edges.
+    let lw = (w * 0.45).max(1.6);
+    let dashed = Stroke { width: lw, line_cap: LineCap::Butt, line_join: LineJoin::Round, dash: StrokeDash::new(vec![lw * 2.5, lw * 2.0], 0.0), ..Stroke::default() };
+    paint.set_color(rgb(LIFT_COLOR, 150));
+    for (r, p) in sorted.iter().zip(&paths) {
+        if let (true, Some(p)) = (r.class == UP, p) { pm.stroke_path(p, &paint, &dashed, id, None); }
+    }
+    // 3. Runs, easiest first so steep sections stay on top.
+    for (r, p) in sorted.iter().zip(&paths) {
+        if let (true, Some(p)) = (r.class != UP, p) {
+            paint.set_color(rgb(PISTE_COLORS[r.class as usize], 255));
+            pm.stroke_path(p, &paint, &round_stroke(w), id, None);
+        }
+    }
+    pm
+}
+
+fn render_heat(z: u8, tx: u32, ty: u32, runs: &[&Run]) -> Pixmap {
+    let mut pm = Pixmap::new(TILE, TILE).unwrap();
+    let mut paint = Paint::default();
+    paint.anti_alias = true;
+    paint.set_color(rgb(0, 40)); // each pass adds density: alpha = 1 - (1 - 40/255)^passes
+    let stroke = round_stroke(line_width(z) * 0.9);
+    for r in runs {
+        if let Some(p) = run_path(r, z, tx, ty) { pm.stroke_path(&p, &paint, &stroke, Transform::identity(), None); }
+    }
+    for px in pm.pixels_mut() {
+        let a = px.alpha() as f32 / 255.0;
+        if a <= 0.0 { continue; }
+        let t = a.powf(0.8);
+        let k = HEAT_STOPS.windows(2).position(|s| t <= s[1].0).unwrap_or(HEAT_STOPS.len() - 2);
+        let ((t0, c0), (t1, c1)) = (HEAT_STOPS[k], HEAT_STOPS[k + 1]);
+        let f = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0);
+        let ch = |sh: u32| ((c0 >> sh & 255) as f32 * (1.0 - f) + (c1 >> sh & 255) as f32 * f) as u8;
+        *px = ColorU8::from_rgba(ch(16), ch(8), ch(0), ((a * 3.0).min(1.0) * 255.0) as u8).premultiply();
+    }
+    pm
+}
+
+// --- ENCODING -----------------------------------------------------------------------
+
+/// 8-bit palette PNG (about 5x smaller than RGBA for these tiles); RGBA if quantizing fails.
+fn encode_png(pm: &Pixmap) -> Vec<u8> {
+    let rgba: Vec<imagequant::RGBA> = pm.pixels().iter().map(|p| {
+        let c = p.demultiply();
+        imagequant::RGBA::new(c.red(), c.green(), c.blue(), c.alpha())
+    }).collect();
+    let quantized = (|| -> Result<(Vec<imagequant::RGBA>, Vec<u8>), imagequant::Error> {
+        let mut attr = imagequant::new();
+        attr.set_speed(10)?;
+        attr.set_quality(0, 92)?;
+        let mut img = attr.new_image(rgba, TILE as usize, TILE as usize, 0.0)?;
+        let mut res = attr.quantize(&mut img)?;
+        res.set_dithering_level(0.0)?;
+        res.remapped(&mut img)
+    })();
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, TILE, TILE);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::Best);
+        match quantized {
+            Ok((palette, indices)) => {
+                enc.set_color(png::ColorType::Indexed);
+                enc.set_palette(palette.iter().flat_map(|c| [c.r, c.g, c.b]).collect::<Vec<u8>>());
+                enc.set_trns(palette.iter().map(|c| c.a).collect::<Vec<u8>>());
+                let mut wr = enc.write_header().expect("png header");
+                wr.write_image_data(&indices).expect("png data");
+            }
+            Err(_) => {
+                enc.set_color(png::ColorType::Rgba);
+                let data: Vec<u8> = pm.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
+                let mut wr = enc.write_header().expect("png header");
+                wr.write_image_data(&data).expect("png data");
+            }
+        }
+    }
+    out
+}
+
+// --- MAIN ---------------------------------------------------------------------------
+
+struct Stats { written: AtomicUsize, unchanged: AtomicUsize, empty: AtomicUsize, bytes: AtomicUsize }
+
+fn run_hash(r: &Run) -> u64 {
+    let mut h = DefaultHasher::new();
+    r.class.hash(&mut h);
+    for &(x, y) in &r.pts { x.to_bits().hash(&mut h); y.to_bits().hash(&mut h); }
+    h.finish()
+}
+
+/// Cache manifest: one line per tile, "z/x/y hash" plus " E" for tiles that came out empty.
+/// A tile whose input hash is unchanged (and whose file still exists) is not rendered again.
+fn load_manifest(path: &Path) -> HashMap<String, (u64, bool)> {
+    fs::read_to_string(path).unwrap_or_default().lines().filter_map(|l| {
+        let mut it = l.split_whitespace();
+        let (k, h) = (it.next()?, u64::from_str_radix(it.next()?, 16).ok()?);
+        Some((k.to_string(), (h, it.next() == Some("E"))))
+    }).collect()
+}
+
+fn render_layer(cfg: &Config, layer: Layer, runs: &[Run], produced: &mut HashSet<PathBuf>) {
+    let max_zoom = if layer == Layer::Piste { cfg.max_zoom_piste } else { cfg.max_zoom_heat };
+    let root = cfg.output.join(layer.name());
+    println!("\nLayer '{}': {} runs, zoom {}-{} -> {}", layer.name(), runs.len(), cfg.min_zoom, max_zoom, root.display());
+    let manifest_path = root.join(".manifest");
+    let old = if cfg.force { HashMap::new() } else { load_manifest(&manifest_path) };
+    let hashes: Vec<u64> = runs.par_iter().map(run_hash).collect();
+    let stats = Stats { written: AtomicUsize::new(0), unchanged: AtomicUsize::new(0), empty: AtomicUsize::new(0), bytes: AtomicUsize::new(0) };
+    let mut manifest: Vec<String> = vec![];
+    for z in cfg.min_zoom..=max_zoom {
+        let t0 = Instant::now();
+        let mut tiles: Vec<((u32, u32), Vec<u32>)> = bucket(runs, z).into_iter().collect();
+        tiles.sort_unstable_by_key(|t| t.0);
+        let pb = ProgressBar::new(tiles.len() as u64);
+        pb.set_style(ProgressStyle::default_bar().template("  z{msg:>2} [{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len}").unwrap());
+        pb.set_message(z.to_string());
+        let rendered = AtomicUsize::new(0);
+        let done: Vec<(String, u64, Option<PathBuf>)> = tiles.par_iter().map(|((tx, ty), ids)| {
+            pb.inc(1);
+            let key = format!("{}/{}/{}", z, tx, ty);
+            let dir = root.join(z.to_string()).join(tx.to_string());
+            let file = dir.join(format!("{}.png", ty));
+            let mut h = DefaultHasher::new();
+            (STYLE_VERSION, layer.name(), z, *tx, *ty).hash(&mut h);
+            for &i in ids { hashes[i as usize].hash(&mut h); }
+            let hash = h.finish();
+            if let Some(&(old_hash, was_empty)) = old.get(&key) {
+                if old_hash == hash && (was_empty || file.exists()) {
+                    stats.unchanged.fetch_add(1, Ordering::Relaxed);
+                    return (key, hash, if was_empty { None } else { Some(file) });
+                }
+            }
+            rendered.fetch_add(1, Ordering::Relaxed);
+            let refs: Vec<&Run> = ids.iter().map(|&i| &runs[i as usize]).collect();
+            let pm = match layer { Layer::Piste => render_piste(z, *tx, *ty, &refs), Layer::Heat => render_heat(z, *tx, *ty, &refs) };
+            if !pm.pixels().iter().any(|p| p.alpha() > 10) {
+                stats.empty.fetch_add(1, Ordering::Relaxed);
+                let _ = fs::remove_file(&file);
+                return (key, hash, None);
+            }
+            let bytes = encode_png(&pm);
+            stats.bytes.fetch_add(bytes.len(), Ordering::Relaxed);
+            if fs::read(&file).map(|old| old == bytes).unwrap_or(false) {
+                stats.unchanged.fetch_add(1, Ordering::Relaxed);
+            } else {
+                fs::create_dir_all(&dir).expect("create tile dir");
+                fs::write(&file, &bytes).expect("write tile");
+                stats.written.fetch_add(1, Ordering::Relaxed);
+            }
+            (key, hash, Some(file))
+        }).collect();
+        pb.finish_and_clear();
+        let kept = done.iter().filter(|d| d.2.is_some()).count();
+        for (key, hash, file) in done {
+            manifest.push(format!("{} {:016x}{}", key, hash, if file.is_none() { " E" } else { "" }));
+            if let Some(f) = file { produced.insert(f); }
+        }
+        println!("  z{:<2} {:>6} tiles, {:>6} rendered, {:>7.2?}", z, kept, rendered.load(Ordering::Relaxed), t0.elapsed());
+    }
+    fs::create_dir_all(&root).expect("create layer dir");
+    fs::write(&manifest_path, manifest.join("\n") + "\n").expect("write manifest");
+    println!("  written {}, unchanged {}, empty {}, {:.1} MB encoded this run",
+        stats.written.load(Ordering::Relaxed), stats.unchanged.load(Ordering::Relaxed),
+        stats.empty.load(Ordering::Relaxed), stats.bytes.load(Ordering::Relaxed) as f64 / 1e6);
+}
+
+fn prune(dir: &Path, keep: &HashSet<PathBuf>) -> usize {
+    let mut removed = 0;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                removed += prune(&p, keep);
+                let _ = fs::remove_dir(&p); // only succeeds when empty
+            } else if p.extension().map(|x| x == "png").unwrap_or(false) && !keep.contains(&p) {
+                if fs::remove_file(&p).is_ok() { removed += 1; }
+            }
+        }
+    }
+    removed
 }
 
 fn main() {
-    let start_time = Instant::now();
-    println!("Starting Rust Ski Renderer (v15 - Parallelism Check)...");
-    
-    println!("Loading Lifts...");
-    let lift_db = Arc::new(load_lifts());
+    let cfg = parse_args();
+    let start = Instant::now();
+    println!("Ski renderer v{}", env!("CARGO_PKG_VERSION"));
 
-    let pattern = format!("{}/*.gpx", INPUT_DIR);
-    let paths: Vec<PathBuf> = glob(&pattern).expect("Failed to read glob pattern").filter_map(Result::ok).collect();
-    println!("Found {} GPX files.", paths.len());
-
-    let all_segments: Vec<Segment> = paths.par_iter()
-        .flat_map(|p| process_gpx_file(p.clone(), &lift_db))
-        .collect();
-    
-    println!("Processed {} segments in {:.2?}s", all_segments.len(), start_time.elapsed());
-    
-    for zoom in MIN_ZOOM..=MAX_ZOOM {
-        println!("Zoom Level {}...", zoom);
-        let tile_buckets: HashMap<(u32, u32), Vec<usize>> = all_segments.iter().enumerate().fold(
-            HashMap::new(), 
-            |mut acc, (idx, seg)| {
-                let mut min_x = f64::MAX; let mut max_x = f64::MIN;
-                let mut min_y = f64::MAX; let mut max_y = f64::MIN;
-                for p in &seg.points {
-                    let (tx, ty) = latlon_to_tile(p.lat, p.lon, zoom);
-                    min_x = min_x.min(tx); max_x = max_x.max(tx);
-                    min_y = min_y.min(ty); max_y = max_y.max(ty);
-                }
-                let start_x = (min_x - 0.5).floor() as i64;
-                let end_x = (max_x + 0.5).floor() as i64;
-                let start_y = (min_y - 0.5).floor() as i64;
-                let end_y = (max_y + 0.5).floor() as i64;
-                for tx in start_x..=end_x {
-                    for ty in start_y..=end_y {
-                        if tx >= 0 && ty >= 0 { acc.entry((tx as u32, ty as u32)).or_default().push(idx); }
-                    }
-                }
-                acc
-            }
-        );
-
-        let tiles: Vec<((u32, u32), Vec<usize>)> = tile_buckets.into_iter().collect();
-        let pb = ProgressBar::new(tiles.len() as u64);
-        pb.set_style(ProgressStyle::default_bar().template("[{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len} ({eta})").unwrap());
-        tiles.par_iter().for_each(|((tx, ty), seg_indices)| {
-            let seg_refs: Vec<&Segment> = seg_indices.iter().map(|&i| &all_segments[i]).collect();
-            generate_tile(zoom, *tx, *ty, &seg_refs);
-            pb.inc(1);
-        });
-        pb.finish();
+    let lifts = load_lifts(&cfg.lifts);
+    let pattern = cfg.input.join("*.gpx");
+    let mut paths: Vec<PathBuf> = glob(&pattern.to_string_lossy()).expect("bad input path").filter_map(Result::ok).collect();
+    paths.sort();
+    println!("Found {} GPX files in {}.", paths.len(), cfg.input.display());
+    if paths.is_empty() {
+        eprintln!("No GPX files found: check --input.");
+        std::process::exit(1);
     }
-    println!("Done. Total time: {:.2?}s", start_time.elapsed());
+    if let Some(d) = &cfg.debug_dir { fs::create_dir_all(d).expect("create debug dir"); }
+
+    // Per track: piste runs (8 shades + uphill) and heat runs (descents only, split only at climbs).
+    let per_file: Vec<(Vec<Run>, Vec<Run>)> = paths.par_iter().map(|path| {
+        let mut debug = cfg.debug_dir.as_ref().and_then(|d| {
+            let mut f = fs::File::create(d.join(format!("{}.csv", path.file_stem()?.to_string_lossy()))).ok()?;
+            let _ = writeln!(f, "time,lat,lon,ele,gradient,nearest_lift_m,lift_score,class");
+            Some(f)
+        });
+        let (mut piste, mut heat) = (vec![], vec![]);
+        for pts in load_gpx(path) {
+            let cls = classify(&pts, &lifts, &mut debug);
+            let down: Vec<u8> = cls.iter().map(|&c| if c == UP { UP } else { 0 }).collect();
+            piste.extend(to_runs(&pts, cls));
+            heat.extend(to_runs(&pts, down).into_iter().filter(|r| r.class != UP));
+        }
+        (piste, heat)
+    }).collect();
+    let (piste, heat): (Vec<Run>, Vec<Run>) = per_file.into_iter().fold((vec![], vec![]), |(mut a, mut b), (p, h)| { a.extend(p); b.extend(h); (a, b) });
+    println!("Classified into {} piste runs and {} heat runs in {:.2?}.", piste.len(), heat.len(), start.elapsed());
+
+    let mut produced = HashSet::new();
+    for &layer in &cfg.layers {
+        let runs = if layer == Layer::Piste { &piste } else { &heat };
+        render_layer(&cfg, layer, runs, &mut produced);
+        if cfg.prune {
+            let n = prune(&cfg.output.join(layer.name()), &produced);
+            println!("  pruned {} stale tiles", n);
+        }
+    }
+    println!("\nDone in {:.2?}.", start.elapsed());
 }

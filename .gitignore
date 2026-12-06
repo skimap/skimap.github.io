@@ -31,4 +31,5 @@ sync.bat
 frontend/node_modules/
 frontend/dist/
 frontend/public/map_data.json
+frontend/public/tiles
 frontend/.vite

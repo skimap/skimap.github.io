@@ -277,19 +277,28 @@ def main():
     parser.add_argument('--html-only', action='store_true', help="Skip tile generation")
     parser.add_argument('--update-tiles', action='store_true', help="Upload tiles to B2")
     parser.add_argument('--deploy', action='store_true', help="Build frontend and move to root for GitHub Pages")
+    parser.add_argument('--local-tiles', action='store_true',
+                        help="Point the frontend at ./tiles (linked into frontend/public) instead of B2, to preview tiles before uploading")
     args = parser.parse_args()
 
     # 2. GENERATE TILES (Run Rust Renderer)
     if not args.html_only:
         print("Step 1: Generating Tiles...")
         
-        # Possible locations for the binary
         binary_name = "ski_renderer.exe" if os.name == "nt" else "ski_renderer"
-        possible_paths = [
-            binary_name, # Current directory
-            os.path.join("ski_renderer", binary_name), # Inside project folder
-            os.path.join("ski_renderer", "target", "release", binary_name), # Standard Cargo release path
-        ]
+        target_dir = os.environ.get("CARGO_TARGET_DIR", os.path.join("ski_renderer", "target"))
+        # Rebuild first when cargo is available, so a stale binary never renders old-style tiles.
+        if shutil.which("cargo"):
+            print("Building renderer (cargo build --release)...")
+            subprocess.run(["cargo", "build", "--release"], cwd="ski_renderer", check=True)
+            possible_paths = [os.path.join(target_dir, "release", binary_name)]
+        else:
+            # Possible locations for a prebuilt binary
+            possible_paths = [
+                binary_name, # Current directory
+                os.path.join("ski_renderer", binary_name), # Inside project folder
+                os.path.join(target_dir, "release", binary_name), # Standard Cargo release path
+            ]
         
         renderer_path = None
         for path in possible_paths:
@@ -301,7 +310,7 @@ def main():
             try: 
                 if os.name != "nt":
                     subprocess.run(["chmod", "+x", renderer_path], check=False)
-                subprocess.run([renderer_path], check=True)
+                subprocess.run([renderer_path, "--output", TILES_OUTPUT_DIR], check=True)
             except Exception as e: sys.exit(f"Error: Rust renderer failed: {e}")
         else: 
             print(f"Warning: Rust renderer binary ({binary_name}) missing.")
@@ -323,24 +332,31 @@ def main():
     final_map = {k: [sum(x[0] for x in v)/len(v), sum(x[1] for x in v)/len(v)] for k, v in resorts.items()}
     print(f"Found {len(final_map)} ski areas.")
     
-    # Determine Tile URL
-    if USE_REMOTE_TILES and B2_FRIENDLY_URL:
+    # Determine tile URLs. The renderer writes one folder per layer: tiles/piste, tiles/heat.
+    if USE_REMOTE_TILES and B2_FRIENDLY_URL and not args.local_tiles:
         base_url = B2_FRIENDLY_URL if B2_FRIENDLY_URL.endswith('/') else B2_FRIENDLY_URL + '/'
-        tile_url = f"{base_url}tiles/{{z}}/{{x}}/{{y}}.png"
-        print(f"Using Remote Tiles: {tile_url}")
+        tile_base = f"{base_url}tiles"
+        print(f"Using Remote Tiles: {tile_base}/<layer>/{{z}}/{{x}}/{{y}}.png")
     else:
-        # In development, we might serve tiles locally. 
-        # Since the React app runs on port 5173 and python server on 8000, 
-        # we might need to point to the python server or just use relative if we build into the root.
-        # For now, let's assume relative to the public root or a specific absolute path.
-        # If we run 'vite' in 'frontend', it serves 'public'. 
-        # We need to symlink 'tiles' to 'frontend/public/tiles' or similar for dev.
-        tile_url = 'tiles/{z}/{x}/{y}.png' 
-        print("Using Local Tiles.")
+        # Vite serves frontend/public, so link ./tiles there for local preview (git-ignored).
+        link = os.path.join("frontend", "public", "tiles")
+        if not os.path.exists(link):
+            try:
+                os.symlink(os.path.join("..", "..", TILES_OUTPUT_DIR), link, target_is_directory=True)
+            except OSError as e:
+                print(f"Could not link {link} -> {TILES_OUTPUT_DIR} ({e}); copy the tiles there instead.")
+        tile_base = "tiles"
+        print("Using Local Tiles (frontend/public/tiles). Do not deploy a build made this way.")
 
+    layers = {
+        # maxNativeZoom must match the renderer's --max-zoom / --heat-max-zoom defaults.
+        "piste": {"url": f"{tile_base}/piste/{{z}}/{{x}}/{{y}}.png", "maxNativeZoom": 18},
+        "heat": {"url": f"{tile_base}/heat/{{z}}/{{x}}/{{y}}.png", "maxNativeZoom": 16},
+    }
     data_output = {
         "ski_areas": final_map,
-        "tile_url": tile_url
+        "layers": layers,
+        "tile_url": layers["piste"]["url"],  # kept for older frontends
     }
     
     output_path = os.path.join("frontend", "public", "map_data.json")

@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react'
 import SkiMap from './components/SkiMap'
 
+export interface TileLayerInfo {
+  url: string;
+  maxNativeZoom: number;
+}
+
 export interface SkiData {
   ski_areas: Record<string, [number, number]>;
+  /** Present since renderer v0.3: one tile set per layer. */
+  layers?: { piste: TileLayerInfo; heat?: TileLayerInfo };
+  /** Legacy single tile set. */
   tile_url: string;
 }
 

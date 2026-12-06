@@ -16,18 +16,25 @@ const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright
 
 const cartoKey = (import.meta.env.VITE_CARTO_API_KEY ?? '').trim();
 
-export const basemap: BasemapConfig = cartoKey
-    ? {
-        url: `https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}.png?key=${encodeURIComponent(cartoKey)}`,
+export type BasemapStyle = 'light' | 'dark';
+
+const OSM: BasemapConfig = {
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: OSM_ATTRIBUTION,
+    maxNativeZoom: 19,
+};
+
+/** CARTO Positron (light) or Dark Matter (dark); OpenStreetMap for both when no key is set. */
+export function basemapFor(style: BasemapStyle): BasemapConfig {
+    if (!cartoKey) return OSM;
+    const name = style === 'dark' ? 'dark_all' : 'light_all';
+    return {
+        url: `https://basemaps.cartocdn.com/rastertiles/${name}/{z}/{x}/{y}.png?key=${encodeURIComponent(cartoKey)}`,
         attribution: `${OSM_ATTRIBUTION} &copy; <a href="https://carto.com/attributions">CARTO</a>`,
         maxNativeZoom: 20,
-    }
-    : {
-        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        attribution: OSM_ATTRIBUTION,
-        maxNativeZoom: 19,
     };
+}
 
 if (!cartoKey) {
-    console.warn('VITE_CARTO_API_KEY is not set: using OpenStreetMap tiles instead of CARTO Positron.');
+    console.warn('VITE_CARTO_API_KEY is not set: using OpenStreetMap tiles instead of CARTO.');
 }

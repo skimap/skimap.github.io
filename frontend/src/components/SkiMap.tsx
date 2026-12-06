@@ -10,6 +10,7 @@ import MarkerClusterGroup from 'react-leaflet-cluster'
 import {SkiData} from '../App'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoModal from './InfoModal'
+import {basemap} from '../basemap'
 
 // Fix for default marker icons in React Leaflet
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -95,9 +96,9 @@ export default function SkiMap({data}: SkiMapProps) {
                 ref={setMap}
             >
                 <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-                    url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-                    subdomains="abcd"
+                    attribution={basemap.attribution}
+                    url={basemap.url}
+                    maxNativeZoom={basemap.maxNativeZoom}
                 />
 
                 <TileLayer

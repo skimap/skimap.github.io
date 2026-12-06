@@ -23,9 +23,18 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
 6. **Caching.** siterkep.hu zone → Caching → Cache Rules → Create rule: hostname equals
    `tiles.siterkep.hu` → *Eligible for cache*, edge TTL *Use cache-control header if present*.
    By default Cloudflare does not cache `.pmtiles` or `.json`.
-7. **First build.** Repository → Actions → *Build and publish tiles* → Run workflow. The first run
-   also builds the basemap and hillshade, which takes longest; later runs reuse them.
-8. **Check.** Open `https://tiles.siterkep.hu/latest.json`: it should be JSON with a `version`.
+7. **CORS on cached copies.** siterkep.hu zone → Rules → Transform Rules → Modify Response Header →
+   Create rule: hostname equals `tiles.siterkep.hu` → *Set static* header
+   `Access-Control-Allow-Origin` to `*`. The cache keeps one copy per file; without this rule a copy
+   first fetched without an `Origin` header (a crawler, `curl`) lacks the CORS header and the map
+   then fails to load it in browsers until the copy expires.
+8. **First build.** The tiles workflow runs on its own when this branch reaches `main` (it changes
+   `tools/`); you can also start it: Repository → Actions → *Build and publish tiles* → Run workflow.
+   The first run also builds the basemap and hillshade, which takes longest; later runs reuse them.
+   The site deploy waits for it: until `latest.json` exists the deploy workflow stops at
+   *Tiles are live* and the site already online stays up, and when the tiles workflow succeeds it
+   starts the deploy again. A red deploy run before the first tiles build is expected.
+9. **Check.** Open `https://tiles.siterkep.hu/latest.json`: it should be JSON with a `version`.
 
 ## What the bucket holds
 

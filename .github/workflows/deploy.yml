@@ -3,6 +3,11 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: ["main"]
+  # Also once new tiles are published, so the first deploy happens as soon as they exist.
+  workflow_run:
+    workflows: ["Build and publish tiles"]
+    types: [completed]
+    branches: ["main"]
   workflow_dispatch:
 
 permissions:
@@ -16,10 +21,16 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Tiles are live
+        # The site needs https://tiles.siterkep.hu/latest.json. Until the tiles workflow has
+        # published it, this fails and the site already deployed stays up.
+        run: python3 tools/check_tiles_live.py https://tiles.siterkep.hu
 
       - name: Setup Node
         uses: actions/setup-node@v4

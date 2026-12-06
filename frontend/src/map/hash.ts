@@ -1,0 +1,26 @@
+// Shareable view in the address: #zoom/lat/lon, plus /heat for the heat map. Links made by
+// earlier versions of the site keep working.
+import type {LayerId} from '../legend'
+
+export interface HashView {
+    zoom: number;
+    /** [lat, lon] */
+    center: [number, number];
+    layer?: LayerId;
+}
+
+const HASH = /^#(\d{1,2})\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)(?:\/(piste|heat))?$/;
+
+export function parseHash(hash: string): HashView | null {
+    const m = HASH.exec(hash);
+    if (!m) return null;
+    const [zoom, lat, lon] = [+m[1], +m[2], +m[3]];
+    if (zoom > 19 || Math.abs(lat) > 85 || Math.abs(lon) > 180) return null;
+    return {zoom, center: [lat, lon], layer: m[4] as LayerId | undefined};
+}
+
+export function hashFor(zoom: number, lat: number, lon: number, layer: LayerId): string {
+    const z = Math.round(zoom);
+    const p = z >= 12 ? 5 : 3;
+    return `#${z}/${lat.toFixed(p)}/${lon.toFixed(p)}${layer === 'heat' ? '/heat' : ''}`;
+}

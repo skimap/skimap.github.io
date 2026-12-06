@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import SkiMap from './components/SkiMap'
+import { useLang } from './i18n'
 
 export interface TileLayerInfo {
   url: string;
@@ -17,6 +18,7 @@ export interface SkiData {
 function App() {
   const [data, setData] = useState<SkiData | null>(null);
   const [loading, setLoading] = useState(true);
+  const { t } = useLang();
 
   useEffect(() => {
     fetch('/map_data.json')
@@ -31,8 +33,8 @@ function App() {
       });
   }, []);
 
-  if (loading) return <div className="h-screen w-screen flex items-center justify-center">Loading Ski Data...</div>;
-  if (!data) return <div className="h-screen w-screen flex items-center justify-center">Error loading data.</div>;
+  if (loading) return <div className="h-screen w-screen flex items-center justify-center">{t('loading')}</div>;
+  if (!data) return <div className="h-screen w-screen flex items-center justify-center">{t('error')}</div>;
 
   return (
     <div className="h-screen w-screen relative">

@@ -5,6 +5,9 @@
 // time from VITE_CARTO_API_KEY (frontend/.env.local locally, a repository secret in CI).
 // It ends up in the public JS bundle and in every tile URL, as CARTO intends for browser use.
 // Without a key we fall back to standard OpenStreetMap tiles so the map is never blank.
+//
+// Optional: VITE_MAPTILER_API_KEY switches the light basemap to MapTiler's "Winter" style
+// (pistes, lifts and hillshading drawn for winter use; free key for non-commercial use).
 
 export interface BasemapConfig {
     url: string;
@@ -15,6 +18,14 @@ export interface BasemapConfig {
 const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 const cartoKey = (import.meta.env.VITE_CARTO_API_KEY ?? '').trim();
+const maptilerKey = (import.meta.env.VITE_MAPTILER_API_KEY ?? '').trim();
+
+// MapTiler raster tiles: 256 px, {r} adds @2x on high-DPI screens.
+const MAPTILER_WINTER: BasemapConfig | null = maptilerKey ? {
+    url: `https://api.maptiler.com/maps/winter-v4/256/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(maptilerKey)}`,
+    attribution: '<a href="https://www.maptiler.com/copyright/" target="_blank">&copy; MapTiler</a> <a href="https://www.openstreetmap.org/copyright" target="_blank">&copy; OpenStreetMap contributors</a>',
+    maxNativeZoom: 20,
+} : null;
 
 export type BasemapStyle = 'light' | 'dark';
 
@@ -24,8 +35,9 @@ const OSM: BasemapConfig = {
     maxNativeZoom: 19,
 };
 
-/** CARTO Positron (light) or Dark Matter (dark); OpenStreetMap for both when no key is set. */
+/** Light: MapTiler Winter if keyed, else CARTO Positron. Dark: CARTO Dark Matter. OSM without keys. */
 export function basemapFor(style: BasemapStyle): BasemapConfig {
+    if (style === 'light' && MAPTILER_WINTER) return MAPTILER_WINTER;
     if (!cartoKey) return OSM;
     const name = style === 'dark' ? 'dark_all' : 'light_all';
     return {
@@ -35,6 +47,6 @@ export function basemapFor(style: BasemapStyle): BasemapConfig {
     };
 }
 
-if (!cartoKey) {
+if (!cartoKey && !maptilerKey) {
     console.warn('VITE_CARTO_API_KEY is not set: using OpenStreetMap tiles instead of CARTO.');
 }

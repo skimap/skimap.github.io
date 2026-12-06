@@ -53,6 +53,7 @@ jobs:
         env:
           # Free CARTO basemap key; add it under Settings > Secrets and variables > Actions
           VITE_CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
+          VITE_MAPTILER_API_KEY: ${{ secrets.MAPTILER_API_KEY }}
         run: |
           cd frontend
           npm run build

@@ -22,3 +22,30 @@ export function geoErrorKey(code: number): StringKey {
     if (code === 3) return 'locate.timeout';
     return 'locate.unavailable';
 }
+
+/** GeolocateControl's internal state (`_watchState`; not in its public types). */
+export type WatchState = 'OFF' | 'WAITING_ACTIVE' | 'ACTIVE_LOCK' | 'ACTIVE_ERROR' | 'BACKGROUND' | 'BACKGROUND_ERROR';
+export type LocateMode = 'off' | 'follow' | 'shown' | 'error';
+
+/** What the locate button shows for the control's state: following, shown without following,
+ *  no position yet after an error (the control keeps trying), or off. */
+export function modeFor(state: WatchState | undefined): LocateMode {
+    switch (state) {
+        case 'WAITING_ACTIVE':
+        case 'ACTIVE_LOCK':
+            return 'follow';
+        case 'BACKGROUND':
+            return 'shown';
+        case 'ACTIVE_ERROR':
+        case 'BACKGROUND_ERROR':
+            return 'error';
+        default:
+            return 'off';
+    }
+}
+
+/** How many trigger() calls one tap takes. From an error the control's trigger() turns it off,
+ *  so a tap there calls it twice to start over. */
+export function triggersFor(state: WatchState | undefined): number {
+    return state === 'ACTIVE_ERROR' || state === 'BACKGROUND_ERROR' ? 2 : 1;
+}

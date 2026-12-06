@@ -215,6 +215,34 @@ async function viewport(browser, name, size, phone) {
     check(errors.length === 0, `no console errors (got ${JSON.stringify(errors)})`);
     await context.close();
 
+    step('locate retry');
+    // The first position attempt fails (no GPS fix yet): one more tap finds the position.
+    const flaky = await browser.newContext({
+        viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
+        geolocation: {latitude: KAPRUN[0], longitude: KAPRUN[1]}, permissions: ['geolocation'],
+    });
+    await flaky.addInitScript(() => {
+        const geo = navigator.geolocation;
+        const real = geo.watchPosition.bind(geo);
+        let first = true;
+        geo.watchPosition = (ok, fail, opts) => {
+            if (!first) return real(ok, fail, opts);
+            first = false;
+            setTimeout(() => fail({code: 2, message: 'no fix', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3}), 50);
+            return 9999;
+        };
+    });
+    const rp = await flaky.newPage();
+    await rp.goto(`${SITE}/#12/47.30000/12.80000`);
+    await mapReady(rp);
+    const locate = rp.getByTestId('locate');
+    await locate.click();
+    await rp.getByRole('alert').getByText(/position/i).waitFor({timeout: 5000});
+    await locate.click();
+    await rp.locator('.maplibregl-user-location-dot').waitFor({timeout: 10000});
+    check(await locate.getAttribute('aria-pressed') === 'true', 'the button shows the position as on');
+    await flaky.close();
+
     step('offline');
     // Tiles unavailable: a translated message and a retry that recovers.
     const failing = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US'});

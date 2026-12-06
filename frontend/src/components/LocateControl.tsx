@@ -1,10 +1,8 @@
 import {useEffect, useRef, useState} from 'react'
 import maplibregl, {GeolocateControl, Marker} from 'maplibre-gl'
 import {StringKey, useLang} from '../i18n'
-import {geoErrorKey, headingFrom, OrientationLike} from '../map/locate'
+import {geoErrorKey, headingFrom, LocateMode, modeFor, OrientationLike, triggersFor, WatchState} from '../map/locate'
 import {controlBox, controlButton} from './controls'
-
-type Mode = 'off' | 'follow' | 'shown';
 
 /** A wedge pointing up (north); the marker rotates it to the heading. */
 function coneElement(): HTMLElement {
@@ -22,10 +20,12 @@ function coneElement(): HTMLElement {
 type OrientationEventLike = Event & OrientationLike;
 type PermissionRequester = { requestPermission?: () => Promise<'granted' | 'denied'> };
 
+const watchState = (c: GeolocateControl | null) => (c as unknown as { _watchState?: WatchState } | null)?._watchState;
+
 /** "You are here": position (also without network, from GPS), following, and compass heading. */
 export default function LocateControl({map}: { map: maplibregl.Map | null }) {
     const {t} = useLang();
-    const [mode, setMode] = useState<Mode>('off');
+    const [mode, setMode] = useState<LocateMode>('off');
     const [message, setMessage] = useState<StringKey | null>(null);
     const geo = useRef<GeolocateControl | null>(null);
     const cone = useRef<Marker | null>(null);
@@ -62,20 +62,27 @@ export default function LocateControl({map}: { map: maplibregl.Map | null }) {
             if (!marker.getElement().isConnected) marker.addTo(map);
         };
         let last: [number, number] | null = null;
+        // The button follows the control's own state, so it never disagrees with what a tap does.
+        const sync = () => {
+            const next = modeFor(watchState(control));
+            setMode(next);
+            if (next === 'off' || next === 'error') {
+                last = null;
+                placeCone(null);
+            }
+        };
         control.on('geolocate', (pos: GeolocationPosition) => {
             last = [pos.coords.longitude, pos.coords.latitude];
             placeCone(last);
+            sync();
         });
         control.on('error', (err: GeolocationPositionError) => {
             say(geoErrorKey(err.code));
-            setMode('off');
-            last = null;
-            placeCone(null);
+            sync();
         });
-        control.on('trackuserlocationstart', () => setMode('follow'));
-        control.on('trackuserlocationend', () => setMode(m => (m === 'off' ? 'off' : 'shown')));
-        control.on('userlocationlostfocus', () => setMode('shown'));
-        control.on('userlocationfocus', () => setMode('follow'));
+        for (const ev of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationlostfocus', 'userlocationfocus']) {
+            control.on(ev, sync);
+        }
 
         const onOrientation = (e: Event) => {
             heading.current = headingFrom(e as OrientationEventLike);
@@ -111,10 +118,12 @@ export default function LocateControl({map}: { map: maplibregl.Map | null }) {
             say('locate.unavailable');
             return;
         }
-        geo.current?.trigger();
+        const control = geo.current;
+        if (!control) return;
+        for (let i = triggersFor(watchState(control)); i > 0; i--) control.trigger();
     };
 
-    const active = mode !== 'off';
+    const active = mode === 'follow' || mode === 'shown';
     return (
         <div className={controlBox}>
             <button onClick={onTap} className={controlButton} title={t('locate')} aria-label={t('locate')} aria-pressed={active}

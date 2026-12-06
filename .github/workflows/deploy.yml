@@ -40,7 +40,7 @@ jobs:
 
       - name: Generate Map Data
         # We run merge.py to generate map_data.json
-        # We use --html-only to skip the Rust tile generation (assuming tiles are committed or external)
+        # --html-only skips the Rust tile rendering: tiles are built by the tiles workflow
         run: python merge.py --html-only
 
       - name: Install Frontend dependencies
@@ -50,10 +50,7 @@ jobs:
 
 
       - name: Build Frontend
-        env:
-          # Free CARTO basemap key; add it under Settings > Secrets and variables > Actions
-          VITE_CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
-          VITE_MAPTILER_API_KEY: ${{ secrets.MAPTILER_API_KEY }}
+        # Tiles come from https://tiles.siterkep.hu (Cloudflare R2, see docs/setup-r2.md); no keys needed.
         run: |
           cd frontend
           npm run build

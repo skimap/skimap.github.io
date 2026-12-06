@@ -107,3 +107,17 @@ describe('buildStyle without basemap', () => {
         expect(s.layers.some(l => 'source' in l && ['basemap', 'hillshade', 'heat'].includes(l.source as string))).toBe(false);
     });
 });
+
+describe('attribution', () => {
+    it('credits OpenStreetMap, OpenSkiData and Copernicus across the sources', () => {
+        const all = Object.values(buildStyle(M, 'piste', 'en').sources)
+            .map(s => (s as { attribution?: string }).attribution ?? '').join(' ');
+        for (const name of ['OpenStreetMap', 'OpenSkiData', 'Copernicus']) expect(all).toContain(name);
+    });
+    it('credits OpenStreetMap and OpenSkiData without a basemap', () => {
+        const {basemap: _b, hillshade: _h, ...minimal} = M;
+        const tracks = (buildStyle(minimal, 'piste', 'en').sources.tracks as { attribution?: string }).attribution ?? '';
+        expect(tracks).toContain('OpenStreetMap');
+        expect(tracks).toContain('OpenSkiData');
+    });
+});

@@ -104,7 +104,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
                      onMap={setMap} onDescent={setSelected} onLayer={setLayer}/>
 
-            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat}/>
+            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} covered={selected !== null}/>
 
             <div className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-row items-center justify-end gap-2">
                 <div className="flex-1 min-w-0 sm:flex-none sm:w-[300px]">

@@ -61,12 +61,6 @@ On first run `merge.py` downloads the lifts near your ski areas from OpenSkiData
 
 `ski_renderer --layers none --export-geojson out.geojson` writes the classified pieces, the descents and per-descent stats with elevation profiles (about 1.5 s for the whole archive).
 
-### Basemap keys
-
-CARTO basemaps need a free API key ([carto.com/basemaps/apikey](https://carto.com/basemaps/apikey)). Put it in `frontend/.env.local` as `VITE_CARTO_API_KEY=...` for local development and in the GitHub repository secret `CARTO_API_KEY` for the Pages build. Without a key the map falls back to OpenStreetMap tiles.
-
-Optionally, `VITE_MAPTILER_API_KEY` (secret `MAPTILER_API_KEY`) switches the steepness view to MapTiler's Winter basemap, which draws pistes, lifts and hillshading ([free key](https://cloud.maptiler.com/account/keys/)). The heat view keeps CARTO Dark Matter.
-
 ### 3. Run the Application
 
 **Development (Hot Reloading):**
@@ -101,11 +95,11 @@ The output will be in `frontend/dist`. You can serve this folder with any static
 - **Frontend (`frontend/`):**
     - **Vite + React + TypeScript** application.
     - **Tailwind CSS** for styling.
-    - **React Leaflet** for the map.
+    - **MapLibre GL JS** draws one vector style: a self-hosted Protomaps winter basemap with Copernicus hillshading, the descents in piste colours (tap one for its numbers) or the heat map, and a you-are-here dot with compass heading (`src/map/style.ts`, `src/components/MapView.tsx`).
     - **React Select** for the searchable dropdown.
     - Hungarian and English UI (`src/i18n.tsx`), chosen from the browser language and switchable.
     - The view is kept in the address (`#zoom/lat/lon[/heat]`), so any view can be shared as a link.
-    - Track layers can be `{z}/{x}/{y}.png` folders or `.pmtiles` archives (`src/components/TrackLayer.tsx`).
+    - Tiles are read from `latest.json` on the tile host (`VITE_TILES_BASE`, default `https://tiles.siterkep.hu`) through the pmtiles protocol. `npm test` runs the unit tests.
 
 ## Project Structure
 

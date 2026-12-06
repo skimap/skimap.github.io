@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.upload_r2 import read_manifest, LocalClient, prune, publish
+from tools.upload_r2 import LocalClient, prune, publish, r2_client, read_manifest
 
 IMMUTABLE = 'public, max-age=31536000, immutable'
 
@@ -184,3 +184,16 @@ def test_local_client_publishes_a_tree(files, tmp_path):
     publish(c, 'b', 'v2', own, 'k' * 12, {'basemap': None, 'hillshade': None})
     assert prune(c, 'b', 1) == ['v/v1/']
     assert not (root / 'v' / 'v1').exists() and (root / 'base' / ('k' * 12)).exists()
+
+
+def test_r2_client_sends_checksums_only_when_required(monkeypatch):
+    import boto3
+    seen = {}
+    monkeypatch.setattr(boto3, 'client', lambda *a, **kw: seen.update(kw))
+    for k in ('R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'):
+        monkeypatch.setenv(k, 'test')
+    r2_client()
+    cfg = seen['config']
+    assert cfg.request_checksum_calculation == 'when_required'
+    assert cfg.response_checksum_validation == 'when_required'
+    assert seen['endpoint_url'] == 'https://test.r2.cloudflarestorage.com'

@@ -32,4 +32,5 @@ frontend/node_modules/
 frontend/dist/
 frontend/public/map_data.json
 frontend/public/tiles
-frontend/.vite.superpowers/
+frontend/.vite
+.superpowers/

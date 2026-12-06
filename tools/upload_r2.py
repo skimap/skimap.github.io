@@ -37,10 +37,13 @@ class Manifest(TypedDict):
 
 def r2_client():
     import boto3
+    from botocore.config import Config
+    # boto3 1.36+ adds CRC checksums to every upload by default, which R2 does not fully support.
+    config = Config(request_checksum_calculation='when_required', response_checksum_validation='when_required')
     return boto3.client('s3', endpoint_url=f'https://{os.environ["R2_ACCOUNT_ID"]}.r2.cloudflarestorage.com',
                         aws_access_key_id=os.environ['R2_ACCESS_KEY_ID'],
                         aws_secret_access_key=os.environ['R2_SECRET_ACCESS_KEY'],
-                        region_name='auto')
+                        region_name='auto', config=config)
 
 
 def _content_type(path: Path | str) -> str:

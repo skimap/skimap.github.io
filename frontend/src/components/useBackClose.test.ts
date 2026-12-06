@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {createBackCloser} from './useBackClose'
+import {createBackCloser, sheetPopRecently} from './useBackClose'
 
 /** Just enough of window: a history stack with pushState / replaceState / back and popstate. */
 function fakeWindow() {
@@ -22,6 +22,21 @@ function fakeWindow() {
 const tick = () => Promise.resolve().then(() => {});
 
 describe('createBackCloser', () => {
+    it('reports no sheet pop before one happened', () => expect(sheetPopRecently('#14/1/2')).toBe(false));
+    it('reports a sheet pop after back, for the hash sync to ignore', () => {
+        const f = fakeWindow();
+        createBackCloser(f.win)(() => {});
+        f.win.history.back();
+        expect(sheetPopRecently('#other')).toBe(false); // a different address is a pasted link
+        expect(sheetPopRecently('#14/1/2')).toBe(true);
+        expect(sheetPopRecently('#14/1/2')).toBe(false); // consumed
+    });
+    it('reports a sheet pop after a UI close, before its back() lands', async () => {
+        const f = fakeWindow();
+        createBackCloser(f.win)(() => {})();
+        await tick();
+        expect(sheetPopRecently('#14/1/2')).toBe(true);
+    });
     it('pushes one entry with the same url when a sheet opens', () => {
         const f = fakeWindow();
         createBackCloser(f.win)(() => {});

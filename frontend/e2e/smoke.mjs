@@ -243,7 +243,7 @@ async function viewport(browser, name, size, phone) {
         const [slon, slat] = segTarget.c;
         await page.goto(`${SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
         await mapReady(page);
-        const spot = await page.evaluate(({id, c}) => {
+        const findSpot = ({id, c}) => {
             const m = window.__map;
             const {width, height} = m.getCanvas().getBoundingClientRect();
             const hits = q => m.queryRenderedFeatures([q.x, q.y], {layers: ['segments-hit']}).some(f => f.properties.id === id);
@@ -256,7 +256,12 @@ async function viewport(browser, name, size, phone) {
                 if ((!best || d < best.d) && hits({x, y})) best = {x, y, d};
             }
             return best && {x: best.x, y: best.y, exact: false};
-        }, {id: segTarget.id, c: segTarget.c});
+        };
+        let spot = null;
+        for (let i = 0; i < 8 && !spot; i++) { // the shape tiles may still be drawing
+            spot = await page.evaluate(findSpot, {id: segTarget.id, c: segTarget.c});
+            if (!spot) await page.waitForTimeout(500);
+        }
         check(spot, `segment ${segTarget.id} is tappable near its centre`);
         console.log(`  segment ${segTarget.id} tapped ${spot.exact ? 'at its centre' : 'near its centre'}`);
         const seg = page.getByTestId('segment-sheet');
@@ -306,6 +311,28 @@ async function viewport(browser, name, size, phone) {
         await page.waitForTimeout(300);
         check(await page.evaluate(() => location.hash) === hashBefore, 'closing keeps the address');
         check(await page.evaluate(() => history.state === null), 'closing leaves no sheet entry on top');
+
+        step('segment pan back');
+        // Panning with the sheet open, then closing it (back button, then the X): the map stays where it was panned.
+        for (const how of ['back', 'close']) {
+            await page.goto(`${SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
+            await mapReady(page);
+            await tap(page, phone, spot.x, spot.y);
+            await seg.getByText('Average').waitFor({timeout: 10000});
+            const target = [slat + 0.004, slon + 0.004];
+            await page.evaluate(([la, lo]) => window.__map.jumpTo({center: [lo, la]}), target);
+            await mapReady(page);
+            await page.waitForTimeout(200);
+            if (how === 'back') await page.goBack(); else await page.getByRole('button', {name: 'Close'}).click();
+            await seg.waitFor({state: 'detached', timeout: 5000});
+            await page.waitForTimeout(500);
+            const there = await center(page);
+            check(Math.abs(there[0] - target[0]) < 1e-4 && Math.abs(there[1] - target[1]) < 1e-4,
+                `${how} after a pan keeps the map where it was panned (got ${there}, wanted ${target})`);
+            const h = await page.evaluate(() => location.hash);
+            const m = /^#16\/(-?[\d.]+)\/(-?[\d.]+)/.exec(h);
+            check(m && Math.abs(+m[1] - target[0]) < 1e-4 && Math.abs(+m[2] - target[1]) < 1e-4, `${how} after a pan leaves the new position in the address (got ${h})`);
+        }
 
         step('descent back');
         // The descent sheet closes with the back button too.

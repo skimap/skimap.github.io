@@ -9,6 +9,7 @@ import {hashFor, parseHash} from '../map/hash'
 import {pickDescent} from '../map/descents'
 import {pickSegment} from '../map/segments'
 import {isMissingTile} from '../map/protocol'
+import {sheetPopRecently} from './useBackClose'
 
 // Share links count zoom like the old site and most web maps (256 px tiles). MapLibre draws 512 px
 // tiles, so the same scale is one zoom level lower. Old links keep their scale this way.
@@ -118,6 +119,9 @@ export default function MapView(props: MapViewProps) {
 
         // A link pasted into the same tab.
         const onHash = () => {
+            // Popping a sheet's history entry restores the hash from when the sheet opened: not a pasted
+            // link. Keep the map where it is and put its position back in the address.
+            if (sheetPopRecently(window.location.href)) { writeHash(map, latest.current.layer); return; }
             const v = parseHash(window.location.hash);
             if (!v) return;
             map.jumpTo({center: [v.center[1], v.center[0]], zoom: v.zoom - HASH_ZOOM_OFFSET});

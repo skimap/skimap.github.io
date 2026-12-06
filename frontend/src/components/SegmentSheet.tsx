@@ -103,15 +103,15 @@ export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps)
                         </div>
                         <p className="m-0 text-[16px] font-semibold leading-snug">{t(verdictKey(s))}</p>
                     </div>
-                    {tilt?.key === 'seg.tilt' && drop && (
+                    {tilt?.key === 'seg.tilt' && (
                         <div className="flex items-center gap-3">
                             <TiltGlyph tilt={s.tilt!} left={edge('left')[0].toUpperCase()} right={edge('right')[0].toUpperCase()}
                                        label={tiltSentence!}/>
                             <div className="min-w-0">
                                 <p className="m-0 text-[16px] font-semibold leading-snug">{tiltSentence}</p>
-                                <p className="m-0 mt-1 text-[14px] text-[#4a5263] leading-snug">
+                                {drop && <p className="m-0 mt-1 text-[14px] text-[#4a5263] leading-snug">
                                     {format(t('seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
-                                </p>
+                                </p>}
                             </div>
                         </div>
                     )}

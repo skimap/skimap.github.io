@@ -12,6 +12,17 @@ interface Win {
     location: { readonly href: string };
 }
 
+let lastPop: { at: number; href: string } | null = null;
+
+/** A sheet's history entry was popped just before `href` became the address. The browser then fires
+ * hashchange for the older hash stored in the entry below it; the map's hash sync must ignore that
+ * and keep the map where it is. A link pasted later, or to another address, is not a pop. */
+export function sheetPopRecently(href: string, ms = 1000): boolean {
+    const hit = lastPop !== null && lastPop.href === href && Date.now() - lastPop.at < ms;
+    if (hit) lastPop = null; // one pop, one hashchange
+    return hit;
+}
+
 /** Returns `attach(onClose)`, which opens a sheet's entry and returns the function that detaches it. */
 export function createBackCloser(win: Win) {
     let owner: { entry: number; token: number; onClose: () => void } | null = null;
@@ -20,6 +31,7 @@ export function createBackCloser(win: Win) {
         const o = owner;
         if (!o) return;
         owner = null;
+        lastPop = {at: Date.now(), href: win.location.href};
         win.removeEventListener('popstate', onPop);
         o.onClose();
     };
@@ -40,7 +52,12 @@ export function createBackCloser(win: Win) {
                 const entry = owner.entry;
                 owner = null;
                 win.removeEventListener('popstate', onPop);
-                if ((win.history.state as { sheet?: number } | null)?.sheet === entry) win.history.back();
+                if ((win.history.state as { sheet?: number } | null)?.sheet === entry) {
+                    // the pop is stamped when it lands, so a link pasted soon after is not mistaken for it
+                    const landed = () => { lastPop = {at: Date.now(), href: win.location.href}; win.removeEventListener('popstate', landed); };
+                    win.addEventListener('popstate', landed);
+                    win.history.back();
+                }
             });
         };
     };

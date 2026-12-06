@@ -106,7 +106,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} covered={selected !== null}/>
 
-            <div className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-row items-center justify-end gap-2">
+            <div data-testid="top-bar" className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-row items-center justify-end gap-2">
                 <div className="flex-1 min-w-0 sm:flex-none sm:w-[300px]">
                     <SkiAreaSelector areas={skiAreas}
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>

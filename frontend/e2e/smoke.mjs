@@ -139,6 +139,22 @@ const descentPoint = page => page.evaluate(() => {
 });
 
 /** A screen point with nothing tappable under it. */
+// The page itself never scrolls: a sheet or popup must not push the controls off screen.
+// On a phone 100vh is taller than the visible area while the address bar shows, so anything that
+// grows the page lets it scroll; a probe taller than the screen stands in for that here.
+const pageStays = page => page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.height = '2000px';
+    document.getElementById('root').appendChild(probe);
+    window.scrollTo(0, 400);
+    document.scrollingElement.scrollTop = 400;
+    const top = document.querySelector('[data-testid="top-bar"]').getBoundingClientRect().top;
+    const ok = window.scrollY === 0 && document.scrollingElement.scrollTop === 0 && top >= 0;
+    probe.remove();
+    window.scrollTo(0, 0);
+    return ok;
+});
+
 const emptyPoint = page => page.evaluate(() => {
     const m = window.__map;
     const {width, height} = m.getCanvas().getBoundingClientRect();
@@ -187,6 +203,7 @@ async function viewport(browser, name, size, phone) {
     check(await page.evaluate(() => JSON.stringify(window.__map.getFilter('descent-selected'))) === JSON.stringify(['==', ['get', 'd'], hit.d]),
         'the tapped descent is highlighted');
     await shot('sheet');
+    check(await pageStays(page), 'the open sheet does not let the page scroll');
     if (phone) {
         step('sheet pull');
         // A small slow pull snaps back; pulling the card down closes it.
@@ -206,6 +223,7 @@ async function viewport(browser, name, size, phone) {
     check(empty, 'an empty spot is on screen');
     await tap(page, phone, empty.x, empty.y);
     await sheet.waitFor({state: 'detached', timeout: 5000});
+    check(await pageStays(page), 'after the sheet closes the controls are still on screen');
 
     step('heat');
     // The heat view from a link.

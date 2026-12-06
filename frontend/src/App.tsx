@@ -34,7 +34,7 @@ function App() {
     }, []);
     useEffect(fetchTiles, [fetchTiles]);
 
-    const center = 'h-screen w-screen flex flex-col gap-3 items-center justify-center px-6 text-center text-[15px]';
+    const center = 'h-full w-full flex flex-col gap-3 items-center justify-center px-6 text-center text-[15px]';
     if (tiles.status === 'error') {
         return (
             <div className={center} role="alert">
@@ -50,7 +50,7 @@ function App() {
     if (!data) return <div className={center}>{t('error')}</div>;
 
     return (
-        <div className="h-screen w-screen relative">
+        <div className="h-full w-full relative">
             <SkiMap skiAreas={data.ski_areas} manifest={tiles.manifest}/>
         </div>
     )

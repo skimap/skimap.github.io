@@ -5,6 +5,7 @@ import InfoModal from './InfoModal'
 import Legend from './Legend'
 import MapView, {AREA_ZOOM, HASH_ZOOM_OFFSET, writeHash} from './MapView'
 import DescentSheet from './DescentSheet'
+import SegmentSheet from './SegmentSheet'
 import LocateControl from './LocateControl'
 import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
@@ -99,6 +100,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [segment, setSegment] = useState<string | null>(null);
     const [fall, setFall] = useState<{ c: [number, number]; fall: number } | null>(null);
     const closeSheet = useCallback(() => setSelected(null), []);
+    const closeSegment = useCallback(() => setSegment(null), []);
     // A descent and a segment are never selected together.
     const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) setSegment(null); }, []);
     const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) setSelected(null); }, []);
@@ -122,7 +124,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
                      segment={segment} arrow={arrow} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
-            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} covered={selected !== null}/>
+            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSurface={!!manifest.segments}
+                    covered={selected !== null || segment !== null}/>
 
             <div data-testid="top-bar" className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-row items-center justify-end gap-2">
                 <div className="flex-1 min-w-0 sm:flex-none sm:w-[300px]">
@@ -136,6 +139,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             </div>
 
             <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={selected} onClose={closeSheet}/>
+            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={segment} onClose={closeSegment}/>}
         </div>
     )
 }

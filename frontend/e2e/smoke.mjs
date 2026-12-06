@@ -81,6 +81,18 @@ const servers = [await serve(site, TILE_PORT, false), await serve(dist, SITE_POR
 const skiAreas = JSON.parse(fs.readFileSync(path.join(dist, 'map_data.json'), 'utf8')).ski_areas;
 const kaprunName = Object.keys(skiAreas).find(n => /kaprun/i.test(n));
 
+// The segment to tap: one near Kaprun that has numbers worth showing (not rough, a tilt, a run),
+// read from the site's segments.json. None when the site has no surface data.
+const manifest = await (await fetch(`${TILES}/latest.json`)).json();
+let segTarget = null;
+if (manifest.segments && manifest.segstats) {
+    const stats = JSON.parse(fs.readFileSync(path.join(site, manifest.segstats), 'utf8'));
+    const near = ([, v]) => Math.abs(v.c[1] - KAPRUN[0]) < 0.05 && Math.abs(v.c[0] - KAPRUN[1]) < 0.07;
+    const rank = ([, v]) => (v.rough ? 0 : 4) + (v.tilt !== null ? 2 : 0) + (v.run ? 1 : 0) + Math.min(v.len, 300) / 1000;
+    const best = Object.entries(stats).filter(near).sort((a, b) => rank(b) - rank(a))[0];
+    if (best) segTarget = {id: best[0], ...best[1]};
+}
+
 // 3. The checks.
 let current = '';
 const step = what => { current = what; };
@@ -224,6 +236,87 @@ async function viewport(browser, name, size, phone) {
     await tap(page, phone, empty.x, empty.y);
     await sheet.waitFor({state: 'detached', timeout: 5000});
     check(await pageStays(page), 'after the sheet closes the controls are still on screen');
+
+    if (segTarget) {
+        step('segment tap');
+        // A tap on a segment opens its sheet; the phone's back button closes it; a pull or the close button too.
+        const [slon, slat] = segTarget.c;
+        await page.goto(`${SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
+        await mapReady(page);
+        const spot = await page.evaluate(({id, c}) => {
+            const m = window.__map;
+            const {width, height} = m.getCanvas().getBoundingClientRect();
+            const hits = q => m.queryRenderedFeatures([q.x, q.y], {layers: ['segments-hit']}).some(f => f.properties.id === id);
+            const at = m.project(c);
+            if (hits(at)) return {x: at.x, y: at.y, exact: true};
+            // the centre of a bent segment can fall outside its shape: take the nearest point inside it
+            let best = null;
+            for (let y = 90; y < height * 0.55; y += 6) for (let x = 40; x < width - 40; x += 6) {
+                const d = Math.hypot(x - at.x, y - at.y);
+                if ((!best || d < best.d) && hits({x, y})) best = {x, y, d};
+            }
+            return best && {x: best.x, y: best.y, exact: false};
+        }, {id: segTarget.id, c: segTarget.c});
+        check(spot, `segment ${segTarget.id} is tappable near its centre`);
+        console.log(`  segment ${segTarget.id} tapped ${spot.exact ? 'at its centre' : 'near its centre'}`);
+        const seg = page.getByTestId('segment-sheet');
+        const filterIs = async id => await page.evaluate(() => JSON.stringify(window.__map.getFilter('segment-selected')))
+            === JSON.stringify(['==', ['get', 'id'], id]);
+        await tap(page, phone, spot.x, spot.y);
+        await seg.getByText('Average').waitFor({timeout: 10000});
+        const segText = await seg.innerText();
+        check(/Steepest/.test(segText) && /\d+%/.test(segText) && /phone passes/.test(segText),
+            `the segment sheet shows numbers (got ${JSON.stringify(segText)})`);
+        if (segTarget.run) check(segText.includes(segTarget.run), 'the sheet names the run');
+        if (segTarget.tilt !== null) {
+            check(await seg.getByTestId('tilt-glyph').isVisible(), 'the tilt glyph shows');
+            check(/Tilts \d+% to the (left|right)/.test(segText), `the tilt sentence shows (got ${JSON.stringify(segText)})`);
+        }
+        check(await filterIs(segTarget.id), 'the tapped segment is outlined');
+        const card = seg.locator('xpath=ancestor::section');
+        const box = await card.boundingBox();
+        const vp = page.viewportSize();
+        check(box.x >= 0 && box.x + box.width <= vp.width + 0.5 && box.y >= 0, `the sheet is inside the screen (got ${JSON.stringify(box)})`);
+        check(await card.evaluate(el => el.scrollWidth <= el.clientWidth), 'nothing in the sheet is cut off sideways');
+        check(await pageStays(page), 'the segment sheet does not let the page scroll');
+        if (phone) check(box.width >= vp.width - 1 && box.y + box.height >= vp.height - 1, `on a phone the sheet is a full-width bottom sheet (got ${JSON.stringify(box)})`);
+        else check(box.x + box.width > vp.width - 20 && box.y > vp.height / 3, `on desktop the sheet floats bottom-right (got ${JSON.stringify(box)})`);
+        await shot('segment');
+
+        step('segment back');
+        const hashBefore = await page.evaluate(() => location.hash);
+        await page.goBack();
+        await seg.waitFor({state: 'detached', timeout: 5000});
+        check(await page.evaluate(() => location.hash) === hashBefore, 'back keeps the address');
+        check(await filterIs(''), 'back clears the outline');
+        await mapReady(page); // still the map page, not the one before it
+
+        step('segment close');
+        await tap(page, phone, spot.x, spot.y);
+        await seg.getByText('Average').waitFor({timeout: 10000});
+        if (phone) {
+            const b = await seg.boundingBox();
+            await touchDrag(page, b.x + b.width / 2, b.y + 30, 260, 300);
+        } else {
+            await page.getByRole('button', {name: 'Close'}).click();
+        }
+        await seg.waitFor({state: 'detached', timeout: 5000});
+        check(await filterIs(''), 'closing clears the outline');
+        // The sheet's history entry was popped: one back now would leave the page, not reopen anything.
+        await page.waitForTimeout(300);
+        check(await page.evaluate(() => location.hash) === hashBefore, 'closing keeps the address');
+        check(await page.evaluate(() => history.state === null), 'closing leaves no sheet entry on top');
+
+        step('descent back');
+        // The descent sheet closes with the back button too.
+        await page.goto(`${SITE}/#14/47.20500/12.69000`);
+        await mapReady(page);
+        const dh = await descentPoint(page);
+        await tap(page, phone, dh.x, dh.y);
+        await page.getByTestId('descent-sheet').getByText('Steepest').waitFor({timeout: 10000});
+        await page.goBack();
+        await page.getByTestId('descent-sheet').waitFor({state: 'detached', timeout: 5000});
+    }
 
     step('heat');
     // The heat view from a link.

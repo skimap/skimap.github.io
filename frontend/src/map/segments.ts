@@ -1,6 +1,7 @@
 // Per-segment numbers from segments.json (keyed by segment id), and the tilt arrow drawn on the
 // map for a segment that has a fall line.
 import type {Feature, FeatureCollection, LineString, Polygon} from 'geojson'
+import type {StringKey} from '../i18n'
 
 export interface SegmentStats {
     /** % */
@@ -79,4 +80,34 @@ export function pickSegment(features: { properties: Record<string, unknown> | nu
         if (typeof id === 'string') return id;
     }
     return null;
+}
+
+/** Piste grade colours for the signed and measured circles: blue, red, black. */
+export const GRADE_COLORS = ['#0d4fb0', '#d7262b', '#141a26'] as const;
+
+export interface TiltText {
+    key: 'seg.tilt' | 'seg.level' | null;
+    side?: 'left' | 'right';
+    pct?: number;
+}
+
+/** What to say about the cross slope: a side and whole percent, "level", or nothing for a rough segment.
+ * A positive tilt means the ground falls to the skier's right. */
+export function tiltText(s: SegmentStats): TiltText {
+    if (s.tilt !== null) return {key: 'seg.tilt', side: s.tilt > 0 ? 'right' : 'left', pct: Math.round(Math.abs(s.tilt))};
+    return s.rough ? {key: null} : {key: 'seg.level'};
+}
+
+/** The lower edge looking downhill, the other edge, and the drop between them in whole metres. */
+export function dropText(s: SegmentStats): { side: 'left' | 'right'; other: 'left' | 'right'; m: number } | null {
+    if (s.tilt === null || s.drop === null) return null;
+    const right = s.tilt > 0;
+    return {side: right ? 'right' : 'left', other: right ? 'left' : 'right', m: Math.round(s.drop)};
+}
+
+/** The sentence beside the signed and measured circles. */
+export function verdictKey(s: SegmentStats): StringKey {
+    if (s.signed === null) return 'seg.offPiste';
+    if (s.verdict === 'steeper') return s.steps >= 2 ? 'seg.steeper2' : 'seg.steeper';
+    return 'seg.within';
 }

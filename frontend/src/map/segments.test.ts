@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {LineString, Polygon} from 'geojson'
-import {loadSegmentStats, tiltArrow} from './segments'
+import {dropText, GRADE_COLORS, loadSegmentStats, tiltArrow, tiltText, verdictKey, type SegmentStats} from './segments'
 
 const ROW = {avg: 21.4, max: 30, tilt: null, drop: 12, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
     heading: 180, fall: 180, run: null, signed: 1, measured: 2, verdict: 'within', steps: 1, k: 2, n: 5, ends: ['a', 'b'], time_s: 30};
@@ -60,4 +60,44 @@ describe('tiltArrow', () => {
         expect(head.coordinates[0][0]).toEqual(line[1]);
         expect(head.coordinates[0]).toHaveLength(4);
     });
+});
+
+const S = ROW as unknown as SegmentStats;
+
+describe('tiltText', () => {
+    it('names the side the ground falls to, with whole percent', () => {
+        expect(tiltText({...S, tilt: 17.2})).toEqual({key: 'seg.tilt', side: 'right', pct: 17});
+        expect(tiltText({...S, tilt: -4})).toEqual({key: 'seg.tilt', side: 'left', pct: 4});
+    });
+    it('says level when there is no tilt and the data is not rough', () => {
+        expect(tiltText({...S, tilt: null, rough: false})).toEqual({key: 'seg.level'});
+    });
+    it('says nothing for a rough segment', () => {
+        expect(tiltText({...S, tilt: null, rough: true})).toEqual({key: null});
+    });
+});
+
+describe('dropText', () => {
+    it('puts the low edge on the falling side', () => {
+        expect(dropText({...S, tilt: 17.2, drop: 7.6})).toEqual({side: 'right', other: 'left', m: 8});
+        expect(dropText({...S, tilt: -4, drop: 1.2})).toEqual({side: 'left', other: 'right', m: 1});
+    });
+    it('is absent without a tilt', () => {
+        expect(dropText({...S, tilt: null, drop: null})).toBeNull();
+    });
+});
+
+describe('verdictKey', () => {
+    it('is off piste without a signed grade', () => {
+        expect(verdictKey({...S, signed: null, verdict: null})).toBe('seg.offPiste');
+    });
+    it('follows the verdict and the number of grades', () => {
+        expect(verdictKey({...S, signed: 1, verdict: 'within'})).toBe('seg.within');
+        expect(verdictKey({...S, signed: 1, verdict: 'steeper', steps: 1})).toBe('seg.steeper');
+        expect(verdictKey({...S, signed: 0, verdict: 'steeper', steps: 2})).toBe('seg.steeper2');
+    });
+});
+
+describe('GRADE_COLORS', () => {
+    it('is blue, red, black', () => expect(GRADE_COLORS).toEqual(['#0d4fb0', '#d7262b', '#141a26']));
 });

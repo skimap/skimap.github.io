@@ -51,7 +51,8 @@ function styleFor(p: MapViewProps): StyleSpecification {
 
 export function writeHash(map: maplibregl.Map, layer: LayerId) {
     const c = map.getCenter();
-    window.history.replaceState(null, '', hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, layer));
+    // keep history.state: an open sheet's entry is marked there (components/useBackClose.ts)
+    window.history.replaceState(window.history.state, '', hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, layer));
 }
 
 export default function MapView(props: MapViewProps) {

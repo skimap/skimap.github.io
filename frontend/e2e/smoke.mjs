@@ -104,6 +104,20 @@ async function tap(page, phone, x, y) {
     else await page.mouse.click(x, y);
 }
 
+/** A one-finger drag straight down by dy px over ms milliseconds, as real touch events. */
+async function touchDrag(page, x, y, dy, ms) {
+    const cdp = await page.context().newCDPSession(page);
+    const at = yy => [{x, y: yy, id: 1}];
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: at(y)});
+    const steps = 10;
+    for (let i = 1; i <= steps; i++) {
+        await page.waitForTimeout(ms / steps);
+        await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: at(y + dy * i / steps)});
+    }
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await cdp.detach();
+}
+
 /** A screen point on a descent, inside the free middle of the screen (no controls or legend). */
 const descentPoint = page => page.evaluate(() => {
     const m = window.__map;
@@ -173,6 +187,21 @@ async function viewport(browser, name, size, phone) {
     check(await page.evaluate(() => JSON.stringify(window.__map.getFilter('descent-selected'))) === JSON.stringify(['==', ['get', 'd'], hit.d]),
         'the tapped descent is highlighted');
     await shot('sheet');
+    if (phone) {
+        step('sheet pull');
+        // A small slow pull snaps back; pulling the card down closes it.
+        const box = await sheet.boundingBox();
+        await touchDrag(page, box.x + box.width / 2, box.y + 30, 30, 600);
+        await page.waitForTimeout(400);
+        check(await sheet.isVisible(), 'a small pull leaves the sheet open');
+        await touchDrag(page, box.x + box.width / 2, box.y + 30, 220, 300);
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+        check(await page.evaluate(() => JSON.stringify(window.__map.getFilter('descent-selected'))) === JSON.stringify(['==', ['get', 'd'], -1]),
+            'closing by pulling clears the highlight');
+        await tap(page, phone, hit.x, hit.y);
+        await sheet.getByText('Steepest').waitFor({timeout: 10000});
+    }
+    step('empty tap');
     const empty = await emptyPoint(page);
     check(empty, 'an empty spot is on screen');
     await tap(page, phone, empty.x, empty.y);

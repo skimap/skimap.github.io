@@ -1,0 +1,367 @@
+"""Cut a streamlined surface into segments along the coverage skeleton, with junctions
+and per-segment numbers. Pure geometry on the grid: nothing here reads official runs."""
+from __future__ import annotations
+
+import warnings
+from dataclasses import dataclass, replace
+from types import SimpleNamespace
+
+import numpy as np
+from scipy import ndimage
+from skimage.morphology import skeletonize
+
+N8 = np.ones((3, 3), int)
+NEIGH = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+MIN_BIN_CELLS = 5
+MIN_TIME_SHARE = 0.7
+STEEPEST_PCT = 92
+
+
+@dataclass
+class Segment:
+    id: str
+    cells: np.ndarray
+    branch: int
+    length_m: float
+    width_m: float
+    avg: float
+    steepest: float
+    tilt: float | None
+    rough: bool
+    passes: int
+    heading: float
+    fall: float | None
+    ends: tuple
+    time_s: float | None
+    centre: tuple
+    end_xy: tuple = ((np.nan, np.nan), (np.nan, np.nan))
+
+
+def _degree(sk):
+    return ndimage.convolve(sk.astype(int), N8, mode='constant') - sk
+
+
+def _junctions(sk):
+    return sk & (_degree(sk) >= 3)
+
+
+def _prune(sk, spur_cells):
+    """Remove spurs (branches with a free end, touching a junction, shorter than spur_cells)
+    until nothing changes."""
+    sk = sk.copy()
+    while True:
+        jn = _junctions(sk)
+        if not jn.any():
+            return sk
+        deg = _degree(sk)
+        jdil = ndimage.binary_dilation(jn, N8)
+        br = sk & ~jn
+        lab, n = ndimage.label(br, N8)
+        if n == 0:
+            return sk
+        size = np.bincount(lab.ravel(), minlength=n + 1)
+        touches = np.zeros(n + 1, bool)
+        touches[np.unique(lab[jdil & br])] = True
+        free = np.zeros(n + 1, bool)
+        # a free end: a branch pixel with at most one skeleton neighbour in total
+        free[np.unique(lab[br & (deg <= 1)])] = True
+        kill = touches & free & (size < spur_cells)
+        kill[0] = False
+        if not kill.any():
+            return sk
+        sk &= ~kill[lab]
+        sk = skeletonize(sk)
+
+
+def _chain(pix: np.ndarray):
+    """Order the pixels of one branch into a walk. Returns indices into pix."""
+    n = len(pix)
+    if n == 1:
+        return np.array([0])
+    lut = {(int(r), int(c)): i for i, (r, c) in enumerate(pix)}
+    nb = [[lut[(int(r) + dr, int(c) + dc)] for dr, dc in NEIGH if (int(r) + dr, int(c) + dc) in lut]
+          for r, c in pix]
+    ends = [i for i in range(n) if len(nb[i]) <= 1]
+    cur = ends[0] if ends else 0
+    seen = np.zeros(n, bool)
+    order = []
+    while cur is not None:
+        seen[cur] = True
+        order.append(cur)
+        cand = [j for j in nb[cur] if not seen[j]]
+        if not cand:
+            cur = None
+        else:  # prefer the 4-neighbour: keeps a staircase in walk order
+            cand.sort(key=lambda j: abs(pix[j][0] - pix[cur][0]) + abs(pix[j][1] - pix[cur][1]))
+            cur = cand[0]
+    rest = np.flatnonzero(~seen)
+    return np.array(order + list(rest))
+
+
+def _bearing(vx, vy):
+    return float(np.degrees(np.arctan2(vx, vy)) % 360.0)
+
+
+def _nan(fn, v, *args):
+    v = v[np.isfinite(v)]
+    return float(fn(v, *args)) if len(v) else float('nan')
+
+
+def _profile(vals, bins, nb):
+    """Per-bin median of vals, NaN where fewer than MIN_BIN_CELLS finite values."""
+    out = np.full(nb, np.nan)
+    ok = np.isfinite(vals)
+    b, v = bins[ok], vals[ok]
+    if len(b) == 0:
+        return out
+    order = np.argsort(b, kind='stable')
+    b, v = b[order], v[order]
+    starts = np.flatnonzero(np.r_[True, np.diff(b) > 0])
+    stops = np.r_[starts[1:], len(b)]
+    for s, e in zip(starts, stops):
+        if e - s >= MIN_BIN_CELLS:
+            out[b[s]] = np.median(v[s:e])
+    return out
+
+
+def _cuts(steep, tilt, cfg, length_m):
+    """Greedy cut rule over the bin profile. Returns bin indices where a new segment starts."""
+    bin_m, delta = cfg['bin_m'], cfg['cut_delta']
+    persist, min_len = int(cfg['cut_persist_bins']), cfg['min_segment_m']
+    nb = len(steep)
+    cuts, start = [], 0
+    b = 0
+    while b < nb:
+        if (b - start) * bin_m >= min_len and b + persist <= nb:
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', RuntimeWarning)
+                ms, mt = np.nanmean(steep[start:b]), np.nanmean(tilt[start:b])
+            far = np.zeros(persist, bool)
+            for k in range(persist):
+                ds = abs(steep[b + k] - ms) > delta if np.isfinite(steep[b + k] + ms) else False
+                dt = abs(tilt[b + k] - mt) > delta if np.isfinite(tilt[b + k] + mt) else False
+                far[k] = ds or dt
+            if far.all():
+                cuts.append(b)
+                start = b
+        b += 1
+    while cuts and length_m - cuts[-1] * bin_m < min_len:
+        cuts.pop()
+    return cuts
+
+
+def _pass_stats(a, c, labels, s, nseg, radius):
+    """Per segment: distinct reliable passes within radius of its cells, and the median
+    duration of the passes that cover at least 70% of its length (needs lengths: second step)."""
+    ny, nx = labels.shape
+    xy = np.asarray(a.xy, float)
+    rel = np.asarray(c.reliable, bool)
+    pidx = np.unique(a.pass_id, return_inverse=True)[1]
+    npass = int(pidx.max()) + 1 if len(pidx) else 1
+    sel = np.flatnonzero(rel)
+    px, py = xy[sel, 0], xy[sel, 1]
+    ci = np.floor((px - s.x0) / s.cell).astype(int)
+    cj = np.floor((py - s.y0) / s.cell).astype(int)
+    r = int(np.ceil(radius / s.cell)) + 1
+    keys, amin, amax, tmin, tmax = [], [], [], [], []
+    al = np.asarray(a.along, float)[sel]
+    t = np.asarray(a.t, float)[sel]
+    pp = pidx[sel]
+    for dj in range(-r, r + 1):
+        for di in range(-r, r + 1):
+            jj, ii = cj + dj, ci + di
+            ok = (jj >= 0) & (jj < ny) & (ii >= 0) & (ii < nx)
+            jj_, ii_ = np.where(ok, jj, 0), np.where(ok, ii, 0)
+            cx = s.x0 + (ii_ + 0.5) * s.cell
+            cy = s.y0 + (jj_ + 0.5) * s.cell
+            lab = labels[jj_, ii_]
+            ok &= (lab >= 0) & (np.hypot(px - cx, py - cy) <= radius)
+            if not ok.any():
+                continue
+            k = lab[ok].astype(np.int64) * npass + pp[ok]
+            uk, inv = np.unique(k, return_inverse=True)
+            n = len(uk)
+            a_lo, a_hi = np.full(n, np.inf), np.full(n, -np.inf)
+            t_lo, t_hi = np.full(n, np.inf), np.full(n, -np.inf)
+            np.minimum.at(a_lo, inv, al[ok])
+            np.maximum.at(a_hi, inv, al[ok])
+            tv = t[ok]
+            fin = np.isfinite(tv)
+            np.minimum.at(t_lo, inv[fin], tv[fin])
+            np.maximum.at(t_hi, inv[fin], tv[fin])
+            keys.append(uk)
+            amin.append(a_lo)
+            amax.append(a_hi)
+            tmin.append(t_lo)
+            tmax.append(t_hi)
+    if not keys:
+        return np.zeros(nseg, int), [[] for _ in range(nseg)], npass
+    keys = np.concatenate(keys)
+    uk, inv = np.unique(keys, return_inverse=True)
+    n = len(uk)
+    out = []
+    for arrs, fn, init in ((amin, np.minimum, np.inf), (amax, np.maximum, -np.inf),
+                           (tmin, np.minimum, np.inf), (tmax, np.maximum, -np.inf)):
+        o = np.full(n, init)
+        fn.at(o, inv, np.concatenate(arrs))
+        out.append(o)
+    seg = uk // npass
+    count = np.bincount(seg, minlength=nseg)
+    per = [[] for _ in range(nseg)]
+    for i in range(n):
+        per[seg[i]].append((out[1][i] - out[0][i], out[3][i] - out[2][i]))
+    return count, per, npass
+
+
+def cut_segments(a, c, s, sh, cfg):
+    mask = np.asarray(sh.mask, bool)
+    labels = np.full(mask.shape, -1, np.int32)
+    if not mask.any():
+        return [], labels
+    comp, _ = ndimage.label(mask, N8)
+    counters = {'branch': 0, 'junction': 0}
+    segs = []
+    for k, box in enumerate(ndimage.find_objects(comp), start=1):
+        r0, c0 = max(box[0].start - 1, 0), max(box[1].start - 1, 0)
+        r1, c1 = min(box[0].stop + 1, mask.shape[0]), min(box[1].stop + 1, mask.shape[1])
+        sl = (slice(r0, r1), slice(c0, c1))
+        m = comp[sl] == k
+        sc = replace(s, x0=s.x0 + c0 * s.cell, y0=s.y0 + r0 * s.cell, shape=m.shape,
+                     along=s.along[sl], cross=s.cross[sl], hx=s.hx[sl], hy=s.hy[sl])
+        shc = SimpleNamespace(z=sh.z[sl], steep=sh.steep[sl], tilt=sh.tilt[sl], thin=sh.thin[sl])
+        lab_c = np.full(m.shape, -1, np.int32)
+        for sg, (rr, cc) in _component(a.key, m, sc, shc, cfg, counters, len(segs)):
+            lab_c[rr, cc] = len(segs)
+            sg.cells = (rr + r0) * mask.shape[1] + cc + c0  # flat indices into the full grid
+            segs.append(sg)
+        sub = labels[sl]
+        sub[m] = lab_c[m]
+    count, per, _ = _pass_stats(a, c, labels, s, len(segs), cfg['seg_pass_radius_m'])
+    for k, sg in enumerate(segs):
+        sg.passes = int(count[k])
+        spans = [dt for da, dt in per[k] if da >= MIN_TIME_SHARE * sg.length_m and np.isfinite(dt)
+                 and 0 < dt < 1e12]
+        sg.time_s = float(np.median(spans)) if spans else None
+    return segs, labels
+
+
+def _component(key, mask, s, sh, cfg, counters, nseg0):
+    """Segments of one connected piece of the mask. Returns [(Segment, (rows, cols))]."""
+    cell = float(s.cell)
+    sk = skeletonize(mask)
+    sk = _prune(sk, int(np.ceil(cfg['spur_m'] / cell)))
+    jn = _junctions(sk)
+    br = sk & ~jn
+    if not br.any():
+        return []
+    blab, nbr = ndimage.label(br, N8)
+    jlab, njn = ndimage.label(jn, N8)
+    jbase, bbase = counters['junction'], counters['branch']
+    counters['junction'] += njn
+    counters['branch'] += nbr
+
+    # pixels of each branch, grouped by one sort
+    pr, pc = np.nonzero(br)
+    pl = blab[pr, pc]
+    o = np.argsort(pl, kind='stable')
+    pr, pc, pl = pr[o], pc[o], pl[o]
+    pstart = np.searchsorted(pl, np.arange(1, nbr + 2))
+    pos = np.zeros(mask.shape)
+    chain_of = []
+    for b in range(1, nbr + 1):
+        pix = np.stack([pr[pstart[b - 1]:pstart[b]], pc[pstart[b - 1]:pstart[b]]], axis=1)
+        pix = pix[_chain(pix)]
+        d = np.cumsum(np.r_[0.0, np.hypot(*np.diff(pix, axis=0).T)] * cell)
+        pos[pix[:, 0], pix[:, 1]] = d
+        chain_of.append((pix, d))
+
+    # each mask cell belongs to the nearest branch pixel
+    _, (iy, ix) = ndimage.distance_transform_edt(~br, return_indices=True)
+    jj, ii = np.nonzero(mask)
+    cb = blab[iy[jj, ii], ix[jj, ii]]
+    cp = pos[iy[jj, ii], ix[jj, ii]]
+    xs = s.x0 + (ii + 0.5) * cell
+    ys = s.y0 + (jj + 0.5) * cell
+    order = np.argsort(cb, kind='stable')
+    cstart = np.searchsorted(cb[order], np.arange(1, nbr + 2))
+
+    def junction_at(r, col):
+        win = jlab[max(r - 1, 0):r + 2, max(col - 1, 0):col + 2]
+        v = win[win > 0]
+        return int(v[0]) if len(v) else 0
+
+    out = []
+    for b in range(1, nbr + 1):
+        pix, d = chain_of[b - 1]
+        mine = order[cstart[b - 1]:cstart[b]]
+        if len(mine) == 0:
+            continue
+        bid = bbase + b - 1
+        total = float(d[-1])
+        length_all = total + cell
+        cpos = cp[mine]
+        r_, c_ = jj[mine], ii[mine]
+        cs, ct = sh.steep[r_, c_], sh.tilt[r_, c_]
+        # orient: position 0 is the higher end
+        first, last = cpos <= 0.1 * total, cpos >= 0.9 * total
+        flip = False
+        zf = _nan(np.mean, sh.z[r_, c_][first]) if first.any() else np.nan
+        zl = _nan(np.mean, sh.z[r_, c_][last]) if last.any() else np.nan
+        if np.isfinite(zf) and np.isfinite(zl) and zf != zl:
+            flip = zl > zf
+        else:
+            hx, hy = s.hx[r_, c_], s.hy[r_, c_]
+            if len(pix) > 1 and np.isfinite(hx).any():
+                k = max(1, len(pix) // 10)
+                v = pix[-k:].mean(axis=0) - pix[:k].mean(axis=0)  # (drow, dcol) = (dy, dx)
+                flip = v[1] * np.nanmean(hx) + v[0] * np.nanmean(hy) < 0  # chain runs uphill
+        ends_pix = [pix[0], pix[-1]]
+        if flip:
+            cpos = total - cpos
+            pix = pix[::-1]
+            ends_pix = ends_pix[::-1]
+        ends_j = [junction_at(int(p[0]), int(p[1])) for p in ends_pix]
+        end_names = [f'{key}-j{jbase + ends_j[k]}' if ends_j[k] else f'{key}-e{bid}-{k}'
+                     for k in (0, 1)]
+
+        nbins = int(total // cfg['bin_m']) + 1
+        bins = np.minimum((cpos // cfg['bin_m']).astype(int), nbins - 1)
+        cuts = _cuts(_profile(cs, bins, nbins), _profile(ct, bins, nbins), cfg, length_all)
+        bounds = [0.0] + [k * cfg['bin_m'] for k in cuts] + [length_all]
+        which = np.searchsorted(np.array(cuts, int), bins, side='right')
+        for k in range(len(cuts) + 1):
+            sel = mine[which == k]
+            if len(sel) == 0:
+                continue
+            top = end_names[0] if k == 0 else f'{key}-c{bid}-{k}'
+            bottom = end_names[1] if k == len(cuts) else f'{key}-c{bid}-{k + 1}'
+            sg = _make(s, sh, key, nseg0 + len(out), bid, jj[sel], ii[sel], xs[sel], ys[sel],
+                       bounds[k + 1] - bounds[k], (top, bottom), pix, ends_pix, cell, cfg)
+            out.append((sg, (jj[sel], ii[sel])))
+    return out
+
+
+def _make(s, sh, key, n, branch, rr, cc, xs, ys, length_m, ends, pix, ends_pix, cell, cfg):
+    along = s.along[rr, cc]
+    avg = _nan(np.mean, along)
+    steepest = _nan(np.percentile, along, STEEPEST_PCT)
+    rough = bool(sh.thin[rr, cc].mean() > 0.5)
+    tilt = _nan(np.median, s.cross[rr, cc])
+    if rough or not np.isfinite(tilt) or abs(tilt) < cfg['level_tilt']:
+        tilt = None
+    hx, hy = _nan(np.mean, s.hx[rr, cc]), _nan(np.mean, s.hy[rr, cc])
+    if np.isfinite(hx) and np.isfinite(hy) and np.hypot(hx, hy) > 1e-9:
+        heading = _bearing(hx, hy)
+    else:  # no skied direction here: run top to bottom along the branch
+        v = pix[-1] - pix[0]
+        heading = _bearing(float(v[1]), float(v[0]))
+    fall = None if tilt is None else (heading + (90.0 if tilt > 0 else -90.0)) % 360.0
+    near = np.argmin((xs - xs.mean()) ** 2 + (ys - ys.mean()) ** 2)
+    centre = (float(xs[near]), float(ys[near]))
+
+    def at(p):
+        return (float(s.x0 + (p[1] + 0.5) * cell), float(s.y0 + (p[0] + 0.5) * cell))
+
+    return Segment(f'{key}-{n}', None, branch, float(length_m), float(len(rr) * cell * cell / length_m),
+                   avg, steepest, tilt, rough, 0, heading, fall, ends, None, centre,
+                   (at(ends_pix[0]), at(ends_pix[1])))

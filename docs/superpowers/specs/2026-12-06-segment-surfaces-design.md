@@ -1,6 +1,6 @@
 # Segment surfaces: steepness from pooled phone passes
 
-Date: 2026-12-06. Status: draft for approval.
+Date: 2026-12-06. Status: draft for approval. This is project 2 of 4: vector map live, segment surfaces, offline packages, then route planning and sharing.
 Mockups (real data, Kaprun Alpincenterpiste): https://claude.ai/artifact/9p6WNUkFDahCBzkEQXfGc5
 
 ## Intent
@@ -69,7 +69,12 @@ These would make the work a failure even if it technically runs.
   - The error drifts within a file, so one constant per pass is not enough.
   - After correction (below), passes agree within 1.4 m at the median (p90 8 m). In that area, 42 of 142 passes still disagreed by more than 4 m and had to be left out.
 - **Hosting is static:** GitHub Pages for the site, Backblaze B2 for tiles, with PMTiles supported. There is no server-side computation; everything is precomputed in the build pipeline (`ski_renderer` in Rust, `merge.py`).
-- **Map.** The site is React with react-leaflet today. The vector demo (MapLibre GL 5.24.1 with PMTiles) is what the owner liked ("I like the vectors now"). This feature lives on the MapLibre map, so moving the site to MapLibre is a prerequisite.
+- **Map.** The site is React with react-leaflet today. The vector demo (MapLibre GL 5.24.1 with PMTiles) is what the owner liked ("I like the vectors now"). **Decided by the owner:** moving the live site to MapLibre is its own release and comes first. It includes the self-hosted OpenStreetMap winter basemap (Protomaps extracts plus Copernicus hillshading) and the "you are here" dot. This design builds on that release and does not repeat it.
+- **Pipeline runs on GitHub Actions (owner's answer).**
+  - The GPX archive is in the repo (`tracks/`, about 1,590 files, 220 MB), so CI can rebuild from scratch.
+  - A tiles workflow runs on pushes that change `tracks/`, and on demand. It builds `ski_renderer` (with a cargo cache), runs the new surface stage on Ubuntu, packs PMTiles and uploads them to B2.
+  - B2 keys are stored as repository secrets.
+  - The existing Pages deploy (`merge.py --html-only`) stays as it is, and the site points to the newest tile version.
 - **Colours** are the European steepness classes already used everywhere: limits 10, 18, 25, 30, 35, 40 and 50%, with blue, red and black groups.
 - **Languages:** the UI is Hungarian and English (`frontend/src/i18n.tsx`), so every new string needs both.
 - **Licences:** OpenSkiData is ODbL and the site is GPL-3. Attribution is already in place for lifts.
@@ -201,7 +206,7 @@ The Copernicus GLO-30 tiles for the resorts become a pipeline input, downloaded 
 - The zoomed-in map has the approved look: smooth ribbons, smooth antialiased contours, no specks or holes.
 - **Numbers are stable.** Dropping any one pass changes a segment's average by under 2 points. A tilt of 5% or more is reported consistently.
 - The whole-run verdict (from each run's steepest segment) agrees for most runs with the earlier whole-run check, where 75% of 929 runs measured as signed.
-- Re-running the pipeline after adding new GPX files updates the affected resorts without hand work.
+- Pushing new GPX files to `main` rebuilds and uploads the affected resorts in GitHub Actions, with no hand work.
 
 ## Inputs the new stage needs
 
@@ -210,12 +215,19 @@ The Copernicus GLO-30 tiles for the resorts become a pipeline input, downloaded 
 ## Left to the builder
 
 - **How to find junctions and order cells into segments without OpenSkiData.** For example: flow lines traced through the direction field, or a skeleton of the coverage shape with branch points as junctions. This is the least-proven part, so prototype it on several resorts first.
-- **Language and placement of the new pipeline stage.** *My call to start:* a Python stage (numpy/scipy) after `ski_renderer --export-geojson`, which took about 15 s for one area in the prototype. Port it to Rust only if a full run is too slow.
+- **Language and placement of the new pipeline stage.** *My call to start:* a Python stage (numpy/scipy) after `ski_renderer --export-geojson`, run in the GitHub Actions tiles workflow. It took about 15 s for one area in the prototype. Port it to Rust only if a full run gets too slow for CI. The tile tools (tippecanoe, pmtiles) install on Ubuntu runners.
 - **Tiling:** zoom levels, tile format of the wash (PNG or WebP), and vector layer schema.
 - **Tuning thresholds on more terrain:** grid size, σ values, the 4 m reliability cut, the 6-point and 40 m change rule, and the 0.55 direction-agreement cut. They were tuned on one glacier run only; check SkiWelt, Saalbach and a run with only 3–5 passes.
 - **Testing:** golden numbers for a few segments, and the drop-one-pass stability test above.
 - **Sheet details:** animation, how far it slides up, and the exact Hungarian wording.
 - **The MapLibre migration itself:** layer switching, legend, share links and language switch carried over from the Leaflet version.
+
+## Keep for later projects
+
+Route planning (project 4) will use the segments as its roads. *My call:* so that routing doesn't have to redo this stage, each segment also stores:
+- the junctions at its two ends
+- the direction skied
+- the median time real passes took to ski it
 
 ## Prototype artefacts (throwaway)
 

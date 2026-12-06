@@ -140,20 +140,19 @@
   - `Manifest` TypedDict with `version`, `tracks`, `descents`, `heat`, `basemap`, `hillshade`, `glyphs`, `sprite` and `built`. Paths are relative to the tile base. `glyphs` is `assets/fonts/{fontstack}/{range}.pbf`, `sprite` is `assets/sprites/v4/light`, and `built` is an ISO UTC string.
   - `publish(client, bucket: str, version: str, files: dict[str, Path], base_key: str, base_files: dict[str, Path]) -> Manifest`
   - `prune(client, bucket: str, keep: int) -> list[str]`
-  - `configure_cors(client, bucket: str) -> None`
+  - CORS is set once by the owner in the R2 dashboard (see `docs/setup-r2.md`), so the upload token needs only object access.
   - `build_tiles.main(argv)` with `--skip-basemap` and `--dry-run`
 
-- [ ] **Step 1: Write failing tests** with an in-memory fake client class that records `put_object`, `upload_file`, `head_object`, `list_objects_v2`, `delete_objects` and `put_bucket_cors`.
+- [ ] **Step 1: Write failing tests** with an in-memory fake client class that records `put_object`, `upload_file`, `head_object`, `list_objects_v2` and `delete_objects`.
   - `test_publish_order`: every `v/<version>/…` upload happens before the single `latest.json` put. `latest.json` has `CacheControl='public, max-age=60'`. Versioned files have `public, max-age=31536000, immutable` and `ContentType` `application/vnd.pmtiles` for `.pmtiles` or `application/json` for `.json`.
   - `test_publish_failure_keeps_manifest`: if the fake raises on the 2nd upload, `publish` raises and `latest.json` is never put.
   - `test_basemap_reused`: if `head_object` finds `base/<key>/basemap.pmtiles`, no basemap upload happens and the manifest points to that key.
   - `test_prune_keeps_two`: with versions `v/a`, `v/b`, `v/c` (by `built`), it deletes only `v/a` and never touches `base/` or `assets/`.
-  - `test_cors_rules`: allowed origins are exactly `https://siterkep.hu`, `https://www.siterkep.hu`, `http://localhost:5173`; methods `GET` and `HEAD`; allowed headers include `Range`; exposed headers are `ETag`, `Content-Length`, `Content-Range`.
 - [ ] **Step 2: Run the tests and see them fail.** Run `pytest tests/test_upload_r2.py -v`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
   - The boto3 client uses `endpoint_url=f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com"` and `region_name="auto"`.
   - The version is `YYYYMMDD-HHMM-<short git sha>`.
-  - `build_tiles.main` runs `build_vectors`, then `build_basemap` and `build_hillshade` only when the `base/<key>/` objects are missing. It then runs `copy_fonts`, `publish`, `prune` and `configure_cors`.
+  - `build_tiles.main` runs `build_vectors`, then `build_basemap` and `build_hillshade` only when the `base/<key>/` objects are missing. It then runs `copy_fonts`, `publish` and `prune`.
 - [ ] **Step 4: Run the tests and see them pass.** Run `pytest -v`. Expected: PASS.
 - [ ] **Step 5: Commit.** Message: `tiles: versioned R2 publish with manifest switched last`.
 

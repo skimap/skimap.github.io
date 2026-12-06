@@ -1,11 +1,11 @@
-"""Self-hosted Protomaps basemap: a low-zoom region around every resort plus detailed resort extracts.
+"""Self-hosted Protomaps basemap: a low-zoom region around the tracks plus full detail right around them.
+The areas come from the heat archive, so they follow where people actually skied.
 
-    python -m tools.build_basemap --dry-run     # print how big the extracts would be
-    python -m tools.build_basemap OUT.pmtiles   # build the merged archive
+    python -m tools.build_basemap --dry-run HEAT.pmtiles   # print how big the extracts would be
+    python -m tools.build_basemap HEAT.pmtiles OUT.pmtiles # build the merged archive
 """
 import hashlib
 import json
-import math
 import shutil
 import subprocess
 import sys
@@ -14,13 +14,12 @@ from pathlib import Path
 from typing import Iterator
 
 from pmtiles.reader import MmapSource, Reader
-from pmtiles.tile import Compression, TileType, deserialize_directory, deserialize_header
+from pmtiles.tile import Compression, TileType, deserialize_directory, deserialize_header, tileid_to_zxy
 from pmtiles.writer import Writer
 
-from tools.tilemath import load_config, resort_bboxes
+from tools.tilemath import load_config, tile_lat, tile_lon
 
 REPO = Path(__file__).resolve().parent.parent
-MAP_DATA = REPO / 'frontend' / 'public' / 'map_data.json'
 # Fonts and sprites the Protomaps style asks for; pinned so a build is reproducible.
 ASSETS_REPO = 'https://github.com/protomaps/basemaps-assets'
 ASSETS_COMMIT = '028c18f713baecad011301ff7a69acc39bcc2ae7'
@@ -32,39 +31,53 @@ def source_url(cfg: dict) -> str:
     return f'https://build.protomaps.com/{cfg["protomaps_build"]}.pmtiles'
 
 
-def basemap_key(bboxes: dict, cfg: dict) -> str:
-    """Changes whenever the extract would change: resort boxes, Protomaps build or zooms."""
-    boxes = sorted([round(v, 4) for v in box] for box in bboxes.values())
-    ident = {'boxes': boxes, 'build': cfg['protomaps_build'],
-             'region_pad_km': cfg.get('region_pad_km'),
-             'region_max_zoom': cfg['region_max_zoom'], 'resort_max_zoom': cfg['resort_max_zoom']}
+class BasemapUnavailable(RuntimeError):
+    """The Protomaps build could not be extracted (most often: the dated build was deleted)."""
+
+
+Tiles = set[tuple[int, int]]
+
+
+def basemap_key(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict) -> str:
+    """Changes whenever the extract would change: the areas, the Protomaps build or the zooms.
+    The areas are tile sets, so new tracks inside an area already covered keep the key."""
+    ident = {'region': sorted(region_tiles), 'detail': sorted(detail_tiles), 'build': cfg['protomaps_build'],
+             'zooms': [cfg['region_zoom'], cfg['detail_zoom'], cfg['region_max_zoom'], cfg['resort_max_zoom']]}
     return hashlib.sha256(json.dumps(ident, sort_keys=True).encode()).hexdigest()[:12]
 
 
-def region_geojson(bboxes: dict, cfg: dict) -> dict:
-    """One padded box per resort, as a MultiPolygon: resorts sit far apart (one is in Utah),
-    so a single union box would pull in most of the northern hemisphere."""
-    pad = cfg['region_pad_km']
+def footprint(heat: Path, z: int, pad: int) -> Tiles:
+    """The zoom-z tiles that hold tracks (read from the heat archive), grown by pad tiles each way."""
+    n = 2 ** z
+    out: Tiles = set()
+    for tid, _ in tile_entries(heat):
+        tz, x, y = tileid_to_zxy(tid)
+        if tz != z:
+            continue
+        for dx in range(-pad, pad + 1):
+            for dy in range(-pad, pad + 1):
+                if 0 <= x + dx < n and 0 <= y + dy < n:
+                    out.add((x + dx, y + dy))
+    return out
+
+
+def tiles_geojson(tiles: Tiles, z: int) -> dict:
+    """The tiles as one MultiPolygon of squares, for pmtiles extract --region."""
     polys = []
-    for w, s, e, n in sorted(bboxes.values()):
-        dlat = pad / 110.57
-        dlon = pad / (111.32 * math.cos(math.radians((s + n) / 2)))
-        w, e = max(-180.0, w - dlon), min(180.0, e + dlon)
-        s, n = max(-85.0, s - dlat), min(85.0, n + dlat)
+    for x, y in sorted(tiles):
+        w, e, n, s = tile_lon(x, z), tile_lon(x + 1, z), tile_lat(y, z), tile_lat(y + 1, z)
         polys.append([[[w, s], [e, s], [e, n], [w, n], [w, s]]])
     return {'type': 'MultiPolygon', 'coordinates': polys}
 
 
-def extract_cmds(bboxes: dict, cfg: dict, tmp: Path) -> list[list[str]]:
+def extract_cmds(cfg: dict, tmp: Path) -> list[list[str]]:
+    """A low-zoom region around the tracks and the full detail right around them."""
     src = source_url(cfg)
     zr = cfg['region_max_zoom']
-    cmds = [['pmtiles', 'extract', src, str(tmp / 'region.pmtiles'),
-             f'--region={tmp / "region.geojson"}', f'--maxzoom={zr}']]
-    for i, (_, box) in enumerate(sorted(bboxes.items())):
-        bbox = ','.join(f'{v:.6f}' for v in box)
-        cmds.append(['pmtiles', 'extract', src, str(tmp / f'resort{i:03d}.pmtiles'), f'--bbox={bbox}',
-                     f'--minzoom={zr + 1}', f'--maxzoom={cfg["resort_max_zoom"]}'])
-    return cmds
+    return [['pmtiles', 'extract', src, str(tmp / 'region.pmtiles'), f'--region={tmp / "region.geojson"}',
+             f'--maxzoom={zr}'],
+            ['pmtiles', 'extract', src, str(tmp / 'detail.pmtiles'), f'--region={tmp / "detail.geojson"}',
+             f'--minzoom={zr + 1}', f'--maxzoom={cfg["resort_max_zoom"]}']]
 
 
 def tile_entries(path: Path) -> Iterator[tuple[int, bytes]]:
@@ -122,17 +135,19 @@ def merge_archives(parts: list[Path], out: Path) -> int:
 def _run(cmd: list[str], cfg: dict) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(cmd, check=True, capture_output=True, text=True)
-    except subprocess.CalledProcessError as e:
-        sys.exit(f'{" ".join(cmd)} failed:\n{e.stdout}{e.stderr}\n'
-                 f'If {source_url(cfg)} no longer exists, set "protomaps_build" in '
-                 f'tools/tiles_config.json to a current build (YYYYMMDD) from https://maps.protomaps.com/builds/')
+    except (subprocess.CalledProcessError, OSError) as e:
+        out = f'{getattr(e, "stdout", "") or ""}{getattr(e, "stderr", "") or ""}' or str(e)
+        raise BasemapUnavailable(
+            f'{" ".join(cmd)} failed:\n{out}\nIf {source_url(cfg)} no longer exists, set "protomaps_build" in '
+            f'tools/tiles_config.json to a current build (YYYYMMDD) from https://maps.protomaps.com/builds/') from e
 
 
-def build_basemap(bboxes: dict, cfg: dict, out: Path, dry_run: bool = False) -> Path:
+def build_basemap(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict, out: Path, dry_run: bool = False) -> Path:
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
-        (tmp / 'region.geojson').write_text(json.dumps(region_geojson(bboxes, cfg)))
-        cmds = extract_cmds(bboxes, cfg, tmp)
+        (tmp / 'region.geojson').write_text(json.dumps(tiles_geojson(region_tiles, cfg['region_zoom'])))
+        (tmp / 'detail.geojson').write_text(json.dumps(tiles_geojson(detail_tiles, cfg['detail_zoom'])))
+        cmds = extract_cmds(cfg, tmp)
         for cmd in cmds:
             res = _run(cmd + (['--dry-run'] if dry_run else []), cfg)
             if dry_run:
@@ -167,17 +182,18 @@ def copy_fonts(out_dir: Path) -> Path:
     return assets
 
 
-def project_bboxes(cfg: dict) -> dict:
-    ski_areas = json.loads(MAP_DATA.read_text())['ski_areas']
-    return resort_bboxes(ski_areas, cfg['resort_pad_km'])
+def track_areas(heat: Path, cfg: dict) -> tuple[Tiles, Tiles]:
+    """(region tiles, detail tiles) around the tracks in the heat archive."""
+    pad = cfg['footprint_pad']
+    return footprint(heat, cfg['region_zoom'], pad), footprint(heat, cfg['detail_zoom'], pad)
 
 
 if __name__ == '__main__':
     args = sys.argv[1:]
     cfg = load_config()
-    if args == ['--dry-run']:
-        build_basemap(project_bboxes(cfg), cfg, Path('basemap.pmtiles'), dry_run=True)
-    elif len(args) == 1:
-        build_basemap(project_bboxes(cfg), cfg, Path(args[0]))
+    if len(args) == 2 and args[0] == '--dry-run':
+        build_basemap(*track_areas(Path(args[1]), cfg), cfg, Path('basemap.pmtiles'), dry_run=True)
+    elif len(args) == 2:
+        build_basemap(*track_areas(Path(args[0]), cfg), cfg, Path(args[1]))
     else:
         sys.exit(__doc__)

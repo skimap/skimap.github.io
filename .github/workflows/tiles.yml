@@ -10,7 +10,6 @@ on:
       - "tracks/**"
       - "ski_renderer/**"
       - "tools/**"
-      - "json/map_data*.json"
       - "requirements-tiles.txt"
       - ".github/workflows/tiles.yml"
   workflow_dispatch:

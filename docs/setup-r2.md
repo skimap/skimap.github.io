@@ -32,10 +32,12 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
 - `latest.json`: the manifest the site reads first (cached for 60 s). It is written last, only
   after every file of a build uploaded, so a failed build never shows.
 - `v/<version>/`: descent vectors, stats and heat for one build. The two newest are kept.
-- `base/<key>/`: basemap and hillshade. Rebuilt only when the resorts, zooms or the Protomaps build
-  in `tools/tiles_config.json` change; older ones are deleted.
+- `base/<key>/`: basemap and hillshade around the tracks. Rebuilt only when tracks reach a new area,
+  or the zooms or Protomaps build in `tools/tiles_config.json` change; the current and the previous
+  one are kept, older ones are deleted.
 - `assets/`: fonts and map icons.
 
-If a run fails with "no longer exists", the pinned Protomaps daily build has expired: set
-`protomaps_build` in `tools/tiles_config.json` to a recent date from
+If a run warns that the basemap was not rebuilt ("no longer exists"), the pinned Protomaps daily build
+has expired. The tracks were still published over the previous basemap, but new areas have no basemap
+until you set `protomaps_build` in `tools/tiles_config.json` to a recent date from
 https://maps.protomaps.com/builds/ and push.

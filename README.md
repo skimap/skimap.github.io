@@ -50,7 +50,7 @@ python3 -m tools.build_tiles --local /tmp/site --skip-basemap   # build every ti
 
 - exports the classified descents from `ski_renderer` and packs them into vector tiles with tippecanoe (`tracks.pmtiles`, about 6 MB), with per-descent stats in `descents.json`
 - packs the heat layer into `heat.pmtiles` (about 25 MB)
-- cuts a winter basemap from the Protomaps daily OpenStreetMap build (a low-zoom region plus a detailed extract around each resort) and terrarium hillshade tiles from Copernicus GLO-30, only when they changed
+- cuts a winter basemap from the Protomaps daily OpenStreetMap build (a low-zoom region plus full detail around the tracks) and terrarium hillshade tiles from Copernicus GLO-30, only when they changed
 - uploads everything to Cloudflare R2 under a new version and switches `latest.json` last
 
 Hosting setup and what the bucket holds: [docs/setup-r2.md](docs/setup-r2.md). Settings such as zooms and the Protomaps build are in `tools/tiles_config.json`; `pytest` runs the tile tooling tests (`pip install -r requirements-tiles.txt`).

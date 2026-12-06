@@ -1,8 +1,8 @@
-"""Terrarium-encoded elevation tiles from Copernicus GLO-30 around every resort.
+"""Terrarium-encoded elevation tiles from Copernicus GLO-30 over the basemap's detail area.
 
 MapLibre turns these into hillshading in the browser (`raster-dem`, encoding `terrarium`).
 
-    python -m tools.build_hillshade OUT.pmtiles
+    python -m tools.build_hillshade HEAT.pmtiles OUT.pmtiles
 """
 import io
 import math
@@ -18,7 +18,7 @@ from pmtiles.writer import Writer
 from rasterio.errors import RasterioIOError
 from rasterio.windows import Window
 
-from tools.tilemath import load_config, tile_lat, tile_lon, tiles_for_bbox
+from tools.tilemath import load_config, tile_lat, tile_lon
 
 DEM_BASE = 'https://copernicus-dem-30m.s3.amazonaws.com'
 DEM_RES_M = 30.0
@@ -48,10 +48,17 @@ def dem_url(lat: float, lon: float) -> str:
     return f'{DEM_BASE}/{name}/{name}.tif'
 
 
-def hillshade_tiles(bboxes: dict, zooms: list[int]) -> list[tuple[int, int, int]]:
-    """(z, x, y) for every zoom from zooms[0] to zooms[-1] inclusive, sorted by tile id."""
-    tiles = {(z, x, y) for z in range(zooms[0], zooms[-1] + 1)
-             for box in bboxes.values() for x, y in tiles_for_bbox(box, z)}
+def hillshade_tiles(detail: set[tuple[int, int]], detail_zoom: int, zooms: list[int]) -> list[tuple[int, int, int]]:
+    """(z, x, y) covering the detail area (tiles at detail_zoom) at every zoom from zooms[0] to
+    zooms[-1] inclusive: parent tiles below detail_zoom, child tiles above. Sorted by tile id."""
+    tiles = set()
+    for z in range(zooms[0], zooms[-1] + 1):
+        if z <= detail_zoom:
+            shift = detail_zoom - z
+            tiles |= {(z, x >> shift, y >> shift) for x, y in detail}
+        else:
+            k = 2 ** (z - detail_zoom)
+            tiles |= {(z, x * k + i, y * k + j) for x, y in detail for i in range(k) for j in range(k)}
     return sorted(tiles, key=lambda t: zxy_to_tileid(*t))
 
 
@@ -132,12 +139,13 @@ def encode_tile(elev: np.ndarray) -> bytes:
     return png_bytes(terrarium_encode(np.round(elev)))
 
 
-def build_hillshade(bboxes: dict, cfg: dict, out: Path) -> Path:
-    tiles = hillshade_tiles(bboxes, cfg['hillshade_zooms'])
+def build_hillshade(detail: set[tuple[int, int]], cfg: dict, out: Path) -> Path:
+    dz = cfg['detail_zoom']
+    tiles = hillshade_tiles(detail, dz, cfg['hillshade_zooms'])
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix('.pmtiles.tmp')
-    w_, s_, e_, n_ = (min(b[0] for b in bboxes.values()), min(b[1] for b in bboxes.values()),
-                      max(b[2] for b in bboxes.values()), max(b[3] for b in bboxes.values()))
+    w_, e_ = tile_lon(min(x for x, _ in detail), dz), tile_lon(max(x for x, _ in detail) + 1, dz)
+    n_, s_ = tile_lat(min(y for _, y in detail), dz), tile_lat(max(y for _, y in detail) + 1, dz)
     with rasterio.Env(**GDAL_ENV), open(tmp, 'wb') as f:
         w = Writer(f)
         for i, (z, x, y) in enumerate(tiles):
@@ -161,8 +169,8 @@ def build_hillshade(bboxes: dict, cfg: dict, out: Path) -> Path:
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
-    from tools.build_basemap import project_bboxes
+    from tools.build_basemap import track_areas
     cfg = load_config()
-    build_hillshade(project_bboxes(cfg), cfg, Path(sys.argv[1]))
+    build_hillshade(track_areas(Path(sys.argv[1]), cfg)[1], cfg, Path(sys.argv[2]))

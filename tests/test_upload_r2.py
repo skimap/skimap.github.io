@@ -1,9 +1,10 @@
+import io
 import json
 from pathlib import Path
 
 import pytest
 
-from tools.upload_r2 import LocalClient, prune, publish
+from tools.upload_r2 import read_manifest, LocalClient, prune, publish
 
 IMMUTABLE = 'public, max-age=31536000, immutable'
 
@@ -49,6 +50,11 @@ class FakeClient:
         for o in Delete['Objects']:
             self.calls.append(('delete', o['Key'], None))
             self.objects.pop(o['Key'], None)
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise NotFound()
+        return {'Body': io.BytesIO(self.objects[Key][0])}
 
 
 @pytest.fixture
@@ -147,8 +153,25 @@ def test_prune_old_basemaps():
     objs = {'base/old/basemap.pmtiles': (b'', {}), 'base/new/basemap.pmtiles': (b'', {}),
             'v/20261201-0000-a/tracks.pmtiles': (b'', {})}
     c = FakeClient(objs)
-    assert prune(c, 'b', 2, keep_base='new') == ['base/old/']
+    assert prune(c, 'b', 2, keep_base={'new'}) == ['base/old/']
     assert sorted(c.objects) == ['base/new/basemap.pmtiles', 'v/20261201-0000-a/tracks.pmtiles']
+
+
+def test_prune_keeps_every_base_named():
+    objs = {f'base/{k}/basemap.pmtiles': (b'', {}) for k in ('old', 'prev', 'new')}
+    c = FakeClient(objs)
+    assert prune(c, 'b', 2, keep_base={'prev', 'new'}) == ['base/old/']
+    assert sorted(c.objects) == ['base/new/basemap.pmtiles', 'base/prev/basemap.pmtiles']
+
+
+def test_read_manifest(tmp_path):
+    assert read_manifest(FakeClient(), 'b') is None
+    m = {'version': 'v1', 'basemap': 'base/k/basemap.pmtiles'}
+    assert read_manifest(FakeClient({'latest.json': (json.dumps(m).encode(), {})}), 'b') == m
+    local = LocalClient(tmp_path)
+    assert read_manifest(local, 'b') is None
+    (tmp_path / 'latest.json').write_text(json.dumps(m))
+    assert read_manifest(local, 'b') == m
 
 
 def test_local_client_publishes_a_tree(files, tmp_path):

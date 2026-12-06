@@ -1,44 +1,85 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from pmtiles.reader import MmapSource, Reader
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import Writer
 
-from tools.build_basemap import basemap_key, extract_cmds, merge_archives, region_geojson
+from tools.build_basemap import (BasemapUnavailable, basemap_key, build_basemap, extract_cmds, footprint,
+                                 merge_archives, tiles_geojson)
+from tools.tilemath import tile_lat, tile_lon
 
-CFG = {"protomaps_build": "20261201", "resort_pad_km": 12, "region_pad_km": 150,
+CFG = {"protomaps_build": "20261201", "region_zoom": 7, "detail_zoom": 12, "footprint_pad": 1,
        "region_max_zoom": 10, "resort_max_zoom": 15}
-BBOXES = {"Kaprun": (12.5, 47.1, 12.9, 47.3), "Zell": (12.7, 47.25, 12.9, 47.4)}
+REGION = {(68, 44), (69, 44)}
+DETAIL = {(2192, 1437), (2193, 1437)}
 
 
 def test_basemap_key_stable():
-    k = basemap_key(BBOXES, CFG)
+    k = basemap_key(REGION, DETAIL, CFG)
     assert len(k) == 12 and int(k, 16) >= 0
-    assert basemap_key(dict(reversed(BBOXES.items())), dict(CFG)) == k
-    assert basemap_key(BBOXES, {**CFG, "protomaps_build": "20261202"}) != k
-    assert basemap_key(BBOXES, {**CFG, "resort_max_zoom": 14}) != k
+    assert basemap_key(set(reversed(sorted(REGION))), set(DETAIL), dict(CFG)) == k
+    assert basemap_key(REGION, DETAIL, {**CFG, "protomaps_build": "20261202"}) != k
+    assert basemap_key(REGION, DETAIL, {**CFG, "resort_max_zoom": 14}) != k
+    assert basemap_key(REGION, DETAIL | {(2194, 1437)}, CFG) != k
 
 
 def test_extract_cmds(tmp_path):
-    cmds = extract_cmds(BBOXES, CFG, tmp_path)
-    assert len(cmds) == len(BBOXES) + 1
+    cmds = extract_cmds(CFG, tmp_path)
     src = 'https://build.protomaps.com/20261201.pmtiles'
-    region = cmds[0]
-    assert region[:4] == ['pmtiles', 'extract', src, str(tmp_path / 'region.pmtiles')]
-    assert f'--region={tmp_path / "region.geojson"}' in region and '--maxzoom=10' in region
-    for cmd in cmds[1:]:
-        assert cmd[2] == src and '--minzoom=11' in cmd and '--maxzoom=15' in cmd
-        bbox = next(a for a in cmd if a.startswith('--bbox='))[7:].split(',')
-        assert len(bbox) == 4 and all(len(v.split('.')[1]) == 6 for v in bbox)
+    assert cmds == [
+        ['pmtiles', 'extract', src, str(tmp_path / 'region.pmtiles'), f'--region={tmp_path / "region.geojson"}',
+         '--maxzoom=10'],
+        ['pmtiles', 'extract', src, str(tmp_path / 'detail.pmtiles'), f'--region={tmp_path / "detail.geojson"}',
+         '--minzoom=11', '--maxzoom=15'],
+    ]
 
 
-def test_region_geojson_pads_each_resort():
-    gj = region_geojson(BBOXES, CFG)
-    assert gj['type'] == 'MultiPolygon' and len(gj['coordinates']) == 2
+def test_tiles_geojson_squares():
+    gj = tiles_geojson({(2192, 1437)}, 12)
+    assert gj['type'] == 'MultiPolygon' and len(gj['coordinates']) == 1
     ring = gj['coordinates'][0][0]
-    lons = [p[0] for p in ring]
-    assert ring[0] == ring[-1] and min(lons) < 12.5 - 1.5 and max(lons) > 12.9 + 1.5
+    assert ring[0] == ring[-1]
+    lons, lats = [p[0] for p in ring], [p[1] for p in ring]
+    assert min(lons) == tile_lon(2192, 12) and max(lons) == tile_lon(2193, 12)
+    assert min(lats) == tile_lat(1438, 12) and max(lats) == tile_lat(1437, 12)
+
+
+def _heat(path: Path, zxys):
+    with open(path, 'wb') as f:
+        w = Writer(f)
+        for tid in sorted(zxy_to_tileid(*t) for t in zxys):
+            w.write_tile(tid, b'png' + str(tid).encode())
+        w.finalize({'tile_type': TileType.PNG, 'tile_compression': Compression.NONE, 'min_zoom': 7, 'max_zoom': 12,
+                    'min_lon_e7': 0, 'min_lat_e7': 0, 'max_lon_e7': 10 ** 7, 'max_lat_e7': 10 ** 7,
+                    'center_zoom': 7, 'center_lon_e7': 0, 'center_lat_e7': 0}, {})
+
+
+def test_footprint_pads_the_tiles_with_tracks(tmp_path):
+    heat = tmp_path / 'heat.pmtiles'
+    _heat(heat, [(12, 2192, 1437), (12, 2300, 1500), (7, 68, 44)])
+    got = footprint(heat, 12, 1)
+    assert len(got) == 18
+    assert {(x, y) for x in (2191, 2192, 2193) for y in (1436, 1437, 1438)} <= got
+    assert (2190, 1437) not in got
+    assert footprint(heat, 7, 0) == {(68, 44)}
+
+
+def test_footprint_clamps_at_the_world_edge(tmp_path):
+    heat = tmp_path / 'heat.pmtiles'
+    _heat(heat, [(7, 0, 0)])
+    assert footprint(heat, 7, 1) == {(0, 0), (1, 0), (0, 1), (1, 1)}
+
+
+def test_build_basemap_raises_when_the_build_is_gone(tmp_path, monkeypatch):
+    import subprocess
+    def fail(cmd, **kw):
+        raise subprocess.CalledProcessError(1, cmd, output='', stderr='404 Not Found')
+    monkeypatch.setattr(subprocess, 'run', fail)
+    with pytest.raises(BasemapUnavailable, match='protomaps_build'):
+        build_basemap(REGION, DETAIL, CFG, tmp_path / 'b.pmtiles')
 
 
 def _archive(path: Path, tiles: dict[int, bytes], name: str):

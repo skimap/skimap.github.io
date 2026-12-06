@@ -1,4 +1,5 @@
 import numpy as np
+from pmtiles.tile import zxy_to_tileid
 
 from tools.build_hillshade import dem_url, hillshade_tiles, terrarium_decode, terrarium_encode
 
@@ -18,9 +19,12 @@ def test_dem_url_hemispheres():
 
 
 def test_hillshade_tiles_cover_zooms():
-    tiles = hillshade_tiles({"Kaprun": (12.6, 47.15, 12.8, 47.28)}, [8, 10])
-    assert {z for z, _, _ in tiles} == {8, 9, 10}
-    assert (10, 547, 358) in tiles and len(tiles) == len(set(tiles))
+    tiles = hillshade_tiles({(2192, 1437)}, 12, [10, 13])
+    assert tiles == sorted(tiles, key=lambda t: zxy_to_tileid(*t))
+    assert [t for t in tiles if t[0] == 10] == [(10, 548, 359)]
+    assert [t for t in tiles if t[0] == 12] == [(12, 2192, 1437)]
+    assert sorted(t for t in tiles if t[0] == 13) == [(13, 4384 + i, 2874 + j) for i in (0, 1) for j in (0, 1)]
+    assert len(tiles) == len(set(tiles)) == 1 + 1 + 1 + 4
 
 
 def test_encode_tile_rounds_to_whole_metres():

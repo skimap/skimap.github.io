@@ -2,10 +2,11 @@
 
 Layout in the bucket:
     v/<version>/tracks.pmtiles, descents.json, heat.pmtiles   one folder per track build
-    base/<key>/basemap.pmtiles, hillshade.pmtiles             reused until resorts or zooms change
+    base/<key>/basemap.pmtiles, hillshade.pmtiles             reused until the track areas or zooms change
     assets/fonts/..., assets/sprites/v4/light*                glyphs and icons for the style
     latest.json                                               the manifest, written last
 """
+import io
 import json
 import os
 import shutil
@@ -114,13 +115,25 @@ def _delete_prefix(client, bucket: str, prefix: str):
         client.delete_objects(Bucket=bucket, Delete={'Objects': [{'Key': k} for k in keys[i:i + 1000]]})
 
 
-def prune(client, bucket: str, keep: int, keep_base: str | None = None) -> list[str]:
+def read_manifest(client, bucket: str) -> dict | None:
+    """The live latest.json, or None before the first publish."""
+    try:
+        body = client.get_object(Bucket=bucket, Key='latest.json')['Body'].read()
+    except Exception as e:  # botocore ClientError, or LocalClient's NotFound
+        if getattr(e, 'response', {}).get('Error', {}).get('Code') in ('404', 'NoSuchKey', 'NotFound'):
+            return None
+        raise
+    return json.loads(body)
+
+
+def prune(client, bucket: str, keep: int, keep_base: set[str] | None = None) -> list[str]:
     """Delete all but the newest `keep` track builds (versions start with a UTC timestamp, so
-    they sort by build time), and with keep_base every other basemap build."""
+    they sort by build time), and with keep_base every basemap build not named in it."""
     versions = sorted(_list(client, bucket, 'v/', '/'))
     doomed = versions[:-keep] if keep > 0 else versions
     if keep_base is not None:
-        doomed += [p for p in sorted(_list(client, bucket, 'base/', '/')) if p != f'base/{keep_base}/']
+        kept = {f'base/{k}/' for k in keep_base}
+        doomed += [p for p in sorted(_list(client, bucket, 'base/', '/')) if p not in kept]
     for prefix in doomed:
         _delete_prefix(client, bucket, prefix)
     return doomed
@@ -154,6 +167,11 @@ class LocalClient:
         if not self._path(Key).is_file():
             raise _NotFound(Key)
         return {}
+
+    def get_object(self, Bucket, Key):
+        if not self._path(Key).is_file():
+            raise _NotFound(Key)
+        return {'Body': io.BytesIO(self._path(Key).read_bytes())}
 
     def list_objects_v2(self, Bucket, Prefix='', Delimiter=None, ContinuationToken=None):
         keys = sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob('*') if p.is_file())

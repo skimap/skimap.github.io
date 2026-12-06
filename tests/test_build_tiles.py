@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from tools import build_tiles
+from tools.build_basemap import BasemapUnavailable
 
 
 @pytest.fixture
@@ -19,12 +20,14 @@ def fake_builders(monkeypatch):
         calls.append('vectors')
         return out
 
-    def build_basemap(bboxes, cfg, out, dry_run=False):
+    def build_basemap(region, detail, cfg, out, dry_run=False):
+        if areas.get('unavailable'):
+            raise BasemapUnavailable('protomaps_build 20261201 is gone')
         out.write_bytes(b'b' * 100)
         calls.append('basemap')
         return out
 
-    def build_hillshade(bboxes, cfg, out):
+    def build_hillshade(detail, cfg, out):
         out.write_bytes(b'h')
         calls.append('hillshade')
         return out
@@ -40,8 +43,18 @@ def fake_builders(monkeypatch):
     monkeypatch.setattr(build_tiles, 'build_basemap', build_basemap)
     monkeypatch.setattr(build_tiles, 'build_hillshade', build_hillshade)
     monkeypatch.setattr(build_tiles, 'copy_fonts', copy_fonts)
-    monkeypatch.setattr(build_tiles, 'project_bboxes', lambda cfg: {'Kaprun': (12.5, 47.1, 12.9, 47.3)})
+    monkeypatch.setattr(build_tiles, 'track_areas', lambda heat, cfg: (areas['region'], areas['detail']))
     return calls
+
+
+# What track_areas returns; tests change it to move the tracks.
+areas = {}
+
+
+@pytest.fixture(autouse=True)
+def kaprun():
+    areas.clear()
+    areas.update(region={(68, 44)}, detail={(2192, 1437)})
 
 
 def test_local_skip_basemap(fake_builders, tmp_path):
@@ -82,3 +95,45 @@ def test_version_format():
     v = build_tiles.make_version('abc1234')
     date, time, sha = v.split('-')
     assert len(date) == 8 and len(time) == 4 and sha == 'abc1234'
+
+
+def _bases(site):
+    return sorted(p.name for p in (site / 'base').iterdir())
+
+
+def test_unavailable_basemap_keeps_the_previous_one(fake_builders, tmp_path, capsys):
+    site, work = tmp_path / 'site', tmp_path / 'work'
+    first = build_tiles.main(['--local', str(site), '--work', str(work)])
+    areas['detail'] = {(2192, 1437), (2300, 1500)}
+    areas['unavailable'] = True
+    second = build_tiles.main(['--local', str(site), '--work', str(work)])
+    assert second['version'] != first['version'] or second['tracks'] == first['tracks']
+    assert second['basemap'] == first['basemap'] and second['hillshade'] == first['hillshade']
+    assert (site / second['basemap']).exists()
+    assert 'protomaps_build' in capsys.readouterr().err
+
+
+def test_unavailable_basemap_first_time_publishes_the_tracks(fake_builders, tmp_path):
+    areas['unavailable'] = True
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work')])
+    assert 'basemap' not in m and (site / m['tracks']).exists()
+
+
+def test_previous_basemap_survives_one_change(fake_builders, tmp_path):
+    site, work = tmp_path / 'site', tmp_path / 'work'
+    k1 = build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1]
+    areas['detail'] = {(2300, 1500)}
+    k2 = build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1]
+    assert _bases(site) == sorted([k1, k2])
+    areas['detail'] = {(2400, 1500)}
+    k3 = build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1]
+    assert _bases(site) == sorted([k2, k3])
+
+
+def test_missing_hillshade_rebuilds_the_base(fake_builders, tmp_path):
+    site, work = tmp_path / 'site', tmp_path / 'work'
+    m = build_tiles.main(['--local', str(site), '--work', str(work)])
+    (site / m['hillshade']).unlink()
+    m = build_tiles.main(['--local', str(site), '--work', str(work)])
+    assert fake_builders.count('hillshade') == 2 and (site / m['hillshade']).exists()

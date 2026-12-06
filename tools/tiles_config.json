@@ -1,1 +1,1 @@
-{"protomaps_build": "20261201", "region_pad_km": 150, "resort_pad_km": 12, "region_max_zoom": 10, "resort_max_zoom": 15, "hillshade_zooms": [8, 13], "keep_track_builds": 2}
+{"protomaps_build": "20261201", "region_zoom": 7, "detail_zoom": 12, "footprint_pad": 1, "region_max_zoom": 10, "resort_max_zoom": 15, "hillshade_zooms": [8, 13], "keep_track_builds": 2}

@@ -5,8 +5,9 @@
     python -m tools.build_tiles --local DIR          # publish into DIR, laid out like the bucket
     python -m tools.build_tiles --skip-basemap ...   # never build the basemap or hillshade
 
-The basemap and hillshade are built only when the bucket has no copy for the current
-resorts, zooms and Protomaps build (see basemap_key).
+The basemap and hillshade cover the areas around the tracks (read from the heat archive) and are
+built only when the bucket has no copy for those areas, zooms and Protomaps build (see basemap_key).
+If the Protomaps build cannot be extracted, the tracks are still published over the previous basemap.
 """
 import argparse
 import os
@@ -15,11 +16,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tools.build_basemap import ASSETS_COMMIT, basemap_key, build_basemap, copy_fonts, project_bboxes
+from tools.build_basemap import ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, copy_fonts, track_areas
 from tools.build_hillshade import build_hillshade
 from tools.build_vectors import DEFAULT_RENDERER, build_vectors
 from tools.tilemath import load_config
-from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client
+from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client, read_manifest
 
 REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
@@ -55,19 +56,28 @@ def main(argv=None):
     work = args.work
     files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
 
-    bboxes = project_bboxes(cfg)
-    key = basemap_key(bboxes, cfg)
+    region, detail = track_areas(files['heat'], cfg)
+    key = basemap_key(region, detail, cfg)
+    previous = read_manifest(client, bucket) if client is not None else None
+    prev_key = previous['basemap'].split('/')[1] if previous and 'basemap' in previous else None
     base_files: dict[str, Path | None] = {'basemap': None, 'hillshade': None}
-    have_base = client is not None and _exists(client, bucket, f'base/{key}/basemap.pmtiles')
+    have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in base_files)
     if not args.skip_basemap and not have_base:
         base_dir = work / 'base' / key
         base_dir.mkdir(parents=True, exist_ok=True)
-        base_files['basemap'] = build_basemap(bboxes, cfg, base_dir / 'basemap.pmtiles')
-        size = base_files['basemap'].stat().st_size
-        if size > MAX_BASEMAP_BYTES:
-            sys.exit(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
-                     f'lower resort_max_zoom in tools/tiles_config.json. Nothing was published.')
-        base_files['hillshade'] = build_hillshade(bboxes, cfg, base_dir / 'hillshade.pmtiles')
+        try:
+            basemap = build_basemap(region, detail, cfg, base_dir / 'basemap.pmtiles')
+        except BasemapUnavailable as e:
+            print(f'warning: basemap not rebuilt, keeping the previous one ({prev_key or "none"}).\n{e}',
+                  file=sys.stderr)
+            key = prev_key or key
+        else:
+            size = basemap.stat().st_size
+            if size > MAX_BASEMAP_BYTES:
+                sys.exit(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
+                         f'lower resort_max_zoom in tools/tiles_config.json. Nothing was published.')
+            base_files = {'basemap': basemap,
+                          'hillshade': build_hillshade(detail, cfg, base_dir / 'hillshade.pmtiles')}
 
     assets = copy_fonts(work)
     for name, path in {**files, **base_files}.items():
@@ -80,7 +90,9 @@ def main(argv=None):
     version = make_version(git_sha())
     manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
                        assets_id=ASSETS_COMMIT[:12])
-    deleted = prune(client, bucket, cfg['keep_track_builds'], keep_base=key if 'basemap' in manifest else None)
+    # The previous base stays one more build, for pages still open on the previous manifest.
+    keep_base = {k for k in (key, prev_key) if k} if 'basemap' in manifest else None
+    deleted = prune(client, bucket, cfg['keep_track_builds'], keep_base=keep_base)
     print(f'published {version}; removed {deleted or "nothing"}')
     return manifest
 

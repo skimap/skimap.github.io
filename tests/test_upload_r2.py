@@ -1,0 +1,163 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from tools.upload_r2 import LocalClient, prune, publish
+
+IMMUTABLE = 'public, max-age=31536000, immutable'
+
+
+class NotFound(Exception):
+    response = {'Error': {'Code': '404'}}
+
+
+class FakeClient:
+    """Records calls in order; objects live in a dict of key -> (body, extra args)."""
+
+    def __init__(self, objects=None, fail_on_upload=None):
+        self.objects = dict(objects or {})
+        self.calls = []
+        self.fail_on_upload = fail_on_upload
+        self.uploads = 0
+
+    def upload_file(self, Filename, Bucket, Key, ExtraArgs=None):
+        self.uploads += 1
+        if self.uploads == self.fail_on_upload:
+            raise OSError('network down')
+        self.calls.append(('upload', Key, ExtraArgs))
+        self.objects[Key] = (Path(Filename).read_bytes(), ExtraArgs)
+
+    def put_object(self, Bucket, Key, Body, **kw):
+        self.calls.append(('put', Key, kw))
+        self.objects[Key] = (Body, kw)
+
+    def head_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise NotFound()
+        return {}
+
+    def list_objects_v2(self, Bucket, Prefix='', Delimiter=None, ContinuationToken=None):
+        keys = sorted(k for k in self.objects if k.startswith(Prefix))
+        if Delimiter:
+            prefixes = sorted({Prefix + k[len(Prefix):].split(Delimiter)[0] + Delimiter
+                               for k in keys if Delimiter in k[len(Prefix):]})
+            return {'CommonPrefixes': [{'Prefix': p} for p in prefixes], 'IsTruncated': False}
+        return {'Contents': [{'Key': k} for k in keys], 'IsTruncated': False}
+
+    def delete_objects(self, Bucket, Delete):
+        for o in Delete['Objects']:
+            self.calls.append(('delete', o['Key'], None))
+            self.objects.pop(o['Key'], None)
+
+
+@pytest.fixture
+def files(tmp_path):
+    out = {}
+    for name, fn in [('tracks', 'tracks.pmtiles'), ('descents', 'descents.json'), ('heat', 'heat.pmtiles'),
+                     ('basemap', 'basemap.pmtiles'), ('hillshade', 'hillshade.pmtiles')]:
+        p = tmp_path / fn
+        p.write_bytes(b'x' * 10)
+        out[name] = p
+    return out
+
+
+def _split(files):
+    return ({k: files[k] for k in ('tracks', 'descents', 'heat')},
+            {k: files[k] for k in ('basemap', 'hillshade')})
+
+
+def test_publish_order(files):
+    c = FakeClient()
+    own, base = _split(files)
+    m = publish(c, 'b', '20261206-1200-abc1234', own, 'k' * 12, base)
+    keys = [k for _, k, _ in c.calls]
+    assert keys[-1] == 'latest.json' and keys.count('latest.json') == 1
+    assert {k for k in keys[:-1]} == {'v/20261206-1200-abc1234/tracks.pmtiles',
+                                     'v/20261206-1200-abc1234/descents.json',
+                                     'v/20261206-1200-abc1234/heat.pmtiles',
+                                     f'base/{"k" * 12}/basemap.pmtiles', f'base/{"k" * 12}/hillshade.pmtiles'}
+    latest = c.calls[-1][2]
+    assert latest['CacheControl'] == 'public, max-age=60' and latest['ContentType'] == 'application/json'
+    for kind, key, extra in c.calls[:-1]:
+        assert extra['CacheControl'] == IMMUTABLE
+        assert extra['ContentType'] == ('application/json' if key.endswith('.json') else 'application/vnd.pmtiles')
+    body = json.loads(c.objects['latest.json'][0])
+    assert body == m
+    assert m['tracks'] == 'v/20261206-1200-abc1234/tracks.pmtiles'
+    assert m['basemap'] == f'base/{"k" * 12}/basemap.pmtiles'
+    assert m['glyphs'] == 'assets/fonts/{fontstack}/{range}.pbf' and m['sprite'] == 'assets/sprites/v4/light'
+    assert m['built'].endswith('Z')
+
+
+def test_publish_failure_keeps_manifest(files):
+    c = FakeClient(fail_on_upload=2)
+    own, base = _split(files)
+    with pytest.raises(OSError):
+        publish(c, 'b', 'v1', own, 'k' * 12, base)
+    assert 'latest.json' not in c.objects
+
+
+def test_basemap_reused(files):
+    key = 'a' * 12
+    c = FakeClient({f'base/{key}/basemap.pmtiles': (b'', {}), f'base/{key}/hillshade.pmtiles': (b'', {})})
+    own, _ = _split(files)
+    m = publish(c, 'b', 'v1', own, key, {'basemap': None, 'hillshade': None})
+    assert not any(k.startswith('base/') for kind, k, _ in c.calls if kind == 'upload')
+    assert m['basemap'] == f'base/{key}/basemap.pmtiles' and m['hillshade'] == f'base/{key}/hillshade.pmtiles'
+
+
+def test_publish_without_basemap(files):
+    c = FakeClient()
+    own, _ = _split(files)
+    m = publish(c, 'b', 'v1', own, 'b' * 12, {'basemap': None, 'hillshade': None})
+    assert 'basemap' not in m and 'hillshade' not in m
+
+
+def test_publish_assets_once(files, tmp_path):
+    assets = tmp_path / 'assets'
+    (assets / 'fonts' / 'Noto Sans Regular').mkdir(parents=True)
+    (assets / 'fonts' / 'Noto Sans Regular' / '0-255.pbf').write_bytes(b'g')
+    (assets / 'sprites' / 'v4').mkdir(parents=True)
+    (assets / 'sprites' / 'v4' / 'light.png').write_bytes(b'p')
+    own, base = _split(files)
+    c = FakeClient()
+    publish(c, 'b', 'v1', own, 'k' * 12, base, assets_dir=assets, assets_id='abc')
+    up = {k: e for kind, k, e in c.calls if kind == 'upload'}
+    assert up['assets/fonts/Noto Sans Regular/0-255.pbf']['ContentType'] == 'application/x-protobuf'
+    assert up['assets/sprites/v4/light.png']['ContentType'] == 'image/png'
+    assert 'assets/.abc' in c.objects
+    n = len(c.calls)
+    publish(c, 'b', 'v2', own, 'k' * 12, base, assets_dir=assets, assets_id='abc')
+    assert not any(k.startswith('assets/') for _, k, _ in c.calls[n:])
+
+
+def test_prune_keeps_two():
+    objs = {f'v/{v}/{f}': (b'', {}) for v in ('20261201-0000-a', '20261202-0000-b', '20261203-0000-c')
+            for f in ('tracks.pmtiles', 'descents.json')}
+    objs.update({'base/k/basemap.pmtiles': (b'', {}), 'assets/fonts/x.pbf': (b'', {}), 'latest.json': (b'', {})})
+    c = FakeClient(objs)
+    deleted = prune(c, 'b', 2)
+    assert deleted == ['v/20261201-0000-a/']
+    assert sorted(c.objects) == sorted(k for k in objs if not k.startswith('v/20261201-0000-a/'))
+    assert not any(k.startswith(('base/', 'assets/')) for kind, k, _ in c.calls if kind == 'delete')
+
+
+def test_prune_old_basemaps():
+    objs = {'base/old/basemap.pmtiles': (b'', {}), 'base/new/basemap.pmtiles': (b'', {}),
+            'v/20261201-0000-a/tracks.pmtiles': (b'', {})}
+    c = FakeClient(objs)
+    assert prune(c, 'b', 2, keep_base='new') == ['base/old/']
+    assert sorted(c.objects) == ['base/new/basemap.pmtiles', 'v/20261201-0000-a/tracks.pmtiles']
+
+
+def test_local_client_publishes_a_tree(files, tmp_path):
+    root = tmp_path / 'site'
+    own, base = _split(files)
+    c = LocalClient(root)
+    publish(c, 'b', 'v1', own, 'k' * 12, base)
+    assert json.loads((root / 'latest.json').read_text())['tracks'] == 'v/v1/tracks.pmtiles'
+    assert (root / 'v' / 'v1' / 'heat.pmtiles').exists()
+    publish(c, 'b', 'v2', own, 'k' * 12, {'basemap': None, 'hillshade': None})
+    assert prune(c, 'b', 1) == ['v/v1/']
+    assert not (root / 'v' / 'v1').exists() and (root / 'base' / ('k' * 12)).exists()

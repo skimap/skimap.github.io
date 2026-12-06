@@ -6,8 +6,8 @@ declare module '*.png' {
 }
 
 interface ImportMetaEnv {
-  readonly VITE_CARTO_API_KEY?: string;
-  readonly VITE_MAPTILER_API_KEY?: string;
+  /** Where latest.json and the tile archives are served; default https://tiles.siterkep.hu */
+  readonly VITE_TILES_BASE?: string;
 }
 
 interface ImportMeta {

@@ -1,46 +1,59 @@
-import { useEffect, useState } from 'react'
+import {useCallback, useEffect, useState} from 'react'
 import SkiMap from './components/SkiMap'
-import { useLang } from './i18n'
-
-export interface TileLayerInfo {
-  url: string;
-  maxNativeZoom: number;
-}
+import {useLang} from './i18n'
+import {loadManifest, Manifest} from './map/manifest'
 
 export interface SkiData {
-  ski_areas: Record<string, [number, number]>;
-  /** Present since renderer v0.3: one tile set per layer. */
-  layers?: { piste: TileLayerInfo; heat?: TileLayerInfo };
-  /** Legacy single tile set. */
-  tile_url: string;
+    ski_areas: Record<string, [number, number]>;
 }
 
+type Tiles = { status: 'loading' } | { status: 'error' } | { status: 'ready'; manifest: Manifest };
+
 function App() {
-  const [data, setData] = useState<SkiData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const { t } = useLang();
+    const [data, setData] = useState<SkiData | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [tiles, setTiles] = useState<Tiles>({status: 'loading'});
+    const {t} = useLang();
 
-  useEffect(() => {
-    fetch('/map_data.json')
-      .then(res => res.json())
-      .then(data => {
-        setData(data);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error("Failed to load map data", err);
-        setLoading(false);
-      });
-  }, []);
+    useEffect(() => {
+        fetch('/map_data.json')
+            .then(res => res.json())
+            .then(d => setData(d))
+            .catch(err => console.error('Failed to load map data', err))
+            .finally(() => setLoading(false));
+    }, []);
 
-  if (loading) return <div className="h-screen w-screen flex items-center justify-center">{t('loading')}</div>;
-  if (!data) return <div className="h-screen w-screen flex items-center justify-center">{t('error')}</div>;
+    const fetchTiles = useCallback(() => {
+        setTiles({status: 'loading'});
+        loadManifest()
+            .then(manifest => setTiles({status: 'ready', manifest}))
+            .catch(err => {
+                console.warn('Tiles unavailable', err);
+                setTiles({status: 'error'});
+            });
+    }, []);
+    useEffect(fetchTiles, [fetchTiles]);
 
-  return (
-    <div className="h-screen w-screen relative">
-      <SkiMap data={data} />
-    </div>
-  )
+    const center = 'h-screen w-screen flex flex-col gap-3 items-center justify-center px-6 text-center text-[15px]';
+    if (tiles.status === 'error') {
+        return (
+            <div className={center} role="alert">
+                <p className="m-0">{t('tiles.error')}</p>
+                <button onClick={fetchTiles}
+                        className="min-h-[44px] px-5 rounded-full bg-blue-600 text-white font-semibold border-none cursor-pointer">
+                    {t('tiles.retry')}
+                </button>
+            </div>
+        );
+    }
+    if (loading || tiles.status === 'loading') return <div className={center}>{t('loading')}</div>;
+    if (!data) return <div className={center}>{t('error')}</div>;
+
+    return (
+        <div className="h-screen w-screen relative">
+            <SkiMap skiAreas={data.ski_areas} manifest={tiles.manifest}/>
+        </div>
+    )
 }
 
 export default App

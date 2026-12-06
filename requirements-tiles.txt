@@ -4,3 +4,4 @@ numpy
 rasterio
 gpxpy
 pytest
+pillow

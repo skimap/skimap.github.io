@@ -7,7 +7,8 @@ import math
 import numpy as np
 from PIL import Image
 from scipy import ndimage
-from shapely.geometry import MultiPolygon, Polygon, mapping
+from shapely.geometry import MultiLineString, MultiPolygon, Polygon, mapping
+from shapely.ops import linemerge
 from skimage.measure import find_contours
 
 from tools.surface.area import M_LAT, M_LON, to_lonlat
@@ -159,28 +160,53 @@ def _lonlat(a, sh, rc: np.ndarray) -> list[list[float]]:
 
 
 def _feature(geom, props=None):
-    f = {'type': 'Feature', 'geometry': geom}
-    if props is not None:
-        f['properties'] = props
-    return f
+    return {'type': 'Feature', 'geometry': geom, 'properties': props or {}}
+
+
+CONTOUR_BLOCK = 256  # rows per block
+
+
+def _level_lines(zc, mask, e0: int, step: int):
+    """{level: [lines in (row, col)]} of the cropped grid. The grid is cut into row blocks that share
+    one row; a block only scans the levels its heights span, and lines cut at a block edge are joined
+    again (both sides compute the same crossings on the shared row)."""
+    ny = zc.shape[0]
+    pieces: dict[int, list] = {}
+    for r0 in range(0, max(ny - 1, 1), CONTOUR_BLOCK):
+        r1 = min(r0 + CONTOUR_BLOCK + 1, ny)
+        mb = mask[r0:r1]
+        if not mb.any():
+            continue
+        zb = zc[r0:r1].astype(np.float64)
+        zv = zb[mb]
+        lo = math.ceil(zv.min() / step) * step
+        hi = math.floor(zv.max() / step) * step
+        for e in range(int(lo), int(hi) + 1, step):
+            for line in find_contours(zb, e, mask=mb):
+                pieces.setdefault(e, []).append(line + (r0, 0))
+    out = {}
+    for e, lines in pieces.items():
+        if len(lines) > 1:
+            merged = linemerge(MultiLineString([[tuple(np.round(p, 4)) for p in ln] for ln in lines]))
+            lines = [np.asarray(g.coords) for g in getattr(merged, 'geoms', [merged])]
+        out[e] = lines
+    return out
 
 
 def contour_features(a, sh, cfg) -> list[dict]:
-    inside = np.asarray(sh.edge, float) > cfg['contour_inside']
-    z = np.asarray(sh.z, float)
-    ok = inside & np.isfinite(z)
+    inside = sh.edge > cfg['contour_inside']
+    ok = inside & np.isfinite(sh.z)
     if not ok.any():
         return []
-    rr, cc = np.nonzero(ok)
-    r0, r1, c0, c1 = max(rr.min() - 1, 0), rr.max() + 2, max(cc.min() - 1, 0), cc.max() + 2
-    zc = np.where(ok, z, 0.0)[r0:r1, c0:c1]
+    rr = np.flatnonzero(ok.any(axis=1))
+    cc = np.flatnonzero(ok.any(axis=0))
+    r0, r1, c0, c1 = max(rr[0] - 1, 0), rr[-1] + 2, max(cc[0] - 1, 0), cc[-1] + 2
     mask = ok[r0:r1, c0:c1]
-    step = cfg['contour_step_m']
-    lo = math.ceil(z[ok].min() / step) * step
-    hi = math.floor(z[ok].max() / step) * step
+    zc = np.where(mask, sh.z[r0:r1, c0:c1], np.float32(0)).astype(np.float32)
+    del inside, ok
     out = []
-    for e in range(int(lo), int(hi) + 1, int(step)):
-        for line in find_contours(zc, e, mask=mask):
+    for e, lines in sorted(_level_lines(zc, mask, 0, int(cfg['contour_step_m'])).items()):
+        for line in lines:
             if len(line) < 4:
                 continue
             line = chaikin(line + (r0, c0), 3)

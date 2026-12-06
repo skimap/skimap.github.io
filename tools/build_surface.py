@@ -16,7 +16,7 @@ from tools.surface.correct import correct_heights
 from tools.surface.export import (break_features, contour_features, merge_tiles, segment_features,
                                   segment_stats, wash_tile, wash_tile_ids)
 from tools.surface.grid import fit_surface
-from tools.surface.officials import load_runs, match_segments
+from tools.surface.officials import load_runs, match_segments, read_runs
 from tools.surface.segments import cut_segments
 from tools.surface.shape import streamline
 from tools.tilemath import load_config
@@ -28,10 +28,23 @@ def tippecanoe_cmd(contours: Path, breaks: Path, segments: Path, out: Path) -> l
             '--no-tile-size-limit', '--simplification=2', '-o', str(out), '--force', '--quiet']
 
 
-def _write_lines(path: Path, features: list[dict]):
-    with open(path, 'w') as f:
+class FeatureSink:
+    """One line-delimited GeoJSON file per layer, appended to area by area so no feature list
+    outlives its area."""
+
+    def __init__(self, folder: Path, layers=('contours', 'breaks', 'segments')):
+        self.paths = {k: folder / f'{k}.geojsonl' for k in layers}
+        self.files = {k: open(p, 'w') for k, p in self.paths.items()}
+
+    def write(self, layer: str, features: list[dict]):
+        f = self.files[layer]
         for ft in features:
             f.write(json.dumps(ft, separators=(',', ':')) + '\n')
+        f.flush()
+
+    def close(self):
+        for f in self.files.values():
+            f.close()
 
 
 def _add_wash(tiles: Path, a, sh, z0: int, z1: int) -> int:
@@ -62,41 +75,39 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     areas = split_areas(load_points(Path(points_csv)), cfg)
     print(f'surface: {len(areas)} areas')
     stats: dict[str, dict] = {}
-    contours, breaks, shapes = [], [], []
     n_tiles = 0
+    all_runs = read_runs(runs) if runs is not None and areas else None
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
         tiles = tmp / 'wash'
-        t_wash = 0.0
+        sink = FeatureSink(tmp)
         for n, a in enumerate(areas, 1):
             t0 = time.time()
             c = correct_heights(a, cfg)
             s = fit_surface(a, c, cfg)
-            s.gx = s.gy = None  # nothing downstream reads the raw gradient; frees 2 of 7 big grids
             sh = streamline(s, cfg, dem, a)
+            # the segment stage reads only these grids; the rest is dead weight on the big areas
+            s.gx = s.gy = s.passes = s.covered = s.fitted = None
             segs, labels = cut_segments(a, c, s, sh, cfg)
             matches = {}
-            if runs is not None and segs:
-                matches = match_segments(segs, labels, s, load_runs(runs, a), cfg)
+            if all_runs is not None and segs:
+                matches = match_segments(segs, labels, s, load_runs(all_runs, a), cfg)
             stats.update(segment_stats(a, segs, matches))
-            shapes += segment_features(a, segs, labels, sh)
-            breaks += break_features(a, segs, labels, sh)
-            contours += contour_features(a, sh, cfg)
+            sink.write('segments', segment_features(a, segs, labels, sh))
+            sink.write('breaks', break_features(a, segs, labels, sh))
+            sink.write('contours', contour_features(a, sh, cfg))
             t1 = time.time()
             n_tiles += _add_wash(tiles, a, sh, z0, z1)
-            t_wash += time.time() - t1
             print(f'surface: area {n}/{len(areas)} {a.key} grid={s.shape} segments={len(segs)} '
                   f'{time.time() - t0:.1f}s (wash {time.time() - t1:.1f}s)', flush=True)
             del c, s, sh, segs, labels
+        sink.close()
         print(f'surface: {n_tiles} wash tiles', flush=True)
         if n_tiles == 0:
-            sys.exit('surface: nothing to publish, no area has a surface')
+            print('surface: nothing to publish, skipping the surface files')
+            return {}
         pack(tiles, out['surface'])
-        paths = {k: tmp / f'{k}.geojsonl' for k in ('contours', 'breaks', 'segments')}
-        _write_lines(paths['contours'], contours)
-        _write_lines(paths['breaks'], breaks)
-        _write_lines(paths['segments'], shapes)
-        subprocess.run(tippecanoe_cmd(paths['contours'], paths['breaks'], paths['segments'],
+        subprocess.run(tippecanoe_cmd(sink.paths['contours'], sink.paths['breaks'], sink.paths['segments'],
                                       out['segments']), check=True)
     out['segstats'].write_text(json.dumps(stats, separators=(',', ':')))
     print(f'surface: {len(stats)} segments, total {time.time() - t_all:.1f}s')

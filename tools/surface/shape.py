@@ -58,8 +58,8 @@ def _nsmooth(v: np.ndarray, w: np.ndarray, sigma: float):
     """Normalised convolution: smoothed value and the smoothed weight. Temporaries are freed
     early: on the largest areas this runs on grids of 70 million cells."""
     ok = (w > 0) & np.isfinite(v)
-    ww = np.where(ok, w, 0.0)
-    vv = np.where(ok, v, 0.0)
+    ww = np.where(ok, w, np.float32(0))
+    vv = np.where(ok, v, np.float32(0))
     del ok
     vv *= ww
     num = ndimage.gaussian_filter(vv, sigma)
@@ -75,9 +75,9 @@ def _nsmooth(v: np.ndarray, w: np.ndarray, sigma: float):
 
 def streamline(s, cfg: dict, dem: Callable | None, a) -> Shaped:
     mask = _clean_mask(s.covered, cfg)
-    edge = ndimage.gaussian_filter(mask.astype(float), cfg['edge_sigma'])
+    edge = ndimage.gaussian_filter(mask.astype(np.float32), cfg['edge_sigma'])
     sig = cfg['smooth_sigma']
-    w = (s.fitted & mask).astype(float)
+    w = (s.fitted & mask).astype(np.float32)
     steep, wt = _nsmooth(s.along, w, sig)
     tilt, _ = _nsmooth(s.cross, w, sig)
     z, _ = _nsmooth(s.z, w, sig)
@@ -85,7 +85,7 @@ def streamline(s, cfg: dict, dem: Callable | None, a) -> Shaped:
     for arr in (steep, tilt, z):
         arr[~have] = np.nan
 
-    p, _ = _nsmooth(s.passes.astype(float), mask.astype(float), THIN_SIGMA)
+    p, _ = _nsmooth(s.passes.astype(np.float32), mask.astype(np.float32), THIN_SIGMA)
     thin = mask & ~(p >= cfg['thin_passes'])
 
     need = mask & ~have
@@ -93,17 +93,23 @@ def streamline(s, cfg: dict, dem: Callable | None, a) -> Shaped:
     thin |= need
     if dem is not None and need.any():
         pad = int(np.ceil(3 * sig))
-        region = ndimage.binary_dilation(need, _disk(pad))
+        rr, cc = np.nonzero(need.any(axis=1))[0], np.nonzero(need.any(axis=0))[0]
+        r0, r1 = max(rr[0] - pad, 0), min(rr[-1] + pad + 1, s.shape[0])
+        c0, c1 = max(cc[0] - pad, 0), min(cc[-1] + pad + 1, s.shape[1])
+        win = (slice(r0, r1), slice(c0, c1))
+        region = ndimage.binary_dilation(need[win], _disk(pad))
         jj, ii = np.nonzero(region)
-        lon, lat = to_lonlat(a, s.x0 + (ii + 0.5) * s.cell, s.y0 + (jj + 0.5) * s.cell)
-        h = np.full(s.shape, np.nan)
-        h[jj, ii] = np.asarray(dem(lon, lat), dtype=float)
-        hs, hw = _nsmooth(h, np.isfinite(h).astype(float), sig)
+        lon, lat = to_lonlat(a, s.x0 + (ii + c0 + 0.5) * s.cell, s.y0 + (jj + r0 + 0.5) * s.cell)
+        h = np.full(region.shape, np.nan, np.float32)
+        h[jj, ii] = np.asarray(dem(lon, lat), dtype=np.float32)
+        hs, hw = _nsmooth(h, np.isfinite(h).astype(np.float32), sig)
         hs[hw < MIN_WEIGHT] = np.nan
         gy, gx = np.gradient(hs, s.cell)
-        along = -(gx * s.hx + gy * s.hy)
-        cross = gx * -s.hy + gy * s.hx
-        ok = need & np.isfinite(along) & np.isfinite(cross)
-        steep[ok], tilt[ok], z[ok] = along[ok], cross[ok], hs[ok]
-        dem_fill = ok
+        along = -(gx * s.hx[win] + gy * s.hy[win])
+        cross = gx * -s.hy[win] + gy * s.hx[win]
+        ok = need[win] & np.isfinite(along) & np.isfinite(cross)
+        sub = (steep[win], tilt[win], z[win])
+        sub[0][ok], sub[1][ok], sub[2][ok] = along[ok], cross[ok], hs[ok]
+        dem_fill = np.zeros_like(mask)
+        dem_fill[win] = ok
     return Shaped(mask, edge, steep, z, tilt, thin, dem_fill, s.x0, s.y0, s.cell)

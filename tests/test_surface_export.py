@@ -181,3 +181,30 @@ def test_merge_keeps_the_more_opaque_pixel():
     assert tuple(out[0, 0]) == (9, 9, 9, 200)
     out = np.asarray(Image.open(io.BytesIO(merge_tiles(png((1, 2, 3, 100)), png((9, 9, 9, 0))))))
     assert tuple(out[0, 0]) == (1, 2, 3, 100)
+
+
+def test_blocked_contours_equal_whole_grid_contours_and_skip_holes(monkeypatch):
+    from tools.surface import export
+    a, c, s, sh = plane_args()
+    z = sh.z.copy()
+    rows, cols = np.nonzero(sh.mask)
+    z[rows[len(rows) // 2] - 3:rows[len(rows) // 2] + 3, cols[len(cols) // 2] - 3:cols[len(cols) // 2] + 3] = np.nan
+    sh = dataclasses.replace(sh, z=z, edge=ndimage.gaussian_filter(sh.mask.astype(float), CFG['edge_sigma']))
+
+    def summary():
+        fs = contour_features(a, sh, CFG)
+        return sorted((f['properties']['e'], round(len(f['geometry']['coordinates']), -1)) for f in fs), fs
+
+    whole, fs_whole = summary()
+    monkeypatch.setattr(export, 'CONTOUR_BLOCK', 17)
+    blocked, fs_blocked = summary()
+    assert [e for e, _ in blocked] == [e for e, _ in whole]
+    assert abs(sum(n for _, n in blocked) - sum(n for _, n in whole)) <= 0.05 * sum(n for _, n in whole)
+    # no vertex inside the NaN hole
+    hole = np.zeros(sh.mask.shape, bool)
+    hole[np.isnan(z) & sh.mask] = True
+    for f in fs_blocked:
+        xy = to_xy(a, *np.array(f['geometry']['coordinates']).T)
+        col = np.rint((xy[:, 0] - sh.x0) / sh.cell - 0.5).astype(int)
+        row = np.rint((xy[:, 1] - sh.y0) / sh.cell - 0.5).astype(int)
+        assert not hole[row, col].any()

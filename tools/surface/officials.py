@@ -31,11 +31,18 @@ class Match:
     n: int | None
 
 
-def load_runs(path: Path, a: Area) -> list[OfficialRun]:
+def read_runs(path: Path) -> list[dict]:
+    """Parse the runs file once; load_runs filters the features per area."""
+    return json.loads(Path(path).read_text(encoding='utf-8'))['features']
+
+
+def load_runs(source, a: Area) -> list[OfficialRun]:
+    """source: the parsed features from read_runs, or a path to the file."""
+    features = read_runs(source) if isinstance(source, (str, Path)) else source
     xy = np.asarray(a.xy, float)
     lo, hi = xy.min(axis=0) - PAD_M, xy.max(axis=0) + PAD_M
     out = []
-    for f in json.loads(Path(path).read_text(encoding='utf-8'))['features']:
+    for f in features:
         g, p = f['geometry'], f['properties']
         if g['type'] != 'LineString':
             continue

@@ -39,7 +39,7 @@ def fit_surface(a, c, cfg: dict) -> Surface:
     shape = (ny, nx)
 
     def nan():
-        return np.full(shape, np.nan)
+        return np.full(shape, np.nan, np.float32)  # 3 m cells: 70 million of them on the biggest area
 
     z, gx, gy, hx, hy, along, cross = (nan() for _ in range(7))
     passes = np.zeros(shape, np.int32)

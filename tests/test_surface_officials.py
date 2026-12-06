@@ -6,7 +6,7 @@ import numpy as np
 from tools import fetch_runs
 from tools.surface.area import Area, to_xy
 from tools.surface.grid import Surface
-from tools.surface.officials import Match, OfficialRun, load_runs, match_segments, verdict
+from tools.surface.officials import Match, OfficialRun, load_runs, match_segments, read_runs, verdict
 from tools.surface.segments import Segment
 
 CFG = {'run_match_m': 20, 'run_match_share': 0.3}
@@ -89,6 +89,18 @@ def test_load_runs(tmp_path):
     assert runs['n'].name == 'Named' and runs['n'].grade == 2
     assert runs['r'].name == '7' and runs['r'].grade is None
     assert np.allclose(runs['n'].xy, to_xy(a, [10.0, 10.001], [47.0, 47.001]))
+
+
+def test_runs_file_is_parsed_once_and_filtered_per_area(tmp_path):
+    a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+    far = Area('f', 20.0, 40.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+    feats = [{'type': 'Feature', 'properties': {'id': 'n', 'difficulty': 'easy'},
+              'geometry': {'type': 'LineString', 'coordinates': [[10.0, 47.0], [10.001, 47.001]]}}]
+    p = tmp_path / 'runs.geojson'
+    p.write_text(json.dumps({'type': 'FeatureCollection', 'features': feats}))
+    parsed = read_runs(p)
+    assert [r.id for r in load_runs(parsed, a)] == ['n'] and load_runs(parsed, far) == []
+    assert [r.id for r in load_runs(p, a)] == ['n']  # a path still works
 
 
 def test_fetch_runs_filters(tmp_path, monkeypatch):

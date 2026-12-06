@@ -149,3 +149,11 @@ def test_missing_hillshade_rebuilds_the_base(fake_builders, tmp_path):
     (site / m['hillshade']).unlink()
     m = build_tiles.main(['--local', str(site), '--work', str(work)])
     assert fake_builders.count('hillshade') == 2 and (site / m['hillshade']).exists()
+
+
+def test_surface_stage_with_nothing_still_publishes(fake_builders, tmp_path, monkeypatch):
+    monkeypatch.setattr(build_tiles, 'build_surface', lambda *a, **k: {})
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert not {'surface', 'segments', 'segstats'} & set(m)
+    assert (site / m['tracks']).exists() and (site / 'latest.json').exists()

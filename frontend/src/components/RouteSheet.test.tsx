@@ -47,6 +47,12 @@ describe('RouteBody', () => {
         expect(h).toContain(STRINGS.en['route.walk']);
         expect(h).toContain('>Lift<');
     });
+    it('caps a long step label at two lines and keeps the whole label in the title', () => {
+        const long = 'The Challenge, Leogang-Runde, 222 · The Challenge, Leogang-Runde, Sonnkogelabfahrt';
+        const step = {kind: 'ski' as const, name: long, time: 60, grade: 20, coords: [[12, 47], [12, 47.01]] as [number, number][], startOffset: 0, est: false, run: 3, runGrade: null};
+        const h = html({result: {ok: true, total: 60, lifts: 0, steepest: 20, steepestEst: false, steps: [step]}});
+        expect(h).toMatch(/class="[^"]*line-clamp-2[^"]*"[^>]*title="The Challenge, Leogang-Runde, 222 · The Challenge, Leogang-Runde, Sonnkogelabfahrt"/);
+    });
     it('shows run names, unnamed labels, estimates and the estimate note', () => {
         const ski = (over: object) => ({kind: 'ski' as const, name: null, time: 60, grade: 20, coords: [[12, 47], [12, 47.01]] as [number, number][], startOffset: 0, est: false, run: 3, runGrade: null, ...over});
         const res = (steps: ReturnType<typeof ski>[], steepestEst = false): RouteResult => ({ok: true, total: 600, lifts: 0, steepest: 22, steepestEst, steps});

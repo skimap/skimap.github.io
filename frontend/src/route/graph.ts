@@ -383,7 +383,7 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
     if (walkOut) walk(walkOut)
     let steepest: number | null = null, steepestEst = false
     for (const [step, ps] of parts) {
-        if (ps.length > 1) step.grade = percentile80(ps)
+        if (ps.length > 0) step.grade = percentile80(ps)
         if (step.grade !== null && (steepest === null || step.grade > steepest)) { steepest = step.grade; steepestEst = step.est }
     }
     return {ok: true, steps, total: t, lifts, steepest, steepestEst}

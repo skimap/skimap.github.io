@@ -293,6 +293,13 @@ describe('format 2 runs', () => {
         expect(pct(900, 100)).toBe(10)
         expect(pct(700, 300)).toBe(30)
     })
+    it('a merged step takes the grade of a later stretch when the first has none', () => {
+        const p = build2([['R', 0]], [[0, 1, SKI, 10, null, 0, 0, 0], [1, 2, SKI, 10, 30, 0, 0, 0]],
+            [[0, 0], [500, 0], [1500, 0]])
+        const r = ok(route(p, ll(0, 0), ll(1500, 0), 'fastest'))
+        expect(r.steps).toHaveLength(1)
+        expect(r.steps[0].grade).toBe(30)
+    })
     it('estimated stretches mark the step and the summary', () => {
         const e = build2([['R', 0], ['S', 0]], [[0, 1, SKI, 10, 10, 1, 0, 0], [1, 2, SKI, 10, 12, 0, 1, 0]], N2)
         const r = ok(route(e, ll(0, 0), ll(2000, 0), 'fastest'))

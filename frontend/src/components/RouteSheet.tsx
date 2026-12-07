@@ -145,7 +145,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                                     <span aria-hidden="true" className="w-1.5 self-stretch rounded shrink-0"
                                           style={{background: s.kind === 'ski' ? stepColor(s) : s.kind === 'lift' ? '#141a26' : '#c9cfda'}}/>
                                     <span className="flex-1 min-w-0">
-                                        <span className="block break-words">{stepLabel(s)}</span>
+                                        <span className="block break-words line-clamp-2" title={stepLabel(s)}>{stepLabel(s)}</span>
                                         {(board || (s.kind === 'ski' && s.grade !== null)) && (
                                             <span className="block text-sm text-[#4a5263]">
                                                 {board}

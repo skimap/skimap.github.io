@@ -9,12 +9,12 @@ import {useBackClose} from './useBackClose'
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
 
 const OK: RouteResult = {
-    ok: true, total: 18 * 60, lifts: 2, steepest: 32,
+    ok: true, total: 18 * 60, lifts: 2, steepest: 32, steepestEst: false,
     steps: [
-        {kind: 'lift', name: 'Gamsleiten', time: 300, grade: null, coords: [[12, 47], [12, 47.01]], startOffset: 0},
-        {kind: 'ski', name: null, time: 420, grade: 32, coords: [[12, 47.01], [12, 47]], startOffset: 300},
-        {kind: 'walk', name: null, time: 120, grade: null, coords: [[12, 47], [12.001, 47]], startOffset: 720},
-        {kind: 'lift', name: null, time: 240, grade: null, coords: [[12.001, 47], [12.001, 47.01]], startOffset: 840},
+        {kind: 'lift', name: 'Gamsleiten', time: 300, grade: null, coords: [[12, 47], [12, 47.01]], startOffset: 0, est: false, run: -1, runGrade: null},
+        {kind: 'ski', name: null, time: 420, grade: 32, coords: [[12, 47.01], [12, 47]], startOffset: 300, est: false, run: -1, runGrade: null},
+        {kind: 'walk', name: null, time: 120, grade: null, coords: [[12, 47], [12.001, 47]], startOffset: 720, est: false, run: -1, runGrade: null},
+        {kind: 'lift', name: null, time: 240, grade: null, coords: [[12.001, 47], [12.001, 47.01]], startOffset: 840, est: false, run: -1, runGrade: null},
     ],
 };
 const noop = () => {};

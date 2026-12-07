@@ -41,6 +41,11 @@ function keep(m: Manifest): void {
 
 /** The latest manifest; the last one kept is returned when the fetch fails (offline starts). */
 export async function loadManifest(fetchFn: typeof fetch = fetch): Promise<Manifest> {
+    return (await loadManifestInfo(fetchFn)).manifest;
+}
+
+/** Like loadManifest, and says whether the manifest is the kept one because the network failed. */
+export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{manifest: Manifest; fromKept: boolean}> {
     let res: Response;
     try {
         // latest.json is cached for 60 s at the edge; ask the browser to revalidate so a new build
@@ -49,7 +54,7 @@ export async function loadManifest(fetchFn: typeof fetch = fetch): Promise<Manif
         if (!res.ok) throw new Error(`latest.json: HTTP ${res.status}`);
     } catch (err) {
         const kept = readKept();
-        if (kept) return kept;
+        if (kept) return {manifest: kept, fromKept: true};
         throw err;
     }
     const m = await res.json();
@@ -57,7 +62,7 @@ export async function loadManifest(fetchFn: typeof fetch = fetch): Promise<Manif
         if (typeof m?.[key] !== 'string') throw new Error(`latest.json: missing ${key}`);
     }
     keep(m as Manifest);
-    return m as Manifest;
+    return {manifest: m as Manifest, fromKept: false};
 }
 
 export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'offline' | 'glyphs' | 'sprite';

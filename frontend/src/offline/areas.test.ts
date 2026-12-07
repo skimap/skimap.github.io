@@ -4,7 +4,7 @@ import {FULL} from '../map/manifest.test'
 import {Manifest, TILES_BASE} from '../map/manifest'
 import type {OfflineArea, OfflineIndex} from './extents'
 import {
-    alternativeUrls, archiveUrls, assetUrls, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
+    alternativeUrls, archiveUrls, offlineManifest, assetUrls, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
 } from './areas'
 import {type AreaRecord, openTileStore, tileKey, type TileStore} from './store'
 
@@ -294,7 +294,12 @@ describe('alternativeUrls', () => {
         expect(alternativeUrls(records, url(M1, 'tracks'))).toEqual([url(M2, 'tracks'), url(M0, 'tracks')]);
         expect(alternativeUrls(records, url(M2, 'tracks'))).toEqual([url(M0, 'tracks'), url(M1, 'tracks')]);
     });
-    it('has none for an unknown URL or when only that URL is saved', () => {
+    it('finds the saved build for a URL no record contains (a newer build was seen)', () => {
+        const M3: Manifest = {...M1, version: 'v3', tracks: 'v/3/tracks.pmtiles'};
+        expect(alternativeUrls([mk('A', M1, 1)], url(M3, 'tracks'))).toEqual([url(M1, 'tracks')]);
+        expect(alternativeUrls([mk('A', M1, 1)], 'https://x/other/basemap.pmtiles')).toEqual([url(M1, 'basemap')]);
+    });
+    it('has none for an unknown file name or when only that URL is saved', () => {
         expect(alternativeUrls([mk('A', M1, 1)], 'https://x/unknown.pmtiles')).toEqual([]);
         expect(alternativeUrls([mk('A', M1, 1)], url(M1, 'tracks'))).toEqual([]);
         expect(alternativeUrls([], url(M1, 'tracks'))).toEqual([]);
@@ -314,5 +319,19 @@ describe('assetUrls', () => {
             }
         }
         expect(urls).toHaveLength(10);
+    });
+});
+
+describe('offlineManifest', () => {
+    const mk = (name: string, m: Manifest, savedAt: number, complete = true): AreaRecord => ({
+        name, version: m.version, manifest: m, archives: archiveUrls(m), total: 1, stored: 1, bytes: 1, savedAt, complete,
+    });
+    it('picks the manifest of the newest complete saved area', () => {
+        const records = [mk('A', M1, 1), mk('B', M2, 5, false), mk('C', M1, 3)];
+        expect(offlineManifest(M2, records)).toBe(records[2].manifest);
+    });
+    it('keeps the kept manifest when no area is complete', () => {
+        expect(offlineManifest(M2, [])).toBe(M2);
+        expect(offlineManifest(M2, [mk('A', M1, 1, false)])).toBe(M2);
     });
 });

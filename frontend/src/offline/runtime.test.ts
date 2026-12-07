@@ -24,10 +24,10 @@ describe('alternatives', () => {
         const rec = (name: string, tracks: string, savedAt: number) => ({
             name, version: 'v', manifest: {} as never, archives: {tracks}, total: 0, stored: 0, bytes: 0, savedAt, complete: true,
         });
-        await store.putArea(rec('A', 'https://t/old.pmtiles', 1));
-        await store.putArea(rec('B', 'https://t/new.pmtiles', 2));
-        expect(currentAlternatives('https://t/new.pmtiles')).toEqual(['https://t/old.pmtiles']);
+        await store.putArea(rec('A', 'https://t/old/tracks.pmtiles', 1));
+        await store.putArea(rec('B', 'https://t/new/tracks.pmtiles', 2));
+        expect(currentAlternatives('https://t/new/tracks.pmtiles')).toEqual(['https://t/old/tracks.pmtiles']);
         await store.deleteArea('A');
-        expect(currentAlternatives('https://t/new.pmtiles')).toEqual([]);
+        expect(currentAlternatives('https://t/new/tracks.pmtiles')).toEqual([]);
     });
 });

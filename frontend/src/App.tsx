@@ -1,7 +1,9 @@
 import {useCallback, useEffect, useState} from 'react'
 import SkiMap from './components/SkiMap'
 import {useLang} from './i18n'
-import {loadManifest, Manifest} from './map/manifest'
+import {loadManifestInfo, Manifest} from './map/manifest'
+import {offlineManifest} from './offline/areas'
+import {tileStore} from './offline/runtime'
 
 export interface SkiData {
     ski_areas: Record<string, [number, number]>;
@@ -25,7 +27,13 @@ function App() {
 
     const fetchTiles = useCallback(() => {
         setTiles({status: 'loading'});
-        loadManifest()
+        loadManifestInfo()
+            .then(async ({manifest, fromKept}) => {
+                if (!fromKept) return manifest;
+                // Offline start: use the newest saved area's build, so its tiles and the json cards match.
+                const store = await tileStore;
+                return offlineManifest(manifest, store ? await store.listAreas().catch(() => []) : []);
+            })
             .then(manifest => setTiles({status: 'ready', manifest}))
             .catch(err => {
                 console.warn('Tiles unavailable', err);

@@ -75,16 +75,25 @@ function previousUrls(old: AreaRecord | null, current: Partial<Record<ArchiveKey
     return out;
 }
 
-/** Other saved URLs of the same archive, newest saved area first. */
+/** Other saved URLs of the same archive (found by file name), complete areas first, newest first. */
 export function alternativeUrls(records: AreaRecord[], archiveUrl: string): string[] {
-    const all = (rec: AreaRecord, k: ArchiveKey) => [rec.archives[k], ...(rec.previousArchives?.[k] ?? [])];
-    const key = ARCHIVE_KEYS.find(k => records.some(r => all(r, k).includes(archiveUrl)));
+    const file = archiveUrl.split('/').pop();
+    const key = ARCHIVE_KEYS.find(k => `${k}.pmtiles` === file);
     if (!key) return [];
+    const all = (rec: AreaRecord) => [rec.archives[key], ...(rec.previousArchives?.[key] ?? [])];
     const urls: string[] = [];
-    for (const rec of [...records].sort((a, b) => b.savedAt - a.savedAt)) {
-        for (const u of all(rec, key)) if (u && u !== archiveUrl && !urls.includes(u)) urls.push(u);
+    const ordered = [...records].sort((a, b) => Number(b.complete) - Number(a.complete) || b.savedAt - a.savedAt);
+    for (const rec of ordered) {
+        for (const u of all(rec)) if (u && u !== archiveUrl && !urls.includes(u)) urls.push(u);
     }
     return urls;
+}
+
+/** The manifest to use when the network failed: the newest complete saved area's, so tiles and the
+ *  positional descent/segment ids in the json files come from one build; else the kept one. */
+export function offlineManifest(kept: Manifest, records: AreaRecord[]): Manifest {
+    const newest = records.filter(r => r.complete).sort((a, b) => b.savedAt - a.savedAt)[0];
+    return newest ? newest.manifest : kept;
 }
 
 // state: owned by this area already, stored for another area (or automatically), or absent.

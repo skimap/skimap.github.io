@@ -2,7 +2,7 @@ import json
 import math
 from pathlib import Path
 
-from tools.routes import build_routes
+from tools.routes import build_routes, typical_grade
 
 M_LAT = 1 / 111194.9  # degrees of latitude per metre
 LAT0, LON0 = 47.2, 12.7
@@ -22,12 +22,14 @@ def lift(name, kind, bottom, top):
 
 
 def make(tmp_path, lifts, descents):
-    """descents: [(id, dur, max, avg, [(lon, lat), ...])] -> build_routes output as a dict."""
+    """descents: [(id, dur, max, avg, [(lon, lat), ...][, prof])] -> build_routes output as a dict."""
     csv = ['d,lon,lat,ele,t']
     meta = []
-    for d, dur, mx, avg, pts in descents:
+    for d, dur, mx, avg, pts, *prof in descents:
         csv += [f'{d},{lon},{lat},1500,{i}' for i, (lon, lat) in enumerate(pts)]
         m = {'id': d, 'max': mx, 'avg': avg}
+        if prof:
+            m['prof'] = prof[0]
         if dur is not None:
             m['dur'] = dur
         meta.append(m)
@@ -72,7 +74,7 @@ def test_far_descent_ends_cluster_into_nodes(tmp_path):
     assert names == ['N0', 'N1']  # one start cluster, one end cluster
     end_node = r['nodes'][r['ids'].index('N1')]
     assert abs(end_node[0] - (a[0] + b[0]) / 2) < 1e-5
-    assert len(edges_of(r, 1)) == 1 and edges_of(r, 1)[0][-3] == 2
+    assert len(edges_of(r, 1)) == 1 and edges_of(r, 1)[0][5] == 2
 
 
 def test_lift_edge_bottom_to_top_with_type_speed(tmp_path):
@@ -110,8 +112,8 @@ def test_walk_edges_join_nodes_within_150_m(tmp_path):
              lift('B', 'chair_lift', (LON0 + dlon(100), LAT0), (LON0 + dlon(100), north(2000)))]
     r = make(tmp_path, lifts, [])
     walks = edges_of(r, 2)
-    assert ('L0b', 'L1b', 100, None, None, 0, None, -1) in walks
-    assert ('L1b', 'L0b', 100, None, None, 0, None, -1) in walks
+    assert ('L0b', 'L1b', 100, None, None, 0, None, -1, None) in walks
+    assert ('L1b', 'L0b', 100, None, None, 0, None, -1, None) in walks
     assert len(walks) == 2
 
 
@@ -133,6 +135,53 @@ def test_format_is_compact_and_consistent(tmp_path):
     far = dlon(3000)
     r = make(tmp_path, two_lifts(), [(0, 300, 30.0, 20.0, [(LON0, north(1000)), (LON0 + far, LAT0)])])
     assert r['format'] == 1 and len(r['ids']) == len(r['nodes'])
-    assert all(len(e) == 9 and 0 <= e[0] < len(r['nodes']) for e in r['edges'])
+    assert all(len(e) == 10 and 0 <= e[0] < len(r['nodes']) for e in r['edges'])
     assert all(isinstance(e[3], int) for e in r['edges'])
     assert all(len(str(c).split('.')[-1]) <= 5 for g in r['geoms'] for p in g for c in p)
+
+
+def slope(*parts, step=10):
+    """A descent profile [[dist m, ele m, class], ...] from (length m, grade %) parts, a point every step m."""
+    prof, d, ele = [[0, 2000.0, 1]], 0, 2000.0
+    for length, grade in parts:
+        for _ in range(length // step):
+            d += step
+            ele -= step * grade / 100
+            prof.append([d, round(ele, 1), -1 if grade < 0 else 1])
+    return prof
+
+
+def test_typical_grade_of_an_even_slope_is_its_grade():
+    assert typical_grade(slope((600, 30))) == 30.0
+
+
+def test_typical_grade_ignores_a_short_steep_pitch():
+    assert typical_grade(slope((300, 20), (30, 60), (300, 20))) == 20.0
+
+
+def test_typical_grade_is_the_80th_percentile_by_length():
+    # 70 % of the run at 10 %, 30 % at 30 %: four fifths of it is no steeper than 30 %, not 10 %
+    assert typical_grade(slope((700, 10), (300, 30))) == 30.0
+    assert typical_grade(slope((900, 10), (100, 30))) == 10.0
+
+
+def test_typical_grade_counts_climbs_as_flat():
+    assert typical_grade(slope((100, 20), (900, -5))) == 0.0
+
+
+def test_typical_grade_of_a_short_or_missing_profile():
+    assert typical_grade(slope((30, 25))) == 25.0
+    assert typical_grade([]) is None and typical_grade(None) is None
+
+
+def test_ski_edges_carry_the_median_typical_grade(tmp_path):
+    far = dlon(3000)
+    top, bot = (LON0, north(1000)), (LON0 + far, LAT0)
+    descents = [(0, 300, 60.0, 10.0, [top, bot], slope((600, 18))),
+                (1, 360, 70.0, 14.0, [top, bot], slope((600, 22))),
+                (2, 900, 80.0, 30.0, [top, bot], slope((600, 35))),
+                (3, 400, 90.0, 20.0, [top, bot])]
+    r = make(tmp_path, two_lifts(), descents)
+    (e,) = [e for e in r['edges'] if e[2] == 1]
+    assert e[9] == 22.0
+    assert all(e[9] is None for e in r['edges'] if e[2] != 1)

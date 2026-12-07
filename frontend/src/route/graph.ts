@@ -23,7 +23,9 @@ export interface RouteGraph {
     nodes: LonLat[]
     ids: string[]
     edges: {from: number; to: number; kind: number; time: number; max: number | null; avg: number | null;
-        n: number; name: string | null; geom: number}[]
+        n: number; name: string | null; geom: number;
+        /** the typical grade (the 80th percentile over 50 m stretches); the max when the build has none */
+        grade: number | null}[]
     geoms: LonLat[][]
     /** per geometry: cumulative metres along it (same length as the geometry) */
     cum: number[][]
@@ -47,6 +49,7 @@ export function parseRoutes(json: unknown): RouteGraph {
         from: e[0] as number, to: e[1] as number, kind: e[2] as number, time: e[3] as number,
         max: e[4] as number | null, avg: e[5] as number | null, n: e[6] as number,
         name: e[7] as string | null, geom: e[8] as number,
+        grade: (e[9] ?? e[4]) as number | null,
     }))
     const cum = geoms.map(g => {
         const c = [0]
@@ -117,8 +120,8 @@ export interface Step {
     name: string | null
     /** seconds */
     time: number
-    /** % (ski only) */
-    max: number | null
+    /** typical grade % (ski only) */
+    grade: number | null
     /** [lon, lat] */
     coords: [number, number][]
     /** seconds from departure */
@@ -133,7 +136,7 @@ function allowed(g: RouteGraph, ei: number, mode: Mode, noLifts = false): boolea
     const e = g.edges[ei]
     if (e.kind === LIFT) return !noLifts
     if (e.kind !== SKI || mode === 'fastest') return true
-    return e.max !== null && e.max <= GRADE_LIMIT[mode]
+    return e.grade !== null && e.grade <= GRADE_LIMIT[mode]
 }
 
 /** The edge's geometry between two fractions of its length. */
@@ -305,7 +308,7 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
     const walk = (coords: [number, number][]) => {
         const time = metres(coords[0], coords[1]) / WALK_MPS
         if (time < 1) return
-        steps.push({kind: 'walk', name: null, time, max: null, coords, startOffset: t})
+        steps.push({kind: 'walk', name: null, time, grade: null, coords, startOffset: t})
         t += time
     }
     if (walkIn) walk(walkIn)
@@ -315,8 +318,8 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
         if (e.kind !== SKI && e.kind !== LIFT && time === 0) { continue }
         const kind = e.kind === LIFT ? 'lift' : e.kind === SKI ? 'ski' : 'walk'
         if (kind === 'lift') lifts++
-        if (kind === 'ski' && e.max !== null && (steepest === null || e.max > steepest)) steepest = e.max
-        steps.push({kind, name: kind === 'walk' ? null : e.name, time, max: kind === 'ski' ? e.max : null,
+        if (kind === 'ski' && e.grade !== null && (steepest === null || e.grade > steepest)) steepest = e.grade
+        steps.push({kind, name: kind === 'walk' ? null : e.name, time, grade: kind === 'ski' ? e.grade : null,
             coords: cut(g, p.edge, p.f0, p.f1), startOffset: t})
         t += time
     }

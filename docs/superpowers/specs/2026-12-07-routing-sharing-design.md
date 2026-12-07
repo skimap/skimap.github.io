@@ -109,7 +109,7 @@ The tiles build gains an optional routes stage (a failure publishes without it),
   On an edge, the route uses the rest of that edge from the point (time pro rata by distance along). As a destination, it uses the part from the edge's start to the point.
 - **Dijkstra on time.** Modes:
   - `fastest`
-  - `blue` (ski edges with `max` ≤ the blue limit)
+  - `blue` (ski edges whose typical grade ≤ the blue limit; changed 2026-12-07 at the owner's word from the edge's `max`, which one steep pitch or a GPS spike inflates. The typical grade is the 80th percentile, by length, of the grade over 50 m stretches: `typ`, the tenth edge field; builds without it fall back to `max`)
   - `red` (≤ the red limit)
   - `nolifts` (no lift edges)
 

@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
-import InfoModal from './InfoModal'
+import InfoSheet from './InfoSheet'
 import Legend from './Legend'
 import MapView, {AREA_ZOOM, HASH_ZOOM_OFFSET, writeHash} from './MapView'
 import DescentSheet from './DescentSheet'
@@ -227,7 +227,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
     return (
         <div className="relative w-full h-full overflow-hidden">
-            <InfoModal isOpen={isOpen(sheets, 'info')} onClose={closeInfo}/>
+            <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
                      segment={segment} arrow={arrow} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>

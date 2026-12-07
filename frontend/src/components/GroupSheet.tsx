@@ -7,7 +7,7 @@ import {useBackClose} from './useBackClose'
 
 const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white disabled:opacity-50 disabled:cursor-default';
 const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
-const FIELD = 'min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[15px] min-w-0';
+const FIELD = 'min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[16px] min-w-0';
 export const MAX_NAME = 24;
 
 type T = (k: StringKey) => string;
@@ -66,7 +66,7 @@ export function GroupBody(p: GroupBodyProps) {
                 <label className="flex flex-col gap-1 mt-3 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">
                     {t('live.name')}
                     <input type="text" maxLength={MAX_NAME} value={p.name} onChange={e => p.onName(e.target.value)}
-                           autoComplete="nickname" className={FIELD + ' text-[15px] font-normal normal-case tracking-normal text-[#141a26]'}/>
+                           autoComplete="nickname" className={FIELD + ' font-normal normal-case tracking-normal text-[#141a26]'}/>
                 </label>
                 {notice && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t(notice)}</p>}
                 <button type="button" className={BUTTON + ' mt-3 w-full'} disabled={p.starting || p.name.trim() === ''} onClick={p.onStart}>
@@ -133,7 +133,7 @@ export function JoinBody(p: JoinBodyProps) {
             <label className="flex flex-col gap-1 mt-3 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">
                 {t('live.name')}
                 <input type="text" maxLength={MAX_NAME} value={p.name} onChange={e => p.onName(e.target.value)}
-                       autoComplete="nickname" className={FIELD + ' text-[15px] font-normal normal-case tracking-normal text-[#141a26]'}/>
+                       autoComplete="nickname" className={FIELD + ' font-normal normal-case tracking-normal text-[#141a26]'}/>
             </label>
             <div className="flex gap-2 mt-3">
                 <button type="button" className={BUTTON + ' flex-1'} disabled={p.name.trim() === ''} onClick={p.onJoin}>{t('live.join')}</button>

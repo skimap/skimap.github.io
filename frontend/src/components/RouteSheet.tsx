@@ -107,7 +107,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
             <label className="flex items-center justify-between gap-3 mt-3 text-[15px]">
                 <span>{t('route.close')}</span>
                 <input type="time" value={p.close} onChange={e => e.target.value && p.onClose(e.target.value)}
-                       className="min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[15px]"/>
+                       className="min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[16px]"/>
             </label>
 
             {p.loading && !r && <p className="m-0 mt-3 text-sm text-[#4a5263]" role="status">…</p>}

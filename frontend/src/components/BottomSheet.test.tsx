@@ -1,0 +1,31 @@
+import {describe, expect, it} from 'vitest'
+import {renderToStaticMarkup} from 'react-dom/server'
+import BottomSheet from './BottomSheet'
+import InfoSheet from './InfoSheet'
+
+const noop = () => {};
+
+describe('BottomSheet', () => {
+    it('is as tall as 60% of the visible screen and clears the safe area', () => {
+        const h = renderToStaticMarkup(<BottomSheet open onClose={noop}>x</BottomSheet>);
+        expect(h).toContain('max-h-[60dvh]');
+        expect(h).toContain('pb-[calc(18px+env(safe-area-inset-bottom))]');
+    });
+    it('is taller with the tall prop', () => {
+        const h = renderToStaticMarkup(<BottomSheet open tall onClose={noop}>x</BottomSheet>);
+        expect(h).toContain('max-h-[85dvh]');
+        expect(h).not.toContain('max-h-[60dvh]');
+    });
+    it('renders nothing while closed', () => {
+        expect(renderToStaticMarkup(<BottomSheet open={false} onClose={noop}>x</BottomSheet>)).toBe('');
+    });
+});
+
+describe('InfoSheet', () => {
+    it('is a dialog with the about title', () => {
+        const h = renderToStaticMarkup(<InfoSheet open onClose={noop}/>);
+        expect(h).toContain('<section');
+        expect(h).toContain('role="dialog"');
+        expect(h).toContain('A Sítérképről');
+    });
+});

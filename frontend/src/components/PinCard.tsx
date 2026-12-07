@@ -7,7 +7,7 @@ import {useBackClose} from './useBackClose'
 
 const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white';
 const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
-const FIELD = 'min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[15px] min-w-0';
+const FIELD = 'min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[16px] min-w-0';
 export const MAX_LABEL = 60;
 
 /** What a shared link asks the app to open at start. */

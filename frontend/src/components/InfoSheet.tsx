@@ -1,8 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { LIFT_COLOR, PISTE_LEGEND } from '../legend';
 import { useLang } from '../i18n';
+import BottomSheet from './BottomSheet';
 
-// Paragraphs of the modal in both languages; legend labels come from i18n.tsx.
+// Paragraphs of the sheet in both languages; legend labels come from i18n.tsx.
 const TEXT = {
   hu: {
     title: 'A Sítérképről',
@@ -30,59 +31,20 @@ const TEXT = {
   },
 };
 
-interface InfoModalProps {
-  isOpen: boolean;
+interface InfoSheetProps {
+  open: boolean;
   onClose: () => void;
 }
 
-const InfoModal: React.FC<InfoModalProps> = ({ isOpen, onClose }) => {
-  const modalRef = useRef<HTMLDivElement>(null);
+const InfoSheet: React.FC<InfoSheetProps> = ({ open, onClose }) => {
   const { lang, t } = useLang();
   const x = TEXT[lang];
 
-  // Close on Escape key
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [isOpen, onClose]);
-
-  // Close on click outside the modal
-  const handleBackdropClick = (e: React.MouseEvent) => {
-    if (modalRef.current && !modalRef.current.contains(e.target as Node)) {
-      onClose();
-    }
-  };
-
-  if (!isOpen) return null;
-
   return (
-    <div 
-      className="fixed inset-0 z-[2000] flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm p-4"
-      onClick={handleBackdropClick}
-    >
-      <div 
-        ref={modalRef}
-        className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto flex flex-col"
-      >
-        {/* Fejléc */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200">
-          <h2 className="text-2xl font-bold text-gray-800">{x.title}</h2>
-          <button 
-            onClick={onClose}
-            aria-label={x.close}
-            className="text-gray-500 hover:text-gray-700 transition-colors"
-          >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
+    <BottomSheet open={open} onClose={onClose} tall label={x.title}>
+      <div className="space-y-4 text-gray-600 leading-relaxed">
+        <h2 className="text-2xl font-bold text-gray-800 pr-12">{x.title}</h2>
 
-        {/* Content */}
-        <div className="p-6 space-y-4 text-gray-600 leading-relaxed">
           <p className="text-lg font-medium text-gray-800">
             {x.lead}
           </p>
@@ -131,10 +93,9 @@ const InfoModal: React.FC<InfoModalProps> = ({ isOpen, onClose }) => {
             {' '}<a href='adatvedelem/' className='text-blue-500 hover:underline'>{x.privacy}</a>
           </p>
           <p className="text-xs text-gray-400">{__APP_VERSION__}</p>
-        </div>
-      </div>
-    </div>
+              </div>
+    </BottomSheet>
   );
 };
 
-export default InfoModal;
+export default InfoSheet;

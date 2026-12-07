@@ -37,13 +37,16 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) =>
         placeholder={t('search')}
         aria-label={t('search')}
         isClearable={true}
-        className="text-sm text-black"
+        className="text-base text-black"
+        menuPortalTarget={document.body}
+        menuPosition="fixed"
         styles={{
           control: (base) => ({
             ...base,
             border: 'none',
             boxShadow: 'none',
             minHeight: '34px',
+            fontSize: '16px',
           }),
           placeholder: (base) => ({
             ...base,
@@ -51,9 +54,13 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) =>
             overflow: 'hidden',
             textOverflow: 'ellipsis',
           }),
-          menu: (base) => ({
+          menuPortal: (base) => ({
             ...base,
-            zIndex: 9999
+            zIndex: 1500
+          }),
+          input: (base) => ({
+            ...base,
+            fontSize: '16px'
           })
         }}
       />

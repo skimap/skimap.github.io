@@ -120,6 +120,40 @@ const center = page => page.evaluate(() => {
     return [c.lat, c.lng];
 });
 
+/** iOS zooms the page on focus into an input under 16 px: every visible input must be at least that. */
+async function inputsReadable(page, where) {
+    const small = await page.evaluate(() => [...document.querySelectorAll('input')]
+        .filter(i => i.getClientRects().length > 0 && getComputedStyle(i).visibility !== 'hidden')
+        .map(i => ({what: i.getAttribute('aria-label') || i.name || i.type, size: parseFloat(getComputedStyle(i).fontSize)}))
+        .filter(i => i.size < 16));
+    check(small.length === 0, `inputs are at least 16 px (${where}): ${JSON.stringify(small)}`);
+}
+
+/** The resort dropdown's first option must be on top of whatever lies beneath it, e.g. the offline chip. */
+async function dropdownOnTop(page) {
+    const combo = page.getByRole('combobox');
+    await combo.click();
+    const first = page.getByRole('option').first();
+    await first.waitFor({timeout: 5000});
+    const hit = await first.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const top = document.elementFromPoint(x, y);
+        const menu = el.closest('[class*="-menu"]');
+        const beneath = [...document.querySelectorAll('[data-testid="offline-chip"], [data-testid="group-chip"]')]
+            .filter(c => { const b = c.getBoundingClientRect(); return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom; })
+            .map(c => c.dataset.testid);
+        const mb = menu.getBoundingClientRect();
+        const overlap = [...document.querySelectorAll('[data-testid="offline-chip"]')].some(c => { const b = c.getBoundingClientRect();
+            return b.left < mb.right && b.right > mb.left && b.top < mb.bottom && b.bottom > mb.top; });
+        return {overlap, inside: !!top && !!menu && menu.contains(top), beneath, top: top ? top.tagName + '.' + String(top.className).slice(0, 40) : null};
+    });
+    console.log(`dropdown: first option centre covered by menu=${hit.inside}; chips beneath: ${JSON.stringify(hit.beneath)}; chip overlaps the menu box=${hit.overlap}`);
+    check(hit.inside, `the first dropdown option is on top (got ${hit.top})`);
+    await inputsReadable(page, 'dropdown open');
+    await page.keyboard.press('Escape');
+}
+
 async function tap(page, phone, x, y) {
     if (phone) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
@@ -303,6 +337,8 @@ async function offlineScenario(browser, name, size, phone) {
         await page.getByTestId('segment-sheet').waitFor({state: 'detached', timeout: 5000});
     }
 
+    step('offline dropdown');
+    await dropdownOnTop(page);
     step('offline far');
     await view(page, 14, slat, slon);
     check(await trackCount(page) === 0, `no tracks render at ${secondName} (not saved)`);
@@ -409,6 +445,7 @@ async function routingScenario(browser, name, size, phone) {
     });
     check(features > 0, `the route source has features (got ${features})`);
     await page.screenshot({path: path.join(out, `${name}-route.png`)});
+    await inputsReadable(page, `${name} route`);
 
     if (segTarget) {
         step('segment over a route');
@@ -559,6 +596,24 @@ async function viewport(browser, name, size, phone) {
     await tap(page, phone, empty.x, empty.y);
     await sheet.waitFor({state: 'detached', timeout: 5000});
     check(await pageStays(page), 'after the sheet closes the controls are still on screen');
+
+    if (phone) {
+        step('info sheet');
+        await page.getByRole('button', {name: 'About Skimap'}).click();
+        const info = page.getByRole('dialog', {name: 'About Skimap'});
+        await info.waitFor({timeout: 5000});
+        const ib = await info.boundingBox();
+        check(ib.x >= 0 && ib.y >= 0 && ib.x + ib.width <= size.width + 0.5 && ib.y + ib.height <= size.height + 0.5,
+            `the info sheet lies within the viewport (got ${JSON.stringify(ib)})`);
+        const closeBtn = info.getByRole('button', {name: 'Close'});
+        const cb = await closeBtn.boundingBox();
+        const onTop = await closeBtn.evaluate((el, [x, y]) => { const t = document.elementFromPoint(x, y); return t === el || el.contains(t); },
+            [cb.x + cb.width / 2, cb.y + cb.height / 2]);
+        check(onTop, 'the info sheet close button is clickable');
+        await shot('info');
+        await closeBtn.click();
+        await info.waitFor({state: 'detached', timeout: 5000});
+    }
 
     if (phone) {
         step('legend back');
@@ -713,6 +768,7 @@ async function viewport(browser, name, size, phone) {
     const [lat, lon] = skiAreas[kaprunName];
     check(Math.abs(there[0] - lat) < 1e-3 && Math.abs(there[1] - lon) < 1e-3, `search flies to ${kaprunName} (got ${there})`);
     await shot('search');
+    await inputsReadable(page, `${name} search`);
 
     check(errors.length === 0, `no console errors (got ${JSON.stringify(errors)})`);
     await context.close();
@@ -792,6 +848,7 @@ async function liveScenario(browser) {
         await mapReady(A.page);
         await open(A.page);
         await A.page.getByLabel('Your name').fill('Anna');
+        await inputsReadable(A.page, 'live name');
         await A.page.getByRole('button', {name: 'Start a group'}).click();
         await A.page.getByRole('button', {name: 'Invite friends'}).click();
         await A.page.waitForFunction(() => window.__shared.length > 0, null, {timeout: 20000});

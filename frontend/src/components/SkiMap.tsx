@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoModal from './InfoModal'
@@ -119,7 +119,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route
         ? {key: `link:${opening.route.from}:${opening.route.to}:${opening.route.mode}`, initial: opening.route} : {key: 'default'});
     const [toast, setToast] = useState<StringKey | null>(null);
-    const showToast = useCallback((k: StringKey) => { setToast(k); setTimeout(() => setToast(null), 1800); }, []);
+    const toastTimer = useRef<number>();
+    const showToast = useCallback((k: StringKey) => {
+        window.clearTimeout(toastTimer.current);
+        setToast(k);
+        toastTimer.current = window.setTimeout(() => setToast(null), 1800);
+    }, []);
+    useEffect(() => () => window.clearTimeout(toastTimer.current), []);
     const [layer, setLayerState] = useState<LayerId>(() => parseHash(window.location.hash)?.layer ?? loadLayer());
     const setLayer = useCallback((l: LayerId) => {
         setLayerState(l);
@@ -238,7 +244,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}
                              onRouteFromMe={routeFromMe}
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
-            {toast && <span role="status" className="absolute z-[1200] left-1/2 -translate-x-1/2 top-[116px] sm:top-16 whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1">{t(toast)}</span>}
+            {toast && <span role="status" className={`absolute z-[1200] left-1/2 -translate-x-1/2 ${live.enabled ? 'top-[192px]' : 'top-[116px]'} sm:top-16 whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1`}>{t(toast)}</span>}
             {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={routeOpen} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}/>}
             <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={selected} onClose={closeSheet}/>

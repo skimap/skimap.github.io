@@ -44,6 +44,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     const [sheetOpen, setSheetOpen] = useState(false);
     const [joining, setJoining] = useState<string | null>(invite && LIVE_URL !== '' ? invite : null);
     const [joinName, setJoinName] = useState(session?.state.name ?? '');
+    const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
     const toast = useRef(onToast);
     toast.current = onToast;
 
@@ -64,23 +65,24 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     // Posting follows the screen: nothing is sent while it is hidden.
     useEffect(() => {
         if (!session) return;
-        const onVisible = () => session.setVisible(!document.hidden);
+        const onVisible = () => { session.setVisible(!document.hidden); setVisible(!document.hidden); };
         onVisible();
         document.addEventListener('visibilitychange', onVisible);
         return () => document.removeEventListener('visibilitychange', onVisible);
     }, [session]);
 
     const group = state?.group ?? null;
-    // My position, only while a group is shared; stopped on stop, ended, full and unmount.
+    // My position, only while a group is shared and the screen is on (battery); stopped on stop, ended, full,
+    // hidden and unmount.
     useEffect(() => {
-        if (!session || !group || !navigator.geolocation) return;
+        if (!session || !group || !visible || !navigator.geolocation) return;
         const id = navigator.geolocation.watchPosition(
             pos => session.setFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
             () => { /* no position: the group still sees me by name */ },
             {enableHighAccuracy: true, maximumAge: 10000},
         );
         return () => navigator.geolocation.clearWatch(id);
-    }, [session, group]);
+    }, [session, group, visible]);
 
     // Friends' dots. Ages in the list are as of its arrival, so redraw now and then to let them fade.
     const members = state?.members ?? null;

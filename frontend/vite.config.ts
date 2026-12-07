@@ -20,7 +20,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'prompt',
-      injectRegister: 'auto',
+      injectRegister: false,
       manifest: {
         name: 'siterkep.hu',
         short_name: 'siterkep',

@@ -7,6 +7,8 @@ import {pmtilesProtocol} from './map/protocol'
 import {cachingProtocol} from './offline/protocol'
 import {currentAlternatives, forgetArchive, tileProtocol, tileStore} from './offline/runtime'
 import {captureInstallPrompt} from './offline/install'
+import {applyUpdatesWhenHidden, setPendingUpdate} from './offline/update'
+import {registerSW} from 'virtual:pwa-register'
 import {reportNetworkFailure, reportNetworkSuccess} from './offline/status'
 import {LangProvider} from './i18n'
 import './index.css'
@@ -23,6 +25,10 @@ maplibregl.addProtocol('pmtiles', cachingProtocol(pmtilesProtocol(tileProtocol),
 }))
 
 captureInstallPrompt()
+
+// A new app version waits until the person leaves the app, then replaces the old one (no prompt).
+const updateSW = registerSW({onNeedRefresh: () => setPendingUpdate(() => { void updateSW(true); })})
+applyUpdatesWhenHidden()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

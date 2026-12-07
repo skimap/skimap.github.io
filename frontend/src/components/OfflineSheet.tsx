@@ -6,6 +6,7 @@ import {defaultSaveDeps, deleteArea, saveArea, type SaveResult, updateBytes} fro
 import {areaForView, loadOfflineIndex, type OfflineIndex} from '../offline/extents'
 import {installPrompt, isIosSafari, isStandalone} from '../offline/install'
 import {savedAreas, tileStore} from '../offline/runtime'
+import {setSaving} from '../offline/saving'
 import {isOffline, subscribeOffline} from '../offline/status'
 import type {AreaRecord} from '../offline/store'
 import BottomSheet from './BottomSheet'
@@ -216,6 +217,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
         if (!store || !index || !area || abort.current) return;
         const controller = new AbortController();
         abort.current = controller;
+        setSaving(true);
         setResult(null);
         setProgress({name: target, value: 0});
         let res: SaveResult;
@@ -226,6 +228,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
             }));
         } finally {
             abort.current = null;
+            setSaving(false);
             setProgress(null);
         }
         if (res.status !== 'done' && res.status !== 'cancelled') setResult({name: target, failure: res});

@@ -1,6 +1,8 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--live]
+// With --live the site is built against a live-group server (python -m live.server, started here on
+// port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
 //
 // Builds the tile archives from the GPX archive into a local folder laid out like the R2
@@ -8,7 +10,7 @@
 // both with range requests, and drives Chromium through the main paths. Prints OK per viewport
 // and exits non-zero on the first failure. Screenshots go to --out (default: a temp folder).
 import {createRequire} from 'module';
-import {spawnSync} from 'child_process';
+import {spawn, spawnSync} from 'child_process';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
@@ -28,6 +30,8 @@ const arg = name => {
     const i = process.argv.indexOf(name);
     return i > 0 ? process.argv[i + 1] : undefined;
 };
+const LIVE = process.argv.includes('--live');
+const LIVE_PORT = 8799;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'skimap-e2e-'));
 const out = arg('--out') ?? path.join(work, 'shots');
 fs.mkdirSync(out, {recursive: true});
@@ -44,7 +48,7 @@ if (!site) {
     run('python3', ['-m', 'tools.build_tiles', '--local', site, '--skip-basemap', '--work', path.join(work, 'build')], {cwd: REPO});
 }
 const dist = path.join(work, 'dist');
-run('npx', ['vite', 'build', '--outDir', dist, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES}});
+run('npx', ['vite', 'build', '--outDir', dist, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, ...(LIVE ? {VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`} : {})}});
 
 // 2. One static server per root, with CORS and range requests like R2.
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -715,9 +719,100 @@ async function viewport(browser, name, size, phone) {
     console.log(`OK ${name} ${size.width}x${size.height}`);
 }
 
+/** Two phones form a live group through the real server and see each other's dots. */
+async function liveScenario(browser) {
+    const size = {width: 375, height: 812};
+    const spots = {anna: {latitude: 47.205, longitude: 12.69}, bence: {latitude: 47.208, longitude: 12.694}};
+    const phone = async (spot) => {
+        const c = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US',
+            geolocation: spot, permissions: ['geolocation']});
+        await c.addInitScript(() => {
+            window.__shared = [];
+            navigator.share = async d => { window.__shared.push(d.url ?? d.text); };
+        });
+        const page = await c.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        return {c, page, errors};
+    };
+    const listed = (page, name) => page.getByRole('dialog', {name: 'Group'}).getByText(name, {exact: true});
+    // a point on a tile edge is returned once per tile: count names
+    const dots = page => page.evaluate(() => new Set(window.__map.querySourceFeatures('live').map(f => f.properties.name)).size);
+    const open = async page => {
+        await page.getByTestId('group').click();
+        await page.getByRole('dialog', {name: 'Group'}).waitFor();
+    };
+    const A = await phone(spots.anna), B = await phone(spots.bence);
+    try {
+        step('live: Anna starts');
+        await A.page.goto(`${SITE}/#15/47.20500/12.69000`);
+        await mapReady(A.page);
+        await open(A.page);
+        await A.page.getByLabel('Your name').fill('Anna');
+        await A.page.getByRole('button', {name: 'Start a group'}).click();
+        await A.page.getByRole('button', {name: 'Invite friends'}).click();
+        await A.page.waitForFunction(() => window.__shared.length > 0, null, {timeout: 20000});
+        const invite = await A.page.evaluate(() => window.__shared[0]);
+        check(/\?group=[A-Za-z0-9_-]{22}/.test(invite), `an invite link was shared, got ${invite}`);
+
+        step('live: Bence joins');
+        await B.page.goto(invite.replace(/^https?:\/\/[^/]+/, SITE));
+        await mapReady(B.page);
+        const card = B.page.getByRole('dialog', {name: 'Join the group?'});
+        await card.waitFor();
+        await card.getByLabel('Your name').fill('Bence');
+        await card.getByRole('button', {name: 'Join', exact: true}).click();
+        await B.page.getByTestId('group-chip').waitFor();
+
+        step('live: Anna sees Bence');
+        await A.page.keyboard.press('Escape');
+        await open(A.page).catch(() => {});
+        const row = listed(A.page, 'Bence');
+        await row.waitFor({timeout: 20000});
+        const rowOf = page => page.getByRole('dialog', {name: 'Group'}).getByRole('listitem').filter({hasText: 'Bence'});
+        // the distance needs both positions, so it may arrive a post later than the name
+        await A.page.waitForFunction(() => /\d (m|km)/.test([...document.querySelectorAll('[role=dialog] li')]
+            .find(li => li.textContent.includes('Bence'))?.textContent ?? ''), null, {timeout: 20000});
+        const rowText = await rowOf(A.page).innerText();
+        const metres = /([\d.]+) (m|km)/.exec(rowText);
+        const away = metres[2] === 'km' ? +metres[1] * 1000 : +metres[1];
+        check(away > 300 && away < 500, `Bence is about 400 m away, got ${rowText}`);
+await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('live').map(f => f.properties.name)).size === 1, null, {timeout: 20000});
+        await A.page.screenshot({path: path.join(out, 'live-anna.png')});
+
+        step('live: Bence sees Anna');
+        await open(B.page);
+        await listed(B.page, 'Anna').waitFor({timeout: 20000});
+        await B.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('live').map(f => f.properties.name)).size === 1, null, {timeout: 20000});
+        await B.page.screenshot({path: path.join(out, 'live-bence.png')});
+        await B.page.keyboard.press('Escape');
+
+        step('live: Anna stops');
+        await open(A.page).catch(() => {});
+        await A.page.getByRole('button', {name: 'Stop sharing'}).click();
+        await B.page.waitForTimeout(500);
+        await open(B.page).catch(() => {});
+        await B.page.getByRole('dialog', {name: 'Group'}).getByText('Anna', {exact: true}).waitFor({state: 'detached', timeout: 20000});
+        check(await dots(B.page) === 0, 'no dots left on the map for Bence');
+        await B.page.screenshot({path: path.join(out, 'live-bence-after.png')});
+        check(A.errors.length === 0 && B.errors.length === 0, `no page errors: ${[...A.errors, ...B.errors]}`);
+    } finally {
+        await A.c.close();
+        await B.c.close();
+    }
+    console.log('OK live');
+}
+
 const browser = await chromium.launch();
+let liveServer = null;
 let code = 0;
 try {
+  if (LIVE) {
+    liveServer = spawn('python3', ['-m', 'live.server'], {cwd: REPO, stdio: 'inherit',
+        env: {...process.env, LIVE_PORT: String(LIVE_PORT), LIVE_ORIGINS: SITE}});
+    await new Promise(r => setTimeout(r, 1500));
+    await liveScenario(browser);
+  } else {
     await viewport(browser, 'phone', {width: 375, height: 812}, true);
     await viewport(browser, 'desktop', {width: 1280, height: 800}, false);
     if (manifest.offline) {
@@ -732,11 +827,13 @@ try {
     } else {
         console.log('skipped routing: the site has no routes');
     }
+  }
     console.log(`screenshots: ${out}`);
 } catch (e) {
     console.error(`[${current}]`, e.message ?? e);
     code = 1;
 } finally {
+    liveServer?.kill();
     await browser.close();
     servers.forEach(s => s.close());
 }

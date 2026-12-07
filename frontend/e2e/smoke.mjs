@@ -275,6 +275,7 @@ async function offlineScenario(browser, name, size, phone) {
     }
     await page.screenshot({path: path.join(out, `${name}-offline-kaprun.png`)});
 
+    check(segTarget || !(manifest.segments && manifest.segstats), 'the site has segments, so one near Kaprun must be found for the offline card check');
     if (segTarget) {
         step('offline segment');
         await view(page, 16, segTarget.c[1], segTarget.c[0]);

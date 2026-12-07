@@ -7,6 +7,7 @@ from pmtiles.tile import Compression, TileType
 from pmtiles.writer import Writer
 
 from tools import build_tiles
+from tools.upload_r2 import LocalClient
 from tools.build_basemap import BasemapUnavailable
 
 
@@ -218,3 +219,12 @@ def test_offline_stage_failure_still_publishes(fake_builders, tmp_path, monkeypa
     assert 'offline' not in m and (site / m['tracks']).exists() and (site / 'latest.json').exists()
     err = capsys.readouterr().err
     assert 'offline stage failed, publishing without offline' in err and 'out of memory' in err
+
+
+def test_missing_reused_base_archive_warns(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(build_tiles, 'load_resorts', lambda: [])
+    monkeypatch.setattr(build_tiles, 'write_offline_index', lambda *a, **k: tmp_path / 'offline.json')
+    files = {'tracks': tiny_archive(tmp_path / 'tracks.pmtiles')}
+    build_tiles.offline_index(tmp_path, files, {'basemap': None}, 'abc123', LocalClient(tmp_path / 'site'), 'local')
+    err = capsys.readouterr().err
+    assert 'warning: base archive basemap not found in the bucket, offline.json lists no basemap tiles' in err

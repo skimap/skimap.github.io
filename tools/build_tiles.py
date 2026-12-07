@@ -48,6 +48,9 @@ def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path
             sources[name] = local_source(path)
         elif _exists(client, bucket, bucket_key):
             sources[name] = bucket_source(client, bucket, bucket_key)
+        else:
+            print(f'warning: base archive {name} not found in the bucket, offline.json lists no {name} tiles',
+                  file=sys.stderr)
     sizes = {k: files[k].stat().st_size for k in JSON_FILES if k in files}
     return write_offline_index(work / 'tracks' / POINTS_NAME, load_resorts(), sources, sizes, work / 'offline.json')
 

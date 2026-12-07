@@ -169,6 +169,31 @@ describe('LiveSession', () => {
     expect(s.leave).toHaveBeenCalledTimes(1)
   })
 
+  it('says the position is not going out after a geolocation error, until a fix arrives', async () => {
+    s.session.start(G, 'A'); await s.flush()
+    expect(s.session.state.noPosition).toBe(false)
+    s.session.setGeoError()
+    expect(s.session.state.noPosition).toBe(true)
+    s.session.setFix(47, 19, 5)
+    expect(s.session.state.noPosition).toBe(false)
+  })
+
+  it('says it too when no fix has arrived after 30 s, and not when one has', async () => {
+    s.session.start(G, 'A')
+    await s.advance(15000); expect(s.session.state.noPosition).toBe(false)
+    await s.advance(15000); expect(s.session.state.noPosition).toBe(true)
+    s.session.setFix(47, 19, 5)
+    expect(s.session.state.noPosition).toBe(false)
+    await s.advance(60000); expect(s.session.state.noPosition).toBe(false)
+  })
+
+  it('a first fix inside 30 s keeps it quiet, and stop clears it', async () => {
+    s.session.start(G, 'A'); s.session.setFix(47, 19, 5)
+    await s.advance(60000); expect(s.session.state.noPosition).toBe(false)
+    s.session.setGeoError(); expect(s.session.state.noPosition).toBe(true)
+    s.session.stop(); expect(s.session.state.noPosition).toBe(false)
+  })
+
   it('stop leaves, keeps name and member, ignores a late reply', async () => {
     let resolve!: (m: Member[]) => void
     s.post.mockReturnValueOnce(new Promise(r => { resolve = r }))

@@ -34,6 +34,14 @@ describe('GroupBody idle', () => {
     });
 });
 
+describe('GroupBody without a position', () => {
+    it('says the position is not being shared, in both languages, only when it is so', () => {
+        expect(html({status: 'sharing', noPosition: true})).toContain("Your position isn&#x27;t being shared");
+        expect(html({status: 'sharing', noPosition: true, lang: 'hu'})).toContain('A helyzeted nem kerül megosztásra');
+        expect(html({status: 'sharing'})).not.toContain('being shared');
+    });
+});
+
 describe('GroupBody sharing', () => {
     const members = [mem('x', 'Old', {age: 200}), mem('me', 'Ann'), mem('y', 'New', {age: 5})];
     it('lists me first with "you", then the others by age', () => {

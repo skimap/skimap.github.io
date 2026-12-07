@@ -39,6 +39,8 @@ export interface GroupBodyProps {
     members: Member[];
     /** My member id. */
     me: string;
+    /** My position is not going out. */
+    noPosition?: boolean;
     /** Seconds since `members` arrived: their ages are as of then. */
     elapsed?: number;
     starting: boolean;
@@ -99,6 +101,7 @@ export function GroupBody(p: GroupBodyProps) {
     };
     return (
         <>
+            {p.noPosition && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t('live.noPosition')}</p>}
             <div className="flex gap-2 mt-3">
                 <button type="button" className={BUTTON + ' flex-1'} onClick={p.onInvite}>{t('live.invite')}</button>
             </div>
@@ -148,6 +151,7 @@ export interface GroupSheetProps {
     sessionName: string;
     members: Member[];
     me: string;
+    noPosition?: boolean;
     elapsed?: number;
     onStart: (name: string) => Promise<StringKey | null>;
     onInvite: () => void;
@@ -174,7 +178,7 @@ export default function GroupSheet(p: GroupSheetProps) {
     return (
         <BottomSheet open={p.open} onClose={p.onClose} label={t('live.title')}>
             <h2 className="text-xl font-bold m-0 pr-12">{t('live.title')}</h2>
-            <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} elapsed={p.elapsed}
+            <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} noPosition={p.noPosition} elapsed={p.elapsed}
                        starting={starting} error={error} onName={setName} onStart={() => void start()}
                        onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly}/>
         </BottomSheet>

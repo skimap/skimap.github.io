@@ -75,10 +75,11 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     // My position, only while a group is shared and the screen is on (battery); stopped on stop, ended, full,
     // hidden and unmount.
     useEffect(() => {
-        if (!session || !group || !visible || !navigator.geolocation) return;
+        if (!session || !group || !visible) return;
+        if (!navigator.geolocation) { session.setGeoError(); return; }
         const id = navigator.geolocation.watchPosition(
             pos => session.setFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
-            () => { /* no position: the group still sees me by name */ },
+            () => session.setGeoError(), // the group still sees me by name; the chip says the position is not going out
             {enableHighAccuracy: true, maximumAge: 10000},
         );
         return () => navigator.geolocation.clearWatch(id);
@@ -137,7 +138,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     }, [session, joining, joinName]);
 
     return {
-        enabled: session !== null, status, sharing, count, me, elapsed, members: members ?? [], name: state?.name ?? '',
+        enabled: session !== null, status, sharing, noPosition: state?.noPosition ?? false, count, me, elapsed, members: members ?? [], name: state?.name ?? '',
         sheetOpen, openSheet, closeSheet, start, stop, fly, sendInvite,
         joining, joinName, setJoinName, join, dismissJoin,
     };

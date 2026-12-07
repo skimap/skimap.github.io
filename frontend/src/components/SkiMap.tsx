@@ -233,11 +233,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
             <OfflineChip onClick={openOffline}/>
             {live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
-                <GroupChip status={live.status} count={live.count} onClick={live.openSheet}/>}
+                <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={live.openSheet}/>}
             {live.enabled && <JoinCard open={live.joining !== null} name={live.joinName} onName={live.setJoinName}
                                        onJoin={live.join} onCancel={live.dismissJoin}/>}
             {live.enabled && <GroupSheet open={live.sheetOpen && live.joining === null} onClose={live.closeSheet} status={live.status}
-                                         sessionName={live.name} members={live.members} me={live.me} elapsed={live.elapsed} onStart={live.start}
+                                         sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
                                          onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly}/>}
             <OfflineSheet map={map} manifest={manifest} open={offlineOpen} onClose={closeOffline}/>
             {pin && <PinCard open editable={pin.mine} label={pin.label} time={pin.time} onClose={() => setPin(null)}

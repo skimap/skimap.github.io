@@ -6,6 +6,8 @@ export interface LiveState {
   name: string
   member: string
   members: Member[]
+  /** Sharing, but my own position is not going out: geolocation failed or no fix arrived in time. */
+  noPosition: boolean
 }
 
 export interface SessionDeps {
@@ -20,6 +22,7 @@ export interface SessionDeps {
 const KEY = 'skimap-live'
 const INTERVAL_MS = 15000
 const BUSY_RETRY_MS = 5000
+const NO_FIX_MS = 30000
 
 interface Persisted { group?: string; name?: string; member?: string }
 
@@ -28,6 +31,9 @@ export class LiveSession {
   private subs = new Set<(s: LiveState) => void>()
   private timer: unknown = null
   private visible = true
+  /** When sharing started, and whether a fix has arrived since. */
+  private startedAt = 0
+  private gotFix = false
   private fix: {lat: number; lon: number; acc: number} | null = null
   /** Bumped whenever the group changes, so late replies from an old group are ignored. */
   private epoch = 0
@@ -44,7 +50,7 @@ export class LiveSession {
     } catch { /* corrupt entry: start fresh */ }
     const member = typeof saved.member === 'string' && /^[A-Za-z0-9_-]{22}$/.test(saved.member) ? saved.member : newId()
     this.state = {
-      status: 'idle', group: null, name: typeof saved.name === 'string' ? saved.name : '', member, members: [],
+      status: 'idle', group: null, name: typeof saved.name === 'string' ? saved.name : '', member, members: [], noPosition: false,
     }
     if (member !== saved.member) this.persist(typeof saved.group === 'string' ? saved.group : undefined)
     else if (typeof saved.group === 'string') this.pending = saved.group
@@ -64,7 +70,9 @@ export class LiveSession {
     this.epoch++
     this.pending = null
     if (this.leaveAfter?.group === group) this.leaveAfter = null
-    this.set({status: 'sharing', group, name, members: []})
+    this.startedAt = this.deps.now()
+    this.gotFix = false
+    this.set({status: 'sharing', group, name, members: [], noPosition: false})
     this.persist(group)
     if (this.visible) this.tick()
   }
@@ -74,7 +82,7 @@ export class LiveSession {
     this.cancelTimer()
     this.epoch++
     this.pending = null
-    this.set({status: 'idle', group: null, members: []})
+    this.set({status: 'idle', group: null, members: [], noPosition: false})
     this.persist()
     if (group) {
       void this.deps.leave(group, member)
@@ -85,7 +93,14 @@ export class LiveSession {
   setFix(lat: number, lon: number, acc: number): void {
     const first = this.fix === null
     this.fix = {lat, lon, acc}
+    this.gotFix = true
+    if (this.state.noPosition) this.set({noPosition: false})
     if (first && this.state.group && this.visible) this.tick()
+  }
+
+  /** The position watch failed (denied or unavailable). */
+  setGeoError(): void {
+    if (this.state.group && !this.state.noPosition) this.set({noPosition: true})
   }
 
   setVisible(visible: boolean): void {
@@ -104,6 +119,7 @@ export class LiveSession {
   private tick(): void {
     this.cancelTimer()
     this.timer = this.deps.setTimer(() => this.tick(), INTERVAL_MS)
+    if (!this.gotFix && !this.state.noPosition && this.deps.now() - this.startedAt >= NO_FIX_MS) this.set({noPosition: true})
     void this.send()
   }
 
@@ -142,7 +158,7 @@ export class LiveSession {
     }
     this.cancelTimer()
     this.epoch++
-    this.set({status: why, group: null, members: []})
+    this.set({status: why, group: null, members: [], noPosition: false})
     this.persist()
   }
 

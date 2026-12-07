@@ -2,7 +2,9 @@
 
 Runs are cut where they cross, where a run end lands on another run's line (30 m), and where a bigger
 run overlaps a smaller one (15 m apart for 50 m): the bigger run keeps the edge. Nodes within 10 m
-merge. Edges point downhill by terrain height at their ends; a drop under 3 m is flat (both ways).
+merge. Edges point downhill: the way their piece falls end to end, unless an edge's own terrain heights
+contradict that by 10 m or more; an edge dropping under 3 m is flat (both ways). Closed loops are
+kept as two edges.
 """
 import bisect
 import math
@@ -23,6 +25,7 @@ MERGE_M = 10        # nodes closer than this are one node
 OVERLAP_NEAR_M = 15  # two runs this close...
 OVERLAP_MIN_M = 50   # ...for this long are one physical stretch
 FLAT_DROP_M = 3     # a drop under this is flat: both directions
+OVERRIDE_DROP_M = 10  # an edge reads against its piece's overall direction only when it drops/rises this much
 SAME_M = 0.5        # cut positions this close along a line are one cut
 SLIVER_M = 1        # leftovers of a run shorter than this are dropped
 
@@ -165,6 +168,7 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
     frags: dict[int, list[_Frag]] = {}
     all_frags: list[_Frag] = []
     attaches: list[tuple] = []  # (owner frag, piece, pa, pb, qlo, qhi, same direction)
+    unions: list[tuple] = []  # pairs of ('p', frag, s) / ('l', lift, end)
     ptree = STRtree([p.line for p in pieces])
     buffers: dict[int, object] = {}
     for p in sorted(pieces, key=lambda p: rank[p.idx]):
@@ -186,6 +190,7 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
                     ends = sorted(p.line.project(Point(c)) for c in (g.coords[0], g.coords[-1]))
                     parts.append((rank[qi], fr.idx, ends[0], ends[1], fr))
         covered: list[tuple[float, float]] = []
+        own: list[tuple] = []  # (x, y, owner frag, qa, qb) of this piece's trimmed stretches
         for _, _, a, b, fr in sorted(parts, key=lambda t: t[:2]):
             for x, y in _subtract(a, b, covered):
                 if y - x < OVERLAP_MIN_M:
@@ -194,6 +199,7 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
                 qb = fr.pos(Point(p.at(p.xy, y)))
                 fr.cuts += [qa, qb]
                 attaches.append((fr, p, x, y, min(qa, qb), max(qa, qb), qa <= qb))
+                own.append((x, y, fr, qa, qb))
                 covered.append((x, y))
         kept = [_Frag(-1, p, x, y) for x, y in _subtract(0.0, p.length, covered)
                 if y - x >= SLIVER_M or not covered]
@@ -201,9 +207,14 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
             fr.idx = len(all_frags)
             all_frags.append(fr)
         frags[p.idx] = kept
+        for x, y, owner, qa, qb in own:  # a trimmed end joins the bigger run where it was cut
+            for fr in kept:
+                if abs(fr.sb - x) < 1e-6:
+                    unions.append((('p', fr, fr.sb), ('p', owner, qa)))
+                if abs(fr.sa - y) < 1e-6:
+                    unions.append((('p', fr, fr.sa), ('p', owner, qb)))
 
     # junctions: crossings, run ends and lift ends landing on lines, run ends on lift ends
-    unions: list[tuple] = []  # pairs of ('p', frag, s) / ('l', lift, end)
     ftree = STRtree([fr.line for fr in all_frags])
     lines = np.array([fr.line for fr in all_frags], dtype=object)
     if len(all_frags):
@@ -217,17 +228,17 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
                     unions.append((('p', all_frags[i], sa), ('p', all_frags[j], sb)))
 
     def land(ref, point, own_piece):
-        """Join an end to the nearest other piece's line within JOIN_M, cutting that line there."""
-        best = None
+        """Join an end to every other piece's line within JOIN_M (its nearest part), cutting each there."""
+        best: dict[int, tuple] = {}
         for j in ftree.query(point, predicate='dwithin', distance=JOIN_M):
             g = all_frags[j]
             d = point.distance(g.line)
-            if g.piece is not own_piece and (best is None or d < best[0]):
-                best = (d, g)
-        if best:
-            s = best[1].pos(point)
-            best[1].cuts.append(s)
-            unions.append((ref, ('p', best[1], s)))
+            if g.piece is not own_piece and (g.piece.idx not in best or d < best[g.piece.idx][0]):
+                best[g.piece.idx] = (d, g)
+        for _, g in best.values():
+            s = g.pos(point)
+            g.cuts.append(s)
+            unions.append((ref, ('p', g, s)))
 
     lift_xy = [project(np.asarray(lf['coords'], dtype=float)[:, :2]) for lf in lifts]
     lift_end = [(xy[0], xy[-1]) for xy in lift_xy]
@@ -289,7 +300,7 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
         attached[owner.idx].append((q, pa, pb, qlo, qhi, same))
 
     # edges, before direction
-    raw = []  # (a, b, kind, coords, run, spans)
+    raw = []  # (a, b, kind, coords, run, spans, piece)
     for fr in all_frags:
         p = fr.piece
         for k in range(len(fr.reps) - 1):
@@ -316,11 +327,11 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
                         t0, t1 = 1 - t0, 1 - t1
                     x0, x1 = sorted((pa + t0 * (pb - pa), pa + t1 * (pb - pa)))
                     spans.append(Span(q.pid, q.metres(x0), q.metres(x1)))
-                raw.append((a, b, 1, p.cut(p.ll, sa, sb).tolist(), p.run, spans))
+                raw.append((a, b, 1, p.cut(p.ll, sa, sb).tolist(), p.run, spans, p))
     for li, lf in enumerate(lifts):
         a, b = uf.find(lift_base + 2 * li), uf.find(lift_base + 2 * li + 1)
         if a != b:
-            raw.append((a, b, 0, [c[:2] for c in lf['coords']], li, []))
+            raw.append((a, b, 0, [c[:2] for c in lf['coords']], li, [], None))
 
     # merged nodes: the mean of their members; only those an edge uses
     used = sorted({n for r in raw for n in r[:2]})
@@ -333,23 +344,39 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
     nodes = [node_ll[members[n]].mean(axis=0).tolist() for n in used]
 
     h = None
+    piece_drop: dict[int, float] = {}  # a piece's own drop, start to end: a long baseline
     if heights is not None and nodes:
         arr = np.asarray(nodes)
         h = np.asarray(heights(arr[:, 0], arr[:, 1]), dtype=float)
+        used_pieces = sorted({r[6].idx: r[6] for r in raw if r[6] is not None}.values(), key=lambda q: q.idx)
+        if used_pieces:
+            ends = np.array([q.ll[end] for q in used_pieces for end in (0, -1)])
+            he = np.asarray(heights(ends[:, 0], ends[:, 1]), dtype=float).reshape(-1, 2)
+            piece_drop = {q.idx: float(d) for q, d in zip(used_pieces, he[:, 0] - he[:, 1])}
 
     edges: list[NetEdge] = []
-    for a, b, kind, coords, run, spans in raw:
+    for a, b, kind, coords, run, spans, piece in raw:
         ia, ib = index[a], index[b]
         if kind == 0:
             edges.append(NetEdge(ia, ib, 0, coords, run, spans))
             continue
         drop = h[ia] - h[ib] if h is not None else float('nan')
-        if math.isnan(drop):
-            edges.append(NetEdge(ia, ib, 1, coords, run, spans))
-        elif abs(drop) < FLAT_DROP_M:
+        whole = piece_drop.get(piece.idx, float('nan'))
+        if not math.isnan(drop) and abs(drop) < FLAT_DROP_M:
             edges.append(NetEdge(ia, ib, 1, coords, run, spans, flat=True))
             edges.append(NetEdge(ib, ia, 1, coords[::-1], run, spans, flat=True, reverse=True))
-        elif drop > 0:
+            continue
+        # the piece's own drop directs its edges; one overrides it only when its heights contradict it clearly
+        if not math.isnan(whole) and abs(whole) >= FLAT_DROP_M:
+            down = whole > 0
+            if not math.isnan(drop) and (drop > 0) != down and abs(drop) >= OVERRIDE_DROP_M:
+                down = not down
+        elif not math.isnan(drop):
+            down = drop > 0
+        else:
+            edges.append(NetEdge(ia, ib, 1, coords, run, spans))
+            continue
+        if down:
             edges.append(NetEdge(ia, ib, 1, coords, run, spans))
         else:
             edges.append(NetEdge(ib, ia, 1, coords[::-1], run, spans, reverse=True))

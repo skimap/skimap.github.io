@@ -144,3 +144,86 @@ def test_closed_loop_run_is_kept_as_two_edges():
 
 def test_tiny_loop_is_dropped():
     assert ski(net([ring('r', 1.3, 1)])) == []
+
+
+def _weak_parts(n):
+    parent = list(range(len(n.nodes)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for e in ski(n):
+        parent[find(e.a)] = find(e.b)
+    return len({find(i) for i in {v for e in ski(n) for v in (e.a, e.b)}})
+
+
+def test_trimmed_overlap_ends_join_the_bigger_run():  # I1
+    big = run('big', [(0, 0), (0, 800)], ref='1')
+    small = run('small', [(100, 200), (8, 300), (8, 500), (100, 600)], ref='2')
+    # runs leave the trimmed ends in a third direction, so the nearest line there is not the big run
+    lo = run('lo', [(15, 292.4), (150, 292.4)], ref='3')
+    hi = run('hi', [(15, 507.6), (150, 507.6)], ref='4')
+    n = net([big, small, lo, hi])
+    assert any(len(e.spans) > 1 for e in ski(n))  # 200 m of the small run lie on the big one
+    assert _weak_parts(n) == 1
+    degree = np.bincount([v for e in ski(n) for v in (e.a, e.b)])
+    assert degree.min() >= 1
+
+
+def test_two_runs_overlapping_in_the_middle_are_connected_at_every_piece_end():
+    big = run('big', [(0, 0), (0, 800)], ref='1')
+    small = run('small', [(100, 200), (8, 300), (8, 500), (100, 600)], ref='2')
+    n = net([big, small])
+    assert _weak_parts(n) == 1
+    ends = [e for e in ski(n) if len(e.spans) == 1 and e.spans[0].piece == 'small']
+    assert len(ends) == 2
+    big_nodes = {v for e in ski(n) if e.spans[0].piece == 'big' for v in (e.a, e.b)}
+    assert all(set((e.a, e.b)) & big_nodes for e in ends)
+
+
+def test_kreischberg_shared_stretch_belongs_to_the_bigger_run():  # C2
+    pieces = [run('18a', [(0, 1500), (0, 600)], ref='18', name='Abfahrt'),
+              run('shared', [(0, 600), (0, 300)], ref='5, 18'),
+              run('18b', [(0, 300), (0, 0)], ref='18', name='Abfahrt'),
+              run('5a', [(200, 900), (0, 600)], ref='5'),
+              run('5b', [(0, 300), (200, 0)], ref='5')]
+    groups, pg = group_runs(pieces)
+    g18 = next(g.index for g in groups if g.ref == '18')
+    assert sorted(pg['shared']) == sorted(g.index for g in groups)  # one piece in both groups
+    n = build_network(pieces, groups, pg, [], None)
+    shared = [e for e in ski(n) if e.spans[0].piece == 'shared']
+    assert len(shared) == 1 and shared[0].run == g18
+
+
+def _y(n, i):
+    return (n.nodes[i][1] - LAT0) / M_LAT
+
+
+def _by_y(n, hi, lo):
+    return [e for e in ski(n) if abs(_y(n, e.a) - hi) < 5 and abs(_y(n, e.b) - lo) < 5
+            or abs(_y(n, e.b) - hi) < 5 and abs(_y(n, e.a) - lo) < 5]
+
+
+def test_short_edge_into_a_lift_station_follows_the_piece():  # I2
+    def fn(lon, lat):  # falls 0.3 m per m going south; the station is on an earthwork, 14 m up
+        y = (np.asarray(lat) - LAT0) / M_LAT
+        return 1500 + 0.3 * y + np.where(y < 15, 14.0, 0.0)
+    r = run('r', [(0, 600), (0, 0)], ref='1')
+    cross = run('x', [(-100, 30), (100, 30)], ref='2')
+    n = net([r, cross], [lift((0, 0), (300, 300))], heights=fn)
+    (e,) = _by_y(n, 30, 0)
+    assert not e.flat and not e.reverse
+    assert _y(n, e.a) > _y(n, e.b)  # still points down into the lift station, though the heights read 5 m up
+
+
+def test_an_edge_that_contradicts_its_piece_by_10_m_is_reversed():
+    def fn(lon, lat):  # 45 m of earthwork below y = 200 make that 100 m stretch read 15 m uphill
+        y = (np.asarray(lat) - LAT0) / M_LAT
+        return 1500 + 0.3 * y + np.where(y <= 200, 45.0, 0.0)
+    r = run('r', [(0, 600), (0, 0)], ref='1')
+    n = net([r, run('x', [(-100, 300), (100, 300)], ref='2'), run('w', [(-100, 200), (100, 200)], ref='3')],
+            heights=fn)
+    (e,) = _by_y(n, 300, 200)
+    assert e.reverse and _y(n, e.a) < _y(n, e.b)

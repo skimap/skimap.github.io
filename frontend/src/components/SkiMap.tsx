@@ -11,6 +11,9 @@ import OfflineControl from './OfflineControl'
 import OfflineChip from './OfflineChip'
 import OfflineSheet from './OfflineSheet'
 import RouteControl from './RouteControl'
+import GroupControl, {useLive} from './GroupControl'
+import GroupChip from './GroupChip'
+import GroupSheet, {JoinCard} from './GroupSheet'
 import RouteSheet, {type Which} from './RouteSheet'
 import PinCard, {initialFromLink} from './PinCard'
 import {controlBox, controlButton} from './controls'
@@ -20,6 +23,8 @@ import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLi
 import {setMarker} from '../map/routeLayer'
 import {hashFor, parseHash} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
+import {LIVE_URL} from '../live/client'
+import {parseInvite} from '../live/invite'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 
@@ -103,15 +108,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const {lang, t} = useLang();
     // A shared link in the address opens once. It is cleared here, before any sheet pushes its back-button
     // entry, so that closing a sheet cannot return to an address that still holds the link.
+    // An invite link is read in the same step, before the address is cleaned.
     const [opening] = useState(() => {
         const link = initialFromLink(parseShared(window.location.search));
+        const invite = LIVE_URL !== '' ? parseInvite(window.location.search) : null;
         clearShared();
-        return link;
+        return {...link, invite};
     });
     const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route
         ? {key: `link:${opening.route.from}:${opening.route.to}:${opening.route.mode}`, initial: opening.route} : {key: 'default'});
-    const [toast, setToast] = useState(false);
+    const [toast, setToast] = useState<StringKey | null>(null);
+    const showToast = useCallback((k: StringKey) => { setToast(k); setTimeout(() => setToast(null), 1800); }, []);
     const [layer, setLayerState] = useState<LayerId>(() => parseHash(window.location.hash)?.layer ?? loadLayer());
     const setLayer = useCallback((l: LayerId) => {
         setLayerState(l);
@@ -172,8 +180,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         const c = map?.getCenter();
         const hash = map && c ? hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, activeLayer) : window.location.hash;
         const r = await shareLink(sharedUrl(base, link, hash), shareText(link, k => t(k as StringKey)));
-        if (r === 'copied') { setToast(true); setTimeout(() => setToast(false), 1800); }
-    }, [map, activeLayer, t]);
+        if (r === 'copied') showToast('share.done');
+    }, [map, activeLayer, t, showToast]);
+    const currentHash = useCallback(() => {
+        const c = map?.getCenter();
+        return map && c ? hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, activeLayer) : window.location.hash;
+    }, [map, activeLayer]);
+    const live = useLive(map, opening.invite, currentHash, showToast);
 
     useEffect(() => {
         setFall(null);
@@ -201,9 +214,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     <SkiAreaSelector areas={skiAreas}
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>
                 </div>
-                <div className="flex flex-row items-center justify-end gap-2">
+                <div className={`flex flex-row items-center justify-end ${live.enabled ? 'gap-1.5 sm:gap-2' : 'gap-2'}`}>
                     <LocateControl map={map}/>
                     {manifest.routes && <RouteControl onClick={openRoute}/>}
+                    {live.enabled && <GroupControl onClick={live.openSheet} active={live.sharing}/>}
                     <OfflineControl onClick={openOffline}/>
                     <ShareControl map={map} layer={activeLayer}/>
                     <LangControl/>
@@ -212,12 +226,19 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             </div>
 
             <OfflineChip onClick={openOffline}/>
+            {live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
+                <GroupChip status={live.status} count={live.count} onClick={live.openSheet}/>}
+            {live.enabled && <JoinCard open={live.joining !== null} name={live.joinName} onName={live.setJoinName}
+                                       onJoin={live.join} onCancel={live.dismissJoin}/>}
+            {live.enabled && <GroupSheet open={live.sheetOpen && live.joining === null} onClose={live.closeSheet} status={live.status}
+                                         sessionName={live.name} members={live.members} me={live.me} onStart={live.start}
+                                         onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly}/>}
             <OfflineSheet map={map} manifest={manifest} open={offlineOpen} onClose={closeOffline}/>
             {pin && <PinCard open editable={pin.mine} label={pin.label} time={pin.time} onClose={() => setPin(null)}
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}
                              onRouteFromMe={routeFromMe}
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
-            {toast && <span role="status" className="absolute z-[1200] left-1/2 -translate-x-1/2 top-[116px] sm:top-16 whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1">{t('share.done')}</span>}
+            {toast && <span role="status" className="absolute z-[1200] left-1/2 -translate-x-1/2 top-[116px] sm:top-16 whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1">{t(toast)}</span>}
             {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={routeOpen} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}/>}
             <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={selected} onClose={closeSheet}/>

@@ -1,0 +1,113 @@
+import {describe, expect, it} from 'vitest'
+import {renderToStaticMarkup} from 'react-dom/server'
+import {GroupBody, JoinBody, distanceText, ageText, type GroupBodyProps} from './GroupSheet'
+import {STRINGS} from '../i18n'
+import type {Member} from '../live/client'
+
+const noop = () => {};
+const mem = (id: string, name: string, over: Partial<Member> = {}): Member =>
+    ({id, name, lat: 47, lon: 12, acc: 10, age: 0, ...over});
+const base: GroupBodyProps = {
+    lang: 'en', status: 'idle', name: 'Ann', members: [], me: 'me', starting: false, error: null,
+    onName: noop, onStart: noop, onInvite: noop, onStop: noop, onFly: noop,
+};
+const html = (over: Partial<GroupBodyProps> = {}) => renderToStaticMarkup(<GroupBody {...base} {...over}/>);
+
+describe('GroupBody idle', () => {
+    it('offers to start and says sharing pauses', () => {
+        const h = html();
+        expect(h).toContain('Start a group');
+        expect(h).toContain('Sharing pauses when the screen is off.');
+        expect(h).toContain('See your friends on the map while the app is open.');
+        expect(h).toContain('maxLength="24"');
+        expect(h).not.toContain('Stop sharing');
+    });
+    it('shows a failure or an ended group as an alert', () => {
+        expect(html({error: 'live.full'})).toContain('The group is full (30)');
+        expect(html({status: 'ended'})).toContain('This group has ended');
+        expect(html({status: 'full'})).toContain('The group is full (30)');
+    });
+    it('is in Hungarian', () => {
+        const h = html({lang: 'hu'});
+        expect(h).toContain('Csoport indítása');
+        expect(h).toContain('A megosztás szünetel, amikor a képernyő ki van kapcsolva.');
+    });
+});
+
+describe('GroupBody sharing', () => {
+    const members = [mem('x', 'Old', {age: 200}), mem('me', 'Ann'), mem('y', 'New', {age: 5})];
+    it('lists me first with "you", then the others by age', () => {
+        const h = html({status: 'sharing', members});
+        const at = (s: string) => h.indexOf(s);
+        expect(at('Ann')).toBeGreaterThan(-1);
+        expect(at('Ann')).toBeLessThan(at('New'));
+        expect(at('New')).toBeLessThan(at('Old'));
+        expect(h).toContain('>you<');
+        expect(h).toContain('Invite friends');
+        expect(h).toContain('Stop sharing');
+        expect(h).toContain('Sharing pauses when the screen is off.');
+    });
+    it('shows me before the first reply', () => {
+        expect(html({status: 'sharing', members: []})).toContain('Ann');
+    });
+    it('shows ages and distances from me', () => {
+        const near = [mem('me', 'Ann', {lat: 47, lon: 12}), mem('y', 'Bea', {lat: 47.0045, lon: 12, age: 190})];
+        const h = html({status: 'sharing', members: near});
+        expect(h).toContain('3 min ago');
+        expect(h).toMatch(/50\d m/);
+    });
+    it('omits the distance when either side has no position', () => {
+        const h = html({status: 'sharing', members: [mem('me', 'Ann', {lat: null, lon: null}), mem('y', 'Bea')]});
+        expect(h).not.toMatch(/\d (km|m)</);
+    });
+    it('escapes a hostile name', () => {
+        const name = '<img src=x onerror=alert(1)>';
+        const h = html({status: 'sharing', members: [mem('me', 'Ann'), mem('y', name)]});
+        expect(h).not.toContain('<img');
+        expect(h).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    });
+    it('lists two members with the same name twice', () => {
+        const h = html({status: 'sharing', members: [mem('me', 'Ann'), mem('a', 'Zoli'), mem('b', 'Zoli')]});
+        expect(h.match(/Zoli/g)).toHaveLength(2);
+    });
+    it('makes rows with a position tappable and others plain', () => {
+        const h = html({status: 'sharing', members: [mem('me', 'Ann'), mem('a', 'Nopos', {lat: null, lon: null})]});
+        expect(h.match(/<button/g)!.length).toBe(1 + 2); // invite, stop, my row
+    });
+    it('is in Hungarian', () => {
+        const h = html({lang: 'hu', status: 'sharing', members: [mem('me', 'Ann'), mem('a', 'Bea', {age: 190})]});
+        expect(h).toContain('Barátok meghívása');
+        expect(h).toContain('>te<');
+        expect(h).toContain('3 perce');
+        expect(h).toContain('Megosztás leállítása');
+    });
+});
+
+describe('formatters', () => {
+    it('writes ages', () => {
+        const t = (k: keyof typeof STRINGS.en) => STRINGS.en[k];
+        expect(ageText(0, t)).toBe('now');
+        expect(ageText(59, t)).toBe('now');
+        expect(ageText(60, t)).toBe('1 min ago');
+        expect(ageText(190, t)).toBe('3 min ago');
+    });
+    it('writes distances in m under a kilometre and km above', () => {
+        expect(distanceText(48.6, 'en')).toBe('49 m');
+        expect(distanceText(1234, 'en')).toBe('1.2 km');
+        expect(distanceText(1234, 'hu')).toBe('1,2 km');
+    });
+});
+
+describe('JoinBody', () => {
+    it('asks for a name with a limit of 24 and offers Join and Not now', () => {
+        const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop} onJoin={noop} onCancel={noop}/>);
+        expect(h).toContain('Join the group?');
+        expect(h).toContain('maxLength="24"');
+        expect(h).toContain('>Join<');
+        expect(h).toContain('Not now');
+    });
+    it('disables Join without a name', () => {
+        const h = renderToStaticMarkup(<JoinBody lang="en" name="  " onName={noop} onJoin={noop} onCancel={noop}/>);
+        expect(h).toMatch(/<button[^>]*disabled[^>]*>Join</);
+    });
+});

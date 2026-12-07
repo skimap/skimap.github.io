@@ -9,11 +9,14 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 
+from tools.rungroups import group_runs, size_key
+
 from .area import Area, to_xy
 from .colors import GRADE_TOPS, STEEPER_MARGIN, grade_of_difficulty
 
 PAD_M = 1000.0  # runs with a vertex within this of the area's point bounding box are kept
 DENSIFY_M = 3.0
+RUN_TIE_SHARE = 0.8  # a run group within this share of the best cell count ties with it
 
 
 @dataclass
@@ -22,6 +25,9 @@ class OfficialRun:
     name: str | None
     grade: int | None
     xy: np.ndarray
+    group: int | None = None   # index of the run group this piece belongs to (None: a run of its own)
+    size: tuple = (0.0, 0, 0)  # the group's size_key, smallest = biggest run
+    label: str | None = None   # the group's label, e.g. '18 · Märchenwald'
 
 
 @dataclass
@@ -41,6 +47,7 @@ def load_runs(source, a: Area) -> list[OfficialRun]:
     features = read_runs(source) if isinstance(source, (str, Path)) else source
     xy = np.asarray(a.xy, float)
     lo, hi = xy.min(axis=0) - PAD_M, xy.max(axis=0) + PAD_M
+    groups, piece_groups = group_runs(features)
     out = []
     for n, f in enumerate(features):
         g, p = f['geometry'], f['properties']
@@ -52,8 +59,13 @@ def load_runs(source, a: Area) -> list[OfficialRun]:
         pts = to_xy(a, c[:, 0], c[:, 1])
         if not ((pts >= lo) & (pts <= hi)).all(axis=1).any():
             continue
-        out.append(OfficialRun(str(p['id']) if p.get('id') is not None else f'unnamed-{n}', p.get('name') or p.get('ref') or None,
-                               grade_of_difficulty(p.get('difficulty')), pts))
+        rid = str(p['id']) if p.get('id') is not None else f'unnamed-{n}'
+        # a piece of two runs (ref '5;18') is one OfficialRun for each of them
+        for gi in piece_groups.get(p.get('id') or f'_{n}', [None]):
+            grp = None if gi is None else groups[gi]
+            out.append(OfficialRun(rid, p.get('name') or p.get('ref') or None, grade_of_difficulty(p.get('difficulty')), pts,
+                                   None if grp is None else grp.index, (0.0, 0, 0) if grp is None else size_key(grp),
+                                   None if grp is None else grp.label))
     return out
 
 
@@ -71,12 +83,16 @@ def _densify(xy, step=DENSIFY_M):
 
 
 def match_segments(segs, labels, s, runs, cfg) -> dict[str, Match]:
-    """Each segment takes the run with most of its cells within run_match_m (ties: lowest run id),
-    provided that is at least run_match_share of its cells. Segments on one run are numbered
-    k = 1.. from the top (NaN-safe mean height), n of them."""
+    """Each segment takes the run group with most of its cells within run_match_m (a cell counts once
+    however many pieces of the group reach it). Groups with at least RUN_TIE_SHARE of the best count
+    tie, and the bigger run (smallest size) wins; the winner must still cover run_match_share of the
+    segment's cells. Its match is the piece of the group nearest to most cells (ties: lowest id).
+    Segments on one run are numbered k = 1.. from the top (NaN-safe mean height), n of them."""
     ny, nx = s.shape
     reach, share = cfg['run_match_m'], cfg['run_match_share']
-    trees = [(r, cKDTree(_densify(r.xy))) for r in sorted(runs, key=lambda r: r.id)]
+    members: dict = {}
+    for r in sorted(runs, key=lambda r: r.id):
+        members.setdefault(('id', r.id) if r.group is None else r.group, []).append((r, cKDTree(_densify(r.xy))))
     best, height = {}, {}
     for sg in segs:
         cells = np.asarray(sg.cells, np.int64)
@@ -85,18 +101,30 @@ def match_segments(segs, labels, s, runs, cfg) -> dict[str, Match]:
         z = np.asarray(s.z)[rows, cols]
         z = z[np.isfinite(z)]
         height[sg.id] = float(z.mean()) if len(z) else -np.inf
-        top, top_n = None, 0
-        for r, tree in trees:
-            d, _ = tree.query(pts, distance_upper_bound=reach)
-            cnt = int(np.isfinite(d).sum())
-            if cnt > top_n:
-                top, top_n = r, cnt
-        best[sg.id] = top if top is not None and len(cells) and top_n >= share * len(cells) else None
+        found = []  # (count, size, piece id, piece) per group with any cell in reach
+        for pieces in members.values():
+            hit, top, top_n = np.zeros(len(pts), bool), None, 0
+            for r, tree in pieces:
+                d, _ = tree.query(pts, distance_upper_bound=reach)
+                ok = np.isfinite(d)
+                hit |= ok
+                if int(ok.sum()) > top_n:
+                    top, top_n = r, int(ok.sum())
+            if top is not None:
+                found.append((int(hit.sum()), top.size, top.id, top))
+        win = None
+        if found and len(cells):
+            top_cnt = max(f[0] for f in found)
+            win = min((f for f in found if f[0] >= RUN_TIE_SHARE * top_cnt), key=lambda f: (f[1], -f[0], f[2]))
+            if win[0] < share * len(cells):
+                win = None
+        best[sg.id] = None if win is None else win[3]
     out = {sg.id: Match(None, None, None) for sg in segs}
     by_run = {}
     for sg in segs:
-        if best[sg.id] is not None:
-            by_run.setdefault(best[sg.id].id, []).append(sg.id)
+        r = best[sg.id]
+        if r is not None:
+            by_run.setdefault(('id', r.id) if r.group is None else r.group, []).append(sg.id)
     for ids in by_run.values():
         ids.sort(key=lambda i: (-height[i], i))
         for k, i in enumerate(ids, start=1):

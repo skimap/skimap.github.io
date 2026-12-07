@@ -151,3 +151,55 @@ def test_fetch_runs_filters(tmp_path, monkeypatch):
     assert [f['properties']['id'] for f in feats] == ['kept']
     assert feats[0]['properties'] == {'id': 'kept', 'name': 'kept', 'ref': '1', 'difficulty': 'easy', 'area': None}
 
+
+
+def _piece(rid, group, size, x, rows, label):
+    y = np.array([[x, rows[0] * CELL], [x, rows[1] * CELL]])
+    return OfficialRun(rid, label, 1, y, group, size, label)
+
+
+def test_junction_bigger_run_wins_when_groups_tie():
+    s = surface()
+    sg = seg('a-0', range(10, 30), 10)
+    x = cell_x(10)
+    big, small = (-2000.0, 0, 0), (-600.0, 0, 1)
+    runs = [_piece('p5', 1, small, x, (10, 30), '5'),                # covers 100%
+            _piece('p18a', 0, big, x, (10, 14), '18 · Märchenwald'),  # the pieces together cover 85%
+            _piece('p18b', 0, big, x, (13, 27), '18 · Märchenwald')]
+    m = match_segments([sg], None, s, runs, CFG)['a-0']
+    assert m.run.label == '18 · Märchenwald' and m.n == 1
+
+
+def test_clear_winner_beats_the_bigger_run():
+    s = surface()
+    sg = seg('a-0', range(10, 30), 10)
+    x = cell_x(10)
+    runs = [_piece('p5', 1, (-600.0, 0, 1), x, (10, 28), '5'),          # 90%
+            _piece('p18', 0, (-2000.0, 0, 0), x, (10, 16), '18')]       # 30%
+    assert match_segments([sg], None, s, runs, CFG)['a-0'].run.label == '5'
+
+
+def test_segments_are_numbered_per_group_not_per_piece():
+    s = surface(np.repeat(np.linspace(1900, 1000, NY)[:, None], NX, axis=1))
+    x = cell_x(10)
+    size = (-1000.0, 0, 0)
+    runs = [_piece('top', 0, size, x, (0, 50), '7'), _piece('bottom', 0, size, x, (50, 100), '7')]
+    segs = [seg('a-0', range(5, 25), 10), seg('a-1', range(40, 60), 10), seg('a-2', range(70, 90), 10)]
+    out = match_segments(segs, None, s, runs, CFG)
+    assert [out[k].k for k in ('a-0', 'a-1', 'a-2')] == [1, 2, 3] and all(m.n == 3 for m in out.values())
+
+
+def test_load_runs_gives_each_piece_its_group_and_a_piece_of_two_runs_one_per_group(tmp_path):
+    a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+
+    def f(i, ref, name, end):
+        return {'type': 'Feature', 'properties': {'id': i, 'ref': ref, 'name': name, 'area': 'k', 'difficulty': 'easy'},
+                'geometry': {'type': 'LineString', 'coordinates': [[10.0, 47.0], [10.0, end]]}}
+    feats = [f('a', '18', 'Märchenwald', 47.002), f('b', '18', 'Märchenwald', 47.003), f('c', '5;18', None, 47.001)]
+    p = tmp_path / 'runs.geojson'
+    p.write_text(json.dumps({'type': 'FeatureCollection', 'features': feats}))
+    runs = load_runs(p, a)
+    by = {(r.id, r.label) for r in runs}
+    assert by == {('a', '18 · Märchenwald'), ('b', '18 · Märchenwald'), ('c', '18 · Märchenwald'), ('c', '5')}
+    assert len({r.group for r in runs if r.label == '18 · Märchenwald'}) == 1
+    assert next(r for r in runs if r.label == '5').size > next(r for r in runs if r.id == 'a').size

@@ -138,6 +138,13 @@ def test_segment_shapes():
                for f in feats)
 
 
+def test_stats_run_is_the_group_label():
+    a, c, s, sh = geo(ribbon([(0, .20)], tilt=.08))
+    sg = cut_segments_(a, c, s, sh)[0][0]
+    run_ = OfficialRun('r1', 'Märchenwald', 0, np.zeros((2, 2)), 3, (-2000.0, 0, 3), '18 · Märchenwald')
+    assert segment_stats(a, [sg], {sg.id: Match(run_, 1, 1)})[sg.id]['run'] == '18 · Märchenwald'
+
+
 def test_stats_fields():
     a, c, s, sh = geo(ribbon([(0, .20)], tilt=.08))
     segs, labels = cut_segments_(a, c, s, sh)

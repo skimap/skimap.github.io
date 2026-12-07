@@ -52,3 +52,17 @@ def test_size_key():
     a = RunGroup(0, None, None, None, None, [], 500, passes=1)
     b = RunGroup(1, None, None, None, None, [], 500, passes=5)
     assert sorted([a, b], key=size_key) == [b, a]
+
+
+def test_arealess_same_ref_far_apart_are_two_groups():
+    far = feat('p2', 100, area=None, ref='1')
+    far['geometry']['coordinates'] = [[11.5, 46], [11.5, 46.001]]  # about 100 km east
+    groups, _ = group_runs([feat('p1', 100, area=None, ref='1'), far])
+    assert len(groups) == 2
+
+
+def test_arealess_touching_pieces_join():
+    b = feat('p2', 100, area=None, ref='1')
+    b['geometry']['coordinates'] = [[10, 46 + 100 * M], [10, 46 + 200 * M]]
+    groups, _ = group_runs([feat('p1', 100, area=None, ref='1'), b])
+    assert len(groups) == 1

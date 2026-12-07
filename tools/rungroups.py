@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from tools.surface.colors import grade_of_difficulty
 
 M_PER_DEG = 6371000 * math.pi / 180
+TOUCH_M = 30  # arealess pieces of one ref/name join only when their ends are this close
 
 
 def _length_m(coords: list[list[float]]) -> float:
@@ -13,6 +14,10 @@ def _length_m(coords: list[list[float]]) -> float:
         total += math.hypot((lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2)) * M_PER_DEG,
                             (lat2 - lat1) * M_PER_DEG)
     return total
+
+
+def _touches(a, b):
+    return any(_length_m([p, q]) <= TOUCH_M for p in a for q in b)
 
 
 @dataclass
@@ -39,6 +44,7 @@ def group_runs(features):
     keys: dict[tuple, int] = {}
     groups: list[RunGroup] = []
     shares: list[dict[int, float]] = []
+    ends: list[list[tuple]] = []  # per group: the end points of its pieces
     piece_groups: dict[str, list[int]] = {}
     for n, f in enumerate(features):
         p = f.get('properties') or {}
@@ -54,12 +60,24 @@ def group_runs(features):
             wanted = [((area, 'name', name), None, name)]
         else:
             wanted = [(('piece', pid), None, None)]
+        c = f['geometry']['coordinates']
+        my_ends = [tuple(c[0][:2]), tuple(c[-1][:2])]
         for key, ref, nm in wanted:
-            i = keys.get(key)
-            if i is None:
-                i = keys[key] = len(groups)
+            if area is None and key[0] is None:
+                # no ski area: join a same-ref/name group only if it touches this piece
+                i = next((j for j in keys.get(key, []) if _touches(my_ends, ends[j])), None)
+                if i is None:
+                    i = len(groups)
+                    keys.setdefault(key, []).append(i)
+            else:
+                i = keys.get(key)
+                if i is None:
+                    i = keys[key] = len(groups)
+            if i == len(groups):
                 groups.append(RunGroup(i, ref, nm, run_label(ref, nm), None))
                 shares.append({})
+                ends.append([])
+            ends[i].extend(my_ends)
             g = groups[i]
             g.name = g.name or nm
             g.label = run_label(g.ref, g.name)

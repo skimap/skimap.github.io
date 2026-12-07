@@ -101,8 +101,13 @@ const PIN_ZOOM = 15;
 
 export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const {lang, t} = useLang();
-    // A shared link in the address opens once; the address is then cleared (below).
-    const [opening] = useState(() => initialFromLink(parseShared(window.location.search)));
+    // A shared link in the address opens once. It is cleared here, before any sheet pushes its back-button
+    // entry, so that closing a sheet cannot return to an address that still holds the link.
+    const [opening] = useState(() => {
+        const link = initialFromLink(parseShared(window.location.search));
+        clearShared();
+        return link;
+    });
     const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route
         ? {key: `link:${opening.route.from}:${opening.route.to}:${opening.route.mode}`, initial: opening.route} : {key: 'default'});
@@ -137,9 +142,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) { setSegment(null); setPin(null); } }, []);
     const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) { setSelected(null); setPin(null); } }, []);
     const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
-
-    // The link has been read: drop it from the address so a reload or a shared view does not repeat it.
-    useEffect(() => { clearShared(); }, []);
 
     // A shared pin: fly to it once the map exists.
     useEffect(() => {

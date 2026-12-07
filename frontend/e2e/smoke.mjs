@@ -425,6 +425,29 @@ async function routingScenario(browser, name, size, phone) {
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
 
+    step('shared route link');
+    {
+        // opened without the reload helper: the link must be read once, and closing the sheet must not bring it back
+        const [fla, flo] = pair.from.map(v => v.toFixed(5));
+        const [tla, tlo] = pair.to.map(v => v.toFixed(5));
+        const ctx = await browser.newContext({
+            viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
+        });
+        const pg = await ctx.newPage();
+        const errs = [];
+        pg.on('pageerror', e => errs.push(String(e)));
+        await pg.goto(`${SITE}/?from=${fla},${flo}&to=${tla},${tlo}&mode=fastest#15/${tla}/${tlo}`);
+        await mapReady(pg);
+        const linkSheet = pg.getByRole('dialog', {name: 'Route'});
+        await linkSheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        check(await pg.evaluate(() => location.search) === '', 'the address has no query while the shared route is open');
+        await linkSheet.getByRole('button', {name: 'Close'}).click();
+        await linkSheet.waitFor({state: 'hidden'});
+        check(await pg.evaluate(() => location.search) === '', 'closing the shared route sheet does not bring the query back');
+        check(errs.length === 0, `no page errors (got ${JSON.stringify(errs)})`);
+        await ctx.close();
+    }
+
     step('bad link');
     ({context, page, errors} = await open(`${SITE}/?pin=999,abc#14/47.2/12.69`));
     check(await page.getByRole('dialog', {name: 'Pin'}).count() === 0, 'a bad pin link opens no pin card');

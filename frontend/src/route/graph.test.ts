@@ -129,6 +129,27 @@ describe('snapping', () => {
     })
 })
 
+describe('mode-aware snapping', () => {
+    // a black run 5 m above the point and a blue run 20 m below it, both going east
+    const n: [number, number][] = [[0, 5], [1000, 5], [0, -20], [1000, -20]]
+    const m = build(n, [
+        [0, 1, SKI, 200, 55, 30, 4, 'Black', 0],
+        [2, 3, SKI, 300, 20, 10, 4, 'Blue', 1],
+    ], [line(n[0], n[1]), line(n[2], n[3])])
+    it('skips edges too steep for the mode', () => {
+        expect(snap(m, ll(500, 0))).toMatchObject({edge: 0})
+        expect(snap(m, ll(500, 0), 'fastest')).toMatchObject({edge: 0})
+        expect(snap(m, ll(500, 0), 'blue')).toMatchObject({edge: 1})
+        expect(snap(m, ll(500, 0), 'red')).toMatchObject({edge: 1})
+    })
+    it('routes from beside a black run in blue mode', () => {
+        const r = ok(route(m, ll(500, 0), ll(1000, -20), 'blue'))
+        expect(r.total).toBeCloseTo(150, 0)
+        expect(r.steps[0].name).toBe('Blue')
+        expect(ok(route(m, ll(500, 0), ll(1000, 5), 'fastest')).steps[0].name).toBe('Black')
+    })
+})
+
 describe('steps', () => {
     it('start offsets accumulate and zero-time walks are left out', () => {
         const n: [number, number][] = [[0, 0], [0, 10], [0, 1000], [1000, 1000]]
@@ -190,29 +211,63 @@ describe('loadRoutes', () => {
     })
 })
 
-const REAL = '/tmp/claude-0/s/548310603789/scratchpad/routes.json'
-// node:fs by a variable name: the project has no node typings, and the file is optional
+// Opt-in timing against a real routes.json: ROUTES_JSON=/path/routes.json npx vitest run src/route
+// node:fs is imported by a variable name because the project has no node typings.
 const NODE_FS = 'node:fs'
-describe('real routes.json timing', () => {
-    it('routes in well under 50 ms each', async ctx => {
+const REAL = (globalThis as {process?: {env: Record<string, string | undefined>}}).process?.env.ROUTES_JSON
+
+/** Node indices of the largest strongly connected component (iterative Kosaraju). */
+function largestScc(rg: ReturnType<typeof parseRoutes>): number[] {
+    const n = rg.nodes.length
+    const order: number[] = []
+    const seen = new Uint8Array(n)
+    for (let s = 0; s < n; s++) {
+        if (seen[s]) continue
+        const stack: [number, number][] = [[s, rg.outStart[s]]]
+        seen[s] = 1
+        while (stack.length) {
+            const top = stack[stack.length - 1]
+            if (top[1] < rg.outStart[top[0] + 1]) {
+                const v = rg.edges[rg.out[top[1]++]].to
+                if (!seen[v]) { seen[v] = 1; stack.push([v, rg.outStart[v]]) }
+            } else { order.push(top[0]); stack.pop() }
+        }
+    }
+    const rev: number[][] = Array.from({length: n}, () => [])
+    for (const e of rg.edges) rev[e.to].push(e.from)
+    const comp = new Int32Array(n).fill(-1)
+    let best: number[] = []
+    for (let i = n - 1; i >= 0; i--) {
+        if (comp[order[i]] >= 0) continue
+        const members: number[] = [], stack = [order[i]]
+        comp[order[i]] = i
+        while (stack.length) {
+            const u = stack.pop()!
+            members.push(u)
+            for (const v of rev[u]) if (comp[v] < 0) { comp[v] = i; stack.push(v) }
+        }
+        if (members.length > best.length) best = members
+    }
+    return best
+}
+
+describe.skipIf(!REAL)('real routes.json timing (ROUTES_JSON)', () => {
+    it('routes between nodes of the largest connected component in under 50 ms each', async () => {
         const fs = await import(/* @vite-ignore */ NODE_FS)
-        if (!fs.existsSync(REAL)) return ctx.skip()
         const rg = parseRoutes(JSON.parse(fs.readFileSync(REAL, 'utf8')))
-        const pick = (i: number): LatLon => { const [lon, lat] = rg.nodes[i]; return [lat, lon] }
-        // the graph is many small components; walk a fixed spread of node pairs until a few
-        // route, timing every attempt (an unreachable pair explores its whole component)
-        const n = rg.nodes.length
+        const scc = largestScc(rg)
+        expect(scc.length).toBeGreaterThan(1)
+        const pick = (i: number): LatLon => { const [lon, lat] = rg.nodes[scc[i % scc.length]]; return [lat, lon] }
         const times: number[] = []
         let found = 0
-        for (let i = 0; i < 150 && found < 8; i++) {
-            const mode = (['fastest', 'blue', 'red', 'nolifts'] as const)[i % 4]
+        for (let i = 0; i < 20; i++) {
             const t0 = performance.now()
-            const r = route(rg, pick((i * 977 + 13) % n), pick((i * 1553 + 401) % n), mode)
+            const r = route(rg, pick(i * 7919 + 1), pick(i * 104729 + 3), 'fastest')
             times.push(performance.now() - t0)
             if (r.ok) found++
         }
-        if ((globalThis as {process?: {env: Record<string, string | undefined>}}).process?.env.ROUTE_TIMING) console.log(`real graph: ${times.length} routes (${found} found), avg ${(times.reduce((x, y) => x + y, 0) / times.length).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`)
-        expect(found).toBeGreaterThan(0)
-        expect(Math.max(...times)).toBeLessThan(500)
+        console.log(`real graph: component ${scc.length} nodes, ${times.length} routes (${found} found), avg ${(times.reduce((x, y) => x + y, 0) / times.length).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`)
+        expect(found).toBeGreaterThan(10)
+        expect(Math.max(...times)).toBeLessThan(50)
     })
 })

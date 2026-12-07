@@ -77,8 +77,10 @@ export function loadRoutes(url: string, fetchFn: typeof fetch = fetch): Promise<
 
 export type Snap = {node: number; dist: number} | {edge: number; frac: number; dist: number}
 
-export function snap(g: RouteGraph, p: LatLon): Snap | null {
+/** Edges too steep for `mode` are not candidates; with no mode every edge is. */
+export function snap(g: RouteGraph, p: LatLon, mode?: Mode): Snap | null {
     const at: LonLat = [p[1], p[0]]
+    const k = Math.cos(at[1] * Math.PI / 180)
     let node = -1, nodeDist = Infinity
     for (let i = 0; i < g.nodes.length; i++) {
         const d = metres(at, g.nodes[i])
@@ -87,11 +89,10 @@ export function snap(g: RouteGraph, p: LatLon): Snap | null {
     let edge = -1, edgeDist = Infinity, along = 0
     for (let i = 0; i < g.edges.length; i++) {
         const e = g.edges[i]
-        if (e.kind !== SKI || e.geom < 0) continue
+        if (e.kind !== SKI || e.geom < 0 || (mode && !allowed(g, i, mode))) continue
         const geom = g.geoms[e.geom], cum = g.cum[e.geom]
         for (let s = 1; s < geom.length; s++) {
             const a = geom[s - 1], b = geom[s]
-            const k = Math.cos(at[1] * Math.PI / 180)
             const ax = (a[0] - at[0]) * k, ay = a[1] - at[1], bx = (b[0] - at[0]) * k, by = b[1] - at[1]
             const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy
             const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, -(ax * dx + ay * dy) / len2))
@@ -188,9 +189,9 @@ class Heap {
 interface Piece {edge: number; f0: number; f1: number}
 
 export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): RouteResult {
-    const a = snap(g, from)
+    const a = snap(g, from, mode)
     if (!a) return {ok: false, reason: 'start-off-network'}
-    const b = snap(g, to)
+    const b = snap(g, to, mode)
     if (!b) return {ok: false, reason: 'end-off-network'}
 
     const n = g.nodes.length

@@ -66,3 +66,19 @@ def test_arealess_touching_pieces_join():
     b['geometry']['coordinates'] = [[10, 46 + 100 * M], [10, 46 + 200 * M]]
     groups, _ = group_runs([feat('p1', 100, area=None, ref='1'), b])
     assert len(groups) == 1
+
+
+def _chain():
+    out = {}
+    for pid, k in (('A', 0), ('B', 1), ('C', 2)):
+        f = feat(pid, 100, area=None, ref='1')
+        f['geometry']['coordinates'] = [[10, 46 + 100 * k * M], [10, 46 + 100 * (k + 1) * M]]
+        out[pid] = f
+    return out
+
+
+def test_arealess_chain_is_order_independent():
+    ch = _chain()
+    for order in ('ACB', 'CAB', 'ABC'):
+        groups, _ = group_runs([ch[c] for c in order])
+        assert len(groups) == 1 and abs(groups[0].length_m - 300) < 1

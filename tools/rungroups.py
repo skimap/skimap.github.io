@@ -20,6 +20,45 @@ def _touches(a, b):
     return any(_length_m([p, q]) <= TOUCH_M for p in a for q in b)
 
 
+def _piece_keys(p):
+    area = p.get('area')
+    name = (p.get('name') or '').strip() or None
+    refs = [r.strip() for r in (p.get('ref') or '').split(';') if r.strip()]
+    if refs:
+        return [(area, 'ref', r) for r in refs]
+    return [(area, 'name', name)] if name else []
+
+
+def _arealess_components(features):
+    """(feature index, key) -> smallest feature index of its component, over arealess pieces whose
+    same ref/name pieces touch (an end within TOUCH_M). Independent of the order of the features."""
+    items: dict[tuple, list[tuple]] = {}
+    for n, f in enumerate(features):
+        c = f['geometry']['coordinates']
+        ends = (tuple(c[0][:2]), tuple(c[-1][:2]))
+        for key in _piece_keys(f.get('properties') or {}):
+            if key[0] is None:
+                items.setdefault(key, []).append((n, ends))
+    comp = {}
+    for key, lst in items.items():
+        parent = list(range(len(lst)))
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        for i in range(len(lst)):
+            for j in range(i):
+                if _touches(lst[i][1], lst[j][1]):
+                    ri, rj = find(i), find(j)
+                    if ri != rj:
+                        parent[max(ri, rj)] = min(ri, rj)
+        for i, (n, _) in enumerate(lst):
+            comp[n, key] = lst[find(i)][0]
+    return comp
+
+
 @dataclass
 class RunGroup:
     index: int
@@ -44,8 +83,8 @@ def group_runs(features):
     keys: dict[tuple, int] = {}
     groups: list[RunGroup] = []
     shares: list[dict[int, float]] = []
-    ends: list[list[tuple]] = []  # per group: the end points of its pieces
     piece_groups: dict[str, list[int]] = {}
+    comp = _arealess_components(features)
     for n, f in enumerate(features):
         p = f.get('properties') or {}
         pid = p.get('id') or f'_{n}'
@@ -60,24 +99,15 @@ def group_runs(features):
             wanted = [((area, 'name', name), None, name)]
         else:
             wanted = [(('piece', pid), None, None)]
-        c = f['geometry']['coordinates']
-        my_ends = [tuple(c[0][:2]), tuple(c[-1][:2])]
         for key, ref, nm in wanted:
             if area is None and key[0] is None:
-                # no ski area: join a same-ref/name group only if it touches this piece
-                i = next((j for j in keys.get(key, []) if _touches(my_ends, ends[j])), None)
-                if i is None:
-                    i = len(groups)
-                    keys.setdefault(key, []).append(i)
-            else:
-                i = keys.get(key)
-                if i is None:
-                    i = keys[key] = len(groups)
+                key = key + (comp[n, key],)  # arealess: one group per connected component
+            i = keys.get(key)
+            if i is None:
+                i = keys[key] = len(groups)
             if i == len(groups):
                 groups.append(RunGroup(i, ref, nm, run_label(ref, nm), None))
                 shares.append({})
-                ends.append([])
-            ends[i].extend(my_ends)
             g = groups[i]
             g.name = g.name or nm
             g.label = run_label(g.ref, g.name)

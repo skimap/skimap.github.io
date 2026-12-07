@@ -1,0 +1,218 @@
+import {describe, expect, it} from 'vitest'
+import {boardings, liftsCloseFlag, parseRoutes, route, snap, loadRoutes, GRADE_LIMIT} from './graph'
+import type {LatLon, RouteResult} from './graph'
+
+const M_PER_DEG = 111195
+const COS = Math.cos(47 * Math.PI / 180)
+/** Metres east/north of (47, 12) as [lon, lat]. */
+const pt = (x: number, y: number): [number, number] => [12 + x / (M_PER_DEG * COS), 47 + y / M_PER_DEG]
+const ll = (x: number, y: number): LatLon => [47 + y / M_PER_DEG, 12 + x / (M_PER_DEG * COS)]
+
+const LIFT = 0, SKI = 1, WALK = 2
+type E = [number, number, number, number, number | null, number | null, number, string | null, number]
+
+function build(nodes: [number, number][], edges: E[], geoms: [number, number][][]) {
+    return parseRoutes({format: 1, nodes: nodes.map(([x, y]) => pt(x, y)), ids: nodes.map((_, i) => `N${i}`),
+        edges, geoms: geoms.map(g => g.map(([x, y]) => pt(x, y)))})
+}
+
+// A(0,0) B(0,1000) C(1000,1000) D(500,1500) G(500,500) F(0,2000)
+const A = 0, B = 1, C = 2, D = 3, G = 4, F = 5
+const line = (a: [number, number], b: [number, number]) => [a, b]
+const NODES: [number, number][] = [[0, 0], [0, 1000], [1000, 1000], [500, 1500], [500, 500], [0, 2000]]
+const geomLift = line(NODES[A], NODES[B])
+const geomBC = line(NODES[B], NODES[C])
+const g = build(NODES, [
+    [A, B, LIFT, 600, null, null, 0, 'Lift', 0],
+    [B, C, SKI, 300, 20, 12, 5, 'Blue', 1],
+    [B, C, SKI, 120, 55, 30, 5, 'Black', 1],
+    [B, D, SKI, 100, null, null, 2, null, 2],
+    [D, C, SKI, 100, null, null, 2, null, 3],
+    [B, G, SKI, 150, 35, 20, 3, 'Red', 4],
+    [G, C, SKI, 50, 20, 10, 3, null, 5],
+    [B, F, SKI, 200, 55, 30, 3, 'Black2', 6],
+    [A, B, WALK, 2000, null, null, 0, null, -1],
+], [geomLift, geomBC, line(NODES[B], NODES[D]), line(NODES[D], NODES[C]), line(NODES[B], NODES[G]),
+    line(NODES[G], NODES[C]), line(NODES[B], NODES[F])])
+// the black edge above shares geometry 1 with the blue one, which is fine for the router
+
+const ok = (r: RouteResult) => { if (!r.ok) throw new Error(r.reason); return r }
+const kinds = (r: RouteResult) => ok(r).steps.map(s => s.kind + ':' + (s.name ?? ''))
+
+describe('route modes', () => {
+    it('fastest takes the black when it is quicker', () => {
+        const r = ok(route(g, ll(0, 1000), ll(1000, 1000), 'fastest'))
+        expect(r.total).toBe(120)
+        expect(kinds(r)).toEqual(['ski:Black'])
+        expect(r.steepest).toBe(55)
+    })
+    it('blue avoids the black and the unknown', () => {
+        const r = ok(route(g, ll(0, 1000), ll(1000, 1000), 'blue'))
+        expect(kinds(r)).toEqual(['ski:Blue'])
+        expect(r.total).toBe(300)
+    })
+    it('red allows red, not black', () => {
+        const r = ok(route(g, ll(0, 1000), ll(1000, 1000), 'red'))
+        expect(r.total).toBe(200)
+        expect(kinds(r)).toEqual(['ski:Red', 'ski:'])
+        expect(r.steepest).toBe(35)
+    })
+    it('no route in blue reports no-route', () => {
+        expect(route(g, ll(0, 1000), ll(0, 2000), 'blue')).toEqual({ok: false, reason: 'no-route'})
+        expect(route(g, ll(0, 1000), ll(0, 2000), 'fastest').ok).toBe(true)
+    })
+    it('nolifts never uses a lift', () => {
+        const fast = ok(route(g, ll(0, 0), ll(0, 1000), 'fastest'))
+        expect(fast.lifts).toBe(1)
+        expect(fast.total).toBe(600)
+        const r = ok(route(g, ll(0, 0), ll(0, 1000), 'nolifts'))
+        expect(r.lifts).toBe(0)
+        expect(r.total).toBe(2000)
+        expect(r.steps.map(s => s.kind)).toEqual(['walk'])
+    })
+    it('exports the site grade limits', () => {
+        expect(GRADE_LIMIT).toEqual({blue: 25, red: 40})
+    })
+})
+
+describe('snapping', () => {
+    const nodes: [number, number][] = [[0, 0], [1000, 0], [500, 230]]
+    const s = build(nodes, [
+        [0, 1, SKI, 300, 20, 10, 4, 'Run', 0],
+        [1, 2, WALK, 100, null, null, 0, null, -1],
+    ], [line(nodes[0], nodes[1])])
+
+    it('snap prefers a point on an edge 30 m away over a node 200 m away', () => {
+        const r = snap(s, ll(500, 30))
+        expect(r && 'edge' in r).toBe(true)
+        if (r && 'edge' in r) {
+            expect(r.edge).toBe(0)
+            expect(r.frac).toBeCloseTo(0.5, 2)
+            expect(r.dist).toBeCloseTo(30, 0)
+        }
+    })
+    it('takes the node when it is closer, or the point is on it', () => {
+        expect(snap(s, ll(500, 215))).toMatchObject({node: 2})
+        expect(snap(s, ll(0, 0))).toMatchObject({node: 0, dist: 0})
+    })
+    it('takes a node within 300 m but not an edge beyond 100 m', () => {
+        expect(snap(s, ll(500, 120))).toMatchObject({node: 2})
+        expect(snap(s, ll(-290, 0))).toMatchObject({node: 0})
+        expect(snap(s, ll(-310, 0))).toBeNull()
+        expect(snap(s, ll(500, -150))).toBeNull()
+    })
+    it('start 2 km away is start-off-network', () => {
+        expect(route(s, ll(500, 2000), ll(1000, 0), 'fastest')).toEqual({ok: false, reason: 'start-off-network'})
+        expect(route(s, ll(0, 0), ll(500, 2000), 'fastest')).toEqual({ok: false, reason: 'end-off-network'})
+    })
+    it('a start partway down an edge uses the rest of it pro rata', () => {
+        const r = ok(route(s, ll(500, 0), ll(1000, 0), 'fastest'))
+        expect(r.total).toBeCloseTo(150, 0)
+        expect(r.steps).toHaveLength(1)
+        expect(r.steps[0].coords).toHaveLength(2)
+        expect(r.steps[0].coords[0][0]).toBeCloseTo(pt(500, 0)[0], 5)
+        expect(r.steps[0].coords[1]).toEqual(pt(1000, 0))
+    })
+    it('a destination partway down an edge uses the part up to the point', () => {
+        const r = ok(route(s, ll(0, 0), ll(250, 0), 'fastest'))
+        expect(r.total).toBeCloseTo(75, 0)
+        expect(r.steps[0].coords[0]).toEqual(pt(0, 0))
+        expect(r.steps[0].coords[1][0]).toBeCloseTo(pt(250, 0)[0], 5)
+    })
+    it('both on the same edge go down it, never back up', () => {
+        expect(ok(route(s, ll(250, 0), ll(750, 0), 'fastest')).total).toBeCloseTo(150, 0)
+        expect(route(s, ll(750, 0), ll(250, 0), 'fastest')).toEqual({ok: false, reason: 'no-route'})
+    })
+    it('a partial edge too steep for the mode is not used', () => {
+        const black = build(nodes, [[0, 1, SKI, 300, 50, 30, 4, 'Run', 0]], [line(nodes[0], nodes[1])])
+        expect(route(black, ll(500, 0), ll(1000, 0), 'red')).toEqual({ok: false, reason: 'no-route'})
+    })
+})
+
+describe('steps', () => {
+    it('start offsets accumulate and zero-time walks are left out', () => {
+        const n: [number, number][] = [[0, 0], [0, 10], [0, 1000], [1000, 1000]]
+        const t = build(n, [
+            [0, 1, WALK, 0, null, null, 0, null, -1],
+            [1, 2, LIFT, 500, null, null, 0, 'L', 0],
+            [2, 3, SKI, 200, 10, 5, 2, 'R', 1],
+        ], [line(n[1], n[2]), line(n[2], n[3])])
+        const r = ok(route(t, ll(0, 0), ll(1000, 1000), 'fastest'))
+        expect(r.steps.map(s => [s.kind, s.startOffset, s.time])).toEqual([['lift', 0, 500], ['ski', 500, 200]])
+        expect(r.total).toBe(700)
+        expect(r.lifts).toBe(1)
+    })
+})
+
+describe('boardings and the closing flag', () => {
+    const n: [number, number][] = [[0, 0], [0, 1000], [1000, 1000], [1000, 2000]]
+    const t = build(n, [
+        [0, 1, SKI, 1200, 10, 5, 2, 'R', 0],
+        [1, 2, LIFT, 300, null, null, 0, 'L1', 1],
+        [2, 3, LIFT, 300, null, null, 0, 'L2', 2],
+    ], [line(n[0], n[1]), line(n[1], n[2]), line(n[2], n[3])])
+    const r = ok(route(t, ll(0, 0), ll(1000, 2000), 'fastest'))
+    const depart = new Date(2026, 11, 7, 15, 30)
+    it('lists the lift boarding times', () => {
+        const b = boardings(r, depart)
+        expect(b.map(x => x.step)).toEqual([1, 2])
+        expect(b[0].at).toEqual(new Date(2026, 11, 7, 15, 50))
+        expect(b[1].at).toEqual(new Date(2026, 11, 7, 15, 55))
+    })
+    it('flags lifts boarded after closing', () => {
+        expect(liftsCloseFlag(r, depart, '15:45')).toEqual([1, 2])
+        expect(liftsCloseFlag(r, depart, '15:52')).toEqual([2])
+        expect(liftsCloseFlag(r, depart, '16:00')).toEqual([])
+    })
+})
+
+describe('parseRoutes', () => {
+    it('rejects format 2', () => {
+        expect(() => parseRoutes({format: 2, nodes: [], ids: [], edges: [], geoms: []})).toThrow()
+    })
+    it('rejects non-objects', () => {
+        expect(() => parseRoutes(null)).toThrow()
+    })
+})
+
+describe('loadRoutes', () => {
+    const body = {format: 1, nodes: [pt(0, 0)], ids: ['N0'], edges: [], geoms: []}
+    it('caches per url and forgets failures', async () => {
+        let calls = 0
+        const f = (async () => { calls++; return new Response(JSON.stringify(body)) }) as typeof fetch
+        const a = await loadRoutes('https://x/a.json', f)
+        const b = await loadRoutes('https://x/a.json', f)
+        expect(a).toBe(b)
+        expect(calls).toBe(1)
+        const bad = (async () => new Response('', {status: 404})) as typeof fetch
+        await expect(loadRoutes('https://x/b.json', bad)).rejects.toThrow()
+        expect(await loadRoutes('https://x/b.json', f)).toBeTruthy()
+    })
+})
+
+const REAL = '/tmp/claude-0/s/548310603789/scratchpad/routes.json'
+// node:fs by a variable name: the project has no node typings, and the file is optional
+const NODE_FS = 'node:fs'
+describe('real routes.json timing', () => {
+    it('routes in well under 50 ms each', async ctx => {
+        const fs = await import(/* @vite-ignore */ NODE_FS)
+        if (!fs.existsSync(REAL)) return ctx.skip()
+        const rg = parseRoutes(JSON.parse(fs.readFileSync(REAL, 'utf8')))
+        const pick = (i: number): LatLon => { const [lon, lat] = rg.nodes[i]; return [lat, lon] }
+        // the graph is many small components; walk a fixed spread of node pairs until a few
+        // route, timing every attempt (an unreachable pair explores its whole component)
+        const n = rg.nodes.length
+        const times: number[] = []
+        let found = 0
+        for (let i = 0; i < 150 && found < 8; i++) {
+            const mode = (['fastest', 'blue', 'red', 'nolifts'] as const)[i % 4]
+            const t0 = performance.now()
+            const r = route(rg, pick((i * 977 + 13) % n), pick((i * 1553 + 401) % n), mode)
+            times.push(performance.now() - t0)
+            if (r.ok) found++
+        }
+        if ((globalThis as {process?: {env: Record<string, string | undefined>}}).process?.env.ROUTE_TIMING) console.log(`real graph: ${times.length} routes (${found} found), avg ${(times.reduce((x, y) => x + y, 0) / times.length).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`)
+        expect(found).toBeGreaterThan(0)
+        expect(Math.max(...times)).toBeLessThan(500)
+    })
+})

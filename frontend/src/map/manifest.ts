@@ -13,6 +13,7 @@ export interface Manifest {
     surface?: string;
     segments?: string;
     segstats?: string;
+    routes?: string;
     offline?: string;
     glyphs: string;
     sprite: string;
@@ -65,7 +66,7 @@ export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{
     return {manifest: m as Manifest, fromKept: false};
 }
 
-export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'offline' | 'glyphs' | 'sprite';
+export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'offline' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {
     const path = m[key];

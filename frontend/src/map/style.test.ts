@@ -134,7 +134,7 @@ describe('attribution', () => {
 });
 
 const MS: Manifest = {...M, surface: 'v/v1/surface.pmtiles', segments: 'v/v1/segments.pmtiles', segstats: 'v/v1/segments.json'};
-const SURFACE_IDS = ['surface-wash', 'surface-contours-casing', 'surface-contours', 'segment-breaks', 'segments-dim',
+const SURFACE_IDS = ['surface-wash', 'surface-contours', 'segment-breaks', 'segments-dim',
     'segment-selected-casing', 'segment-selected', 'segment-arrow', 'segments-hit'];
 
 describe('buildStyle, segment surfaces', () => {
@@ -161,6 +161,20 @@ describe('buildStyle, segment surfaces', () => {
         expect(w.minzoom).toBe(14);
         expect(w.paint['raster-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1]);
         expect(w.paint['raster-resampling']).toBe('linear');
+    });
+
+    it('draws the 5 m contours as thin dark lines without a white casing, apart from the white thin-data hatching', () => {
+        const c = layer(s, 'surface-contours').paint;
+        expect(c['line-color']).toBe('#1f2735');
+        expect(c['line-opacity']).toBe(0.5);
+        expect(c['line-width']).toEqual(['case', ['==', ['get', 'm'], 1], 1.1, 0.5]);
+        expect(ids).not.toContain('surface-contours-casing');
+    });
+
+    it('fades the hillshade where the measured surface takes over', () => {
+        expect(layer(s, 'hillshade').paint['hillshade-exaggeration'])
+            .toEqual(['interpolate', ['linear'], ['zoom'], 13, 0.35, 14.6, 0.08]);
+        expect(layer(buildStyle(M, 'piste', 'en'), 'hillshade').paint['hillshade-exaggeration']).toBe(0.35);
     });
 
     it('has no surface layers or sources without the manifest keys', () => {

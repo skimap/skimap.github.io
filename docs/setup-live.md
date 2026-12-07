@@ -107,6 +107,21 @@ sudo systemctl reload caddy
 
 Caddy now asks Let's Encrypt for a certificate on its own. This needs steps 1 to 3 to be working. If something is off, `sudo journalctl -u caddy -n 50` says what.
 
+### If nginx already uses ports 80 and 443 (instead of steps 4 and 7)
+
+If the VM already runs nginx (for example a game-server panel), Caddy cannot start: `systemctl status caddy` says `bind: address already in use`. Use the existing nginx instead; the other sites on it are not touched. Skip steps 2 and 3 if those sites are already reachable from outside.
+
+```
+sudo systemctl disable --now caddy            # only if you installed it in step 4
+sudo apt install -y certbot python3-certbot-nginx
+sudo cp /opt/skimap-live/live/deploy/nginx-live.conf /etc/nginx/sites-available/live.siterkep.hu
+sudo ln -s /etc/nginx/sites-available/live.siterkep.hu /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d live.siterkep.hu
+```
+
+`nginx -t` must say "syntax is ok" before the reload. The DNS record from step 1 must already point at the VM, or certbot cannot get the certificate. Certbot adds the HTTPS part to the file and renews the certificate on its own. The supplied file writes no access log and keeps proxy errors out of nginx's error log, so the Caddy log check under "What is stored" does not apply.
+
 ## 8. Check it from the outside
 
 On your computer:

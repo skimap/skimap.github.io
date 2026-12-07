@@ -13,3 +13,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** "<git short sha> <YYYY-MM-DD>", defined by Vite (and vitest) at build time. */
+declare const __APP_VERSION__: string;

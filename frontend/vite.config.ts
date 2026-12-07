@@ -1,8 +1,66 @@
+import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { VitePWA } from 'vite-plugin-pwa'
+
+// "<git short sha> <YYYY-MM-DD>", shown at the bottom of the info modal.
+function appVersion(): string {
+  let sha = 'dev'
+  try {
+    sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch { /* not a git checkout */ }
+  return `${sha} ${new Date().toISOString().slice(0, 10)}`
+}
+
+const THEME_COLOR = '#0d4fb0'
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: 'prompt',
+      injectRegister: 'auto',
+      manifest: {
+        name: 'siterkep.hu',
+        short_name: 'siterkep',
+        display: 'standalone',
+        start_url: './',
+        scope: './',
+        theme_color: THEME_COLOR,
+        background_color: '#ffffff',
+        icons: [
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,json}'],
+        globIgnores: ['tiles/**'],
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        navigateFallback: 'index.html',
+        clientsClaim: false,
+        skipWaiting: false,
+        // The tiles host is any origin but the app's own; routes match on the path. Each
+        // urlPattern is serialised into sw.js, so it must not reference anything outside itself.
+        // .pmtiles archives are deliberately never routed.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.origin !== self.location.origin && /\/(latest|offline)\.json$/.test(url.pathname),
+            handler: 'NetworkFirst',
+            options: { cacheName: 'skimap-manifest', networkTimeoutSeconds: 4 },
+          },
+          {
+            urlPattern: ({ url }) => url.origin !== self.location.origin &&
+              (/\/(descents|segments)\.json$/.test(url.pathname) || /\/assets\/(fonts|sprites)\//.test(url.pathname)),
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'skimap-assets' },
+          },
+        ],
+      },
+    }),
+  ],
   base: './', // CRITICAL for GitHub Pages
+  define: { __APP_VERSION__: JSON.stringify(appVersion()) },
 })

@@ -130,6 +130,7 @@ const InfoModal: React.FC<InfoModalProps> = ({ isOpen, onClose }) => {
             {x.source}<a href='https://github.com/skimap/skimap.github.io' className='text-blue-500 hover:underline'>{x.sourceLink}</a>.
             {' '}<a href='adatvedelem/' className='text-blue-500 hover:underline'>{x.privacy}</a>
           </p>
+          <p className="text-xs text-gray-400">{__APP_VERSION__}</p>
         </div>
       </div>
     </div>

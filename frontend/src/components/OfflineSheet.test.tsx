@@ -132,3 +132,11 @@ describe('the running area is in view and in the saved list', () => {
         expect(h.match(/Phone storage full/g)).toHaveLength(1);
     });
 });
+
+describe('delete confirm while saving', () => {
+    it('disables Yes on the row whose save runs', () => {
+        const saved = [{name: 'Hochkönig', bytes: 2e6, savedAt: Date.UTC(2026, 11, 7, 12), updateBytes: 0}];
+        const h = html({saved, confirming: 'Hochkönig', running: {name: 'Hochkönig', value: 0.3}});
+        expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Yes/);
+    });
+});

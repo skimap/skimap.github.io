@@ -145,7 +145,7 @@ export function OfflineBody(p: OfflineBodyProps) {
                                 {p.confirming === s.name ? (
                                     <div className="flex items-center gap-2">
                                         <span className="flex-1 text-sm">{format(t('offline.deleteConfirm'), {name: s.name})}</span>
-                                        <button type="button" className={BUTTON} onClick={() => p.onDelete(s.name)}>{t('offline.yes')}</button>
+                                        <button type="button" className={BUTTON} disabled={p.running?.name === s.name} onClick={() => p.onDelete(s.name)}>{t('offline.yes')}</button>
                                         <button type="button" className={QUIET} onClick={() => p.onConfirm(null)}>{t('offline.no')}</button>
                                     </div>
                                 ) : (

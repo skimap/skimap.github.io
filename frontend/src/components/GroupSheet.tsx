@@ -39,6 +39,8 @@ export interface GroupBodyProps {
     members: Member[];
     /** My member id. */
     me: string;
+    /** Seconds since `members` arrived: their ages are as of then. */
+    elapsed?: number;
     starting: boolean;
     /** Why starting failed. */
     error: StringKey | null;
@@ -83,7 +85,7 @@ export function GroupBody(p: GroupBodyProps) {
                     {isMe && <span className="ml-2 text-[13px] font-normal text-[#4a5263]">{t('live.you')}</span>}
                 </span>
                 {d !== null && <span className="shrink-0 text-sm tabular-nums text-[#4a5263]">{distanceText(d, p.lang)}</span>}
-                <span className="shrink-0 w-[72px] text-right text-sm tabular-nums text-[#4a5263]">{isMe ? '' : ageText(m.age, t)}</span>
+                <span className="shrink-0 w-[72px] text-right text-sm tabular-nums text-[#4a5263]">{isMe ? '' : ageText(m.age + (p.elapsed ?? 0), t)}</span>
             </>
         );
         const cls = 'flex items-center gap-2 w-full min-h-11 text-left';
@@ -146,6 +148,7 @@ export interface GroupSheetProps {
     sessionName: string;
     members: Member[];
     me: string;
+    elapsed?: number;
     onStart: (name: string) => Promise<StringKey | null>;
     onInvite: () => void;
     onStop: () => void;
@@ -171,7 +174,7 @@ export default function GroupSheet(p: GroupSheetProps) {
     return (
         <BottomSheet open={p.open} onClose={p.onClose} label={t('live.title')}>
             <h2 className="text-xl font-bold m-0 pr-12">{t('live.title')}</h2>
-            <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me}
+            <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} elapsed={p.elapsed}
                        starting={starting} error={error} onName={setName} onStart={() => void start()}
                        onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly}/>
         </BottomSheet>

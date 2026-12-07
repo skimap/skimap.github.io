@@ -88,10 +88,15 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     const members = state?.members ?? null;
     const me = state?.member ?? '';
     const arrived = useRef(Date.now());
-    useEffect(() => { arrived.current = Date.now(); }, [members]);
+    const [elapsed, setElapsed] = useState(0);
+    useEffect(() => { arrived.current = Date.now(); setElapsed(0); }, [members]);
     useEffect(() => {
         if (!map || !members) return;
-        const draw = () => { try { setMembers(map, members, me, (Date.now() - arrived.current) / 1000); } catch { /* style not ready: styledata comes */ } };
+        const draw = () => {
+            const secs = (Date.now() - arrived.current) / 1000;
+            setElapsed(secs);
+            try { setMembers(map, members, me, secs); } catch { /* style not ready: styledata comes */ }
+        };
         const again = () => { if (members.length && !map.getSource('live')) draw(); };
         draw();
         map.on('styledata', again);
@@ -132,7 +137,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     }, [session, joining, joinName]);
 
     return {
-        enabled: session !== null, status, sharing, count, me, members: members ?? [], name: state?.name ?? '',
+        enabled: session !== null, status, sharing, count, me, elapsed, members: members ?? [], name: state?.name ?? '',
         sheetOpen, openSheet, closeSheet, start, stop, fly, sendInvite,
         joining, joinName, setJoinName, join, dismissJoin,
     };

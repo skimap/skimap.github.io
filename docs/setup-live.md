@@ -13,6 +13,7 @@ At the company that hosts your DNS (where you manage `siterkep.hu`), add a recor
 - Type: `A`
 - Name / host: `live` (some panels want the full `live.siterkep.hu`)
 - Value: the VM's public IP address (shown in the Oracle console under Compute, Instances)
+- Proxy status: **DNS only** (the grey cloud), not "Proxied" (the orange cloud). Your `siterkep.hu` DNS is a Cloudflare zone (see `docs/setup-r2.md`), which turns the orange cloud on by default, so switch it off for this record. Why: Caddy has to get its own HTTPS certificate, Cloudflare must not see the group members' positions, and the server has to see the real client IPs for its limits.
 - TTL: leave the default
 
 Check (on your computer, may take a few minutes to start working):
@@ -21,7 +22,7 @@ Check (on your computer, may take a few minutes to start working):
 nslookup live.siterkep.hu
 ```
 
-It should print the VM's IP. Caddy cannot get a certificate until this works.
+It must print the VM's own IP address. If it prints a different address (Cloudflare's), the cloud is still orange: switch it to grey (DNS only). Caddy cannot get a certificate until this works.
 
 ## 2. Open ports 80 and 443 in Oracle Cloud
 

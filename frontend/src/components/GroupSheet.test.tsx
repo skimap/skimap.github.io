@@ -47,6 +47,12 @@ describe('GroupBody sharing', () => {
         expect(h).toContain('Stop sharing');
         expect(h).toContain('Sharing pauses when the screen is off.');
     });
+    it('adds the seconds since the list arrived to every age', () => {
+        const only = [mem('me', 'Ann'), mem('y', 'Bob', {age: 0})];
+        expect(html({status: 'sharing', members: only})).toContain('now');
+        expect(html({status: 'sharing', members: only, elapsed: 180})).toContain('3 min ago');
+        expect(html({status: 'sharing', members: only, elapsed: 180, lang: 'hu'})).toContain('3 perce');
+    });
     it('shows me before the first reply', () => {
         expect(html({status: 'sharing', members: []})).toContain('Ann');
     });

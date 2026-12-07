@@ -150,4 +150,21 @@ Then delete the `LIVE_URL` variable on GitHub and re-run the deploy workflow, so
 
 ## What is stored
 
-Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. The server writes no access log. Caddy writes no access log by default either, but it does log proxy errors (for example while the app restarts), and those lines hold the request path (which includes the group id) and the client IP. The supplied Caddyfile therefore sets `log { output discard }` for the site, so none of that is kept. Caddy's own runtime messages (startup, certificates) are still in the journal, and they hold no names or positions. The service is limited to 128 MB of memory.
+Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. The server writes no access log. Caddy writes no access log by default either, but it does log proxy errors (for example while the app restarts), and those lines hold the request path (which includes the group id) and the client IP. The supplied Caddyfile sets `log { output discard }` for the site. That certainly discards the site's access log; whether it also silences the proxy-error lines could not be checked here, because Caddy was not available to test with. So check it once after installing:
+
+```
+sudo systemctl restart skimap-live; sleep 1; curl -s -o /dev/null -X POST https://live.siterkep.hu/g
+sudo journalctl -u caddy --since "5 min ago" | grep "/g"
+```
+
+If the second command prints nothing, nothing is kept. If it prints lines containing `/g/`, add this block at the very top of `/etc/caddy/Caddyfile`, above the site, then run `sudo caddy validate --config /etc/caddy/Caddyfile` and `sudo systemctl reload caddy`:
+
+```
+{
+	log default {
+		exclude http.log.error
+	}
+}
+```
+
+Caddy's own runtime messages (startup, certificates) stay in the journal either way, and they hold no names or positions. The service is limited to 128 MB of memory.

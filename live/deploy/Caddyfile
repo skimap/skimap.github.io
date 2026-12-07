@@ -1,6 +1,6 @@
-# `log` with `output discard` keeps this site out of Caddy's logs. With no `log` directive Caddy writes no
-# access log, but it still logs proxy errors (for example while the app restarts) with the request path
-# (/g/<group id>) and the client IP; naming a logger for the site sends those to the same place, which is nowhere.
+# `log` with `output discard` discards this site's access log. Proxy errors (for example while the app
+# restarts) carry the request path (/g/<group id>) and the client IP; docs/setup-live.md ("What is stored")
+# shows how to check they are not kept, and the global block to add if they are.
 live.siterkep.hu {
 	log {
 		output discard

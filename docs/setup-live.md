@@ -41,7 +41,7 @@ sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
 sudo netfilter-persistent save
 ```
 
-The first two lines allow the ports now; the last makes them survive a reboot. If `netfilter-persistent` is not found, run `sudo apt install -y iptables-persistent` and then the `save` line again.
+The first two lines allow the ports now; the last makes them survive a reboot. If `netfilter-persistent` is not found, run `sudo DEBIAN_FRONTEND=noninteractive apt install -y iptables-persistent` (it may otherwise ask "save current rules?"; answer Yes) and then the `save` line again.
 
 Check: `sudo iptables -L INPUT -n --line-numbers` should list `tcp dpt:80` and `tcp dpt:443` with ACCEPT, above the final REJECT line.
 
@@ -54,6 +54,8 @@ sudo apt update
 sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+sudo chmod o+r /etc/apt/sources.list.d/caddy-stable.list
 sudo apt update
 sudo apt install -y caddy
 ```
@@ -129,7 +131,7 @@ Repository, Actions, "Deploy to GitHub Pages", Run workflow. When it finishes, t
 
 ## Updating the server
 
-After the server code changes, on your computer: `scp -r live ubuntu@VM_IP:/opt/skimap-live/`, then on the VM: `sudo systemctl restart skimap-live`. Restarting forgets all running groups; phones rejoin by themselves within about 15 seconds.
+After the server code changes, on your computer: `scp -r live ubuntu@VM_IP:/opt/skimap-live/`, then on the VM: `sudo systemctl restart skimap-live`. If you also changed the unit file or the Caddyfile, copy that file again (steps 6 and 7) and run `sudo systemctl daemon-reload && sudo systemctl restart skimap-live` or `sudo systemctl reload caddy`. Restarting forgets all running groups in memory, but the phones carry on by themselves: within about 15 seconds their next update recreates the group under the same invite link, and everyone reappears. (This works for 12 hours after a server start; after that, an unknown group really has ended.)
 
 If the site is ever served from another address, edit `Environment=LIVE_ORIGINS=...` in `/etc/systemd/system/skimap-live.service` (comma-separated), then `sudo systemctl daemon-reload && sudo systemctl restart skimap-live`.
 
@@ -147,4 +149,4 @@ Then delete the `LIVE_URL` variable on GitHub and re-run the deploy workflow, so
 
 ## What is stored
 
-Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them. A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. The server writes no access log, and Caddy's default (which the supplied Caddyfile keeps) is also no access log. The service is limited to 128 MB of memory.
+Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. The server writes no access log, and Caddy's default (which the supplied Caddyfile keeps) is also no access log. The service is limited to 128 MB of memory.

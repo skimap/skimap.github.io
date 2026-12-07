@@ -114,9 +114,34 @@ def test_bad_ids_400(store):
     assert err(store.leave, gid, "short").status == 400
 
 
-def test_unknown_group_404_ended(store):
+def test_unknown_group_404_ended_after_window(store, clock):
+    clock.t += 43201
     e = err(store.post, "C" * 22, body(), "ip")
     assert (e.status, e.code) == (404, "ended")
+
+
+def test_unknown_group_recreated_within_window(store, clock):
+    clock.t += 43200
+    out = store.post("C" * 22, body(), "ip")
+    assert [m["id"] for m in out["members"]] == [M1]
+    clock.t += 5
+    out = store.post("C" * 22, body(M2, "Bela"), "ip")
+    assert {m["id"] for m in out["members"]} == {M1, M2}
+
+
+def test_recreation_counts_toward_create_limit(store, clock):
+    for i in range(10):
+        store.post(f"{i:022d}", body(), "ip")
+    e = err(store.post, "C" * 22, body(), "ip")
+    assert e.status == 429 and e.retry_after >= 1
+    store.post("C" * 22, body(), "other-ip")
+
+
+def test_recreation_respects_group_cap(clock):
+    s = Store(clock=clock)
+    for i in range(5000):
+        s.create(f"ip{i}")
+    assert err(s.post, "C" * 22, body(), "fresh").status == 503
 
 
 def test_31st_member_409(store, clock):
@@ -248,7 +273,20 @@ def test_http_round_trip(base):
     status, raw, _ = call(f"{base}/g/{gid}/{M1}", "DELETE")
     assert (status, raw) == (204, b"")
     status, raw, _ = call(f"{base}/g/{'C' * 22}", "POST", body())
-    assert status == 404 and json.loads(raw) == {"error": "ended"}
+    assert status == 200  # unknown id soon after start: recreated
+
+
+def test_http_unknown_group_ended_after_window():
+    clock = Clock()
+    srv = make_server(0, [ORIGIN], Store(clock=clock))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        clock.t += 43201
+        status, raw, _ = call(f"http://127.0.0.1:{srv.server_address[1]}/g/{'C' * 22}", "POST", body())
+        assert status == 404 and json.loads(raw) == {"error": "ended"}
+    finally:
+        srv.shutdown()
+        srv.server_close()
 
 
 def test_http_errors(base):
@@ -295,3 +333,16 @@ def test_options_preflight_204(base):
 def test_health(base):
     status, raw, _ = call(base + "/health")
     assert (status, raw) == (200, b"ok")
+
+
+def test_server_errors_are_not_logged(capsys):
+    srv = make_server(0, [ORIGIN], Store())
+    try:
+        try:
+            raise BrokenPipeError("client went away")
+        except BrokenPipeError:
+            srv.handle_error(None, ("127.0.0.1", 1))
+    finally:
+        srv.server_close()
+    out = capsys.readouterr()
+    assert out.err == "" and out.out == ""

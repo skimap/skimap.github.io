@@ -55,21 +55,25 @@ class Store:
         self.lock = threading.Lock()
         self.groups: dict[str, dict] = {}
         self.creates: dict[str, list[float]] = {}
+        self.started = clock()
+
+    def _new_group(self, ip: str, now: float, gid: str | None = None) -> str:
+        """Count one creation against `ip` and add a group. Caller holds the lock."""
+        hits = [t for t in self.creates.get(ip, []) if now - t < 3600]
+        if len(hits) >= CREATE_PER_HOUR:
+            self.creates[ip] = hits
+            raise LiveError(429, "too_many_groups", retry_after=int(3600 - (now - hits[0])) + 1)
+        if len(self.groups) >= MAX_GROUPS:
+            raise LiveError(503, "full")
+        hits.append(now)
+        self.creates[ip] = hits
+        gid = gid or secrets.token_urlsafe(16)
+        self.groups[gid] = {"members": {}, "touched": now}
+        return gid
 
     def create(self, ip: str) -> str:
         with self.lock:
-            now = self.clock()
-            hits = [t for t in self.creates.get(ip, []) if now - t < 3600]
-            if len(hits) >= CREATE_PER_HOUR:
-                self.creates[ip] = hits
-                raise LiveError(429, "too_many_groups", retry_after=int(3600 - (now - hits[0])) + 1)
-            if len(self.groups) >= MAX_GROUPS:
-                raise LiveError(503, "full")
-            hits.append(now)
-            self.creates[ip] = hits
-            gid = secrets.token_urlsafe(16)
-            self.groups[gid] = {"members": {}, "touched": now}
-            return gid
+            return self._new_group(ip, self.clock())
 
     def post(self, gid: str, body: object, ip: str) -> dict:
         if not _is_id(gid) or not isinstance(body, dict):
@@ -95,9 +99,16 @@ class Store:
         with self.lock:
             now = self.clock()
             group = self.groups.get(gid)
-            if group is None or now - group["touched"] > GROUP_TTL:
-                self.groups.pop(gid, None)
-                raise LiveError(404, "ended")
+            if group is not None and now - group["touched"] > GROUP_TTL:
+                del self.groups[gid]
+                group = None
+            if group is None:
+                # After a restart every group is forgotten. For one group lifetime an unknown id may
+                # be a group from before the restart, so it is recreated; later, it really has ended.
+                if now - self.started > GROUP_TTL:
+                    raise LiveError(404, "ended")
+                self._new_group(ip, now, gid)
+                group = self.groups[gid]
             members = group["members"]
             self._drop_stale(members, now)
             known = members.get(member)
@@ -239,9 +250,16 @@ class Handler(BaseHTTPRequestHandler):
         })
 
 
+class LiveServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:
+        # Client disconnects and stray exceptions must not print tracebacks into the journal.
+        pass
+
+
 def make_server(port: int, origins, store: Store, host: str = "127.0.0.1") -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((host, port), Handler)
-    server.daemon_threads = True
+    server = LiveServer((host, port), Handler)
     server.origins = frozenset(origins)
     server.store = store
     return server

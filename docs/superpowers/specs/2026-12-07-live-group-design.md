@@ -45,7 +45,7 @@ Success means this: one person taps **Group → Start a group** and shares the i
 ## The server (`live/server.py`)
 
 - **Runtime:** Python 3 standard library only. `http.server.ThreadingHTTPServer` listens on `127.0.0.1:8787`, behind Caddy, which terminates TLS with automatic Let's Encrypt.
-- **State:** in memory only. A process restart forgets every group, which is acceptable because clients re-post within 15 s.
+- **State:** in memory only. A process restart forgets every group. For one group lifetime (12 h) after the server starts, a post to an unknown but well-formed group id recreates that group and carries on, so clients re-posting within 15 s restore it. The recreation counts against the posting IP's creation limit and the 5 000-group cap.
 - **Group:**
   - Its id is 16 random bytes, base64url (22 characters), created by the server.
   - It holds `{members: {member_id: {name, lat, lon, acc, t}}, created, touched}`.
@@ -68,7 +68,7 @@ Success means this: one person taps **Group → Start a group** and shares the i
   - Group creation: 10 per IP per hour.
   - Posts: 1 per member per 5 s; faster ones get 429 with `Retry-After`.
   - Coordinates are validated as finite numbers in range.
-  - An unknown group gives 404, so a client can say "This group has ended".
+  - An unknown group gives 404, so a client can say "This group has ended". The one exception is the first 12 h after the server starts, when it is recreated (see State), because it may be a group from before a restart.
 - **Privacy:**
   - Nothing is written to disk.
   - Access logs are off; Caddy is configured with no access log.

@@ -1,6 +1,7 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
 //   node e2e/smoke.mjs [--site DIR] [--out DIR]
+// A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
 //
 // Builds the tile archives from the GPX archive into a local folder laid out like the R2
 // bucket (python -m tools.build_tiles --local, no basemap), builds the site against it, serves
@@ -208,6 +209,103 @@ async function segmentSpot(page, target) {
         await page.waitForTimeout(500);
     }
     return null;
+}
+
+// Track layers that draw the lines (the descent hit layer is only a wide invisible copy).
+const TRACK_LAYERS = ['pieces-piste', 'pieces-lifts'];
+const trackCount = page => page.evaluate(layers => window.__map.queryRenderedFeatures({layers}).length, TRACK_LAYERS);
+
+/** Goes to a view (address zoom, as in the URL) and waits until its tiles are drawn. */
+async function view(page, zoom, lat, lon) {
+    await page.goto(`${SITE}/#${zoom}/${lat.toFixed(5)}/${lon.toFixed(5)}`);
+    await page.reload();
+    await mapReady(page);
+}
+
+async function freshContext(browser, size, phone) {
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US'});
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    return {context, page, errors};
+}
+
+/** Cuts the network: the browser goes offline and, if a service worker still gets through, the tiles host is refused. */
+async function goOffline(context, page) {
+    await context.setOffline(true);
+    const reach = () => page.evaluate(async url => {
+        try { await fetch(url, {cache: 'no-store'}); return true; } catch { return false; }
+    }, `${TILES}/latest.json`);
+    if (await reach()) throw new Error('the page can still reach the tiles host while offline');
+    // fetches made by the service worker are not always covered by setOffline: refuse them too
+    await context.route(`${TILES}/**`, route => route.abort());
+}
+
+/** A saved ski area and automatically kept tiles show with no network (needs the site's offline index). */
+async function offlineScenario(browser, name, size, phone) {
+    const km = ([la, lo]) => Math.hypot((la - KAPRUN[0]) * 111, (lo - KAPRUN[1]) * 75);
+    // resorts that have tracks in the e2e site: the offline index lists them
+    const index = JSON.parse(fs.readFileSync(path.join(site, manifest.offline), 'utf8')).areas;
+    const far = Object.entries(index).filter(([, a]) => km(a.point) > 50 && a.archives.tracks.bytes > 0);
+    const second = far.sort((a, b) => b[1].archives.tracks.bytes - a[1].archives.tracks.bytes)[0];
+    check(second, 'the offline index has a resort with tracks away from Kaprun');
+    const [secondName, secondArea] = second;
+    const [slat, slon] = secondArea.point;
+
+    step('offline save');
+    let {context, page, errors} = await freshContext(browser, size, phone);
+    await view(page, 14, KAPRUN[0], KAPRUN[1]);
+    await page.evaluate(() => navigator.serviceWorker.ready); // the app shell is kept before the network goes
+    await page.getByRole('button', {name: 'Offline maps'}).click();
+    const sheet = page.getByRole('dialog', {name: 'Offline maps'});
+    await sheet.getByRole('button', {name: /^Save offline · /}).click();
+    await sheet.getByText('Saved ✓', {exact: true}).waitFor({timeout: 120000});
+    await page.screenshot({path: path.join(out, `${name}-offline-saved.png`)});
+    await page.goBack(); // the sheet's back entry
+    await sheet.waitFor({state: 'detached', timeout: 5000});
+
+    step('offline reload');
+    await goOffline(context, page);
+    await view(page, 14, KAPRUN[0], KAPRUN[1]);
+    check(await page.getByTestId('offline-chip').isVisible(), 'the offline chip shows at Kaprun');
+    for (const z of [13, 14, 16]) {
+        await page.evaluate(([zoom, la, lo]) => window.__map.jumpTo({center: [lo, la], zoom: zoom - 1}), [z, KAPRUN[0], KAPRUN[1]]);
+        await mapReady(page);
+        check(await trackCount(page) > 0, `saved tracks render at Kaprun, zoom ${z}, with no network`);
+    }
+    await page.screenshot({path: path.join(out, `${name}-offline-kaprun.png`)});
+
+    if (segTarget) {
+        step('offline segment');
+        await view(page, 16, segTarget.c[1], segTarget.c[0]);
+        const spot = await segmentSpot(page, segTarget);
+        check(spot, 'the saved segment is tappable with no network');
+        await tap(page, phone, spot.x, spot.y);
+        await page.getByTestId('segment-sheet').getByText('Average').waitFor({timeout: 10000});
+        await page.goBack();
+        await page.getByTestId('segment-sheet').waitFor({state: 'detached', timeout: 5000});
+    }
+
+    step('offline far');
+    await view(page, 14, slat, slon);
+    check(await trackCount(page) === 0, `no tracks render at ${secondName} (not saved)`);
+    check(await page.getByTestId('offline-chip').isVisible(), 'the chip stays visible away from the saved area');
+    check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+
+    step('offline kept');
+    // Tiles the map loaded on its own are kept, with no save.
+    ({context, page, errors} = await freshContext(browser, size, phone));
+    await view(page, 14, slat, slon);
+    check(await trackCount(page) > 0, `${secondName} has tracks online`);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.waitForTimeout(3000);
+    await goOffline(context, page);
+    await view(page, 14, slat, slon);
+    check(await trackCount(page) > 0, `tracks at ${secondName} render with no network after only viewing them`);
+    check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+    console.log(`OK offline ${name}`);
 }
 
 async function viewport(browser, name, size, phone) {
@@ -473,6 +571,12 @@ let code = 0;
 try {
     await viewport(browser, 'phone', {width: 375, height: 812}, true);
     await viewport(browser, 'desktop', {width: 1280, height: 800}, false);
+    if (manifest.offline) {
+        await offlineScenario(browser, 'phone', {width: 375, height: 812}, true);
+        await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false);
+    } else {
+        console.log('skipped offline: the site has no offline index');
+    }
     console.log(`screenshots: ${out}`);
 } catch (e) {
     console.error(`[${current}]`, e.message ?? e);

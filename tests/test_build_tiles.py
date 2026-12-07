@@ -3,8 +3,21 @@ from pathlib import Path
 
 import pytest
 
+from pmtiles.tile import Compression, TileType
+from pmtiles.writer import Writer
+
 from tools import build_tiles
 from tools.build_basemap import BasemapUnavailable
+
+
+def tiny_archive(path: Path, tile: bytes = b'tile') -> Path:
+    with open(path, 'wb') as f:
+        w = Writer(f)
+        w.write_tile(0, tile)
+        w.finalize({'tile_type': TileType.MVT, 'tile_compression': Compression.NONE, 'min_zoom': 0, 'max_zoom': 0,
+                    'min_lon_e7': 0, 'min_lat_e7': 0, 'max_lon_e7': 0, 'max_lat_e7': 0,
+                    'center_zoom': 0, 'center_lon_e7': 0, 'center_lat_e7': 0}, {})
+    return path
 
 
 @pytest.fixture
@@ -17,18 +30,21 @@ def fake_builders(monkeypatch):
                'heat': out_dir / 'heat.pmtiles'}
         for p in out.values():
             p.write_bytes(b'[]')
+        tiny_archive(out['tracks'])
+        tiny_archive(out['heat'])
+        (out_dir / 'points.csv').write_text('d,lon,lat,ele,t\n1,12.69,47.2,2000,0\n1,12.70,47.21,1900,5\n')
         calls.append('vectors')
         return out
 
     def build_basemap(region, detail, cfg, out, dry_run=False):
         if areas.get('unavailable'):
             raise BasemapUnavailable('protomaps_build 20261201 is gone')
-        out.write_bytes(b'b' * 100)
+        tiny_archive(out, b'b' * 100)
         calls.append('basemap')
         return out
 
     def build_hillshade(detail, cfg, out):
-        out.write_bytes(b'h')
+        tiny_archive(out, b'h')
         calls.append('hillshade')
         return out
 
@@ -45,6 +61,8 @@ def fake_builders(monkeypatch):
                'segstats': out_dir / 'segments.json'}
         for p in out.values():
             p.write_bytes(b'[]')
+        tiny_archive(out['surface'])
+        tiny_archive(out['segments'])
         calls.append('surface')
         return out
 
@@ -169,3 +187,34 @@ def test_surface_stage_failure_still_publishes(fake_builders, tmp_path, monkeypa
     assert (site / m['tracks']).exists() and (site / 'latest.json').exists()
     out = capsys.readouterr()
     assert 'surface stage failed' in (out.out + out.err) and 'out of memory' in (out.out + out.err)
+
+
+def test_offline_index_published(fake_builders, tmp_path):
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work')])
+    index = json.loads((site / m['offline']).read_text())
+    assert m['offline'] == f'v/{m["version"]}/offline.json'
+    assert index['format'] == 1 and index['json'] == {'descents': 2, 'segstats': 2}
+    kaprun = index['areas']['Kaprun - Kitzsteinhorn/Maiskogel']
+    assert set(kaprun['archives']) == {'basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments'}
+    assert kaprun['bytes'] == sum(a['bytes'] for a in kaprun['archives'].values()) + 4
+
+
+def test_offline_index_reads_a_reused_basemap_from_the_bucket(fake_builders, tmp_path):
+    site, work = tmp_path / 'site', tmp_path / 'work'
+    build_tiles.main(['--local', str(site), '--work', str(work)])
+    m = build_tiles.main(['--local', str(site), '--work', str(work)])
+    assert fake_builders.count('basemap') == 1
+    arch = json.loads((site / m['offline']).read_text())['areas']['Kaprun - Kitzsteinhorn/Maiskogel']['archives']
+    assert arch['basemap']['bytes'] > 0 and arch['hillshade']['bytes'] > 0
+
+
+def test_offline_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise MemoryError('out of memory in the offline stage')
+    monkeypatch.setattr(build_tiles, 'write_offline_index', boom)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert 'offline' not in m and (site / m['tracks']).exists() and (site / 'latest.json').exists()
+    err = capsys.readouterr().err
+    assert 'offline stage failed, publishing without offline' in err and 'out of memory' in err

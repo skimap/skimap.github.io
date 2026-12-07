@@ -20,6 +20,7 @@ from tools.build_basemap import ASSETS_COMMIT, BasemapUnavailable, basemap_key, 
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
+from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
 from tools.tilemath import load_config
 from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client, read_manifest
 
@@ -34,6 +35,21 @@ def make_version(sha: str) -> str:
 def git_sha() -> str:
     return subprocess.run(['git', 'rev-parse', '--short=7', 'HEAD'], cwd=REPO, check=True,
                           capture_output=True, text=True).stdout.strip()
+
+
+def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path | None], base_key: str,
+                  client, bucket: str) -> Path:
+    """offline.json for this build: archives from the files just built, or from the bucket's copy
+    of a basemap or hillshade that is being reused."""
+    sources = {k: local_source(p) for k, p in files.items() if p.suffix == '.pmtiles'}
+    for name, path in base_files.items():
+        bucket_key = f'base/{base_key}/{name}.pmtiles'
+        if path is not None:
+            sources[name] = local_source(path)
+        elif _exists(client, bucket, bucket_key):
+            sources[name] = bucket_source(client, bucket, bucket_key)
+    sizes = {k: files[k].stat().st_size for k in JSON_FILES if k in files}
+    return write_offline_index(work / 'tracks' / POINTS_NAME, load_resorts(), sources, sizes, work / 'offline.json')
 
 
 def main(argv=None):
@@ -95,6 +111,13 @@ def main(argv=None):
     if client is None:
         print('dry run: nothing uploaded')
         return None
+
+    if client is not None:
+        try:
+            files['offline'] = offline_index(work, files, base_files, key, client, bucket)
+        except Exception as e:  # the app can still be used online without the offline list
+            print(f'warning: offline stage failed, publishing without offline: {type(e).__name__}: {e}',
+                  file=sys.stderr)
 
     version = make_version(git_sha())
     manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,

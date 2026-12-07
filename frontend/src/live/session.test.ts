@@ -143,6 +143,32 @@ describe('LiveSession', () => {
     await s.advance(60000); expect(s.post).toHaveBeenCalledTimes(1)
   })
 
+  it('stop while a post is in flight leaves again once it settles', async () => {
+    let release: (m: Member[]) => void = () => {}
+    s.post.mockImplementationOnce(() => new Promise(r => { release = r as typeof release }))
+    s.session.start(G, 'A')
+    s.session.stop()
+    expect(s.leave).toHaveBeenCalledTimes(1)
+    release([mem('a')]); await s.flush()
+    expect(s.leave).toHaveBeenCalledTimes(2)
+    expect(s.leave).toHaveBeenLastCalledWith(G, s.session.state.member)
+    expect(s.session.state.status).toBe('idle')
+  })
+
+  it('stop with no post in flight leaves once', async () => {
+    s.session.start(G, 'A'); await s.flush()
+    s.session.stop(); await s.flush()
+    expect(s.leave).toHaveBeenCalledTimes(1)
+  })
+
+  it('joining the same group again before the late post settles does not leave it', async () => {
+    let release: (m: Member[]) => void = () => {}
+    s.post.mockImplementationOnce(() => new Promise(r => { release = r as typeof release }))
+    s.session.start(G, 'A'); s.session.stop(); s.session.start(G, 'A')
+    release([mem('a')]); await s.flush()
+    expect(s.leave).toHaveBeenCalledTimes(1)
+  })
+
   it('stop leaves, keeps name and member, ignores a late reply', async () => {
     let resolve!: (m: Member[]) => void
     s.post.mockReturnValueOnce(new Promise(r => { resolve = r }))

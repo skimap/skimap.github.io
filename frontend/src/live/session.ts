@@ -31,6 +31,10 @@ export class LiveSession {
   private fix: {lat: number; lon: number; acc: number} | null = null
   /** Bumped whenever the group changes, so late replies from an old group are ignored. */
   private epoch = 0
+  /** Posts sent and not yet answered. */
+  private inflight = 0
+  /** Stopped while a post was in flight: that post may re-add us after the first leave, so leave again once it settles. */
+  private leaveAfter: {group: string; member: string} | null = null
 
   constructor(private deps: SessionDeps) {
     let saved: Persisted = {}
@@ -59,6 +63,7 @@ export class LiveSession {
     this.cancelTimer()
     this.epoch++
     this.pending = null
+    if (this.leaveAfter?.group === group) this.leaveAfter = null
     this.set({status: 'sharing', group, name, members: []})
     this.persist(group)
     if (this.visible) this.tick()
@@ -71,7 +76,10 @@ export class LiveSession {
     this.pending = null
     this.set({status: 'idle', group: null, members: []})
     this.persist()
-    if (group) void this.deps.leave(group, member)
+    if (group) {
+      void this.deps.leave(group, member)
+      if (this.inflight > 0) this.leaveAfter = {group, member}
+    }
   }
 
   setFix(lat: number, lon: number, acc: number): void {
@@ -103,9 +111,19 @@ export class LiveSession {
     const {group, member, name} = this.state
     if (!group) return
     const epoch = this.epoch
-    const res = await this.deps.post(group, {
-      member, name, lat: this.fix?.lat ?? null, lon: this.fix?.lon ?? null, acc: this.fix?.acc ?? null,
-    })
+    this.inflight++
+    let res: Awaited<ReturnType<typeof postPosition>>
+    try {
+      res = await this.deps.post(group, {
+        member, name, lat: this.fix?.lat ?? null, lon: this.fix?.lon ?? null, acc: this.fix?.acc ?? null,
+      })
+    } finally {
+      if (--this.inflight === 0 && this.leaveAfter) {
+        const {group: g, member: m} = this.leaveAfter
+        this.leaveAfter = null
+        void this.deps.leave(g, m)
+      }
+    }
     if (epoch !== this.epoch) return
     if (Array.isArray(res)) return this.set({status: 'sharing', members: res})
     this.fail(res)

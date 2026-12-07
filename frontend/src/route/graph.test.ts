@@ -150,6 +150,35 @@ describe('mode-aware snapping', () => {
     })
 })
 
+describe('points near a station and a passing descent', () => {
+    // station S at the origin; a fast run S->T east; a descent W->V passes 10 m north of the point, going west
+    const n: [number, number][] = [[0, 0], [1000, 0], [500, 25], [-500, 25]]
+    const m = build(n, [
+        [0, 1, SKI, 100, 20, 10, 4, 'Fast', 0],
+        [2, 3, SKI, 400, 20, 10, 4, 'Wrong way', 1],
+    ], [line(n[0], n[1]), line(n[2], n[3])])
+    it('a start 15 m from the station beside a passing descent still takes the fast run', () => {
+        expect(snap(m, ll(0, 15))).toMatchObject({edge: 1})
+        const r = ok(route(m, ll(0, 15), ll(1000, 0), 'fastest'))
+        expect(r.total).toBeCloseTo(100, 0)
+        expect(r.steps.map(s => s.name)).toEqual(['Fast'])
+    })
+    it('a destination 15 m from the station beside a passing descent is reached by the fast run', () => {
+        const m2 = build([[-1000, 0], [0, 0], [500, 25], [-500, 25]], [
+            [0, 1, SKI, 100, 20, 10, 4, 'Fast', 0],
+            [2, 3, SKI, 400, 20, 10, 4, 'Wrong way', 1],
+        ], [line([-1000, 0], [0, 0]), line([500, 25], [-500, 25])])
+        const r = ok(route(m2, ll(-1000, 0), ll(0, 15), 'fastest'))
+        expect(r.total).toBeCloseTo(100, 0)
+    })
+    it('the nearest node must be usable in the mode', () => {
+        // the only run out of the station is black: in blue mode the station is no source
+        const b = build(n, [[0, 1, SKI, 100, 50, 30, 4, 'Black', 0], [2, 3, SKI, 400, 20, 10, 4, 'Blue', 1]],
+            [line(n[0], n[1]), line(n[2], n[3])])
+        expect(route(b, ll(0, 15), ll(1000, 0), 'blue')).toEqual({ok: false, reason: 'no-route'})
+    })
+})
+
 describe('steps', () => {
     it('start offsets accumulate and zero-time walks are left out', () => {
         const n: [number, number][] = [[0, 0], [0, 10], [0, 1000], [1000, 1000]]

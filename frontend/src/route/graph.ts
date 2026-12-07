@@ -186,6 +186,33 @@ class Heap {
     }
 }
 
+/** The nearest node within the snap radius that has an allowed way out (start) or in (destination). */
+function nearestUsable(g: RouteGraph, p: LatLon, mode: Mode, asStart: boolean): number {
+    const at: LonLat = [p[1], p[0]]
+    const cand: [number, number][] = []
+    for (let i = 0; i < g.nodes.length; i++) {
+        const d = metres(at, g.nodes[i])
+        if (d <= NODE_SNAP_M) cand.push([d, i])
+    }
+    if (!cand.length) return -1
+    cand.sort((x, y) => x[0] - y[0])
+    const ok = new Set<number>()
+    if (asStart) {
+        for (const [, i] of cand) {
+            for (let k = g.outStart[i]; k < g.outStart[i + 1]; k++) if (allowed(g, g.out[k], mode)) { ok.add(i); break }
+            if (ok.size) return i
+        }
+        return -1
+    }
+    const want = new Set(cand.map(c => c[1]))
+    for (let ei = 0; ei < g.edges.length && want.size; ei++) {
+        const t = g.edges[ei].to
+        if (want.has(t) && allowed(g, ei, mode)) { ok.add(t); want.delete(t) }
+    }
+    for (const [, i] of cand) if (ok.has(i)) return i
+    return -1
+}
+
 interface Piece {edge: number; f0: number; f1: number}
 
 export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): RouteResult {
@@ -199,24 +226,27 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
     const prev = new Int32Array(n).fill(-1)
     const heap = new Heap()
 
-    // a start on an edge begins at the edge's end; a destination on an edge is reached from its start
-    let first: Piece | null = null, last: Piece | null = null
-    let source: number, target: number
-    let startCost = 0, endCost = 0
-    if ('edge' in a) {
+    // Several ways in and out: a point snapped onto a descent may start by riding it to its end (or be
+    // reached from its start), and a node close by may serve as well; the cheapest total wins.
+    interface Seed {node: number; cost: number; piece: Piece | null}
+    const sources = new Map<number, Seed>()
+    const targets = new Map<number, Seed>()
+    const offer = (m: Map<number, Seed>, s: Seed) => {
+        const old = m.get(s.node)
+        if (!old || s.cost < old.cost) m.set(s.node, s)
+    }
+    if ('edge' in a && allowed(g, a.edge, mode)) {
         const e = g.edges[a.edge]
-        source = e.to
-        startCost = e.time * (1 - a.frac)
-        first = {edge: a.edge, f0: a.frac, f1: 1}
-        if (!allowed(g, a.edge, mode)) { first = null; source = -1 }
-    } else source = a.node
-    if ('edge' in b) {
+        offer(sources, {node: e.to, cost: e.time * (1 - a.frac), piece: {edge: a.edge, f0: a.frac, f1: 1}})
+    }
+    if ('edge' in b && allowed(g, b.edge, mode)) {
         const e = g.edges[b.edge]
-        target = e.from
-        endCost = e.time * b.frac
-        last = {edge: b.edge, f0: 0, f1: b.frac}
-        if (!allowed(g, b.edge, mode)) { last = null; target = -1 }
-    } else target = b.node
+        offer(targets, {node: e.from, cost: e.time * b.frac, piece: {edge: b.edge, f0: 0, f1: b.frac}})
+    }
+    const near = nearestUsable(g, from, mode, true)
+    if (near >= 0) offer(sources, {node: near, cost: 0, piece: null})
+    const nearEnd = nearestUsable(g, to, mode, false)
+    if (nearEnd >= 0) offer(targets, {node: nearEnd, cost: 0, piece: null})
 
     // both on one edge, the start above the destination: just the stretch between them
     let direct: Piece | null = null, directCost = Infinity
@@ -225,14 +255,15 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
         directCost = g.edges[a.edge].time * (b.frac - a.frac)
     }
 
-    let viaCost = Infinity
-    if (source >= 0 && target >= 0) {
-        dist[source] = startCost
-        heap.push(startCost, source)
+    let viaCost = Infinity, target = -1
+    if (sources.size && targets.size) {
+        for (const s of sources.values()) { dist[s.node] = s.cost; heap.push(s.cost, s.node) }
         while (heap.size) {
             const [d, u] = heap.pop()
             if (d > dist[u]) continue
-            if (u === target) break
+            if (d >= viaCost) break
+            const t = targets.get(u)
+            if (t && d + t.cost < viaCost) { viaCost = d + t.cost; target = u }
             for (let k = g.outStart[u]; k < g.outStart[u + 1]; k++) {
                 const ei = g.out[k]
                 if (!allowed(g, ei, mode)) continue
@@ -241,16 +272,17 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
                 if (nd < dist[e.to]) { dist[e.to] = nd; prev[e.to] = ei; heap.push(nd, e.to) }
             }
         }
-        viaCost = dist[target] + endCost
     }
 
     const pieces: Piece[] = []
     if (directCost <= viaCost && direct) {
         pieces.push(direct)
     } else if (viaCost < Infinity) {
-        if (first) pieces.push(first)
         const mid: Piece[] = []
-        for (let u = target; u !== source; u = g.edges[prev[u]].from) mid.push({edge: prev[u], f0: 0, f1: 1})
+        let u = target
+        while (prev[u] >= 0) { mid.push({edge: prev[u], f0: 0, f1: 1}); u = g.edges[prev[u]].from }
+        const first = sources.get(u)!.piece, last = targets.get(target)!.piece
+        if (first) pieces.push(first)
         pieces.push(...mid.reverse())
         if (last) pieces.push(last)
     } else {

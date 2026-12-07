@@ -2,10 +2,10 @@ import type {LatLon, Mode} from './graph'
 import {format} from '../i18n'
 
 export interface PinLink { kind: 'pin'; at: LatLon; label: string | null; time: string | null }
-export interface RouteLink { kind: 'route'; from: LatLon; to: LatLon; mode: Mode }
+export interface RouteLink { kind: 'route'; from: LatLon; to: LatLon; mode: Mode; noLifts: boolean }
 export type SharedLink = PinLink | RouteLink
 
-const MODES: readonly Mode[] = ['fastest', 'blue', 'red', 'nolifts']
+const MODES: readonly Mode[] = ['fastest', 'blue', 'red']
 const MAX_LABEL = 60
 
 function parseLatLon(s: string | null): LatLon | null {
@@ -38,9 +38,12 @@ export function parseShared(search: string): SharedLink | null {
   }
   if (q.has('from') || q.has('to')) {
     const from = parseLatLon(q.get('from')), to = parseLatLon(q.get('to'))
-    const mode = q.get('mode') as Mode | null
+    const raw = q.get('mode')
+    // links made before "no lifts" became a flag carry mode=nolifts, which then allowed any grade
+    const old = raw === 'nolifts'
+    const mode = old ? 'fastest' : raw as Mode | null
     if (!from || !to || !mode || !MODES.includes(mode)) return null
-    return {kind: 'route', from, to, mode}
+    return {kind: 'route', from, to, mode, noLifts: old || q.get('nolifts') === '1'}
   }
   return null
 }
@@ -56,6 +59,7 @@ export function sharedUrl(base: string, link: SharedLink, hash: string): string 
     q.set('from', fmt(link.from))
     q.set('to', fmt(link.to))
     q.set('mode', link.mode)
+    if (link.noLifts) q.set('nolifts', '1')
   }
   return `${base}?${q.toString()}${hash}`
 }

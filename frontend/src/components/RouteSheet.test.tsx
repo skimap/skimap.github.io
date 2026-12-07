@@ -15,15 +15,20 @@ const OK: RouteResult = {
 };
 const noop = () => {};
 const base: RouteBodyProps = {
-    lang: 'en', from: {kind: 'location', at: [47, 12]}, to: [47.01, 12], mode: 'fastest', close: '16:00',
+    lang: 'en', from: {kind: 'location', at: [47, 12]}, to: [47.01, 12], mode: 'fastest', noLifts: false, close: '16:00',
     result: OK, depart: new Date(2026, 11, 7, 14, 4, 0), closed: [], noLocation: false, loadFailed: false, loading: false,
-    onPick: noop, onLocation: noop, onMode: noop, onClose: noop,
+    onPick: noop, onLocation: noop, onMode: noop, onNoLifts: noop, onClose: noop,
 };
 const html = (over: Partial<RouteBodyProps> = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
 
 describe('RouteBody', () => {
     it('shows the summary with minutes, lifts and arrival time', () => {
         expect(html()).toContain('18 min · 2 lifts · arrive 14:22');
+    });
+    it('writes step minutes in the chosen language', () => {
+        expect(html()).toContain('>5 min<');
+        expect(html({lang: 'hu'})).toContain('>5 perc<');
+        expect(html({lang: 'hu'})).not.toMatch(/>\d+ min</);
     });
     it('shows the summary in Hungarian', () => {
         expect(html({lang: 'hu'})).toContain('18 perc · 2 felvonó · érkezés 14:22');
@@ -45,7 +50,7 @@ describe('RouteBody', () => {
         expect(html()).not.toContain('Route without lifts');
     });
     it('does not offer the route without lifts when already without lifts', () => {
-        expect(html({closed: [3], mode: 'nolifts'})).not.toContain('Route without lifts');
+        expect(html({closed: [3], noLifts: true})).not.toContain('Route without lifts');
     });
     it.each([
         ['start-off-network', 'route.startOff'], ['end-off-network', 'route.endOff'], ['no-route', 'route.none'],
@@ -64,10 +69,15 @@ describe('RouteBody', () => {
         expect(html({result: none, mode: 'blue', lang: 'hu'})).toContain('Nincs kék útvonal innen oda');
         expect(html({result: none, mode: 'red', lang: 'hu'})).toContain('Nincs piros útvonal innen oda');
         expect(html({result: none, mode: 'blue'})).toContain('Show fastest');
-        for (const mode of ['fastest', 'nolifts'] as const) {
+        for (const mode of ['fastest'] as const) {
             expect(html({result: none, mode})).toContain(STRINGS.en['route.none']);
             expect(html({result: none, mode})).not.toContain('No blue route');
         }
+    });
+    it('shows the No lifts chip as a toggle next to the grade chips', () => {
+        expect(html({mode: 'blue', noLifts: true})).toMatch(/aria-pressed="true"[^>]*>No lifts</);
+        expect(html({mode: 'blue', noLifts: true})).toMatch(/aria-pressed="true"[^>]*>Blue</);
+        expect(html({mode: 'blue'})).toMatch(/aria-pressed="false"[^>]*>No lifts</);
     });
     it('shows the four mode chips with the chosen one pressed', () => {
         const h = html({mode: 'red'});

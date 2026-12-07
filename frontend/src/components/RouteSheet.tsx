@@ -11,8 +11,7 @@ import {useBackClose} from './useBackClose'
 const CLOSE_KEY = 'skimap-lifts-close'
 const DEFAULT_CLOSE = '16:00'
 const MODES: {mode: Mode; key: StringKey}[] = [
-    {mode: 'fastest', key: 'route.fastest'}, {mode: 'blue', key: 'route.blue'},
-    {mode: 'red', key: 'route.red'}, {mode: 'nolifts', key: 'route.nolifts'},
+    {mode: 'fastest', key: 'route.fastest'}, {mode: 'blue', key: 'route.blue'}, {mode: 'red', key: 'route.red'},
 ]
 const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white';
 const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
@@ -44,6 +43,8 @@ export interface RouteBodyProps {
     from: FromPoint;
     to: LatLon | null;
     mode: Mode;
+    /** Leave lifts out; the grade limit of `mode` still holds. */
+    noLifts: boolean;
     /** Lifts-close time, "HH:MM". */
     close: string;
     result: RouteResult | null;
@@ -57,6 +58,7 @@ export interface RouteBodyProps {
     onPick: (which: Which) => void;
     onLocation: () => void;
     onMode: (m: Mode) => void;
+    onNoLifts: (v: boolean) => void;
     onClose: (time: string) => void;
     onShareRoute?: () => void;
     onShareArrival?: () => void;
@@ -99,6 +101,8 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                     <button key={mode} type="button" aria-pressed={p.mode === mode} onClick={() => p.onMode(mode)}
                             className={(p.mode === mode ? BUTTON : QUIET) + ' !px-3'}>{t(key)}</button>
                 ))}
+                <button type="button" aria-pressed={p.noLifts} onClick={() => p.onNoLifts(!p.noLifts)}
+                        className={(p.noLifts ? BUTTON : QUIET) + ' !px-3'}>{t('route.nolifts')}</button>
             </div>
             <label className="flex items-center justify-between gap-3 mt-3 text-[15px]">
                 <span>{t('route.close')}</span>
@@ -111,7 +115,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
             {failure && (
                 <div className="mt-3 flex flex-col gap-2">
                     <p role="alert" className="m-0 text-[15px]">{t(failure)}</p>
-                    {failure === noRoute && p.mode !== 'fastest' && p.mode !== 'nolifts' && (
+                    {failure === noRoute && p.mode !== 'fastest' && (
                         <button type="button" className={QUIET} onClick={p.onShowFastest}>{t('route.showFastest')}</button>
                     )}
                 </div>
@@ -142,12 +146,12 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                                             </span>
                                         )}
                                     </span>
-                                    <span className="tabular-nums shrink-0">{minutes(s.time)} min</span>
+                                    <span className="tabular-nums shrink-0">{format(t('route.minutes'), {n: minutes(s.time)})}</span>
                                 </li>
                             );
                         })}
                     </ol>
-                    {p.closed.length > 0 && p.mode !== 'nolifts' && (
+                    {p.closed.length > 0 && !p.noLifts && (
                         <button type="button" className={QUIET + ' mt-2 w-full'} onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</button>
                     )}
                     {(p.onShareRoute || p.onShareArrival) && (
@@ -167,7 +171,7 @@ export interface RouteSheetProps {
     manifest: Manifest;
     open: boolean;
     onClose: () => void;
-    initial?: {from?: LatLon; to?: LatLon; mode?: Mode};
+    initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean};
     /** Which point the next map tap sets (held by SkiMap, which gives it to the map). */
     picking: Which | null;
     onPicking: (which: Which | null) => void;
@@ -196,6 +200,7 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
     const [from, setFrom] = useState<FromPoint>(() => initial?.from ? {kind: 'map', at: initial.from} : {kind: 'location', at: null});
     const [to, setTo] = useState<LatLon | null>(initial?.to ?? null);
     const [mode, setMode] = useState<Mode>(initial?.mode ?? 'fastest');
+    const [noLifts, setNoLifts] = useState(initial?.noLifts ?? false);
     const [close, setCloseState] = useState(readClose);
     const [noLocation, setNoLocation] = useState(false);
     const [computed, setComputed] = useState<{result: RouteResult; depart: Date} | null>(null);
@@ -248,8 +253,8 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
     // The route follows its inputs.
     useEffect(() => {
         if (!open || !graph || !from.at || !to) { setComputed(null); return; }
-        setComputed({result: route(graph, from.at, to, mode), depart: new Date()});
-    }, [open, graph, from.at, to, mode]);
+        setComputed({result: route(graph, from.at, to, mode, {noLifts}), depart: new Date()});
+    }, [open, graph, from.at, to, mode, noLifts]);
 
     const closed = useMemo(
         () => computed && computed.result.ok ? liftsCloseFlag(computed.result, computed.depart, close) : [],
@@ -286,7 +291,7 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
         });
     }, [map, open, computed]);
 
-    const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode}) : undefined;
+    const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode, noLifts}) : undefined;
     const shareArrival = to && computed && computed.result.ok ? () => {
         const r = computed.result;
         if (!r.ok) return;
@@ -306,12 +311,12 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
             <BottomSheet open={open && !picking} onClose={onClose} label={t('route.title')}>
                 <h2 className="text-xl font-bold m-0 pr-12">{t('route.title')}</h2>
                 <RouteBody
-                    lang={lang} from={from} to={to} mode={mode} close={close}
+                    lang={lang} from={from} to={to} mode={mode} noLifts={noLifts} close={close}
                     result={computed?.result ?? null} depart={computed?.depart ?? new Date()} closed={closed}
                     noLocation={noLocation} loadFailed={loadFailed} loading={!graph && !loadFailed}
-                    onPick={onPicking} onLocation={useLocation} onMode={setMode} onClose={setClose}
+                    onPick={onPicking} onLocation={useLocation} onMode={setMode} onNoLifts={setNoLifts} onClose={setClose}
                     onShareRoute={shareRoute} onShareArrival={shareArrival}
-                    onWithoutLifts={() => setMode('nolifts')} onShowFastest={() => setMode('fastest')}
+                    onWithoutLifts={() => setNoLifts(true)} onShowFastest={() => setMode('fastest')}
                 />
             </BottomSheet>
         </>

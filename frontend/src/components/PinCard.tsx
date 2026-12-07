@@ -12,13 +12,13 @@ export const MAX_LABEL = 60;
 /** What a shared link asks the app to open at start. */
 export interface InitialOpen {
     pin?: {at: LatLon; label: string | null; time: string | null};
-    route?: {from: LatLon; to: LatLon; mode: Mode};
+    route?: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean};
 }
 
 export function initialFromLink(link: SharedLink | null): InitialOpen {
     if (!link) return {};
     if (link.kind === 'pin') return {pin: {at: link.at, label: link.label, time: link.time}};
-    return {route: {from: link.from, to: link.to, mode: link.mode}};
+    return {route: {from: link.from, to: link.to, mode: link.mode, noLifts: link.noLifts}};
 }
 
 export interface PinBodyProps {

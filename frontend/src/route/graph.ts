@@ -2,7 +2,9 @@
 // Dijkstra on time, with easier modes, partial edges for points snapped onto a descent, and the
 // lift-closing check. Coordinates in steps are [lon, lat] (GeoJSON order); LatLon is [lat, lon].
 
-export type Mode = 'fastest' | 'blue' | 'red' | 'nolifts'
+/** The grade limit. "No lifts" is a separate option (RouteOptions), so it keeps the limit. */
+export type Mode = 'fastest' | 'blue' | 'red'
+export interface RouteOptions { noLifts?: boolean }
 /** % max steepness, the site's limits: above red is black. */
 export const GRADE_LIMIT = {blue: 25, red: 40}
 
@@ -127,10 +129,10 @@ export type RouteResult =
     | {ok: true; steps: Step[]; total: number; lifts: number; steepest: number | null}
     | {ok: false; reason: 'start-off-network' | 'end-off-network' | 'no-route'}
 
-function allowed(g: RouteGraph, ei: number, mode: Mode): boolean {
+function allowed(g: RouteGraph, ei: number, mode: Mode, noLifts = false): boolean {
     const e = g.edges[ei]
-    if (e.kind === LIFT) return mode !== 'nolifts'
-    if (e.kind !== SKI || mode === 'fastest' || mode === 'nolifts') return true
+    if (e.kind === LIFT) return !noLifts
+    if (e.kind !== SKI || mode === 'fastest') return true
     return e.max !== null && e.max <= GRADE_LIMIT[mode]
 }
 
@@ -189,7 +191,7 @@ class Heap {
 }
 
 /** The nearest node within the snap radius that has an allowed way out (start) or in (destination). */
-function nearestUsable(g: RouteGraph, p: LatLon, mode: Mode, asStart: boolean): {node: number; dist: number} | null {
+function nearestUsable(g: RouteGraph, p: LatLon, mode: Mode, noLifts: boolean, asStart: boolean): {node: number; dist: number} | null {
     const at: LonLat = [p[1], p[0]]
     const cand: [number, number][] = []
     for (let i = 0; i < g.nodes.length; i++) {
@@ -201,7 +203,7 @@ function nearestUsable(g: RouteGraph, p: LatLon, mode: Mode, asStart: boolean): 
     const ok = new Set<number>()
     if (asStart) {
         for (const [d, i] of cand) {
-            for (let k = g.outStart[i]; k < g.outStart[i + 1]; k++) if (allowed(g, g.out[k], mode)) { ok.add(i); break }
+            for (let k = g.outStart[i]; k < g.outStart[i + 1]; k++) if (allowed(g, g.out[k], mode, noLifts)) { ok.add(i); break }
             if (ok.size) return {node: i, dist: d}
         }
         return null
@@ -209,7 +211,7 @@ function nearestUsable(g: RouteGraph, p: LatLon, mode: Mode, asStart: boolean): 
     const want = new Set(cand.map(c => c[1]))
     for (let ei = 0; ei < g.edges.length && want.size; ei++) {
         const t = g.edges[ei].to
-        if (want.has(t) && allowed(g, ei, mode)) { ok.add(t); want.delete(t) }
+        if (want.has(t) && allowed(g, ei, mode, noLifts)) { ok.add(t); want.delete(t) }
     }
     for (const [d, i] of cand) if (ok.has(i)) return {node: i, dist: d}
     return null
@@ -217,7 +219,8 @@ function nearestUsable(g: RouteGraph, p: LatLon, mode: Mode, asStart: boolean): 
 
 interface Piece {edge: number; f0: number; f1: number}
 
-export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): RouteResult {
+export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOptions = {}): RouteResult {
+    const noLifts = opts.noLifts === true
     const a = snap(g, from, mode)
     if (!a) return {ok: false, reason: 'start-off-network'}
     const b = snap(g, to, mode)
@@ -246,10 +249,10 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
         offer(targets, {node: e.from, cost: e.time * b.frac, piece: {edge: b.edge, f0: 0, f1: b.frac}})
     }
     // a nearby station is reached on foot, and that walk is charged
-    const near = nearestUsable(g, from, mode, true)
+    const near = nearestUsable(g, from, mode, noLifts, true)
     if (near) offer(sources, {node: near.node, cost: near.dist / WALK_MPS, piece: null,
         walk: [[from[1], from[0]], g.nodes[near.node]]})
-    const nearEnd = nearestUsable(g, to, mode, false)
+    const nearEnd = nearestUsable(g, to, mode, noLifts, false)
     if (nearEnd) offer(targets, {node: nearEnd.node, cost: nearEnd.dist / WALK_MPS, piece: null,
         walk: [g.nodes[nearEnd.node], [to[1], to[0]]]})
 
@@ -271,7 +274,7 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
             if (t && d + t.cost < viaCost) { viaCost = d + t.cost; target = u }
             for (let k = g.outStart[u]; k < g.outStart[u + 1]; k++) {
                 const ei = g.out[k]
-                if (!allowed(g, ei, mode)) continue
+                if (!allowed(g, ei, mode, noLifts)) continue
                 const e = g.edges[ei]
                 const nd = d + e.time
                 if (nd < dist[e.to]) { dist[e.to] = nd; prev[e.to] = ei; heap.push(nd, e.to) }

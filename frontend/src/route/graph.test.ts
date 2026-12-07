@@ -61,14 +61,24 @@ describe('route modes', () => {
         expect(route(g, ll(0, 1000), ll(0, 2000), 'blue')).toEqual({ok: false, reason: 'no-route'})
         expect(route(g, ll(0, 1000), ll(0, 2000), 'fastest').ok).toBe(true)
     })
-    it('nolifts never uses a lift', () => {
+    it('noLifts never uses a lift', () => {
         const fast = ok(route(g, ll(0, 0), ll(0, 1000), 'fastest'))
         expect(fast.lifts).toBe(1)
         expect(fast.total).toBe(600)
-        const r = ok(route(g, ll(0, 0), ll(0, 1000), 'nolifts'))
+        const r = ok(route(g, ll(0, 0), ll(0, 1000), 'fastest', {noLifts: true}))
         expect(r.lifts).toBe(0)
         expect(r.total).toBe(2000)
         expect(r.steps.map(s => s.kind)).toEqual(['walk'])
+    })
+    it('noLifts keeps the grade limit: blue never takes the only liftless way when it is black', () => {
+        // B to F is a single black descent and there is no lift: fastest and noLifts finds it, blue and noLifts must not
+        expect(kinds(route(g, ll(0, 1000), ll(0, 2000), 'fastest', {noLifts: true}))).toEqual(['ski:Black2'])
+        expect(route(g, ll(0, 1000), ll(0, 2000), 'blue', {noLifts: true})).toEqual({ok: false, reason: 'no-route'})
+        expect(route(g, ll(0, 1000), ll(0, 2000), 'red', {noLifts: true})).toEqual({ok: false, reason: 'no-route'})
+    })
+    it('noLifts with blue still finds the blue way', () => {
+        const r = ok(route(g, ll(0, 1000), ll(1000, 1000), 'blue', {noLifts: true}))
+        expect(kinds(r)).toEqual(['ski:Blue'])
     })
     it('exports the site grade limits', () => {
         expect(GRADE_LIMIT).toEqual({blue: 25, red: 40})

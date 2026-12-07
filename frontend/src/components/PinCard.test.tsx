@@ -58,8 +58,8 @@ describe('initialFromLink', () => {
             .toEqual({pin: {at: [47.2, 12.69], label: 'Hütte', time: '12:30'}});
     });
     it('opens a route with from, to and mode', () => {
-        expect(initialFromLink({kind: 'route', from: [47.2, 12.69], to: [47.21, 12.7], mode: 'blue'}))
-            .toEqual({route: {from: [47.2, 12.69], to: [47.21, 12.7], mode: 'blue'}});
+        expect(initialFromLink({kind: 'route', from: [47.2, 12.69], to: [47.21, 12.7], mode: 'blue', noLifts: true}))
+            .toEqual({route: {from: [47.2, 12.69], to: [47.21, 12.7], mode: 'blue', noLifts: true}});
     });
     it('opens nothing without a link', () => {
         expect(initialFromLink(null)).toEqual({});

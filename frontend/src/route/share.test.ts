@@ -14,11 +14,21 @@ describe('share links', () => {
     expect(parseShared(search(url))).toEqual(link)
   })
 
-  it('round-trips a route for every mode', () => {
-    for (const mode of ['fastest', 'blue', 'red', 'nolifts'] as const) {
-      const link: SharedLink = {kind: 'route', from: [47.1, 12.1], to: [47.2, 12.2], mode}
-      expect(parseShared(search(sharedUrl(BASE, link, '')))).toEqual(link)
+  it('round-trips a route for every grade, with and without lifts', () => {
+    for (const mode of ['fastest', 'blue', 'red'] as const) {
+      for (const noLifts of [false, true]) {
+        const link: SharedLink = {kind: 'route', from: [47.1, 12.1], to: [47.2, 12.2], mode, noLifts}
+        const url = sharedUrl(BASE, link, '')
+        expect(url).toContain(`mode=${mode}`)
+        expect(url.includes('nolifts=1')).toBe(noLifts)
+        expect(parseShared(search(url))).toEqual(link)
+      }
     }
+  })
+
+  it('reads an old mode=nolifts link as fastest without lifts', () => {
+    expect(parseShared('?from=47.1,12.1&to=47.2,12.2&mode=nolifts'))
+      .toEqual({kind: 'route', from: [47.1, 12.1], to: [47.2, 12.2], mode: 'fastest', noLifts: true})
   })
 
   it('writes coordinates with 5 decimals', () => {
@@ -73,7 +83,7 @@ describe('shareText', () => {
     expect(shareText({kind: 'pin', at: [1, 1], label: 'Meet here', time: '14:30'}, t)).toBe('Meet here at 14:30 — siterkep.hu')
     expect(shareText({kind: 'pin', at: [1, 1], label: null, time: null}, t)).toBe("I'll be here — siterkep.hu")
     expect(shareText({kind: 'pin', at: [1, 1], label: 'Lunch', time: null}, t)).toBe('Lunch — siterkep.hu')
-    expect(shareText({kind: 'route', from: [1, 1], to: [2, 2], mode: 'fastest'}, t)).toBe('My route on siterkep.hu')
+    expect(shareText({kind: 'route', from: [1, 1], to: [2, 2], mode: 'fastest', noLifts: false}, t)).toBe('My route on siterkep.hu')
   })
 })
 

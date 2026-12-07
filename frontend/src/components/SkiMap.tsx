@@ -101,7 +101,7 @@ function loadLayer(): LayerId {
 
 /** The pin card: a pin a friend shared (read-only) or one the person dropped (label and time to fill in). */
 interface PinState { at: LatLon; label: string | null; time: string | null; mine: boolean }
-interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode} }
+interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean} }
 const PIN_ZOOM = 15;
 
 export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
@@ -117,7 +117,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     });
     const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route
-        ? {key: `link:${opening.route.from}:${opening.route.to}:${opening.route.mode}`, initial: opening.route} : {key: 'default'});
+        ? {key: `link:${opening.route.from}:${opening.route.to}:${opening.route.mode}:${opening.route.noLifts}`, initial: opening.route} : {key: 'default'});
     const [toast, setToast] = useState<StringKey | null>(null);
     const toastTimer = useRef<number>();
     const showToast = useCallback((k: StringKey) => {

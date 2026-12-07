@@ -12,6 +12,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
@@ -84,6 +85,9 @@ class Store:
         name = body.get("name")
         name = name.strip() if isinstance(name, str) else ""
         if not 1 <= len(name) <= NAME_MAX:
+            raise LiveError(400, "bad_name")
+        # control characters (Cc) and format characters (Cf, e.g. the bidi overrides) have no place in a name
+        if any(unicodedata.category(c) in ("Cc", "Cf") for c in name):
             raise LiveError(400, "bad_name")
         lat, lon, acc = body.get("lat"), body.get("lon"), body.get("acc")
         if (lat is None) != (lon is None):

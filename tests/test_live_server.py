@@ -346,3 +346,10 @@ def test_server_errors_are_not_logged(capsys):
         srv.server_close()
     out = capsys.readouterr()
     assert out.err == "" and out.out == ""
+
+
+@pytest.mark.parametrize("bad", ["An\x00na", "Anna\u202e", "\u202eannA", "A\nB", "A\u200bB", "A\x7fB", "A\u2066B"])
+def test_name_rejects_control_and_format_characters(store, bad):
+    gid = store.create("ip")
+    assert err(store.post, gid, body(name=bad), "ip").status == 400
+    assert store.post(gid, body(name="Ágnes Ű"), "ip")["members"][0]["name"] == "Ágnes Ű"

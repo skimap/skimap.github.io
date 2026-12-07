@@ -304,7 +304,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
 
     return (
         <>
-            {open && picking && (
+            {open && !covered && picking && (
                 <div role="status" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:right-2 sm:w-[380px] flex items-center gap-3 rounded-2xl bg-white p-2 pl-4 shadow-lg">
                     <span className="flex-1 text-[15px] font-semibold">{t(picking === 'from' ? 'route.from' : 'route.to')}: {t('route.tapMap')}</span>
                     <button type="button" className={QUIET} onClick={() => onPicking(null)}>{t('route.cancel')}</button>

@@ -489,6 +489,21 @@ async function routingScenario(browser, name, size, phone) {
         check(await dialogs() === 0, 'no sheet shows after the second back');
         check(page.url().startsWith(SITE), `the second back stays on the site (got ${page.url()})`);
     }
+    {
+        step('info over a route');
+        // The info sheet takes part in the back button: back closes it and the route sheet returns, the page stays.
+        const routeDialog = page.getByRole('dialog', {name: 'Route'});
+        if (await routeDialog.count() === 0) await page.getByRole('button', {name: 'Route'}).first().click();
+        await routeDialog.waitFor({timeout: 5000});
+        await page.getByRole('button', {name: 'About Skimap'}).click();
+        const infoDialog = page.getByRole('dialog', {name: 'About Skimap'});
+        await infoDialog.waitFor({timeout: 5000});
+        await page.goBack();
+        await infoDialog.waitFor({state: 'detached', timeout: 5000});
+        await routeDialog.waitFor({timeout: 5000});
+        check(page.url().startsWith(SITE), `back from the info sheet stays on the site (got ${page.url()})`);
+        check(await page.locator('canvas.maplibregl-canvas').isVisible(), 'the map is still there after back from the info sheet');
+    }
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
 

@@ -85,7 +85,7 @@ export default function BottomSheet({open, onClose, children, label, tall}: Bott
     if (!open) return null;
     return (
         <section role="dialog" aria-label={label} ref={sheet}
-                 className={`absolute z-[1100] left-0 right-0 bottom-0 ${tall ? 'max-h-[85dvh]' : 'max-h-[60dvh]'} overflow-y-auto overscroll-contain bg-white text-[#141a26]
+                 className={`absolute z-[1100] left-0 right-0 bottom-0 ${tall ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]' : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]'} overflow-y-auto overscroll-contain bg-white text-[#141a26]
                             rounded-t-[20px] shadow-[0_-2px_12px_rgba(20,26,38,.16)] px-[18px] pt-[10px] pb-[calc(18px+env(safe-area-inset-bottom))]
                             sm:left-auto sm:right-2 sm:bottom-8 sm:w-[380px] sm:rounded-[20px] sm:shadow-lg`}>
             <div className="w-10 h-[5px] rounded bg-[#c9cfda] mx-auto mb-1 sm:hidden" aria-hidden="true"/>

@@ -23,9 +23,18 @@ function split(text: string): {search: string; hash: string} | null {
     }
 }
 
+/** The first http(s) or siterkep.hu/… link inside a longer message, without trailing punctuation. */
+function firstLink(text: string): {search: string; hash: string} | null {
+    const m = text.match(/https?:\/\/\S+/i) ?? text.match(/(?:^|\s)(siterkep\.hu\/\S*)/i);
+    if (!m) return null;
+    return split((m[1] ?? m[0]).replace(/[).,;!]+$/, ''));
+}
+
 /** What a pasted siterkep.hu link asks for: an invite, else a shared pin or route, else a map view. */
 export function parsePastedLink(text: string): PastedLink | null {
-    const s = split(text.trim());
+    const whole = text.trim();
+    // Pasted from a chat, the link comes with the message around it: take the first link in the text.
+    const s = split(whole) ?? firstLink(whole);
     if (!s) return null;
     const group = parseInvite(s.search);
     if (group) return {kind: 'invite', group};

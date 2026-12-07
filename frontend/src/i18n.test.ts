@@ -24,3 +24,10 @@ describe('STRINGS', () => {
         expect(STRINGS.en['legend.tapSegment']).toBe('Tap a segment for its numbers');
     });
 });
+
+describe('unused strings', () => {
+    it('has no bare share key', () => {
+        expect('share' in STRINGS.hu).toBe(false);
+        expect('share' in STRINGS.en).toBe(false);
+    });
+});

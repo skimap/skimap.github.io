@@ -36,4 +36,22 @@ describe('parsePastedLink', () => {
         expect(parsePastedLink('?group=short')).toBeNull();
         expect(parsePastedLink('javascript:alert(1)#15/47/12')).toBeNull();
     });
+    it.each([
+        ['Hungarian', 'Csatlakozz a csoportomhoz a siterkep.hu-n'],
+        ['English', 'Join my group on siterkep.hu'],
+    ])('finds the link in a whole shared invite message (%s)', (_l, text) => {
+        const url = `https://siterkep.hu/?group=${ID}#15/47.2/12.69`;
+        expect(parsePastedLink(`${text} ${url}`)).toEqual({kind: 'invite', group: ID});
+        expect(parsePastedLink(`${text}\n${url}`)).toEqual({kind: 'invite', group: ID});
+        expect(parsePastedLink(`${text}\n${url}\n`)).toEqual({kind: 'invite', group: ID});
+    });
+    it('finds a scheme-less siterkep.hu link in a message and a shared pin after text', () => {
+        expect(parsePastedLink(`Join my group on siterkep.hu/?group=${ID} ok?`)).toEqual({kind: 'invite', group: ID});
+        const pin = {kind: 'pin' as const, at: [47.2, 12.69] as [number, number], label: 'Hütte', time: '12:30'};
+        expect(parsePastedLink(`Meet here at 14:30 \u2014 siterkep.hu ${sharedUrl('https://siterkep.hu/', pin, '')}`)).toEqual({kind: 'shared', link: pin});
+    });
+    it('still refuses a message without a link', () => {
+        expect(parsePastedLink('Join my group on siterkep.hu')).toBeNull();
+        expect(parsePastedLink('see you at the lift javascript:alert(1)')).toBeNull();
+    });
 });

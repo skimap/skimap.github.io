@@ -37,15 +37,13 @@ export function LinkBody(p: LinkBodyProps) {
         <>
             <button type="button" className={QUIET + ' mt-3 w-full'} onClick={p.onShareView}>{t('link.shareView')}</button>
             <form className="mt-4" onSubmit={e => { e.preventDefault(); p.onGo(); }}>
-                <label className="flex flex-col gap-1 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">
-                    {t('link.open')}
-                    <span className="flex gap-2">
-                        <input type="text" value={p.text} onChange={e => p.onText(e.target.value)} placeholder={t('link.placeholder')}
+                <label htmlFor="link-input" className="block text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">{t('link.open')}</label>
+                <span className="mt-1 flex gap-2">
+                        <input id="link-input" type="text" value={p.text} onChange={e => p.onText(e.target.value)} placeholder={t('link.placeholder')}
                                inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
-                               className={FIELD + ' font-normal normal-case tracking-normal text-[#141a26]'}/>
+                               className={FIELD + ' text-[#141a26]'}/>
                         {p.canPaste && <button type="button" className={QUIET} onClick={p.onPaste}>{t('link.paste')}</button>}
-                    </span>
-                </label>
+                </span>
                 {p.invalid && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t('link.invalid')}</p>}
                 <button type="submit" className={BUTTON + ' mt-3 w-full'} disabled={p.text.trim() === ''}>{t('link.go')}</button>
             </form>

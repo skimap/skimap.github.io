@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import RouteSheet, {RouteBody, afterLocate, type FromPoint, type RouteBodyProps} from './RouteSheet'
-import {STRINGS} from '../i18n'
+import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
 import {useBackClose} from './useBackClose'
@@ -166,5 +166,23 @@ describe('RouteSheet covered', () => {
         vi.mocked(useBackClose).mockClear();
         expect(sheet({covered: true})).not.toContain('role="dialog"');
         expect(vi.mocked(useBackClose).mock.calls[0][0]).toBe(false);
+    });
+});
+
+describe('RouteSheet picking bar', () => {
+    const manifest = {routes: {}} as unknown as Manifest;
+    const sheet = (over: {open?: boolean; covered?: boolean; picking?: 'from' | 'to' | null}) => renderToStaticMarkup(
+        <LangProvider>
+            <RouteSheet map={null} manifest={manifest} open={over.open ?? true} covered={over.covered ?? false} onClose={noop}
+                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}/>
+        </LangProvider>);
+    it('shows the tap-the-map bar while picking', () => {
+        expect(sheet({picking: 'from'})).toContain('role="status"');
+    });
+    it('shows no bar while another sheet covers the route', () => {
+        expect(sheet({picking: 'from', covered: true})).not.toContain('role="status"');
+    });
+    it('shows no bar while closed', () => {
+        expect(sheet({picking: 'to', open: false})).not.toContain('role="status"');
     });
 });

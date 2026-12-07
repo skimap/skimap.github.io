@@ -24,6 +24,13 @@ describe('LinkBody', () => {
         expect(html()).not.toContain('>Paste<');
         expect(html({canPaste: true})).toContain('>Paste<');
     });
+    it('keeps the Paste button out of the input label', () => {
+        const h = html({canPaste: true});
+        const label = h.match(/<label[\s\S]*?<\/label>/)?.[0] ?? '';
+        expect(label).toContain('Open a link');
+        expect(label).not.toContain('>Paste<');
+        expect(h).toContain('>Paste<');
+    });
     it('says an unrecognised link is not a siterkep.hu link, in both languages', () => {
         expect(html()).not.toContain('This is not a siterkep.hu link');
         expect(html({invalid: true})).toContain('This is not a siterkep.hu link');

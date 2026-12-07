@@ -167,6 +167,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (sheets.top !== 'descent') setSelected(null);
         if (sheets.top !== 'segment') setSegment(null);
         if (sheets.top !== 'pin') setPin(null);
+        if (sheets.top !== 'route') setPicking(null);
     }, [sheets.top]);
     const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
 
@@ -232,7 +233,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             else { await navigator.clipboard.writeText(url); showToast('share.done'); }
         } catch { /* cancelled or not allowed: the address bar already shows the link */ }
     }, [map, activeLayer, currentHash, hide, showToast]);
-    const openPasted = useCallback((l: PastedLink) => {
+    const applyPastedLink = useCallback((l: PastedLink) => {
         if (l.kind === 'invite') { live.startJoin(l.group); return; }
         if (l.kind === 'view') {
             const v = parseHash(l.hash);
@@ -298,7 +299,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
                                          sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
                                          onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}/>}
-            <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={openPasted}/>
+            <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}

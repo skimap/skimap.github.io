@@ -18,7 +18,7 @@ export interface Sheets {
   route: boolean
 }
 
-export const NO_SHEETS: Sheets = { top: null, route: false }
+export const NO_SHEETS: Readonly<Sheets> = Object.freeze({ top: null, route: false })
 
 export function openSheet(s: Sheets, id: SheetId): Sheets {
   if (id === 'route') return { top: 'route', route: true }

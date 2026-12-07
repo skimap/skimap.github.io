@@ -71,4 +71,8 @@ describe('sheets state', () => {
     expect(routeCovered(NO_SHEETS)).toBe(false)
     expect(routeCovered(routeOnTop)).toBe(false)
   })
+
+  it('NO_SHEETS cannot be changed', () => {
+    expect(Object.isFrozen(NO_SHEETS)).toBe(true)
+  })
 })

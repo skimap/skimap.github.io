@@ -1,7 +1,10 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import BottomSheet from './BottomSheet'
 import InfoSheet from './InfoSheet'
+import {useBackClose} from './useBackClose'
+
+vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
 
 const noop = () => {};
 
@@ -9,11 +12,13 @@ describe('BottomSheet', () => {
     it('is as tall as 60% of the visible screen and clears the safe area', () => {
         const h = renderToStaticMarkup(<BottomSheet open onClose={noop}>x</BottomSheet>);
         expect(h).toContain('max-h-[60dvh]');
+        expect(h).toContain('max-h-[60vh]');
         expect(h).toContain('pb-[calc(18px+env(safe-area-inset-bottom))]');
     });
     it('is taller with the tall prop', () => {
         const h = renderToStaticMarkup(<BottomSheet open tall onClose={noop}>x</BottomSheet>);
         expect(h).toContain('max-h-[85dvh]');
+        expect(h).toContain('max-h-[85vh]');
         expect(h).not.toContain('max-h-[60dvh]');
     });
     it('renders nothing while closed', () => {
@@ -27,5 +32,10 @@ describe('InfoSheet', () => {
         expect(h).toContain('<section');
         expect(h).toContain('role="dialog"');
         expect(h).toContain('A Sítérképről');
+    });
+    it('closes with the back button, like the other sheets', () => {
+        const onClose = vi.fn();
+        renderToStaticMarkup(<InfoSheet open onClose={onClose}/>);
+        expect(useBackClose).toHaveBeenCalledWith(true, onClose);
     });
 });

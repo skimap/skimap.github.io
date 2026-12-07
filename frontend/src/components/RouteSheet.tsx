@@ -170,6 +170,8 @@ export interface RouteSheetProps {
     map: maplibregl.Map | null;
     manifest: Manifest;
     open: boolean;
+    /** Another sheet is on top: the route stays planned and drawn, but no panel shows and the back button is not held. */
+    covered: boolean;
     onClose: () => void;
     initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean};
     /** Which point the next map tap sets (held by SkiMap, which gives it to the map). */
@@ -192,9 +194,9 @@ function locate(): Promise<LatLon> {
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, onClose, initial, picking, onPicking, picked, onShare}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare}: RouteSheetProps) {
     const {t, lang} = useLang();
-    useBackClose(open, onClose);
+    useBackClose(open && !covered, onClose);
     const [graph, setGraph] = useState<RouteGraph | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [from, setFrom] = useState<FromPoint>(() => initial?.from ? {kind: 'map', at: initial.from} : {kind: 'location', at: null});
@@ -308,7 +310,7 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
                     <button type="button" className={QUIET} onClick={() => onPicking(null)}>{t('route.cancel')}</button>
                 </div>
             )}
-            <BottomSheet open={open && !picking} onClose={onClose} label={t('route.title')}>
+            <BottomSheet open={open && !picking && !covered} onClose={onClose} label={t('route.title')}>
                 <h2 className="text-xl font-bold m-0 pr-12">{t('route.title')}</h2>
                 <RouteBody
                     lang={lang} from={from} to={to} mode={mode} noLifts={noLifts} close={close}

@@ -409,6 +409,49 @@ async function routingScenario(browser, name, size, phone) {
     });
     check(features > 0, `the route source has features (got ${features})`);
     await page.screenshot({path: path.join(out, `${name}-route.png`)});
+
+    if (segTarget) {
+        step('segment over a route');
+        // One sheet at a time: a tapped segment covers the route sheet, the route stays drawn underneath,
+        // and back brings the route sheet again before the next back closes it.
+        const dialogs = () => page.locator('section[role=dialog]').count();
+        const routeDialog = page.getByRole('dialog', {name: 'Route'});
+        const routeFeatures = () => page.evaluate(async () => {
+            const src = window.__map.getSource('route');
+            return src ? (await src.getData()).features.length : -1;
+        });
+        const endpoints = async () => [
+            await sheet.getByText('From', {exact: true}).locator('xpath=following-sibling::button[1]').first().innerText(),
+            await sheet.getByText('To', {exact: true}).locator('xpath=following-sibling::button[1]').innerText(),
+        ];
+        const before = await endpoints();
+        check(await dialogs() === 1, `one sheet shows while the route is planned (got ${await dialogs()})`);
+        // bring the segment into the part of the map the route sheet leaves free
+        await page.evaluate(({c}) => {
+            const m = window.__map;
+            const phone = window.innerWidth < 640;
+            m.jumpTo({center: [c[0], c[1]], zoom: 15, padding: phone ? {top: 0, bottom: Math.round(window.innerHeight * 0.6), left: 0, right: 0} : {top: 0, bottom: 0, left: 0, right: 420}});
+        }, {c: segTarget.c});
+        await mapReady(page);
+        const spot = await segmentSpot(page, segTarget);
+        check(spot, `segment ${segTarget.id} is tappable beside the route sheet`);
+        await tap(page, phone, spot.x, spot.y);
+        await page.getByTestId('segment-sheet').waitFor();
+        check(await routeDialog.count() === 0, 'the route sheet is gone while the segment sheet shows');
+        check(await dialogs() === 1, `one sheet shows over the route (got ${await dialogs()})`);
+        check(await routeFeatures() > 0, 'the route is still drawn under the segment sheet');
+        await page.screenshot({path: path.join(out, `${name}-route-segment.png`)});
+        await page.goBack();
+        await page.getByTestId('segment-sheet').waitFor({state: 'detached', timeout: 5000});
+        await routeDialog.waitFor();
+        check(await dialogs() === 1, `one sheet shows after back (got ${await dialogs()})`);
+        check(JSON.stringify(await endpoints()) === JSON.stringify(before), 'the route sheet is back with the same From and To');
+        check(await routeFeatures() > 0, 'the route is still drawn');
+        await page.goBack();
+        await routeDialog.waitFor({state: 'detached', timeout: 5000});
+        check(await dialogs() === 0, 'no sheet shows after the second back');
+        check(page.url().startsWith(SITE), `the second back stays on the site (got ${page.url()})`);
+    }
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
 

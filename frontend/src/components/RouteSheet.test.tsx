@@ -1,8 +1,12 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {RouteBody, afterLocate, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, afterLocate, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
+import type {Manifest} from '../map/manifest'
+import {useBackClose} from './useBackClose'
+
+vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
 
 const OK: RouteResult = {
     ok: true, total: 18 * 60, lifts: 2, steepest: 32,
@@ -147,3 +151,20 @@ describe('afterLocate', () => {
     });
 });
 
+
+describe('RouteSheet covered', () => {
+    const manifest = {routes: 'routes.json'} as Manifest;
+    const sheet = (over: {covered?: boolean} = {}) => renderToStaticMarkup(
+        <RouteSheet map={null} manifest={manifest} open covered={false} onClose={noop} picking={null} onPicking={noop} picked={null}
+                    onShare={noop} {...over}/>);
+    // Without a LangProvider the app's default language (Hungarian) is used.
+    const dialog = `role="dialog" aria-label="${STRINGS.hu['route.title']}"`;
+    it('shows its panel when open', () => {
+        expect(sheet()).toContain(dialog);
+    });
+    it('shows no panel and holds no back-button entry when covered', () => {
+        vi.mocked(useBackClose).mockClear();
+        expect(sheet({covered: true})).not.toContain('role="dialog"');
+        expect(vi.mocked(useBackClose).mock.calls[0][0]).toBe(false);
+    });
+});

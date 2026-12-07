@@ -4,7 +4,7 @@ and the tile IDs each PMTiles archive holds there. The app downloads exactly tho
     python -m tools.offline_index SITE_DIR POINTS_CSV   # index a local site (for end-to-end checks)
 
 Format (tile lists are run-length: first tile ID, number of consecutive IDs, ascending):
-    {"format": 1, "json": {"descents": <bytes>, "segstats": <bytes>},
+    {"format": 1, "json": {"descents": <bytes>, "segstats": <bytes>, "routes": <bytes>},
      "areas": {"<resort>": {"point": [lat, lon], "bbox": [w, s, e, n], "bytes": <bytes>,
                             "archives": {"tracks": {"bytes": <bytes>, "tiles": [start, count, ...]}}}}}
 """
@@ -26,7 +26,7 @@ REGION_MAX_ZOOM = 10   # ... up to this zoom
 
 KM_PER_DEG = 111.195
 ARCHIVES = ('basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments')
-JSON_FILES = ('descents', 'segstats')
+JSON_FILES = ('descents', 'segstats', 'routes')
 
 ByteSource = Callable[[int, int], bytes]  # (offset, length) -> bytes
 

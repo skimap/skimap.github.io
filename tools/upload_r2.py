@@ -31,6 +31,7 @@ class Manifest(TypedDict):
     surface: NotRequired[str]
     segments: NotRequired[str]
     segstats: NotRequired[str]
+    routes: NotRequired[str]
     offline: NotRequired[str]
     basemap: NotRequired[str]
     hillshade: NotRequired[str]

@@ -22,8 +22,9 @@ def tiny_archive(path: Path, tile: bytes = b'tile') -> Path:
 
 
 @pytest.fixture
-def fake_builders(monkeypatch):
+def fake_builders(monkeypatch, tmp_path):
     calls = []
+    monkeypatch.setattr(build_tiles, 'LIFTS', tmp_path / 'no-lifts' / 'lifts.geojson')
 
     def build_vectors(out_dir, renderer, input_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -228,3 +229,40 @@ def test_missing_reused_base_archive_warns(tmp_path, monkeypatch, capsys):
     build_tiles.offline_index(tmp_path, files, {'basemap': None}, 'abc123', LocalClient(tmp_path / 'site'), 'local')
     err = capsys.readouterr().err
     assert 'warning: base archive basemap not found in the bucket, offline.json lists no basemap tiles' in err
+
+
+def write_lifts(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {'name': 'Lift', 'liftType': 'chair_lift'},
+         'geometry': {'type': 'LineString', 'coordinates': [[12.69, 47.2], [12.70, 47.21]]}}]}))
+
+
+def test_build_publishes_routes(fake_builders, tmp_path):
+    write_lifts(build_tiles.LIFTS)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert m['routes'] == f'v/{m["version"]}/routes.json'
+    routes = json.loads((site / m['routes']).read_text())
+    assert routes['format'] == 1 and routes['ids'] == ['L0b', 'L0t']
+    index = json.loads((site / m['offline']).read_text())
+    assert index['json']['routes'] == (site / m['routes']).stat().st_size
+
+
+def test_routes_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise MemoryError('out of memory in the routes stage')
+    write_lifts(build_tiles.LIFTS)
+    monkeypatch.setattr(build_tiles, 'build_routes', boom)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert 'routes' not in m and (site / m['tracks']).exists() and (site / 'latest.json').exists()
+    err = capsys.readouterr().err
+    assert 'routes stage failed, publishing without routes' in err and 'out of memory' in err
+
+
+def test_routes_stage_without_lifts_is_skipped(fake_builders, tmp_path, capsys):
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert 'routes' not in m and (site / m['tracks']).exists()
+    assert 'warning: routes stage skipped: no lifts.geojson' in capsys.readouterr().err

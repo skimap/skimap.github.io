@@ -20,12 +20,14 @@ from tools.build_basemap import ASSETS_COMMIT, BasemapUnavailable, basemap_key, 
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
+from tools.routes import build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
 from tools.tilemath import load_config
 from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client, read_manifest
 
 REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
+LIFTS = REPO / 'json' / 'lifts' / 'lifts.geojson'
 
 
 def make_version(sha: str) -> str:
@@ -83,6 +85,15 @@ def main(argv=None):
     except Exception as e:  # the surface keys are optional: the tracks still go out without them
         print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
               f'{type(e).__name__}: {e}', file=sys.stderr)
+    if LIFTS.exists():
+        try:
+            files['routes'] = build_routes(work / 'tracks' / POINTS_NAME, files['descents'], LIFTS,
+                                           work / 'routes.json')
+        except Exception as e:  # the router is optional: the map still goes out without it
+            print(f'warning: routes stage failed, publishing without routes: {type(e).__name__}: {e}',
+                  file=sys.stderr)
+    else:
+        print('warning: routes stage skipped: no lifts.geojson', file=sys.stderr)
 
     region, detail = track_areas(files['heat'], cfg)
     key = basemap_key(region, detail, cfg)

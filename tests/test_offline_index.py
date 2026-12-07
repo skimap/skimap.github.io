@@ -134,6 +134,23 @@ def test_area_bytes_include_json_sizes(tmp_path):
     assert res['areas']['A']['point'] == A and len(res['areas']['A']['bbox']) == 4
 
 
+def test_offline_index_counts_routes_json(tmp_path, monkeypatch):
+    lat, lon = A
+    site = tmp_path / 'site'
+    (site / 'v' / 'b1').mkdir(parents=True)
+    tracks = archive(site / 'v' / 'b1' / 'tracks.pmtiles', {tile_at(lon, lat, 12): b'z'})
+    for name, size in (('descents', 7), ('segments', 9), ('routes', 13)):
+        (site / 'v' / 'b1' / f'{name}.json').write_bytes(b'x' * size)
+    (site / 'latest.json').write_text(json.dumps({
+        'version': 'b1', 'tracks': 'v/b1/tracks.pmtiles', 'descents': 'v/b1/descents.json',
+        'segstats': 'v/b1/segments.json', 'routes': 'v/b1/routes.json'}))
+    monkeypatch.setattr(oi, 'load_resorts', lambda: {'A': A})
+    oi.main([str(site), str(points(tmp_path, {}))])
+    index = json.loads((site / 'v' / 'b1' / 'offline.json').read_text())
+    assert index['json'] == {'descents': 7, 'segstats': 9, 'routes': 13}
+    assert tracks.exists()
+
+
 def test_missing_archive_source_is_skipped(tmp_path):
     lat, lon = A
     path = archive(tmp_path / 'tracks.pmtiles', {tile_at(lon, lat, 12): b'z'})

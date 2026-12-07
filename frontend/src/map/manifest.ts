@@ -13,6 +13,7 @@ export interface Manifest {
     surface?: string;
     segments?: string;
     segstats?: string;
+    offline?: string;
     glyphs: string;
     sprite: string;
     built: string;
@@ -20,19 +21,46 @@ export interface Manifest {
 
 const REQUIRED = ['version', 'tracks', 'descents', 'glyphs', 'sprite'] as const;
 
+const KEPT_KEY = 'skimap-manifest';
+
+function readKept(): Manifest | null {
+    try {
+        const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(KEPT_KEY);
+        const m = raw ? JSON.parse(raw) : null;
+        return m && REQUIRED.every(key => typeof m[key] === 'string') ? m as Manifest : null;
+    } catch {
+        return null;
+    }
+}
+
+function keep(m: Manifest): void {
+    try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(KEPT_KEY, JSON.stringify(m));
+    } catch { /* keeping is best-effort */ }
+}
+
+/** The latest manifest; the last one kept is returned when the fetch fails (offline starts). */
 export async function loadManifest(fetchFn: typeof fetch = fetch): Promise<Manifest> {
-    // latest.json is cached for 60 s at the edge; ask the browser to revalidate so a new build
-    // shows up within that minute.
-    const res = await fetchFn(`${TILES_BASE}/latest.json`, {cache: 'no-cache'});
-    if (!res.ok) throw new Error(`latest.json: HTTP ${res.status}`);
+    let res: Response;
+    try {
+        // latest.json is cached for 60 s at the edge; ask the browser to revalidate so a new build
+        // shows up within that minute.
+        res = await fetchFn(`${TILES_BASE}/latest.json`, {cache: 'no-cache'});
+        if (!res.ok) throw new Error(`latest.json: HTTP ${res.status}`);
+    } catch (err) {
+        const kept = readKept();
+        if (kept) return kept;
+        throw err;
+    }
     const m = await res.json();
     for (const key of REQUIRED) {
         if (typeof m?.[key] !== 'string') throw new Error(`latest.json: missing ${key}`);
     }
+    keep(m as Manifest);
     return m as Manifest;
 }
 
-export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'glyphs' | 'sprite';
+export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'offline' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {
     const path = m[key];

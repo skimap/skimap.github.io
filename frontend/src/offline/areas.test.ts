@@ -1,0 +1,275 @@
+import 'fake-indexeddb/auto'
+import {describe, expect, it, vi} from 'vitest'
+import {FULL} from '../map/manifest.test'
+import {Manifest, TILES_BASE} from '../map/manifest'
+import type {OfflineArea, OfflineIndex} from './extents'
+import {
+    alternativeUrls, archiveUrls, assetUrls, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
+} from './areas'
+import {type AreaRecord, openTileStore, tileKey, type TileStore} from './store'
+
+let n = 0;
+async function fresh(): Promise<TileStore> {
+    const store = await openTileStore(`areas-test-${++n}`);
+    if (!store) throw new Error('store unavailable');
+    return store;
+}
+
+const M1: Manifest = {...FULL, version: 'v1', tracks: 'v/1/tracks.pmtiles', descents: 'v/1/descents.json', segstats: 'v/1/segments.json'};
+const M2: Manifest = {...M1, version: 'v2', tracks: 'v/2/tracks.pmtiles', descents: 'v/2/descents.json'};
+const url = (m: Manifest, k: 'tracks' | 'basemap') => `${TILES_BASE}/${m[k]}`;
+
+// tracks: tile ids 1..4 (z1) and 5..8 (z2 start); basemap: tile id 0 (z0)
+const AREA: OfflineArea = {
+    point: [47, 19], bbox: [18.9, 46.9, 19.1, 47.1], bytes: 10_000,
+    archives: {tracks: {bytes: 6000, tiles: [1, 8]}, basemap: {bytes: 4000, tiles: [0, 1]}, heat: {bytes: 0, tiles: []}},
+};
+const INDEX: OfflineIndex = {format: 1, json: {descents: 100, segstats: 50}, areas: {Alpha: AREA, Beta: AREA}};
+const TOTAL = 9;
+
+const sig = () => new AbortController().signal;
+const noop = () => {};
+
+function makeDeps(store: TileStore, over: Partial<SaveDeps> = {}) {
+    const calls: string[] = [];
+    let live = 0;
+    let peak = 0;
+    const deps: SaveDeps = {
+        store,
+        fetchTile: async (archiveUrl, z, x, y) => {
+            calls.push(tileKey(archiveUrl, z, x, y));
+            live++; peak = Math.max(peak, live);
+            await new Promise(r => setTimeout(r, 1));
+            live--;
+            return new ArrayBuffer(100);
+        },
+        fetchTileJson: async archiveUrl => ({tiles: [archiveUrl]}),
+        cacheAssets: vi.fn(async () => {}),
+        estimate: async () => ({quota: 1e9, usage: 0}),
+        persist: async () => true,
+        ...over,
+    };
+    return {deps, calls, peak: () => peak};
+}
+
+describe('saveArea', () => {
+    it('saves every listed tile and records a complete area', async () => {
+        const store = await fresh();
+        const {deps, calls} = makeDeps(store);
+        const progress: Array<[number, number]> = [];
+        const res = await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: (s, t) => progress.push([s, t])});
+        expect(res).toEqual({status: 'done'});
+        expect(calls).toHaveLength(TOTAL);
+        expect(progress[progress.length - 1]).toEqual([TOTAL, TOTAL]);
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec).toMatchObject({
+            complete: true, version: 'v1', manifest: M1, bytes: 10_000, total: TOTAL, stored: TOTAL,
+            archives: archiveUrls(M1),
+        });
+        for (const key of calls) expect(await store.hasTile(key, 'Alpha')).toBe(true);
+        expect(await store.getMeta(url(M1, 'tracks'))).toEqual({tiles: [url(M1, 'tracks')]});
+        // assets plus the two json files
+        const urls = (deps.cacheAssets as ReturnType<typeof vi.fn>).mock.calls[0][0] as string[];
+        expect(urls).toContain(`${TILES_BASE}/${M1.descents}`);
+        expect(urls).toContain(`${TILES_BASE}/${M1.segstats}`);
+        expect(urls).toContain(`${TILES_BASE}/${M1.sprite}.json`);
+    });
+
+    it('fetches at most 6 tiles at once', async () => {
+        const store = await fresh();
+        const {deps, peak} = makeDeps(store);
+        await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: noop});
+        expect(SAVE_PARALLELISM).toBe(6);
+        expect(peak()).toBe(6);
+    });
+
+    it('cancel keeps a partial area', async () => {
+        const store = await fresh();
+        const ctl = new AbortController();
+        const {deps} = makeDeps(store);
+        const inner = deps.fetchTile;
+        let count = 0;
+        deps.fetchTile = async (...a) => { if (++count === 3) ctl.abort(); return inner(...a); };
+        const res = await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: ctl.signal, onProgress: noop});
+        expect(res).toEqual({status: 'cancelled'});
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec.complete).toBe(false);
+        expect(rec.total).toBe(TOTAL);
+        expect(rec.stored).toBeGreaterThan(0);
+        expect(rec.stored).toBeLessThan(TOTAL);
+        expect(deps.cacheAssets).not.toHaveBeenCalled();
+    });
+
+    it('resume skips tiles already stored', async () => {
+        const store = await fresh();
+        const ctl = new AbortController();
+        const first = makeDeps(store);
+        const inner = first.deps.fetchTile;
+        let count = 0;
+        first.deps.fetchTile = async (...a) => { if (++count === 3) ctl.abort(); return inner(...a); };
+        await saveArea('Alpha', AREA, INDEX, M1, first.deps, {signal: ctl.signal, onProgress: noop});
+        const owned: string[] = [];
+        for (const key of first.calls) if (await store.hasTile(key, 'Alpha')) owned.push(key);
+        expect(owned.length).toBeGreaterThanOrEqual(3);
+
+        const second = makeDeps(store);
+        const res = await saveArea('Alpha', AREA, INDEX, M1, second.deps, {signal: sig(), onProgress: noop});
+        expect(res).toEqual({status: 'done'});
+        expect(second.calls).toHaveLength(TOTAL - owned.length);
+        for (const key of owned) expect(second.calls).not.toContain(key);
+        expect((await store.getArea('Alpha'))!.complete).toBe(true);
+    });
+
+    it('quota error stops with full and keeps a partial area', async () => {
+        const store = await fresh();
+        const {deps} = makeDeps(store);
+        const quota = Object.assign(new Error('full'), {name: 'QuotaExceededError'});
+        const real = store.ownTile.bind(store);
+        let count = 0;
+        store.ownTile = async (key, data, area) => { if (++count === 4) throw quota; return real(key, data, area); };
+        const res = await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: noop});
+        expect(res).toEqual({status: 'full'});
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec.complete).toBe(false);
+        expect(deps.cacheAssets).not.toHaveBeenCalled();
+    });
+
+    it('another error leaves a partial area and is returned', async () => {
+        const store = await fresh();
+        const boom = new Error('boom');
+        const {deps} = makeDeps(store, {fetchTileJson: async () => { throw boom; }});
+        const res = await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: noop});
+        expect(res).toEqual({status: 'error', error: boom});
+        expect((await store.getArea('Alpha'))!.complete).toBe(false);
+    });
+
+    it('no-space when the estimate is short after pruning automatic tiles', async () => {
+        const store = await fresh();
+        await store.keepTile('auto-1', new ArrayBuffer(1024));
+        const {deps, calls} = makeDeps(store, {estimate: async () => ({quota: 1000, usage: 10})});
+        const res = await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: noop});
+        expect(res).toEqual({status: 'no-space', needBytes: 10_000});
+        expect(await store.autoBytes()).toBe(0);
+        expect(calls).toHaveLength(0);
+        expect(await store.getArea('Alpha')).toBeNull();
+    });
+
+    it('prunes automatic tiles only as far as the deficit and then saves', async () => {
+        const store = await fresh();
+        await store.keepTile('auto-1', new ArrayBuffer(1000));
+        await store.keepTile('auto-2', new ArrayBuffer(1000));
+        let usage = 995_000;
+        const est = vi.fn(async () => ({quota: 1_000_000, usage}));
+        const {deps} = makeDeps(store, {estimate: est});
+        const realPrune = store.pruneAuto.bind(store);
+        store.pruneAuto = async cap => { await realPrune(cap); usage = 990_000; }; // pruning frees space
+        const res = await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: noop});
+        expect(res).toEqual({status: 'done'});
+        // deficit 5000 > 2000 of automatic tiles, so cap 0
+        expect(await store.autoBytes()).toBe(0);
+    });
+
+    it('asks for persistent storage once', async () => {
+        const store = await fresh();
+        const persist = vi.fn(async () => true);
+        const {deps} = makeDeps(store, {persist});
+        await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: noop});
+        expect(persist).toHaveBeenCalledTimes(1);
+    });
+
+    it('owns tiles another area already stored without fetching them', async () => {
+        const store = await fresh();
+        await saveArea('Alpha', AREA, INDEX, M1, makeDeps(store).deps, {signal: sig(), onProgress: noop});
+        const second = makeDeps(store);
+        await saveArea('Beta', AREA, INDEX, M1, second.deps, {signal: sig(), onProgress: noop});
+        expect(second.calls).toHaveLength(0);
+        expect(await store.hasTile(tileKey(url(M1, 'tracks'), 1, 0, 0), 'Beta')).toBe(true);
+    });
+
+    it('update fetches only changed archives and drops this area\'s old tiles but not another area\'s', async () => {
+        const store = await fresh();
+        await saveArea('Alpha', AREA, INDEX, M1, makeDeps(store).deps, {signal: sig(), onProgress: noop});
+        await saveArea('Beta', AREA, INDEX, M1, makeDeps(store).deps, {signal: sig(), onProgress: noop});
+        // Alpha alone holds nothing exclusively, so give it a tile only it owns
+        const onlyAlpha = tileKey(url(M1, 'tracks'), 9, 1, 1);
+        await store.ownTile(onlyAlpha, new ArrayBuffer(10), 'Alpha');
+
+        const upd = makeDeps(store);
+        const res = await saveArea('Alpha', AREA, INDEX, M2, upd.deps, {signal: sig(), onProgress: noop});
+        expect(res).toEqual({status: 'done'});
+        expect(upd.calls).toHaveLength(8);
+        for (const key of upd.calls) expect(key.startsWith(url(M2, 'tracks') + '|')).toBe(true);
+
+        const oldTrack = tileKey(url(M1, 'tracks'), 1, 0, 0);
+        expect(await store.hasTile(oldTrack, 'Alpha')).toBe(false);
+        expect(await store.hasTile(oldTrack, 'Beta')).toBe(true);
+        expect(await store.hasTile(onlyAlpha, 'Alpha')).toBe(false);
+        // the unchanged basemap stays owned
+        expect(await store.hasTile(tileKey(url(M1, 'basemap'), 0, 0, 0), 'Alpha')).toBe(true);
+        expect((await store.getArea('Alpha'))).toMatchObject({version: 'v2', complete: true});
+    });
+});
+
+describe('deleteArea', () => {
+    it('delete keeps tiles another area owns', async () => {
+        const store = await fresh();
+        await saveArea('Alpha', AREA, INDEX, M1, makeDeps(store).deps, {signal: sig(), onProgress: noop});
+        await saveArea('Beta', AREA, INDEX, M1, makeDeps(store).deps, {signal: sig(), onProgress: noop});
+        await deleteArea('Alpha', store);
+        const key = tileKey(url(M1, 'tracks'), 1, 0, 0);
+        expect(await store.getArea('Alpha')).toBeNull();
+        expect(await store.hasTile(key, 'Alpha')).toBe(false);
+        expect(await store.hasTile(key, 'Beta')).toBe(true);
+        expect(await store.getTile(key)).not.toBeNull();
+    });
+});
+
+describe('updateBytes', () => {
+    const rec = (m: Manifest): AreaRecord => ({
+        name: 'Alpha', version: m.version, manifest: m, archives: archiveUrls(m), total: TOTAL, stored: TOTAL,
+        bytes: 10_000, savedAt: 1, complete: true,
+    });
+    it('is 0 when nothing changed', () => {
+        expect(updateBytes(rec(M1), AREA, M1)).toBe(0);
+    });
+    it('counts only archives whose URL changed', () => {
+        expect(updateBytes(rec(M1), AREA, M2)).toBe(6000);
+    });
+    it('adds the json sizes when the version differs and they are known', () => {
+        expect(updateBytes(rec(M1), AREA, M2, INDEX.json)).toBe(6150);
+        expect(updateBytes(rec(M1), AREA, M1, INDEX.json)).toBe(0);
+    });
+});
+
+describe('alternativeUrls', () => {
+    const mk = (name: string, m: Manifest, savedAt: number): AreaRecord => ({
+        name, version: m.version, manifest: m, archives: archiveUrls(m), total: 1, stored: 1, bytes: 1, savedAt, complete: true,
+    });
+    const M0: Manifest = {...M1, version: 'v0', tracks: 'v/0/tracks.pmtiles'};
+    it('finds the saved URL for the same archive', () => {
+        const records = [mk('A', M1, 1), mk('B', M2, 3), mk('C', M0, 2), mk('D', M2, 4)];
+        expect(alternativeUrls(records, url(M1, 'tracks'))).toEqual([url(M2, 'tracks'), url(M0, 'tracks')]);
+        expect(alternativeUrls(records, url(M2, 'tracks'))).toEqual([url(M0, 'tracks'), url(M1, 'tracks')]);
+    });
+    it('has none for an unknown URL or when only that URL is saved', () => {
+        expect(alternativeUrls([mk('A', M1, 1)], 'https://x/unknown.pmtiles')).toEqual([]);
+        expect(alternativeUrls([mk('A', M1, 1)], url(M1, 'tracks'))).toEqual([]);
+        expect(alternativeUrls([], url(M1, 'tracks'))).toEqual([]);
+    });
+});
+
+describe('assetUrls', () => {
+    it('lists sprite and three glyph ranges per font stack', () => {
+        const urls = assetUrls(M1, ['Noto Sans Regular', 'Noto Sans Medium']);
+        const sprite = `${TILES_BASE}/${M1.sprite}`;
+        expect(urls.filter(u => u.startsWith(sprite))).toEqual([`${sprite}.json`, `${sprite}.png`, `${sprite}@2x.json`, `${sprite}@2x.png`]);
+        const glyphs = urls.filter(u => u.includes('/fonts/'));
+        expect(glyphs).toHaveLength(6);
+        for (const stack of ['Noto%20Sans%20Regular', 'Noto%20Sans%20Medium']) {
+            for (const range of ['0-255', '256-511', '8192-8447']) {
+                expect(glyphs).toContain(`${TILES_BASE}/assets/fonts/${stack}/${range}.pbf`);
+            }
+        }
+        expect(urls).toHaveLength(10);
+    });
+});

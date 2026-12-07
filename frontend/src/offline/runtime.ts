@@ -1,10 +1,29 @@
 // The single pmtiles Protocol instance and tile store, shared by the map and the downloader.
 import {Protocol} from 'pmtiles'
 
-import {openTileStore, type TileStore} from './store'
+import {alternativeUrls} from './areas'
+import {type AreaRecord, openTileStore, type TileStore} from './store'
 
 export const tileProtocol = new Protocol();
-export const tileStore: Promise<TileStore | null> = openTileStore();
+
+// In-memory copy of the saved areas, so alternatives can be looked up synchronously. It is
+// refreshed after every write of an area record (save, resume, update) and every delete.
+let areaRecords: AreaRecord[] = [];
+
+/** The saved areas as of the last write; fine for display and lookups, never for deciding a save. */
+export const savedAreas = (): AreaRecord[] => areaRecords;
+
+async function watchAreas(store: TileStore): Promise<TileStore> {
+    const refresh = async () => { areaRecords = await store.listAreas().catch(() => areaRecords); };
+    const putArea = store.putArea.bind(store);
+    const deleteArea = store.deleteArea.bind(store);
+    store.putArea = async rec => { await putArea(rec); await refresh(); };
+    store.deleteArea = async name => { await deleteArea(name); await refresh(); };
+    await refresh();
+    return store;
+}
+
+export const tileStore: Promise<TileStore | null> = openTileStore().then(s => (s ? watchAreas(s) : null));
 
 let alternatives: (archiveUrl: string) => string[] = () => [];
 
@@ -13,6 +32,8 @@ export function setAlternatives(fn: (archiveUrl: string) => string[]): void {
 }
 
 export const currentAlternatives = (archiveUrl: string): string[] => alternatives(archiveUrl);
+
+setAlternatives(url => alternativeUrls(areaRecords, url));
 
 /** One tile through the protocol; null when the archive has no (or an empty) tile there. */
 export async function fetchTile(archiveUrl: string, z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer | null> {

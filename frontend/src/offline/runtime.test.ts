@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import {describe, expect, it, vi} from 'vitest'
-import {fetchTile, tileProtocol} from './runtime'
+import {currentAlternatives, fetchTile, tileProtocol, tileStore} from './runtime'
 
 describe('fetchTile', () => {
     it('removes its abort listener from the shared signal once settled', async () => {
@@ -15,5 +15,19 @@ describe('fetchTile', () => {
         expect(add).toHaveBeenCalledTimes(2);
         expect(remove).toHaveBeenCalledTimes(2);
         for (const [i, call] of add.mock.calls.entries()) expect(remove.mock.calls[i][1]).toBe(call[1]);
+    });
+});
+
+describe('alternatives', () => {
+    it('follow the saved areas after every write and delete', async () => {
+        const store = (await tileStore)!;
+        const rec = (name: string, tracks: string, savedAt: number) => ({
+            name, version: 'v', manifest: {} as never, archives: {tracks}, total: 0, stored: 0, bytes: 0, savedAt, complete: true,
+        });
+        await store.putArea(rec('A', 'https://t/old.pmtiles', 1));
+        await store.putArea(rec('B', 'https://t/new.pmtiles', 2));
+        expect(currentAlternatives('https://t/new.pmtiles')).toEqual(['https://t/old.pmtiles']);
+        await store.deleteArea('A');
+        expect(currentAlternatives('https://t/new.pmtiles')).toEqual([]);
     });
 });

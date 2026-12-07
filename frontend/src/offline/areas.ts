@@ -1,0 +1,213 @@
+// Saving whole ski areas for offline use: save, resume, update, delete and sizes.
+import {tileIdToZxy} from 'pmtiles'
+
+import {Manifest, TILES_BASE, tileUrl} from '../map/manifest'
+import {expandRuns, type OfflineArea, type OfflineIndex} from './extents'
+import {fetchTile, fetchTileJson} from './runtime'
+import {type AreaRecord, type ArchiveKey, tileKey, type TileStore} from './store'
+
+export const SAVE_PARALLELISM = 6;
+
+const ARCHIVE_KEYS: ArchiveKey[] = ['basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments'];
+// Font stacks the basemap labels use (tools/build_basemap.py) plus the cluster counts in style.ts.
+const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
+const GLYPH_RANGES = ['0-255', '256-511', '8192-8447'];
+const ASSET_CACHE = 'skimap-assets';
+
+export interface SaveDeps {
+    store: TileStore;
+    fetchTile: (archiveUrl: string, z: number, x: number, y: number, signal: AbortSignal) => Promise<ArrayBuffer | null>;
+    fetchTileJson: (archiveUrl: string) => Promise<unknown>;
+    cacheAssets: (urls: string[]) => Promise<void>;
+    estimate: () => Promise<{quota?: number; usage?: number}>;
+    persist: () => Promise<boolean>;
+}
+
+export type SaveResult =
+    | {status: 'done'}
+    | {status: 'cancelled'}
+    | {status: 'full'}
+    | {status: 'no-space'; needBytes: number}
+    | {status: 'error'; error: unknown};
+
+/** https URLs of the archives in the manifest, without the pmtiles:// prefix. */
+export function archiveUrls(m: Manifest): Partial<Record<ArchiveKey, string>> {
+    const urls: Partial<Record<ArchiveKey, string>> = {};
+    for (const key of ARCHIVE_KEYS) {
+        if (m[key]) urls[key] = `${TILES_BASE}/${m[key]}`;
+    }
+    return urls;
+}
+
+/** Sprite files and the glyph ranges the style asks for first, for every font stack. */
+export function assetUrls(m: Manifest, fontStacks: string[]): string[] {
+    const sprite = tileUrl(m, 'sprite');
+    const urls = [`${sprite}.json`, `${sprite}.png`, `${sprite}@2x.json`, `${sprite}@2x.png`];
+    const glyphs = tileUrl(m, 'glyphs');
+    for (const stack of fontStacks) {
+        for (const range of GLYPH_RANGES) {
+            urls.push(glyphs.replace('{fontstack}', encodeURI(stack)).replace('{range}', range));
+        }
+    }
+    return urls;
+}
+
+/** Bytes an update would download: archives whose URL changed, plus the json files when the version changed. */
+export function updateBytes(rec: AreaRecord, area: OfflineArea, m: Manifest, json: OfflineIndex['json'] = {}): number {
+    const current = archiveUrls(m);
+    let bytes = 0;
+    for (const key of ARCHIVE_KEYS) {
+        if (current[key] && current[key] !== rec.archives[key]) bytes += area.archives[key]?.bytes ?? 0;
+    }
+    if (rec.version !== m.version) bytes += (json.descents ?? 0) + (json.segstats ?? 0);
+    return bytes;
+}
+
+/** Other saved URLs of the same archive, newest saved area first. */
+export function alternativeUrls(records: AreaRecord[], archiveUrl: string): string[] {
+    const key = ARCHIVE_KEYS.find(k => records.some(r => r.archives[k] === archiveUrl));
+    if (!key) return [];
+    const urls: string[] = [];
+    for (const rec of [...records].sort((a, b) => b.savedAt - a.savedAt)) {
+        const u = rec.archives[key];
+        if (u && u !== archiveUrl && !urls.includes(u)) urls.push(u);
+    }
+    return urls;
+}
+
+// state: owned by this area already, stored for another area (or automatically), or absent.
+interface Job { key: string; url: string; z: number; x: number; y: number; state: 'owned' | 'stored' | 'absent' }
+
+/** Runs `fn` over `items`, `limit` at a time; stops starting new items once `halt()`; settles every worker. */
+async function pool<T>(items: T[], limit: number, halt: () => boolean, fn: (item: T) => Promise<void>): Promise<void> {
+    let next = 0;
+    const worker = async () => {
+        while (!halt() && next < items.length) await fn(items[next++]);
+    };
+    await Promise.all(Array.from({length: Math.min(limit, items.length)}, worker));
+}
+
+const isQuota = (err: unknown) => (err as {name?: string} | null)?.name === 'QuotaExceededError';
+
+export async function saveArea(
+    name: string, area: OfflineArea, _index: OfflineIndex, m: Manifest, deps: SaveDeps,
+    opts: {signal: AbortSignal; onProgress: (stored: number, total: number) => void},
+): Promise<SaveResult> {
+    const {store} = deps;
+    const {signal} = opts;
+    const urls = archiveUrls(m);
+    const jobs: Job[] = [];
+    for (const key of ARCHIVE_KEYS) {
+        const url = urls[key];
+        const listed = area.archives[key];
+        if (!url || !listed) continue;
+        for (const id of expandRuns(listed.tiles)) {
+            const [z, x, y] = tileIdToZxy(id);
+            jobs.push({key: tileKey(url, z, x, y), url, z, x, y, state: 'absent'});
+        }
+    }
+    const total = jobs.length;
+    let stored = 0;
+    let old: AreaRecord | null = null;
+    const record = (complete: boolean): AreaRecord => ({
+        name, version: m.version, manifest: m, archives: urls, total, stored,
+        bytes: complete ? area.bytes : Math.round(area.bytes * (total ? stored / total : 0)),
+        savedAt: Date.now(), complete,
+    });
+    const savePartial = async () => { try { await store.putArea(record(false)); } catch { /* nothing more to do */ } };
+
+    try {
+        await deps.persist();
+        old = await store.getArea(name);
+
+        await pool(jobs, SAVE_PARALLELISM, () => signal.aborted, async job => {
+            job.state = (await store.hasTile(job.key, name)) ? 'owned' : (await store.hasTile(job.key)) ? 'stored' : 'absent';
+        });
+        if (signal.aborted) return {status: 'cancelled'};
+
+        // Space: the area's size minus the share already stored, per archive.
+        let need = area.bytes;
+        for (const key of ARCHIVE_KEYS) {
+            const url = urls[key];
+            const listed = area.archives[key];
+            if (!url || !listed || !listed.bytes) continue;
+            const mine = jobs.filter(j => j.url === url);
+            if (mine.length) need -= listed.bytes * mine.filter(j => j.state !== 'absent').length / mine.length;
+        }
+        need = Math.round(need);
+        const {quota, usage} = await deps.estimate();
+        if (quota !== undefined && quota - (usage ?? 0) < need) {
+            const deficit = need - (quota - (usage ?? 0));
+            await store.pruneAuto(Math.max(0, (await store.autoBytes()) - deficit));
+            const again = await deps.estimate();
+            if (again.quota !== undefined && again.quota - (again.usage ?? 0) < need) return {status: 'no-space', needBytes: need};
+        }
+
+        stored = jobs.filter(j => j.state === 'owned').length;
+        await store.putArea(record(false));
+        for (const url of Object.values(urls)) await store.putMeta(url, await deps.fetchTileJson(url));
+        opts.onProgress(stored, total);
+
+        const todo = jobs.filter(j => j.state !== 'owned');
+        let failure: {error: unknown} | null = null;
+        await pool(todo, SAVE_PARALLELISM, () => signal.aborted || failure !== null, async job => {
+            try {
+                const data = job.state === 'stored' ? null : await deps.fetchTile(job.url, job.z, job.x, job.y, signal);
+                // An empty tile has nothing to keep; a tile that arrived just as the save was cancelled is still kept.
+                if (job.state === 'stored' || data) await store.ownTile(job.key, data, name);
+                opts.onProgress(++stored, total);
+            } catch (error) {
+                failure ??= {error};
+            }
+        });
+        if (failure) throw (failure as {error: unknown}).error;
+        if (signal.aborted) {
+            await savePartial();
+            return {status: 'cancelled'};
+        }
+
+        await deps.cacheAssets([
+            ...assetUrls(m, FONT_STACKS),
+            tileUrl(m, 'descents'),
+            ...(m.segstats ? [tileUrl(m, 'segstats')] : []),
+        ]);
+        if (old) {
+            const current = Object.values(urls).map(u => `${u}|`);
+            await store.disown(name, key => current.some(prefix => key.startsWith(prefix)));
+        }
+        await store.putArea(record(true));
+        return {status: 'done'};
+    } catch (error) {
+        await savePartial();
+        if (signal.aborted) return {status: 'cancelled'};
+        return isQuota(error) ? {status: 'full'} : {status: 'error', error};
+    }
+}
+
+/** Drops the area's record and its ownership; tiles another area owns stay, the rest become automatic. */
+export async function deleteArea(name: string, store: TileStore): Promise<void> {
+    await store.disown(name);
+    await store.deleteArea(name);
+}
+
+export function defaultSaveDeps(store: TileStore): SaveDeps {
+    return {
+        store,
+        fetchTile,
+        fetchTileJson,
+        async cacheAssets(urls) {
+            const cache = await caches.open(ASSET_CACHE);
+            for (const url of urls) {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+                await cache.put(url, res);
+            }
+        },
+        async estimate() {
+            try { return (await navigator.storage?.estimate?.()) ?? {}; } catch { return {}; }
+        },
+        async persist() {
+            try { return (await navigator.storage?.persist?.()) ?? false; } catch { return false; }
+        },
+    };
+}

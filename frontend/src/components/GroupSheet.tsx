@@ -51,6 +51,8 @@ export interface GroupBodyProps {
     onInvite: () => void;
     onStop: () => void;
     onFly: (m: Member) => void;
+    /** Opens the links sheet, where an invite can be pasted. Shown only when starting a group. */
+    onPasteInvite?: () => void;
 }
 
 /** The contents of the group sheet, below its title. Names are always text nodes, never HTML. */
@@ -72,6 +74,7 @@ export function GroupBody(p: GroupBodyProps) {
                 <button type="button" className={BUTTON + ' mt-3 w-full'} disabled={p.starting || p.name.trim() === ''} onClick={p.onStart}>
                     {t('live.start')}
                 </button>
+                {p.onPasteInvite && <button type="button" className={QUIET + ' mt-2 w-full'} onClick={p.onPasteInvite}>{t('live.pasteInvite')}</button>}
             </>
         );
     }
@@ -157,6 +160,7 @@ export interface GroupSheetProps {
     onInvite: () => void;
     onStop: () => void;
     onFly: (m: Member) => void;
+    onPasteInvite?: () => void;
 }
 
 /** The group sheet: start a group, or invite, see and stop while sharing. */
@@ -180,7 +184,7 @@ export default function GroupSheet(p: GroupSheetProps) {
             <h2 className="text-xl font-bold m-0 pr-12">{t('live.title')}</h2>
             <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} noPosition={p.noPosition} elapsed={p.elapsed}
                        starting={starting} error={error} onName={setName} onStart={() => void start()}
-                       onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly}/>
+                       onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}/>
         </BottomSheet>
     );
 }

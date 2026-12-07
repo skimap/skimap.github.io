@@ -509,6 +509,28 @@ async function routingScenario(browser, name, size, phone) {
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
 
+    step('link sheet');
+    {
+        const [pla, plo] = pair.to;
+        ({context, page, errors} = await open(`${SITE}/#13/${slat}/${slon}`));
+        await page.getByTestId('links').click();
+        const links = page.getByRole('dialog', {name: 'Links'});
+        await links.waitFor();
+        await inputsReadable(page, 'link sheet');
+        await links.getByPlaceholder('Paste a link someone sent you').fill('hello');
+        await links.getByRole('button', {name: 'Open', exact: true}).click();
+        await links.getByText('This is not a siterkep.hu link').waitFor();
+        await links.getByPlaceholder('Paste a link someone sent you').fill(`siterkep.hu/?pin=${pla},${plo}&label=Kaprun%20spot`);
+        await links.getByRole('button', {name: 'Open', exact: true}).click();
+        const pasted = page.getByRole('dialog', {name: 'Pin'});
+        await pasted.waitFor();
+        check(await pasted.getByText('Kaprun spot', {exact: true}).count() === 1, 'the pasted pin link opens its card');
+        check(await page.getByRole('dialog', {name: 'Links'}).count() === 0, 'the link sheet closed after opening');
+        await page.screenshot({path: path.join(out, `${name}-link-pin.png`)});
+        check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+        await context.close();
+    }
+
     step('shared route link');
     {
         // opened without the reload helper: the link must be read once, and closing the sheet must not bring it back
@@ -856,9 +878,26 @@ async function liveScenario(browser) {
         check(/\?group=[A-Za-z0-9_-]{22}/.test(invite), `an invite link was shared, got ${invite}`);
 
         step('live: Bence joins');
-        await B.page.goto(invite.replace(/^https?:\/\/[^/]+/, SITE));
+        await B.page.goto(`${SITE}/#15/47.20800/12.69400`);
         await mapReady(B.page);
         const card = B.page.getByRole('dialog', {name: 'Join the group?'});
+        const links = B.page.getByRole('dialog', {name: 'Links'});
+        const paste = async () => {
+            await B.page.getByTestId('links').click();
+            await links.getByPlaceholder('Paste a link someone sent you').fill(invite.replace(/^https?:\/\/[^/]+/, SITE));
+            await links.getByRole('button', {name: 'Open', exact: true}).click();
+        };
+        await paste();
+        await card.waitFor();
+        check(await links.count() === 0, 'the link sheet closed once the invite opened the join card');
+        // the same invite pasted again, with the card showing under the link sheet, shows the card again
+        await paste();
+        await card.waitFor();
+        // a sheet opened over the card does not cancel the invite: the card comes back when it closes
+        await B.page.getByTestId('group').click();
+        await B.page.getByRole('dialog', {name: 'Group'}).waitFor();
+        check(await card.count() === 0, 'the group sheet covers the join card');
+        await B.page.keyboard.press('Escape');
         await card.waitFor();
         await card.getByLabel('Your name').fill('Bence');
         await card.getByRole('button', {name: 'Join', exact: true}).click();

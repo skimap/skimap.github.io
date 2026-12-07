@@ -14,6 +14,7 @@ import RouteControl from './RouteControl'
 import GroupControl, {useLive} from './GroupControl'
 import GroupChip from './GroupChip'
 import GroupSheet, {JoinCard} from './GroupSheet'
+import LinkSheet from './LinkSheet'
 import RouteSheet, {type Which} from './RouteSheet'
 import PinCard, {initialFromLink} from './PinCard'
 import {controlBox, controlButton} from './controls'
@@ -25,6 +26,7 @@ import {hashFor, parseHash} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
 import {LIVE_URL} from '../live/client'
 import {parseInvite} from '../live/invite'
+import type {PastedLink} from '../route/links'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, closeSheet, isOpen, openSheet, routeCovered, type SheetId, type Sheets} from './sheets'
@@ -35,29 +37,17 @@ interface SkiMapProps {
 }
 
 
-function ShareControl({map, layer}: { map: maplibregl.Map | null; layer: LayerId }) {
+function ShareControl({onClick}: { onClick: () => void }) {
     const {t} = useLang();
-    const [done, setDone] = useState(false);
-    const share = async () => {
-        if (!map) return;
-        writeHash(map, layer);
-        const c = map.getCenter();
-        const url = window.location.href.split('#')[0] + hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, layer);
-        try {
-            if (navigator.share && window.matchMedia('(pointer: coarse)').matches) await navigator.share({url});
-            else { await navigator.clipboard.writeText(url); setDone(true); setTimeout(() => setDone(false), 1800); }
-        } catch { /* cancelled or not allowed: the address bar already shows the link */ }
-    };
     return (
         <div className={controlBox}>
-            <button onClick={share} className={controlButton} title={t('share')} aria-label={t('share')}>
+            <button onClick={onClick} className={controlButton} title={t('link.title')} aria-label={t('link.title')} data-testid="links">
                 <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none"
                      strokeLinecap="round" strokeLinejoin="round" className="text-gray-700">
                     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
                 </svg>
             </button>
-            {done && <span role="status" className="absolute right-0 top-[50px] whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1">{t('share.done')}</span>}
         </div>
     );
 }
@@ -105,6 +95,11 @@ interface PinState { at: LatLon; label: string | null; time: string | null; mine
 interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean} }
 const PIN_ZOOM = 15;
 
+/** The route sheet's starting values from a shared route; a new `nonce` makes the sheet start afresh for a link opened again. */
+function routeFromLink(route: NonNullable<RouteStart['initial']> & {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}, nonce = ''): RouteStart {
+    return {key: `link:${route.from}:${route.to}:${route.mode}:${route.noLifts}${nonce}`, initial: route};
+}
+
 export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const {lang, t} = useLang();
     // A shared link in the address opens once. It is cleared here, before any sheet pushes its back-button
@@ -117,8 +112,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return {...link, invite};
     });
     const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
-    const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route
-        ? {key: `link:${opening.route.from}:${opening.route.to}:${opening.route.mode}:${opening.route.noLifts}`, initial: opening.route} : {key: 'default'});
+    const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route ? routeFromLink(opening.route) : {key: 'default'});
     const [toast, setToast] = useState<StringKey | null>(null);
     const toastTimer = useRef<number>();
     const showToast = useCallback((k: StringKey) => {
@@ -151,6 +145,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeOffline = useCallback(() => hide('offline'), [hide]);
     const openInfo = useCallback(() => show('info'), [show]);
     const closeInfo = useCallback(() => hide('info'), [hide]);
+    const openLinks = useCallback(() => show('link'), [show]);
+    const closeLinks = useCallback(() => hide('link'), [hide]);
     const openGroup = useCallback(() => show('group'), [show]);
     const closeGroup = useCallback(() => hide('group'), [hide]);
     const [picking, setPicking] = useState<Which | null>(null);
@@ -210,9 +206,52 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return map && c ? hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, activeLayer) : window.location.hash;
     }, [map, activeLayer]);
     const live = useLive(map, opening.invite, currentHash, showToast, closeGroup);
-    // The join card shows while an invite is waiting to be answered.
+    // The join card shows while an invite is waiting to be answered, and again each time one is asked for
+    // (a second paste of the same invite changes nothing in `joining`).
     const joining = live.joining !== null;
-    useEffect(() => { if (joining) show('join'); else hide('join'); }, [joining, show, hide]);
+    const joinAsked = live.joinAsked;
+    useEffect(() => { if (joining) show('join'); else hide('join'); }, [joining, joinAsked, show, hide]);
+    // Another sheet opened over the join card: it comes back once that sheet is gone.
+    const prevTop = useRef(sheets.top);
+    const joinCovered = useRef(false);
+    useEffect(() => {
+        const was = prevTop.current;
+        prevTop.current = sheets.top;
+        if (!joining || sheets.top === 'join') { joinCovered.current = false; return; }
+        if (was === 'join') joinCovered.current = sheets.top !== null && sheets.top !== 'route';
+        else if (joinCovered.current && (sheets.top === null || sheets.top === 'route')) { joinCovered.current = false; show('join'); }
+    }, [sheets.top, joining, show]);
+
+    const shareView = useCallback(async () => {
+        if (!map) return;
+        writeHash(map, activeLayer);
+        const url = window.location.href.split('#')[0] + currentHash();
+        hide('link');
+        try {
+            if (navigator.share && window.matchMedia('(pointer: coarse)').matches) await navigator.share({url});
+            else { await navigator.clipboard.writeText(url); showToast('share.done'); }
+        } catch { /* cancelled or not allowed: the address bar already shows the link */ }
+    }, [map, activeLayer, currentHash, hide, showToast]);
+    const openPasted = useCallback((l: PastedLink) => {
+        if (l.kind === 'invite') { live.startJoin(l.group); return; }
+        if (l.kind === 'view') {
+            const v = parseHash(l.hash);
+            if (!map || !v) return;
+            map.jumpTo({center: [v.center[1], v.center[0]], zoom: v.zoom - HASH_ZOOM_OFFSET});
+            if (v.layer) setLayer(v.layer);
+            return;
+        }
+        // The same handling as a link in the address at page load.
+        const o = initialFromLink(l.link);
+        if (o.pin) {
+            setPin({...o.pin, mine: false});
+            show('pin');
+            map?.flyTo({center: [o.pin.at[1], o.pin.at[0]], zoom: PIN_ZOOM});
+        } else if (o.route && manifest.routes) {
+            setRouteStart(routeFromLink(o.route, `:${Date.now()}`));
+            show('route');
+        }
+    }, [live.startJoin, map, manifest.routes, show, setLayer]);
 
     useEffect(() => {
         setFall(null);
@@ -245,7 +284,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     {manifest.routes && <RouteControl onClick={openRoute}/>}
                     {live.enabled && <GroupControl onClick={openGroup} active={live.sharing}/>}
                     <OfflineControl onClick={openOffline}/>
-                    <ShareControl map={map} layer={activeLayer}/>
+                    <ShareControl onClick={openLinks}/>
                     <LangControl/>
                     <InfoControl onClick={openInfo}/>
                 </div>
@@ -258,7 +297,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                        onJoin={live.join} onCancel={live.dismissJoin}/>}
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
                                          sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
-                                         onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly}/>}
+                                         onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}/>}
+            <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={openPasted}/>
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}

@@ -43,6 +43,8 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     const session = useMemo(() => LIVE_URL !== '' ? defaultSession() : null, []);
     const [state, setState] = useState<LiveState | null>(session?.state ?? null);
     const [joining, setJoining] = useState<string | null>(invite && LIVE_URL !== '' ? invite : null);
+    // Counts startJoin calls, so the join card can be shown again for a group that is already being joined.
+    const [joinAsked, setJoinAsked] = useState(0);
     const [joinName, setJoinName] = useState(session?.state.name ?? '');
     const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
     const toast = useRef(onToast);
@@ -131,7 +133,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         if (r === 'copied') toast.current('share.done');
     }, [group, getHash, t]);
     /** Offer to join `group`, as an invite link does. */
-    const startJoin = useCallback((group: string) => { if (session) setJoining(group); }, [session]);
+    const startJoin = useCallback((group: string) => { if (session) { setJoining(group); setJoinAsked(n => n + 1); } }, [session]);
     const dismissJoin = useCallback(() => setJoining(null), []);
     const join = useCallback(() => {
         if (!session || !joining) return;
@@ -142,6 +144,6 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     return {
         enabled: session !== null, status, sharing, noPosition: state?.noPosition ?? false, count, me, elapsed, members: members ?? [], name: state?.name ?? '',
         start, stop, fly, sendInvite,
-        joining, startJoin, joinName, setJoinName, join, dismissJoin,
+        joining, joinAsked, startJoin, joinName, setJoinName, join, dismissJoin,
     };
 }

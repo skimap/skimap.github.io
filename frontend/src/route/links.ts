@@ -1,0 +1,36 @@
+import {parseInvite} from '../live/invite'
+import {parseHash} from '../map/hash'
+import {parseShared, type SharedLink} from './share'
+
+export type PastedLink =
+    | {kind: 'invite'; group: string}
+    | {kind: 'shared'; link: SharedLink}
+    | {kind: 'view'; hash: string}
+
+/** Splits pasted text into its query and hash: a full URL on any origin, one without a scheme, or a bare `?…` / `#…`. */
+function split(text: string): {search: string; hash: string} | null {
+    if (text.startsWith('?') || text.startsWith('#')) {
+        const h = text.indexOf('#');
+        return h < 0 ? {search: text, hash: ''} : {search: text.slice(0, h), hash: text.slice(h)};
+    }
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`;
+    try {
+        const u = new URL(withScheme);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+        return {search: u.search, hash: u.hash};
+    } catch {
+        return null;
+    }
+}
+
+/** What a pasted siterkep.hu link asks for: an invite, else a shared pin or route, else a map view. */
+export function parsePastedLink(text: string): PastedLink | null {
+    const s = split(text.trim());
+    if (!s) return null;
+    const group = parseInvite(s.search);
+    if (group) return {kind: 'invite', group};
+    const link = parseShared(s.search);
+    if (link) return {kind: 'shared', link};
+    if (parseHash(s.hash)) return {kind: 'view', hash: s.hash};
+    return null;
+}

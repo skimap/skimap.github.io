@@ -26,14 +26,17 @@ export interface SavedView { name: string; bytes: number; savedAt: number; updat
 export type SaveFailure = Exclude<SaveResult, { status: 'done' } | { status: 'cancelled' }>;
 
 export interface OfflineBodyProps {
+    /** The store and the area index are still being opened: nothing is shown yet. */
+    loading?: boolean;
     /** The tile store opened; without it nothing can be saved. */
     available: boolean;
     offline: boolean;
     lang: Lang;
     area: AreaView | null;
-    /** Fraction 0..1 of the running save, null when none runs. */
-    progress: number | null;
-    result: SaveFailure | null;
+    /** The save that runs now (fraction 0..1 of the named area), null when none runs. */
+    running: { name: string; value: number } | null;
+    /** How the last save of the named area failed. */
+    failure: { name: string; failure: SaveFailure } | null;
     saved: SavedView[];
     /** Name of the saved area whose delete awaits confirmation. */
     confirming: string | null;
@@ -47,6 +50,15 @@ export interface OfflineBodyProps {
     /** Asks to delete (a name) or backs out (null). */
     onConfirm: (name: string | null) => void;
     onInstall: () => void;
+}
+
+/** Runs a save; a rejection counts as a failed save, so callers always get a result. */
+export async function settleSave(save: () => Promise<SaveResult>): Promise<SaveResult> {
+    try {
+        return await save();
+    } catch (error) {
+        return {status: 'error', error};
+    }
 }
 
 /** What a saved record needs next, given the index entry for it. */
@@ -69,6 +81,7 @@ function InstallSection({p, t}: { p: OfflineBodyProps; t: (k: StringKey) => stri
 /** The contents of the offline sheet, below its title. */
 export function OfflineBody(p: OfflineBodyProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
+    if (p.loading) return null;
     if (!p.available) {
         return (
             <>
@@ -78,9 +91,24 @@ export function OfflineBody(p: OfflineBodyProps) {
         );
     }
     const a = p.area;
+    // One save at a time: while one runs, every other save button waits.
     const action = (label: string, onClick: () => void) => (
-        <button type="button" className={BUTTON} disabled={p.offline} onClick={onClick}>{label}</button>
+        <button type="button" className={BUTTON} disabled={p.offline || p.running !== null} onClick={onClick}>{label}</button>
     );
+    const progressRow = (name: string) => p.running?.name === name && (
+        <div className="flex items-center justify-between gap-3">
+            <span role="status">{format(t('offline.saving'), {pct: Math.round(p.running.value * 100)})}</span>
+            <button type="button" className={QUIET} onClick={p.onCancel}>{t('offline.cancel')}</button>
+        </div>
+    );
+    const failureText = (name: string) => p.failure?.name === name && p.running === null && (
+        <span role="alert" className="text-sm text-[#b3261e]">
+            {p.failure.failure.status === 'full' && t('offline.full')}
+            {p.failure.failure.status === 'no-space' && format(t('offline.noSpace'), {mb: mb(p.failure.failure.needBytes)})}
+            {p.failure.failure.status === 'error' && t('offline.failed')}
+        </span>
+    );
+    const here = (name: string) => p.running?.name !== name;
     return (
         <>
             <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[#4a5263] mt-3 mb-1">{t('offline.thisArea')}</h3>
@@ -90,24 +118,13 @@ export function OfflineBody(p: OfflineBodyProps) {
                     <div className="flex justify-between gap-3 text-[15px]">
                         <b>{a.name}</b><span className="tabular-nums">{mb(a.bytes)} MB</span>
                     </div>
-                    {p.progress !== null && (
-                        <div className="flex items-center justify-between gap-3">
-                            <span role="status">{format(t('offline.saving'), {pct: Math.round(p.progress * 100)})}</span>
-                            <button type="button" className={QUIET} onClick={p.onCancel}>{t('offline.cancel')}</button>
-                        </div>
-                    )}
-                    {p.progress === null && a.state === 'new' && action(format(t('offline.save'), {mb: mb(a.bytes)}), () => p.onSave(a.name))}
-                    {p.progress === null && a.state === 'partial' && action(t('offline.resume'), () => p.onSave(a.name))}
-                    {p.progress === null && a.state === 'outdated' && action(format(t('offline.update'), {mb: mb(a.updateBytes)}), () => p.onSave(a.name))}
-                    {p.progress === null && a.state === 'current' && <span className="text-[15px] font-semibold text-[#1d7a3c]">{t('offline.saved')}</span>}
-                    {p.progress === null && p.offline && a.state !== 'current' && <span className="text-sm text-[#4a5263]">{t('offline.needNetwork')}</span>}
-                    {p.result && (
-                        <span role="alert" className="text-sm text-[#b3261e]">
-                            {p.result.status === 'full' && t('offline.full')}
-                            {p.result.status === 'no-space' && format(t('offline.noSpace'), {mb: mb(p.result.needBytes)})}
-                            {p.result.status === 'error' && t('offline.failed')}
-                        </span>
-                    )}
+                    {progressRow(a.name)}
+                    {here(a.name) && a.state === 'new' && action(format(t('offline.save'), {mb: mb(a.bytes)}), () => p.onSave(a.name))}
+                    {here(a.name) && a.state === 'partial' && action(t('offline.resume'), () => p.onSave(a.name))}
+                    {here(a.name) && a.state === 'outdated' && action(format(t('offline.update'), {mb: mb(a.updateBytes)}), () => p.onSave(a.name))}
+                    {here(a.name) && a.state === 'current' && <span className="text-[15px] font-semibold text-[#1d7a3c]">{t('offline.saved')}</span>}
+                    {p.offline && a.state !== 'current' && here(a.name) && <span className="text-sm text-[#4a5263]">{t('offline.needNetwork')}</span>}
+                    {failureText(a.name)}
                 </div>
             )}
 
@@ -121,6 +138,8 @@ export function OfflineBody(p: OfflineBodyProps) {
                                     <b className="min-w-0 truncate">{s.name}</b>
                                     <span className="tabular-nums shrink-0">{mb(s.bytes)} MB · {new Date(s.savedAt).toLocaleDateString(p.lang)}</span>
                                 </div>
+                                {progressRow(s.name)}
+                                {failureText(s.name)}
                                 {p.confirming === s.name ? (
                                     <div className="flex items-center gap-2">
                                         <span className="flex-1 text-sm">{format(t('offline.deleteConfirm'), {name: s.name})}</span>
@@ -129,7 +148,7 @@ export function OfflineBody(p: OfflineBodyProps) {
                                     </div>
                                 ) : (
                                     <div className="flex gap-2">
-                                        {s.updateBytes > 0 && action(format(t('offline.update'), {mb: mb(s.updateBytes)}), () => p.onSave(s.name))}
+                                        {here(s.name) && s.updateBytes > 0 && action(format(t('offline.update'), {mb: mb(s.updateBytes)}), () => p.onSave(s.name))}
                                         <button type="button" className={QUIET} onClick={() => p.onConfirm(s.name)}>{t('offline.delete')}</button>
                                     </div>
                                 )}
@@ -157,7 +176,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
     const {t, lang} = useLang();
     useBackClose(open, onClose);
     const [store, setStore] = useState<Awaited<typeof tileStore> | undefined>(undefined);
-    const [index, setIndex] = useState<OfflineIndex | null>(null);
+    const [index, setIndex] = useState<OfflineIndex | null | undefined>(undefined);
     const [name, setName] = useState<string | null>(null);
     const [offline, setOffline] = useState(isOffline);
     const [progress, setProgress] = useState<{ name: string; value: number } | null>(null);
@@ -171,6 +190,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
     useEffect(() => { tileStore.then(setStore); }, []);
     useEffect(() => {
         let stale = false;
+        setIndex(undefined);
         loadOfflineIndex(manifest).then(i => { if (!stale) setIndex(i); });
         return () => { stale = true; };
     }, [manifest]);
@@ -196,12 +216,16 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
         abort.current = controller;
         setResult(null);
         setProgress({name: target, value: 0});
-        const res = await saveArea(target, area, index, manifest, defaultSaveDeps(store), {
-            signal: controller.signal,
-            onProgress: (done, total) => setProgress({name: target, value: total ? done / total : 1}),
-        });
-        abort.current = null;
-        setProgress(null);
+        let res: SaveResult;
+        try {
+            res = await settleSave(() => saveArea(target, area, index, manifest, defaultSaveDeps(store), {
+                signal: controller.signal,
+                onProgress: (done, total) => setProgress({name: target, value: total ? done / total : 1}),
+            }));
+        } finally {
+            abort.current = null;
+            setProgress(null);
+        }
         if (res.status !== 'done' && res.status !== 'cancelled') setResult({name: target, failure: res});
         refreshUsage();
         bump(n => n + 1);
@@ -225,16 +249,14 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
     const areaView: AreaView | null = name && current ? {
         name, bytes: current.bytes, state: areaState(rec, rec ? needs(rec) : 0), updateBytes: rec ? needs(rec) : 0,
     } : null;
-    const running = progress && progress.name === name ? progress.value : null;
     const install = installPrompt();
 
     return (
         <BottomSheet open={open} onClose={onClose} label={t('offline.title')}>
             <h2 className="text-xl font-bold m-0 pr-12">{t('offline.title')}</h2>
             <OfflineBody
-                available={store !== null && store !== undefined && index !== null}
-                offline={offline} lang={lang} area={areaView} progress={running}
-                result={result && result.name === name ? result.failure : null}
+                loading={store === undefined || index === undefined} available={store !== null}
+                offline={offline} lang={lang} area={areaView} running={progress} failure={result}
                 saved={records.map(r => ({name: r.name, bytes: r.bytes, savedAt: r.savedAt, updateBytes: needs(r)}))}
                 confirming={confirming} usage={usage}
                 iosHint={isIosSafari(navigator.userAgent) && !isStandalone()} canInstall={install !== null}

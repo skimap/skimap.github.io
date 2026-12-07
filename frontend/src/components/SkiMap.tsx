@@ -133,16 +133,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSurface={!!manifest.segments}
                     covered={selected !== null || segment !== null}/>
 
-            <div data-testid="top-bar" className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-row items-center justify-end gap-1.5 sm:gap-2">
-                <div className="flex-1 min-w-0 sm:flex-none sm:w-[300px]">
+            <div data-testid="top-bar" className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
+                <div className="w-full sm:flex-none sm:w-[300px]">
                     <SkiAreaSelector areas={skiAreas}
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>
                 </div>
-                <LocateControl map={map}/>
-                <OfflineControl onClick={openOffline}/>
-                <ShareControl map={map} layer={activeLayer}/>
-                <LangControl/>
-                <InfoControl onClick={() => setIsInfoOpen(true)}/>
+                <div className="flex flex-row items-center justify-end gap-2">
+                    <LocateControl map={map}/>
+                    <OfflineControl onClick={openOffline}/>
+                    <ShareControl map={map} layer={activeLayer}/>
+                    <LangControl/>
+                    <InfoControl onClick={() => setIsInfoOpen(true)}/>
+                </div>
             </div>
 
             <OfflineChip onClick={openOffline}/>

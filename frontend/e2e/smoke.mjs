@@ -174,7 +174,7 @@ const pageStays = page => page.evaluate(() => {
 const emptyPoint = page => page.evaluate(() => {
     const m = window.__map;
     const {width, height} = m.getCanvas().getBoundingClientRect();
-    for (let y = 100; y < height * 0.5; y += 17) {
+    for (let y = 125; y < height * 0.5; y += 17) {
         for (let x = 30; x < width - 30; x += 17) {
             const box = [[x - 12, y - 12], [x + 12, y + 12]];
             if (!m.queryRenderedFeatures(box, {layers: ['descents-hit', 'ski-areas-clusters', 'ski-areas-points']}).length) {

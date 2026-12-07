@@ -1,12 +1,12 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {OfflineBody, type OfflineBodyProps} from './OfflineSheet'
+import {OfflineBody, type OfflineBodyProps, settleSave} from './OfflineSheet'
 
 const noop = () => {};
 const BASE: OfflineBodyProps = {
     available: true, offline: false, lang: 'en',
     area: {name: 'Hochkönig', bytes: 23e6, state: 'new', updateBytes: 0},
-    progress: null, result: null, saved: [], confirming: null, usage: null, iosHint: false, canInstall: false,
+    running: null, failure: null, saved: [], confirming: null, usage: null, iosHint: false, canInstall: false,
     onSave: noop, onCancel: noop, onDelete: noop, onConfirm: noop, onInstall: noop,
 };
 const html = (p: Partial<OfflineBodyProps>, hu = false) =>
@@ -19,7 +19,7 @@ describe('OfflineBody', () => {
         expect(h).toContain('Save offline · 23 MB');
     });
     it('shows the progress and Cancel while saving', () => {
-        const h = html({progress: 0.41});
+        const h = html({running: {name: 'Hochkönig', value: 0.41}});
         expect(h).toContain('Saving… 41%');
         expect(h).toContain('Cancel');
         expect(h).not.toContain('Save offline');
@@ -53,9 +53,9 @@ describe('OfflineBody', () => {
         expect(html({area: null})).toContain('Zoom in on a ski area to save it');
     });
     it('shows the result messages', () => {
-        expect(html({result: {status: 'full'}})).toContain('Phone storage full');
-        expect(html({result: {status: 'no-space', needBytes: 80e6}})).toContain('Not enough space: 80 MB needed');
-        expect(html({result: {status: 'error', error: new Error('x')}})).toContain('Download failed. Try again.');
+        expect(html({failure: {name: 'Hochkönig', failure: {status: 'full'}}})).toContain('Phone storage full');
+        expect(html({failure: {name: 'Hochkönig', failure: {status: 'no-space', needBytes: 80e6}}})).toContain('Not enough space: 80 MB needed');
+        expect(html({failure: {name: 'Hochkönig', failure: {status: 'error', error: new Error('x')}}})).toContain('Download failed. Try again.');
     });
     it('lists saved areas with size, date and an inline delete confirm', () => {
         const saved = [{name: 'Hintertux', bytes: 0.2e6, savedAt: Date.UTC(2026, 11, 7, 12), updateBytes: 3e6}];
@@ -78,5 +78,43 @@ describe('OfflineBody', () => {
     });
     it('renders Hungarian', () => {
         expect(html({}, true)).toContain('Mentés offline · 23 MB');
+    });
+});
+
+describe('saves of other areas', () => {
+    const saved = [{name: 'Hintertux', bytes: 5e6, savedAt: Date.UTC(2026, 11, 7, 12), updateBytes: 3e6}];
+    it('shows progress and Cancel on the saved row that runs, and not on the area in view', () => {
+        const h = html({saved, running: {name: 'Hintertux', value: 0.5}});
+        expect(h).toContain('Saving… 50%');
+        expect(h.match(/Cancel/g)).toHaveLength(1);
+        expect(h).not.toContain('Update (3 MB)');
+    });
+    it('disables the other save buttons while one runs', () => {
+        const h = html({saved, running: {name: 'Hintertux', value: 0.5}});
+        expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Save offline/);
+    });
+    it('shows the failure on the saved row it belongs to', () => {
+        const h = html({saved, failure: {name: 'Hintertux', failure: {status: 'full'}}});
+        expect(h).toContain('Phone storage full');
+    });
+});
+
+describe('settleSave', () => {
+    it('passes a result through', async () => expect(await settleSave(async () => ({status: 'done'}))).toEqual({status: 'done'}));
+    it('turns a rejection into an error result', async () => {
+        const err = new Error('boom');
+        expect(await settleSave(async () => { throw err; })).toEqual({status: 'error', error: err});
+    });
+});
+
+describe('loading', () => {
+    it('shows nothing until the store and index are ready', () => {
+        const h = html({loading: true, available: false});
+        expect(h).toBe('');
+    });
+    it('asks to zoom in when the index is missing but the store works', () => {
+        const h = html({area: null});
+        expect(h).toContain('Zoom in on a ski area to save it');
+        expect(h).not.toContain('not available');
     });
 });

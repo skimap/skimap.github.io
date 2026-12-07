@@ -42,7 +42,8 @@ def basemap_key(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict) -> str:
     """Changes whenever the extract would change: the areas, the Protomaps build or the zooms.
     The areas are tile sets, so new tracks inside an area already covered keep the key."""
     ident = {'region': sorted(region_tiles), 'detail': sorted(detail_tiles), 'build': cfg['protomaps_build'],
-             'zooms': [cfg['region_zoom'], cfg['detail_zoom'], cfg['region_max_zoom'], cfg['resort_max_zoom']]}
+             'zooms': [cfg['region_zoom'], cfg['detail_zoom'], cfg['region_max_zoom'], cfg['resort_max_zoom'],
+                       cfg['world_max_zoom']]}
     return hashlib.sha256(json.dumps(ident, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -71,13 +72,16 @@ def tiles_geojson(tiles: Tiles, z: int) -> dict:
 
 
 def extract_cmds(cfg: dict, tmp: Path) -> list[list[str]]:
-    """A low-zoom region around the tracks and the full detail right around them."""
+    """The whole world at low zoom, a region around the tracks in the middle zooms and the full
+    detail right around them. The region comes first: merge_archives takes its metadata."""
     src = source_url(cfg)
-    zr = cfg['region_max_zoom']
+    zw, zr = cfg['world_max_zoom'], cfg['region_max_zoom']
     return [['pmtiles', 'extract', src, str(tmp / 'region.pmtiles'), f'--region={tmp / "region.geojson"}',
-             f'--maxzoom={zr}'],
+             f'--minzoom={zw + 1}', f'--maxzoom={zr}'],
             ['pmtiles', 'extract', src, str(tmp / 'detail.pmtiles'), f'--region={tmp / "detail.geojson"}',
-             f'--minzoom={zr + 1}', f'--maxzoom={cfg["resort_max_zoom"]}']]
+             f'--minzoom={zr + 1}', f'--maxzoom={cfg["resort_max_zoom"]}'],
+            ['pmtiles', 'extract', src, str(tmp / 'world.pmtiles'), '--bbox=-180,-85.05,180,85.05',
+             f'--maxzoom={zw}']]
 
 
 def tile_entries(path: Path) -> Iterator[tuple[int, bytes]]:

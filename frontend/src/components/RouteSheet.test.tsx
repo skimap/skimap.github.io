@@ -7,10 +7,10 @@ import type {RouteResult} from '../route/graph'
 const OK: RouteResult = {
     ok: true, total: 18 * 60, lifts: 2, steepest: 32,
     steps: [
-        {kind: 'lift', name: 'Gamsleiten', time: 300, max: null, coords: [[12, 47], [12, 47.01]], startOffset: 0},
-        {kind: 'ski', name: null, time: 420, max: 32, coords: [[12, 47.01], [12, 47]], startOffset: 300},
-        {kind: 'walk', name: null, time: 120, max: null, coords: [[12, 47], [12.001, 47]], startOffset: 720},
-        {kind: 'lift', name: null, time: 240, max: null, coords: [[12.001, 47], [12.001, 47.01]], startOffset: 840},
+        {kind: 'lift', name: 'Gamsleiten', time: 300, grade: null, coords: [[12, 47], [12, 47.01]], startOffset: 0},
+        {kind: 'ski', name: null, time: 420, grade: 32, coords: [[12, 47.01], [12, 47]], startOffset: 300},
+        {kind: 'walk', name: null, time: 120, grade: null, coords: [[12, 47], [12.001, 47]], startOffset: 720},
+        {kind: 'lift', name: null, time: 240, grade: null, coords: [[12.001, 47], [12.001, 47.01]], startOffset: 840},
     ],
 };
 const noop = () => {};

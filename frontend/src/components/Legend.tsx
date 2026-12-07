@@ -75,8 +75,7 @@ function SurfaceKeys() {
         <div className="mt-3 flex flex-col gap-2 text-[14px] text-[#2b3242]">
             <span className="flex items-center gap-2">
                 <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="shrink-0 rounded-sm bg-[#e8edf4]">
-                    <line x1="0" y1="6" x2="28" y2="6" stroke="#fff" strokeWidth="5"/>
-                    <line x1="0" y1="6" x2="28" y2="6" stroke="#141a26" strokeWidth="1.5"/>
+                    <line x1="0" y1="6" x2="28" y2="6" stroke="#1f2735" strokeWidth="1.4" strokeOpacity="0.8"/>
                 </svg>
                 {t('legend.contours')}
             </span>

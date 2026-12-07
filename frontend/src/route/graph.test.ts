@@ -9,7 +9,7 @@ const pt = (x: number, y: number): [number, number] => [12 + x / (M_PER_DEG * CO
 const ll = (x: number, y: number): LatLon => [47 + y / M_PER_DEG, 12 + x / (M_PER_DEG * COS)]
 
 const LIFT = 0, SKI = 1, WALK = 2
-type E = [number, number, number, number, number | null, number | null, number, string | null, number]
+type E = [number, number, number, number, number | null, number | null, number, string | null, number, (number | null)?]
 
 function build(nodes: [number, number][], edges: E[], geoms: [number, number][][]) {
     return parseRoutes({format: 1, nodes: nodes.map(([x, y]) => pt(x, y)), ids: nodes.map((_, i) => `N${i}`),
@@ -38,6 +38,29 @@ const g = build(NODES, [
 
 const ok = (r: RouteResult) => { if (!r.ok) throw new Error(r.reason); return r }
 const kinds = (r: RouteResult) => ok(r).steps.map(s => s.kind + ':' + (s.name ?? ''))
+
+describe('typical grade', () => {
+    // B to C twice: a quick run with one steep pitch (max 45, typically 22), a slow even blue
+    const t = build(NODES, [
+        [B, C, SKI, 100, 45, 15, 5, 'Pitch', 1, 22],
+        [B, C, SKI, 400, 20, 12, 5, 'Even', 1, 18],
+        [B, D, SKI, 100, 30, 15, 5, 'Steep', 2, 41],
+        [D, C, SKI, 100, 10, 5, 5, null, 3, null],
+    ], [geomLift, geomBC, line(NODES[B], NODES[D]), line(NODES[D], NODES[C])])
+
+    it('blue and red judge a run by its typical grade, not its steepest pitch', () => {
+        const r = ok(route(t, ll(0, 1000), ll(1000, 1000), 'blue'))
+        expect(kinds(r)).toEqual(['ski:Pitch'])
+        expect(r.steps[0].grade).toBe(22)
+        expect(r.steepest).toBe(22)
+    })
+    it('a run steep for most of its length stays out of red', () => {
+        expect(route(t, ll(0, 1000), ll(500, 1500), 'red')).toEqual({ok: false, reason: 'no-route'})
+    })
+    it('a run with no typical grade falls back to its max', () => {
+        expect(ok(route(t, ll(500, 1500), ll(1000, 1000), 'blue')).steps[0].grade).toBe(10)
+    })
+})
 
 describe('route modes', () => {
     it('fastest takes the black when it is quicker', () => {

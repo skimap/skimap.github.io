@@ -3,8 +3,8 @@ import {gradeOf, routeFeatures, stepColor} from './routeLayer'
 import {GRADE_COLORS} from './segments'
 import type {RouteResult} from '../route/graph'
 
-const step = (kind: 'lift' | 'ski' | 'walk', max: number | null) =>
-    ({kind, name: null, time: 60, max, coords: [[12, 47], [12.001, 47.001]] as [number, number][], startOffset: 0});
+const step = (kind: 'lift' | 'ski' | 'walk', grade: number | null) =>
+    ({kind, name: null, time: 60, grade, coords: [[12, 47], [12.001, 47.001]] as [number, number][], startOffset: 0});
 
 describe('routeFeatures', () => {
     it('gives one line feature per step with kind and grade', () => {

@@ -1,9 +1,10 @@
 """routes.json: a compact graph of lift edges and recorded-descent edges for the browser's router.
 
     {"format": 1, "nodes": [[lon, lat], ...], "ids": ["L0b", "L0t", ..., "N0", ...],
-     "edges": [[from, to, kind, time_s, max, avg, n, name, geom], ...], "geoms": [[[lon, lat], ...], ...]}
+     "edges": [[from, to, kind, time_s, max, avg, n, name, geom, typ], ...], "geoms": [[[lon, lat], ...], ...]}
 
-kind is 0 for a lift, 1 for a recorded ski descent, 2 for a walk. Nodes are every lift's bottom
+typ is the edge's typical grade (see typical_grade), which the blue and red route modes judge by;
+max is the steepest stretch, which GPS noise often inflates. kind is 0 for a lift, 1 for a recorded ski descent, 2 for a walk. Nodes are every lift's bottom
 (L<i>b) and top (L<i>t), plus clusters (N<k>) of descent ends that are not near a lift.
 """
 import csv
@@ -88,6 +89,33 @@ def _median(values: list) -> float | None:
     return round(statistics.median(values), 1) if values else None
 
 
+TYPICAL_WINDOW_M = 50   # grades are measured over this much of the run
+TYPICAL_SHARE = 0.8     # the typical grade is the one this share of the run's length stays within
+
+
+def typical_grade(prof) -> float | None:
+    """How steep a run mostly is: the grade, over 50 m stretches, that 80 % of its length is no
+    steeper than. One short steep pitch or a GPS spike does not move it; a run that is steep for a
+    fifth of its length or more does. Climbs count as flat. prof is [[dist m, ele m, class], ...]."""
+    if not prof or len(prof) < 2:
+        return None
+    d = np.array([p[0] for p in prof], np.float64)
+    ele = np.array([p[1] for p in prof], np.float64)
+    total = d[-1] - d[0]
+    if total <= 0:
+        return None
+    w = min(TYPICAL_WINDOW_M, total)
+    mid = (d[:-1] + d[1:]) / 2
+    a = np.clip(mid - w / 2, d[0], d[-1] - w)
+    b = a + w
+    grade = np.maximum(0.0, (np.interp(a, d, ele) - np.interp(b, d, ele)) / w * 100)
+    weight = np.diff(d)
+    order = np.argsort(grade, kind='stable')
+    cum = np.cumsum(weight[order])
+    k = int(np.searchsorted(cum, TYPICAL_SHARE * cum[-1] - 1e-9))
+    return round(float(grade[order][k]), 1)
+
+
 def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, out: Path) -> Path:
     lifts = _read_lifts(lifts_geojson)
     nodes: list[list[float]] = []
@@ -138,7 +166,7 @@ def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, out
     for i, lf in enumerate(lifts):
         speed = LIFT_SPEEDS.get(lf['type'], DEFAULT_SPEED)
         edges.append([2 * i, 2 * i + 1, LIFT, round(BOARDING_S + _length_m(lf['coords']) / speed),
-                      None, None, 0, lf['name'], len(geoms)])
+                      None, None, 0, lf['name'], len(geoms), None])
         geoms.append(_round(lf['coords']))
 
     ski = []
@@ -150,7 +178,8 @@ def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, out
         typical = by_dur[(len(by_dur) - 1) // 2]
         ski.append((a, b, [a, b, SKI, round(statistics.median(d['dur'] for d in ds)),
                            _median([d.get('max') for d in ds]), _median([d.get('avg') for d in ds]),
-                           len(ds), None, typical['track']]))
+                           len(ds), None, typical['track'],
+                           _median([typical_grade(d.get('prof')) for d in ds])]))
     for *_, edge in sorted(ski, key=lambda s: s[:2]):
         edge[8], track = len(geoms), edge[8]
         geoms.append(_simplify(track))
@@ -161,7 +190,7 @@ def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, out
         d = _metres_to(nodes[i][0], nodes[i][1], xy[:, 0], xy[:, 1])
         for j in np.nonzero(d <= WALK_M)[0]:
             if int(j) != i:
-                edges.append([i, int(j), WALK, round(float(d[j]) / WALK_SPEED), None, None, 0, None, -1])
+                edges.append([i, int(j), WALK, round(float(d[j]) / WALK_SPEED), None, None, 0, None, -1, None])
 
     out.write_text(json.dumps({'format': 1, 'nodes': _round(nodes), 'ids': ids, 'edges': edges,
                                'geoms': geoms}, separators=(',', ':')))

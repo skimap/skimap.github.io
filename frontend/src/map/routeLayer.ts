@@ -14,16 +14,16 @@ export function gradeOf(max: number): 0 | 1 | 2 {
     return max <= GRADE_LIMIT.blue ? 0 : max <= GRADE_LIMIT.red ? 1 : 2
 }
 
-/** The colour of a ski step by its steepest %, grey when unknown; other steps have none. */
-export function stepColor(s: Pick<Step, 'kind' | 'max'>): string {
-    return s.kind === 'ski' && s.max !== null ? GRADE_COLORS[gradeOf(s.max)] : UNKNOWN_GRADE
+/** The colour of a ski step by its typical grade %, grey when unknown; other steps have none. */
+export function stepColor(s: Pick<Step, 'kind' | 'grade'>): string {
+    return s.kind === 'ski' && s.grade !== null ? GRADE_COLORS[gradeOf(s.grade)] : UNKNOWN_GRADE
 }
 
 /** One line feature per step: `kind`, `grade` (0..2 for a ski step with a steepness, else null), `color`. */
 export function routeFeatures(r: RouteResult | null): FeatureCollection<LineString> {
     const features: Feature<LineString>[] = r && r.ok ? r.steps.map(s => ({
         type: 'Feature',
-        properties: {kind: s.kind, grade: s.kind === 'ski' && s.max !== null ? gradeOf(s.max) : null, color: stepColor(s)},
+        properties: {kind: s.kind, grade: s.kind === 'ski' && s.grade !== null ? gradeOf(s.grade) : null, color: stepColor(s)},
         geometry: {type: 'LineString', coordinates: s.coords},
     })) : []
     return {type: 'FeatureCollection', features}

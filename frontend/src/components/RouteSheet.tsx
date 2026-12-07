@@ -138,10 +138,10 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                                           style={{background: s.kind === 'ski' ? stepColor(s) : s.kind === 'lift' ? '#141a26' : '#c9cfda'}}/>
                                     <span className="flex-1 min-w-0">
                                         <span className="block truncate">{s.kind === 'lift' ? (s.name ?? t('route.lift')) : s.kind === 'ski' ? t('route.ski') : t('route.walk')}</span>
-                                        {(board || (s.kind === 'ski' && s.max !== null)) && (
+                                        {(board || (s.kind === 'ski' && s.grade !== null)) && (
                                             <span className="block text-sm text-[#4a5263]">
                                                 {board}
-                                                {s.kind === 'ski' && s.max !== null && `${Math.round(s.max)}%`}
+                                                {s.kind === 'ski' && s.grade !== null && `${Math.round(s.grade)}%`}
                                                 {flagged && <b className="ml-2 text-[#b3261e]">{t('route.closed')}</b>}
                                             </span>
                                         )}

@@ -95,7 +95,11 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     if (m.hillshade) {
         relief.push({
             id: 'hillshade', type: 'hillshade', source: 'hillshade',
-            paint: {'hillshade-exaggeration': piste ? 0.35 : 0.2, 'hillshade-shadow-color': '#8a96a8',
+            // The 30 m DEM's shading blurs into stripes up close; where the measured surface draws
+            // its own contours it fades back so they stand out.
+            paint: {'hillshade-exaggeration': !piste ? 0.2 : m.surface
+                    ? ['interpolate', ['linear'], ['zoom'], 13, 0.35, 14.6, 0.08] : 0.35,
+                'hillshade-shadow-color': '#8a96a8',
                 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#8a96a8'},
         });
     }
@@ -146,12 +150,11 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         const mine = segment ?? '';
         surface.push(
             {
-                id: 'surface-contours-casing', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
-                paint: {'line-color': '#ffffff', 'line-opacity': 0.6, 'line-width': ['case', ['==', ['get', 'm'], 1], 2.4, 1.6]},
-            },
-            {
+                // Thin and dark with no white casing: the thin-data hatching in the wash is white
+                // stripes, and white contours ran together with it.
                 id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
-                paint: {'line-color': '#5b6878', 'line-opacity': 0.55, 'line-width': ['case', ['==', ['get', 'm'], 1], 1, 0.5]},
+                paint: {'line-color': '#1f2735', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'],
+                    14, ['case', ['==', ['get', 'm'], 1], 1.4, 0.9], 17, ['case', ['==', ['get', 'm'], 1], 2.4, 1.4]]},
             },
             {
                 id: 'segment-breaks', type: 'line', source: 'segments', 'source-layer': 'breaks', layout: visible(piste),

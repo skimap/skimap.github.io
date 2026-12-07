@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_surface_profiles import _area, _line, _shaped
 from tools.routes import build_routes, typical_grade
+from tools.surface.profiles import run_profiles
 
 M_LAT = 1 / 111194.9  # degrees of latitude per metre
 LAT0, LON0 = 47.2, 12.7
@@ -175,3 +177,25 @@ def test_typical_grade_counts_climbs_as_flat():
 def test_typical_grade_of_a_short_or_missing_profile():
     assert typical_grade(slope((30, 25))) == 25.0
     assert typical_grade([]) is None and typical_grade(None) is None
+
+
+def test_measured_edge_typ_is_in_percent(tmp_path):
+    """A shaped surface with 20 % steepness (a fraction, 0.2) ends as typ 20.0 on the routes edge."""
+    a = _area()
+    sh = _shaped()
+    sh.steep[:] = 0.2
+    coords = _line(a, 3.0, 55.0)
+    feat = {'type': 'Feature', 'properties': {'id': 'r', 'ref': '1', 'name': None, 'area': 'A',
+                                              'difficulty': 'easy'},
+            'geometry': {'type': 'LineString', 'coordinates': coords}}
+    profiles = run_profiles(a, sh, [feat])
+    assert all(v == 20.0 for v in profiles['r'])
+    (tmp_path / 'points.csv').write_text('d,lon,lat,ele,t\n')
+    (tmp_path / 'descents.json').write_text('[]')
+    (tmp_path / 'lifts.geojson').write_text(json.dumps({'type': 'FeatureCollection', 'features': []}))
+    (tmp_path / 'runs.geojson').write_text(json.dumps({'type': 'FeatureCollection', 'features': [feat]}))
+    (tmp_path / 'run_profiles.json').write_text(json.dumps(profiles))
+    out = build_routes(tmp_path / 'points.csv', tmp_path / 'descents.json', tmp_path / 'lifts.geojson',
+                       tmp_path / 'runs.geojson', tmp_path / 'run_profiles.json', tmp_path / 'routes.json')
+    (e,) = of_kind(json.loads(out.read_text()), SKI)
+    assert e[4] == 20.0 and e[5] == 0

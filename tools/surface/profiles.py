@@ -25,7 +25,7 @@ def sample_along(coords: list[list[float]], step: float = SAMPLE_M) -> np.ndarra
 
 
 def run_profiles(a, sh, features: list[dict]) -> dict[str, list[float | None]]:
-    """Piece id -> steepness (rounded to 0.1) at each sample_along point, None off the shaped surface."""
+    """Piece id -> steepness in percent (rounded to 0.1, climbs 0) at each sample_along point, None off the shaped surface."""
     ny, nx = sh.mask.shape
     out: dict[str, list[float | None]] = {}
     for f in features:
@@ -40,7 +40,7 @@ def run_profiles(a, sh, features: list[dict]) -> dict[str, list[float | None]]:
         prof: list[float | None] = []
         for ok, r, c in zip(inside, ri, ci):
             v = float(sh.steep[r, c]) if ok and sh.mask[r, c] else float('nan')
-            prof.append(round(v, 1) if np.isfinite(v) else None)
+            prof.append(round(max(v, 0.0) * 100, 1) if np.isfinite(v) else None)  # fraction -> percent; climbs are flat
         out[str(p['id'])] = prof
     return out
 

@@ -32,7 +32,7 @@ def test_sample_along_exact_multiple_has_no_duplicate_end():
 def _shaped():
     mask = np.zeros((40, 40), bool)
     mask[:, :20] = True
-    return Shaped(mask, np.zeros((40, 40)), np.full((40, 40), 20.04), np.zeros((40, 40)),
+    return Shaped(mask, np.zeros((40, 40)), np.full((40, 40), 0.2004), np.zeros((40, 40)),
                   np.zeros((40, 40)), np.zeros((40, 40), bool), np.zeros((40, 40), bool),
                   x0=0.0, y0=0.0, cell=3.0)
 
@@ -55,3 +55,12 @@ def test_merge_fills_nones_and_keeps_values():
     into = {'a': [1.0, None, None], 'b': [None]}
     merge_profiles(into, {'a': [9.0, 2.0, None], 'c': [3.0]})
     assert into == {'a': [1.0, 2.0, None], 'b': [None], 'c': [3.0]}
+
+
+def test_climbs_profile_as_flat_not_negative():
+    a = _area()
+    sh = _shaped()
+    sh.steep[:] = -0.007
+    feats = [{'type': 'Feature', 'properties': {'id': 'p1'},
+              'geometry': {'type': 'LineString', 'coordinates': _line(a, 5.0, 55.0)}}]
+    assert set(run_profiles(a, sh, feats)['p1']) == {0.0}

@@ -111,6 +111,13 @@ describe('afterLocate', () => {
     it('switches to a tap-the-map start when the position fails and From is still My location', () => {
         expect(afterLocate(loc, null)).toEqual({kind: 'map', at: null});
     });
+    it('keeps an earlier fix when a refresh fails', () => {
+        const fixed: FromPoint = {kind: 'location', at: [47, 12]};
+        expect(afterLocate(fixed, null)).toBe(fixed);
+    });
+    it('takes a newer fix over an earlier one', () => {
+        expect(afterLocate({kind: 'location', at: [47, 12]}, [47.5, 12.5])).toEqual({kind: 'location', at: [47.5, 12.5]});
+    });
     it('keeps a start the person tapped meanwhile, whatever arrives', () => {
         const tapped: FromPoint = {kind: 'map', at: [47.1, 12.1]};
         expect(afterLocate(tapped, null)).toBe(tapped);

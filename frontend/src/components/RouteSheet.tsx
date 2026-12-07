@@ -21,9 +21,11 @@ export type Which = 'from' | 'to';
 /** "My location" (at: its position once known) or a point tapped on the map (at: null until tapped). */
 export interface FromPoint { kind: 'location' | 'map'; at: LatLon | null }
 
-/** What From becomes when a position request ends (null: it failed). A start the person tapped meanwhile stays. */
+/** What From becomes when a position request ends (null: it failed). A start the person tapped meanwhile stays,
+ * and so does an earlier fix when only the refresh failed. */
 export function afterLocate(from: FromPoint, at: LatLon | null): FromPoint {
     if (from.kind !== 'location') return from;
+    if (!at && from.at) return from; // a failed refresh keeps the earlier fix
     return at ? {kind: 'location', at} : {kind: 'map', at: null};
 }
 
@@ -215,13 +217,15 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
     // start the person tapped meanwhile alone.
     const fromKind = useRef(from.kind);
     fromKind.current = from.kind;
+    const hadFix = useRef(false);
+    hadFix.current = from.kind === 'location' && from.at !== null;
     const request = useRef(0);
     const refreshLocation = useCallback(() => {
         const mine = ++request.current;
         setNoLocation(false);
         locate().then(at => { if (mine === request.current) setFrom(f => afterLocate(f, at)); }).catch(() => {
             if (mine !== request.current) return;
-            if (fromKind.current === 'location') setNoLocation(true);
+            if (fromKind.current === 'location' && !hadFix.current) setNoLocation(true);
             setFrom(f => afterLocate(f, null));
         });
     }, []);

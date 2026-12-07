@@ -1,0 +1,147 @@
+"""Fit a 3 m grid surface (height, gradient, direction skied, steepness, tilt) for one area."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+CHUNK = 20000
+
+
+@dataclass
+class Surface:
+    x0: float
+    y0: float
+    cell: float
+    shape: tuple
+    z: np.ndarray
+    gx: np.ndarray
+    gy: np.ndarray
+    hx: np.ndarray
+    hy: np.ndarray
+    along: np.ndarray
+    cross: np.ndarray
+    passes: np.ndarray
+    covered: np.ndarray
+    fitted: np.ndarray
+
+
+def fit_surface(a, c, cfg: dict) -> Surface:
+    cell = float(cfg['cell_m'])
+    rad = cfg['fit_radius_m']
+    pad = max(rad, cfg['cover_m'], cfg['pass_radius_m'])
+    xy = np.asarray(a.xy, dtype=float)
+    x0 = np.floor((xy[:, 0].min() - pad) / cell) * cell
+    y0 = np.floor((xy[:, 1].min() - pad) / cell) * cell
+    nx = int(np.ceil((xy[:, 0].max() + pad - x0) / cell))
+    ny = int(np.ceil((xy[:, 1].max() + pad - y0) / cell))
+    shape = (ny, nx)
+
+    def nan():
+        return np.full(shape, np.nan, np.float32)  # 3 m cells: 70 million of them on the biggest area
+
+    z, gx, gy, hx, hy, along, cross = (nan() for _ in range(7))
+    passes = np.zeros(shape, np.int32)
+    covered = np.zeros(shape, bool)
+    fitted = np.zeros(shape, bool)
+
+    zc = np.asarray(c.z, dtype=float)
+    rel = np.asarray(c.reliable, bool) & np.isfinite(zc)
+    zref = float(np.median(zc[rel])) if rel.any() else 0.0
+    zr = np.where(rel, zc - zref, 0.0)
+    _, pidx = np.unique(a.pass_id, return_inverse=True)
+    npass = int(pidx.max()) + 1
+    heading = np.asarray(a.heading, dtype=float)
+    tree = cKDTree(xy)
+    r = max(rad, cfg['pass_radius_m'])
+
+    # candidate cells: any point within the fit radius
+    flat = ny * nx
+    cx_all = x0 + (np.arange(nx) + 0.5) * cell
+    cy_all = y0 + (np.arange(ny) + 0.5) * cell
+    for s in range(0, flat, CHUNK * 10):
+        e = min(s + CHUNK * 10, flat)
+        idx = np.arange(s, e)
+        pts = np.stack([cx_all[idx % nx], cy_all[idx // nx]], axis=1)
+        d, _ = tree.query(pts, distance_upper_bound=rad, workers=-1)
+        covered.ravel()[idx] = d <= cfg['cover_m']
+        cand = idx[np.isfinite(d)]
+        for cs in range(0, len(cand), CHUNK):
+            _chunk(cand[cs:cs + CHUNK], cx_all, cy_all, nx, tree, xy, rel, zr, pidx, npass,
+                   heading, cfg, r, zref, z, gx, gy, hx, hy, passes, fitted)
+
+    # steepness and tilt, down the direction skied; cells that fail to fit stay NaN
+    with np.errstate(invalid='ignore'):
+        along[:] = -(gx * hx + gy * hy)
+        cross[:] = gx * -hy + gy * hx
+        uphill = fitted & (along < cfg['uphill_max'])
+    fitted &= ~uphill & covered
+    covered &= ~uphill
+    for arr in (z, gx, gy, along, cross):
+        arr[~fitted] = np.nan
+    return Surface(float(x0), float(y0), cell, shape, z, gx, gy, hx, hy, along, cross,
+                   passes, covered, fitted)
+
+
+def _chunk(cells, cx_all, cy_all, nx, tree, xy, rel, zr, pidx, npass, heading, cfg, r, zref,
+           z, gx, gy, hx, hy, passes, fitted):
+    n = len(cells)
+    centres = np.stack([cx_all[cells % nx], cy_all[cells // nx]], axis=1)
+    sub = cKDTree(centres)
+    m = sub.sparse_distance_matrix(tree, r, output_type='ndarray')
+    row, col, dist = m['i'].astype(np.int64), m['j'].astype(np.int64), m['v']
+    sigma = cfg['fit_sigma_m']
+    inrad = dist <= cfg['fit_radius_m']
+    w = np.exp(-dist ** 2 / (2 * sigma ** 2)) * inrad
+
+    # heading: Gaussian-weighted mean over all points
+    wsum = np.bincount(row, weights=w, minlength=n)
+    rx = np.bincount(row, weights=w * heading[col, 0], minlength=n)
+    ry = np.bincount(row, weights=w * heading[col, 1], minlength=n)
+    res = np.hypot(rx, ry)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        agree = res >= cfg['dir_agree'] * wsum
+        ok_h = (res > 1e-12) & (wsum > 0)
+        ux = np.where(ok_h, rx / res, np.nan)
+        uy = np.where(ok_h, ry / res, np.nan)
+    hx.ravel()[cells] = ux
+    hy.ravel()[cells] = uy
+
+    # distinct reliable passes within pass_radius
+    near = rel[col] & (dist <= cfg['pass_radius_m'])
+    key = np.unique(row[near] * npass + pidx[col[near]])
+    passes.ravel()[cells] = np.bincount(key // npass, minlength=n)
+
+    # weighted plane fit over reliable points
+    use = rel[col] & inrad
+    row_u, col_u, w_u = row[use], col[use], w[use]
+    dx = xy[col_u, 0] - centres[row_u, 0]
+    dy = xy[col_u, 1] - centres[row_u, 1]
+    zz = zr[col_u]
+    cnt = np.bincount(row_u, minlength=n)
+
+    def bc(v):
+        return np.bincount(row_u, weights=w_u * v, minlength=n)
+
+    one = np.ones_like(dx)
+    A = np.empty((n, 3, 3))
+    for p, bp in enumerate((one, dx, dy)):
+        for q, bq in enumerate((one, dx, dy)):
+            if q >= p:
+                A[:, p, q] = A[:, q, p] = bc(bp * bq)
+    # points on a single line (or a single row) cannot give a plane: need spread both ways
+    with np.errstate(invalid='ignore', divide='ignore'):
+        mx, my = A[:, 0, 1] / A[:, 0, 0], A[:, 0, 2] / A[:, 0, 0]
+        vxx = A[:, 1, 1] / A[:, 0, 0] - mx * mx
+        vyy = A[:, 2, 2] / A[:, 0, 0] - my * my
+        vxy = A[:, 1, 2] / A[:, 0, 0] - mx * my
+        lam_min = 0.5 * (vxx + vyy) - np.hypot(0.5 * (vxx - vyy), vxy)
+    A += 1e-6 * np.eye(3)
+    b = np.stack([bc(zz), bc(dx * zz), bc(dy * zz)], axis=1)
+    sol = np.linalg.solve(A, b[:, :, None])[:, :, 0]
+    good = (cnt >= cfg['fit_min_points']) & agree & ok_h & (lam_min >= cfg['fit_min_spread_m2'])
+    fitted.ravel()[cells] = good  # before the coverage and uphill checks
+    z.ravel()[cells] = np.where(good, sol[:, 0] + zref, np.nan)
+    gx.ravel()[cells] = np.where(good, sol[:, 1], np.nan)
+    gy.ravel()[cells] = np.where(good, sol[:, 2], np.nan)

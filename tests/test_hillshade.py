@@ -84,3 +84,19 @@ def test_dem_read_error_on_land_fails_the_build(monkeypatch):
 
 def test_gdal_retries_transient_errors():
     assert int(GDAL_ENV['GDAL_HTTP_MAX_RETRY']) >= 3 and float(GDAL_ENV['GDAL_HTTP_RETRY_DELAY']) > 0
+
+
+def test_dem_heights_samples_full_resolution_and_nan_at_sea(monkeypatch):
+    lon = np.array([12.70, 12.71, 3.5])
+    lat = np.array([47.20, 47.21, 54.5])
+    asked = []
+
+    def fake_dem(url, level):
+        asked.append(level)
+        return None if 'N54' in url else object()
+
+    monkeypatch.setattr(build_hillshade, '_dem', fake_dem)
+    monkeypatch.setattr(build_hillshade, '_sample', lambda ds, lo, la: 1000 + la)
+    h = build_hillshade.dem_heights(lon, lat)
+    assert set(asked) == {-1}
+    assert np.allclose(h[:2], 1000 + lat[:2]) and np.isnan(h[2])

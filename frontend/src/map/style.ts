@@ -50,7 +50,8 @@ export function selectionPaint(selected: number | null): Record<PieceLayer, numb
 
 const visible = (on: boolean) => ({visibility: on ? 'visible' : 'none'} as const);
 
-export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null): StyleSpecification {
+export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
+                          segment: string | null = null): StyleSpecification {
     const piste = layer === 'piste';
     const heat = layer === 'heat' && !!m.heat;
     const sources: StyleSpecification['sources'] = {
@@ -70,6 +71,14 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     }
     if (m.heat) {
         sources.heat = {type: 'raster', url: tileUrl(m, 'heat'), tileSize: 512};
+    }
+
+    if (m.surface) {
+        sources.surface = {type: 'raster', url: tileUrl(m, 'surface'), tileSize: 512};
+    }
+    if (m.segments) {
+        sources.segments = {type: 'vector', url: tileUrl(m, 'segments')};
+        sources['segment-arrow'] = {type: 'geojson', data: {type: 'FeatureCollection', features: []}};
     }
 
     const ground = base.filter(l => l.type !== 'symbol');
@@ -125,6 +134,59 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 14},
         },
     ];
+    const surface: LayerSpecification[] = [];
+    if (m.surface) {
+        surface.push({
+            id: 'surface-wash', type: 'raster', source: 'surface', minzoom: 14, layout: visible(piste),
+            paint: {'raster-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1], 'raster-resampling': 'linear',
+                'raster-fade-duration': 0},
+        });
+    }
+    if (m.segments) {
+        const mine = segment ?? '';
+        surface.push(
+            {
+                id: 'surface-contours-casing', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
+                paint: {'line-color': '#ffffff', 'line-opacity': 0.6, 'line-width': ['case', ['==', ['get', 'm'], 1], 2.4, 1.6]},
+            },
+            {
+                id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
+                paint: {'line-color': '#5b6878', 'line-opacity': 0.55, 'line-width': ['case', ['==', ['get', 'm'], 1], 1, 0.5]},
+            },
+            {
+                id: 'segment-breaks', type: 'line', source: 'segments', 'source-layer': 'breaks', layout: visible(piste),
+                paint: {'line-color': '#141a26', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [3, 2]},
+            },
+            {
+                id: 'segments-dim', type: 'fill', source: 'segments', 'source-layer': 'segments',
+                filter: ['!=', ['get', 'id'], mine], layout: visible(piste),
+                paint: {'fill-color': '#f6f8fc', 'fill-opacity': segment === null ? 0 : 0.6},
+            },
+            {
+                id: 'segment-selected-casing', type: 'line', source: 'segments', 'source-layer': 'segments',
+                filter: ['==', ['get', 'id'], mine], layout: {...visible(piste), 'line-join': 'round'},
+                paint: {'line-color': '#141a26', 'line-width': 5},
+            },
+            {
+                id: 'segment-selected', type: 'line', source: 'segments', 'source-layer': 'segments',
+                filter: ['==', ['get', 'id'], mine], layout: {...visible(piste), 'line-join': 'round'},
+                paint: {'line-color': '#ffffff', 'line-width': 2},
+            },
+            {
+                id: 'segment-arrow', type: 'line', source: 'segment-arrow', filter: ['==', ['geometry-type'], 'LineString'],
+                layout: {...visible(piste), 'line-cap': 'round'}, paint: {'line-color': '#141a26', 'line-width': 3},
+            },
+            {
+                id: 'segment-arrow-head', type: 'fill', source: 'segment-arrow', filter: ['==', ['geometry-type'], 'Polygon'],
+                layout: visible(piste), paint: {'fill-color': '#141a26'},
+            },
+            {
+                // Invisible, so a finger finds a segment anywhere inside it.
+                id: 'segments-hit', type: 'fill', source: 'segments', 'source-layer': 'segments', layout: visible(piste),
+                paint: {'fill-opacity': 0},
+            },
+        );
+    }
     const heatLayers: LayerSpecification[] = m.heat
         ? [{id: 'heat', type: 'raster', source: 'heat', layout: visible(heat), paint: {'raster-fade-duration': 0}}]
         : [];
@@ -146,6 +208,10 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, 13, 0]},
         },
     ];
+
+    // The surface sits right after the piste lines and below the basemap labels.
+    const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;
+    tracks.splice(at, 0, ...surface);
 
     return {
         version: 8,

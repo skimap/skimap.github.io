@@ -1,12 +1,15 @@
 import {useEffect, useState} from 'react'
 import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS} from '../legend'
 import {useLang} from '../i18n'
+import {useBackClose} from './useBackClose'
 import BottomSheet from './BottomSheet'
 
 interface LegendProps {
     layer: LayerId;
     onLayerChange: (layer: LayerId) => void;
     hasHeat: boolean;
+    /** The build has slope surfaces: show the contour and thin-data keys. */
+    hasSurface?: boolean;
     /** Another sheet (a tapped descent) is open: keep the legend sheet out of its way. */
     covered?: boolean;
 }
@@ -65,6 +68,28 @@ function PisteBar() {
     );
 }
 
+/** Keys for the surface layers, and the hint that segments can be tapped. */
+function SurfaceKeys() {
+    const {t} = useLang();
+    return (
+        <div className="mt-3 flex flex-col gap-2 text-[14px] text-[#2b3242]">
+            <span className="flex items-center gap-2">
+                <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="shrink-0 rounded-sm bg-[#e8edf4]">
+                    <line x1="0" y1="6" x2="28" y2="6" stroke="#fff" strokeWidth="5"/>
+                    <line x1="0" y1="6" x2="28" y2="6" stroke="#141a26" strokeWidth="1.5"/>
+                </svg>
+                {t('legend.contours')}
+            </span>
+            <span className="flex items-center gap-2">
+                <i className="inline-block w-7 h-3 rounded-sm shrink-0"
+                   style={{background: 'repeating-linear-gradient(135deg, #fff 0 2px, #9fc4ee 2px 5px)'}} aria-hidden="true"/>
+                {t('legend.thin')}
+            </span>
+            <span className="text-[13px] text-[#4a5263]">{t('legend.tapSegment')}</span>
+        </div>
+    );
+}
+
 function HeatKey() {
     const {t} = useLang();
     return (
@@ -77,10 +102,11 @@ function HeatKey() {
 }
 
 /** Layer switch and colour key: a bottom sheet on phones, a panel bottom-left from 640 px. */
-export default function Legend({layer, onLayerChange, hasHeat, covered = false}: LegendProps) {
+export default function Legend({layer, onLayerChange, hasHeat, hasSurface = false, covered = false}: LegendProps) {
     const wide = useWide();
     const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches);
     const {t} = useLang();
+    useBackClose(open && !covered && !wide, () => setOpen(false));
     const toggle = (
         <button onClick={() => setOpen(o => !o)} aria-expanded={open && !covered}
                 title={open ? t('legend.hide') : t('legend.show')} aria-label={open ? t('legend.hide') : t('legend.show')}
@@ -103,7 +129,7 @@ export default function Legend({layer, onLayerChange, hasHeat, covered = false}:
                     <h2 className="m-0 text-[18px] font-bold">{layer === 'heat' ? t('heat.title') : t('legend.piste')}</h2>
                 </div>
                 {hasHeat && <div className="flex gap-1 mb-3"><LayerButtons layer={layer} onLayerChange={onLayerChange}/></div>}
-                {layer === 'piste' ? <PisteBar/> : <HeatKey/>}
+                {layer === 'piste' ? <><PisteBar/>{hasSurface && <SurfaceKeys/>}</> : <HeatKey/>}
             </BottomSheet>
         </>;
     }
@@ -130,6 +156,7 @@ export default function Legend({layer, onLayerChange, hasHeat, covered = false}:
                         <span className="inline-block w-5 h-[3px]" style={{background: LIFT_DASH}}/>
                         {t('lift')}
                     </span>
+                    {hasSurface && <SurfaceKeys/>}
                 </div>
             )}
             {open && layer === 'heat' && <div className="px-3 pb-3 w-56"><HeatKey/></div>}

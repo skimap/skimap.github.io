@@ -1,3 +1,13 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* The app fills the visible screen and the page itself never scrolls. On phones 100vh is taller
+   than the visible area while the address bar shows; with a scrollable page, a sheet or popup could
+   push the controls off screen and leave them there. */
+html, body, #root {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+}

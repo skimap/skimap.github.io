@@ -28,6 +28,9 @@ class Manifest(TypedDict):
     tracks: str
     descents: str
     heat: NotRequired[str]
+    surface: NotRequired[str]
+    segments: NotRequired[str]
+    segstats: NotRequired[str]
     basemap: NotRequired[str]
     hillshade: NotRequired[str]
     glyphs: str

@@ -17,8 +17,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tools.build_basemap import ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, copy_fonts, track_areas
-from tools.build_hillshade import build_hillshade
-from tools.build_vectors import DEFAULT_RENDERER, build_vectors
+from tools.build_hillshade import build_hillshade, dem_heights
+from tools.build_surface import build_surface
+from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
 from tools.tilemath import load_config
 from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client, read_manifest
 
@@ -42,6 +43,7 @@ def main(argv=None):
     ap.add_argument('--local', type=Path, metavar='DIR', help='publish into DIR instead of R2')
     ap.add_argument('--work', type=Path, default=REPO / 'build' / 'tiles', help='working folder')
     ap.add_argument('--renderer', type=Path, default=DEFAULT_RENDERER)
+    ap.add_argument('--no-dem', action='store_true', help='do not fetch terrain-model heights (offline runs)')
     ap.add_argument('--input', type=Path, help='GPX folder (default: the renderer default)')
     args = ap.parse_args(argv)
 
@@ -55,6 +57,13 @@ def main(argv=None):
 
     work = args.work
     files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
+    runs = REPO / 'json' / 'runs' / 'runs.geojson'
+    try:
+        files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
+                                   work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights))
+    except Exception as e:  # the surface keys are optional: the tracks still go out without them
+        print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
+              f'{type(e).__name__}: {e}', file=sys.stderr)
 
     region, detail = track_areas(files['heat'], cfg)
     key = basemap_key(region, detail, cfg)

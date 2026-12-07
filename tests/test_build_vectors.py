@@ -34,6 +34,14 @@ def test_build_vectors_smoke(tmp_path):
     assert set(out) == {'tracks', 'descents', 'heat'}
     assert all(p.exists() for p in out.values())
     stats = json.loads(out['descents'].read_text())
+    pts = (tmp_path / 'out' / 'points.csv').read_text().splitlines()
+    assert pts[0] == 'd,lon,lat,ele,t'
+    rows = [r.split(',') for r in pts[1:]]
+    ids = {s['id'] for s in stats}
+    assert rows and {int(r[0]) for r in rows} == ids
+    assert all(-90 < float(r[2]) < 90 and float(r[3]) > -500 for r in rows)
+    assert any(r[4] for r in rows)
+    assert 'points' not in out
     assert stats and {'id', 'len', 'drop', 'avg', 'max', 'date'} <= set(stats[0])
     from pmtiles.reader import MmapSource, Reader
     with open(out['tracks'], 'rb') as f:

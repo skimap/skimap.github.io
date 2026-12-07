@@ -5,3 +5,5 @@ rasterio
 gpxpy
 pytest
 pillow
+scipy
+scikit-image

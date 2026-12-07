@@ -146,6 +146,22 @@ def tile_elevation(z: int, x: int, y: int) -> np.ndarray:
     return elev
 
 
+def dem_heights(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    """Full-resolution elevation at the given points (any shape); NaN at sea."""
+    lon, lat = np.asarray(lon, dtype=float), np.asarray(lat, dtype=float)
+    out = np.full(lon.shape, np.nan)
+    cell_lat, cell_lon = np.floor(lat).astype(int), np.floor(lon).astype(int)
+    for la in np.unique(cell_lat):
+        for lo in np.unique(cell_lon):
+            mask = (cell_lat == la) & (cell_lon == lo)
+            if not mask.any():
+                continue
+            ds = _dem(dem_url(la + 0.5, lo + 0.5), -1)
+            if ds is not None:
+                out[mask] = _sample(ds, lon[mask], lat[mask])
+    return out
+
+
 def png_bytes(rgb: np.ndarray) -> bytes:
     buf = io.BytesIO()
     Image.fromarray(rgb, 'RGB').save(buf, 'PNG', optimize=True)

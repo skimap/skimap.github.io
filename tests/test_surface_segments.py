@@ -1,0 +1,262 @@
+import numpy as np
+
+from tests.test_surface_grid import CFG, OFFS, build, downhill_south, south_passes
+from tools.surface.area import Area
+from tools.surface.correct import Correction, correct_heights
+from tools.surface.grid import Surface, fit_surface
+from tools.surface.segments import cut_segments
+from tools.surface.shape import Shaped, streamline
+
+CELL = 3.0
+
+
+def make(mask_fn, steep=((0, 0.2),), tilt=0.0, north=False, thin=False, ny=240, nx=120,
+         times=True, nan_z=False):
+    """A Surface + Shaped straight from formulas. Skier faces south (or north when north=True)
+    and the distance from the top is d (metres). steep is [(d_from, value), ...]."""
+    ys = (np.arange(ny) + 0.5) * CELL
+    xs = (np.arange(nx) + 0.5) * CELL - nx * CELL / 2
+    X, Y = np.meshgrid(xs, ys)
+    mask = mask_fn(X, Y)
+    top = Y[mask].max() if not north else Y[mask].min()
+    d = (top - Y) if not north else (Y - top)
+    along = np.full(d.shape, steep[0][1])
+    for d0, v in steep:
+        along = np.where(d >= d0, v, along)
+    hy = np.full(d.shape, 1.0 if north else -1.0)
+    # height from the top: 2000 minus the integral of steepness
+    z = 2000.0 - _integral(steep, d)
+    cross = np.full(d.shape, tilt)
+    full = lambda v: np.where(mask, v, np.nan)  # noqa: E731
+    npass = np.where(mask, 8, 0).astype(np.int32)
+    s = Surface(float(xs[0] - CELL / 2), 0.0, CELL, (ny, nx), full(z), full(0 * z), full(0 * z),
+                full(0 * z), full(hy), full(along), full(cross), npass, mask.copy(), mask.copy())
+    sh = Shaped(mask.copy(), mask.astype(float), full(along), np.full(d.shape, np.nan) if nan_z
+                else full(z), full(cross), np.full(d.shape, thin) & mask, np.zeros_like(mask))
+    # three passes down the middle of the mask, every 7 m, 8 m/s
+    cx = np.median(X[mask])
+    n = int((Y[mask].max() - Y[mask].min()) // 7)
+    pts, pid, al = [], [], []
+    for k, off in enumerate((-4.0, 0.0, 4.0)):
+        yy = (Y[mask].max() - 7 * np.arange(n)) if not north else (Y[mask].min() + 7 * np.arange(n))
+        pts.append(np.stack([np.full(n, cx + off), yy], axis=1))
+        pid.append(np.full(n, k))
+        al.append(7.0 * np.arange(n))
+    xy = np.concatenate(pts)
+    al = np.concatenate(al)
+    h = np.zeros_like(xy)
+    h[:, 1] = 1.0 if north else -1.0
+    a = Area('t', 12.0, 47.0, xy, np.full(len(xy), 2000.0),
+             al / 8.0 if times else np.full(len(xy), np.nan), np.concatenate(pid).astype(np.int64),
+             h, al)
+    c = Correction(a.z.copy(), np.ones(len(xy), bool), {}, 0.0)
+    return a, c, s, sh
+
+
+def _integral(steep, d):
+    out = np.zeros_like(d)
+    edges = [p[0] for p in steep] + [np.inf]
+    acc = 0.0
+    for (d0, v), d1 in zip(steep, edges[1:]):
+        out += np.where(d >= d0, v * (np.minimum(d, d1) - d0), 0.0)
+    return out + acc
+
+
+def ribbon_mask(width=30.0, y0=60.0, y1=660.0, bump=False):
+    def f(X, Y):
+        m = (np.abs(X) <= width / 2) & (Y >= y0) & (Y <= y1)
+        if bump:  # a 15 m bulge on the east edge, mid-way
+            m |= (X > width / 2) & (X <= width / 2 + 15) & (np.abs(Y - 360) <= 8)
+        return m
+    return f
+
+
+def ribbon(steep, **kw):
+    a, c, s, sh = make(ribbon_mask(), steep=steep, **kw)
+    return a, c, s, sh
+
+
+def y_mask(X, Y):
+    # trunk from (0,60) to (0,460); two 400 m arms to (+-200, 806) -> shift: use y range 60..806
+    def seg(p, q, w):
+        p, q = np.array(p, float), np.array(q, float)
+        d = q - p
+        t = np.clip(((X - p[0]) * d[0] + (Y - p[1]) * d[1]) / (d @ d), 0, 1)
+        return np.hypot(X - (p[0] + t * d[0]), Y - (p[1] + t * d[1])) <= w
+    return seg((0, 60), (0, 460), 15) | seg((0, 460), (-200, 806), 15) | seg((0, 460), (200, 806), 15)
+
+
+def y_shape():
+    return make(y_mask, ny=290, nx=160)
+
+
+def run(args):
+    a, c, s, sh = args
+    return cut_segments(a, c, s, sh, CFG)
+
+
+def test_change_in_steepness_cuts_once():
+    segs, labels = run(ribbon([(0, .15), (300, .30)]))
+    assert len(segs) == 2 and abs(segs[0].length_m - 300) <= 40
+    assert abs(segs[0].avg - .15) < .01 and abs(segs[1].avg - .30) < .01
+    assert labels.shape == (240, 120) and labels.min() == -1
+    assert set(np.unique(labels[labels >= 0])) == {0, 1}
+
+
+def test_short_bump_does_not_cut():
+    segs, _ = run(ribbon([(0, .15), (300, .30), (320, .15)]))
+    assert len(segs) == 1
+
+
+def test_short_tail_folds():
+    segs, _ = run(ribbon([(0, .15), (540, .30)]))
+    assert len(segs) == 1
+
+
+def test_y_junction():
+    segs, _ = run(y_shape())
+    j = {e for s in segs for e in s.ends if '-j' in e}
+    assert len(segs) == 3
+    assert len(j) == 1
+    node = j.pop()
+    assert sum(node in s.ends for s in segs) == 3
+
+
+def test_spurs_are_pruned():
+    segs, _ = run(make(ribbon_mask(bump=True), steep=[(0, .2)]))
+    assert len(segs) == 1 and not any('-j' in e for e in segs[0].ends)
+
+
+def test_numbers_on_a_tilted_plane():
+    segs, _ = run(ribbon([(0, .20)], tilt=.08))
+    s = segs[0]
+    assert len(segs) == 1
+    assert abs(s.avg - .20) < .01 and abs(s.tilt - .08) < .01 and abs(s.width_m - 30) < 4
+    assert abs(s.steepest - .20) < .01
+    assert abs(((s.fall - s.heading) % 360) - 90) < 5
+    assert abs(s.heading - 180) < 1 and abs(s.length_m - 600) < 40 and not s.rough
+    assert s.passes == 3 and s.branch == 0 and s.id == 't-0'
+    assert abs(s.centre[1] - 360) < 40 and abs(s.centre[0]) < 15
+
+
+def test_level_tilt_is_none():
+    segs, _ = run(ribbon([(0, .20)], tilt=.02))
+    assert segs[0].tilt is None and segs[0].fall is None and not segs[0].rough
+
+
+def test_negative_tilt_falls_left():
+    segs, _ = run(ribbon([(0, .20)], tilt=-.08))
+    assert segs[0].tilt < 0 and abs(((segs[0].heading - segs[0].fall) % 360) - 90) < 5
+
+
+def test_thin_segment_is_rough_and_has_no_tilt():
+    segs, _ = run(ribbon([(0, .20)], tilt=.08, thin=True))
+    s = segs[0]
+    assert s.rough and s.tilt is None and s.fall is None and abs(s.avg - .2) < .01
+
+
+def test_segment_without_fitted_cells_is_kept_as_rough():
+    a, c, s, sh = ribbon([(0, .20)], thin=True)
+    s.along[:] = np.nan
+    s.cross[:] = np.nan
+    sh.steep[:] = np.nan
+    sh.tilt[:] = np.nan
+    segs, _ = cut_segments(a, c, s, sh, CFG)
+    assert len(segs) == 1 and segs[0].rough and np.isnan(segs[0].avg)
+    assert np.isnan(segs[0].steepest) and segs[0].tilt is None
+
+
+def test_segment_without_fitted_cells_takes_its_numbers_from_the_dem_fill():
+    a, c, s, sh = ribbon([(0, .20)])
+    s.along[:] = np.nan
+    s.cross[:] = np.nan
+    sh.steep[:, :] = np.where(sh.mask, np.linspace(.20, .30, sh.mask.shape[0])[:, None], np.nan)
+    sh.dem_fill[:] = sh.mask
+    segs, _ = cut_segments(a, c, s, sh, CFG)
+    sg = segs[0]
+    v = sh.steep[sh.mask]
+    assert sg.rough and abs(sg.avg - v.mean()) < 0.01 and abs(sg.steepest - np.percentile(v, 92)) < 0.01
+    assert sg.tilt is None
+
+
+def test_time_without_timestamps_is_none():
+    segs, _ = run(ribbon([(0, .20)], times=False))
+    assert segs[0].time_s is None
+
+
+def test_time_is_the_median_pass_duration():
+    segs, _ = run(ribbon([(0, .20)]))
+    assert abs(segs[0].time_s - 600 / 8.0) < 8
+
+
+def test_ends_orient_top_first():
+    segs, _ = run(ribbon([(0, .15), (300, .30)]))
+    assert segs[0].ends[0].startswith('t-e0-0') and segs[1].ends[1] == 't-e0-1'
+    assert segs[0].ends[1] == segs[1].ends[0] and '-c0-' in segs[0].ends[1]
+    assert segs[0].centre[1] > segs[1].centre[1]  # skier faces south: top is the larger y
+
+
+def test_ends_orient_by_heading_when_heights_are_missing():
+    for north in (False, True):
+        segs, _ = run(ribbon([(0, .15), (300, .30)], north=north, nan_z=True))
+        assert (segs[0].centre[1] < segs[1].centre[1]) == north
+        assert abs(segs[0].avg - .15) < .01
+
+
+def test_ends_orient_by_height_for_north_facing_ribbon():
+    segs, _ = run(ribbon([(0, .15), (300, .30)], north=True))
+    assert segs[0].centre[1] < segs[1].centre[1] and abs(segs[0].heading) % 360 < 1
+
+
+def test_drop_one_pass_moves_average_under_two_points():
+    rng = np.random.default_rng(5)
+    xs = np.linspace(-9, 9, 8)
+
+    def avg(drop):
+        passes = [p for k, p in enumerate(
+            [(np.full(len(y), x), y) for x in xs for y in [np.arange(600.0, -1, -7.0)]]) if k != drop]
+        a, c = build(passes, lambda x, y: 2000 + 0.2 * y)
+        a.z = a.z + rng.normal(0, 0.4, len(a.z))
+        a.t = a.along / 8.0
+        c = correct_heights(a, CFG)
+        s = fit_surface(a, c, CFG)
+        sh = streamline(s, CFG, None, a)
+        segs, _ = cut_segments(a, c, s, sh, CFG)
+        return segs
+
+    base = avg(None)
+    assert len(base) >= 1
+    for drop in (1, 6):
+        other = avg(drop)
+        assert len(other) == len(base)
+        for p, q in zip(base, other):
+            assert abs(p.avg - q.avg) < 0.02, (p.avg, q.avg)
+    assert abs(base[0].avg - 0.2) < 0.03
+
+
+def test_empty_mask_gives_no_segments():
+    a, c, s, sh = ribbon([(0, .2)])
+    sh.mask[:] = False
+    segs, labels = cut_segments(a, c, s, sh, CFG)
+    assert segs == [] and (labels == -1).all()
+
+
+def slanted_mask(deg, length=600.0, width=30.0, off=0.0):
+    th = np.radians(deg)
+    u = np.array([np.sin(th), -np.cos(th)])  # runs from the top-left down to the right
+
+    def f(X, Y):
+        px, py = X - 100.0 + off, Y - 330.0
+        along, perp = px * u[0] + py * u[1], -px * u[1] + py * u[0]
+        return (np.abs(along) <= length / 2) & (np.abs(perp) <= width / 2)
+    return f
+
+
+def test_slanted_straight_ribbons_have_no_false_junctions():
+    for deg in (10, 20, 30, 40, 50, 60):
+        for width in (20, 30, 45, 60):
+            for off in (0.0, 1.1):
+                segs, _ = run(make(slanted_mask(deg, width=width, off=off), steep=[(0, .2)],
+                                   ny=300, nx=300))
+                assert len(segs) == 1, (deg, width, off)
+                assert not any('-j' in e for e in segs[0].ends), (deg, width, off)

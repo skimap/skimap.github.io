@@ -3,6 +3,7 @@ import {useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {DescentStats, formatDate, formatLength, loadDescentStats} from '../map/descents'
 import BottomSheet from './BottomSheet'
+import {useBackClose} from './useBackClose'
 
 interface DescentSheetProps {
     /** URL of descents.json */
@@ -29,6 +30,7 @@ function Stat({label, value, swatch}: { label: string; value: string; swatch?: s
 export default function DescentSheet({statsUrl, id, onClose}: DescentSheetProps) {
     const {lang, t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
+    useBackClose(id !== null, onClose);
     useEffect(() => {
         if (id === null) return;
         let live = true;

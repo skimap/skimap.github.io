@@ -105,7 +105,8 @@ Options (defaults in brackets):
   --force              re-render every tile, ignoring the cache manifest
   --debug-dir DIR      write a per-track classification CSV
   --export-geojson F   also write classified pieces as line-delimited GeoJSON to F,
-                       descents to F.descents.geojson and stats + profiles to F.descents.json
+                       descents to F.descents.geojson, stats + profiles to F.descents.json
+                       and every descent point (d,lon,lat,ele,t) to F.points.csv
                        (input for vector tiles; tiles are still rendered unless --layers none)
 ";
 
@@ -425,7 +426,7 @@ fn to_runs(p: &[Point], ranges: &[(usize, usize, u8)]) -> Vec<Run> {
 /// Pieces, descents and descent stats of one track segment, as JSON text, with descent ids
 /// local to the file (offset later). Pieces carry their descent id, or -1 for lifts/climbs.
 #[derive(Default)]
-struct Export { pieces: Vec<(String, i64)>, descents: Vec<(String, String)> }
+struct Export { pieces: Vec<(String, i64)>, descents: Vec<(String, String)>, points: Vec<(String, i64)> }
 
 fn season_of(t: Option<DateTime<Utc>>, file: &str) -> (String, i32) {
     use chrono::Datelike;
@@ -476,6 +477,9 @@ fn export_segment(out: &mut Export, file: &str, p: &[Point], grads: &[f64], pist
             id, file, date, season, len, drop, hi, lo, if len > 0.0 { drop / len * 100.0 } else { 0.0 }, max_pct, dur, prof.join(","));
         let line = format!("{{\"type\":\"Feature\",\"properties\":{{\"d\":{},\"s\":{}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":{}}}}}", id, season, coords(&p[s..=e]));
         out.descents.push((line, stats));
+        for q in &p[s..=e] {
+            out.points.push((format!("{{D}},{:.6},{:.6},{:.1},{}", q.lon, q.lat, q.ele, q.time.map(|t| t.timestamp().to_string()).unwrap_or_default()), id));
+        }
     }
     for &(s, e, c) in piste {
         let mid = (s + e) / 2;
@@ -490,11 +494,13 @@ fn export_segment(out: &mut Export, file: &str, p: &[Point], grads: &[f64], pist
 
 fn write_export(path: &Path, parts: Vec<Export>) {
     let stem = path.to_string_lossy().to_string();
-    let (mut fp, mut fd, mut fs_) = (
+    let (mut fp, mut fd, mut fs_, mut fc) = (
         fs::File::create(path).expect("create export"),
         fs::File::create(format!("{}.descents.geojson", stem)).expect("create export"),
         fs::File::create(format!("{}.descents.json", stem)).expect("create export"),
+        fs::File::create(format!("{}.points.csv", stem)).expect("create export"),
     );
+    let _ = writeln!(fc, "d,lon,lat,ele,t");
     let mut offset = 0i64;
     let mut first = true;
     let _ = write!(fs_, "[");
@@ -518,10 +524,13 @@ fn write_export(path: &Path, parts: Vec<Export>) {
             first = false;
             nd += 1;
         }
+        for (line, d) in &part.points {
+            let _ = writeln!(fc, "{}", line.replace("{D}", &(d + offset).to_string()));
+        }
         offset += part.descents.len() as i64;
     }
     let _ = writeln!(fs_, "]");
-    println!("Exported {} pieces and {} descents to {}(.descents.geojson/.json).", np, nd, path.display());
+    println!("Exported {} pieces and {} descents to {}(.descents.geojson/.json, .points.csv).", np, nd, path.display());
 }
 
 // --- RENDERING ----------------------------------------------------------------------

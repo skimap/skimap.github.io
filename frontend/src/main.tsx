@@ -6,6 +6,7 @@ import App from './App.tsx'
 import {pmtilesProtocol} from './map/protocol'
 import {cachingProtocol} from './offline/protocol'
 import {currentAlternatives, tileProtocol, tileStore} from './offline/runtime'
+import {captureInstallPrompt} from './offline/install'
 import {reportNetworkFailure, reportNetworkSuccess} from './offline/status'
 import {LangProvider} from './i18n'
 import './index.css'
@@ -19,6 +20,8 @@ maplibregl.addProtocol('pmtiles', cachingProtocol(pmtilesProtocol(tileProtocol),
   onNetworkSuccess: reportNetworkSuccess,
   alternatives: currentAlternatives,
 }))
+
+captureInstallPrompt()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

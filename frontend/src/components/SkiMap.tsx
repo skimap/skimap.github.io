@@ -7,6 +7,9 @@ import MapView, {AREA_ZOOM, HASH_ZOOM_OFFSET, writeHash} from './MapView'
 import DescentSheet from './DescentSheet'
 import SegmentSheet from './SegmentSheet'
 import LocateControl from './LocateControl'
+import OfflineControl from './OfflineControl'
+import OfflineChip from './OfflineChip'
+import OfflineSheet from './OfflineSheet'
 import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
 import {useLang} from '../i18n'
@@ -97,6 +100,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [map, setMap] = useState<maplibregl.Map | null>(null);
     const [selected, setSelected] = useState<number | null>(null);
     const [isInfoOpen, setIsInfoOpen] = useState(false);
+    const [offlineOpen, setOfflineOpen] = useState(false);
+    const openOffline = useCallback(() => setOfflineOpen(true), []);
+    const closeOffline = useCallback(() => setOfflineOpen(false), []);
     const [segment, setSegment] = useState<string | null>(null);
     const [fall, setFall] = useState<{ c: [number, number]; fall: number } | null>(null);
     const closeSheet = useCallback(() => setSelected(null), []);
@@ -127,17 +133,20 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSurface={!!manifest.segments}
                     covered={selected !== null || segment !== null}/>
 
-            <div data-testid="top-bar" className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-row items-center justify-end gap-2">
+            <div data-testid="top-bar" className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-row items-center justify-end gap-1.5 sm:gap-2">
                 <div className="flex-1 min-w-0 sm:flex-none sm:w-[300px]">
                     <SkiAreaSelector areas={skiAreas}
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>
                 </div>
                 <LocateControl map={map}/>
+                <OfflineControl onClick={openOffline}/>
                 <ShareControl map={map} layer={activeLayer}/>
                 <LangControl/>
                 <InfoControl onClick={() => setIsInfoOpen(true)}/>
             </div>
 
+            <OfflineChip onClick={openOffline}/>
+            <OfflineSheet map={map} manifest={manifest} open={offlineOpen} onClose={closeOffline}/>
             <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={selected} onClose={closeSheet}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={segment} onClose={closeSegment}/>}
         </div>

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import {describe, expect, it, vi} from 'vitest'
-import {currentAlternatives, fetchTile, tileProtocol, tileStore} from './runtime'
+import {missingTile} from '../map/protocol'
+import {currentAlternatives, fetchTile, fetchTileJson, tileProtocol, tileStore} from './runtime'
 
 describe('fetchTile', () => {
     it('removes its abort listener from the shared signal once settled', async () => {
@@ -15,6 +16,26 @@ describe('fetchTile', () => {
         expect(add).toHaveBeenCalledTimes(2);
         expect(remove).toHaveBeenCalledTimes(2);
         for (const [i, call] of add.mock.calls.entries()) expect(remove.mock.calls[i][1]).toBe(call[1]);
+    });
+});
+
+describe('failed reads', () => {
+    it('drop the archive reader so the next request rebuilds it', async () => {
+        const del = vi.spyOn(tileProtocol.tiles, 'delete');
+        const tilev4 = vi.spyOn(tileProtocol, 'tilev4');
+        tilev4.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await fetchTile('https://t/f.pmtiles', 1, 0, 0, new AbortController().signal).catch(() => {});
+        expect(del).toHaveBeenCalledWith('https://t/f.pmtiles');
+        tilev4.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await fetchTileJson('https://t/g.pmtiles').catch(() => {});
+        expect(del).toHaveBeenCalledWith('https://t/g.pmtiles');
+    });
+    it('keep the reader on a missing tile', async () => {
+        const del = vi.spyOn(tileProtocol.tiles, 'delete');
+        del.mockClear();
+        vi.spyOn(tileProtocol, 'tilev4').mockRejectedValueOnce(missingTile('x'));
+        await fetchTile('https://t/h.pmtiles', 1, 0, 0, new AbortController().signal).catch(() => {});
+        expect(del).not.toHaveBeenCalled();
     });
 });
 

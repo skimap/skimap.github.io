@@ -3,7 +3,7 @@ import {describe, expect, it, vi} from 'vitest'
 import type {AddProtocolAction} from 'maplibre-gl'
 import {isMissingTile, missingTile} from '../map/protocol'
 import {openTileStore, tileKey} from './store'
-import {cachingProtocol, parsePmtilesUrl, type CachingDeps} from './protocol'
+import {cachingProtocol, parsePmtilesUrl, PRUNE_EVERY_MS, STALL_MS, type CachingDeps} from './protocol'
 import {isOffline, reportNetworkFailure, reportNetworkSuccess} from './status'
 
 const A = 'https://t/a.pmtiles';
@@ -19,7 +19,7 @@ async function setup(over: Partial<CachingDeps> = {}) {
     const store = await openTileStore(`proto-${++n}`);
     const deps = {
         store: Promise.resolve(store), online: () => true, onNetworkFailure: vi.fn(), onNetworkSuccess: vi.fn(),
-        alternatives: () => [] as string[], ...over,
+        alternatives: () => [] as string[], onArchiveFailure: vi.fn(), ...over,
     };
     return {store: store!, deps};
 }
@@ -136,6 +136,83 @@ describe('cachingProtocol', () => {
         expect((await online(tileParams, abort())).data).toEqual(bytes());
         const off = cachingProtocol(ok(bytes()), {...(await setup()).deps, store: Promise.resolve(null), online: () => false});
         expect(isMissingTile(await off(tileParams, abort()).catch(e => e))).toBe(true);
+    });
+});
+
+describe('cachingProtocol: archive failure', () => {
+    it('forgets the archive on a network failure, so the next online call reaches inner again', async () => {
+        const {deps} = await setup();
+        const inner = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({data: bytes()});
+        const p = cachingProtocol(inner as unknown as AddProtocolAction, deps);
+        expect(isMissingTile(await p(tileParams, abort()).catch(e => e))).toBe(true);
+        expect(deps.onArchiveFailure).toHaveBeenCalledWith(A);
+        expect((await p(tileParams, abort())).data).toEqual(bytes());
+        expect(inner).toHaveBeenCalledTimes(2);
+    });
+    it('does not forget the archive for a missing tile or an abort', async () => {
+        const {deps} = await setup();
+        await cachingProtocol(vi.fn().mockRejectedValue(missingTile(tileUrl)), deps)(tileParams, abort()).catch(() => {});
+        expect(deps.onArchiveFailure).not.toHaveBeenCalled();
+    });
+});
+
+describe('cachingProtocol: stalled connection', () => {
+    it('serves the stored tile after STALL_MS and reports a failure; a late result is kept', async () => {
+        const {store, deps} = await setup();
+        await store.keepTile(tileKey(A, 3, 4, 5), bytes().buffer);
+        let finish!: (v: unknown) => void;
+        const inner = vi.fn(() => new Promise(r => { finish = r; }));
+        vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+        try {
+            const res = cachingProtocol(inner as unknown as AddProtocolAction, deps)(tileParams, abort());
+            await vi.advanceTimersByTimeAsync(STALL_MS);
+            expect((await res).data).toEqual(bytes());
+            expect(deps.onNetworkFailure).toHaveBeenCalledTimes(1);
+            finish({data: new Uint8Array([7, 7])});
+            await vi.advanceTimersByTimeAsync(50);
+        } finally { vi.useRealTimers(); }
+        await flush();
+        expect(new Uint8Array((await store.getTile(tileKey(A, 3, 4, 5)))!)).toEqual(new Uint8Array([7, 7]));
+    });
+    it('nothing stored: keeps waiting for inner', async () => {
+        const {deps} = await setup();
+        let finish!: (v: unknown) => void;
+        const inner = vi.fn(() => new Promise(r => { finish = r; }));
+        vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+        try {
+            const res = cachingProtocol(inner as unknown as AddProtocolAction, deps)(tileParams, abort());
+            await vi.advanceTimersByTimeAsync(STALL_MS + 1000);
+            finish({data: bytes()});
+            expect((await res).data).toEqual(bytes());
+            expect(deps.onNetworkFailure).not.toHaveBeenCalled();
+        } finally { vi.useRealTimers(); }
+    });
+    it('a fast inner never reads the store', async () => {
+        const {store, deps} = await setup();
+        const get = vi.spyOn(store, 'getTile');
+        vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+        try {
+            await cachingProtocol(ok(bytes()), deps)(tileParams, abort());
+            await vi.advanceTimersByTimeAsync(STALL_MS * 2);
+        } finally { vi.useRealTimers(); }
+        expect(get).not.toHaveBeenCalled();
+    });
+});
+
+describe('cachingProtocol: automatic cap', () => {
+    it('prunes once per interval after keeps, down to the cap', async () => {
+        const {store, deps} = await setup({autoCapBytes: 250});
+        vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+        try {
+            const p = cachingProtocol(ok(new Uint8Array(100)), deps);
+            for (let i = 0; i < 5; i++) await p({...tileParams, url: `pmtiles://${A}/3/4/${i}`}, abort());
+            await vi.advanceTimersByTimeAsync(100);
+            const prune = vi.spyOn(store, 'pruneAuto');
+            expect(await store.autoBytes()).toBe(500);
+            await vi.advanceTimersByTimeAsync(PRUNE_EVERY_MS);
+            expect(prune).toHaveBeenCalledTimes(1);
+            expect(await store.autoBytes()).toBeLessThanOrEqual(250);
+        } finally { vi.useRealTimers(); }
     });
 });
 

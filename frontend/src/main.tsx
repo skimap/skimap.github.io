@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import App from './App.tsx'
 import {pmtilesProtocol} from './map/protocol'
 import {cachingProtocol} from './offline/protocol'
-import {currentAlternatives, tileProtocol, tileStore} from './offline/runtime'
+import {currentAlternatives, forgetArchive, tileProtocol, tileStore} from './offline/runtime'
 import {captureInstallPrompt} from './offline/install'
 import {reportNetworkFailure, reportNetworkSuccess} from './offline/status'
 import {LangProvider} from './i18n'
@@ -19,6 +19,7 @@ maplibregl.addProtocol('pmtiles', cachingProtocol(pmtilesProtocol(tileProtocol),
   onNetworkFailure: reportNetworkFailure,
   onNetworkSuccess: reportNetworkSuccess,
   alternatives: currentAlternatives,
+  onArchiveFailure: forgetArchive,
 }))
 
 captureInstallPrompt()

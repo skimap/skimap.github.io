@@ -1,6 +1,7 @@
 // The single pmtiles Protocol instance and tile store, shared by the map and the downloader.
 import {Protocol} from 'pmtiles'
 
+import {isMissingTile} from '../map/protocol'
 import {alternativeUrls} from './areas'
 import {type AreaRecord, openTileStore, type TileStore} from './store'
 
@@ -35,6 +36,15 @@ export const currentAlternatives = (archiveUrl: string): string[] => alternative
 
 setAlternatives(url => alternativeUrls(areaRecords, url));
 
+/** pmtiles caches a rejected header or directory read for good; drop the reader after a network failure. */
+export function forgetArchive(archiveUrl: string): void {
+    tileProtocol.tiles.delete(archiveUrl);
+}
+
+function forgetOnFailure(archiveUrl: string, err: unknown, signal: AbortSignal) {
+    if (!isMissingTile(err) && !signal.aborted) forgetArchive(archiveUrl);
+}
+
 /** One tile through the protocol; null when the archive has no (or an empty) tile there. */
 export async function fetchTile(archiveUrl: string, z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer | null> {
     const controller = new AbortController();
@@ -44,6 +54,9 @@ export async function fetchTile(archiveUrl: string, z: number, x: number, y: num
     let res: Awaited<ReturnType<typeof tileProtocol.tilev4>>;
     try {
         res = await tileProtocol.tilev4({url: `pmtiles://${archiveUrl}/${z}/${x}/${y}`, type: 'arrayBuffer'}, controller);
+    } catch (err) {
+        forgetOnFailure(archiveUrl, err, controller.signal);
+        throw err;
     } finally {
         signal.removeEventListener('abort', onAbort);
     }
@@ -53,6 +66,12 @@ export async function fetchTile(archiveUrl: string, z: number, x: number, y: num
 }
 
 export async function fetchTileJson(archiveUrl: string): Promise<unknown> {
-    const res = await tileProtocol.tilev4({url: `pmtiles://${archiveUrl}`, type: 'json'}, new AbortController());
-    return res.data;
+    const controller = new AbortController();
+    try {
+        const res = await tileProtocol.tilev4({url: `pmtiles://${archiveUrl}`, type: 'json'}, controller);
+        return res.data;
+    } catch (err) {
+        forgetOnFailure(archiveUrl, err, controller.signal);
+        throw err;
+    }
 }

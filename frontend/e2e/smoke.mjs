@@ -275,6 +275,18 @@ async function offlineScenario(browser, name, size, phone) {
     }
     await page.screenshot({path: path.join(out, `${name}-offline-kaprun.png`)});
 
+    if (manifest.routes) {
+        step('offline route');
+        const pair = routePair();
+        check(pair, 'routes.json has a pair to plan');
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        const sheet = await planRoute(page, phone, pair);
+        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await page.screenshot({path: path.join(out, `${name}-offline-route.png`)});
+        await page.goBack(); // the sheet's back entry
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+    }
+
     check(segTarget || !(manifest.segments && manifest.segstats), 'the site has segments, so one near Kaprun must be found for the offline card check');
     if (segTarget) {
         step('offline segment');
@@ -307,6 +319,119 @@ async function offlineScenario(browser, name, size, phone) {
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
     console.log(`OK offline ${name}`);
+}
+
+/** A start and a destination for the router, read from routes.json: a lift's bottom node, and the far end of a ski edge
+ * leaving that lift's top, preferring about 600 m between them so two taps are easy to tell apart. */
+function routePair() {
+    const g = JSON.parse(fs.readFileSync(path.join(site, manifest.routes), 'utf8'));
+    const km = (a, b) => Math.hypot((a[1] - b[1]) * 111, (a[0] - b[0]) * 75) * 1000;
+    const found = [];
+    for (const lift of g.edges) {
+        if (lift[2] !== 0) continue;
+        for (const ski of g.edges) {
+            if (ski[2] !== 1 || ski[0] !== lift[1] || ski[1] === lift[0]) continue;
+            const from = g.nodes[lift[0]], to = g.nodes[ski[1]];
+            const d = km(from, to);
+            // near Kaprun, and apart by more than 300 m
+            if (d > 300 && Math.abs(from[1] - KAPRUN[0]) < 0.05 && Math.abs(from[0] - KAPRUN[1]) < 0.07) found.push({d, from, to});
+        }
+    }
+    found.sort((a, b) => Math.abs(a.d - 600) - Math.abs(b.d - 600));
+    return found[0] ? {from: [found[0].from[1], found[0].from[0]], to: [found[0].to[1], found[0].to[0]]} : null; // [lat, lon]
+}
+const ROUTE_SUMMARY = /\d+ min · \d+ lifts? · arrive \d\d:\d\d/;
+
+/** Screen points of two [lat, lon] spots with both in view, clear of the top bar and the bottom bar. */
+async function screenPair(page, a, b) {
+    await page.evaluate(([a, b]) => {
+        const m = window.__map;
+        m.fitBounds([[Math.min(a[1], b[1]), Math.min(a[0], b[0])], [Math.max(a[1], b[1]), Math.max(a[0], b[0])]],
+            {padding: {top: 160, bottom: 160, left: 50, right: 50}, maxZoom: 15, duration: 0});
+    }, [a, b]);
+    await mapReady(page);
+    return page.evaluate(([a, b]) => {
+        const m = window.__map;
+        const pt = ([la, lo]) => { const p = m.project([lo, la]); return {x: p.x, y: p.y}; };
+        return [pt(a), pt(b)];
+    }, [a, b]);
+}
+
+/** Opens the route sheet, taps From and To on the map, and returns the summary text. */
+async function planRoute(page, phone, pair) {
+    await page.getByRole('button', {name: 'Route', exact: true}).click();
+    const sheet = page.getByRole('dialog', {name: 'Route'});
+    await sheet.waitFor();
+    for (const [which, spot] of [['From', pair.from], ['To', pair.to]]) {
+        // the sheet hides while picking, so the points are projected on the visible map each time
+        await sheet.getByText(which, {exact: true}).locator('xpath=following-sibling::button[1]').click();
+        await page.getByText(`${which}: Tap the map`).waitFor();
+        const [a, b] = await screenPair(page, pair.from, pair.to);
+        const at = which === 'From' ? a : b;
+        await tap(page, phone, at.x, at.y);
+        await sheet.waitFor();
+        check(await page.getByTestId('descent-sheet').count() === 0 && await page.getByTestId('segment-sheet').count() === 0,
+            `tapping the map while picking ${which} opens no descent or segment card`);
+    }
+    return sheet;
+}
+
+/** Routing and sharing: plan a route over Kaprun, open shared pins and bad links. Needs a site with routes.json. */
+async function routingScenario(browser, name, size, phone) {
+    const pair = routePair();
+    check(pair, 'routes.json has a lift with a descent from its top more than 300 m away');
+    const [slat, slon] = pair.from;
+    const open = async url => {
+        const context = await browser.newContext({
+            viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
+            geolocation: {latitude: slat, longitude: slon}, permissions: ['geolocation'],
+        });
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        await page.goto(url);
+        await page.reload();
+        await mapReady(page);
+        return {context, page, errors};
+    };
+
+    step('route by taps');
+    let {context, page, errors} = await open(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    let sheet = await planRoute(page, phone, pair);
+    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    const features = await page.evaluate(async () => {
+        const s = window.__map.getSource('route');
+        return s ? (await s.getData()).features.length : -1;
+    });
+    check(features > 0, `the route source has features (got ${features})`);
+    await page.screenshot({path: path.join(out, `${name}-route.png`)});
+    check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+
+    step('shared pin');
+    const [la, lo] = pair.to;
+    ({context, page, errors} = await open(`${SITE}/?pin=${la},${lo}&label=Meet%20%3Cb%3Ehere%3C%2Fb%3E&at=14:30#15/${la}/${lo}`));
+    const card = page.getByRole('dialog', {name: 'Pin'});
+    await card.waitFor();
+    check(await card.getByText('Meet <b>here</b>', {exact: true}).count() === 1, 'the label shows as plain text');
+    check(await card.locator('b').count() === 0, 'the label made no <b> element');
+    await card.getByText('14:30', {exact: true}).waitFor();
+    check(await page.evaluate(() => location.search) === '', 'the address no longer has the query');
+    await page.screenshot({path: path.join(out, `${name}-pin.png`)});
+    await card.getByRole('button', {name: 'Route from me'}).click();
+    sheet = page.getByRole('dialog', {name: 'Route'});
+    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    await page.screenshot({path: path.join(out, `${name}-pin-route.png`)});
+    check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+
+    step('bad link');
+    ({context, page, errors} = await open(`${SITE}/?pin=999,abc#14/47.2/12.69`));
+    check(await page.getByRole('dialog', {name: 'Pin'}).count() === 0, 'a bad pin link opens no pin card');
+    check(await page.locator('canvas.maplibregl-canvas').isVisible(), 'the map opens normally');
+    check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+    console.log(`OK routing ${name}`);
 }
 
 async function viewport(browser, name, size, phone) {
@@ -577,6 +702,12 @@ try {
         await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     } else {
         console.log('skipped offline: the site has no offline index');
+    }
+    if (manifest.routes) {
+        await routingScenario(browser, 'phone', {width: 375, height: 812}, true);
+        await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false);
+    } else {
+        console.log('skipped routing: the site has no routes');
     }
     console.log(`screenshots: ${out}`);
 } catch (e) {

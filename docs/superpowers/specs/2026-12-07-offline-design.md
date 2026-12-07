@@ -57,13 +57,22 @@ The owner picked "both" (download button and automatic keeping) and left the met
 The tiles build publishes a small `offline.json` beside `latest.json`, listed in the manifest as `offline`. For each resort in `map_data.json`:
 - `bbox`: the extent of the tracks assigned to that resort, padded by 1 km. A track is assigned to the nearest resort point within 15 km. A resort with no tracks gets a 5 km box around its point.
 - `bytes`: the exact download size, summed from the archives' directories (basemap and hillshade at their zooms within the bbox; tracks, heat, surface and segments at all their zooms), plus the JSON files.
-- `tiles`: the tile count per archive. This drives progress and is shown as the size.
+- `tiles`: per archive, the list of tile IDs that exist inside the area, read from the archive directories. The download fetches exactly these, so empty and absent tiles are never probed, never count as failures and never inflate the size. Progress is tiles stored out of tiles listed. *(My call.)*
+- **Zooms per archive** *(my call)*:
+  - every tile ID the archive holds inside the bbox, up to the archive's own maxzoom (basemap z15, hillshade z13, tracks, heat, surface and segments z16); deeper zooms are drawn by MapLibre overzooming the stored tiles, as it does online
+  - plus the basemap's region tier (z ≤ 10) inside the bbox padded by 20 km, so that zooming out offline still shows the surroundings, and towns and roads, instead of a blank map
+- **Which resort a map view belongs to** *(my call)*:
+  - the resort whose bbox contains the map centre; if several do, the nearest of those by resort point
+  - if none does, the nearest resort point within 30 km
+  - otherwise the sheet says "Zoom in on a ski area to save it"
+  - a bbox is capped at 30 × 30 km around the resort point, so one huge cluster cannot become a giant download
 
 ### Frontend: the tile store
 
 - **IndexedDB database `skimap-offline`:**
   - `tiles` store, key `<archive url>|z/x/y`. Value: the bytes, `areaKeys` (the saved areas that own the tile, empty for automatic keeping), and `lastUsed`.
   - `areas` store, keyed by resort name: manifest `version`, archive URLs, tile count, bytes, `savedAt`.
+- **Archive metadata.** The pmtiles protocol answers two kinds of request: the archive's TileJSON (from its header) when a source is added, and tiles. Offline, the header and directory range reads fail, so the store also keeps each archive's TileJSON in a `meta` store, keyed by archive URL. Offline, TileJSON requests are answered from it, and tile requests are answered straight from the `tiles` store, without touching the archive. *(Answer to the builder check.)*
 - **Caching protocol.** It wraps the existing `pmtilesProtocol`.
   - Online: fetch as today. Store the result in the background, never blocking the tile returned to MapLibre.
   - When the network fails, or the device is offline: serve the stored tile. With none stored, return the same "missing tile" error the protocol already uses, so MapLibre draws nothing there and stays idle.
@@ -73,10 +82,22 @@ The tiles build publishes a small `offline.json` beside `latest.json`, listed in
   - Save: list every z/x/y of each archive whose tile intersects the bbox, within that archive's zoom range. Fetch them with limited parallelism (6), store them with `areaKeys` += area, and show progress. Then fetch `descents.json`, `segments.json` and `map_data.json` into the service worker cache.
   - Cancelling or failing mid-way leaves a partial area that can be resumed: already-stored tiles are skipped.
   - Delete removes the area from `areaKeys`. A tile owned by no area becomes automatic and falls under the cap.
+  - **Ownership is per tile.** `areaKeys` is a set. A shared tile (basemap or hillshade shared by neighbouring resorts) only loses the one area. Update and delete never remove a tile that another area still owns. *(My call.)*
+  - **Space.**
+    - Before a save, compare `bytes` with `navigator.storage.estimate()`. If it doesn't fit, say how much is needed and don't start.
+    - If the phone runs out of space during a save (`QuotaExceededError`), stop, keep what was stored as a partial area, and say "Phone storage full".
+    - Automatic tiles are pruned first, to make room for a save. *(My call.)*
+  - **Glyphs and sprite.** A save also fetches into the service worker cache:
+    - the sprite (JSON and PNG, 1× and 2×) named by the manifest
+    - the glyph ranges 0–255, 256–511 and 8192–8447 (Latin, Latin Extended, punctuation) for each font stack the style uses
+    - the area version's `descents.json` and `segments.json`
+
+    These are versioned per build; the cache keeps them by URL, so the saved version's files stay. *(My call.)*
 - **Versioning.**
   - The app keeps the last `latest.json` it saw. Offline it uses that one, so archive URLs match the stored tiles.
   - Online, if the manifest version differs from a saved area's version, the area shows "Update (N MB)". N is the size of the archives whose URLs changed (usually tracks, heat, surface and segments; the basemap rarely changes).
-  - Updating fetches the changed archives' tiles, then deletes that area's tiles from the old URLs.
+  - Updating fetches the changed archives' tiles, then removes this area's ownership from the tiles at the old URLs (deleted only when no area owns them any more).
+  - R2 keeps only 2 builds. A saved area keeps working offline whatever R2 holds, because nothing is fetched. A save or update interrupted across a build change restarts against the current manifest; tiles at unchanged URLs are already stored and are skipped. *(My call.)*
 - **Persistent storage.** Call `navigator.storage.persist()` on the first save, and show `navigator.storage.estimate()` usage in the offline sheet.
 
 ### Frontend: the app shell

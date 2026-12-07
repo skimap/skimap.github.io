@@ -25,14 +25,18 @@ export interface CachingDeps {
 type Result = Awaited<ReturnType<AddProtocolAction>>;
 
 function keep(deps: CachingDeps, parsed: Parsed, data: unknown) {
-    const work = deps.store.then(store => {
-        if (!store) return;
-        if ('json' in parsed) return data && typeof data === 'object' ? store.putMeta(parsed.archive, data) : undefined;
+    // Copy now: MapLibre may transfer the returned buffer to a worker, which detaches it.
+    let copy: ArrayBuffer | null = null;
+    if (!('json' in parsed)) {
         const view = data instanceof ArrayBuffer ? new Uint8Array(data) : data instanceof Uint8Array ? data : null;
         if (!view || view.byteLength === 0) return;
-        return store.keepTile(tileKey(parsed.archive, parsed.z, parsed.x, parsed.y), view.slice().buffer);
-    });
-    work.catch(() => { /* a failed keep must never fail the tile */ });
+        copy = view.slice().buffer;
+    } else if (!data || typeof data !== 'object') return;
+    deps.store.then(store => {
+        if (!store) return;
+        if ('json' in parsed) return store.putMeta(parsed.archive, data);
+        return store.keepTile(tileKey(parsed.archive, parsed.z, parsed.x, parsed.y), copy!);
+    }).catch(() => { /* a failed keep must never fail the tile */ });
 }
 
 async function lookup(deps: CachingDeps, parsed: Parsed): Promise<Result | null> {

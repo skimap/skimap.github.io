@@ -52,6 +52,17 @@ describe('cachingProtocol', () => {
         expect((await store.getTile(tileKey(A, 3, 4, 5)))!.byteLength).toBe(3);
         expect(await store.getTile(tileKey(A, 3, 4, 6))).toBeNull();
     });
+    it('online: keeps the bytes even when the returned buffer is detached right after the call', async () => {
+        const base = await setup();
+        const {store} = base;
+        const deps = {...base.deps, store: new Promise<typeof store>(r => setTimeout(() => r(store), 10))};
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        const res = await cachingProtocol(ok(new Uint8Array(buf)), deps)(tileParams, abort());
+        structuredClone(buf, {transfer: [buf]});
+        expect((res.data as Uint8Array).byteLength).toBe(0);
+        await flush();
+        expect(new Uint8Array((await store.getTile(tileKey(A, 3, 4, 5)))!)).toEqual(bytes());
+    });
     it('online: a TileJSON answer is kept as meta', async () => {
         const {store, deps} = await setup();
         await cachingProtocol(ok({minzoom: 0}), deps)(jsonParams, abort());

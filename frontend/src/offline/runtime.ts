@@ -17,9 +17,15 @@ export const currentAlternatives = (archiveUrl: string): string[] => alternative
 /** One tile through the protocol; null when the archive has no (or an empty) tile there. */
 export async function fetchTile(archiveUrl: string, z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer | null> {
     const controller = new AbortController();
-    signal.addEventListener('abort', () => controller.abort(), {once: true});
+    const onAbort = () => controller.abort();
+    signal.addEventListener('abort', onAbort, {once: true});
     if (signal.aborted) controller.abort();
-    const res = await tileProtocol.tilev4({url: `pmtiles://${archiveUrl}/${z}/${x}/${y}`, type: 'arrayBuffer'}, controller);
+    let res: Awaited<ReturnType<typeof tileProtocol.tilev4>>;
+    try {
+        res = await tileProtocol.tilev4({url: `pmtiles://${archiveUrl}/${z}/${x}/${y}`, type: 'arrayBuffer'}, controller);
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
     const data = res.data as ArrayBuffer | Uint8Array | null | undefined;
     if (!data || data.byteLength === 0) return null;
     return data instanceof Uint8Array ? data.slice().buffer : data;

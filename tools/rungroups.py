@@ -1,5 +1,7 @@
 """Run groups: the pieces of one official run (same ski area and ref, or name) joined into one named run."""
 import math
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 from tools.surface.colors import grade_of_difficulty
@@ -20,10 +22,28 @@ def _touches(a, b):
     return any(_length_m([p, q]) <= TOUCH_M for p in a for q in b)
 
 
+PISTE_REF = re.compile(r'^(?:\d+[a-zA-Z]?|[A-Za-z]{1,2}\d+[a-zA-Z]?)$')
+
+
+def _refs(value):
+    """The piste numbers of a ref tag. OpenSkiData joins refs with ", " (OSM uses ";"), and circuits
+    ("The Challenge", "Leogang-Runde") sit in the same tag: only number-like tokens are runs."""
+    out = []
+    for r in re.split(r'[;,]', value or ''):
+        r = r.strip()
+        if PISTE_REF.match(r) and r not in out:
+            out.append(r)
+    return out
+
+
+def _elements(name):
+    return [e.strip() for e in (name or '').split(',') if e.strip()]
+
+
 def _piece_keys(p):
     area = p.get('area')
     name = (p.get('name') or '').strip() or None
-    refs = [r.strip() for r in (p.get('ref') or '').split(';') if r.strip()]
+    refs = _refs(p.get('ref'))
     if refs:
         return [(area, 'ref', r) for r in refs]
     return [(area, 'name', name)] if name else []
@@ -78,46 +98,98 @@ def run_label(ref, name):
     return ref or name or None
 
 
+def _name_hosts(features, comp):
+    """Where a name-only piece may fold in: the numbered runs that carry its name on a piece.
+    {(area, name): [(ref, key, ends)]} for areas; arealess ones are matched by touching ends."""
+    hosts: dict[tuple, list] = {}
+    for n, f in enumerate(features):
+        p = f.get('properties') or {}
+        area = p.get('area')
+        refs = _refs(p.get('ref'))
+        name = (p.get('name') or '').strip()
+        if not refs or not name:
+            continue
+        c = f['geometry']['coordinates']
+        ends = (tuple(c[0][:2]), tuple(c[-1][:2]))
+        for r in refs:
+            key = (area, 'ref', r)
+            if area is None:
+                key += (comp[n, key],)
+            hosts.setdefault((area, name), []).append((r, key, ends))
+    return hosts
+
+
+def _fold_target(hosts, area, name, ends):
+    """(ref, key) of the single numbered run in the area that carries `name`, else None."""
+    found = {}
+    for r, key, h_ends in hosts.get((area, name), []):
+        if area is None and not _touches(ends, h_ends):
+            continue
+        found[key] = r
+    if len(found) != 1:
+        return None
+    (key, r), = found.items()
+    return r, key
+
+
 def group_runs(features):
-    """Returns (groups, piece_groups); piece_groups maps a piece id to the indexes of its groups."""
+    """Returns (groups, piece_groups); piece_groups maps a piece id to the indexes of its groups.
+    A piece with only a name joins the one numbered run of its area that carries that name."""
     keys: dict[tuple, int] = {}
     groups: list[RunGroup] = []
     shares: list[dict[int, float]] = []
     piece_groups: dict[str, list[int]] = {}
     comp = _arealess_components(features)
+    hosts = _name_hosts(features, comp)
+    names: list[list[str]] = []
+    areas: list[str | None] = []
     for n, f in enumerate(features):
         p = f.get('properties') or {}
         pid = p.get('id') or f'_{n}'
         length = _length_m(f['geometry']['coordinates'])
         grade = grade_of_difficulty(p.get('difficulty'))
         name = (p.get('name') or '').strip() or None
-        refs = [r.strip() for r in (p.get('ref') or '').split(';') if r.strip()]
+        refs = _refs(p.get('ref'))
         area = p.get('area')
         if refs:
             wanted = [((area, 'ref', r), r, name) for r in refs]
         elif name:
-            wanted = [((area, 'name', name), None, name)]
+            c = f['geometry']['coordinates']
+            host = _fold_target(hosts, area, name, (tuple(c[0][:2]), tuple(c[-1][:2])))
+            wanted = [(host[1], host[0], name)] if host else [((area, 'name', name), None, name)]
         else:
             wanted = [(('piece', pid), None, None)]
         for key, ref, nm in wanted:
-            if area is None and key[0] is None:
+            if area is None and key[0] is None and len(key) == 3:
                 key = key + (comp[n, key],)  # arealess: one group per connected component
             i = keys.get(key)
             if i is None:
                 i = keys[key] = len(groups)
             if i == len(groups):
-                groups.append(RunGroup(i, ref, nm, run_label(ref, nm), None))
+                groups.append(RunGroup(i, ref, nm, None, None))
                 shares.append({})
+                names.append([])
+                areas.append(area)
             g = groups[i]
             g.name = g.name or nm
-            g.label = run_label(g.ref, g.name)
             g.pieces.append(pid)
             g.length_m += length
+            if nm and nm not in names[i]:
+                names[i].append(nm)
             if grade is not None:
                 shares[i][grade] = shares[i].get(grade, 0.0) + length
             piece_groups.setdefault(pid, []).append(i)
-    for g, sh in zip(groups, shares):
+    # a label is the piste number plus the most specific name element: the one fewest pieces carry
+    carried = Counter()
+    for f in features:
+        p = f.get('properties') or {}
+        for e in set(_elements(p.get('name'))):
+            carried[p.get('area'), e] += 1
+    for g, sh, nms in zip(groups, shares, names):
         g.grade = max(sh, key=sh.get) if sh else None
+        els = [e for nm in nms for e in _elements(nm)]
+        best = min(els, key=lambda e: carried[areas[g.index], e]) if els else None
+        g.label = run_label(g.ref, best if best is not None else g.name)
     return groups, piece_groups
 
 

@@ -138,11 +138,11 @@ def test_walk_between_different_runs(tmp_path):
 
 def test_passes_break_ties_between_equal_runs(tmp_path):
     # two parallel runs of equal length 10 m apart; the one skied (22 m from A, 12 m from B) keeps the stretch
-    a = run('a', [(0, 600), (0, 0)], ref='A')
-    b = run('b', [(10, 600), (10, 0)], ref='B')
+    a = run('a', [(0, 600), (0, 0)], ref='A1')
+    b = run('b', [(10, 600), (10, 0)], ref='B1')
     r = make(tmp_path, [], [a, b], [(0, 60, [(22, 600), (22, 0)])])
     labels = {r['runs'][e[6]][0] for e in of_kind(r, SKI)}
-    assert labels == {'B'}
+    assert labels == {'B1'}
 
 
 def slope(*parts, step=10):

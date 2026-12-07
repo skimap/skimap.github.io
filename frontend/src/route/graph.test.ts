@@ -160,8 +160,17 @@ describe('points near a station and a passing descent', () => {
     it('a start 15 m from the station beside a passing descent still takes the fast run', () => {
         expect(snap(m, ll(0, 15))).toMatchObject({edge: 1})
         const r = ok(route(m, ll(0, 15), ll(1000, 0), 'fastest'))
-        expect(r.total).toBeCloseTo(100, 0)
-        expect(r.steps.map(s => s.name)).toEqual(['Fast'])
+        // 15 m on foot to the station at 1 m/s, then the run
+        expect(r.total).toBeCloseTo(115, 0)
+        expect(r.steps.map(s => s.kind)).toEqual(['walk', 'ski'])
+        expect(r.steps[1].name).toBe('Fast')
+        expect(r.steps[1].startOffset).toBeCloseTo(15, 0)
+    })
+    it('walking to a far station is not free: 250 m costs 250 s', () => {
+        const r = ok(route(m, ll(0, 250), ll(1000, 0), 'fastest'))
+        expect(r.total).toBeCloseTo(350, 0)
+        expect(r.steps[0]).toMatchObject({kind: 'walk', startOffset: 0})
+        expect(r.steps[0].time).toBeCloseTo(250, 0)
     })
     it('a destination 15 m from the station beside a passing descent is reached by the fast run', () => {
         const m2 = build([[-1000, 0], [0, 0], [500, 25], [-500, 25]], [
@@ -169,7 +178,8 @@ describe('points near a station and a passing descent', () => {
             [2, 3, SKI, 400, 20, 10, 4, 'Wrong way', 1],
         ], [line([-1000, 0], [0, 0]), line([500, 25], [-500, 25])])
         const r = ok(route(m2, ll(-1000, 0), ll(0, 15), 'fastest'))
-        expect(r.total).toBeCloseTo(100, 0)
+        expect(r.total).toBeCloseTo(115, 0)
+        expect(r.steps.map(s => s.kind)).toEqual(['ski', 'walk'])
     })
     it('the nearest node must be usable in the mode', () => {
         // the only run out of the station is black: in blue mode the station is no source

@@ -12,6 +12,8 @@ type LonLat = [number, number]
 const LIFT = 0, SKI = 1
 const NODE_SNAP_M = 300
 const EDGE_SNAP_M = 100
+/** walking pace in ski boots, m/s, for reaching a nearby station off the network */
+const WALK_MPS = 1
 const M_PER_DEG = 6371008.8 * Math.PI / 180
 
 export interface RouteGraph {
@@ -187,30 +189,30 @@ class Heap {
 }
 
 /** The nearest node within the snap radius that has an allowed way out (start) or in (destination). */
-function nearestUsable(g: RouteGraph, p: LatLon, mode: Mode, asStart: boolean): number {
+function nearestUsable(g: RouteGraph, p: LatLon, mode: Mode, asStart: boolean): {node: number; dist: number} | null {
     const at: LonLat = [p[1], p[0]]
     const cand: [number, number][] = []
     for (let i = 0; i < g.nodes.length; i++) {
         const d = metres(at, g.nodes[i])
         if (d <= NODE_SNAP_M) cand.push([d, i])
     }
-    if (!cand.length) return -1
+    if (!cand.length) return null
     cand.sort((x, y) => x[0] - y[0])
     const ok = new Set<number>()
     if (asStart) {
-        for (const [, i] of cand) {
+        for (const [d, i] of cand) {
             for (let k = g.outStart[i]; k < g.outStart[i + 1]; k++) if (allowed(g, g.out[k], mode)) { ok.add(i); break }
-            if (ok.size) return i
+            if (ok.size) return {node: i, dist: d}
         }
-        return -1
+        return null
     }
     const want = new Set(cand.map(c => c[1]))
     for (let ei = 0; ei < g.edges.length && want.size; ei++) {
         const t = g.edges[ei].to
         if (want.has(t) && allowed(g, ei, mode)) { ok.add(t); want.delete(t) }
     }
-    for (const [, i] of cand) if (ok.has(i)) return i
-    return -1
+    for (const [d, i] of cand) if (ok.has(i)) return {node: i, dist: d}
+    return null
 }
 
 interface Piece {edge: number; f0: number; f1: number}
@@ -228,7 +230,7 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
 
     // Several ways in and out: a point snapped onto a descent may start by riding it to its end (or be
     // reached from its start), and a node close by may serve as well; the cheapest total wins.
-    interface Seed {node: number; cost: number; piece: Piece | null}
+    interface Seed {node: number; cost: number; piece: Piece | null; walk?: [number, number][]}
     const sources = new Map<number, Seed>()
     const targets = new Map<number, Seed>()
     const offer = (m: Map<number, Seed>, s: Seed) => {
@@ -243,10 +245,13 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
         const e = g.edges[b.edge]
         offer(targets, {node: e.from, cost: e.time * b.frac, piece: {edge: b.edge, f0: 0, f1: b.frac}})
     }
+    // a nearby station is reached on foot, and that walk is charged
     const near = nearestUsable(g, from, mode, true)
-    if (near >= 0) offer(sources, {node: near, cost: 0, piece: null})
+    if (near) offer(sources, {node: near.node, cost: near.dist / WALK_MPS, piece: null,
+        walk: [[from[1], from[0]], g.nodes[near.node]]})
     const nearEnd = nearestUsable(g, to, mode, false)
-    if (nearEnd >= 0) offer(targets, {node: nearEnd, cost: 0, piece: null})
+    if (nearEnd) offer(targets, {node: nearEnd.node, cost: nearEnd.dist / WALK_MPS, piece: null,
+        walk: [g.nodes[nearEnd.node], [to[1], to[0]]]})
 
     // both on one edge, the start above the destination: just the stretch between them
     let direct: Piece | null = null, directCost = Infinity
@@ -275,13 +280,16 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
     }
 
     const pieces: Piece[] = []
+    let walkIn: [number, number][] | undefined, walkOut: [number, number][] | undefined
     if (directCost <= viaCost && direct) {
         pieces.push(direct)
     } else if (viaCost < Infinity) {
         const mid: Piece[] = []
         let u = target
         while (prev[u] >= 0) { mid.push({edge: prev[u], f0: 0, f1: 1}); u = g.edges[prev[u]].from }
-        const first = sources.get(u)!.piece, last = targets.get(target)!.piece
+        const src = sources.get(u)!, dst = targets.get(target)!
+        const first = src.piece, last = dst.piece
+        walkIn = src.walk; walkOut = dst.walk
         if (first) pieces.push(first)
         pieces.push(...mid.reverse())
         if (last) pieces.push(last)
@@ -291,6 +299,13 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
 
     const steps: Step[] = []
     let t = 0, lifts = 0, steepest: number | null = null
+    const walk = (coords: [number, number][]) => {
+        const time = metres(coords[0], coords[1]) / WALK_MPS
+        if (time < 1) return
+        steps.push({kind: 'walk', name: null, time, max: null, coords, startOffset: t})
+        t += time
+    }
+    if (walkIn) walk(walkIn)
     for (const p of pieces) {
         const e = g.edges[p.edge]
         const time = e.time * (p.f1 - p.f0)
@@ -302,6 +317,7 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode): Rout
             coords: cut(g, p.edge, p.f0, p.f1), startOffset: t})
         t += time
     }
+    if (walkOut) walk(walkOut)
     return {ok: true, steps, total: t, lifts, steepest}
 }
 

@@ -19,6 +19,7 @@ export interface SessionDeps {
 
 const KEY = 'skimap-live'
 const INTERVAL_MS = 15000
+const BUSY_RETRY_MS = 5000
 
 interface Persisted { group?: string; name?: string; member?: string }
 
@@ -53,6 +54,8 @@ export class LiveSession {
   }
 
   start(group: string, name: string): void {
+    const old = this.state.group
+    if (old && old !== group) void this.deps.leave(old, this.state.member)
     this.cancelTimer()
     this.epoch++
     this.pending = null
@@ -66,7 +69,6 @@ export class LiveSession {
     this.cancelTimer()
     this.epoch++
     this.pending = null
-    this.fix = null
     this.set({status: 'idle', group: null, members: []})
     this.persist()
     if (group) void this.deps.leave(group, member)
@@ -111,7 +113,15 @@ export class LiveSession {
 
   private fail(why: LiveFailure): void {
     if (why === 'offline') return this.set({status: 'offline'})
-    if (why === 'busy') return // rate limited: stay as is, the next tick retries
+    if (why === 'busy') {
+      // Rate limited (e.g. first fix right after start): retry soon instead of waiting a full
+      // interval. Replaces the pending timer, so retries never stack.
+      if (this.visible) {
+        this.cancelTimer()
+        this.timer = this.deps.setTimer(() => this.tick(), BUSY_RETRY_MS)
+      }
+      return
+    }
     this.cancelTimer()
     this.epoch++
     this.set({status: why, group: null, members: []})

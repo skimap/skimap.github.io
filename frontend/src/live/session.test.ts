@@ -87,6 +87,47 @@ describe('LiveSession', () => {
     await s.advance(15000); expect(s.post).toHaveBeenCalledTimes(3)
   })
 
+  it('busy on the first fix retries once after 5 s, then resumes the 15 s cadence', async () => {
+    s.session.start(G, 'A'); await s.flush()
+    await s.advance(1000)
+    s.post.mockResolvedValueOnce('busy')
+    s.session.setFix(47, 19, 5); await s.flush()
+    expect(s.post).toHaveBeenCalledTimes(2)
+    await s.advance(4999); expect(s.post).toHaveBeenCalledTimes(2)
+    await s.advance(1); expect(s.post).toHaveBeenCalledTimes(3)
+    expect(s.post.mock.calls[2][1]).toMatchObject({lat: 47, lon: 19})
+    await s.advance(14999); expect(s.post).toHaveBeenCalledTimes(3)
+    await s.advance(1); expect(s.post).toHaveBeenCalledTimes(4)
+    expect(s.timers.size).toBe(1)
+  })
+
+  it('repeated busy replies never stack retries', async () => {
+    s.post.mockResolvedValue('busy')
+    s.session.start(G, 'A'); await s.flush()
+    expect(s.timers.size).toBe(1)
+    await s.advance(5000); await s.flush()
+    expect(s.post).toHaveBeenCalledTimes(2)
+    expect(s.timers.size).toBe(1)
+  })
+
+  it('start in a new group leaves the old one first', async () => {
+    s.session.start(G, 'A'); await s.flush()
+    const member = s.session.state.member
+    s.session.start('h'.repeat(22), 'A')
+    expect(s.leave).toHaveBeenCalledWith(G, member)
+    expect(s.post.mock.calls[s.post.mock.calls.length - 1][0]).toBe('h'.repeat(22))
+  })
+
+  it('keeps the last fix across stop, so the next fix is not a first fix', async () => {
+    s.session.start(G, 'A'); s.session.setFix(47, 19, 5); await s.flush()
+    s.session.stop()
+    s.session.start(G, 'A'); await s.flush()
+    expect(s.post.mock.calls[s.post.mock.calls.length - 1][1]).toMatchObject({lat: 47, lon: 19})
+    const n = s.post.mock.calls.length
+    s.session.setFix(47.1, 19.1, 5)
+    expect(s.post).toHaveBeenCalledTimes(n)
+  })
+
   it('ended stops the timer and clears the persisted group', async () => {
     s.post.mockResolvedValueOnce('ended')
     s.session.start(G, 'A'); await s.flush()

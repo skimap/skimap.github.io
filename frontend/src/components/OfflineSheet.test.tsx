@@ -118,3 +118,17 @@ describe('loading', () => {
         expect(h).not.toContain('not available');
     });
 });
+
+describe('the running area is in view and in the saved list', () => {
+    const saved = [{name: 'Hochkönig', bytes: 2e6, savedAt: Date.UTC(2026, 11, 7, 12), updateBytes: 0}];
+    it('shows one progress line and one Cancel, and Delete is disabled', () => {
+        const h = html({saved, running: {name: 'Hochkönig', value: 0.3}});
+        expect(h.match(/Saving… 30%/g)).toHaveLength(1);
+        expect(h.match(/Cancel/g)).toHaveLength(1);
+        expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Delete/);
+    });
+    it('shows a failure once', () => {
+        const h = html({saved, failure: {name: 'Hochkönig', failure: {status: 'full'}}});
+        expect(h.match(/Phone storage full/g)).toHaveLength(1);
+    });
+});

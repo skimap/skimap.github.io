@@ -108,6 +108,8 @@ export function OfflineBody(p: OfflineBodyProps) {
             {p.failure.failure.status === 'error' && t('offline.failed')}
         </span>
     );
+    // The saved list shows a running or failed save on the area's own row, so "This area" does not repeat it.
+    const listed = !!p.area && p.saved.some(s => s.name === p.area?.name);
     const here = (name: string) => p.running?.name !== name;
     return (
         <>
@@ -118,13 +120,13 @@ export function OfflineBody(p: OfflineBodyProps) {
                     <div className="flex justify-between gap-3 text-[15px]">
                         <b>{a.name}</b><span className="tabular-nums">{mb(a.bytes)} MB</span>
                     </div>
-                    {progressRow(a.name)}
+                    {!listed && progressRow(a.name)}
                     {here(a.name) && a.state === 'new' && action(format(t('offline.save'), {mb: mb(a.bytes)}), () => p.onSave(a.name))}
                     {here(a.name) && a.state === 'partial' && action(t('offline.resume'), () => p.onSave(a.name))}
                     {here(a.name) && a.state === 'outdated' && action(format(t('offline.update'), {mb: mb(a.updateBytes)}), () => p.onSave(a.name))}
                     {here(a.name) && a.state === 'current' && <span className="text-[15px] font-semibold text-[#1d7a3c]">{t('offline.saved')}</span>}
                     {p.offline && a.state !== 'current' && here(a.name) && <span className="text-sm text-[#4a5263]">{t('offline.needNetwork')}</span>}
-                    {failureText(a.name)}
+                    {!listed && failureText(a.name)}
                 </div>
             )}
 
@@ -149,7 +151,7 @@ export function OfflineBody(p: OfflineBodyProps) {
                                 ) : (
                                     <div className="flex gap-2">
                                         {here(s.name) && s.updateBytes > 0 && action(format(t('offline.update'), {mb: mb(s.updateBytes)}), () => p.onSave(s.name))}
-                                        <button type="button" className={QUIET} onClick={() => p.onConfirm(s.name)}>{t('offline.delete')}</button>
+                                        <button type="button" className={QUIET} disabled={p.running?.name === s.name} onClick={() => p.onConfirm(s.name)}>{t('offline.delete')}</button>
                                     </div>
                                 )}
                             </li>

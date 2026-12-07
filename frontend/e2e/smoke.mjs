@@ -361,22 +361,36 @@ async function offlineScenario(browser, name, size, phone) {
     console.log(`OK offline ${name}`);
 }
 
-/** A start and a destination for the router, read from routes.json: a lift's bottom node, and the far end of a ski edge
- * leaving that lift's top, preferring about 600 m between them so two taps are easy to tell apart. */
+/** A start and a destination for the router, read from routes.json: the top of a lift, and the bottom of a lift
+ * down in the valley that skiing leads to from there, preferring about 600 m between them so two taps are easy to
+ * tell apart. The first ski edge off the top belongs to a labelled run, so the sheet can show a run name. */
 function routePair() {
     const g = JSON.parse(fs.readFileSync(path.join(site, manifest.routes), 'utf8'));
     const km = (a, b) => Math.hypot((a[1] - b[1]) * 111, (a[0] - b[0]) * 75) * 1000;
+    const ski = new Map();
+    for (const e of g.edges) if (e[2] === 1) (ski.get(e[0]) ?? ski.set(e[0], []).get(e[0])).push(e);
+    const bottoms = new Set(g.edges.filter(e => e[2] === 0).map(e => e[0]));
+    const labelled = e => g.format === 2 ? e[6] >= 0 && !!g.runs[e[6]]?.[0] : true;
     const found = [];
-    for (const lift of g.edges) {
-        if (lift[2] !== 0) continue;
-        for (const ski of g.edges) {
-            if (ski[2] !== 1 || ski[0] !== lift[1] || ski[1] === lift[0]) continue;
-            const from = g.nodes[lift[0]], to = g.nodes[ski[1]];
-            const d = km(from, to);
-            // near Kaprun, and apart by more than 300 m
-            // the ski edge belongs to a run that has a label, so the sheet can show a run name
-            const labelled = g.format === 2 ? ski[6] >= 0 && !!g.runs[ski[6]]?.[0] : true;
-            if (labelled && d > 300 && Math.abs(from[1] - KAPRUN[0]) < 0.05 && Math.abs(from[0] - KAPRUN[1]) < 0.07) found.push({d, from, to});
+    const tops = new Set(g.edges.filter(e => e[2] === 0).map(e => e[1]));
+    for (const top of tops) {
+        const from = g.nodes[top];
+        // near Kaprun
+        if (Math.abs(from[1] - KAPRUN[0]) >= 0.05 || Math.abs(from[0] - KAPRUN[1]) >= 0.07) continue;
+        if (!(ski.get(top) ?? []).some(labelled)) continue;
+        // lift bottoms that skiing from the top reaches within about 1.5 km of the top
+        const seen = new Set([top]), queue = [top];
+        while (queue.length) {
+            const n = queue.shift();
+            for (const e of ski.get(n) ?? []) {
+                if (seen.has(e[1]) || km(from, g.nodes[e[1]]) > 1500) continue;
+                seen.add(e[1]);
+                queue.push(e[1]);
+            }
+        }
+        for (const n of seen) {
+            const d = km(from, g.nodes[n]);
+            if (n !== top && bottoms.has(n) && d > 300) found.push({d, from, to: g.nodes[n]});
         }
     }
     found.sort((a, b) => Math.abs(a.d - 600) - Math.abs(b.d - 600));
@@ -421,7 +435,7 @@ async function planRoute(page, phone, pair) {
 /** Routing and sharing: plan a route over Kaprun, open shared pins and bad links. Needs a site with routes.json. */
 async function routingScenario(browser, name, size, phone) {
     const pair = routePair();
-    check(pair, 'routes.json has a lift with a descent from its top more than 300 m away');
+    check(pair, 'routes.json has a lift top with a way on skis down to a lift bottom more than 300 m away');
     const [slat, slon] = pair.from;
     const open = async url => {
         const context = await browser.newContext({

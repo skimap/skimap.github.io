@@ -1,1 +1,3 @@
 *.png filter=lfs diff=lfs merge=lfs -text
+# App icons are served by GitHub Pages, which does not serve LFS objects.
+frontend/public/icons/*.png !filter !diff !merge binary

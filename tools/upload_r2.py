@@ -31,6 +31,8 @@ class Manifest(TypedDict):
     surface: NotRequired[str]
     segments: NotRequired[str]
     segstats: NotRequired[str]
+    routes: NotRequired[str]
+    offline: NotRequired[str]
     basemap: NotRequired[str]
     hillshade: NotRequired[str]
     glyphs: str
@@ -178,10 +180,14 @@ class LocalClient:
             raise _NotFound(Key)
         return {}
 
-    def get_object(self, Bucket, Key):
+    def get_object(self, Bucket, Key, Range=None):
         if not self._path(Key).is_file():
             raise _NotFound(Key)
-        return {'Body': io.BytesIO(self._path(Key).read_bytes())}
+        data = self._path(Key).read_bytes()
+        if Range is not None:  # 'bytes=first-last', both inclusive, as S3 takes it
+            first, last = Range.removeprefix('bytes=').split('-')
+            data = data[int(first):int(last) + 1]
+        return {'Body': io.BytesIO(data)}
 
     def list_objects_v2(self, Bucket, Prefix='', Delimiter=None, ContinuationToken=None):
         keys = sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob('*') if p.is_file())

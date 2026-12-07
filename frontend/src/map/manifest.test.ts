@@ -1,4 +1,4 @@
-import {describe, expect, it} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {loadManifest, Manifest, TILES_BASE, tileUrl} from './manifest'
 
 export const FULL: Manifest = {
@@ -67,5 +67,42 @@ describe('optional surface keys', () => {
         expect(tileUrl(m, 'surface')).toBe(`pmtiles://${TILES_BASE}/v/x/surface.pmtiles`);
         expect(tileUrl(m, 'segments')).toBe(`pmtiles://${TILES_BASE}/v/x/segments.pmtiles`);
         expect(tileUrl(m, 'segstats')).toBe(`${TILES_BASE}/v/x/segments.json`);
+    });
+});
+
+describe('the kept manifest', () => {
+    const store = new Map<string, string>();
+    beforeEach(() => {
+        store.clear();
+        vi.stubGlobal('localStorage', {
+            getItem: (k: string) => store.get(k) ?? null,
+            setItem: (k: string, v: string) => { store.set(k, v); },
+        });
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    const failing = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
+
+    it('keeps the last manifest and returns it when offline', async () => {
+        await loadManifest(fakeFetch(200, FULL));
+        expect(JSON.parse(store.get('skimap-manifest')!)).toEqual(FULL);
+        expect(await loadManifest(failing)).toEqual(FULL);
+        expect(await loadManifest(fakeFetch(503, {}))).toEqual(FULL);
+    });
+    it('with nothing kept a failure still throws', async () => {
+        await expect(loadManifest(failing)).rejects.toThrow();
+        await expect(loadManifest(fakeFetch(500, FULL))).rejects.toThrow();
+    });
+    it('does not keep a manifest that is missing required keys', async () => {
+        const {tracks: _, ...partial} = FULL;
+        await expect(loadManifest(fakeFetch(200, partial))).rejects.toThrow(/tracks/);
+        expect(store.has('skimap-manifest')).toBe(false);
+    });
+    it('still loads when localStorage is missing', async () => {
+        vi.unstubAllGlobals();
+        expect(await loadManifest(fakeFetch(200, FULL))).toEqual(FULL);
+    });
+    it('resolves the offline index path', () => {
+        expect(tileUrl({...FULL, offline: 'v/x/offline.json'}, 'offline')).toBe(`${TILES_BASE}/v/x/offline.json`);
     });
 });

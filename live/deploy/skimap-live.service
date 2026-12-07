@@ -1,0 +1,22 @@
+[Unit]
+Description=Skimap live group positions
+After=network.target
+
+[Service]
+User=skimap
+WorkingDirectory=/opt/skimap-live
+ExecStart=/usr/bin/python3 -m live.server
+# Add your own origins here if the site is served from somewhere else (comma-separated).
+Environment=LIVE_ORIGINS=https://siterkep.hu,https://www.siterkep.hu
+Environment=LIVE_PORT=8787
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

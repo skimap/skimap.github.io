@@ -1,0 +1,94 @@
+import type {LatLon, Mode} from './graph'
+import {format} from '../i18n'
+
+export interface PinLink { kind: 'pin'; at: LatLon; label: string | null; time: string | null }
+export interface RouteLink { kind: 'route'; from: LatLon; to: LatLon; mode: Mode; noLifts: boolean }
+export type SharedLink = PinLink | RouteLink
+
+const MODES: readonly Mode[] = ['fastest', 'blue', 'red']
+const MAX_LABEL = 60
+
+function parseLatLon(s: string | null): LatLon | null {
+  if (!s) return null
+  const parts = s.split(',')
+  if (parts.length !== 2 || parts.some(p => p.trim() === '')) return null
+  const lat = Number(parts[0]), lon = Number(parts[1])
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null
+  return [lat, lon]
+}
+
+const fmt = (p: LatLon) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`
+
+function parseTime(s: string | null): string | null {
+  const m = s && /^(\d{2}):(\d{2})$/.exec(s)
+  if (!m) return null
+  return Number(m[1]) <= 23 && Number(m[2]) <= 59 ? s : null
+}
+
+/** Reads a shared pin or route from location.search; null when absent or invalid. */
+export function parseShared(search: string): SharedLink | null {
+  const q = new URLSearchParams(search)
+  if (q.has('pin')) {
+    const at = parseLatLon(q.get('pin'))
+    if (!at) return null
+    // Plain text only: callers must render the label as text, never as HTML.
+    const label = (q.get('label') ?? '').slice(0, MAX_LABEL)
+    return {kind: 'pin', at, label: label === '' ? null : label, time: parseTime(q.get('at'))}
+  }
+  if (q.has('from') || q.has('to')) {
+    const from = parseLatLon(q.get('from')), to = parseLatLon(q.get('to'))
+    const raw = q.get('mode')
+    // links made before "no lifts" became a flag carry mode=nolifts, which then allowed any grade
+    const old = raw === 'nolifts'
+    const mode = old ? 'fastest' : raw as Mode | null
+    if (!from || !to || !mode || !MODES.includes(mode)) return null
+    return {kind: 'route', from, to, mode, noLifts: old || q.get('nolifts') === '1'}
+  }
+  return null
+}
+
+/** base = origin + pathname; hash is appended unchanged. */
+export function sharedUrl(base: string, link: SharedLink, hash: string): string {
+  const q = new URLSearchParams()
+  if (link.kind === 'pin') {
+    q.set('pin', fmt(link.at))
+    if (link.label) q.set('label', link.label.slice(0, MAX_LABEL))
+    if (link.time) q.set('at', link.time)
+  } else {
+    q.set('from', fmt(link.from))
+    q.set('to', fmt(link.to))
+    q.set('mode', link.mode)
+    if (link.noLifts) q.set('nolifts', '1')
+  }
+  return `${base}?${q.toString()}${hash}`
+}
+
+export function shareText(link: SharedLink, t: (k: string) => string): string {
+  if (link.kind === 'route') return t('share.route')
+  const label = link.label ?? t('share.pinDefault')
+  const body = link.time ? format(t('share.pinAt'), {label, time: link.time}) : label
+  return `${body} — siterkep.hu`
+}
+
+export async function shareLink(url: string, text: string): Promise<'shared' | 'copied' | 'failed'> {
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({url, text})
+      return 'shared'
+    } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') return 'failed'
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url)
+    return 'copied'
+  } catch {
+    return 'failed'
+  }
+}
+
+/** Drops the query from the address bar, keeping the hash. */
+export function clearShared(): void {
+  history.replaceState(history.state, '', location.pathname + location.hash)
+}

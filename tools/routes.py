@@ -196,7 +196,9 @@ class _SafeHeights:
             return np.full(np.shape(lon), np.nan)
 
 
-def _walk_edges(nodes: list[list[float]], ski_pairs: set[tuple[int, int]]) -> list[list]:
+def _walk_edges(nodes: list[list[float]], ski_pairs: set[tuple[int, int]],
+                node_runs: dict[int, set[int]]) -> list[list]:
+    """Walks between nodes within WALK_M, except pairs a ski edge joins and pairs on one run group."""
     if len(nodes) < 2:
         return []
     ll = np.asarray(nodes, dtype=float)
@@ -204,7 +206,7 @@ def _walk_edges(nodes: list[list[float]], ski_pairs: set[tuple[int, int]]) -> li
     xy = (ll - ll.mean(axis=0)) * k
     out = []
     for i, j in sorted(cKDTree(xy).query_pairs(WALK_M)):
-        if (i, j) in ski_pairs or (j, i) in ski_pairs:
+        if (i, j) in ski_pairs or (j, i) in ski_pairs or node_runs.get(i, set()) & node_runs.get(j, set()):
             continue
         t = round(float(np.hypot(*(xy[i] - xy[j]))) / WALK_SPEED)
         out += [[i, j, WALK, t, None, 0, -1, -1], [j, i, WALK, t, None, 0, -1, -1]]
@@ -234,6 +236,7 @@ def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, run
     edges: list[list] = []
     geoms: list[list[list[float]]] = []
     ski_pairs: set[tuple[int, int]] = set()
+    node_runs: dict[int, set[int]] = {}  # ski run groups each node is an endpoint of
     for e in network.edges:
         length = _length_m(e.coords)
         if e.kind == 0:
@@ -245,9 +248,11 @@ def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, run
             t = length / (FLAT_SKI_SPEED if e.flat else speed(typ))
             est, run = int(est), e.run
             ski_pairs.add((e.a, e.b))
+            node_runs.setdefault(e.a, set()).add(e.run)
+            node_runs.setdefault(e.b, set()).add(e.run)
         edges.append([e.a, e.b, e.kind, round(t), typ, est, run, len(geoms)])
         geoms.append(_simplify(e.coords))
-    edges += _walk_edges(network.nodes, ski_pairs)
+    edges += _walk_edges(network.nodes, ski_pairs, node_runs)
 
     if safe is not None and safe.failed_batches:
         print(f'warning: terrain model failed for {safe.failed_batches} batches ({safe.failed_samples} samples); '

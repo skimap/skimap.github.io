@@ -118,6 +118,22 @@ def test_walks_skip_pairs_a_ski_edge_joins(tmp_path):
     assert len(of_kind(r, SKI)) == 1 and of_kind(r, WALK) == []
 
 
+def test_no_walk_between_nodes_of_one_run(tmp_path):
+    # a run cut in two by a crossing run: A, B, C are 70 m apart along it; A-C would be an uphill shortcut
+    main = run('m', [(0, 140), (0, 0)], ref='M')
+    cross = run('c', [(-20, 70), (20, 70)], ref='C')
+    r = make(tmp_path, [], [main, cross])
+    a = [n for n, p in enumerate(r['nodes']) if abs(p[1] - pt(0, 140)[1]) < 1e-4][0]
+    c = [n for n, p in enumerate(r['nodes']) if abs(p[1] - pt(0, 0)[1]) < 1e-4][0]
+    assert not [w for w in of_kind(r, WALK) if {w[0], w[1]} == {a, c}]
+
+
+def test_walk_between_different_runs(tmp_path):
+    r = make(tmp_path, [], [run('x', [(0, 600), (0, 0)], ref='X'), run('y', [(80, 600), (80, 0)], ref='Y')])
+    ends = {(w[0], w[1]) for w in of_kind(r, WALK)}
+    assert len(ends) == 4 and all((b, a) in ends for a, b in ends)
+
+
 def test_passes_break_ties_between_equal_runs(tmp_path):
     # two parallel runs of equal length 10 m apart; the one skied (22 m from A, 12 m from B) keeps the stretch
     a = run('a', [(0, 600), (0, 0)], ref='A')

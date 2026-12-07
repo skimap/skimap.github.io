@@ -62,6 +62,9 @@ jobs:
 
       - name: Build Frontend
         # Tiles come from https://tiles.siterkep.hu (Cloudflare R2, see docs/setup-r2.md); no keys needed.
+        env:
+          # Empty until the repository variable LIVE_URL is set (docs/setup-live.md); empty hides the group feature.
+          VITE_LIVE_URL: ${{ vars.LIVE_URL }}
         run: |
           cd frontend
           npm run build

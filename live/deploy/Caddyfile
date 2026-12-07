@@ -1,0 +1,4 @@
+# No `log` directive: Caddy keeps no access log by default, which is what we want.
+live.siterkep.hu {
+	reverse_proxy 127.0.0.1:8787
+}

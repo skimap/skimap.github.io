@@ -9,6 +9,8 @@ declare module '*.png' {
 interface ImportMetaEnv {
   /** Where latest.json and the tile archives are served; default https://tiles.siterkep.hu */
   readonly VITE_TILES_BASE?: string;
+  /** Base URL of the live group server; empty or unset disables the feature. */
+  readonly VITE_LIVE_URL?: string;
 }
 
 interface ImportMeta {

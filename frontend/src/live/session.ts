@@ -1,0 +1,150 @@
+import {leaveGroup, newId, postPosition, type LiveFailure, type Member} from './client'
+
+export interface LiveState {
+  status: 'idle' | 'sharing' | 'offline' | 'ended' | 'full'
+  group: string | null
+  name: string
+  member: string
+  members: Member[]
+}
+
+export interface SessionDeps {
+  post: typeof postPosition
+  leave: typeof leaveGroup
+  now: () => number
+  setTimer: (fn: () => void, ms: number) => unknown
+  clearTimer: (h: unknown) => void
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+}
+
+const KEY = 'skimap-live'
+const INTERVAL_MS = 15000
+
+interface Persisted { group?: string; name?: string; member?: string }
+
+export class LiveSession {
+  state: LiveState
+  private subs = new Set<(s: LiveState) => void>()
+  private timer: unknown = null
+  private visible = true
+  private fix: {lat: number; lon: number; acc: number} | null = null
+  /** Bumped whenever the group changes, so late replies from an old group are ignored. */
+  private epoch = 0
+
+  constructor(private deps: SessionDeps) {
+    let saved: Persisted = {}
+    try {
+      const parsed = JSON.parse(deps.storage.getItem(KEY) ?? '{}')
+      if (parsed && typeof parsed === 'object') saved = parsed
+    } catch { /* corrupt entry: start fresh */ }
+    const member = typeof saved.member === 'string' && /^[A-Za-z0-9_-]{22}$/.test(saved.member) ? saved.member : newId()
+    this.state = {
+      status: 'idle', group: null, name: typeof saved.name === 'string' ? saved.name : '', member, members: [],
+    }
+    if (member !== saved.member) this.persist(typeof saved.group === 'string' ? saved.group : undefined)
+    else if (typeof saved.group === 'string') this.pending = saved.group
+  }
+
+  private pending: string | null = null
+
+  subscribe(fn: (s: LiveState) => void): () => void {
+    this.subs.add(fn)
+    return () => { this.subs.delete(fn) }
+  }
+
+  start(group: string, name: string): void {
+    this.cancelTimer()
+    this.epoch++
+    this.pending = null
+    this.set({status: 'sharing', group, name, members: []})
+    this.persist(group)
+    if (this.visible) this.tick()
+  }
+
+  stop(): void {
+    const {group, member} = this.state
+    this.cancelTimer()
+    this.epoch++
+    this.pending = null
+    this.fix = null
+    this.set({status: 'idle', group: null, members: []})
+    this.persist()
+    if (group) void this.deps.leave(group, member)
+  }
+
+  setFix(lat: number, lon: number, acc: number): void {
+    const first = this.fix === null
+    this.fix = {lat, lon, acc}
+    if (first && this.state.group && this.visible) this.tick()
+  }
+
+  setVisible(visible: boolean): void {
+    if (visible === this.visible) return
+    this.visible = visible
+    if (!this.state.group) return
+    if (visible) this.tick()
+    else this.cancelTimer()
+  }
+
+  resume(): void {
+    if (this.pending && !this.state.group) this.start(this.pending, this.state.name)
+  }
+
+  /** Posts now and schedules the next post. */
+  private tick(): void {
+    this.cancelTimer()
+    this.timer = this.deps.setTimer(() => this.tick(), INTERVAL_MS)
+    void this.send()
+  }
+
+  private async send(): Promise<void> {
+    const {group, member, name} = this.state
+    if (!group) return
+    const epoch = this.epoch
+    const res = await this.deps.post(group, {
+      member, name, lat: this.fix?.lat ?? null, lon: this.fix?.lon ?? null, acc: this.fix?.acc ?? null,
+    })
+    if (epoch !== this.epoch) return
+    if (Array.isArray(res)) return this.set({status: 'sharing', members: res})
+    this.fail(res)
+  }
+
+  private fail(why: LiveFailure): void {
+    if (why === 'offline') return this.set({status: 'offline'})
+    if (why === 'busy') return // rate limited: stay as is, the next tick retries
+    this.cancelTimer()
+    this.epoch++
+    this.set({status: why, group: null, members: []})
+    this.persist()
+  }
+
+  private cancelTimer(): void {
+    if (this.timer !== null) this.deps.clearTimer(this.timer)
+    this.timer = null
+  }
+
+  private set(patch: Partial<LiveState>): void {
+    this.state = {...this.state, ...patch}
+    for (const fn of [...this.subs]) fn(this.state)
+  }
+
+  private persist(group?: string): void {
+    const {name, member} = this.state
+    try {
+      this.deps.storage.setItem(KEY, JSON.stringify(group ? {group, name, member} : {name, member}))
+    } catch { /* storage full or blocked: sharing still works for this page load */ }
+  }
+}
+
+let shared: LiveSession | null = null
+
+export function defaultSession(): LiveSession {
+  return shared ??= new LiveSession({
+    post: postPosition,
+    leave: leaveGroup,
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: h => clearTimeout(h as ReturnType<typeof setTimeout>),
+    storage: localStorage,
+  })
+}

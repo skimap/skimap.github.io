@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -242,15 +243,38 @@ def write_lifts(path: Path):
          'geometry': {'type': 'LineString', 'coordinates': [[12.69, 47.2], [12.70, 47.21]]}}]}))
 
 
-def test_build_publishes_routes(fake_builders, tmp_path):
+def fake_routes(monkeypatch, calls):
+    def build_routes(points, descents, lifts, runs, profiles, out, heights=None):
+        calls.append({'profiles': profiles, 'heights': heights, 'runs': runs})
+        out.write_text(json.dumps({'format': 2, 'nodes': [[12.69, 47.2], [12.7, 47.21]], 'runs': [['Lift', None]],
+                                   'edges': [[0, 1, 0, 120, None, 0, 0, 0]], 'geoms': [[[12.69, 47.2], [12.7, 47.21]]]}))
+        return out
+    monkeypatch.setattr(build_tiles, 'build_routes', build_routes)
+
+
+def test_build_publishes_routes(fake_builders, tmp_path, monkeypatch, capsys):
+    calls = []
+    fake_routes(monkeypatch, calls)
+    monkeypatch.setattr(build_tiles, 'dem_heights', 'the-dem')
     write_lifts(build_tiles.LIFTS)
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert m['routes'] == f'v/{m["version"]}/routes.json'
     routes = json.loads((site / m['routes']).read_text())
-    assert routes['format'] == 1 and routes['ids'] == ['L0b', 'L0t']
+    assert routes['format'] == 2 and len(routes['edges']) == 1
+    assert calls[0]['heights'] == 'the-dem' and calls[0]['runs'] == build_tiles.REPO / 'json' / 'runs' / 'runs.geojson'
+    assert calls[0]['profiles'] is None  # the fake surface stage writes no run_profiles.json
+    assert re.search(r'routes\.json: \d+ bytes \(\d+ gzipped\)', capsys.readouterr().out)
     index = json.loads((site / m['offline']).read_text())
     assert index['json']['routes'] == (site / m['routes']).stat().st_size
+
+
+def test_routes_without_dem_gets_no_heights(fake_builders, tmp_path, monkeypatch):
+    calls = []
+    fake_routes(monkeypatch, calls)
+    write_lifts(build_tiles.LIFTS)
+    build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--no-dem', '--work', str(tmp_path / 'work')])
+    assert calls[0]['heights'] is None
 
 
 def test_routes_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):

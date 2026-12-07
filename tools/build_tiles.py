@@ -10,6 +10,7 @@ built only when the bucket has no copy for those areas, zooms and Protomaps buil
 If the Protomaps build cannot be extracted, the tracks are still published over the previous basemap.
 """
 import argparse
+import gzip
 import os
 import subprocess
 import sys
@@ -85,15 +86,21 @@ def main(argv=None):
     except Exception as e:  # the surface keys are optional: the tracks still go out without them
         print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
               f'{type(e).__name__}: {e}', file=sys.stderr)
-    if LIFTS.exists():
+    if not LIFTS.exists():
+        print('warning: routes stage skipped: no lifts.geojson', file=sys.stderr)
+    elif not runs.exists():
+        print('warning: routes stage skipped: no runs.geojson', file=sys.stderr)
+    else:
         try:
-            files['routes'] = build_routes(work / 'tracks' / POINTS_NAME, files['descents'], LIFTS,
-                                           work / 'routes.json')
+            profiles = work / 'surface' / 'run_profiles.json'
+            files['routes'] = build_routes(work / 'tracks' / POINTS_NAME, files['descents'], LIFTS, runs,
+                                           profiles if profiles.exists() else None, work / 'routes.json',
+                                           None if args.no_dem else dem_heights)
+            raw = files['routes'].read_bytes()
+            print(f'routes.json: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')
         except Exception as e:  # the router is optional: the map still goes out without it
             print(f'warning: routes stage failed, publishing without routes: {type(e).__name__}: {e}',
                   file=sys.stderr)
-    else:
-        print('warning: routes stage skipped: no lifts.geojson', file=sys.stderr)
 
     region, detail = track_areas(files['heat'], cfg)
     key = basemap_key(region, detail, cfg)

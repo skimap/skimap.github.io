@@ -169,6 +169,25 @@ describe('saveArea', () => {
         expect(await store.autoBytes()).toBe(0);
     });
 
+    it('fetches a stored tile that was pruned between the scan and the own', async () => {
+        const store = await fresh();
+        const key = tileKey(url(M1, 'tracks'), 1, 0, 0);
+        await store.keepTile(key, new ArrayBuffer(50));
+        const {deps, calls} = makeDeps(store);
+        const real = store.ownTile.bind(store);
+        let pruned = false;
+        store.ownTile = async (k, data, area) => {
+            if (data === null && !pruned) { pruned = true; await store.pruneAuto(0); }
+            return real(k, data, area);
+        };
+        const res = await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: noop});
+        expect(res).toEqual({status: 'done'});
+        expect(pruned).toBe(true);
+        expect(calls.filter(c => c === key)).toHaveLength(1);
+        for (const c of calls) expect(await store.hasTile(c, 'Alpha')).toBe(true);
+        expect(await store.hasTile(key, 'Alpha')).toBe(true);
+    });
+
     it('asks for persistent storage once', async () => {
         const store = await fresh();
         const persist = vi.fn(async () => true);
@@ -207,6 +226,30 @@ describe('saveArea', () => {
         // the unchanged basemap stays owned
         expect(await store.hasTile(tileKey(url(M1, 'basemap'), 0, 0, 0), 'Alpha')).toBe(true);
         expect((await store.getArea('Alpha'))).toMatchObject({version: 'v2', complete: true});
+    });
+});
+
+describe('a cancelled update', () => {
+    it('still offers the old URLs as alternatives', async () => {
+        const store = await fresh();
+        await saveArea('Alpha', AREA, INDEX, M1, makeDeps(store).deps, {signal: sig(), onProgress: noop});
+        const ctl = new AbortController();
+        const upd = makeDeps(store);
+        const inner = upd.deps.fetchTile;
+        let count = 0;
+        upd.deps.fetchTile = async (...a) => { if (++count === 3) ctl.abort(); return inner(...a); };
+        expect(await saveArea('Alpha', AREA, INDEX, M2, upd.deps, {signal: ctl.signal, onProgress: noop}))
+            .toEqual({status: 'cancelled'});
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec.complete).toBe(false);
+        expect(alternativeUrls([rec], url(M2, 'tracks'))).toEqual([url(M1, 'tracks')]);
+        expect(alternativeUrls([rec], url(M1, 'tracks'))).toEqual([url(M2, 'tracks')]);
+        // finishing the update drops the old URLs
+        expect(await saveArea('Alpha', AREA, INDEX, M2, makeDeps(store).deps, {signal: sig(), onProgress: noop}))
+            .toEqual({status: 'done'});
+        const done = (await store.getArea('Alpha'))!;
+        expect(done.previousArchives).toBeUndefined();
+        expect(alternativeUrls([done], url(M2, 'tracks'))).toEqual([]);
     });
 });
 

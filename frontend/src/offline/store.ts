@@ -14,6 +14,8 @@ export interface AreaRecord {
     version: string;
     manifest: Manifest;
     archives: Partial<Record<ArchiveKey, string>>;
+    /** Only on an unfinished update: URLs of the earlier version whose tiles the area still owns. */
+    previousArchives?: Partial<Record<ArchiveKey, string[]>>;
     total: number;
     stored: number;
     bytes: number;
@@ -27,8 +29,8 @@ export interface TileStore {
     hasTile(key: string, area?: string): Promise<boolean>;
     /** Automatic keeping: insert or refresh data and lastUsed, owners are kept. */
     keepTile(key: string, data: ArrayBuffer): Promise<void>;
-    /** Add `area` as owner. `data` null means the tile is already stored. */
-    ownTile(key: string, data: ArrayBuffer | null, area: string): Promise<void>;
+    /** Add `area` as owner. `data` null means the tile is already stored; false: it was not (gone), nothing owned. */
+    ownTile(key: string, data: ArrayBuffer | null, area: string): Promise<boolean>;
     /** Drop `area` as owner (except for tiles `keep` accepts); returns how many tiles it was dropped from. */
     disown(area: string, keep?: (key: string) => boolean): Promise<number>;
     autoBytes(): Promise<number>;
@@ -131,11 +133,12 @@ export async function openTileStore(dbName = 'skimap-offline'): Promise<TileStor
             return run(db, T, 'readwrite', async tx => {
                 const store = tx.objectStore('tiles');
                 const old = await req<TileRecord | undefined>(store.get(key));
-                if (!old && data === null) return;
+                if (!old && data === null) return false;
                 const size = data ? data.byteLength : old!.size;
                 const owners = old && old.owners.includes(area) ? old.owners : [...(old?.owners ?? []), area];
                 await req(store.put({key, data: data ?? old!.data, size, owners, auto: 0, lastUsed: now()} satisfies TileRecord));
                 await addAuto(tx, old?.auto ? -old.size : 0);
+                return true;
             });
         },
         disown(area, keep) {

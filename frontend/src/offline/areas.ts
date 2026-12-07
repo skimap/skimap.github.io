@@ -63,14 +63,26 @@ export function updateBytes(rec: AreaRecord, area: OfflineArea, m: Manifest, jso
     return bytes;
 }
 
+/** URLs of older versions an unfinished update must still serve: the old record's, minus the current ones. */
+function previousUrls(old: AreaRecord | null, current: Partial<Record<ArchiveKey, string>>): Partial<Record<ArchiveKey, string[]>> {
+    const out: Partial<Record<ArchiveKey, string[]>> = {};
+    if (!old) return out;
+    for (const key of ARCHIVE_KEYS) {
+        const urls = [old.archives[key], ...(old.previousArchives?.[key] ?? [])]
+            .filter((u): u is string => !!u && u !== current[key]);
+        if (urls.length) out[key] = [...new Set(urls)];
+    }
+    return out;
+}
+
 /** Other saved URLs of the same archive, newest saved area first. */
 export function alternativeUrls(records: AreaRecord[], archiveUrl: string): string[] {
-    const key = ARCHIVE_KEYS.find(k => records.some(r => r.archives[k] === archiveUrl));
+    const all = (rec: AreaRecord, k: ArchiveKey) => [rec.archives[k], ...(rec.previousArchives?.[k] ?? [])];
+    const key = ARCHIVE_KEYS.find(k => records.some(r => all(r, k).includes(archiveUrl)));
     if (!key) return [];
     const urls: string[] = [];
     for (const rec of [...records].sort((a, b) => b.savedAt - a.savedAt)) {
-        const u = rec.archives[key];
-        if (u && u !== archiveUrl && !urls.includes(u)) urls.push(u);
+        for (const u of all(rec, key)) if (u && u !== archiveUrl && !urls.includes(u)) urls.push(u);
     }
     return urls;
 }
@@ -111,6 +123,7 @@ export async function saveArea(
     let old: AreaRecord | null = null;
     const record = (complete: boolean): AreaRecord => ({
         name, version: m.version, manifest: m, archives: urls, total, stored,
+        ...(complete ? {} : {previousArchives: previousUrls(old, urls)}),
         bytes: complete ? area.bytes : Math.round(area.bytes * (total ? stored / total : 0)),
         savedAt: Date.now(), complete,
     });
@@ -152,9 +165,12 @@ export async function saveArea(
         let failure: {error: unknown} | null = null;
         await pool(todo, SAVE_PARALLELISM, () => signal.aborted || failure !== null, async job => {
             try {
-                const data = job.state === 'stored' ? null : await deps.fetchTile(job.url, job.z, job.x, job.y, signal);
-                // An empty tile has nothing to keep; a tile that arrived just as the save was cancelled is still kept.
-                if (job.state === 'stored' || data) await store.ownTile(job.key, data, name);
+                // A stored tile may have been pruned since the scan; then it is fetched like an absent one.
+                if (job.state !== 'stored' || !(await store.ownTile(job.key, null, name))) {
+                    const data = await deps.fetchTile(job.url, job.z, job.x, job.y, signal);
+                    // An empty tile has nothing to keep; a tile that arrived just as the save was cancelled is still kept.
+                    if (data) await store.ownTile(job.key, data, name);
+                }
                 opts.onProgress(++stored, total);
             } catch (error) {
                 failure ??= {error};

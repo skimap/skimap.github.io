@@ -22,6 +22,14 @@ describe('tileKey', () => {
     });
 });
 
+describe('tile store ownTile', () => {
+    it('reports false and stores nothing when asked to own an absent tile without data', async () => {
+        const s = await fresh();
+        expect(await s.ownTile('gone', null, 'A')).toBe(false);
+        expect(await s.hasTile('gone')).toBe(false);
+    });
+});
+
 describe('tile store', () => {
     it('keeps and returns a tile', async () => {
         const s = await fresh();
@@ -62,7 +70,7 @@ describe('tile store', () => {
         const s = await fresh();
         await s.keepTile('x', kb());
         expect(await s.autoBytes()).toBe(1024);
-        await s.ownTile('x', null, 'A');
+        expect(await s.ownTile('x', null, 'A')).toBe(true);
         expect(await s.hasTile('x', 'A')).toBe(true);
         expect(await s.autoBytes()).toBe(0);
     });

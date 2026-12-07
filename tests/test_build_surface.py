@@ -67,7 +67,7 @@ def test_build_surface_writes_run_profiles_but_does_not_publish_them(tmp_path, m
 
     a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
     z = np.zeros((40, 40))
-    sh = Shaped(np.ones((40, 40), bool), z, np.full((40, 40), 15.0), z, z, z.astype(bool), z.astype(bool),
+    sh = Shaped(np.ones((40, 40), bool), z, np.full((40, 40), 0.15), z, z, z.astype(bool), z.astype(bool),
                 x0=0.0, y0=0.0, cell=3.0)
     monkeypatch.setattr(bs, 'load_points', lambda p: None)
     monkeypatch.setattr(bs, 'split_areas', lambda p, cfg: [a])

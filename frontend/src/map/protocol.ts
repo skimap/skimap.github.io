@@ -14,9 +14,13 @@ interface TileSource {
 export function pmtilesProtocol(protocol: TileSource): AddProtocolAction {
     return async (params, abort) => {
         const res = await protocol.tilev4(params, abort);
-        if (res.data === null || res.data === undefined) throw new Error(MISSING + params.url);
+        if (res.data === null || res.data === undefined) throw missingTile(params.url);
         return res as Awaited<ReturnType<AddProtocolAction>>;
     };
+}
+
+export function missingTile(url: string): Error {
+    return new Error(MISSING + url);
 }
 
 export function isMissingTile(err: unknown): boolean {

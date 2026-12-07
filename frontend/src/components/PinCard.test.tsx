@@ -1,7 +1,10 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {PinBody, initialFromLink, type PinBodyProps} from './PinCard'
+import PinCard, {PinBody, initialFromLink, type PinBodyProps} from './PinCard'
+import {useBackClose} from './useBackClose'
 import {STRINGS} from '../i18n'
+
+vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
 
 const noop = () => {};
 const shared: PinBodyProps = {
@@ -63,5 +66,16 @@ describe('initialFromLink', () => {
     });
     it('opens nothing without a link', () => {
         expect(initialFromLink(null)).toEqual({});
+    });
+});
+
+describe('PinCard', () => {
+    it('closes on the back button while open, like every other sheet', () => {
+        const onClose = vi.fn();
+        const props = {editable: false, label: 'x', time: null, onLabel: noop, onTime: noop, onRouteFromMe: noop, onShare: noop, onClose};
+        renderToStaticMarkup(<PinCard open {...props}/>);
+        expect(useBackClose).toHaveBeenLastCalledWith(true, onClose);
+        renderToStaticMarkup(<PinCard open={false} {...props}/>);
+        expect(useBackClose).toHaveBeenLastCalledWith(false, onClose);
     });
 });

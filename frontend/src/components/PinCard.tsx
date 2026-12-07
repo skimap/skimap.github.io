@@ -3,6 +3,7 @@ import {STRINGS, StringKey, useLang} from '../i18n'
 import type {LatLon, Mode} from '../route/graph'
 import type {SharedLink} from '../route/share'
 import BottomSheet from './BottomSheet'
+import {useBackClose} from './useBackClose'
 
 const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white';
 const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
@@ -72,6 +73,7 @@ interface PinCardProps extends Omit<PinBodyProps, 'lang'> {
 
 export default function PinCard({open, ...body}: PinCardProps) {
     const {t, lang} = useLang();
+    useBackClose(open, body.onClose);
     return (
         <BottomSheet open={open} onClose={body.onClose} label={t('pin.title')}>
             <h2 className="text-xl font-bold m-0 pr-12">{t('pin.title')}</h2>

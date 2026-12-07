@@ -374,7 +374,9 @@ function routePair() {
             const from = g.nodes[lift[0]], to = g.nodes[ski[1]];
             const d = km(from, to);
             // near Kaprun, and apart by more than 300 m
-            if (d > 300 && Math.abs(from[1] - KAPRUN[0]) < 0.05 && Math.abs(from[0] - KAPRUN[1]) < 0.07) found.push({d, from, to});
+            // the ski edge belongs to a run that has a label, so the sheet can show a run name
+            const labelled = g.format === 2 ? ski[6] >= 0 && !!g.runs[ski[6]]?.[0] : true;
+            if (labelled && d > 300 && Math.abs(from[1] - KAPRUN[0]) < 0.05 && Math.abs(from[0] - KAPRUN[1]) < 0.07) found.push({d, from, to});
         }
     }
     found.sort((a, b) => Math.abs(a.d - 600) - Math.abs(b.d - 600));
@@ -444,6 +446,17 @@ async function routingScenario(browser, name, size, phone) {
         return s ? (await s.getData()).features.length : -1;
     });
     check(features > 0, `the route source has features (got ${features})`);
+    // Run network: ski steps carry the run's label, and two ski steps in a row never share one.
+    const rows = await sheet.locator('ol li').evaluateAll(lis => lis.map(li => {
+        const spans = li.querySelectorAll('span.block');
+        return {label: spans[0]?.textContent ?? '', detail: spans[1]?.textContent ?? ''};
+    }));
+    const isSki = r => /%/.test(r.detail) && !/\d\d:\d\d/.test(r.detail);
+    const generic = /^(Ski|Descent|Lesiklás|Unnamed .* run|Lift|Walk)$/;
+    const skiLabels = rows.filter(isSki).map(r => r.label);
+    check(skiLabels.some(l => !generic.test(l)), `a ski step is named for its run (got ${JSON.stringify(rows.map(r => r.label))})`);
+    check(rows.every((r, i) => !(isSki(r) && i > 0 && isSki(rows[i - 1]) && r.label === rows[i - 1].label)),
+        `two ski steps in a row never share a name (got ${JSON.stringify(rows.map(r => r.label))})`);
     await page.screenshot({path: path.join(out, `${name}-route.png`)});
     await inputsReadable(page, `${name} route`);
 

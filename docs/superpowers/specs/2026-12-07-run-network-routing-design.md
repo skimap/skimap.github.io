@@ -79,9 +79,15 @@ model only fills in where no phone has measured.
   - Budget: ≤ 1.5 MB gzipped for all resorts, measured in the build log.
   - If the network exceeds it, split the file per area (manifest gains per-area paths). That is a
     builder decision, made with the measured number.
+  - Measured (full local build, terrain model on, 35 areas, 2026-12-07): routes.json 3,353,948
+    bytes, 893,204 gzipped (0.89 MB, within budget; no split needed).
+  - Network: 11,961 nodes and 36,828 edges (1,570 lift, 19,464 ski, 15,794 walk); 6,197 runs,
+    21,034 geometries. 12,768 of the 19,464 ski edges (66%) are estimated.
 - **Router speed.** Dijkstra runs on the phone (frontend/src/route/graph.ts).
   - Budget: a route across the largest connected resort in < 50 ms on a mid-range phone; the
     existing opt-in timing test is the gauge.
+  - Measured (desktop Node, the opt-in test on the real file): the largest strongly connected
+    component has 780 nodes; 20 routes, all found, average 14 ms, worst 24 to 29 ms over runs.
 - **Grade limits.** Blue ≤ 25%, red ≤ 40%, unchanged.
 - **Phones first** (375 px layouts), as everywhere.
 

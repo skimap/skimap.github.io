@@ -45,6 +45,7 @@ class NetEdge:
     run: int  # group index (ski) or lift index (lift)
     spans: list[Span]  # ski: the kept piece first, then any overlapped pieces
     flat: bool = False
+    reverse: bool = False  # coords run from the piece's end towards its start
 
 
 @dataclass
@@ -347,9 +348,9 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
             edges.append(NetEdge(ia, ib, 1, coords, run, spans))
         elif abs(drop) < FLAT_DROP_M:
             edges.append(NetEdge(ia, ib, 1, coords, run, spans, flat=True))
-            edges.append(NetEdge(ib, ia, 1, coords[::-1], run, spans, flat=True))
+            edges.append(NetEdge(ib, ia, 1, coords[::-1], run, spans, flat=True, reverse=True))
         elif drop > 0:
             edges.append(NetEdge(ia, ib, 1, coords, run, spans))
         else:
-            edges.append(NetEdge(ib, ia, 1, coords[::-1], run, spans))
+            edges.append(NetEdge(ib, ia, 1, coords[::-1], run, spans, reverse=True))
     return Network(nodes, edges)

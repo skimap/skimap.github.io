@@ -153,11 +153,11 @@ Then delete the `LIVE_URL` variable on GitHub and re-run the deploy workflow, so
 Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. The server writes no access log. Caddy writes no access log by default either, but it does log proxy errors (for example while the app restarts), and those lines hold the request path (which includes the group id) and the client IP. The supplied Caddyfile sets `log { output discard }` for the site. That certainly discards the site's access log; whether it also silences the proxy-error lines could not be checked here, because Caddy was not available to test with. So check it once after installing:
 
 ```
-sudo systemctl restart skimap-live; sleep 1; curl -s -o /dev/null -X POST https://live.siterkep.hu/g
+sudo systemctl stop skimap-live; curl -s -o /dev/null -X POST https://live.siterkep.hu/g/AAAAAAAAAAAAAAAAAAAAAA; sudo systemctl start skimap-live
 sudo journalctl -u caddy --since "5 min ago" | grep "/g"
 ```
 
-If the second command prints nothing, nothing is kept. If it prints lines containing `/g/`, add this block at the very top of `/etc/caddy/Caddyfile`, above the site, then run `sudo caddy validate --config /etc/caddy/Caddyfile` and `sudo systemctl reload caddy`:
+(The first line stops the app for a moment, so Caddy has to log a proxy error for that request.) If the second command prints nothing, nothing is kept. If it prints lines containing `/g/`, add this block at the very top of `/etc/caddy/Caddyfile`, above the site, then run `sudo caddy validate --config /etc/caddy/Caddyfile` and `sudo systemctl reload caddy`:
 
 ```
 {

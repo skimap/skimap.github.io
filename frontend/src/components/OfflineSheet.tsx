@@ -2,7 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import type {Manifest} from '../map/manifest'
-import {defaultSaveDeps, deleteArea, saveArea, type SaveResult, updateBytes} from '../offline/areas'
+import {defaultSaveDeps, deleteArea, pruneStaleAssets, saveArea, type SaveResult, updateBytes} from '../offline/areas'
 import {areaForView, loadOfflineIndex, type OfflineIndex} from '../offline/extents'
 import {installPrompt, isIosSafari, isStandalone} from '../offline/install'
 import {savedAreas, tileStore} from '../offline/runtime'
@@ -233,6 +233,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
         }
         if (res.status !== 'done' && res.status !== 'cancelled') setResult({name: target, failure: res});
         refreshUsage();
+        void pruneStaleAssets(manifest, savedAreas());
         bump(n => n + 1);
     };
 
@@ -241,6 +242,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
         setConfirming(null);
         await deleteArea(target, store);
         refreshUsage();
+        void pruneStaleAssets(manifest, savedAreas());
         bump(n => n + 1);
     };
 

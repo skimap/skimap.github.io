@@ -2,7 +2,7 @@ import {useCallback, useEffect, useState} from 'react'
 import SkiMap from './components/SkiMap'
 import {useLang} from './i18n'
 import {loadManifestInfo, Manifest} from './map/manifest'
-import {offlineManifest} from './offline/areas'
+import {offlineManifest, pruneStaleAssets} from './offline/areas'
 import {tileStore} from './offline/runtime'
 
 export interface SkiData {
@@ -34,7 +34,11 @@ function App() {
                 const store = await tileStore;
                 return offlineManifest(manifest, store ? await store.listAreas().catch(() => []) : []);
             })
-            .then(manifest => setTiles({status: 'ready', manifest}))
+            .then(async manifest => {
+                setTiles({status: 'ready', manifest});
+                const store = await tileStore;
+                await pruneStaleAssets(manifest, store ? await store.listAreas().catch(() => []) : []);
+            })
             .catch(err => {
                 console.warn('Tiles unavailable', err);
                 setTiles({status: 'error'});

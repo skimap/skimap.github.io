@@ -4,7 +4,7 @@ import {FULL} from '../map/manifest.test'
 import {Manifest, TILES_BASE} from '../map/manifest'
 import type {OfflineArea, OfflineIndex} from './extents'
 import {
-    alternativeUrls, archiveUrls, offlineManifest, assetUrls, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
+    alternativeUrls, archiveUrls, offlineManifest, assetUrls, jsonUrls, pruneAssetCache, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
 } from './areas'
 import {type AreaRecord, openTileStore, tileKey, type TileStore} from './store'
 
@@ -333,5 +333,38 @@ describe('offlineManifest', () => {
     it('keeps the kept manifest when no area is complete', () => {
         expect(offlineManifest(M2, [])).toBe(M2);
         expect(offlineManifest(M2, [mk('A', M1, 1, false)])).toBe(M2);
+    });
+});
+
+describe('pruneAssetCache', () => {
+    function fakeCaches(urls: string[]) {
+        const entries = new Set(urls);
+        const cache = {
+            keys: async () => [...entries].map(u => ({url: u})),
+            delete: async (req: {url: string}) => entries.delete(req.url),
+        };
+        const storage = {open: vi.fn(async (_name: string) => cache)};
+        return {entries, storage: storage as unknown as CacheStorage, open: storage.open};
+    }
+    const J = (v: string, f: string) => `${TILES_BASE}/v/${v}/${f}`;
+    it('deletes per-build json that no manifest or saved area uses, and nothing else', async () => {
+        const glyph = `${TILES_BASE}/assets/fonts/Noto/0-255.pbf`;
+        const sprite = `${TILES_BASE}/assets/sprites/v4/light.json`;
+        const {entries, storage, open} = fakeCaches([
+            J('1', 'descents.json'), J('1', 'segments.json'), J('2', 'descents.json'), J('2', 'segments.json'), J('0', 'descents.json'), glyph, sprite,
+        ]);
+        await pruneAssetCache([J('1', 'descents.json'), J('1', 'segments.json'), J('2', 'descents.json')], storage);
+        expect(open).toHaveBeenCalledWith('skimap-assets');
+        expect([...entries].sort()).toEqual([glyph, sprite, J('1', 'descents.json'), J('1', 'segments.json'), J('2', 'descents.json')].sort());
+    });
+    it('does nothing without CacheStorage', async () => {
+        await expect(pruneAssetCache([], undefined)).resolves.toBeUndefined();
+    });
+});
+
+describe('jsonUrls', () => {
+    it('lists the descents and segments json of a manifest', () => {
+        expect(jsonUrls(M1)).toEqual([`${TILES_BASE}/${M1.descents}`, `${TILES_BASE}/${M1.segstats}`]);
+        expect(jsonUrls({...M1, segstats: undefined})).toEqual([`${TILES_BASE}/${M1.descents}`]);
     });
 });

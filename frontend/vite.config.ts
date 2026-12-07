@@ -49,12 +49,17 @@ export default defineConfig({
           {
             urlPattern: ({ url }) => url.origin !== self.location.origin && /\/(latest|offline)\.json$/.test(url.pathname),
             handler: 'NetworkFirst',
-            options: { cacheName: 'skimap-manifest', networkTimeoutSeconds: 4 },
+            options: {
+              cacheName: 'skimap-manifest',
+              networkTimeoutSeconds: 4,
+              expiration: { maxEntries: 6 },
+            },
           },
           {
             urlPattern: ({ url }) => url.origin !== self.location.origin &&
               (/\/(descents|segments)\.json$/.test(url.pathname) || /\/assets\/(fonts|sprites)\//.test(url.pathname)),
             handler: 'StaleWhileRevalidate',
+            // No expiry by age: saved areas need their files. The app prunes old per-build json itself.
             options: { cacheName: 'skimap-assets' },
           },
         ],

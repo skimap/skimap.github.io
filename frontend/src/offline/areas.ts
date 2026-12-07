@@ -96,6 +96,29 @@ export function offlineManifest(kept: Manifest, records: AreaRecord[]): Manifest
     return newest ? newest.manifest : kept;
 }
 
+/** The per-build json files (descents, segments) of a manifest. */
+export function jsonUrls(m: Manifest): string[] {
+    return [tileUrl(m, 'descents'), ...(m.segstats ? [tileUrl(m, 'segstats')] : [])];
+}
+
+/** Deletes cached descents.json and segments.json (per-build files) not in `keepUrls`; glyphs and sprites stay. */
+export async function pruneAssetCache(
+    keepUrls: string[], storage: CacheStorage | undefined = typeof caches === 'undefined' ? undefined : caches,
+): Promise<void> {
+    if (!storage) return;
+    try {
+        const cache = await storage.open(ASSET_CACHE);
+        for (const req of await cache.keys()) {
+            if (/\/(descents|segments)\.json$/.test(new URL(req.url).pathname) && !keepUrls.includes(req.url)) await cache.delete(req);
+        }
+    } catch { /* cleaning up is best-effort */ }
+}
+
+/** Keeps the json of the manifest in use and of every saved area. */
+export function pruneStaleAssets(m: Manifest, records: AreaRecord[]): Promise<void> {
+    return pruneAssetCache([m, ...records.map(r => r.manifest)].flatMap(jsonUrls));
+}
+
 // state: owned by this area already, stored for another area (or automatically), or absent.
 interface Job { key: string; url: string; z: number; x: number; y: number; state: 'owned' | 'stored' | 'absent' }
 
@@ -193,8 +216,7 @@ export async function saveArea(
 
         await deps.cacheAssets([
             ...assetUrls(m, FONT_STACKS),
-            tileUrl(m, 'descents'),
-            ...(m.segstats ? [tileUrl(m, 'segstats')] : []),
+            ...jsonUrls(m),
         ]);
         if (old) {
             const current = Object.values(urls).map(u => `${u}|`);

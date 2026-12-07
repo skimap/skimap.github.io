@@ -124,3 +124,23 @@ def test_parallel_ways_of_one_run_merge():
     n = net([a, b])
     [e] = ski(n)
     assert sorted(s.piece for s in e.spans) == ['a', 'b']
+
+
+def ring(pid, r, gap_m):
+    n = 60
+    pts = [(r * math.cos(2 * math.pi * i / n + 0.1), r * math.sin(2 * math.pi * i / n + 0.1)) for i in range(n + 1)]
+    pts[-1] = (pts[0][0] + gap_m, pts[0][1])
+    return run(pid, pts, ref='9')
+
+
+def test_closed_loop_run_is_kept_as_two_edges():
+    n = net([ring('r', 48, 5)])
+    es = ski(n)
+    assert len(es) == 2
+    assert es[0].spans[0].d0 == 0 and abs(es[0].spans[0].d1 - es[1].spans[0].d0) < 1e-6
+    total = es[1].spans[0].d1
+    assert 295 < total < 310 and abs(es[0].spans[0].d1 - total / 2) < 1
+
+
+def test_tiny_loop_is_dropped():
+    assert ski(net([ring('r', 1.3, 1)])) == []

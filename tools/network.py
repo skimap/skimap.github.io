@@ -294,19 +294,28 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
         for k in range(len(fr.reps) - 1):
             sa, sb = fr.reps[k], fr.reps[k + 1]
             a, b = uf.find(base[fr.idx] + k), uf.find(base[fr.idx] + k + 1)
-            if a == b:
-                continue
-            spans = [Span(p.pid, p.metres(sa), p.metres(sb))]
-            for q, pa, pb, qlo, qhi, same in attached[fr.idx]:
-                lo, hi = max(sa, qlo), min(sb, qhi)
-                if hi - lo < 0.5 * (sb - sa) or qhi <= qlo:
-                    continue
-                t0, t1 = (lo - qlo) / (qhi - qlo), (hi - qlo) / (qhi - qlo)
-                if not same:
-                    t0, t1 = 1 - t0, 1 - t1
-                x0, x1 = sorted((pa + t0 * (pb - pa), pa + t1 * (pb - pa)))
-                spans.append(Span(q.pid, q.metres(x0), q.metres(x1)))
-            raw.append((a, b, 1, p.cut(p.ll, sa, sb).tolist(), p.run, spans))
+            if a == b and p.metres(sb) - p.metres(sa) < 2 * MERGE_M:
+                continue  # a degenerate loop
+            parts = [(a, b, sa, sb)]
+            if a == b:  # a closed loop: a node at its midpoint makes it two edges
+                sm = (sa + sb) / 2
+                m = len(uf.parent)
+                uf.parent.append(m)
+                node_ll = np.vstack([node_ll, p.at(p.ll, sm)])
+                total += 1
+                parts = [(a, m, sa, sm), (m, b, sm, sb)]
+            for a, b, sa, sb in parts:
+                spans = [Span(p.pid, p.metres(sa), p.metres(sb))]
+                for q, pa, pb, qlo, qhi, same in attached[fr.idx]:
+                    lo, hi = max(sa, qlo), min(sb, qhi)
+                    if hi - lo < 0.5 * (sb - sa) or qhi <= qlo:
+                        continue
+                    t0, t1 = (lo - qlo) / (qhi - qlo), (hi - qlo) / (qhi - qlo)
+                    if not same:
+                        t0, t1 = 1 - t0, 1 - t1
+                    x0, x1 = sorted((pa + t0 * (pb - pa), pa + t1 * (pb - pa)))
+                    spans.append(Span(q.pid, q.metres(x0), q.metres(x1)))
+                raw.append((a, b, 1, p.cut(p.ll, sa, sb).tolist(), p.run, spans))
     for li, lf in enumerate(lifts):
         a, b = uf.find(lift_base + 2 * li), uf.find(lift_base + 2 * li + 1)
         if a != b:

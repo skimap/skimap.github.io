@@ -21,6 +21,24 @@ URL = "https://tiles.openskimap.org/geojson/runs.geojson"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def keep_feature(f, near):
+    """The feature to keep (id, name, ref, difficulty, area, line) or None if it is not an operating downhill run near a ski area."""
+    g, p = f["geometry"], f["properties"]
+    if g["type"] != "LineString" or p.get("status") not in (None, "operating"):
+        return None
+    if "downhill" not in (p.get("uses") or []):
+        return None
+    c = g["coordinates"]
+    if not any(near(x, y) for x, y, *_ in c):
+        return None
+    areas = p.get("skiAreas") or []
+    area = ((areas[0].get("properties") or {}).get("id")) if areas else None
+    return {"type": "Feature",
+            "properties": {"id": p.get("id"), "name": p.get("name"), "ref": p.get("ref"),
+                           "difficulty": p.get("difficulty"), "area": area},
+            "geometry": {"type": "LineString", "coordinates": [[round(x, 6), round(y, 6)] for x, y, *_ in c]}}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--km", type=float, default=12, help="keep runs within this distance of a ski area [12]")
@@ -47,18 +65,9 @@ def main():
                 continue
             scanned += 1
             f = json.loads(line)
-            g, p = f["geometry"], f["properties"]
-            if g["type"] != "LineString" or p.get("status") not in (None, "operating"):
-                continue
-            if "downhill" not in (p.get("uses") or []):
-                continue
-            c = g["coordinates"]
-            if not any(near(x, y) for x, y, *_ in c):
-                continue
-            kept.append({"type": "Feature",
-                         "properties": {"id": p.get("id"), "name": p.get("name"), "ref": p.get("ref"),
-                                        "difficulty": p.get("difficulty")},
-                         "geometry": {"type": "LineString", "coordinates": [[round(x, 6), round(y, 6)] for x, y, *_ in c]}})
+            k = keep_feature(f, near)
+            if k:
+                kept.append(k)
     kept.sort(key=lambda f: f["properties"]["id"] or "")
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fo:

@@ -149,4 +149,5 @@ def test_fetch_runs_filters(tmp_path, monkeypatch):
     fetch_runs.main()
     feats = json.loads(out.read_text())['features']
     assert [f['properties']['id'] for f in feats] == ['kept']
-    assert feats[0]['properties'] == {'id': 'kept', 'name': 'kept', 'ref': '1', 'difficulty': 'easy'}
+    assert feats[0]['properties'] == {'id': 'kept', 'name': 'kept', 'ref': '1', 'difficulty': 'easy', 'area': None}
+

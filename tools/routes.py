@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 from shapely import LineString as ShapelyLine
 
+from tools.rungroups import M_PER_DEG, _length_m  # noqa: F401
+
 SNAP_M = 150           # a descent end this close to a lift end snaps to it
 CLUSTER_M = 150        # other descent ends within this of a cluster join it
 WALK_M = 150           # nodes this close are joined by walk edges
@@ -26,7 +28,6 @@ DEFAULT_SPEED = 2.5
 LIFT_SPEEDS = {'chair_lift': 2.3, 'gondola': 5.0, 'cable_car': 5.0, 'drag_lift': 2.5, 't-bar': 2.5,
                'j-bar': 2.5, 'platter': 2.5, 'rope_tow': 2.5, 'magic_carpet': 0.8, 'funicular': 6.0}
 LIFT, SKI, WALK = 0, 1, 2
-M_PER_DEG = 6371000 * math.pi / 180
 
 
 def _metres_to(lon: float, lat: float, lons: np.ndarray, lats: np.ndarray) -> np.ndarray:
@@ -34,14 +35,6 @@ def _metres_to(lon: float, lat: float, lons: np.ndarray, lats: np.ndarray) -> np
     dx = (lons - lon) * math.cos(math.radians(lat)) * M_PER_DEG
     dy = (lats - lat) * M_PER_DEG
     return np.hypot(dx, dy)
-
-
-def _length_m(coords: list[list[float]]) -> float:
-    total = 0.0
-    for (lon1, lat1), (lon2, lat2) in zip(coords, coords[1:]):
-        total += math.hypot((lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2)) * M_PER_DEG,
-                            (lat2 - lat1) * M_PER_DEG)
-    return total
 
 
 def _round(coords) -> list[list[float]]:

@@ -70,8 +70,9 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
     const point = (at: LatLon | null) => at ? `${at[0].toFixed(4)}, ${at[1].toFixed(4)}` : t('route.tapMap');
     const fromText = p.from.kind === 'location' ? t('route.myLocation') : point(p.from.at);
     const r = p.result;
+    const noRoute = p.mode === 'blue' ? 'route.noneBlue' : p.mode === 'red' ? 'route.noneRed' : 'route.none';
     const failure = r && !r.ok ? ({
-        'start-off-network': 'route.startOff', 'end-off-network': 'route.endOff', 'no-route': 'route.none',
+        'start-off-network': 'route.startOff', 'end-off-network': 'route.endOff', 'no-route': noRoute,
     } as const)[r.reason] : null;
     return (
         <>
@@ -110,7 +111,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
             {failure && (
                 <div className="mt-3 flex flex-col gap-2">
                     <p role="alert" className="m-0 text-[15px]">{t(failure)}</p>
-                    {failure === 'route.none' && p.mode !== 'fastest' && p.mode !== 'nolifts' && (
+                    {failure === noRoute && p.mode !== 'fastest' && p.mode !== 'nolifts' && (
                         <button type="button" className={QUIET} onClick={p.onShowFastest}>{t('route.showFastest')}</button>
                     )}
                 </div>

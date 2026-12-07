@@ -57,6 +57,18 @@ describe('RouteBody', () => {
         expect(html({result: none, mode: 'blue'})).toContain('Show fastest');
         expect(html({result: none, mode: 'fastest'})).not.toContain('Show fastest');
     });
+    it('says there is no blue or red route in those modes, in both languages', () => {
+        const none: RouteResult = {ok: false, reason: 'no-route'};
+        expect(html({result: none, mode: 'blue'})).toContain('No blue route from here to there');
+        expect(html({result: none, mode: 'red'})).toContain('No red route from here to there');
+        expect(html({result: none, mode: 'blue', lang: 'hu'})).toContain('Nincs kék útvonal innen oda');
+        expect(html({result: none, mode: 'red', lang: 'hu'})).toContain('Nincs piros útvonal innen oda');
+        expect(html({result: none, mode: 'blue'})).toContain('Show fastest');
+        for (const mode of ['fastest', 'nolifts'] as const) {
+            expect(html({result: none, mode})).toContain(STRINGS.en['route.none']);
+            expect(html({result: none, mode})).not.toContain('No blue route');
+        }
+    });
     it('shows the four mode chips with the chosen one pressed', () => {
         const h = html({mode: 'red'});
         for (const k of ['route.fastest', 'route.blue', 'route.red', 'route.nolifts'] as const) expect(h).toContain(STRINGS.en[k]);

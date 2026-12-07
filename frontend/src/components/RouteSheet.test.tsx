@@ -47,6 +47,21 @@ describe('RouteBody', () => {
         expect(h).toContain(STRINGS.en['route.walk']);
         expect(h).toContain('>Lift<');
     });
+    it('shows run names, unnamed labels, estimates and the estimate note', () => {
+        const ski = (over: object) => ({kind: 'ski' as const, name: null, time: 60, grade: 20, coords: [[12, 47], [12, 47.01]] as [number, number][], startOffset: 0, est: false, run: 3, runGrade: null, ...over});
+        const res = (steps: ReturnType<typeof ski>[], steepestEst = false): RouteResult => ({ok: true, total: 600, lifts: 0, steepest: 22, steepestEst, steps});
+        const named = html({result: res([ski({name: '18 · Märchenwald'})])});
+        expect(named).toContain('18 · Märchenwald');
+        expect(named).not.toContain('route.estimated');
+        expect(named).not.toContain(STRINGS.en['route.estimated']);
+        expect(named).toContain('steepest 22%');
+        expect(html({result: res([ski({runGrade: 0})])})).toContain('Unnamed blue run');
+        expect(html({result: res([ski({runGrade: 2})]), lang: 'hu'})).toContain('Névtelen fekete pálya');
+        const est = html({result: res([ski({grade: 22, est: true})], true)});
+        expect(est).toContain('≈22%');
+        expect(est).toContain(STRINGS.en['route.estimated']);
+        expect(est).toContain('steepest ≈22%');
+    });
     it('flags a boarding after closing and offers the route without lifts', () => {
         const h = html({closed: [3]});
         expect(h).toContain('after closing');

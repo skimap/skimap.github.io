@@ -12,7 +12,7 @@ from tools.build_basemap import (BasemapUnavailable, basemap_key, build_basemap,
 from tools.tilemath import tile_lat, tile_lon
 
 CFG = {"protomaps_build": "20261201", "region_zoom": 7, "detail_zoom": 12, "footprint_pad": 1,
-       "region_max_zoom": 10, "resort_max_zoom": 15}
+       "region_max_zoom": 10, "resort_max_zoom": 15, "world_max_zoom": 5}
 REGION = {(68, 44), (69, 44)}
 DETAIL = {(2192, 1437), (2193, 1437)}
 
@@ -23,6 +23,7 @@ def test_basemap_key_stable():
     assert basemap_key(set(reversed(sorted(REGION))), set(DETAIL), dict(CFG)) == k
     assert basemap_key(REGION, DETAIL, {**CFG, "protomaps_build": "20261202"}) != k
     assert basemap_key(REGION, DETAIL, {**CFG, "resort_max_zoom": 14}) != k
+    assert basemap_key(REGION, DETAIL, {**CFG, "world_max_zoom": 4}) != k
     assert basemap_key(REGION, DETAIL | {(2194, 1437)}, CFG) != k
 
 
@@ -31,9 +32,12 @@ def test_extract_cmds(tmp_path):
     src = 'https://build.protomaps.com/20261201.pmtiles'
     assert cmds == [
         ['pmtiles', 'extract', src, str(tmp_path / 'region.pmtiles'), f'--region={tmp_path / "region.geojson"}',
-         '--maxzoom=10'],
+         '--minzoom=6', '--maxzoom=10'],
         ['pmtiles', 'extract', src, str(tmp_path / 'detail.pmtiles'), f'--region={tmp_path / "detail.geojson"}',
          '--minzoom=11', '--maxzoom=15'],
+        # The whole world at low zoom, so a zoomed-out map is not a few squares on a blank page.
+        ['pmtiles', 'extract', src, str(tmp_path / 'world.pmtiles'), '--bbox=-180,-85.05,180,85.05',
+         '--maxzoom=5'],
     ]
 
 

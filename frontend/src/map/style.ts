@@ -153,7 +153,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
                 // stripes, and white contours ran together with it.
                 id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
-                paint: {'line-color': '#1f2735', 'line-opacity': 0.5, 'line-width': ['case', ['==', ['get', 'm'], 1], 1.1, 0.5]},
+                paint: {'line-color': '#1f2735', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'],
+                    14, ['case', ['==', ['get', 'm'], 1], 1.4, 0.9], 17, ['case', ['==', ['get', 'm'], 1], 2.4, 1.4]]},
             },
             {
                 id: 'segment-breaks', type: 'line', source: 'segments', 'source-layer': 'breaks', layout: visible(piste),

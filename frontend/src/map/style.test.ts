@@ -166,8 +166,10 @@ describe('buildStyle, segment surfaces', () => {
     it('draws the 5 m contours as thin dark lines without a white casing, apart from the white thin-data hatching', () => {
         const c = layer(s, 'surface-contours').paint;
         expect(c['line-color']).toBe('#1f2735');
-        expect(c['line-opacity']).toBe(0.5);
-        expect(c['line-width']).toEqual(['case', ['==', ['get', 'm'], 1], 1.1, 0.5]);
+        expect(c['line-opacity']).toBe(0.8);
+        // legible on a phone: never under 0.9 px, and wider as the map zooms in
+        expect(c['line-width']).toEqual(['interpolate', ['linear'], ['zoom'],
+            14, ['case', ['==', ['get', 'm'], 1], 1.4, 0.9], 17, ['case', ['==', ['get', 'm'], 1], 2.4, 1.4]]);
         expect(ids).not.toContain('surface-contours-casing');
     });
 

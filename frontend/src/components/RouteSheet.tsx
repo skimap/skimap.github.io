@@ -1,9 +1,10 @@
-import {useCallback, useEffect, useMemo, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
 import {liftsCloseFlag, loadRoutes, route, type LatLon, type Mode, type RouteGraph, type RouteResult} from '../route/graph'
+import type {SharedLink} from '../route/share'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
@@ -19,6 +20,12 @@ const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cu
 export type Which = 'from' | 'to';
 /** "My location" (at: its position once known) or a point tapped on the map (at: null until tapped). */
 export interface FromPoint { kind: 'location' | 'map'; at: LatLon | null }
+
+/** What From becomes when a position request ends (null: it failed). A start the person tapped meanwhile stays. */
+export function afterLocate(from: FromPoint, at: LatLon | null): FromPoint {
+    if (from.kind !== 'location') return from;
+    return at ? {kind: 'location', at} : {kind: 'map', at: null};
+}
 
 const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60));
@@ -49,6 +56,8 @@ export interface RouteBodyProps {
     onLocation: () => void;
     onMode: (m: Mode) => void;
     onClose: (time: string) => void;
+    onShareRoute?: () => void;
+    onShareArrival?: () => void;
 }
 
 const SELECT = 'flex-1 min-w-0 min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[15px] text-left truncate cursor-pointer';
@@ -107,7 +116,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
             {r && r.ok && (
                 <div className="mt-3">
                     <p className="m-0 text-[17px] font-bold">
-                        {format(t('route.summary'), {
+                        {format(t(r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
                             min: minutes(r.total), lifts: r.lifts, time: hhmm(new Date(p.depart.getTime() + r.total * 1000)),
                         })}
                     </p>
@@ -138,6 +147,12 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                     {p.closed.length > 0 && p.mode !== 'nolifts' && (
                         <button type="button" className={QUIET + ' mt-2 w-full'} onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</button>
                     )}
+                    {(p.onShareRoute || p.onShareArrival) && (
+                        <div className="flex flex-wrap gap-2 mt-3">
+                            {p.onShareRoute && <button type="button" className={QUIET + ' flex-1'} onClick={p.onShareRoute}>{t('route.share')}</button>}
+                            {p.onShareArrival && <button type="button" className={QUIET + ' flex-1'} onClick={p.onShareArrival}>{t('route.shareArrival')}</button>}
+                        </div>
+                    )}
                 </div>
             )}
         </>
@@ -155,6 +170,8 @@ export interface RouteSheetProps {
     onPicking: (which: Which | null) => void;
     /** A map tap that answered `picking`; a new object per tap. */
     picked: {which: Which; at: LatLon} | null;
+    /** Share route or arrival; the app builds the link and says "Link copied". */
+    onShare: (link: SharedLink) => void;
 }
 
 function locate(): Promise<LatLon> {
@@ -162,13 +179,13 @@ function locate(): Promise<LatLon> {
         if (!navigator.geolocation) { reject(new Error('no geolocation')); return; }
         navigator.geolocation.getCurrentPosition(
             pos => resolve([pos.coords.latitude, pos.coords.longitude]), reject,
-            {enableHighAccuracy: true, timeout: 15000, maximumAge: 30000},
+            {enableHighAccuracy: true, timeout: 15000, maximumAge: 5000},
         );
     });
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, onClose, initial, picking, onPicking, picked}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, onClose, initial, picking, onPicking, picked, onShare}: RouteSheetProps) {
     const {t, lang} = useLang();
     useBackClose(open, onClose);
     const [graph, setGraph] = useState<RouteGraph | null>(null);
@@ -194,20 +211,28 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
         return () => { stale = true; };
     }, [open, graph, manifest]);
 
-    // "My location" asks for a position when it is chosen and none is known yet.
-    const useLocation = useCallback(() => {
-        setFrom({kind: 'location', at: null});
+    // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
+    // start the person tapped meanwhile alone.
+    const fromKind = useRef(from.kind);
+    fromKind.current = from.kind;
+    const request = useRef(0);
+    const refreshLocation = useCallback(() => {
+        const mine = ++request.current;
         setNoLocation(false);
-        locate().then(at => setFrom(f => f.kind === 'location' ? {kind: 'location', at} : f)).catch(() => {
-            setNoLocation(true);
-            setFrom({kind: 'map', at: null});
+        locate().then(at => { if (mine === request.current) setFrom(f => afterLocate(f, at)); }).catch(() => {
+            if (mine !== request.current) return;
+            if (fromKind.current === 'location') setNoLocation(true);
+            setFrom(f => afterLocate(f, null));
         });
     }, []);
+    const useLocation = useCallback(() => {
+        setFrom({kind: 'location', at: null});
+        refreshLocation();
+    }, [refreshLocation]);
+    // Every time the sheet opens with My location, ask again: skiers move.
     useEffect(() => {
-        if (open && from.kind === 'location' && from.at === null) useLocation();
-        // only when the sheet opens
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open]);
+        if (open && fromKind.current === 'location') refreshLocation();
+    }, [open, refreshLocation]);
 
     // A map tap while picking.
     useEffect(() => {
@@ -256,6 +281,13 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
         });
     }, [map, open, computed]);
 
+    const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode}) : undefined;
+    const shareArrival = to && computed && computed.result.ok ? () => {
+        const r = computed.result;
+        if (!r.ok) return;
+        onShare({kind: 'pin', at: to, label: t('share.pinDefault'), time: hhmm(new Date(computed.depart.getTime() + r.total * 1000))});
+    } : undefined;
+
     useEffect(() => { if (!open) { onPicking(null); } }, [open, onPicking]);
 
     return (
@@ -273,6 +305,7 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
                     result={computed?.result ?? null} depart={computed?.depart ?? new Date()} closed={closed}
                     noLocation={noLocation} loadFailed={loadFailed} loading={!graph && !loadFailed}
                     onPick={onPicking} onLocation={useLocation} onMode={setMode} onClose={setClose}
+                    onShareRoute={shareRoute} onShareArrival={shareArrival}
                     onWithoutLifts={() => setMode('nolifts')} onShowFastest={() => setMode('fastest')}
                 />
             </BottomSheet>

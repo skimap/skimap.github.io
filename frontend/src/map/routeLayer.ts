@@ -76,3 +76,24 @@ export function setPins(map: maplibregl.Map, pins: {at: LatLon; label: string | 
     ensure(map);
     (map.getSource('pins') as GeoJSONSource).setData(pinFeatures(pins))
 }
+
+const MARKER_COLOR = '#d9480f'
+
+/** The marker of a dropped or shared pin: its own source, so the route's A and B never replace it. */
+function ensureMarker(map: maplibregl.Map) {
+    if (map.getSource('marker')) return
+    map.addSource('marker', {type: 'geojson', data: EMPTY})
+    map.addLayer({id: 'marker-circle', type: 'circle', source: 'marker',
+        paint: {'circle-radius': 9, 'circle-color': MARKER_COLOR, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3}})
+    map.addLayer({id: 'marker-label', type: 'symbol', source: 'marker',
+        layout: {'text-field': ['get', 'label'], 'text-font': ['Noto Sans Medium'], 'text-size': 13, 'text-anchor': 'left',
+            'text-offset': [1.1, 0], 'text-max-width': 12, 'text-allow-overlap': true},
+        paint: {'text-color': '#141a26', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})
+}
+
+/** Draws one pin with its label beside it (text only); null clears it. Throws while the style is loading. */
+export function setMarker(map: maplibregl.Map, pin: {at: LatLon; label: string | null} | null) {
+    if (!pin && !map.getSource('marker')) return
+    ensureMarker(map);
+    (map.getSource('marker') as GeoJSONSource).setData(pinFeatures(pin ? [pin] : []))
+}

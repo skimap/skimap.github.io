@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {RouteBody, type RouteBodyProps} from './RouteSheet'
+import {RouteBody, afterLocate, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 
@@ -76,3 +76,45 @@ describe('RouteBody', () => {
         expect(html({result: null})).not.toContain('<ol');
     });
 });
+
+describe('RouteBody summary and sharing', () => {
+    const one: RouteResult = {...OK, lifts: 1} as RouteResult;
+    it('uses the singular summary for one lift', () => {
+        expect(html({result: one})).toContain('18 min · 1 lift · arrive 14:22');
+        expect(html({result: one})).not.toContain('1 lifts');
+        expect(html({result: one, lang: 'hu'})).toContain('18 perc · 1 felvonó · érkezés 14:22');
+    });
+    it('keeps the plural summary for none or several lifts', () => {
+        expect(html({result: {...OK, lifts: 0} as RouteResult})).toContain('0 lifts');
+        expect(html()).toContain('2 lifts');
+    });
+    it('offers Share route and Share my arrival with a route, in both languages', () => {
+        const h = html({onShareRoute: noop, onShareArrival: noop});
+        expect(h).toContain('Share route');
+        expect(h).toContain('Share my arrival');
+        const hu = html({lang: 'hu', onShareRoute: noop, onShareArrival: noop});
+        expect(hu).toContain(STRINGS.hu['route.share']);
+        expect(hu).toContain(STRINGS.hu['route.shareArrival']);
+    });
+    it('offers no share buttons without a route', () => {
+        const h = html({result: null, onShareRoute: noop, onShareArrival: noop});
+        expect(h).not.toContain('Share route');
+        expect(html({result: {ok: false, reason: 'no-route'}, onShareRoute: noop})).not.toContain('Share route');
+    });
+});
+
+describe('afterLocate', () => {
+    const loc: FromPoint = {kind: 'location', at: null};
+    it('takes a found position while From is still My location', () => {
+        expect(afterLocate(loc, [47, 12])).toEqual({kind: 'location', at: [47, 12]});
+    });
+    it('switches to a tap-the-map start when the position fails and From is still My location', () => {
+        expect(afterLocate(loc, null)).toEqual({kind: 'map', at: null});
+    });
+    it('keeps a start the person tapped meanwhile, whatever arrives', () => {
+        const tapped: FromPoint = {kind: 'map', at: [47.1, 12.1]};
+        expect(afterLocate(tapped, null)).toBe(tapped);
+        expect(afterLocate(tapped, [47, 12])).toBe(tapped);
+    });
+});
+

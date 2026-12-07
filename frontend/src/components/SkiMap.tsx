@@ -12,13 +12,16 @@ import OfflineChip from './OfflineChip'
 import OfflineSheet from './OfflineSheet'
 import RouteControl from './RouteControl'
 import RouteSheet, {type Which} from './RouteSheet'
+import PinCard, {initialFromLink} from './PinCard'
 import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
-import {useLang} from '../i18n'
+import {StringKey, useLang} from '../i18n'
+import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLink} from '../route/share'
+import {setMarker} from '../map/routeLayer'
 import {hashFor, parseHash} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
-import type {LatLon} from '../route/graph'
+import type {LatLon, Mode} from '../route/graph'
 
 interface SkiMapProps {
     skiAreas: Record<string, [number, number]>;
@@ -91,8 +94,19 @@ function loadLayer(): LayerId {
     }
 }
 
+/** The pin card: a pin a friend shared (read-only) or one the person dropped (label and time to fill in). */
+interface PinState { at: LatLon; label: string | null; time: string | null; mine: boolean }
+interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode} }
+const PIN_ZOOM = 15;
+
 export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
-    const {lang} = useLang();
+    const {lang, t} = useLang();
+    // A shared link in the address opens once; the address is then cleared (below).
+    const [opening] = useState(() => initialFromLink(parseShared(window.location.search)));
+    const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
+    const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route
+        ? {key: `link:${opening.route.from}:${opening.route.to}:${opening.route.mode}`, initial: opening.route} : {key: 'default'});
+    const [toast, setToast] = useState(false);
     const [layer, setLayerState] = useState<LayerId>(() => parseHash(window.location.hash)?.layer ?? loadLayer());
     const setLayer = useCallback((l: LayerId) => {
         setLayerState(l);
@@ -106,10 +120,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [offlineOpen, setOfflineOpen] = useState(false);
     const openOffline = useCallback(() => setOfflineOpen(true), []);
     const closeOffline = useCallback(() => setOfflineOpen(false), []);
-    const [routeOpen, setRouteOpen] = useState(false);
+    const [routeOpen, setRouteOpen] = useState<boolean>(() => !!opening.route && !!manifest.routes);
     const [picking, setPicking] = useState<Which | null>(null);
     const [picked, setPicked] = useState<{ which: Which; at: LatLon } | null>(null);
-    const openRoute = useCallback(() => { setRouteOpen(true); setSelected(null); setSegment(null); }, []);
+    const openRoute = useCallback(() => { setRouteOpen(true); setPin(null); setSelected(null); setSegment(null); }, []);
     const closeRoute = useCallback(() => setRouteOpen(false), []);
     const onPick = useCallback((at: LatLon) => {
         if (picking) setPicked({which: picking, at});
@@ -120,9 +134,44 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeSheet = useCallback(() => setSelected(null), []);
     const closeSegment = useCallback(() => setSegment(null), []);
     // A descent and a segment are never selected together.
-    const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) setSegment(null); }, []);
-    const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) setSelected(null); }, []);
+    const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) { setSegment(null); setPin(null); } }, []);
+    const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) { setSelected(null); setPin(null); } }, []);
     const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
+
+    // The link has been read: drop it from the address so a reload or a shared view does not repeat it.
+    useEffect(() => { clearShared(); }, []);
+
+    // A shared pin: fly to it once the map exists.
+    useEffect(() => {
+        if (map && opening.pin) map.flyTo({center: [opening.pin.at[1], opening.pin.at[0]], zoom: PIN_ZOOM});
+    }, [map, opening]);
+
+    // The pin's marker. A style change can drop it, and the style may still be loading: try again on styledata.
+    useEffect(() => {
+        if (!map) return;
+        const draw = () => { try { setMarker(map, pin); } catch { /* style not ready: styledata comes */ } };
+        const again = () => { if (pin && !map.getSource('marker')) draw(); };
+        draw();
+        map.on('styledata', again);
+        return () => { map.off('styledata', again); };
+    }, [map, pin]);
+
+    const dropPin = useCallback((at: LatLon) => {
+        setPin({at, label: null, time: null, mine: true});
+        setRouteOpen(false); setSelected(null); setSegment(null);
+    }, []);
+    const routeFromMe = useCallback(() => {
+        if (!pin) return;
+        setRouteStart({key: `pin:${pin.at}:${Date.now()}`, initial: {to: pin.at}});
+        setRouteOpen(true); setPin(null);
+    }, [pin]);
+    const share = useCallback(async (link: SharedLink) => {
+        const base = window.location.origin + window.location.pathname;
+        const c = map?.getCenter();
+        const hash = map && c ? hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, activeLayer) : window.location.hash;
+        const r = await shareLink(sharedUrl(base, link, hash), shareText(link, k => t(k as StringKey)));
+        if (r === 'copied') { setToast(true); setTimeout(() => setToast(false), 1800); }
+    }, [map, activeLayer, t]);
 
     useEffect(() => {
         setFall(null);
@@ -140,7 +189,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoModal isOpen={isInfoOpen} onClose={() => setIsInfoOpen(false)}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} arrow={arrow} picking={picking !== null} onPick={onPick} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
+                     segment={segment} arrow={arrow} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSurface={!!manifest.segments}
                     covered={selected !== null || segment !== null}/>
@@ -162,8 +211,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
             <OfflineChip onClick={openOffline}/>
             <OfflineSheet map={map} manifest={manifest} open={offlineOpen} onClose={closeOffline}/>
-            {manifest.routes && <RouteSheet map={map} manifest={manifest} open={routeOpen} onClose={closeRoute}
-                                           picking={picking} onPicking={setPicking} picked={picked}/>}
+            {pin && <PinCard open editable={pin.mine} label={pin.label} time={pin.time} onClose={() => setPin(null)}
+                             onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}
+                             onRouteFromMe={routeFromMe}
+                             onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
+            {toast && <span role="status" className="absolute z-[1200] left-1/2 -translate-x-1/2 top-[116px] sm:top-16 whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1">{t('share.done')}</span>}
+            {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={routeOpen} onClose={closeRoute}
+                                           initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}/>}
             <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={selected} onClose={closeSheet}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={segment} onClose={closeSegment}/>}
         </div>

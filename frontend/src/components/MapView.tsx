@@ -8,6 +8,7 @@ import {Manifest} from '../map/manifest'
 import {hashFor, parseHash} from '../map/hash'
 import {pickDescent} from '../map/descents'
 import {pickSegment} from '../map/segments'
+import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
 import {sheetPopRecently} from './useBackClose'
 
@@ -29,6 +30,8 @@ interface MapViewProps {
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
     onPick: (at: [number, number]) => void;
+    /** A long press (500 ms) or a right-click: drop a pin there. Not while picking. */
+    onDrop: (at: [number, number]) => void;
     onMap: (m: maplibregl.Map) => void;
     onDescent: (id: number | null) => void;
     onSegment: (id: string | null) => void;
@@ -89,7 +92,26 @@ export default function MapView(props: MapViewProps) {
         // Tiles an archive does not hold are expected (see map/protocol.ts); report anything else.
         map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });
         map.on('moveend', () => writeHash(map, latest.current.layer));
+        // Long press (touch) and right-click (desktop) drop a pin. A click right after a drop is the
+        // same gesture ending and must not select what lies under the finger.
+        let droppedAt = -Infinity;
+        const drop = (at: [number, number]) => {
+            if (latest.current.picking) return;
+            droppedAt = performance.now();
+            latest.current.onDrop(at);
+        };
+        const press = createLongPress<[number, number]>(drop);
+        map.on('touchstart', e => {
+            if (e.points.length === 1) press.start(e.point.x, e.point.y, [e.lngLat.lat, e.lngLat.lng]); else press.cancel();
+        });
+        map.on('touchmove', e => press.move(e.point.x, e.point.y));
+        for (const ev of ['touchend', 'touchcancel', 'movestart', 'zoomstart'] as const) map.on(ev, press.cancel);
+        map.on('contextmenu', e => {
+            e.originalEvent.preventDefault();
+            drop([e.lngLat.lat, e.lngLat.lng]);
+        });
         map.on('click', (e: MapMouseEvent) => {
+            if (performance.now() - droppedAt < 700) return;
             if (latest.current.picking) {
                 latest.current.onPick([e.lngLat.lat, e.lngLat.lng]);
                 return;

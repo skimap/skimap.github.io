@@ -15,7 +15,7 @@ async function fresh(): Promise<TileStore> {
     return store;
 }
 
-const M1: Manifest = {...FULL, version: 'v1', tracks: 'v/1/tracks.pmtiles', descents: 'v/1/descents.json', segstats: 'v/1/segments.json'};
+const M1: Manifest = {...FULL, version: 'v1', tracks: 'v/1/tracks.pmtiles', descents: 'v/1/descents.json', segstats: 'v/1/segments.json', routes: 'v/1/routes.json'};
 const M2: Manifest = {...M1, version: 'v2', tracks: 'v/2/tracks.pmtiles', descents: 'v/2/descents.json'};
 const url = (m: Manifest, k: 'tracks' | 'basemap') => `${TILES_BASE}/${m[k]}`;
 
@@ -72,6 +72,7 @@ describe('saveArea', () => {
         const urls = (deps.cacheAssets as ReturnType<typeof vi.fn>).mock.calls[0][0] as string[];
         expect(urls).toContain(`${TILES_BASE}/${M1.descents}`);
         expect(urls).toContain(`${TILES_BASE}/${M1.segstats}`);
+        expect(urls).toContain(`${TILES_BASE}/${M1.routes}`);
         expect(urls).toContain(`${TILES_BASE}/${M1.sprite}.json`);
     });
 
@@ -351,11 +352,11 @@ describe('pruneAssetCache', () => {
         const glyph = `${TILES_BASE}/assets/fonts/Noto/0-255.pbf`;
         const sprite = `${TILES_BASE}/assets/sprites/v4/light.json`;
         const {entries, storage, open} = fakeCaches([
-            J('1', 'descents.json'), J('1', 'segments.json'), J('2', 'descents.json'), J('2', 'segments.json'), J('0', 'descents.json'), glyph, sprite,
+            J('1', 'descents.json'), J('1', 'segments.json'), J('1', 'routes.json'), J('2', 'descents.json'), J('2', 'segments.json'), J('2', 'routes.json'), J('0', 'descents.json'), glyph, sprite,
         ]);
-        await pruneAssetCache([J('1', 'descents.json'), J('1', 'segments.json'), J('2', 'descents.json')], storage);
+        await pruneAssetCache([J('1', 'descents.json'), J('1', 'segments.json'), J('1', 'routes.json'), J('2', 'descents.json')], storage);
         expect(open).toHaveBeenCalledWith('skimap-assets');
-        expect([...entries].sort()).toEqual([glyph, sprite, J('1', 'descents.json'), J('1', 'segments.json'), J('2', 'descents.json')].sort());
+        expect([...entries].sort()).toEqual([glyph, sprite, J('1', 'descents.json'), J('1', 'segments.json'), J('1', 'routes.json'), J('2', 'descents.json')].sort());
     });
     it('does nothing without CacheStorage', async () => {
         await expect(pruneAssetCache([], undefined)).resolves.toBeUndefined();
@@ -364,7 +365,7 @@ describe('pruneAssetCache', () => {
 
 describe('jsonUrls', () => {
     it('lists the descents and segments json of a manifest', () => {
-        expect(jsonUrls(M1)).toEqual([`${TILES_BASE}/${M1.descents}`, `${TILES_BASE}/${M1.segstats}`]);
-        expect(jsonUrls({...M1, segstats: undefined})).toEqual([`${TILES_BASE}/${M1.descents}`]);
+        expect(jsonUrls(M1)).toEqual([`${TILES_BASE}/${M1.descents}`, `${TILES_BASE}/${M1.segstats}`, `${TILES_BASE}/${M1.routes}`]);
+        expect(jsonUrls({...M1, segstats: undefined, routes: undefined})).toEqual([`${TILES_BASE}/${M1.descents}`]);
     });
 });

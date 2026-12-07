@@ -59,7 +59,7 @@ export function updateBytes(rec: AreaRecord, area: OfflineArea, m: Manifest, jso
     for (const key of ARCHIVE_KEYS) {
         if (current[key] && current[key] !== rec.archives[key]) bytes += area.archives[key]?.bytes ?? 0;
     }
-    if (rec.version !== m.version) bytes += (json.descents ?? 0) + (json.segstats ?? 0);
+    if (rec.version !== m.version) bytes += (json.descents ?? 0) + (json.segstats ?? 0) + (json.routes ?? 0);
     return bytes;
 }
 
@@ -96,12 +96,12 @@ export function offlineManifest(kept: Manifest, records: AreaRecord[]): Manifest
     return newest ? newest.manifest : kept;
 }
 
-/** The per-build json files (descents, segments) of a manifest. */
+/** The per-build json files (descents, segments, routes) of a manifest. */
 export function jsonUrls(m: Manifest): string[] {
-    return [tileUrl(m, 'descents'), ...(m.segstats ? [tileUrl(m, 'segstats')] : [])];
+    return [tileUrl(m, 'descents'), ...(m.segstats ? [tileUrl(m, 'segstats')] : []), ...(m.routes ? [tileUrl(m, 'routes')] : [])];
 }
 
-/** Deletes cached descents.json and segments.json (per-build files) not in `keepUrls`; glyphs and sprites stay. */
+/** Deletes cached descents.json, segments.json and routes.json (per-build files) not in `keepUrls`; glyphs and sprites stay. */
 export async function pruneAssetCache(
     keepUrls: string[], storage: CacheStorage | undefined = typeof caches === 'undefined' ? undefined : caches,
 ): Promise<void> {
@@ -109,7 +109,7 @@ export async function pruneAssetCache(
     try {
         const cache = await storage.open(ASSET_CACHE);
         for (const req of await cache.keys()) {
-            if (/\/(descents|segments)\.json$/.test(new URL(req.url).pathname) && !keepUrls.includes(req.url)) await cache.delete(req);
+            if (/\/(descents|segments|routes)\.json$/.test(new URL(req.url).pathname) && !keepUrls.includes(req.url)) await cache.delete(req);
         }
     } catch { /* cleaning up is best-effort */ }
 }

@@ -26,6 +26,9 @@ interface MapViewProps {
     segment: string | null;
     /** The tilt arrow of the selected segment, if it has a fall line. */
     arrow: FeatureCollection<Geometry> | null;
+    /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
+    picking: boolean;
+    onPick: (at: [number, number]) => void;
     onMap: (m: maplibregl.Map) => void;
     onDescent: (id: number | null) => void;
     onSegment: (id: string | null) => void;
@@ -87,6 +90,10 @@ export default function MapView(props: MapViewProps) {
         map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });
         map.on('moveend', () => writeHash(map, latest.current.layer));
         map.on('click', (e: MapMouseEvent) => {
+            if (latest.current.picking) {
+                latest.current.onPick([e.lngLat.lat, e.lngLat.lng]);
+                return;
+            }
             const clusters = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-clusters']});
             if (clusters.length) {
                 const src = map.getSource('ski-areas') as GeoJSONSource;
@@ -114,7 +121,8 @@ export default function MapView(props: MapViewProps) {
         const hover = ['segments-hit', 'descents-hit', 'ski-areas-clusters', 'ski-areas-points'];
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
-            map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, {layers}).length ? 'pointer' : '';
+            map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'
+                : map.queryRenderedFeatures(e.point, {layers}).length ? 'pointer' : '';
         });
 
         // A link pasted into the same tab.

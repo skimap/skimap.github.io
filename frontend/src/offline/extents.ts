@@ -15,7 +15,7 @@ export interface OfflineArea {
 
 export interface OfflineIndex {
     format: 1;
-    json: Partial<Record<'descents' | 'segstats', number>>;
+    json: Partial<Record<'descents' | 'segstats' | 'routes', number>>;
     areas: Record<string, OfflineArea>;
 }
 

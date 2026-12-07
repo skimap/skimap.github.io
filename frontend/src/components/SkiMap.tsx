@@ -10,12 +10,15 @@ import LocateControl from './LocateControl'
 import OfflineControl from './OfflineControl'
 import OfflineChip from './OfflineChip'
 import OfflineSheet from './OfflineSheet'
+import RouteControl from './RouteControl'
+import RouteSheet, {type Which} from './RouteSheet'
 import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
 import {useLang} from '../i18n'
 import {hashFor, parseHash} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
+import type {LatLon} from '../route/graph'
 
 interface SkiMapProps {
     skiAreas: Record<string, [number, number]>;
@@ -103,6 +106,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [offlineOpen, setOfflineOpen] = useState(false);
     const openOffline = useCallback(() => setOfflineOpen(true), []);
     const closeOffline = useCallback(() => setOfflineOpen(false), []);
+    const [routeOpen, setRouteOpen] = useState(false);
+    const [picking, setPicking] = useState<Which | null>(null);
+    const [picked, setPicked] = useState<{ which: Which; at: LatLon } | null>(null);
+    const openRoute = useCallback(() => { setRouteOpen(true); setSelected(null); setSegment(null); }, []);
+    const closeRoute = useCallback(() => setRouteOpen(false), []);
+    const onPick = useCallback((at: LatLon) => {
+        if (picking) setPicked({which: picking, at});
+        setPicking(null);
+    }, [picking]);
     const [segment, setSegment] = useState<string | null>(null);
     const [fall, setFall] = useState<{ c: [number, number]; fall: number } | null>(null);
     const closeSheet = useCallback(() => setSelected(null), []);
@@ -128,7 +140,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoModal isOpen={isInfoOpen} onClose={() => setIsInfoOpen(false)}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} arrow={arrow} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
+                     segment={segment} arrow={arrow} picking={picking !== null} onPick={onPick} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSurface={!!manifest.segments}
                     covered={selected !== null || segment !== null}/>
@@ -140,6 +152,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 </div>
                 <div className="flex flex-row items-center justify-end gap-2">
                     <LocateControl map={map}/>
+                    {manifest.routes && <RouteControl onClick={openRoute}/>}
                     <OfflineControl onClick={openOffline}/>
                     <ShareControl map={map} layer={activeLayer}/>
                     <LangControl/>
@@ -149,6 +162,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
             <OfflineChip onClick={openOffline}/>
             <OfflineSheet map={map} manifest={manifest} open={offlineOpen} onClose={closeOffline}/>
+            {manifest.routes && <RouteSheet map={map} manifest={manifest} open={routeOpen} onClose={closeRoute}
+                                           picking={picking} onPicking={setPicking} picked={picked}/>}
             <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={selected} onClose={closeSheet}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={segment} onClose={closeSegment}/>}
         </div>

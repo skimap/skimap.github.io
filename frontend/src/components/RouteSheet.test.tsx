@@ -119,6 +119,13 @@ describe('RouteBody', () => {
     it('shows the no-location message', () => {
         expect(html({noLocation: true})).toContain(STRINGS.en['route.noLocation']);
     });
+    it('offers Go with a route, full width, and not without one or while following', () => {
+        expect(html({onGo: noop})).toMatch(/<button[^>]*data-testid="go"[^>]*w-full[^>]*>Go</);
+        expect(html({onGo: noop, lang: 'hu'})).toContain('>Indulás<');
+        expect(html({onGo: noop, result: {ok: false, reason: 'no-route'}})).not.toContain('data-testid="go"');
+        expect(html({onGo: noop, result: null})).not.toContain('data-testid="go"');
+        expect(html()).not.toContain('data-testid="go"');
+    });
     it('shows nothing under the inputs without a result', () => {
         expect(html({result: null})).not.toContain('<ol');
     });
@@ -177,7 +184,7 @@ describe('RouteSheet covered', () => {
     const manifest = {routes: 'routes.json'} as Manifest;
     const sheet = (over: {covered?: boolean} = {}) => renderToStaticMarkup(
         <RouteSheet map={null} manifest={manifest} open covered={false} onClose={noop} picking={null} onPicking={noop} picked={null}
-                    onShare={noop} {...over}/>);
+                    onShare={noop} following={false} onGo={noop} fixAt={null} onComputed={noop} {...over}/>);
     // Without a LangProvider the app's default language (Hungarian) is used.
     const dialog = `role="dialog" aria-label="${STRINGS.hu['route.title']}"`;
     it('shows its panel when open', () => {
@@ -195,7 +202,8 @@ describe('RouteSheet picking bar', () => {
     const sheet = (over: {open?: boolean; covered?: boolean; picking?: 'from' | 'to' | null}) => renderToStaticMarkup(
         <LangProvider>
             <RouteSheet map={null} manifest={manifest} open={over.open ?? true} covered={over.covered ?? false} onClose={noop}
-                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}/>
+                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
+                        following={false} onGo={noop} fixAt={null} onComputed={noop}/>
         </LangProvider>);
     it('shows the tap-the-map bar while picking', () => {
         expect(sheet({picking: 'from'})).toContain('role="status"');

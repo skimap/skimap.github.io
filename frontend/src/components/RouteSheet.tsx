@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
+import type {RouteOk} from '../route/follow'
 import {liftsCloseFlag, loadRoutes, route, type LatLon, type Mode, type RouteGraph, type RouteResult, type Step} from '../route/graph'
 import type {SharedLink} from '../route/share'
 import BottomSheet from './BottomSheet'
@@ -26,6 +27,13 @@ export function afterLocate(from: FromPoint, at: LatLon | null): FromPoint {
     if (from.kind !== 'location') return from;
     if (!at && from.at) return from; // a failed refresh keeps the earlier fix
     return at ? {kind: 'location', at} : {kind: 'map', at: null};
+}
+
+/** What a step is called: its name, else what kind of step it is. */
+export function stepName(s: Step, t: (k: StringKey) => string): string {
+    return s.kind === 'lift' ? (s.name ?? t('route.lift'))
+        : s.kind === 'walk' ? t('route.walk')
+        : s.name ?? (s.runGrade === 0 || s.runGrade === 1 || s.runGrade === 2 ? t(`route.unnamed${s.runGrade}`) : t('route.ski'));
 }
 
 const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -62,6 +70,8 @@ export interface RouteBodyProps {
     onClose: (time: string) => void;
     onShareRoute?: () => void;
     onShareArrival?: () => void;
+    /** Start following the route. Absent while already following. */
+    onGo?: () => void;
 }
 
 const SELECT = 'flex-1 min-w-0 min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[15px] text-left truncate cursor-pointer';
@@ -72,9 +82,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
     const point = (at: LatLon | null) => at ? `${at[0].toFixed(4)}, ${at[1].toFixed(4)}` : t('route.tapMap');
     const fromText = p.from.kind === 'location' ? t('route.myLocation') : point(p.from.at);
     const r = p.result;
-    const stepLabel = (s: Step) => s.kind === 'lift' ? (s.name ?? t('route.lift'))
-        : s.kind === 'walk' ? t('route.walk')
-        : s.name ?? (s.runGrade === 0 || s.runGrade === 1 || s.runGrade === 2 ? t(`route.unnamed${s.runGrade}`) : t('route.ski'));
+    const stepLabel = (s: Step) => stepName(s, t);
     const noRoute = p.mode === 'blue' ? 'route.noneBlue' : p.mode === 'red' ? 'route.noneRed' : 'route.none';
     const failure = r && !r.ok ? ({
         'start-off-network': 'route.startOff', 'end-off-network': 'route.endOff', 'no-route': noRoute,
@@ -125,6 +133,8 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
             )}
             {r && r.ok && (
                 <div className="mt-3">
+                    {p.onGo && <button type="button" onClick={p.onGo} data-testid="go"
+                                       className={BUTTON + ' w-full !min-h-12 text-[18px] mb-3'}>{t('follow.go')}</button>}
                     <p className="m-0 text-[17px] font-bold">
                         {format(t(r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
                             min: minutes(r.total), lifts: r.lifts, time: hhmm(new Date(p.depart.getTime() + r.total * 1000)),
@@ -190,6 +200,13 @@ export interface RouteSheetProps {
     picked: {which: Which; at: LatLon} | null;
     /** Share route or arrival; the app builds the link and says "Link copied". */
     onShare: (link: SharedLink) => void;
+    /** The route is being followed: From is the latest fix, the map is not refitted, no position is asked for. */
+    following: boolean;
+    onGo: () => void;
+    /** The latest fix while following. A new value re-plans from there (same To, mode and No lifts). */
+    fixAt: LatLon | null;
+    /** The planned route and where it goes (null: none, or no way). Reported whenever it is computed anew. */
+    onComputed: (r: {route: RouteOk; to: LatLon} | null) => void;
 }
 
 function locate(): Promise<LatLon> {
@@ -203,7 +220,7 @@ function locate(): Promise<LatLon> {
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed}: RouteSheetProps) {
     const {t, lang} = useLang();
     useBackClose(open && !covered, onClose);
     const [graph, setGraph] = useState<RouteGraph | null>(null);
@@ -251,9 +268,18 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         refreshLocation();
     }, [refreshLocation]);
     // Every time the sheet opens with My location, ask again: skiers move.
+    // While following, the follow layer is the source of the position.
+    const followingRef = useRef(following);
+    followingRef.current = following;
     useEffect(() => {
-        if (open && fromKind.current === 'location') refreshLocation();
+        if (open && fromKind.current === 'location' && !followingRef.current) refreshLocation();
     }, [open, refreshLocation]);
+    useEffect(() => {
+        if (!following) return;
+        request.current++; // an answer still on its way must not move the start
+        setNoLocation(false);
+        setFrom(f => ({kind: 'location', at: fixAt ?? f.at}));
+    }, [following, fixAt]);
 
     // A map tap while picking.
     useEffect(() => {
@@ -266,6 +292,14 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         if (!open || !graph || !from.at || !to) { setComputed(null); return; }
         setComputed({result: route(graph, from.at, to, mode, {noLifts}), depart: new Date()});
     }, [open, graph, from.at, to, mode, noLifts]);
+
+    const toRef = useRef(to);
+    toRef.current = to;
+    const reported = useRef(onComputed);
+    reported.current = onComputed;
+    useEffect(() => {
+        reported.current(computed && computed.result.ok && toRef.current ? {route: computed.result, to: toRef.current} : null);
+    }, [computed]);
 
     const closed = useMemo(
         () => computed && computed.result.ok ? liftsCloseFlag(computed.result, computed.depart, close) : [],
@@ -292,7 +326,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
 
     // Show the whole route above the sheet.
     useEffect(() => {
-        if (!map || !open || !computed || !computed.result.ok) return;
+        if (!map || !open || !computed || !computed.result.ok || followingRef.current) return;
         const b = new maplibregl.LngLatBounds();
         for (const s of computed.result.steps) for (const c of s.coords) b.extend(c);
         const phone = window.innerWidth < 640;
@@ -326,7 +360,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                     result={computed?.result ?? null} depart={computed?.depart ?? new Date()} closed={closed}
                     noLocation={noLocation} loadFailed={loadFailed} loading={!graph && !loadFailed}
                     onPick={onPicking} onLocation={useLocation} onMode={setMode} onNoLifts={setNoLifts} onClose={setClose}
-                    onShareRoute={shareRoute} onShareArrival={shareArrival}
+                    onShareRoute={shareRoute} onShareArrival={shareArrival} onGo={following ? undefined : onGo}
                     onWithoutLifts={() => setNoLifts(true)} onShowFastest={() => setMode('fastest')}
                 />
             </BottomSheet>

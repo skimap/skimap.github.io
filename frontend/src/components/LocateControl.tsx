@@ -24,7 +24,7 @@ type PermissionRequester = { requestPermission?: () => Promise<'granted' | 'deni
 const watchState = (c: GeolocateControl | null) => (c as unknown as { _watchState?: WatchState } | null)?._watchState;
 
 /** "You are here": position (also without network, from GPS), following, and compass heading. */
-export default function LocateControl({map, want = false, bottomPadding = 0}: {
+export default function LocateControl({map, want, bottomPadding}: {
     map: maplibregl.Map | null;
     /** Route following needs the dot: when this turns true and the watch is off, start it as a tap would. */
     want?: boolean;
@@ -121,8 +121,11 @@ export default function LocateControl({map, want = false, bottomPadding = 0}: {
     // Padding is set only here, so the camera follow and fitBounds elsewhere see one source of truth.
     useEffect(() => {
         if (!map) return;
-        map.setPadding({bottom: bottomPadding});
-        return () => void map.setPadding({bottom: 0});
+        map.setPadding({top: 0, left: 0, right: 0, bottom: bottomPadding});
+        return () => {
+            // the map may already be removed when the app unmounts
+            try { map.setPadding({top: 0, left: 0, right: 0, bottom: 0}); } catch { /* removed map */ }
+        };
     }, [map, bottomPadding]);
 
     const onTap = async () => {

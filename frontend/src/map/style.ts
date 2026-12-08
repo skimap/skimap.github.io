@@ -36,6 +36,16 @@ function winterFlavor(): Flavor {
     } as Flavor;
 }
 
+// The archive holds the region tier to this zoom and the detail tier only around the tracks. Past
+// it MapLibre asks for tiles that do not exist elsewhere, and vector sources never fall back to a
+// parent tile. A second source capped at this zoom overzooms the region tier everywhere.
+export const REGION_MAX_ZOOM = 10;
+
+// The reduced copy drawn from it: ground, water, main roads, boundaries and place names.
+const LOW_GROUND = new Set(['earth', 'landcover', 'landuse_park', 'landuse_urban_green', 'water', 'water_river',
+    'roads_other', 'roads_minor', 'roads_major', 'roads_highway', 'roads_rail', 'boundaries_country', 'boundaries']);
+const LOW_LABELS = new Set(['places_subplace', 'places_region', 'places_locality', 'places_country']);
+
 const BASE_OPACITY = {'pieces-casing': 0.92, 'pieces-lifts': 1, 'pieces-piste': 1} as const;
 type PieceLayer = keyof typeof BASE_OPACITY;
 
@@ -59,9 +69,16 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         'ski-areas': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, cluster: true, clusterRadius: 50},
     };
     let base: LayerSpecification[] = [];
+    let lowBase: LayerSpecification[] = [];
     if (m.basemap) {
         sources.basemap = {type: 'vector', url: tileUrl(m, 'basemap'), attribution: ATTRIBUTION.basemap};
-        base = basemapLayers('basemap', piste ? winterFlavor() : namedFlavor('dark'), {lang}) as LayerSpecification[];
+        const flavor = piste ? winterFlavor() : namedFlavor('dark');
+        base = basemapLayers('basemap', flavor, {lang}) as LayerSpecification[];
+        sources['basemap-low'] = {type: 'vector', url: tileUrl(m, 'basemap'), maxzoom: REGION_MAX_ZOOM};
+        // Same layers, same paint, from the capped source; ids get a prefix.
+        lowBase = (basemapLayers('basemap-low', flavor, {lang}) as LayerSpecification[])
+            .filter(l => LOW_GROUND.has(l.id) || LOW_LABELS.has(l.id))
+            .map(l => ({...l, id: `low-${l.id}`}));
     } else {
         base = [{id: 'background', type: 'background', paint: {'background-color': piste ? SNOW : '#1e1e24'}}];
     }
@@ -83,6 +100,10 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
 
     const ground = base.filter(l => l.type !== 'symbol');
     const labels = base.filter(l => l.type === 'symbol');
+    // Right above the background and under everything else; its labels sit under the full ones, so where both tiers draw a name
+    // symbol collision keeps the full one.
+    const lowGround = lowBase.filter(l => l.type !== 'symbol');
+    const lowLabels = lowBase.filter(l => l.type === 'symbol');
     const firstRoad = ground.findIndex(l => l.id.startsWith('roads'));
     const relief: LayerSpecification[] = [];
     if (m.basemap) {
@@ -221,6 +242,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         glyphs: `${TILES_BASE}/${m.glyphs}`,
         sprite: `${TILES_BASE}/${m.sprite}`,
         sources,
-        layers: [...groundLayers, ...heatLayers, ...tracks, ...labels, ...areas],
+        layers: [...groundLayers.filter(l => l.type === 'background'), ...lowGround,
+            ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers, ...tracks, ...lowLabels, ...labels, ...areas],
     };
 }

@@ -18,6 +18,39 @@ const layer = (s: ReturnType<typeof buildStyle>, id: string) => {
 const visibility = (s: ReturnType<typeof buildStyle>, id: string) => layer(s, id).layout?.visibility ?? 'visible';
 const url = (src: SourceSpecification) => (src as { url?: string }).url;
 
+describe('buildStyle, basemap past the detail footprint', () => {
+    const s = buildStyle(M, 'piste', 'hu');
+    const index = (id: string) => s.layers.findIndex(l => l.id === id);
+
+    it('overzooms the region tier from a second source on the same archive', () => {
+        expect(s.sources['basemap-low']).toMatchObject({type: 'vector', url: url(s.sources.basemap), maxzoom: 10});
+        expect(s.sources.basemap).not.toHaveProperty('maxzoom');
+    });
+
+    it('draws the low copy under the full basemap layers', () => {
+        const low = s.layers.filter(l => 'source' in l && l.source === 'basemap-low');
+        expect(low.length).toBeGreaterThan(5);
+        expect(low.length).toBeLessThan(25);
+        const lowGround = low.filter(l => l.type !== 'symbol');
+        const firstFull = s.layers.findIndex(l => 'source' in l && l.source === 'basemap');
+        for (const l of lowGround) expect(index(l.id)).toBeLessThan(firstFull);
+        // Its labels sit under the full ones, which keeps the full ones when the two collide.
+        const lowLabels = low.filter(l => l.type === 'symbol');
+        expect(lowLabels.length).toBeGreaterThan(0);
+        const firstFullLabel = s.layers.findIndex(l => l.type === 'symbol' && 'source' in l && l.source === 'basemap');
+        for (const l of lowLabels) expect(index(l.id)).toBeLessThan(firstFullLabel);
+    });
+
+    it('keeps the background beneath the low copy', () => {
+        expect(s.layers[0].type).toBe('background');
+    });
+
+    it('has no low copy without a basemap', () => {
+        const none = buildStyle({...M, basemap: undefined}, 'piste', 'hu');
+        expect(none.sources['basemap-low']).toBeUndefined();
+    });
+});
+
 describe('buildStyle, piste view', () => {
     const s = buildStyle(M, 'piste', 'hu');
 

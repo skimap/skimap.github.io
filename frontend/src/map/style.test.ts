@@ -27,16 +27,24 @@ describe('buildStyle, basemap past the detail footprint', () => {
         expect(s.sources.basemap).not.toHaveProperty('maxzoom');
     });
 
-    it('draws the low copy under the full basemap layers', () => {
+    it('draws exactly the reduced copy, from zoom 11, between the background and the relief', () => {
         const low = s.layers.filter(l => 'source' in l && l.source === 'basemap-low');
-        expect(low.length).toBeGreaterThan(5);
-        expect(low.length).toBeLessThan(25);
+        expect(low.map(l => l.id).sort()).toEqual([
+            'low-boundaries', 'low-boundaries_country', 'low-earth', 'low-landcover', 'low-landuse_park',
+            'low-landuse_urban_green', 'low-places_country', 'low-places_locality', 'low-places_region',
+            'low-places_subplace', 'low-roads_highway', 'low-roads_major', 'low-roads_minor', 'low-roads_other',
+            'low-roads_rail', 'low-water', 'low-water_river']);
+        for (const l of low) expect(l.minzoom).toBeGreaterThanOrEqual(11);
         const lowGround = low.filter(l => l.type !== 'symbol');
         const firstFull = s.layers.findIndex(l => 'source' in l && l.source === 'basemap');
-        for (const l of lowGround) expect(index(l.id)).toBeLessThan(firstFull);
+        for (const l of lowGround) {
+            expect(index(l.id)).toBeGreaterThan(index(s.layers[0].id));
+            expect(index(l.id)).toBeLessThan(index('winter-sports'));
+            expect(index(l.id)).toBeLessThan(index('hillshade'));
+            expect(index(l.id)).toBeLessThan(firstFull);
+        }
         // Its labels sit under the full ones, which keeps the full ones when the two collide.
         const lowLabels = low.filter(l => l.type === 'symbol');
-        expect(lowLabels.length).toBeGreaterThan(0);
         const firstFullLabel = s.layers.findIndex(l => l.type === 'symbol' && 'source' in l && l.source === 'basemap');
         for (const l of lowLabels) expect(index(l.id)).toBeLessThan(firstFullLabel);
     });

@@ -75,10 +75,11 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         const flavor = piste ? winterFlavor() : namedFlavor('dark');
         base = basemapLayers('basemap', flavor, {lang}) as LayerSpecification[];
         sources['basemap-low'] = {type: 'vector', url: tileUrl(m, 'basemap'), maxzoom: REGION_MAX_ZOOM};
-        // Same layers, same paint, from the capped source; ids get a prefix.
+        // Same layers, same paint, from the capped source; ids get a prefix. Below zoom 11 the full source
+        // serves the same tiles, so the copy starts exactly where the full source switches to z11 tiles.
         lowBase = (basemapLayers('basemap-low', flavor, {lang}) as LayerSpecification[])
             .filter(l => LOW_GROUND.has(l.id) || LOW_LABELS.has(l.id))
-            .map(l => ({...l, id: `low-${l.id}`}));
+            .map(l => ({...l, id: `low-${l.id}`, minzoom: Math.max(l.minzoom ?? 0, REGION_MAX_ZOOM + 1)}));
     } else {
         base = [{id: 'background', type: 'background', paint: {'background-color': piste ? SNOW : '#1e1e24'}}];
     }

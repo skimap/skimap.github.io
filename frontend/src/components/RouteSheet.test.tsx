@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, afterLocate, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, afterLocate, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -213,5 +213,20 @@ describe('RouteSheet picking bar', () => {
     });
     it('shows no bar while closed', () => {
         expect(sheet({picking: 'to', open: false})).not.toContain('role="status"');
+    });
+});
+
+describe('routeToDraw', () => {
+    const NO: RouteResult = {ok: false, reason: 'no-way'} as unknown as RouteResult;
+    const computed = (result: RouteResult) => ({result, depart: new Date(0)});
+    it('draws the computed result, or nothing when closed', () => {
+        expect(routeToDraw(true, computed(OK), false, null)).toBe(OK);
+        expect(routeToDraw(false, computed(OK), true, OK)).toBeNull();
+        expect(routeToDraw(true, null, false, null)).toBeNull();
+    });
+    it('while following, a re-route with no way keeps the last good route on the map', () => {
+        expect(routeToDraw(true, computed(NO), true, OK)).toBe(OK);
+        expect(routeToDraw(true, computed(NO), true, null)).toBe(NO);
+        expect(routeToDraw(true, computed(NO), false, OK)).toBe(NO);
     });
 });

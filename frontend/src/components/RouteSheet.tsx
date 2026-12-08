@@ -46,6 +46,12 @@ function readClose(): string {
     } catch { return DEFAULT_CLOSE; }
 }
 
+/** What to draw on the map: the computed route, but while following a re-route with no way keeps the last good one. */
+export function routeToDraw(open: boolean, computed: {result: RouteResult} | null, following: boolean, lastOk: RouteResult | null): RouteResult | null {
+    if (!open || !computed) return null;
+    return following && !computed.result.ok && lastOk ? lastOk : computed.result;
+}
+
 export interface RouteBodyProps {
     lang: Lang;
     from: FromPoint;
@@ -307,14 +313,18 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     );
 
     // Drawing: route and markers while open; cleared on close.
+    // While following, the last good route stays drawn when a re-route finds no way.
+    const lastOk = useRef<RouteResult | null>(null);
+    if (!following) lastOk.current = null;
+    else if (computed && computed.result.ok) lastOk.current = computed.result;
     const draw = useCallback(() => {
         if (!map) return;
-        setRoute(map, open && computed ? computed.result : null);
+        setRoute(map, routeToDraw(open, computed, following, lastOk.current));
         const pins: {at: LatLon; label: string | null}[] = [];
         if (open && from.at) pins.push({at: from.at, label: 'A'});
         if (open && to) pins.push({at: to, label: 'B'});
         setPins(map, pins);
-    }, [map, open, computed, from.at, to]);
+    }, [map, open, computed, following, from.at, to]);
     useEffect(draw, [draw]);
     // A style change (language, layer) can drop the layers; put them back.
     useEffect(() => {

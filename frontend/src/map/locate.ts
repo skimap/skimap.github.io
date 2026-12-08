@@ -44,8 +44,16 @@ export function modeFor(state: WatchState | undefined): LocateMode {
     }
 }
 
-/** How many trigger() calls one tap takes. From an error the control's trigger() turns it off,
- *  so a tap there calls it twice to start over. */
-export function triggersFor(state: WatchState | undefined): number {
-    return state === 'ACTIVE_ERROR' || state === 'BACKGROUND_ERROR' ? 2 : 1;
+/** How many trigger() calls to make. From an error the control's trigger() turns it off,
+ *  so there it takes two to start over. While following (`want`) the watch must never go off:
+ *  a running watch needs no call, and from BACKGROUND (the skier panned) one call puts the camera back on the dot. */
+export function triggersFor(state: WatchState | undefined, want = false): number {
+    if (state === 'ACTIVE_ERROR' || state === 'BACKGROUND_ERROR') return 2;
+    if (want && (state === 'ACTIVE_LOCK' || state === 'WAITING_ACTIVE')) return 0;
+    return 1;
+}
+
+/** The control ended its watch while a route is followed: start it again, unless the skier refused the position. */
+export function shouldRearm(state: WatchState | undefined, want: boolean, denied: boolean): boolean {
+    return want && !denied && state === 'OFF';
 }

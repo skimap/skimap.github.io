@@ -50,6 +50,20 @@ describe('FollowBar', () => {
         expect(h).toContain('data-kind="walk"');
         expect(h).toContain('Walk to Gamsleiten');
     });
+    it('looks one step further on line 2 while walking, and says Arrive on a last walk', () => {
+        const walk = step({kind: 'walk', name: null, grade: null});
+        const lift = step({kind: 'lift', name: 'Gamsleiten'});
+        const next = renderToStaticMarkup(<FollowBar info={info({step: walk, next: lift})} after={step({name: 'Hausberg'})} noWay={false} onOpen={noop} onStop={noop}/>);
+        expect(next).toContain('Walk to Gamsleiten');
+        expect(next).toContain('then: Hausberg');
+        expect(next).not.toContain('then: Gamsleiten');
+        const toLast = renderToStaticMarkup(<FollowBar info={info({step: walk, next: lift})} noWay={false} onOpen={noop} onStop={noop}/>);
+        expect(toLast).toContain('then: arrive');
+        const last = html(info({step: walk, next: null}));
+        expect(last).toContain('>Arrive<');
+        expect(last).not.toContain('Walk to arrive');
+        expect(last).not.toContain('then:');
+    });
     it('says "then: arrive" on the last step', () => {
         expect(html(info({next: null}))).toContain('then: arrive');
     });

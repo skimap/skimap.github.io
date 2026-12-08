@@ -259,9 +259,76 @@ describe('boardings and the closing flag', () => {
     })
 })
 
+type E2 = [number, number, number, number, number | null, number, number, number]
+/** A format-2 graph: nodes along the x axis, 1000 m apart, one geometry per edge. */
+function build2(runs: [string | null, number | null][], edges: E2[], nodes: [number, number][]) {
+    const geoms = edges.map(e => [nodes[e[0]], nodes[e[1]]].map(([x, y]) => pt(x, y)))
+    return parseRoutes({format: 2, nodes: nodes.map(([x, y]) => pt(x, y)), runs,
+        edges: edges.map((e, i) => [...e.slice(0, 7), i]), geoms})
+}
+const N2: [number, number][] = [[0, 0], [1000, 0], [2000, 0], [3000, 0]]
+
+describe('format 2 runs', () => {
+    const rs: [string | null, number | null][] = [['Alpha', 0], [null, 1]]
+    const m = build2(rs, [
+        [0, 1, SKI, 100, 10, 0, 0, 0],
+        [1, 2, SKI, 100, 12, 0, 0, 0],
+        [2, 3, SKI, 100, 30, 0, 1, 0],
+    ], N2)
+    it('merges consecutive stretches of one run into a step', () => {
+        const r = ok(route(m, ll(0, 0), ll(3000, 0), 'fastest'))
+        expect(r.steps.map(s => s.name)).toEqual(['Alpha', null])
+        expect(r.steps.map(s => s.run)).toEqual([0, 1])
+        expect(r.steps.map(s => s.runGrade)).toEqual([0, 1])
+        expect(r.steps[0].time).toBe(200)
+        expect(r.steps[0].coords.length).toBe(3)
+        expect(r.total).toBe(300)
+    })
+    const pct = (a: number, b: number) => {
+        const p = build2([['R', 0]], [[0, 1, SKI, 10, 10, 0, 0, 0], [1, 2, SKI, 10, 30, 0, 0, 0]],
+            [[0, 0], [a, 0], [a + b, 0]])
+        return ok(route(p, ll(0, 0), ll(a + b, 0), 'fastest')).steps[0].grade
+    }
+    it('merged step grade is the 80th percentile by length', () => {
+        expect(pct(900, 100)).toBe(10)
+        expect(pct(700, 300)).toBe(30)
+    })
+    it('a merged step takes the grade of a later stretch when the first has none', () => {
+        const p = build2([['R', 0]], [[0, 1, SKI, 10, null, 0, 0, 0], [1, 2, SKI, 10, 30, 0, 0, 0]],
+            [[0, 0], [500, 0], [1500, 0]])
+        const r = ok(route(p, ll(0, 0), ll(1500, 0), 'fastest'))
+        expect(r.steps).toHaveLength(1)
+        expect(r.steps[0].grade).toBe(30)
+    })
+    it('estimated stretches mark the step and the summary', () => {
+        const e = build2([['R', 0], ['S', 0]], [[0, 1, SKI, 10, 10, 1, 0, 0], [1, 2, SKI, 10, 12, 0, 1, 0]], N2)
+        const r = ok(route(e, ll(0, 0), ll(2000, 0), 'fastest'))
+        expect(r.steps.map(s => s.est)).toEqual([true, false])
+        expect(r.steepest).toBe(12)
+        expect(r.steepestEst).toBe(false)
+        const r2 = ok(route(e, ll(0, 0), ll(1000, 0), 'fastest'))
+        expect(r2.steepestEst).toBe(true)
+    })
+    it('blue excludes an estimated stretch over 25', () => {
+        const e = build2([['R', 0]], [[0, 1, SKI, 10, 30, 1, 0, 0]], N2)
+        expect(route(e, ll(0, 0), ll(1000, 0), 'blue')).toEqual({ok: false, reason: 'no-route'})
+        expect(route(e, ll(0, 0), ll(1000, 0), 'red').ok).toBe(true)
+    })
+    it('format 1 steps are not merged and carry no run', () => {
+        const r = ok(route(g, ll(0, 1000), ll(1000, 1000), 'red'))
+        expect(r.steps.map(s => [s.run, s.est, s.runGrade])).toEqual([[-1, false, null], [-1, false, null]])
+        expect(r.steepestEst).toBe(false)
+    })
+})
+
 describe('parseRoutes', () => {
-    it('rejects format 2', () => {
-        expect(() => parseRoutes({format: 2, nodes: [], ids: [], edges: [], geoms: []})).toThrow()
+    it('parses format 2 and rejects format 3', () => {
+        const rg = parseRoutes({format: 2, nodes: [pt(0, 0), pt(0, 100)], runs: [['Lift', null]],
+            edges: [[0, 1, LIFT, 60, null, 0, 0, 0]], geoms: [[pt(0, 0), pt(0, 100)]]})
+        expect(rg.runs).toEqual([{label: 'Lift', grade: null}])
+        expect(rg.edges[0]).toMatchObject({name: 'Lift', run: 0, est: false, grade: null})
+        expect(rg.edges[0].len).toBeGreaterThan(90)
+        expect(() => parseRoutes({format: 3, nodes: [], runs: [], edges: [], geoms: []})).toThrow('unsupported format')
     })
     it('rejects non-objects', () => {
         expect(() => parseRoutes(null)).toThrow()

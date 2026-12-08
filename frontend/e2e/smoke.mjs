@@ -120,6 +120,40 @@ const center = page => page.evaluate(() => {
     return [c.lat, c.lng];
 });
 
+/** iOS zooms the page on focus into an input under 16 px: every visible input must be at least that. */
+async function inputsReadable(page, where) {
+    const small = await page.evaluate(() => [...document.querySelectorAll('input')]
+        .filter(i => i.getClientRects().length > 0 && getComputedStyle(i).visibility !== 'hidden')
+        .map(i => ({what: i.getAttribute('aria-label') || i.name || i.type, size: parseFloat(getComputedStyle(i).fontSize)}))
+        .filter(i => i.size < 16));
+    check(small.length === 0, `inputs are at least 16 px (${where}): ${JSON.stringify(small)}`);
+}
+
+/** The resort dropdown's first option must be on top of whatever lies beneath it, e.g. the offline chip. */
+async function dropdownOnTop(page) {
+    const combo = page.getByRole('combobox');
+    await combo.click();
+    const first = page.getByRole('option').first();
+    await first.waitFor({timeout: 5000});
+    const hit = await first.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const top = document.elementFromPoint(x, y);
+        const menu = el.closest('[class*="-menu"]');
+        const beneath = [...document.querySelectorAll('[data-testid="offline-chip"], [data-testid="group-chip"]')]
+            .filter(c => { const b = c.getBoundingClientRect(); return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom; })
+            .map(c => c.dataset.testid);
+        const mb = menu.getBoundingClientRect();
+        const overlap = [...document.querySelectorAll('[data-testid="offline-chip"]')].some(c => { const b = c.getBoundingClientRect();
+            return b.left < mb.right && b.right > mb.left && b.top < mb.bottom && b.bottom > mb.top; });
+        return {overlap, inside: !!top && !!menu && menu.contains(top), beneath, top: top ? top.tagName + '.' + String(top.className).slice(0, 40) : null};
+    });
+    console.log(`dropdown: first option centre covered by menu=${hit.inside}; chips beneath: ${JSON.stringify(hit.beneath)}; chip overlaps the menu box=${hit.overlap}`);
+    check(hit.inside, `the first dropdown option is on top (got ${hit.top})`);
+    await inputsReadable(page, 'dropdown open');
+    await page.keyboard.press('Escape');
+}
+
 async function tap(page, phone, x, y) {
     if (phone) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
@@ -303,6 +337,8 @@ async function offlineScenario(browser, name, size, phone) {
         await page.getByTestId('segment-sheet').waitFor({state: 'detached', timeout: 5000});
     }
 
+    step('offline dropdown');
+    await dropdownOnTop(page);
     step('offline far');
     await view(page, 14, slat, slon);
     check(await trackCount(page) === 0, `no tracks render at ${secondName} (not saved)`);
@@ -325,20 +361,36 @@ async function offlineScenario(browser, name, size, phone) {
     console.log(`OK offline ${name}`);
 }
 
-/** A start and a destination for the router, read from routes.json: a lift's bottom node, and the far end of a ski edge
- * leaving that lift's top, preferring about 600 m between them so two taps are easy to tell apart. */
+/** A start and a destination for the router, read from routes.json: the top of a lift, and the bottom of a lift
+ * down in the valley that skiing leads to from there, preferring about 600 m between them so two taps are easy to
+ * tell apart. The first ski edge off the top belongs to a labelled run, so the sheet can show a run name. */
 function routePair() {
     const g = JSON.parse(fs.readFileSync(path.join(site, manifest.routes), 'utf8'));
     const km = (a, b) => Math.hypot((a[1] - b[1]) * 111, (a[0] - b[0]) * 75) * 1000;
+    const ski = new Map();
+    for (const e of g.edges) if (e[2] === 1) (ski.get(e[0]) ?? ski.set(e[0], []).get(e[0])).push(e);
+    const bottoms = new Set(g.edges.filter(e => e[2] === 0).map(e => e[0]));
+    const labelled = e => g.format === 2 ? e[6] >= 0 && !!g.runs[e[6]]?.[0] : true;
     const found = [];
-    for (const lift of g.edges) {
-        if (lift[2] !== 0) continue;
-        for (const ski of g.edges) {
-            if (ski[2] !== 1 || ski[0] !== lift[1] || ski[1] === lift[0]) continue;
-            const from = g.nodes[lift[0]], to = g.nodes[ski[1]];
-            const d = km(from, to);
-            // near Kaprun, and apart by more than 300 m
-            if (d > 300 && Math.abs(from[1] - KAPRUN[0]) < 0.05 && Math.abs(from[0] - KAPRUN[1]) < 0.07) found.push({d, from, to});
+    const tops = new Set(g.edges.filter(e => e[2] === 0).map(e => e[1]));
+    for (const top of tops) {
+        const from = g.nodes[top];
+        // near Kaprun
+        if (Math.abs(from[1] - KAPRUN[0]) >= 0.05 || Math.abs(from[0] - KAPRUN[1]) >= 0.07) continue;
+        if (!(ski.get(top) ?? []).some(labelled)) continue;
+        // lift bottoms that skiing from the top reaches within about 1.5 km of the top
+        const seen = new Set([top]), queue = [top];
+        while (queue.length) {
+            const n = queue.shift();
+            for (const e of ski.get(n) ?? []) {
+                if (seen.has(e[1]) || km(from, g.nodes[e[1]]) > 1500) continue;
+                seen.add(e[1]);
+                queue.push(e[1]);
+            }
+        }
+        for (const n of seen) {
+            const d = km(from, g.nodes[n]);
+            if (n !== top && bottoms.has(n) && d > 300) found.push({d, from, to: g.nodes[n]});
         }
     }
     found.sort((a, b) => Math.abs(a.d - 600) - Math.abs(b.d - 600));
@@ -383,7 +435,7 @@ async function planRoute(page, phone, pair) {
 /** Routing and sharing: plan a route over Kaprun, open shared pins and bad links. Needs a site with routes.json. */
 async function routingScenario(browser, name, size, phone) {
     const pair = routePair();
-    check(pair, 'routes.json has a lift with a descent from its top more than 300 m away');
+    check(pair, 'routes.json has a lift top with a way on skis down to a lift bottom more than 300 m away');
     const [slat, slon] = pair.from;
     const open = async url => {
         const context = await browser.newContext({
@@ -408,7 +460,77 @@ async function routingScenario(browser, name, size, phone) {
         return s ? (await s.getData()).features.length : -1;
     });
     check(features > 0, `the route source has features (got ${features})`);
+    // Run network: ski steps carry the run's label, and two ski steps in a row never share one.
+    const rows = await sheet.locator('ol li').evaluateAll(lis => lis.map(li => {
+        const spans = li.querySelectorAll('span.block');
+        return {label: spans[0]?.textContent ?? '', detail: spans[1]?.textContent ?? ''};
+    }));
+    const isSki = r => /%/.test(r.detail) && !/\d\d:\d\d/.test(r.detail);
+    const generic = /^(Ski|Descent|Lesiklás|Unnamed .* run|Lift|Walk)$/;
+    const skiLabels = rows.filter(isSki).map(r => r.label);
+    check(skiLabels.some(l => !generic.test(l)), `a ski step is named for its run (got ${JSON.stringify(rows.map(r => r.label))})`);
+    check(rows.every((r, i) => !(isSki(r) && i > 0 && isSki(rows[i - 1]) && r.label === rows[i - 1].label)),
+        `two ski steps in a row never share a name (got ${JSON.stringify(rows.map(r => r.label))})`);
     await page.screenshot({path: path.join(out, `${name}-route.png`)});
+    await inputsReadable(page, `${name} route`);
+
+    if (segTarget) {
+        step('segment over a route');
+        // One sheet at a time: a tapped segment covers the route sheet, the route stays drawn underneath,
+        // and back brings the route sheet again before the next back closes it.
+        const dialogs = () => page.locator('section[role=dialog]').count();
+        const routeDialog = page.getByRole('dialog', {name: 'Route'});
+        const routeFeatures = () => page.evaluate(async () => {
+            const src = window.__map.getSource('route');
+            return src ? (await src.getData()).features.length : -1;
+        });
+        const endpoints = async () => [
+            await sheet.getByText('From', {exact: true}).locator('xpath=following-sibling::button[1]').first().innerText(),
+            await sheet.getByText('To', {exact: true}).locator('xpath=following-sibling::button[1]').innerText(),
+        ];
+        const before = await endpoints();
+        check(await dialogs() === 1, `one sheet shows while the route is planned (got ${await dialogs()})`);
+        // bring the segment into the part of the map the route sheet leaves free
+        await page.evaluate(({c}) => {
+            const m = window.__map;
+            const phone = window.innerWidth < 640;
+            m.jumpTo({center: [c[0], c[1]], zoom: 15, padding: phone ? {top: 0, bottom: Math.round(window.innerHeight * 0.6), left: 0, right: 0} : {top: 0, bottom: 0, left: 0, right: 420}});
+        }, {c: segTarget.c});
+        await mapReady(page);
+        const spot = await segmentSpot(page, segTarget);
+        check(spot, `segment ${segTarget.id} is tappable beside the route sheet`);
+        await tap(page, phone, spot.x, spot.y);
+        await page.getByTestId('segment-sheet').waitFor();
+        check(await routeDialog.count() === 0, 'the route sheet is gone while the segment sheet shows');
+        check(await dialogs() === 1, `one sheet shows over the route (got ${await dialogs()})`);
+        check(await routeFeatures() > 0, 'the route is still drawn under the segment sheet');
+        await page.screenshot({path: path.join(out, `${name}-route-segment.png`)});
+        await page.goBack();
+        await page.getByTestId('segment-sheet').waitFor({state: 'detached', timeout: 5000});
+        await routeDialog.waitFor();
+        check(await dialogs() === 1, `one sheet shows after back (got ${await dialogs()})`);
+        check(JSON.stringify(await endpoints()) === JSON.stringify(before), 'the route sheet is back with the same From and To');
+        check(await routeFeatures() > 0, 'the route is still drawn');
+        await page.goBack();
+        await routeDialog.waitFor({state: 'detached', timeout: 5000});
+        check(await dialogs() === 0, 'no sheet shows after the second back');
+        check(page.url().startsWith(SITE), `the second back stays on the site (got ${page.url()})`);
+    }
+    {
+        step('info over a route');
+        // The info sheet takes part in the back button: back closes it and the route sheet returns, the page stays.
+        const routeDialog = page.getByRole('dialog', {name: 'Route'});
+        if (await routeDialog.count() === 0) await page.getByRole('button', {name: 'Route'}).first().click();
+        await routeDialog.waitFor({timeout: 5000});
+        await page.getByRole('button', {name: 'About Skimap'}).click();
+        const infoDialog = page.getByRole('dialog', {name: 'About Skimap'});
+        await infoDialog.waitFor({timeout: 5000});
+        await page.goBack();
+        await infoDialog.waitFor({state: 'detached', timeout: 5000});
+        await routeDialog.waitFor({timeout: 5000});
+        check(page.url().startsWith(SITE), `back from the info sheet stays on the site (got ${page.url()})`);
+        check(await page.locator('canvas.maplibregl-canvas').isVisible(), 'the map is still there after back from the info sheet');
+    }
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
 
@@ -428,6 +550,28 @@ async function routingScenario(browser, name, size, phone) {
     await page.screenshot({path: path.join(out, `${name}-pin-route.png`)});
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
+
+    step('link sheet');
+    {
+        const [pla, plo] = pair.to;
+        ({context, page, errors} = await open(`${SITE}/#13/${slat}/${slon}`));
+        await page.getByTestId('links').click();
+        const links = page.getByRole('dialog', {name: 'Links'});
+        await links.waitFor();
+        await inputsReadable(page, 'link sheet');
+        await links.getByPlaceholder('Paste a link someone sent you').fill('hello');
+        await links.getByRole('button', {name: 'Open', exact: true}).click();
+        await links.getByText('This is not a siterkep.hu link').waitFor();
+        await links.getByPlaceholder('Paste a link someone sent you').fill(`siterkep.hu/?pin=${pla},${plo}&label=Kaprun%20spot`);
+        await links.getByRole('button', {name: 'Open', exact: true}).click();
+        const pasted = page.getByRole('dialog', {name: 'Pin'});
+        await pasted.waitFor();
+        check(await pasted.getByText('Kaprun spot', {exact: true}).count() === 1, 'the pasted pin link opens its card');
+        check(await page.getByRole('dialog', {name: 'Links'}).count() === 0, 'the link sheet closed after opening');
+        await page.screenshot({path: path.join(out, `${name}-link-pin.png`)});
+        check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+        await context.close();
+    }
 
     step('shared route link');
     {
@@ -516,6 +660,24 @@ async function viewport(browser, name, size, phone) {
     await tap(page, phone, empty.x, empty.y);
     await sheet.waitFor({state: 'detached', timeout: 5000});
     check(await pageStays(page), 'after the sheet closes the controls are still on screen');
+
+    if (phone) {
+        step('info sheet');
+        await page.getByRole('button', {name: 'About Skimap'}).click();
+        const info = page.getByRole('dialog', {name: 'About Skimap'});
+        await info.waitFor({timeout: 5000});
+        const ib = await info.boundingBox();
+        check(ib.x >= 0 && ib.y >= 0 && ib.x + ib.width <= size.width + 0.5 && ib.y + ib.height <= size.height + 0.5,
+            `the info sheet lies within the viewport (got ${JSON.stringify(ib)})`);
+        const closeBtn = info.getByRole('button', {name: 'Close'});
+        const cb = await closeBtn.boundingBox();
+        const onTop = await closeBtn.evaluate((el, [x, y]) => { const t = document.elementFromPoint(x, y); return t === el || el.contains(t); },
+            [cb.x + cb.width / 2, cb.y + cb.height / 2]);
+        check(onTop, 'the info sheet close button is clickable');
+        await shot('info');
+        await closeBtn.click();
+        await info.waitFor({state: 'detached', timeout: 5000});
+    }
 
     if (phone) {
         step('legend back');
@@ -670,6 +832,7 @@ async function viewport(browser, name, size, phone) {
     const [lat, lon] = skiAreas[kaprunName];
     check(Math.abs(there[0] - lat) < 1e-3 && Math.abs(there[1] - lon) < 1e-3, `search flies to ${kaprunName} (got ${there})`);
     await shot('search');
+    await inputsReadable(page, `${name} search`);
 
     check(errors.length === 0, `no console errors (got ${JSON.stringify(errors)})`);
     await context.close();
@@ -749,6 +912,7 @@ async function liveScenario(browser) {
         await mapReady(A.page);
         await open(A.page);
         await A.page.getByLabel('Your name').fill('Anna');
+        await inputsReadable(A.page, 'live name');
         await A.page.getByRole('button', {name: 'Start a group'}).click();
         await A.page.getByRole('button', {name: 'Invite friends'}).click();
         await A.page.waitForFunction(() => window.__shared.length > 0, null, {timeout: 20000});
@@ -756,9 +920,26 @@ async function liveScenario(browser) {
         check(/\?group=[A-Za-z0-9_-]{22}/.test(invite), `an invite link was shared, got ${invite}`);
 
         step('live: Bence joins');
-        await B.page.goto(invite.replace(/^https?:\/\/[^/]+/, SITE));
+        await B.page.goto(`${SITE}/#15/47.20800/12.69400`);
         await mapReady(B.page);
         const card = B.page.getByRole('dialog', {name: 'Join the group?'});
+        const links = B.page.getByRole('dialog', {name: 'Links'});
+        const paste = async () => {
+            await B.page.getByTestId('links').click();
+            await links.getByPlaceholder('Paste a link someone sent you').fill(invite.replace(/^https?:\/\/[^/]+/, SITE));
+            await links.getByRole('button', {name: 'Open', exact: true}).click();
+        };
+        await paste();
+        await card.waitFor();
+        check(await links.count() === 0, 'the link sheet closed once the invite opened the join card');
+        // the same invite pasted again, with the card showing under the link sheet, shows the card again
+        await paste();
+        await card.waitFor();
+        // a sheet opened over the card does not cancel the invite: the card comes back when it closes
+        await B.page.getByTestId('group').click();
+        await B.page.getByRole('dialog', {name: 'Group'}).waitFor();
+        check(await card.count() === 0, 'the group sheet covers the join card');
+        await B.page.keyboard.press('Escape');
         await card.waitFor();
         await card.getByLabel('Your name').fill('Bence');
         await card.getByRole('button', {name: 'Join', exact: true}).click();

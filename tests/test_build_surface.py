@@ -57,3 +57,38 @@ def test_sink_writes_each_area_straight_to_disk(tmp_path):
     assert (tmp_path / 'contours.geojsonl').read_text().count('\n') == 2  # already on disk, not buffered
     sink.close()
     assert (tmp_path / 'breaks.geojsonl').read_text() == ''
+
+
+def test_build_surface_writes_run_profiles_but_does_not_publish_them(tmp_path, monkeypatch):
+    import numpy as np
+    from types import SimpleNamespace
+    from tools.surface.area import Area
+    from tools.surface.shape import Shaped
+
+    a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+    z = np.zeros((40, 40))
+    sh = Shaped(np.ones((40, 40), bool), z, np.full((40, 40), 0.15), z, z, z.astype(bool), z.astype(bool),
+                x0=0.0, y0=0.0, cell=3.0)
+    monkeypatch.setattr(bs, 'load_points', lambda p: None)
+    monkeypatch.setattr(bs, 'split_areas', lambda p, cfg: [a])
+    monkeypatch.setattr(bs, 'correct_heights', lambda *_: None)
+    monkeypatch.setattr(bs, 'fit_surface', lambda *_: SimpleNamespace(shape=(40, 40)))
+    monkeypatch.setattr(bs, 'streamline', lambda *_: sh)
+    monkeypatch.setattr(bs, 'cut_segments', lambda *_: ([], None))
+    monkeypatch.setattr(bs, 'segment_stats', lambda *_: {})
+    monkeypatch.setattr(bs, 'segment_features', lambda *_: [])
+    monkeypatch.setattr(bs, 'break_features', lambda *_: [])
+    monkeypatch.setattr(bs, 'contour_features', lambda *_: [])
+    monkeypatch.setattr(bs, '_add_wash', lambda *_: 1)
+    monkeypatch.setattr(bs, 'pack', lambda *_: None)
+    monkeypatch.setattr(bs.subprocess, 'run', lambda *_, **__: None)
+    runs = tmp_path / 'runs.geojson'
+    lon1 = 10.0 + 60.0 / (111320.0 * np.cos(np.radians(47.0)))
+    lat = 47.0 + 50.0 / 111320.0
+    runs.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {'id': 'r1'},
+         'geometry': {'type': 'LineString', 'coordinates': [[10.0, lat], [lon1, lat]]}}]}))
+    out = build_surface(tmp_path / 'p.csv', runs, tmp_path / 'out', load_config()['surface'])
+    assert 'profiles' not in out and 'run_profiles' not in out
+    prof = json.loads((tmp_path / 'out' / 'run_profiles.json').read_text())
+    assert prof == {'r1': [15.0] * 7}

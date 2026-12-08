@@ -34,6 +34,14 @@ describe('GroupBody idle', () => {
     });
 });
 
+describe('GroupBody paste invite', () => {
+    it('offers to paste an invite only when starting a group', () => {
+        expect(html()).not.toContain('Got an invite? Paste it');
+        expect(html({onPasteInvite: noop})).toContain('Got an invite? Paste it');
+        expect(html({onPasteInvite: noop, status: 'sharing'})).not.toContain('Got an invite? Paste it');
+    });
+});
+
 describe('GroupBody without a position', () => {
     it('says the position is not being shared, in both languages, only when it is so', () => {
         expect(html({status: 'sharing', noPosition: true})).toContain("Your position isn&#x27;t being shared");

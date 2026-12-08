@@ -25,7 +25,15 @@ export interface RouteGraph {
     edges: {from: number; to: number; kind: number; time: number; max: number | null; avg: number | null;
         n: number; name: string | null; geom: number;
         /** the typical grade (the 80th percentile over 50 m stretches); the max when the build has none */
-        grade: number | null}[]
+        grade: number | null
+        /** the grade is estimated (format 2) */
+        est: boolean
+        /** index into runs; -1 when none (walks, and every edge of format 1) */
+        run: number
+        /** metres along the geometry */
+        len: number}[]
+    /** format 2: the run each edge belongs to; empty in format 1 */
+    runs: {label: string | null; grade: number | null}[]
     geoms: LonLat[][]
     /** per geometry: cumulative metres along it (same length as the geometry) */
     cum: number[][]
@@ -40,29 +48,46 @@ function metres(a: LonLat, b: LonLat): number {
 }
 
 export function parseRoutes(json: unknown): RouteGraph {
-    const j = json as {format?: unknown; nodes?: unknown; ids?: unknown; edges?: unknown; geoms?: unknown} | null
-    if (!j || typeof j !== 'object' || j.format !== 1) throw new Error('routes.json: unsupported format')
+    const j = json as {format?: unknown; nodes?: unknown; ids?: unknown; runs?: unknown; edges?: unknown; geoms?: unknown} | null
+    if (!j || typeof j !== 'object' || (j.format !== 1 && j.format !== 2)) throw new Error('routes.json: unsupported format')
     if (!Array.isArray(j.nodes) || !Array.isArray(j.edges) || !Array.isArray(j.geoms)) throw new Error('routes.json: malformed')
     const nodes = j.nodes as LonLat[]
     const geoms = j.geoms as LonLat[][]
-    const edges = (j.edges as unknown[][]).map(e => ({
-        from: e[0] as number, to: e[1] as number, kind: e[2] as number, time: e[3] as number,
-        max: e[4] as number | null, avg: e[5] as number | null, n: e[6] as number,
-        name: e[7] as string | null, geom: e[8] as number,
-        grade: (e[9] ?? e[4]) as number | null,
-    }))
     const cum = geoms.map(g => {
         const c = [0]
         for (let i = 1; i < g.length; i++) c.push(c[i - 1] + metres(g[i - 1], g[i]))
         return c
     })
+    const lenOf = (geom: number) => geom >= 0 ? cum[geom][cum[geom].length - 1] : 0
+    let runs: RouteGraph['runs'] = []
+    let edges: RouteGraph['edges']
+    if (j.format === 2) {
+        if (!Array.isArray(j.runs)) throw new Error('routes.json: malformed')
+        runs = (j.runs as unknown[][]).map(r => ({label: (r[0] ?? null) as string | null, grade: (r[1] ?? null) as number | null}))
+        edges = (j.edges as unknown[][]).map(e => {
+            const run = e[6] as number
+            return {
+                from: e[0] as number, to: e[1] as number, kind: e[2] as number, time: e[3] as number,
+                max: (e[4] ?? null) as number | null, avg: null, n: 0,
+                name: run >= 0 ? runs[run]?.label ?? null : null, geom: e[7] as number,
+                grade: (e[4] ?? null) as number | null, est: e[5] === 1, run, len: lenOf(e[7] as number),
+            }
+        })
+    } else {
+        edges = (j.edges as unknown[][]).map(e => ({
+            from: e[0] as number, to: e[1] as number, kind: e[2] as number, time: e[3] as number,
+            max: e[4] as number | null, avg: e[5] as number | null, n: e[6] as number,
+            name: e[7] as string | null, geom: e[8] as number,
+            grade: (e[9] ?? e[4]) as number | null, est: false, run: -1, len: lenOf(e[8] as number),
+        }))
+    }
     const outStart = new Int32Array(nodes.length + 1)
     for (const e of edges) outStart[e.from + 1]++
     for (let i = 0; i < nodes.length; i++) outStart[i + 1] += outStart[i]
     const fill = outStart.slice(0, nodes.length)
     const out = new Int32Array(edges.length)
     edges.forEach((e, i) => { out[fill[e.from]++] = i })
-    return {nodes, ids: (j.ids as string[]) ?? [], edges, geoms, cum, outStart, out}
+    return {nodes, ids: (j.ids as string[]) ?? [], edges, runs, geoms, cum, outStart, out}
 }
 
 const cache = new Map<string, Promise<RouteGraph>>()
@@ -126,10 +151,16 @@ export interface Step {
     coords: [number, number][]
     /** seconds from departure */
     startOffset: number
+    /** some of the grade is estimated, not recorded */
+    est: boolean
+    /** the run (index into the graph's runs), -1 when none */
+    run: number
+    /** the run's signed grade (0 blue, 1 red, 2 black), to label an unnamed run */
+    runGrade: number | null
 }
 
 export type RouteResult =
-    | {ok: true; steps: Step[]; total: number; lifts: number; steepest: number | null}
+    | {ok: true; steps: Step[]; total: number; lifts: number; steepest: number | null; steepestEst: boolean}
     | {ok: false; reason: 'start-off-network' | 'end-off-network' | 'no-route'}
 
 function allowed(g: RouteGraph, ei: number, mode: Mode, noLifts = false): boolean {
@@ -220,6 +251,18 @@ function nearestUsable(g: RouteGraph, p: LatLon, mode: Mode, noLifts: boolean, a
     return null
 }
 
+/** The length-weighted 80th percentile of (grade, metres) pairs. */
+function percentile80(ps: [number, number][]): number {
+    const sorted = [...ps].sort((a, b) => a[0] - b[0])
+    const total = sorted.reduce((s, p) => s + p[1], 0)
+    let acc = 0
+    for (const [grade, len] of sorted) {
+        acc += len
+        if (acc >= 0.8 * total) return grade
+    }
+    return sorted[sorted.length - 1][0]
+}
+
 interface Piece {edge: number; f0: number; f1: number}
 
 export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOptions = {}): RouteResult {
@@ -304,11 +347,13 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
     }
 
     const steps: Step[] = []
-    let t = 0, lifts = 0, steepest: number | null = null
+    /** per ski step: its pieces' (grade, metres), to merge into one typical grade */
+    const parts = new Map<Step, [number, number][]>()
+    let t = 0, lifts = 0
     const walk = (coords: [number, number][]) => {
         const time = metres(coords[0], coords[1]) / WALK_MPS
         if (time < 1) return
-        steps.push({kind: 'walk', name: null, time, grade: null, coords, startOffset: t})
+        steps.push({kind: 'walk', name: null, time, grade: null, coords, startOffset: t, est: false, run: -1, runGrade: null})
         t += time
     }
     if (walkIn) walk(walkIn)
@@ -318,13 +363,30 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
         if (e.kind !== SKI && e.kind !== LIFT && time === 0) { continue }
         const kind = e.kind === LIFT ? 'lift' : e.kind === SKI ? 'ski' : 'walk'
         if (kind === 'lift') lifts++
-        if (kind === 'ski' && e.grade !== null && (steepest === null || e.grade > steepest)) steepest = e.grade
-        steps.push({kind, name: kind === 'walk' ? null : e.name, time, grade: kind === 'ski' ? e.grade : null,
-            coords: cut(g, p.edge, p.f0, p.f1), startOffset: t})
+        const coords = cut(g, p.edge, p.f0, p.f1)
+        const last = steps[steps.length - 1]
+        if (kind === 'ski' && e.run >= 0 && last && last.kind === 'ski' && last.run === e.run) {
+            last.time += time
+            last.est = last.est || e.est
+            for (const c of coords.slice(1)) last.coords.push(c)
+            if (e.grade !== null) parts.get(last)!.push([e.grade, e.len * (p.f1 - p.f0) || 1e-6])
+            t += time
+            continue
+        }
+        const step: Step = {kind, name: kind === 'walk' ? null : e.name, time,
+            grade: kind === 'ski' ? e.grade : null, coords, startOffset: t, est: kind === 'ski' && e.est,
+            run: e.run, runGrade: e.run >= 0 ? g.runs[e.run]?.grade ?? null : null}
+        steps.push(step)
+        if (kind === 'ski') parts.set(step, e.grade !== null ? [[e.grade, e.len * (p.f1 - p.f0) || 1e-6]] : [])
         t += time
     }
     if (walkOut) walk(walkOut)
-    return {ok: true, steps, total: t, lifts, steepest}
+    let steepest: number | null = null, steepestEst = false
+    for (const [step, ps] of parts) {
+        if (ps.length > 0) step.grade = percentile80(ps)
+        if (step.grade !== null && (steepest === null || step.grade > steepest)) { steepest = step.grade; steepestEst = step.est }
+    }
+    return {ok: true, steps, total: t, lifts, steepest, steepestEst}
 }
 
 /** When each lift step is boarded, for a departure time. */

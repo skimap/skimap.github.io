@@ -3,7 +3,7 @@ import maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
-import {liftsCloseFlag, loadRoutes, route, type LatLon, type Mode, type RouteGraph, type RouteResult} from '../route/graph'
+import {liftsCloseFlag, loadRoutes, route, type LatLon, type Mode, type RouteGraph, type RouteResult, type Step} from '../route/graph'
 import type {SharedLink} from '../route/share'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
@@ -72,6 +72,9 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
     const point = (at: LatLon | null) => at ? `${at[0].toFixed(4)}, ${at[1].toFixed(4)}` : t('route.tapMap');
     const fromText = p.from.kind === 'location' ? t('route.myLocation') : point(p.from.at);
     const r = p.result;
+    const stepLabel = (s: Step) => s.kind === 'lift' ? (s.name ?? t('route.lift'))
+        : s.kind === 'walk' ? t('route.walk')
+        : s.name ?? (s.runGrade === 0 || s.runGrade === 1 || s.runGrade === 2 ? t(`route.unnamed${s.runGrade}`) : t('route.ski'));
     const noRoute = p.mode === 'blue' ? 'route.noneBlue' : p.mode === 'red' ? 'route.noneRed' : 'route.none';
     const failure = r && !r.ok ? ({
         'start-off-network': 'route.startOff', 'end-off-network': 'route.endOff', 'no-route': noRoute,
@@ -107,7 +110,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
             <label className="flex items-center justify-between gap-3 mt-3 text-[15px]">
                 <span>{t('route.close')}</span>
                 <input type="time" value={p.close} onChange={e => e.target.value && p.onClose(e.target.value)}
-                       className="min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[15px]"/>
+                       className="min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[16px]"/>
             </label>
 
             {p.loading && !r && <p className="m-0 mt-3 text-sm text-[#4a5263]" role="status">…</p>}
@@ -127,6 +130,11 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                             min: minutes(r.total), lifts: r.lifts, time: hhmm(new Date(p.depart.getTime() + r.total * 1000)),
                         })}
                     </p>
+                    {r.steepest !== null && (
+                        <p className="m-0 text-sm text-[#4a5263]">
+                            {format(t('route.steepest'), {n: `${r.steepestEst ? '≈' : ''}${Math.round(r.steepest)}`})}
+                        </p>
+                    )}
                     <ol className="list-none m-0 mt-2 p-0 flex flex-col gap-1">
                         {r.steps.map((s, i) => {
                             const board = s.kind === 'lift'
@@ -137,11 +145,11 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                                     <span aria-hidden="true" className="w-1.5 self-stretch rounded shrink-0"
                                           style={{background: s.kind === 'ski' ? stepColor(s) : s.kind === 'lift' ? '#141a26' : '#c9cfda'}}/>
                                     <span className="flex-1 min-w-0">
-                                        <span className="block truncate">{s.kind === 'lift' ? (s.name ?? t('route.lift')) : s.kind === 'ski' ? t('route.ski') : t('route.walk')}</span>
+                                        <span className="block break-words line-clamp-2" title={stepLabel(s)}>{stepLabel(s)}</span>
                                         {(board || (s.kind === 'ski' && s.grade !== null)) && (
                                             <span className="block text-sm text-[#4a5263]">
                                                 {board}
-                                                {s.kind === 'ski' && s.grade !== null && `${Math.round(s.grade)}%`}
+                                                {s.kind === 'ski' && s.grade !== null && `${s.est ? '≈' : ''}${Math.round(s.grade)}%`}
                                                 {flagged && <b className="ml-2 text-[#b3261e]">{t('route.closed')}</b>}
                                             </span>
                                         )}
@@ -151,6 +159,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                             );
                         })}
                     </ol>
+                    {r.steps.some(s => s.est) && <p className="m-0 mt-2 text-sm text-[#4a5263]">{t('route.estimated')}</p>}
                     {p.closed.length > 0 && !p.noLifts && (
                         <button type="button" className={QUIET + ' mt-2 w-full'} onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</button>
                     )}
@@ -170,6 +179,8 @@ export interface RouteSheetProps {
     map: maplibregl.Map | null;
     manifest: Manifest;
     open: boolean;
+    /** Another sheet is on top: the route stays planned and drawn, but no panel shows and the back button is not held. */
+    covered: boolean;
     onClose: () => void;
     initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean};
     /** Which point the next map tap sets (held by SkiMap, which gives it to the map). */
@@ -192,9 +203,9 @@ function locate(): Promise<LatLon> {
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, onClose, initial, picking, onPicking, picked, onShare}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare}: RouteSheetProps) {
     const {t, lang} = useLang();
-    useBackClose(open, onClose);
+    useBackClose(open && !covered, onClose);
     const [graph, setGraph] = useState<RouteGraph | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [from, setFrom] = useState<FromPoint>(() => initial?.from ? {kind: 'map', at: initial.from} : {kind: 'location', at: null});
@@ -302,13 +313,13 @@ export default function RouteSheet({map, manifest, open, onClose, initial, picki
 
     return (
         <>
-            {open && picking && (
+            {open && !covered && picking && (
                 <div role="status" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:right-2 sm:w-[380px] flex items-center gap-3 rounded-2xl bg-white p-2 pl-4 shadow-lg">
                     <span className="flex-1 text-[15px] font-semibold">{t(picking === 'from' ? 'route.from' : 'route.to')}: {t('route.tapMap')}</span>
                     <button type="button" className={QUIET} onClick={() => onPicking(null)}>{t('route.cancel')}</button>
                 </div>
             )}
-            <BottomSheet open={open && !picking} onClose={onClose} label={t('route.title')}>
+            <BottomSheet open={open && !picking && !covered} onClose={onClose} label={t('route.title')}>
                 <h2 className="text-xl font-bold m-0 pr-12">{t('route.title')}</h2>
                 <RouteBody
                     lang={lang} from={from} to={to} mode={mode} noLifts={noLifts} close={close}

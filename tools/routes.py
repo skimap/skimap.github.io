@@ -1,32 +1,41 @@
-"""routes.json: a compact graph of lift edges and recorded-descent edges for the browser's router.
+"""routes.json, format 2: the official run and lift network for the browser's router.
 
-    {"format": 1, "nodes": [[lon, lat], ...], "ids": ["L0b", "L0t", ..., "N0", ...],
-     "edges": [[from, to, kind, time_s, max, avg, n, name, geom, typ], ...], "geoms": [[[lon, lat], ...], ...]}
+    {"format": 2, "nodes": [[lon, lat], ...], "runs": [[label | null, grade | null], ...],
+     "edges": [[from, to, kind, time_s, typ | null, est 0 | 1, run, geom], ...], "geoms": [[[lon, lat], ...], ...]}
 
-typ is the edge's typical grade (see typical_grade), which the blue and red route modes judge by;
-max is the steepest stretch, which GPS noise often inflates. kind is 0 for a lift, 1 for a recorded ski descent, 2 for a walk. Nodes are every lift's bottom
-(L<i>b) and top (L<i>t), plus clusters (N<k>) of descent ends that are not near a lift.
+kind is 0 for a lift, 1 for a ski edge, 2 for a walk. typ is the edge's typical grade in % (see
+tools.edge_grades) and est is 1 when it is not measured by phones. run indexes `runs`: one entry per
+run group ([label, grade]), then one per lift ([name, null]); walks use -1 and have no geometry (-1).
+Ski times come from the speed model fitted to recorded descents; a flat ski edge takes 2 m/s.
 """
 import csv
 import json
 import math
 import statistics
+import sys
 from pathlib import Path
 
 import numpy as np
+import shapely
+from scipy.spatial import cKDTree
 from shapely import LineString as ShapelyLine
+from shapely import STRtree
 
-SNAP_M = 150           # a descent end this close to a lift end snaps to it
-CLUSTER_M = 150        # other descent ends within this of a cluster join it
+from tools.network import Heights, build_network
+from tools.rungroups import M_PER_DEG, _length_m, group_runs
+
 WALK_M = 150           # nodes this close are joined by walk edges
 WALK_SPEED = 1.0       # m/s
 BOARDING_S = 60
-SIMPLIFY_M = 10
+SIMPLIFY_M = 3
+FLAT_SKI_SPEED = 2.0   # m/s on a flat ski edge: the walking-flat ski speed
+PASS_NEAR_M = 20       # a descent is on a run where it is this close...
+PASS_MIN_M = 100       # ...for at least this much track
+PASS_STEP_M = 5        # tracks are sampled this finely to measure that
 DEFAULT_SPEED = 2.5
 LIFT_SPEEDS = {'chair_lift': 2.3, 'gondola': 5.0, 'cable_car': 5.0, 'drag_lift': 2.5, 't-bar': 2.5,
                'j-bar': 2.5, 'platter': 2.5, 'rope_tow': 2.5, 'magic_carpet': 0.8, 'funicular': 6.0}
 LIFT, SKI, WALK = 0, 1, 2
-M_PER_DEG = 6371000 * math.pi / 180
 
 
 def _metres_to(lon: float, lat: float, lons: np.ndarray, lats: np.ndarray) -> np.ndarray:
@@ -34,14 +43,6 @@ def _metres_to(lon: float, lat: float, lons: np.ndarray, lats: np.ndarray) -> np
     dx = (lons - lon) * math.cos(math.radians(lat)) * M_PER_DEG
     dy = (lats - lat) * M_PER_DEG
     return np.hypot(dx, dy)
-
-
-def _length_m(coords: list[list[float]]) -> float:
-    total = 0.0
-    for (lon1, lat1), (lon2, lat2) in zip(coords, coords[1:]):
-        total += math.hypot((lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2)) * M_PER_DEG,
-                            (lat2 - lat1) * M_PER_DEG)
-    return total
 
 
 def _round(coords) -> list[list[float]]:
@@ -116,82 +117,146 @@ def typical_grade(prof) -> float | None:
     return round(float(grade[order][k]), 1)
 
 
-def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, out: Path) -> Path:
+def _read_runs(path: Path) -> list[dict]:
+    """The official run pieces: line features with at least two points."""
+    feats = json.loads(path.read_text()).get('features', [])
+    return [f for f in feats if f.get('geometry') and f['geometry'].get('type') == 'LineString'
+            and len(f['geometry'].get('coordinates', [])) >= 2]
+
+
+def count_passes(features: list[dict], piece_groups: dict[str, list[int]], n_groups: int,
+                 descents: list[dict]) -> list[int]:
+    """Per run group, how many recorded descents have at least PASS_MIN_M of track within PASS_NEAR_M
+    of one of its pieces. Tracks are sampled every PASS_STEP_M and matched through a spatial index."""
+    passes = [0] * n_groups
+    if not features or not descents:
+        return passes
+    lon0, lat0 = np.mean([c[:2] for f in features for c in f['geometry']['coordinates']], axis=0)
+    k = np.array([math.cos(math.radians(lat0)) * M_PER_DEG, M_PER_DEG])
+
+    def project(ll):
+        return (np.asarray(ll, dtype=float)[:, :2] - [lon0, lat0]) * k
+
+    tree = STRtree([ShapelyLine(project(f['geometry']['coordinates'])) for f in features])
+    pids = [(f.get('properties') or {}).get('id') or f'_{n}' for n, f in enumerate(features)]
+    flat = [g for pid in pids for g in piece_groups[pid]]
+    count = np.array([len(piece_groups[pid]) for pid in pids])
+    start = np.concatenate([[0], np.cumsum(count)])[:-1]
+    flat = np.asarray(flat, dtype=np.int64)
+
+    def sample(track):
+        xy = project(track)
+        cum = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+        d = np.arange(0.0, cum[-1] + 1e-9, PASS_STEP_M)
+        return np.column_stack((np.interp(d, cum, xy[:, 0]), np.interp(d, cum, xy[:, 1])))
+
+    def flush(chunk_xy, chunk_desc):
+        if not chunk_xy:
+            return
+        xy, desc = np.vstack(chunk_xy), np.concatenate(chunk_desc)
+        pt, tr = tree.query(shapely.points(xy), predicate='dwithin', distance=PASS_NEAR_M)
+        if not len(pt):
+            return
+        reps = count[tr]
+        total = int(reps.sum())
+        within = np.arange(total) - np.repeat(np.cumsum(reps) - reps, reps)
+        grp = flat[np.repeat(start[tr], reps) + within]
+        key = np.unique(np.repeat(pt, reps).astype(np.int64) * n_groups + grp)  # a point counts once per group
+        pairs = desc[key // n_groups].astype(np.int64) * n_groups + key % n_groups
+        keys, n = np.unique(pairs, return_counts=True)
+        for g in (keys % n_groups)[n * PASS_STEP_M >= PASS_MIN_M]:
+            passes[int(g)] += 1
+
+    chunk_xy, chunk_desc, size = [], [], 0
+    for d in descents:
+        pts = sample(d['track'])
+        chunk_desc.append(np.full(len(pts), len(chunk_desc)))  # index within this chunk
+        chunk_xy.append(pts)
+        size += len(pts)
+        if size >= 200_000:
+            flush(chunk_xy, chunk_desc)
+            chunk_xy, chunk_desc, size = [], [], 0
+    flush(chunk_xy, chunk_desc)
+    return passes
+
+
+class _SafeHeights:
+    """Terrain-model heights that never raise: a failing batch comes back NaN, which the grading
+    treats as unknown (sign floors) and the network as no direction information."""
+
+    def __init__(self, heights: Heights):
+        self.heights, self.failed_batches, self.failed_samples = heights, 0, 0
+
+    def __call__(self, lon, lat):
+        try:
+            return np.asarray(self.heights(lon, lat), dtype=float)
+        except Exception:
+            self.failed_batches += 1
+            self.failed_samples += int(np.size(lon))
+            return np.full(np.shape(lon), np.nan)
+
+
+def _walk_edges(nodes: list[list[float]], ski_pairs: set[tuple[int, int]],
+                node_runs: dict[int, set[int]]) -> list[list]:
+    """Walks between nodes within WALK_M, except pairs a ski edge joins and pairs on one run group."""
+    if len(nodes) < 2:
+        return []
+    ll = np.asarray(nodes, dtype=float)
+    k = np.array([math.cos(math.radians(ll[:, 1].mean())) * M_PER_DEG, M_PER_DEG])
+    xy = (ll - ll.mean(axis=0)) * k
+    out = []
+    for i, j in sorted(cKDTree(xy).query_pairs(WALK_M)):
+        if (i, j) in ski_pairs or (j, i) in ski_pairs or node_runs.get(i, set()) & node_runs.get(j, set()):
+            continue
+        t = round(float(np.hypot(*(xy[i] - xy[j]))) / WALK_SPEED)
+        out += [[i, j, WALK, t, None, 0, -1, -1], [j, i, WALK, t, None, 0, -1, -1]]
+    return out
+
+
+def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, runs_geojson: Path,
+                 profiles_json: Path | None, out: Path, heights: Heights | None = None) -> Path:
+    # imported here: edge_grades imports typical_grade from this module
+    from tools.edge_grades import grade_edge, speed_model
+
     lifts = _read_lifts(lifts_geojson)
-    nodes: list[list[float]] = []
-    ids: list[str] = []
-    for i, lf in enumerate(lifts):
-        for suffix, c in (('b', lf['coords'][0]), ('t', lf['coords'][-1])):
-            nodes.append(c)
-            ids.append(f'L{i}{suffix}')
-    n_lift_nodes = len(nodes)
-    bottoms = np.array([lf['coords'][0] for lf in lifts]).reshape(-1, 2)
-    tops = np.array([lf['coords'][-1] for lf in lifts]).reshape(-1, 2)
+    features = _read_runs(runs_geojson)
+    descents = _read_descents(points_csv, descents_json)
+    profiles = json.loads(profiles_json.read_text()) if profiles_json and profiles_json.exists() else {}
+    difficulty = {(f.get('properties') or {}).get('id') or f'_{n}': (f.get('properties') or {}).get('difficulty')
+                  for n, f in enumerate(features)}
+    safe = _SafeHeights(heights) if heights is not None else None
 
-    # Snap each descent's start to a lift top and its end to a lift bottom; the rest cluster.
-    clusters: list[list[float]] = []  # [lon, lat, count]
+    groups, piece_groups = group_runs(features)
+    for g, n in zip(groups, count_passes(features, piece_groups, len(groups), descents)):
+        g.passes = n
+    network = build_network(features, groups, piece_groups, lifts, safe)
+    speed = speed_model(descents)
 
-    def snap(pt: tuple[float, float], ends: np.ndarray, offset: int) -> int | tuple[int]:
-        if len(ends):
-            d = _metres_to(pt[0], pt[1], ends[:, 0], ends[:, 1])
-            j = int(np.argmin(d))
-            if d[j] <= SNAP_M:
-                return 2 * j + offset
-        if clusters:
-            c = np.array(clusters)
-            d = _metres_to(pt[0], pt[1], c[:, 0], c[:, 1])
-            j = int(np.argmin(d))
-            if d[j] <= CLUSTER_M:
-                n = clusters[j][2]
-                clusters[j][:2] = [(clusters[j][0] * n + pt[0]) / (n + 1), (clusters[j][1] * n + pt[1]) / (n + 1)]
-                clusters[j][2] = n + 1
-                return (j,)
-        clusters.append([pt[0], pt[1], 1])
-        return (len(clusters) - 1,)
-
-    pairs: dict[tuple, list[dict]] = {}
-    for d in _read_descents(points_csv, descents_json):
-        a = snap(d['track'][0], tops, 1)
-        b = snap(d['track'][-1], bottoms, 0)
-        pairs.setdefault((a, b), []).append(d)
-    for k, (lon, lat, _) in enumerate(clusters):
-        nodes.append([lon, lat])
-        ids.append(f'N{k}')
-
-    def node(ref) -> int:
-        return n_lift_nodes + ref[0] if isinstance(ref, tuple) else ref
-
+    runs = [[g.label, g.grade] for g in groups] + [[lf['name'], None] for lf in lifts]
     edges: list[list] = []
     geoms: list[list[list[float]]] = []
-    for i, lf in enumerate(lifts):
-        speed = LIFT_SPEEDS.get(lf['type'], DEFAULT_SPEED)
-        edges.append([2 * i, 2 * i + 1, LIFT, round(BOARDING_S + _length_m(lf['coords']) / speed),
-                      None, None, 0, lf['name'], len(geoms), None])
-        geoms.append(_round(lf['coords']))
+    ski_pairs: set[tuple[int, int]] = set()
+    node_runs: dict[int, set[int]] = {}  # ski run groups each node is an endpoint of
+    for e in network.edges:
+        length = _length_m(e.coords)
+        if e.kind == 0:
+            lf = lifts[e.run]
+            t = BOARDING_S + length / LIFT_SPEEDS.get(lf['type'], DEFAULT_SPEED)
+            typ, est, run = None, 0, len(groups) + e.run
+        else:
+            typ, est = grade_edge(e, profiles, difficulty, safe)
+            t = length / (FLAT_SKI_SPEED if e.flat else speed(typ))
+            est, run = int(est), e.run
+            ski_pairs.add((e.a, e.b))
+            node_runs.setdefault(e.a, set()).add(e.run)
+            node_runs.setdefault(e.b, set()).add(e.run)
+        edges.append([e.a, e.b, e.kind, round(t), typ, est, run, len(geoms)])
+        geoms.append(_simplify(e.coords))
+    edges += _walk_edges(network.nodes, ski_pairs, node_runs)
 
-    ski = []
-    for (a, b), ds in pairs.items():
-        a, b = node(a), node(b)
-        if a == b:
-            continue
-        by_dur = sorted(ds, key=lambda d: d['dur'])
-        typical = by_dur[(len(by_dur) - 1) // 2]
-        ski.append((a, b, [a, b, SKI, round(statistics.median(d['dur'] for d in ds)),
-                           _median([d.get('max') for d in ds]), _median([d.get('avg') for d in ds]),
-                           len(ds), None, typical['track'],
-                           _median([typical_grade(d.get('prof')) for d in ds])]))
-    for *_, edge in sorted(ski, key=lambda s: s[:2]):
-        edge[8], track = len(geoms), edge[8]
-        geoms.append(_simplify(track))
-        edges.append(edge)
-
-    xy = np.array(nodes).reshape(-1, 2)
-    for i in range(len(nodes)):
-        d = _metres_to(nodes[i][0], nodes[i][1], xy[:, 0], xy[:, 1])
-        for j in np.nonzero(d <= WALK_M)[0]:
-            if int(j) != i:
-                edges.append([i, int(j), WALK, round(float(d[j]) / WALK_SPEED), None, None, 0, None, -1, None])
-
-    out.write_text(json.dumps({'format': 1, 'nodes': _round(nodes), 'ids': ids, 'edges': edges,
+    if safe is not None and safe.failed_batches:
+        print(f'warning: terrain model failed for {safe.failed_batches} batches ({safe.failed_samples} samples); '
+              f'steepness there falls back to the run signs', file=sys.stderr)
+    out.write_text(json.dumps({'format': 2, 'nodes': _round(network.nodes), 'runs': runs, 'edges': edges,
                                'geoms': geoms}, separators=(',', ':')))
     return out

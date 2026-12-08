@@ -36,17 +36,21 @@ const failureKey = (why: string): StringKey =>
 /**
  * Everything the group feature does besides drawing the sheet: the session, my position while sharing,
  * the screen being on or off, friends' dots on the map, and the invite link. Inert without VITE_LIVE_URL.
+ * Which sheet shows is the app's to say; `onLeaveSheet` asks it to close the group sheet (after stop, or a fly to a friend).
  */
-export function useLive(map: maplibregl.Map | null, invite: string | null, getHash: () => string, onToast: (k: StringKey) => void) {
+export function useLive(map: maplibregl.Map | null, invite: string | null, getHash: () => string, onToast: (k: StringKey) => void, onLeaveSheet: () => void) {
     const {t} = useLang();
     const session = useMemo(() => LIVE_URL !== '' ? defaultSession() : null, []);
     const [state, setState] = useState<LiveState | null>(session?.state ?? null);
-    const [sheetOpen, setSheetOpen] = useState(false);
     const [joining, setJoining] = useState<string | null>(invite && LIVE_URL !== '' ? invite : null);
+    // Counts startJoin calls, so the join card can be shown again for a group that is already being joined.
+    const [joinAsked, setJoinAsked] = useState(0);
     const [joinName, setJoinName] = useState(session?.state.name ?? '');
     const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
     const toast = useRef(onToast);
     toast.current = onToast;
+    const leave = useRef(onLeaveSheet);
+    leave.current = onLeaveSheet;
 
     // Follow the session and pick up a group left running by a reload.
     useEffect(() => {
@@ -109,8 +113,6 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     const sharing = status === 'sharing' || status === 'offline';
     const count = members ? members.filter(m => m.id !== me && m.lat !== null && m.lon !== null).length : 0;
 
-    const openSheet = useCallback(() => setSheetOpen(true), []);
-    const closeSheet = useCallback(() => setSheetOpen(false), []);
     const start = useCallback(async (name: string): Promise<StringKey | null> => {
         if (!session) return null;
         const made = await createGroup();
@@ -118,11 +120,11 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         session.start(made, name);
         return null;
     }, [session]);
-    const stop = useCallback(() => { session?.stop(); setSheetOpen(false); }, [session]);
+    const stop = useCallback(() => { session?.stop(); leave.current(); }, [session]);
     const fly = useCallback((m: Member) => {
         if (!map || m.lat === null || m.lon === null) return;
         map.flyTo({center: [m.lon, m.lat], zoom: FLY_ZOOM});
-        setSheetOpen(false);
+        leave.current();
     }, [map]);
     const sendInvite = useCallback(async () => {
         if (!group) return;
@@ -130,6 +132,8 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         const r = await shareLink(url, t('live.inviteText'));
         if (r === 'copied') toast.current('share.done');
     }, [group, getHash, t]);
+    /** Offer to join `group`, as an invite link does. */
+    const startJoin = useCallback((group: string) => { if (session) { setJoining(group); setJoinAsked(n => n + 1); } }, [session]);
     const dismissJoin = useCallback(() => setJoining(null), []);
     const join = useCallback(() => {
         if (!session || !joining) return;
@@ -139,7 +143,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
 
     return {
         enabled: session !== null, status, sharing, noPosition: state?.noPosition ?? false, count, me, elapsed, members: members ?? [], name: state?.name ?? '',
-        sheetOpen, openSheet, closeSheet, start, stop, fly, sendInvite,
-        joining, joinName, setJoinName, join, dismissJoin,
+        start, stop, fly, sendInvite,
+        joining, joinAsked, startJoin, joinName, setJoinName, join, dismissJoin,
     };
 }

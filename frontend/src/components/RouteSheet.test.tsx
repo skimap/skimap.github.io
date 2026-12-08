@@ -1,16 +1,20 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {RouteBody, afterLocate, type FromPoint, type RouteBodyProps} from './RouteSheet'
-import {STRINGS} from '../i18n'
+import RouteSheet, {RouteBody, afterLocate, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
+import type {Manifest} from '../map/manifest'
+import {useBackClose} from './useBackClose'
+
+vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
 
 const OK: RouteResult = {
-    ok: true, total: 18 * 60, lifts: 2, steepest: 32,
+    ok: true, total: 18 * 60, lifts: 2, steepest: 32, steepestEst: false,
     steps: [
-        {kind: 'lift', name: 'Gamsleiten', time: 300, grade: null, coords: [[12, 47], [12, 47.01]], startOffset: 0},
-        {kind: 'ski', name: null, time: 420, grade: 32, coords: [[12, 47.01], [12, 47]], startOffset: 300},
-        {kind: 'walk', name: null, time: 120, grade: null, coords: [[12, 47], [12.001, 47]], startOffset: 720},
-        {kind: 'lift', name: null, time: 240, grade: null, coords: [[12.001, 47], [12.001, 47.01]], startOffset: 840},
+        {kind: 'lift', name: 'Gamsleiten', time: 300, grade: null, coords: [[12, 47], [12, 47.01]], startOffset: 0, est: false, run: -1, runGrade: null},
+        {kind: 'ski', name: null, time: 420, grade: 32, coords: [[12, 47.01], [12, 47]], startOffset: 300, est: false, run: -1, runGrade: null},
+        {kind: 'walk', name: null, time: 120, grade: null, coords: [[12, 47], [12.001, 47]], startOffset: 720, est: false, run: -1, runGrade: null},
+        {kind: 'lift', name: null, time: 240, grade: null, coords: [[12.001, 47], [12.001, 47.01]], startOffset: 840, est: false, run: -1, runGrade: null},
     ],
 };
 const noop = () => {};
@@ -42,6 +46,27 @@ describe('RouteBody', () => {
         expect(h).toContain('32%');
         expect(h).toContain(STRINGS.en['route.walk']);
         expect(h).toContain('>Lift<');
+    });
+    it('caps a long step label at two lines and keeps the whole label in the title', () => {
+        const long = 'The Challenge, Leogang-Runde, 222 · The Challenge, Leogang-Runde, Sonnkogelabfahrt';
+        const step = {kind: 'ski' as const, name: long, time: 60, grade: 20, coords: [[12, 47], [12, 47.01]] as [number, number][], startOffset: 0, est: false, run: 3, runGrade: null};
+        const h = html({result: {ok: true, total: 60, lifts: 0, steepest: 20, steepestEst: false, steps: [step]}});
+        expect(h).toMatch(/class="[^"]*line-clamp-2[^"]*"[^>]*title="The Challenge, Leogang-Runde, 222 · The Challenge, Leogang-Runde, Sonnkogelabfahrt"/);
+    });
+    it('shows run names, unnamed labels, estimates and the estimate note', () => {
+        const ski = (over: object) => ({kind: 'ski' as const, name: null, time: 60, grade: 20, coords: [[12, 47], [12, 47.01]] as [number, number][], startOffset: 0, est: false, run: 3, runGrade: null, ...over});
+        const res = (steps: ReturnType<typeof ski>[], steepestEst = false): RouteResult => ({ok: true, total: 600, lifts: 0, steepest: 22, steepestEst, steps});
+        const named = html({result: res([ski({name: '18 · Märchenwald'})])});
+        expect(named).toContain('18 · Märchenwald');
+        expect(named).not.toContain('route.estimated');
+        expect(named).not.toContain(STRINGS.en['route.estimated']);
+        expect(named).toContain('steepest 22%');
+        expect(html({result: res([ski({runGrade: 0})])})).toContain('Unnamed blue run');
+        expect(html({result: res([ski({runGrade: 2})]), lang: 'hu'})).toContain('Névtelen fekete pálya');
+        const est = html({result: res([ski({grade: 22, est: true})], true)});
+        expect(est).toContain('≈22%');
+        expect(est).toContain(STRINGS.en['route.estimated']);
+        expect(est).toContain('steepest ≈22%');
     });
     it('flags a boarding after closing and offers the route without lifts', () => {
         const h = html({closed: [3]});
@@ -147,3 +172,38 @@ describe('afterLocate', () => {
     });
 });
 
+
+describe('RouteSheet covered', () => {
+    const manifest = {routes: 'routes.json'} as Manifest;
+    const sheet = (over: {covered?: boolean} = {}) => renderToStaticMarkup(
+        <RouteSheet map={null} manifest={manifest} open covered={false} onClose={noop} picking={null} onPicking={noop} picked={null}
+                    onShare={noop} {...over}/>);
+    // Without a LangProvider the app's default language (Hungarian) is used.
+    const dialog = `role="dialog" aria-label="${STRINGS.hu['route.title']}"`;
+    it('shows its panel when open', () => {
+        expect(sheet()).toContain(dialog);
+    });
+    it('shows no panel and holds no back-button entry when covered', () => {
+        vi.mocked(useBackClose).mockClear();
+        expect(sheet({covered: true})).not.toContain('role="dialog"');
+        expect(vi.mocked(useBackClose).mock.calls[0][0]).toBe(false);
+    });
+});
+
+describe('RouteSheet picking bar', () => {
+    const manifest = {routes: {}} as unknown as Manifest;
+    const sheet = (over: {open?: boolean; covered?: boolean; picking?: 'from' | 'to' | null}) => renderToStaticMarkup(
+        <LangProvider>
+            <RouteSheet map={null} manifest={manifest} open={over.open ?? true} covered={over.covered ?? false} onClose={noop}
+                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}/>
+        </LangProvider>);
+    it('shows the tap-the-map bar while picking', () => {
+        expect(sheet({picking: 'from'})).toContain('role="status"');
+    });
+    it('shows no bar while another sheet covers the route', () => {
+        expect(sheet({picking: 'from', covered: true})).not.toContain('role="status"');
+    });
+    it('shows no bar while closed', () => {
+        expect(sheet({picking: 'to', open: false})).not.toContain('role="status"');
+    });
+});

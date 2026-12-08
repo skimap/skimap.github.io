@@ -4,11 +4,11 @@ import {GRADE_COLORS} from './segments'
 import type {RouteResult} from '../route/graph'
 
 const step = (kind: 'lift' | 'ski' | 'walk', grade: number | null) =>
-    ({kind, name: null, time: 60, grade, coords: [[12, 47], [12.001, 47.001]] as [number, number][], startOffset: 0});
+    ({kind, name: null, time: 60, grade, coords: [[12, 47], [12.001, 47.001]] as [number, number][], startOffset: 0, est: false, run: -1, runGrade: null});
 
 describe('routeFeatures', () => {
     it('gives one line feature per step with kind and grade', () => {
-        const r: RouteResult = {ok: true, total: 180, lifts: 1, steepest: 38,
+        const r: RouteResult = {ok: true, total: 180, lifts: 1, steepest: 38, steepestEst: false,
             steps: [step('lift', null), step('ski', 20), step('ski', 38), step('walk', null)]};
         const fc = routeFeatures(r);
         expect(fc.features).toHaveLength(4);

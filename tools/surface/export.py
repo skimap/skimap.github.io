@@ -362,7 +362,7 @@ def segment_stats(a, segs, matches) -> dict[str, dict]:
             'c': [round(float(lon), 6), round(float(lat), 6)],
             'heading': int(round(sg.heading)) % 360,
             'fall': None if sg.fall is None else int(round(sg.fall)) % 360,
-            'run': None if run is None else run.name or None,
+            'run': None if run is None else run.label or run.name or None,
             'signed': signed, 'measured': measured,
             'verdict': None if v is None else v[0], 'steps': 0 if v is None else int(v[1]),
             'k': None if m is None or m.k is None else int(m.k),

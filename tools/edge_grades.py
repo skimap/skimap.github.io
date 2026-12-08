@@ -1,0 +1,116 @@
+"""Steepness and speed for network edges: phone measurements first, else the stricter of the signed
+grade and the terrain model; and the speed model fitted from recorded descents."""
+from __future__ import annotations
+
+import math
+import statistics
+from collections.abc import Callable
+
+import numpy as np
+
+from tools.network import Heights, NetEdge
+from tools.routes import typical_grade
+from tools.rungroups import M_PER_DEG, _length_m
+from tools.surface.profiles import SAMPLE_M, sample_along
+
+SIGN_FLOOR = {'novice': 0.0, 'easy': 0.0, 'intermediate': 25.1, 'advanced': 40.1,
+              'expert': 50.1, 'freeride': 50.1, 'extreme': 50.1}
+DEM_STEP_M = 15.0        # heights are read this far either side of a sample
+MEASURED_SHARE = 0.8     # an edge is measured when at least this share of its samples is
+TYPICAL_SHARE = 0.8      # typical grade: the value this share of samples stays within
+BIN_PCT = 5.0
+MIN_PER_BIN = 20
+FALLBACK_MS = 6.0
+
+
+def dem_steepness(lon: np.ndarray, lat: np.ndarray, heights: Heights) -> np.ndarray:
+    """Fall-line steepness in % from heights DEM_STEP_M either side of each point; NaN where unknown."""
+    lon, lat = np.asarray(lon, float), np.asarray(lat, float)
+    dlat = DEM_STEP_M / M_PER_DEG
+    dlon = DEM_STEP_M / (M_PER_DEG * np.cos(np.radians(lat)))
+    n = len(lon)
+    h = np.asarray(heights(np.concatenate([lon + dlon, lon - dlon, lon, lon]),
+                           np.concatenate([lat, lat, lat + dlat, lat - dlat])), float)
+    gx = (h[:n] - h[n:2 * n]) / (2 * DEM_STEP_M)
+    gy = (h[2 * n:3 * n] - h[3 * n:]) / (2 * DEM_STEP_M)
+    return np.hypot(gx, gy) * 100
+
+
+def _percentile(values: list[float], share: float) -> float:
+    v = sorted(values)
+    return v[min(len(v) - 1, max(0, math.ceil(share * len(v) - 1e-9) - 1))]
+
+
+def grade_edge(edge: NetEdge, profiles: dict[str, list[float | None]], difficulty: dict[str, str | None],
+               heights: Heights | None) -> tuple[float | None, bool]:
+    """(typical grade %, estimated?) of a ski edge. None when no sample has any value."""
+    if not edge.spans:
+        return None, True
+    pts = sample_along(edge.coords)
+    n = len(pts)
+    length = _length_m(edge.coords)
+    t = np.minimum(np.arange(n) * SAMPLE_M, length)
+    t[-1] = length
+    span = edge.spans[0]
+    d = span.d1 - t if edge.reverse else span.d0 + t
+    d = np.clip(d, min(span.d0, span.d1), max(span.d0, span.d1))
+    prof = profiles.get(span.piece) or []
+    measured: list[float | None] = []
+    for x in d:
+        i = int(x // SAMPLE_M)
+        measured.append(prof[i] if prof and i < len(prof) else None)
+    floors = [SIGN_FLOOR[difficulty.get(s.piece)] for s in edge.spans if difficulty.get(s.piece) in SIGN_FLOOR]
+    floor = max(floors) if floors else None
+    dem = None
+    if heights is not None and any(m is None for m in measured):
+        dem = dem_steepness(pts[:, 0], pts[:, 1], heights)
+    values: list[float] = []
+    for k, m in enumerate(measured):
+        if m is not None:
+            values.append(float(m))
+            continue
+        g = float(dem[k]) if dem is not None and not math.isnan(dem[k]) else None
+        if g is not None and floor is not None:
+            values.append(max(g, floor))
+        elif g is not None:
+            values.append(g)
+        elif floor is not None:
+            values.append(floor)
+    est = sum(m is not None for m in measured) < MEASURED_SHARE * n
+    if not values:
+        return None, est
+    return round(_percentile(values, TYPICAL_SHARE), 1), est
+
+
+def speed_model(descents: list[dict]) -> Callable[[float | None], float]:
+    """Speed (m/s) for a typical grade: median of length / duration in 5% bins, thin bins borrowing
+    from neighbouring bins. None, or too few descents overall, gives the overall median or 6 m/s."""
+    bins: dict[int, list[float]] = {}
+    for dsc in descents:
+        g = typical_grade(dsc.get('prof'))
+        length = _length_m(dsc['track'])
+        if g is None or not dsc.get('dur') or length <= 0:
+            continue
+        bins.setdefault(int(g // BIN_PCT), []).append(length / dsc['dur'])
+    total = sum(len(v) for v in bins.values())
+    if total < MIN_PER_BIN:
+        return lambda grade: FALLBACK_MS
+    overall = statistics.median(s for v in bins.values() for s in v)
+    lo, hi = min(bins), max(bins)
+    cache: dict[int, float] = {}
+
+    def speed(grade: float | None) -> float:
+        if grade is None:
+            return overall
+        b = int(max(grade, 0.0) // BIN_PCT)
+        if b not in cache:
+            r = 0
+            while True:
+                pool = [s for k in range(b - r, b + r + 1) for s in bins.get(k, [])]
+                if len(pool) >= MIN_PER_BIN or (b - r <= lo and b + r >= hi):
+                    break
+                r += 1
+            cache[b] = statistics.median(pool) if pool else overall
+        return cache[b]
+
+    return speed

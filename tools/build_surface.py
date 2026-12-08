@@ -17,6 +17,7 @@ from tools.surface.correct import correct_heights
 from tools.surface.export import (break_features, contour_features, merge_tiles, segment_features,
                                   segment_stats, wash_tile, wash_tile_ids)
 from tools.surface.grid import fit_surface
+from tools.surface.profiles import merge_profiles, run_profiles
 from tools.surface.officials import load_runs, match_segments, read_runs
 from tools.surface.segments import cut_segments
 from tools.surface.shape import streamline
@@ -77,6 +78,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     rescue_dem = dem if dem is not None else (dem_heights if cfg.get('dem_rescue') else None)
     print(f'surface: {len(areas)} areas')
     stats: dict[str, dict] = {}
+    profiles: dict[str, list[float | None]] = {}
     n_tiles = 0
     all_runs = read_runs(runs) if runs is not None and areas else None
     with tempfile.TemporaryDirectory() as tmp_name:
@@ -95,6 +97,8 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
             if all_runs is not None and segs:
                 matches = match_segments(segs, labels, s, load_runs(all_runs, a), cfg)
             stats.update(segment_stats(a, segs, matches))
+            if all_runs is not None:
+                merge_profiles(profiles, run_profiles(a, sh, all_runs))
             sink.write('segments', segment_features(a, segs, labels, sh))
             sink.write('breaks', break_features(a, segs, labels, sh))
             sink.write('contours', contour_features(a, sh, cfg))
@@ -112,6 +116,8 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
         subprocess.run(tippecanoe_cmd(sink.paths['contours'], sink.paths['breaks'], sink.paths['segments'],
                                       out['segments']), check=True)
     out['segstats'].write_text(json.dumps(stats, separators=(',', ':')))
+    if all_runs is not None:  # build-only: read by the route builder, never published
+        (out_dir / 'run_profiles.json').write_text(json.dumps(profiles, separators=(',', ':')))
     print(f'surface: {len(stats)} segments, total {time.time() - t_all:.1f}s')
     return out
 

@@ -42,6 +42,8 @@ export function closeSheet(s: Sheets, id: SheetId): Sheets {
     return { top: s.top === 'route' ? null : s.top, route: false, follow: false }
   }
   if (s.top !== id) return s
+  // Following: sheets open over the bar, so closing one shows the bar.
+  if (s.follow) return { top: null, route: true, follow: true }
   return { top: s.route ? 'route' : null, route: s.route, follow: s.follow }
 }
 
@@ -54,11 +56,11 @@ export function stopFollowing(s: Sheets): Sheets {
   return { top: s.top ?? (s.route ? 'route' : null), route: s.route, follow: false }
 }
 
-// What the back button should undo while following: a sheet covering the
-// bar is closed first; at the bar, back stops following.
+// Back closes the top sheet first; with nothing on top while following,
+// back stops following.
 export function backTarget(s: Sheets): BackTarget {
+  if (s.follow) return s.top === null ? 'stop-follow' : 'close-top'
   if (s.top !== null && s.top !== 'route') return 'close-top'
-  if (s.follow) return 'stop-follow'
   return 'none'
 }
 

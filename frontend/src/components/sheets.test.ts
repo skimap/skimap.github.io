@@ -118,7 +118,16 @@ describe('sheets state', () => {
 
     it('closing a covering sheet while following returns to the bar', () => {
       const covered: Sheets = { top: 'segment', route: true, follow: true }
-      expect(closeSheet(covered, 'segment')).toEqual({ top: 'route', route: true, follow: true })
+      expect(closeSheet(covered, 'segment')).toEqual({ top: null, route: true, follow: true })
+    })
+
+    it('backTarget is close-top while the route sheet is expanded, then stop-follow at the bar', () => {
+      const expanded = openSheet(following, 'route')
+      expect(expanded).toEqual({ top: 'route', route: true, follow: true })
+      expect(backTarget(expanded)).toBe('close-top')
+      const collapsed = closeSheet(expanded, 'route')
+      expect(collapsed).toEqual({ top: null, route: true, follow: true })
+      expect(backTarget(collapsed)).toBe('stop-follow')
     })
 
     it('backTarget is none when not following and nothing is covering the route', () => {

@@ -35,7 +35,7 @@ export default function FollowBar({info, after = null, noWay, onOpen, onStop}: F
         : info.arrived ? 'follow.arrived' : info.waiting ? 'follow.waiting' : null;
 
     let main: ReactNode = null;
-    let second: string | null = null;
+    let second: ReactNode = null;
     if (message === null && info) {
         const {step, next} = info;
         const walk = step.kind === 'walk';
@@ -43,19 +43,32 @@ export default function FollowBar({info, after = null, noWay, onOpen, onStop}: F
         // a walk to the pin ends the route: say "Arrive", not "Walk to arrive"
         const name = walk ? (next ? format(t('follow.walkTo'), {x: stepName(next, t)}) : arrive.charAt(0).toUpperCase() + arrive.slice(1))
             : stepName(step, t);
-        const grade = step.kind === 'ski' && step.grade !== null ? ` · ${step.est ? '≈' : ''}${Math.round(step.grade)}%` : '';
+        const grade = step.kind === 'ski' && step.grade !== null ? `${step.est ? '≈' : ''}${Math.round(step.grade)}% · ` : '';
         const minutes = Math.max(1, Math.round(info.timeLeft / 60));
+        // line 1 keeps the name readable on a phone: icon, name, distance. The small numbers go on line 2.
         main = (
             <span className="flex items-center gap-2">
                 <StepIcon kind={step.kind}/>
                 <span className="flex-1 min-w-0 truncate" title={name}>{name}</span>
-                <span className="shrink-0 tabular-nums">{meters(info.distLeft)}{grade}</span>
-                <span className="shrink-0 tabular-nums pl-2 text-[#c9d6ea]">{format(t('route.minutes'), {n: minutes})}</span>
+                <span className="shrink-0 tabular-nums">{meters(info.distLeft)}</span>
             </span>
         );
         // on a walk, line 1 already names the next step: line 2 looks one further
         const then = walk ? (next ? after : null) : next;
-        second = walk && !next ? null : format(t('follow.then'), {x: then ? stepName(then, t) : arrive});
+        let thenText: string | null = null;
+        if (!(walk && !next)) {
+            // an upcoming walk reads "Walk to <the step after it>"
+            const x = !then ? arrive
+                : then.kind === 'walk' ? (!walk && after ? format(t('follow.walkTo'), {x: stepName(after, t)}) : arrive)
+                : stepName(then, t);
+            thenText = format(t('follow.then'), {x});
+        }
+        second = (
+            <span className="flex items-center gap-2">
+                <span className="flex-1 min-w-0 truncate">{thenText}</span>
+                <span className="shrink-0 tabular-nums">{grade}{format(t('route.minutes'), {n: minutes})}</span>
+            </span>
+        );
     } else if (message) {
         main = <span className="block truncate">{t(message)}</span>;
     }
@@ -64,7 +77,7 @@ export default function FollowBar({info, after = null, noWay, onOpen, onStop}: F
         <div data-testid="follow-bar" className="relative rounded-2xl bg-[#141a26] text-white shadow-lg">
             <button type="button" onClick={onOpen} className="block w-full text-left bg-transparent border-none text-white cursor-pointer rounded-2xl px-4 pt-3 pb-1 pr-16 min-h-[88px]">
                 <span className="block text-[22px] leading-7 font-bold">{main}</span>
-                <span className="block h-7 text-[17px] leading-7 text-[#c9d6ea] truncate">{second}</span>
+                <span className="block h-7 text-[17px] leading-7 text-[#c9d6ea]">{second}</span>
             </button>
             <button type="button" onClick={onStop} aria-label={t('follow.stop')} title={t('follow.stop')}
                     className="absolute right-1 bottom-1 w-12 h-12 rounded-full bg-white/15 border-none cursor-pointer grid place-items-center">

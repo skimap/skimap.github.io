@@ -64,6 +64,24 @@ describe('FollowBar', () => {
         expect(last).not.toContain('Walk to arrive');
         expect(last).not.toContain('then:');
     });
+    it('says "then: Walk to X" when the upcoming step is a walk, and "then: arrive" when that walk is last', () => {
+        const walk = step({kind: 'walk', name: null, grade: null});
+        const h = renderToStaticMarkup(<FollowBar info={info({next: walk})} after={step({kind: 'lift', name: 'Gamsleiten'})} noWay={false} onOpen={noop} onStop={noop}/>);
+        expect(h).toContain('then: Walk to Gamsleiten');
+        expect(html(info({next: walk}))).toContain('then: arrive');
+    });
+    it('keeps the name on line 1 with the distance, and puts grade and time on line 2', () => {
+        const h = html(info());
+        const line1 = h.slice(0, h.indexOf('then: '));
+        expect(line1).toContain('Hausberg');
+        expect(line1).toContain('840 m');
+        expect(line1).not.toContain('9 min');
+        expect(line1).not.toContain('32%');
+        const line2 = h.slice(h.indexOf('then: '));
+        expect(line2).toContain('9 min');
+        expect(line2).toContain('32%');
+        expect(line2.indexOf('9 min')).toBeLessThan(line2.indexOf('aria-label'));
+    });
     it('says "then: arrive" on the last step', () => {
         expect(html(info({next: null}))).toContain('then: arrive');
     });

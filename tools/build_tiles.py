@@ -29,6 +29,7 @@ from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client, rea
 REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
 LIFTS = REPO / 'json' / 'lifts' / 'lifts.geojson'
+RUNS = REPO / 'json' / 'runs' / 'runs.geojson'
 
 
 def make_version(sha: str) -> str:
@@ -79,7 +80,7 @@ def main(argv=None):
 
     work = args.work
     files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
-    runs = REPO / 'json' / 'runs' / 'runs.geojson'
+    runs = RUNS
     try:
         files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
                                    work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights))

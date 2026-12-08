@@ -18,6 +18,47 @@ const layer = (s: ReturnType<typeof buildStyle>, id: string) => {
 const visibility = (s: ReturnType<typeof buildStyle>, id: string) => layer(s, id).layout?.visibility ?? 'visible';
 const url = (src: SourceSpecification) => (src as { url?: string }).url;
 
+describe('buildStyle, basemap past the detail footprint', () => {
+    const s = buildStyle(M, 'piste', 'hu');
+    const index = (id: string) => s.layers.findIndex(l => l.id === id);
+
+    it('overzooms the region tier from a second source on the same archive', () => {
+        expect(s.sources['basemap-low']).toMatchObject({type: 'vector', url: url(s.sources.basemap), maxzoom: 10});
+        expect(s.sources.basemap).not.toHaveProperty('maxzoom');
+    });
+
+    it('draws exactly the reduced copy, from zoom 11, between the background and the relief', () => {
+        const low = s.layers.filter(l => 'source' in l && l.source === 'basemap-low');
+        expect(low.map(l => l.id).sort()).toEqual([
+            'low-boundaries', 'low-boundaries_country', 'low-earth', 'low-landcover', 'low-landuse_park',
+            'low-landuse_urban_green', 'low-places_country', 'low-places_locality', 'low-places_region',
+            'low-places_subplace', 'low-roads_highway', 'low-roads_major', 'low-roads_minor', 'low-roads_other',
+            'low-roads_rail', 'low-water', 'low-water_river']);
+        for (const l of low) expect(l.minzoom).toBeGreaterThanOrEqual(11);
+        const lowGround = low.filter(l => l.type !== 'symbol');
+        const firstFull = s.layers.findIndex(l => 'source' in l && l.source === 'basemap');
+        for (const l of lowGround) {
+            expect(index(l.id)).toBeGreaterThan(index(s.layers[0].id));
+            expect(index(l.id)).toBeLessThan(index('winter-sports'));
+            expect(index(l.id)).toBeLessThan(index('hillshade'));
+            expect(index(l.id)).toBeLessThan(firstFull);
+        }
+        // Its labels sit under the full ones, which keeps the full ones when the two collide.
+        const lowLabels = low.filter(l => l.type === 'symbol');
+        const firstFullLabel = s.layers.findIndex(l => l.type === 'symbol' && 'source' in l && l.source === 'basemap');
+        for (const l of lowLabels) expect(index(l.id)).toBeLessThan(firstFullLabel);
+    });
+
+    it('keeps the background beneath the low copy', () => {
+        expect(s.layers[0].type).toBe('background');
+    });
+
+    it('has no low copy without a basemap', () => {
+        const none = buildStyle({...M, basemap: undefined}, 'piste', 'hu');
+        expect(none.sources['basemap-low']).toBeUndefined();
+    });
+});
+
 describe('buildStyle, piste view', () => {
     const s = buildStyle(M, 'piste', 'hu');
 

@@ -16,6 +16,8 @@ import GroupChip from './GroupChip'
 import GroupSheet, {JoinCard} from './GroupSheet'
 import LinkSheet from './LinkSheet'
 import RouteSheet, {type Which} from './RouteSheet'
+import FollowLayer from './FollowLayer'
+import {useBackClose} from './useBackClose'
 import PinCard, {initialFromLink} from './PinCard'
 import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
@@ -29,7 +31,9 @@ import {parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
-import {NO_SHEETS, closeSheet, isOpen, openSheet, routeCovered, type SheetId, type Sheets} from './sheets'
+import {NO_SHEETS, backTarget, closeSheet, isOpen, openSheet, routeCovered, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
+import {positionFeed} from '../map/position'
+import type {Fix, RouteOk} from '../route/follow'
 
 interface SkiMapProps {
     skiAreas: Record<string, [number, number]>;
@@ -153,6 +157,26 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [picked, setPicked] = useState<{ which: Which; at: LatLon } | null>(null);
     const openRoute = useCallback(() => show('route'), [show]);
     const closeRoute = useCallback(() => hide('route'), [hide]);
+
+    // Following a planned route: the route sheet reports its route, the follow layer asks for a new one from the
+    // latest fix (`fixAt`), and the bar's height pads the map so the dot sits above it.
+    const [planned, setPlanned] = useState<{route: RouteOk; to: LatLon} | null>(null);
+    const [fixAt, setFixAt] = useState<LatLon | null>(null);
+    const [barHeight, setBarHeight] = useState(0);
+    const lastFix = useRef<Fix | null>(null);
+    useEffect(() => positionFeed.subscribe(f => { lastFix.current = f; }), []);
+    const go = useCallback(() => {
+        // no position source: say so and stay on the plan (LocateControl shows the message)
+        if (!navigator.geolocation) { positionFeed.fail('locate.unavailable'); return; }
+        setFixAt(null);
+        setSheets(s => startFollowing(s));
+    }, []);
+    const stopFollow = useCallback(() => { setFixAt(null); setSheets(s => stopFollowing(s)); }, []);
+    const openFromBar = useCallback(() => show('route'), [show]);
+    // Back: sheets close themselves first; with nothing on top it ends following, and never leaves the site.
+    const following = sheets.follow;
+    const barShown = following && sheets.top === null;
+    useBackClose(barShown, useCallback(() => setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s), []));
     const onPick = useCallback((at: LatLon) => {
         if (picking) setPicked({which: picking, at});
         setPicking(null);
@@ -273,7 +297,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                      segment={segment} arrow={arrow} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSurface={!!manifest.segments}
-                    covered={sheets.top !== null}/>
+                    covered={sheets.top !== null} lift={barShown ? barHeight : 0}/>
 
             <div data-testid="top-bar" className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
                 <div className="w-full sm:flex-none sm:w-[300px]">
@@ -281,7 +305,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>
                 </div>
                 <div className={`flex flex-row items-center justify-end ${live.enabled ? 'gap-1.5 sm:gap-2' : 'gap-2'}`}>
-                    <LocateControl map={map}/>
+                    <LocateControl map={map} want={following} bottomPadding={barShown ? barHeight : 0}/>
                     {manifest.routes && <RouteControl onClick={openRoute}/>}
                     {live.enabled && <GroupControl onClick={openGroup} active={live.sharing}/>}
                     <OfflineControl onClick={openOffline}/>
@@ -307,7 +331,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
             {toast && <span role="status" className={`absolute z-[1200] left-1/2 -translate-x-1/2 ${live.enabled ? 'top-[192px]' : 'top-[116px]'} sm:top-16 whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1`}>{t(toast)}</span>}
             {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets)} onClose={closeRoute}
-                                           initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}/>}
+                                           initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
+                                           following={following} onGo={go} fixAt={fixAt} onComputed={setPlanned}/>}
+            {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={barShown} lastFix={lastFix.current}
+                                       onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}/>}
             <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment}/>}
         </div>

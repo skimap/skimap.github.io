@@ -26,6 +26,7 @@ def tiny_archive(path: Path, tile: bytes = b'tile') -> Path:
 def fake_builders(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(build_tiles, 'LIFTS', tmp_path / 'no-lifts' / 'lifts.geojson')
+    monkeypatch.setattr(build_tiles, 'RUNS', tmp_path / 'no-runs' / 'runs.geojson')
 
     def build_vectors(out_dir, renderer, input_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -243,6 +244,13 @@ def write_lifts(path: Path):
          'geometry': {'type': 'LineString', 'coordinates': [[12.69, 47.2], [12.70, 47.21]]}}]}))
 
 
+def write_runs(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {'name': 'Run', 'difficulty': 'easy'},
+         'geometry': {'type': 'LineString', 'coordinates': [[12.69, 47.2], [12.70, 47.21]]}}]}))
+
+
 def fake_routes(monkeypatch, calls):
     def build_routes(points, descents, lifts, runs, profiles, out, heights=None):
         calls.append({'profiles': profiles, 'heights': heights, 'runs': runs})
@@ -257,12 +265,13 @@ def test_build_publishes_routes(fake_builders, tmp_path, monkeypatch, capsys):
     fake_routes(monkeypatch, calls)
     monkeypatch.setattr(build_tiles, 'dem_heights', 'the-dem')
     write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert m['routes'] == f'v/{m["version"]}/routes.json'
     routes = json.loads((site / m['routes']).read_text())
     assert routes['format'] == 2 and len(routes['edges']) == 1
-    assert calls[0]['heights'] == 'the-dem' and calls[0]['runs'] == build_tiles.REPO / 'json' / 'runs' / 'runs.geojson'
+    assert calls[0]['heights'] == 'the-dem' and calls[0]['runs'] == build_tiles.RUNS
     assert calls[0]['profiles'] is None  # the fake surface stage writes no run_profiles.json
     assert re.search(r'routes\.json: \d+ bytes \(\d+ gzipped\)', capsys.readouterr().out)
     index = json.loads((site / m['offline']).read_text())
@@ -273,6 +282,7 @@ def test_routes_without_dem_gets_no_heights(fake_builders, tmp_path, monkeypatch
     calls = []
     fake_routes(monkeypatch, calls)
     write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
     build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--no-dem', '--work', str(tmp_path / 'work')])
     assert calls[0]['heights'] is None
 
@@ -281,6 +291,7 @@ def test_routes_stage_failure_still_publishes(fake_builders, tmp_path, monkeypat
     def boom(*a, **k):
         raise MemoryError('out of memory in the routes stage')
     write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
     monkeypatch.setattr(build_tiles, 'build_routes', boom)
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])

@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, afterLocate, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, afterLocate, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -119,6 +119,13 @@ describe('RouteBody', () => {
     it('shows the no-location message', () => {
         expect(html({noLocation: true})).toContain(STRINGS.en['route.noLocation']);
     });
+    it('offers Go with a route, full width, and not without one or while following', () => {
+        expect(html({onGo: noop})).toMatch(/<button[^>]*data-testid="go"[^>]*w-full[^>]*>Go</);
+        expect(html({onGo: noop, lang: 'hu'})).toContain('>Indulás<');
+        expect(html({onGo: noop, result: {ok: false, reason: 'no-route'}})).not.toContain('data-testid="go"');
+        expect(html({onGo: noop, result: null})).not.toContain('data-testid="go"');
+        expect(html()).not.toContain('data-testid="go"');
+    });
     it('shows nothing under the inputs without a result', () => {
         expect(html({result: null})).not.toContain('<ol');
     });
@@ -177,7 +184,7 @@ describe('RouteSheet covered', () => {
     const manifest = {routes: 'routes.json'} as Manifest;
     const sheet = (over: {covered?: boolean} = {}) => renderToStaticMarkup(
         <RouteSheet map={null} manifest={manifest} open covered={false} onClose={noop} picking={null} onPicking={noop} picked={null}
-                    onShare={noop} {...over}/>);
+                    onShare={noop} following={false} onGo={noop} fixAt={null} onComputed={noop} {...over}/>);
     // Without a LangProvider the app's default language (Hungarian) is used.
     const dialog = `role="dialog" aria-label="${STRINGS.hu['route.title']}"`;
     it('shows its panel when open', () => {
@@ -195,7 +202,8 @@ describe('RouteSheet picking bar', () => {
     const sheet = (over: {open?: boolean; covered?: boolean; picking?: 'from' | 'to' | null}) => renderToStaticMarkup(
         <LangProvider>
             <RouteSheet map={null} manifest={manifest} open={over.open ?? true} covered={over.covered ?? false} onClose={noop}
-                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}/>
+                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
+                        following={false} onGo={noop} fixAt={null} onComputed={noop}/>
         </LangProvider>);
     it('shows the tap-the-map bar while picking', () => {
         expect(sheet({picking: 'from'})).toContain('role="status"');
@@ -205,5 +213,20 @@ describe('RouteSheet picking bar', () => {
     });
     it('shows no bar while closed', () => {
         expect(sheet({picking: 'to', open: false})).not.toContain('role="status"');
+    });
+});
+
+describe('routeToDraw', () => {
+    const NO: RouteResult = {ok: false, reason: 'no-way'} as unknown as RouteResult;
+    const computed = (result: RouteResult) => ({result, depart: new Date(0)});
+    it('draws the computed result, or nothing when closed', () => {
+        expect(routeToDraw(true, computed(OK), false, null)).toBe(OK);
+        expect(routeToDraw(false, computed(OK), true, OK)).toBeNull();
+        expect(routeToDraw(true, null, false, null)).toBeNull();
+    });
+    it('while following, a re-route with no way keeps the last good route on the map', () => {
+        expect(routeToDraw(true, computed(NO), true, OK)).toBe(OK);
+        expect(routeToDraw(true, computed(NO), true, null)).toBe(NO);
+        expect(routeToDraw(true, computed(NO), false, OK)).toBe(NO);
     });
 });

@@ -12,6 +12,8 @@ interface LegendProps {
     hasSurface?: boolean;
     /** Another sheet (a tapped descent) is open: keep the legend sheet out of its way. */
     covered?: boolean;
+    /** Phones: lift the button this many px above the bottom edge (a bar sits there). */
+    lift?: number;
 }
 
 const WIDE = '(min-width: 640px)';
@@ -101,7 +103,7 @@ function HeatKey() {
 }
 
 /** Layer switch and colour key: a bottom sheet on phones, a panel bottom-left from 640 px. */
-export default function Legend({layer, onLayerChange, hasHeat, hasSurface = false, covered = false}: LegendProps) {
+export default function Legend({layer, onLayerChange, hasHeat, hasSurface = false, covered = false, lift = 0}: LegendProps) {
     const wide = useWide();
     const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches);
     const {t} = useLang();
@@ -122,7 +124,8 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSurface = fals
 
     if (!wide) {
         return <>
-            <div className="absolute bottom-8 left-2 z-[1000] rounded-md bg-white/95 shadow-md text-[14px] text-gray-800">{bar}</div>
+            <div className="absolute bottom-8 left-2 z-[1000] rounded-md bg-white/95 shadow-md text-[14px] text-gray-800"
+                 style={lift > 32 ? {bottom: lift} : undefined}>{bar}</div>
             <BottomSheet open={open && !covered} onClose={() => setOpen(false)} label={t('legend.show')}>
                 <div className="pr-14 mb-2 min-h-[44px] flex items-center">
                     <h2 className="m-0 text-[18px] font-bold">{layer === 'heat' ? t('heat.title') : t('legend.piste')}</h2>

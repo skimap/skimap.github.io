@@ -1,7 +1,9 @@
 import {useEffect, useRef, useState} from 'react'
 import maplibregl, {GeolocateControl, Marker} from 'maplibre-gl'
 import {StringKey, useLang} from '../i18n'
-import {geoErrorKey, headingFrom, LocateMode, modeFor, OrientationLike, triggersFor, WatchState} from '../map/locate'
+import {liftCorners} from '../map/corners'
+import {geoErrorKey, headingFrom, LocateMode, modeFor, OrientationLike, shouldRearm, triggersFor, WatchState} from '../map/locate'
+import {positionFeed} from '../map/position'
 import {controlBox, controlButton} from './controls'
 
 /** A wedge pointing up (north); the marker rotates it to the heading. */
@@ -23,7 +25,13 @@ type PermissionRequester = { requestPermission?: () => Promise<'granted' | 'deni
 const watchState = (c: GeolocateControl | null) => (c as unknown as { _watchState?: WatchState } | null)?._watchState;
 
 /** "You are here": position (also without network, from GPS), following, and compass heading. */
-export default function LocateControl({map}: { map: maplibregl.Map | null }) {
+export default function LocateControl({map, want, bottomPadding}: {
+    map: maplibregl.Map | null;
+    /** Route following needs the dot: when this turns true and the watch is off, start it as a tap would. */
+    want?: boolean;
+    /** Pixels the follow bar covers at the bottom; the only place map padding is set. */
+    bottomPadding?: number;
+}) {
     const {t} = useLang();
     const [mode, setMode] = useState<LocateMode>('off');
     const [message, setMessage] = useState<StringKey | null>(null);
@@ -32,6 +40,9 @@ export default function LocateControl({map}: { map: maplibregl.Map | null }) {
     const heading = useRef<number | null>(null);
     const compassAsked = useRef(false);
     const timer = useRef<number>();
+    const wantRef = useRef(!!want);
+    wantRef.current = !!want;
+    const denied = useRef(false); // the skier refused the position: do not start it again by ourselves
 
     const say = (key: StringKey) => {
         setMessage(key);
@@ -73,16 +84,28 @@ export default function LocateControl({map}: { map: maplibregl.Map | null }) {
         };
         control.on('geolocate', (pos: GeolocationPosition) => {
             last = [pos.coords.longitude, pos.coords.latitude];
+            positionFeed.push({at: [pos.coords.latitude, pos.coords.longitude], accuracy: pos.coords.accuracy, t: pos.timestamp});
             placeCone(last);
             sync();
         });
         control.on('error', (err: GeolocationPositionError) => {
-            say(geoErrorKey(err.code));
+            const key = geoErrorKey(err.code);
+            denied.current = err.code === 1;
+            positionFeed.fail(key); // the message below comes from the feed
             sync();
         });
         for (const ev of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationlostfocus', 'userlocationfocus']) {
             control.on(ev, sync);
         }
+        // Following a route needs the watch: if the control ends it, start it again.
+        let rearm: number | undefined;
+        control.on('trackuserlocationend', () => {
+            window.clearTimeout(rearm);
+            rearm = window.setTimeout(() => {
+                if (!shouldRearm(watchState(control), wantRef.current, denied.current)) return;
+                control.trigger();
+            }, 0);
+        });
 
         const onOrientation = (e: Event) => {
             heading.current = headingFrom(e as OrientationEventLike);
@@ -91,6 +114,7 @@ export default function LocateControl({map}: { map: maplibregl.Map | null }) {
         const eventName = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
         window.addEventListener(eventName, onOrientation);
         return () => {
+            window.clearTimeout(rearm);
             window.removeEventListener(eventName, onOrientation);
             marker.remove();
             map.removeControl(control);
@@ -100,6 +124,29 @@ export default function LocateControl({map}: { map: maplibregl.Map | null }) {
     }, [map]);
 
     useEffect(() => () => window.clearTimeout(timer.current), []);
+    // Every position error, the control's or Go's own, shows the same message.
+    useEffect(() => positionFeed.onError(say), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => {
+        const control = geo.current;
+        if (!want || !control || !navigator.geolocation) return;
+        denied.current = false;
+        // from OFF this starts the watch; from BACKGROUND (the skier panned) it puts the camera back on the dot
+        for (let i = triggersFor(watchState(control), true); i > 0; i--) control.trigger();
+    }, [want, map]);
+
+    // Padding is set only here, so the camera follow and fitBounds elsewhere see one source of truth.
+    useEffect(() => {
+        if (!map) return;
+        map.setPadding({top: 0, left: 0, right: 0, bottom: bottomPadding});
+        // the attribution must stay visible above the bar
+        liftCorners(() => map.getContainer(), bottomPadding ?? 0);
+        return () => {
+            // the map may already be removed when the app unmounts
+            try { map.setPadding({top: 0, left: 0, right: 0, bottom: 0}); } catch { /* removed map */ }
+            liftCorners(() => map.getContainer(), 0);
+        };
+    }, [map, bottomPadding]);
 
     const onTap = async () => {
         if (!compassAsked.current) {
@@ -120,7 +167,9 @@ export default function LocateControl({map}: { map: maplibregl.Map | null }) {
         }
         const control = geo.current;
         if (!control) return;
-        for (let i = triggersFor(watchState(control)); i > 0; i--) control.trigger();
+        denied.current = false;
+        // while following, a tap must not turn the watch off
+        for (let i = triggersFor(watchState(control), wantRef.current); i > 0; i--) control.trigger();
     };
 
     const active = mode === 'follow' || mode === 'shown';

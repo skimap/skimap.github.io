@@ -605,6 +605,180 @@ async function routingScenario(browser, name, size, phone) {
     console.log(`OK routing ${name}`);
 }
 
+/** Following a route: Go, the next step, an off-route re-route, back from info, arrival. Needs a site with routes.json. */
+async function followScenario(browser, name, size, phone, shot) {
+    const found = routePair();
+    check(found, 'routes.json has a pair to follow');
+    // To is tapped 15 m beside the lift bottom, so the route ends with a real walk.
+    const pair = {from: found.from, to: [found.to[0] + 15 / 111320, found.to[1]]};
+    const [slat, slon] = pair.from;
+    const context = await browser.newContext({
+        viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
+        geolocation: {latitude: slat, longitude: slon, accuracy: 10}, permissions: ['geolocation'],
+    });
+    // Date.now (the follow tick) is the page clock; fixes carry their own timestamp.
+    const page = await context.newPage();
+    await page.clock.install();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await page.reload();
+    await mapReady(page);
+
+    const bar = page.getByTestId('follow-bar');
+    const barName = () => bar.locator('span[title]').first();
+    const barText = async () => (await bar.count() ? await bar.innerText() : '');
+    const at = async (lat, lon) => { await context.setGeolocation({latitude: lat, longitude: lon, accuracy: 10}); await page.waitForTimeout(400); };
+    // [lat, lon] vertices of each drawn step, in order
+    const lines = () => page.evaluate(async () => {
+        const src = window.__map.getSource('route');
+        const data = src ? await src.getData() : {features: []};
+        return data.features.filter(f => f.geometry.type === 'LineString')
+            .map(f => ({kind: f.properties.kind, pts: f.geometry.coordinates.map(([lo, la]) => [la, lo])}));
+    });
+    const drawn = async () => JSON.stringify(await lines());
+
+    step(`follow ${name}: Go`);
+    const sheet = await planRoute(page, phone, pair);
+    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    await sheet.getByTestId('go').click();
+    await bar.waitFor({timeout: 10000});
+    await barName().waitFor({timeout: 15000}); // the first fix plans from the skier; then the bar names the step
+    check(await page.getByRole('dialog', {name: 'Route'}).count() === 0, 'Go closes the route sheet to the bar');
+    const first = await barName().getAttribute('title');
+    check(first && first.length > 0, 'the bar names the first step');
+    if (shot) await page.screenshot({path: shot});
+    if (phone) {
+        // the bar clears the controls it sits among
+        const boxes = await page.evaluate(() => {
+            const r = sel => [...document.querySelectorAll(sel)].map(e => e.getBoundingClientRect())
+                .filter(b => b.width > 0 && b.height > 0).map(b => ({x: b.x, y: b.y, w: b.width, h: b.height}));
+            return {bar: r('[data-testid=follow-bar]')[0], others: {
+                locate: r('[data-testid=locate]'), chipOffline: r('[data-testid=offline-chip]'),
+                chipGroup: r('[data-testid=group-chip]'), legend: r('[data-testid=legend]'),
+            }, attribution: r('.maplibregl-ctrl-attrib-button, .maplibregl-ctrl-attrib-inner')};
+        });
+        // the run or lift name keeps room: about 10 characters of the bar's 22 px type
+        const nameW = await barName().evaluate(e => e.getBoundingClientRect().width);
+        check(nameW >= 100, `the step name on line 1 is at least 100 px wide (got ${Math.round(nameW)})`);
+        // the licence needs the attribution visible: it must not sit under the bar
+        const bb = boxes.bar;
+        check(boxes.attribution.length > 0, 'the attribution is shown while following');
+        const covered = boxes.attribution.filter(o => o.x < bb.x + bb.w && bb.x < o.x + o.w && o.y < bb.y + bb.h && bb.y < o.y + o.h);
+        check(covered.length === 0, `the attribution is not under the follow bar: ${JSON.stringify(covered)} vs bar ${JSON.stringify(bb)}`);
+        for (const [what, list] of Object.entries(boxes.others)) {
+            for (const o of list) {
+                const b = boxes.bar;
+                const hit = o.x < b.x + b.w && b.x < o.x + o.w && o.y < b.y + b.h && b.y < o.y + o.h;
+                check(!hit, `the follow bar overlaps nothing: ${what} ${JSON.stringify(o)} vs bar ${JSON.stringify(b)}`);
+            }
+        }
+    }
+
+    step(`follow ${name}: next step`);
+    let route = await lines();
+    check(route.length >= 2, `the route has at least two steps to advance through (got ${route.length})`);
+    const second = route[1].pts[Math.floor(route[1].pts.length / 2)];
+    const before = await barName().getAttribute('title');
+    await at(...second);
+    await page.waitForFunction(b => document.querySelector('[data-testid=follow-bar] span[title]')?.getAttribute('title') !== b, before, {timeout: 10000});
+    const advanced = await barName().getAttribute('title');
+    check(advanced !== before, `the bar moved to the next step (still ${before})`);
+
+    step(`follow ${name}: re-route off the route`);
+    // a spot 60 m from every vertex and segment of the drawn route, tried north, south, east, west of the current step
+    const off = await page.evaluate(([lines, here]) => {
+        const k = Math.cos(here[0] * Math.PI / 180) * 111320, M = 111320;
+        const segs = [];
+        for (const l of lines) for (let i = 0; i + 1 < l.pts.length; i++) segs.push([l.pts[i], l.pts[i + 1]]);
+        const dist = (p, [a, b]) => {
+            const px = (p[1] - a[1]) * k, py = (p[0] - a[0]) * M, dx = (b[1] - a[1]) * k, dy = (b[0] - a[0]) * M;
+            const len2 = dx * dx + dy * dy, u = len2 === 0 ? 0 : Math.max(0, Math.min(1, (px * dx + py * dy) / len2));
+            return Math.hypot(px - u * dx, py - u * dy);
+        };
+        for (const [dn, de] of [[60, 0], [-60, 0], [0, 60], [0, -60], [43, 43], [-43, -43], [43, -43], [-43, 43]]) {
+            const p = [here[0] + dn / M, here[1] + de / k];
+            if (Math.min(...segs.map(s => dist(p, s))) > 55) return p;
+        }
+        return null;
+    }, [route, second]);
+    check(off, 'a spot 60 m off the route exists');
+    await page.clock.runFor(3000); // let any plan from the earlier fixes settle first
+    await page.waitForTimeout(1000);
+    const drawnBefore = await drawn();
+    await at(...off);
+    await page.clock.runFor(16000);
+    // a real re-route: the drawn route changed and the new one starts within 50 m of where the skier is
+    const metresFromOff = pt => Math.hypot((pt[0] - off[0]) * 111320, (pt[1] - off[1]) * 111320 * Math.cos(off[0] * Math.PI / 180));
+    let rerouted = null;
+    for (let i = 0; i < 40 && !rerouted; i++) {
+        const now = await lines();
+        if (now.length > 0 && JSON.stringify(now) !== drawnBefore && metresFromOff(now[0].pts[0]) < 50) rerouted = now;
+        else await page.waitForTimeout(500);
+    }
+    check(rerouted, `the route was drawn again from the skier's position after 16 s off route (it still starts ${JSON.stringify((await lines())[0]?.pts[0])}, skier at ${JSON.stringify(off)})`);
+    check(await bar.count() === 1, 'the bar is still there after the re-route');
+
+    step(`follow ${name}: info hides the bar, back returns it`);
+    await page.getByRole('button', {name: 'About Skimap'}).click();
+    const info = page.getByRole('dialog', {name: 'About Skimap'});
+    await info.waitFor();
+    check(await bar.count() === 0, 'the bar is hidden while the info sheet shows');
+    await page.goBack();
+    await info.waitFor({state: 'detached', timeout: 5000});
+    await bar.waitFor({timeout: 5000});
+    check(await page.getByRole('dialog', {name: 'Route'}).count() === 0, 'the first back closes info and leaves the bar, not the route sheet');
+    await page.goBack();
+    await bar.waitFor({state: 'detached', timeout: 5000});
+    await page.getByRole('dialog', {name: 'Route'}).waitFor({timeout: 5000});
+    check(page.url().startsWith(SITE), `back stays on the site (got ${page.url()})`);
+
+    step(`follow ${name}: arrival`);
+    await page.getByRole('dialog', {name: 'Route'}).getByTestId('go').click();
+    await bar.waitFor({timeout: 10000});
+    await at(off[0] + 0.00001, off[1]); // a fresh fix: the one from before Go is old on the page clock
+    await barName().waitFor({timeout: 15000}).catch(async e => { throw new Error(`${e.message}\nthe bar reads: ${JSON.stringify(await barText())}`); });
+    route = await lines();
+    for (const l of route) await at(...l.pts[l.pts.length - 1]);
+    await at(...pair.to);
+    await bar.getByText('Arrived', {exact: true}).waitFor({timeout: 10000}).catch(async e => {
+        throw new Error(`${e.message}\nthe bar reads: ${JSON.stringify(await barText())}; steps ${JSON.stringify(route.map(l => [l.kind, l.pts.length]))}; to ${JSON.stringify(pair.to)}; last ${JSON.stringify(route.at(-1)?.pts.at(-1))}`);
+    });
+    await page.clock.runFor(6000);
+    await bar.waitFor({state: 'detached', timeout: 10000});
+    check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+    console.log(`OK follow ${name}`);
+}
+
+/** The basemap still draws away from the ski areas: 30 km from Kaprun at zoom 12 it has features. Needs a site with a basemap. */
+async function basemapStep(browser) {
+    step('basemap away from Kaprun');
+    const {context, page, errors} = await freshContext(browser, {width: 375, height: 812}, true);
+    await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await page.reload();
+    await mapReady(page);
+    // wait for the map's own idle after the jump: loaded() can still be true from before it
+    await page.evaluate(([lat, lon]) => new Promise((resolve, reject) => {
+        const m = window.__map;
+        const timer = setTimeout(() => reject(new Error('the map did not go idle after the jump')), 30000);
+        m.once('idle', () => { clearTimeout(timer); resolve(); });
+        m.jumpTo({center: [lon, lat + 30 / 111.32], zoom: 12});
+    }), KAPRUN);
+    const found = await page.evaluate(() => {
+        const m = window.__map;
+        // 30 km out at z12 is outside the detail footprint: only the low copy (basemap-low) can draw here
+        const ids = m.getStyle().layers.filter(l => l.source === 'basemap-low').map(l => l.id);
+        const feats = m.queryRenderedFeatures({layers: ids});
+        return {layers: ids.length, sources: [...new Set(feats.map(f => f.source))], n: feats.length};
+    });
+    check(found.layers > 0, 'the style has basemap-low layers');
+    check(found.n > 0, `basemap-low draws features 30 km from Kaprun at zoom 12 (got ${JSON.stringify(found)})`);
+    check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+    console.log(`OK basemap (${found.n} features from ${found.sources.join(', ')})`);
+}
+
 async function viewport(browser, name, size, phone) {
     const context = await browser.newContext({
         viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
@@ -1008,6 +1182,14 @@ try {
     } else {
         console.log('skipped routing: the site has no routes');
     }
+    if (manifest.routes) {
+        await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png'));
+        await followScenario(browser, 'desktop', {width: 1280, height: 800}, false);
+    } else {
+        console.log('skipped follow: the site has no routes');
+    }
+    if (manifest.basemap) await basemapStep(browser);
+    else console.log('skipped: no basemap');
   }
     console.log(`screenshots: ${out}`);
 } catch (e) {

@@ -165,7 +165,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [barHeight, setBarHeight] = useState(0);
     const lastFix = useRef<Fix | null>(null);
     useEffect(() => positionFeed.subscribe(f => { lastFix.current = f; }), []);
-    const go = useCallback(() => { setFixAt(null); setSheets(s => startFollowing(s)); }, []);
+    const go = useCallback(() => {
+        // no position source: say so and stay on the plan (LocateControl shows the message)
+        if (!navigator.geolocation) { positionFeed.fail('locate.unavailable'); return; }
+        setFixAt(null);
+        setSheets(s => startFollowing(s));
+    }, []);
     const stopFollow = useCallback(() => { setFixAt(null); setSheets(s => stopFollowing(s)); }, []);
     const openFromBar = useCallback(() => show('route'), [show]);
     // Back: sheets close themselves first; with nothing on top it ends following, and never leaves the site.

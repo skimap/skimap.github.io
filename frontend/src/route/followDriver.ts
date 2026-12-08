@@ -42,6 +42,8 @@ export function createFollowDriver(): FollowDriver {
             to = d
             if (!r) return [] // "no way" keeps the state for the retry
             follow = startFollow()
+            arrivedAt = null
+            stopped = false
             if (asked) {
                 fromHere = true
                 if (latest && d) step(r, d, latest, now) // planned from that fix: the bar need not wait for the next

@@ -91,8 +91,7 @@ export default function LocateControl({map, want, bottomPadding}: {
         control.on('error', (err: GeolocationPositionError) => {
             const key = geoErrorKey(err.code);
             denied.current = err.code === 1;
-            say(key);
-            positionFeed.fail(key);
+            positionFeed.fail(key); // the message below comes from the feed
             sync();
         });
         for (const ev of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationlostfocus', 'userlocationfocus']) {
@@ -125,6 +124,8 @@ export default function LocateControl({map, want, bottomPadding}: {
     }, [map]);
 
     useEffect(() => () => window.clearTimeout(timer.current), []);
+    // Every position error, the control's or Go's own, shows the same message.
+    useEffect(() => positionFeed.onError(say), []); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         const control = geo.current;

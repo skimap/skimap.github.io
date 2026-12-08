@@ -20,10 +20,14 @@ function createFeed(): PositionFeed & { push(fix: Fix): void; fail(key: StringKe
             return () => void errors.delete(fn);
         },
         push(fix) {
-            for (const fn of [...fixes]) fn(fix);
+            for (const fn of [...fixes]) {
+                try { fn(fix); } catch (e) { console.error(e); } // one failing subscriber must not break the others or the dot
+            }
         },
         fail(key) {
-            for (const fn of [...errors]) fn(key);
+            for (const fn of [...errors]) {
+                try { fn(key); } catch (e) { console.error(e); }
+            }
         },
     };
 }

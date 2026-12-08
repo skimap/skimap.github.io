@@ -126,4 +126,12 @@ describe('wake lock', () => {
         await tick();
         w.acquire();
     });
+    it('a new route clears the arrival, so the follow does not stop at once', () => {
+        const d = underway();
+        d.fix({at: TO, accuracy: 5, t: S}, S); // standing on the pin: arrived
+        expect(d.follow.arrived).toBe(true);
+        d.fix(ON(S + 500), S + 500); // the skier rides on: a later fix elsewhere
+        d.setRoute({...ROUTE}, TO, 2 * S); // a new route, planned from there
+        expect(d.tick(2 * S + 5000)).toEqual([]); // the old arrival would end the follow here
+    });
 });

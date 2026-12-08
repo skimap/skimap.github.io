@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react'
 import maplibregl, {GeolocateControl, Marker} from 'maplibre-gl'
 import {StringKey, useLang} from '../i18n'
 import {geoErrorKey, headingFrom, LocateMode, modeFor, OrientationLike, triggersFor, WatchState} from '../map/locate'
+import {positionFeed} from '../map/position'
 import {controlBox, controlButton} from './controls'
 
 /** A wedge pointing up (north); the marker rotates it to the heading. */
@@ -23,7 +24,13 @@ type PermissionRequester = { requestPermission?: () => Promise<'granted' | 'deni
 const watchState = (c: GeolocateControl | null) => (c as unknown as { _watchState?: WatchState } | null)?._watchState;
 
 /** "You are here": position (also without network, from GPS), following, and compass heading. */
-export default function LocateControl({map}: { map: maplibregl.Map | null }) {
+export default function LocateControl({map, want = false, bottomPadding = 0}: {
+    map: maplibregl.Map | null;
+    /** Route following needs the dot: when this turns true and the watch is off, start it as a tap would. */
+    want?: boolean;
+    /** Pixels the follow bar covers at the bottom; the only place map padding is set. */
+    bottomPadding?: number;
+}) {
     const {t} = useLang();
     const [mode, setMode] = useState<LocateMode>('off');
     const [message, setMessage] = useState<StringKey | null>(null);
@@ -73,11 +80,14 @@ export default function LocateControl({map}: { map: maplibregl.Map | null }) {
         };
         control.on('geolocate', (pos: GeolocationPosition) => {
             last = [pos.coords.longitude, pos.coords.latitude];
+            positionFeed.push({at: [pos.coords.latitude, pos.coords.longitude], accuracy: pos.coords.accuracy, t: pos.timestamp});
             placeCone(last);
             sync();
         });
         control.on('error', (err: GeolocationPositionError) => {
-            say(geoErrorKey(err.code));
+            const key = geoErrorKey(err.code);
+            say(key);
+            positionFeed.fail(key);
             sync();
         });
         for (const ev of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationlostfocus', 'userlocationfocus']) {
@@ -100,6 +110,20 @@ export default function LocateControl({map}: { map: maplibregl.Map | null }) {
     }, [map]);
 
     useEffect(() => () => window.clearTimeout(timer.current), []);
+
+    useEffect(() => {
+        const control = geo.current;
+        if (!want || !control || !navigator.geolocation) return;
+        if (watchState(control) !== 'OFF') return;
+        for (let i = triggersFor(watchState(control)); i > 0; i--) control.trigger();
+    }, [want, map]);
+
+    // Padding is set only here, so the camera follow and fitBounds elsewhere see one source of truth.
+    useEffect(() => {
+        if (!map) return;
+        map.setPadding({bottom: bottomPadding});
+        return () => void map.setPadding({bottom: 0});
+    }, [map, bottomPadding]);
 
     const onTap = async () => {
         if (!compassAsked.current) {

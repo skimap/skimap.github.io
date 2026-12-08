@@ -159,6 +159,31 @@ describe('follow', () => {
         expect(g.arrived).toBe(false)
     })
 
+    it('arrives when the last step is only 3 m or 0 m long', () => {
+        const short = mkRoute([mkStep([[0, 0], [1000, 0]]), mkStep([[1000, 0], [1003, 0]])])
+        const f = onFix(short, {...startFollow(), step: 0, along: 900}, fix(at(1003, 0), 1000), at(1003, 0))
+        expect(f.arrived).toBe(true)
+        expect(f.step).toBe(1)
+        const zero = mkRoute([mkStep([[0, 0], [1000, 0]]), mkStep([[1000, 0]])])
+        const g = onFix(zero, {...startFollow(), step: 0, along: 900}, fix(at(1000, 0), 1000), at(1000, 0))
+        expect(g.arrived).toBe(true)
+        expect(barInfo(zero, g, 1000).arrived).toBe(true)
+    })
+
+    it('does not arrive within 30 m of the end while more than 30 m of route is left', () => {
+        // the last step goes out and comes back: at (10, 45) the pin is 10 m away, but 500 m of route remain
+        const loop = mkRoute([mkStep([[0, 0], [10, 0]]), mkStep([[10, 0], [10, 300], [20, 300], [20, 50]])])
+        const f = onFix(loop, startFollow(), fix(at(10, 45), 1000), at(20, 50))
+        expect(f.arrived).toBe(false)
+    })
+
+    it('follows a fix that jumps two steps ahead', () => {
+        let f = onFix(straight, startFollow(), fix(at(500, 0), 1000), END)
+        f = onFix(straight, f, fix(at(2500, 0), 2000), END)
+        expect(f.step).toBe(2)
+        expect(f.along).toBeCloseTo(500, 0)
+    })
+
     it('does not arrive near the end when the last step is in the window but we are on an earlier one', () => {
         const sw = mkRoute([
             mkStep([[0, 60], [300, 60]]),

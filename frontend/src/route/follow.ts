@@ -93,8 +93,12 @@ export function onFix(r: RouteOk, f: Follow, fix: Fix, to: LatLon): Follow {
         if (offSince === null || gap) offSince = fix.t
     } else offSince = null
 
-    const arrived = best.step === last && dist(fix.at, to) <= ARRIVE_M
-    return {step: best.step, along, offSince, lastFix: fix.t, arrived}
+    // Arrived: at the pin, and (the switchback guard) at most ARRIVE_M of route left from where we are on it.
+    // A last step of a few metres never beats the one before it, so "on the last step" is not asked.
+    let left = stepLength(r.steps[best.step]) - along
+    for (let j = best.step + 1; j <= last; j++) left += stepLength(r.steps[j])
+    const arrived = dist(fix.at, to) <= ARRIVE_M && left <= ARRIVE_M
+    return {step: arrived ? last : best.step, along, offSince, lastFix: fix.t, arrived}
 }
 
 function isWaiting(f: Follow, now: number): boolean {

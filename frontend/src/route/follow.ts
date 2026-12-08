@@ -72,9 +72,9 @@ export function onFix(r: RouteOk, f: Follow, fix: Fix, to: LatLon): Follow {
     if (f.arrived || fix.accuracy > MAX_ACC_M || r.steps.length === 0) return f
 
     const last = r.steps.length - 1
-    // after a gap (or the first fix) we may have moved far ahead: search the rest of the route once,
-    // then resume the normal window
-    const gap = f.lastFix === null || fix.t - f.lastFix >= NO_FIX_S * 1000
+    // after a gap we may have moved far ahead: search the rest of the route once, then resume the normal
+    // window. The first fix is not a gap: Go is tapped at the start, so it uses the window from step 0.
+    const gap = f.lastFix !== null && fix.t - f.lastFix >= NO_FIX_S * 1000
     const hi = gap ? last : Math.min(last, f.step + WINDOW - 1)
     let best = {step: f.step, d: Infinity, along: f.along}
     let minD = Infinity

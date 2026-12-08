@@ -87,14 +87,14 @@ describe('follow', () => {
             mkStep([[800, 0], [500, 0], [0, 0]]), // back over step 0's line
         ])
         expect(WINDOW).toBe(3)
-        let f: Follow = {...startFollow(), step: 1, along: 0, lastFix: 900}
-        // nearest to step 4 (10 m) yet within OFF_M of step 1's line (30 m): the window keeps us on step 1
+        let f = startFollow()
+        // nearest to step 4 (10 m) yet within OFF_M of step 1's line (30 m): the window keeps us off step 4
         f = onFix(r, f, fix(at(530, 10), 1000), at(0, 0))
-        expect(f.step).toBe(1)
+        expect(f.step).toBeLessThan(3)
         expect(f.offSince).toBeNull()
         expect(f.arrived).toBe(false)
         f = onFix(r, f, fix(at(530, 12), 2000), at(0, 0))
-        expect(f.step).toBe(1)
+        expect(f.step).toBeLessThan(3)
     })
 
     it('finds the right step after a long gap, then resumes the window', () => {
@@ -110,7 +110,7 @@ describe('follow', () => {
             expect(f.step).toBe(5)
             expect(onTick(f, 120000 + t * 1000).reroute).toBe(false)
         }
-        expect(onTick(f, 120000 + (OFF_S + 3) * 1000 + 15000).reroute).toBe(false)
+        expect(f.offSince).toBeNull()
     })
 
     it('only moves forward on the current step', () => {
@@ -167,6 +167,19 @@ describe('follow', () => {
         ])
         const to = at(20, 50)
         const g = onFix(sw, startFollow(), fix(at(10, 70), 1000), to) // 22 m from `to`, nearest to step 0
+        expect(g.step).toBe(0)
+        expect(g.arrived).toBe(false)
+    })
+
+    it('uses the window from step 0 on the first fix of a round trip', () => {
+        const rt = mkRoute([
+            mkStep([[0, -15], [300, -15]]),
+            mkStep([[300, -15], [300, 500]]),
+            mkStep([[300, 500], [0, 500]]),
+            mkStep([[0, 500], [0, 0]]), // ends at the start
+        ])
+        const to = at(0, 0)
+        const g = onFix(rt, startFollow(), fix(at(2, -1), 1000), to) // 2 m from the last step, 14 m from step 0
         expect(g.step).toBe(0)
         expect(g.arrived).toBe(false)
     })

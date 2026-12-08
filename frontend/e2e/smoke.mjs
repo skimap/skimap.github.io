@@ -700,16 +700,20 @@ async function followScenario(browser, name, size, phone, shot) {
         return null;
     }, [route, second]);
     check(off, 'a spot 60 m off the route exists');
+    await page.clock.runFor(3000); // let any plan from the earlier fixes settle first
+    await page.waitForTimeout(1000);
     const drawnBefore = await drawn();
-    const textBefore = await barText();
     await at(...off);
     await page.clock.runFor(16000);
-    await page.waitForFunction(async ([d, t]) => {
-        const src = window.__map.getSource('route');
-        const now = src ? JSON.stringify((await src.getData()).features.filter(f => f.geometry.type === 'LineString')
-            .map(f => ({kind: f.properties.kind, pts: f.geometry.coordinates.map(([lo, la]) => [la, lo])}))) : '';
-        return now !== d || (document.querySelector('[data-testid=follow-bar]')?.textContent ?? '') !== t;
-    }, [drawnBefore, textBefore], {timeout: 20000});
+    // a real re-route: the drawn route changed and the new one starts within 50 m of where the skier is
+    const metresFromOff = pt => Math.hypot((pt[0] - off[0]) * 111320, (pt[1] - off[1]) * 111320 * Math.cos(off[0] * Math.PI / 180));
+    let rerouted = null;
+    for (let i = 0; i < 40 && !rerouted; i++) {
+        const now = await lines();
+        if (now.length > 0 && JSON.stringify(now) !== drawnBefore && metresFromOff(now[0].pts[0]) < 50) rerouted = now;
+        else await page.waitForTimeout(500);
+    }
+    check(rerouted, `the route was drawn again from the skier's position after 16 s off route (it still starts ${JSON.stringify((await lines())[0]?.pts[0])}, skier at ${JSON.stringify(off)})`);
     check(await bar.count() === 1, 'the bar is still there after the re-route');
 
     step(`follow ${name}: info hides the bar, back returns it`);

@@ -72,7 +72,10 @@ export function onFix(r: RouteOk, f: Follow, fix: Fix, to: LatLon): Follow {
     if (f.arrived || fix.accuracy > MAX_ACC_M || r.steps.length === 0) return f
 
     const last = r.steps.length - 1
-    const hi = Math.min(last, f.step + WINDOW - 1)
+    // after a gap (or the first fix) we may have moved far ahead: search the rest of the route once,
+    // then resume the normal window
+    const gap = f.lastFix === null || fix.t - f.lastFix >= NO_FIX_S * 1000
+    const hi = gap ? last : Math.min(last, f.step + WINDOW - 1)
     let best = {step: f.step, d: Infinity, along: f.along}
     let minD = Infinity
     for (let i = f.step; i <= hi; i++) {
@@ -85,7 +88,6 @@ export function onFix(r: RouteOk, f: Follow, fix: Fix, to: LatLon): Follow {
     const along = best.step === f.step ? Math.max(f.along, best.along) : best.along
 
     // after a gap the old off-route clock means nothing
-    const gap = f.lastFix !== null && fix.t - f.lastFix >= NO_FIX_S * 1000
     let offSince = f.offSince
     if (minD > OFF_M) {
         if (offSince === null || gap) offSince = fix.t

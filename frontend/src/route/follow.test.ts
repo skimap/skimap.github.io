@@ -87,12 +87,30 @@ describe('follow', () => {
             mkStep([[800, 0], [500, 0], [0, 0]]), // back over step 0's line
         ])
         expect(WINDOW).toBe(3)
-        let f = startFollow()
-        for (const x of [50, 150, 250, 350, 250, 150]) {
-            f = onFix(r, f, fix(at(x, 1), 1000 + x), at(0, 0))
-            expect(f.step).toBe(0)
-            expect(f.arrived).toBe(false)
+        let f: Follow = {...startFollow(), step: 1, along: 0, lastFix: 900}
+        // nearest to step 4 (10 m) yet within OFF_M of step 1's line (30 m): the window keeps us on step 1
+        f = onFix(r, f, fix(at(530, 10), 1000), at(0, 0))
+        expect(f.step).toBe(1)
+        expect(f.offSince).toBeNull()
+        expect(f.arrived).toBe(false)
+        f = onFix(r, f, fix(at(530, 12), 2000), at(0, 0))
+        expect(f.step).toBe(1)
+    })
+
+    it('finds the right step after a long gap, then resumes the window', () => {
+        const r = mkRoute(Array.from({length: 7}, (_, i) => mkStep([[i * 500, 0], [(i + 1) * 500, 0]])))
+        const to = at(3500, 0)
+        let f = onFix(r, startFollow(), fix(at(100, 0), 0), to)
+        expect(f.step).toBe(0)
+        f = onFix(r, f, fix(at(2750, 0), 120000), to) // step 5 after a 120 s gap
+        expect(f.step).toBe(5)
+        expect(f.offSince).toBeNull()
+        for (let t = 3; t <= OFF_S + 3; t += 3) {
+            f = onFix(r, f, fix(at(2750 + t * 5, 0), 120000 + t * 1000), to)
+            expect(f.step).toBe(5)
+            expect(onTick(f, 120000 + t * 1000).reroute).toBe(false)
         }
+        expect(onTick(f, 120000 + (OFF_S + 3) * 1000 + 15000).reroute).toBe(false)
     })
 
     it('only moves forward on the current step', () => {
@@ -138,6 +156,18 @@ describe('follow', () => {
         expect(g.step).toBe(0)
         expect(g.arrived).toBe(false)
         g = onFix(sw, {...g, step: 1}, fix(at(200, 300), 2000), to)
+        expect(g.arrived).toBe(false)
+    })
+
+    it('does not arrive near the end when the last step is in the window but we are on an earlier one', () => {
+        const sw = mkRoute([
+            mkStep([[0, 60], [300, 60]]),
+            mkStep([[300, 60], [300, 400]]),
+            mkStep([[300, 400], [100, 400], [20, 50]]),
+        ])
+        const to = at(20, 50)
+        const g = onFix(sw, startFollow(), fix(at(10, 70), 1000), to) // 22 m from `to`, nearest to step 0
+        expect(g.step).toBe(0)
         expect(g.arrived).toBe(false)
     })
 

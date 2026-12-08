@@ -609,8 +609,7 @@ async function routingScenario(browser, name, size, phone) {
 async function followScenario(browser, name, size, phone, shot) {
     const found = routePair();
     check(found, 'routes.json has a pair to follow');
-    // To is tapped 15 m beside the lift bottom, so the route ends with a real walk (a walk of a few metres is
-    // not told apart from the end of the run before it: a final walk under about 5 m never takes over from the step before it).
+    // To is tapped 15 m beside the lift bottom, so the route ends with a real walk.
     const pair = {from: found.from, to: [found.to[0] + 15 / 111320, found.to[1]]};
     const [slat, slon] = pair.from;
     const context = await browser.newContext({
@@ -659,10 +658,14 @@ async function followScenario(browser, name, size, phone, shot) {
                 chipGroup: r('[data-testid=group-chip]'), legend: r('[data-testid=legend]'),
             }, attribution: r('.maplibregl-ctrl-attrib-button, .maplibregl-ctrl-attrib-inner')};
         });
-        // Known gap, reported and not failed on: the attribution sits under the bar (the legend and locate lift, it does not).
+        // the run or lift name keeps room: about 10 characters of the bar's 22 px type
+        const nameW = await barName().evaluate(e => e.getBoundingClientRect().width);
+        check(nameW >= 100, `the step name on line 1 is at least 100 px wide (got ${Math.round(nameW)})`);
+        // the licence needs the attribution visible: it must not sit under the bar
         const bb = boxes.bar;
+        check(boxes.attribution.length > 0, 'the attribution is shown while following');
         const covered = boxes.attribution.filter(o => o.x < bb.x + bb.w && bb.x < o.x + o.w && o.y < bb.y + bb.h && bb.y < o.y + o.h);
-        console.log(`  note: the attribution is under the follow bar: ${covered.length > 0}`);
+        check(covered.length === 0, `the attribution is not under the follow bar: ${JSON.stringify(covered)} vs bar ${JSON.stringify(bb)}`);
         for (const [what, list] of Object.entries(boxes.others)) {
             for (const o of list) {
                 const b = boxes.bar;
@@ -755,16 +758,22 @@ async function basemapStep(browser) {
     await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
     await page.reload();
     await mapReady(page);
-    await page.evaluate(([lat, lon]) => window.__map.jumpTo({center: [lon, lat + 30 / 111.32], zoom: 12}), KAPRUN);
-    await mapReady(page);
+    // wait for the map's own idle after the jump: loaded() can still be true from before it
+    await page.evaluate(([lat, lon]) => new Promise((resolve, reject) => {
+        const m = window.__map;
+        const timer = setTimeout(() => reject(new Error('the map did not go idle after the jump')), 30000);
+        m.once('idle', () => { clearTimeout(timer); resolve(); });
+        m.jumpTo({center: [lon, lat + 30 / 111.32], zoom: 12});
+    }), KAPRUN);
     const found = await page.evaluate(() => {
         const m = window.__map;
-        const ids = m.getStyle().layers.filter(l => /^basemap/.test(l.source ?? '')).map(l => l.id);
+        // 30 km out at z12 is outside the detail footprint: only the low copy (basemap-low) can draw here
+        const ids = m.getStyle().layers.filter(l => l.source === 'basemap-low').map(l => l.id);
         const feats = m.queryRenderedFeatures({layers: ids});
         return {layers: ids.length, sources: [...new Set(feats.map(f => f.source))], n: feats.length};
     });
-    check(found.layers > 0, 'the style has basemap layers');
-    check(found.n > 0, `the basemap draws features 30 km from Kaprun at zoom 12 (got ${JSON.stringify(found)})`);
+    check(found.layers > 0, 'the style has basemap-low layers');
+    check(found.n > 0, `basemap-low draws features 30 km from Kaprun at zoom 12 (got ${JSON.stringify(found)})`);
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
     console.log(`OK basemap (${found.n} features from ${found.sources.join(', ')})`);

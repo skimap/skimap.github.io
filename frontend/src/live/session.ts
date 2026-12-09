@@ -36,6 +36,8 @@ const KEY = 'skimap-live'
 const INTERVAL_MS = 15000
 const BUSY_RETRY_MS = 5000
 const NO_FIX_MS = 30000
+const FIX_MAX_AGE_MS = 60000
+const MAX_ETA_S = 86400
 
 interface Persisted { group?: string; name?: string; member?: string }
 
@@ -189,9 +191,12 @@ export class LiveSession {
     let res: Awaited<ReturnType<typeof postPosition>>
     const {meet} = this.state
     const now = this.deps.now()
-    const eta = meet && this.fix && this.etaSource
+    const fresh = this.fix !== null && now - this.fix.t <= FIX_MAX_AGE_MS
+    const raw = meet && this.fix && fresh && this.etaSource
       ? this.etaSource(meet, {at: [this.fix.lat, this.fix.lon], t: this.fix.t}, now)
       : null
+    // The server rejects the whole post for anything but an integer in 0..86400.
+    const eta = raw !== null && Number.isFinite(raw) && Math.round(raw) >= 0 && Math.round(raw) <= MAX_ETA_S ? Math.round(raw) : null
     try {
       res = await this.deps.post(group, {
         member, name, lat: this.fix?.lat ?? null, lon: this.fix?.lon ?? null, acc: this.fix?.acc ?? null, eta,

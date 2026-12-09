@@ -331,12 +331,53 @@ describe('LiveSession', () => {
       expect(await s.session.clearMeet()).toBe('ok')
       expect(s.session.state.meet).toBeNull()
     })
-    it('a 429 on a post keeps the state', async () => {
+    it('a 429 on a post keeps the state and retries after 5 s', async () => {
       await withMeet()
+      await s.advance(15000); await s.flush()
+      s.post.mockResolvedValueOnce('busy')
+      const n = s.post.mock.calls.length
+      await s.advance(15000); await s.flush()
+      expect(s.post).toHaveBeenCalledTimes(n + 1)
+      expect(s.session.state).toMatchObject({status: 'sharing', meet})
+      await s.advance(4999); expect(s.post).toHaveBeenCalledTimes(n + 1)
+      await s.advance(1); expect(s.post).toHaveBeenCalledTimes(n + 2)
+    })
+    it('calls the eta source once per post that goes out, also across a busy retry', async () => {
+      await withMeet()
+      const src = vi.fn(() => 100)
+      s.session.setEtaSource(src)
+      s.session.setFix(47, 19, 5)
+      await s.flush()
+      expect(src).toHaveBeenCalledTimes(1)
       s.post.mockResolvedValueOnce('busy')
       await s.advance(15000); await s.flush()
-      expect(s.session.state).toMatchObject({status: 'sharing', meet})
+      expect(src).toHaveBeenCalledTimes(2)
+      await s.advance(5000); await s.flush()
+      expect(src).toHaveBeenCalledTimes(3)
+      expect(s.post).toHaveBeenCalledTimes(src.mock.calls.length + 1)
     })
+    it('does not use a fix older than 60 s', async () => {
+      await withMeet()
+      const src = vi.fn(() => 100)
+      s.session.setEtaSource(src)
+      s.session.setFix(47, 19, 5)
+      await s.advance(15000); await s.flush()
+      expect(src).toHaveBeenCalledTimes(1)
+      expect(s.post.mock.calls.at(-1)![1]).toMatchObject({eta: 100})
+      await s.advance(45000); await s.flush()      // fix is now exactly 60 s old: still fresh
+      expect(s.post.mock.calls.at(-1)![1]).toMatchObject({eta: 100})
+      const calls = src.mock.calls.length
+      await s.advance(15000); await s.flush()      // 75 s old
+      expect(src).toHaveBeenCalledTimes(calls)
+      expect(s.post.mock.calls.at(-1)![1]).toMatchObject({eta: null})
+    })
+    it.each([[12.6, 13], [0, 0], [86400, 86400], [86401, null], [-1, null], [NaN, null], [Infinity, null]])(
+      'sends eta %s as %s', async (given, sent) => {
+        await withMeet()
+        s.session.setEtaSource(() => given)
+        s.session.setFix(47, 19, 5)
+        expect(s.post.mock.calls.at(-1)![1]).toMatchObject({eta: sent})
+      })
     it('stop forgets the meet; a late setMeet reply is ignored', async () => {
       await withMeet()
       let release!: (v: PostOk) => void

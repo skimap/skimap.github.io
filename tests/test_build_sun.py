@@ -1,11 +1,13 @@
 import json
 import math
+import struct
 
 import numpy as np
 import pytest
 
 from tools import build_sun
-from tools.build_sun import SkiEdge, assign_resorts, build_resort, build_sun as build, resample, ski_edges
+from tools.build_sun import (SkiEdge, assign_resorts, build_resort, build_sun as build, resample, ski_edges,
+                             sun_area_bytes, synthetic_dem)
 from tools.canopy import CanopyUnavailable, eth_canopy_heights
 from tools.sun_format import read_block, read_directory
 from tools.sun_horizon import LocalFrame
@@ -144,3 +146,36 @@ def test_eth_canopy_failure_is_unavailable(monkeypatch):
 
     monkeypatch.setattr(canopy, "_read_canopy", boom)
     assert eth_canopy_heights(np.array([12.7]), np.array([47.2])) is None
+
+
+def test_sun_area_bytes(tmp_path):
+    out = build(write_routes(tmp_path), {"Here": [LAT, LON]}, tmp_path / "sun.bin", flat, tz_of=lambda la, lo: "UTC")
+    data = out.read_bytes()
+    d = read_directory(data)
+    sizes = sun_area_bytes(out)
+    assert list(sizes) == ["Here"]
+    (dir_len,) = struct.unpack_from("<I", data, 8)
+    assert sizes["Here"] == 12 + dir_len + d["resorts"][0]["length"]
+
+
+def test_synthetic_dem_is_finite_and_ridged():
+    lon, lat = np.meshgrid(np.linspace(LON - 0.1, LON + 0.1, 41), np.linspace(LAT - 0.1, LAT + 0.1, 41))
+    z = synthetic_dem(lon, lat)
+    assert z.shape == lon.shape and np.isfinite(z).all()
+    profile = z[:, 20]
+    d = np.diff(profile)
+    assert (d > 0).any() and (d < 0).any()
+    assert np.array_equal(z, synthetic_dem(lon, lat))
+
+
+def test_cli_updates_manifest(tmp_path, monkeypatch):
+    site = tmp_path / "site"
+    (site / "v" / "1").mkdir(parents=True)
+    (site / "v" / "1" / "routes.json").write_text(json.dumps(routes_dict()))
+    (site / "latest.json").write_text(json.dumps({"version": "1", "routes": "v/1/routes.json"}))
+    monkeypatch.setattr(build_sun, "load_resorts", lambda: {"Here": [LAT, LON]})
+    monkeypatch.setattr(build_sun, "resort_timezone", lambda la, lo: "UTC")
+    build_sun.main([str(site), "--dem", "synthetic", "--no-trees"])
+    m = json.loads((site / "latest.json").read_text())
+    assert m["sun"] == "v/1/sun.bin" and (site / m["sun"]).exists()
+    assert m["routes"] == "v/1/routes.json"

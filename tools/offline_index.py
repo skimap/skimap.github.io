@@ -5,7 +5,7 @@ and the tile IDs each PMTiles archive holds there. The app downloads exactly tho
 
 Format (tile lists are run-length: first tile ID, number of consecutive IDs, ascending):
     {"format": 1, "json": {"descents": <bytes>, "segstats": <bytes>, "routes": <bytes>},
-     "areas": {"<resort>": {"point": [lat, lon], "bbox": [w, s, e, n], "bytes": <bytes>,
+     "areas": {"<resort>": {"point": [lat, lon], "bbox": [w, s, e, n], "bytes": <bytes>, "sun": <bytes, when sun.bin lists it>,
                             "archives": {"tracks": {"bytes": <bytes>, "tiles": [start, count, ...]}}}}}
 """
 import csv
@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Callable
 
 from pmtiles.tile import Entry, deserialize_directory, deserialize_header, find_tile, zxy_to_tileid
+
+from tools.sun_format import sun_area_bytes
 
 ASSIGN_KM = 15         # a descent belongs to the nearest resort point within this distance
 PAD_KM = 1             # the extent grows by this around the descents
@@ -169,7 +171,8 @@ def _archive_tiles(archive: _Archive, key: str, bbox: list[float], region_bbox: 
 
 
 def build_offline_index(points_csv: Path, resorts: dict[str, list[float]], sources: dict[str, ByteSource],
-                        json_sizes: dict[str, int]) -> dict:
+                        json_sizes: dict[str, int],
+                        sun_sizes: dict[str, int] | None = None) -> dict:
     archives = {k: _Archive(sources[k]) for k in ARCHIVES if k in sources}
     json_total = sum(json_sizes.values())
     areas = {}
@@ -180,12 +183,16 @@ def build_offline_index(points_csv: Path, resorts: dict[str, list[float]], sourc
         listed = {k: _archive_tiles(a, k, bbox, region) for k, a in archives.items()}
         areas[name] = {'point': [lat, lon], 'bbox': [round(v, 5) for v in bbox],
                        'bytes': sum(a['bytes'] for a in listed.values()) + json_total, 'archives': listed}
+        if sun_sizes and name in sun_sizes:
+            areas[name]['sun'] = sun_sizes[name]
+            areas[name]['bytes'] += sun_sizes[name]
     return {'format': 1, 'json': dict(json_sizes), 'areas': areas}
 
 
 def write_offline_index(points_csv: Path, resorts: dict[str, list[float]], sources: dict[str, ByteSource],
-                        json_sizes: dict[str, int], out: Path) -> Path:
-    index = build_offline_index(points_csv, resorts, sources, json_sizes)
+                        json_sizes: dict[str, int], out: Path,
+                        sun_sizes: dict[str, int] | None = None) -> Path:
+    index = build_offline_index(points_csv, resorts, sources, json_sizes, sun_sizes)
     out.write_text(json.dumps(index, separators=(',', ':')))
     return out
 
@@ -204,8 +211,9 @@ def main(argv=None):
     manifest = json.loads(latest.read_text())
     sources = {k: local_source(site / manifest[k]) for k in ARCHIVES if k in manifest}
     sizes = {k: (site / manifest[k]).stat().st_size for k in JSON_FILES if k in manifest}
+    sun_sizes = sun_area_bytes(site / manifest['sun']) if 'sun' in manifest else None
     out = write_offline_index(points, load_resorts(), sources, sizes,
-                              site / 'v' / manifest['version'] / 'offline.json')
+                              site / 'v' / manifest['version'] / 'offline.json', sun_sizes)
     manifest['offline'] = out.relative_to(site).as_posix()
     latest.write_text(json.dumps(manifest, indent=1))
     print(f'wrote {out}')

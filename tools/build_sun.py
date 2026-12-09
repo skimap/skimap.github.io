@@ -1,7 +1,10 @@
 """Build sun.bin: per-resort skyline horizons and slope aspects along every ski edge.
 
-Entry point: build_sun(); no command line yet.
+    python -m tools.build_sun SITE_DIR [--dem real|synthetic] [--no-trees]
+
+builds SITE_DIR/v/<version>/sun.bin from the site's routes.json and lists it as "sun" in latest.json.
 """
+import argparse
 import gzip
 import json
 import math
@@ -13,8 +16,10 @@ from typing import Callable
 import numpy as np
 
 from tools.canopy import CanopyUnavailable
-from tools.offline_index import ASSIGN_KM, _km_between
-from tools.sun_format import ResortSun, encode_block, quant_aspect, quant_horizon, write_sun
+from tools.build_hillshade import dem_heights
+from tools.canopy import eth_canopy_heights
+from tools.offline_index import ASSIGN_KM, _km_between, load_resorts
+from tools.sun_format import ResortSun, encode_block, quant_aspect, quant_horizon, sun_area_bytes, write_sun  # noqa: F401
 from tools.sun_horizon import DIRS, FAR_M, Grid, LocalFrame, aspect_deg, horizon_angles, near_ground
 
 Heights = Callable[[np.ndarray, np.ndarray], np.ndarray]
@@ -181,3 +186,35 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
             print(f"{name}: {len(r.lons)} samples, {_gz_size(r)} bytes gzipped at {FALLBACK_SPACING_M:.0f} m")
         built.append(r)
     return write_sun(Path(out), built)
+
+
+def synthetic_dem(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    """A smooth deterministic landscape for offline checks: east-west ridges 8 km apart, 500 m crest to trough,
+    over gently rolling ground, so the slopes north of a ridge lose their winter mornings."""
+    lon, lat = np.asarray(lon, dtype=float), np.asarray(lat, dtype=float)
+    x = (lon - 12.0) * M_PER_DEG * math.cos(math.radians(47.0))
+    y = (lat - 47.0) * M_PER_DEG
+    return 1800.0 + 250.0 * np.sin(2 * math.pi * y / 8000.0) + 80.0 * np.sin(x / 900.0) * np.cos(y / 1300.0)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("site", type=Path)
+    ap.add_argument("--dem", choices=("real", "synthetic"), default="real")
+    ap.add_argument("--no-trees", action="store_true", help="terrain only, no canopy heights")
+    args = ap.parse_args(argv)
+    latest = args.site / "latest.json"
+    manifest = json.loads(latest.read_text())
+    out = build_sun(args.site / manifest["routes"], load_resorts(),
+                    args.site / "v" / manifest["version"] / "sun.bin",
+                    dem_heights if args.dem == "real" else synthetic_dem,
+                    None if args.no_trees else eth_canopy_heights)
+    manifest["sun"] = out.relative_to(args.site).as_posix()
+    latest.write_text(json.dumps(manifest, indent=1))
+    print(f"wrote {out}: {out.stat().st_size} bytes")
+    for name, size in sun_area_bytes(out).items():
+        print(f"  {name}: {size} bytes")
+
+
+if __name__ == "__main__":
+    main()

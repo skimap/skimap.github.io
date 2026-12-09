@@ -120,3 +120,9 @@ def read_directory(data: bytes) -> dict:
 def read_block(data: bytes, entry: dict) -> ResortSun:
     start = read_directory(data)["blocksStart"] + entry["offset"]
     return decode_block(gzip.decompress(data[start:start + entry["length"]]), entry)
+
+
+def sun_area_bytes(sun_bin: Path) -> dict[str, int]:
+    """Resort name -> bytes a phone downloads for it: the 12-byte header, the directory and its block."""
+    d = read_directory(Path(sun_bin).read_bytes())
+    return {r["name"]: d["blocksStart"] + r["length"] for r in d["resorts"]}

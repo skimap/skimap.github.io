@@ -20,7 +20,11 @@ import FollowLayer from './FollowLayer'
 import {useBackClose} from './useBackClose'
 import PinCard, {initialFromLink} from './PinCard'
 import MeetSetCard from './MeetSetCard'
-import {cleanLabel} from '../live/meetLogic'
+import MeetBanner from './MeetBanner'
+import {useMeet} from './useMeet'
+import {useMeetMarker} from './useMeetMarker'
+import {autoGoReady, cleanLabel, everyoneMin, meetRouteStart} from '../live/meetLogic'
+import type {Meet} from '../live/client'
 import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
 import {StringKey, useLang} from '../i18n'
@@ -241,6 +245,23 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return map && c ? hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, activeLayer) : window.location.hash;
     }, [map, activeLayer]);
     const live = useLive(map, opening.invite, currentHash, showToast, closeGroup);
+    useMeetMarker(map, live.meet, openGroup);
+    // "Route me there": plan to the meeting point; Go starts by itself once that plan is ready, unless a follow is
+    // already running (it is then re-planned in place, and never started or stopped here).
+    const progress = useRef<{timeLeft: number; at: number} | null>(null);
+    useEffect(() => { if (!following) progress.current = null; }, [following]);
+    const {banner, dismissBanner} = useMeet({live, manifest, following, followTo: planned?.to ?? null, progress});
+    const [pendingGo, setPendingGo] = useState<LatLon | null>(null);
+    const routeToMeet = useCallback((meet: Meet) => {
+        setRouteStart(meetRouteStart(meet, String(Date.now())));
+        show('route');
+        setPendingGo(following ? null : [meet.lat, meet.lon]);
+        dismissBanner();
+    }, [following, show, dismissBanner]);
+    useEffect(() => {
+        if (pendingGo && autoGoReady(pendingGo, planned)) { setPendingGo(null); go(); }
+    }, [pendingGo, planned, go]);
+    useEffect(() => { if (!sheets.route) setPendingGo(null); }, [sheets.route]);
     // The join card shows while an invite is waiting to be answered, and again each time one is asked for
     // (a second paste of the same invite changes nothing in `joining`).
     const joining = live.joining !== null;
@@ -327,12 +348,16 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
             <OfflineChip onClick={openOffline}/>
             {live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
-                <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}/>}
+                <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
+                           meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
+            {live.enabled && banner && live.meet && <MeetBanner banner={banner} onRoute={manifest.routes ? () => routeToMeet(live.meet!) : undefined} onDismiss={dismissBanner}/>}
             {live.enabled && <JoinCard open={isOpen(sheets, 'join')} name={live.joinName} onName={live.setJoinName}
                                        onJoin={live.join} onCancel={live.dismissJoin}/>}
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
                                          sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
-                                         onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}/>}
+                                         onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}
+                                         meet={live.meet} onRouteMeetMe={manifest.routes && live.meet ? () => routeToMeet(live.meet!) : undefined}
+                                         onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
@@ -353,7 +378,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                            following={following} onGo={go} fixAt={fixAt} onComputed={setPlanned}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={barShown} lastFix={lastFix.current}
-                                       onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}/>}
+                                       onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}
+                                       onProgress={p => { progress.current = p; }}/>}
             <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment}/>}
         </div>

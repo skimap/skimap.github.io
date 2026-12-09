@@ -23,16 +23,20 @@ interface FollowLayerProps {
     onStop: () => void;
     /** Pixels at the bottom the bar covers (0 when it is not shown). */
     onHeight: (px: number) => void;
+    /** Time left on the route, after each route or follow change; null when there is no route. */
+    onProgress?: (p: {timeLeft: number; at: number} | null) => void;
 }
 
 /** Follows a route while mounted: reads the position feed, ticks the clock, re-routes, ends on arrival.
  * It holds the per-fix state itself, so a fix re-renders the bar and nothing above it. */
-export default function FollowLayer({route, to, showBar, lastFix, onReroute, onOpen, onStop, onHeight}: FollowLayerProps) {
+export default function FollowLayer({route, to, showBar, lastFix, onReroute, onOpen, onStop, onHeight, onProgress}: FollowLayerProps) {
     const driver = useRef(createFollowDriver()).current;
     const [follow, setFollow] = useState(driver.follow);
     const [now, setNow] = useState(() => Date.now());
     const live = useRef({onReroute, onStop});
     live.current = {onReroute, onStop};
+    const progress = useRef(onProgress);
+    progress.current = onProgress;
     const run = (actions: Action[]) => {
         setFollow(driver.follow);
         for (const a of actions) {
@@ -42,6 +46,11 @@ export default function FollowLayer({route, to, showBar, lastFix, onReroute, onO
     };
 
     useEffect(() => { run(driver.setRoute(route, to, Date.now())); }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => {
+        const t = Date.now();
+        progress.current?.(route ? {timeLeft: barInfo(route, follow, t).timeLeft, at: t} : null);
+    }, [route, follow]);
 
     useEffect(() => {
         const off = positionFeed.subscribe(fix => run(driver.fix(fix, Date.now())));

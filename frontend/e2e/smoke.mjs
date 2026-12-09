@@ -1471,6 +1471,21 @@ async function tapSunRun(page, phone, want) {
     await page.getByTestId('sun-card').waitFor({timeout: 10000});
 }
 
+/** The slider panel with the longest weather line (flat light) at one more phone width. */
+async function sunPanelWidth(browser, size) {
+    step(`sun panel at ${size.width} px`);
+    const {context, page, errors} = await openSun(browser, size, true, 'overcast');
+    await sunNoon(page);
+    const clip = await page.getByTestId('sun-weather').locator('span').evaluate(el => ({sh: el.scrollHeight, ch: el.clientHeight}));
+    check(clip.sh <= clip.ch + 1, `the weather line is not clipped at ${size.width} px (scrollHeight ${clip.sh}, clientHeight ${clip.ch})`);
+    const h = Math.round((await page.getByTestId('sun-panel').boundingBox()).height);
+    console.log(`  sun panel height ${h} px at ${size.width} px`);
+    check(h <= 215, `the slider panel is at most 215 px high at ${size.width} px (got ${h})`);
+    await page.screenshot({path: path.join(out, `sun-${size.width}-panel.png`)});
+    check(errors.length === 0, `no console errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
 async function sunScenario(browser, name, size, phone) {
     const shot = (page, what) => page.screenshot({path: path.join(out, `${name}-sun-${what}.png`)});
 
@@ -1494,7 +1509,7 @@ async function sunScenario(browser, name, size, phone) {
     check((noon[0] ?? 0) > 0, `with the clear forecast some run is in the sun at 12:00 (got ${JSON.stringify(noon)})`);
     check(!(2 in noon), `no flat light with a clear sky (got ${JSON.stringify(noon)})`);
     const weather = await page.getByTestId('sun-weather').innerText();
-    check(/Clear/.test(weather), `the weather line says it is clear (got ${JSON.stringify(weather)})`);
+    check(/\d+% cloud/.test(weather) && !/Clear/.test(weather), `the weather line gives the cloud cover, not a sky word (got ${JSON.stringify(weather)})`);
 
     step(`sun ${name}: slider`);
     await page.getByTestId('sun-slider').focus();
@@ -1543,7 +1558,8 @@ async function sunScenario(browser, name, size, phone) {
     check(goldCells >= 1, `positive control: a run in the sun at 12:00 has a gold strip cell (got ${goldCells})`);
     check(await page.getByTestId('sun-strip').locator('> div').count() === 54, 'the strip has 54 cells');
     check(await page.getByTestId('sun-marker').count() === 1, 'the strip has a time marker');
-    check(await card.getByText('Trees are not included.').count() === 1, 'the card says trees are not included');
+    check(await card.getByText('Estimate from terrain and the forecast, without trees.').count() === 1, 'the card says the estimate leaves trees out');
+    check(await card.getByText('Trees are not included.').count() === 0, 'the card does not repeat itself about trees');
     await page.waitForTimeout(400); // the sheet's slide
     check(await page.getByTestId('sun-panel').isVisible(), 'the slider panel stays visible while the card is open');
     const panelBox = await page.getByTestId('sun-panel').boundingBox();
@@ -1577,6 +1593,12 @@ async function sunScenario(browser, name, size, phone) {
     check(Object.keys(flat).length > 0 && !(0 in flat), `no run is in the sun under 90 % cloud (got ${JSON.stringify(flat)})`);
     const flatWeather = await page.getByTestId('sun-weather').innerText();
     check(flatWeather.includes('flat light likely'), `the weather line says flat light is likely (got ${JSON.stringify(flatWeather)})`);
+    const clip = await page.getByTestId('sun-weather').locator('span').evaluate(el => ({sh: el.scrollHeight, ch: el.clientHeight}));
+    check(clip.sh <= clip.ch + 1, `the flat-light weather line is not clipped (scrollHeight ${clip.sh}, clientHeight ${clip.ch})`);
+    const panelH = Math.round((await page.getByTestId('sun-panel').boundingBox()).height);
+    console.log(`  sun ${name}: panel height ${panelH} px (viewport ${size.width} px)`);
+    if (phone) check(panelH <= 215, `the slider panel is at most 215 px high on a phone (got ${panelH})`);
+    await page.screenshot({path: path.join(out, `sun-${name}-${size.width}-panel.png`)});
     await tapSunRun(page, phone);
     const gold = await page.getByTestId('sun-strip').locator('> div')
         .evaluateAll(cells => cells.filter(c => getComputedStyle(c).backgroundColor === 'rgb(242, 169, 59)').length);
@@ -1649,6 +1671,7 @@ try {
     }
     if (manifest.sun) {
         await sunScenario(browser, 'phone', {width: 375, height: 812}, true);
+        await sunPanelWidth(browser, {width: 390, height: 844});
         await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     } else {
         console.log('skipped sun: the site has no sun data');

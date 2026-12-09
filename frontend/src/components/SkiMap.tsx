@@ -33,7 +33,7 @@ import {LayerId} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLink} from '../route/share'
 import {setMarker} from '../map/routeLayer'
-import {hashFor, parseHash, resolveLayer} from '../map/hash'
+import {hashFor, parseHash, resolveLayer, storedLayer} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
 import {LIVE_URL} from '../live/client'
 import {parseInvite} from '../live/invite'
@@ -98,7 +98,7 @@ const LAYER_STORAGE_KEY = 'skimap.layer';
 
 function loadLayer(): LayerId {
     try {
-        return localStorage.getItem(LAYER_STORAGE_KEY) === 'heat' ? 'heat' : 'piste';
+        return storedLayer(localStorage.getItem(LAYER_STORAGE_KEY));
     } catch {
         return 'piste';
     }

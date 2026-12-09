@@ -64,12 +64,16 @@ describe('SunSheet', () => {
     it('calls an unnamed run unnamed', () => {
         expect(html(model(block(null)))).toContain('Unnamed run');
     });
-    it('says trees are not included when the resort has no trees', () => {
-        const h = html(model(block('A')));
-        expect(h).toContain('Estimate from terrain, trees and the forecast.');
-        expect(h).toContain('Trees are not included.');
-        const withTrees = html(model(block('A'), {resort: {...INFO, trees: true}}));
-        expect(withTrees).not.toContain('Trees are not included.');
+    it('has one disclaimer chosen by trees and forecast', () => {
+        const text = (trees: boolean, forecast: Forecast | null) => {
+            const h = html(model(block('A'), {resort: {...INFO, trees}, forecast}));
+            return h.match(/Estimate from[^<]*/g);
+        };
+        expect(text(true, MIXED)).toEqual(['Estimate from terrain, trees and the forecast.']);
+        expect(text(false, MIXED)).toEqual(['Estimate from terrain and the forecast, without trees.']);
+        expect(text(true, null)).toEqual(['Estimate from terrain and trees, without a forecast.']);
+        expect(text(false, null)).toEqual(['Estimate from terrain only.']);
+        expect(html(model(block('A')))).not.toContain('Trees are not included.');
     });
     it('starts the hints with the spans line', () => {
         const h = html(model(block('A')));

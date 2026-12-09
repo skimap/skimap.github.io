@@ -144,16 +144,40 @@ function infoOf(dir: SunDirectory, name: string): SunResortInfo {
     return info;
 }
 
-async function blockBytes(url: string, dir: SunDirectory, info: SunResortInfo, deps: SunDeps): Promise<Uint8Array> {
-    const hit = await cached(url, info.name, deps);
+async function blockBytes(url: string, dir: SunDirectory, info: SunResortInfo, deps: SunDeps, useCache = true): Promise<Uint8Array> {
+    const hit = useCache ? await cached(url, info.name, deps) : null;
     if (hit) return hit;
     const from = dir.blocksStart + info.offset;
     return fetchRange(url, from, from + info.length - 1, deps);
 }
 
-export async function loadSunBlock(url: string, dir: SunDirectory, name: string, deps: SunDeps): Promise<SunBlock> {
+/** One build's block: a cached part that does not decode is dropped for the network's copy. */
+async function blockOf(url: string, dir: SunDirectory, name: string, deps: SunDeps): Promise<SunBlock> {
     const info = infoOf(dir, name);
-    return decodeBlock(await blockBytes(url, dir, info, deps), info);
+    try {
+        return await decodeBlock(await blockBytes(url, dir, info, deps), info);
+    } catch (err) {
+        if (!await cached(url, name, deps)) throw err;
+        return decodeBlock(await blockBytes(url, dir, info, deps, false), info);
+    }
+}
+
+/** The resort's block from `url`. When that build has no usable copy (cache miss and no network, or no such
+ *  resort), each of `fallbackUrls` is tried with its own directory: offsets and bbox belong to a build. */
+export async function loadSunBlock(
+    url: string, dir: SunDirectory, name: string, deps: SunDeps, fallbackUrls: string[] = [],
+): Promise<SunBlock> {
+    try {
+        return await blockOf(url, dir, name, deps);
+    } catch (err) {
+        for (const other of new Set(fallbackUrls)) {
+            if (other === url) continue;
+            try {
+                return await blockOf(other, await loadSunDirectory(other, deps), name, deps);
+            } catch { /* next build */ }
+        }
+        throw err;
+    }
 }
 
 const keep = (bytes: Uint8Array) => new Response(bytes as Uint8Array<ArrayBuffer>, {status: 200});

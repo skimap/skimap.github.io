@@ -6,6 +6,7 @@ import type {FeatureCollection} from 'geojson'
 import type {Manifest} from '../map/manifest'
 import {tileUrl} from '../map/manifest'
 import {ASSET_CACHE} from '../offline/areas'
+import {tileStore} from '../offline/runtime'
 import {sunFeatures} from '../map/sunLayer'
 import {nowSlot} from '../sun/clock'
 import {createLoadGuard} from './loadGuard'
@@ -135,7 +136,15 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 setFc({forecast: null, source: 'none', ageMs: 0});
                 // The forecast is not waited for: the map shows terrain light until it arrives.
                 fetchForecast(info, token);
-                const b = await memoize(blocks.current, key, () => loadSunBlock(url, dir, info.name, deps));
+                const b = await memoize(blocks.current, key, async () => {
+                    try { return await loadSunBlock(url, dir, info.name, deps); } catch (err) {
+                        // Offline, the manifest in use may be a newer build than the one this area was saved with.
+                        const saved = await (await tileStore)?.listAreas().catch(() => []) ?? [];
+                        const others = saved.flatMap(r => (r.manifest.sun ? [tileUrl(r.manifest, 'sun')] : []));
+                        if (!others.length) throw err;
+                        return loadSunBlock(url, dir, info.name, deps, others);
+                    }
+                });
                 if (!g.isCurrent(token)) return;
                 setBlock(b);
                 setStatus('ready');

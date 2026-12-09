@@ -167,29 +167,31 @@ describe('loadForecast', () => {
 
 describe('weatherLine', () => {
   const h = (cloud: number | null, temp: number | null) => ({t: 'x', temp, cloud, snow: 0});
-  it('describes clear weather', () => {
+  const keys = (l: {key: string}[]) => l.map(m => m.key);
+  it('describes clear weather without a sky word', () => {
     expect(weatherLine(h(15, 0), null, 'network', 0)).toEqual([
-      {key: 'sun.weather.clear'}, {key: 'sun.weather.cloud', params: {n: 15}},
-      {key: 'sun.weather.temp', params: {t: '0'}}, {key: 'sun.weather.goodLight'}]);
+      {key: 'sun.weather.temp', params: {t: '0'}}, {key: 'sun.weather.cloud', params: {n: 15}}, {key: 'sun.weather.goodLight'}]);
   });
-  it('flags overcast', () => {
-    const k = weatherLine(h(90, 1), null, 'network', 0).map(m => m.key);
-    expect(k).toEqual(['sun.weather.overcast', 'sun.weather.cloud', 'sun.weather.temp', 'sun.weather.flatLikely']);
-    expect(weatherLine(h(60, 1), null, 'cache', 0)[0].key).toBe('sun.weather.partly');
+  it('puts the flat-light warning first, then temperature and cloud', () => {
+    expect(keys(weatherLine(h(90, 1), null, 'network', 0))).toEqual(['sun.weather.flatLikely', 'sun.weather.temp', 'sun.weather.cloud']);
+    expect(keys(weatherLine(h(60, 1), null, 'cache', 0))).toEqual(['sun.weather.temp', 'sun.weather.cloud']);
   });
   it('uses a true minus sign', () => {
-    expect(weatherLine(h(15, -4), null, 'network', 0)[2].params).toEqual({t: '−4'});
+    expect(weatherLine(h(15, -4), null, 'network', 0)[0].params).toEqual({t: '−4'});
   });
-  it('appends fresh snow and the forecast age', () => {
+  it('leads with the forecast age and puts fresh snow before good light', () => {
     const l = weatherLine(h(15, 0), 6, 'cache-offline', 3 * 3600_000);
-    expect(l.slice(-2)).toEqual([{key: 'sun.weather.fresh', params: {cm: 6}}, {key: 'sun.weather.age', params: {n: 3}}]);
+    expect(keys(l)).toEqual(['sun.weather.age', 'sun.weather.temp', 'sun.weather.cloud', 'sun.weather.fresh', 'sun.weather.goodLight']);
+    expect(l[0]).toEqual({key: 'sun.weather.age', params: {n: 3}});
     expect(weatherLine(h(15, 0), 4.9, 'network', 0).some(m => m.key === 'sun.weather.fresh')).toBe(false);
+    expect(keys(weatherLine(h(95, 0), null, 'cache-offline', 3600_000))[0]).toBe('sun.weather.age');
+    expect(keys(weatherLine(h(95, 0), null, 'cache-offline', 3600_000))[1]).toBe('sun.weather.flatLikely');
   });
   it('says no forecast without data', () => {
     expect(weatherLine(h(15, 0), 6, 'none', 0)).toEqual([{key: 'sun.weather.noForecast'}]);
     expect(weatherLine(null, null, 'network', 0)).toEqual([{key: 'sun.weather.noForecast'}]);
   });
   it('skips what is unknown', () => {
-    expect(weatherLine(h(15, null), null, 'network', 0).map(m => m.key)).toEqual(['sun.weather.clear', 'sun.weather.cloud', 'sun.weather.goodLight']);
+    expect(keys(weatherLine(h(15, null), null, 'network', 0))).toEqual(['sun.weather.cloud', 'sun.weather.goodLight']);
   });
 });

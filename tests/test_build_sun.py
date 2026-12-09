@@ -179,3 +179,22 @@ def test_cli_updates_manifest(tmp_path, monkeypatch):
     m = json.loads((site / "latest.json").read_text())
     assert m["sun"] == "v/1/sun.bin" and (site / m["sun"]).exists()
     assert m["routes"] == "v/1/routes.json"
+
+
+def ridge_dem(lon, lat):
+    _, y = FRAME.to_xy(lon, lat)
+    return 1800.0 + np.maximum(0.0, 150 * math.tan(math.radians(30)) - math.tan(math.radians(30)) * np.abs(y + 150))
+
+
+def test_terrain_only_keeps_a_near_ridge_unfiltered():
+    # no canopy: the GLO-30 surface already holds the forest, so the near field is the raw grid
+    expected = 30.0 * 2  # horizon is quantised in half degrees
+    for c in (None, lambda lon, lat: None):
+        r = build_resort("R", [LAT, LON], one_edge(), ridge_dem, c, "Europe/Vienna")
+        assert (r.horizon[:, 16] >= expected - 2 * 1.5).all()
+
+
+def test_canopy_keeps_the_minimum_filter_on_the_ground():
+    r = build_resort("R", [LAT, LON], one_edge(), ridge_dem, lambda lon, lat: np.zeros(np.shape(lon)),
+                     "Europe/Vienna")
+    assert r.trees is True and (r.horizon[:, 16] < 28 * 2).all()

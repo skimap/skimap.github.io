@@ -179,4 +179,35 @@ describe('loaders', () => {
         const deps: SunDeps = {fetch: fakeFetch().fn, cache: undefined};
         await expect(loadSunBlock(URL_, directory(), 'Nope', deps)).rejects.toThrow(/Nope/);
     });
+    it('loads a saved resort from an older build when the current build has no cached copy', async () => {
+        // Kaprun saved on Monday (build X), Soelden on Wednesday (build Y): the manifest in use is Y.
+        const X = 'https://tiles.example/v/X/sun.bin';
+        const Y = 'https://tiles.example/v/Y/sun.bin';
+        const {cache} = fakeCache();
+        await saveSun(X, 'Testberg', {fetch: fakeFetch().fn, cache});
+        await saveSun(Y, 'Zweiberg', {fetch: fakeFetch().fn, cache});
+        const deps: SunDeps = {fetch: offlineFetch, cache};
+        const dirY = await loadSunDirectory(Y, deps);
+        await expect(loadSunBlock(Y, dirY, 'Testberg', deps)).rejects.toThrow();
+        const block = await loadSunBlock(Y, dirY, 'Testberg', deps, [Y, X]);
+        expect([...block.aspect]).toEqual(expected.resorts[0].aspect);
+    });
+    it('falls back to the network when a cached part is corrupt', async () => {
+        const {cache, map} = fakeCache();
+        await saveSun(URL_, 'Testberg', {fetch: fakeFetch().fn, cache});
+        map.set(sunKey(URL_, 'Testberg'), new Uint8Array([1, 2, 3, 4]));
+        const deps: SunDeps = {fetch: fakeFetch().fn, cache};
+        const block = await loadSunBlock(URL_, directory(), 'Testberg', deps);
+        expect([...block.aspect]).toEqual(expected.resorts[0].aspect);
+    });
+    it('tries the next fallback when one build is corrupt or unreachable', async () => {
+        const X = 'https://tiles.example/v/X/sun.bin';
+        const {cache, map} = fakeCache();
+        await saveSun(X, 'Testberg', {fetch: fakeFetch().fn, cache});
+        const deps: SunDeps = {fetch: offlineFetch, cache};
+        const block = await loadSunBlock(URL_, directory(), 'Testberg', deps, ['https://tiles.example/v/none/sun.bin', X]);
+        expect(block.info.name).toBe('Testberg');
+        map.set(sunKey(X, 'Testberg'), new Uint8Array([9]));
+        await expect(loadSunBlock(URL_, directory(), 'Testberg', deps, [X])).rejects.toThrow();
+    });
 });

@@ -315,6 +315,15 @@ describe('updateBytes', () => {
         expect(updateBytes(rec(M1), AREA, M2, INDEX.json)).toBe(6150);
         expect(updateBytes(rec(M1), AREA, M1, INDEX.json)).toBe(0);
     });
+    it('adds the sun bytes when the sun.bin of the build changed or was not saved', () => {
+        const S1: Manifest = {...M1, sun: 'v/1/sun.bin'};
+        const S2: Manifest = {...S1, version: 'v2', sun: 'v/2/sun.bin'};
+        const withSun: OfflineArea = {...AREA, sun: 700};
+        expect(updateBytes(rec(S1), withSun, S1)).toBe(0);
+        expect(updateBytes(rec(S1), withSun, S2)).toBe(700);
+        expect(updateBytes(rec(M1), withSun, S1)).toBe(700);
+        expect(updateBytes(rec(S1), AREA, S2)).toBe(0);
+    });
 });
 
 describe('alternativeUrls', () => {

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {hashFor, parseHash, resolveLayer} from './hash'
+import {hashFor, parseHash, resolveLayer, storedLayer} from './hash'
 
 describe('parseHash', () => {
     it('parses a heat view', () => {
@@ -52,5 +52,15 @@ describe('resolveLayer', () => {
     it('resolves the layer of a changed hash before the render', () => {
         expect(resolveLayer(parseHash('#14/47.2/12.69/sun')?.layer ?? 'piste', has)).toBe('sun');
         expect(resolveLayer(parseHash('#14/47.2/12.69/heat')?.layer ?? 'piste', has)).toBe('heat');
+    });
+});
+
+describe('storedLayer', () => {
+    it('remembers heat and sun as the start layer', () => {
+        expect(storedLayer('heat')).toBe('heat');
+        expect(storedLayer('sun')).toBe('sun');
+        expect(storedLayer('piste')).toBe('piste');
+        expect(storedLayer(null)).toBe('piste');
+        expect(storedLayer('junk')).toBe('piste');
     });
 });

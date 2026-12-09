@@ -57,7 +57,7 @@ describe('sun strings', () => {
     });
     it('has the panel and card strings', () => {
         for (const k of ['sun.now', 'sun.time', 'sun.day.today', 'sun.day.tomorrow', 'sun.loading', 'sun.noData', 'sun.card.unnamed',
-            'sun.card.strip', 'sun.card.estimate', 'sun.card.noTrees'] as const) {
+            'sun.card.strip', 'sun.card.estimate', 'sun.card.estimateTerrain', 'sun.card.estimateTrees', 'sun.card.estimateBare'] as const) {
             expect(STRINGS.hu[k], k).toBeTruthy();
             expect(STRINGS.en[k], k).toBeTruthy();
         }

@@ -62,7 +62,8 @@ export default function SunSheet({model, open, onClose, lang, lift}: SunSheetPro
                 {lines.map(m => <li key={m.key}>{format(t(m.key), m.params ?? {})}</li>)}
             </ul>}
             <p className="m-0 text-[12px] text-[#4a5263]">
-                {t('sun.card.estimate')}{resort && !resort.trees && ` ${t('sun.card.noTrees')}`}
+                {t(!resort?.trees ? (model.forecast ? 'sun.card.estimateTerrain' : 'sun.card.estimateBare')
+                    : (model.forecast ? 'sun.card.estimate' : 'sun.card.estimateTrees'))}
             </p>
         </div>;
     }

@@ -25,6 +25,11 @@ export function hashFor(zoom: number, lat: number, lon: number, layer: LayerId):
     return `#${z}/${lat.toFixed(p)}/${lon.toFixed(p)}${layer === 'heat' || layer === 'sun' ? `/${layer}` : ''}`;
 }
 
+/** The layer remembered from the last visit (localStorage): heat and sun survive, anything else is the piste layer. */
+export function storedLayer(value: string | null): LayerId {
+    return value === 'heat' || value === 'sun' ? value : 'piste';
+}
+
 /** The layer that is really shown: a layer the site has no data for (heat, sun) falls back to the piste layer. */
 export function resolveLayer(layer: LayerId, has: {heat?: string; sun?: string}): LayerId {
     return layer === 'sun' && has.sun ? 'sun' : layer === 'heat' && has.heat ? 'heat' : 'piste';

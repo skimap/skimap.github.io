@@ -62,6 +62,7 @@ export function updateBytes(rec: AreaRecord, area: OfflineArea, m: Manifest, jso
     for (const key of ARCHIVE_KEYS) {
         if (current[key] && current[key] !== rec.archives[key]) bytes += area.archives[key]?.bytes ?? 0;
     }
+    if (m.sun && (!rec.manifest.sun || tileUrl(rec.manifest, 'sun') !== tileUrl(m, 'sun'))) bytes += area.sun ?? 0;
     if (rec.version !== m.version) bytes += (json.descents ?? 0) + (json.segstats ?? 0) + (json.routes ?? 0);
     return bytes;
 }

@@ -68,9 +68,9 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
                         px-4 pt-3 pb-[calc(10px+env(safe-area-inset-bottom))] flex flex-col gap-1.5
                         sm:left-auto sm:right-2 sm:bottom-8 sm:w-[360px] sm:rounded-2xl sm:pb-3 sm:shadow-lg">
             {ready ? <>
-                <div data-testid="sun-weather" className="flex items-center gap-2 text-[13px] text-[#4a5263] min-h-5">
+                <div data-testid="sun-weather" className="flex items-center gap-2 text-[13px] leading-[17px] text-[#4a5263] min-h-5">
                     <WeatherIcon cloudy={cloudy}/>
-                    <span className="truncate min-w-0" title={weatherText}>{weatherText}</span>
+                    <span className="line-clamp-2 min-w-0" title={weatherText}>{weatherText}</span>
                 </div>
                 <div className="flex items-center justify-between">
                     <label htmlFor="sun-time" className="text-[22px] font-bold tabular-nums">{hhmm(model.minutes)}</label>
@@ -78,7 +78,7 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
                             className="min-h-11 px-4 rounded-[10px] border-none bg-[#eef1f6] text-[14px] font-semibold text-[#141a26] cursor-pointer">{t('sun.now')}</button>
                 </div>
                 <input id="sun-time" data-testid="sun-slider" type="range" min={DAY_START} max={DAY_END} step={STEP} value={model.minutes}
-                       aria-label={t('sun.time')} onChange={e => model.setSlot(model.ymd, Number(e.target.value))}
+                       aria-label={t('sun.time')} aria-valuetext={hhmm(model.minutes)} onChange={e => model.setSlot(model.ymd, Number(e.target.value))}
                        className="w-full h-11 m-0 min-h-11 cursor-pointer" style={{accentColor: '#1d73d8'}}/>
                 <div data-testid="sun-days" className="flex gap-2">
                     {days.map(d => {

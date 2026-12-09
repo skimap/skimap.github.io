@@ -108,8 +108,6 @@ def build_resort(name: str, point: list[float], edges: list[SkiEdge], dem: Heigh
     x0, x1, y0, y1 = x.min(), x.max(), y.min(), y.max()
 
     terrain = _grid(frame, dem, x0 - FAR_M, y0 - FAR_M, x1 + FAR_M, y1 + FAR_M, TERRAIN_STEP_M, np.float64)
-    ground_near = near_ground(terrain)
-
     trees = None
     if canopy is not None:
         def fetch(lon, lat):
@@ -123,6 +121,10 @@ def build_resort(name: str, point: list[float], edges: list[SkiEdge], dem: Heigh
         trees = _grid(frame, fetch, x0 - m, y0 - m, x1 + m, y1 + m, CANOPY_STEP_M, np.float32)
         if trees is None:
             print(f"warning: {name}: canopy unavailable, terrain-only", file=sys.stderr)
+
+    # The 90 m minimum filter only exists so canopy can be added on top of bare ground. Without trees the
+    # surface model (which already holds the forest) is the near field as it is.
+    ground_near = near_ground(terrain) if trees is not None else terrain
 
     keep, horizon, aspect, heights = [], [], [], []
     for i in range(len(pts)):

@@ -38,6 +38,7 @@ import type {PastedLink} from '../route/links'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, closeSheet, isOpen, openSheet, routeCovered, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
+import {updatedNotice} from '../offline/update'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
 
@@ -133,6 +134,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         toastTimer.current = window.setTimeout(() => setToast(null), 1800);
     }, []);
     useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+    useEffect(() => { if (updatedNotice) showToast('app.updated'); }, [showToast]);
     const [layer, setLayerState] = useState<LayerId>(() => parseHash(window.location.hash)?.layer ?? loadLayer());
     const setLayer = useCallback((l: LayerId) => {
         setLayerState(l);

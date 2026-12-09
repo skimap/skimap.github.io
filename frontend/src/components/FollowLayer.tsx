@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
+import {setFollowing} from '../offline/following'
 import {positionFeed} from '../map/position'
 import {barInfo, NO_FIX_S, type Fix, type RouteOk} from '../route/follow'
 import {createFollowDriver, type Action} from '../route/followDriver'
@@ -45,6 +46,7 @@ export default function FollowLayer({route, to, showBar, lastFix, onReroute, onO
         }
     };
 
+    useEffect(() => { setFollowing(true); return () => setFollowing(false); }, []);
     useEffect(() => { run(driver.setRoute(route, to, Date.now())); }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {

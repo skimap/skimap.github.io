@@ -245,6 +245,7 @@ describe('LiveSession', () => {
   })
 
   describe('meet', () => {
+    const lastPost = () => s.post.mock.calls[s.post.mock.calls.length - 1][1]
     const withMeet = async () => {
       s.post.mockResolvedValue({members: [mem('a')], meet})
       s.session.start(G, 'A'); await s.flush()
@@ -361,22 +362,22 @@ describe('LiveSession', () => {
       const src = vi.fn(() => 100)
       s.session.setEtaSource(src)
       s.session.setFix(47, 19, 5)
-      await s.advance(15000); await s.flush()
       expect(src).toHaveBeenCalledTimes(1)
-      expect(s.post.mock.calls.at(-1)![1]).toMatchObject({eta: 100})
+      await s.advance(15000); await s.flush()
+      expect(lastPost()).toMatchObject({eta: 100})
       await s.advance(45000); await s.flush()      // fix is now exactly 60 s old: still fresh
-      expect(s.post.mock.calls.at(-1)![1]).toMatchObject({eta: 100})
+      expect(lastPost()).toMatchObject({eta: 100})
       const calls = src.mock.calls.length
       await s.advance(15000); await s.flush()      // 75 s old
       expect(src).toHaveBeenCalledTimes(calls)
-      expect(s.post.mock.calls.at(-1)![1]).toMatchObject({eta: null})
+      expect(lastPost()).toMatchObject({eta: null})
     })
     it.each([[12.6, 13], [0, 0], [86400, 86400], [86401, null], [-1, null], [NaN, null], [Infinity, null]])(
       'sends eta %s as %s', async (given, sent) => {
         await withMeet()
         s.session.setEtaSource(() => given)
         s.session.setFix(47, 19, 5)
-        expect(s.post.mock.calls.at(-1)![1]).toMatchObject({eta: sent})
+        expect(lastPost()).toMatchObject({eta: sent})
       })
     it('stop forgets the meet; a late setMeet reply is ignored', async () => {
       await withMeet()

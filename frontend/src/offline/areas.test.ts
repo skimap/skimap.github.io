@@ -69,6 +69,21 @@ describe('saveArea sun data', () => {
     });
 });
 
+describe('saveArea sun failure', () => {
+    it('still completes the area when cacheSun rejects', async () => {
+        const store = await fresh();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const cacheSun = vi.fn(async () => { throw new Error('no sun data for Alpha'); });
+        const {deps, calls} = makeDeps(store, {cacheSun});
+        const res = await saveArea('Alpha', AREA, INDEX, {...M1, sun: 'v/1/sun.bin'}, deps, {signal: sig(), onProgress: noop});
+        warn.mockRestore();
+        expect(res).toEqual({status: 'done'});
+        expect(cacheSun).toHaveBeenCalled();
+        expect(calls).toHaveLength(TOTAL);
+        expect((await store.getArea('Alpha'))!.complete).toBe(true);
+    });
+});
+
 describe('saveArea', () => {
     it('saves every listed tile and records a complete area', async () => {
         const store = await fresh();

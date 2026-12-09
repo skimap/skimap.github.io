@@ -224,7 +224,10 @@ export async function saveArea(
             ...assetUrls(m, FONT_STACKS),
             ...jsonUrls(m),
         ]);
-        if (m.sun) await deps.cacheSun?.(name, m);
+        // Sun data is optional: a resort missing from sun.bin or a failed Range must not fail the save.
+        if (m.sun) {
+            try { await deps.cacheSun?.(name, m); } catch (err) { console.warn(`sun data for ${name} not saved`, err); }
+        }
         if (old) {
             const current = Object.values(urls).map(u => `${u}|`);
             await store.disown(name, key => current.some(prefix => key.startsWith(prefix)));

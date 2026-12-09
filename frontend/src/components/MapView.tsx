@@ -5,7 +5,7 @@ import {LayerId} from '../legend'
 import {Lang} from '../i18n'
 import {buildStyle, selectionPaint} from '../map/style'
 import {Manifest} from '../map/manifest'
-import {hashFor, parseHash} from '../map/hash'
+import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {pickDescent} from '../map/descents'
 import {pickSegment} from '../map/segments'
 import {pickEdge} from '../map/sunLayer'
@@ -79,6 +79,8 @@ export default function MapView(props: MapViewProps) {
     latest.current = props;
     // What the current style was built from, so an unchanged render does not rebuild it.
     const applied = useRef<unknown[]>([]);
+    // The layer a pasted link asked for, until the render that shows it (see onHash).
+    const pendingLayer = useRef<LayerId | null>(null);
 
     useEffect(() => {
         const view = parseHash(window.location.hash);
@@ -106,7 +108,7 @@ export default function MapView(props: MapViewProps) {
 
         // Tiles an archive does not hold are expected (see map/protocol.ts); report anything else.
         map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });
-        map.on('moveend', () => writeHash(map, latest.current.layer));
+        map.on('moveend', () => writeHash(map, pendingLayer.current ?? latest.current.layer));
         // Long press (touch) and right-click (desktop) drop a pin. A click right after a drop is the
         // same gesture ending and must not select what lies under the finger.
         let droppedAt = -Infinity;
@@ -174,8 +176,12 @@ export default function MapView(props: MapViewProps) {
             if (sheetPopRecently(window.location.href)) { writeHash(map, latest.current.layer); return; }
             const v = parseHash(window.location.hash);
             if (!v) return;
+            // moveend (inside jumpTo or later) would write the layer of the last render: the pasted layer must win,
+            // or a reload before the next render drops /sun or /heat.
+            pendingLayer.current = resolveLayer(v.layer ?? latest.current.layer, latest.current.manifest);
             map.jumpTo({center: [v.center[1], v.center[0]], zoom: v.zoom - HASH_ZOOM_OFFSET});
             if (v.layer) latest.current.onLayer(v.layer);
+            writeHash(map, pendingLayer.current);
         };
         window.addEventListener('hashchange', onHash);
         props.onMap(map);
@@ -194,6 +200,7 @@ export default function MapView(props: MapViewProps) {
         const inputs = [props.manifest, props.layer, props.lang, props.skiAreas];
         if (inputs.every((v, i) => v === applied.current[i])) return;
         applied.current = inputs;
+        pendingLayer.current = null;
         map.setStyle(styleFor(props), {diff: true});
         if (window.location.hash) writeHash(map, props.layer);
         // eslint-disable-next-line react-hooks/exhaustive-deps

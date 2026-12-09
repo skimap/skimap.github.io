@@ -33,7 +33,7 @@ import {LayerId} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLink} from '../route/share'
 import {setMarker} from '../map/routeLayer'
-import {hashFor, parseHash} from '../map/hash'
+import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
 import {LIVE_URL} from '../live/client'
 import {parseInvite} from '../live/invite'
@@ -145,7 +145,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (l !== 'sun') setSheets(s => closeSheet(s, 'sun'));
         try { localStorage.setItem(LAYER_STORAGE_KEY, l); } catch { /* private mode */ }
     }, []);
-    const activeLayer: LayerId = layer === 'sun' && manifest.sun ? 'sun' : layer === 'heat' && manifest.heat ? 'heat' : 'piste';
+    const activeLayer: LayerId = resolveLayer(layer, manifest);
     const [map, setMap] = useState<maplibregl.Map | null>(null);
     const sun = useSun({manifest, map, active: activeLayer === 'sun'});
     const wide = useWide();

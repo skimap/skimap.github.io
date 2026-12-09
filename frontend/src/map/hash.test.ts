@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {hashFor, parseHash} from './hash'
+import {hashFor, parseHash, resolveLayer} from './hash'
 
 describe('parseHash', () => {
     it('parses a heat view', () => {
@@ -32,5 +32,25 @@ describe('hashFor', () => {
     });
     it('round-trips', () => {
         expect(parseHash(hashFor(15.2, -33.91234, 18.42, 'heat'))).toEqual({zoom: 15, center: [-33.91234, 18.42], layer: 'heat'});
+    });
+});
+
+describe('resolveLayer', () => {
+    const has = {heat: 'h.pmtiles', sun: 's.bin'};
+    it('keeps a layer the site has', () => {
+        expect(resolveLayer('sun', has)).toBe('sun');
+        expect(resolveLayer('heat', has)).toBe('heat');
+        expect(resolveLayer('piste', has)).toBe('piste');
+    });
+    it('falls back to piste for a layer the site lacks', () => {
+        expect(resolveLayer('sun', {heat: 'h.pmtiles'})).toBe('piste');
+        expect(resolveLayer('heat', {sun: 's.bin'})).toBe('piste');
+    });
+    // A pasted link or a hash change must write the layer it asks for into the address at once: the map's
+    // moveend fires inside the handler, before React has rendered the new layer, and a reload in that gap
+    // used to land on the piste layer.
+    it('resolves the layer of a changed hash before the render', () => {
+        expect(resolveLayer(parseHash('#14/47.2/12.69/sun')?.layer ?? 'piste', has)).toBe('sun');
+        expect(resolveLayer(parseHash('#14/47.2/12.69/heat')?.layer ?? 'piste', has)).toBe('heat');
     });
 });

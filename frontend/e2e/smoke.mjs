@@ -333,35 +333,6 @@ async function offlineScenario(browser, name, size, phone) {
     }
     await page.screenshot({path: path.join(out, `${name}-offline-kaprun.png`)});
 
-    if (manifest.sun) {
-        step('offline sun');
-        await page.goto('about:blank'); // a full load of the address: the address is read at start, offline too
-        await page.goto(SITE + SUN_HASH);
-        await mapReady(page);
-        await page.getByTestId('sun-slider').waitFor({timeout: 20000});
-        check(await page.evaluate(() => window.__map.getLayoutProperty('sun-pieces', 'visibility')) === 'visible', 'the sun layer shows with no network');
-        await page.waitForFunction(() => window.__map.querySourceFeatures('sun').length > 0, null, {timeout: 15000});
-        await page.getByTestId('sun-slider').focus();
-        await page.keyboard.press('End');
-        check(await sunLabel(page) === '17:00', 'the slider works with no network');
-        const line = await page.getByTestId('sun-weather').innerText();
-        check(/No forecast|forecast from \d+ h ago/.test(line), `the weather line shows the age or no forecast (got ${JSON.stringify(line)})`);
-        await page.getByRole('button', {name: 'Steepness', exact: true}).click(); // back to the layer the next steps expect
-        await view(page, 14, KAPRUN[0], KAPRUN[1]);
-    }
-
-    if (manifest.routes) {
-        step('offline route');
-        const pair = routePair();
-        check(pair, 'routes.json has a pair to plan');
-        await view(page, 14, KAPRUN[0], KAPRUN[1]);
-        const sheet = await planRoute(page, phone, pair);
-        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
-        await page.screenshot({path: path.join(out, `${name}-offline-route.png`)});
-        await page.goBack(); // the sheet's back entry
-        await sheet.waitFor({state: 'detached', timeout: 5000});
-    }
-
     check(segTarget || !(manifest.segments && manifest.segstats), 'the site has segments, so one near Kaprun must be found for the offline card check');
     if (segTarget) {
         step('offline segment');
@@ -380,6 +351,36 @@ async function offlineScenario(browser, name, size, phone) {
     await view(page, 14, slat, slon);
     check(await trackCount(page) === 0, `no tracks render at ${secondName} (not saved)`);
     check(await page.getByTestId('offline-chip').isVisible(), 'the chip stays visible away from the saved area');
+    if (manifest.routes) {
+        step('offline route');
+        const pair = routePair();
+        check(pair, 'routes.json has a pair to plan');
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        const sheet = await planRoute(page, phone, pair);
+        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await page.screenshot({path: path.join(out, `${name}-offline-route.png`)});
+        await page.goBack(); // the sheet's back entry
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+    }
+
+    if (manifest.sun) {
+        step('offline sun');
+        // The realistic idiom, as view() does: open the address in the open tab, then reload straight away. The map's
+        // moveend inside the hashchange handler used to write the address back without /sun before the layer rendered.
+        await page.goto(SITE + SUN_HASH);
+        await page.reload();
+        await mapReady(page);
+        await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+        check(await page.evaluate(() => window.__map.getLayoutProperty('sun-pieces', 'visibility')) === 'visible', 'the sun layer shows with no network');
+        await page.waitForFunction(() => window.__map.querySourceFeatures('sun').length > 0, null, {timeout: 15000});
+        check(page.url().endsWith('/sun'), `the address still ends in /sun after the reload (got ${page.url()})`);
+        await page.getByTestId('sun-slider').focus();
+        await page.keyboard.press('End');
+        check(await sunLabel(page) === '17:00', 'the slider works with no network');
+        const line = await page.getByTestId('sun-weather').innerText();
+        check(/No forecast|forecast from \d+ h ago/.test(line), `the weather line shows the age or no forecast (got ${JSON.stringify(line)})`);
+    }
+
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
 
@@ -1382,7 +1383,9 @@ const sunResort = (() => {
     if (!manifest.sun) return null;
     const buf = fs.readFileSync(path.join(site, manifest.sun));
     const dir = JSON.parse(buf.subarray(12, 12 + buf.readUInt32LE(8)).toString('utf8'));
-    return dir.resorts.find(r => /kaprun/i.test(r.name)) ?? dir.resorts[0];
+    const kaprun = dir.resorts.find(r => /kaprun/i.test(r.name));
+    if (!kaprun) throw new Error('sun.bin has no Kaprun resort: the offline steps save Kaprun, so the e2e site must have sun data there');
+    return kaprun;
 })();
 const SUN_HASH = sunResort ? `#14/${sunResort.lat.toFixed(5)}/${sunResort.lon.toFixed(5)}/sun` : '';
 
@@ -1403,7 +1406,8 @@ function forecastStub(tz, cloudPct, tempC) {
 /** forecast: 'clear' (10 % cloud), 'overcast' (90 %) or 'none' (the request fails). A fresh context, so no kept forecast is reused. */
 async function openSun(browser, size, phone, forecast) {
     const {context, page, errors} = await freshContext(browser, size, phone);
-    page.on('console', msg => { if (msg.type() === 'error' && !/open-meteo|ERR_FAILED/i.test(msg.text())) errors.push(msg.text()); });
+    // Only the failing forecast request may log a console error; anything else counts.
+    page.on('console', msg => { if (msg.type() === 'error' && !(forecast === 'none' && /ERR_FAILED/i.test(msg.text()))) errors.push(msg.text()); });
     await context.route('https://api.open-meteo.com/**', route => forecast === 'none'
         ? route.abort()
         : route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
@@ -1445,14 +1449,15 @@ async function sunNoon(page) {
     await page.waitForFunction(() => document.querySelector('[data-testid="sun-panel"] label')?.textContent?.trim() === '12:00', null, {timeout: 5000});
 }
 
-/** Taps a run in the free middle of the screen, clear of the panel and the controls, and waits for its card. */
-async function tapSunRun(page, phone) {
-    const spot = await page.evaluate(() => {
+/** Taps a run (one in light state `want`, if given) in the free middle of the screen, clear of the panel and controls, and waits for its card. */
+async function tapSunRun(page, phone, want) {
+    const spot = await page.evaluate(want => {
         const m = window.__map;
         const {width, height} = m.getCanvas().getBoundingClientRect();
         const panel = document.querySelector('[data-testid="sun-panel"]')?.getBoundingClientRect();
         const limit = Math.min(height * 0.6, panel ? panel.top - 20 : height);
         for (const f of m.queryRenderedFeatures({layers: ['sun-hit']})) {
+            if (want !== undefined && f.properties.s !== want) continue;
             for (const xy of f.geometry.coordinates) {
                 const q = m.project(xy);
                 if (q.x > 40 && q.x < width - 40 && q.y > 130 && q.y < limit
@@ -1460,7 +1465,7 @@ async function tapSunRun(page, phone) {
             }
         }
         return null;
-    });
+    }, want);
     check(spot, 'a sun run is on screen in the free part of the map');
     await tap(page, phone, spot.x, spot.y);
     await page.getByTestId('sun-card').waitFor({timeout: 10000});
@@ -1521,6 +1526,7 @@ async function sunScenario(browser, name, size, phone) {
                 attribution: [...document.querySelectorAll('.maplibregl-ctrl-attrib-button, .maplibregl-ctrl-attrib-inner')]
                     .filter(el => el.getClientRects().length > 0).map(r)};
         });
+        check(boxes.attribution.length > 0, 'the attribution is shown in Sun mode');
         const p = boxes.panel;
         const hits = boxes.attribution.filter(o => o.x < p.x + p.w && p.x < o.x + o.w && o.y < p.y + p.h && p.y < o.y + o.h);
         check(hits.length === 0, `the panel does not cover the attribution (${JSON.stringify(hits)} vs ${JSON.stringify(p)})`);
@@ -1530,8 +1536,11 @@ async function sunScenario(browser, name, size, phone) {
     await sunNoon(page);
     await sunStates(page);
     await shot(page, 'map');
-    await tapSunRun(page, phone);
+    await tapSunRun(page, phone, 0);
     const card = page.getByTestId('sun-card');
+    const goldCells = await page.getByTestId('sun-strip').locator('> div')
+        .evaluateAll(cells => cells.filter(c => getComputedStyle(c).backgroundColor === 'rgb(242, 169, 59)').length);
+    check(goldCells >= 1, `positive control: a run in the sun at 12:00 has a gold strip cell (got ${goldCells})`);
     check(await page.getByTestId('sun-strip').locator('> div').count() === 54, 'the strip has 54 cells');
     check(await page.getByTestId('sun-marker').count() === 1, 'the strip has a time marker');
     check(await card.getByText('Trees are not included.').count() === 1, 'the card says trees are not included');
@@ -1589,6 +1598,7 @@ async function sunScenario(browser, name, size, phone) {
     page = await context.newPage();
     errors = [];
     page.on('pageerror', e => errors.push(String(e)));
+    await context.route('https://api.open-meteo.com/**', route => route.abort()); // never the real network
     await context.route(`${TILES}/latest.json`, async route => {
         const m = await (await route.fetch()).json();
         delete m.sun;

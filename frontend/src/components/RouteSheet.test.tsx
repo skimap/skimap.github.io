@@ -230,3 +230,13 @@ describe('routeToDraw', () => {
         expect(routeToDraw(true, computed(NO), false, OK)).toBe(NO);
     });
 });
+
+describe('RouteBody send to group', () => {
+    it('shows Send to group with a route and the callback only', () => {
+        expect(html({onSendToGroup: noop})).toContain('Send to group');
+        expect(html({onSendToGroup: noop, lang: 'hu'})).toContain('Küldés a csoportnak');
+        expect(html({onSendToGroup: noop, result: null})).not.toContain('Send to group');
+        expect(html({onSendToGroup: noop, result: {ok: false, reason: 'no-route'}})).not.toContain('Send to group');
+        expect(html()).not.toContain('Send to group');
+    });
+});

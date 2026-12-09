@@ -32,6 +32,8 @@ export interface PinBodyProps {
     onTime: (v: string) => void;
     onRouteFromMe: () => void;
     onShare: () => void;
+    /** Set this pin as the group's meeting point. Absent when there is no group to tell. */
+    onMeetHere?: () => void;
     onClose: () => void;
 }
 
@@ -61,6 +63,7 @@ export function PinBody(p: PinBodyProps) {
             <div className="flex flex-wrap gap-2 mt-3">
                 {p.editable && <button type="button" className={BUTTON} onClick={p.onShare}>{t('pin.share')}</button>}
                 <button type="button" className={p.editable ? QUIET : BUTTON} onClick={p.onRouteFromMe}>{t('pin.routeFromMe')}</button>
+                {p.onMeetHere && <button type="button" className={QUIET} onClick={p.onMeetHere}>{t('meet.here')}</button>}
                 {!p.editable && <button type="button" className={QUIET} onClick={p.onClose}>{t('pin.close')}</button>}
             </div>
         </>

@@ -146,4 +146,17 @@ describe('sheets state', () => {
       expect(backTarget(afterClose)).toBe('stop-follow')
     })
   })
+
+  describe('meetSet', () => {
+    it('opens like info: keeps the route and the follow state', () => {
+      expect(openSheet(NO_SHEETS, 'meetSet')).toEqual({ top: 'meetSet', route: false, follow: false })
+      const s = openSheet(routeOnTop, 'meetSet')
+      expect(s).toEqual({ top: 'meetSet', route: true, follow: false })
+      expect(routeCovered(s)).toBe(true)
+    })
+    it('closing it reveals the route, or the bar while following', () => {
+      expect(closeSheet(openSheet(routeOnTop, 'meetSet'), 'meetSet')).toEqual({ top: 'route', route: true, follow: false })
+      expect(closeSheet(openSheet(following, 'meetSet'), 'meetSet')).toEqual({ top: null, route: true, follow: true })
+    })
+  })
 })

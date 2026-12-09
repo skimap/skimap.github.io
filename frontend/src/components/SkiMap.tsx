@@ -19,6 +19,8 @@ import RouteSheet, {type Which} from './RouteSheet'
 import FollowLayer from './FollowLayer'
 import {useBackClose} from './useBackClose'
 import PinCard, {initialFromLink} from './PinCard'
+import MeetSetCard from './MeetSetCard'
+import {cleanLabel} from '../live/meetLogic'
 import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
 import {StringKey, useLang} from '../i18n'
@@ -98,6 +100,8 @@ function loadLayer(): LayerId {
 interface PinState { at: LatLon; label: string | null; time: string | null; mine: boolean }
 interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean} }
 const PIN_ZOOM = 15;
+/** The meeting point being named before it is sent to the group. */
+interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean }
 
 /** The route sheet's starting values from a shared route; a new `nonce` makes the sheet start afresh for a link opened again. */
 function routeFromLink(route: NonNullable<RouteStart['initial']> & {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}, nonce = ''): RouteStart {
@@ -192,6 +196,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (sheets.top !== 'segment') setSegment(null);
         if (sheets.top !== 'pin') setPin(null);
         if (sheets.top !== 'route') setPicking(null);
+        if (sheets.top !== 'meetSet') setMeetDraft(null);
     }, [sheets.top]);
     const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
 
@@ -210,6 +215,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return () => { map.off('styledata', again); };
     }, [map, pin]);
 
+    const [meetDraft, setMeetDraft] = useState<MeetDraft | null>(null);
+    const openMeetSet = useCallback((at: LatLon, label: string, mode: Mode, noLifts: boolean) => {
+        setMeetDraft({at, label, mode, noLifts});
+        show('meetSet');
+    }, [show]);
     const dropPin = useCallback((at: LatLon) => {
         setPin({at, label: null, time: null, mine: true});
         show('pin');
@@ -328,11 +338,20 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}
                              onRouteFromMe={routeFromMe}
+                             onMeetHere={live.canMeet ? () => openMeetSet(pin.at, cleanLabel(pin.label), 'fastest', false) : undefined}
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
+            {live.enabled && <MeetSetCard open={isOpen(sheets, 'meetSet')} label={meetDraft?.label ?? ''}
+                                          onLabel={v => setMeetDraft(d => d && {...d, label: v})} onCancel={() => hide('meetSet')}
+                                          onSet={() => {
+                                              if (!meetDraft) return;
+                                              void live.setMeet({lat: meetDraft.at[0], lon: meetDraft.at[1], label: cleanLabel(meetDraft.label), mode: meetDraft.mode, noLifts: meetDraft.noLifts})
+                                                  .then(r => r === 'ok' ? hide('meetSet') : showToast(r === 'busy' ? 'live.busy' : 'live.offline'));
+                                          }}/>}
             {toast && <span role="status" className={`absolute z-[1200] left-1/2 -translate-x-1/2 ${live.enabled ? 'top-[calc(192px+env(safe-area-inset-top))]' : 'top-[calc(116px+env(safe-area-inset-top))]'} sm:top-[calc(64px+env(safe-area-inset-top))] whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1`}>{t(toast)}</span>}
             {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets)} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
-                                           following={following} onGo={go} fixAt={fixAt} onComputed={setPlanned}/>}
+                                           following={following} onGo={go} fixAt={fixAt} onComputed={setPlanned}
+                                           onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={barShown} lastFix={lastFix.current}
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}/>}
             <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent}/>

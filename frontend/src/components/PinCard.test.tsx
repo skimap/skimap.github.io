@@ -79,3 +79,15 @@ describe('PinCard', () => {
         expect(useBackClose).toHaveBeenLastCalledWith(false, onClose);
     });
 });
+
+describe('PinBody meet here', () => {
+    it('shows Meet here for dropped and shared pins when given', () => {
+        for (const editable of [true, false]) {
+            expect(html({editable, onMeetHere: noop})).toContain('Meet here');
+            expect(html({editable})).not.toContain('Meet here');
+        }
+    });
+    it('speaks Hungarian', () => {
+        expect(html({lang: 'hu', onMeetHere: noop})).toContain('Találkozó itt');
+    });
+});

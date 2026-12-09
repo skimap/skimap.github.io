@@ -77,6 +77,8 @@ export interface RouteBodyProps {
     onClose: (time: string) => void;
     onShareRoute?: () => void;
     onShareArrival?: () => void;
+    /** Send the destination to the group as the meeting point. */
+    onSendToGroup?: () => void;
     /** Start following the route. Absent while already following. */
     onGo?: () => void;
 }
@@ -181,10 +183,11 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                     {p.closed.length > 0 && !p.noLifts && (
                         <button type="button" className={QUIET + ' mt-2 w-full'} onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</button>
                     )}
-                    {(p.onShareRoute || p.onShareArrival) && (
+                    {(p.onShareRoute || p.onShareArrival || p.onSendToGroup) && (
                         <div className="flex flex-wrap gap-2 mt-3">
                             {p.onShareRoute && <button type="button" className={QUIET + ' flex-1'} onClick={p.onShareRoute}>{t('route.share')}</button>}
                             {p.onShareArrival && <button type="button" className={QUIET + ' flex-1'} onClick={p.onShareArrival}>{t('route.shareArrival')}</button>}
+                            {p.onSendToGroup && <button type="button" className={QUIET + ' flex-1'} onClick={p.onSendToGroup}>{t('meet.send')}</button>}
                         </div>
                     )}
                 </div>
@@ -215,6 +218,8 @@ export interface RouteSheetProps {
     fixAt: LatLon | null;
     /** The planned route and where it goes (null: none, or no way). Reported whenever it is computed anew. */
     onComputed: (r: {route: RouteOk; to: LatLon} | null) => void;
+    /** Send the destination to the group as the meeting point (absent: no group to tell). */
+    onSendToGroup?: (m: {at: LatLon; mode: Mode; noLifts: boolean}) => void;
 }
 
 function locate(): Promise<LatLon> {
@@ -228,7 +233,7 @@ function locate(): Promise<LatLon> {
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup}: RouteSheetProps) {
     const {t, lang} = useLang();
     useBackClose(open && !covered, onClose);
     const [graph, setGraph] = useState<RouteGraph | null>(null);
@@ -355,6 +360,8 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         onShare({kind: 'pin', at: to, label: t('share.pinDefault'), time: hhmm(new Date(computed.depart.getTime() + r.total * 1000))});
     } : undefined;
 
+    const sendToGroup = onSendToGroup && to && computed && computed.result.ok ? () => onSendToGroup({at: to, mode, noLifts}) : undefined;
+
     useEffect(() => { if (!open) { onPicking(null); } }, [open, onPicking]);
 
     return (
@@ -372,7 +379,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                     result={computed?.result ?? null} depart={computed?.depart ?? new Date()} closed={closed}
                     noLocation={noLocation} loadFailed={loadFailed} loading={!graph && !loadFailed}
                     onPick={onPicking} onLocation={useLocation} onMode={setMode} onNoLifts={setNoLifts} onClose={setClose}
-                    onShareRoute={shareRoute} onShareArrival={shareArrival} onGo={following ? undefined : onGo}
+                    onShareRoute={shareRoute} onShareArrival={shareArrival} onSendToGroup={sendToGroup} onGo={following ? undefined : onGo}
                     onWithoutLifts={() => setNoLifts(true)} onShowFastest={() => setMode('fastest')}
                 />
             </BottomSheet>

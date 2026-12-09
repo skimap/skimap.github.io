@@ -16,6 +16,7 @@ export type SheetId =
   | 'join'
   | 'info'
   | 'link'
+  | 'meetSet'
 
 export interface Sheets {
   top: SheetId | null

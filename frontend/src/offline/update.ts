@@ -1,6 +1,6 @@
 // App updates without a prompt: the service worker that is waiting takes over (and the page
 // reloads) as soon as it is safe: the page is hidden, or the person has not touched the screen
-// for a while and nothing is busy. Never during an area save. The URL hash keeps the map view
+// for a while and nothing is busy. Never during an area save or while a route is followed. The URL hash keeps the map view
 // across the reload.
 import {isSaving} from './saving'
 import {isFollowing} from './following'
@@ -14,9 +14,10 @@ const UPDATED_KEY = 'skimap.updated';
 export function shouldApplyUpdate(s: {
     waiting: boolean; hidden: boolean; saving: boolean; following: boolean; typing: boolean; idleMs: number
 }): boolean {
-    if (!s.waiting || s.saving) return false;
+    // a phone locked mid-route is hidden, and a reload would drop the follow: wait until it ends
+    if (!s.waiting || s.saving || s.following) return false;
     if (s.hidden) return true;
-    return !s.following && !s.typing && s.idleMs >= IDLE_MS;
+    return !s.typing && s.idleMs >= IDLE_MS;
 }
 
 /** A new check for a service worker update is worth it when the last one is 10 minutes old or more. */

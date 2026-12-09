@@ -8,7 +8,11 @@ const quiet = {waiting: true, hidden: false, saving: false, following: false, ty
 
 describe('shouldApplyUpdate', () => {
     it('applies at once when hidden, waiting and not saving', () => {
-        expect(shouldApplyUpdate({...quiet, hidden: true, idleMs: 0, following: true, typing: true})).toBe(true);
+        expect(shouldApplyUpdate({...quiet, hidden: true, idleMs: 0, typing: true})).toBe(true);
+    });
+    it('never applies while a route is followed, not even with the screen locked', () => {
+        expect(shouldApplyUpdate({...quiet, hidden: true, following: true})).toBe(false);
+        expect(shouldApplyUpdate({...quiet, following: true})).toBe(false);
     });
     it('applies a visible page after 5 s without touch when nothing is busy', () => {
         expect(shouldApplyUpdate(quiet)).toBe(true);

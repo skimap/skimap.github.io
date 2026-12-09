@@ -1,20 +1,24 @@
 import {describe, expect, it} from 'vitest'
 import type maplibregl from 'maplibre-gl'
-import {flagImage, meetFeatures, onMeetTap, setMeetMarker} from './meetLayer'
+import {flagImage, meetFeatures, meetOnTop, onMeetTap, setMeetMarker} from './meetLayer'
 
 function fakeMap() {
     const calls: [string, ...unknown[]][] = []
     const sources: Record<string, {setData: (d: unknown) => void}> = {}
-    const layers = new Set<string>()
+    const layers: string[] = []
     const listeners: Record<string, ((e: unknown) => void)[]> = {}
     let rendered: unknown[] = []
     const map = {
         getSource: (id: string) => sources[id],
         addSource: (id: string) => { calls.push(['addSource', id]); sources[id] = {setData: d => { calls.push(['setData', d]) }} },
         addImage: (id: string) => { calls.push(['addImage', id]) },
-        addLayer: (l: {id: string}) => { calls.push(['addLayer', l.id]); layers.add(l.id) },
-        moveLayer: (id: string, before?: string) => { calls.push(['moveLayer', id, before]) },
-        getLayer: (id: string) => layers.has(id) ? {id} : undefined,
+        addLayer: (l: {id: string}) => { calls.push(['addLayer', l.id]); layers.push(l.id) },
+        moveLayer: (id: string, before?: string) => {
+            calls.push(['moveLayer', id, before])
+            if (before === undefined && layers.includes(id)) { layers.splice(layers.indexOf(id), 1); layers.push(id) }
+        },
+        getStyle: () => ({layers: layers.map(id => ({id}))}),
+        getLayer: (id: string) => layers.includes(id) ? {id} : undefined,
         queryRenderedFeatures: () => rendered,
         on: (ev: string, fn: (e: unknown) => void) => { (listeners[ev] ??= []).push(fn) },
         off: (ev: string, fn: (e: unknown) => void) => { listeners[ev] = (listeners[ev] ?? []).filter(f => f !== fn) },
@@ -100,7 +104,7 @@ describe('onMeetTap', () => {
     });
     it('fires when the flag is under the tap, not otherwise, and stops after being removed', () => {
         const f = fakeMap();
-        f.layers.add('meet-flag');
+        f.layers.push('meet-flag');
         let n = 0;
         const off = onMeetTap(f.map, () => n++);
         f.setRendered([{}]);
@@ -113,5 +117,28 @@ describe('onMeetTap', () => {
         off();
         f.click();
         expect(n).toBe(1);
+    });
+});
+
+describe('meetOnTop', () => {
+    it('treats a map without the flag as nothing to do', () => {
+        const f = fakeMap();
+        f.layers.push('live-circle');
+        expect(meetOnTop(f.map)).toBe(true);
+    });
+    it('is true after setMeetMarker and false once a layer is added above', () => {
+        const f = fakeMap();
+        setMeetMarker(f.map, {lat: 1, lon: 2, label: 'x'}, 'u');
+        expect(meetOnTop(f.map)).toBe(true);
+        f.layers.push('live-circle');
+        expect(meetOnTop(f.map)).toBe(false);
+    });
+    it('is true again after one more setMeetMarker, so a styledata redraw does not loop', () => {
+        const f = fakeMap();
+        setMeetMarker(f.map, {lat: 1, lon: 2, label: 'x'}, 'u');
+        f.layers.push('live-circle', 'live-label');
+        setMeetMarker(f.map, {lat: 1, lon: 2, label: 'x'}, 'u');
+        expect(meetOnTop(f.map)).toBe(true);
+        expect(f.layers.slice(-2)).toEqual(['meet-flag', 'meet-label']);
     });
 });

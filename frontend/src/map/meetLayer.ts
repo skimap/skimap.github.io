@@ -56,6 +56,13 @@ export function setMeetMarker(map: maplibregl.Map, meet: FlagPoint | null, untit
     map.moveLayer('meet-label')
 }
 
+/** True when the flag's layers are the top of the style, or when there are none to move. */
+export function meetOnTop(map: maplibregl.Map): boolean {
+    if (!map.getLayer('meet-label')) return true
+    const layers = map.getStyle().layers
+    return layers[layers.length - 1]?.id === 'meet-label'
+}
+
 /**
  * Calls `fn` when a tap lands on the flag. A generic click listener, registered after the app's own, so a descent
  * under the flag may be selected first; the sheet `fn` opens then becomes the top sheet and clears that selection.

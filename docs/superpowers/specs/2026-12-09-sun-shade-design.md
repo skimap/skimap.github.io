@@ -105,6 +105,17 @@ Forecast: the owner chose geometry plus the forecast, with geometry alone when o
   - Tests use vitest with no jsdom: pure functions and `renderToStaticMarkup`.
 - **Hidden until data exists.** The Sun mode is hidden until the manifest lists the sun file, the same way Heat map is.
 
+## Calls made after the builder check (mine — owner may override)
+
+- **How the map shows it.** In Sun mode the sun data is its own line layer, built from the sample points: consecutive samples on one edge form short pieces, each coloured by its own light state, so a run that goes in and out of shade shows that along its length. The usual run colouring is hidden in this mode; the runs underneath are drawn in neutral grey. No shared id with the tiles is needed.
+- **The card's strip for a run.** Tapping a piece selects its whole edge (the run between two junctions). A 10 min cell shows the state that most of that edge's points have (ties → the sunnier state); the hint lines use the same majority.
+- **What is sampled.** Only ski edges (marked runs, ski routes, recorded descents) — not lifts and not walking links. 
+- **Size.** 32 compass directions (every 11.25°, interpolated) instead of 64 — the sun moves slowly across the sky, so this loses nothing visible and halves the size. Target ≤ 300 KB gzipped per resort, hard cap 500 KB; above that, the spacing grows from 20 m to 30 m for that resort.
+- **Terrain and trees together.** Beyond 300 m, GLO-30 alone (it already contains forests, blurred). Within 300 m: ground approximated by GLO-30 with a 90 m minimum filter, plus ETH canopy height on top, so trees are not counted twice. Canopy within 10 m of the sample is ignored (runs are clearings).
+- **Canopy source.** The builder finds a no-key download of the ETH 2020 canopy map, fetched in the tiles build and cached like the DEM. If it cannot be obtained, ship terrain-only and say "trees not included" in the info text rather than block the feature.
+- **Which way a run faces** (for snow hints): the slope aspect from the DEM at each sample, so a winding run gets a hint per section; the card uses the majority of the edge.
+- **Forecast request.** `timezone=auto`, `past_days=1` (for the last 24 h of snowfall), `forecast_days=3`, at the resort's centre; the mid elevation is the median DEM height of the resort's sample points and is stored with the sun data.
+
 ## Left to the builder
 
 - The file format and how positions are encoded.

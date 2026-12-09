@@ -159,6 +159,21 @@ async function tap(page, phone, x, y) {
     else await page.mouse.click(x, y);
 }
 
+/** A two-finger pinch about (x, y): the fingers start gap px apart and end spread px apart, as real touch events. */
+async function pinch(page, x, y, gap, spread) {
+    const cdp = await page.context().newCDPSession(page);
+    const at = d => [{x: x - d / 2, y, id: 1}, {x: x + d / 2, y, id: 2}];
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: at(gap)});
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+        await page.waitForTimeout(30);
+        await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: at(gap + (spread - gap) * i / steps)});
+    }
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await cdp.detach();
+    await page.waitForTimeout(400);
+}
+
 /** A one-finger drag straight down by dy px over ms milliseconds, as real touch events. */
 async function touchDrag(page, x, y, dy, ms) {
     const cdp = await page.context().newCDPSession(page);
@@ -1197,6 +1212,22 @@ async function polishScenario(browser, name, size, phone) {
     await shot('credits');
     await page.locator('.maplibregl-ctrl-attrib-button').click();
     check(await attrib.evaluate(el => !el.classList.contains('maplibregl-compact-show')), 'tapping the info button again closes the credits');
+
+    if (phone) {
+        step(`polish ${name}: pinch`);
+        // Only the map zooms: a pinch on the top bar leaves the page scale alone, a pinch on the map zooms it.
+        // (iOS gesture events cannot be emulated here; this covers the viewport meta and touch-action.)
+        const scale = () => page.evaluate(() => window.visualViewport.scale);
+        const barBox = await page.getByTestId('top-bar').boundingBox();
+        await pinch(page, barBox.x + barBox.width / 2, barBox.y + 25, 40, 200);
+        check(await scale() === 1, `a pinch on the top bar leaves the page scale at 1 (got ${await scale()})`);
+        await mapReady(page);
+        const z0 = await page.evaluate(() => window.__map.getZoom());
+        await pinch(page, size.width / 2, size.height / 2, 40, 220);
+        const z1 = await page.evaluate(() => window.__map.getZoom());
+        check(z1 > z0 + 0.5, `a pinch on the map zooms it (zoom ${z0} -> ${z1})`);
+        check(await scale() === 1, `the map pinch leaves the page scale at 1 (got ${await scale()})`);
+    }
 
     step(`polish ${name}: top bar below the safe area`);
     const bar = await page.evaluate(() => {

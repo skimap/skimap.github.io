@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
+import {padTop, safeAreaTop} from '../ui/safeArea'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
@@ -342,7 +343,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         for (const s of computed.result.steps) for (const c of s.coords) b.extend(c);
         const phone = window.innerWidth < 640;
         map.fitBounds(b, {
-            padding: {top: phone ? 160 : 90, left: 40, right: phone ? 40 : 420, bottom: phone ? Math.round(window.innerHeight * 0.6) + 20 : 60},
+            padding: {top: padTop(phone ? 160 : 90, safeAreaTop()), left: 40, right: phone ? 40 : 420, bottom: phone ? Math.round(window.innerHeight * 0.6) + 20 : 60},
             maxZoom: 16, duration: 600,
         });
     }, [map, open, computed]);

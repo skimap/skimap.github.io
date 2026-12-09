@@ -22,8 +22,14 @@ describe('memoize', () => {
 
 describe('forecastDue', () => {
     it('is due when never loaded or older than the reuse window', () => {
-        expect(forecastDue(null, 1000)).toBe(true);
-        expect(forecastDue(1000, 1000 + FORECAST_REUSE_MS - 1)).toBe(false);
-        expect(forecastDue(1000, 1000 + FORECAST_REUSE_MS)).toBe(true);
+        expect(forecastDue(null, null, 1000)).toBe(true);
+        expect(forecastDue(1000, null, 1000 + FORECAST_REUSE_MS - 1)).toBe(false);
+        expect(forecastDue(1000, null, 1000 + FORECAST_REUSE_MS)).toBe(true);
+    });
+    it('does not retry within the window after an attempt, even offline with an old forecast', () => {
+        const old = 0, tried = 5 * FORECAST_REUSE_MS;
+        expect(forecastDue(old, tried, tried + 1000)).toBe(false);
+        expect(forecastDue(null, tried, tried + 1000)).toBe(false);
+        expect(forecastDue(old, tried, tried + FORECAST_REUSE_MS)).toBe(true);
     });
 });

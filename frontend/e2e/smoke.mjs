@@ -1157,6 +1157,90 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
         await B.page.screenshot({path: path.join(out, 'live-bence.png')});
         await B.page.keyboard.press('Escape');
 
+        if (manifest.routes) {
+            const pair = routePair();
+            check(pair, 'routes.json has a pair for the meeting point');
+            const [la, lo] = pair.to;
+            const url = `${SITE}/?pin=${la},${lo}&label=Gipfelbahn%20top#15/${la}/${lo}`;
+            const meetFeatures = (page, label) => page.waitForFunction(l => window.__map.querySourceFeatures('meet')
+                .some(f => f.properties.label === l), label, {timeout: 20000});
+            const meetCount = page => page.evaluate(() => (window.__map.style && window.__map.getSource('meet') ? window.__map.querySourceFeatures('meet').length : 0));
+
+            step('live meet: an old server hides it');
+            await A.page.route('**/g/*', async route => {
+                const res = await route.fetch();
+                const body = await res.json().catch(() => null);
+                if (body && typeof body === 'object') delete body.meet;
+                await route.fulfill({response: res, json: body});
+            });
+            await A.page.goto(url);
+            await A.page.getByTestId('group-chip').waitFor({timeout: 20000});
+            await A.page.waitForTimeout(1500);
+            check(await A.page.getByRole('button', {name: 'Meet here'}).count() === 0, 'no Meet here without the meet key');
+            await A.page.unroute('**/g/*');
+            await A.page.goto(url);
+
+            step('live meet: Anna sets it from a pin');
+            await A.page.getByRole('dialog', {name: 'Pin'}).waitFor({timeout: 20000});
+            const meetHere = A.page.getByRole('button', {name: 'Meet here'});
+            await meetHere.waitFor({timeout: 20000});
+            await meetHere.click();
+            const setCard = A.page.getByRole('dialog', {name: 'Meet here'});
+            await setCard.waitFor();
+            check(await setCard.getByRole('textbox').inputValue() === 'Gipfelbahn top', 'the meet label starts as the pin label');
+            await inputsReadable(A.page, 'meet label');
+            await setCard.getByRole('button', {name: 'Set', exact: true}).click();
+            await meetFeatures(A.page, 'Gipfelbahn top');
+            await A.page.waitForFunction(() => /Meet|Meeting point/.test(document.querySelector('[data-testid=group-chip]')?.textContent ?? ''), null, {timeout: 20000});
+
+            step('live meet: Bence sees marker and banner');
+            await B.c.setGeolocation({latitude: pair.from[0], longitude: pair.from[1], accuracy: 10});
+            const banner = B.page.getByTestId('meet-banner');
+            await banner.waitFor({timeout: 30000});
+            const bannerText = await banner.innerText();
+            check(bannerText.includes('Anna set a meeting point: Gipfelbahn top'), `the banner names Anna and the place, got ${bannerText}`);
+            await meetFeatures(B.page, 'Gipfelbahn top');
+            await B.page.screenshot({path: path.join(out, 'live-meet-bence.png')});
+
+            step('live meet: Bence routes there');
+            await banner.getByRole('button', {name: 'Route me there'}).click();
+            await B.page.getByTestId('follow-bar').waitFor({timeout: 30000});
+            check(await B.page.getByTestId('meet-banner').count() === 0, 'the banner is gone once Bence routes there');
+
+            step("live meet: Anna sees Bence's ETA");
+            await open(A.page);
+            await A.page.waitForFunction(() => /\d+ min/.test([...document.querySelectorAll('[role=dialog] li')]
+                .find(li => li.textContent.includes('Bence'))?.textContent ?? ''), null, {timeout: 60000});
+            const sheetText = await A.page.getByRole('dialog', {name: 'Group'}).innerText();
+            check(/Everyone there in ~\d+ min/.test(sheetText), `the sheet sums up the ETAs, got ${sheetText}`);
+            const chipText = await A.page.getByTestId('group-chip').innerText();
+            check(/Meet · \d+ min/.test(chipText), `the chip shows the ETA, got ${chipText}`);
+            await A.page.screenshot({path: path.join(out, 'live-meet-anna.png')});
+
+            step('live meet: the flag opens the group sheet');
+            await A.page.keyboard.press('Escape');
+            await A.page.getByRole('dialog', {name: 'Group'}).waitFor({state: 'detached', timeout: 5000});
+            await A.page.evaluate(([la, lo]) => window.__map.jumpTo({center: [lo, la], zoom: 15}), [la, lo]);
+            await mapReady(A.page);
+            const spot = await A.page.evaluate(([la, lo]) => { const p = window.__map.project([lo, la]); return {x: p.x, y: p.y}; }, [la, lo]);
+            await A.page.touchscreen.tap(spot.x + 14, spot.y - 24);
+            await A.page.getByRole('dialog', {name: 'Group'}).waitFor({timeout: 10000});
+
+            step('live meet: Bence arrives');
+            await B.c.setGeolocation({latitude: pair.to[0], longitude: pair.to[1], accuracy: 10});
+            await A.page.waitForFunction(() => /there ✓/.test([...document.querySelectorAll('[role=dialog] li')]
+                .find(li => li.textContent.includes('Bence'))?.textContent ?? ''), null, {timeout: 60000});
+
+            step('live meet: Anna clears it');
+            await A.page.getByRole('dialog', {name: 'Group'}).getByRole('button', {name: 'Clear'}).click();
+            await A.page.waitForFunction(() => !!window.__map.style && (!window.__map.getSource('meet') || window.__map.querySourceFeatures('meet').length === 0), null, {timeout: 5000});
+            await B.page.waitForFunction(() => !!window.__map.style && (!window.__map.getSource('meet') || window.__map.querySourceFeatures('meet').length === 0), null, {timeout: 30000});
+            check(await meetCount(A.page) === 0 && await meetCount(B.page) === 0, 'the marker is gone on both phones');
+            await A.page.keyboard.press('Escape');
+        } else {
+            console.log('skipped live meet: the site has no routes');
+        }
+
         step('live: Anna stops');
         await open(A.page).catch(() => {});
         await A.page.getByRole('button', {name: 'Stop sharing'}).click();

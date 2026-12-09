@@ -316,6 +316,11 @@ async function offlineScenario(browser, name, size, phone) {
     await page.screenshot({path: path.join(out, `${name}-offline-saved.png`)});
     await page.goBack(); // the sheet's back entry
     await sheet.waitFor({state: 'detached', timeout: 5000});
+    if (manifest.sun) {
+        step('offline sun parts kept');
+        const parts = await page.evaluate(async () => (await (await caches.open('skimap-assets')).keys()).map(r => r.url).filter(u => u.includes('sun.bin?part=')));
+        check(parts.length >= 2, `the save kept the sun.bin directory and the resort's block (got ${JSON.stringify(parts)})`);
+    }
 
     step('offline reload');
     await goOffline(context, page);
@@ -327,6 +332,23 @@ async function offlineScenario(browser, name, size, phone) {
         check(await trackCount(page) > 0, `saved tracks render at Kaprun, zoom ${z}, with no network`);
     }
     await page.screenshot({path: path.join(out, `${name}-offline-kaprun.png`)});
+
+    if (manifest.sun) {
+        step('offline sun');
+        await page.goto('about:blank'); // a full load of the address: the address is read at start, offline too
+        await page.goto(SITE + SUN_HASH);
+        await mapReady(page);
+        await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+        check(await page.evaluate(() => window.__map.getLayoutProperty('sun-pieces', 'visibility')) === 'visible', 'the sun layer shows with no network');
+        await page.waitForFunction(() => window.__map.querySourceFeatures('sun').length > 0, null, {timeout: 15000});
+        await page.getByTestId('sun-slider').focus();
+        await page.keyboard.press('End');
+        check(await sunLabel(page) === '17:00', 'the slider works with no network');
+        const line = await page.getByTestId('sun-weather').innerText();
+        check(/No forecast|forecast from \d+ h ago/.test(line), `the weather line shows the age or no forecast (got ${JSON.stringify(line)})`);
+        await page.getByRole('button', {name: 'Steepness', exact: true}).click(); // back to the layer the next steps expect
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+    }
 
     if (manifest.routes) {
         step('offline route');
@@ -1354,6 +1376,235 @@ async function polishScenario(browser, name, size, phone) {
     await context.close();
 }
 
+// ---- Sun mode ----------------------------------------------------------------------------------------------------
+// The resort to open: one that is really in the site's sun.bin (12-byte header, then the JSON directory).
+const sunResort = (() => {
+    if (!manifest.sun) return null;
+    const buf = fs.readFileSync(path.join(site, manifest.sun));
+    const dir = JSON.parse(buf.subarray(12, 12 + buf.readUInt32LE(8)).toString('utf8'));
+    return dir.resorts.find(r => /kaprun/i.test(r.name)) ?? dir.resorts[0];
+})();
+const SUN_HASH = sunResort ? `#14/${sunResort.lat.toFixed(5)}/${sunResort.lon.toFixed(5)}/sun` : '';
+
+/** A canned Open-Meteo answer: hourly local times from yesterday to two days ahead in the resort's zone, at a fixed cloud cover. */
+function forecastStub(tz, cloudPct, tempC) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'})
+        .formatToParts(new Date()).map(x => [x.type, x.value]));
+    const time = [];
+    for (let d = -1; d <= 2; d++) {
+        const ymd = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + d)).toISOString().slice(0, 10);
+        for (let h = 0; h < 24; h++) time.push(`${ymd}T${String(h).padStart(2, '0')}:00`);
+    }
+    const col = v => time.map(() => v);
+    return {hourly: {time, temperature_2m: col(tempC), cloud_cover_low: col(cloudPct / 2), cloud_cover_mid: col(cloudPct / 2),
+        cloud_cover_high: col(0), snowfall: col(0), is_day: col(1)}};
+}
+
+/** forecast: 'clear' (10 % cloud), 'overcast' (90 %) or 'none' (the request fails). A fresh context, so no kept forecast is reused. */
+async function openSun(browser, size, phone, forecast) {
+    const {context, page, errors} = await freshContext(browser, size, phone);
+    page.on('console', msg => { if (msg.type() === 'error' && !/open-meteo|ERR_FAILED/i.test(msg.text())) errors.push(msg.text()); });
+    await context.route('https://api.open-meteo.com/**', route => forecast === 'none'
+        ? route.abort()
+        : route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
+            body: JSON.stringify(forecastStub(sunResort.tz, forecast === 'overcast' ? 90 : 10, -1))}));
+    await page.goto(SITE + SUN_HASH);
+    await page.reload();
+    await mapReady(page);
+    await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+    return {context, page, errors};
+}
+
+/** The map has drawn what it has (a repaint, then idle), so screenshots and feature queries are settled. */
+const idle = page => page.evaluate(() => new Promise(r => {
+    const m = window.__map;
+    const t = setTimeout(() => r(false), 8000);
+    m.once('idle', () => { clearTimeout(t); r(true); });
+    m.triggerRepaint();
+}));
+
+/** The light states drawn now, as {s: count}. */
+const sunStates = async page => {
+    await page.waitForTimeout(300);
+    await idle(page);
+    return page.evaluate(() => {
+        const seen = new Map(); // a feature can appear in several tiles: count each once by its edge and first point
+        for (const f of window.__map.querySourceFeatures('sun')) seen.set(`${f.properties.e}:${f.geometry.coordinates[0]}`, f.properties.s);
+        const out = {};
+        for (const s of seen.values()) out[s] = (out[s] ?? 0) + 1;
+        return out;
+    });
+};
+const sunLabel = page => page.getByTestId('sun-panel').locator('label').innerText();
+
+/** Moves the slider to 12:00: Home, then 24 steps of 10 minutes. */
+async function sunNoon(page) {
+    await page.getByTestId('sun-slider').focus();
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 24; i++) await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('[data-testid="sun-panel"] label')?.textContent?.trim() === '12:00', null, {timeout: 5000});
+}
+
+/** Taps a run in the free middle of the screen, clear of the panel and the controls, and waits for its card. */
+async function tapSunRun(page, phone) {
+    const spot = await page.evaluate(() => {
+        const m = window.__map;
+        const {width, height} = m.getCanvas().getBoundingClientRect();
+        const panel = document.querySelector('[data-testid="sun-panel"]')?.getBoundingClientRect();
+        const limit = Math.min(height * 0.6, panel ? panel.top - 20 : height);
+        for (const f of m.queryRenderedFeatures({layers: ['sun-hit']})) {
+            for (const xy of f.geometry.coordinates) {
+                const q = m.project(xy);
+                if (q.x > 40 && q.x < width - 40 && q.y > 130 && q.y < limit
+                    && m.queryRenderedFeatures([q.x, q.y], {layers: ['sun-hit']}).length) return {x: q.x, y: q.y};
+            }
+        }
+        return null;
+    });
+    check(spot, 'a sun run is on screen in the free part of the map');
+    await tap(page, phone, spot.x, spot.y);
+    await page.getByTestId('sun-card').waitFor({timeout: 10000});
+}
+
+async function sunScenario(browser, name, size, phone) {
+    const shot = (page, what) => page.screenshot({path: path.join(out, `${name}-sun-${what}.png`)});
+
+    step(`sun ${name}: layer, hash and legend button`);
+    let {context, page, errors} = await openSun(browser, size, phone, 'clear');
+    const layers = await page.evaluate(() => ({
+        sun: window.__map.getLayoutProperty('sun-pieces', 'visibility'),
+        piste: window.__map.getLayoutProperty('pieces-piste', 'visibility'),
+    }));
+    check(layers.sun === 'visible', `sun-pieces is visible (got ${layers.sun})`);
+    check(layers.piste === 'none', `pieces-piste is hidden in Sun mode (got ${layers.piste})`);
+    check(page.url().endsWith('/sun'), `the address ends in /sun (got ${page.url()})`);
+    const button = page.getByRole('button', {name: 'Sun', exact: true});
+    check(await button.count() > 0, 'the legend bar has a Sun button');
+    check(await button.first().getAttribute('aria-pressed') === 'true', 'the Sun button is pressed');
+
+    step(`sun ${name}: light states`);
+    await sunNoon(page);
+    const noon = await sunStates(page);
+    check(Object.keys(noon).length > 0, 'the sun source has features');
+    check((noon[0] ?? 0) > 0, `with the clear forecast some run is in the sun at 12:00 (got ${JSON.stringify(noon)})`);
+    check(!(2 in noon), `no flat light with a clear sky (got ${JSON.stringify(noon)})`);
+    const weather = await page.getByTestId('sun-weather').innerText();
+    check(/Clear/.test(weather), `the weather line says it is clear (got ${JSON.stringify(weather)})`);
+
+    step(`sun ${name}: slider`);
+    await page.getByTestId('sun-slider').focus();
+    await page.keyboard.press('End');
+    check(await sunLabel(page) === '17:00', `End gives 17:00 (got ${await sunLabel(page)})`);
+    const evening = await sunStates(page);
+    await page.keyboard.press('Home');
+    check(await sunLabel(page) === '8:00', `Home gives 8:00 (got ${await sunLabel(page)})`);
+    const morning = await sunStates(page);
+    check(JSON.stringify(evening) !== JSON.stringify(noon) && JSON.stringify(morning) !== JSON.stringify(noon),
+        `the light moves with the time (8:00 ${JSON.stringify(morning)}, 12:00 ${JSON.stringify(noon)}, 17:00 ${JSON.stringify(evening)})`);
+    await page.getByTestId('sun-now').click();
+    const now = await sunLabel(page);
+    check(/^\d{1,2}:\d0$/.test(now), `Now gives a 10 minute slot (got ${now})`);
+
+    step(`sun ${name}: tap targets`);
+    const heights = await page.evaluate(() => {
+        const h = el => Math.round(el.getBoundingClientRect().height * 10) / 10;
+        return {slider: h(document.querySelector('[data-testid=sun-slider]')), now: h(document.querySelector('[data-testid=sun-now]')),
+            days: [...document.querySelectorAll('[data-testid=sun-days] button')].map(h)};
+    });
+    check(heights.slider >= 44 && heights.now >= 44 && heights.days.length === 3 && heights.days.every(x => x >= 44),
+        `sun controls are at least 44 px tall (got ${JSON.stringify(heights)})`);
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no horizontal overflow');
+    if (phone) {
+        const boxes = await page.evaluate(() => {
+            const r = el => { const b = el.getBoundingClientRect(); return {x: b.x, y: b.y, w: b.width, h: b.height}; };
+            return {panel: r(document.querySelector('[data-testid=sun-panel]')),
+                attribution: [...document.querySelectorAll('.maplibregl-ctrl-attrib-button, .maplibregl-ctrl-attrib-inner')]
+                    .filter(el => el.getClientRects().length > 0).map(r)};
+        });
+        const p = boxes.panel;
+        const hits = boxes.attribution.filter(o => o.x < p.x + p.w && p.x < o.x + o.w && o.y < p.y + p.h && p.y < o.y + o.h);
+        check(hits.length === 0, `the panel does not cover the attribution (${JSON.stringify(hits)} vs ${JSON.stringify(p)})`);
+    }
+
+    step(`sun ${name}: run card`);
+    await sunNoon(page);
+    await sunStates(page);
+    await shot(page, 'map');
+    await tapSunRun(page, phone);
+    const card = page.getByTestId('sun-card');
+    check(await page.getByTestId('sun-strip').locator('> div').count() === 54, 'the strip has 54 cells');
+    check(await page.getByTestId('sun-marker').count() === 1, 'the strip has a time marker');
+    check(await card.getByText('Trees are not included.').count() === 1, 'the card says trees are not included');
+    await page.waitForTimeout(400); // the sheet's slide
+    check(await page.getByTestId('sun-panel').isVisible(), 'the slider panel stays visible while the card is open');
+    const panelBox = await page.getByTestId('sun-panel').boundingBox();
+    const cardBox = await card.boundingBox();
+    check(cardBox.y + cardBox.height <= panelBox.y + 1, `the card lies above the panel (card bottom ${cardBox.y + cardBox.height}, panel top ${panelBox.y})`);
+    check(await page.evaluate(() => window.__map.getFilter('sun-selected')?.[2] >= 0), 'the tapped run is highlighted');
+    const settled = await idle(page);
+    console.log(`  sun ${name}: map idle with the card open: ${settled}`);
+    await shot(page, 'card');
+    await page.goBack();
+    await card.waitFor({state: 'detached', timeout: 5000});
+    check(await page.getByTestId('sun-panel').isVisible(), 'the panel is still there after back closes the card');
+    check(page.url().startsWith(SITE), `back stays on the site (got ${page.url()})`);
+
+    step(`sun ${name}: credits`);
+    await page.getByRole('button', {name: 'About Skimap'}).click();
+    const info = page.getByRole('dialog', {name: 'About Skimap'});
+    await info.waitFor({timeout: 5000});
+    const credits = await info.innerText();
+    check(credits.includes('Open-Meteo'), 'the info sheet credits Open-Meteo');
+    check(!credits.includes('ETH'), 'the info sheet does not credit ETH (no canopy data yet)');
+    await page.goBack();
+    await info.waitFor({state: 'detached', timeout: 5000});
+    check(errors.length === 0, `no console errors in Sun mode (${errors.join(' | ')})`);
+    await context.close();
+
+    step(`sun ${name}: flat light`);
+    ({context, page, errors} = await openSun(browser, size, phone, 'overcast'));
+    await sunNoon(page);
+    const flat = await sunStates(page);
+    check(Object.keys(flat).length > 0 && !(0 in flat), `no run is in the sun under 90 % cloud (got ${JSON.stringify(flat)})`);
+    const flatWeather = await page.getByTestId('sun-weather').innerText();
+    check(flatWeather.includes('flat light likely'), `the weather line says flat light is likely (got ${JSON.stringify(flatWeather)})`);
+    await tapSunRun(page, phone);
+    const gold = await page.getByTestId('sun-strip').locator('> div')
+        .evaluateAll(cells => cells.filter(c => getComputedStyle(c).backgroundColor === 'rgb(242, 169, 59)').length);
+    check(gold === 0, `the strip has no gold cell under 90 % cloud (got ${gold})`);
+    check(errors.length === 0, `no console errors under cloud (${errors.join(' | ')})`);
+    await context.close();
+
+    step(`sun ${name}: no forecast`);
+    ({context, page, errors} = await openSun(browser, size, phone, 'none'));
+    await sunNoon(page);
+    await page.getByTestId('sun-weather').filter({hasText: 'No forecast: showing where the sun would be'}).waitFor({timeout: 15000});
+    const bare = await sunStates(page);
+    check((bare[0] ?? 0) + (bare[3] ?? 0) > 0, `the map still shows sun or shade without a forecast (got ${JSON.stringify(bare)})`);
+    check(errors.length === 0, `no console errors without a forecast (${errors.join(' | ')})`);
+    await context.close();
+
+    step(`sun ${name}: hidden without data`);
+    context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US', serviceWorkers: 'block'});
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await context.route(`${TILES}/latest.json`, async route => {
+        const m = await (await route.fetch()).json();
+        delete m.sun;
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(m)});
+    });
+    await page.goto(SITE + SUN_HASH);
+    await page.reload();
+    await mapReady(page);
+    check(await page.getByRole('button', {name: 'Sun', exact: true}).count() === 0, 'no Sun button when the site has no sun data');
+    check(await page.evaluate(() => window.__map.getLayoutProperty('pieces-piste', 'visibility')) === 'visible', '#/sun falls back to the piste layer');
+    check(await page.getByTestId('sun-panel').count() === 0, 'no slider panel when the site has no sun data');
+    check(errors.length === 0, `no page errors without sun data (${errors.join(' | ')})`);
+    await context.close();
+    console.log(`OK sun ${name}`);
+}
+
 const browser = await chromium.launch();
 let liveServer = null;
 let code = 0;
@@ -1385,6 +1636,12 @@ try {
         await followScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     } else {
         console.log('skipped follow: the site has no routes');
+    }
+    if (manifest.sun) {
+        await sunScenario(browser, 'phone', {width: 375, height: 812}, true);
+        await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false);
+    } else {
+        console.log('skipped sun: the site has no sun data');
     }
     if (manifest.basemap) await basemapStep(browser);
     else console.log('skipped: no basemap');

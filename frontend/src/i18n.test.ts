@@ -49,3 +49,18 @@ describe('meet strings', () => {
     expect(STRINGS.hu['meet.setBy']).toBe('{name} állította be · {ago}')
   })
 })
+
+describe('sun strings', () => {
+    it('keeps the placeholders of the softening hint', () => {
+        expect(STRINGS.hu['sun.hint.soften']).toContain('{time}');
+        expect(STRINGS.en['sun.hint.soften']).toContain('{time}');
+    });
+    it('has the panel and card strings', () => {
+        for (const k of ['sun.now', 'sun.time', 'sun.day.today', 'sun.day.tomorrow', 'sun.loading', 'sun.noData', 'sun.card.unnamed',
+            'sun.card.strip', 'sun.card.estimate', 'sun.card.noTrees'] as const) {
+            expect(STRINGS.hu[k], k).toBeTruthy();
+            expect(STRINGS.en[k], k).toBeTruthy();
+        }
+        expect(STRINGS.en['sun.card.strip']).toContain('{day}');
+    });
+});

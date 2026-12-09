@@ -33,6 +33,13 @@ describe('InfoSheet', () => {
         expect(h).toContain('role="dialog"');
         expect(h).toContain('A Sítérképről');
     });
+    it('credits the Open-Meteo forecast with its licence and a link, and no canopy map yet', () => {
+        const h = renderToStaticMarkup(<InfoSheet open onClose={noop}/>);
+        expect(h).toContain('Open-Meteo.com');
+        expect(h).toContain('CC BY 4.0');
+        expect(h).toContain('href="https://open-meteo.com/"');
+        expect(h).not.toContain('Canopy');
+    });
     it('closes with the back button, like the other sheets', () => {
         const onClose = vi.fn();
         renderToStaticMarkup(<InfoSheet open onClose={onClose}/>);

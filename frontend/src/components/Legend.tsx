@@ -20,7 +20,7 @@ interface LegendProps {
 
 const WIDE = '(min-width: 640px)';
 
-function useWide() {
+export function useWide() {
     const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
     useEffect(() => {
         const mq = window.matchMedia(WIDE);

@@ -2,7 +2,9 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoSheet from './InfoSheet'
-import Legend from './Legend'
+import Legend, {useWide} from './Legend'
+import SunPanel from './SunPanel'
+import SunSheet from './SunSheet'
 import MapView, {AREA_ZOOM, HASH_ZOOM_OFFSET, writeHash} from './MapView'
 import DescentSheet from './DescentSheet'
 import SegmentSheet from './SegmentSheet'
@@ -146,6 +148,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const activeLayer: LayerId = layer === 'sun' && manifest.sun ? 'sun' : layer === 'heat' && manifest.heat ? 'heat' : 'piste';
     const [map, setMap] = useState<maplibregl.Map | null>(null);
     const sun = useSun({manifest, map, active: activeLayer === 'sun'});
+    const wide = useWide();
+    const [panelHeight, setPanelHeight] = useState(0);
     const [selected, setSelected] = useState<number | null>(null);
     // Which sheet is on top, and whether a planned route waits underneath. `selected`, `segment` and `pin` are
     // the data of their sheets; they are cleared when their sheet is no longer the one on top.
@@ -158,6 +162,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     });
     const show = useCallback((id: SheetId) => setSheets(s => openSheet(s, id)), []);
     const hide = useCallback((id: SheetId) => setSheets(s => closeSheet(s, id)), []);
+    // Sun mode: the run card is the sun sheet. It opens with an edge and, closed any way, drops the edge.
+    const {edge: sunEdge, selectEdge: selectSunEdge} = sun;
+    const closeSun = useCallback(() => { hide('sun'); selectSunEdge(null); }, [hide, selectSunEdge]);
+    useEffect(() => { if (sunEdge !== null) show('sun'); else hide('sun'); }, [sunEdge, show, hide]);
+    const sunPanelShown = activeLayer === 'sun' && sun.available && (sheets.top === null || sheets.top === 'sun');
+    // The map's credits button sits above the panel so it stays reachable.
+    useEffect(() => {
+        const el = map?.getContainer().querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');
+        if (!el || !sunPanelShown || panelHeight === 0) return;
+        el.style.bottom = `${panelHeight + (wide ? 32 : 0)}px`;
+        return () => { el.style.bottom = ''; };
+    }, [map, sunPanelShown, panelHeight, wide]);
     const openOffline = useCallback(() => show('offline'), [show]);
     const closeOffline = useCallback(() => hide('offline'), [hide]);
     const openInfo = useCallback(() => show('info'), [show]);
@@ -343,7 +359,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                      segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}
-                    covered={sheets.top !== null} lift={barShown ? barHeight : 0}/>
+                    covered={sheets.top !== null} lift={barShown ? barHeight : sunPanelShown && !wide ? panelHeight + 8 : 0}/>
+
+            {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight}/>}
+            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight}/>
 
             <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 sm:left-auto z-[1000] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
                 <div className="w-full sm:flex-none sm:w-[300px]">

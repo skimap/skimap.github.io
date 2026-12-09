@@ -1,4 +1,4 @@
-import {ReactNode, useEffect, useRef} from 'react'
+import {CSSProperties, ReactNode, useEffect, useRef} from 'react'
 import {useLang} from '../i18n'
 import {releaseCloses} from '../ui/sheetDrag'
 
@@ -10,11 +10,13 @@ interface BottomSheetProps {
     label?: string;
     /** Up to 85% of the visible screen instead of 60%, for long text. */
     tall?: boolean;
+    /** Sit this many px above the bottom edge (a panel is there); on phones the sheet lies directly on it. */
+    lift?: number;
 }
 
 /** A sheet at the bottom of the screen on phones, a floating card bottom-right from 640 px
  * (the legend panel holds the bottom-left corner). */
-export default function BottomSheet({open, onClose, children, label, tall}: BottomSheetProps) {
+export default function BottomSheet({open, onClose, children, label, tall, lift}: BottomSheetProps) {
     const {t} = useLang();
     const sheet = useRef<HTMLElement>(null);
     useEffect(() => {
@@ -83,11 +85,13 @@ export default function BottomSheet({open, onClose, children, label, tall}: Bott
     }, [open, onClose]);
 
     if (!open) return null;
+    const lifted = lift !== undefined;
     return (
         <section role="dialog" aria-label={label} ref={sheet}
-                 className={`absolute z-[1100] left-0 right-0 bottom-0 ${tall ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]' : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]'} overflow-y-auto overscroll-contain bg-white text-[#141a26]
-                            rounded-t-[20px] shadow-[0_-2px_12px_rgba(20,26,38,.16)] px-[18px] pt-[10px] pb-[calc(18px+env(safe-area-inset-bottom))]
-                            sm:left-auto sm:right-2 sm:bottom-8 sm:w-[380px] sm:rounded-[20px] sm:shadow-lg`}>
+                 style={lifted ? {'--sheet-lift': `${lift}px`, '--sheet-lift-sm': `${lift + 40}px`} as CSSProperties : undefined}
+                 className={`absolute z-[1100] left-0 right-0 ${lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${tall ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]' : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]'} overflow-y-auto overscroll-contain bg-white text-[#141a26]
+                            rounded-t-[20px] shadow-[0_-2px_12px_rgba(20,26,38,.16)] px-[18px] pt-[10px] ${lifted ? 'pb-[18px]' : 'pb-[calc(18px+env(safe-area-inset-bottom))]'}
+                            sm:left-auto sm:right-2 sm:w-[380px] sm:rounded-[20px] sm:shadow-lg`}>
             <div className="w-10 h-[5px] rounded bg-[#c9cfda] mx-auto mb-1 sm:hidden" aria-hidden="true"/>
             <button type="button" onClick={onClose} aria-label={t('sheet.close')} title={t('sheet.close')}
                     className="absolute top-3 right-[18px] w-11 h-11 shrink-0 rounded-full bg-[#eef1f6] border-none cursor-pointer grid place-items-center">

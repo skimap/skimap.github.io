@@ -1,7 +1,14 @@
+import type {Mode} from '../route/graph'
+
 export const LIVE_URL: string = (import.meta.env.VITE_LIVE_URL ?? '').replace(/\/+$/, '')
 
-export interface Member { id: string; name: string; lat: number | null; lon: number | null; acc: number | null; age: number }
+export interface Member { id: string; name: string; lat: number | null; lon: number | null; acc: number | null; age: number; eta: number | null }
+export interface Meet { lat: number; lon: number; label: string; mode: Mode; noLifts: boolean; by: string; age: number }
+/** `meet` is undefined when the server predates the meeting point. */
+export interface PostOk { members: Member[]; meet: Meet | null | undefined }
 export type LiveFailure = 'offline' | 'ended' | 'busy' | 'full'
+export type MeetFailure = LiveFailure | 'not-member'
+export type MeetInput = {lat: number; lon: number; label: string; mode: Mode; noLifts: boolean}
 
 const TIMEOUT_MS = 8000
 let warnedBadRequest = false
@@ -49,10 +56,46 @@ export async function createGroup(): Promise<string | LiveFailure> {
   }
 }
 
+const MODES: readonly string[] = ['fastest', 'blue', 'red']
+
+/** undefined only for undefined input; null for null or anything malformed. */
+export function parseMeet(raw: unknown): Meet | null | undefined {
+  if (raw === undefined) return undefined
+  if (!raw || typeof raw !== 'object') return null
+  const m = raw as Record<string, unknown>
+  if (typeof m.lat !== 'number' || typeof m.lon !== 'number' || typeof m.label !== 'string'
+    || typeof m.mode !== 'string' || !MODES.includes(m.mode) || typeof m.noLifts !== 'boolean'
+    || typeof m.by !== 'string' || typeof m.age !== 'number') return null
+  return {lat: m.lat, lon: m.lon, label: m.label, mode: m.mode as Mode, noLifts: m.noLifts, by: m.by, age: m.age}
+}
+
+function parseMembers(raw: unknown[]): Member[] {
+  return raw.map(r => {
+    const m = r as Member
+    return {...m, eta: typeof m.eta === 'number' ? m.eta : null}
+  })
+}
+
+async function readPostOk(res: Response): Promise<PostOk | 'offline'> {
+  try {
+    const body = await res.json()
+    if (!Array.isArray(body?.members)) return 'offline'
+    return {members: parseMembers(body.members), meet: parseMeet(body.meet)}
+  } catch {
+    return 'offline'
+  }
+}
+
+function meetFailure(status: number): MeetFailure {
+  if (status === 403) return 'not-member'
+  if (status === 404) return 'offline'
+  return failure(status)
+}
+
 export async function postPosition(
   group: string,
-  me: {member: string; name: string; lat: number | null; lon: number | null; acc: number | null},
-): Promise<Member[] | LiveFailure> {
+  me: {member: string; name: string; lat: number | null; lon: number | null; acc: number | null; eta: number | null},
+): Promise<PostOk | LiveFailure> {
   const res = await request(`/g/${encodeURIComponent(group)}`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -60,12 +103,25 @@ export async function postPosition(
   })
   if (res === 'offline') return 'offline'
   if (!res.ok) return failure(res.status)
-  try {
-    const body = await res.json()
-    return Array.isArray(body?.members) ? body.members : 'offline'
-  } catch {
-    return 'offline'
-  }
+  return readPostOk(res)
+}
+
+export async function setMeet(group: string, member: string, meet: MeetInput): Promise<PostOk | MeetFailure> {
+  const res = await request(`/g/${encodeURIComponent(group)}/meet`, {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({member, ...meet}),
+  })
+  if (res === 'offline') return 'offline'
+  if (!res.ok) return meetFailure(res.status)
+  const ok = await readPostOk(res)
+  return ok === 'offline' || ok.meet === undefined ? 'offline' : ok
+}
+
+export async function clearMeet(group: string, member: string): Promise<'ok' | MeetFailure> {
+  const res = await request(`/g/${encodeURIComponent(group)}/meet?member=${encodeURIComponent(member)}`, {method: 'DELETE'})
+  if (res === 'offline') return 'offline'
+  return res.ok ? 'ok' : meetFailure(res.status)
 }
 
 /** Best effort: never throws. */

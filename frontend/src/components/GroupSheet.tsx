@@ -79,7 +79,7 @@ export function GroupBody(p: GroupBodyProps) {
         );
     }
     const mine = p.members.find(m => m.id === p.me)
-        ?? {id: p.me, name: p.name, lat: null, lon: null, acc: null, age: 0};
+        ?? {id: p.me, name: p.name, lat: null, lon: null, acc: null, age: 0, eta: null};
     const others = p.members.filter(m => m.id !== p.me).sort((a, b) => a.age - b.age);
     const row = (m: Member, isMe: boolean) => {
         const d = isMe ? null : metresBetween(mine, m);

@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
-import {LIVE_URL, createGroup, leaveGroup, newId, postPosition} from './client'
+import {LIVE_URL, clearMeet, createGroup, leaveGroup, newId, parseMeet, postPosition, setMeet} from './client'
 
-const me = {member: 'm'.repeat(22), name: 'Ági', lat: 47.1, lon: 19.2, acc: 8}
+const me = {member: 'm'.repeat(22), name: 'Ági', lat: 47.1, lon: 19.2, acc: 8, eta: null as number | null}
 const reply = (status: number, body: unknown = {}) =>
   Promise.resolve(new Response(JSON.stringify(body), {status}))
 
@@ -9,9 +9,31 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(
 
 describe('postPosition', () => {
   it('returns members on 200', async () => {
-    const members = [{id: 'a', name: 'A', lat: 1, lon: 2, acc: 3, age: 4}]
-    vi.stubGlobal('fetch', vi.fn(() => reply(200, {members})))
-    expect(await postPosition('g'.repeat(22), me)).toEqual(members)
+    const members = [{id: 'a', name: 'A', lat: 1, lon: 2, acc: 3, age: 4, eta: null}]
+    vi.stubGlobal('fetch', vi.fn(() => reply(200, {members: members.map(({eta: _e, ...m}) => m)})))
+    expect(await postPosition('g'.repeat(22), me)).toEqual({members, meet: undefined})
+  })
+  it('reads eta and meet', async () => {
+    const members = [{id: 'a', name: 'A', lat: 1, lon: 2, acc: 3, age: 4, eta: 360}]
+    const meet = {lat: 47.2, lon: 12.7, label: 'Top', mode: 'blue', noLifts: true, by: 'a', age: 4}
+    vi.stubGlobal('fetch', vi.fn(() => reply(200, {members, meet})))
+    expect(await postPosition('g', me)).toEqual({members, meet})
+  })
+  it('meet null stays null, absent is undefined, malformed reads as null', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => reply(200, {members: [], meet: null})))
+    expect(await postPosition('g', me)).toEqual({members: [], meet: null})
+    vi.stubGlobal('fetch', vi.fn(() => reply(200, {members: []})))
+    expect(await postPosition('g', me)).toEqual({members: [], meet: undefined})
+    vi.stubGlobal('fetch', vi.fn(() => reply(200, {members: [], meet: {lat: 1, lon: 2, label: 'x', mode: 'green', noLifts: false, by: 'a', age: 0}})))
+    expect(await postPosition('g', me)).toEqual({members: [], meet: null})
+    expect(parseMeet(undefined)).toBeUndefined()
+    expect(parseMeet('x')).toBeNull()
+  })
+  it('sends eta in the post body', async () => {
+    const f = vi.fn((_u: string, _i: RequestInit) => reply(200, {members: []}))
+    vi.stubGlobal('fetch', f)
+    await postPosition('g', {...me, eta: 360})
+    expect(JSON.parse(f.mock.calls[0][1].body as string).eta).toBe(360)
   })
   it.each([[404, 'ended'], [429, 'busy'], [409, 'full'], [503, 'full'], [500, 'offline']])(
     'maps %i to %s', async (status, out) => {
@@ -41,6 +63,40 @@ describe('postPosition', () => {
     const p = postPosition('g', me)
     await vi.advanceTimersByTimeAsync(8001)
     expect(await p).toBe('offline')
+  })
+})
+
+describe('setMeet / clearMeet', () => {
+  const input = {lat: 47.2, lon: 12.7, label: 'Top', mode: 'blue' as const, noLifts: true}
+  const meet = {...input, by: 'a', age: 0}
+  it('PUTs the meet and returns the reply', async () => {
+    const f = vi.fn((_u: string, _i: RequestInit) => reply(200, {members: [], meet}))
+    vi.stubGlobal('fetch', f)
+    expect(await setMeet('gg', 'mm', input)).toEqual({members: [], meet})
+    expect(f.mock.calls[0][0]).toMatch(/\/g\/gg\/meet$/)
+    expect(f.mock.calls[0][1].method).toBe('PUT')
+    expect(JSON.parse(f.mock.calls[0][1].body as string)).toEqual({member: 'mm', ...input})
+  })
+  it.each([[403, 'not-member'], [429, 'busy'], [404, 'offline'], [500, 'offline']])('setMeet maps %i to %s', async (status, out) => {
+    vi.stubGlobal('fetch', vi.fn(() => reply(status)))
+    expect(await setMeet('g', 'm', input)).toBe(out)
+  })
+  it('setMeet maps a network error or a body without members to offline', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('x'))))
+    expect(await setMeet('g', 'm', input)).toBe('offline')
+    vi.stubGlobal('fetch', vi.fn(() => reply(200, {})))
+    expect(await setMeet('g', 'm', input)).toBe('offline')
+  })
+  it('clearMeet DELETEs with the member in the query', async () => {
+    const f = vi.fn((_u: string, _i: RequestInit) => Promise.resolve(new Response(null, {status: 204})))
+    vi.stubGlobal('fetch', f)
+    expect(await clearMeet('gg', 'mm')).toBe('ok')
+    expect(f.mock.calls[0][0]).toMatch(/\/g\/gg\/meet\?member=mm$/)
+    expect(f.mock.calls[0][1].method).toBe('DELETE')
+  })
+  it.each([[403, 'not-member'], [404, 'offline']])('clearMeet maps %i to %s', async (status, out) => {
+    vi.stubGlobal('fetch', vi.fn(() => reply(status)))
+    expect(await clearMeet('g', 'm')).toBe(out)
   })
 })
 

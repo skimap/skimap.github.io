@@ -6,7 +6,7 @@ import type {Member} from '../live/client'
 
 const noop = () => {};
 const mem = (id: string, name: string, over: Partial<Member> = {}): Member =>
-    ({id, name, lat: 47, lon: 12, acc: 10, age: 0, ...over});
+    ({id, name, lat: 47, lon: 12, acc: 10, age: 0, eta: null, ...over});
 const base: GroupBodyProps = {
     lang: 'en', status: 'idle', name: 'Ann', members: [], me: 'me', starting: false, error: null,
     onName: noop, onStart: noop, onInvite: noop, onStop: noop, onFly: noop,

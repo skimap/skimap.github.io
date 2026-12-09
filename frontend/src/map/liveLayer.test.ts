@@ -3,7 +3,7 @@ import {liveFeatures, memberColor} from './liveLayer'
 import type {Member} from '../live/client'
 
 const m = (id: string, over: Partial<Member> = {}): Member =>
-    ({id, name: id, lat: 47, lon: 12, acc: 10, age: 5, ...over})
+    ({id, name: id, lat: 47, lon: 12, acc: 10, age: 5, eta: null, ...over})
 
 describe('liveFeatures', () => {
     it('leaves out my own member', () => {

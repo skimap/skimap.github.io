@@ -1,19 +1,24 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
-import type {Member} from './client'
+import type {Meet, Member, PostOk} from './client'
 import {LiveSession, type SessionDeps} from './session'
 
 const G = 'g'.repeat(22)
-const mem = (id: string): Member => ({id, name: id, lat: 1, lon: 2, acc: 3, age: 0})
+const mem = (id: string): Member => ({id, name: id, lat: 1, lon: 2, acc: 3, age: 0, eta: null})
+
+const meet: Meet = {lat: 47.2, lon: 12.7, label: 'Top', mode: 'blue', noLifts: false, by: 'a', age: 0}
 
 function setup(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial))
   let t = 0
   const timers = new Map<number, {fn: () => void; at: number}>()
   let nextId = 1
-  const post = vi.fn(async (..._a: unknown[]): Promise<Member[] | 'offline' | 'ended' | 'busy' | 'full'> => [mem('a')])
+  const post = vi.fn(async (..._a: unknown[]): Promise<PostOk | 'offline' | 'ended' | 'busy' | 'full'> => ({members: [mem('a')], meet: undefined}))
+  const setMeet = vi.fn(async (..._a: unknown[]): Promise<PostOk | 'offline' | 'busy' | 'not-member'> => ({members: [mem('a')], meet}))
+  const clearMeet = vi.fn(async (..._a: unknown[]): Promise<'ok' | 'offline' | 'busy' | 'not-member'> => 'ok')
   const leave = vi.fn(async () => {})
   const deps: SessionDeps = {
     post: post as unknown as SessionDeps['post'], leave,
+    setMeet: setMeet as unknown as SessionDeps['setMeet'], clearMeet: clearMeet as unknown as SessionDeps['clearMeet'],
     now: () => t,
     setTimer: (fn, ms) => { const id = nextId++; timers.set(id, {fn, at: t + ms}); return id },
     clearTimer: h => { timers.delete(h as number) },
@@ -34,7 +39,7 @@ function setup(initial: Record<string, string> = {}) {
     t = end
   }
   const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
-  return {deps, post, leave, store, timers, advance, flush, session: new LiveSession(deps)}
+  return {deps, post, leave, setMeet, clearMeet, store, timers, advance, flush, session: new LiveSession(deps)}
 }
 
 describe('LiveSession', () => {
@@ -144,12 +149,12 @@ describe('LiveSession', () => {
   })
 
   it('stop while a post is in flight leaves again once it settles', async () => {
-    let release: (m: Member[]) => void = () => {}
+    let release: (m: PostOk) => void = () => {}
     s.post.mockImplementationOnce(() => new Promise(r => { release = r as typeof release }))
     s.session.start(G, 'A')
     s.session.stop()
     expect(s.leave).toHaveBeenCalledTimes(1)
-    release([mem('a')]); await s.flush()
+    release({members: [mem('a')], meet: undefined}); await s.flush()
     expect(s.leave).toHaveBeenCalledTimes(2)
     expect(s.leave).toHaveBeenLastCalledWith(G, s.session.state.member)
     expect(s.session.state.status).toBe('idle')
@@ -162,10 +167,10 @@ describe('LiveSession', () => {
   })
 
   it('joining the same group again before the late post settles does not leave it', async () => {
-    let release: (m: Member[]) => void = () => {}
+    let release: (m: PostOk) => void = () => {}
     s.post.mockImplementationOnce(() => new Promise(r => { release = r as typeof release }))
     s.session.start(G, 'A'); s.session.stop(); s.session.start(G, 'A')
-    release([mem('a')]); await s.flush()
+    release({members: [mem('a')], meet: undefined}); await s.flush()
     expect(s.leave).toHaveBeenCalledTimes(1)
   })
 
@@ -195,13 +200,13 @@ describe('LiveSession', () => {
   })
 
   it('stop leaves, keeps name and member, ignores a late reply', async () => {
-    let resolve!: (m: Member[]) => void
+    let resolve!: (m: PostOk) => void
     s.post.mockReturnValueOnce(new Promise(r => { resolve = r }))
     s.session.start(G, 'Ági')
     const member = s.session.state.member
     s.session.stop()
     expect(s.leave).toHaveBeenCalledWith(G, member)
-    resolve([mem('z')]); await s.flush()
+    resolve({members: [mem('z')], meet: undefined}); await s.flush()
     expect(s.session.state).toMatchObject({status: 'idle', group: null, name: 'Ági', member, members: []})
     expect(JSON.parse(s.store.get('skimap-live')!)).toEqual({name: 'Ági', member})
     await s.advance(60000); expect(s.post).toHaveBeenCalledTimes(1)
@@ -237,5 +242,110 @@ describe('LiveSession', () => {
     const n = fn.mock.calls.length
     off(); s.session.stop()
     expect(fn).toHaveBeenCalledTimes(n)
+  })
+
+  describe('meet', () => {
+    const withMeet = async () => {
+      s.post.mockResolvedValue({members: [mem('a')], meet})
+      s.session.start(G, 'A'); await s.flush()
+    }
+    it('a reply without the meet key leaves supportsMeet false', async () => {
+      s.session.start(G, 'A'); await s.flush()
+      expect(s.session.state).toMatchObject({meet: null, supportsMeet: false})
+    })
+    it('a reply with meet exposes it; null keeps supportsMeet true', async () => {
+      await withMeet()
+      expect(s.session.state).toMatchObject({meet, supportsMeet: true})
+      s.post.mockResolvedValue({members: [], meet: null})
+      await s.advance(15000); await s.flush()
+      expect(s.session.state).toMatchObject({meet: null, supportsMeet: true})
+    })
+    it('posts eta null while there is no meet, and without source or fix', async () => {
+      const src = vi.fn(() => 420)
+      s.session.setEtaSource(src)
+      s.session.start(G, 'A'); await s.flush()
+      s.session.setFix(47, 19, 5)
+      expect(s.post.mock.calls[1][1]).toMatchObject({eta: null})
+      expect(src).not.toHaveBeenCalled()
+    })
+    it('posts the eta source answer while a meet exists', async () => {
+      await withMeet()
+      const src = vi.fn(() => 420)
+      s.session.setEtaSource(src)
+      s.session.setFix(47, 19, 5)
+      expect(s.post.mock.calls[1][1]).toMatchObject({eta: 420})
+      expect(src).toHaveBeenCalledTimes(1)
+      expect(src).toHaveBeenCalledWith(meet, {at: [47, 19], t: 0}, 0)
+    })
+    it('posts eta null without an eta source or without a fix', async () => {
+      await withMeet()
+      s.session.setFix(47, 19, 5)
+      expect(s.post.mock.calls[1][1]).toMatchObject({eta: null})
+      s.session.setEtaSource(() => 5)
+      const s2 = setup(); s2.post.mockResolvedValue({members: [], meet})
+      s2.session.setEtaSource(() => 5); s2.session.start(G, 'A'); await s2.flush()
+      await s2.advance(15000)
+      expect(s2.post.mock.calls[1][1]).toMatchObject({eta: null})
+    })
+    const input = {lat: 1, lon: 2, label: 'x', mode: 'red' as const, noLifts: false}
+    it('setMeet calls the dep and shows the reply meet at once', async () => {
+      await withMeet()
+      const m2 = {...meet, label: 'New'}
+      s.setMeet.mockResolvedValueOnce({members: [mem('a')], meet: m2})
+      expect(await s.session.setMeet(input)).toBe('ok')
+      expect(s.setMeet).toHaveBeenCalledWith(G, s.session.state.member, input)
+      expect(s.session.state.meet).toEqual(m2)
+    })
+    it('setMeet without supportsMeet returns offline and does not call', async () => {
+      s.session.start(G, 'A'); await s.flush()
+      expect(await s.session.setMeet(input)).toBe('offline')
+      expect(s.setMeet).not.toHaveBeenCalled()
+    })
+    it('setMeet retries once after 5 s when busy', async () => {
+      await withMeet()
+      s.setMeet.mockResolvedValueOnce('busy')
+      const p = s.session.setMeet(input)
+      await s.flush(); await s.advance(5000)
+      expect(await p).toBe('ok')
+      expect(s.setMeet).toHaveBeenCalledTimes(2)
+    })
+    it('setMeet not-member posts at once, retries once, then returns not-member', async () => {
+      await withMeet()
+      s.setMeet.mockResolvedValue('not-member')
+      const before = s.post.mock.calls.length
+      expect(await s.session.setMeet(input)).toBe('not-member')
+      expect(s.post.mock.calls.length).toBe(before + 1)
+      expect(s.setMeet).toHaveBeenCalledTimes(2)
+    })
+    it('setMeet not-member then success after the rejoin post', async () => {
+      await withMeet()
+      s.setMeet.mockResolvedValueOnce('not-member')
+      expect(await s.session.setMeet(input)).toBe('ok')
+      expect(s.setMeet).toHaveBeenCalledTimes(2)
+    })
+    it('clearMeet clears on ok and keeps on failure', async () => {
+      await withMeet()
+      s.clearMeet.mockResolvedValueOnce('offline')
+      expect(await s.session.clearMeet()).toBe('offline')
+      expect(s.session.state.meet).toEqual(meet)
+      expect(await s.session.clearMeet()).toBe('ok')
+      expect(s.session.state.meet).toBeNull()
+    })
+    it('a 429 on a post keeps the state', async () => {
+      await withMeet()
+      s.post.mockResolvedValueOnce('busy')
+      await s.advance(15000); await s.flush()
+      expect(s.session.state).toMatchObject({status: 'sharing', meet})
+    })
+    it('stop forgets the meet; a late setMeet reply is ignored', async () => {
+      await withMeet()
+      let release!: (v: PostOk) => void
+      s.setMeet.mockReturnValueOnce(new Promise(r => { release = r }))
+      const p = s.session.setMeet(input)
+      s.session.stop()
+      expect(s.session.state).toMatchObject({meet: null, supportsMeet: false})
+      release({members: [], meet}); await p
+      expect(s.session.state.meet).toBeNull()
+    })
   })
 })

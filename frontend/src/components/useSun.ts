@@ -8,7 +8,8 @@ import {tileUrl} from '../map/manifest'
 import {ASSET_CACHE} from '../offline/areas'
 import {sunFeatures} from '../map/sunLayer'
 import {nowSlot} from '../sun/clock'
-import {loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
+import {createLoadGuard} from './loadGuard'
+import {FORECAST_REUSE_MS, loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
 import {loadSunBlock, loadSunDirectory, pickResort, type SunBlock, type SunDeps, type SunDirectory, type SunResortInfo} from '../sun/format'
 import {sampleStatesAt} from '../sun/strip'
 
@@ -33,6 +34,11 @@ export interface SunModel {
 }
 
 const MOVE_DEBOUNCE_MS = 400;
+
+/** The forecast on screen is older than loadForecast would reuse (or there is none). */
+export function forecastDue(loadedAt: number | null, now: number): boolean {
+    return loadedAt === null || now - loadedAt >= FORECAST_REUSE_MS;
+}
 
 /** One promise per key; a failed one is forgotten, so the next ask tries again. */
 export function memoize<T>(store: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
@@ -70,23 +76,50 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
 
     const dirs = useRef(new Map<string, Promise<SunDirectory>>());
     const blocks = useRef(new Map<string, Promise<SunBlock>>());
-    const forecasts = useRef(new Map<string, Promise<Awaited<ReturnType<typeof loadForecast>>>>());
-    const current = useRef<string | null>(null);
+    const guard = useRef(createLoadGuard());
+    const resortRef = useRef<SunResortInfo | null>(null);
+    // When the forecast on screen was fetched (ms), and whether a refresh is under way.
+    const fcAt = useRef<number | null>(null);
+    const fcBusy = useRef(false);
+
+    // loadForecast keeps its own copy in storage; asking again only goes to the network once that is old.
+    const fetchForecast = useCallback((info: SunResortInfo, token: number | null) => {
+        fcBusy.current = true;
+        loadForecast(info, {fetch: (...a) => fetch(...a), storage: storage(), now: Date.now})
+            .then(f => {
+                if (token !== null && !guard.current.isCurrent(token)) return;
+                if (token === null && resortRef.current?.name !== info.name) return;
+                fcAt.current = f.forecast ? Date.now() - f.ageMs : null;
+                setFc(f);
+            }, () => {})
+            .finally(() => { fcBusy.current = false; });
+    }, []);
+    const refreshForecast = useCallback(() => {
+        const info = resortRef.current;
+        if (info && !fcBusy.current && forecastDue(fcAt.current, Date.now())) fetchForecast(info, null);
+    }, [fetchForecast]);
 
     useEffect(() => {
         if (!active || !map || !url) return;
-        let stale = false;
+        const g = guard.current;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const locate = async () => {
+            let token: number | null = null;
             try {
                 const deps = await defaultDeps();
                 const c = map.getCenter();
                 const dir = await memoize(dirs.current, url, () => loadSunDirectory(url, deps));
-                if (stale) return;
                 const info = pickResort(dir, c.lat, c.lng);
-                if (!info) { current.current = null; setResort(null); setBlock(null); setStatus('nodata'); return; }
-                if (info.name === current.current) return;
-                current.current = info.name;
+                if (!info) {
+                    g.reset();
+                    resortRef.current = null; setResort(null); setBlock(null); setStatus('nodata');
+                    return;
+                }
+                const key = `${url}#${info.name}`;
+                token = g.start(key);
+                if (token === null) return;
+                resortRef.current = info;
+                fcAt.current = null;
                 setResort(info);
                 setBlock(null);
                 setEdge(null);
@@ -94,15 +127,14 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 setSlotState(todayAt(info.tz));
                 setFc({forecast: null, source: 'none', ageMs: 0});
                 // The forecast is not waited for: the map shows terrain light until it arrives.
-                memoize(forecasts.current, `${url}#${info.name}`, () => loadForecast(info, {fetch: (...a) => fetch(...a), storage: storage(), now: Date.now}))
-                    .then(f => { if (!stale && current.current === info.name) setFc(f); }, () => {});
-                const b = await memoize(blocks.current, `${url}#${info.name}`, () => loadSunBlock(url, dir, info.name, deps));
-                if (stale || current.current !== info.name) return;
+                fetchForecast(info, token);
+                const b = await memoize(blocks.current, key, () => loadSunBlock(url, dir, info.name, deps));
+                if (!g.isCurrent(token)) return;
                 setBlock(b);
                 setStatus('ready');
             } catch {
-                if (stale) return;
-                current.current = null;
+                // A failure that is not the current load's concerns nobody.
+                if (token === null || !g.fail(token)) return;
                 setBlock(null);
                 setStatus('nodata');
             }
@@ -110,8 +142,8 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
         const later = () => { clearTimeout(timer); timer = setTimeout(locate, MOVE_DEBOUNCE_MS); };
         locate();
         map.on('moveend', later);
-        return () => { stale = true; clearTimeout(timer); map.off('moveend', later); };
-    }, [active, map, url]);
+        return () => { g.reset(); clearTimeout(timer); map.off('moveend', later); };
+    }, [active, map, url, fetchForecast]);
 
     useEffect(() => { if (!active) setEdge(null); }, [active]);
 
@@ -126,8 +158,8 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
         return () => cancelAnimationFrame(id);
     }, [active, block, slot, fc.forecast]);
 
-    const setSlot = useCallback((ymd: string, minutes: number) => setSlotState({ymd, minutes}), []);
-    const now = useCallback(() => setSlotState(todayAt(resort?.tz ?? 'Europe/Budapest')), [resort]);
+    const setSlot = useCallback((ymd: string, minutes: number) => { setSlotState({ymd, minutes}); refreshForecast(); }, [refreshForecast]);
+    const now = useCallback(() => { setSlotState(todayAt(resort?.tz ?? 'Europe/Budapest')); refreshForecast(); }, [resort, refreshForecast]);
 
     return {
         available: !!manifest.sun, resort, block, status: active && url ? status : 'idle',

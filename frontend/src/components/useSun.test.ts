@@ -1,5 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
-import {memoize} from './useSun'
+import {forecastDue, memoize} from './useSun'
+import {FORECAST_REUSE_MS} from '../sun/forecast'
 
 describe('memoize', () => {
     it('makes one promise per key', async () => {
@@ -16,5 +17,13 @@ describe('memoize', () => {
         await Promise.resolve();
         expect(store.has('a')).toBe(false);
         await expect(memoize(store, 'a', async () => 2)).resolves.toBe(2);
+    });
+});
+
+describe('forecastDue', () => {
+    it('is due when never loaded or older than the reuse window', () => {
+        expect(forecastDue(null, 1000)).toBe(true);
+        expect(forecastDue(1000, 1000 + FORECAST_REUSE_MS - 1)).toBe(false);
+        expect(forecastDue(1000, 1000 + FORECAST_REUSE_MS)).toBe(true);
     });
 });

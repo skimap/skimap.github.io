@@ -19,6 +19,8 @@ import {startCollapsed} from '../map/attribution'
 export const HASH_ZOOM_OFFSET = 1;
 const DEFAULT_VIEW = {center: [16.01, 47.85] as [number, number], zoom: 5};
 export const AREA_ZOOM = 13;
+/** A finger is wider than a run: a tap finds runs within this many px. */
+const SUN_TAP_PAD = 12;
 
 interface MapViewProps {
     manifest: Manifest;
@@ -144,7 +146,7 @@ export default function MapView(props: MapViewProps) {
             }
             if (latest.current.layer === 'sun') {
                 if (!map.getLayer('sun-hit')) return;
-                latest.current.onSunEdge(pickEdge(map.queryRenderedFeatures(e.point, {layers: ['sun-hit']})));
+                latest.current.onSunEdge(pickEdge(map.queryRenderedFeatures([[e.point.x - SUN_TAP_PAD, e.point.y - SUN_TAP_PAD], [e.point.x + SUN_TAP_PAD, e.point.y + SUN_TAP_PAD]], {layers: ['sun-hit']})));
                 return;
             }
             if (latest.current.layer !== 'piste') return;

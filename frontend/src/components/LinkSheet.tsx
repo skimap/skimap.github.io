@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useState} from 'react'
 import {Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {parsePastedLink, type PastedLink} from '../route/links'
 import BottomSheet from './BottomSheet'
@@ -59,13 +59,14 @@ export interface LinkSheetProps {
     onOpen: (l: PastedLink) => void;
 }
 
-/** Share the current view, or open a siterkep.hu link someone sent (the installed app has no address bar). */
-export default function LinkSheet(p: LinkSheetProps) {
+/** The sheet's own state. BottomSheet renders nothing while closed, so this mounts fresh on each
+ * open: an empty field, no stale text. (Resetting in an effect after opening raced with the user's
+ * first input: a value typed or filled during that gap equal to the old text raised no change event,
+ * then the effect wiped it and left Open disabled.) */
+function LinkContent(p: Pick<LinkSheetProps, 'onClose' | 'onShareView' | 'onOpen'>) {
     const {t, lang} = useLang();
-    useBackClose(p.open, p.onClose);
     const [text, setText] = useState('');
     const [invalid, setInvalid] = useState(false);
-    useEffect(() => { if (p.open) { setText(''); setInvalid(false); } }, [p.open]);
     const paste = () => {
         navigator.clipboard.readText().then(v => { setText(v.trim()); setInvalid(false); }, () => { /* refused: type it instead */ });
     };
@@ -74,10 +75,21 @@ export default function LinkSheet(p: LinkSheetProps) {
         else setInvalid(true);
     };
     return (
-        <BottomSheet open={p.open} onClose={p.onClose} label={t('link.title')}>
+        <>
             <h2 className="text-xl font-bold m-0 pr-12">{t('link.title')}</h2>
             <LinkBody lang={lang} text={text} canPaste={canPasteNow()} invalid={invalid}
                       onText={v => { setText(v); setInvalid(false); }} onPaste={paste} onGo={go} onShareView={p.onShareView}/>
+        </>
+    );
+}
+
+/** Share the current view, or open a siterkep.hu link someone sent (the installed app has no address bar). */
+export default function LinkSheet(p: LinkSheetProps) {
+    const {t} = useLang();
+    useBackClose(p.open, p.onClose);
+    return (
+        <BottomSheet open={p.open} onClose={p.onClose} label={t('link.title')}>
+            <LinkContent onClose={p.onClose} onShareView={p.onShareView} onOpen={p.onOpen}/>
         </BottomSheet>
     );
 }

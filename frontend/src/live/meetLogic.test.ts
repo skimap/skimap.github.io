@@ -88,7 +88,7 @@ describe('nextBanner', () => {
   })
   it('(f) following a point near the previous one -> moved', () => {
     const r1 = go(start, mk())
-    const r2 = go(r1.memory, mk({lat: 47 + 30 * M}), {followTo: [47 + 10 * M, 12]})
+    const r2 = go(r1.memory, mk({lat: 47 + 200 * M}), {followTo: [47 + 10 * M, 12]})
     expect(r2.banner).toMatchObject({kind: 'moved'})
   })
   it('(g) following something far from old point -> set', () => {

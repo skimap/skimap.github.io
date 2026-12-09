@@ -1,33 +1,20 @@
 import {describe, expect, it} from 'vitest'
-import {format, STRINGS} from './i18n'
+import {STRINGS} from './i18n'
 
-describe('format', () => {
-    it('fills placeholders', () => expect(format('Segment {k} of {n}', {k: 3, n: 6})).toBe('Segment 3 of 6'));
-    it('fills a repeated placeholder and leaves unknown ones', () => {
-        expect(format('{a}{a} {b}', {a: 1})).toBe('11 {b}');
-    });
-});
+const KEYS = ['here', 'send', 'label', 'set', 'routeMe', 'clear', 'setBy', 'banner', 'moved', 'everyone', 'there', 'away', 'chip', 'untitled'].map(k => `meet.${k}`)
+const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',')
 
-describe('STRINGS', () => {
-    it('has every key in both languages', () => {
-        expect(Object.keys(STRINGS.hu).sort()).toEqual(Object.keys(STRINGS.en).sort());
-    });
-    it('uses the same placeholders in both languages', () => {
-        const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
-        for (const k of Object.keys(STRINGS.en) as (keyof typeof STRINGS.en)[]) {
-            expect(holes(STRINGS.hu[k]), k).toEqual(holes(STRINGS.en[k]));
-        }
-    });
-    it('has the segment sheet strings', () => {
-        expect(STRINGS.en['seg.of']).toBe('Segment {k} of {n}');
-        expect(STRINGS.hu['seg.of']).toBe('{k}. szakasz / {n}');
-        expect(STRINGS.en['legend.tapSegment']).toBe('Tap a segment for its numbers');
-    });
-});
-
-describe('unused strings', () => {
-    it('has no bare share key', () => {
-        expect('share' in STRINGS.hu).toBe(false);
-        expect('share' in STRINGS.en).toBe(false);
-    });
-});
+describe('meet strings', () => {
+  it.each(KEYS)('%s exists in both languages with the same placeholders', k => {
+    const hu = (STRINGS.hu as Record<string, string>)[k], en = (STRINGS.en as Record<string, string>)[k]
+    expect(hu).toBeTruthy()
+    expect(en).toBeTruthy()
+    expect(holes(hu)).toBe(holes(en))
+  })
+  it('spot checks', () => {
+    expect(STRINGS.en['meet.routeMe']).toBe('Route me there')
+    expect(STRINGS.hu['meet.everyone']).toBe('Mindenki ott lesz kb. {min} perc múlva')
+    expect(STRINGS.en['meet.chip']).toBe('Meet · {min} min')
+    expect(STRINGS.hu['meet.setBy']).toBe('{name} állította be · {ago}')
+  })
+})

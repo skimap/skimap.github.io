@@ -23,6 +23,7 @@ import MeetSetCard from './MeetSetCard'
 import MeetBanner from './MeetBanner'
 import {useMeet} from './useMeet'
 import {useMeetMarker} from './useMeetMarker'
+import {useSun} from './useSun'
 import {cleanLabel, decideAutoGo, type PendingGo, type SheetReport, everyoneMin, meetRouteStart} from '../live/meetLogic'
 import type {Meet} from '../live/client'
 import {controlBox, controlButton} from './controls'
@@ -139,10 +140,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const setLayer = useCallback((l: LayerId) => {
         setLayerState(l);
         if (l !== 'piste') setSheets(s => closeSheet(closeSheet(s, 'descent'), 'segment'));
+        if (l !== 'sun') setSheets(s => closeSheet(s, 'sun'));
         try { localStorage.setItem(LAYER_STORAGE_KEY, l); } catch { /* private mode */ }
     }, []);
-    const activeLayer: LayerId = layer === 'heat' && manifest.heat ? 'heat' : 'piste';
+    const activeLayer: LayerId = layer === 'sun' && manifest.sun ? 'sun' : layer === 'heat' && manifest.heat ? 'heat' : 'piste';
     const [map, setMap] = useState<maplibregl.Map | null>(null);
+    const sun = useSun({manifest, map, active: activeLayer === 'sun'});
     const [selected, setSelected] = useState<number | null>(null);
     // Which sheet is on top, and whether a planned route waits underneath. `selected`, `segment` and `pin` are
     // the data of their sheets; they are cleared when their sheet is no longer the one on top.
@@ -337,9 +340,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} arrow={arrow} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
+                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
-            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSurface={!!manifest.segments}
+            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}
                     covered={sheets.top !== null} lift={barShown ? barHeight : 0}/>
 
             <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 sm:left-auto z-[1000] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">

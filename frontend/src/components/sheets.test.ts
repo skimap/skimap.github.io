@@ -159,4 +159,11 @@ describe('sheets state', () => {
       expect(closeSheet(openSheet(following, 'meetSet'), 'meetSet')).toEqual({ top: null, route: true, follow: true })
     })
   })
+
+  describe('sun', () => {
+    it('keeps a planned route and a followed route underneath, like segment', () => {
+      expect(openSheet(routeOnTop, 'sun')).toEqual({ top: 'sun', route: true, follow: false })
+      expect(openSheet(following, 'sun')).toEqual({ top: 'sun', route: true, follow: true })
+    })
+  })
 })

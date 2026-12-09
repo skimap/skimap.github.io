@@ -2,7 +2,7 @@
 // descents in piste colours (or the heat map) and the clustered ski areas.
 import type {ExpressionSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
-import {LayerId, LIFT_COLOR, PISTE_LEGEND} from '../legend'
+import {LayerId, LIFT_COLOR, PISTE_LEGEND, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 
@@ -13,6 +13,8 @@ const ICE = '#eef3f9';
 export const ATTRIBUTION = {
     basemap: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     hillshade: '<a href="https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model">Copernicus DEM GLO-30</a> © DLR, Airbus',
+    // Without canopy data (tools/canopy.py CANOPY_URL is None) only the weather is credited.
+    sun: 'Weather: Open-Meteo.com (CC BY 4.0)',
     tracks: 'Lifts: <a href="https://openskidata.org">OpenSkiData</a> © OpenStreetMap contributors · Tracks: siterkep.hu',
 };
 
@@ -60,9 +62,15 @@ export function selectionPaint(selected: number | null): Record<PieceLayer, numb
 
 const visible = (on: boolean) => ({visibility: on ? 'visible' : 'none'} as const);
 
+/** Width in px at zoom 16, scaled over the zoom range like the piste lines. */
+const sunWidth = (px: number) => lineWidth(px / 7);
+
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
-                          segment: string | null = null): StyleSpecification {
-    const piste = layer === 'piste';
+                          segment: string | null = null, sunEdge: number | null = null): StyleSpecification {
+    // Without sun data the sun layer is the piste layer.
+    const sun = layer === 'sun' && !!m.sun;
+    const piste = layer === 'piste' || (layer === 'sun' && !m.sun);
+    const light = piste || sun;
     const heat = layer === 'heat' && !!m.heat;
     const sources: StyleSpecification['sources'] = {
         tracks: {type: 'vector', url: tileUrl(m, 'tracks'), attribution: ATTRIBUTION.tracks},
@@ -72,7 +80,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     let lowBase: LayerSpecification[] = [];
     if (m.basemap) {
         sources.basemap = {type: 'vector', url: tileUrl(m, 'basemap'), attribution: ATTRIBUTION.basemap};
-        const flavor = piste ? winterFlavor() : namedFlavor('dark');
+        const flavor = light ? winterFlavor() : namedFlavor('dark');
         base = basemapLayers('basemap', flavor, {lang}) as LayerSpecification[];
         sources['basemap-low'] = {type: 'vector', url: tileUrl(m, 'basemap'), maxzoom: REGION_MAX_ZOOM};
         // Same layers, same paint, from the capped source; ids get a prefix. Below zoom 11 the full source
@@ -81,7 +89,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             .filter(l => LOW_GROUND.has(l.id) || LOW_LABELS.has(l.id))
             .map(l => ({...l, id: `low-${l.id}`, minzoom: Math.max(l.minzoom ?? 0, REGION_MAX_ZOOM + 1)}));
     } else {
-        base = [{id: 'background', type: 'background', paint: {'background-color': piste ? SNOW : '#1e1e24'}}];
+        base = [{id: 'background', type: 'background', paint: {'background-color': light ? SNOW : '#1e1e24'}}];
     }
     if (m.hillshade) {
         sources.hillshade = {type: 'raster-dem', url: tileUrl(m, 'hillshade'), encoding: 'terrarium', tileSize: 256,
@@ -98,6 +106,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sources.segments = {type: 'vector', url: tileUrl(m, 'segments')};
         sources['segment-arrow'] = {type: 'geojson', data: {type: 'FeatureCollection', features: []}};
     }
+    if (m.sun) {
+        sources.sun = {type: 'geojson', data: {type: 'FeatureCollection', features: []}, attribution: ATTRIBUTION.sun};
+    }
 
     const ground = base.filter(l => l.type !== 'symbol');
     const labels = base.filter(l => l.type === 'symbol');
@@ -110,7 +121,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     if (m.basemap) {
         relief.push({
             id: 'winter-sports', type: 'fill', source: 'basemap', 'source-layer': 'landuse',
-            filter: ['==', ['get', 'kind'], 'winter_sports'], layout: visible(piste),
+            filter: ['==', ['get', 'kind'], 'winter_sports'], layout: visible(light),
             paint: {'fill-color': ICE, 'fill-opacity': 0.8},
         });
     }
@@ -119,7 +130,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             id: 'hillshade', type: 'hillshade', source: 'hillshade',
             // The 30 m DEM's shading blurs into stripes up close; where the measured surface draws
             // its own contours it fades back so they stand out.
-            paint: {'hillshade-exaggeration': !piste ? 0.2 : m.surface
+            paint: {'hillshade-exaggeration': !light ? 0.2 : m.surface
                     ? ['interpolate', ['linear'], ['zoom'], 13, 0.35, 14.6, 0.08] : 0.35,
                 'hillshade-shadow-color': '#8a96a8',
                 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#8a96a8'},
@@ -137,12 +148,12 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         },
         {
             id: 'pieces-casing', type: 'line', source: 'tracks', 'source-layer': 'pieces',
-            layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            layout: {...visible(light), 'line-cap': 'round', 'line-join': 'round'},
             paint: {'line-color': '#ffffff', 'line-width': lineWidth(1.6), 'line-opacity': dim['pieces-casing']},
         },
         {
             id: 'pieces-lifts', type: 'line', source: 'tracks', 'source-layer': 'pieces',
-            filter: ['==', ['get', 'c'], 8], layout: visible(piste),
+            filter: ['==', ['get', 'c'], 8], layout: visible(light),
             paint: {'line-color': LIFT_COLOR, 'line-width': lineWidth(0.8), 'line-dasharray': [2, 2], 'line-opacity': dim['pieces-lifts']},
         },
         {
@@ -160,6 +171,36 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 14},
         },
     ];
+    // Sun mode: the runs in one neutral colour underneath, so a run without sun data still shows.
+    const neutral: LayerSpecification = {
+        id: 'pieces-neutral', type: 'line', source: 'tracks', 'source-layer': 'descents',
+        layout: {...visible(sun), 'line-cap': 'round', 'line-join': 'round'},
+        paint: {'line-color': '#b9c1ce', 'line-width': lineWidth()},
+    };
+    const sunLayers: LayerSpecification[] = m.sun ? [
+        {
+            id: 'sun-selected', type: 'line', source: 'sun', filter: ['==', ['get', 'e'], sunEdge ?? -1],
+            layout: {...visible(sun), 'line-cap': 'round', 'line-join': 'round'},
+            paint: {'line-color': '#141a26', 'line-width': sunWidth(13)},
+        },
+        {
+            id: 'sun-casing', type: 'line', source: 'sun', layout: {...visible(sun), 'line-cap': 'round', 'line-join': 'round'},
+            paint: {'line-color': '#ffffff', 'line-width': sunWidth(9)},
+        },
+        {
+            id: 'sun-pieces', type: 'line', source: 'sun', layout: {...visible(sun), 'line-cap': 'butt', 'line-join': 'round'},
+            paint: {
+                'line-color': ['match', ['get', 's'], 0, SUN_COLORS.sun, 1, SUN_COLORS.dim, 2, SUN_COLORS.flat, 3, SUN_COLORS.shade,
+                    SUN_COLORS.flat] as ExpressionSpecification,
+                'line-width': sunWidth(6),
+            },
+        },
+        {
+            // Invisible and wide, so a finger finds a run.
+            id: 'sun-hit', type: 'line', source: 'sun', layout: visible(sun),
+            paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 16},
+        },
+    ] : [];
     const surface: LayerSpecification[] = [];
     if (m.surface) {
         surface.push({
@@ -236,7 +277,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
 
     // The surface sits right after the piste lines and below the basemap labels.
     const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;
-    tracks.splice(at, 0, ...surface);
+    tracks.splice(at, 0, neutral, ...surface);
+    tracks.push(...sunLayers);
 
     return {
         version: 8,

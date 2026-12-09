@@ -9,6 +9,7 @@
 export type SheetId =
   | 'route'
   | 'segment'
+  | 'sun'
   | 'descent'
   | 'pin'
   | 'offline'

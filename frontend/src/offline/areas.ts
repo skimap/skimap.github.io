@@ -13,7 +13,7 @@ const ARCHIVE_KEYS: ArchiveKey[] = ['basemap', 'hillshade', 'tracks', 'heat', 's
 // Font stacks the basemap labels use (tools/build_basemap.py) plus the cluster counts in style.ts.
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
 const GLYPH_RANGES = ['0-255', '256-511', '8192-8447'];
-const ASSET_CACHE = 'skimap-assets';
+export const ASSET_CACHE = 'skimap-assets';
 
 export interface SaveDeps {
     store: TileStore;

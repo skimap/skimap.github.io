@@ -11,6 +11,7 @@ import sys
 
 import numpy as np
 
+# When set: append ` · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)` to ATTRIBUTION.sun in frontend/src/map/style.ts.
 CANOPY_URL = None  # (lat_cell, lon_cell) -> COG URL once a source is verified
 
 

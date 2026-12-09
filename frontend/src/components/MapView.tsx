@@ -8,6 +8,7 @@ import {Manifest} from '../map/manifest'
 import {hashFor, parseHash} from '../map/hash'
 import {pickDescent} from '../map/descents'
 import {pickSegment} from '../map/segments'
+import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
 import {sheetPopRecently} from './useBackClose'
@@ -28,6 +29,10 @@ interface MapViewProps {
     segment: string | null;
     /** The tilt arrow of the selected segment, if it has a fall line. */
     arrow: FeatureCollection<Geometry> | null;
+    /** Sun mode: the coloured runs, and the selected one (index into the block's edges). */
+    sunFeatures: FeatureCollection | null;
+    sunEdge: number | null;
+    onSunEdge: (e: number | null) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
     onPick: (at: [number, number]) => void;
@@ -49,11 +54,13 @@ function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollec
 }
 
 function styleFor(p: MapViewProps): StyleSpecification {
-    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment);
+    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
     const arrow = style.sources['segment-arrow'] as { data: unknown } | undefined;
     if (arrow && p.arrow) arrow.data = p.arrow;
+    const sun = style.sources.sun as { data: unknown } | undefined;
+    if (sun && p.sunFeatures) sun.data = p.sunFeatures;
     return style;
 }
 
@@ -135,6 +142,11 @@ export default function MapView(props: MapViewProps) {
                 map.flyTo({center: (points[0].geometry as Point).coordinates as [number, number], zoom: AREA_ZOOM});
                 return;
             }
+            if (latest.current.layer === 'sun') {
+                if (!map.getLayer('sun-hit')) return;
+                latest.current.onSunEdge(pickEdge(map.queryRenderedFeatures(e.point, {layers: ['sun-hit']})));
+                return;
+            }
             if (latest.current.layer !== 'piste') return;
             const segment = map.getLayer('segments-hit')
                 ? pickSegment(map.queryRenderedFeatures(e.point, {layers: ['segments-hit']})) : null;
@@ -146,7 +158,7 @@ export default function MapView(props: MapViewProps) {
             latest.current.onDescent(descent);
             if (descent === null) latest.current.onSegment(null);
         });
-        const hover = ['segments-hit', 'descents-hit', 'ski-areas-clusters', 'ski-areas-points'];
+        const hover = ['segments-hit', 'descents-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points'];
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'
@@ -191,6 +203,18 @@ export default function MapView(props: MapViewProps) {
         map.setFilter('descent-selected', ['==', ['get', 'd'], props.selected ?? -1]);
         for (const [id, opacity] of Object.entries(selectionPaint(props.selected))) map.setPaintProperty(id, 'line-opacity', opacity);
     }, [props.selected]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        (map?.getSource('sun') as GeoJSONSource | undefined)
+            ?.setData(props.sunFeatures ?? {type: 'FeatureCollection', features: []});
+    }, [props.sunFeatures]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map?.getLayer('sun-selected')) return;
+        map.setFilter('sun-selected', ['==', ['get', 'e'], props.sunEdge ?? -1]);
+    }, [props.sunEdge]);
 
     useEffect(() => {
         const map = mapRef.current;

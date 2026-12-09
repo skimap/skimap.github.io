@@ -1,0 +1,138 @@
+// Loads what the Sun map mode draws: the resort under the map centre, its sun block, the forecast,
+// and the light state of every sample at the chosen time.
+import {useCallback, useEffect, useRef, useState} from 'react'
+import type maplibregl from 'maplibre-gl'
+import type {FeatureCollection} from 'geojson'
+import type {Manifest} from '../map/manifest'
+import {tileUrl} from '../map/manifest'
+import {ASSET_CACHE} from '../offline/areas'
+import {sunFeatures} from '../map/sunLayer'
+import {nowSlot} from '../sun/clock'
+import {loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
+import {loadSunBlock, loadSunDirectory, pickResort, type SunBlock, type SunDeps, type SunDirectory, type SunResortInfo} from '../sun/format'
+import {sampleStatesAt} from '../sun/strip'
+
+export interface SunModel {
+    /** The manifest has sun data. */
+    available: boolean;
+    resort: SunResortInfo | null;
+    block: SunBlock | null;
+    status: 'idle' | 'loading' | 'ready' | 'nodata';
+    ymd: string;
+    minutes: number;
+    setSlot(ymd: string, minutes: number): void;
+    /** Back to the present moment at the resort. */
+    now(): void;
+    forecast: Forecast | null;
+    source: ForecastSource;
+    ageMs: number;
+    /** For MapView. */
+    features: FeatureCollection | null;
+    edge: number | null;
+    selectEdge(e: number | null): void;
+}
+
+const MOVE_DEBOUNCE_MS = 400;
+
+/** One promise per key; a failed one is forgotten, so the next ask tries again. */
+export function memoize<T>(store: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
+    let p = store.get(key);
+    if (!p) {
+        p = make();
+        store.set(key, p);
+        p.catch(() => { if (store.get(key) === p) store.delete(key); });
+    }
+    return p;
+}
+
+async function defaultDeps(): Promise<SunDeps> {
+    let cache: SunDeps['cache'];
+    try { cache = typeof caches !== 'undefined' ? await caches.open(ASSET_CACHE) : undefined; } catch { cache = undefined; }
+    return {fetch: (...args) => fetch(...args), cache};
+}
+
+function storage() {
+    try { return window.localStorage; } catch { return undefined; }
+}
+
+const todayAt = (tz: string) => nowSlot(new Date(), tz);
+
+export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; active: boolean}): SunModel {
+    const {manifest, map, active} = p;
+    const url = manifest.sun ? tileUrl(manifest, 'sun') : null;
+    const [resort, setResort] = useState<SunResortInfo | null>(null);
+    const [block, setBlock] = useState<SunBlock | null>(null);
+    const [status, setStatus] = useState<SunModel['status']>('idle');
+    const [slot, setSlotState] = useState(() => todayAt('Europe/Budapest'));
+    const [fc, setFc] = useState<{forecast: Forecast | null; source: ForecastSource; ageMs: number}>({forecast: null, source: 'none', ageMs: 0});
+    const [features, setFeatures] = useState<FeatureCollection | null>(null);
+    const [edge, setEdge] = useState<number | null>(null);
+
+    const dirs = useRef(new Map<string, Promise<SunDirectory>>());
+    const blocks = useRef(new Map<string, Promise<SunBlock>>());
+    const forecasts = useRef(new Map<string, Promise<Awaited<ReturnType<typeof loadForecast>>>>());
+    const current = useRef<string | null>(null);
+
+    useEffect(() => {
+        if (!active || !map || !url) return;
+        let stale = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const locate = async () => {
+            try {
+                const deps = await defaultDeps();
+                const c = map.getCenter();
+                const dir = await memoize(dirs.current, url, () => loadSunDirectory(url, deps));
+                if (stale) return;
+                const info = pickResort(dir, c.lat, c.lng);
+                if (!info) { current.current = null; setResort(null); setBlock(null); setStatus('nodata'); return; }
+                if (info.name === current.current) return;
+                current.current = info.name;
+                setResort(info);
+                setBlock(null);
+                setEdge(null);
+                setStatus('loading');
+                setSlotState(todayAt(info.tz));
+                setFc({forecast: null, source: 'none', ageMs: 0});
+                // The forecast is not waited for: the map shows terrain light until it arrives.
+                memoize(forecasts.current, `${url}#${info.name}`, () => loadForecast(info, {fetch: (...a) => fetch(...a), storage: storage(), now: Date.now}))
+                    .then(f => { if (!stale && current.current === info.name) setFc(f); }, () => {});
+                const b = await memoize(blocks.current, `${url}#${info.name}`, () => loadSunBlock(url, dir, info.name, deps));
+                if (stale || current.current !== info.name) return;
+                setBlock(b);
+                setStatus('ready');
+            } catch {
+                if (stale) return;
+                current.current = null;
+                setBlock(null);
+                setStatus('nodata');
+            }
+        };
+        const later = () => { clearTimeout(timer); timer = setTimeout(locate, MOVE_DEBOUNCE_MS); };
+        locate();
+        map.on('moveend', later);
+        return () => { stale = true; clearTimeout(timer); map.off('moveend', later); };
+    }, [active, map, url]);
+
+    useEffect(() => { if (!active) setEdge(null); }, [active]);
+
+    // At most one recompute per animation frame while the slider is dragged.
+    const out = useRef<Uint8Array>();
+    useEffect(() => {
+        if (!active || !block) { setFeatures(null); return; }
+        const id = requestAnimationFrame(() => {
+            out.current = sampleStatesAt(block, slot.ymd, slot.minutes, fc.forecast, out.current);
+            setFeatures(sunFeatures(block, out.current));
+        });
+        return () => cancelAnimationFrame(id);
+    }, [active, block, slot, fc.forecast]);
+
+    const setSlot = useCallback((ymd: string, minutes: number) => setSlotState({ymd, minutes}), []);
+    const now = useCallback(() => setSlotState(todayAt(resort?.tz ?? 'Europe/Budapest')), [resort]);
+
+    return {
+        available: !!manifest.sun, resort, block, status: active && url ? status : 'idle',
+        ymd: slot.ymd, minutes: slot.minutes, setSlot, now,
+        forecast: fc.forecast, source: fc.source, ageMs: fc.ageMs,
+        features, edge, selectEdge: setEdge,
+    };
+}

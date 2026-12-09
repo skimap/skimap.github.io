@@ -8,6 +8,10 @@ export const STRINGS = {
     hu: {
         'layer.piste': 'Meredekség',
         'layer.heat': 'Hőtérkép',
+        'layer.sun': 'Nap',
+        'sun.light.sun': 'Napos',
+        'sun.light.flat': 'Lapos fény',
+        'sun.light.shade': 'Árnyék',
         'group.blue': 'Kék (könnyű)',
         'group.red': 'Piros (közepes)',
         'group.black': 'Fekete (nehéz)',
@@ -212,6 +216,10 @@ export const STRINGS = {
     en: {
         'layer.piste': 'Steepness',
         'layer.heat': 'Heat map',
+        'layer.sun': 'Sun',
+        'sun.light.sun': 'Sun',
+        'sun.light.flat': 'Flat light',
+        'sun.light.shade': 'Shade',
         'group.blue': 'Blue (easy)',
         'group.red': 'Red (intermediate)',
         'group.black': 'Black (difficult)',

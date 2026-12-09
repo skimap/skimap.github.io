@@ -1,4 +1,4 @@
-// Shareable view in the address: #zoom/lat/lon, plus /heat for the heat map. Links made by
+// Shareable view in the address: #zoom/lat/lon, plus /heat for the heat map and /sun for the sun map. Links made by
 // earlier versions of the site keep working.
 import type {LayerId} from '../legend'
 
@@ -9,7 +9,7 @@ export interface HashView {
     layer?: LayerId;
 }
 
-const HASH = /^#(\d{1,2})\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)(?:\/(piste|heat))?$/;
+const HASH = /^#(\d{1,2})\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)(?:\/(piste|heat|sun))?$/;
 
 export function parseHash(hash: string): HashView | null {
     const m = HASH.exec(hash);
@@ -22,5 +22,5 @@ export function parseHash(hash: string): HashView | null {
 export function hashFor(zoom: number, lat: number, lon: number, layer: LayerId): string {
     const z = Math.round(zoom);
     const p = z >= 12 ? 5 : 3;
-    return `#${z}/${lat.toFixed(p)}/${lon.toFixed(p)}${layer === 'heat' ? '/heat' : ''}`;
+    return `#${z}/${lat.toFixed(p)}/${lon.toFixed(p)}${layer === 'heat' || layer === 'sun' ? `/${layer}` : ''}`;
 }

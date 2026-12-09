@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react'
-import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS} from '../legend'
-import {useLang} from '../i18n'
+import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, SUN_COLORS} from '../legend'
+import {StringKey, useLang} from '../i18n'
 import {useBackClose} from './useBackClose'
 import BottomSheet from './BottomSheet'
 
@@ -8,6 +8,8 @@ interface LegendProps {
     layer: LayerId;
     onLayerChange: (layer: LayerId) => void;
     hasHeat: boolean;
+    /** The build has sun data: offer the Sun layer. */
+    hasSun?: boolean;
     /** The build has slope surfaces: show the contour and thin-data keys. */
     hasSurface?: boolean;
     /** Another sheet (a tapped descent) is open: keep the legend sheet out of its way. */
@@ -32,10 +34,17 @@ function useWide() {
 const LIFT_DASH = `repeating-linear-gradient(90deg, ${LIFT_COLOR} 0 5px, transparent 5px 9px)`;
 const GROUP_TEXT = ['#0d4fb0', '#b81f24', '#141a26'];
 
-function LayerButtons({layer, onLayerChange}: Pick<LegendProps, 'layer' | 'onLayerChange'>) {
+/** The layers on offer: the switcher shows when there is more than one. */
+export function availableLayers(hasHeat: boolean, hasSun: boolean): LayerId[] {
+    return ['piste', ...(hasHeat ? ['heat' as const] : []), ...(hasSun ? ['sun' as const] : [])];
+}
+
+const TITLES: Record<LayerId, StringKey> = {piste: 'legend.piste', heat: 'heat.title', sun: 'layer.sun'};
+
+export function LayerButtons({layer, layers, onLayerChange}: Pick<LegendProps, 'layer' | 'onLayerChange'> & {layers: LayerId[]}) {
     const {t} = useLang();
     return <>
-        {(['piste', 'heat'] as LayerId[]).map(id => (
+        {layers.map(id => (
             <button key={id} onClick={() => onLayerChange(id)} aria-pressed={layer === id}
                     className={`min-h-[44px] px-3 rounded font-medium cursor-pointer border-none ${layer === id ? 'bg-blue-600 text-white' : 'bg-transparent hover:bg-gray-100'}`}>
                 {t(LAYER_LABELS[id])}
@@ -91,6 +100,25 @@ function SurfaceKeys() {
     );
 }
 
+const SUN_KEY: {state: 'sun' | 'flat' | 'shade'; label: StringKey}[] = [
+    {state: 'sun', label: 'sun.light.sun'}, {state: 'flat', label: 'sun.light.flat'}, {state: 'shade', label: 'sun.light.shade'},
+];
+
+/** Sun key: three swatches, as in the mockup. */
+export function SunKey() {
+    const {t} = useLang();
+    return (
+        <div className="flex flex-col gap-2 text-[14px] text-[#2b3242]">
+            {SUN_KEY.map(k => (
+                <span key={k.state} className="flex items-center gap-2">
+                    <span className="inline-block w-7 h-[6px] rounded shrink-0" style={{background: SUN_COLORS[k.state]}} aria-hidden="true"/>
+                    {t(k.label)}
+                </span>
+            ))}
+        </div>
+    );
+}
+
 function HeatKey() {
     const {t} = useLang();
     return (
@@ -103,10 +131,11 @@ function HeatKey() {
 }
 
 /** Layer switch and colour key: a bottom sheet on phones, a panel bottom-left from 640 px. */
-export default function Legend({layer, onLayerChange, hasHeat, hasSurface = false, covered = false, lift = 0}: LegendProps) {
+export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, covered = false, lift = 0}: LegendProps) {
     const wide = useWide();
     const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches);
     const {t} = useLang();
+    const layers = availableLayers(hasHeat, hasSun);
     useBackClose(open && !covered && !wide, () => setOpen(false));
     const toggle = (
         <button onClick={() => setOpen(o => !o)} aria-expanded={open && !covered}
@@ -117,7 +146,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSurface = fals
     );
     const bar = (
         <div className="flex items-center gap-1 p-1">
-            {hasHeat && <LayerButtons layer={layer} onLayerChange={onLayerChange}/>}
+            {layers.length > 1 && <LayerButtons layer={layer} layers={layers} onLayerChange={onLayerChange}/>}
             {toggle}
         </div>
     );
@@ -128,10 +157,10 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSurface = fals
                  style={lift > 32 ? {bottom: lift} : undefined}>{bar}</div>
             <BottomSheet open={open && !covered} onClose={() => setOpen(false)} label={t('legend.show')}>
                 <div className="pr-14 mb-2 min-h-[44px] flex items-center">
-                    <h2 className="m-0 text-[18px] font-bold">{layer === 'heat' ? t('heat.title') : t('legend.piste')}</h2>
+                    <h2 className="m-0 text-[18px] font-bold">{t(TITLES[layer])}</h2>
                 </div>
-                {hasHeat && <div className="flex gap-1 mb-3"><LayerButtons layer={layer} onLayerChange={onLayerChange}/></div>}
-                {layer === 'piste' ? <><PisteBar/>{hasSurface && <SurfaceKeys/>}</> : <HeatKey/>}
+                {layers.length > 1 && <div className="flex gap-1 mb-3"><LayerButtons layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
+                {layer === 'piste' ? <><PisteBar/>{hasSurface && <SurfaceKeys/>}</> : layer === 'sun' ? <SunKey/> : <HeatKey/>}
             </BottomSheet>
         </>;
     }
@@ -162,6 +191,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSurface = fals
                 </div>
             )}
             {open && layer === 'heat' && <div className="px-3 pb-3 w-56"><HeatKey/></div>}
+            {open && layer === 'sun' && <div className="px-3 pb-3 w-56"><SunKey/></div>}
         </div>
     )
 }

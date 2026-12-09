@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {LayerSpecification, SourceSpecification} from 'maplibre-gl'
-import {buildStyle, selectionPaint} from './style'
+import {ATTRIBUTION, buildStyle, selectionPaint} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
 
@@ -248,5 +248,51 @@ describe('buildStyle, segment surfaces', () => {
         const h = buildStyle(MS, 'heat', 'en');
         for (const id of SURFACE_IDS) expect(visibility(h, id)).toBe('none');
         for (const id of SURFACE_IDS) expect(visibility(s, id)).toBe('visible');
+    });
+});
+
+describe('buildStyle, sun view', () => {
+    const MSUN: Manifest = {...M, sun: 'v/v1/sun.bin', segments: 'v/v1/segments.pmtiles', surface: 'v/v1/surface.pmtiles'};
+    const s = buildStyle(MSUN, 'sun', 'en', null, null, 4);
+    const piste = buildStyle(M, 'piste', 'en');
+
+    it('shows the sun layers and the neutral runs, hides the piste colours and the taps for descents', () => {
+        for (const id of ['sun-pieces', 'sun-casing', 'sun-hit', 'sun-selected', 'pieces-neutral']) expect(visibility(s, id)).toBe('visible');
+        for (const id of ['pieces-piste', 'descents-hit', 'descent-selected', 'surface-wash', 'segments-hit', 'segment-arrow']) {
+            expect(visibility(s, id)).toBe('none');
+        }
+    });
+    it('carries an empty sun source with the weather credit only', () => {
+        expect(s.sources.sun).toMatchObject({type: 'geojson', attribution: 'Weather: Open-Meteo.com (CC BY 4.0)'});
+        expect(ATTRIBUTION.sun).toBe('Weather: Open-Meteo.com (CC BY 4.0)');
+    });
+    it('colours pieces by state, with a white casing and a wide invisible hit line', () => {
+        expect(JSON.stringify(layer(s, 'sun-pieces').paint['line-color'])).toBe(
+            JSON.stringify(['match', ['get', 's'], 0, '#f2a93b', 1, '#e8c98c', 2, '#9aa4b2', 3, '#2f5fa8', '#9aa4b2']));
+        expect(layer(s, 'sun-pieces').layout['line-cap']).toBe('butt');
+        expect(layer(s, 'sun-casing').paint['line-color']).toBe('#ffffff');
+        expect(layer(s, 'sun-hit').paint).toMatchObject({'line-opacity': 0, 'line-width': 16});
+        expect(layer(s, 'sun-selected').filter).toEqual(['==', ['get', 'e'], 4]);
+        expect(layer(s, 'pieces-neutral')).toMatchObject({'source-layer': 'descents', paint: {'line-color': '#b9c1ce'}});
+    });
+    it('draws the sun layers above the neutral runs', () => {
+        const ids = s.layers.map(l => l.id);
+        expect(ids.indexOf('sun-casing')).toBeGreaterThan(ids.indexOf('pieces-neutral'));
+        expect(ids.indexOf('sun-selected')).toBeLessThan(ids.indexOf('sun-casing'));
+        expect(ids.indexOf('sun-hit')).toBeGreaterThan(ids.indexOf('sun-pieces'));
+    });
+    it('uses the light basemap', () => {
+        expect(layer(s, 'earth').paint['fill-color']).toBe('#f6f8fb');
+    });
+    it('behaves as piste without sun data', () => {
+        const without = buildStyle(M, 'sun', 'en');
+        expect(JSON.stringify(without)).toBe(JSON.stringify(piste));
+        expect(without.sources.sun).toBeUndefined();
+        expect(without.layers.find(l => l.id.startsWith('sun-'))).toBeUndefined();
+    });
+    it('hides the sun layers in the piste view', () => {
+        const p = buildStyle(MSUN, 'piste', 'en');
+        for (const id of ['sun-pieces', 'sun-casing', 'sun-hit', 'sun-selected', 'pieces-neutral']) expect(visibility(p, id)).toBe('none');
+        expect(visibility(p, 'pieces-piste')).toBe('visible');
     });
 });

@@ -4,6 +4,7 @@
 // Steepness follows the European piste colours (e.g. ÖNORM S 4611, DIN 32912):
 // blue up to 25%, red 25-40%, black above 40%, each split into lighter and darker shades.
 import type {StringKey} from './i18n'
+import type {LightState} from './sun/light'
 
 export interface LegendGroup {
     name: StringKey;
@@ -50,9 +51,13 @@ export const LIFT_COLOR = '#6b7280';
 
 export const HEAT_GRADIENT = 'linear-gradient(90deg, #3b0f70, #8c2981 30%, #de4968 55%, #fe9f6d 80%, #fcfdbf)';
 
-export type LayerId = 'piste' | 'heat';
+export type LayerId = 'piste' | 'heat' | 'sun';
 
 export const LAYER_LABELS: Record<LayerId, StringKey> = {
     piste: 'layer.piste',
     heat: 'layer.heat',
+    sun: 'layer.sun',
 };
+
+/** Light on a run: in the sun, in thin sun behind cloud, in flat light, in shade. */
+export const SUN_COLORS: Record<LightState, string> = {sun: '#f2a93b', dim: '#e8c98c', flat: '#9aa4b2', shade: '#2f5fa8'};

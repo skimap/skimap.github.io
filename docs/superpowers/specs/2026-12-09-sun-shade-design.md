@@ -9,6 +9,10 @@ Help a skier choose where to ski from the sun. That covers two things:
 
 The owner wants features like this to make the project stand out. They asked that trees count as well as mountains.
 
+## Approved look
+
+The owner approved the interactive mockup on 2026-12-09: https://claude.ai/artifact/Ww3NSuyQp9s66kKW8jt5as (light colours gold #f2a93b sun, #e8c98c dim, #9aa4b2 flat, #2f5fa8 shade; time slider with Now and a day row; run card with a 10 min day strip, a time marker and hint lines). Copy and layout in the build follow it.
+
 ## Goals
 
 - A third map mode, **Sun**, next to Steepness and Heat map.
@@ -49,7 +53,7 @@ Forecast: the owner chose geometry plus the forecast, with geometry alone when o
 ## What was decided
 
 - **Colour by light.** The owner picked this. Snow condition goes in the card and in small labels, not in the run colour.
-- **Forecast source: Open-Meteo.** It is free, needs no key, and is hourly. Licence: CC-BY 4.0, credited in the map credits.
+- **Forecast source: Open-Meteo.** It is free, needs no key, and is hourly. Licence: CC-BY 4.0, credited in the map credits. The owner confirmed (2026-12-09) the site is non-commercial, so the free tier applies and the phone calls the API directly (no proxy, no key).
   - Query the resort's centre at its mid elevation.
   - Fields: hourly `temperature_2m`, `cloud_cover_low`, `cloud_cover_mid`, `cloud_cover_high`, `snowfall` and `is_day`, for 3 days, in the resort's timezone.
   - The forecast is cached per resort with its fetch time.

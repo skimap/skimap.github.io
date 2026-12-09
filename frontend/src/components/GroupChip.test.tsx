@@ -17,4 +17,19 @@ describe('GroupChip', () => {
         expect(h).not.toContain('Megosztva');
         expect(STRINGS.en['live.noPosition']).toBe("Your position isn't being shared");
     });
+    it('shows the meeting point instead of the count', () => {
+        const h = html({meet: {min: 9}});
+        expect(h).toContain('Találkozó · 9 perc');
+        expect(h).not.toContain('Megosztva');
+        const u = html({meet: {min: null}});
+        expect(u).toContain('Találkozó');
+        expect(u).not.toContain('Találkozó ·');
+        expect(u).not.toContain('Megosztva');
+    });
+    it('keeps the no-position and offline texts above a meeting point', () => {
+        const h = html({meet: {min: 9}, noPosition: true});
+        expect(h).toContain('A helyzeted nem kerül megosztásra');
+        expect(h).not.toContain('Találkozó');
+        expect(html({meet: {min: 9}, status: 'offline'})).toContain('Csoport offline');
+    });
 });

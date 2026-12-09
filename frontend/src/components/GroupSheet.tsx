@@ -1,8 +1,11 @@
 import {useEffect, useState} from 'react'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
-import type {Member} from '../live/client'
+import type {Meet, Member} from '../live/client'
+import {metres} from '../live/eta'
+import {everyoneMin, memberEta, sortByEta} from '../live/meetLogic'
 import type {LiveState} from '../live/session'
 import BottomSheet from './BottomSheet'
+import {MeetCard, etaText} from './MeetCard'
 import {useBackClose} from './useBackClose'
 
 const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white disabled:opacity-50 disabled:cursor-default';
@@ -25,10 +28,7 @@ export function distanceText(metres: number, lang: Lang): string {
 
 function metresBetween(a: Member, b: Member): number | null {
     if (a.lat === null || a.lon === null || b.lat === null || b.lon === null) return null;
-    const rad = Math.PI / 180;
-    const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
-    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-    return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
+    return metres([a.lat, a.lon], [b.lat, b.lon]);
 }
 
 export interface GroupBodyProps {
@@ -53,6 +53,10 @@ export interface GroupBodyProps {
     onFly: (m: Member) => void;
     /** Opens the links sheet, where an invite can be pasted. Shown only when starting a group. */
     onPasteInvite?: () => void;
+    /** The shared meeting point; null or undefined when there is none. */
+    meet?: Meet | null;
+    onRouteMeetMe?: () => void;
+    onClearMeet?: () => void;
 }
 
 /** The contents of the group sheet, below its title. Names are always text nodes, never HTML. */
@@ -80,17 +84,22 @@ export function GroupBody(p: GroupBodyProps) {
     }
     const mine = p.members.find(m => m.id === p.me)
         ?? {id: p.me, name: p.name, lat: null, lon: null, acc: null, age: 0, eta: null};
-    const others = p.members.filter(m => m.id !== p.me).sort((a, b) => a.age - b.age);
+    const elapsed = p.elapsed ?? 0;
+    const meet = p.meet ?? null;
+    const rest = p.members.filter(m => m.id !== p.me);
+    const others = meet ? sortByEta(rest, meet, elapsed) : rest.sort((a, b) => a.age - b.age);
     const row = (m: Member, isMe: boolean) => {
-        const d = isMe ? null : metresBetween(mine, m);
+        const d = isMe || meet ? null : metresBetween(mine, m);
+        const eta = meet ? etaText(memberEta(m, meet, elapsed), p.lang) : '';
         const body = (
             <>
                 <span className="flex-1 min-w-0 truncate text-[15px] font-semibold">
                     {m.name}
                     {isMe && <span className="ml-2 text-[13px] font-normal text-[#4a5263]">{t('live.you')}</span>}
                 </span>
+                {eta !== '' && <span className="shrink-0 text-sm tabular-nums text-[#4a5263]">{eta}</span>}
                 {d !== null && <span className="shrink-0 text-sm tabular-nums text-[#4a5263]">{distanceText(d, p.lang)}</span>}
-                <span className="shrink-0 w-[72px] text-right text-sm tabular-nums text-[#4a5263]">{isMe ? '' : ageText(m.age + (p.elapsed ?? 0), t)}</span>
+                <span className="shrink-0 w-[72px] text-right text-sm tabular-nums text-[#4a5263]">{isMe ? '' : ageText(m.age + elapsed, t)}</span>
             </>
         );
         const cls = 'flex items-center gap-2 w-full min-h-11 text-left';
@@ -105,6 +114,11 @@ export function GroupBody(p: GroupBodyProps) {
     return (
         <>
             {p.noPosition && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t('live.noPosition')}</p>}
+            {meet && (
+                <MeetCard lang={p.lang} meet={meet} setterName={p.members.find(m => m.id === meet.by)?.name ?? '?'}
+                          ago={ageText(meet.age + elapsed, t)} everyoneMin={everyoneMin(p.members, meet, elapsed)}
+                          onRouteMe={p.onRouteMeetMe} onClear={p.onClearMeet ?? (() => {})}/>
+            )}
             <div className="flex gap-2 mt-3">
                 <button type="button" className={BUTTON + ' flex-1'} onClick={p.onInvite}>{t('live.invite')}</button>
             </div>
@@ -161,6 +175,10 @@ export interface GroupSheetProps {
     onStop: () => void;
     onFly: (m: Member) => void;
     onPasteInvite?: () => void;
+    /** The shared meeting point; null or undefined when there is none. */
+    meet?: Meet | null;
+    onRouteMeetMe?: () => void;
+    onClearMeet?: () => void;
 }
 
 /** The group sheet: start a group, or invite, see and stop while sharing. */
@@ -184,7 +202,8 @@ export default function GroupSheet(p: GroupSheetProps) {
             <h2 className="text-xl font-bold m-0 pr-12">{t('live.title')}</h2>
             <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} noPosition={p.noPosition} elapsed={p.elapsed}
                        starting={starting} error={error} onName={setName} onStart={() => void start()}
-                       onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}/>
+                       onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}
+                       meet={p.meet} onRouteMeetMe={p.onRouteMeetMe} onClearMeet={p.onClearMeet}/>
         </BottomSheet>
     );
 }

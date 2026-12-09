@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {GroupBody, JoinBody, distanceText, ageText, type GroupBodyProps} from './GroupSheet'
 import {STRINGS} from '../i18n'
-import type {Member} from '../live/client'
+import type {Meet, Member} from '../live/client'
 
 const noop = () => {};
 const mem = (id: string, name: string, over: Partial<Member> = {}): Member =>
@@ -131,5 +131,49 @@ describe('JoinBody', () => {
     it('disables Join without a name', () => {
         const h = renderToStaticMarkup(<JoinBody lang="en" name="  " onName={noop} onJoin={noop} onCancel={noop}/>);
         expect(h).toMatch(/<button[^>]*disabled[^>]*>Join</);
+    });
+});
+
+describe('GroupBody with a meeting point', () => {
+    const meet: Meet = {lat: 47, lon: 12, label: 'Gipfelbahn top', mode: 'fastest', noLifts: false, by: 'bob', age: 0};
+    const far = {lat: 47.01};
+    const members = [
+        mem('me', 'Ann', {...far, eta: 120}),
+        mem('dee', 'Dee', {eta: 0}),
+        mem('cy', 'Cy', {...far, eta: 300}),
+        mem('bob', 'Bob', {...far, eta: 540}),
+    ];
+    const sharing = {status: 'sharing' as const, members, meet};
+
+    it('orders the others latest first and shows ETAs in place of distances', () => {
+        const h = html(sharing);
+        expect(h.indexOf('>Bob<')).toBeLessThan(h.indexOf('>Cy<'));
+        expect(h.indexOf('>Cy<')).toBeLessThan(h.indexOf('>Dee<'));
+        expect(h).toContain('9 min');
+        expect(h).toContain('5 min');
+        expect(h).toContain('there ✓');
+        expect(h).toContain('2 min');
+        expect(h).not.toMatch(/\d km|\d m</);
+    });
+    it('puts the card above the invite button', () => {
+        const h = html({...sharing, onRouteMeetMe: noop, onClearMeet: noop});
+        expect(h).toContain('Gipfelbahn top');
+        expect(h).toContain('Set by Bob');
+        expect(h).toContain('Everyone there in ~9 min');
+        expect(h.indexOf('Gipfelbahn top')).toBeLessThan(h.indexOf('Invite'));
+        expect(h).toContain('Route me there');
+    });
+    it('leaves out Route me there without a handler', () => {
+        expect(html(sharing)).not.toContain('Route me there');
+    });
+    it('escapes hostile names in the list and the card', () => {
+        const h = html({...sharing, members: [...members.slice(0, 3), mem('bob', '<img src=x>', {...far, eta: 540})]});
+        expect(h).toContain('&lt;img');
+        expect(h).not.toContain('<img');
+    });
+    it('changes nothing without a meeting point', () => {
+        const h = html({status: 'sharing', members: [mem('me', 'Ann'), mem('x', 'Xi', {age: 120, lat: 47.01})]});
+        expect(h).toContain('km');
+        expect(h).not.toContain('Set by');
     });
 });

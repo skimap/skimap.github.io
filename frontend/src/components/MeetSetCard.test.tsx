@@ -32,4 +32,12 @@ describe('MeetSetBody', () => {
         expect(h).toContain(`>${STRINGS.hu['meet.set']}<`);
         expect(h).toContain('>Beállítás<');
     });
+    it('shows a disabled working button while busy', () => {
+        const h = html({busy: true});
+        expect(h).toContain('Setting…');
+        expect(h).not.toContain('>Set<');
+        expect(h).toMatch(/<button[^>]*disabled[^>]*>Setting…/);
+        expect(html({busy: true, lang: 'hu'})).toContain('Beállítás…');
+        expect(html()).not.toContain('disabled=""');
+    });
 });

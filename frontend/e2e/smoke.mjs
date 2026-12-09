@@ -1232,7 +1232,11 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
                 .find(li => li.textContent.includes('Bence'))?.textContent ?? ''), null, {timeout: 60000});
 
             step('live meet: Anna clears it');
-            await A.page.getByRole('dialog', {name: 'Group'}).getByRole('button', {name: 'Clear'}).click();
+            const groupDlg = A.page.getByRole('dialog', {name: 'Group'});
+            await groupDlg.getByRole('button', {name: 'Clear', exact: true}).click();
+            await groupDlg.getByRole('button', {name: 'Clear for everyone?'}).waitFor({timeout: 3000});
+            check(await meetCount(A.page) > 0, 'the first tap on Clear only asks, the point stays');
+            await groupDlg.getByRole('button', {name: 'Clear for everyone?'}).click();
             await A.page.waitForFunction(() => !!window.__map.style && (!window.__map.getSource('meet') || window.__map.querySourceFeatures('meet').length === 0), null, {timeout: 5000});
             await B.page.waitForFunction(() => !!window.__map.style && (!window.__map.getSource('meet') || window.__map.querySourceFeatures('meet').length === 0), null, {timeout: 30000});
             check(await meetCount(A.page) === 0 && await meetCount(B.page) === 0, 'the marker is gone on both phones');

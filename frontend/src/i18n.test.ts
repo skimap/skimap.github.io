@@ -32,7 +32,7 @@ describe('unused strings', () => {
     });
 });
 
-const KEYS = ['here', 'send', 'label', 'set', 'routeMe', 'clear', 'setBy', 'banner', 'moved', 'everyone', 'there', 'away', 'chip', 'untitled'].map(k => `meet.${k}`)
+const KEYS = ['here', 'send', 'label', 'set', 'routeMe', 'clear', 'setBy', 'banner', 'moved', 'everyone', 'there', 'away', 'chip', 'untitled', 'setting', 'clearConfirm'].map(k => `meet.${k}`)
 const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',')
 
 describe('meet strings', () => {

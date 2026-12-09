@@ -13,6 +13,8 @@ export interface MeetSetBodyProps {
     onLabel: (v: string) => void;
     onSet: () => void;
     onCancel: () => void;
+    /** A set is pending: Set is disabled and says so. */
+    busy?: boolean;
 }
 
 /** The contents of the label card: a name for the meeting point. The label is always a text node, never HTML. */
@@ -24,7 +26,7 @@ export function MeetSetBody(p: MeetSetBodyProps) {
             <input type="text" maxLength={LABEL_MAX} value={p.label} placeholder={t('meet.label')} aria-label={t('meet.label')}
                    onChange={e => p.onLabel(e.target.value)} className={FIELD + ' w-full mt-3'}/>
             <div className="flex gap-2 mt-3">
-                <button type="button" className={BUTTON + ' flex-1'} onClick={p.onSet}>{t('meet.set')}</button>
+                <button type="button" className={BUTTON + ' flex-1 disabled:opacity-60 disabled:cursor-default'} disabled={p.busy} onClick={p.busy ? undefined : p.onSet}>{t(p.busy ? 'meet.setting' : 'meet.set')}</button>
                 <button type="button" className={QUIET + ' flex-1'} onClick={p.onCancel}>{t('route.cancel')}</button>
             </div>
         </>

@@ -220,6 +220,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [map, pin]);
 
     const [meetDraft, setMeetDraft] = useState<MeetDraft | null>(null);
+    const [setting, setSetting] = useState(false);
+    const settingRef = useRef(false);
     const openMeetSet = useCallback((at: LatLon, label: string, mode: Mode, noLifts: boolean) => {
         setMeetDraft({at, label, mode, noLifts});
         show('meetSet');
@@ -375,10 +377,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
             {live.enabled && <MeetSetCard open={isOpen(sheets, 'meetSet')} label={meetDraft?.label ?? ''}
                                           onLabel={v => setMeetDraft(d => d && {...d, label: v})} onCancel={() => hide('meetSet')}
-                                          onSet={() => {
-                                              if (!meetDraft) return;
+                                          busy={setting} onSet={() => {
+                                              if (!meetDraft || settingRef.current) return;
+                                              settingRef.current = true; setSetting(true);
                                               void live.setMeet({lat: meetDraft.at[0], lon: meetDraft.at[1], label: cleanLabel(meetDraft.label), mode: meetDraft.mode, noLifts: meetDraft.noLifts})
-                                                  .then(r => r === 'ok' ? hide('meetSet') : showToast(r === 'busy' ? 'live.busy' : 'live.offline'));
+                                                  .then(r => r === 'ok' ? hide('meetSet') : showToast(r === 'busy' ? 'live.busy' : 'live.offline'))
+                                                  .finally(() => { settingRef.current = false; setSetting(false); });
                                           }}/>}
             {toast && <span role="status" className={`absolute z-[1200] left-1/2 -translate-x-1/2 ${live.enabled ? 'top-[calc(192px+env(safe-area-inset-top))]' : 'top-[calc(116px+env(safe-area-inset-top))]'} sm:top-[calc(64px+env(safe-area-inset-top))] whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1`}>{t(toast)}</span>}
             {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets)} onClose={closeRoute}

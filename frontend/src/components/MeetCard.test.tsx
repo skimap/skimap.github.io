@@ -47,4 +47,11 @@ describe('MeetCard', () => {
         expect(h).toContain('Útvonal oda');
         expect(h).toContain('Törlés');
     });
+    it('turns Clear into a confirm while confirming', () => {
+        const h = html({confirming: true});
+        expect(h).toContain('Clear for everyone?');
+        expect(h).not.toContain('>Clear<');
+        expect(html({confirming: true, lang: 'hu'})).toContain('Törlöd mindenkinek?');
+        expect(html()).toContain('>Clear<');
+    });
 });

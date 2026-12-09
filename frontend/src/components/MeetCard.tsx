@@ -1,9 +1,12 @@
+import {useEffect, useState} from 'react'
 import {format, Lang, STRINGS} from '../i18n'
 import type {Meet} from '../live/client'
-import type {EtaView} from '../live/meetLogic'
+import {CLEAR_CONFIRM_MS, armed, expire, tapClear} from '../live/clearConfirm'
+import {meetKey, type EtaView} from '../live/meetLogic'
 
 const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white';
 const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
+const DANGER = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#c62828] text-white';
 
 /** How far a member is from the meeting point, in words. Empty when nothing is known. */
 export function etaText(v: EtaView, lang: Lang): string {
@@ -23,6 +26,8 @@ export function etaText(v: EtaView, lang: Lang): string {
 export function MeetCard(p: {
     lang: Lang; meet: Meet; setterName: string; ago: string; everyoneMin: number | null;
     onRouteMe?: () => void; onClear: () => void;
+    /** The next tap clears for everyone; the button says so. */
+    confirming?: boolean;
 }) {
     const t = STRINGS[p.lang];
     return (
@@ -35,8 +40,26 @@ export function MeetCard(p: {
             )}
             <div className="flex gap-2 mt-3">
                 {p.onRouteMe && <button type="button" className={BUTTON + ' flex-1'} onClick={p.onRouteMe}>{t['meet.routeMe']}</button>}
-                <button type="button" className={QUIET + ' flex-1'} onClick={p.onClear}>{t['meet.clear']}</button>
+                <button type="button" className={(p.confirming ? DANGER : QUIET) + ' flex-1'} onClick={p.onClear}>{t[p.confirming ? 'meet.clearConfirm' : 'meet.clear']}</button>
             </div>
         </div>
     );
+}
+
+/** MeetCard with the two-step Clear: the first tap asks, the second clears; it reverts after 4 s. */
+export function ConfirmingMeetCard(p: Omit<Parameters<typeof MeetCard>[0], 'confirming'>) {
+    const key = meetKey(p.meet);
+    const [state, setState] = useState<string | null>(null);
+    const on = armed(state, key);
+    useEffect(() => {
+        if (!on) return;
+        const id = setTimeout(() => setState(expire()), CLEAR_CONFIRM_MS);
+        return () => clearTimeout(id);
+    }, [on, key]);
+    const tap = () => {
+        const r = tapClear(on ? state : null, key);
+        setState(r.state);
+        if (r.clear) p.onClear();
+    };
+    return <MeetCard {...p} confirming={on} onClear={tap}/>;
 }

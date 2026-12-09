@@ -5,7 +5,7 @@ import {metres} from '../live/eta'
 import {everyoneMin, memberEta, sortByEta} from '../live/meetLogic'
 import type {LiveState} from '../live/session'
 import BottomSheet from './BottomSheet'
-import {MeetCard, etaText} from './MeetCard'
+import {ConfirmingMeetCard, etaText} from './MeetCard'
 import {useBackClose} from './useBackClose'
 
 const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white disabled:opacity-50 disabled:cursor-default';
@@ -115,7 +115,7 @@ export function GroupBody(p: GroupBodyProps) {
         <>
             {p.noPosition && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t('live.noPosition')}</p>}
             {meet && (
-                <MeetCard lang={p.lang} meet={meet} setterName={p.members.find(m => m.id === meet.by)?.name ?? '?'}
+                <ConfirmingMeetCard lang={p.lang} meet={meet} setterName={p.members.find(m => m.id === meet.by)?.name ?? '?'}
                           ago={ageText(meet.age + elapsed, t)} everyoneMin={everyoneMin(p.members, meet, elapsed)}
                           onRouteMe={p.onRouteMeetMe} onClear={p.onClearMeet ?? (() => {})}/>
             )}

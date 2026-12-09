@@ -23,7 +23,7 @@ import MeetSetCard from './MeetSetCard'
 import MeetBanner from './MeetBanner'
 import {useMeet} from './useMeet'
 import {useMeetMarker} from './useMeetMarker'
-import {autoGoReady, cleanLabel, everyoneMin, meetRouteStart} from '../live/meetLogic'
+import {cleanLabel, decideAutoGo, type PendingGo, type SheetReport, everyoneMin, meetRouteStart} from '../live/meetLogic'
 import type {Meet} from '../live/client'
 import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
@@ -251,16 +251,24 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const progress = useRef<{timeLeft: number; at: number} | null>(null);
     useEffect(() => { if (!following) progress.current = null; }, [following]);
     const {banner, dismissBanner} = useMeet({live, manifest, following, followTo: planned?.to ?? null, progress});
-    const [pendingGo, setPendingGo] = useState<LatLon | null>(null);
+    // One-shot, and tied to the sheet that "Route me there" opened: only that sheet's first settled result counts.
+    const [pendingGo, setPendingGo] = useState<PendingGo | null>(null);
+    const [report, setReport] = useState<SheetReport | null>(null);
     const routeToMeet = useCallback((meet: Meet) => {
-        setRouteStart(meetRouteStart(meet, String(Date.now())));
+        const start = meetRouteStart(meet, String(Date.now()));
+        setRouteStart(start);
+        setPlanned(null);
+        setReport(null);
         show('route');
-        setPendingGo(following ? null : [meet.lat, meet.lon]);
+        setPendingGo(following ? null : {to: [meet.lat, meet.lon], key: start.key});
         dismissBanner();
     }, [following, show, dismissBanner]);
     useEffect(() => {
-        if (pendingGo && autoGoReady(pendingGo, planned)) { setPendingGo(null); go(); }
-    }, [pendingGo, planned, go]);
+        if (!pendingGo || !report) return;
+        const d = decideAutoGo(pendingGo, report);
+        if (d.pending !== pendingGo) setPendingGo(d.pending);
+        if (d.go) go();
+    }, [pendingGo, report, go]);
     useEffect(() => { if (!sheets.route) setPendingGo(null); }, [sheets.route]);
     // The join card shows while an invite is waiting to be answered, and again each time one is asked for
     // (a second paste of the same invite changes nothing in `joining`).
@@ -375,7 +383,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {toast && <span role="status" className={`absolute z-[1200] left-1/2 -translate-x-1/2 ${live.enabled ? 'top-[calc(192px+env(safe-area-inset-top))]' : 'top-[calc(116px+env(safe-area-inset-top))]'} sm:top-[calc(64px+env(safe-area-inset-top))] whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1`}>{t(toast)}</span>}
             {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets)} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
-                                           following={following} onGo={go} fixAt={fixAt} onComputed={setPlanned}
+                                           following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={barShown} lastFix={lastFix.current}
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}

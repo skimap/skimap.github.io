@@ -217,7 +217,8 @@ export interface RouteSheetProps {
     /** The latest fix while following. A new value re-plans from there (same To, mode and No lifts). */
     fixAt: LatLon | null;
     /** The planned route and where it goes (null: none, or no way). Reported whenever it is computed anew. */
-    onComputed: (r: {route: RouteOk; to: LatLon} | null) => void;
+    /** `settled` is false while nothing has been computed yet (data loading, no start); true once there is a plan or "no way". */
+    onComputed: (r: {route: RouteOk; to: LatLon} | null, settled: boolean) => void;
     /** Send the destination to the group as the meeting point (absent: no group to tell). */
     onSendToGroup?: (m: {at: LatLon; mode: Mode; noLifts: boolean}) => void;
 }
@@ -311,7 +312,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const reported = useRef(onComputed);
     reported.current = onComputed;
     useEffect(() => {
-        reported.current(computed && computed.result.ok && toRef.current ? {route: computed.result, to: toRef.current} : null);
+        reported.current(computed && computed.result.ok && toRef.current ? {route: computed.result, to: toRef.current} : null, computed !== null);
     }, [computed]);
 
     const closed = useMemo(

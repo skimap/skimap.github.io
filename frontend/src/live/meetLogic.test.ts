@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {autoGoReady, cleanLabel, everyoneMin, meetKey, meetRouteStart, memberEta, nextBanner, sortByEta, type BannerMemory} from './meetLogic'
+import {autoGoReady, decideAutoGo, cleanLabel, everyoneMin, meetKey, meetRouteStart, memberEta, nextBanner, sortByEta, type BannerMemory} from './meetLogic'
 import type {Meet, Member} from './client'
 
 const M = 1 / 111195
@@ -126,5 +126,30 @@ describe('autoGoReady / meetRouteStart', () => {
     expect(a.initial).toEqual({to: [47, 12], mode: 'red', noLifts: true})
     expect('from' in a.initial).toBe(false)
     expect(a.key).not.toBe(meetRouteStart({lat: 47, lon: 12, mode: 'red', noLifts: true}, 'n2').key)
+  })
+})
+
+describe('decideAutoGo', () => {
+  const pending = {to: [47, 12] as [number, number], key: 'new'}
+  const ok = {to: [47, 12] as [number, number]}
+  it('no pending: nothing', () => {
+    expect(decideAutoGo(null, {key: 'new', settled: true, planned: ok})).toEqual({go: false, pending: null})
+  })
+  it('a stale plan from the previous sheet: no Go, stays armed', () => {
+    expect(decideAutoGo(pending, {key: 'old', settled: true, planned: ok})).toEqual({go: false, pending})
+  })
+  it('still loading: stays armed', () => {
+    expect(decideAutoGo(pending, {key: 'new', settled: false, planned: null})).toEqual({go: false, pending})
+  })
+  it('first result ok and ready: Go once and disarm', () => {
+    expect(decideAutoGo(pending, {key: 'new', settled: true, planned: ok})).toEqual({go: true, pending: null})
+  })
+  it('first result no way: disarm, no Go; a later ok does not Go', () => {
+    const r = decideAutoGo(pending, {key: 'new', settled: true, planned: null})
+    expect(r).toEqual({go: false, pending: null})
+    expect(decideAutoGo(r.pending, {key: 'new', settled: true, planned: ok})).toEqual({go: false, pending: null})
+  })
+  it('first result ok but to somewhere else: disarm, no Go', () => {
+    expect(decideAutoGo(pending, {key: 'new', settled: true, planned: {to: [47 + 6 * M, 12]}})).toEqual({go: false, pending: null})
   })
 })

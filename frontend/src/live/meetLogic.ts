@@ -83,6 +83,17 @@ export function autoGoReady(pending: LatLon | null, planned: {to: LatLon} | null
   return !!pending && !!planned && metres(pending, planned.to) <= 5
 }
 
+export interface PendingGo { to: LatLon; key: string }
+export interface SheetReport { key: string; settled: boolean; planned: {to: LatLon} | null }
+
+/** "Route me there" may start Go once, from the first settled result of the sheet it opened (`pending.key`).
+ * A result from another sheet, or one still loading, changes nothing; any settled result disarms. */
+export function decideAutoGo(pending: PendingGo | null, r: SheetReport): {go: boolean; pending: PendingGo | null} {
+  if (!pending) return {go: false, pending: null}
+  if (r.key !== pending.key || !r.settled) return {go: false, pending}
+  return {go: autoGoReady(pending.to, r.planned), pending: null}
+}
+
 export function meetRouteStart(meet: Pick<Meet, 'lat' | 'lon' | 'mode' | 'noLifts'>, nonce: string):
   {key: string; initial: {to: LatLon; mode: Mode; noLifts: boolean}} {
   return {

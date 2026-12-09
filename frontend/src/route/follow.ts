@@ -69,7 +69,9 @@ function project(s: Step, p: LatLon): {d: number; along: number} {
 }
 
 export function onFix(r: RouteOk, f: Follow, fix: Fix, to: LatLon): Follow {
-    if (f.arrived || fix.accuracy > MAX_ACC_M || r.steps.length === 0) return f
+    if (f.arrived || fix.accuracy > MAX_ACC_M) return f
+    // planned from where you stand to the same point: no steps, so arrival is the distance alone
+    if (r.steps.length === 0) return {...f, offSince: null, lastFix: fix.t, arrived: dist(fix.at, to) <= ARRIVE_M}
 
     const last = r.steps.length - 1
     // after a gap we may have moved far ahead: search the rest of the route once, then resume the normal
@@ -120,9 +122,12 @@ export interface BarInfo {
     arrived: boolean
 }
 
+/** The bar's step on a route with no steps: a zero walk, which the bar reads as "Arrive". */
+const THERE: Step = {kind: 'walk', name: null, time: 0, grade: null, coords: [], startOffset: 0, est: false, run: -1, runGrade: null}
+
 export function barInfo(r: RouteOk, f: Follow, now: number): BarInfo {
     const i = Math.min(f.step, r.steps.length - 1)
-    const step = r.steps[i]
+    const step = r.steps[i] ?? THERE
     const len = stepLength(step)
     const frac = len > 0 ? Math.min(1, f.along / len) : 1
     let distLeft = len * (1 - frac)

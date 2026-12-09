@@ -232,3 +232,23 @@ describe('follow', () => {
         expect(onTick(f, 120000 + OFF_S * 1000).reroute).toBe(true)
     })
 })
+
+// A route planned from where you stand to the same point has no steps: you are there.
+describe('follow on an empty route', () => {
+    const empty = mkRoute([])
+    it('barInfo does not throw and shows nothing left', () => {
+        const b = barInfo(empty, startFollow(), 1000)
+        expect(b.distLeft).toBe(0)
+        expect(b.timeLeft).toBe(0)
+        expect(b.next).toBeNull()
+    })
+    it('onFix at the destination arrives', () => {
+        const f = onFix(empty, startFollow(), fix(at(0, 0), 1000), at(5, 0))
+        expect(f.arrived).toBe(true)
+        expect(f.lastFix).toBe(1000)
+    })
+    it('onFix away from the destination does not arrive', () => {
+        const f = onFix(empty, startFollow(), fix(at(0, 0), 1000), at(ARRIVE_M + 200, 0))
+        expect(f.arrived).toBe(false)
+    })
+})

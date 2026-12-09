@@ -59,6 +59,7 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
     const msg = (m: { key: StringKey; params?: Record<string, string | number> }) => format(t(m.key), m.params ?? {});
     const hour = hourAt(model.forecast, model.ymd, model.minutes);
     const weather = weatherLine(hour, snowLast24h(model.forecast, model.ymd, model.minutes), model.source, model.ageMs);
+    const weatherText = weather.map(msg).join(' · ');
     const cloudy = model.source !== 'none' && hour?.cloud != null && hour.cloud > 80;
 
     return (
@@ -69,7 +70,7 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
             {ready ? <>
                 <div data-testid="sun-weather" className="flex items-center gap-2 text-[13px] text-[#4a5263] min-h-5">
                     <WeatherIcon cloudy={cloudy}/>
-                    <span>{weather.map(msg).join(' · ')}</span>
+                    <span className="truncate min-w-0" title={weatherText}>{weatherText}</span>
                 </div>
                 <div className="flex items-center justify-between">
                     <label htmlFor="sun-time" className="text-[22px] font-bold tabular-nums">{hhmm(model.minutes)}</label>

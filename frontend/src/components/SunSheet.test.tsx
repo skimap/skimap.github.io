@@ -92,4 +92,17 @@ describe('SunSheet', () => {
         expect(html(model(block('A')), false)).toBe('');
         expect(html(model(block('A'), {edge: null}))).toBe('');
     });
+    it('places the hour ticks at their time on the strip', () => {
+        const h = html(model(block('A')));
+        const ticks = [...h.matchAll(/data-tick="(\d+)"[^>]*style="[^"]*left:([\d.]+)%/g)].map(m => [Number(m[1]), Number(m[2])]);
+        expect(ticks.map(t => t[0])).toEqual([8, 10, 12, 14, 16, 17]);
+        for (const [hour, left] of ticks) expect(left).toBeCloseTo((hour * 60 - 480) / 540 * 100, 5);
+    });
+    it('shows bullets on the hint list', () => {
+        expect(html(model(block('A')))).toMatch(/<ul[^>]*list-disc/);
+    });
+    it('calls a blank name unnamed', () => {
+        expect(html(model(block('   ')))).toContain('Unnamed run');
+        expect(html(model(block('')))).toContain('Unnamed run');
+    });
 });

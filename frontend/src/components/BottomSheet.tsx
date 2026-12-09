@@ -89,7 +89,7 @@ export default function BottomSheet({open, onClose, children, label, tall, lift}
     return (
         <section role="dialog" aria-label={label} ref={sheet}
                  style={lifted ? {'--sheet-lift': `${lift}px`, '--sheet-lift-sm': `${lift + 40}px`} as CSSProperties : undefined}
-                 className={`absolute z-[1100] left-0 right-0 ${lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${tall ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]' : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]'} overflow-y-auto overscroll-contain bg-white text-[#141a26]
+                 className={`absolute z-[1100] left-0 right-0 ${lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${tall ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]' : lifted ? 'max-h-[calc(60vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(60dvh-var(--sheet-lift))]' : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]'} overflow-y-auto overscroll-contain bg-white text-[#141a26]
                             rounded-t-[20px] shadow-[0_-2px_12px_rgba(20,26,38,.16)] px-[18px] pt-[10px] ${lifted ? 'pb-[18px]' : 'pb-[calc(18px+env(safe-area-inset-bottom))]'}
                             sm:left-auto sm:right-2 sm:w-[380px] sm:rounded-[20px] sm:shadow-lg`}>
             <div className="w-10 h-[5px] rounded bg-[#c9cfda] mx-auto mb-1 sm:hidden" aria-hidden="true"/>

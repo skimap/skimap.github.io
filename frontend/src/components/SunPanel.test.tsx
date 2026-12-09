@@ -79,6 +79,12 @@ describe('SunPanel', () => {
         expect(h).toContain('10% cloud');
         expect(h).toContain('−4 °C');
     });
+    it('keeps the weather line to one line and keeps the full text in a title', () => {
+        const h = html(model());
+        const m = /data-testid="sun-weather"[^>]*>/.exec(h)![0];
+        expect(h).toMatch(/<span[^>]*truncate[^>]*title="Clear/);
+        expect(m).toBeTruthy();
+    });
     it('renders nothing when covered or unavailable', () => {
         expect(html(model(), true)).toBe('');
         expect(html(model({available: false}))).toBe('');

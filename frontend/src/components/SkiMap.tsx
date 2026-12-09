@@ -166,6 +166,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const {edge: sunEdge, selectEdge: selectSunEdge} = sun;
     const closeSun = useCallback(() => { hide('sun'); selectSunEdge(null); }, [hide, selectSunEdge]);
     useEffect(() => { if (sunEdge !== null) show('sun'); else hide('sun'); }, [sunEdge, show, hide]);
+    // Another sheet opening over the card ends the run selection, so no highlight lingers without its card.
+    const prevSheetTop = useRef(sheets.top);
+    useEffect(() => {
+        const was = prevSheetTop.current;
+        prevSheetTop.current = sheets.top;
+        if (was === 'sun' && sheets.top !== null && sheets.top !== 'sun') selectSunEdge(null);
+    }, [sheets.top, selectSunEdge]);
     const sunPanelShown = activeLayer === 'sun' && sun.available && (sheets.top === null || sheets.top === 'sun');
     // The map's credits button sits above the panel so it stays reachable.
     useEffect(() => {
@@ -362,7 +369,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     covered={sheets.top !== null} lift={barShown ? barHeight : sunPanelShown && !wide ? panelHeight + 8 : 0}/>
 
             {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight}/>}
-            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight}/>
+            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight : undefined}/>
 
             <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 sm:left-auto z-[1000] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
                 <div className="w-full sm:flex-none sm:w-[300px]">

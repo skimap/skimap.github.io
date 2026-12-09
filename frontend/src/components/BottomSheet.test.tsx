@@ -26,6 +26,17 @@ describe('BottomSheet', () => {
     });
 });
 
+describe('BottomSheet lift', () => {
+    it('subtracts the lift from the maximum height and keeps the safe area only when not lifted', () => {
+        const h = renderToStaticMarkup(<BottomSheet open lift={200} onClose={noop}>x</BottomSheet>);
+        expect(h).toContain('max-h-[calc(60vh-var(--sheet-lift))]');
+        expect(h).toContain('max-h-[calc(60dvh-var(--sheet-lift))]');
+        expect(h).toContain('pb-[18px]');
+        const plain = renderToStaticMarkup(<BottomSheet open onClose={noop}>x</BottomSheet>);
+        expect(plain).toContain('pb-[calc(18px+env(safe-area-inset-bottom))]');
+    });
+});
+
 describe('InfoSheet', () => {
     it('is a dialog with the about title', () => {
         const h = renderToStaticMarkup(<InfoSheet open onClose={noop}/>);

@@ -93,8 +93,8 @@ def write_sun(path: Path, resorts: list) -> Path:
     entries, blocks, offset = [], [], 0
     for r in resorts:
         block = gzip.compress(encode_block(r), 9, mtime=0)
-        entries.append({"name": r.name, "lat": r.lat, "lon": r.lon, "elev": int(r.elev), "tz": r.tz,
-                        "trees": bool(r.trees), "bbox": list(r.bbox), "spacing": int(r.spacing),
+        entries.append({"name": r.name, "lat": float(r.lat), "lon": float(r.lon), "elev": int(r.elev), "tz": r.tz,
+                        "trees": bool(r.trees), "bbox": [float(v) for v in r.bbox], "spacing": int(r.spacing),
                         "samples": len(r.lons), "offset": offset, "length": len(block)})
         blocks.append(block)
         offset += len(block)

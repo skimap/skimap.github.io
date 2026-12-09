@@ -1,0 +1,146 @@
+import json
+import math
+
+import numpy as np
+import pytest
+
+from tools import build_sun
+from tools.build_sun import SkiEdge, assign_resorts, build_resort, build_sun as build, resample, ski_edges
+from tools.canopy import CanopyUnavailable, eth_canopy_heights
+from tools.sun_format import read_block, read_directory
+from tools.sun_horizon import LocalFrame
+
+LAT, LON = 47.2, 12.7
+FRAME = LocalFrame(LAT, LON)
+
+
+def lonlat(x, y):
+    lo, la = FRAME.to_lonlat(x, y)
+    return float(lo), float(la)
+
+
+def line(x0, y0, x1, y1):
+    return [lonlat(x0, y0), lonlat(x1, y1)]
+
+
+def flat(lon, lat):
+    return np.full(np.shape(lon), 1800.0)
+
+
+def routes_dict():
+    return {"format": 2, "nodes": [], "runs": [["Hang", 3], [None, None], ["Lift", None]],
+            "edges": [[0, 1, 1, 60, 20, 0, 0, 0], [1, 2, 0, 60, None, 0, 2, 1],
+                      [2, 3, 1, 60, 10, 0, 1, 2], [3, 4, 2, 60, None, 0, 1, 3]],
+            "geoms": [line(0, 0, 100, 0), line(0, 0, 0, 100), line(0, 200, 0, 300), line(0, 0, 5, 0)]}
+
+
+def test_ski_edges_skip_lifts_and_walks():
+    es = ski_edges(routes_dict())
+    assert [(e.index, e.name) for e in es] == [(0, "Hang"), (2, None)]
+    assert es[0].coords == routes_dict()["geoms"][0]
+
+
+def test_resample_spacing_and_ends():
+    r = resample(line(0, 0, 100, 0), 20)
+    assert r.shape == (6, 2)
+    assert np.allclose(r[0], line(0, 0, 100, 0)[0]) and np.allclose(r[-1], line(0, 0, 100, 0)[1])
+    assert resample(line(0, 0, 5, 0), 20).shape == (2, 2)
+    assert resample(line(0, 0, 0.5, 0), 20).shape == (1, 2)
+
+
+def test_assign_to_nearest_resort_within_15_km():
+    resorts = {"A": [LAT, LON], "B": [LAT, LON + 0.5]}
+    near_a = SkiEdge(0, None, line(1000, 0, 1100, 0))
+    lon_b, lat_b = LON + 0.5, LAT
+    near_b = SkiEdge(1, None, [(lon_b, lat_b), (lon_b + 0.001, lat_b)])
+    far = SkiEdge(2, None, [(LON + 0.25, LAT + 0.3), (LON + 0.251, LAT + 0.3)])
+    got = assign_resorts([near_a, near_b, far], resorts)
+    assert [e.index for e in got["A"]] == [0] and [e.index for e in got["B"]] == [1]
+
+
+def one_edge(coords=None):
+    return [SkiEdge(7, "Hang", coords or line(0, 0, 100, 0))]
+
+
+def test_flat_dem_has_zero_horizon_and_no_aspect():
+    r = build_resort("R", [LAT, LON], one_edge(), flat, None, "Europe/Vienna")
+    assert (r.horizon == 0).all() and (r.aspect == 255).all()
+    assert r.elev == 1800 and r.trees is False and r.spacing == 20
+    assert r.edges == [(7, 0, 6)] and r.names == ["Hang"]
+
+
+def test_wall_south_of_the_run_shows_in_the_skyline():
+    def dem(lon, lat):
+        _, y = FRAME.to_xy(lon, lat)
+        return np.where(y < -200, 1800.0 + 300, 1800.0)
+
+    r = build_resort("R", [LAT, LON], one_edge(), dem, None, "Europe/Vienna")
+    assert (r.horizon[:, 16] > 2 * 5).all()
+
+
+def canopy_north(lon, lat):
+    x, y = FRAME.to_xy(lon, lat)
+    return np.where((y > 38) & (y < 60), 25.0, 0.0)
+
+
+def test_trees_flag_and_effect():
+    r = build_resort("R", [LAT, LON], one_edge(), flat, canopy_north, "Europe/Vienna")
+    assert r.trees is True and (r.horizon[:, 0] > 0).all()
+
+    def raising(lon, lat):
+        raise CanopyUnavailable("x")
+
+    for c in (lambda lon, lat: None, raising):
+        r = build_resort("R", [LAT, LON], one_edge(), flat, c, "Europe/Vienna")
+        assert r.trees is False and (r.horizon == 0).all()
+
+
+def test_sea_samples_are_dropped():
+    def dem(lon, lat):
+        x, _ = FRAME.to_xy(lon, lat)
+        return np.where(x > 50, np.nan, 1800.0)
+
+    edges = [SkiEdge(1, "A", line(0, 0, 100, 0)), SkiEdge(2, "B", line(70, 0, 100, 0))]
+    r = build_resort("R", [LAT, LON], edges, dem, None, "Europe/Vienna")
+    # bilinear sampling is NaN next to a NaN cell of the 30 m grid, so x = 0 and 20 m survive
+    assert r.edges == [(1, 0, 2)] and len(r.lons) == 2 and r.horizon.shape == (2, 32)
+    assert build_resort("R", [LAT, LON], edges[1:], dem, None, "Europe/Vienna") is None
+
+
+def write_routes(tmp_path):
+    p = tmp_path / "routes.json"
+    p.write_text(json.dumps(routes_dict()))
+    return p
+
+
+def test_resort_without_edges_is_skipped(tmp_path):
+    out = build(write_routes(tmp_path), {"Here": [LAT, LON], "Empty": [LAT + 1, LON]}, tmp_path / "sun.bin",
+                flat, tz_of=lambda la, lo: "Europe/Vienna")
+    d = read_directory(out.read_bytes())
+    assert [r["name"] for r in d["resorts"]] == ["Here"]
+    r = read_block(out.read_bytes(), d["resorts"][0])
+    assert r.tz == "Europe/Vienna" and len(r.edges) == 2
+
+
+def test_size_cap_rebuilds_at_30_m(tmp_path, capsys):
+    args = (write_routes(tmp_path), {"Here": [LAT, LON]}, tmp_path / "sun.bin", flat)
+    out = build(*args, tz_of=lambda la, lo: "UTC", hard_cap_bytes=1)
+    assert read_directory(out.read_bytes())["resorts"][0]["spacing"] == 30
+    assert "warning" in capsys.readouterr().out.lower()
+    out = build(*args, tz_of=lambda la, lo: "UTC")
+    assert read_directory(out.read_bytes())["resorts"][0]["spacing"] == 20
+
+
+def test_resort_timezone_innsbruck():
+    pytest.importorskip("timezonefinder")
+    assert build_sun.resort_timezone(47.27, 11.4) == "Europe/Vienna"
+
+
+def test_eth_canopy_failure_is_unavailable(monkeypatch):
+    from tools import canopy
+
+    def boom(lon, lat):
+        raise OSError("network down")
+
+    monkeypatch.setattr(canopy, "_read_canopy", boom)
+    assert eth_canopy_heights(np.array([12.7]), np.array([47.2])) is None

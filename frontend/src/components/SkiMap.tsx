@@ -299,7 +299,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSurface={!!manifest.segments}
                     covered={sheets.top !== null} lift={barShown ? barHeight : 0}/>
 
-            <div data-testid="top-bar" className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
+            <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 sm:left-auto z-[1000] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
                 <div className="w-full sm:flex-none sm:w-[300px]">
                     <SkiAreaSelector areas={skiAreas}
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>
@@ -329,7 +329,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}
                              onRouteFromMe={routeFromMe}
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
-            {toast && <span role="status" className={`absolute z-[1200] left-1/2 -translate-x-1/2 ${live.enabled ? 'top-[192px]' : 'top-[116px]'} sm:top-16 whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1`}>{t(toast)}</span>}
+            {toast && <span role="status" className={`absolute z-[1200] left-1/2 -translate-x-1/2 ${live.enabled ? 'top-[calc(192px+env(safe-area-inset-top))]' : 'top-[calc(116px+env(safe-area-inset-top))]'} sm:top-[calc(64px+env(safe-area-inset-top))] whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1`}>{t(toast)}</span>}
             {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets)} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
                                            following={following} onGo={go} fixAt={fixAt} onComputed={setPlanned}/>}

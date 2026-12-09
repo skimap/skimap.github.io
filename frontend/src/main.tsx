@@ -12,6 +12,7 @@ import {registerSW} from 'virtual:pwa-register'
 import {reportNetworkFailure, reportNetworkSuccess} from './offline/status'
 import {LangProvider} from './i18n'
 import './index.css'
+import {blockPageZoom} from './ui/pageZoom'
 
 // Tiles come out of .pmtiles archives on R2 through HTTP range requests.
 // Every loaded tile is kept in IndexedDB, and stored tiles are served when the network fails.
@@ -25,6 +26,7 @@ maplibregl.addProtocol('pmtiles', cachingProtocol(pmtilesProtocol(tileProtocol),
 }))
 
 captureInstallPrompt()
+blockPageZoom()
 
 // A new app version waits until the person leaves the app, then replaces the old one (no prompt).
 const updateSW = registerSW({onNeedRefresh: () => setPendingUpdate(() => { void updateSW(true); })})

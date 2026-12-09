@@ -11,7 +11,7 @@ export default function GroupChip({status, count, noPosition, onClick}: { status
         setOffline(isOffline());
         return subscribeOffline(setOffline);
     }, []);
-    const top = offline ? 'top-[152px] sm:top-[100px]' : 'top-[112px] sm:top-[60px]';
+    const top = offline ? 'top-[calc(152px+env(safe-area-inset-top))] sm:top-[calc(100px+env(safe-area-inset-top))]' : 'top-[calc(112px+env(safe-area-inset-top))] sm:top-[calc(60px+env(safe-area-inset-top))]';
     return (
         <button type="button" onClick={onClick} data-testid="group-chip"
                 className={`absolute ${top} left-2 z-[1000] h-8 px-3 rounded-full text-white text-[13px] border-none cursor-pointer shadow-md ${status !== 'sharing' ? 'bg-gray-800' : noPosition ? 'bg-[#8a5a00]' : 'bg-[#1d73d8]'}`}>

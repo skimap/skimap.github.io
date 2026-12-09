@@ -1158,6 +1158,83 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
     console.log('OK live');
 }
 
+/** UI polish: viewport meta, collapsed credits, route planner alignment, safe-area top bar. A real
+ * iPhone is needed for the pinch guard (gesture events) and the standalone status bar. */
+async function polishScenario(browser, name, size, phone) {
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US'});
+    const page = await context.newPage();
+    const shot = what => page.screenshot({path: path.join(out, `polish-${name}-${what}.png`)});
+    step(`polish ${name}: viewport meta`);
+    await page.goto(`${SITE}/#5/47.85/16.01`);
+    await mapReady(page);
+    const meta = await page.evaluate(() => document.querySelector('meta[name=viewport]').content);
+    for (const part of ['initial-scale=1', 'maximum-scale=1', 'user-scalable=no', 'viewport-fit=cover']) {
+        check(meta.split(/,\s*/).includes(part), `the viewport meta has ${part} (got ${meta})`);
+    }
+    check(await page.evaluate(() => getComputedStyle(document.body).touchAction) === 'pan-x pan-y', 'the page allows only panning gestures');
+
+    step(`polish ${name}: credits collapsed`);
+    const attrib = page.locator('.maplibregl-ctrl-attrib');
+    await attrib.waitFor();
+    await page.waitForTimeout(500);
+    check(await attrib.evaluate(el => el.classList.contains('maplibregl-compact') && !el.classList.contains('maplibregl-compact-show')),
+        'the credits start collapsed to the info button');
+    const small = await attrib.boundingBox();
+    check(small.width < 60, `the collapsed credits are only the button (width ${small.width})`);
+    await shot('start');
+    await page.locator('.maplibregl-ctrl-attrib-button').click();
+    check(await attrib.evaluate(el => el.classList.contains('maplibregl-compact-show')), 'tapping the info button opens the credits');
+    const card = await attrib.boundingBox();
+    check(card.x >= 0 && card.x + card.width <= size.width && card.y >= 0 && card.y + card.height <= size.height,
+        `the open credits lie within the screen (got ${JSON.stringify(card)})`);
+    check(await attrib.evaluate(el => getComputedStyle(el.querySelector('.maplibregl-ctrl-attrib-inner')).fontSize) === '12px', 'credits text is 12 px');
+    const covered = await page.evaluate(() => {
+        const r = document.querySelector('.maplibregl-ctrl-attrib').getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return !top?.closest('.maplibregl-ctrl-attrib');
+    });
+    check(!covered, 'nothing covers the open credits');
+    await shot('credits');
+    await page.locator('.maplibregl-ctrl-attrib-button').click();
+    check(await attrib.evaluate(el => !el.classList.contains('maplibregl-compact-show')), 'tapping the info button again closes the credits');
+
+    step(`polish ${name}: top bar below the safe area`);
+    const bar = await page.evaluate(() => {
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;top:env(safe-area-inset-top);height:0';
+        document.body.append(probe);
+        const inset = probe.getBoundingClientRect().top;
+        probe.remove();
+        const el = document.querySelector('[data-testid="top-bar"]');
+        return {inset, top: el.getBoundingClientRect().top, css: getComputedStyle(el).top};
+    });
+    check(bar.top >= bar.inset, `the top bar starts at or below the safe-area inset (top ${bar.top}, inset ${bar.inset})`);
+    check(bar.top >= 8, `the top bar keeps its 8 px margin (top ${bar.top})`);
+
+    if (manifest.routes) {
+        step(`polish ${name}: route planner alignment`);
+        await page.getByRole('button', {name: 'Route', exact: true}).click();
+        const sheet = page.getByRole('dialog', {name: 'Route'});
+        await sheet.waitFor();
+        await page.waitForTimeout(400);
+        const boxes = await page.evaluate(() => {
+            const r = el => { const b = el.getBoundingClientRect(); return {cx: b.x + b.width / 2, cy: b.y + b.height / 2, w: b.width, h: b.height, right: b.right}; };
+            const sheetEl = document.querySelector('[role=dialog]');
+            const close = sheetEl.querySelector('button[aria-label="Close"]');
+            const locate = sheetEl.querySelector('button[aria-label="My location"]');
+            const fields = [...sheetEl.querySelectorAll('button.truncate')].map(r);
+            return {close: r(close), locate: r(locate), fields};
+        });
+        check(Math.abs(boxes.close.cx - boxes.locate.cx) <= 1, `the close and locate buttons share a centre line (${boxes.close.cx} vs ${boxes.locate.cx})`);
+        check(Math.abs(boxes.close.w - boxes.locate.w) <= 0.5 && Math.abs(boxes.close.h - boxes.locate.h) <= 0.5,
+            `the close and locate buttons are the same size (${boxes.close.w}x${boxes.close.h} vs ${boxes.locate.w}x${boxes.locate.h})`);
+        check(boxes.fields.length === 2 && Math.abs(boxes.fields[0].right - boxes.fields[1].right) <= 1,
+            `From and To end at the same edge (${JSON.stringify(boxes.fields.map(f => f.right))})`);
+        await shot('route');
+    }
+    await context.close();
+}
+
 const browser = await chromium.launch();
 let liveServer = null;
 let code = 0;
@@ -1170,6 +1247,8 @@ try {
   } else {
     await viewport(browser, 'phone', {width: 375, height: 812}, true);
     await viewport(browser, 'desktop', {width: 1280, height: 800}, false);
+    await polishScenario(browser, 'phone', {width: 390, height: 844}, true);
+    await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     if (manifest.offline) {
         await offlineScenario(browser, 'phone', {width: 375, height: 812}, true);
         await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false);

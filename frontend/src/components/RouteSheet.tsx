@@ -99,7 +99,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                 <div className="flex items-center gap-2">
                     <span className="w-14 shrink-0 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">{t('route.from')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('from')}>{fromText}</button>
-                    <button type="button" className={QUIET + ' !px-0 w-11 shrink-0 grid place-items-center'} aria-label={t('route.myLocation')}
+                    <button type="button" className={QUIET + ' !px-0 w-11 h-11 !rounded-full shrink-0 grid place-items-center'} aria-label={t('route.myLocation')}
                             title={t('route.myLocation')} aria-pressed={p.from.kind === 'location'} onClick={p.onLocation}>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/>
@@ -109,6 +109,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                 <div className="flex items-center gap-2">
                     <span className="w-14 shrink-0 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">{t('route.to')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('to')}>{point(p.to)}</button>
+                    <span className="w-11 shrink-0" aria-hidden="true"/>
                 </div>
             </div>
             {p.noLocation && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t('route.noLocation')}</p>}

@@ -11,6 +11,7 @@ import {pickSegment} from '../map/segments'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
 import {sheetPopRecently} from './useBackClose'
+import {startCollapsed} from '../map/attribution'
 
 // Share links count zoom like the old site and most web maps (256 px tiles). MapLibre draws 512 px
 // tiles, so the same scale is one zoom level lower. Old links keep their scale this way.
@@ -83,6 +84,11 @@ export default function MapView(props: MapViewProps) {
             pitchWithRotate: false,
         });
         map.touchZoomRotate.disableRotation();
+        // Credits start on the info button; moving or tapping the map closes them again.
+        startCollapsed(map.getContainer(), close => {
+            for (const ev of ['movestart', 'click'] as const) map.on(ev, close);
+            return () => { for (const ev of ['movestart', 'click'] as const) map.off(ev, close); };
+        });
         mapRef.current = map;
         const p = latest.current;
         applied.current = [p.manifest, p.layer, p.lang, p.skiAreas];

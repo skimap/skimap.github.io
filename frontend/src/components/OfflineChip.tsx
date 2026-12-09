@@ -13,7 +13,7 @@ export default function OfflineChip({onClick}: { onClick: () => void }) {
     if (!offline) return null;
     return (
         <button type="button" onClick={onClick} data-testid="offline-chip"
-                className="absolute top-[112px] sm:top-[60px] left-2 z-[1000] h-8 px-3 rounded-full bg-gray-800 text-white text-[13px] border-none cursor-pointer shadow-md">
+                className="absolute top-[calc(112px+env(safe-area-inset-top))] sm:top-[calc(60px+env(safe-area-inset-top))] left-2 z-[1000] h-8 px-3 rounded-full bg-gray-800 text-white text-[13px] border-none cursor-pointer shadow-md">
             {t('offline.chip')}
         </button>
     );

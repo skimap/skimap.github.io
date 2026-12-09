@@ -90,7 +90,7 @@ export default function BottomSheet({open, onClose, children, label, tall}: Bott
                             sm:left-auto sm:right-2 sm:bottom-8 sm:w-[380px] sm:rounded-[20px] sm:shadow-lg`}>
             <div className="w-10 h-[5px] rounded bg-[#c9cfda] mx-auto mb-1 sm:hidden" aria-hidden="true"/>
             <button type="button" onClick={onClose} aria-label={t('sheet.close')} title={t('sheet.close')}
-                    className="absolute top-3 right-3 w-11 h-11 rounded-full bg-[#eef1f6] border-none cursor-pointer grid place-items-center">
+                    className="absolute top-3 right-[18px] w-11 h-11 shrink-0 rounded-full bg-[#eef1f6] border-none cursor-pointer grid place-items-center">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#141a26" strokeWidth="2.4"
                      strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
             </button>

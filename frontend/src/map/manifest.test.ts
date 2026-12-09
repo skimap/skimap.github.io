@@ -47,6 +47,11 @@ describe('loadManifest', () => {
 });
 
 describe('tileUrl', () => {
+    it('gives the plain https URL of sun.bin and throws when it is absent', () => {
+        const m: Manifest = {...FULL, sun: 'v/1/sun.bin'};
+        expect(tileUrl(m, 'sun')).toBe(`${TILES_BASE}/v/1/sun.bin`);
+        expect(() => tileUrl(FULL, 'sun')).toThrow(/sun/);
+    });
     it('uses the pmtiles protocol for archives', () => {
         expect(tileUrl(FULL, 'tracks')).toBe(`pmtiles://${TILES_BASE}/${FULL.tracks}`);
     });

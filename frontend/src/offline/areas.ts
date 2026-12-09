@@ -3,6 +3,7 @@ import {tileIdToZxy} from 'pmtiles'
 
 import {Manifest, TILES_BASE, tileUrl} from '../map/manifest'
 import {expandRuns, type OfflineArea, type OfflineIndex} from './extents'
+import {saveSun} from '../sun/format'
 import {fetchTile, fetchTileJson} from './runtime'
 import {type AreaRecord, type ArchiveKey, tileKey, type TileStore} from './store'
 
@@ -19,6 +20,8 @@ export interface SaveDeps {
     fetchTile: (archiveUrl: string, z: number, x: number, y: number, signal: AbortSignal) => Promise<ArrayBuffer | null>;
     fetchTileJson: (archiveUrl: string) => Promise<unknown>;
     cacheAssets: (urls: string[]) => Promise<void>;
+    /** Keeps the resort's sun data (directory and block) for offline use. */
+    cacheSun?: (name: string, m: Manifest) => Promise<void>;
     estimate: () => Promise<{quota?: number; usage?: number}>;
     persist: () => Promise<boolean>;
 }
@@ -101,7 +104,7 @@ export function jsonUrls(m: Manifest): string[] {
     return [tileUrl(m, 'descents'), ...(m.segstats ? [tileUrl(m, 'segstats')] : []), ...(m.routes ? [tileUrl(m, 'routes')] : [])];
 }
 
-/** Deletes cached descents.json, segments.json and routes.json (per-build files) not in `keepUrls`; glyphs and sprites stay. */
+/** Deletes cached descents.json, segments.json, routes.json and sun.bin parts (per-build files) not in `keepUrls`; glyphs and sprites stay. */
 export async function pruneAssetCache(
     keepUrls: string[], storage: CacheStorage | undefined = typeof caches === 'undefined' ? undefined : caches,
 ): Promise<void> {
@@ -109,14 +112,17 @@ export async function pruneAssetCache(
     try {
         const cache = await storage.open(ASSET_CACHE);
         for (const req of await cache.keys()) {
-            if (/\/(descents|segments|routes)\.json$/.test(new URL(req.url).pathname) && !keepUrls.includes(req.url)) await cache.delete(req);
+            const {pathname} = new URL(req.url);
+            // sun.bin parts are stored as sun.bin?part=...; they stay with the file's URL.
+            const file = pathname.endsWith('/sun.bin') ? req.url.split('?')[0] : req.url;
+            if (/\/(descents|segments|routes)\.json$|\/sun\.bin$/.test(pathname) && !keepUrls.includes(file)) await cache.delete(req);
         }
     } catch { /* cleaning up is best-effort */ }
 }
 
 /** Keeps the json of the manifest in use and of every saved area. */
 export function pruneStaleAssets(m: Manifest, records: AreaRecord[]): Promise<void> {
-    return pruneAssetCache([m, ...records.map(r => r.manifest)].flatMap(jsonUrls));
+    return pruneAssetCache([m, ...records.map(r => r.manifest)].flatMap(x => [...jsonUrls(x), ...(x.sun ? [tileUrl(x, 'sun')] : [])]));
 }
 
 // state: owned by this area already, stored for another area (or automatically), or absent.
@@ -218,6 +224,7 @@ export async function saveArea(
             ...assetUrls(m, FONT_STACKS),
             ...jsonUrls(m),
         ]);
+        if (m.sun) await deps.cacheSun?.(name, m);
         if (old) {
             const current = Object.values(urls).map(u => `${u}|`);
             await store.disown(name, key => current.some(prefix => key.startsWith(prefix)));
@@ -249,6 +256,9 @@ export function defaultSaveDeps(store: TileStore): SaveDeps {
                 if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
                 await cache.put(url, res);
             }
+        },
+        async cacheSun(name, m) {
+            await saveSun(tileUrl(m, 'sun'), name, {fetch: (...args) => fetch(...args), cache: await caches.open(ASSET_CACHE)});
         },
         async estimate() {
             try { return (await navigator.storage?.estimate?.()) ?? {}; } catch { return {}; }

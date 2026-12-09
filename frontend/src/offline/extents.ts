@@ -10,6 +10,7 @@ export interface OfflineArea {
     point: [number, number];                       // [lat, lon]
     bbox: [number, number, number, number];        // [west, south, east, north], degrees
     bytes: number;
+    sun?: number;                                  // bytes of the resort's sun data (header, directory, block)
     archives: Partial<Record<ArchiveKey, OfflineArchive>>;
 }
 

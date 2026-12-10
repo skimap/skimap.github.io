@@ -67,6 +67,7 @@ body {
 
 /* Floating surfaces over the map: frosted where supported, solid otherwise. */
 .glass {
+    background: var(--surface);
     background: color-mix(in srgb, var(--surface) 92%, transparent);
     -webkit-backdrop-filter: blur(20px);
     backdrop-filter: blur(20px);

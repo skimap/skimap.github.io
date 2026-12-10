@@ -378,3 +378,11 @@ class DayStore:
             "where p.hidden=0 order by p.rowid").fetchall()
         return [{"id": "day-" + r[0], "season": r[1], "official": bool(r[2]), "points": json.loads(r[3])}
                 for r in rows]
+
+    @locked
+    def sweep(self):
+        """Drop expired challenges and sessions and yesterday's limit counters."""
+        with self._db:
+            self._db.execute("delete from challenges where expires <= ?", (self._now(),))
+            self._db.execute("delete from sessions where expires <= ?", (self._now(),))
+            self._purge_old_limits()

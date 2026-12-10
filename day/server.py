@@ -318,23 +318,25 @@ class Handler(BaseHTTPRequestHandler):
     # -- upload --
 
     def _upload(self) -> None:
-        account = self._account()
-        data = self._read_body(MAX_UPLOAD, need_length=True)
-        if not data:
-            raise ApiError(400, "not_gpx")
-        sem = self.server.parse_slots
-        if not sem.acquire(blocking=False):
-            raise ApiError(503, "busy", 5)
+        server, store = self.server, self.server.store
+        account, ip = self._account(), self._client_ip()
+        store.check_upload_allowed(account, ip)  # 429 before anything is read
+        if not server.parse_slots.acquire(blocking=False):
+            raise ApiError(503, "busy", 5)  # at most MAX_PARSES bodies are in memory
         try:
+            data = self._read_body(MAX_UPLOAD, need_length=True)
+            if not data:
+                raise ApiError(400, "not_gpx")
+            store.count_upload_attempt(account, ip)  # failed attempts count too
             try:
                 result = clean_day(parse_gpx(data))
             except GpxError as e:
                 raise ApiError(413 if e.code == "too_large" else 400, e.code) from None
             except CleanError as e:
                 raise ApiError(422, e.code) from None
+            self._json(201, store.add_upload(account, ip, data, result, counted=True))
         finally:
-            sem.release()
-        self._json(201, self.server.store.add_upload(account, self._client_ip(), data, result))
+            server.parse_slots.release()
 
     # -- verbs --
 

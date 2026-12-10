@@ -386,3 +386,46 @@ def test_store_sweep_drops_expired(tmp_path):
     assert store._db.execute("select count(*) from challenges").fetchone()[0] == 0
     assert store._db.execute("select count(*) from sessions").fetchone()[0] == 0
     assert store.account_for_token(tok) is None
+
+
+# ---------------- upload limits before reading, failed attempts counted ----------------
+
+def test_failed_uploads_count_toward_limit(env, ec_k):
+    api, _, _ = env
+    t = signed_in(api, ec_k, b"c1")
+    for _ in range(10):
+        assert api.call("POST", "/day/uploads", token=t, raw=b"not xml")[0] == 400
+    st, out, h = api.call("POST", "/day/uploads", token=t, raw=GPX)
+    assert (st, out) == (429, {"error": "upload_limit"}) and int(h["Retry-After"]) > 0
+
+
+def test_limit_answers_without_reading_body(env, ec_k):
+    api, _, server = env
+    t = signed_in(api, ec_k, b"c1")
+    for _ in range(10):
+        api.call("POST", "/day/uploads", token=t, raw=b"x")
+    out = raw_request(server.server_address[1],
+                      f"POST /day/uploads HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n"
+                      "Content-Length: 1000000\r\n\r\n")
+    assert b" 429 " in out.split(b"\r\n")[0] and b"Retry-After" in out
+
+
+def test_busy_without_reading_body(env, ec_k):
+    api, _, server = env
+    t = signed_in(api, ec_k, b"c1")
+    assert server.parse_slots.acquire(blocking=False) and server.parse_slots.acquire(blocking=False)
+    try:
+        start = time.time()
+        out = raw_request(server.server_address[1],
+                          f"POST /day/uploads HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n"
+                          "Content-Length: 1000000\r\n\r\n")
+        assert b" 503 " in out.split(b"\r\n")[0] and b'"busy"' in out and b"Retry-After: 5" in out
+        assert time.time() - start < 2
+    finally:
+        server.parse_slots.release()
+        server.parse_slots.release()
+    assert api.call("POST", "/day/uploads", token=t, raw=GPX)[0] == 201
+    # the slot is released after failures too
+    for _ in range(3):
+        api.call("POST", "/day/uploads", token=t, raw=b"x")
+    assert api.call("POST", "/day/uploads", token=t, raw=GPX)[0] == 201

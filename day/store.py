@@ -232,11 +232,31 @@ class DayStore:
         except FileNotFoundError:
             pass
 
+    def _upload_limits_hit(self, account, ip_key):
+        return (self._count("upload_account", account) >= UPLOADS_PER_ACCOUNT
+                or self._count("upload_ip", ip_key) >= UPLOADS_PER_IP)
+
     @locked
-    def add_upload(self, account, ip, original, result):
+    def check_upload_allowed(self, account, ip):
+        """Read-only: raise 429 upload_limit if today's attempts for the account or IP are used up."""
+        if self._upload_limits_hit(account, self._hmac(b"ip:", ip)):
+            raise StoreError(429, "upload_limit")
+
+    @locked
+    def count_upload_attempt(self, account, ip):
+        """Count one upload attempt (successful or not) against both daily limits. Never refunded."""
         ip_key = self._hmac(b"ip:", ip)
-        if (self._count("upload_account", account) >= UPLOADS_PER_ACCOUNT
-                or self._count("upload_ip", ip_key) >= UPLOADS_PER_IP):
+        with self._db:
+            self._purge_old_limits()
+            self._bump("upload_account", account)
+            self._bump("upload_ip", ip_key)
+
+    @locked
+    def add_upload(self, account, ip, original, result, counted=False):
+        """Store a cleaned upload. With counted=True the caller already checked the limits and
+        counted this attempt (check_upload_allowed, count_upload_attempt)."""
+        ip_key = self._hmac(b"ip:", ip)
+        if not counted and self._upload_limits_hit(account, ip_key):
             raise StoreError(429, "upload_limit")
         (total,) = self._db.execute("select count(*) from uploads").fetchone()
         if total >= self._max_uploads:
@@ -257,8 +277,9 @@ class DayStore:
                     points = [list(p) for p in part["points"]]
                     self._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",
                                      (f"{upload_id}-{n}", upload_id, n, json.dumps(points, separators=(",", ":"))))
-                self._bump("upload_account", account)
-                self._bump("upload_ip", ip_key)
+                if not counted:
+                    self._bump("upload_account", account)
+                    self._bump("upload_ip", ip_key)
         except BaseException:
             self._remove_original(upload_id)
             raise

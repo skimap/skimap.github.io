@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {format, useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, tiltText, verdictKey} from '../map/segments'
+import {Button} from '../ui/Button'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
@@ -11,6 +12,8 @@ interface SegmentSheetProps {
     statsUrl: string;
     id: string | null;
     onClose: () => void;
+    /** Given only while the day server is on: opens the report sheet for this segment key. */
+    onReport?: (key: string) => void;
 }
 
 /** The swatch of a number that is not known: the neutral field border. */
@@ -88,8 +91,14 @@ export function SegmentBody({s}: { s: SegmentStats }) {
     </>;
 }
 
+/** The report button under a segment's numbers. */
+export function SegmentReport({onReport}: { onReport: () => void }) {
+    const {t} = useLang();
+    return <Button variant="secondary" full onClick={onReport}>{t('report.button')}</Button>;
+}
+
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, onReport}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     useBackClose(id !== null, onClose);
@@ -115,6 +124,7 @@ export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps)
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
                 {s && <SegmentBody s={s}/>}
+                {s && id !== null && onReport && <SegmentReport onReport={() => onReport(id)}/>}
             </div>
         </BottomSheet>
     );

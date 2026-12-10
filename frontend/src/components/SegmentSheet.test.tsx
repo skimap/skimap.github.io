@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {SegmentBody} from './SegmentSheet'
-import {STRINGS} from '../i18n'
+import {SegmentBody, SegmentReport} from './SegmentSheet'
+import {LangProvider, STRINGS} from '../i18n'
 import type {SegmentStats} from '../map/segments'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
@@ -40,5 +40,14 @@ describe('SegmentBody', () => {
     it('hides the passes line when there are none', () => {
         expect(html({...BASE, passes: 0})).not.toContain('seg-passes');
         expect(html(BASE)).toContain('seg-passes');
+    });
+});
+
+describe('SegmentReport', () => {
+    it('is a Report button in both languages', () => {
+        const h = renderToStaticMarkup(<LangProvider><SegmentReport onReport={() => {}}/></LangProvider>);
+        expect(h).toContain('>Report<');
+        expect(STRINGS.en['report.button']).toBe('Report');
+        expect(STRINGS.hu['report.button']).toBe('Jelentés');
     });
 });

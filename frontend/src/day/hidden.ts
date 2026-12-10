@@ -1,5 +1,5 @@
 // Descents the owner hid after reports: the server lists their files, the map filters them out.
-import {useEffect, useState} from 'react'
+import {useCallback, useEffect, useState} from 'react'
 import type {DescentStats} from '../map/descents'
 import {dayEnabled, hiddenFiles} from './client'
 
@@ -28,14 +28,20 @@ export function watchHidden(onFiles: (files: string[]) => void, enabled = dayEna
 
 const NONE: number[] = []
 
-/** Ids of the hidden descents among `stats` (empty while unknown). */
-export function useHiddenDescents(stats: DescentStats[] | null): number[] {
-  const [files, setFiles] = useState<string[]>([])
-  useEffect(() => watchHidden(setFiles), [])
+/** Ids of the hidden descents among `stats` (empty while unknown), and a way to add one at once. */
+export function useHiddenSet(stats: DescentStats[] | null): {ids: number[]; add: (file: string) => void} {
+  const [polled, setPolled] = useState<string[]>([])
+  const [added, setAdded] = useState<string[]>([])
+  useEffect(() => watchHidden(setPolled), [])
+  const add = useCallback((file: string) => setAdded(a => a.includes(file) ? a : [...a, file]), [])
   const [ids, setIds] = useState<number[]>(NONE)
   useEffect(() => {
+    const files = added.length ? [...new Set([...polled, ...added])] : polled
     const next = stats && files.length ? hiddenDescentIds(files, stats) : NONE
     setIds(prev => prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next)
-  }, [files, stats])
-  return ids
+  }, [polled, added, stats])
+  return {ids, add}
 }
+
+/** Ids of the hidden descents among `stats` (empty while unknown). */
+export const useHiddenDescents = (stats: DescentStats[] | null): number[] => useHiddenSet(stats).ids

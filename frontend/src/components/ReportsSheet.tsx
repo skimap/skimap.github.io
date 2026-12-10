@@ -1,0 +1,155 @@
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {setToken} from '../day/auth';
+import {admin, adminAction, deleteUpload, type AdminAction, type AdminView, type RecentUpload, type ReportedItem} from '../day/client';
+import {createGuard, createLife} from '../day/dayState';
+import {noteReported} from '../day/owner';
+import {afterAdminAction, type AdminProblem} from '../day/reportState';
+import {format, StringKey, useLang} from '../i18n';
+import {Button} from '../ui/Button';
+import {ListGroup} from '../ui/List';
+import BottomSheet from './BottomSheet';
+import {useBackClose} from './useBackClose';
+
+const REASON_KEY: Record<string, StringKey> = {
+    not_skiing: 'report.reason.not_skiing', gps_error: 'report.reason.gps_error', wrong_place: 'report.reason.wrong_place',
+    duplicate: 'report.reason.duplicate', wrong_steepness: 'report.reason.wrong_steepness', not_a_run: 'report.reason.not_a_run',
+    other: 'report.reason.other',
+};
+
+export type Loaded = {status: 'loading'} | {status: 'error'} | {status: 'ready'; view: AdminView};
+
+const PROBLEM_KEY: Record<AdminProblem, StringKey> = {action: 'reports.actionFailed', sign_in: 'reports.signIn'};
+
+/** "GPS error 2, Duplicate 1" */
+export function reasonCounts(reasons: Record<string, number>, t: (k: StringKey) => string): string {
+    return Object.entries(reasons).map(([r, n]) => `${REASON_KEY[r] ? t(REASON_KEY[r]) : r} ${n}`).join(', ');
+}
+
+function ReportedRow({item, busy, onAct}: {item: ReportedItem; busy: boolean; onAct: (id: string, a: AdminAction) => void}) {
+    const {t} = useLang();
+    const flags = [item.hidden ? t('reports.hidden') : null, item.official ? t('reports.official') : null].filter(Boolean).join(', ');
+    return (
+        <div data-testid="reports-reported-row" className="px-4 py-2 flex flex-col gap-2">
+            <div className="min-h-[44px] flex flex-col justify-center">
+                <p className="m-0 text-body font-semibold break-words">{t(item.kind === 'descent' ? 'reports.descent' : 'reports.segment')} {item.target}{flags && ` (${flags})`}</p>
+                <p className="m-0 text-subhead text-ink-2">{reasonCounts(item.reasons, t)}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'restore')}>{t('reports.restore')}</Button>
+                <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'official')}>{t('reports.makeOfficial')}</Button>
+            </div>
+        </div>
+    );
+}
+
+function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct}: {
+    u: RecentUpload; busy: boolean; confirming: boolean; onAsk: () => void; onDelete: () => void; onCancel: () => void;
+    onAct: (id: string, a: AdminAction) => void;
+}) {
+    const {t} = useLang();
+    return (
+        <div data-testid="reports-recent-row" className="px-4 py-2 flex flex-col gap-2">
+            <div className="min-h-[44px] flex flex-col justify-center">
+                <p className="m-0 text-body font-semibold break-words">{u.season} · {format(t('day.descentsN'), {n: u.parts})}</p>
+                <p className="m-0 text-subhead text-ink-2 break-words">{u.added}</p>
+            </div>
+            {!confirming && (
+                <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'restore')}>{t('reports.restore')}</Button>
+                    <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'official')}>{t('reports.makeOfficial')}</Button>
+                    <Button variant="destructive" small disabled={busy} onClick={onAsk}>{t('reports.delete')}</Button>
+                </div>
+            )}
+            {confirming && (
+                <div role="alert" className="flex flex-col gap-2">
+                    <p className="m-0 text-subhead text-ink-2">{t('reports.deleteConfirm')}</p>
+                    <div className="flex gap-2">
+                        <Button variant="destructive-confirm" small onClick={onDelete}>{t('reports.deleteYes')}</Button>
+                        <Button variant="plain" small onClick={onCancel}>{t('reports.keep')}</Button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** The owner's two lists. */
+export function ReportsBody({data, problem, busy, confirmId, onAct, onAsk, onDelete, onCancel}: {
+    data: Loaded; problem: AdminProblem | null; busy: boolean; confirmId: string | null;
+    onAct: (id: string, a: AdminAction) => void; onAsk: (id: string) => void; onDelete: (id: string) => void; onCancel: () => void;
+}) {
+    const {t} = useLang();
+    return (
+        <div data-testid="reports-sheet" className="flex flex-col gap-5 pb-2">
+            {data.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
+            {data.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('reports.loadFailed')}</p>}
+            {problem && <p role="alert" data-testid="reports-problem" className="m-0 text-subhead font-semibold text-danger">{t(PROBLEM_KEY[problem])}</p>}
+            {data.status === 'ready' && <>
+                <ListGroup label={t('reports.reported')}>
+                    {data.view.reported.length === 0
+                        ? <p className="m-0 px-4 py-3 text-subhead text-ink-2">{t('reports.none')}</p>
+                        : data.view.reported.map(i => <ReportedRow key={`${i.kind}:${i.target}`} item={i} busy={busy} onAct={onAct}/>)}
+                </ListGroup>
+                <ListGroup label={t('reports.recent')}>
+                    {data.view.recent.length === 0
+                        ? <p className="m-0 px-4 py-3 text-subhead text-ink-2">{t('reports.noneRecent')}</p>
+                        : data.view.recent.map(u => (
+                            <RecentRow key={u.id} u={u} busy={busy} confirming={confirmId === u.id} onAsk={() => onAsk(u.id)}
+                                       onDelete={() => onDelete(u.id)} onCancel={onCancel} onAct={onAct}/>
+                        ))}
+                </ListGroup>
+            </>}
+        </div>
+    );
+}
+
+interface ReportsSheetProps {
+    open: boolean;
+    onClose: () => void;
+    token: string | null;
+}
+
+/** What visitors reported and the latest uploads, with Restore, Mark official and Delete upload. */
+export default function ReportsSheet({open, onClose, token}: ReportsSheetProps) {
+    const {t} = useLang();
+    const [data, setData] = useState<Loaded>({status: 'loading'});
+    const [problem, setProblem] = useState<AdminProblem | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [confirmId, setConfirmId] = useState<string | null>(null);
+    const life = useRef(createLife());
+    const guard = useRef(createGuard());
+    useEffect(() => { const l = life.current; l.mount(); return () => l.unmount(); }, []);
+    useBackClose(open, onClose);
+
+    const load = useCallback(async () => {
+        if (!token) return;
+        const r = await admin(token);
+        if (!life.current.alive()) return;
+        if (r.ok) { setData({status: 'ready', view: r.data}); setProblem(null); noteReported(token, r.data.reported.length); }
+        else if (r.status === 401) { setToken(null); setProblem('sign_in'); }
+        else setData(d => d.status === 'ready' ? d : {status: 'error'}); // a failed refresh keeps the list
+    }, [token]);
+    useEffect(() => { if (open && token) { setConfirmId(null); void load(); } }, [open, token, load]);
+
+    const run = (fn: () => Promise<ReturnType<typeof afterAdminAction>>) => {
+        void guard.current.run(async () => {
+            setBusy(true); setProblem(null); setConfirmId(null);
+            try {
+                const o = await fn();
+                if (!life.current.alive()) return;
+                setProblem(o.problem);
+                if (o.clearToken) setToken(null);
+                if (o.refresh) await load();
+            } finally { if (life.current.alive()) setBusy(false); }
+        });
+    };
+    const act = (id: string, a: AdminAction) => { if (token) run(async () => afterAdminAction(await adminAction(id, a, token))); };
+    const remove = (id: string) => { if (token) run(async () => afterAdminAction(await deleteUpload(id, token))); };
+
+    return (
+        <BottomSheet open={open} onClose={onClose} kind="info" size="resizable" title={t('reports.title')}>
+            <ReportsBody data={data} problem={problem} busy={busy} confirmId={confirmId} onAct={act} onAsk={setConfirmId}
+                         onDelete={remove} onCancel={() => setConfirmId(null)}/>
+        </BottomSheet>
+    );
+}

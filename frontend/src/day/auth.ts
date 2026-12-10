@@ -2,6 +2,7 @@
 // successful finish, and is never logged.
 import {useCallback, useEffect, useState} from 'react'
 import {dayEnabled, dayRequest, logout} from './client'
+import {checkOwner, ownerOf, reportedCount, subscribeOwner} from './owner'
 
 export type AuthResult = {ok: true; token: string} | {ok: false; code: 'cancelled' | 'unsupported' | 'offline' | string}
 
@@ -36,20 +37,27 @@ export function setToken(t: string | null): void {
   listeners.forEach(l => l())
 }
 
-export function useDaySession(): {token: string | null; signedIn: boolean; signOut: () => Promise<void>} {
+export function useDaySession(): {token: string | null; signedIn: boolean; owner: boolean; reportCount: number; recheckOwner: (refresh?: boolean) => void; signOut: () => Promise<void>} {
   const [token, setLocal] = useState<string | null>(getToken)
+  const [, bump] = useState(0)
   useEffect(() => {
     const sync = () => setLocal(getToken())
     listeners.add(sync)
     window.addEventListener('storage', sync)
-    return () => { listeners.delete(sync); window.removeEventListener('storage', sync) }
+    const unOwner = subscribeOwner(() => bump(n => n + 1))
+    return () => { listeners.delete(sync); window.removeEventListener('storage', sync); unOwner() }
   }, [])
+  // Once per token (and again when asked, while the answer is still unknown); never when day is off.
+  const recheckOwner = useCallback((refresh = false) => {
+    void checkOwner(token, undefined, refresh).then(r => { if (r === 'signed_out' && getToken() === token) setToken(null) })
+  }, [token])
+  useEffect(() => { recheckOwner() }, [recheckOwner])
   const signOut = useCallback(async () => {
     const t = getToken()
     setToken(null)
     if (t) await logout(t) // best effort: the local token is gone either way
   }, [])
-  return {token, signedIn: token !== null, signOut}
+  return {token, signedIn: token !== null, owner: ownerOf(token), reportCount: reportedCount(token), recheckOwner, signOut}
 }
 
 // -- passkeys --

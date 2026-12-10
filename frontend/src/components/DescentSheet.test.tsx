@@ -21,3 +21,19 @@ describe('DescentBody', () => {
         expect(h).toContain('210 m')
     })
 })
+
+describe('DescentBody Report button', () => {
+    const wrap = (stats: DescentStats, onReport?: (t: string) => void) =>
+        renderToStaticMarkup(<LangProvider><DescentBody stats={stats} onReport={onReport}/></LangProvider>)
+    const day = {...STATS, file: 'day-abc-1.gpx'} as DescentStats
+    const archive = {...STATS, file: 'kaprun-2024.gpx'} as DescentStats
+    it('is shown for a visitor day when reporting is on', () => {
+        expect(wrap(day, () => {})).toContain('>Report<')
+    })
+    it('is absent for an official archive descent', () => {
+        expect(wrap(archive, () => {})).not.toContain('>Report<')
+    })
+    it('is absent when the day server is off (no handler)', () => {
+        expect(wrap(day)).not.toContain('>Report<')
+    })
+})

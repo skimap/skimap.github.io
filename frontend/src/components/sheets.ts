@@ -22,6 +22,8 @@ export type SheetId =
   | 'layers'
   | 'day'
   | 'signIn'
+  | 'report'
+  | 'reports'
 
 export interface Sheets {
   top: SheetId | null

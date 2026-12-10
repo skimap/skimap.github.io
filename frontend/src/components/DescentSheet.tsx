@@ -1,7 +1,9 @@
 import {useEffect, useState} from 'react'
+import {descentTarget} from '../day/reportState'
 import {useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {DescentStats, formatDate, formatLength, loadDescentStats} from '../map/descents'
+import {Button} from '../ui/Button'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
@@ -11,25 +13,30 @@ interface DescentSheetProps {
     statsUrl: string;
     id: number | null;
     onClose: () => void;
+    /** Given only while the day server is on: opens the report sheet for this part id. */
+    onReport?: (target: string) => void;
 }
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; stats: DescentStats };
 
 /** The four numbers of one descent. */
-export function DescentBody({stats}: { stats: DescentStats }) {
+export function DescentBody({stats, onReport}: { stats: DescentStats; onReport?: (target: string) => void }) {
     const {t} = useLang();
-    return (
+    // Archive descents are official: only a visitor's day ("day-...") can be reported.
+    const target = onReport ? descentTarget(stats.file) : null;
+    return (<>
         <div className="grid grid-cols-2 gap-2.5">
             <StatTile label={t('sheet.avg')} value={`${Math.round(stats.avg)}%`} swatch={pisteColor(stats.avg)}/>
             <StatTile label={t('sheet.max')} value={`${Math.round(stats.max)}%`} swatch={pisteColor(stats.max)}/>
             <StatTile label={t('sheet.length')} value={formatLength(stats.len)}/>
             <StatTile label={t('sheet.drop')} value={`${Math.round(stats.drop)} m`}/>
         </div>
-    );
+        {target !== null && <Button variant="secondary" full onClick={() => onReport!(target)}>{t('report.button')}</Button>}
+    </>);
 }
 
 /** Numbers for one tapped descent. Project 2's segment sheet replaces it. */
-export default function DescentSheet({statsUrl, id, onClose}: DescentSheetProps) {
+export default function DescentSheet({statsUrl, id, onClose, onReport}: DescentSheetProps) {
     const {lang, t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     useBackClose(id !== null, onClose);
@@ -52,7 +59,7 @@ export default function DescentSheet({statsUrl, id, onClose}: DescentSheetProps)
             <div className="flex flex-col gap-3" data-testid="descent-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
-                {state.status === 'ready' && <DescentBody stats={state.stats}/>}
+                {state.status === 'ready' && <DescentBody stats={state.stats} onReport={onReport}/>}
             </div>
         </BottomSheet>
     );

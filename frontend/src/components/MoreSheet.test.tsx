@@ -13,6 +13,23 @@ describe('moreRows', () => {
     });
 });
 
+describe('moreRows owner', () => {
+    it('lists reports after day only for an owner with day on', () => {
+        expect(moreRows({routes: false, live: false, day: true, owner: true})).toEqual(['day', 'reports', 'offline', 'link', 'language', 'about']);
+        expect(moreRows({routes: false, live: false, day: true, owner: false})).not.toContain('reports');
+        expect(moreRows({routes: false, live: false, day: false, owner: true})).not.toContain('reports');
+    });
+    it('shows the count as the row value', () => {
+        const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: false, live: false, day: true, owner: true})} reportsValue="3" onRow={() => {}}/>);
+        expect(h).toContain('data-testid="more-reports"');
+        expect(h).toContain('>3<');
+    });
+    it('has no reports row for a visitor', () => {
+        const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: false, live: false, day: true})} onRow={() => {}}/>);
+        expect(h).not.toContain('more-reports');
+    });
+});
+
 describe('MoreSheet', () => {
     it('renders a row per id under the More title', () => {
         const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: true, live: true})} onRow={() => {}}/>);

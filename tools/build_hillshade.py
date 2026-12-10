@@ -105,8 +105,9 @@ def _overview_level(z: int, lat: float) -> int:
     return level
 
 
-def _sample(ds, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
-    """Bilinear elevation at the given points, all inside ds's 1-degree cell."""
+def _sample(ds, lon: np.ndarray, lat: np.ndarray, nodata: float | None = None) -> np.ndarray:
+    """Bilinear value at the given points, all inside ds's cell. With `nodata`, cells equal to it become NaN
+    (so they never blend into neighbours as numbers); the DEM callers leave it None."""
     xres = (ds.bounds.right - ds.bounds.left) / ds.width
     yres = (ds.bounds.top - ds.bounds.bottom) / ds.height
     col = (lon - ds.bounds.left) / xres - 0.5
@@ -116,6 +117,8 @@ def _sample(ds, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
     c1 = int(min(ds.width - 1, math.floor(col.max()) + 1))
     r1 = int(min(ds.height - 1, math.floor(row.max()) + 1))
     win = ds.read(1, window=Window(c0, r0, c1 - c0 + 1, r1 - r0 + 1)).astype(np.float64)
+    if nodata is not None:
+        win[win == nodata] = np.nan
     col = np.clip(col - c0, 0, win.shape[1] - 1)
     row = np.clip(row - r0, 0, win.shape[0] - 1)
     ci = np.minimum(np.floor(col).astype(int), win.shape[1] - 2) if win.shape[1] > 1 else np.zeros_like(col, int)

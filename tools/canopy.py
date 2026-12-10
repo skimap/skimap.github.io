@@ -1,18 +1,31 @@
-"""Tree canopy height for the sun data (optional; the feature ships terrain-only without it).
+"""Tree canopy height for the sun data (optional: a failure here means the build is terrain-only).
 
-Intended source: ETH Global Canopy Height 2020 (Lang et al. 2022, 10 m, licence CC BY 4.0).
-No verified no-key COG or tile URL could be reached from the build sandbox (the ETH host is
-blocked by its proxy), and a URL must not be guessed. CANOPY_URL is therefore None, and
-eth_canopy_heights returns None (terrain-only) after one stderr line. To enable canopy, set
-CANOPY_URL to a function (lat_cell, lon_cell) -> COG URL that has been checked, and record the
-source and licence here.
+Source: ETH Global Canopy Height 2020, 10 m. Lang, N., Jetz, W., Schindler, K., Wegner, J.D. (2023), "A high-resolution
+canopy height model of the Earth", Nature Ecology & Evolution, doi 10.1038/s41559-023-02206-6; dataset doi
+10.3929/ethz-b-000609802; project page https://langnico.github.io/globalcanopyheight/. Licence CC BY 4.0.
+
+Tiles are 3 x 3 degree Cloud-Optimized GeoTIFFs (EPSG:4326, 1/12000 degree pixels, uint8 metres, nodata 255 for
+water / no data) on ETH's Nextcloud, read through its public WebDAV with HTTP Range:
+
+    https://libdrive.ethz.ch/public.php/dav/files/cO8or7iOe5dT2Rt/3deg_cogs/ETH_GlobalCanopyHeight_10m_2020_{NS}{lat:02d}{EW}{lon:03d}_Map.tif
+
+A tile is named by its SOUTH-WEST corner, a multiple of 3 (N45E012 covers lat 45..48, lon 12..15; N39W114 covers
+lat 39..42, lon -114..-111). Nodata cells are masked to NaN on reading, never blended in as heights.
 """
+import math
 import sys
 
 import numpy as np
 
-# When set: append ` · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)` to ATTRIBUTION.sun in frontend/src/map/style.ts.
-CANOPY_URL = None  # (lat_cell, lon_cell) -> COG URL once a source is verified
+CANOPY_BASE = "https://libdrive.ethz.ch/public.php/dav/files/cO8or7iOe5dT2Rt/3deg_cogs/"
+NODATA = 255
+
+
+def canopy_tile_url(lat: float, lon: float) -> str:
+    """URL of the 3-degree canopy tile that contains (lat, lon)."""
+    lat0, lon0 = math.floor(lat / 3) * 3, math.floor(lon / 3) * 3
+    ns, ew = "N" if lat0 >= 0 else "S", "E" if lon0 >= 0 else "W"
+    return f"{CANOPY_BASE}ETH_GlobalCanopyHeight_10m_2020_{ns}{abs(lat0):02d}{ew}{abs(lon0):03d}_Map.tif"
 
 
 class CanopyUnavailable(Exception):
@@ -21,21 +34,18 @@ class CanopyUnavailable(Exception):
 
 def _read_canopy(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
     """Canopy metres at the points (NaN where there is no data); raises on any failure."""
-    if CANOPY_URL is None:
-        raise CanopyUnavailable("no verified canopy source configured")
     import rasterio
 
     from tools.build_hillshade import GDAL_ENV, _sample
 
     lon, lat = np.asarray(lon, dtype=float), np.asarray(lat, dtype=float)
     out = np.full(lon.shape, np.nan)
-    cell_lat, cell_lon = np.floor(lat).astype(int), np.floor(lon).astype(int)
+    urls = np.array([canopy_tile_url(la, lo) for la, lo in zip(lat.ravel(), lon.ravel())]).reshape(lon.shape)
     with rasterio.Env(**GDAL_ENV):
-        for la in np.unique(cell_lat):
-            for lo in np.unique(cell_lon):
-                mask = (cell_lat == la) & (cell_lon == lo)
-                with rasterio.open(f"/vsicurl/{CANOPY_URL(int(la), int(lo))}") as ds:
-                    out[mask] = _sample(ds, lon[mask], lat[mask])
+        for url in np.unique(urls):
+            mask = urls == url
+            with rasterio.open(f"/vsicurl/{url}") as ds:
+                out[mask] = _sample(ds, lon[mask], lat[mask], nodata=NODATA)
     return out
 
 
@@ -43,6 +53,6 @@ def eth_canopy_heights(lon: np.ndarray, lat: np.ndarray) -> np.ndarray | None:
     """Canopy height in metres at (lon, lat), or None when unavailable. Never raises."""
     try:
         return _read_canopy(lon, lat)
-    except Exception as e:  # network, GDAL and missing-source errors all mean terrain-only
+    except Exception as e:  # network, GDAL and missing-tile errors all mean terrain-only
         print(f"canopy unavailable, building terrain-only: {e}", file=sys.stderr)
         return None

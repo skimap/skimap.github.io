@@ -34,9 +34,10 @@ class CanopyUnavailable(Exception):
 
 
 def _is_missing_tile(e: Exception) -> bool:
-    """GDAL reports a tile that is not on the server as 'HTTP response code: 404' (rasterio.errors.RasterioIOError)."""
-    msg = str(e).lower()
-    return any(s in msg for s in ("404", "does not exist", "not recognized", "no such file"))
+    """Only a real HTTP 404 (GDAL: 'HTTP response code: 404') means the tile is not on the server. Other failures,
+    including GDAL's 'not recognized as a supported file format' when a slow server cuts a header read short,
+    are transient and must not silently drop the trees."""
+    return "response code: 404" in str(e).lower()
 
 
 def _read_canopy(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:

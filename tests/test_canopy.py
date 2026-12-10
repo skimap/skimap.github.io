@@ -91,14 +91,18 @@ def test_a_missing_tile_gives_nan_for_its_points_and_the_rest_is_kept(monkeypatc
     assert out[0] == 20.0 and np.isnan(out[1])
 
 
-@pytest.mark.parametrize("msg", ["HTTP response code: 404", "/vsicurl/x.tif: No such file or directory",
-                                 "'/vsicurl/x.tif' does not exist in the file system, and is not recognized as a supported dataset name."])
-def test_missing_tile_messages_are_recognised(monkeypatch, msg):
+@pytest.mark.parametrize("msg", ["Read failed. See previous exception for details.",
+                                 "'/vsicurl/x.tif' not recognized as a supported file format.",
+                                 "HTTP response code: 503", "Connection timed out"])
+def test_only_a_404_means_a_missing_tile(monkeypatch, msg):
+    monkeypatch.setattr(canopy.time, "sleep", lambda s: None)
+
     def fake_open(path, *a, **k):
         raise rasterio.errors.RasterioIOError(msg)
 
     monkeypatch.setattr(rasterio, "open", fake_open)
-    assert canopy.eth_canopy_heights(np.array([12.5]), np.array([46.5])) is None
+    with pytest.raises(OSError):                       # retried once, then raised: never read as "no trees here"
+        canopy._read_canopy(np.array([12.5]), np.array([46.5]))
 
 
 def test_every_tile_missing_returns_none(monkeypatch):

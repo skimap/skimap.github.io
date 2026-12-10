@@ -113,7 +113,7 @@
 
 **Interfaces:**
 - Consumes: Task 1 `clean_day`, `parse_gpx`.
-- Produces: `day.store.DayStore(path: str, secret: bytes, owners: set[str], clock=time.time, max_uploads=20000)`, with every method taking one lock. Ids are `secrets.token_urlsafe(16)`; part ids are `f"{upload_id}-{n}"`.
+- Produces: `day.store.DayStore(path: str, secret: bytes, owners: set[str], clock=time.time, max_uploads=20000)`, with every method taking one lock. Ids are `secrets.token_urlsafe(16)`; part ids are `f"{upload_id}-{n}"`. The database has a table `accounts(id TEXT PRIMARY KEY, created TEXT /* YYYY-MM-DD UTC */, google TEXT NULL)`. The setup guide finds the owner's id with `select id, created from accounts order by rowid desc limit 5`, so keep those names.
   - Accounts and sessions:
     - `create_account(ip: str) -> str` (account id);
     - `account_for_google(sub: str, ip: str) -> str`, keyed by `hmac(secret, b"google:" + sub)`;
@@ -381,7 +381,7 @@
   - apt packages;
   - copying `day/` to `/opt/skimap-live/` (beside `live/`);
   - creating `/etc/skimap-day.env` from the example, with `openssl rand -hex 32` for `DAY_SECRET` and `DAY_EXPORT_TOKEN`;
-  - finding your own account id for `DAY_OWNERS` (sign in once, then `sudo sqlite3 /var/lib/skimap-day/day.db 'select id, created from accounts'`, or `GET /day/whoami` if built);
+  - finding your own account id for `DAY_OWNERS` (sign in once on the site, then `sudo sqlite3 /var/lib/skimap-day/day.db "select id, created from accounts order by rowid desc limit 5"`; the newest is yours; needs `sudo apt install -y sqlite3`);
   - installing the unit;
   - pasting the nginx block into the HTTPS server block certbot created, then `nginx -t` and reload;
   - health checks;

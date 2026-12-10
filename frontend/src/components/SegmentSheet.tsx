@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {format, useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, tiltText, verdictKey} from '../map/segments'
+import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
@@ -12,25 +13,16 @@ interface SegmentSheetProps {
     onClose: () => void;
 }
 
-type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; stats: SegmentStats };
+/** The swatch of a number that is not known: the neutral field border. */
+const UNKNOWN_SWATCH = 'var(--field-border)'
 
-function Tile({label, value, swatch}: { label: string; value: string; swatch: string }) {
-    return (
-        <div className="rounded-xl bg-[#f3f5f9] px-3 py-2 flex flex-col gap-0.5 min-w-0">
-            <span className="text-sm text-[#4a5263]">{label}</span>
-            <span className="flex items-center gap-2">
-                <i className="w-3.5 h-7 rounded shrink-0" style={{background: swatch}} aria-hidden="true"/>
-                <b className="text-[28px] leading-none font-bold tabular-nums">{value}</b>
-            </span>
-        </div>
-    );
-}
+type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; stats: SegmentStats };
 
 function Grade({label, grade}: { label: string; grade: 0 | 1 | 2 }) {
     return (
         <span className="flex flex-col items-center gap-1 min-w-[64px]">
-            <i className="w-9 h-9 rounded-full border-2 border-white shadow-[0_0_0_1px_#c9cfda]" style={{background: GRADE_COLORS[grade]}} aria-hidden="true"/>
-            <span className="text-[13px] text-[#4a5263]">{label}</span>
+            <i className="w-9 h-9 rounded-full border-2 border-surface shadow-[0_0_0_1px_var(--separator)]" style={{background: GRADE_COLORS[grade]}} aria-hidden="true"/>
+            <span className="text-footnote text-ink-2">{label}</span>
         </span>
     );
 }
@@ -42,12 +34,12 @@ function TiltGlyph({tilt, left, right, label}: { tilt: number; left: string; rig
     const [yl, yr] = tilt > 0 ? [26 - lift / 2, 26 + lift / 2] : [26 + lift / 2, 26 - lift / 2];
     return (
         <svg data-testid="tilt-glyph" role="img" aria-label={label} viewBox="0 0 150 64" width="150" height="64" className="shrink-0">
-            <polygon points={`16,${yl} 134,${yr} 134,52 16,52`} fill="#e3e9f3"/>
-            <line x1="16" y1={yl} x2="134" y2={yr} stroke="#141a26" strokeWidth="3" strokeLinecap="round"/>
-            <circle cx="16" cy={yl} r="4.5" fill="#141a26"/>
-            <circle cx="134" cy={yr} r="4.5" fill="#141a26"/>
-            <text x="16" y="63" textAnchor="middle" fontSize="13" fontWeight="700" fill="#4a5263">{left}</text>
-            <text x="134" y="63" textAnchor="middle" fontSize="13" fontWeight="700" fill="#4a5263">{right}</text>
+            <polygon points={`16,${yl} 134,${yr} 134,52 16,52`} className="fill-surface-2"/>
+            <line x1="16" y1={yl} x2="134" y2={yr} className="stroke-ink" strokeWidth="3" strokeLinecap="round"/>
+            <circle cx="16" cy={yl} r="4.5" className="fill-ink"/>
+            <circle cx="134" cy={yr} r="4.5" className="fill-ink"/>
+            <text x="16" y="63" textAnchor="middle" fontSize="13" fontWeight="700" className="fill-ink-2">{left}</text>
+            <text x="134" y="63" textAnchor="middle" fontSize="13" fontWeight="700" className="fill-ink-2">{right}</text>
         </svg>
     );
 }
@@ -63,20 +55,20 @@ export function SegmentBody({s}: { s: SegmentStats }) {
         : null;
     return <>
         <div className="grid grid-cols-2 gap-2.5">
-            <Tile label={t('seg.avg')} value={percentText(s.avg, s.rough)} swatch={s.avg === null ? '#c9cfda' : pisteColor(s.avg)}/>
-            <Tile label={t('seg.max')} value={percentText(s.max, s.rough)} swatch={s.max === null ? '#c9cfda' : pisteColor(s.max)}/>
+            <StatTile label={t('seg.avg')} value={percentText(s.avg, s.rough)} swatch={s.avg === null ? UNKNOWN_SWATCH : pisteColor(s.avg)}/>
+            <StatTile label={t('seg.max')} value={percentText(s.max, s.rough)} swatch={s.max === null ? UNKNOWN_SWATCH : pisteColor(s.max)}/>
         </div>
-        {s.rough && <p className="m-0 text-[14px] font-semibold text-[#8a5a00]">{t('seg.rough')}</p>}
+        {s.rough && <p className="m-0 text-subhead font-semibold text-warn">{t('seg.rough')}</p>}
         {showVerdict(s) && (
             <div className="flex items-center gap-3">
                 <div className="flex items-start gap-1 shrink-0">
                     {s.signed !== null && <>
                         <Grade label={t('seg.signed')} grade={s.signed}/>
-                        <span className="mt-1.5 text-[22px] leading-9 text-[#4a5263]" aria-hidden="true">→</span>
+                        <span className="mt-1.5 text-metric-sm text-ink-2" aria-hidden="true">→</span>
                     </>}
                     <Grade label={t('seg.measured')} grade={s.measured!}/>
                 </div>
-                <p className="m-0 text-[16px] font-semibold leading-snug">{t(verdictKey(s))}</p>
+                <p className="m-0 text-callout font-semibold leading-snug">{t(verdictKey(s))}</p>
             </div>
         )}
         {tilt?.key === 'seg.tilt' && (
@@ -84,15 +76,15 @@ export function SegmentBody({s}: { s: SegmentStats }) {
                 <TiltGlyph tilt={s.tilt!} left={edge('left')[0].toUpperCase()} right={edge('right')[0].toUpperCase()}
                            label={tiltSentence!}/>
                 <div className="min-w-0">
-                    <p className="m-0 text-[16px] font-semibold leading-snug">{tiltSentence}</p>
-                    {drop && <p className="m-0 mt-1 text-[14px] text-[#4a5263] leading-snug">
+                    <p className="m-0 text-callout font-semibold leading-snug">{tiltSentence}</p>
+                    {drop && <p className="m-0 mt-1 text-subhead text-ink-2">
                         {format(t('seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
                     </p>}
                 </div>
             </div>
         )}
-        {tilt?.key === 'seg.level' && <p className="m-0 text-[16px] font-semibold">{t('seg.level')}</p>}
-        {s.passes > 0 && <p data-testid="seg-passes" className="m-0 text-[13px] text-[#6b7280]">{format(t('seg.passes'), {n: s.passes})}</p>}
+        {tilt?.key === 'seg.level' && <p className="m-0 text-callout font-semibold">{t('seg.level')}</p>}
+        {s.passes > 0 && <p data-testid="seg-passes" className="m-0 text-footnote text-ink-2">{format(t('seg.passes'), {n: s.passes})}</p>}
     </>;
 }
 
@@ -120,8 +112,8 @@ export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps)
     return (
         <BottomSheet open={id !== null} onClose={onClose} title={s?.run ?? t('seg.title')} subtitle={sub || undefined}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
-                {state.status === 'loading' && <p role="status" className="m-0 text-[15px] text-[#4a5263]">{t('sheet.loading')}</p>}
-                {state.status === 'error' && <p role="alert" className="m-0 text-[15px] text-[#b81f24]">{t('sheet.error')}</p>}
+                {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
+                {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
                 {s && <SegmentBody s={s}/>}
             </div>
         </BottomSheet>

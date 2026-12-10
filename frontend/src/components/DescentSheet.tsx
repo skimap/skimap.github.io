@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {DescentStats, formatDate, formatLength, loadDescentStats} from '../map/descents'
+import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
@@ -14,14 +15,15 @@ interface DescentSheetProps {
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; stats: DescentStats };
 
-function Stat({label, value, swatch}: { label: string; value: string; swatch?: string }) {
+/** The four numbers of one descent. */
+export function DescentBody({stats}: { stats: DescentStats }) {
+    const {t} = useLang();
     return (
-        <div className="rounded-xl bg-[#f3f5f9] px-3 py-2 flex flex-col gap-0.5">
-            <span className="text-sm text-[#4a5263]">{label}</span>
-            <span className="flex items-center gap-2">
-                {swatch && <i className="w-3.5 h-7 rounded" style={{background: swatch}} aria-hidden="true"/>}
-                <b className="text-[28px] leading-none font-bold tabular-nums">{value}</b>
-            </span>
+        <div className="grid grid-cols-2 gap-2.5">
+            <StatTile label={t('sheet.avg')} value={`${Math.round(stats.avg)}%`} swatch={pisteColor(stats.avg)}/>
+            <StatTile label={t('sheet.max')} value={`${Math.round(stats.max)}%`} swatch={pisteColor(stats.max)}/>
+            <StatTile label={t('sheet.length')} value={formatLength(stats.len)}/>
+            <StatTile label={t('sheet.drop')} value={`${Math.round(stats.drop)} m`}/>
         </div>
     );
 }
@@ -48,16 +50,9 @@ export default function DescentSheet({statsUrl, id, onClose}: DescentSheetProps)
     return (
         <BottomSheet open={id !== null} onClose={onClose} title={t('sheet.title')} subtitle={date}>
             <div className="flex flex-col gap-3" data-testid="descent-sheet">
-                {state.status === 'loading' && <p role="status" className="m-0 text-[15px] text-[#4a5263]">{t('sheet.loading')}</p>}
-                {state.status === 'error' && <p role="alert" className="m-0 text-[15px] text-[#b81f24]">{t('sheet.error')}</p>}
-                {state.status === 'ready' && (
-                    <div className="grid grid-cols-2 gap-2.5">
-                        <Stat label={t('sheet.avg')} value={`${Math.round(state.stats.avg)}%`} swatch={pisteColor(state.stats.avg)}/>
-                        <Stat label={t('sheet.max')} value={`${Math.round(state.stats.max)}%`} swatch={pisteColor(state.stats.max)}/>
-                        <Stat label={t('sheet.length')} value={formatLength(state.stats.len)}/>
-                        <Stat label={t('sheet.drop')} value={`${Math.round(state.stats.drop)} m`}/>
-                    </div>
-                )}
+                {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
+                {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
+                {state.status === 'ready' && <DescentBody stats={state.stats}/>}
             </div>
         </BottomSheet>
     );

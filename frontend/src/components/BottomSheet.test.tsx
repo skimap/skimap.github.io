@@ -86,6 +86,12 @@ describe('InfoSheet', () => {
         expect(h).toContain('ETH Z');
         expect(h).toContain('href="https://langnico.github.io/globalcanopyheight/"');
     });
+    it('opens the privacy notice in a new tab and uses no raw palette classes', () => {
+        const h = renderToStaticMarkup(<InfoSheet open onClose={noop}/>);
+        expect(h).toMatch(/href="adatvedelem\/"[^>]*target="_blank"[^>]*rel="noopener"|target="_blank"[^>]*rel="noopener"[^>]*href="adatvedelem\/"/);
+        expect(h).not.toMatch(/text-gray-|text-blue-|bg-blue-/);
+        expect(h).toContain('text-accent-text');
+    });
     it('closes with the back button, like the other sheets', () => {
         const onClose = vi.fn();
         renderToStaticMarkup(<InfoSheet open onClose={onClose}/>);

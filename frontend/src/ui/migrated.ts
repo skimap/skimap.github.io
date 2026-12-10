@@ -21,4 +21,13 @@ export const MIGRATED: string[] = [
     'components/MeetBanner.tsx',
     'components/SkiMap.tsx',
     'components/sheets.ts',
+    'components/DescentSheet.tsx',
+    'components/SegmentSheet.tsx',
+    'components/InfoSheet.tsx',
+    'components/SunPanel.tsx',
+    'components/SunSheet.tsx',
+    'components/FollowBar.tsx',
+    'components/FollowLayer.tsx',
+    'components/SkiAreaSelector.tsx',
+    'i18n.tsx',
 ];

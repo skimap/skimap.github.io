@@ -2,6 +2,7 @@ import type {ReactNode} from 'react'
 import {format, StringKey, useLang} from '../i18n'
 import type {BarInfo} from '../route/follow'
 import type {Step} from '../route/graph'
+import {StopIcon} from '../ui/icons'
 import {stepName} from './RouteSheet'
 
 interface FollowBarProps {
@@ -73,15 +74,17 @@ export default function FollowBar({info, after = null, noWay, onOpen, onStop}: F
         main = <span className="block truncate">{t(message)}</span>;
     }
 
+    const ring = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-on-live';
     return (
-        <div data-testid="follow-bar" className="relative rounded-2xl bg-[#141a26] text-white shadow-lg">
-            <button type="button" onClick={onOpen} className="block w-full text-left bg-transparent border-none text-white cursor-pointer rounded-2xl px-4 pt-3 pb-1 pr-16 min-h-[88px]">
-                <span className="block text-[22px] leading-7 font-bold">{main}</span>
-                <span className="block h-7 text-[17px] leading-7 text-[#c9d6ea]">{second}</span>
+        <div data-testid="follow-bar" className="relative rounded-sheet bg-live text-on-live shadow-control">
+            <button type="button" onClick={onOpen}
+                    className={`block w-full text-left bg-transparent border-none text-on-live cursor-pointer rounded-sheet px-4 pt-3 pb-1 pr-16 min-h-[88px] active:opacity-80 ${ring}`}>
+                <span className="block text-metric-sm font-bold">{main}</span>
+                <span className="block min-h-7 text-body text-on-live-2">{second}</span>
             </button>
             <button type="button" onClick={onStop} aria-label={t('follow.stop')} title={t('follow.stop')}
-                    className="absolute right-1 bottom-1 w-12 h-12 rounded-full bg-white/15 border-none cursor-pointer grid place-items-center">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                    className={`absolute right-1 bottom-1 w-12 h-12 rounded-full bg-[color-mix(in_srgb,var(--on-live)_15%,transparent)] border-none cursor-pointer grid place-items-center text-on-live active:bg-[color-mix(in_srgb,var(--on-live)_30%,transparent)] ${ring}`}>
+                <StopIcon size={20}/>
             </button>
         </div>
     );

@@ -52,9 +52,9 @@ describe('SunPanel', () => {
     });
     it('marks only the model day as pressed', () => {
         const h = html(model({ymd: '2026-01-16'}));
-        expect(h.match(/aria-pressed="true"/g)).toHaveLength(1);
-        expect(h.match(/aria-pressed="false"/g)).toHaveLength(2);
-        expect(h).toMatch(/aria-pressed="true"[^>]*>Tomorrow/);
+        expect(h.match(/aria-checked="true"/g)).toHaveLength(1);
+        expect(h.match(/aria-checked="false"/g)).toHaveLength(2);
+        expect(h).toMatch(/aria-checked="true"[^>]*>Tomorrow/);
         expect(h).toContain('>Today<');
         expect(h).toContain('>Sat<');
     });
@@ -64,7 +64,7 @@ describe('SunPanel', () => {
             expect(h).toMatch(new RegExp(`data-testid="${id}"[^>]*min-h-11|min-h-11[^>]*data-testid="${id}"`));
         }
         const days = h.slice(h.indexOf('data-testid="sun-days"'));
-        expect(days.match(/min-h-11/g)!.length).toBeGreaterThanOrEqual(3);
+        expect(days.match(/min-h-\[44px\]/g)!.length).toBeGreaterThanOrEqual(3);
         expect(h).toContain('>Now<');
     });
     it('says there is no forecast without one', () => {
@@ -82,10 +82,16 @@ describe('SunPanel', () => {
     it('allows the weather line two lines and keeps the full text in a title', () => {
         const h = html(model());
         expect(h).toMatch(/<span[^>]*line-clamp-2[^>]*title="−4 °C/);
-        expect(h).not.toContain('truncate');
+        expect(h.slice(0, h.indexOf('sun-now'))).not.toContain('truncate');
     });
     it('gives the slider a readable value text', () => {
         expect(html(model())).toContain('aria-valuetext="9:30"');
+    });
+    it('has the days as a segmented radiogroup on the shared surface', () => {
+        const h = html(model());
+        expect(h).toContain('role="radiogroup"');
+        expect(h).toContain('bg-surface');
+        expect(h).toContain('rounded-t-sheet');
     });
     it('renders nothing when covered or unavailable', () => {
         expect(html(model(), true)).toBe('');

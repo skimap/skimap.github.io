@@ -3,6 +3,8 @@ import {format, STRINGS, useLang, type Lang, type StringKey} from '../i18n'
 import {DAY_END, DAY_START, STEP, addDays, hhmm, localParts} from '../sun/clock'
 import {hourAt, snowLast24h} from '../sun/forecast'
 import {weatherLine} from '../sun/hints'
+import {buttonClass} from '../ui/Button'
+import {Segmented} from '../ui/Segmented'
 import type {SunModel} from './useSun'
 
 // dayOptions is a plain function (no hook), so it reads the two words from the string table directly.
@@ -29,8 +31,8 @@ export function resortToday(model: Pick<SunModel, 'resort'>): string {
 
 export function WeatherIcon({cloudy}: { cloudy: boolean }) {
     return cloudy
-        ? <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#4a5263" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.6 1.6A3.2 3.2 0 0 0 7 18z"/></svg>
-        : <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#c9861f" strokeWidth="2" strokeLinecap="round" className="shrink-0"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>;
+        ? <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-2"><path d="M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.6 1.6A3.2 3.2 0 0 0 7 18z"/></svg>
+        : <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-warn"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>;
 }
 
 interface SunPanelProps { model: SunModel; covered: boolean; lang: Lang; onHeight: (px: number) => void }
@@ -64,34 +66,28 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
 
     return (
         <div ref={root} data-testid="sun-panel"
-             className="absolute z-[1000] left-0 right-0 bottom-0 bg-white text-[#141a26] rounded-t-2xl shadow-[0_-2px_12px_rgba(20,26,38,.16)]
+             className="absolute z-[1000] left-0 right-0 bottom-0 bg-surface text-ink rounded-t-sheet shadow-sheet
                         px-4 pt-3 pb-[calc(10px+env(safe-area-inset-bottom))] flex flex-col gap-1.5
-                        sm:left-auto sm:right-2 sm:bottom-8 sm:w-[360px] sm:rounded-2xl sm:pb-3 sm:shadow-lg">
+                        sm:left-auto sm:right-2 sm:bottom-8 sm:w-[360px] sm:rounded-sheet sm:pb-3 sm:shadow-control">
             {ready ? <>
-                <div data-testid="sun-weather" className="flex items-center gap-2 text-[13px] leading-[17px] text-[#4a5263] min-h-5">
+                <div data-testid="sun-weather" className="flex items-center gap-2 text-footnote text-ink-2 min-h-5">
                     <WeatherIcon cloudy={cloudy}/>
                     <span className="line-clamp-2 min-w-0" title={weatherText}>{weatherText}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                    <label htmlFor="sun-time" className="text-[22px] font-bold tabular-nums">{hhmm(model.minutes)}</label>
+                    <label htmlFor="sun-time" className="text-metric-sm font-bold tabular-nums">{hhmm(model.minutes)}</label>
                     <button type="button" data-testid="sun-now" onClick={() => model.now()}
-                            className="min-h-11 px-4 rounded-[10px] border-none bg-[#eef1f6] text-[14px] font-semibold text-[#141a26] cursor-pointer">{t('sun.now')}</button>
+                            className={buttonClass('secondary', {small: true}) + ' min-h-11'}>{t('sun.now')}</button>
                 </div>
                 <input id="sun-time" data-testid="sun-slider" type="range" min={DAY_START} max={DAY_END} step={STEP} value={model.minutes}
                        aria-label={t('sun.time')} aria-valuetext={hhmm(model.minutes)} onChange={e => model.setSlot(model.ymd, Number(e.target.value))}
-                       className="w-full h-11 m-0 min-h-11 cursor-pointer" style={{accentColor: '#1d73d8'}}/>
-                <div data-testid="sun-days" className="flex gap-2">
-                    {days.map(d => {
-                        const on = d.ymd === model.ymd;
-                        return (
-                            <button key={d.ymd} type="button" aria-pressed={on} onClick={() => model.setSlot(d.ymd, model.minutes)}
-                                    className={`flex-1 min-h-11 rounded-xl border text-[14px] font-semibold cursor-pointer
-                                                ${on ? 'border-[#1d73d8] bg-[#e8f1fc] text-[#1559a8]' : 'border-[#c9cfda] bg-white text-[#141a26]'}`}>{d.label}</button>
-                        );
-                    })}
+                       className="w-full h-11 m-0 min-h-11 cursor-pointer" style={{accentColor: 'var(--accent)'}}/>
+                <div data-testid="sun-days">
+                    <Segmented label={t('sun.day')} value={model.ymd} onChange={ymd => model.setSlot(ymd, model.minutes)}
+                               options={days.map(d => ({value: d.ymd, label: d.label}))}/>
                 </div>
             </> : (
-                <p data-testid="sun-weather" className="m-0 min-h-11 flex items-center text-[14px] text-[#4a5263]">
+                <p data-testid="sun-weather" className="m-0 min-h-11 flex items-center text-subhead text-ink-2">
                     {model.status === 'nodata' ? t('sun.noData') : t('sun.loading')}
                 </p>
             )}

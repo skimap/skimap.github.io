@@ -1401,13 +1401,31 @@ async function sunDayHungarianScenario(browser) {
     console.log('OK sun day hungarian 390');
 }
 
+/** Mean luminance (0-255) of a clip of the page: a real screenshot, decoded and drawn in the page. */
+async function meanLuma(page, clip) {
+    const png = await page.screenshot({clip});
+    return page.evaluate(async b64 => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        return sum / (d.length / 4);
+    }, png.toString('base64'));
+}
+
 /** Dark and large text on the whole app at 390 px, plus the owner's screenshots (light and dark, 2x). */
 async function lookScenario(browser) {
     const size = {width: 390, height: 844};
     const shots = '/tmp/claude-0/s/548310603789/scratchpad/ui-final';
     fs.mkdirSync(shots, {recursive: true});
     const pair = manifest.routes ? routePair() : null;
-    const mapBg = {};
+    const luma = {};
     for (const scheme of ['light', 'dark']) {
         step(`look: ${scheme}`);
         const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US', colorScheme: scheme});
@@ -1417,7 +1435,9 @@ async function lookScenario(browser) {
         await view(page, 14, KAPRUN[0], KAPRUN[1]);
         const shot = name => page.screenshot({path: path.join(shots, `${scheme}-${name}.png`)});
         await shot('map');
-        mapBg[scheme] = await page.evaluate(() => getComputedStyle(document.querySelector('.maplibregl-map')).backgroundColor);
+        await idle(page);
+        // The free middle of the map, clear of the search, controls and key bar: real drawn pixels.
+        luma[scheme] = await meanLuma(page, {x: 10, y: 150, width: 250, height: 450});
         const canvas = await page.locator('.maplibregl-canvas').boundingBox();
         check(canvas && canvas.width > 300 && canvas.height > 300, `the map canvas is visible (${scheme})`);
         const ink = {light: 'rgb(20, 26, 38)', dark: 'rgb(232, 236, 243)'}[scheme];
@@ -1438,6 +1458,26 @@ async function lookScenario(browser) {
             await page.waitForTimeout(500);
             c = await colours(dlg);
             check(c.bg === surface && c.ink === ink, `the Route sheet uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
+            // The medium detent scrolls its body: wait for the sheet to settle, then the last switch must be reachable.
+            let prev = '';
+            for (let i = 0; i < 40; i++) {
+                const now = JSON.stringify(await dlg.boundingBox());
+                if (now === prev) break;
+                prev = now;
+                await page.waitForTimeout(100);
+            }
+            const sw = dlg.getByText('No lifts', {exact: true});
+            await sw.scrollIntoViewIfNeeded();
+            const reach = await dlg.evaluate(el => {
+                const body = el.querySelector('.overflow-y-auto');
+                const box = el.getBoundingClientRect();
+                const t = [...el.querySelectorAll('*')].find(n => n.children.length === 0 && n.textContent === 'No lifts').getBoundingClientRect();
+                return {scrolls: body.scrollHeight > body.clientHeight, inSheet: t.top >= box.top - 0.5 && t.bottom <= box.bottom + 0.5,
+                    inView: t.top >= 0 && t.bottom <= window.innerHeight, t: [t.top, t.bottom], box: [box.top, box.bottom], vh: window.innerHeight};
+            });
+            check(reach.scrolls, `the Route sheet body scrolls in the empty state (${scheme}): ${JSON.stringify(reach)}`);
+            check(reach.inSheet && reach.inView, `the No lifts switch is fully inside the sheet and viewport after scrolling (${scheme}): ${JSON.stringify(reach)}`);
+            await page.evaluate(() => document.querySelector('[role=dialog] .overflow-y-auto').scrollTop = 0);
             await shot('route');
             await page.keyboard.press('Escape');
         } else {
@@ -1466,7 +1506,8 @@ async function lookScenario(browser) {
         check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
         await context.close();
     }
-    check(mapBg.light === mapBg.dark, `the map container colour does not change in dark mode (${mapBg.light} vs ${mapBg.dark})`);
+    check(luma.light > 150, `the light map is bright (mean luminance ${luma.light})`);
+    check(luma.dark > 150 && Math.abs(luma.dark - luma.light) < 12, `the map stays light in dark mode (mean luminance light ${luma.light}, dark ${luma.dark})`);
 
     // Larger text: nothing overlaps or clips at 1.5 times.
     step('look: large text');

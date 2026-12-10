@@ -44,6 +44,12 @@ describe('LinkBody reason', () => {
         expect(html({lang: 'hu'})).toContain('Először illessz be egy linket');
         expect(html({text: 'x'})).not.toContain('Paste a link first');
     });
+    it('ties the reason to the disabled button', () => {
+        const h = html();
+        expect(h).toMatch(/<button[^>]*aria-describedby="link-need"[^>]*>Open</);
+        expect(h).toMatch(/<p[^>]*id="link-need"[^>]*>Paste a link first/);
+        expect(html({text: 'x'})).not.toContain('aria-describedby');
+    });
 });
 
 describe('LinkSheet', () => {

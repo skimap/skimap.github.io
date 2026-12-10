@@ -44,8 +44,8 @@ export function LinkBody(p: LinkBodyProps) {
                     {p.canPaste && <Button variant="secondary" onClick={p.onPaste}>{t('link.paste')}</Button>}
                 </span>
                 {p.invalid && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('link.invalid')}</p>}
-                <Button type="submit" full className="mt-3" disabled={empty}>{t('link.go')}</Button>
-                {empty && <p className="m-0 mt-2 text-subhead text-ink-3">{t('link.needLink')}</p>}
+                <Button type="submit" full className="mt-3" disabled={empty} aria-describedby={empty ? 'link-need' : undefined}>{t('link.go')}</Button>
+                {empty && <p id="link-need" className="m-0 mt-2 text-subhead text-ink-3">{t('link.needLink')}</p>}
             </form>
         </>
     );

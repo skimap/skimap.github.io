@@ -74,10 +74,11 @@ export function GroupBody(p: GroupBodyProps) {
                            autoComplete="nickname" className={`${fieldClass} font-normal normal-case text-ink`}/>
                 </label>
                 {notice && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t(notice)}</p>}
-                <Button full className="mt-3" disabled={p.starting || p.name.trim() === ''} onClick={p.onStart}>
+                <Button full className="mt-3" disabled={p.starting || p.name.trim() === ''} onClick={p.onStart}
+                        aria-describedby={p.name.trim() === '' ? 'live-need-name' : undefined}>
                     {t('live.start')}
                 </Button>
-                {p.name.trim() === '' && <p className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
+                {p.name.trim() === '' && <p id="live-need-name" className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
                 {p.onPasteInvite && <Button variant="secondary" full className="mt-2" onClick={p.onPasteInvite}>{t('live.pasteInvite')}</Button>}
             </>
         );
@@ -148,8 +149,9 @@ export function JoinBody(p: JoinBodyProps) {
                 <input type="text" maxLength={MAX_NAME} value={p.name} onChange={e => p.onName(e.target.value)}
                        autoComplete="nickname" className={`${fieldClass} font-normal normal-case text-ink`}/>
             </label>
-            <Button full className="mt-3" disabled={p.name.trim() === ''} onClick={p.onJoin}>{t('live.join')}</Button>
-            {p.name.trim() === '' && <p className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
+            <Button full className="mt-3" disabled={p.name.trim() === ''} onClick={p.onJoin}
+                    aria-describedby={p.name.trim() === '' ? 'join-need-name' : undefined}>{t('live.join')}</Button>
+            {p.name.trim() === '' && <p id="join-need-name" className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
         </>
     );
 }

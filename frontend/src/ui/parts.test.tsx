@@ -53,6 +53,17 @@ describe('shared parts', () => {
         expect(seg).toMatch(/aria-checked="false"[^>]*class="[^"]*active:/);
         expect(renderToStaticMarkup(<SwitchRow label="x" checked={false} onChange={() => {}} />)).toContain('active:opacity-70');
     });
+    it('segments are equal-width grid columns that widen only for their label', () => {
+        const seg = renderToStaticMarkup(<Segmented label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);
+        const group = seg.match(/<div[^>]*role="radiogroup"[^>]*class="([^"]*)"/)?.[1] ?? seg.match(/class="([^"]*)"[^>]*role="radiogroup"/)![1];
+        expect(group).toContain('grid');
+        expect(group).toContain('grid-flow-col');
+        expect(group).toContain('auto-cols-[minmax(min-content,1fr)]');
+        expect(seg).toContain('[overflow-wrap:break-word]');
+        expect(seg).not.toContain('anywhere');
+        expect(seg).not.toContain('flex-auto');
+        expect(seg).toContain('min-h-[44px]');
+    });
     it('switch off track is visible', () => {
         expect(renderToStaticMarkup(<SwitchRow label="x" checked={false} onChange={() => {}} />)).toContain('bg-field-border');
     });

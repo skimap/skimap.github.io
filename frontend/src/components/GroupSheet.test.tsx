@@ -27,6 +27,12 @@ describe('GroupBody idle', () => {
         expect(html({name: '', lang: 'hu'})).toContain('Először adj meg egy nevet');
         expect(html({name: 'Ann'})).not.toContain('Enter a name first');
     });
+    it('ties the reason to the disabled Start button', () => {
+        const h = html({name: ''});
+        expect(h).toMatch(/<button[^>]*aria-describedby="live-need-name"[^>]*>Start a group</);
+        expect(h).toMatch(/<p[^>]*id="live-need-name"[^>]*>Enter a name first/);
+        expect(html({name: 'Ann'})).not.toContain('aria-describedby');
+    });
     it('shows a failure or an ended group as an alert', () => {
         expect(html({error: 'live.full'})).toContain('The group is full (30)');
         expect(html({status: 'ended'})).toContain('This group has ended');
@@ -136,6 +142,8 @@ describe('JoinBody', () => {
         const h = renderToStaticMarkup(<JoinBody lang="en" name="  " onName={noop} onJoin={noop}/>);
         expect(h).toMatch(/<button[^>]*disabled[^>]*>Join</);
         expect(h).toContain('Enter a name first');
+        expect(h).toMatch(/<button[^>]*aria-describedby="join-need-name"[^>]*>Join</);
+        expect(h).toMatch(/<p[^>]*id="join-need-name"/);
     });
 });
 

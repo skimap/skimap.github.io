@@ -92,6 +92,12 @@ export const InfoIcon = ({ size = 22 }: P) => (
         <path d="M12 8h.01" />
     </Svg>
 );
+export const FlagIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M5 21V4" />
+        <path d="M5 4h11l-2 4 2 4H5" />
+    </Svg>
+);
 export const ChevronIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="m9 5 7 7-7 7" />

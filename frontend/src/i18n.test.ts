@@ -81,3 +81,20 @@ describe('unused strings', () => {
         }
     });
 });
+
+describe('add your day copy', () => {
+  it('says a deleted day leaves the map after tonight\'s update', () => {
+    expect(STRINGS.en['day.deleteConfirm']).toBe("Delete this day from the map? It leaves the map after tonight's update.")
+    expect(STRINGS.hu['day.deleteConfirm']).toContain('esti frissítés után')
+  })
+  it('has the added-descents line in both languages', () => {
+    expect(format(STRINGS.en['day.addedN'], {n: 2})).toBe('2 descents added')
+    expect(format(STRINGS.hu['day.addedN'], {n: 2})).toBe('2 lesiklás hozzáadva')
+  })
+  it('uses the agreed Hungarian wording', () => {
+    expect(STRINGS.hu['day.signIn.title']).toBe('Jelentkezz be a nyomvonalaid hozzáadásához')
+    expect(STRINGS.hu['day.stat.drop']).toBe('Összes szintkülönbség')
+    expect(STRINGS.hu['reports.done']).toBeTruthy()
+    expect(STRINGS.en['reports.done']).toBe('Done')
+  })
+})

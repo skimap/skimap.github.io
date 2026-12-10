@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import MoreSheet, {moreRows, offlineRowValue} from './MoreSheet'
 import {STRINGS} from '../i18n'
+import {FlagIcon} from '../ui/icons'
 
 describe('moreRows', () => {
     it('lists route only with routing', () => {
@@ -23,6 +24,12 @@ describe('moreRows owner', () => {
         const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: false, live: false, day: true, owner: true})} reportsValue="3" onRow={() => {}}/>);
         expect(h).toContain('data-testid="more-reports"');
         expect(h).toContain('>3<');
+    });
+    it('tells the Reports row from About by its icon', () => {
+        const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={['reports', 'about']} onRow={() => {}}/>);
+        const icon = (id: string) => h.split(`data-testid="more-${id}"`)[1].match(/<svg.*?<\/svg>/s)![0];
+        expect(icon('reports')).not.toBe(icon('about'));
+        expect(icon('reports')).toBe(renderToStaticMarkup(<FlagIcon/>));
     });
     it('has no reports row for a visitor', () => {
         const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: false, live: false, day: true})} onRow={() => {}}/>);

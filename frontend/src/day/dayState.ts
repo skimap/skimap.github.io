@@ -27,7 +27,7 @@ export type DayView =
   | {kind: 'pick'}
   | {kind: 'checking'}
   | PreviewView
-  | {kind: 'done'}
+  | {kind: 'done'; parts: number}
   | {kind: 'rejected'; code: RejectCode}
   | {kind: 'error'}
 
@@ -45,7 +45,7 @@ export interface UploadOutcome { view: DayView; refresh: boolean; clearToken: bo
 /** The sheet's next view after an upload answered. */
 export function afterUpload(sent: PreviewView, r: DayResult<UploadOk>): UploadOutcome {
   const rest = {refresh: false, clearToken: false, needSignIn: false}
-  if (r.ok) return {...rest, view: {kind: 'done'}, refresh: true}
+  if (r.ok) return {...rest, view: {kind: 'done', parts: r.data.parts}, refresh: true}
   const back = {...sent, sending: false, unconfirmed: false, serverError: false}
   // It may have arrived: say so, look at the list, let the person decide.
   if (r.status === 'offline') return {...rest, view: {...back, unconfirmed: true}, refresh: true}

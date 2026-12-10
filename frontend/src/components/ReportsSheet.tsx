@@ -20,24 +20,54 @@ export type Loaded = {status: 'loading'} | {status: 'error'} | {status: 'ready';
 
 const PROBLEM_KEY: Record<AdminProblem, StringKey> = {action: 'reports.actionFailed', sign_in: 'reports.signIn'};
 
-/** "GPS error 2, Duplicate 1" */
+/** "GPS error × 2, Wrong place × 1" */
 export function reasonCounts(reasons: Record<string, number>, t: (k: StringKey) => string): string {
-    return Object.entries(reasons).map(([r, n]) => `${REASON_KEY[r] ? t(REASON_KEY[r]) : r} ${n}`).join(', ');
+    return Object.entries(reasons).map(([r, n]) => `${REASON_KEY[r] ? t(REASON_KEY[r]) : r} × ${n}`).join(', ');
 }
 
-function ReportedRow({item, busy, onAct}: {item: ReportedItem; busy: boolean; onAct: (id: string, a: AdminAction) => void}) {
+/** The upload a reported part belongs to: its id without the trailing "-<n>". */
+export const uploadOfPart = (target: string) => target.replace(/-\d+$/, '');
+/** Reported rows and Recent rows can name the same upload, so they confirm under different keys. */
+export const reportedKey = (target: string) => `r:${target}`;
+
+function ConfirmDelete({onDelete, onCancel}: {onDelete: () => void; onCancel: () => void}) {
+    const {t} = useLang();
+    return (
+        <div role="alert" className="flex flex-col gap-2">
+            <p className="m-0 text-subhead text-ink-2">{t('reports.deleteConfirm')}</p>
+            <div className="flex gap-2">
+                <Button variant="destructive-confirm" small onClick={onDelete}>{t('reports.deleteYes')}</Button>
+                <Button variant="plain" small onClick={onCancel}>{t('reports.keep')}</Button>
+            </div>
+        </div>
+    );
+}
+
+function ReportedRow({item, busy, confirming, onAct, onAsk, onDelete, onCancel}: {
+    item: ReportedItem; busy: boolean; confirming: boolean; onAct: (id: string, a: AdminAction) => void;
+    onAsk: () => void; onDelete: () => void; onCancel: () => void;
+}) {
     const {t} = useLang();
     const flags = [item.hidden ? t('reports.hidden') : null, item.official ? t('reports.official') : null].filter(Boolean).join(', ');
+    const descent = item.kind === 'descent';
     return (
         <div data-testid="reports-reported-row" className="px-4 py-2 flex flex-col gap-2">
             <div className="min-h-[44px] flex flex-col justify-center">
-                <p className="m-0 text-body font-semibold break-words">{t(item.kind === 'descent' ? 'reports.descent' : 'reports.segment')} {item.target}{flags && ` (${flags})`}</p>
+                <p className="m-0 text-body font-semibold break-words">{t(descent ? 'reports.descent' : 'reports.segment')} {item.target}{flags && ` (${flags})`}</p>
                 <p className="m-0 text-subhead text-ink-2">{reasonCounts(item.reasons, t)}</p>
             </div>
-            <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'restore')}>{t('reports.restore')}</Button>
-                <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'official')}>{t('reports.makeOfficial')}</Button>
-            </div>
+            {!confirming && (
+                <div className="flex flex-wrap gap-2">
+                    {descent ? <>
+                        <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'restore')}>{t('reports.restore')}</Button>
+                        <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'official')}>{t('reports.makeOfficial')}</Button>
+                        <Button variant="destructive" small disabled={busy} onClick={onAsk}>{t('reports.delete')}</Button>
+                    </> : (
+                        <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'restore')}>{t('reports.done')}</Button>
+                    )}
+                </div>
+            )}
+            {confirming && <ConfirmDelete onDelete={onDelete} onCancel={onCancel}/>}
         </div>
     );
 }
@@ -60,15 +90,7 @@ function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct}: {
                     <Button variant="destructive" small disabled={busy} onClick={onAsk}>{t('reports.delete')}</Button>
                 </div>
             )}
-            {confirming && (
-                <div role="alert" className="flex flex-col gap-2">
-                    <p className="m-0 text-subhead text-ink-2">{t('reports.deleteConfirm')}</p>
-                    <div className="flex gap-2">
-                        <Button variant="destructive-confirm" small onClick={onDelete}>{t('reports.deleteYes')}</Button>
-                        <Button variant="plain" small onClick={onCancel}>{t('reports.keep')}</Button>
-                    </div>
-                </div>
-            )}
+            {confirming && <ConfirmDelete onDelete={onDelete} onCancel={onCancel}/>}
         </div>
     );
 }
@@ -88,7 +110,10 @@ export function ReportsBody({data, problem, busy, confirmId, onAct, onAsk, onDel
                 <ListGroup label={t('reports.reported')}>
                     {data.view.reported.length === 0
                         ? <p className="m-0 px-4 py-3 text-subhead text-ink-2">{t('reports.none')}</p>
-                        : data.view.reported.map(i => <ReportedRow key={`${i.kind}:${i.target}`} item={i} busy={busy} onAct={onAct}/>)}
+                        : data.view.reported.map(i => (
+                            <ReportedRow key={`${i.kind}:${i.target}`} item={i} busy={busy} confirming={confirmId === reportedKey(i.target)}
+                                         onAct={onAct} onAsk={() => onAsk(reportedKey(i.target))} onDelete={() => onDelete(uploadOfPart(i.target))} onCancel={onCancel}/>
+                        ))}
                 </ListGroup>
                 <ListGroup label={t('reports.recent')}>
                     {data.view.recent.length === 0

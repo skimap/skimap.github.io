@@ -40,8 +40,9 @@ describe('DayBody', () => {
     expect(h).toContain("We couldn&#x27;t confirm it arrived")
   })
   it('done: thanks and tonight\'s update', () => {
-    const h = wrap(<DayBody view={{kind: 'done'}} onChoose={() => {}}/>)
+    const h = wrap(<DayBody view={{kind: 'done', parts: 3}} onChoose={() => {}}/>)
     expect(h).toContain('Thanks, it&#x27;s in')
+    expect(h).toContain('3 descents added')
     expect(h).toContain('after tonight&#x27;s update')
   })
   it('error: a plain failure, never a crash', () => {

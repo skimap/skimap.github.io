@@ -26,7 +26,7 @@ describe('ReportsBody', () => {
     const h = render({status: 'ready', view: VIEW})
     expect(h).toContain('Reported')
     expect(h).toContain('Recent uploads')
-    expect(h).toContain('GPS error 2, It is already there once 1')
+    expect(h).toContain('GPS error × 2, Duplicate of another track × 1')
     expect(h).toContain('abc-1')
     expect(h).toContain('(hidden)')
     expect(h).toContain('2026-27')
@@ -34,17 +34,32 @@ describe('ReportsBody', () => {
     expect(h.match(/data-testid="reports-reported-row"/g)).toHaveLength(2)
     expect(h.match(/data-testid="reports-recent-row"/g)).toHaveLength(2)
   })
-  it('has Restore and Mark official on every row and Delete upload on recent uploads only', () => {
+  it('offers Restore, Mark official and Delete upload on reported descents, and only Done on segments', () => {
     const h = render({status: 'ready', view: VIEW})
-    expect(h.match(/Restore/g)).toHaveLength(4)
-    expect(h.match(/Mark official/g)).toHaveLength(4)
-    expect(h.match(/Delete upload/g)).toHaveLength(2)
+    const rows = h.split('data-testid="reports-reported-row"').slice(1)
+    expect(rows).toHaveLength(2)
+    const [descent, segment] = rows.map(r => r.split('data-testid="reports-recent-row"')[0])
+    for (const label of ['Restore', 'Mark official', 'Delete upload']) expect(descent).toContain(label)
+    expect(descent).not.toContain('>Done<')
+    expect(segment).toContain('>Done<')
+    for (const label of ['Restore', 'Mark official', 'Delete upload']) expect(segment).not.toContain(label)
+    const recent = h.slice(h.indexOf('Recent uploads'))
+    expect(recent.match(/Restore/g)).toHaveLength(2)
+    expect(recent.match(/Mark official/g)).toHaveLength(2)
+    expect(recent.match(/Delete upload/g)).toHaveLength(2)
   })
   it('asks first before deleting an upload', () => {
     const h = render({status: 'ready', view: VIEW}, {confirmId: 'abc'})
     expect(h).toContain('Delete this upload with all its descents?')
     expect(h).toContain('Yes, delete')
-    expect(h.match(/Delete upload/g)).toHaveLength(1)
+    expect(h.match(/Delete upload/g)).toHaveLength(2) // the reported descent and the other recent row
+  })
+  it('asks first before deleting the upload of a reported descent, and keeps the segment row plain', () => {
+    const h = render({status: 'ready', view: VIEW}, {confirmId: 'r:abc-1'})
+    expect(h).toContain('Delete this upload with all its descents?')
+    expect(h.match(/Yes, delete/g)).toHaveLength(1)
+    expect(h.match(/Delete upload/g)).toHaveLength(2) // the two recent rows; the reported one is confirming
+    expect(h).toContain('>Done<')
   })
   it('says so when there is nothing', () => {
     const h = render({status: 'ready', view: {reported: [], recent: []}})
@@ -64,6 +79,14 @@ describe('ReportsBody', () => {
 
 describe('reasonCounts', () => {
   it('joins label and count', () => {
-    expect(reasonCounts({other: 3}, k => STRINGS.en[k])).toBe('Something else 3')
+    expect(reasonCounts({other: 3}, k => STRINGS.en[k])).toBe('Other × 3')
+  })
+  it('uses the spec labels, short and the same in the sheet and the list', () => {
+    expect(STRINGS.en['report.reason.not_skiing']).toBe('Not skiing (car, lift, walking)')
+    expect(STRINGS.en['report.reason.duplicate']).toBe('Duplicate of another track')
+    expect(STRINGS.hu['report.reason.not_skiing']).toBe('Nem síelés (autó, lift, gyaloglás)')
+    expect(STRINGS.hu['report.reason.duplicate']).toBe('Egy másik nyomvonal másolata')
+    expect([STRINGS.en['report.reason.wrong_steepness'], STRINGS.en['report.reason.not_a_run'], STRINGS.en['report.reason.wrong_place']])
+      .toEqual(['Wrong steepness', 'Not a ski run', 'Wrong place'])
   })
 })

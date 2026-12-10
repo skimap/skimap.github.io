@@ -1,6 +1,6 @@
 import type {ReactNode} from 'react'
 import {format, StringKey, useLang} from '../i18n'
-import {InfoIcon, GroupIcon, LanguageIcon, LinkIcon, OfflineIcon, RouteIcon, UploadIcon} from '../ui/icons'
+import {FlagIcon, InfoIcon, GroupIcon, LanguageIcon, LinkIcon, OfflineIcon, RouteIcon, UploadIcon} from '../ui/icons'
 import {ListGroup, ListRow} from '../ui/List'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
@@ -23,7 +23,7 @@ const LABEL: Record<MoreRowId, StringKey> = {
     route: 'more.route', day: 'more.day', reports: 'more.reports', group: 'more.group', offline: 'more.offline', link: 'more.link', language: 'more.language', about: 'more.about',
 };
 const ICON: Record<MoreRowId, ReactNode> = {
-    route: <RouteIcon/>, day: <UploadIcon/>, reports: <InfoIcon/>, group: <GroupIcon/>, offline: <OfflineIcon/>, link: <LinkIcon/>, language: <LanguageIcon/>, about: <InfoIcon/>,
+    route: <RouteIcon/>, day: <UploadIcon/>, reports: <FlagIcon/>, group: <GroupIcon/>, offline: <OfflineIcon/>, link: <LinkIcon/>, language: <LanguageIcon/>, about: <InfoIcon/>,
 };
 
 interface MoreSheetProps {

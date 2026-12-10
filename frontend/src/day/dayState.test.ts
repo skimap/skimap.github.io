@@ -19,7 +19,7 @@ describe('afterRead', () => {
 
 describe('afterUpload', () => {
   it('ok: done, list refreshed', () => {
-    expect(afterUpload(preview(), {ok: true, data: {id: 'a', parts: 1, season: 's'}})).toMatchObject({view: {kind: 'done'}, refresh: true})
+    expect(afterUpload(preview(), {ok: true, data: {id: 'a', parts: 1, season: 's'}})).toMatchObject({view: {kind: 'done', parts: 1}, refresh: true})
   })
   it('offline: keeps the preview, says unconfirmed, refreshes the list, no sign-in', () => {
     const o = afterUpload(preview(), {ok: false, status: 'offline'})

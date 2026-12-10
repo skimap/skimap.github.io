@@ -73,6 +73,7 @@ export function DayBody({view, onChoose}: {view: DayView; onChoose: () => void})
             return (
                 <div className="flex flex-col gap-1">
                     <h3 className="m-0 text-headline font-bold">{t('day.done')}</h3>
+                    <p data-testid="day-added" className="m-0 text-body font-semibold">{format(t('day.addedN'), {n: view.parts})}</p>
                     <p className="m-0 text-body text-ink-2">{t('day.doneSub')}</p>
                 </div>
             );

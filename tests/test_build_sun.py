@@ -198,3 +198,27 @@ def test_canopy_never_lowers_a_near_ridge_below_the_raw_terrain():
     r = build_resort("R", [LAT, LON], one_edge(), ridge_dem, lambda lon, lat: np.zeros(np.shape(lon)),
                      "Europe/Vienna")
     assert r.trees is True and (r.horizon[:, 16] >= 30 * 2 - 2 * 1.5).all()
+
+
+def test_canopy_is_cleared_within_12_m_of_a_run_and_kept_beyond():
+    from tools.build_sun import PISTE_CLEAR_M, clear_canopy_near_edges
+    from tools.sun_horizon import Grid
+    xs = np.arange(-100, 101) * 2.0                      # 400 m square, 2 m cells
+    grid = Grid(z=np.full((len(xs), len(xs)), 25.0, dtype=np.float32), x0=-200.0, y0=-200.0, step=2.0)
+    cleared = clear_canopy_near_edges(grid, FRAME, [SkiEdge(0, "Hang", line(-150, 0, 150, 0))])
+    assert PISTE_CLEAR_M == 12.0
+    row = lambda y: int(round((y + 200) / 2.0))
+    col = lambda x: int(round((x + 200) / 2.0))
+    assert cleared.z[row(0), col(0)] == 0 and cleared.z[row(11), col(40)] == 0 and cleared.z[row(-11), col(-40)] == 0
+    assert cleared.z[row(14), col(0)] == 25.0 and cleared.z[row(-16), col(0)] == 25.0
+    assert cleared.z[row(0), col(190)] == 25.0           # past the run's end
+    assert grid.z.min() == 25.0                          # the input is not modified
+
+
+def test_canopy_lying_on_the_run_does_not_shade_it():
+    def on_the_run(lon, lat):                             # a 25 m canopy strip exactly over the run
+        x, y = FRAME.to_xy(lon, lat)
+        return np.where((np.abs(y) < 10) & (x > -10) & (x < 110), 25.0, 0.0)
+
+    r = build_resort("R", [LAT, LON], one_edge(), flat, on_the_run, "Europe/Vienna")
+    assert r.trees is True and (r.horizon == 0).all()

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 
 from tools.canopy import CanopyUnavailable
 from tools.build_hillshade import dem_heights
@@ -26,6 +27,7 @@ Heights = Callable[[np.ndarray, np.ndarray], np.ndarray]
 CanopyFetch = Callable[[np.ndarray, np.ndarray], "np.ndarray | None"]
 
 TERRAIN_STEP_M, CANOPY_STEP_M, CANOPY_MARGIN_M = 30.0, 10.0, 300.0
+PISTE_CLEAR_M = 12.0   # the ETH model is smooth and puts 20-30 m trees over open pistes; a piste is cleared ground
 CHUNK_ROWS = 256
 WARN_BYTES = 300_000
 FALLBACK_SPACING_M = 30.0
@@ -93,6 +95,23 @@ def _grid(frame: LocalFrame, fetch, xmin, ymin, xmax, ymax, step, dtype) -> Grid
     return Grid(z=z, x0=xmin, y0=ymin, step=step)
 
 
+def clear_canopy_near_edges(trees: Grid, frame: LocalFrame, edges: list[SkiEdge], radius_m: float = PISTE_CLEAR_M) -> Grid:
+    """Copy of the canopy grid with every cell within radius_m of a ski-edge centreline set to 0."""
+    rows, cols = trees.z.shape
+    line = np.zeros((rows, cols), dtype=bool)
+    for e in edges:
+        p = resample(e.coords, trees.step / 4)
+        x, y = frame.to_xy(p[:, 0], p[:, 1])
+        c = np.rint((x - trees.x0) / trees.step).astype(int)
+        r = np.rint((y - trees.y0) / trees.step).astype(int)
+        ok = (c >= 0) & (c < cols) & (r >= 0) & (r < rows)
+        line[r[ok], c[ok]] = True
+    if not line.any():
+        return trees
+    near = distance_transform_edt(~line, sampling=trees.step) <= radius_m
+    return Grid(z=np.where(near, 0.0, trees.z).astype(trees.z.dtype), x0=trees.x0, y0=trees.y0, step=trees.step)
+
+
 def build_resort(name: str, point: list[float], edges: list[SkiEdge], dem: Heights, canopy: CanopyFetch | None,
                  tz: str, spacing_m: float = 20.0) -> ResortSun | None:
     frame = LocalFrame(point[0], point[1])
@@ -121,6 +140,8 @@ def build_resort(name: str, point: list[float], edges: list[SkiEdge], dem: Heigh
         trees = _grid(frame, fetch, x0 - m, y0 - m, x1 + m, y1 + m, CANOPY_STEP_M, np.float32)
         if trees is None:
             print(f"warning: {name}: canopy unavailable, terrain-only", file=sys.stderr)
+        else:
+            trees = clear_canopy_near_edges(trees, frame, edges)
 
     # The 90 m minimum filter only exists so canopy can be added on top of bare ground. Without trees the
     # surface model (which already holds the forest) is the near field as it is.

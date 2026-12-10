@@ -3,10 +3,10 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'destructive-confirm' | 'plain';
 
 const VARIANT: Record<ButtonVariant, string> = {
-    primary: 'bg-accent text-on-live active:opacity-70',
+    primary: 'bg-accent text-on-accent active:opacity-70',
     secondary: 'bg-surface-2 text-accent-text active:opacity-70',
     destructive: 'bg-surface-2 text-danger active:opacity-70',
-    'destructive-confirm': 'bg-danger text-on-live active:opacity-70',
+    'destructive-confirm': 'bg-danger text-on-danger active:opacity-70',
     plain: 'bg-transparent text-accent-text active:opacity-70',
 };
 
@@ -34,10 +34,11 @@ type IconButtonProps = {
 };
 
 export function IconButton({ label, onClick, children, variant = 'sheet', pressed }: IconButtonProps) {
+    const colour = pressed ? 'text-accent-text' : variant === 'map' ? 'text-ink' : 'text-ink-2';
     const look =
         variant === 'sheet'
-            ? 'rounded-full bg-surface-2 text-ink-2 active:opacity-70'
-            : 'rounded-btn bg-transparent text-ink active:bg-surface-2';
+            ? 'rounded-full bg-surface-2 active:opacity-70'
+            : 'rounded-btn bg-transparent active:bg-surface-2';
     return (
         <button
             type="button"
@@ -45,7 +46,7 @@ export function IconButton({ label, onClick, children, variant = 'sheet', presse
             title={label}
             aria-pressed={pressed}
             onClick={onClick}
-            className={`w-11 h-11 shrink-0 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${look} ${pressed ? 'text-accent-text' : ''}`}
+            className={`w-11 h-11 shrink-0 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${look} ${colour}`}
         >
             {children}
         </button>

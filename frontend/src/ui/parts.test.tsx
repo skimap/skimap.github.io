@@ -48,6 +48,36 @@ describe('shared parts', () => {
         }
         expect(Object.keys(icons)).toHaveLength(13);
     });
+    it('unselected segment and switch have pressed states', () => {
+        const seg = renderToStaticMarkup(<Segmented label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);
+        expect(seg).toMatch(/aria-checked="false"[^>]*class="[^"]*active:/);
+        expect(renderToStaticMarkup(<SwitchRow label="x" checked={false} onChange={() => {}} />)).toContain('active:opacity-70');
+    });
+    it('switch off track is visible', () => {
+        expect(renderToStaticMarkup(<SwitchRow label="x" checked={false} onChange={() => {}} />)).toContain('bg-field-border');
+    });
+    it('IconButton has exactly one text colour per case', () => {
+        const colours = (h: string) => h.match(/class="([^"]*)"/)![1].split(' ').filter((c) => c.startsWith('text-'));
+        const r = (variant: 'sheet' | 'map', pressed: boolean) =>
+            colours(renderToStaticMarkup(<IconButton label="x" variant={variant} pressed={pressed}>i</IconButton>));
+        expect(r('sheet', false)).toEqual(['text-ink-2']);
+        expect(r('map', false)).toEqual(['text-ink']);
+        expect(r('sheet', true)).toEqual(['text-accent-text']);
+        expect(r('map', true)).toEqual(['text-accent-text']);
+    });
+    it('button text colours use the on-accent and on-danger tokens', () => {
+        expect(buttonClass('primary')).toContain('text-on-accent');
+        expect(buttonClass('destructive-confirm')).toContain('text-on-danger');
+        expect(buttonClass('primary')).not.toContain('text-on-live');
+    });
+    it('ListRow testId and long value handling', () => {
+        const html = renderToStaticMarkup(<ListRow title="a" value="v" testId="row-a" />);
+        expect(html).toContain('data-testid="row-a"');
+        expect(html).toContain('max-w-[50%]');
+    });
+    it('StatTile swatch is an inline background', () => {
+        expect(renderToStaticMarkup(<StatTile label="a" value="1" swatch="#123456" />)).toMatch(/style="background:[^"]*#123456/);
+    });
     it('field is 16px', () => {
         expect(fieldClass).toContain('text-[16px]');
     });

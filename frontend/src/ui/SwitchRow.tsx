@@ -7,7 +7,7 @@ export function SwitchRow({ label, checked, onChange, detail }: Props) {
             role="switch"
             aria-checked={checked}
             onClick={() => onChange(!checked)}
-            className="w-full min-h-[44px] flex items-center gap-3 py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="w-full min-h-[44px] active:opacity-70 flex items-center gap-3 py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
             <span className="flex-1 min-w-0">
                 <span className="block text-body text-ink">{label}</span>
@@ -16,7 +16,7 @@ export function SwitchRow({ label, checked, onChange, detail }: Props) {
             <span
                 aria-hidden="true"
                 className={`shrink-0 w-[51px] h-[31px] rounded-full p-[2px] flex transition-colors ${
-                    checked ? 'bg-accent justify-end' : 'bg-separator justify-start'
+                    checked ? 'bg-accent justify-end' : 'bg-field-border justify-start'
                 }`}
             >
                 <span className="w-[27px] h-[27px] rounded-full bg-surface shadow-control" />

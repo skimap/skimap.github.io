@@ -120,7 +120,7 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d live.siterkep.hu
 ```
 
-`nginx -t` must say "syntax is ok" before the reload. The DNS record from step 1 must already point at the VM, or certbot cannot get the certificate. Certbot adds the HTTPS part to the file and renews the certificate on its own. The supplied file writes no access log and keeps proxy errors out of nginx's error log, so the Caddy log check under "What is stored" does not apply.
+`nginx -t` must say "syntax is ok" before the reload. The DNS record from step 1 must already point at the VM, or certbot cannot get the certificate. Certbot adds the HTTPS part to the file and renews the certificate on its own. The "Add your day" server (`docs/setup-day.md`) reuses this nginx file: its `location /day/` block goes into the HTTPS server block certbot creates here. The supplied file writes no access log and keeps proxy errors out of nginx's error log, so the Caddy log check under "What is stored" does not apply.
 
 ## 8. Check it from the outside
 

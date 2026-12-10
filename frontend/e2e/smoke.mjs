@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -28,6 +28,12 @@ const SITE = `http://localhost:${SITE_PORT}`;
 // without --live answers its requests from the browser (see fakeLive).
 const FAKE_LIVE_SITE_PORT = 4175;
 const FAKE_LIVE_SITE = `http://localhost:${FAKE_LIVE_SITE_PORT}`;
+// A third build with the add-your-day server at an address that does not exist: the day scenario answers every call
+// from the browser (see fakeDay). The main build has no day address at all.
+const DAY_SITE_PORT = 4176;
+const DAY_SITE = `http://localhost:${DAY_SITE_PORT}`;
+const DAY_API = 'https://day.invalid';
+const DAY_URL = `${DAY_API}/day`;
 const KAPRUN = [47.205, 12.69];
 
 const arg = name => {
@@ -40,6 +46,7 @@ const LIVE_PORT = 8799;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'skimap-e2e-'));
 const out = arg('--out') ?? path.join(work, 'shots');
 fs.mkdirSync(out, {recursive: true});
+const DAY_SHOTS = arg('--shots') ?? '/tmp/claude-0/s/548310603789/scratchpad/day-final';
 
 function run(cmd, args, opts) {
     const r = spawnSync(cmd, args, {stdio: 'inherit', ...opts});
@@ -53,11 +60,15 @@ if (!site) {
     run('python3', ['-m', 'tools.build_tiles', '--local', site, '--skip-basemap', '--work', path.join(work, 'build')], {cwd: REPO});
 }
 const dist = path.join(work, 'dist');
-run('npx', ['vite', 'build', '--outDir', dist, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, ...(LIVE ? {VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`} : {})}});
+run('npx', ['vite', 'build', '--outDir', dist, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: '', VITE_GOOGLE_CLIENT_ID: '', ...(LIVE ? {VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`} : {})}});
 
 const distFake = path.join(work, 'dist-fake-live');
 if (!LIVE) {
-    run('npx', ['vite', 'build', '--outDir', distFake, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`}});
+    run('npx', ['vite', 'build', '--outDir', distFake, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: '', VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`}});
+}
+const distDay = path.join(work, 'dist-day');
+if (!LIVE) {
+    run('npx', ['vite', 'build', '--outDir', distDay, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: DAY_URL, VITE_GOOGLE_CLIENT_ID: '', VITE_LIVE_URL: ''}});
 }
 
 // 2. One static server per root, with CORS and range requests like R2.
@@ -92,7 +103,7 @@ function serve(root, port, spa) {
     return new Promise(resolve => server.listen(port, '127.0.0.1', () => resolve(server)));
 }
 
-const servers = [await serve(site, TILE_PORT, false), await serve(dist, SITE_PORT, true), ...(LIVE ? [] : [await serve(distFake, FAKE_LIVE_SITE_PORT, true)])];
+const servers = [await serve(site, TILE_PORT, false), await serve(dist, SITE_PORT, true), ...(LIVE ? [] : [await serve(distFake, FAKE_LIVE_SITE_PORT, true), await serve(distDay, DAY_SITE_PORT, true)])];
 const skiAreas = JSON.parse(fs.readFileSync(path.join(dist, 'map_data.json'), 'utf8')).ski_areas;
 const kaprunName = Object.keys(skiAreas).find(n => /kaprun/i.test(n));
 
@@ -2049,6 +2060,249 @@ async function sunScenario(browser, name, size, phone) {
     console.log(`OK sun ${name}`);
 }
 
+const GPX_ONE_RUN = path.join(REPO, 'tests', 'fixtures', 'day', 'one_run.gpx');
+const DAY_TOKEN = 'smoke-token-not-real';
+const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer: Buffer.from(text, 'utf8')});
+
+/** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
+async function fakeDay(context, {hidden = [], log = []} = {}) {
+    await context.route(`${DAY_API}/**`, route => {
+        const req = route.request();
+        // "*" does not cover Authorization in a preflight, so the headers are named.
+        const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS'};
+        if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+        const p = new URL(req.url()).pathname;
+        log.push({method: req.method(), path: p, headers: req.headers(), body: req.postDataBuffer()});
+        const json = (status, body) => route.fulfill({status, contentType: 'application/json', headers: cors, body: JSON.stringify(body)});
+        if (p === '/day/hidden') return json(200, {files: hidden});
+        if (p === '/day/uploads' && req.method() === 'POST') return json(200, {id: 'u1', parts: 1, season: '2026-27'});
+        if (p === '/day/uploads') return json(200, {uploads: []});
+        if (p === '/day/reports') return route.fulfill({status: 204, headers: cors});
+        if (p === '/day/admin') return json(200, {
+            reported: [{kind: 'descent', target: 't1', reasons: {gps_error: 2, duplicate: 1}, hidden: true, official: false},
+                {kind: 'segment', target: '4711', reasons: {wrong_steepness: 1}, hidden: false, official: false}],
+            recent: [{id: 'u1', added: '2026-12-10', season: '2026-27', parts: 3}],
+        });
+        return json(404, {error: 'not_found'});
+    });
+}
+
+/** The site's descent stats with every file renamed to a visitor's ("day-t<id>.gpx"), so any descent can be reported. */
+async function dayNamedDescents(context) {
+    await context.route('**/descents.json', async route => {
+        const rows = await (await route.fetch()).json();
+        for (const r of rows) r.file = `day-t${r.id}.gpx`;
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(rows)});
+    });
+}
+
+/** descentPoint, tried again for a few seconds while the tiles of a fresh style are drawn. */
+async function waitDescentPoint(page) {
+    for (let i = 0; i < 20; i++) {
+        const hit = await descentPoint(page);
+        if (hit) return hit;
+        await page.waitForTimeout(500);
+    }
+    return null;
+}
+
+const mapDescentIds = page => page.evaluate(() => {
+    const m = window.__map;
+    const layers = m.getStyle().layers.filter(l => l['source-layer'] === 'descents').map(l => l.id);
+    return [...new Set(m.queryRenderedFeatures({layers}).map(f => f.properties.d))];
+});
+
+/** The whole add-your-day path at 390x844 in one colour scheme: pick, preview, sign-in, upload, report, reports. */
+async function dayFlow(browser, scheme) {
+    const size = {width: 390, height: 844};
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', colorScheme: scheme, serviceWorkers: 'block'});
+    const log = [];
+    await fakeDay(context, {log});
+    await dayNamedDescents(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const shot = async name => { await page.waitForTimeout(600); await page.screenshot({path: path.join(DAY_SHOTS, `day-${name}-${scheme}.png`)}); }; // the sheet settles first
+    const sheet = page.getByTestId('day-sheet');
+    const posts = () => log.filter(r => r.method === 'POST' && r.path === '/day/uploads');
+    const sendFile = file => page.getByTestId('day-file').setInputFiles(file);
+
+    step(`day ${scheme}: More shows Add your day`);
+    await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await mapReady(page);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    const row = page.getByTestId('more-day');
+    await row.waitFor({timeout: 5000});
+    check((await row.innerText()).includes('Add your day'), 'More shows the "Add your day" row');
+    check(await page.getByTestId('more-reports').count() === 0, 'no Reports row without a token');
+    await row.click();
+    await sheet.waitFor({timeout: 5000});
+    await shot('pick');
+
+    step(`day ${scheme}: a real GPX on the real DOMParser`);
+    await sendFile(GPX_ONE_RUN);
+    await sheet.getByText('Add to the map', {exact: true}).or(page.getByRole('button', {name: 'Add to the map', exact: true})).first().waitFor({timeout: 15000});
+    const text = (await sheet.textContent()).replace(/\s+/g, ' ');
+    check(/Descents\s*1(?!\d)/i.test(text), `the preview shows 1 descent (got ${JSON.stringify(text)})`);
+    check(await page.evaluate(() => !!window.__map.getLayer('day-preview-line') && !!window.__map.getSource('day-preview')), 'the preview is drawn on the map (day-preview-line)');
+    check(posts().length === 0, 'nothing is sent before Add to the map');
+    await page.waitForTimeout(600);
+    await shot('preview');
+
+    step(`day ${scheme}: Add without a token asks to sign in`);
+    await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
+    await page.getByText('Sign in to add tracks', {exact: true}).waitFor({timeout: 5000});
+    check(posts().length === 0, 'no upload without a token');
+    await shot('signin');
+    await page.keyboard.press('Escape');
+    await page.getByText('Sign in to add tracks', {exact: true}).waitFor({state: 'detached', timeout: 5000});
+    // Sheets are one at a time: the sign-in sheet replaced the day sheet, so open it again.
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId('more-day').click();
+    await sheet.waitFor({timeout: 5000});
+
+    step(`day ${scheme}: hostile and unreadable files`);
+    await sendFile(gpxFile('evil.gpx', '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]><gpx version="1.1"><trk><trkseg><trkpt lat="47.2" lon="12.7"><ele>2000</ele><time>2026-02-01T10:00:00Z</time></trkpt></trkseg></trk></gpx>'));
+    await sheet.getByText('This file has parts we do not accept for safety.').waitFor({timeout: 5000});
+    check(await page.evaluate(() => !window.__map.getLayer('day-preview-line')), 'a rejected file leaves no preview on the map');
+    await sendFile(gpxFile('junk.gpx', 'this is not xml <<<'));
+    await sheet.getByText("We can't read this as a GPX track with times.").waitFor({timeout: 5000});
+    await sendFile(gpxFile('other.gpx', '<?xml version="1.0"?><html><body/></html>'));
+    await sheet.getByText("We can't read this as a GPX track with times.").waitFor({timeout: 5000});
+    check(posts().length === 0, 'no hostile file was sent');
+
+    step(`day ${scheme}: upload with a token`);
+    await page.evaluate(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
+    await page.reload();
+    await mapReady(page);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId('more-reports').waitFor({timeout: 10000});
+    await page.getByTestId('more-day').click();
+    await sheet.waitFor({timeout: 5000});
+    await sendFile(GPX_ONE_RUN);
+    await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
+    await sheet.getByText("Thanks, it's in").waitFor({timeout: 10000});
+    check(posts().length === 1, `exactly one upload POST (got ${posts().length})`);
+    const up = posts()[0];
+    check(up.headers['authorization'] === `Bearer ${DAY_TOKEN}` && up.headers['content-type'] === 'application/gpx+xml' && up.body && up.body.length > 200,
+        `the upload carries the token and the file (${up.headers['content-type']}, ${up.body?.length} bytes)`);
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({state: 'detached', timeout: 5000});
+
+    step(`day ${scheme}: report a descent`);
+    await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await page.reload();
+    await mapReady(page);
+    const hit = await waitDescentPoint(page);
+    check(hit, 'a descent is on screen at Kaprun');
+    await tap(page, true, hit.x, hit.y);
+    const card = page.getByTestId('descent-sheet');
+    await card.getByText('Steepest').waitFor({timeout: 10000});
+    await card.getByRole('button', {name: 'Report', exact: true}).click();
+    await page.getByTestId('report-sheet').waitFor({timeout: 5000});
+    await shot('report');
+    await page.getByTestId('report-reason-gps_error').click();
+    await page.getByRole('button', {name: 'Send report', exact: true}).click();
+    await page.getByTestId('report-done').waitFor({timeout: 10000});
+    const rep = log.find(r => r.path === '/day/reports');
+    const sent = rep && JSON.parse(rep.body.toString('utf8'));
+    check(sent && sent.kind === 'descent' && sent.target === `t${hit.d}` && sent.reason === 'gps_error', `the report names the descent and reason (${JSON.stringify(sent)})`);
+    await page.getByRole('button', {name: 'Close', exact: true}).click();
+    await page.getByTestId('report-done').waitFor({state: 'detached', timeout: 5000});
+
+    step(`day ${scheme}: the owner's reports sheet`);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId('more-reports').click();
+    await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
+    await shot('reports');
+    check(await page.getByTestId('reports-reported-row').count() === 2 && await page.getByTestId('reports-recent-row').count() === 1, 'the reports sheet lists both reported items and the recent upload');
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the page does not scroll sideways');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
+/** A hidden list that names a descent's file takes that descent off the map. */
+async function dayHiddenScenario(browser) {
+    const size = {width: 390, height: 844};
+    const open = async hidden => {
+        const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+        await fakeDay(context, {hidden});
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await mapReady(page);
+        return {context, page, errors};
+    };
+    step('day hidden: a descent is drawn');
+    let {context, page} = await open([]);
+    const hit = await waitDescentPoint(page);
+    check(hit, 'a descent is on screen at Kaprun');
+    const rows = JSON.parse(fs.readFileSync(path.join(site, manifest.descents), 'utf8'));
+    const file = rows.find(r => r.id === hit.d)?.file;
+    check(file && file.endsWith('.gpx'), `the descent has a file (${file})`);
+    check((await mapDescentIds(page)).includes(hit.d), 'the descent is in the rendered features while nothing is hidden');
+    await context.close();
+    step('day hidden: the hidden list takes it off');
+    let errors;
+    ({context, page, errors} = await open([file.replace(/\.gpx$/, '')]));
+    let ids = [];
+    for (let i = 0; i < 40; i++) {
+        ids = await mapDescentIds(page);
+        if (!ids.includes(hit.d)) break;
+        await page.waitForTimeout(250);
+    }
+    check(!ids.includes(hit.d), `descent ${hit.d} (${file}) is not in the rendered features once its file is hidden`);
+    check(ids.length > 0, 'other descents are still drawn');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
+/** Without a day address the app has no day row, no Report button and never touches the day server. */
+async function dayOffScenario(browser) {
+    step('day off: no day feature, no request');
+    const context = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+    const seen = [];
+    context.on('request', r => { if (/day\.invalid/.test(r.url())) seen.push(r.url()); });
+    await context.route(`${DAY_API}/**`, route => route.abort());
+    await context.route('**/descents.json', async route => {
+        const rows = await (await route.fetch()).json();
+        for (const r of rows) r.file = `day-t${r.id}.gpx`;
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(rows)});
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await page.evaluate(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
+    await page.reload();
+    await mapReady(page);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId('more-link').waitFor({timeout: 5000});
+    check(await page.getByTestId('more-day').count() === 0 && await page.getByTestId('more-reports').count() === 0, 'no day or reports row in More');
+    check(!(await page.locator('body').innerText()).includes('Add your day'), 'the words "Add your day" are not on the page');
+    await page.keyboard.press('Escape');
+    const hit = await waitDescentPoint(page);
+    check(hit, 'a descent is on screen at Kaprun');
+    await tap(page, true, hit.x, hit.y);
+    const card = page.getByTestId('descent-sheet');
+    await card.getByText('Steepest').waitFor({timeout: 10000});
+    check(await card.getByRole('button', {name: 'Report', exact: true}).count() === 0, 'a visitor-named descent has no Report button');
+    await page.waitForTimeout(500);
+    check(seen.length === 0, `no request to the day server (${seen.join(', ')})`);
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
+async function dayScenario(browser) {
+    fs.mkdirSync(DAY_SHOTS, {recursive: true});
+    await dayFlow(browser, 'light');
+    await dayFlow(browser, 'dark');
+    await dayHiddenScenario(browser);
+    await dayOffScenario(browser);
+    console.log(`OK add your day (screenshots in ${DAY_SHOTS})`);
+}
+
 const browser = await chromium.launch();
 let liveServer = null;
 let code = 0;
@@ -2060,6 +2314,7 @@ try {
     await liveScenario(browser);
   } else {
     if (ONLY === 'top') { await topAreaScenario(browser); }
+    else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'chips') { await liveChipsScenario(browser); console.log(`screenshots: ${out}`); process.exitCode = 0; }
     else {
     await viewport(browser, 'phone', {width: 375, height: 812}, true);
@@ -2068,6 +2323,7 @@ try {
     await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     await topAreaScenario(browser);
     await liveChipsScenario(browser);
+    await dayScenario(browser);
     if (manifest.sun) await sunDayHungarianScenario(browser);
     await lookScenario(browser);
     if (manifest.offline) {

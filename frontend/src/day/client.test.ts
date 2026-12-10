@@ -24,6 +24,22 @@ describe('dayEnabled', () => {
   })
 })
 
+describe('the address with its /day suffix', () => {
+  // The repository variable DAY_URL is "https://live.siterkep.hu/day" (tools/fetch_day.py adds /export to it), and the same
+  // value is the build's VITE_DAY_URL: the calls must not become /day/day/...
+  it('asks /day/hidden, not /day/day/hidden', async () => {
+    const c = await load('https://live.siterkep.hu/day/')
+    expect(c.DAY_URL).toBe('https://live.siterkep.hu')
+    const f = stub(async () => reply(200, {files: []}))
+    await c.hiddenFiles()
+    expect(f.mock.calls[0][0]).toBe('https://live.siterkep.hu/day/hidden')
+  })
+  it('keeps an address that has no suffix, and a host that merely ends in day', async () => {
+    expect((await load('https://day.example')).DAY_URL).toBe('https://day.example')
+    expect((await load('https://sunday')).DAY_URL).toBe('https://sunday')
+  })
+})
+
 describe('dayRequest', () => {
   it('returns the json of a 200', async () => {
     const c = await load()

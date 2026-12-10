@@ -102,6 +102,10 @@ The output will be in `frontend/dist`. You can serve this folder with any static
     - The view is kept in the address (`#zoom/lat/lon[/heat]`), so any view can be shared as a link.
     - Tiles are read from `latest.json` on the tile host (`VITE_TILES_BASE`, default `https://tiles.siterkep.hu`) through the pmtiles protocol. `npm test` runs the unit tests.
 
+## Add your day
+
+Signed-in visitors can add their own GPS day to the map: the app cleans the file on the phone, previews the descents, and a small Python server (`day/`) on the VM keeps the original and the cleaned parts. The nightly tile build downloads only the cleaned parts (`tools/fetch_day.py`). It is switched off while `VITE_DAY_URL` is empty. Setup: `docs/setup-day.md`.
+
 ## Project Structure
 
 - `frontend/`: React application source.

@@ -1,6 +1,8 @@
 // The "add your day" server (day/server.py). With VITE_DAY_URL empty nothing here is called.
 
-export const DAY_URL: string = (import.meta.env.VITE_DAY_URL ?? '').replace(/\/+$/, '')
+/** VITE_DAY_URL is the repository variable DAY_URL, "https://live.siterkep.hu/day" (tools/fetch_day.py adds /export to it).
+ *  Every path below starts with /day itself, so the suffix is taken off here. */
+export const DAY_URL: string = (import.meta.env.VITE_DAY_URL ?? '').replace(/\/+$/, '').replace(/\/day$/, '')
 
 export function dayEnabled(): boolean {
   return DAY_URL !== ''

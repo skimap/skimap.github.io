@@ -51,7 +51,7 @@ describe('shared parts', () => {
         for (const [name, Icon] of Object.entries(icons)) {
             expect(renderToStaticMarkup(<Icon />), name).toContain('aria-hidden="true"');
         }
-        expect(Object.keys(icons)).toHaveLength(13);
+        expect(Object.keys(icons)).toHaveLength(14);
     });
     it('unselected segment and switch have pressed states', () => {
         const seg = renderToStaticMarkup(<Segmented label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);

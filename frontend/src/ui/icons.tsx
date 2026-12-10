@@ -102,3 +102,11 @@ export const StopIcon = ({ size = 22 }: P) => (
         <rect x="6" y="6" width="12" height="12" rx="2" />
     </Svg>
 );
+export const PasskeyIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="10" cy="8" r="4" />
+        <path d="M3 21v-1a6 6 0 0 1 6-6h2" />
+        <circle cx="18" cy="16" r="2.5" />
+        <path d="M18 18.5V22l1.5-1.2L18 19.6" />
+    </Svg>
+);

@@ -151,32 +151,39 @@ def code(fn, *a):
     return e.value.code
 
 
+def reg_ad(ec_key, ad):
+    return enc({"fmt": "none", "attStmt": {}, "authData": ad})
+
+
 def test_register_failures(ec_key):
     cose = ec_cose(ec_key)
     ao = make_reg(ec_key, cose)
     ok = client_data("webauthn.create")
-    assert code(passkey.verify_registration, client_data("webauthn.create", origin="https://evil.example"), ao, CHALLENGE, ORIGINS)
-    assert code(passkey.verify_registration, client_data("webauthn.get"), ao, CHALLENGE, ORIGINS)
-    assert code(passkey.verify_registration, client_data("webauthn.create", challenge=b"x" * 32), ao, CHALLENGE, ORIGINS)
-    assert code(passkey.verify_registration, client_data("webauthn.create", crossOrigin=True), ao, CHALLENGE, ORIGINS)
-    passkey.verify_registration(client_data("webauthn.create", crossOrigin=False), ao, CHALLENGE, ORIGINS)
-    assert code(passkey.verify_registration, ok, make_reg(ec_key, cose, rp=hashlib.sha256(b"evil").digest()), CHALLENGE, ORIGINS)
-    # UP clear
-    ad = auth_data(0x44, 0, attested=attested(b"c", cose))
-    assert code(passkey.verify_registration, ok, enc({"fmt": "none", "attStmt": {}, "authData": ad}), CHALLENGE, ORIGINS)
-    # no attested data
-    ad = auth_data(0x01)
-    assert code(passkey.verify_registration, ok, enc({"fmt": "none", "attStmt": {}, "authData": ad}), CHALLENGE, ORIGINS)
-    # unsupported alg
-    assert code(passkey.verify_registration, ok, make_reg(ec_key, ec_cose(ec_key, alg=-8)), CHALLENGE, ORIGINS)
-    # garbage
-    assert code(passkey.verify_registration, ok, b"\xff\xff", CHALLENGE, ORIGINS)
-    assert code(passkey.verify_registration, b"not json", ao, CHALLENGE, ORIGINS)
-    assert code(passkey.verify_registration, b"x" * 100000, ao, CHALLENGE, ORIGINS)
-    assert code(passkey.verify_registration, b"[]", ao, CHALLENGE, ORIGINS)
-    # point not on the curve
+    reg = passkey.verify_registration
+
+    def run(cd=ok, att=ao, challenge=CHALLENGE):
+        return code(reg, cd, att, challenge, ORIGINS)
+
+    assert run(cd=client_data("webauthn.create", origin="https://evil.example")) == "bad_origin"
+    assert run(cd=client_data("webauthn.get")) == "bad_type"
+    assert run(cd=client_data("webauthn.create", challenge=b"x" * 32)) == "bad_challenge"
+    assert run(cd=client_data("webauthn.create", crossOrigin=True)) == "cross_origin"
+    reg(client_data("webauthn.create", crossOrigin=False), ao, CHALLENGE, ORIGINS)
+    assert run(att=make_reg(ec_key, cose, rp=hashlib.sha256(b"evil").digest())) == "bad_rp"
+    assert run(att=reg_ad(ec_key, auth_data(0x44, 0, attested=attested(b"c", cose)))) == "user_not_present"
+    assert run(att=reg_ad(ec_key, auth_data(0x01))) == "no_credential"
+    assert run(att=make_reg(ec_key, ec_cose(ec_key, alg=-8))) == "unsupported_alg"
+    assert run(att=b"\xff\xff") == "bad_attestation"
+    assert run(att=b"x" * 100000) == "bad_attestation"
+    assert run(cd=b"not json") == "bad_client_data"
+    assert run(cd=b"x" * 100000) == "bad_client_data"
+    assert run(cd=b"[]") == "bad_client_data"
+    assert run(challenge=b"") == "bad_challenge"
+    assert run(challenge=b"short") == "bad_challenge"
+    # a short expected challenge is refused even when the client echoes it
+    assert run(cd=client_data("webauthn.create", challenge=b"short"), challenge=b"short") == "bad_challenge"
     bad = enc({1: 2, 3: -7, -1: 1, -2: b"\x01" * 32, -3: b"\x02" * 32})
-    assert code(passkey.verify_registration, ok, make_reg(ec_key, bad), CHALLENGE, ORIGINS)
+    assert run(att=make_reg(ec_key, bad)) == "bad_key"
 
 
 # ---------------- login ----------------
@@ -193,36 +200,50 @@ def test_login_happy(kc):
 
 def test_login_failures(ec_key):
     cose = ec_cose(ec_key)
-    cd, ad, sig = make_login(ec_key, count=5)
 
-    def run(cd=cd, ad=ad, sig=sig, cose=cose, stored=4, challenge=CHALLENGE, origins=ORIGINS):
-        return code(passkey.verify_login, cd, ad, sig, cose, stored, challenge, origins)
+    # Every case is signed correctly over its own data and carries a valid
+    # counter (7 > stored 4), so the one check under test is the only reason
+    # it can fail.
+    def run(cd=None, flags=0x05, rp=RP_HASH, count=7, stored=4, cose=cose,
+            challenge=CHALLENGE, origins=ORIGINS, sig=None, ad=None):
+        c, a, s = make_login(ec_key, count=count, cd=cd, flags=flags, rp=rp)
+        if ad is not None:
+            a, s = ad, None
+        if sig is not None:
+            s = sig
+        return code(passkey.verify_login, c, a, s if s is not None else b"", cose, stored, challenge, origins)
 
-    assert run(cd=client_data("webauthn.get", origin="https://evil.example"))
-    assert run(cd=client_data("webauthn.create"))
-    assert run(cd=client_data("webauthn.get", challenge=b"y" * 32))
-    assert run(challenge=b"z" * 32)
-    assert run(cd=client_data("webauthn.get", crossOrigin=True))
-    # signature made over a different clientData
-    assert run(cd=client_data("webauthn.get", origin="https://www.siterkep.hu"))
-    assert run(sig=sig[:-1] + bytes([sig[-1] ^ 1]))
-    assert run(sig=b"")
-    # wrong rpIdHash, correctly signed
-    c2, a2, s2 = make_login(ec_key, rp=hashlib.sha256(b"evil").digest())
-    assert run(cd=c2, ad=a2, sig=s2)
-    # user-present clear, correctly signed
-    c2, a2, s2 = make_login(ec_key, flags=0x04)
-    assert run(cd=c2, ad=a2, sig=s2)
-    # counter going backwards or standing still
-    assert run(stored=5)
-    assert run(stored=9)
-    # another key
-    assert run(cose=ec_cose(ec.generate_private_key(ec.SECP256R1())))
-    # unsupported alg
-    assert run(cose=ec_cose(ec_key, alg=-8))
-    # short authenticator data
-    assert run(ad=ad[:36])
-    # a different origin is fine when the set allows it
+    # control: all fine
+    c, a, s = make_login(ec_key, count=7)
+    assert passkey.verify_login(c, a, s, cose, 4, CHALLENGE, ORIGINS) == 7
+
+    assert run(cd=client_data("webauthn.get", origin="https://evil.example")) == "bad_origin"
+    assert run(cd=client_data("webauthn.create")) == "bad_type"
+    assert run(cd=client_data("webauthn.get", challenge=b"y" * 32)) == "bad_challenge"
+    assert run(challenge=b"z" * 32) == "bad_challenge"
+    assert run(challenge=b"") == "bad_challenge"
+    assert run(challenge=b"short") == "bad_challenge"
+    assert run(cd=client_data("webauthn.get", challenge=b"short"), challenge=b"short") == "bad_challenge"
+    assert run(cd=client_data("webauthn.get", crossOrigin=True)) == "cross_origin"
+    assert run(cd=b"not json") == "bad_client_data"
+    assert run(rp=hashlib.sha256(b"evil").digest()) == "bad_rp"
+    assert run(flags=0x04) == "user_not_present"
+    assert run(ad=b"\x00" * 36) == "bad_auth_data"
+    # signature problems
+    c, a, s = make_login(ec_key, count=7)
+    assert run(sig=s[:-1] + bytes([s[-1] ^ 1])) == "bad_signature"
+    assert run(sig=b"") == "bad_signature"
+    assert run(cose=ec_cose(ec.generate_private_key(ec.SECP256R1()))) == "bad_signature"
+    # clientData changed after signing
+    c2 = client_data("webauthn.get", origin="https://www.siterkep.hu")
+    assert code(passkey.verify_login, c2, a, s, cose, 4, CHALLENGE, ORIGINS) == "bad_signature"
+    assert run(cose=ec_cose(ec_key, alg=-8)) == "unsupported_alg"
+    # counter: backwards, standing still, zero after non-zero
+    assert run(count=3, stored=4) == "counter_replay"
+    assert run(count=5, stored=5) == "counter_replay"
+    assert run(count=5, stored=9) == "counter_replay"
+    assert run(count=0, stored=4) == "counter_replay"
+    # a configured extra origin is accepted
     c3, a3, s3 = make_login(ec_key, count=6, cd=client_data("webauthn.get", origin="https://x.example"))
     assert passkey.verify_login(c3, a3, s3, cose, 5, CHALLENGE, {"https://x.example"}) == 6
 

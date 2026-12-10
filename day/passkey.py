@@ -58,6 +58,8 @@ def login_options(challenge):
 
 
 def _check_client_data(raw, typ, challenge, origins):
+    if not isinstance(challenge, (bytes, bytearray)) or len(challenge) < 16:
+        raise PasskeyError("bad_challenge")
     if not isinstance(raw, (bytes, bytearray)) or len(raw) > MAX_CLIENT_DATA:
         raise PasskeyError("bad_client_data")
     try:

@@ -281,3 +281,15 @@ def test_day_ends_are_the_raw_first_and_last_points():
     result = clean_day([seg + [glitch]])
     assert result["dropped_jumps"] == 1
     assert [p for p in result["parts"][0]["points"]] == clean_day([seg])["parts"][0]["points"]
+
+
+@pytest.mark.parametrize("name", ["loop_glitch_start", "loop_glitch_end"])
+def test_glitch_at_day_end_does_not_unprotect_the_real_ends(name):
+    base = load("loop_to_base")["segments"][0]
+    real_first, real_last = base[0], base[-1]
+    result = clean_day(load(name)["segments"])
+    assert len(result["parts"]) == 2
+    for part in result["parts"]:
+        for p in part["points"]:
+            assert haversine(p, real_first) >= 300
+            assert haversine(p, real_last) >= 300

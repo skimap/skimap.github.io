@@ -7,18 +7,23 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
    when dt <= 0, or distance(prev, p) > MAX_SPEED_JUMP * dt, or |ele - prev.ele| > MAX_VRATE * dt.
    A jump is dropped (dropped_jumps += 1) and a counter of jumps in a row grows; a kept point
    resets it. A jump that arrives with the counter already at 3 (the 4th in a row) is not dropped
-   but starts a new segment, and the counter resets.
+   but starts a new segment, and the counter resets. Exception, a glitch as the first point: when
+   that split happens and the segment being closed holds just 1 point, that point is discarded
+   (counted as 1 dropped jump), and the new segment starts with the 3 jumps just dropped plus
+   this 4th point (they are not counted as dropped).
 2. Gap split. Split every segment where the time step is over GAP_S (strictly). Pieces are then
    ordered by their first time (stable). Day span = last time - first time, over all pieces.
-3. Privacy trim. day_first and day_last are the points with the lowest and the highest time among
-   ALL input points, taken before any filtering (the first one met in input order wins a tie;
-   they can be jump points). On the pieces in order as one flat list of points:
+3. Privacy trim. The day ends are up to 4 points: the raw first and the raw last point (lowest and
+   highest time among ALL input points, before any filtering; the first one met in input order
+   wins a tie; they can be glitches), and the surviving first and surviving last point (lowest
+   and highest time among the points of the pieces that hold at least 2 points after steps 1
+   and 2). On the pieces in order as one flat list of points:
    a. Along-track cut. D(i) is the along-track distance from the first point of the list: it adds
       the distance between consecutive points inside a piece and nothing across a piece boundary.
       total = D(last). Keep the points from the first index with D >= TRIM_M to the last index
       with D <= total - TRIM_M (none if there is no such pair).
-   b. Radius cut. Of the points kept, remove every one whose straight-line distance to day_first
-      or to day_last is < TRIM_M, wherever it is on the track (a track that returns to the base
+   b. Radius cut. Of the points kept, remove every one whose straight-line distance to any of the
+      day ends is < TRIM_M, wherever it is on the track (a track that returns to the base
       must not show it). A removed point splits its piece: the points before and after it go to
       different pieces. Pieces that become empty vanish.
 4. Downhill. Per remaining piece, cum[i] = along-track distance. Window gradient (as the Rust
@@ -104,7 +109,7 @@ def _dist(a, b):
 
 
 def _remove_jumps(seg):
-    out, cur, run, dropped = [], [seg[0]], 0, 0
+    out, cur, run, dropped, pending = [], [seg[0]], 0, 0, []
     for p in seg[1:]:
         q = cur[-1]
         dt = p[3] - q[3]
@@ -112,13 +117,20 @@ def _remove_jumps(seg):
         if not bad:
             cur.append(p)
             run = 0
+            pending = []
         elif run < JUMPS_BEFORE_SPLIT:
             run += 1
             dropped += 1
+            pending.append(p)
         else:
-            out.append(cur)
-            cur = [p]
+            if len(cur) == 1:  # the first point was a glitch: start from what followed it
+                dropped += 1 - len(pending)
+                cur = pending + [p]
+            else:
+                out.append(cur)
+                cur = [p]
             run = 0
+            pending = []
     out.append(cur)
     return out, dropped
 
@@ -230,8 +242,18 @@ def clean_day(segments):
         dropped += d
         for sub in subs:
             pieces.extend(_split_gaps(sub))
+    pieces = [p for p in pieces if len(p) >= 2]
     if not pieces:
         raise CleanError("no_skiing")
+    ends = [day_first, day_last]
+    surv_first = surv_last = None
+    for piece in pieces:
+        for p in piece:
+            if surv_first is None or p[3] < surv_first[3]:
+                surv_first = p
+            if surv_last is None or p[3] > surv_last[3]:
+                surv_last = p
+    ends += [surv_first, surv_last]
     pieces.sort(key=lambda p: p[0][3])
     first_t = pieces[0][0][3]
     span = max(p[-1][3] for p in pieces) - first_t
@@ -259,7 +281,7 @@ def clean_day(segments):
         cur, cur_pi = None, -1
         for pi, i in seq[start:end + 1]:
             p = pieces[pi][i]
-            if _dist(p, day_first) < TRIM_M or _dist(p, day_last) < TRIM_M:
+            if any(_dist(p, e) < TRIM_M for e in ends):
                 cur = None
                 continue
             if cur is None or pi != cur_pi:

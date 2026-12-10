@@ -108,6 +108,13 @@ def build():
               ele0=a[-1][2], wiggle=0.0)
     c = track(out_run, t0=b[-1][3] + 3, start=(b[-1][0], b[-1][1]), ele0=b[-1][2], wiggle=0.0)
     out["loop_to_base"] = ([a + b + c], {"parts": 2, "drops": [235, 235], "error": None})
+
+    # the same day with a GPS glitch 2 km away as the very first / the very last raw point
+    base = a + b + c
+    first = [round(base[0][0] + 0.018, 6), base[0][1], base[0][2], base[0][3] - 3]
+    last = [round(base[-1][0] + 0.018, 6), base[-1][1], base[-1][2], base[-1][3] + 3]
+    out["loop_glitch_start"] = ([[first] + base], {"parts": 2, "drops": [235, 235], "error": None, "dropped_jumps": 1})
+    out["loop_glitch_end"] = ([base + [last]], {"parts": 2, "drops": [235, 235], "error": None, "dropped_jumps": 1})
     return out
 
 

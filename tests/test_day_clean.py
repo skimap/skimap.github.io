@@ -257,3 +257,27 @@ def test_only_track_points_are_read():
     (seg,) = parse_gpx(gpx(body))
     assert len(seg) == 2
     assert seg[0] == (47.2, 12.7, 2000.5, float(timegm((2026, 2, 1, 10, 0, 0))))
+
+
+def test_loop_to_base_keeps_nothing_within_trim_of_start_or_end():
+    fx = load("loop_to_base")
+    flat = sorted((p for s in fx["segments"] for p in s), key=lambda p: p[3])
+    first, last = flat[0], flat[-1]
+    result = clean_day(fx["segments"])
+    assert len(result["parts"]) == 2
+    assert "lifts" in result["left_out"]
+    for part in result["parts"]:
+        for p in part["points"]:
+            assert haversine(p, first) >= 300
+            assert haversine(p, last) >= 300
+
+
+def test_day_ends_are_the_raw_first_and_last_points():
+    # a glitch as the very last raw point is dropped as a jump but still counts as the day's end:
+    # the cut near the real end is then the along-track one only, and the part is unchanged
+    fx = load("one_run")
+    seg = [list(p) for p in fx["segments"][0]]
+    glitch = [seg[-1][0] + 0.018, seg[-1][1], seg[-1][2], seg[-1][3] + 3]
+    result = clean_day([seg + [glitch]])
+    assert result["dropped_jumps"] == 1
+    assert [p for p in result["parts"][0]["points"]] == clean_day([seg])["parts"][0]["points"]

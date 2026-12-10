@@ -10,15 +10,17 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
    but starts a new segment, and the counter resets.
 2. Gap split. Split every segment where the time step is over GAP_S (strictly). Pieces are then
    ordered by their first time (stable). Day span = last time - first time, over all pieces.
-3. Privacy trim, on the pieces in order as one day (a flat list of points). D(i) is the
-   along-track distance from the day's first point: it adds distance between consecutive points
-   inside a piece and nothing across a piece boundary. total = D(last). The start cut is the
-   first index with D >= TRIM_M and straight-line distance to the day's first point >= TRIM_M;
-   the end cut is the last index with D <= total - TRIM_M and straight-line distance to the
-   day's last point >= TRIM_M. Keep the points from the start cut to the end cut, drop the rest
-   (the straight-line condition matters on winding tracks, where 300 m along the track can be
-   less than 300 m away). Pieces that become empty vanish. If there is no such pair, nothing
-   is kept.
+3. Privacy trim. day_first and day_last are the points with the lowest and the highest time among
+   ALL input points, taken before any filtering (the first one met in input order wins a tie;
+   they can be jump points). On the pieces in order as one flat list of points:
+   a. Along-track cut. D(i) is the along-track distance from the first point of the list: it adds
+      the distance between consecutive points inside a piece and nothing across a piece boundary.
+      total = D(last). Keep the points from the first index with D >= TRIM_M to the last index
+      with D <= total - TRIM_M (none if there is no such pair).
+   b. Radius cut. Of the points kept, remove every one whose straight-line distance to day_first
+      or to day_last is < TRIM_M, wherever it is on the track (a track that returns to the base
+      must not show it). A removed point splits its piece: the points before and after it go to
+      different pieces. Pieces that become empty vanish.
 4. Downhill. Per remaining piece, cum[i] = along-track distance. Window gradient (as the Rust
    renderer): j = lowest index with cum[i] - cum[j] <= GRAD_HALF_WINDOW_M; k = lowest index >= i
    with cum[k] - cum[i] >= GRAD_HALF_WINDOW_M (or the last index); span = cum[k] - cum[j];
@@ -214,6 +216,13 @@ def _piece_parts(pts):
 def clean_day(segments):
     dropped = 0
     pieces = []
+    day_first = day_last = None
+    for seg in segments:
+        for p in seg:
+            if day_first is None or p[3] < day_first[3]:
+                day_first = p
+            if day_last is None or p[3] > day_last[3]:
+                day_last = p
     for seg in segments:
         if not seg:
             continue
@@ -236,26 +245,27 @@ def clean_day(segments):
             row.append(total)
         dists.append(row)
     seq = [(pi, i) for pi, piece in enumerate(pieces) for i in range(len(piece))]
-    day_first, day_last = pieces[0][0], pieces[-1][-1]
     start = end = -1
     for x in range(len(seq)):
-        pi, i = seq[x]
-        if dists[pi][i] >= TRIM_M and _dist(pieces[pi][i], day_first) >= TRIM_M:
+        if dists[seq[x][0]][seq[x][1]] >= TRIM_M:
             start = x
             break
     for x in range(len(seq) - 1, -1, -1):
-        pi, i = seq[x]
-        if dists[pi][i] <= total - TRIM_M and _dist(pieces[pi][i], day_last) >= TRIM_M:
+        if dists[seq[x][0]][seq[x][1]] <= total - TRIM_M:
             end = x
             break
     trimmed = []
     if start >= 0 and end >= start:
-        cur_pi, cur = -1, None
+        cur, cur_pi = None, -1
         for pi, i in seq[start:end + 1]:
-            if pi != cur_pi:
-                cur_pi, cur = pi, []
+            p = pieces[pi][i]
+            if _dist(p, day_first) < TRIM_M or _dist(p, day_last) < TRIM_M:
+                cur = None
+                continue
+            if cur is None or pi != cur_pi:
+                cur, cur_pi = [], pi
                 trimmed.append(cur)
-            cur.append(pieces[pi][i])
+            cur.append(p)
 
     parts, road, lift_m, flat_m = [], False, 0.0, 0.0
     for piece in trimmed:

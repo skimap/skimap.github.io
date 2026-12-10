@@ -24,7 +24,7 @@ def noise(i):
     return 0.6 * math.sin(i * 1.7) + 0.4 * math.sin(i * 0.37 + 1.0)  # |noise| <= 1
 
 
-def track(legs, t0=T0, heading=35.0, start=(LAT0, LON0), ele0=2200.0):
+def track(legs, t0=T0, heading=35.0, start=(LAT0, LON0), ele0=2200.0, wiggle=20.0):
     """legs: (horizontal length m, drop m (negative = climb), speed m/s or (lo, hi))."""
     bounds, acc, ele = [], 0.0, ele0
     for length, drop, speed in legs:
@@ -47,7 +47,7 @@ def track(legs, t0=T0, heading=35.0, start=(LAT0, LON0), ele0=2200.0):
         v = (sp[0] + (sp[1] - sp[0]) * (0.5 + 0.5 * math.sin(s / 500.0))) if isinstance(sp, tuple) else sp
         dt = DT_CYCLE[i % len(DT_CYCLE)]
         step = v * dt
-        h = math.radians(heading + 20.0 * math.sin(s / 300.0))
+        h = math.radians(heading + wiggle * math.sin(s / 300.0))
         x += step * math.sin(h)
         y += step * math.cos(h)
         s += step
@@ -99,6 +99,15 @@ def build():
     day1 = track(run_legs())
     day2 = track(run_legs(), t0=T0 + 26 * 3600, start=(LAT0 + 0.05, LON0))
     out["two_days"] = ([day1 + day2], {"parts": 0, "drops": None, "error": "too_long"})
+
+    # out and back on one straight line: run, lift back to the base, the same run again.
+    # The day starts and ends at the base, so the lift and both runs pass within 300 m of it.
+    out_run = [(300.0, 0.0, FLAT), (1500.0, 300.0, 12.0)]
+    a = track(out_run, wiggle=0.0)
+    b = track([(1800.0, -300.0, 5.0)], t0=a[-1][3] + 3, heading=215.0, start=(a[-1][0], a[-1][1]),
+              ele0=a[-1][2], wiggle=0.0)
+    c = track(out_run, t0=b[-1][3] + 3, start=(b[-1][0], b[-1][1]), ele0=b[-1][2], wiggle=0.0)
+    out["loop_to_base"] = ([a + b + c], {"parts": 2, "drops": [235, 235], "error": None})
     return out
 
 

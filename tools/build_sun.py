@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
-from scipy.ndimage import distance_transform_edt
+from scipy.spatial import cKDTree
 
 from tools.canopy import CanopyUnavailable
 from tools.build_hillshade import dem_heights
@@ -97,18 +97,18 @@ def _grid(frame: LocalFrame, fetch, xmin, ymin, xmax, ymax, step, dtype) -> Grid
 
 def clear_canopy_near_edges(trees: Grid, frame: LocalFrame, edges: list[SkiEdge], radius_m: float = PISTE_CLEAR_M) -> Grid:
     """Copy of the canopy grid with every cell within radius_m of a ski-edge centreline set to 0."""
-    rows, cols = trees.z.shape
-    line = np.zeros((rows, cols), dtype=bool)
+    pts = []
     for e in edges:
         p = resample(e.coords, trees.step / 4)
         x, y = frame.to_xy(p[:, 0], p[:, 1])
-        c = np.rint((x - trees.x0) / trees.step).astype(int)
-        r = np.rint((y - trees.y0) / trees.step).astype(int)
-        ok = (c >= 0) & (c < cols) & (r >= 0) & (r < rows)
-        line[r[ok], c[ok]] = True
-    if not line.any():
+        pts.append(np.column_stack([x, y]))
+    if not pts:
         return trees
-    near = distance_transform_edt(~line, sampling=trees.step) <= radius_m
+    tree = cKDTree(np.concatenate(pts))
+    rows, cols = trees.z.shape
+    gx, gy = np.meshgrid(trees.x0 + np.arange(cols) * trees.step, trees.y0 + np.arange(rows) * trees.step)
+    d, _ = tree.query(np.column_stack([gx.ravel(), gy.ravel()]), distance_upper_bound=radius_m + 1e-9)
+    near = (d <= radius_m).reshape(rows, cols)
     return Grid(z=np.where(near, 0.0, trees.z).astype(trees.z.dtype), x0=trees.x0, y0=trees.y0, step=trees.step)
 
 

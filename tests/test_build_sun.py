@@ -215,6 +215,21 @@ def test_canopy_is_cleared_within_12_m_of_a_run_and_kept_beyond():
     assert grid.z.min() == 25.0                          # the input is not modified
 
 
+def test_canopy_clearing_uses_the_true_distance_on_a_10_m_grid():
+    from tools.build_sun import PISTE_CLEAR_M, clear_canopy_near_edges
+    from tools.sun_horizon import Grid
+    n = 41                                               # 410 m square, 10 m cells, centres at x0 + 10 k
+    grid = Grid(z=np.full((n, n), 25.0, dtype=np.float32), x0=-200.0, y0=-200.0, step=10.0)
+    # a run 4 m off the row of cell centres y = 0
+    cleared = clear_canopy_near_edges(grid, FRAME, [SkiEdge(0, "Hang", line(-150, 4, 150, 4))])
+    cx = grid.x0 + np.arange(n) * 10.0
+    gx, gy = np.meshgrid(cx, cx)
+    d = np.abs(gy - 4.0)                                 # distance to the line, where it lies over the cell
+    along = (gx >= -150) & (gx <= 150)
+    assert (cleared.z[along & (d <= PISTE_CLEAR_M)] == 0).all()
+    assert (cleared.z[(d >= 13) | ~along & (np.hypot(np.maximum(np.abs(gx) - 150, 0), d) >= 13)] == 25.0).all()
+
+
 def test_canopy_lying_on_the_run_does_not_shade_it():
     def on_the_run(lon, lat):                             # a 25 m canopy strip exactly over the run
         x, y = FRAME.to_xy(lon, lat)

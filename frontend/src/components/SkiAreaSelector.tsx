@@ -1,5 +1,5 @@
 import React from 'react';
-import Select, { SingleValue } from 'react-select';
+import Select, { SingleValue, StylesConfig } from 'react-select';
 import { useLang } from '../i18n';
 
 interface SkiAreaSelectorProps {
@@ -7,11 +7,65 @@ interface SkiAreaSelectorProps {
   onSelect: (coords: [number, number]) => void;
 }
 
-interface Option {
+export interface Option {
   value: string;
   label: string;
   coords: [number, number];
 }
+
+/** 16 px at least, so iOS does not zoom on focus; it grows with the text scale. */
+const TEXT = 'max(16px, calc(var(--ts) * 16px))';
+
+/** react-select styles on the design tokens. */
+export const selectStyles: StylesConfig<Option, false> = {
+  control: (base, state) => ({
+            ...base,
+            background: 'var(--surface)',
+            border: 'none',
+            borderRadius: 12,
+            boxShadow: state.isFocused ? '0 0 0 2px var(--accent)' : 'none',
+            minHeight: 44,
+            fontSize: TEXT,
+          }),
+            singleValue: (base) => ({...base, color: 'var(--ink)'}),
+            input: (base) => ({...base, color: 'var(--ink)', fontSize: TEXT}),
+            placeholder: (base) => ({
+            ...base,
+            color: 'var(--ink-3)',
+            fontSize: TEXT,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }),
+            indicatorSeparator: (base) => ({...base, background: 'var(--separator)'}),
+            dropdownIndicator: (base) => ({...base, color: 'var(--ink-3)', padding: 12}),
+            clearIndicator: (base) => ({...base, color: 'var(--ink-3)', padding: 12}),
+            menu: (base) => ({
+            ...base,
+            background: 'var(--surface)',
+            borderRadius: 12,
+            overflow: 'hidden',
+            boxShadow: '0 2px 8px var(--scrim-shadow)',
+          }),
+            option: (base, state) => ({
+            ...base,
+            minHeight: 44,
+            display: 'flex',
+            alignItems: 'center',
+            fontSize: TEXT,
+            color: 'var(--ink)',
+            background: state.isSelected ? 'var(--accent-tint)' : state.isFocused ? 'var(--surface-2)' : 'transparent',
+            ':active': {
+              background: state.isSelected ? 'var(--accent-tint)' : 'var(--surface-2)',
+              backgroundColor: state.isSelected ? 'var(--accent-tint)' : 'var(--surface-2)',
+            },
+          }),
+            noOptionsMessage: (base) => ({...base, color: 'var(--ink-2)'}),
+            menuPortal: (base) => ({
+            ...base,
+            zIndex: 1500
+          }),
+};
 
 const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) => {
   const { t } = useLang();
@@ -30,7 +84,7 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) =>
   };
 
   return (
-    <div className="bg-surface rounded-btn shadow-control border border-field-border">
+    <div className="bg-surface rounded-btn shadow-control p-1 border border-field-border">
       <Select
         options={options}
         onChange={handleChange}
@@ -40,50 +94,7 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) =>
         className="text-body text-ink"
         menuPortalTarget={document.body}
         menuPosition="fixed"
-        styles={{
-          control: (base, state) => ({
-            ...base,
-            background: 'var(--surface)',
-            border: 'none',
-            borderRadius: 12,
-            boxShadow: state.isFocused ? '0 0 0 2px var(--accent)' : 'none',
-            minHeight: 44,
-            fontSize: '16px',
-          }),
-          singleValue: (base) => ({...base, color: 'var(--ink)'}),
-          input: (base) => ({...base, color: 'var(--ink)', fontSize: '16px'}),
-          placeholder: (base) => ({
-            ...base,
-            color: 'var(--ink-3)',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }),
-          indicatorSeparator: (base) => ({...base, background: 'var(--separator)'}),
-          dropdownIndicator: (base) => ({...base, color: 'var(--ink-3)', padding: 12}),
-          clearIndicator: (base) => ({...base, color: 'var(--ink-3)', padding: 12}),
-          menu: (base) => ({
-            ...base,
-            background: 'var(--surface)',
-            borderRadius: 12,
-            overflow: 'hidden',
-            boxShadow: '0 2px 8px var(--scrim-shadow)',
-          }),
-          option: (base, state) => ({
-            ...base,
-            minHeight: 44,
-            display: 'flex',
-            alignItems: 'center',
-            fontSize: '16px',
-            color: 'var(--ink)',
-            background: state.isSelected ? 'var(--accent-tint)' : state.isFocused ? 'var(--surface-2)' : 'transparent',
-          }),
-          noOptionsMessage: (base) => ({...base, color: 'var(--ink-2)'}),
-          menuPortal: (base) => ({
-            ...base,
-            zIndex: 1500
-          }),
-        }}
+        styles={selectStyles}
       />
     </div>
   );

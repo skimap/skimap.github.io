@@ -114,7 +114,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
         ? (detent === 'large'
             ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]'
             : 'max-h-[50vh] supports-[height:1dvh]:max-h-[50dvh]')
-          + ' sm:max-h-[85vh] sm:supports-[height:1dvh]:max-h-[85dvh] transition-[max-height] duration-200 motion-reduce:transition-none'
+          + ' sm:max-h-[min(85vh,calc(100vh-10rem))] sm:supports-[height:1dvh]:max-h-[min(85dvh,calc(100dvh-10rem))] transition-[max-height] duration-200 motion-reduce:transition-none'
         : lifted ? 'max-h-[calc(60vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(60dvh-var(--sheet-lift))]'
             : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]';
     const heading = (

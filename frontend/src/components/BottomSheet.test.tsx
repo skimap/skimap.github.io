@@ -71,6 +71,14 @@ describe('BottomSheet lift', () => {
     });
 });
 
+describe('BottomSheet wide height', () => {
+    it('keeps a tall sheet below the top bar from 640 px', () => {
+        const h = renderToStaticMarkup(<BottomSheet open onClose={noop} title="T" size="resizable">x</BottomSheet>);
+        expect(h).toContain('sm:max-h-[min(85vh,calc(100vh-10rem))]');
+        expect(h).toContain('sm:supports-[height:1dvh]:max-h-[min(85dvh,calc(100dvh-10rem))]');
+    });
+});
+
 describe('InfoSheet', () => {
     it('is a dialog with the about title', () => {
         const h = renderToStaticMarkup(<InfoSheet open onClose={noop}/>);

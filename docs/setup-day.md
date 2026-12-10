@@ -1,8 +1,8 @@
 # Setting up the "Add your day" server
 
-This puts the small upload server for "Add your day" on your Oracle Cloud VM, so signed-in visitors can add their GPS day to the map. It is optional: until you finish step 7, the website shows no "Add your day" row.
+This puts the small upload server for "Add your day" on your Oracle Cloud VM, so signed-in visitors can add their GPS day to the map. It is optional: until you redeploy the site in step 8, the website shows no "Add your day" row.
 
-What you will have at the end: a small Python program (two Ubuntu packages, no pip) that listens only on the VM itself, and your existing nginx in front of it, which passes `https://live.siterkep.hu/day/...` to it. There is no new domain and no new certificate. It keeps accounts, the visitors' original files and the cleaned ski parts on the VM's disk. Every night the site build downloads only the cleaned parts.
+What you will have at the end: a small Python program (two Ubuntu Python packages, plus git, rsync and sqlite3 as tools; no pip) that listens only on the VM itself, and your existing nginx in front of it, which passes `https://live.siterkep.hu/day/...` to it. There is no new domain and no new certificate. It keeps accounts, the visitors' original files and the cleaned ski parts on the VM's disk. Every night the site build downloads only the cleaned parts.
 
 You need: the VM from `docs/setup-live.md` (Ubuntu 24.04, nginx already serving `live.siterkep.hu` over HTTPS, the `skimap` user and `/opt/skimap-live` from that guide), SSH access with sudo, and admin access to the GitHub repository. Commands marked "on the VM" go into an SSH session; "on your computer" into a terminal.
 
@@ -21,7 +21,7 @@ Check: `python3 -c "import defusedxml, cryptography; print('ok')"` prints `ok`.
 
 ## 2. Put the code beside the live server (on the VM)
 
-A small sparse checkout holds just the server folders, not the whole track archive. If `/opt/skimap-src` already exists (from the live server update), skip the clone line.
+A small sparse checkout holds just the server folders, not the whole track archive. The published server guide creates `/opt/skimap-src` when you update the live server; if it is not there yet, the clone line below creates it, and if it already exists, skip that line.
 
 ```
 sudo git clone --depth 1 --filter=blob:none --sparse \
@@ -200,14 +200,15 @@ Then take the `location /day/` block out of the nginx file and run `sudo nginx -
 
 ## What is stored
 
-On the VM only:
+On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` user and root):
 
-- a random id for each account (no name, no email);
+- the originals: each upload's full GPX file as the visitor sent it, gzipped, under `originals/` with a random name. They keep the real dates, clock times and positions, including the start and end of the day. They never leave the VM;
+- accounts: a random id and the date the account was created (no name, no email);
+- uploads: the date each was added, its season and its cleaned parts;
+- sessions, as hashes (the token itself is not stored);
+- IPs, as keyed hashes (keyed with `DAY_SECRET`), in the daily counters that enforce the upload and sign-up limits;
 - passkey public keys;
-- for Google sign-ins, a keyed hash of Google's account number (never the email or the number itself);
-- each upload's original file, gzipped, under `/var/lib/skimap-day/originals/` with a random name;
-- its cleaned ski parts;
-- reports, with their reason;
-- hashes of IPs (keyed with `DAY_SECRET`) for the daily limits.
+- for Google sign-ins, only a keyed hash of Google's account number (never the email or the number itself);
+- reports, with their reason.
 
-The nightly build receives only the cleaned parts. They carry no date apart from the season (like `2025-26`) and no clock times, and the first and last 300 m of the day are trimmed away. Neither nginx (`access_log off` in the block) nor the day server writes an access log.
+What leaves the VM is only the cleaned ski parts the nightly build downloads: no date apart from the season (like `2025-26`), no clock times, and the first and last 300 m of the day trimmed away. Neither nginx (`access_log off` in the block) nor the day server writes an access log.

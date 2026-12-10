@@ -32,6 +32,7 @@ const FAKE_LIVE_SITE = `http://localhost:${FAKE_LIVE_SITE_PORT}`;
 // from the browser (see fakeDay). The main build has no day address at all.
 const DAY_SITE_PORT = 4176;
 const DAY_SITE = `http://localhost:${DAY_SITE_PORT}`;
+const DAY_OFF_SITE = process.env.SMOKE_DAYOFF_PROOF ? DAY_SITE : SITE; // SMOKE_DAYOFF_PROOF: point the off check at the day-enabled build, to see it fail
 const DAY_API = 'https://day.invalid';
 const DAY_URL = `${DAY_API}/day`;
 const KAPRUN = [47.205, 12.69];
@@ -2263,7 +2264,8 @@ async function dayOffScenario(browser) {
     step('day off: no day feature, no request');
     const context = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
     const seen = [];
-    context.on('request', r => { if (/day\.invalid/.test(r.url())) seen.push(r.url()); });
+    // Both the day address and a relative /day/... call on the site's own origin count: the build has no day address, so a stray call would be the latter.
+    context.on('request', r => { if (/day\.invalid/.test(r.url()) || new URL(r.url()).pathname.startsWith('/day/')) seen.push(r.url()); });
     await context.route(`${DAY_API}/**`, route => route.abort());
     await context.route('**/descents.json', async route => {
         const rows = await (await route.fetch()).json();
@@ -2273,7 +2275,7 @@ async function dayOffScenario(browser) {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
-    await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await page.goto(`${DAY_OFF_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
     await page.evaluate(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
     await page.reload();
     await mapReady(page);

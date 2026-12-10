@@ -7,6 +7,10 @@ import {setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import {liftsCloseFlag, loadRoutes, route, type LatLon, type Mode, type RouteGraph, type RouteResult, type Step} from '../route/graph'
 import type {SharedLink} from '../route/share'
+import {Button, IconButton} from '../ui/Button'
+import {fieldClass} from '../ui/field'
+import {Segmented} from '../ui/Segmented'
+import {SwitchRow} from '../ui/SwitchRow'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
@@ -15,8 +19,6 @@ const DEFAULT_CLOSE = '16:00'
 const MODES: {mode: Mode; key: StringKey}[] = [
     {mode: 'fastest', key: 'route.fastest'}, {mode: 'blue', key: 'route.blue'}, {mode: 'red', key: 'route.red'},
 ]
-const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white';
-const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
 
 export type Which = 'from' | 'to';
 /** "My location" (at: its position once known) or a point tapped on the map (at: null until tapped). */
@@ -79,11 +81,10 @@ export interface RouteBodyProps {
     onShareArrival?: () => void;
     /** Send the destination to the group as the meeting point. */
     onSendToGroup?: () => void;
-    /** Start following the route. Absent while already following. */
-    onGo?: () => void;
 }
 
-const SELECT = 'flex-1 min-w-0 min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[15px] text-left truncate cursor-pointer';
+const SELECT = `${fieldClass} flex-1 min-w-0 text-left truncate active:opacity-70`;
+const LABEL = 'block text-footnote font-semibold uppercase text-ink-2';
 
 /** The contents of the route sheet, below its title. */
 export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onShowFastest?: () => void}) {
@@ -98,60 +99,56 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
     } as const)[r.reason] : null;
     return (
         <>
-            <div className="flex flex-col gap-2 mt-3">
-                <div className="flex items-center gap-2">
-                    <span className="w-14 shrink-0 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">{t('route.from')}</span>
+            <div className="flex flex-col gap-3 mt-3">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className={LABEL + ' basis-full'}>{t('route.from')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('from')}>{fromText}</button>
-                    <button type="button" className={QUIET + ' !px-0 w-11 h-11 !rounded-full shrink-0 grid place-items-center'} aria-label={t('route.myLocation')}
-                            title={t('route.myLocation')} aria-pressed={p.from.kind === 'location'} onClick={p.onLocation}>
+                    <IconButton label={t('route.myLocation')} pressed={p.from.kind === 'location'} onClick={p.onLocation}>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/>
                         </svg>
-                    </button>
+                    </IconButton>
                 </div>
-                <div className="flex items-center gap-2">
-                    <span className="w-14 shrink-0 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">{t('route.to')}</span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className={LABEL + ' basis-full'}>{t('route.to')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('to')}>{point(p.to)}</button>
                     <span className="w-11 shrink-0" aria-hidden="true"/>
                 </div>
             </div>
-            {p.noLocation && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t('route.noLocation')}</p>}
+            {p.noLocation && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('route.noLocation')}</p>}
 
-            <div className="flex flex-wrap gap-2 mt-3" role="group" aria-label={t('route.title')}>
-                {MODES.map(({mode, key}) => (
-                    <button key={mode} type="button" aria-pressed={p.mode === mode} onClick={() => p.onMode(mode)}
-                            className={(p.mode === mode ? BUTTON : QUIET) + ' !px-3'}>{t(key)}</button>
-                ))}
-                <button type="button" aria-pressed={p.noLifts} onClick={() => p.onNoLifts(!p.noLifts)}
-                        className={(p.noLifts ? BUTTON : QUIET) + ' !px-3'}>{t('route.nolifts')}</button>
+            <div className="mt-4">
+                <Segmented label={t('route.title')} value={p.mode} onChange={p.onMode}
+                           options={MODES.map(({mode, key}) => ({value: mode, label: t(key)}))}/>
             </div>
-            <label className="flex items-center justify-between gap-3 mt-3 text-[15px]">
-                <span>{t('route.close')}</span>
+            <div className="mt-1">
+                <SwitchRow label={t('route.nolifts')} checked={p.noLifts} onChange={p.onNoLifts}/>
+            </div>
+            <label className="flex items-center justify-between gap-3 mt-1 min-h-[44px] text-body">
+                <span className="min-w-0">{t('route.close')}</span>
                 <input type="time" value={p.close} onChange={e => e.target.value && p.onClose(e.target.value)}
-                       className="min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[16px]"/>
+                       className={`${fieldClass} !w-auto shrink-0`}/>
             </label>
 
-            {p.loading && !r && <p className="m-0 mt-3 text-sm text-[#4a5263]" role="status">…</p>}
-            {p.loadFailed && <p role="alert" className="m-0 mt-3 text-sm text-[#b3261e]">{t('route.loadFailed')}</p>}
+            {p.loading && !r && <p className="m-0 mt-3 text-subhead text-ink-2" role="status">…</p>}
+            {p.loadFailed && <p role="alert" className="m-0 mt-3 text-subhead text-danger">{t('route.loadFailed')}</p>}
             {failure && (
                 <div className="mt-3 flex flex-col gap-2">
-                    <p role="alert" className="m-0 text-[15px]">{t(failure)}</p>
+                    <p role="alert" className="m-0 text-body">{t(failure)}</p>
                     {failure === noRoute && p.mode !== 'fastest' && (
-                        <button type="button" className={QUIET} onClick={p.onShowFastest}>{t('route.showFastest')}</button>
+                        <Button variant="secondary" onClick={p.onShowFastest}>{t('route.showFastest')}</Button>
                     )}
                 </div>
             )}
             {r && r.ok && (
                 <div className="mt-3">
-                    {p.onGo && <button type="button" onClick={p.onGo} data-testid="go"
-                                       className={BUTTON + ' w-full !min-h-12 text-[18px] mb-3'}>{t('follow.go')}</button>}
-                    <p className="m-0 text-[17px] font-bold">
+                    <p className="m-0 text-headline font-bold">
                         {format(t(r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
                             min: minutes(r.total), lifts: r.lifts, time: hhmm(new Date(p.depart.getTime() + r.total * 1000)),
                         })}
                     </p>
                     {r.steepest !== null && (
-                        <p className="m-0 text-sm text-[#4a5263]">
+                        <p className="m-0 text-subhead text-ink-2">
                             {format(t('route.steepest'), {n: `${r.steepestEst ? '≈' : ''}${Math.round(r.steepest)}`})}
                         </p>
                     )}
@@ -161,16 +158,16 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                                 ? format(t('route.board'), {time: hhmm(new Date(p.depart.getTime() + s.startOffset * 1000))}) : null;
                             const flagged = p.closed.includes(i);
                             return (
-                                <li key={i} className="flex items-center gap-3 min-h-11 text-[15px]">
+                                <li key={i} className="flex items-center gap-3 min-h-[44px] text-body">
                                     <span aria-hidden="true" className="w-1.5 self-stretch rounded shrink-0"
-                                          style={{background: s.kind === 'ski' ? stepColor(s) : s.kind === 'lift' ? '#141a26' : '#c9cfda'}}/>
+                                          style={{background: s.kind === 'ski' ? stepColor(s) : s.kind === 'lift' ? 'var(--ink)' : 'var(--separator)'}}/>
                                     <span className="flex-1 min-w-0">
                                         <span className="block break-words line-clamp-2" title={stepLabel(s)}>{stepLabel(s)}</span>
                                         {(board || (s.kind === 'ski' && s.grade !== null)) && (
-                                            <span className="block text-sm text-[#4a5263]">
+                                            <span className="block text-subhead text-ink-2">
                                                 {board}
                                                 {s.kind === 'ski' && s.grade !== null && `${s.est ? '≈' : ''}${Math.round(s.grade)}%`}
-                                                {flagged && <b className="ml-2 text-[#b3261e]">{t('route.closed')}</b>}
+                                                {flagged && <b className="ml-2 text-danger">{t('route.closed')}</b>}
                                             </span>
                                         )}
                                     </span>
@@ -179,15 +176,15 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                             );
                         })}
                     </ol>
-                    {r.steps.some(s => s.est) && <p className="m-0 mt-2 text-sm text-[#4a5263]">{t('route.estimated')}</p>}
+                    {r.steps.some(s => s.est) && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.estimated')}</p>}
                     {p.closed.length > 0 && !p.noLifts && (
-                        <button type="button" className={QUIET + ' mt-2 w-full'} onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</button>
+                        <Button variant="secondary" full className="mt-2" onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</Button>
                     )}
                     {(p.onShareRoute || p.onShareArrival || p.onSendToGroup) && (
-                        <div className="flex flex-wrap gap-2 mt-3">
-                            {p.onShareRoute && <button type="button" className={QUIET + ' flex-1'} onClick={p.onShareRoute}>{t('route.share')}</button>}
-                            {p.onShareArrival && <button type="button" className={QUIET + ' flex-1'} onClick={p.onShareArrival}>{t('route.shareArrival')}</button>}
-                            {p.onSendToGroup && <button type="button" className={QUIET + ' flex-1'} onClick={p.onSendToGroup}>{t('meet.send')}</button>}
+                        <div className="flex flex-col gap-2 mt-3">
+                            {p.onShareRoute && <Button variant="secondary" full onClick={p.onShareRoute}>{t('route.share')}</Button>}
+                            {p.onShareArrival && <Button variant="secondary" full onClick={p.onShareArrival}>{t('route.shareArrival')}</Button>}
+                            {p.onSendToGroup && <Button variant="secondary" full onClick={p.onSendToGroup}>{t('meet.send')}</Button>}
                         </div>
                     )}
                 </div>
@@ -364,22 +361,24 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const sendToGroup = onSendToGroup && to && computed && computed.result.ok ? () => onSendToGroup({at: to, mode, noLifts}) : undefined;
 
     useEffect(() => { if (!open) { onPicking(null); } }, [open, onPicking]);
+    const goable = !following && !!computed && computed.result.ok;
 
     return (
         <>
             {open && !covered && picking && (
-                <div role="status" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:right-2 sm:w-[380px] flex items-center gap-3 rounded-2xl bg-white p-2 pl-4 shadow-lg">
-                    <span className="flex-1 text-[15px] font-semibold">{t(picking === 'from' ? 'route.from' : 'route.to')}: {t('route.tapMap')}</span>
-                    <button type="button" className={QUIET} onClick={() => onPicking(null)}>{t('route.cancel')}</button>
+                <div role="status" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:right-2 sm:w-[380px] flex items-center gap-3 rounded-sheet glass text-ink p-2 pl-4 shadow-control">
+                    <span className="flex-1 min-w-0 text-body font-semibold">{t(picking === 'from' ? 'route.from' : 'route.to')}: {t('route.tapMap')}</span>
+                    <Button variant="plain" small className="shrink-0" onClick={() => onPicking(null)}>{t('route.cancel')}</Button>
                 </div>
             )}
-            <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable">
+            <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable"
+                         footer={goable ? <Button full data-testid="go" onClick={onGo}>{t('follow.go')}</Button> : undefined}>
                 <RouteBody
                     lang={lang} from={from} to={to} mode={mode} noLifts={noLifts} close={close}
                     result={computed?.result ?? null} depart={computed?.depart ?? new Date()} closed={closed}
                     noLocation={noLocation} loadFailed={loadFailed} loading={!graph && !loadFailed}
                     onPick={onPicking} onLocation={useLocation} onMode={setMode} onNoLifts={setNoLifts} onClose={setClose}
-                    onShareRoute={shareRoute} onShareArrival={shareArrival} onSendToGroup={sendToGroup} onGo={following ? undefined : onGo}
+                    onShareRoute={shareRoute} onShareArrival={shareArrival} onSendToGroup={sendToGroup}
                     onWithoutLifts={() => setNoLifts(true)} onShowFastest={() => setMode('fastest')}
                 />
             </BottomSheet>

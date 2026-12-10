@@ -22,6 +22,11 @@ describe('GroupBody idle', () => {
         expect(h).toContain('maxLength="24"');
         expect(h).not.toContain('Stop sharing');
     });
+    it('says why Start is disabled without a name, in both languages', () => {
+        expect(html({name: ''})).toContain('Enter a name first');
+        expect(html({name: '', lang: 'hu'})).toContain('Először adj meg egy nevet');
+        expect(html({name: 'Ann'})).not.toContain('Enter a name first');
+    });
     it('shows a failure or an ended group as an alert', () => {
         expect(html({error: 'live.full'})).toContain('The group is full (30)');
         expect(html({status: 'ended'})).toContain('This group has ended');
@@ -121,15 +126,16 @@ describe('formatters', () => {
 });
 
 describe('JoinBody', () => {
-    it('asks for a name with a limit of 24 and offers Join and Not now', () => {
-        const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop} onJoin={noop} onCancel={noop}/>);
+    it('asks for a name with a limit of 24 and offers Join, leaving cancelling to the header', () => {
+        const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop} onJoin={noop}/>);
         expect(h).toContain('maxLength="24"');
         expect(h).toContain('>Join<');
-        expect(h).toContain('Not now');
+        expect(h).not.toContain('Not now');
     });
     it('disables Join without a name', () => {
-        const h = renderToStaticMarkup(<JoinBody lang="en" name="  " onName={noop} onJoin={noop} onCancel={noop}/>);
+        const h = renderToStaticMarkup(<JoinBody lang="en" name="  " onName={noop} onJoin={noop}/>);
         expect(h).toMatch(/<button[^>]*disabled[^>]*>Join</);
+        expect(h).toContain('Enter a name first');
     });
 });
 

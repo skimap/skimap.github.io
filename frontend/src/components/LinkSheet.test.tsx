@@ -38,6 +38,14 @@ describe('LinkBody', () => {
     });
 });
 
+describe('LinkBody reason', () => {
+    it('says why Open is disabled while the field is empty, in both languages', () => {
+        expect(html()).toContain('Paste a link first');
+        expect(html({lang: 'hu'})).toContain('Először illessz be egy linket');
+        expect(html({text: 'x'})).not.toContain('Paste a link first');
+    });
+});
+
 describe('LinkSheet', () => {
     it('has no Paste button without navigator.clipboard.readText', () => {
         vi.stubGlobal('navigator', {language: 'en', clipboard: {}});

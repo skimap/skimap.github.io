@@ -1,12 +1,10 @@
 import {useState} from 'react'
 import {Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {parsePastedLink, type PastedLink} from '../route/links'
+import {Button} from '../ui/Button'
+import {fieldClass} from '../ui/field'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
-
-const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white disabled:opacity-50 disabled:cursor-default';
-const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
-const FIELD = 'min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[16px] min-w-0 flex-1';
 
 /** Hands a recognised pasted link to `onOpen`; false when the text is not a siterkep.hu link. */
 export function openPasted(text: string, onOpen: (l: PastedLink) => void): boolean {
@@ -33,19 +31,21 @@ export interface LinkBodyProps {
 /** The contents of the links sheet, below its title. */
 export function LinkBody(p: LinkBodyProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
+    const empty = p.text.trim() === '';
     return (
         <>
-            <button type="button" className={QUIET + ' mt-3 w-full'} onClick={p.onShareView}>{t('link.shareView')}</button>
+            <Button variant="secondary" full className="mt-3" onClick={p.onShareView}>{t('link.shareView')}</Button>
             <form className="mt-4" onSubmit={e => { e.preventDefault(); p.onGo(); }}>
-                <label htmlFor="link-input" className="block text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">{t('link.open')}</label>
+                <label htmlFor="link-input" className="block text-footnote font-semibold uppercase text-ink-2">{t('link.open')}</label>
                 <span className="mt-1 flex gap-2">
-                        <input id="link-input" type="text" value={p.text} onChange={e => p.onText(e.target.value)} placeholder={t('link.placeholder')}
-                               inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
-                               className={FIELD + ' text-[#141a26]'}/>
-                        {p.canPaste && <button type="button" className={QUIET} onClick={p.onPaste}>{t('link.paste')}</button>}
+                    <input id="link-input" type="text" value={p.text} onChange={e => p.onText(e.target.value)} placeholder={t('link.placeholder')}
+                           inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
+                           className={`${fieldClass} min-w-0 flex-1`}/>
+                    {p.canPaste && <Button variant="secondary" onClick={p.onPaste}>{t('link.paste')}</Button>}
                 </span>
-                {p.invalid && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t('link.invalid')}</p>}
-                <button type="submit" className={BUTTON + ' mt-3 w-full'} disabled={p.text.trim() === ''}>{t('link.go')}</button>
+                {p.invalid && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('link.invalid')}</p>}
+                <Button type="submit" full className="mt-3" disabled={empty}>{t('link.go')}</Button>
+                {empty && <p className="m-0 mt-2 text-subhead text-ink-3">{t('link.needLink')}</p>}
             </form>
         </>
     );

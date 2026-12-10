@@ -3,10 +3,7 @@ import {format, Lang, STRINGS} from '../i18n'
 import type {Meet} from '../live/client'
 import {CLEAR_CONFIRM_MS, armed, expire, tapClear} from '../live/clearConfirm'
 import {meetKey, type EtaView} from '../live/meetLogic'
-
-const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white';
-const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
-const DANGER = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#c62828] text-white';
+import {Button} from '../ui/Button'
 
 /** How far a member is from the meeting point, in words. Empty when nothing is known. */
 export function etaText(v: EtaView, lang: Lang): string {
@@ -31,16 +28,16 @@ export function MeetCard(p: {
 }) {
     const t = STRINGS[p.lang];
     return (
-        <div className="mt-3 p-3 rounded-xl border border-[#c9cfda] bg-white" data-testid="meet-card">
-            <div className="text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">{t['meet.here']}</div>
-            <div className="mt-1 text-[17px] font-bold break-words">{p.meet.label || t['meet.untitled']}</div>
-            <div className="mt-1 text-sm text-[#4a5263] break-words">{format(t['meet.setBy'], {name: p.setterName, ago: p.ago})}</div>
+        <div className="mt-3 p-3 rounded-tile border border-separator bg-surface" data-testid="meet-card">
+            <div className="text-footnote font-semibold uppercase text-ink-2">{t['meet.here']}</div>
+            <div className="mt-1 text-headline font-bold break-words">{p.meet.label || t['meet.untitled']}</div>
+            <div className="mt-1 text-subhead text-ink-2 break-words">{format(t['meet.setBy'], {name: p.setterName, ago: p.ago})}</div>
             {p.everyoneMin !== null && (
-                <div className="mt-1 text-sm font-semibold">{format(t['meet.everyone'], {min: p.everyoneMin})}</div>
+                <div className="mt-1 text-subhead font-semibold">{format(t['meet.everyone'], {min: p.everyoneMin})}</div>
             )}
-            <div className="flex gap-2 mt-3">
-                {p.onRouteMe && <button type="button" className={BUTTON + ' flex-1'} onClick={p.onRouteMe}>{t['meet.routeMe']}</button>}
-                <button type="button" className={(p.confirming ? DANGER : QUIET) + ' flex-1'} onClick={p.onClear}>{t[p.confirming ? 'meet.clearConfirm' : 'meet.clear']}</button>
+            <div className="flex flex-col gap-2 mt-3">
+                {p.onRouteMe && <Button variant="secondary" full onClick={p.onRouteMe}>{t['meet.routeMe']}</Button>}
+                <Button variant={p.confirming ? 'destructive-confirm' : 'destructive'} full onClick={p.onClear}>{t[p.confirming ? 'meet.clearConfirm' : 'meet.clear']}</Button>
             </div>
         </div>
     );

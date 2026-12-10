@@ -17,7 +17,7 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
                         role="radio"
                         aria-checked={on}
                         onClick={() => onChange(o.value)}
-                        className={`flex-1 min-w-0 min-h-[44px] px-2 rounded-full text-callout font-semibold truncate focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                        className={`flex-auto min-w-0 min-h-[44px] px-2 py-1 rounded-full text-callout font-semibold [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                             on ? 'bg-surface text-ink shadow-control' : 'text-ink-2 active:bg-separator'
                         }`}
                     >

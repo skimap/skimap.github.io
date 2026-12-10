@@ -4,13 +4,12 @@ import type {Meet, Member} from '../live/client'
 import {metres} from '../live/eta'
 import {everyoneMin, memberEta, sortByEta} from '../live/meetLogic'
 import type {LiveState} from '../live/session'
+import {Button} from '../ui/Button'
+import {fieldClass} from '../ui/field'
 import BottomSheet from './BottomSheet'
 import {ConfirmingMeetCard, etaText} from './MeetCard'
 import {useBackClose} from './useBackClose'
 
-const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white disabled:opacity-50 disabled:cursor-default';
-const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
-const FIELD = 'min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[16px] min-w-0';
 export const MAX_NAME = 24;
 
 type T = (k: StringKey) => string;
@@ -67,18 +66,19 @@ export function GroupBody(p: GroupBodyProps) {
     if (!sharing) {
         return (
             <>
-                <p className="m-0 mt-2 text-[15px]">{t('live.explain')}</p>
-                <p className="m-0 mt-1 text-sm text-[#4a5263]">{t('live.pauses')}</p>
-                <label className="flex flex-col gap-1 mt-3 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">
+                <p className="m-0 mt-2 text-body">{t('live.explain')}</p>
+                <p className="m-0 mt-1 text-subhead text-ink-2">{t('live.pauses')}</p>
+                <label className="flex flex-col gap-1 mt-3 text-footnote font-semibold uppercase text-ink-2">
                     {t('live.name')}
                     <input type="text" maxLength={MAX_NAME} value={p.name} onChange={e => p.onName(e.target.value)}
-                           autoComplete="nickname" className={FIELD + ' font-normal normal-case tracking-normal text-[#141a26]'}/>
+                           autoComplete="nickname" className={`${fieldClass} font-normal normal-case text-ink`}/>
                 </label>
-                {notice && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t(notice)}</p>}
-                <button type="button" className={BUTTON + ' mt-3 w-full'} disabled={p.starting || p.name.trim() === ''} onClick={p.onStart}>
+                {notice && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t(notice)}</p>}
+                <Button full className="mt-3" disabled={p.starting || p.name.trim() === ''} onClick={p.onStart}>
                     {t('live.start')}
-                </button>
-                {p.onPasteInvite && <button type="button" className={QUIET + ' mt-2 w-full'} onClick={p.onPasteInvite}>{t('live.pasteInvite')}</button>}
+                </Button>
+                {p.name.trim() === '' && <p className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
+                {p.onPasteInvite && <Button variant="secondary" full className="mt-2" onClick={p.onPasteInvite}>{t('live.pasteInvite')}</Button>}
             </>
         );
     }
@@ -93,41 +93,39 @@ export function GroupBody(p: GroupBodyProps) {
         const eta = meet ? etaText(memberEta(m, meet, elapsed), p.lang) : '';
         const body = (
             <>
-                <span className="flex-1 min-w-0 truncate text-[15px] font-semibold">
+                <span className="flex-1 min-w-0 truncate text-body font-semibold">
                     {m.name}
-                    {isMe && <span className="ml-2 text-[13px] font-normal text-[#4a5263]">{t('live.you')}</span>}
+                    {isMe && <span className="ml-2 text-footnote font-normal text-ink-2">{t('live.you')}</span>}
                 </span>
-                {eta !== '' && <span className="shrink-0 text-sm tabular-nums text-[#4a5263]">{eta}</span>}
-                {d !== null && <span className="shrink-0 text-sm tabular-nums text-[#4a5263]">{distanceText(d, p.lang)}</span>}
-                <span className="shrink-0 w-[72px] text-right text-sm tabular-nums text-[#4a5263]">{isMe ? '' : ageText(m.age + elapsed, t)}</span>
+                {eta !== '' && <span className="shrink-0 text-subhead tabular-nums text-ink-2">{eta}</span>}
+                {d !== null && <span className="shrink-0 text-subhead tabular-nums text-ink-2">{distanceText(d, p.lang)}</span>}
+                <span className="shrink-0 min-w-[72px] text-right text-subhead tabular-nums text-ink-2">{isMe ? '' : ageText(m.age + elapsed, t)}</span>
             </>
         );
-        const cls = 'flex items-center gap-2 w-full min-h-11 text-left';
+        const cls = 'flex items-center gap-2 w-full min-h-[44px] text-left';
         return (
             <li key={m.id}>
                 {m.lat !== null && m.lon !== null
-                    ? <button type="button" onClick={() => p.onFly(m)} className={cls + ' px-0 bg-transparent border-none cursor-pointer text-[#141a26]'}>{body}</button>
+                    ? <button type="button" onClick={() => p.onFly(m)} className={cls + ' px-0 bg-transparent text-ink active:opacity-70 rounded-btn focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'}>{body}</button>
                     : <div className={cls}>{body}</div>}
             </li>
         );
     };
     return (
         <>
-            {p.noPosition && <p role="alert" className="m-0 mt-2 text-sm text-[#b3261e]">{t('live.noPosition')}</p>}
+            {p.noPosition && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('live.noPosition')}</p>}
             {meet && (
                 <ConfirmingMeetCard lang={p.lang} meet={meet} setterName={p.members.find(m => m.id === meet.by)?.name ?? '?'}
                           ago={ageText(meet.age + elapsed, t)} everyoneMin={everyoneMin(p.members, meet, elapsed)}
                           onRouteMe={p.onRouteMeetMe} onClear={p.onClearMeet ?? (() => {})}/>
             )}
-            <div className="flex gap-2 mt-3">
-                <button type="button" className={BUTTON + ' flex-1'} onClick={p.onInvite}>{t('live.invite')}</button>
-            </div>
+            <Button variant="secondary" full className="mt-3" onClick={p.onInvite}>{t('live.invite')}</Button>
             <ul className="list-none m-0 mt-2 p-0 flex flex-col">
                 {row(mine, true)}
                 {others.map(m => row(m, false))}
             </ul>
-            <p className="m-0 mt-2 text-sm text-[#4a5263]">{t('live.pauses')}</p>
-            <button type="button" className={QUIET + ' mt-3 w-full'} onClick={p.onStop}>{t('live.stop')}</button>
+            <p className="m-0 mt-2 text-subhead text-ink-2">{t('live.pauses')}</p>
+            <Button variant="destructive" full className="mt-3" onClick={p.onStop}>{t('live.stop')}</Button>
         </>
     );
 }
@@ -137,7 +135,6 @@ export interface JoinBodyProps {
     name: string;
     onName: (v: string) => void;
     onJoin: () => void;
-    onCancel: () => void;
 }
 
 /** The card an invite link opens. */
@@ -145,16 +142,14 @@ export function JoinBody(p: JoinBodyProps) {
     const t: T = k => STRINGS[p.lang][k];
     return (
         <>
-            <p className="m-0 mt-2 text-sm text-[#4a5263]">{t('live.explain')} {t('live.pauses')}</p>
-            <label className="flex flex-col gap-1 mt-3 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">
+            <p className="m-0 mt-2 text-subhead text-ink-2">{t('live.explain')} {t('live.pauses')}</p>
+            <label className="flex flex-col gap-1 mt-3 text-footnote font-semibold uppercase text-ink-2">
                 {t('live.name')}
                 <input type="text" maxLength={MAX_NAME} value={p.name} onChange={e => p.onName(e.target.value)}
-                       autoComplete="nickname" className={FIELD + ' font-normal normal-case tracking-normal text-[#141a26]'}/>
+                       autoComplete="nickname" className={`${fieldClass} font-normal normal-case text-ink`}/>
             </label>
-            <div className="flex gap-2 mt-3">
-                <button type="button" className={BUTTON + ' flex-1'} disabled={p.name.trim() === ''} onClick={p.onJoin}>{t('live.join')}</button>
-                <button type="button" className={QUIET + ' flex-1'} onClick={p.onCancel}>{t('live.notNow')}</button>
-            </div>
+            <Button full className="mt-3" disabled={p.name.trim() === ''} onClick={p.onJoin}>{t('live.join')}</Button>
+            {p.name.trim() === '' && <p className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
         </>
     );
 }
@@ -212,7 +207,7 @@ export function JoinCard(p: {open: boolean; name: string; onName: (v: string) =>
     useBackClose(p.open, p.onCancel);
     return (
         <BottomSheet open={p.open} onClose={p.onCancel} kind="task" title={t('live.joinTitle')}>
-            <JoinBody lang={lang} name={p.name} onName={p.onName} onJoin={p.onJoin} onCancel={p.onCancel}/>
+            <JoinBody lang={lang} name={p.name} onName={p.onName} onJoin={p.onJoin}/>
         </BottomSheet>
     );
 }

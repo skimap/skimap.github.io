@@ -9,13 +9,11 @@ import {savedAreas, tileStore} from '../offline/runtime'
 import {setSaving} from '../offline/saving'
 import {isOffline, subscribeOffline} from '../offline/status'
 import type {AreaRecord} from '../offline/store'
+import {Button, type ButtonVariant} from '../ui/Button'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
 const mb = (bytes: number) => Math.max(1, Math.round(bytes / 1e6));
-
-const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white disabled:bg-[#c9cfda] disabled:text-[#4a5263] disabled:cursor-not-allowed';
-const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
 
 export type AreaState = 'new' | 'partial' | 'current' | 'outdated';
 
@@ -73,8 +71,8 @@ function InstallSection({p, t}: { p: OfflineBodyProps; t: (k: StringKey) => stri
     if (!p.iosHint && !p.canInstall) return null;
     return (
         <section className="mt-4" data-testid="offline-install">
-            {p.iosHint && <p className="m-0 text-sm text-[#4a5263]">{t('offline.iosHint')}</p>}
-            {p.canInstall && <button type="button" className={BUTTON + ' mt-2'} onClick={p.onInstall}>{t('offline.install')}</button>}
+            {p.iosHint && <p className="m-0 text-subhead text-ink-2">{t('offline.iosHint')}</p>}
+            {p.canInstall && <Button variant="secondary" full className="mt-2" onClick={p.onInstall}>{t('offline.install')}</Button>}
         </section>
     );
 }
@@ -86,24 +84,24 @@ export function OfflineBody(p: OfflineBodyProps) {
     if (!p.available) {
         return (
             <>
-                <p className="m-0 text-[15px]">{t('offline.unavailable')}</p>
+                <p className="m-0 text-body">{t('offline.unavailable')}</p>
                 <InstallSection p={p} t={t}/>
             </>
         );
     }
     const a = p.area;
     // One save at a time: while one runs, every other save button waits.
-    const action = (label: string, onClick: () => void) => (
-        <button type="button" className={BUTTON} disabled={p.offline || p.running !== null} onClick={onClick}>{label}</button>
+    const action = (label: string, onClick: () => void, variant: ButtonVariant = 'primary') => (
+        <Button variant={variant} full disabled={p.offline || p.running !== null} onClick={onClick}>{label}</Button>
     );
     const progressRow = (name: string) => p.running?.name === name && (
         <div className="flex items-center justify-between gap-3">
-            <span role="status">{format(t('offline.saving'), {pct: Math.round(p.running.value * 100)})}</span>
-            <button type="button" className={QUIET} onClick={p.onCancel}>{t('offline.cancel')}</button>
+            <span role="status" className="min-w-0 text-body">{format(t('offline.saving'), {pct: Math.round(p.running.value * 100)})}</span>
+            <Button variant="plain" small className="shrink-0" onClick={p.onCancel}>{t('offline.cancel')}</Button>
         </div>
     );
     const failureText = (name: string) => p.failure?.name === name && p.running === null && (
-        <span role="alert" className="text-sm text-[#b3261e]">
+        <span role="alert" className="text-subhead text-danger">
             {p.failure.failure.status === 'full' && t('offline.full')}
             {p.failure.failure.status === 'no-space' && format(t('offline.noSpace'), {mb: mb(p.failure.failure.needBytes)})}
             {p.failure.failure.status === 'error' && t('offline.failed')}
@@ -114,45 +112,47 @@ export function OfflineBody(p: OfflineBodyProps) {
     const here = (name: string) => p.running?.name !== name;
     return (
         <>
-            <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[#4a5263] mt-3 mb-1">{t('offline.thisArea')}</h3>
-            {!a && <p className="m-0 text-[15px]">{t('offline.zoomIn')}</p>}
+            <h3 className="text-footnote font-semibold uppercase text-ink-2 mt-3 mb-1">{t('offline.thisArea')}</h3>
+            {!a && <p className="m-0 text-body">{t('offline.zoomIn')}</p>}
             {a && (
                 <div className="flex flex-col gap-2">
-                    <div className="flex justify-between gap-3 text-[15px]">
+                    <div className="flex justify-between gap-3 text-body">
                         <b>{a.name}</b><span className="tabular-nums">{mb(a.bytes)} MB</span>
                     </div>
                     {!listed && progressRow(a.name)}
                     {here(a.name) && a.state === 'new' && action(format(t('offline.save'), {mb: mb(a.bytes)}), () => p.onSave(a.name))}
                     {here(a.name) && a.state === 'partial' && action(t('offline.resume'), () => p.onSave(a.name))}
                     {here(a.name) && a.state === 'outdated' && action(format(t('offline.update'), {mb: mb(a.updateBytes)}), () => p.onSave(a.name))}
-                    {here(a.name) && a.state === 'current' && <span className="text-[15px] font-semibold text-[#1d7a3c]">{t('offline.saved')}</span>}
-                    {p.offline && a.state !== 'current' && here(a.name) && <span className="text-sm text-[#4a5263]">{t('offline.needNetwork')}</span>}
+                    {here(a.name) && a.state === 'current' && <span className="text-body font-semibold text-ok">{t('offline.saved')}</span>}
+                    {p.offline && a.state !== 'current' && here(a.name) && <span className="text-subhead text-ink-2">{t('offline.needNetwork')}</span>}
                     {!listed && failureText(a.name)}
                 </div>
             )}
 
             {p.saved.length > 0 && (
                 <>
-                    <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[#4a5263] mt-4 mb-1">{t('offline.savedAreas')}</h3>
-                    <ul className="list-none m-0 p-0 flex flex-col gap-2">
+                    <h3 className="text-footnote font-semibold uppercase text-ink-2 mt-4 mb-1">{t('offline.savedAreas')}</h3>
+                    <ul className="list-none m-0 p-0 flex flex-col gap-4">
                         {p.saved.map(s => (
                             <li key={s.name} className="flex flex-col gap-1">
-                                <div className="flex justify-between gap-3 text-[15px]">
+                                <div className="flex justify-between gap-3 text-body">
                                     <b className="min-w-0 truncate">{s.name}</b>
                                     <span className="tabular-nums shrink-0">{mb(s.bytes)} MB · {new Date(s.savedAt).toLocaleDateString(p.lang)}</span>
                                 </div>
                                 {progressRow(s.name)}
                                 {failureText(s.name)}
                                 {p.confirming === s.name ? (
-                                    <div className="flex items-center gap-2">
-                                        <span className="flex-1 text-sm">{format(t('offline.deleteConfirm'), {name: s.name})}</span>
-                                        <button type="button" className={BUTTON} disabled={p.running?.name === s.name} onClick={() => p.onDelete(s.name)}>{t('offline.yes')}</button>
-                                        <button type="button" className={QUIET} onClick={() => p.onConfirm(null)}>{t('offline.no')}</button>
+                                    <div className="flex flex-col gap-2">
+                                        <span className="text-body">{format(t('offline.deleteConfirm'), {name: s.name})}</span>
+                                        <div className="flex gap-2">
+                                            <Button variant="destructive-confirm" className="flex-1" disabled={p.running?.name === s.name} onClick={() => p.onDelete(s.name)}>{t('offline.yes')}</Button>
+                                            <Button variant="plain" className="flex-1" onClick={() => p.onConfirm(null)}>{t('offline.no')}</Button>
+                                        </div>
                                     </div>
                                 ) : (
-                                    <div className="flex gap-2">
-                                        {here(s.name) && s.updateBytes > 0 && action(format(t('offline.update'), {mb: mb(s.updateBytes)}), () => p.onSave(s.name))}
-                                        <button type="button" className={QUIET} disabled={p.running?.name === s.name} onClick={() => p.onConfirm(s.name)}>{t('offline.delete')}</button>
+                                    <div className="flex flex-col gap-2">
+                                        {here(s.name) && s.updateBytes > 0 && action(format(t('offline.update'), {mb: mb(s.updateBytes)}), () => p.onSave(s.name), 'secondary')}
+                                        <Button variant="destructive" full disabled={p.running?.name === s.name} onClick={() => p.onConfirm(s.name)}>{t('offline.delete')}</Button>
                                     </div>
                                 )}
                             </li>
@@ -161,7 +161,7 @@ export function OfflineBody(p: OfflineBodyProps) {
                 </>
             )}
 
-            {p.usage !== null && <p className="mt-4 mb-0 text-sm text-[#4a5263]">{format(t('offline.using'), {mb: mb(p.usage)})}</p>}
+            {p.usage !== null && <p className="mt-4 mb-0 text-subhead text-ink-2">{format(t('offline.using'), {mb: mb(p.usage)})}</p>}
             <InstallSection p={p} t={t}/>
         </>
     );

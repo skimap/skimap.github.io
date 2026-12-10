@@ -29,3 +29,12 @@ describe('migrated files', () => {
     })
   }
 })
+
+describe('migration coverage', () => {
+  it('lists every non-test source file under components and ui', () => {
+    const all = Object.keys(SOURCES)
+      .filter(k => /^\/src\/(components|ui)\/[^/]+\.tsx?$/.test(k) && !/\.test\.tsx?$/.test(k))
+      .map(k => k.slice('/src/'.length))
+    expect(all.filter(f => !MIGRATED.includes(f))).toEqual([])
+  })
+})

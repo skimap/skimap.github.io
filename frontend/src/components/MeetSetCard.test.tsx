@@ -1,22 +1,29 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {MeetSetBody} from './MeetSetCard'
-import {STRINGS} from '../i18n'
+import MeetSetCard, {MeetSetAction, MeetSetBody} from './MeetSetCard'
+import {LangProvider, STRINGS} from '../i18n'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
 
 const noop = () => {};
 const html = (over: Partial<Parameters<typeof MeetSetBody>[0]> = {}) =>
-    renderToStaticMarkup(<MeetSetBody lang="en" label="" onLabel={noop} onSet={noop} onCancel={noop} {...over}/>);
+    renderToStaticMarkup(<MeetSetBody lang="en" label="" onLabel={noop} {...over}/>);
+const action = (over: Partial<Parameters<typeof MeetSetAction>[0]> = {}) =>
+    renderToStaticMarkup(<MeetSetAction lang="en" onSet={noop} {...over}/>);
+const card = () => {
+    vi.stubGlobal('navigator', {language: 'en'});
+    try { return renderToStaticMarkup(<LangProvider><MeetSetCard open label="" onLabel={noop} onSet={noop} onCancel={noop}/></LangProvider>); } finally { vi.unstubAllGlobals(); }
+};
 
 describe('MeetSetBody', () => {
-    it('has a 40 character label field, Set and Cancel', () => {
+    it('has a 40 character label field, Set in the footer and one Cancel in the header', () => {
         const h = html();
         expect(h).toContain('maxLength="40"');
         expect(h).toContain('placeholder="Where? (e.g. Gipfelbahn top)"');
-        expect(h).toContain('>Set<');
-        expect(h).toContain('>Cancel<');
         expect(h).toContain('text-[16px]');
+        const c = card();
+        expect(c).toContain('>Set<');
+        expect(c.match(/>Cancel</g)).toHaveLength(1);
     });
     it('shows the label it is given', () => {
         expect(html({label: 'Gipfelbahn top'})).toContain('value="Gipfelbahn top"');
@@ -27,17 +34,17 @@ describe('MeetSetBody', () => {
         expect(h).not.toContain('<script>');
     });
     it('speaks Hungarian', () => {
-        const h = html({lang: 'hu'});
-        expect(h).toContain('placeholder="Hol? (pl. Gipfelbahn teteje)"');
+        expect(html({lang: 'hu'})).toContain('placeholder="Hol? (pl. Gipfelbahn teteje)"');
+        const h = action({lang: 'hu'});
         expect(h).toContain(`>${STRINGS.hu['meet.set']}<`);
         expect(h).toContain('>Beállítás<');
     });
     it('shows a disabled working button while busy', () => {
-        const h = html({busy: true});
+        const h = action({busy: true});
         expect(h).toContain('Setting…');
         expect(h).not.toContain('>Set<');
         expect(h).toMatch(/<button[^>]*disabled[^>]*>Setting…/);
-        expect(html({busy: true, lang: 'hu'})).toContain('Beállítás…');
-        expect(html()).not.toContain('disabled=""');
+        expect(action({busy: true, lang: 'hu'})).toContain('Beállítás…');
+        expect(action()).not.toContain('disabled=""');
     });
 });

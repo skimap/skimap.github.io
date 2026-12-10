@@ -1339,8 +1339,34 @@ async function topAreaScenario(browser) {
         check(rows.length >= 4, `More lists its rows (ts ${ts}): ${JSON.stringify(rows)}`);
         check(rows.every(r => r.inside && !r.clip && r.h >= 43.5), `the More rows fit the sheet and are 44 px tall (ts ${ts}): ${JSON.stringify(rows)}`);
         check(await page.getByTestId('more-group').count() === 0, 'no Group row without a live server');
-        await page.keyboard.press('Escape');
-        await dlg.waitFor({state: 'detached', timeout: 5000});
+        const wrapped = await dlg.evaluate(el => [...el.querySelectorAll('[data-testid^=more-] span')].filter(t => {
+            const cs = getComputedStyle(t);
+            const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3;
+            return t.getBoundingClientRect().height > 2 * line + 1;
+        }).map(t => t.textContent));
+        check(wrapped.length === 0, `no More row text wraps past two lines (ts ${ts}): ${wrapped}`);
+        // Each sheet with a segmented control: every option's label fits its segment (nothing is cut with an ellipsis).
+        const segmentsFit = async (name, what) => {
+            const sheet = page.getByRole('dialog', {name});
+            await sheet.waitFor({timeout: 5000});
+            await page.waitForTimeout(300);
+            const opts = await sheet.evaluate(el => [...el.querySelectorAll('[role=radiogroup] [role=radio]')].map(o => ({text: o.textContent, over: o.scrollWidth - o.clientWidth})));
+            check(opts.length >= 2, `${what} shows a segmented control (ts ${ts}): ${JSON.stringify(opts)}`);
+            check(opts.every(o => o.over <= 1), `every ${what} option fits its segment (ts ${ts}): ${JSON.stringify(opts)}`);
+            const tall = await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+            check(tall, `the ${what} sheet does not scroll sideways (ts ${ts})`);
+            await page.keyboard.press('Escape');
+            await sheet.waitFor({state: 'detached', timeout: 5000});
+        };
+        if (await page.getByTestId('more-route').count() > 0) {
+            await page.getByTestId('more-route').click();
+            await segmentsFit('Útvonal', 'Route');
+        } else {
+            await page.keyboard.press('Escape');
+            await dlg.waitFor({state: 'detached', timeout: 5000});
+        }
+        await page.getByTestId('layers').click();
+        await segmentsFit('Térképrétegek', 'Layers');
     }
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();

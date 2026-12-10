@@ -47,7 +47,7 @@ const LIVE_PORT = 8799;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'skimap-e2e-'));
 const out = arg('--out') ?? path.join(work, 'shots');
 fs.mkdirSync(out, {recursive: true});
-const DAY_SHOTS = arg('--shots') ?? '/tmp/claude-0/s/548310603789/scratchpad/day-final';
+const DAY_SHOTS = arg('--shots') ?? path.join(work, 'day-shots'); // under os.tmpdir(); --shots overrides
 
 function run(cmd, args, opts) {
     const r = spawnSync(cmd, args, {stdio: 'inherit', ...opts});

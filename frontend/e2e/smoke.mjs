@@ -1078,7 +1078,9 @@ async function viewport(browser, name, size, phone) {
     await mapReady(rp);
     const locate = rp.getByTestId('locate');
     await locate.click();
-    await rp.getByRole('alert').getByText(/position/i).waitFor({timeout: 5000});
+    // The failure message itself, not any alert that mentions "position": the compass notice ("showing your
+    // position only") shows first, before the fake failure at 50 ms, and a tap then would cancel the search.
+    await rp.getByRole('alert').getByText('Your position is not available right now.').waitFor({timeout: 5000});
     await locate.click();
     await rp.locator('.maplibregl-user-location-dot').waitFor({timeout: 10000});
     check(await locate.getAttribute('aria-pressed') === 'true', 'the button shows the position as on');

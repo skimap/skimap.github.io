@@ -109,3 +109,43 @@ def test_mark_uploaded():
     out = mark_uploaded(recs)
     assert [r["date"] for r in out] == [None, "2019-02-25", None, "2020-01-01"]
     assert out[1] is recs[1]
+
+
+def test_huge_integer_skips_only_that_part(tmp_path):
+    big = "[46.5, 12.1, " + "9" * 400 + ", 0]"
+    body = ('{"parts": [{"id": "day-big", "season": "2025-26", "official": false, "points": [' + big +
+            ', [46.4, 12.1, 1, 5]]}, ' + json.dumps(part("day-ok1")) + ', ' + json.dumps(part("day-ok2")) + ']}').encode()
+    assert fetch_day.fetch("https://x.test", "t", tmp_path, opener_for(body)) == 2
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["day-ok1.gpx", "day-ok2.gpx"]
+
+
+def test_stale_files_removed_new_kept(tmp_path):
+    (tmp_path / "day-stale.gpx").write_text("old")
+    (tmp_path / "2019_02_25.gpx").write_text("mine")
+    (tmp_path / "day-keep.gpx").write_text("old")
+    fetch_day.fetch("https://x.test", "t", tmp_path, opener_for({"parts": [part("day-keep"), part("day-new")]}))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["2019_02_25.gpx", "day-keep.gpx", "day-new.gpx"]
+    assert "<trkseg>" in (tmp_path / "day-keep.gpx").read_text()
+
+
+def test_failed_fetch_deletes_nothing(tmp_path):
+    (tmp_path / "day-stale.gpx").write_text("old")
+    with pytest.raises(urllib.error.URLError):
+        def boom(req, timeout=None):
+            raise urllib.error.URLError("down")
+        fetch_day.fetch("https://x.test", "t", tmp_path, boom)
+    assert (tmp_path / "day-stale.gpx").read_text() == "old"
+
+
+def test_write_error_keeps_stale_files(tmp_path, monkeypatch):
+    (tmp_path / "day-stale.gpx").write_text("old")
+    real = Path.write_text
+
+    def flaky(self, *a, **k):
+        if self.name.startswith("day-new"):
+            raise OSError("disk full")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "write_text", flaky)
+    with pytest.raises(OSError):
+        fetch_day.fetch("https://x.test", "t", tmp_path, opener_for({"parts": [part("day-new")]}))
+    assert (tmp_path / "day-stale.gpx").read_text() == "old"

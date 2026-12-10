@@ -24,9 +24,15 @@ SEASON_RE = re.compile(r'^\d{4}-\d{2}$')
 
 
 def _num(v):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
         raise ValueError('number')
-    return float(v)
+    try:
+        f = float(v)  # a 400-digit integer overflows here
+    except OverflowError:
+        raise ValueError('number') from None
+    if not math.isfinite(f):
+        raise ValueError('number')
+    return f
 
 
 def anchor(season):
@@ -80,10 +86,12 @@ def fetch(url, token, out_dir, opener=urllib.request.urlopen):
             continue
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for old in out_dir.glob('day-*.gpx'):  # parts hidden since the last run disappear
-        old.unlink()
     for pid, text in ready:
         (out_dir / f'{pid}.gpx').write_text(text, encoding='utf-8')
+    fresh = {f'{pid}.gpx' for pid, _ in ready}
+    for old in out_dir.glob('day-*.gpx'):  # parts hidden since the last run disappear
+        if old.name not in fresh:
+            old.unlink()
     return len(ready)
 
 

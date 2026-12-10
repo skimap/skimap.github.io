@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import type {CleanResult} from '../day/clean'
 import {summarize} from '../day/summary'
 import {STRINGS, LangProvider} from '../i18n'
-import {AccountActions, DayBody, DayFooter, REJECT_CODES, rejectCode, YourDays, type DayView} from './DaySheet'
+import {AccountActions, ActionNote, DayBody, DayFooter, REJECT_CODES, rejectCode, YourDays, type DayView} from './DaySheet'
 import {moreRows} from './MoreSheet'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
@@ -18,7 +18,7 @@ const result: CleanResult = {
   parts: [{points: [[47.2, 12.7, 2000, 0], [47.19, 12.7, 1900, 0]], drop: 120, length: 900}],
 }
 const preview = (o: Partial<Extract<DayView, {kind: 'preview'}>> = {}): DayView =>
-  ({kind: 'preview', file: {} as File, result, summary: summarize(result, 'Kaprun'), sending: false, unconfirmed: false, ...o})
+  ({kind: 'preview', file: {} as File, result, summary: summarize(result, 'Kaprun'), sending: false, unconfirmed: false, serverError: false, ...o})
 
 describe('DayBody', () => {
   it('pick: a primary button and the checked-on-the-phone line', () => {
@@ -54,6 +54,21 @@ describe('DayBody', () => {
     expect(en).toContain(STRINGS.en[key].replace(/'/g, '&#x27;'))
     expect(hu).toContain(STRINGS.hu[key].replace(/'/g, '&#x27;'))
     expect(STRINGS.en[key]).not.toBe(STRINGS.hu[key])
+  })
+})
+
+describe('server failure and action errors', () => {
+  it('shows the server line with the preview kept', () => {
+    const h = wrap(<DayBody view={preview({serverError: true})} onChoose={() => {}}/>)
+    expect(h).toContain('Your day at Kaprun')
+    expect(h).toContain('The server had a problem, so nothing was added')
+    expect(wrap(<DayBody view={preview({serverError: true})} onChoose={() => {}}/>, 'hu')).toContain('A szerver hibázott')
+  })
+  it('a failed delete or account delete says it did not happen', () => {
+    expect(wrap(<ActionNote error="delete"/>)).toContain('That day was not deleted')
+    expect(wrap(<ActionNote error="account"/>)).toContain('Your account was not deleted')
+    expect(wrap(<ActionNote error="sign_in"/>)).toContain('sign in again')
+    expect(wrap(<ActionNote error={null}/>)).toBe('')
   })
 })
 

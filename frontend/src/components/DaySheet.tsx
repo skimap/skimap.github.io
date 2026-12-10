@@ -1,11 +1,12 @@
 import {useCallback, useEffect, useRef, useState, type ChangeEvent} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {setToken} from '../day/auth'
-import {CleanError, cleanDay, type CleanResult} from '../day/clean'
+import {cleanDay} from '../day/clean'
 import {deleteAccount, deleteUpload, logout, myUploads, upload, type MyUpload} from '../day/client'
-import {GpxError, MAX_BYTES, parseGpx} from '../day/gpx'
+import {afterAccountDelete, afterDelete, afterRead, afterUpload, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
+import {MAX_BYTES, parseGpx} from '../day/gpx'
 import {showPreview} from '../day/preview'
-import {nearestResort, summarize, type DaySummary} from '../day/summary'
+import {nearestResort, summarize} from '../day/summary'
 import {format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
@@ -14,38 +15,22 @@ import BottomSheet from './BottomSheet'
 import {useOffline} from './OfflineChip'
 import {useBackClose} from './useBackClose'
 
-/** Every reason a file or an upload can be turned away, each with its plain message. */
-export const REJECT_CODES = ['no_skiing', 'too_many_parts', 'too_long', 'not_gpx', 'doctype', 'too_large', 'upload_limit', 'full', 'sign_in'] as const
-export type RejectCode = typeof REJECT_CODES[number]
-
 const REJECT_KEY: Record<RejectCode, StringKey> = {
     no_skiing: 'day.reject.no_skiing', too_many_parts: 'day.reject.too_many_parts', too_long: 'day.reject.too_long',
     not_gpx: 'day.reject.not_gpx', doctype: 'day.reject.doctype', too_large: 'day.reject.too_large',
     upload_limit: 'day.reject.upload_limit', full: 'day.reject.full', sign_in: 'day.reject.sign_in',
 };
-/** Reader codes that have no message of their own say the nearest thing that is true. */
-const ALIAS: Record<string, RejectCode> = {too_many_points: 'too_large', too_many_segments: 'too_many_parts', bad_point: 'not_gpx', no_time: 'not_gpx'};
 
-export function rejectCode(code: string): RejectCode | null {
-    if ((REJECT_CODES as readonly string[]).includes(code)) return code as RejectCode;
-    return ALIAS[code] ?? null;
-}
+export {REJECT_CODES, rejectCode};
+export type {DayView, RejectCode};
 
 const LEFT_KEY: Record<string, StringKey> = {
     lifts: 'day.left.lifts', road: 'day.left.road', flat: 'day.left.flat', jumps: 'day.left.jumps',
 };
 
-export type DayView =
-    | {kind: 'pick'}
-    | {kind: 'checking'}
-    | {kind: 'preview'; file: File; result: CleanResult; summary: DaySummary; sending: boolean; unconfirmed: boolean}
-    | {kind: 'done'}
-    | {kind: 'rejected'; code: RejectCode}
-    | {kind: 'error'};
-
 const PICK: DayView = {kind: 'pick'};
 
-const hasPreview = (v: DayView): v is Extract<DayView, {kind: 'preview'}> => v.kind === 'preview';
+const hasPreview = (v: DayView): v is PreviewView => v.kind === 'preview';
 
 /** The main part of the sheet, one state at a time. */
 export function DayBody({view, onChoose}: {view: DayView; onChoose: () => void}) {
@@ -80,6 +65,7 @@ export function DayBody({view, onChoose}: {view: DayView; onChoose: () => void})
                         </p>
                     )}
                     {view.unconfirmed && <p role="alert" className="m-0 text-subhead font-semibold text-warn">{t('day.unconfirmed')}</p>}
+                    {view.serverError && <p role="alert" className="m-0 text-subhead font-semibold text-danger">{t('day.serverFailed')}</p>}
                 </div>
             );
         }
@@ -161,6 +147,14 @@ export function YourDays({mine, confirmId, onAsk, onDelete, onCancel}: {
     );
 }
 
+const ACTION_KEY = {delete: 'day.deleteFailed', account: 'day.accountFailed', sign_in: 'day.reject.sign_in'} as const;
+
+/** Says that a delete did not happen (or that the session ended); nothing when all is well. */
+export function ActionNote({error}: {error: ActionError}) {
+    const {t} = useLang();
+    return error ? <p role="alert" data-testid="day-action-error" className="m-0 text-subhead font-semibold text-danger">{t(ACTION_KEY[error])}</p> : null;
+}
+
 /** Sign out, and delete the whole account (which asks first and says what goes with it). */
 export function AccountActions({confirming, onSignOut, onAsk, onConfirm, onCancel}: {
     confirming: boolean; onSignOut: () => void; onAsk: () => void; onConfirm: () => void; onCancel: () => void;
@@ -198,17 +192,19 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     const offline = useOffline();
     const [view, setView] = useState<DayView>(PICK);
     const [mine, setMine] = useState<Mine>({status: 'loading'});
+    const [actionError, setActionError] = useState<ActionError>(null);
     const [confirmId, setConfirmId] = useState<string | null>(null);
     const [confirmAccount, setConfirmAccount] = useState(false);
     const input = useRef<HTMLInputElement>(null);
-    const run = useRef(0); // a newer pick (or a close) makes an older one's answer stale
-    const alive = useRef(true);
-    useEffect(() => () => { alive.current = false; run.current++; }, []);
+    const life = useRef(createLife());
+    const guard = useRef(createGuard());
+    // In the effect body, not at creation: StrictMode runs mount, cleanup, mount and the second must revive it.
+    useEffect(() => { const l = life.current; l.mount(); return () => l.unmount(); }, []);
 
     // Closing by the person (X, back, Cancel) forgets the day; moving to the sign-in sheet does not.
     const close = useCallback(() => {
-        run.current++;
-        setView(PICK); setConfirmId(null); setConfirmAccount(false);
+        life.current.invalidate();
+        setView(PICK); setConfirmId(null); setConfirmAccount(false); setActionError(null);
         onClose();
     }, [onClose]);
     useBackClose(open, close);
@@ -223,7 +219,7 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     const refresh = useCallback(async () => {
         if (!token) return;
         const r = await myUploads(token);
-        if (!alive.current) return;
+        if (!life.current.alive()) return;
         if (r.ok) setMine({status: 'ready', uploads: r.data.uploads});
         else if (r.status === 401) { setToken(null); setMine({status: 'loading'}); }
         else setMine({status: 'error'});
@@ -234,76 +230,83 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
         const file = e.target.files?.[0];
         e.target.value = ''; // the same file can be picked again
         if (!file) return;
-        const mark = ++run.current;
-        const fresh = () => alive.current && run.current === mark;
+        const mark = life.current.begin();
+        const fresh = () => life.current.current(mark);
+        setActionError(null);
         if (file.size > MAX_BYTES) { setView({kind: 'rejected', code: 'too_large'}); return; }
         setView({kind: 'checking'});
-        let text: string;
         try {
             const buf = await file.arrayBuffer();
+            let text: string;
             try { text = new TextDecoder('utf-8', {fatal: true}).decode(buf); }
             catch { if (fresh()) setView({kind: 'rejected', code: 'not_gpx'}); return; }
             const result = cleanDay(parseGpx(text));
             if (!fresh()) return;
-            setView({kind: 'preview', file, result, summary: summarize(result, nearestResort(result, resorts)), sending: false, unconfirmed: false});
+            setView({kind: 'preview', file, result, summary: summarize(result, nearestResort(result, resorts)), sending: false, unconfirmed: false, serverError: false});
         } catch (err) {
-            if (!fresh()) return;
-            const code = err instanceof GpxError || err instanceof CleanError ? rejectCode(err.code) : null;
-            setView(code ? {kind: 'rejected', code} : {kind: 'error'});
+            if (fresh()) setView(afterRead({err}));
         }
     };
 
-    const add = async () => {
+    const add = () => {
         if (!hasPreview(view) || view.sending) return;
         if (!token) { onNeedSignIn(); return; }
         const sent = view;
-        const mineRun = ++run.current;
-        setView({...sent, sending: true, unconfirmed: false});
-        const r = await upload(sent.file, token);
-        if (!alive.current || run.current !== mineRun) return;
-        if (r.ok) { setView({kind: 'done'}); void refresh(); return; }
-        if (r.status === 'offline') {
-            // It may have arrived: say so, look at the list, and let the person decide.
-            setView({...sent, sending: false, unconfirmed: true});
-            void refresh();
-            return;
-        }
-        if (r.status === 401) { setToken(null); setView({...sent, sending: false, unconfirmed: false}); onNeedSignIn(); return; }
-        const code = r.status === 429 ? 'upload_limit' : r.code ? rejectCode(r.code) : null;
-        setView(code ? {kind: 'rejected', code} : {kind: 'error'});
+        void guard.current.run(async () => {
+            const mark = life.current.begin();
+            setView({...sent, sending: true, unconfirmed: false, serverError: false});
+            const r = await upload(sent.file, token);
+            if (!life.current.current(mark)) return;
+            const o = afterUpload(sent, r);
+            setView(o.view);
+            if (o.clearToken) setToken(null);
+            if (o.refresh) void refresh();
+            if (o.needSignIn) onNeedSignIn();
+        });
     };
 
-    const remove = async (id: string) => {
+    const settle = (o: {actionError: ActionError; clearToken: boolean; refresh: boolean}) => {
+        setActionError(o.actionError);
+        if (o.clearToken) { setToken(null); setMine({status: 'loading'}); setConfirmAccount(false); }
+        if (o.refresh) void refresh();
+    };
+    const remove = (id: string) => {
         if (!token) return;
-        setConfirmId(null);
-        const r = await deleteUpload(id, token);
-        if (!alive.current) return;
-        if (r.ok || r.status === 404) void refresh(); else setMine({status: 'error'});
+        void guard.current.run(async () => {
+            setConfirmId(null); setActionError(null);
+            const r = await deleteUpload(id, token);
+            if (life.current.alive()) settle(afterDelete(r));
+        });
     };
     const signOut = async () => {
-        const t0 = token; // the token as it was, to tell the server
+        const t0 = token;
         setToken(null); // gone at once, whatever the server answers
-        setMine({status: 'loading'});
+        setMine({status: 'loading'}); setActionError(null);
         if (t0) await logout(t0);
     };
-    const eraseAccount = async () => {
+    const eraseAccount = () => {
         if (!token) return;
-        const r = await deleteAccount(token);
-        if (!alive.current) return;
-        if (r.ok) { setToken(null); setConfirmAccount(false); setMine({status: 'loading'}); }
-        else setMine({status: 'error'});
+        void guard.current.run(async () => {
+            setActionError(null);
+            const r = await deleteAccount(token);
+            if (!life.current.alive()) return;
+            const o = afterAccountDelete(r);
+            if (o.actionError === null) setConfirmAccount(false);
+            settle(o);
+        });
     };
 
     const choose = () => input.current?.click();
     return (
         <BottomSheet open={open} onClose={close} kind="task" size="resizable" title={t('day.title')}
-                     footer={hasPreview(view) ? <DayFooter view={view} offline={offline} onAdd={() => void add()} onChoose={choose}/> : undefined}>
+                     footer={hasPreview(view) ? <DayFooter view={view} offline={offline} onAdd={add} onChoose={choose}/> : undefined}>
             <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
                 <input ref={input} type="file" accept=".gpx,application/gpx+xml" className="hidden" data-testid="day-file" onChange={e => void onFile(e)}/>
                 <DayBody view={view} onChoose={choose}/>
-                {token && <YourDays mine={mine} confirmId={confirmId} onAsk={setConfirmId} onDelete={id => void remove(id)} onCancel={() => setConfirmId(null)}/>}
+                <ActionNote error={actionError}/>
+                {token && <YourDays mine={mine} confirmId={confirmId} onAsk={setConfirmId} onDelete={remove} onCancel={() => setConfirmId(null)}/>}
                 {token && <AccountActions confirming={confirmAccount} onSignOut={() => void signOut()} onAsk={() => setConfirmAccount(true)}
-                                          onConfirm={() => void eraseAccount()} onCancel={() => setConfirmAccount(false)}/>}
+                                          onConfirm={eraseAccount} onCancel={() => setConfirmAccount(false)}/>}
             </div>
         </BottomSheet>
     );

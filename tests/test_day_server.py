@@ -254,11 +254,14 @@ NAN = (b'<gpx><trk><trkseg><trkpt lat="nan" lon="1"><time>2026-01-01T10:00:00Z</
 BADUTF = b'<gpx><trk><trkseg><trkpt lat="1" lon="1"><name>\xff\xfe</name></trkpt></trkseg></trk></gpx>'
 MANY = (b'<gpx><trk><trkseg>' + b'<trkpt lat="1" lon="1"/>' * 200_001
         + b'</trkseg></trk></gpx>')
+YEAR_ONE = GPX.replace(b"2026-02-01", b"0001-01-01").replace(b"Z</time>", b"+23:59</time>")
+YEAR_9999 = GPX.replace(b"2026-02-01", b"9999-12-31").replace(b"Z</time>", b"-23:59</time>")
+EMPTIES = b"<gpx>" + b"<a/>" * 1_300_000 + b"</gpx>"
 EMPTYGPX = b'<gpx><trk><trkseg></trkseg></trk></gpx>'
 
 
 @pytest.mark.parametrize("body", [BILLION, EXTERNAL, DOCTYPE, NAN, BADUTF, MANY, EMPTYGPX, b"", b"\x00" * 100,
-                                  b"not xml", b"<gpx>" * 5000])
+                                  b"not xml", b"<gpx>" * 5000, YEAR_ONE, YEAR_9999, EMPTIES])
 def test_hostile_bodies_are_4xx_json(env, ec_k, body):
     api, _, _ = env
     t = signed_in(api, ec_k, b"c1")

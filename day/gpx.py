@@ -16,9 +16,18 @@ from defusedxml import DefusedXmlException
 MAX_BYTES = 5 * 1024 * 1024
 MAX_POINTS = 200_000
 MAX_SEGMENTS = 50
+# A parsed tree costs about 100 bytes per element, whatever the body size: refuse a body with more
+# elements than any real 5 MB GPX has (about 0.5 million tags) before the parser builds the tree.
+MAX_ELEMENTS = 600_000
+MIN_YEAR, MAX_YEAR = 1990, 2100
+MAX_OFFSET_H = 14
 ELE_MIN, ELE_MAX = -500.0, 9000.0
 
-_TIME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-]\d{2}:?\d{2})?$")
+_TIME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-]\d{2}:?\d{2})?$", re.ASCII)
+
+
+_YEAR_MIN_T = float(timegm((MIN_YEAR, 1, 1, 0, 0, 0)))
+_YEAR_MAX_T = float(timegm((MAX_YEAR + 1, 1, 1, 0, 0, 0)))
 
 
 class GpxError(Exception):
@@ -41,6 +50,8 @@ def _parse_time(text):
     if not m:
         return None
     y, mo, d, h, mi, s = (int(m.group(i)) for i in range(1, 7))
+    if not MIN_YEAR - 1 <= y <= MAX_YEAR + 1:
+        return None
     try:
         datetime(y, mo, d, h, mi, s)
     except ValueError:
@@ -52,11 +63,18 @@ def _parse_time(text):
     if zone and zone not in ("Z", "z"):
         sign = 1 if zone[0] == "+" else -1
         digits = zone[1:].replace(":", "")
-        t -= sign * (int(digits[:2]) * 3600 + int(digits[2:]) * 60)
+        oh, om = int(digits[:2]), int(digits[2:])
+        if oh > MAX_OFFSET_H or om > 59:
+            return None
+        t -= sign * (oh * 3600 + om * 60)
+    if not _YEAR_MIN_T <= t < _YEAR_MAX_T:  # the UTC year, after the offset
+        return None
     return t
 
 
 def _number(text):
+    if not isinstance(text, str) or not text.isascii():
+        return None
     try:
         v = float(text)
     except (TypeError, ValueError):
@@ -71,6 +89,8 @@ def parse_gpx(data):
         data.decode("utf-8")
     except UnicodeDecodeError:
         raise GpxError("not_gpx") from None
+    if data.count(b"<") > MAX_ELEMENTS:
+        raise GpxError("too_many_points")
     if re.search(rb"<!doctype", data, re.IGNORECASE):
         raise GpxError("doctype")
     try:

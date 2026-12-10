@@ -7,6 +7,11 @@ export const MAX_POINTS = 200_000
 export const MAX_SEGMENTS = 50
 const ELE_MIN = -500.0
 const ELE_MAX = 9000.0
+const MIN_YEAR = 1990
+const MAX_YEAR = 2100
+const MAX_OFFSET_H = 14
+const MIN_T = Date.UTC(MIN_YEAR, 0, 1) / 1000
+const MAX_T = Date.UTC(MAX_YEAR + 1, 0, 1) / 1000
 
 /** code: too_large | not_gpx | doctype | too_many_points | too_many_segments | bad_point | no_time */
 export class GpxError extends Error {
@@ -56,7 +61,7 @@ export function parseTime(text: string | null | undefined): number | null {
   const [y, mo, d, h, mi, s] = [1, 2, 3, 4, 5, 6].map(i => parseInt(m[i], 10))
   const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-  if (y < 1 || mo < 1 || mo > 12 || d < 1 || d > days[mo - 1] || h > 23 || mi > 59 || s > 59) return null
+  if (y < MIN_YEAR - 1 || y > MAX_YEAR + 1 || mo < 1 || mo > 12 || d < 1 || d > days[mo - 1] || h > 23 || mi > 59 || s > 59) return null
   const date = new Date(0)
   date.setUTCFullYear(y, mo - 1, d)
   date.setUTCHours(h, mi, s, 0)
@@ -66,8 +71,12 @@ export function parseTime(text: string | null | undefined): number | null {
   if (zone && zone !== 'Z' && zone !== 'z') {
     const sign = zone[0] === '+' ? 1 : -1
     const digits = zone.slice(1).replace(':', '')
-    t -= sign * (parseInt(digits.slice(0, 2), 10) * 3600 + parseInt(digits.slice(2), 10) * 60)
+    const oh = parseInt(digits.slice(0, 2), 10)
+    const om = parseInt(digits.slice(2), 10)
+    if (oh > MAX_OFFSET_H || om > 59) return null
+    t -= sign * (oh * 3600 + om * 60)
   }
+  if (!(t >= MIN_T && t < MAX_T)) return null // the UTC year, after the offset
   return t
 }
 

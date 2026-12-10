@@ -338,3 +338,54 @@ def test_span_and_season_use_every_piece():
         clean_day([seg, [far]])
     assert e.value.code == "too_long"
     assert clean.season_of(seg[0][3]) == "2025-26"
+
+
+HOSTILE_TIMES = [
+    "0001-01-01T00:00:00+23:59", "9999-12-31T23:59:59-23:59", "1989-12-31T23:59:59Z", "2101-01-01T00:00:00Z",
+    "2026-02-01T10:00:00+24:00", "2026-02-01T10:00:00+15:00", "2026-02-01T10:00:00+01:60",
+    "２０２６-02-01T10:00:00Z", "2026-02-01T10:00:00+٠١:٠٠",
+]
+
+
+@pytest.mark.parametrize("text", HOSTILE_TIMES)
+def test_hostile_times_are_a_no_time_error(text):
+    with pytest.raises(GpxError) as e:
+        parse_gpx(gpx("<trk><trkseg>" + pt(time=text) + "</trkseg></trk>"))
+    assert e.value.code == "no_time"
+
+
+def test_time_range_edges_are_accepted():
+    for text in ["1990-01-01T00:00:00Z", "2100-12-31T23:59:59Z", "2026-02-01T10:00:00+14:00",
+                 "2026-02-01T10:00:00-12:00"]:
+        (seg,) = parse_gpx(gpx("<trk><trkseg>" + pt(time=text) + "</trkseg></trk>"))
+        season_of(seg[0][3])  # must not raise
+
+
+def test_too_many_elements_is_refused_before_parsing():
+    body = b"<gpx>" + b"<a/>" * 700_000 + b"</gpx>"
+    assert len(body) < 5 * 1024 * 1024
+    with pytest.raises(GpxError) as e:
+        parse_gpx(body)
+    assert e.value.code == "too_many_points"
+
+
+def test_realistic_five_megabyte_gpx_still_parses():
+    ext = "<extensions><TrackPointExtension><hr>150</hr><cad>3</cad></TrackPointExtension></extensions>"
+    p = '<trkpt lat="47.2" lon="12.7"><ele>2000.5</ele><time>2026-02-01T10:00:00Z</time>' + ext + '</trkpt>'
+    body = gpx("<trk><trkseg>" + p * (5 * 1024 * 1024 // len(p) - 2) + "</trkseg></trk>")
+    assert 4.5e6 < len(body) <= 5 * 1024 * 1024
+    assert body.count(b"<") < 600_000
+    assert parse_gpx(body)
+
+
+def test_peak_memory_of_the_worst_allowed_body_is_bounded():
+    import subprocess
+    import sys
+    code = ("import resource\nfrom day.gpx import parse_gpx, MAX_ELEMENTS\n"
+            "b=b'<gpx>'+b'<a/>'*(MAX_ELEMENTS-10)+b'</gpx>'\n"
+            "base=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
+            "try: parse_gpx(b)\nexcept Exception: pass\n"
+            "print((resource.getrusage(resource.RUSAGE_SELF).ru_maxrss-base)//1024)\n")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert int(out.stdout) < 70  # MB above baseline, so two at once stay well under 256 MB

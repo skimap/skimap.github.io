@@ -35,6 +35,13 @@ describe('parseTime', () => {
     for (const text of ['yesterday', '', '2026-02-30T10:00:00Z', '2026-02-01T24:00:00Z', '2026-02-01T10:00:60Z',
       '0000-01-01T00:00:00Z', '2026-13-01T10:00:00Z']) expect(parseTime(text)).toBeNull()
     expect(parseTime(null)).toBeNull()
+  })
+  it('refuses out-of-range years and offsets, and non-ASCII digits', () => {
+    for (const text of ['0001-01-01T00:00:00+23:59', '9999-12-31T23:59:59-23:59', '1989-12-31T23:59:59Z',
+      '2101-01-01T00:00:00Z', '2026-02-01T10:00:00+24:00', '2026-02-01T10:00:00+15:00',
+      '2026-02-01T10:00:00+01:60', '２０２６-02-01T10:00:00Z', '2026-02-01T10:00:00+٠١:٠٠']) expect(parseTime(text), text).toBeNull()
+    for (const text of ['1990-01-01T00:00:00Z', '2100-12-31T23:59:59Z', '2026-02-01T10:00:00+14:00',
+      '2026-02-01T10:00:00-12:00']) expect(parseTime(text), text).not.toBeNull()
     expect(parseTime('2024-02-29T00:00:00Z')).not.toBeNull()
   })
 })

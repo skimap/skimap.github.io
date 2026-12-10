@@ -17,6 +17,7 @@ const TEXT = {
     creditsTitle: 'Készítők', idea: 'Ötlet', dev: 'Fejlesztés', data: 'Adatok', dataText: 'OpenSkiMap.org és közösségi beküldések',
     mapData: 'Térkép', mapDataText: 'Az alaptérkép az OpenStreetMap adataiból készül (© OpenStreetMap közreműködők, ODbL) a Protomaps segítségével; a felvonók az OpenSkiData adatai (ODbL). A domborzatárnyékolás a Copernicus DEM GLO-30 alapján készül (© DLR e.V. 2010–2014 és © Airbus 2014–2018, a Copernicus program keretében az Európai Unió és az ESA biztosítja).',
     forecast: 'Előrejelzés', forecastLicence: ' (CC BY 4.0)',
+    trees: 'Fák magassága', treesText: 'ETH Zürich, Globális lombkoronamagasság 2020 (Lang és mtsai.), CC BY 4.0',
     source: 'A projekt forráskódja nyílt, elérhető a ', sourceLink: 'GitHubon', privacy: 'Adatvédelmi tájékoztató',
   },
   en: {
@@ -30,6 +31,7 @@ const TEXT = {
     creditsTitle: 'Credits', idea: 'Idea', dev: 'Development', data: 'Data', dataText: 'OpenSkiMap.org and community submissions',
     mapData: 'Map', mapDataText: 'The basemap is built from OpenStreetMap data (© OpenStreetMap contributors, ODbL) with Protomaps; lifts come from OpenSkiData (ODbL). Hillshading is derived from Copernicus DEM GLO-30 (© DLR e.V. 2010–2014 and © Airbus 2014–2018, provided under COPERNICUS by the European Union and ESA).',
     forecast: 'Forecast', forecastLicence: ' (CC BY 4.0)',
+    trees: 'Tree heights', treesText: 'ETH Zurich Global Canopy Height 2020 (Lang et al.), CC BY 4.0',
     source: 'The source code is open, available on ', sourceLink: 'GitHub', privacy: 'Privacy notice (Hungarian)',
   },
 };
@@ -91,6 +93,7 @@ const InfoSheet: React.FC<InfoSheetProps> = ({ open, onClose }) => {
             <li><strong>{x.data}:</strong> {x.dataText}</li>
             <li><strong>{x.mapData}:</strong> {x.mapDataText}</li>
             <li><strong>{x.forecast}:</strong> <a href='https://open-meteo.com/' className='text-blue-500 hover:underline'>Open-Meteo.com</a>{x.forecastLicence}</li>
+            <li><strong>{x.trees}:</strong> <a href='https://langnico.github.io/globalcanopyheight/' className='text-blue-500 hover:underline'>{x.treesText}</a></li>
           </ul>
 
           <p className="text-xs text-gray-400 mt-8 border-t pt-4">

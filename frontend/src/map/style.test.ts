@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest'
 import type {LayerSpecification, SourceSpecification} from 'maplibre-gl'
 import {ATTRIBUTION, buildStyle, selectionPaint} from './style'
 import {Manifest, TILES_BASE} from './manifest'
+const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
 
 const M: Manifest = {
@@ -262,9 +263,9 @@ describe('buildStyle, sun view', () => {
             expect(visibility(s, id)).toBe('none');
         }
     });
-    it('carries an empty sun source with the weather credit only', () => {
-        expect(s.sources.sun).toMatchObject({type: 'geojson', attribution: 'Weather: Open-Meteo.com (CC BY 4.0)'});
-        expect(ATTRIBUTION.sun).toBe('Weather: Open-Meteo.com (CC BY 4.0)');
+    it('carries an empty sun source with the weather and tree credits', () => {
+        expect(s.sources.sun).toMatchObject({type: 'geojson', attribution: SUN_CREDIT});
+        expect(ATTRIBUTION.sun).toBe(SUN_CREDIT);
     });
     it('colours pieces by state, with a white casing and a wide invisible hit line', () => {
         expect(JSON.stringify(layer(s, 'sun-pieces').paint['line-color'])).toBe(

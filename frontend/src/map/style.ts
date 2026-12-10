@@ -13,8 +13,7 @@ const ICE = '#eef3f9';
 export const ATTRIBUTION = {
     basemap: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     hillshade: '<a href="https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model">Copernicus DEM GLO-30</a> © DLR, Airbus',
-    // Without canopy data (tools/canopy.py CANOPY_URL is None) only the weather is credited.
-    sun: 'Weather: Open-Meteo.com (CC BY 4.0)',
+    sun: 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)',
     tracks: 'Lifts: <a href="https://openskidata.org">OpenSkiData</a> © OpenStreetMap contributors · Tracks: siterkep.hu',
 };
 

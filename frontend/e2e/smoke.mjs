@@ -1558,7 +1558,7 @@ async function sunScenario(browser, name, size, phone) {
     check(goldCells >= 1, `positive control: a run in the sun at 12:00 has a gold strip cell (got ${goldCells})`);
     check(await page.getByTestId('sun-strip').locator('> div').count() === 54, 'the strip has 54 cells');
     check(await page.getByTestId('sun-marker').count() === 1, 'the strip has a time marker');
-    check(await card.getByText('Estimate from terrain and the forecast, without trees.').count() === 1, 'the card says the estimate leaves trees out');
+    check(await card.getByText('Estimate from terrain, trees and the forecast.').count() === 1, 'the card says the estimate includes trees');
     check(await card.getByText('Trees are not included.').count() === 0, 'the card does not repeat itself about trees');
     await page.waitForTimeout(400); // the sheet's slide
     check(await page.getByTestId('sun-panel').isVisible(), 'the slider panel stays visible while the card is open');
@@ -1580,7 +1580,7 @@ async function sunScenario(browser, name, size, phone) {
     await info.waitFor({timeout: 5000});
     const credits = await info.innerText();
     check(credits.includes('Open-Meteo'), 'the info sheet credits Open-Meteo');
-    check(!credits.includes('ETH'), 'the info sheet does not credit ETH (no canopy data yet)');
+    check(credits.includes('ETH'), 'the info sheet credits the ETH tree heights');
     await page.goBack();
     await info.waitFor({state: 'detached', timeout: 5000});
     check(errors.length === 0, `no console errors in Sun mode (${errors.join(' | ')})`);

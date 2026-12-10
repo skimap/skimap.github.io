@@ -1,24 +1,40 @@
-import {CSSProperties, ReactNode, useEffect, useRef} from 'react'
+import {CSSProperties, ReactNode, useEffect, useRef, useState} from 'react'
 import {useLang} from '../i18n'
-import {releaseCloses} from '../ui/sheetDrag'
+import {buttonClass, IconButton} from '../ui/Button'
+import {CloseIcon} from '../ui/icons'
+import {Detent, detentAfterDrag, releaseCloses} from '../ui/sheetDrag'
 
 interface BottomSheetProps {
     open: boolean;
     onClose: () => void;
-    children: ReactNode;
-    /** Accessible name of the sheet. */
-    label?: string;
-    /** Up to 85% of the visible screen instead of 60%, for long text. */
-    tall?: boolean;
+    /** The visible heading and the dialog's accessible name. */
+    title: string;
+    subtitle?: ReactNode;
+    /** info (default): an X at the trailing edge. task: a Cancel button at the leading edge. */
+    kind?: 'info' | 'task';
+    cancelLabel?: string;
+    /** card (default): up to 60% of the screen. resizable: a grabber and two detents, medium and large. */
+    size?: 'card' | 'resizable';
+    /** Pinned at the bottom, outside the scrolling body. */
+    footer?: ReactNode;
     /** Sit this many px above the bottom edge (a panel is there); on phones the sheet lies directly on it. */
     lift?: number;
+    children?: ReactNode;
 }
 
 /** A sheet at the bottom of the screen on phones, a floating card bottom-right from 640 px
  * (the legend panel holds the bottom-left corner). */
-export default function BottomSheet({open, onClose, children, label, tall, lift}: BottomSheetProps) {
+export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', footer, lift, children}: BottomSheetProps) {
     const {t} = useLang();
     const sheet = useRef<HTMLElement>(null);
+    const head = useRef<HTMLDivElement>(null);
+    const body = useRef<HTMLDivElement>(null);
+    const [detent, setDetent] = useState<Detent>('medium');
+    const detentRef = useRef<Detent>('medium');
+    const resizable = size === 'resizable';
+    const setBoth = (d: Detent) => { detentRef.current = d; setDetent(d); };
+    useEffect(() => { if (open) setBoth('medium'); }, [open]);
+
     useEffect(() => {
         if (!open) return;
         const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -26,12 +42,13 @@ export default function BottomSheet({open, onClose, children, label, tall, lift}
         return () => window.removeEventListener('keydown', onKey);
     }, [open, onClose]);
 
-    // Pull down to close (phones). A drag starts only when the content is scrolled to the top,
-    // so a pull inside a scrolled card scrolls it back first; an upward move scrolls as usual.
+    // Drag (phones). It starts on the grabber and header always, and on the body only when that is
+    // scrolled to the top, so a pull inside a scrolled card scrolls it back first.
     useEffect(() => {
         const el = sheet.current;
         if (!open || !el) return;
         let start: { y: number; t: number } | null = null;
+        let handle = false;
         let last = {y: 0, t: 0};
         let prev = {y: 0, t: 0};
         const move = (dy: number) => {
@@ -39,15 +56,17 @@ export default function BottomSheet({open, onClose, children, label, tall, lift}
             el.style.transform = dy > 0 ? `translateY(${dy}px)` : '';
         };
         const onStart = (e: TouchEvent) => {
-            if (e.touches.length !== 1 || el.scrollTop > 0 || window.matchMedia('(min-width: 640px)').matches) return;
+            if (e.touches.length !== 1 || window.matchMedia('(min-width: 640px)').matches) return;
+            handle = !(body.current?.contains(e.target as Node) ?? false);
+            if (!handle && (body.current?.scrollTop ?? 0) > 0) return;
             start = {y: e.touches[0].clientY, t: e.timeStamp};
             last = prev = start;
         };
         const onMove = (e: TouchEvent) => {
             if (!start) return;
             const dy = e.touches[0].clientY - start.y;
-            if (dy < 0 && el.style.transform === '') {
-                start = null; // an upward move: let the content scroll
+            if (dy < 0 && el.style.transform === '' && !handle) {
+                start = null; // an upward move on the body: let the content scroll
                 return;
             }
             prev = last;
@@ -61,14 +80,18 @@ export default function BottomSheet({open, onClose, children, label, tall, lift}
             const dt = last.t - prev.t;
             const velocity = dt > 0 ? (last.y - prev.y) / dt : 0;
             start = null;
-            if (releaseCloses(dy, el.offsetHeight, velocity)) {
+            const h = el.offsetHeight;
+            const result = resizable ? detentAfterDrag(detentRef.current, dy, h, velocity)
+                : releaseCloses(dy, h, velocity) ? 'close' : 'stay';
+            if (result === 'close') {
                 el.style.transition = 'transform 160ms ease-in';
-                el.style.transform = `translateY(${el.offsetHeight}px)`;
+                el.style.transform = `translateY(${h}px)`;
                 window.setTimeout(onClose, 160);
-            } else {
-                el.style.transition = 'transform 200ms ease-out';
-                el.style.transform = '';
+                return;
             }
+            el.style.transition = 'transform 200ms ease-out';
+            el.style.transform = '';
+            if (result === 'medium' || result === 'large') setBoth(result);
         };
         el.addEventListener('touchstart', onStart, {passive: true});
         el.addEventListener('touchmove', onMove, {passive: false});
@@ -82,23 +105,56 @@ export default function BottomSheet({open, onClose, children, label, tall, lift}
             el.style.transform = '';
             el.style.transition = '';
         };
-    }, [open, onClose]);
+    }, [open, onClose, resizable]);
 
     if (!open) return null;
     const lifted = lift !== undefined;
+    const height = resizable
+        ? (detent === 'large'
+            ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]'
+            : 'max-h-[50vh] supports-[height:1dvh]:max-h-[50dvh]')
+          + ' sm:max-h-[85vh] sm:supports-[height:1dvh]:max-h-[85dvh] transition-[max-height] duration-200'
+        : lifted ? 'max-h-[calc(60vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(60dvh-var(--sheet-lift))]'
+            : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]';
+    const heading = (
+        <div className="flex-1 min-w-0">
+            <h2 className="m-0 text-title font-bold break-words">{title}</h2>
+            {subtitle && <p className="m-0 mt-0.5 text-subhead text-ink-2">{subtitle}</p>}
+        </div>
+    );
     return (
-        <section role="dialog" aria-label={label} ref={sheet}
+        <section role="dialog" aria-label={title} ref={sheet}
                  style={lifted ? {'--sheet-lift': `${lift}px`, '--sheet-lift-sm': `${lift + 40}px`} as CSSProperties : undefined}
-                 className={`absolute z-[1100] left-0 right-0 ${lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${tall ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]' : lifted ? 'max-h-[calc(60vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(60dvh-var(--sheet-lift))]' : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]'} overflow-y-auto overscroll-contain bg-white text-[#141a26]
-                            rounded-t-[20px] shadow-[0_-2px_12px_rgba(20,26,38,.16)] px-[18px] pt-[10px] ${lifted ? 'pb-[18px]' : 'pb-[calc(18px+env(safe-area-inset-bottom))]'}
-                            sm:left-auto sm:right-2 sm:w-[380px] sm:rounded-[20px] sm:shadow-lg`}>
-            <div className="w-10 h-[5px] rounded bg-[#c9cfda] mx-auto mb-1 sm:hidden" aria-hidden="true"/>
-            <button type="button" onClick={onClose} aria-label={t('sheet.close')} title={t('sheet.close')}
-                    className="absolute top-3 right-[18px] w-11 h-11 shrink-0 rounded-full bg-[#eef1f6] border-none cursor-pointer grid place-items-center">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#141a26" strokeWidth="2.4"
-                     strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-            </button>
-            {children}
+                 className={`sheet-enter absolute z-[1100] left-0 right-0 ${lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${height} flex flex-col overflow-hidden bg-surface text-ink
+                            rounded-t-sheet shadow-sheet px-4 ${lifted ? 'pb-4' : 'pb-[calc(16px+env(safe-area-inset-bottom))]'}
+                            sm:left-auto sm:right-2 sm:w-[380px] sm:rounded-sheet`}>
+            <div ref={head} className="shrink-0">
+                {resizable && (
+                    <button type="button" aria-label={t('sheet.resize')} onClick={() => setBoth(detent === 'large' ? 'medium' : 'large')}
+                            className="w-full h-11 grid place-items-center bg-transparent border-none p-0 cursor-pointer sm:hidden">
+                        <span className="block w-9 h-[5px] rounded-full bg-separator" aria-hidden="true"/>
+                    </button>
+                )}
+                <div className={`flex items-start gap-2 min-h-[44px] pb-2 ${resizable ? '' : 'pt-3'}`}>
+                    {kind === 'task' ? (
+                        <>
+                            <button type="button" onClick={onClose} className={`${buttonClass('plain', {small: true})} shrink-0 -ml-3`}>
+                                {cancelLabel ?? t('sheet.cancel')}
+                            </button>
+                            {heading}
+                        </>
+                    ) : (
+                        <>
+                            <div className="flex-1 min-w-0 pt-2">{heading}</div>
+                            <IconButton label={t('sheet.close')} onClick={onClose}><CloseIcon/></IconButton>
+                        </>
+                    )}
+                </div>
+            </div>
+            <div ref={body} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+                {children}
+            </div>
+            {footer && <div className="shrink-0 pt-3 border-t border-separator">{footer}</div>}
         </section>
     );
 }

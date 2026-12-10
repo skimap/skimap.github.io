@@ -47,10 +47,8 @@ const InfoSheet: React.FC<InfoSheetProps> = ({ open, onClose }) => {
   useBackClose(open, onClose);
 
   return (
-    <BottomSheet open={open} onClose={onClose} tall label={x.title}>
+    <BottomSheet open={open} onClose={onClose} title={x.title} size="resizable">
       <div className="space-y-4 text-gray-600 leading-relaxed">
-        <h2 className="text-2xl font-bold text-gray-800 pr-12">{x.title}</h2>
-
           <p className="text-lg font-medium text-gray-800">
             {x.lead}
           </p>

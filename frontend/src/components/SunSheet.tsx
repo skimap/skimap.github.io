@@ -68,5 +68,5 @@ export default function SunSheet({model, open, onClose, lang, lift}: SunSheetPro
         </div>;
     }
 
-    return <BottomSheet open={shown} onClose={onClose} label={t('layer.sun')} lift={lift}>{body}</BottomSheet>;
+    return <BottomSheet open={shown} onClose={onClose} title={t('layer.sun')} lift={lift}>{body}</BottomSheet>;
 }

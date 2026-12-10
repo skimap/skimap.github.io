@@ -145,7 +145,6 @@ export function JoinBody(p: JoinBodyProps) {
     const t: T = k => STRINGS[p.lang][k];
     return (
         <>
-            <h2 className="text-xl font-bold m-0 pr-12">{t('live.joinTitle')}</h2>
             <p className="m-0 mt-2 text-sm text-[#4a5263]">{t('live.explain')} {t('live.pauses')}</p>
             <label className="flex flex-col gap-1 mt-3 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">
                 {t('live.name')}
@@ -198,8 +197,7 @@ export default function GroupSheet(p: GroupSheetProps) {
     };
     const sharing = p.status === 'sharing' || p.status === 'offline';
     return (
-        <BottomSheet open={p.open} onClose={p.onClose} label={t('live.title')}>
-            <h2 className="text-xl font-bold m-0 pr-12">{t('live.title')}</h2>
+        <BottomSheet open={p.open} onClose={p.onClose} title={t('live.title')} size="resizable">
             <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} noPosition={p.noPosition} elapsed={p.elapsed}
                        starting={starting} error={error} onName={setName} onStart={() => void start()}
                        onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}
@@ -213,7 +211,7 @@ export function JoinCard(p: {open: boolean; name: string; onName: (v: string) =>
     const {t, lang} = useLang();
     useBackClose(p.open, p.onCancel);
     return (
-        <BottomSheet open={p.open} onClose={p.onCancel} label={t('live.joinTitle')}>
+        <BottomSheet open={p.open} onClose={p.onCancel} kind="task" title={t('live.joinTitle')}>
             <JoinBody lang={lang} name={p.name} onName={p.onName} onJoin={p.onJoin} onCancel={p.onCancel}/>
         </BottomSheet>
     );

@@ -259,8 +259,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
     const install = installPrompt();
 
     return (
-        <BottomSheet open={open} onClose={onClose} label={t('offline.title')}>
-            <h2 className="text-xl font-bold m-0 pr-12">{t('offline.title')}</h2>
+        <BottomSheet open={open} onClose={onClose} title={t('offline.title')} size="resizable">
             <OfflineBody
                 loading={store === undefined || index === undefined} available={store !== null}
                 offline={offline} lang={lang} area={areaView} running={progress} failure={result}

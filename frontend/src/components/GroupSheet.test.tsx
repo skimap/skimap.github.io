@@ -123,7 +123,6 @@ describe('formatters', () => {
 describe('JoinBody', () => {
     it('asks for a name with a limit of 24 and offers Join and Not now', () => {
         const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop} onJoin={noop} onCancel={noop}/>);
-        expect(h).toContain('Join the group?');
         expect(h).toContain('maxLength="24"');
         expect(h).toContain('>Join<');
         expect(h).toContain('Not now');

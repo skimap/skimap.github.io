@@ -46,12 +46,8 @@ export default function DescentSheet({statsUrl, id, onClose}: DescentSheetProps)
 
     const date = state.status === 'ready' ? formatDate(state.stats.date, lang) : null;
     return (
-        <BottomSheet open={id !== null} onClose={onClose} label={t('sheet.title')}>
+        <BottomSheet open={id !== null} onClose={onClose} title={t('sheet.title')} subtitle={date}>
             <div className="flex flex-col gap-3" data-testid="descent-sheet">
-                <div className="pr-14 min-h-[44px]">
-                    <h2 className="m-0 text-[24px] leading-tight font-bold">{t('sheet.title')}</h2>
-                    {date && <p className="m-0 mt-0.5 text-[15px] text-[#4a5263]">{date}</p>}
-                </div>
                 {state.status === 'loading' && <p role="status" className="m-0 text-[15px] text-[#4a5263]">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-[15px] text-[#b81f24]">{t('sheet.error')}</p>}
                 {state.status === 'ready' && (

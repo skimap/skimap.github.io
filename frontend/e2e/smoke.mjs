@@ -878,6 +878,7 @@ async function viewport(browser, name, size, phone) {
         await page.getByRole('button', {name: 'About Skimap'}).click();
         const info = page.getByRole('dialog', {name: 'About Skimap'});
         await info.waitFor({timeout: 5000});
+        await page.waitForTimeout(400); // the sheet slides in for 300 ms
         const ib = await info.boundingBox();
         check(ib.x >= 0 && ib.y >= 0 && ib.x + ib.width <= size.width + 0.5 && ib.y + ib.height <= size.height + 0.5,
             `the info sheet lies within the viewport (got ${JSON.stringify(ib)})`);
@@ -919,7 +920,7 @@ async function viewport(browser, name, size, phone) {
         const segText = await seg.innerText();
         check(/Steepest/.test(segText) && /\d+%/.test(segText) && /phone passes/.test(segText),
             `the segment sheet shows numbers (got ${JSON.stringify(segText)})`);
-        if (segTarget.run) check(segText.includes(segTarget.run), 'the sheet names the run');
+        if (segTarget.run) check((await page.getByRole('dialog').first().innerText()).includes(segTarget.run), 'the sheet names the run');
         if (segTarget.tilt !== null) {
             check(await seg.getByTestId('tilt-glyph').isVisible(), 'the tilt glyph shows');
             check(/Tilts \d+% to the (left|right)/.test(segText), `the tilt sentence shows (got ${JSON.stringify(segText)})`);

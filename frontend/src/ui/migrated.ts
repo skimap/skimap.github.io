@@ -9,4 +9,6 @@ export const MIGRATED: string[] = [
     'ui/List.tsx',
     'ui/field.ts',
     'ui/icons.tsx',
+    'components/BottomSheet.tsx',
+    'ui/sheetDrag.ts',
 ];

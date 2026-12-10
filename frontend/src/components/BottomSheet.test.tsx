@@ -1,39 +1,63 @@
+import type {ReactNode} from 'react'
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import BottomSheet from './BottomSheet'
+import {LangProvider} from '../i18n'
 import InfoSheet from './InfoSheet'
 import {useBackClose} from './useBackClose'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
 
 const noop = () => {};
+const en = (node: ReactNode) => { vi.stubGlobal('navigator', {language: 'en'}); try { return renderToStaticMarkup(<LangProvider>{node}</LangProvider>); } finally { vi.unstubAllGlobals(); } };
 
 describe('BottomSheet', () => {
     it('is as tall as 60% of the visible screen and clears the safe area', () => {
-        const h = renderToStaticMarkup(<BottomSheet open onClose={noop}>x</BottomSheet>);
+        const h = renderToStaticMarkup(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);
         expect(h).toContain('max-h-[60dvh]');
         expect(h).toContain('max-h-[60vh]');
-        expect(h).toContain('pb-[calc(18px+env(safe-area-inset-bottom))]');
+        expect(h).toContain('pb-[calc(16px+env(safe-area-inset-bottom))]');
     });
-    it('is taller with the tall prop', () => {
-        const h = renderToStaticMarkup(<BottomSheet open tall onClose={noop}>x</BottomSheet>);
-        expect(h).toContain('max-h-[85dvh]');
-        expect(h).toContain('max-h-[85vh]');
-        expect(h).not.toContain('max-h-[60dvh]');
+    it('shows the title as an h2 and names the dialog with it', () => {
+        const h = renderToStaticMarkup(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);
+        expect(h).toMatch(/<h2[^>]*>Route<\/h2>/);
+        expect(h).toContain('aria-label="Route"');
+    });
+    it('closes with an X by default and has no Cancel', () => {
+        const h = en(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);
+        expect(h).toContain('aria-label="Close"');
+        expect(h).not.toContain('Cancel');
+    });
+    it('a task sheet has a Cancel button and no X', () => {
+        const h = en(<BottomSheet open kind="task" onClose={noop} title="Route">x</BottomSheet>);
+        expect(h).toContain('Cancel');
+        expect(h).not.toContain('aria-label="Close"');
+    });
+    it('a resizable sheet has a grabber and opens at medium', () => {
+        const h = en(<BottomSheet open size="resizable" onClose={noop} title="Route">x</BottomSheet>);
+        expect(h).toContain('aria-label="Resize"');
+        expect(h).toContain('max-h-[50dvh]');
+        const card = en(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);
+        expect(card).not.toContain('aria-label="Resize"');
+    });
+    it('renders the footer after the body', () => {
+        const h = renderToStaticMarkup(<BottomSheet open footer={<b>go</b>} onClose={noop} title="Route">body</BottomSheet>);
+        expect(h.indexOf('go')).toBeGreaterThan(h.indexOf('body'));
     });
     it('renders nothing while closed', () => {
-        expect(renderToStaticMarkup(<BottomSheet open={false} onClose={noop}>x</BottomSheet>)).toBe('');
+        expect(renderToStaticMarkup(<BottomSheet open={false} onClose={noop} title="Route">x</BottomSheet>)).toBe('');
     });
 });
 
 describe('BottomSheet lift', () => {
     it('subtracts the lift from the maximum height and keeps the safe area only when not lifted', () => {
-        const h = renderToStaticMarkup(<BottomSheet open lift={200} onClose={noop}>x</BottomSheet>);
+        const h = renderToStaticMarkup(<BottomSheet open lift={200} onClose={noop} title="Route">x</BottomSheet>);
         expect(h).toContain('max-h-[calc(60vh-var(--sheet-lift))]');
         expect(h).toContain('max-h-[calc(60dvh-var(--sheet-lift))]');
-        expect(h).toContain('pb-[18px]');
-        const plain = renderToStaticMarkup(<BottomSheet open onClose={noop}>x</BottomSheet>);
-        expect(plain).toContain('pb-[calc(18px+env(safe-area-inset-bottom))]');
+        expect(h).toContain('pb-4');
+        expect(h).not.toContain('safe-area-inset-bottom');
+        const plain = renderToStaticMarkup(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);
+        expect(plain).toContain('pb-[calc(16px+env(safe-area-inset-bottom))]');
     });
 });
 

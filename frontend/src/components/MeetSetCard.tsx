@@ -22,7 +22,6 @@ export function MeetSetBody(p: MeetSetBodyProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
         <>
-            <h2 className="text-xl font-bold m-0 pr-12">{t('meet.here')}</h2>
             <input type="text" maxLength={LABEL_MAX} value={p.label} placeholder={t('meet.label')} aria-label={t('meet.label')}
                    onChange={e => p.onLabel(e.target.value)} className={FIELD + ' w-full mt-3'}/>
             <div className="flex gap-2 mt-3">
@@ -37,7 +36,7 @@ export default function MeetSetCard({open, ...body}: {open: boolean} & Omit<Meet
     const {t, lang} = useLang();
     useBackClose(open, body.onCancel);
     return (
-        <BottomSheet open={open} onClose={body.onCancel} label={t('meet.here')}>
+        <BottomSheet open={open} onClose={body.onCancel} kind="task" title={t('meet.here')}>
             <MeetSetBody lang={lang} {...body}/>
         </BottomSheet>
     );

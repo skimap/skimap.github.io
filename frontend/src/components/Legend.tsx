@@ -155,7 +155,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
         return <>
             <div className="absolute bottom-8 left-2 z-[1000] rounded-md bg-white/95 shadow-md text-[14px] text-gray-800"
                  style={lift > 32 ? {bottom: lift} : undefined}>{bar}</div>
-            <BottomSheet open={open && !covered} onClose={() => setOpen(false)} label={t('legend.show')}>
+            <BottomSheet open={open && !covered} onClose={() => setOpen(false)} title={t('legend.show')}>
                 <div className="pr-14 mb-2 min-h-[44px] flex items-center">
                     <h2 className="m-0 text-[18px] font-bold">{t(TITLES[layer])}</h2>
                 </div>

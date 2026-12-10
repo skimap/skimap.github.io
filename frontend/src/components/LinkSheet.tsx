@@ -88,7 +88,7 @@ export default function LinkSheet(p: LinkSheetProps) {
     const {t} = useLang();
     useBackClose(p.open, p.onClose);
     return (
-        <BottomSheet open={p.open} onClose={p.onClose} label={t('link.title')}>
+        <BottomSheet open={p.open} onClose={p.onClose} title={t('link.title')}>
             <LinkContent onClose={p.onClose} onShareView={p.onShareView} onOpen={p.onOpen}/>
         </BottomSheet>
     );

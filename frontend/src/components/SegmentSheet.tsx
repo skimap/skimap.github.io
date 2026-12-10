@@ -118,12 +118,8 @@ export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps)
     const len = s ? format(t('seg.long'), {len: `${Math.round(s.len)} m`}) : null;
     const sub = s && (s.k !== null && s.n !== null ? `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}` : len);
     return (
-        <BottomSheet open={id !== null} onClose={onClose} label={t('seg.title')}>
+        <BottomSheet open={id !== null} onClose={onClose} title={s?.run ?? t('seg.title')} subtitle={sub || undefined}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
-                <div className="pr-14 min-h-[44px]">
-                    <h2 className="m-0 text-[22px] leading-tight font-bold break-words">{s?.run ?? t('seg.title')}</h2>
-                    {sub && <p className="m-0 mt-0.5 text-[15px] text-[#4a5263]">{sub}</p>}
-                </div>
                 {state.status === 'loading' && <p role="status" className="m-0 text-[15px] text-[#4a5263]">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-[15px] text-[#b81f24]">{t('sheet.error')}</p>}
                 {s && <SegmentBody s={s}/>}

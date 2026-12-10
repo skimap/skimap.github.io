@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {releaseCloses} from './sheetDrag'
+import {detentAfterDrag, releaseCloses} from './sheetDrag'
 
 describe('releaseCloses', () => {
     it('closes after a long pull', () => {
@@ -18,5 +18,23 @@ describe('releaseCloses', () => {
     it('never closes on an upward move', () => {
         expect(releaseCloses(-50, 400, -2)).toBe(false);
         expect(releaseCloses(0, 400, 3)).toBe(false);
+    });
+});
+
+describe('detentAfterDrag', () => {
+    it('goes large on an upward drag or flick from medium', () => {
+        expect(detentAfterDrag('medium', -200, 400, 0)).toBe('large');
+        expect(detentAfterDrag('medium', -20, 400, -0.8)).toBe('large');
+    });
+    it('goes to medium, never straight to close, from large', () => {
+        expect(detentAfterDrag('large', 100, 700, 0)).toBe('medium');
+        expect(detentAfterDrag('large', 600, 700, 2)).toBe('medium');
+    });
+    it('closes from medium on a downward release', () => {
+        expect(detentAfterDrag('medium', 300, 400, 0)).toBe('close');
+    });
+    it('stays on a small drag', () => {
+        expect(detentAfterDrag('medium', 10, 400, 0)).toBe('medium');
+        expect(detentAfterDrag('large', -50, 700, 0)).toBe('large');
     });
 });

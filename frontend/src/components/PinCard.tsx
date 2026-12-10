@@ -78,8 +78,7 @@ export default function PinCard({open, ...body}: PinCardProps) {
     const {t, lang} = useLang();
     useBackClose(open, body.onClose);
     return (
-        <BottomSheet open={open} onClose={body.onClose} label={t('pin.title')}>
-            <h2 className="text-xl font-bold m-0 pr-12">{t('pin.title')}</h2>
+        <BottomSheet open={open} onClose={body.onClose} kind={body.editable ? 'task' : 'info'} title={t('pin.title')}>
             <PinBody lang={lang} {...body}/>
         </BottomSheet>
     );

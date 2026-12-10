@@ -71,6 +71,27 @@ describe('dayRequest', () => {
   })
 })
 
+describe('timeouts', () => {
+  const hang = (init: RequestInit) => new Promise<Response>((_res, rej) =>
+    init.signal!.addEventListener('abort', () => rej(new DOMException('x', 'AbortError'))))
+  it('lets an upload run for 90 s while a small call still gives up at 8 s', async () => {
+    vi.useFakeTimers()
+    const c = await load()
+    const signals: AbortSignal[] = []
+    stub((_u, init) => { signals.push(init.signal!); return hang(init) })
+    const up = c.upload(new Blob(['<gpx/>']), 't')
+    const small = c.myUploads('t')
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(signals[0].aborted).toBe(false)
+    expect(signals[1].aborted).toBe(true)
+    expect(await small).toEqual({ok: false, status: 'offline'})
+    await vi.advanceTimersByTimeAsync(81999)
+    expect(signals[0].aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await up).toEqual({ok: false, status: 'offline'})
+  })
+})
+
 describe('the calls', () => {
   it('upload sends the raw gpx', async () => {
     const c = await load()

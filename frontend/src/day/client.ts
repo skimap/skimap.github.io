@@ -22,13 +22,16 @@ export interface AdminView { reported: ReportedItem[]; recent: RecentUpload[] }
 export type AdminAction = 'restore' | 'official'
 
 const TIMEOUT_MS = 8000
+/** A GPX can be 5 MB, sent from a phone on a slope: an abort mid-upload could leave a stored upload the user then repeats. */
+const UPLOAD_TIMEOUT_MS = 90_000
 
 /** One request to the day server. Never throws; a network failure or the timeout is 'offline'. */
-export async function dayRequest<T>(path: string, init: RequestInit = {}, token?: string): Promise<DayResult<T>> {
+export async function dayRequest<T>(path: string, init: RequestInit = {}, token?: string,
+  timeoutMs = TIMEOUT_MS): Promise<DayResult<T>> {
   const headers = new Headers(init.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => ctl.abort(), timeoutMs)
   try {
     const res = await fetch(DAY_URL + path, {...init, headers, signal: ctl.signal})
     if (!res.ok) {
@@ -53,7 +56,7 @@ const json = (method: string, body: unknown): RequestInit => ({
 })
 
 export const upload = (file: Blob, token: string) =>
-  dayRequest<UploadOk>('/day/uploads', {method: 'POST', headers: {'Content-Type': 'application/gpx+xml'}, body: file}, token)
+  dayRequest<UploadOk>('/day/uploads', {method: 'POST', headers: {'Content-Type': 'application/gpx+xml'}, body: file}, token, UPLOAD_TIMEOUT_MS)
 
 export const myUploads = (token: string) => dayRequest<{uploads: MyUpload[]}>('/day/uploads', {}, token)
 

@@ -38,3 +38,15 @@ describe('MeetBanner', () => {
         expect(h).not.toContain('<img');
     });
 });
+
+describe('MeetBanner layout', () => {
+    it('gives the text the free width, wrapped to two lines, with one padding on the route button', () => {
+        const h = html({kind: 'set', name: 'Anna', label: 'x'}, noop);
+        expect(h).toContain('flex-1 min-w-0');
+        expect(h).toContain('line-clamp-2');
+        const btn = h.slice(h.indexOf('<button'), h.indexOf('</button>'));
+        expect(btn).toContain('shrink-0');
+        expect(btn.match(/\bpx-\d/g)).toHaveLength(1);
+    });
+});
+

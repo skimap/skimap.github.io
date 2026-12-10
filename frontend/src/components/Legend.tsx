@@ -68,7 +68,7 @@ function PisteBar() {
             </div>
             <div className="grid grid-cols-8 text-footnote font-semibold text-ink mt-0.5">
                 {PISTE_LEGEND.map(g => (
-                    <span key={g.name} className="min-w-0 truncate" style={{gridColumn: `span ${g.items.length}`}}>{t(g.name)}</span>
+                    <span key={g.name} className="min-w-0 break-words" style={{gridColumn: `span ${g.items.length}`}}>{t(g.name)}</span>
                 ))}
             </div>
             <span className="flex items-center gap-2 mt-3 text-subhead text-ink">

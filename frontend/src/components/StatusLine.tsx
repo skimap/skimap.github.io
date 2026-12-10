@@ -41,5 +41,5 @@ export function InviteChip({label, onClick}: {label: string; onClick: () => void
 
 /** The body for a toast. */
 export function ToastText({text}: {text: string}) {
-    return <span role="status" className={`${BODY} min-w-0`}><span className="min-w-0 truncate">{text}</span></span>;
+    return <span role="status" className={`${BODY} min-w-0`}><span className="min-w-0 line-clamp-2 break-words">{text}</span></span>;
 }

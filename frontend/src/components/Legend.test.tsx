@@ -65,3 +65,14 @@ describe('Legend', () => {
         expect(h).not.toContain(SUN_COLORS.dim);
     });
 });
+
+describe('piste key labels', () => {
+    it('wrap instead of truncating', () => {
+        const h = renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat={false} onLayerChange={noop} onClose={noop}/>);
+        const i = h.indexOf(STRINGS.hu['group.black']);
+        expect(i).toBeGreaterThan(0);
+        expect(h.slice(h.lastIndexOf('<span', i), i)).not.toContain('truncate');
+        expect(h.slice(h.lastIndexOf('<span', i), i)).toContain('break-words');
+    });
+});
+

@@ -21,6 +21,16 @@ describe('availableLayers', () => {
     });
 });
 
+describe('Legend phone sheet', () => {
+    it('shows its title once, with the layer as the subtitle', () => {
+        let calls = 0; // the first query is useWide (phone), the second the initial open state (open)
+        vi.stubGlobal('window', {matchMedia: () => ({matches: calls++ > 0, addEventListener: noop, removeEventListener: noop})});
+        const h = renderToStaticMarkup(<Legend layer="piste" hasHeat={false} onLayerChange={noop}/>);
+        expect(h).toContain('role="dialog"');
+        expect(h.match(/<h2/g)).toHaveLength(1);
+    });
+});
+
 describe('Legend', () => {
     const sun = STRINGS.hu['layer.sun'];
     it('shows the Sun button only with sun data', () => {

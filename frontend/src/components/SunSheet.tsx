@@ -28,6 +28,7 @@ export default function SunSheet({model, open, onClose, lang, lift}: SunSheetPro
     const shown = open && block !== null && edge !== null && block.edges[edge] !== undefined;
 
     let body = null;
+    let title = t('layer.sun');
     if (shown) {
         const name = block.edges[edge].name;
         const cells = edgeStrip(block, edge, model.ymd, model.forecast);
@@ -37,10 +38,10 @@ export default function SunSheet({model, open, onClose, lang, lift}: SunSheetPro
             snow24: snowLast24h(model.forecast, model.ymd, model.minutes),
             slot: Math.floor((model.minutes - DAY_START) / STEP), forecast: model.forecast !== null,
         });
+        title = name?.trim() || t('sun.card.unnamed');
         const day = dayOptions(resortToday(model), lang).find(d => d.ymd === model.ymd)?.label ?? model.ymd;
         const left = (model.minutes - DAY_START) / (DAY_END - DAY_START) * 100;
         body = <div data-testid="sun-card" className="flex flex-col gap-2.5">
-            <h2 className="m-0 pr-14 min-h-11 flex items-center text-[18px] font-bold">{name?.trim() || t('sun.card.unnamed')}</h2>
             <div className="text-[12px] font-semibold text-[#4a5263] uppercase tracking-[.04em]">
                 {format(t('sun.card.strip'), {day})}
             </div>
@@ -68,5 +69,5 @@ export default function SunSheet({model, open, onClose, lang, lift}: SunSheetPro
         </div>;
     }
 
-    return <BottomSheet open={shown} onClose={onClose} title={t('layer.sun')} lift={lift}>{body}</BottomSheet>;
+    return <BottomSheet open={shown} onClose={onClose} title={title} lift={lift}>{body}</BottomSheet>;
 }

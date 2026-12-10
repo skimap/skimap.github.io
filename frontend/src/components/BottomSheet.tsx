@@ -32,6 +32,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
     const [detent, setDetent] = useState<Detent>('medium');
     const detentRef = useRef<Detent>('medium');
     const resizable = size === 'resizable';
+    const still = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const setBoth = (d: Detent) => { detentRef.current = d; setDetent(d); };
     useEffect(() => { if (open) setBoth('medium'); }, [open]);
 
@@ -84,12 +85,12 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             const result = resizable ? detentAfterDrag(detentRef.current, dy, h, velocity)
                 : releaseCloses(dy, h, velocity) ? 'close' : 'stay';
             if (result === 'close') {
-                el.style.transition = 'transform 160ms ease-in';
+                el.style.transition = still() ? 'none' : 'transform 160ms ease-in';
                 el.style.transform = `translateY(${h}px)`;
-                window.setTimeout(onClose, 160);
+                window.setTimeout(onClose, still() ? 0 : 160);
                 return;
             }
-            el.style.transition = 'transform 200ms ease-out';
+            el.style.transition = still() ? 'none' : 'transform 200ms ease-out';
             el.style.transform = '';
             if (result === 'medium' || result === 'large') setBoth(result);
         };
@@ -113,7 +114,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
         ? (detent === 'large'
             ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]'
             : 'max-h-[50vh] supports-[height:1dvh]:max-h-[50dvh]')
-          + ' sm:max-h-[85vh] sm:supports-[height:1dvh]:max-h-[85dvh] transition-[max-height] duration-200'
+          + ' sm:max-h-[85vh] sm:supports-[height:1dvh]:max-h-[85dvh] transition-[max-height] duration-200 motion-reduce:transition-none'
         : lifted ? 'max-h-[calc(60vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(60dvh-var(--sheet-lift))]'
             : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]';
     const heading = (
@@ -131,11 +132,11 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             <div ref={head} className="shrink-0">
                 {resizable && (
                     <button type="button" aria-label={t('sheet.resize')} onClick={() => setBoth(detent === 'large' ? 'medium' : 'large')}
-                            className="w-full h-11 grid place-items-center bg-transparent border-none p-0 cursor-pointer sm:hidden">
-                        <span className="block w-9 h-[5px] rounded-full bg-separator" aria-hidden="true"/>
+                            className="w-full h-11 grid place-items-center bg-transparent border-none p-0 cursor-pointer sm:hidden group rounded-btn focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                        <span className="block w-9 h-[5px] rounded-full bg-separator group-active:bg-ink-2" aria-hidden="true"/>
                     </button>
                 )}
-                <div className={`flex items-start gap-2 min-h-[44px] pb-2 ${resizable ? '' : 'pt-3'}`}>
+                <div className={`flex ${kind === 'task' ? 'items-center' : 'items-start'} gap-2 min-h-[44px] pb-2 ${resizable ? '' : 'pt-3'}`}>
                     {kind === 'task' ? (
                         <>
                             <button type="button" onClick={onClose} className={`${buttonClass('plain', {small: true})} shrink-0 -ml-3`}>

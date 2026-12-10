@@ -42,6 +42,11 @@ const strip = (h: string) => {
 };
 
 describe('SunSheet', () => {
+    it('shows the run name once, as the sheet title', () => {
+        const h = html(model(block('Hohe Wand')));
+        expect(h.match(/<h2/g)).toHaveLength(1);
+        expect(h).toContain('aria-label="Hohe Wand"');
+    });
     it('draws 54 cells in the colours of the light states', () => {
         const m = model(block('Panorama'));
         const cells = strip(html(m));

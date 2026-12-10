@@ -64,7 +64,7 @@ export interface LinkSheetProps {
  * first input: a value typed or filled during that gap equal to the old text raised no change event,
  * then the effect wiped it and left Open disabled.) */
 function LinkContent(p: Pick<LinkSheetProps, 'onClose' | 'onShareView' | 'onOpen'>) {
-    const {t, lang} = useLang();
+    const {lang} = useLang();
     const [text, setText] = useState('');
     const [invalid, setInvalid] = useState(false);
     const paste = () => {
@@ -76,7 +76,6 @@ function LinkContent(p: Pick<LinkSheetProps, 'onClose' | 'onShareView' | 'onOpen
     };
     return (
         <>
-            <h2 className="text-xl font-bold m-0 pr-12">{t('link.title')}</h2>
             <LinkBody lang={lang} text={text} canPaste={canPasteNow()} invalid={invalid}
                       onText={v => { setText(v); setInvalid(false); }} onPaste={paste} onGo={go} onShareView={p.onShareView}/>
         </>

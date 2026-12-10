@@ -40,6 +40,16 @@ describe('BottomSheet', () => {
         const card = en(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);
         expect(card).not.toContain('aria-label="Resize"');
     });
+    it('gives the grabber a press and a focus state and respects reduced motion', () => {
+        const h = en(<BottomSheet open size="resizable" onClose={noop} title="Route">x</BottomSheet>);
+        expect(h).toContain('group-active:bg-ink-2');
+        expect(h).toContain('focus-visible:outline-accent');
+        expect(h).toContain('motion-reduce:transition-none');
+    });
+    it('centres a task header on its Cancel button', () => {
+        const h = en(<BottomSheet open kind="task" onClose={noop} title="Route">x</BottomSheet>);
+        expect(h).toContain('flex items-center gap-2');
+    });
     it('renders the footer after the body', () => {
         const h = renderToStaticMarkup(<BottomSheet open footer={<b>go</b>} onClose={noop} title="Route">body</BottomSheet>);
         expect(h.indexOf('go')).toBeGreaterThan(h.indexOf('body'));

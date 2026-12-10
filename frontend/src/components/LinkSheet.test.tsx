@@ -46,6 +46,11 @@ describe('LinkSheet', () => {
         expect(h).toContain('>Open<');
         expect(h).not.toContain('>Paste<');
     });
+    it('shows its title once', () => {
+        vi.stubGlobal('navigator', {language: 'en', clipboard: {}});
+        const h = renderToStaticMarkup(<LangProvider><LinkSheet open onClose={noop} onShareView={noop} onOpen={noop}/></LangProvider>);
+        expect(h.match(/<h2/g)).toHaveLength(1);
+    });
 });
 
 describe('openPasted', () => {

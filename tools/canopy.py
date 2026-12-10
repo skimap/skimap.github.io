@@ -14,6 +14,7 @@ lat 39..42, lon -114..-111). Nodata cells are masked to NaN on reading, never bl
 """
 import math
 import sys
+import time
 
 import numpy as np
 
@@ -32,6 +33,12 @@ class CanopyUnavailable(Exception):
     """No canopy data can be read; the caller builds terrain-only."""
 
 
+def _is_missing_tile(e: Exception) -> bool:
+    """GDAL reports a tile that is not on the server as 'HTTP response code: 404' (rasterio.errors.RasterioIOError)."""
+    msg = str(e).lower()
+    return any(s in msg for s in ("404", "does not exist", "not recognized", "no such file"))
+
+
 def _read_canopy(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
     """Canopy metres at the points (NaN where there is no data); raises on any failure."""
     import rasterio
@@ -41,11 +48,26 @@ def _read_canopy(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
     lon, lat = np.asarray(lon, dtype=float), np.asarray(lat, dtype=float)
     out = np.full(lon.shape, np.nan)
     urls = np.array([canopy_tile_url(la, lo) for la, lo in zip(lat.ravel(), lon.ravel())]).reshape(lon.shape)
+    missing = 0
     with rasterio.Env(**GDAL_ENV):
-        for url in np.unique(urls):
+        tiles = np.unique(urls)
+        for url in tiles:
             mask = urls == url
-            with rasterio.open(f"/vsicurl/{url}") as ds:
-                out[mask] = _sample(ds, lon[mask], lat[mask], nodata=NODATA)
+            for attempt in (1, 2):
+                try:
+                    with rasterio.open(f"/vsicurl/{url}") as ds:
+                        out[mask] = _sample(ds, lon[mask], lat[mask], nodata=NODATA)
+                    break
+                except Exception as e:
+                    if _is_missing_tile(e):          # ocean / outside coverage: these points have no canopy
+                        print(f"canopy tile not available, no trees there: {url.rsplit('_', 2)[-2]}", file=sys.stderr)
+                        missing += 1
+                        break
+                    if attempt == 2:
+                        raise
+                    time.sleep(1.0)
+    if missing == len(tiles):
+        raise CanopyUnavailable("every canopy tile is missing")
     return out
 
 

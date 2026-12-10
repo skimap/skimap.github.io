@@ -12,6 +12,7 @@ BASE = "https://libdrive.ethz.ch/public.php/dav/files/cO8or7iOe5dT2Rt/3deg_cogs/
 
 @pytest.mark.parametrize("lat,lon,name", [
     (47.24, 12.72, "N45E012"), (40.58, -111.66, "N39W114"), (-0.5, -0.5, "S03W003"), (45.0, 12.0, "N45E012"),
+    (-3.0, -3.0, "S03W003"),
 ])
 def test_canopy_tile_url_uses_the_south_west_corner(lat, lon, name):
     assert canopy.canopy_tile_url(lat, lon) == f"{BASE}{name}_Map.tif"
@@ -39,22 +40,97 @@ def test_sample_masks_nodata_when_asked():
     assert ok.size >= 1 and ok.max() <= 100
 
 
-def test_read_canopy_never_returns_nodata_values_and_opens_each_3deg_tile_once(monkeypatch):
-    data = np.full((100, 100), 20, dtype=np.uint8)
-    data[:, 50:] = 255                                   # lon >= 15 is no data
+def _tile(value, west, nodata_from=None):
+    """A 3-degree-like fixture: 0.1 degree pixels from (west, 50) to (west + 5, 45), constant height."""
+    data = np.full((50, 50), value, dtype=np.uint8)
+    if nodata_from is not None:
+        data[:, nodata_from:] = 255
     mf = MemoryFile()
-    with mf.open(driver="GTiff", width=100, height=100, count=1, dtype="uint8", crs="EPSG:4326",
-                 transform=from_origin(10.0, 50.0, 0.1, 0.1), nodata=255) as w:
+    with mf.open(driver="GTiff", width=50, height=50, count=1, dtype="uint8", crs="EPSG:4326",
+                 transform=from_origin(west, 50.0, 0.1, 0.1), nodata=255) as w:
         w.write(data, 1)
+    return mf
+
+
+def test_read_canopy_opens_each_3deg_tile_once_and_keeps_every_tiles_values(monkeypatch):
+    tiles = {"N45E012": _tile(20, 12.0, nodata_from=30), "N45E015": _tile(7, 15.0)}
     opened = []
 
     def fake_open(path, *a, **k):
         opened.append(path)
-        return mf.open()
+        return tiles[path.split("_")[-2]].open()
 
     monkeypatch.setattr(rasterio, "open", fake_open)
-    # two points in tile N45E012 (different 1-degree cells), two in N45E015
+    # lon 12.5, 13.5 in N45E012; 15.5, 16.5 in N45E015
     out = canopy._read_canopy(np.array([12.5, 13.5, 15.5, 16.5]), np.array([46.5, 47.5, 46.5, 46.5]))
     assert sorted(p.split("_")[-2] for p in opened) == ["N45E012", "N45E015"]
-    assert out[:2].tolist() == [20.0, 20.0]
-    assert not (out[~np.isnan(out)] > 100).any()
+    assert out.tolist() == [20.0, 20.0, 7.0, 7.0]
+
+
+def test_read_canopy_masks_nodata_cells(monkeypatch):
+    tiles = {"N45E012": _tile(20, 12.0, nodata_from=20)}      # lon >= 14 is no data
+    monkeypatch.setattr(rasterio, "open", lambda path, *a, **k: tiles["N45E012"].open())
+    out = canopy._read_canopy(np.array([12.5, 14.5]), np.array([46.5, 46.5]))
+    assert out[0] == 20.0 and np.isnan(out[1])
+
+
+def _err404():
+    return rasterio.errors.RasterioIOError("HTTP response code: 404")
+
+
+def test_a_missing_tile_gives_nan_for_its_points_and_the_rest_is_kept(monkeypatch):
+    good = _tile(20, 12.0)
+
+    def fake_open(path, *a, **k):
+        if "N45E015" in path:
+            raise _err404()
+        return good.open()
+
+    monkeypatch.setattr(rasterio, "open", fake_open)
+    out = canopy._read_canopy(np.array([12.5, 15.5]), np.array([46.5, 46.5]))
+    assert out[0] == 20.0 and np.isnan(out[1])
+
+
+@pytest.mark.parametrize("msg", ["HTTP response code: 404", "/vsicurl/x.tif: No such file or directory",
+                                 "'/vsicurl/x.tif' does not exist in the file system, and is not recognized as a supported dataset name."])
+def test_missing_tile_messages_are_recognised(monkeypatch, msg):
+    def fake_open(path, *a, **k):
+        raise rasterio.errors.RasterioIOError(msg)
+
+    monkeypatch.setattr(rasterio, "open", fake_open)
+    assert canopy.eth_canopy_heights(np.array([12.5]), np.array([46.5])) is None
+
+
+def test_every_tile_missing_returns_none(monkeypatch):
+    def fake_open(path, *a, **k):
+        raise _err404()
+
+    monkeypatch.setattr(rasterio, "open", fake_open)
+    assert canopy.eth_canopy_heights(np.array([12.5, 15.5]), np.array([46.5, 46.5])) is None
+
+
+def test_a_transient_error_is_retried_once(monkeypatch):
+    good = _tile(20, 12.0)
+    calls = []
+
+    def fake_open(path, *a, **k):
+        calls.append(path)
+        if len(calls) == 1:
+            raise rasterio.errors.RasterioIOError("Connection reset by peer")
+        return good.open()
+
+    monkeypatch.setattr(rasterio, "open", fake_open)
+    monkeypatch.setattr(canopy.time, "sleep", lambda s: None)
+    out = canopy._read_canopy(np.array([12.5]), np.array([46.5]))
+    assert out.tolist() == [20.0] and len(calls) == 2
+
+
+def test_a_persistent_error_raises_and_the_public_call_gives_none(monkeypatch):
+    def fake_open(path, *a, **k):
+        raise rasterio.errors.RasterioIOError("Connection reset by peer")
+
+    monkeypatch.setattr(rasterio, "open", fake_open)
+    monkeypatch.setattr(canopy.time, "sleep", lambda s: None)
+    with pytest.raises(OSError):
+        canopy._read_canopy(np.array([12.5]), np.array([46.5]))
+    assert canopy.eth_canopy_heights(np.array([12.5]), np.array([46.5])) is None

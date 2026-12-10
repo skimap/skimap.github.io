@@ -20,6 +20,8 @@ export type SheetId =
   | 'meetSet'
   | 'more'
   | 'layers'
+  | 'day'
+  | 'signIn'
 
 export interface Sheets {
   top: SheetId | null

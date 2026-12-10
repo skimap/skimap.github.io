@@ -1,0 +1,125 @@
+import {afterEach, describe, expect, it, vi} from 'vitest'
+import {renderToStaticMarkup} from 'react-dom/server'
+import type {CleanResult} from '../day/clean'
+import {summarize} from '../day/summary'
+import {STRINGS, LangProvider} from '../i18n'
+import {AccountActions, DayBody, DayFooter, REJECT_CODES, rejectCode, YourDays, type DayView} from './DaySheet'
+import {moreRows} from './MoreSheet'
+
+vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules() })
+
+const wrap = (el: React.ReactElement, lang = 'en') => {
+  vi.stubGlobal('navigator', {language: lang})
+  return renderToStaticMarkup(<LangProvider>{el}</LangProvider>)
+}
+const result: CleanResult = {
+  season: '2025-26', droppedJumps: 2, leftOut: ['lifts', 'jumps'],
+  parts: [{points: [[47.2, 12.7, 2000, 0], [47.19, 12.7, 1900, 0]], drop: 120, length: 900}],
+}
+const preview = (o: Partial<Extract<DayView, {kind: 'preview'}>> = {}): DayView =>
+  ({kind: 'preview', file: {} as File, result, summary: summarize(result, 'Kaprun'), sending: false, unconfirmed: false, ...o})
+
+describe('DayBody', () => {
+  it('pick: a primary button and the checked-on-the-phone line', () => {
+    const h = wrap(<DayBody view={{kind: 'pick'}} onChoose={() => {}}/>)
+    expect(h).toContain('Choose a GPX file')
+    expect(h).toContain('checked on this phone first')
+  })
+  it('preview: title with the resort, four stat tiles, the left-out line', () => {
+    const h = wrap(<DayBody view={preview()} onChoose={() => {}}/>)
+    expect(h).toContain('Your day at Kaprun')
+    expect(h.match(/rounded-tile/g)?.length).toBe(4)
+    for (const l of ['Descents', 'Total drop', 'Longest', 'Steepest avg']) expect(h).toContain(l)
+    expect(h).toContain('Left out: lift rides, GPS jumps.')
+    expect(h).not.toContain('confirm that')
+  })
+  it('preview without a resort says Your day; an offline upload says we could not confirm', () => {
+    const h = wrap(<DayBody view={preview({summary: summarize(result, null), unconfirmed: true})} onChoose={() => {}}/>)
+    expect(h).toContain('Your day<')
+    expect(h).toContain("We couldn&#x27;t confirm it arrived")
+  })
+  it('done: thanks and tonight\'s update', () => {
+    const h = wrap(<DayBody view={{kind: 'done'}} onChoose={() => {}}/>)
+    expect(h).toContain('Thanks, it&#x27;s in')
+    expect(h).toContain('after tonight&#x27;s update')
+  })
+  it('error: a plain failure, never a crash', () => {
+    expect(wrap(<DayBody view={{kind: 'error'}} onChoose={() => {}}/>)).toContain('Something went wrong')
+  })
+  it.each(REJECT_CODES)('rejected %s has its own message in both languages', code => {
+    const en = wrap(<DayBody view={{kind: 'rejected', code}} onChoose={() => {}}/>)
+    const hu = wrap(<DayBody view={{kind: 'rejected', code}} onChoose={() => {}}/>, 'hu')
+    const key = `day.reject.${code}` as keyof typeof STRINGS.en
+    expect(en).toContain(STRINGS.en[key].replace(/'/g, '&#x27;'))
+    expect(hu).toContain(STRINGS.hu[key].replace(/'/g, '&#x27;'))
+    expect(STRINGS.en[key]).not.toBe(STRINGS.hu[key])
+  })
+})
+
+describe('rejectCode', () => {
+  it('maps reader codes without their own message to the nearest one', () => {
+    expect(rejectCode('too_many_points')).toBe('too_large')
+    expect(rejectCode('too_many_segments')).toBe('too_many_parts')
+    expect(rejectCode('no_time')).toBe('not_gpx')
+    expect(rejectCode('nonsense')).toBeNull()
+  })
+})
+
+describe('DayFooter', () => {
+  it('has Add to the map only with a preview, disabled offline with the reason', () => {
+    expect(wrap(<DayFooter view={{kind: 'pick'}} offline={false} onAdd={() => {}} onChoose={() => {}}/>)).toBe('')
+    const on = wrap(<DayFooter view={preview()} offline={false} onAdd={() => {}} onChoose={() => {}}/>)
+    expect(on).toContain('Add to the map')
+    expect(on).not.toContain('disabled=""')
+    const off = wrap(<DayFooter view={preview()} offline onAdd={() => {}} onChoose={() => {}}/>)
+    expect(off).toContain('disabled=""')
+    expect(off).toContain('Adding needs a connection')
+  })
+})
+
+describe('YourDays and AccountActions', () => {
+  it('lists days with Delete and an inline confirm', () => {
+    const mine = {status: 'ready' as const, uploads: [{id: 'a', added: '2026-12-01', season: '2025-26', parts: 7, resort: null}]}
+    const h = wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}}/>)
+    expect(h).toContain('Your days')
+    expect(h).toContain('7 descents')
+    expect(h).toContain('Delete')
+    const c = wrap(<YourDays mine={mine} confirmId="a" onAsk={() => {}} onDelete={() => {}} onCancel={() => {}}/>)
+    expect(c).toContain('Yes, delete')
+  })
+  it('delete account explains that uploads and originals go too', () => {
+    const base = {onSignOut: () => {}, onAsk: () => {}, onConfirm: () => {}, onCancel: () => {}}
+    expect(wrap(<AccountActions confirming={false} {...base}/>)).toContain('Delete my account')
+    const c = wrap(<AccountActions confirming {...base}/>)
+    expect(c).toContain('original files')
+    expect(c).toContain('Sign out')
+  })
+})
+
+describe('the day sheet and the More row', () => {
+  it('moreRows gets a day flag, after route', () => {
+    expect(moreRows({routes: true, live: true, day: true})).toEqual(['route', 'day', 'group', 'offline', 'link', 'language', 'about'])
+    expect(moreRows({routes: true, live: true})).not.toContain('day')
+  })
+  async function sheet(url: string) {
+    vi.stubEnv('VITE_DAY_URL', url)
+    vi.stubGlobal('navigator', {language: 'en', onLine: true})
+    vi.resetModules()
+    const {default: DaySheet} = await import('./DaySheet')
+    const {LangProvider: LP} = await import('../i18n')
+    return renderToStaticMarkup(<LP><DaySheet open onClose={() => {}} token={null} onNeedSignIn={() => {}} map={null} resorts={{}}/></LP>)
+  }
+  it('renders the titled task sheet with the file input in the pick state', async () => {
+    const h = await sheet('https://day.example')
+    expect(h).toContain('Add your day')
+    expect(h).toContain('accept=".gpx,application/gpx+xml"')
+    expect(h).not.toContain('day-mine')
+  })
+  it('with VITE_DAY_URL empty, dayEnabled is false so SkiMap renders no day row or sheet', async () => {
+    vi.stubEnv('VITE_DAY_URL', '')
+    vi.resetModules()
+    const {dayEnabled} = await import('../day/client')
+    expect(dayEnabled()).toBe(false)
+  })
+})

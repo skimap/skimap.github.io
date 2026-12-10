@@ -110,3 +110,10 @@ export const PasskeyIcon = ({ size = 22 }: P) => (
         <path d="M18 18.5V22l1.5-1.2L18 19.6" />
     </Svg>
 );
+export const UploadIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 16V4" />
+        <path d="m7 9 5-5 5 5" />
+        <path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+    </Svg>
+);

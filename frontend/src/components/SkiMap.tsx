@@ -38,6 +38,9 @@ import {hashFor, parseHash, resolveLayer, storedLayer} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
 import {LIVE_URL} from '../live/client'
 import {dayEnabled} from '../day/client'
+import {useDaySession} from '../day/auth'
+import DaySheet from './DaySheet'
+import SignInSheet from './SignInSheet'
 import {useHiddenDescents} from '../day/hidden'
 import {DescentStats, loadDescentStats} from '../map/descents'
 import {parseInvite} from '../live/invite'
@@ -122,6 +125,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return () => { live = false; };
     }, [descentsUrl]);
     const hidden = useHiddenDescents(allStats);
+    const daySession = useDaySession();
     // Which sheet is on top, and whether a planned route waits underneath. `selected`, `segment` and `pin` are
     // the data of their sheets; they are cleared when their sheet is no longer the one on top.
     const [sheets, setSheets] = useState<Sheets>(() => {
@@ -320,7 +324,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         offline,
     });
     const onMoreRow = useCallback((id: MoreRowId) => {
-        const sheet: Record<Exclude<MoreRowId, 'language'>, SheetId> = {route: 'route', group: 'group', offline: 'offline', link: 'link', about: 'info'};
+        const sheet: Record<Exclude<MoreRowId, 'language'>, SheetId> = {route: 'route', day: 'day', group: 'group', offline: 'offline', link: 'link', about: 'info'};
         if (id !== 'language') show(sheet[id]);
     }, [show]);
 
@@ -380,10 +384,16 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                          onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
             <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}
                          hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}/>
-            <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: !!manifest.routes, live: live.enabled})} onRow={onMoreRow}
+            <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: !!manifest.routes, live: live.enabled, day: dayEnabled()})} onRow={onMoreRow}
                        groupValue={live.sharing ? t('more.sharing') : undefined}
                        offlineValue={offlineRowValue(savedAreas(), t)}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
+            {dayEnabled() && <>
+                <DaySheet open={isOpen(sheets, 'day')} onClose={() => hide('day')} token={daySession.token} map={map} resorts={skiAreas}
+                          onNeedSignIn={() => show('signIn')}/>
+                <SignInSheet open={isOpen(sheets, 'signIn')} onClose={() => hide('signIn')}
+                             onSignedIn={() => setSheets(s => openSheet(closeSheet(s, 'signIn'), 'day'))}/>
+            </>}
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}

@@ -1,15 +1,15 @@
 import type {ReactNode} from 'react'
 import {format, StringKey, useLang} from '../i18n'
-import {InfoIcon, GroupIcon, LanguageIcon, LinkIcon, OfflineIcon, RouteIcon} from '../ui/icons'
+import {InfoIcon, GroupIcon, LanguageIcon, LinkIcon, OfflineIcon, RouteIcon, UploadIcon} from '../ui/icons'
 import {ListGroup, ListRow} from '../ui/List'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
-export type MoreRowId = 'route' | 'group' | 'offline' | 'link' | 'language' | 'about';
+export type MoreRowId = 'route' | 'day' | 'group' | 'offline' | 'link' | 'language' | 'about';
 
-/** The rows More offers, in order: routing and the live group only where the site has them. */
-export function moreRows(o: {routes: boolean; live: boolean}): MoreRowId[] {
-    return [...(o.routes ? ['route' as const] : []), ...(o.live ? ['group' as const] : []), 'offline', 'link', 'language', 'about'];
+/** The rows More offers, in order: routing, adding a day and the live group only where the site has them. */
+export function moreRows(o: {routes: boolean; live: boolean; day?: boolean}): MoreRowId[] {
+    return [...(o.routes ? ['route' as const] : []), ...(o.day ? ['day' as const] : []), ...(o.live ? ['group' as const] : []), 'offline', 'link', 'language', 'about'];
 }
 
 /** What the Offline row shows: the size of everything saved on this phone, or that nothing is. */
@@ -20,10 +20,10 @@ export function offlineRowValue(records: {bytes: number}[], t: (k: 'more.notSave
 }
 
 const LABEL: Record<MoreRowId, StringKey> = {
-    route: 'more.route', group: 'more.group', offline: 'more.offline', link: 'more.link', language: 'more.language', about: 'more.about',
+    route: 'more.route', day: 'more.day', group: 'more.group', offline: 'more.offline', link: 'more.link', language: 'more.language', about: 'more.about',
 };
 const ICON: Record<MoreRowId, ReactNode> = {
-    route: <RouteIcon/>, group: <GroupIcon/>, offline: <OfflineIcon/>, link: <LinkIcon/>, language: <LanguageIcon/>, about: <InfoIcon/>,
+    route: <RouteIcon/>, day: <UploadIcon/>, group: <GroupIcon/>, offline: <OfflineIcon/>, link: <LinkIcon/>, language: <LanguageIcon/>, about: <InfoIcon/>,
 };
 
 interface MoreSheetProps {

@@ -77,15 +77,18 @@ and the map style; they are data, not chrome.
 |---|---|---|---|
 | surface | #ffffff | #1c2331 | sheets, floating controls, menus |
 | surface-2 | #eef1f6 | #2a3345 | tiles, grouped rows, secondary buttons, segmented track |
+| segment-on | #ffffff | #46516a | the selected segment's pill: white on the light track, lighter than the track in dark (1.6:1 against it; ink on it 6.7:1) |
 | ink | #141a26 | #e8ecf3 | primary text (17.4:1 / 13.3:1) |
 | ink-2 | #4a5263 | #a7b0c0 | secondary text (7.8:1 / 7.2:1) |
-| ink-3 | #6b7280 | #8b95a8 | placeholders, disabled reasons (4.8:1 light) |
+| ink-3 | #6b7280 | #98a2b5 | placeholders, disabled reasons (4.8:1 / 6.1:1 on surface) |
 | separator | #dfe4ec | #343e52 | hairlines between rows |
-| field-border | #8a96a8 | #5b6579 | input outlines (3.0:1 light) |
+| field-border | #7d899c | #717d96 | input outlines and switch tracks (3.5:1 / 3.8:1 on surface, 3.1:1 on surface-2 in both) |
 | accent | #1d73d8 | #1d73d8 | filled primary buttons, selected states (white on it 4.67:1) |
 | accent-text | #0062ce | #6cb0ff | links and blue text (5.8:1 / 7.0:1) |
 | accent-tint | rgba(29,115,216,.12) | rgba(29,115,216,.28) | selected row backgrounds |
 | danger | #b3261e | #ff8a80 | destructive text and the destructive confirm fill (6.5:1 / 6.9:1) |
+| on-accent | #ffffff | #ffffff | text and icons on accent fills (4.67:1) |
+| on-danger | #ffffff | #1c2331 | text on the destructive confirm fill (6.5:1 / 6.9:1) |
 | warn | #8a5a00 | #e0a030 | warnings |
 | ok | #1d7a3c | #4cc27a | success |
 | mine | #c2187a | #e0509e | "your" track (reserved for add-your-day) |
@@ -132,16 +135,16 @@ without overlap (checked in the e2e at that value).
 - **Button**: variants primary (accent fill, white, one per view), secondary (surface-2, accent-text), destructive
   (surface-2, danger text; its confirm step is danger-filled), plain (no fill, accent-text: Cancel, Not now). 50 px
   tall full-width in sheets, 44 px minimum anywhere. Pressed: darker or 70% opacity. Disabled: 40% opacity and, where
-  the reason is not obvious, a one-line reason below. Keyboard focus: 2 px accent outline, 2 px offset.
+  the reason is not obvious, a one-line reason below. Keyboard focus: 2 px `accent-text` outline (3:1 or better on surface and surface-2 in both appearances), 2 px offset.
 - **Icon button**: 44 px circle on surface-2 (in sheets) or the floating control style (on the map).
-- **Segmented control**: equal segments on a surface-2 track, the selected one a surface pill with ink text, 44 px
+- **Segmented control**: equal segments on a surface-2 track, the selected one a `segment-on` pill with ink text, 44 px
   tall, at most five segments. Used for the map layer, route mode and the sun day picker.
 - **Switch row**: label left, switch right, 44 px row. Replaces "No lifts" as a toggle-looking button.
 - **Stat tile**: surface-2, radius 14, subhead label over a metric value with an optional unit and swatch. Replaces the
   duplicate tiles in the descent and segment sheets.
 - **Grouped list**: rows on surface-2 with radius 14 per group, separator lines between rows, 44 px minimum row, an
   icon slot, title, optional value or detail, optional chevron. Used by More, About, and later the report reasons.
-- **Field**: 16 px text (iOS does not zoom it), 44 px tall, field-border outline, radius 12, focus ring as buttons.
+- **Field**: text of `max(16px, calc(var(--ts) * 16px))` (iOS does not zoom it, and it follows the text size), 44 px tall, field-border outline, radius 12, focus ring as buttons.
 - **Icons**: one set on a 24 px grid, 2 px stroke, round caps and joins, outline at rest and filled when active; no
   text glyphs (ⓘ ▾ × →) as icons.
 - **Section label**: footnote 600 uppercase, ink-2.

@@ -2,6 +2,7 @@
 import base64
 import binascii
 import json
+import math
 import threading
 import time
 import urllib.request
@@ -45,7 +46,8 @@ def _json(part):
 
 
 def _num(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    """A finite number (not a bool; JSON's NaN and Infinity are refused)."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def verify_id_token(token, client_id, keys, now):
@@ -86,6 +88,9 @@ def verify_id_token(token, client_id, keys, now):
     exp = payload.get("exp")
     if not _num(exp) or exp <= now:
         raise GoogleError("expired")
+    iat = payload.get("iat")
+    if not _num(iat) or iat > now + 300:
+        raise GoogleError("not_yet_valid")
     nbf = payload.get("nbf")
     if nbf is not None and (not _num(nbf) or nbf > now + 60):
         raise GoogleError("not_yet_valid")

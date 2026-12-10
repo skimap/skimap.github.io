@@ -323,6 +323,14 @@ def test_google_refusals(rsa_key):
         jwt(rsa_key, {"exp": NOW}),
         jwt(rsa_key, {"exp": "9999999999"}),
         jwt(rsa_key, {"exp": True}),
+        jwt(rsa_key, {"exp": float("nan")}),
+        jwt(rsa_key, {"exp": float("inf")}),
+        jwt(rsa_key, {"iat": None}),
+        jwt(rsa_key, {"iat": "1799999990"}),
+        jwt(rsa_key, {"iat": True}),
+        jwt(rsa_key, {"iat": float("nan")}),
+        jwt(rsa_key, {"iat": float("inf")}),
+        jwt(rsa_key, {"iat": NOW + 301}),
         jwt(rsa_key, {"iss": "https://evil.example"}),
         jwt(rsa_key, {"sub": ""}),
         jwt(rsa_key, {"sub": 5}),
@@ -344,6 +352,10 @@ def test_google_refusals(rsa_key):
         verify_id_token(jwt(rsa_key), CLIENT, lambda: {"keys": "x"}, NOW)
     with pytest.raises(GoogleError):
         verify_id_token(jwt(rsa_key), "", lambda: jwks(rsa_key), NOW)
+
+
+def test_google_iat_limit_is_inclusive(rsa_key):
+    assert gcheck(jwt(rsa_key, {"iat": NOW + 300}), rsa_key) == "1234567890"
 
 
 def test_key_cache_honours_max_age(rsa_key):

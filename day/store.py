@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -24,6 +25,8 @@ REPORTS_PER_ACCOUNT = 20
 CHALLENGE_TTL_S = 300
 SESSION_TTL_S = 180 * 86400
 SEGMENT_TARGET_MAX = 64
+SEGMENT_TARGET = re.compile(r"[A-Za-z0-9_-]{1,64}")  # also what POST /day/admin/<id> accepts
+DELETED = "deleted"  # reports of a deleted account are kept under this id
 REASONS = {
     "descent": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
     "segment": {"wrong_steepness", "not_a_run", "other"},
@@ -170,6 +173,10 @@ class DayStore:
             for uid in ids:
                 self._drop_upload_rows(uid)
             self._db.execute("delete from uploads where account=?", (account,))
+            # a descent the account's report hid stays hidden and in the owner's list: keep the report
+            # under a fixed id (a clash with another deleted account's report just drops the copy)
+            self._db.execute("update or ignore reports set account=? where account=? and kind='descent'",
+                             (DELETED, account))
             self._db.execute("delete from reports where account=?", (account,))
             self._db.execute("delete from sessions where account=?", (account,))
             self._db.execute("delete from credentials where account=?", (account,))
@@ -312,6 +319,8 @@ class DayStore:
         if reason not in REASONS[kind]:
             raise StoreError(400, "bad_reason")
         if not isinstance(target, str) or not 0 < len(target) <= SEGMENT_TARGET_MAX:
+            raise StoreError(400, "bad_target")
+        if kind == "segment" and not SEGMENT_TARGET.fullmatch(target):
             raise StoreError(400, "bad_target")
         if kind == "descent":
             row = self._db.execute("select official from parts where id=?", (target,)).fetchone()

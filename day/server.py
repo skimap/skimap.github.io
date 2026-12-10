@@ -195,7 +195,9 @@ class Handler(BaseHTTPRequestHandler):
             self._error(e.status, e.code, e.retry_after)
         except StoreError as e:
             self._error(e.status, e.code, _until_midnight(time.time()) if e.status == 429 else None)
-        except Exception:  # never a hang or a traceback for the client
+        except Exception as e:  # never a hang or a traceback for the client
+            # the owner needs to see why: type, method and path only (no query, IP, token or account)
+            print(type(e).__name__, method, self.path.split("?")[0][:120], file=sys.stderr, flush=True)
             self._error(500, "server_error")
 
     def _error(self, status: int, code: str, retry_after: int | None = None) -> None:

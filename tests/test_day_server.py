@@ -432,3 +432,18 @@ def test_busy_without_reading_body(env, ec_k):
     for _ in range(3):
         api.call("POST", "/day/uploads", token=t, raw=b"x")
     assert api.call("POST", "/day/uploads", token=t, raw=GPX)[0] == 201
+
+
+def test_catch_all_logs_type_method_and_path_only(env, ec_k, capsys, monkeypatch):
+    api, store, server = env
+    t = signed_in(api, ec_k, b"c1")
+
+    def boom(account):
+        raise RuntimeError("secret detail " + account)
+    monkeypatch.setattr(server.store, "uploads_of", boom)
+    st, out, _ = api.call("GET", "/day/uploads?x=secretquery", token=t)
+    assert (st, out) == (500, {"error": "server_error"})
+    err = capsys.readouterr().err
+    assert "RuntimeError GET /day/uploads" in err
+    for leak in ("secretquery", "secret detail", t, "127.0.0.1"):
+        assert leak not in err

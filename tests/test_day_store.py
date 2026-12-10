@@ -478,3 +478,33 @@ def test_export_memory_stays_flat_as_uploads_grow(store):
     tracemalloc.stop()
     assert total > 600 * size
     assert peak < 5_000_000, peak  # a few batches, whatever the total
+
+
+def test_deleting_the_reporter_keeps_the_report_and_the_part_restorable(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    c = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    p0 = up["id"] + "-0"
+    store.report(b, "descent", p0, "not_skiing")
+    store.report(c, "descent", p0, "gps_error")
+    store.report(b, "segment", "k1", "other")
+    store.delete_account(b)
+    store.delete_account(c)
+    assert "day-" + p0 in store.hidden_files()
+    (item,) = [r for r in store.admin_view()["reported"] if r["target"] == p0]
+    assert item["hidden"] is True and sum(item["reasons"].values()) >= 1
+    assert all(r["target"] != "k1" for r in store.admin_view()["reported"])
+    assert not store._db.execute("select 1 from reports where account in (?,?)", (b, c)).fetchall()
+    store.admin_action(p0, "restore")
+    assert store.hidden_files() == []
+    assert all(r["target"] != p0 for r in store.admin_view()["reported"])
+
+
+def test_segment_targets_are_safe_ids(store):
+    b = store.create_account("1.1.1.1")
+    for bad in ["a b", "a/b", "é", "a.b", "x" * 65, "", "a\n"]:
+        with pytest.raises(StoreError) as e:
+            store.report(b, "segment", bad, "other")
+        assert code(e) == (400, "bad_target"), bad
+    store.report(b, "segment", "Ab_9-" + "x" * 59, "other")

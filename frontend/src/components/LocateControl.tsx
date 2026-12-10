@@ -4,7 +4,8 @@ import {StringKey, useLang} from '../i18n'
 import {liftCorners} from '../map/corners'
 import {geoErrorKey, headingFrom, LocateMode, modeFor, OrientationLike, shouldRearm, triggersFor, WatchState} from '../map/locate'
 import {positionFeed} from '../map/position'
-import {controlBox, controlButton} from './controls'
+import {IconButton} from '../ui/Button'
+import {LocateFilledIcon, LocateIcon} from '../ui/icons'
 
 /** A wedge pointing up (north); the marker rotates it to the heading. */
 function coneElement(): HTMLElement {
@@ -13,8 +14,8 @@ function coneElement(): HTMLElement {
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = `<svg width="72" height="72" viewBox="0 0 72 72" style="display:block">
         <defs><radialGradient id="locate-cone" cx="36" cy="36" r="34" gradientUnits="userSpaceOnUse">
-            <stop offset="0.2" stop-color="#1d73d8" stop-opacity="0.55"/>
-            <stop offset="1" stop-color="#1d73d8" stop-opacity="0"/></radialGradient></defs>
+            <stop offset="0.2" style="stop-color:var(--accent)" stop-opacity="0.55"/>
+            <stop offset="1" style="stop-color:var(--accent)" stop-opacity="0"/></radialGradient></defs>
         <path d="M36 36 L18 3 A34 34 0 0 1 54 3 Z" fill="url(#locate-cone)"/></svg>`;
     return el;
 }
@@ -174,17 +175,11 @@ export default function LocateControl({map, want, bottomPadding}: {
 
     const active = mode === 'follow' || mode === 'shown';
     return (
-        <div className={controlBox}>
-            <button onClick={onTap} className={controlButton} title={t('locate')} aria-label={t('locate')} aria-pressed={active}
-                    data-testid="locate">
-                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2"
-                     fill={mode === 'follow' ? 'currentColor' : 'none'} strokeLinecap="round" strokeLinejoin="round"
-                     className={active ? 'text-blue-600' : 'text-gray-700'}>
-                    <circle cx="12" cy="12" r="3"></circle>
-                    <path d="M12 2L12 5M12 19L12 22M2 12L5 12M19 12L22 12" fill="none"></path>
-                </svg>
-            </button>
-            {message && <span role="alert" className="absolute right-0 top-[50px] w-[min(280px,calc(100vw-1rem))] rounded bg-gray-800 text-white text-[13px] px-2 py-1">{t(message)}</span>}
+        <div className="relative">
+            <IconButton variant="map" label={t('locate')} pressed={active} onClick={onTap} testId="locate">
+                {mode === 'follow' ? <LocateFilledIcon/> : <LocateIcon/>}
+            </IconButton>
+            {message && <span role="alert" className="absolute right-full top-0 mr-2 w-[min(280px,calc(100vw-5rem))] glass rounded-btn shadow-control text-ink text-footnote px-3 py-2">{t(message)}</span>}
         </div>
     );
 }

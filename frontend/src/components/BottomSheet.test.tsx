@@ -76,7 +76,7 @@ describe('InfoSheet', () => {
         const h = renderToStaticMarkup(<InfoSheet open onClose={noop}/>);
         expect(h).toContain('<section');
         expect(h).toContain('role="dialog"');
-        expect(h).toContain('A Sítérképről');
+        expect(h).toContain('A siterkep.hu-ról');
     });
     it('credits the Open-Meteo forecast and the ETH tree heights, each with licence and link', () => {
         const h = renderToStaticMarkup(<InfoSheet open onClose={noop}/>);

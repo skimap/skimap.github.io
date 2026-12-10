@@ -166,4 +166,18 @@ describe('sheets state', () => {
       expect(openSheet(following, 'sun')).toEqual({ top: 'sun', route: true, follow: true })
     })
   })
+  it('More replaced by Route does not come back when Route closes', () => {
+    const s = openSheet(openSheet(NO_SHEETS, 'more'), 'route')
+    expect(s.top).toBe('route')
+    expect(closeSheet(s, 'route').top).toBe(null)
+  })
+
+  it('Layers over a followed route returns to the same following state', () => {
+    const f: Sheets = { top: null, route: true, follow: true }
+    const open = openSheet(f, 'layers')
+    expect(backTarget(open)).toBe('close-top')
+    expect(closeSheet(open, 'layers')).toEqual(f)
+    const more = openSheet(f, 'more')
+    expect(closeSheet(more, 'more')).toEqual(f)
+  })
 })

@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState, type MutableRefObject} from 'react'
-import type {useLive} from './GroupControl'
+import type {useLive} from './useLive'
 import type {Manifest} from '../map/manifest'
 import {tileUrl} from '../map/manifest'
 import {loadRoutes, type LatLon, type RouteGraph} from '../route/graph'

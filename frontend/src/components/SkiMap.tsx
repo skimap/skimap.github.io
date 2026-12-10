@@ -2,18 +2,20 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoSheet from './InfoSheet'
-import Legend, {useWide} from './Legend'
+import Legend, {LayersSheet, useWide} from './Legend'
 import SunPanel from './SunPanel'
 import SunSheet from './SunSheet'
 import MapView, {AREA_ZOOM, HASH_ZOOM_OFFSET, writeHash} from './MapView'
 import DescentSheet from './DescentSheet'
 import SegmentSheet from './SegmentSheet'
 import LocateControl from './LocateControl'
-import OfflineControl from './OfflineControl'
-import OfflineChip from './OfflineChip'
+import OfflineChip, {useOffline} from './OfflineChip'
 import OfflineSheet from './OfflineSheet'
-import RouteControl from './RouteControl'
-import GroupControl, {useLive} from './GroupControl'
+import {useLive} from './useLive'
+import MapControls from './MapControls'
+import MoreSheet, {moreRows, type MoreRowId} from './MoreSheet'
+import StatusLine, {InviteChip, pickStatus, ToastText} from './StatusLine'
+import {savedAreas} from '../offline/runtime'
 import GroupChip from './GroupChip'
 import GroupSheet, {JoinCard} from './GroupSheet'
 import LinkSheet from './LinkSheet'
@@ -28,7 +30,6 @@ import {useMeetMarker} from './useMeetMarker'
 import {useSun} from './useSun'
 import {cleanLabel, decideAutoGo, type PendingGo, type SheetReport, everyoneMin, meetRouteStart} from '../live/meetLogic'
 import type {Meet} from '../live/client'
-import {controlBox, controlButton} from './controls'
 import {LayerId} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLink} from '../route/share'
@@ -50,49 +51,6 @@ interface SkiMapProps {
     manifest: Manifest;
 }
 
-
-function ShareControl({onClick}: { onClick: () => void }) {
-    const {t} = useLang();
-    return (
-        <div className={controlBox}>
-            <button onClick={onClick} className={controlButton} title={t('link.title')} aria-label={t('link.title')} data-testid="links">
-                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none"
-                     strokeLinecap="round" strokeLinejoin="round" className="text-gray-700">
-                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-                </svg>
-            </button>
-        </div>
-    );
-}
-
-function LangControl() {
-    const {lang, setLang, t} = useLang();
-    return (
-        <div className={controlBox}>
-            <button onClick={() => setLang(lang === 'hu' ? 'en' : 'hu')} className={controlButton + ' text-[13px] font-bold text-gray-700'}
-                    title={t('lang.switch')} aria-label={t('lang.switch')} lang={lang === 'hu' ? 'en' : 'hu'}>
-                {lang === 'hu' ? 'EN' : 'HU'}
-            </button>
-        </div>
-    );
-}
-
-function InfoControl({onClick}: { onClick: () => void }) {
-    const {t} = useLang();
-    return (
-        <div className={controlBox}>
-            <button onClick={onClick} className={controlButton} title={t('about')} aria-label={t('about')}>
-                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none"
-                     strokeLinecap="round" strokeLinejoin="round" className="text-blue-600">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="16" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                </svg>
-            </button>
-        </div>
-    );
-}
 
 const LAYER_STORAGE_KEY = 'skimap.layer';
 
@@ -182,8 +140,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return () => { el.style.bottom = ''; };
     }, [map, sunPanelShown, panelHeight, wide]);
     const openOffline = useCallback(() => show('offline'), [show]);
+    const openLayers = useCallback(() => show('layers'), [show]);
+    const closeLayers = useCallback(() => hide('layers'), [hide]);
+    const openMore = useCallback(() => show('more'), [show]);
+    const closeMore = useCallback(() => hide('more'), [hide]);
     const closeOffline = useCallback(() => hide('offline'), [hide]);
-    const openInfo = useCallback(() => show('info'), [show]);
     const closeInfo = useCallback(() => hide('info'), [hide]);
     const openLinks = useCallback(() => show('link'), [show]);
     const closeLinks = useCallback(() => hide('link'), [hide]);
@@ -191,7 +152,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeGroup = useCallback(() => hide('group'), [hide]);
     const [picking, setPicking] = useState<Which | null>(null);
     const [picked, setPicked] = useState<{ which: Which; at: LatLon } | null>(null);
-    const openRoute = useCallback(() => show('route'), [show]);
     const closeRoute = useCallback(() => hide('route'), [hide]);
 
     // Following a planned route: the route sheet reports its route, the follow layer asks for a new one from the
@@ -300,21 +260,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (d.go) go();
     }, [pendingGo, report, go]);
     useEffect(() => { if (!sheets.route) setPendingGo(null); }, [sheets.route]);
-    // The join card shows while an invite is waiting to be answered, and again each time one is asked for
+    // The join card shows once when an invite arrives, and again each time one is asked for
     // (a second paste of the same invite changes nothing in `joining`).
     const joining = live.joining !== null;
     const joinAsked = live.joinAsked;
     useEffect(() => { if (joining) show('join'); else hide('join'); }, [joining, joinAsked, show, hide]);
-    // Another sheet opened over the join card: it comes back once that sheet is gone.
-    const prevTop = useRef(sheets.top);
-    const joinCovered = useRef(false);
-    useEffect(() => {
-        const was = prevTop.current;
-        prevTop.current = sheets.top;
-        if (!joining || sheets.top === 'join') { joinCovered.current = false; return; }
-        if (was === 'join') joinCovered.current = sheets.top !== null && sheets.top !== 'route';
-        else if (joinCovered.current && (sheets.top === null || sheets.top === 'route')) { joinCovered.current = false; show('join'); }
-    }, [sheets.top, joining, show]);
+    // A pending invite shows in the status line while another sheet covers the join card.
+    const offline = useOffline();
 
     const shareView = useCallback(async () => {
         if (!map) return;
@@ -347,6 +299,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         }
     }, [live.startJoin, map, manifest.routes, show, setLayer]);
 
+    const status = pickStatus({
+        toast,
+        meet: live.enabled && !!banner && !!live.meet,
+        invite: live.enabled && joining && sheets.top !== 'join',
+        group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
+        offline,
+    });
+    const onMoreRow = useCallback((id: MoreRowId) => {
+        const sheet: Record<Exclude<MoreRowId, 'language'>, SheetId> = {route: 'route', group: 'group', offline: 'offline', link: 'link', about: 'info'};
+        if (id !== 'language') show(sheet[id]);
+    }, [show]);
+
     useEffect(() => {
         setFall(null);
         if (segment === null || !manifest.segstats) return;
@@ -366,32 +330,34 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                      segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}
-                    covered={sheets.top !== null} lift={barShown ? barHeight : sunPanelShown && !wide ? panelHeight + 8 : 0}/>
+                    onOpenLayers={openLayers} lift={barShown ? barHeight : sunPanelShown && !wide ? panelHeight + 8 : 0}/>
 
             {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight}/>}
             <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight : undefined}/>
 
-            <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 sm:left-auto z-[1000] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
-                <div className="w-full sm:flex-none sm:w-[300px]">
+            <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none">
+                <div className="pointer-events-auto w-full sm:w-[300px]">
                     <SkiAreaSelector areas={skiAreas}
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>
                 </div>
-                <div className={`flex flex-row items-center justify-end ${live.enabled ? 'gap-1.5 sm:gap-2' : 'gap-2'}`}>
-                    <LocateControl map={map} want={following} bottomPadding={barShown ? barHeight : 0}/>
-                    {manifest.routes && <RouteControl onClick={openRoute}/>}
-                    {live.enabled && <GroupControl onClick={openGroup} active={live.sharing}/>}
-                    <OfflineControl onClick={openOffline}/>
-                    <ShareControl onClick={openLinks}/>
-                    <LangControl/>
-                    <InfoControl onClick={openInfo}/>
+                <div className="flex items-start justify-between gap-2">
+                    <StatusLine item={status}>
+                        {status?.kind === 'toast' && <ToastText text={t(status.key)}/>}
+                        {status?.kind === 'meet' && live.meet && banner &&
+                            <MeetBanner banner={banner} onRoute={manifest.routes ? () => routeToMeet(live.meet!) : undefined} onDismiss={dismissBanner}/>}
+                        {status?.kind === 'invite' && <InviteChip label={t('live.joinPending')} onClick={() => show('join')}/>}
+                        {status?.kind === 'group' && live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
+                            <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
+                                       meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
+                        {status?.kind === 'offline' && <OfflineChip onClick={openOffline}/>}
+                    </StatusLine>
+                    <div className="ml-auto">
+                        <MapControls onLayers={openLayers} onMore={openMore}
+                                     locate={<LocateControl map={map} want={following} bottomPadding={barShown ? barHeight : 0}/>}/>
+                    </div>
                 </div>
             </div>
 
-            <OfflineChip onClick={openOffline}/>
-            {live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
-                <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
-                           meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
-            {live.enabled && banner && live.meet && <MeetBanner banner={banner} onRoute={manifest.routes ? () => routeToMeet(live.meet!) : undefined} onDismiss={dismissBanner}/>}
             {live.enabled && <JoinCard open={isOpen(sheets, 'join')} name={live.joinName} onName={live.setJoinName}
                                        onJoin={live.join} onCancel={live.dismissJoin}/>}
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
@@ -399,6 +365,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                          onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}
                                          meet={live.meet} onRouteMeetMe={manifest.routes && live.meet ? () => routeToMeet(live.meet!) : undefined}
                                          onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
+            <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}
+                         hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}/>
+            <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: !!manifest.routes, live: live.enabled})} onRow={onMoreRow}
+                       groupValue={live.sharing ? t('more.sharing') : undefined}
+                       offlineValue={savedAreas().length === 0 ? t('more.notSaved') : undefined}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
@@ -415,7 +386,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                   .then(r => r === 'ok' ? hide('meetSet') : showToast(r === 'busy' ? 'live.busy' : 'live.offline'))
                                                   .finally(() => { settingRef.current = false; setSetting(false); });
                                           }}/>}
-            {toast && <span role="status" className={`absolute z-[1200] left-1/2 -translate-x-1/2 ${live.enabled ? 'top-[calc(192px+env(safe-area-inset-top))]' : 'top-[calc(116px+env(safe-area-inset-top))]'} sm:top-[calc(64px+env(safe-area-inset-top))] whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1`}>{t(toast)}</span>}
             {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets)} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
                                            following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}

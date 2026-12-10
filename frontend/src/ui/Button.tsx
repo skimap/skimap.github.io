@@ -31,9 +31,10 @@ type IconButtonProps = {
     children: ReactNode;
     variant?: 'sheet' | 'map';
     pressed?: boolean;
+    testId?: string;
 };
 
-export function IconButton({ label, onClick, children, variant = 'sheet', pressed }: IconButtonProps) {
+export function IconButton({ label, onClick, children, variant = 'sheet', pressed, testId }: IconButtonProps) {
     const colour = pressed ? 'text-accent-text' : variant === 'map' ? 'text-ink' : 'text-ink-2';
     const look =
         variant === 'sheet'
@@ -45,6 +46,7 @@ export function IconButton({ label, onClick, children, variant = 'sheet', presse
             aria-label={label}
             title={label}
             aria-pressed={pressed}
+            data-testid={testId}
             onClick={onClick}
             className={`w-11 h-11 shrink-0 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${look} ${colour}`}
         >

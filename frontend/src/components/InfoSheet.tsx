@@ -7,7 +7,7 @@ import { useBackClose } from './useBackClose';
 // Paragraphs of the sheet in both languages; legend labels come from i18n.tsx.
 const TEXT = {
   hu: {
-    title: 'A Sítérképről',
+    title: 'A siterkep.hu-ról',
     lead: 'Sípályák valódi meredekségének vizualizációja valós GPS nyomvonalak alapján.',
     howTitle: 'Hogyan működik?',
     how: 'Síelők által rögzített valós GPS nyomvonalakat dolgozunk fel a pályák tényleges meredekségének kiszámításához. A térképen látható színek a lejtő dőlésszögét jelölik, ami pontosabb képet ad a nehézségről, mint a hagyományos jelölések.',
@@ -21,7 +21,7 @@ const TEXT = {
     source: 'A projekt forráskódja nyílt, elérhető a ', sourceLink: 'GitHubon', privacy: 'Adatvédelmi tájékoztató',
   },
   en: {
-    title: 'About Skimap',
+    title: 'About siterkep.hu',
     lead: 'The real steepness of ski runs, drawn from real GPS tracks.',
     howTitle: 'How does it work?',
     how: 'We process GPS tracks recorded by skiers to work out how steep the runs really are. The colours on the map show the slope gradient, which says more about difficulty than the signposted colour.',

@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import MeetBanner, {bannerTop} from './MeetBanner'
+import MeetBanner from './MeetBanner'
 import type {STRINGS} from '../i18n'
 
 // English, whatever the language the app starts in.
@@ -36,16 +36,5 @@ describe('MeetBanner', () => {
         const h = html({kind: 'set', name: '<img src=x>', label: '<img src=y>'});
         expect(h).toContain('&lt;img');
         expect(h).not.toContain('<img');
-    });
-});
-
-describe('bannerTop', () => {
-    it('sits one row lower under the offline chip, clear of the safe area, on both widths', () => {
-        const a = bannerTop(false), b = bannerTop(true);
-        expect(a).not.toBe(b);
-        for (const c of [a, b]) {
-            expect(c).toContain('env(safe-area-inset-top)');
-            expect(c).toContain('sm:');
-        }
     });
 });

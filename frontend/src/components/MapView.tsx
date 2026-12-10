@@ -3,7 +3,7 @@ import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'mapl
 import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
-import {buildStyle, selectionPaint} from '../map/style'
+import {buildStyle, selectionPaint, trackFilters} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {pickDescent} from '../map/descents'
@@ -34,6 +34,8 @@ interface MapViewProps {
     /** Sun mode: the coloured runs, and the selected one (index into the block's edges). */
     sunFeatures: FeatureCollection | null;
     sunEdge: number | null;
+    /** Descent ids to leave out (reported ones the owner hid). */
+    hidden: number[];
     onSunEdge: (e: number | null) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
@@ -56,7 +58,7 @@ function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollec
 }
 
 function styleFor(p: MapViewProps): StyleSpecification {
-    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge);
+    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
     const arrow = style.sources['segment-arrow'] as { data: unknown } | undefined;
@@ -209,9 +211,11 @@ export default function MapView(props: MapViewProps) {
     useEffect(() => {
         const map = mapRef.current;
         if (!map?.getLayer('descent-selected')) return;
-        map.setFilter('descent-selected', ['==', ['get', 'd'], props.selected ?? -1]);
+        for (const [id, filter] of Object.entries(trackFilters(props.selected, props.hidden))) {
+            if (map.getLayer(id)) map.setFilter(id, filter ?? null);
+        }
         for (const [id, opacity] of Object.entries(selectionPaint(props.selected))) map.setPaintProperty(id, 'line-opacity', opacity);
-    }, [props.selected]);
+    }, [props.selected, props.hidden]);
 
     useEffect(() => {
         const map = mapRef.current;

@@ -4,7 +4,10 @@ import type {Lang} from '../i18n'
 
 export interface DescentStats {
     id: number;
-    date: string;
+    /** The source file, e.g. "a.gpx" or "day-abc-1.gpx" for a visitor's upload. */
+    file: string;
+    /** null for a visitor's upload, whose date is not kept */
+    date: string | null;
     /** metres */
     len: number;
     /** metres */
@@ -25,7 +28,7 @@ export function loadDescentStats(url: string, fetchFn: typeof fetch = fetch): Pr
             const res = await fetchFn(url);
             if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
             const rows: DescentStats[] = await res.json();
-            return new Map(rows.map(r => [r.id, {id: r.id, date: r.date, len: r.len, drop: r.drop, avg: r.avg, max: r.max}]));
+            return new Map(rows.map(r => [r.id, {id: r.id, file: r.file, date: r.date ?? null, len: r.len, drop: r.drop, avg: r.avg, max: r.max}]));
         })();
         cache.set(url, p);
         p.catch(() => cache.delete(url));
@@ -50,7 +53,8 @@ export function formatLength(m: number): string {
 
 /** A descent's YYYY-MM-DD date written out in the language, or null when the track had no
  *  usable date (the sheet then shows none instead of "Invalid Date"). */
-export function formatDate(date: string, lang: Lang): string | null {
+export function formatDate(date: string | null, lang: Lang): string | null {
+    if (date === null) return null;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
     const d = new Date(`${date}T12:00:00`);
     if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) return null;

@@ -1,0 +1,75 @@
+// The "add your day" server (day/server.py). With VITE_DAY_URL empty nothing here is called.
+
+export const DAY_URL: string = (import.meta.env.VITE_DAY_URL ?? '').replace(/\/+$/, '')
+
+export function dayEnabled(): boolean {
+  return DAY_URL !== ''
+}
+
+export type DayResult<T> = {ok: true; data: T} | {ok: false; status: number | 'offline'; code?: string}
+
+export interface UploadOk { id: string; parts: number; season: string }
+export interface MyUpload { id: string; added: string; season: string; parts: number; resort: string | null }
+export interface ReportedItem {
+  kind: 'descent' | 'segment'
+  target: string
+  reasons: Record<string, number>
+  hidden: boolean
+  official: boolean
+}
+export interface RecentUpload { id: string; added: string; season: string; parts: number }
+export interface AdminView { reported: ReportedItem[]; recent: RecentUpload[] }
+export type AdminAction = 'restore' | 'official'
+
+const TIMEOUT_MS = 8000
+
+/** One request to the day server. Never throws; a network failure or the timeout is 'offline'. */
+export async function dayRequest<T>(path: string, init: RequestInit = {}, token?: string): Promise<DayResult<T>> {
+  const headers = new Headers(init.headers)
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
+  try {
+    const res = await fetch(DAY_URL + path, {...init, headers, signal: ctl.signal})
+    if (!res.ok) {
+      let code: string | undefined
+      try {
+        const body = await res.json()
+        if (typeof body?.error === 'string') code = body.error
+      } catch { /* no body */ }
+      return {ok: false, status: res.status, code}
+    }
+    if (res.status === 204) return {ok: true, data: undefined as T}
+    return {ok: true, data: await res.json() as T}
+  } catch {
+    return {ok: false, status: 'offline'}
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+})
+
+export const upload = (file: Blob, token: string) =>
+  dayRequest<UploadOk>('/day/uploads', {method: 'POST', headers: {'Content-Type': 'application/gpx+xml'}, body: file}, token)
+
+export const myUploads = (token: string) => dayRequest<{uploads: MyUpload[]}>('/day/uploads', {}, token)
+
+export const deleteUpload = (id: string, token: string) =>
+  dayRequest<void>(`/day/uploads/${encodeURIComponent(id)}`, {method: 'DELETE'}, token)
+
+export const report = (kind: 'descent' | 'segment', target: string, reason: string, token: string) =>
+  dayRequest<void>('/day/reports', json('POST', {kind, target, reason}), token)
+
+export const hiddenFiles = () => dayRequest<{files: string[]}>('/day/hidden')
+
+export const admin = (token: string) => dayRequest<AdminView>('/day/admin', {}, token)
+
+export const adminAction = (id: string, action: AdminAction, token: string) =>
+  dayRequest<void>(`/day/admin/${encodeURIComponent(id)}`, json('POST', {action}), token)
+
+export const logout = (token: string) => dayRequest<void>('/day/logout', {method: 'POST'}, token)
+
+export const deleteAccount = (token: string) => dayRequest<void>('/day/account', {method: 'DELETE'}, token)

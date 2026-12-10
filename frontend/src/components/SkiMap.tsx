@@ -37,6 +37,9 @@ import {setMarker} from '../map/routeLayer'
 import {hashFor, parseHash, resolveLayer, storedLayer} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
 import {LIVE_URL} from '../live/client'
+import {dayEnabled} from '../day/client'
+import {useHiddenDescents} from '../day/hidden'
+import {DescentStats, loadDescentStats} from '../map/descents'
 import {parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
@@ -109,6 +112,16 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const wide = useWide();
     const [panelHeight, setPanelHeight] = useState(0);
     const [selected, setSelected] = useState<number | null>(null);
+    // Reported descents the owner hid; nothing is fetched while the day server is off.
+    const descentsUrl = tileUrl(manifest, 'descents');
+    const [allStats, setAllStats] = useState<DescentStats[] | null>(null);
+    useEffect(() => {
+        if (!dayEnabled()) return;
+        let live = true;
+        loadDescentStats(descentsUrl).then(m => { if (live) setAllStats([...m.values()]); }).catch(() => {});
+        return () => { live = false; };
+    }, [descentsUrl]);
+    const hidden = useHiddenDescents(allStats);
     // Which sheet is on top, and whether a planned route waits underneath. `selected`, `segment` and `pin` are
     // the data of their sheets; they are cleared when their sheet is no longer the one on top.
     const [sheets, setSheets] = useState<Sheets>(() => {
@@ -327,7 +340,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
+                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}
                     onOpenLayers={openLayers} lift={barShown ? barHeight : sunPanelShown && !wide ? panelHeight + 8 : 0}/>
@@ -393,7 +406,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={barShown} lastFix={lastFix.current}
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}
                                        onProgress={p => { progress.current = p; }}/>}
-            <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent}/>
+            <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment}/>}
         </div>
     )

@@ -115,6 +115,22 @@ describe('buildStyle, piste view', () => {
         expect(selectionPaint(7)['pieces-casing']).toEqual(['case', ['==', ['get', 'd'], 7], 0.92, 0.3]);
     });
 
+    it('leaves hidden descents out of every descent layer, and changes nothing without any', () => {
+        const ids = ['descent-selected', 'pieces-casing', 'pieces-lifts', 'pieces-piste', 'descents-hit'];
+        const none = buildStyle(M, 'piste', 'hu', null, null, null, []);
+        expect(none.layers).toEqual(buildStyle(M, 'piste', 'hu').layers);
+        const hid = buildStyle(M, 'piste', 'hu', null, null, null, [4, 9]);
+        const notHidden = ['!', ['in', ['get', 'd'], ['literal', [4, 9]]]];
+        for (const id of ids) {
+            const f = (hid.layers.find(l => l.id === id) as any).filter;
+            expect(f[0] === 'all' ? f.at(-1) : f).toEqual(notHidden);
+        }
+        expect((hid.layers.find(l => l.id === 'pieces-casing') as any).filter).toEqual(notHidden);
+        expect((hid.layers.find(l => l.id === 'pieces-piste') as any).filter)
+            .toEqual(['all', ['<', ['get', 'c'], 8], notHidden]);
+        expect('filter' in (none.layers.find(l => l.id === 'pieces-casing') as any)).toBe(false);
+    });
+
     it('selects no descent until one is tapped', () => {
         expect(layer(s, 'descent-selected').filter).toEqual(['==', ['get', 'd'], -1]);
         expect(buildStyle(M, 'piste', 'hu', 42).layers.find(l => l.id === 'descent-selected'))

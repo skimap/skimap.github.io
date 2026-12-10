@@ -1,6 +1,6 @@
 // One MapLibre style for the whole map: the self-hosted winter basemap, hillshading, the
 // descents in piste colours (or the heat map) and the clustered ski areas.
-import type {ExpressionSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
+import type {ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
 import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
@@ -64,8 +64,25 @@ const visible = (on: boolean) => ({visibility: on ? 'visible' : 'none'} as const
 /** Width in px at zoom 16, scaled over the zoom range like the piste lines. */
 const sunWidth = (px: number) => lineWidth(px / 7);
 
+/** The filters of the layers that draw descents, with the hidden descents (reported ones, see day/hidden.ts)
+ *  taken out. Without any hidden descent they are exactly the layers' own filters. */
+export function trackFilters(selected: number | null, hidden: number[] = []): Record<string, FilterSpecification | undefined> {
+    const base: Record<string, FilterSpecification | undefined> = {
+        'descent-selected': ['==', ['get', 'd'], selected ?? -1],
+        'pieces-casing': undefined,
+        'pieces-lifts': ['==', ['get', 'c'], 8],
+        'pieces-piste': ['<', ['get', 'c'], 8],
+        'descents-hit': undefined,
+        'pieces-neutral': undefined,
+    };
+    if (!hidden.length) return base;
+    const notHidden: FilterSpecification = ['!', ['in', ['get', 'd'], ['literal', hidden]]];
+    return Object.fromEntries(Object.entries(base).map(([id, f]) => [id, f ? ['all', f, notHidden] as FilterSpecification : notHidden]));
+}
+
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
-                          segment: string | null = null, sunEdge: number | null = null): StyleSpecification {
+                          segment: string | null = null, sunEdge: number | null = null,
+                          hidden: number[] = []): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const sun = layer === 'sun' && !!m.sun;
     const piste = layer === 'piste' || (layer === 'sun' && !m.sun);
@@ -139,25 +156,28 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         : [...ground.slice(0, firstRoad), ...relief, ...ground.slice(firstRoad)];
 
     const dim = selectionPaint(selected);
+    const filters = trackFilters(selected, hidden);
+    // no `filter` key at all where a layer has none
+    const flt = (id: string) => filters[id] ? {filter: filters[id]} : {};
     const tracks: LayerSpecification[] = [
         {
             id: 'descent-selected', type: 'line', source: 'tracks', 'source-layer': 'descents',
-            filter: ['==', ['get', 'd'], selected ?? -1], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            filter: filters['descent-selected'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
             paint: {'line-color': '#141a26', 'line-width': lineWidth(2.8), 'line-opacity': 0.85},
         },
         {
-            id: 'pieces-casing', type: 'line', source: 'tracks', 'source-layer': 'pieces',
+            id: 'pieces-casing', type: 'line', source: 'tracks', 'source-layer': 'pieces', ...flt('pieces-casing'),
             layout: {...visible(light), 'line-cap': 'round', 'line-join': 'round'},
             paint: {'line-color': '#ffffff', 'line-width': lineWidth(1.6), 'line-opacity': dim['pieces-casing']},
         },
         {
             id: 'pieces-lifts', type: 'line', source: 'tracks', 'source-layer': 'pieces',
-            filter: ['==', ['get', 'c'], 8], layout: visible(light),
+            filter: filters['pieces-lifts'], layout: visible(light),
             paint: {'line-color': LIFT_COLOR, 'line-width': lineWidth(0.8), 'line-dasharray': [2, 2], 'line-opacity': dim['pieces-lifts']},
         },
         {
             id: 'pieces-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
-            filter: ['<', ['get', 'c'], 8], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            filter: filters['pieces-piste'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
             paint: {
                 'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as unknown as ExpressionSpecification,
                 'line-width': lineWidth(),
@@ -166,13 +186,13 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         },
         {
             // Invisible and wide, so a finger finds a descent.
-            id: 'descents-hit', type: 'line', source: 'tracks', 'source-layer': 'descents', layout: visible(piste),
-            paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 14},
+            id: 'descents-hit', type: 'line', source: 'tracks', 'source-layer': 'descents', ...flt('descents-hit'),
+            layout: visible(piste), paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 14},
         },
     ];
     // Sun mode: the runs in one neutral colour underneath, so a run without sun data still shows.
     const neutral: LayerSpecification = {
-        id: 'pieces-neutral', type: 'line', source: 'tracks', 'source-layer': 'descents',
+        id: 'pieces-neutral', type: 'line', source: 'tracks', 'source-layer': 'descents', ...flt('pieces-neutral'),
         layout: {...visible(sun), 'line-cap': 'round', 'line-join': 'round'},
         paint: {'line-color': '#b9c1ce', 'line-width': lineWidth()},
     };

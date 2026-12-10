@@ -9,10 +9,12 @@ export default function MeetBanner({banner, onRoute, onDismiss}: { banner: Banne
     const label = banner.label || t('meet.untitled');
     const text = banner.kind === 'moved' ? t('meet.moved') : format(t('meet.banner'), {name: banner.name, label});
     return (
-        <div role="status" data-testid="meet-banner" className="w-full min-w-0 flex items-center gap-1 pl-3">
-            <span className="flex-1 min-w-0 text-subhead font-semibold text-ink line-clamp-2 break-words">{text}</span>
-            {onRoute && <Button variant="plain" small onClick={onRoute} className="shrink-0">{t('meet.routeMe')}</Button>}
-            <IconButton label={t('pin.close')} variant="map" onClick={onDismiss}><CloseIcon size={18}/></IconButton>
+        <div role="status" data-testid="meet-banner" className="w-full min-w-0 flex flex-col pl-3">
+            <span data-testid="meet-banner-text" className="w-full min-w-0 pt-2 pr-3 text-subhead font-semibold text-ink line-clamp-2 break-words">{text}</span>
+            <div className="flex items-center justify-between gap-1">
+                {onRoute ? <Button variant="plain" small onClick={onRoute} className="shrink-0">{t('meet.routeMe')}</Button> : <span/>}
+                <IconButton label={t('pin.close')} variant="map" onClick={onDismiss}><CloseIcon size={18}/></IconButton>
+            </div>
         </div>
     );
 }

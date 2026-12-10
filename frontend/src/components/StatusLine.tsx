@@ -32,9 +32,9 @@ const BODY = 'w-full min-h-[44px] px-3 flex items-center gap-2 text-left text-su
 export function InviteChip({label, onClick}: {label: string; onClick: () => void}) {
     return (
         <button type="button" onClick={onClick} data-testid="invite-chip"
-                className={`${BODY} active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent`}>
+                className={`${BODY} active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text`}>
             <span aria-hidden="true" className="shrink-0 w-2 h-2 rounded-full bg-accent"/>
-            <span className="min-w-0 truncate">{label}</span>
+            <span className="min-w-0 line-clamp-2 break-words">{label}</span>
         </button>
     );
 }

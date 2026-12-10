@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import StatusLine, {pickStatus, ToastText} from './StatusLine'
+import StatusLine, {InviteChip, pickStatus, ToastText} from './StatusLine'
+import GroupChip from './GroupChip'
+import OfflineChip from './OfflineChip'
 
 const none = {toast: null, meet: false, invite: false, group: false, offline: false};
 
@@ -38,4 +40,14 @@ describe('ToastText', () => {
         expect(h).toContain('line-clamp-2');
         expect(h).not.toContain('truncate');
     });
+});
+
+describe('chips wrap instead of truncating (large text)', () => {
+    const wraps = (h: string) => {
+        expect(h).toContain('line-clamp-2 break-words');
+        expect(h).not.toContain('truncate');
+    };
+    it('invite chip', () => wraps(renderToStaticMarkup(<InviteChip label="Csatlakozás" onClick={() => {}}/>)));
+    it('group chip', () => wraps(renderToStaticMarkup(<GroupChip status="sharing" count={2} noPosition={true} onClick={() => {}}/>)));
+    it('offline chip', () => wraps(renderToStaticMarkup(<OfflineChip onClick={() => {}}/>)));
 });

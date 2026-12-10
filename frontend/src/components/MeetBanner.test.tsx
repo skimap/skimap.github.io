@@ -40,13 +40,20 @@ describe('MeetBanner', () => {
 });
 
 describe('MeetBanner layout', () => {
-    it('gives the text the free width, wrapped to two lines, with one padding on the route button', () => {
+    it('puts the text on its own full-width row, wrapped to two lines, and the actions on a second row', () => {
         const h = html({kind: 'set', name: 'Anna', label: 'x'}, noop);
-        expect(h).toContain('flex-1 min-w-0');
-        expect(h).toContain('line-clamp-2');
+        const text = h.slice(h.indexOf('<span data-testid="meet-banner-text"'), h.indexOf('</span>'));
+        expect(text).toContain('w-full min-w-0');
+        expect(text).toContain('line-clamp-2');
+        const actions = h.slice(h.indexOf('</span>'));
+        expect(actions).toContain('Route me there');
+        expect(actions).toContain('aria-label="Close"');
+        expect(text).not.toContain('Route me there');
+    });
+    it('keeps one padding on the route button', () => {
+        const h = html({kind: 'set', name: 'Anna', label: 'x'}, noop);
         const btn = h.slice(h.indexOf('<button'), h.indexOf('</button>'));
         expect(btn).toContain('shrink-0');
         expect(btn.match(/\bpx-\d/g)).toHaveLength(1);
     });
 });
-

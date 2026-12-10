@@ -6,7 +6,7 @@ import { useBackClose } from './useBackClose';
 import { ListGroup } from '../ui/List';
 
 const CELL = 'm-0 px-4 py-3 text-subhead text-ink-2';
-const LINK = 'text-accent-text underline underline-offset-2 active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
+const LINK = 'text-accent-text underline underline-offset-2 active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
 
 // Paragraphs of the sheet in both languages; legend labels come from i18n.tsx.
 const TEXT = {

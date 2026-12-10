@@ -17,7 +17,7 @@ describe('LinkBody', () => {
         expect(h).toContain('Share this view');
         expect(h).toContain('Open a link');
         expect(h).toContain('Paste a link someone sent you');
-        expect(h).toContain('text-[16px]');
+        expect(h).toContain('max(16px,calc(var(--ts)*16px))');
         expect(h).toContain('>Open<');
     });
     it('has a Paste button only when the clipboard can be read', () => {

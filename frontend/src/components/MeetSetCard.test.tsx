@@ -20,7 +20,7 @@ describe('MeetSetBody', () => {
         const h = html();
         expect(h).toContain('maxLength="40"');
         expect(h).toContain('placeholder="Where? (e.g. Gipfelbahn top)"');
-        expect(h).toContain('text-[16px]');
+        expect(h).toContain('max(16px,calc(var(--ts)*16px))');
         const c = card();
         expect(c).toContain('>Set<');
         expect(c.match(/>Cancel</g)).toHaveLength(1);

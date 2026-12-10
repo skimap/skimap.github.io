@@ -89,7 +89,8 @@ describe('shared parts', () => {
     it('StatTile swatch is an inline background', () => {
         expect(renderToStaticMarkup(<StatTile label="a" value="1" swatch="#123456" />)).toMatch(/style="background:[^"]*#123456/);
     });
-    it('field is 16px', () => {
-        expect(fieldClass).toContain('text-[16px]');
+    it('field is 16px at least and follows the text scale', () => {
+        expect(fieldClass).toContain('text-[length:max(16px,calc(var(--ts)*16px))]');
+        expect(fieldClass).not.toContain('text-[16px]');
     });
 });

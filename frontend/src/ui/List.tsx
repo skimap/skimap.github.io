@@ -42,7 +42,7 @@ export function ListRow({ icon, title, value, chevron, onClick, tone = 'default'
                 type="button"
                 onClick={onClick}
                 data-testid={testId}
-                className={`${cls} active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent`}
+                className={`${cls} active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text`}
             >
                 {inner}
             </button>

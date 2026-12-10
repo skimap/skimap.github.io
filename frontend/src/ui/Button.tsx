@@ -11,7 +11,7 @@ const VARIANT: Record<ButtonVariant, string> = {
 };
 
 const BASE =
-    'rounded-btn font-semibold text-body disabled:opacity-40 disabled:cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
+    'rounded-btn font-semibold text-body disabled:opacity-40 disabled:cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
 
 export function buttonClass(variant: ButtonVariant, opts: { full?: boolean; small?: boolean } = {}): string {
     const size = opts.full ? 'w-full min-h-[50px] px-4' : opts.small ? 'min-h-[44px] px-4' : 'min-h-[44px] px-5';
@@ -48,7 +48,7 @@ export function IconButton({ label, onClick, children, variant = 'sheet', presse
             aria-pressed={pressed}
             data-testid={testId}
             onClick={onClick}
-            className={`w-11 h-11 shrink-0 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${look} ${colour}`}
+            className={`w-11 h-11 shrink-0 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${look} ${colour}`}
         >
             {children}
         </button>

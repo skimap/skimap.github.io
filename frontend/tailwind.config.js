@@ -9,6 +9,7 @@ export default {
       colors: {
         'surface': 'var(--surface)',
         'surface-2': 'var(--surface-2)',
+        'segment-on': 'var(--segment-on)',
         'ink': 'var(--ink)',
         'ink-2': 'var(--ink-2)',
         'ink-3': 'var(--ink-3)',

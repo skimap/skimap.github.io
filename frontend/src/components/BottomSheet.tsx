@@ -132,7 +132,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             <div ref={head} className="shrink-0">
                 {resizable && (
                     <button type="button" aria-label={t('sheet.resize')} onClick={() => setBoth(detent === 'large' ? 'medium' : 'large')}
-                            className="w-full h-11 grid place-items-center bg-transparent border-none p-0 cursor-pointer sm:hidden group rounded-btn focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                            className="w-full h-11 grid place-items-center bg-transparent border-none p-0 cursor-pointer sm:hidden group rounded-btn focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
                         <span className="block w-9 h-[5px] rounded-full bg-separator group-active:bg-ink-2" aria-hidden="true"/>
                     </button>
                 )}

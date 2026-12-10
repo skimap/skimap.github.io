@@ -1,0 +1,259 @@
+"""Add your day: safe GPX parsing and the day-cleaning rules, pinned to the shared JSON fixtures."""
+import importlib.util
+import json
+import math
+import os
+from calendar import timegm
+
+import pytest
+
+from day.clean import CleanError, clean_day, season_of
+from day.gpx import GpxError, parse_gpx
+
+FIXDIR = os.path.join(os.path.dirname(__file__), "fixtures", "day")
+NAMES = sorted(f[:-5] for f in os.listdir(FIXDIR) if f.endswith(".json"))
+
+
+def load(name):
+    with open(os.path.join(FIXDIR, name + ".json")) as f:
+        return json.load(f)
+
+
+def haversine(a, b):
+    p1, p2 = math.radians(a[0]), math.radians(b[0])
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b[1] - a[1]) / 2) ** 2
+    return 2 * 6371000.0 * math.asin(math.sqrt(h))
+
+
+def generator():
+    spec = importlib.util.spec_from_file_location("make_fixtures", os.path.join(FIXDIR, "make_fixtures.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def run(name):
+    fx = load(name)
+    try:
+        return fx["expect"], clean_day(fx["segments"]), None
+    except CleanError as e:
+        return fx["expect"], None, e.code
+
+
+def test_fixture_set_is_complete():
+    assert set(NAMES) >= {"one_run", "lift_and_runs", "car_road", "gps_jump", "gap_split", "flat_walk", "two_days"}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_fixture_expectations(name):
+    expect, result, err = run(name)
+    assert err == expect["error"]
+    if expect["error"]:
+        assert result is None
+        return
+    assert len(result["parts"]) == expect["parts"]
+    for part, want in zip(result["parts"], expect["drops"]):
+        assert abs(part["drop"] - want) <= 2
+    assert result["season"] == "2025-26"
+    if "dropped_jumps" in expect:
+        assert result["dropped_jumps"] == expect["dropped_jumps"]
+    else:
+        assert result["dropped_jumps"] == 0
+
+
+def test_gps_jump_points_are_not_in_the_part():
+    fx = load("gps_jump")
+    result = clean_day(fx["segments"])
+    assert result["dropped_jumps"] == 2
+    assert "jumps" in result["left_out"]
+    clean_points = {(p[0], p[1]) for p in load("one_run")["segments"][0]}  # same track, without the glitch
+    assert all((p[0], p[1]) in clean_points for p in result["parts"][0]["points"])
+
+
+def test_car_road_is_left_out_by_the_road_rule():
+    import day.clean as clean
+
+    pts = [tuple(p) for p in load("car_road")["segments"][0]]
+    parts, road, _, _ = clean._piece_parts(pts[5:-5])
+    assert parts == [] and road is True
+
+
+def test_lift_is_reported_left_out():
+    result = clean_day(load("lift_and_runs")["segments"])
+    assert "lifts" in result["left_out"]
+    assert result["left_out"] == sorted(result["left_out"], key=["lifts", "road", "flat", "jumps"].index)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_gpx_twin_parses_to_the_json_points(name):
+    with open(os.path.join(FIXDIR, name + ".gpx"), "rb") as f:
+        segs = parse_gpx(f.read())
+    want = load(name)["segments"]
+    assert [[list(p) for p in s] for s in segs] == [[list(p) for p in s] for s in want]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_privacy_trim_and_relative_times(name):
+    fx = load(name)
+    if fx["expect"]["error"]:
+        return
+    flat = sorted((p for s in fx["segments"] for p in s), key=lambda p: p[3])
+    first, last = flat[0], flat[-1]
+    result = clean_day(fx["segments"])
+    for part in result["parts"]:
+        assert part["points"][0][3] == 0
+        ts = [p[3] for p in part["points"]]
+        assert all(isinstance(t, int) for t in ts) and ts == sorted(ts)
+        assert max(ts) < 20 * 3600
+        for p in part["points"]:
+            assert haversine(p, first) >= 300
+            assert haversine(p, last) >= 300
+
+
+def test_season_boundaries():
+    assert season_of(timegm((2025, 6, 30, 23, 59, 0))) == "2024-25"
+    assert season_of(timegm((2025, 7, 1, 0, 0, 0))) == "2025-26"
+    assert season_of(timegm((2026, 2, 1, 10, 0, 0))) == "2025-26"
+    assert season_of(timegm((2099, 12, 31, 0, 0, 0))) == "2099-00"
+
+
+def test_part_count_limit():
+    gen = generator()
+    assert len(clean_day([gen.many_runs(80)])["parts"]) == 80
+    with pytest.raises(CleanError) as e:
+        clean_day([gen.many_runs(81)])
+    assert e.value.code == "too_many_parts"
+
+
+def test_empty_input_is_no_skiing():
+    with pytest.raises(CleanError) as e:
+        clean_day([])
+    assert e.value.code == "no_skiing"
+
+
+# ---- parser ---------------------------------------------------------------------------
+
+def gpx(body, ns="http://www.topografix.com/GPX/1/1"):
+    return ('<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" xmlns="%s">%s</gpx>' % (ns, body)).encode()
+
+
+def pt(lat=47.2, lon=12.7, ele=2000, time="2026-02-01T10:00:00Z"):
+    t = "<time>%s</time>" % time if time else ""
+    return '<trkpt lat="%s" lon="%s"><ele>%s</ele>%s</trkpt>' % (lat, lon, ele, t)
+
+
+def code_of(data):
+    with pytest.raises(GpxError) as e:
+        parse_gpx(data)
+    return e.value.code
+
+
+def test_billion_laughs():
+    lol = ('<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY a "aaaaaaaaaa">'
+           '<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]>'
+           '<gpx><trk><trkseg><trkpt lat="1" lon="1"><name>&c;</name></trkpt></trkseg></trk></gpx>')
+    assert code_of(lol.encode()) == "doctype"
+
+
+def test_doctype_with_file_url():
+    data = b'<?xml version="1.0"?><!DOCTYPE gpx SYSTEM "file:///etc/passwd"><gpx><trk/></gpx>'
+    assert code_of(data) == "doctype"
+    assert code_of(data.replace(b"DOCTYPE", b"doctype")) == "doctype"
+
+
+def test_external_entity():
+    data = (b'<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            b'<gpx><metadata><name>&xxe;</name></metadata></gpx>')
+    assert code_of(data) == "doctype"
+    # an entity reference with no DOCTYPE is just malformed XML
+    assert code_of(b"<gpx><metadata><name>&xxe;</name></metadata></gpx>") == "not_gpx"
+
+
+def test_too_large():
+    assert code_of(b" " * (6 * 1024 * 1024)) == "too_large"
+    assert code_of(b" " * (5 * 1024 * 1024 + 1)) == "too_large"
+
+
+def test_too_many_points():
+    body = "<trk><trkseg>" + '<trkpt lat="1" lon="2"/>' * 200_001 + "</trkseg></trk>"
+    data = gpx(body)
+    assert len(data) <= 5 * 1024 * 1024
+    assert code_of(data) == "too_many_points"
+
+
+def test_too_many_segments():
+    one = "<trkseg>" + pt() + "</trkseg>"
+    assert code_of(gpx("<trk>" + one * 51 + "</trk>")) == "too_many_segments"
+    assert len(parse_gpx(gpx("<trk>" + one * 50 + "</trk>"))) == 50
+
+
+@pytest.mark.parametrize("lat,lon,ele", [("nan", "12", "1"), ("95", "12", "1"), ("47", "181", "1"), ("inf", "12", "1"),
+                                          ("abc", "12", "1"), ("47", "12", "9001"), ("47", "12", "-501"), ("47", "12", "nan")])
+def test_bad_point(lat, lon, ele):
+    assert code_of(gpx("<trk><trkseg>" + pt(lat, lon, ele) + "</trkseg></trk>")) == "bad_point"
+
+
+def test_missing_coordinate_attribute_is_bad_point():
+    assert code_of(gpx("<trk><trkseg><trkpt lat=\"47\"><ele>1</ele><time>2026-02-01T10:00:00Z</time></trkpt></trkseg></trk>")) == "bad_point"
+
+
+def test_invalid_utf8():
+    assert code_of(b'<gpx><name>\xff\xfe\x80</name></gpx>') == "not_gpx"
+
+
+def test_html_and_other_files():
+    assert code_of(b"<html><body>hello</body></html>") == "not_gpx"
+    assert code_of(b"<!DOCTYPE html><html><body>hello</body></html>") == "doctype"
+    assert code_of(b"") == "not_gpx"
+    assert code_of(b"just text") == "not_gpx"
+    assert code_of(b"<kml><Document/></kml>") == "not_gpx"
+    assert code_of(b"<a>" * 100_000) == "not_gpx"
+
+
+def test_no_time():
+    body = "<trk><trkseg>" + pt(time=None) + pt(time=None) + "</trkseg></trk>"
+    assert code_of(gpx(body)) == "no_time"
+    assert code_of(gpx("<trk><trkseg>" + pt(time="yesterday") + "</trkseg></trk>")) == "no_time"
+
+
+def test_segment_without_time_is_skipped_when_another_is_usable():
+    good = "<trkseg>" + pt(time="2026-02-01T10:00:00Z") + pt(47.3, time="2026-02-01T10:00:03Z") + "</trkseg>"
+    bad = "<trkseg>" + pt(time="2026-02-01T10:00:00Z") + pt(time=None) + "</trkseg>"
+    segs = parse_gpx(gpx("<trk>" + bad + good + "</trk>"))
+    assert len(segs) == 1 and len(segs[0]) == 2
+
+
+def test_sorted_and_deduplicated():
+    body = ("<trk><trkseg>" + pt(47.3, time="2026-02-01T10:00:06Z") + pt(47.1, time="2026-02-01T10:00:00Z")
+            + pt(47.9, time="2026-02-01T10:00:00Z") + pt(47.2, time="2026-02-01T10:00:03Z") + "</trkseg></trk>")
+    (seg,) = parse_gpx(gpx(body))
+    assert [p[3] - seg[0][3] for p in seg] == [0, 3, 6]
+    assert seg[0][0] == 47.1  # the first of two duplicates is kept
+
+
+def test_time_formats():
+    z = timegm((2026, 2, 1, 10, 0, 0))
+    for text, want in [("2026-02-01T10:00:00Z", z), ("2026-02-01T10:00:00.250Z", z + 0.25),
+                       ("2026-02-01T12:00:00+02:00", z), ("2026-02-01T05:30:00-0430", z), ("2026-02-01T10:00:00", z)]:
+        (seg,) = parse_gpx(gpx("<trk><trkseg>" + pt(time=text) + "</trkseg></trk>"))
+        assert seg[0][3] == want, text
+
+
+def test_namespaces_gpx10_and_none():
+    body = "<trk><trkseg>" + pt() + "</trkseg></trk>"
+    for ns in ["http://www.topografix.com/GPX/1/0", "http://www.topografix.com/GPX/1/1", ""]:
+        assert len(parse_gpx(gpx(body, ns))[0]) == 1
+
+
+def test_only_track_points_are_read():
+    body = ('<metadata><name>Secret ski day</name><author><email>a@b.c</email></author></metadata>'
+            '<wpt lat="47.0" lon="12.0"><name>home</name><time>2026-02-01T09:00:00Z</time><ele>1</ele></wpt>'
+            '<rte><name>r</name><rtept lat="46" lon="11"><ele>1</ele><time>2026-02-01T09:00:00Z</time></rtept></rte>'
+            '<trk><name>day</name><extensions><x>1</x></extensions><trkseg>'
+            '<trkpt lat="47.2" lon="12.7"><ele>2000.5</ele><time>2026-02-01T10:00:00Z</time><name>n</name>'
+            '<extensions><hr>150</hr></extensions></trkpt>'
+            '<trkpt lat="47.2001" lon="12.7001"><ele>2000.0</ele><time>2026-02-01T10:00:03Z</time></trkpt>'
+            '</trkseg></trk>')
+    (seg,) = parse_gpx(gpx(body))
+    assert len(seg) == 2
+    assert seg[0] == (47.2, 12.7, 2000.5, float(timegm((2026, 2, 1, 10, 0, 0))))

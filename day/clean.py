@@ -1,0 +1,283 @@
+"""Day cleaning for "add your day". The TypeScript port (frontend/src/day/clean.ts) must match it.
+
+Input: segments of (lat, lon, ele, unix_time), each sorted by time without duplicate times.
+All distances are haversine metres (R = 6371000), summed in plain sequential loops.
+
+1. Jumps. Per segment, walk the points keeping `prev` (the last kept point). A point is a jump
+   when dt <= 0, or distance(prev, p) > MAX_SPEED_JUMP * dt, or |ele - prev.ele| > MAX_VRATE * dt.
+   A jump is dropped (dropped_jumps += 1) and a counter of jumps in a row grows; a kept point
+   resets it. A jump that arrives with the counter already at 3 (the 4th in a row) is not dropped
+   but starts a new segment, and the counter resets.
+2. Gap split. Split every segment where the time step is over GAP_S (strictly). Pieces are then
+   ordered by their first time (stable). Day span = last time - first time, over all pieces.
+3. Privacy trim, on the pieces in order as one day (a flat list of points). D(i) is the
+   along-track distance from the day's first point: it adds distance between consecutive points
+   inside a piece and nothing across a piece boundary. total = D(last). The start cut is the
+   first index with D >= TRIM_M and straight-line distance to the day's first point >= TRIM_M;
+   the end cut is the last index with D <= total - TRIM_M and straight-line distance to the
+   day's last point >= TRIM_M. Keep the points from the start cut to the end cut, drop the rest
+   (the straight-line condition matters on winding tracks, where 300 m along the track can be
+   less than 300 m away). Pieces that become empty vanish. If there is no such pair, nothing
+   is kept.
+4. Downhill. Per remaining piece, cum[i] = along-track distance. Window gradient (as the Rust
+   renderer): j = lowest index with cum[i] - cum[j] <= GRAD_HALF_WINDOW_M; k = lowest index >= i
+   with cum[k] - cum[i] >= GRAD_HALF_WINDOW_M (or the last index); span = cum[k] - cum[j];
+   grad = (ele[k] - ele[j]) / span if span > 1 else 0 (negative is downhill). Speed: a = lowest
+   index with t[a] >= t[i] - SPEED_WINDOW_S/2, b = highest index with t[b] <= t[i] + SPEED_WINDOW_S/2;
+   speed = (cum[b] - cum[a]) / (t[b] - t[a]) if b > a else 0. A point is downhill when
+   grad <= -DOWN_GRAD and MIN_SPEED <= speed <= MAX_SPEED.
+5. Merge. Maximal runs of consecutive downhill points [s, e]. A run is merged into the previous
+   one when cum[s] - cum[previous e] < MERGE_GAP_M (the points in between join the part).
+6. Part filter. For a merged run [s, e]: drop = ele[s] - ele[e], length = cum[e] - cum[s]. Keep it
+   when drop >= MIN_PART_DROP_M and length >= MIN_PART_LEN_M.
+7. Road rule. Among the speeds of the part's points take the nearest-rank 95th percentile
+   (sorted ascending, index ceil(0.95 * m) - 1, in integers (95 * m + 99) // 100 - 1). A part
+   whose p95 > ROAD_P95_SPEED and drop / length < ROAD_MAX_GRAD is a road: left out ("road").
+8. Output. Each part's times become integer seconds since its first point, floor(t - t0 + 0.5).
+   left_out (always in the order lifts, road, flat, jumps): "lifts" / "flat" when the total of
+   point steps cum[i] - cum[i-1] over points outside kept parts is >= MIN_PART_LEN_M, taken with
+   grad >= DOWN_GRAD (lifts) or otherwise (flat); "road" when step 7 left a part out; "jumps"
+   when dropped_jumps > 0. season = season_of(day's first time).
+9. Limits, in this order: no parts -> CleanError("no_skiing"); more than MAX_PARTS ->
+   "too_many_parts"; day span > MAX_DAY_H hours -> "too_long".
+"""
+import math
+from datetime import datetime, timezone
+from typing import TypedDict
+
+MAX_SPEED_JUMP = 55.0  # m/s
+MAX_VRATE = 15.0  # m/s
+JUMPS_BEFORE_SPLIT = 3
+GAP_S = 300
+GRAD_HALF_WINDOW_M = 15.0  # a 30 m window
+SPEED_WINDOW_S = 20
+DOWN_GRAD = 0.03
+MIN_SPEED = 1.5
+MAX_SPEED = 35.0
+MERGE_GAP_M = 40.0
+MIN_PART_DROP_M = 30.0
+MIN_PART_LEN_M = 150.0
+ROAD_P95_SPEED = 25.0
+ROAD_MAX_GRAD = 0.06
+TRIM_M = 300.0
+MAX_PARTS = 80
+MAX_DAY_H = 20
+EARTH_RADIUS = 6371000.0
+
+
+class Part(TypedDict):
+    points: list  # (lat, lon, ele, int seconds since the part's first point)
+    drop: float
+    length: float
+
+
+class CleanResult(TypedDict):
+    parts: list
+    season: str
+    dropped_jumps: int
+    left_out: list  # codes from: lifts road flat jumps
+
+
+class CleanError(Exception):
+    """code: no_skiing | too_many_parts | too_long"""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def season_of(unix_time):
+    """UTC time in [1 July Y, 1 July Y+1) gives 'Y-(Y+1)%100', e.g. '2025-26'."""
+    d = datetime.fromtimestamp(unix_time, timezone.utc)
+    y = d.year if d.month >= 7 else d.year - 1
+    return "%d-%02d" % (y, (y + 1) % 100)
+
+
+def _dist(a, b):
+    p1, p2 = math.radians(a[0]), math.radians(b[0])
+    s1 = math.sin((p2 - p1) / 2)
+    s2 = math.sin(math.radians(b[1] - a[1]) / 2)
+    h = s1 * s1 + math.cos(p1) * math.cos(p2) * s2 * s2
+    return 2 * EARTH_RADIUS * math.asin(min(1.0, math.sqrt(h)))
+
+
+def _remove_jumps(seg):
+    out, cur, run, dropped = [], [seg[0]], 0, 0
+    for p in seg[1:]:
+        q = cur[-1]
+        dt = p[3] - q[3]
+        bad = dt <= 0 or _dist(q, p) > MAX_SPEED_JUMP * dt or abs(p[2] - q[2]) > MAX_VRATE * dt
+        if not bad:
+            cur.append(p)
+            run = 0
+        elif run < JUMPS_BEFORE_SPLIT:
+            run += 1
+            dropped += 1
+        else:
+            out.append(cur)
+            cur = [p]
+            run = 0
+    out.append(cur)
+    return out, dropped
+
+
+def _split_gaps(seg):
+    out, cur = [], [seg[0]]
+    for p in seg[1:]:
+        if p[3] - cur[-1][3] > GAP_S:
+            out.append(cur)
+            cur = []
+        cur.append(p)
+    out.append(cur)
+    return out
+
+
+def _analyse(pts):
+    """cum distance, window gradient and window speed for every point of one piece."""
+    n = len(pts)
+    cum = [0.0] * n
+    for i in range(1, n):
+        cum[i] = cum[i - 1] + _dist(pts[i - 1], pts[i])
+    grad, speed = [0.0] * n, [0.0] * n
+    j = k = a = b = 0
+    half = SPEED_WINDOW_S / 2
+    for i in range(n):
+        while cum[i] - cum[j] > GRAD_HALF_WINDOW_M:
+            j += 1
+        if k < i:
+            k = i
+        while k + 1 < n and cum[k] - cum[i] < GRAD_HALF_WINDOW_M:
+            k += 1
+        span = cum[k] - cum[j]
+        grad[i] = (pts[k][2] - pts[j][2]) / span if span > 1.0 else 0.0
+        while pts[a][3] < pts[i][3] - half:
+            a += 1
+        if b < i:
+            b = i
+        while b + 1 < n and pts[b + 1][3] <= pts[i][3] + half:
+            b += 1
+        speed[i] = (cum[b] - cum[a]) / (pts[b][3] - pts[a][3]) if b > a else 0.0
+    return cum, grad, speed
+
+
+def _p95(values):
+    s = sorted(values)
+    return s[(95 * len(s) + 99) // 100 - 1]
+
+
+def _piece_parts(pts):
+    """Ski parts of one trimmed piece: (parts, road_left_out, lift_m, flat_m)."""
+    n = len(pts)
+    cum, grad, speed = _analyse(pts)
+    down = [grad[i] <= -DOWN_GRAD and MIN_SPEED <= speed[i] <= MAX_SPEED for i in range(n)]
+    runs = []
+    i = 0
+    while i < n:
+        if not down[i]:
+            i += 1
+            continue
+        s = i
+        while i + 1 < n and down[i + 1]:
+            i += 1
+        if runs and cum[s] - cum[runs[-1][1]] < MERGE_GAP_M:
+            runs[-1][1] = i
+        else:
+            runs.append([s, i])
+        i += 1
+    parts, road, in_part = [], False, [False] * n
+    for s, e in runs:
+        drop = pts[s][2] - pts[e][2]
+        length = cum[e] - cum[s]
+        if drop < MIN_PART_DROP_M or length < MIN_PART_LEN_M:
+            continue
+        if _p95(speed[s:e + 1]) > ROAD_P95_SPEED and drop / length < ROAD_MAX_GRAD:
+            road = True
+            continue
+        t0 = pts[s][3]
+        parts.append({
+            "points": [(p[0], p[1], p[2], int(math.floor(p[3] - t0 + 0.5))) for p in pts[s:e + 1]],
+            "drop": drop,
+            "length": length,
+        })
+        for x in range(s, e + 1):
+            in_part[x] = True
+    lift_m = flat_m = 0.0
+    for x in range(1, n):
+        if not in_part[x]:
+            if grad[x] >= DOWN_GRAD:
+                lift_m += cum[x] - cum[x - 1]
+            else:
+                flat_m += cum[x] - cum[x - 1]
+    return parts, road, lift_m, flat_m
+
+
+def clean_day(segments):
+    dropped = 0
+    pieces = []
+    for seg in segments:
+        if not seg:
+            continue
+        subs, d = _remove_jumps(seg)
+        dropped += d
+        for sub in subs:
+            pieces.extend(_split_gaps(sub))
+    if not pieces:
+        raise CleanError("no_skiing")
+    pieces.sort(key=lambda p: p[0][3])
+    first_t = pieces[0][0][3]
+    span = max(p[-1][3] for p in pieces) - first_t
+
+    # privacy trim: along-track distance over the whole day, nothing added across pieces
+    dists, total = [], 0.0
+    for piece in pieces:
+        row = [total]
+        for i in range(1, len(piece)):
+            total += _dist(piece[i - 1], piece[i])
+            row.append(total)
+        dists.append(row)
+    seq = [(pi, i) for pi, piece in enumerate(pieces) for i in range(len(piece))]
+    day_first, day_last = pieces[0][0], pieces[-1][-1]
+    start = end = -1
+    for x in range(len(seq)):
+        pi, i = seq[x]
+        if dists[pi][i] >= TRIM_M and _dist(pieces[pi][i], day_first) >= TRIM_M:
+            start = x
+            break
+    for x in range(len(seq) - 1, -1, -1):
+        pi, i = seq[x]
+        if dists[pi][i] <= total - TRIM_M and _dist(pieces[pi][i], day_last) >= TRIM_M:
+            end = x
+            break
+    trimmed = []
+    if start >= 0 and end >= start:
+        cur_pi, cur = -1, None
+        for pi, i in seq[start:end + 1]:
+            if pi != cur_pi:
+                cur_pi, cur = pi, []
+                trimmed.append(cur)
+            cur.append(pieces[pi][i])
+
+    parts, road, lift_m, flat_m = [], False, 0.0, 0.0
+    for piece in trimmed:
+        ps, r, lm, fm = _piece_parts(piece)
+        parts.extend(ps)
+        road = road or r
+        lift_m += lm
+        flat_m += fm
+    left_out = []
+    if lift_m >= MIN_PART_LEN_M:
+        left_out.append("lifts")
+    if road:
+        left_out.append("road")
+    if flat_m >= MIN_PART_LEN_M:
+        left_out.append("flat")
+    if dropped > 0:
+        left_out.append("jumps")
+
+    if not parts:
+        raise CleanError("no_skiing")
+    if len(parts) > MAX_PARTS:
+        raise CleanError("too_many_parts")
+    if span > MAX_DAY_H * 3600:
+        raise CleanError("too_long")
+    return {"parts": parts, "season": season_of(first_t), "dropped_jumps": dropped, "left_out": left_out}

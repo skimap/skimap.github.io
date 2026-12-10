@@ -8,3 +8,5 @@ pillow
 scipy
 scikit-image
 timezonefinder
+defusedxml
+cryptography

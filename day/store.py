@@ -54,6 +54,7 @@ create table if not exists parts(
 create index if not exists parts_upload on parts(upload);
 create table if not exists reports(
   account text not null, kind text not null, target text not null, reason text not null,
+  resolved integer not null default 0,
   primary key(account, kind, target));
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
@@ -167,7 +168,7 @@ class DayStore:
         ids = [r[0] for r in self._db.execute("select id from uploads where account=?", (account,))]
         with self._db:
             for uid in ids:
-                self._db.execute("delete from parts where upload=?", (uid,))
+                self._drop_upload_rows(uid)
             self._db.execute("delete from uploads where account=?", (account,))
             self._db.execute("delete from reports where account=?", (account,))
             self._db.execute("delete from sessions where account=?", (account,))
@@ -218,6 +219,12 @@ class DayStore:
     # uploads
     def _original_path(self, upload_id):
         return os.path.join(self._originals, upload_id + ".gpx.gz")
+
+    def _drop_upload_rows(self, upload_id):
+        """Delete an upload's parts and every report (by anyone) that targets them."""
+        self._db.execute("delete from reports where kind='descent' and target in "
+                         "(select id from parts where upload=?)", (upload_id,))
+        self._db.execute("delete from parts where upload=?", (upload_id,))
 
     def _remove_original(self, upload_id):
         try:
@@ -272,7 +279,7 @@ class DayStore:
         if row[0] != account and account not in self._owners:
             raise StoreError(403, "forbidden")
         with self._db:
-            self._db.execute("delete from parts where upload=?", (upload_id,))
+            self._drop_upload_rows(upload_id)
             self._db.execute("delete from uploads where id=?", (upload_id,))
         self._remove_original(upload_id)
 
@@ -312,7 +319,8 @@ class DayStore:
     def admin_view(self):
         reported = []
         rows = self._db.execute(
-            "select kind, target, reason, count(*) from reports group by kind, target, reason "
+            "select kind, target, reason, count(*) from reports where resolved=0 "
+            "group by kind, target, reason "
             "order by min(rowid)").fetchall()
         index = {}
         for kind, target, reason, n in rows:
@@ -348,13 +356,16 @@ class DayStore:
                     self._db.execute(f"update parts set official=1, hidden=0 where {where}", (item_id,))
                 else:
                     self._db.execute(f"update parts set hidden=0 where {where}", (item_id,))
+                # keep the rows (one report per account and target still holds), just resolve them
                 if part:
-                    self._db.execute("delete from reports where kind='descent' and target=?", (item_id,))
+                    self._db.execute("update reports set resolved=1 where kind='descent' and target=?",
+                                     (item_id,))
                 else:
-                    self._db.execute("delete from reports where kind='descent' and target in "
+                    self._db.execute("update reports set resolved=1 where kind='descent' and target in "
                                      "(select id from parts where upload=?)", (item_id,))
             if segment:
-                self._db.execute("delete from reports where kind='segment' and target=?", (item_id,))
+                self._db.execute("update reports set resolved=1 where kind='segment' and target=?",
+                                 (item_id,))
 
     @locked
     def is_owner(self, account):

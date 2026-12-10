@@ -384,3 +384,55 @@ def test_no_timestamps_in_outputs(store):
     store.report(b, "descent", up["id"] + "-0", "gps_error")
     blob = repr((store.export(), store.hidden_files(), store.uploads_of(a), store.admin_view()))
     assert "2027-01-15T" not in blob and "T10:" not in blob
+
+
+def test_restore_keeps_report_rows_so_repeat_is_refused(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    p0 = up["id"] + "-0"
+    store.report(b, "descent", p0, "gps_error")
+    store.admin_action(p0, "restore")
+    with pytest.raises(StoreError) as e:
+        store.report(b, "descent", p0, "gps_error")
+    assert code(e) == (409, "already_reported")
+    assert store.hidden_files() == []
+    assert [p["id"] for p in store.export()] == ["day-" + p0]
+    assert store.admin_view()["reported"] == []
+    # another account can still report it, and it shows up again
+    c = store.create_account("1.1.1.1")
+    store.report(c, "descent", p0, "duplicate")
+    assert store.hidden_files() == ["day-" + p0]
+    assert store.admin_view()["reported"][0]["reasons"] == {"duplicate": 1}
+
+
+def test_resolved_segment_report_cannot_be_repeated(store):
+    a = store.create_account("1.1.1.1")
+    store.report(a, "segment", "seg-1", "other")
+    store.admin_action("seg-1", "restore")
+    assert store.admin_view()["reported"] == []
+    with pytest.raises(StoreError) as e:
+        store.report(a, "segment", "seg-1", "other")
+    assert code(e) == (409, "already_reported")
+
+
+def test_delete_upload_drops_reports_of_its_parts(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    c = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    other = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    store.report(b, "descent", up["id"] + "-0", "gps_error")
+    store.report(c, "descent", up["id"] + "-1", "duplicate")
+    store.report(b, "descent", other["id"] + "-0", "gps_error")
+    store.delete_upload(up["id"], a)
+    assert [r["target"] for r in store.admin_view()["reported"]] == [other["id"] + "-0"]
+
+
+def test_delete_account_drops_reports_by_others_on_its_parts(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    store.report(b, "descent", up["id"] + "-0", "gps_error")
+    store.delete_account(a)
+    assert store.admin_view()["reported"] == []

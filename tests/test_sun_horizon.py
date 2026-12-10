@@ -58,3 +58,27 @@ def test_aspect_plane_falling_east_faces_90_and_flat_is_none():
     slope = make_grid(lambda x, y: 1500.0 - 0.3 * x, half=500)                   # 30 % downhill to the east
     assert aspect_deg(slope, 0, 0) == pytest.approx(90.0, abs=1.0)
     assert aspect_deg(make_grid(lambda x, y: 1500.0, half=500), 0, 0) is None
+
+
+def _ridge(half=2000):
+    # a broad 30 m high ridge 150 m south (80 m wide at the top), higher than the 90 m minimum filter can remove
+    return make_grid(lambda x, y: 1500.0 + (60.0 if -260 < y < -140 else 0.0), half=half)
+
+
+def _zero_canopy(half=2000):
+    return make_grid(lambda x, y: 0.0, half=half, step=10.0)
+
+
+def test_zero_canopy_never_lowers_a_near_ridge():
+    g = _ridge()
+    plain = horizon_angles(0, 0, g, g)
+    with_trees = horizon_angles(0, 0, g, near_ground(g), _zero_canopy())
+    assert plain[16] > 20.0
+    assert (with_trees >= plain - 1e-9).all()
+
+
+def test_ridge_with_trees_on_top_reads_at_least_the_ridge():
+    g = _ridge()
+    trees = make_grid(lambda x, y: 20.0 if -260 < y < -140 else 0.0, half=2000, step=10.0)
+    plain = horizon_angles(0, 0, g, g)
+    assert (horizon_angles(0, 0, g, near_ground(g), trees) >= plain - 1e-9).all()

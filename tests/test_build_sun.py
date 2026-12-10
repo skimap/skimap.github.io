@@ -194,7 +194,7 @@ def test_terrain_only_keeps_a_near_ridge_unfiltered():
         assert (r.horizon[:, 16] >= expected - 2 * 1.5).all()
 
 
-def test_canopy_keeps_the_minimum_filter_on_the_ground():
+def test_canopy_never_lowers_a_near_ridge_below_the_raw_terrain():
     r = build_resort("R", [LAT, LON], one_edge(), ridge_dem, lambda lon, lat: np.zeros(np.shape(lon)),
                      "Europe/Vienna")
-    assert r.trees is True and (r.horizon[:, 16] < 28 * 2).all()
+    assert r.trees is True and (r.horizon[:, 16] >= 30 * 2 - 2 * 1.5).all()

@@ -91,10 +91,17 @@ def horizon_angles(x: float, y: float, terrain: Grid, ground_near: Grid,
     d = _DIST[None, :]
     px, py = x + d * _SIN, y + d * _COS
     near = d <= NEAR_M
-    surface = np.where(near, ground_near.sample(px, py), terrain.sample(px, py))
-    if canopy is not None:
+    raw = terrain.sample(px, py)
+    if canopy is None:
+        surface = np.where(near, ground_near.sample(px, py), raw)
+    else:
+        # Near field with trees: the surface model already holds ridges and most forest, so trees are only
+        # added on the filtered ground, and the result is never lower than the raw terrain.
         c = np.nan_to_num(canopy.sample(px, py), nan=0.0)
-        surface = surface + np.where(near & (d > CANOPY_IGNORE_M), c, 0.0)
+        trees = ground_near.sample(px, py) + np.where(d > CANOPY_IGNORE_M, c, 0.0)
+        with np.errstate(invalid='ignore'):
+            near_surface = np.where(np.isnan(raw), trees, np.where(np.isnan(trees), raw, np.maximum(raw, trees)))
+        surface = np.where(near, near_surface, raw)
     ang = np.degrees(np.arctan2(surface - z0, d))
     ang = np.where(np.isnan(ang), -np.inf, ang)
     return np.clip(ang.max(axis=1), 0.0, 90.0)

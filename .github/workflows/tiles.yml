@@ -13,6 +13,8 @@ on:
       - "requirements-tiles.txt"
       - ".github/workflows/tiles.yml"
   workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * *"
 
 permissions:
   contents: read
@@ -97,6 +99,12 @@ jobs:
       - name: Runs from OpenSkiData
         continue-on-error: true
         run: python tools/fetch_runs.py
+
+      - name: Tracks added by visitors
+        env:
+          DAY_URL: ${{ vars.DAY_URL }}
+          DAY_EXPORT_TOKEN: ${{ secrets.DAY_EXPORT_TOKEN }}
+        run: python -m tools.fetch_day
 
       - name: Build and publish
         env:

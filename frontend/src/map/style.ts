@@ -2,7 +2,7 @@
 // descents in piste colours (or the heat map) and the clustered ski areas.
 import type {ExpressionSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
-import {LayerId, LIFT_COLOR, PISTE_LEGEND, SUN_COLORS} from '../legend'
+import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 
@@ -215,7 +215,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
                 // stripes, and white contours ran together with it.
                 id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
-                paint: {'line-color': '#1f2735', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'],
+                paint: {'line-color': CONTOUR_COLOR, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'],
                     14, ['case', ['==', ['get', 'm'], 1], 1.4, 0.9], 17, ['case', ['==', ['get', 'm'], 1], 2.4, 1.4]]},
             },
             {

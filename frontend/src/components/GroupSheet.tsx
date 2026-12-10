@@ -107,7 +107,7 @@ export function GroupBody(p: GroupBodyProps) {
         return (
             <li key={m.id}>
                 {m.lat !== null && m.lon !== null
-                    ? <button type="button" onClick={() => p.onFly(m)} className={cls + ' px-0 bg-transparent text-ink active:opacity-70 rounded-btn focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'}>{body}</button>
+                    ? <button type="button" onClick={() => p.onFly(m)} className={cls + ' px-0 bg-transparent text-ink active:opacity-70 rounded-btn focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text'}>{body}</button>
                     : <div className={cls}>{body}</div>}
             </li>
         );
@@ -135,7 +135,6 @@ export interface JoinBodyProps {
     lang: Lang;
     name: string;
     onName: (v: string) => void;
-    onJoin: () => void;
 }
 
 /** The card an invite link opens. */
@@ -149,11 +148,16 @@ export function JoinBody(p: JoinBodyProps) {
                 <input type="text" maxLength={MAX_NAME} value={p.name} onChange={e => p.onName(e.target.value)}
                        autoComplete="nickname" className={`${fieldClass} font-normal normal-case text-ink`}/>
             </label>
-            <Button full className="mt-3" disabled={p.name.trim() === ''} onClick={p.onJoin}
-                    aria-describedby={p.name.trim() === '' ? 'join-need-name' : undefined}>{t('live.join')}</Button>
             {p.name.trim() === '' && <p id="join-need-name" className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
         </>
     );
+}
+
+/** Join, pinned at the bottom of the join card; cancelling is the header's Not now. */
+export function JoinAction(p: {lang: Lang; name: string; onJoin: () => void}) {
+    const t: T = k => STRINGS[p.lang][k];
+    const empty = p.name.trim() === '';
+    return <Button full disabled={empty} onClick={p.onJoin} aria-describedby={empty ? 'join-need-name' : undefined}>{t('live.join')}</Button>;
 }
 
 export interface GroupSheetProps {
@@ -208,8 +212,9 @@ export function JoinCard(p: {open: boolean; name: string; onName: (v: string) =>
     const {t, lang} = useLang();
     useBackClose(p.open, p.onCancel);
     return (
-        <BottomSheet open={p.open} onClose={p.onCancel} kind="task" title={t('live.joinTitle')}>
-            <JoinBody lang={lang} name={p.name} onName={p.onName} onJoin={p.onJoin}/>
+        <BottomSheet open={p.open} onClose={p.onCancel} kind="task" title={t('live.joinTitle')} cancelLabel={t('live.notNow')}
+                     footer={<JoinAction lang={lang} name={p.name} onJoin={p.onJoin}/>}>
+            <JoinBody lang={lang} name={p.name} onName={p.onName}/>
         </BottomSheet>
     );
 }

@@ -1,7 +1,7 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {GroupBody, JoinBody, distanceText, ageText, type GroupBodyProps} from './GroupSheet'
-import {STRINGS} from '../i18n'
+import {GroupBody, JoinAction, JoinBody, JoinCard, distanceText, ageText, type GroupBodyProps} from './GroupSheet'
+import {LangProvider, STRINGS} from '../i18n'
 import type {Meet, Member} from '../live/client'
 
 const noop = () => {};
@@ -132,18 +132,36 @@ describe('formatters', () => {
 });
 
 describe('JoinBody', () => {
-    it('asks for a name with a limit of 24 and offers Join, leaving cancelling to the header', () => {
-        const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop} onJoin={noop}/>);
+    it('asks for a name with a limit of 24 and leaves Join to the pinned footer', () => {
+        const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop}/>);
         expect(h).toContain('maxLength="24"');
-        expect(h).toContain('>Join<');
+        expect(h).not.toContain('>Join<');
         expect(h).not.toContain('Not now');
     });
-    it('disables Join without a name', () => {
-        const h = renderToStaticMarkup(<JoinBody lang="en" name="  " onName={noop} onJoin={noop}/>);
-        expect(h).toMatch(/<button[^>]*disabled[^>]*>Join</);
+    it('says a name is needed, and ties Join to that hint', () => {
+        const h = renderToStaticMarkup(<JoinBody lang="en" name="  " onName={noop}/>);
         expect(h).toContain('Enter a name first');
-        expect(h).toMatch(/<button[^>]*aria-describedby="join-need-name"[^>]*>Join</);
         expect(h).toMatch(/<p[^>]*id="join-need-name"/);
+        const a = renderToStaticMarkup(<JoinAction lang="en" name="  " onJoin={noop}/>);
+        expect(a).toMatch(/<button[^>]*disabled[^>]*>Join</);
+        expect(a).toMatch(/<button[^>]*aria-describedby="join-need-name"[^>]*>Join</);
+    });
+    it('enables Join once there is a name', () => {
+        const a = renderToStaticMarkup(<JoinAction lang="en" name="Ann" onJoin={noop}/>);
+        expect(a).not.toMatch(/<button[^>]*\sdisabled=""/);
+        expect(a).toContain('>Join<');
+    });
+});
+
+describe('JoinCard', () => {
+    it('pins Join in the footer and cancels with Not now', () => {
+        vi.stubGlobal('navigator', {language: 'en'});
+        try {
+            const h = renderToStaticMarkup(<LangProvider><JoinCard open name="Ann" onName={noop} onJoin={noop} onCancel={noop}/></LangProvider>);
+            expect(h).toContain('>Not now<');
+            expect(h.indexOf('>Join<')).toBeGreaterThan(h.indexOf('border-separator'));
+            expect(h.indexOf('>Join<')).toBeGreaterThan(h.indexOf('maxLength="24"'));
+        } finally { vi.unstubAllGlobals(); }
     });
 });
 

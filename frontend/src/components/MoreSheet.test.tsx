@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import MoreSheet, {moreRows} from './MoreSheet'
+import MoreSheet, {moreRows, offlineRowValue} from './MoreSheet'
+import {STRINGS} from '../i18n'
 
 describe('moreRows', () => {
     it('lists route only with routing', () => {
@@ -22,5 +23,16 @@ describe('MoreSheet', () => {
     it('has no group row without one', () => {
         const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: true, live: false})} onRow={() => {}}/>);
         expect(h).not.toContain('more-group');
+    });
+});
+
+describe('offlineRowValue', () => {
+    const t = (k: 'more.notSaved' | 'more.savedMb') => STRINGS.en[k];
+    it('says Not saved when nothing is saved', () => {
+        expect(offlineRowValue([], t)).toBe('Not saved');
+    });
+    it('shows the saved size in MB, at least 1', () => {
+        expect(offlineRowValue([{bytes: 120e6}, {bytes: 30.4e6}], t)).toBe('150 MB');
+        expect(offlineRowValue([{bytes: 1000}], t)).toBe('1 MB');
     });
 });

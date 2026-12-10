@@ -9,6 +9,7 @@ import {liftsCloseFlag, loadRoutes, route, type LatLon, type Mode, type RouteGra
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
 import {fieldClass} from '../ui/field'
+import {LocateIcon} from '../ui/icons'
 import {Segmented} from '../ui/Segmented'
 import {SwitchRow} from '../ui/SwitchRow'
 import BottomSheet from './BottomSheet'
@@ -104,9 +105,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                     <span className={LABEL + ' basis-full'}>{t('route.from')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('from')}>{fromText}</button>
                     <IconButton label={t('route.myLocation')} pressed={p.from.kind === 'location'} onClick={p.onLocation}>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                            <circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/>
-                        </svg>
+                        <LocateIcon size={20}/>
                     </IconButton>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -159,8 +158,8 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                             const flagged = p.closed.includes(i);
                             return (
                                 <li key={i} className="flex items-center gap-3 min-h-[44px] text-body">
-                                    <span aria-hidden="true" className="w-1.5 self-stretch rounded shrink-0"
-                                          style={{background: s.kind === 'ski' ? stepColor(s) : s.kind === 'lift' ? 'var(--ink)' : 'var(--separator)'}}/>
+                                    <span aria-hidden="true" className="w-1.5 self-stretch rounded-[2px] shrink-0"
+                                          style={{background: stepColor(s)}}/>
                                     <span className="flex-1 min-w-0">
                                         <span className="block break-words line-clamp-2" title={stepLabel(s)}>{stepLabel(s)}</span>
                                         {(board || (s.kind === 'ski' && s.grade !== null)) && (

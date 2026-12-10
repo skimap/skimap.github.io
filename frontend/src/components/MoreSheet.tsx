@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react'
-import {StringKey, useLang} from '../i18n'
+import {format, StringKey, useLang} from '../i18n'
 import {InfoIcon, GroupIcon, LanguageIcon, LinkIcon, OfflineIcon, RouteIcon} from '../ui/icons'
 import {ListGroup, ListRow} from '../ui/List'
 import BottomSheet from './BottomSheet'
@@ -10,6 +10,13 @@ export type MoreRowId = 'route' | 'group' | 'offline' | 'link' | 'language' | 'a
 /** The rows More offers, in order: routing and the live group only where the site has them. */
 export function moreRows(o: {routes: boolean; live: boolean}): MoreRowId[] {
     return [...(o.routes ? ['route' as const] : []), ...(o.live ? ['group' as const] : []), 'offline', 'link', 'language', 'about'];
+}
+
+/** What the Offline row shows: the size of everything saved on this phone, or that nothing is. */
+export function offlineRowValue(records: {bytes: number}[], t: (k: 'more.notSaved' | 'more.savedMb') => string): string {
+    if (records.length === 0) return t('more.notSaved');
+    const bytes = records.reduce((n, r) => n + r.bytes, 0);
+    return format(t('more.savedMb'), {mb: Math.max(1, Math.round(bytes / 1e6))});
 }
 
 const LABEL: Record<MoreRowId, StringKey> = {

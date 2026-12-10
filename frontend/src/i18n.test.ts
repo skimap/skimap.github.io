@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {format, STRINGS} from './i18n'
+import {projectFiles} from './testSupport'
 
 describe('format', () => {
     it('fills placeholders', () => expect(format('Segment {k} of {n}', {k: 3, n: 6})).toBe('Segment 3 of 6'));
@@ -62,5 +63,21 @@ describe('sun strings', () => {
             expect(STRINGS.en[k], k).toBeTruthy();
         }
         expect(STRINGS.en['sun.card.strip']).toContain('{day}');
+    });
+});
+
+describe('unused strings', () => {
+    // Every key must appear as a quoted literal somewhere outside i18n.tsx (or match a dynamic prefix used by a template).
+    const src = [...projectFiles('src'), ...projectFiles('e2e')].filter(([p]) => p !== 'src/i18n.tsx' && !/\.test\.tsx?$/.test(p)).map(([, t]) => t).join('\n');
+    const dynamic = ['route.unnamed'];
+    it('has no key that nothing refers to', () => {
+        const unused = Object.keys(STRINGS.hu).filter(k => !dynamic.some(d => k.startsWith(d)) && !src.includes(`'${k}'`) && !src.includes(`"${k}"`) && !src.includes(`\`${k}\``));
+        expect(unused).toEqual([]);
+    });
+    it('has dropped the keys the redesign left behind (about is also a More row id, so the scan cannot see it)', () => {
+        for (const k of ['about', 'legend.piste', 'lang.switch', 'offline.open', 'route.open', 'live.open', 'sheet.date']) {
+            expect(k in STRINGS.hu, k).toBe(false);
+            expect(k in STRINGS.en, k).toBe(false);
+        }
     });
 });

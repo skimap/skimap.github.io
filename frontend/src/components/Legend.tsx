@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, SUN_COLORS} from '../legend'
+import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {useBackClose} from './useBackClose'
 import BottomSheet from './BottomSheet'
@@ -84,14 +84,14 @@ function SurfaceKeys() {
     return (
         <div className="mt-3 flex flex-col gap-2 text-subhead text-ink">
             <span className="flex items-center gap-2">
-                <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="shrink-0 rounded-[2px] bg-surface-2 text-ink">
-                    <line x1="0" y1="6" x2="28" y2="6" stroke="currentColor" strokeWidth="1.4" strokeOpacity="0.8"/>
+                <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="shrink-0 rounded-[2px]" style={{background: CONTOUR_KEY_GROUND}}>
+                    <line x1="0" y1="6" x2="28" y2="6" stroke={CONTOUR_COLOR} strokeWidth="1.4" strokeOpacity="0.8"/>
                 </svg>
                 {t('legend.contours')}
             </span>
             <span className="flex items-center gap-2">
                 <i className="inline-block w-7 h-3 rounded-[2px] shrink-0"
-                   style={{background: 'repeating-linear-gradient(135deg, var(--surface) 0 2px, var(--accent) 2px 5px)'}} aria-hidden="true"/>
+                   style={{background: THIN_HATCH}} aria-hidden="true"/>
                 {t('legend.thin')}
             </span>
             <span className="text-footnote text-ink-2">{t('legend.tapSegment')}</span>
@@ -168,7 +168,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
     if (!wide) {
         return (
             <button type="button" onClick={onOpenLayers} data-testid="legend"
-                    className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100%-1rem)] glass rounded-btn shadow-control h-11 px-3 flex items-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100%-1rem)] glass rounded-btn shadow-control h-11 px-3 flex items-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
                     style={lift > 32 ? {bottom: lift} : undefined}>
                 <span className="min-w-0 truncate">{t(LAYER_LABELS[layer])}</span>
                 <MiniStrip layer={layer}/>

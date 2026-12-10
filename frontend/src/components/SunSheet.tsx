@@ -46,7 +46,7 @@ export default function SunSheet({model, open, onClose, lang, lift}: SunSheetPro
                 {format(t('sun.card.strip'), {day})}
             </div>
             <div className="relative">
-                <div data-testid="sun-strip" className="flex h-[22px] rounded-md overflow-hidden">
+                <div data-testid="sun-strip" className="flex h-[22px] rounded-[2px] overflow-hidden">
                     {cells.slice(0, CELLS).map((c, i) => <div key={i} style={{flex: 1, background: SUN_COLORS[c]}}/>)}
                 </div>
                 <div data-testid="sun-marker" aria-hidden="true"

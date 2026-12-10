@@ -13,7 +13,7 @@ import OfflineChip, {useOffline} from './OfflineChip'
 import OfflineSheet from './OfflineSheet'
 import {useLive} from './useLive'
 import MapControls from './MapControls'
-import MoreSheet, {moreRows, type MoreRowId} from './MoreSheet'
+import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
 import StatusLine, {InviteChip, pickStatus, ToastText} from './StatusLine'
 import {savedAreas} from '../offline/runtime'
 import GroupChip from './GroupChip'
@@ -369,7 +369,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                          hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}/>
             <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: !!manifest.routes, live: live.enabled})} onRow={onMoreRow}
                        groupValue={live.sharing ? t('more.sharing') : undefined}
-                       offlineValue={savedAreas().length === 0 ? t('more.notSaved') : undefined}/>
+                       offlineValue={offlineRowValue(savedAreas(), t)}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}

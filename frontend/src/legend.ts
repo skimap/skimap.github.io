@@ -49,6 +49,12 @@ export function pisteColor(pct: number): string {
 
 export const LIFT_COLOR = '#6b7280';
 
+/** The slope surfaces' contour lines, drawn dark on the (always light) map, and the key's ground for them. */
+export const CONTOUR_COLOR = '#1f2735';
+export const CONTOUR_KEY_GROUND = '#e8edf4';
+/** The thin-data stripes in the surface wash, as the key shows them. */
+export const THIN_HATCH = 'repeating-linear-gradient(135deg, #fff 0 2px, #9fc4ee 2px 5px)';
+
 export const HEAT_GRADIENT = 'linear-gradient(90deg, #3b0f70, #8c2981 30%, #de4968 55%, #fe9f6d 80%, #fcfdbf)';
 
 export type LayerId = 'piste' | 'heat' | 'sun';

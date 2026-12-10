@@ -59,6 +59,15 @@ describe('RouteBody', () => {
         expect(h).toContain(STRINGS.en['route.walk']);
         expect(h).toContain('>Lift<');
     });
+    it('draws step strips in the fixed map colours, with the on-scale radius and the shared locate icon', () => {
+        const h = html();
+        expect(h).not.toContain('var(--ink)');
+        expect(h).not.toContain('var(--separator)');
+        expect(h.match(/background:#6b7280/g)).toHaveLength(3);
+        expect(h).toContain('rounded-[2px]');
+        expect(h).not.toContain('M12 20v3M1 12h3M20 12h3');
+        expect(h).toContain('M12 2v3M12 19v3M2 12h3M19 12h3');
+    });
     it('caps a long step label at two lines and keeps the whole label in the title', () => {
         const long = 'The Challenge, Leogang-Runde, 222 · The Challenge, Leogang-Runde, Sonnkogelabfahrt';
         const step = {kind: 'ski' as const, name: long, time: 60, grade: 20, coords: [[12, 47], [12, 47.01]] as [number, number][], startOffset: 0, est: false, run: 3, runGrade: null};

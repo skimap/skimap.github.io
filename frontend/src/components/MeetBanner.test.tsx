@@ -40,11 +40,11 @@ describe('MeetBanner', () => {
 });
 
 describe('MeetBanner layout', () => {
-    it('puts the text on its own full-width row, wrapped to two lines, and the actions on a second row', () => {
+    it('puts the text on its own full-width row, wrapped to three lines (a 40 character place name at large text), and the actions on a second row', () => {
         const h = html({kind: 'set', name: 'Anna', label: 'x'}, noop);
         const text = h.slice(h.indexOf('<span data-testid="meet-banner-text"'), h.indexOf('</span>'));
         expect(text).toContain('w-full min-w-0');
-        expect(text).toContain('line-clamp-2');
+        expect(text).toContain('line-clamp-3');
         const actions = h.slice(h.indexOf('</span>'));
         expect(actions).toContain('Route me there');
         expect(actions).toContain('aria-label="Close"');

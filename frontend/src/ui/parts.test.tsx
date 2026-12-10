@@ -35,6 +35,11 @@ describe('shared parts', () => {
     it('StatTile value is tabular', () => {
         expect(renderToStaticMarkup(<StatTile label="Len" value="12.5" unit="km" />)).toMatch(/tabular-nums[^>]*>12\.5/);
     });
+    it('ListRow value wraps and right-aligns instead of truncating (large text)', () => {
+        const h = renderToStaticMarkup(<ListRow title="a" value="Nincs mentve" />);
+        expect(h).toContain('break-words text-right');
+        expect(h).not.toContain('truncate');
+    });
     it('ListRow is a button only with onClick', () => {
         expect(renderToStaticMarkup(<ListRow title="a" onClick={() => {}} />)).toContain('<button');
         expect(renderToStaticMarkup(<ListGroup label="g"><ListRow title="a" /></ListGroup>)).not.toContain('<button');
@@ -84,7 +89,7 @@ describe('shared parts', () => {
     it('ListRow testId and long value handling', () => {
         const html = renderToStaticMarkup(<ListRow title="a" value="v" testId="row-a" />);
         expect(html).toContain('data-testid="row-a"');
-        expect(html).toContain('max-w-[50%]');
+        expect(html).toContain('max-w-[40%]');
     });
     it('StatTile swatch is an inline background', () => {
         expect(renderToStaticMarkup(<StatTile label="a" value="1" swatch="#123456" />)).toMatch(/style="background:[^"]*#123456/);

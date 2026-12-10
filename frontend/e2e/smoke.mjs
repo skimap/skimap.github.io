@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -24,6 +24,10 @@ const TILE_PORT = 4174;
 const SITE_PORT = 4173;
 const TILES = `http://localhost:${TILE_PORT}`;
 const SITE = `http://localhost:${SITE_PORT}`;
+// A second build of the same site with a live-group address that nothing listens on: the group scenario that runs
+// without --live answers its requests from the browser (see fakeLive).
+const FAKE_LIVE_SITE_PORT = 4175;
+const FAKE_LIVE_SITE = `http://localhost:${FAKE_LIVE_SITE_PORT}`;
 const KAPRUN = [47.205, 12.69];
 
 const arg = name => {
@@ -31,6 +35,7 @@ const arg = name => {
     return i > 0 ? process.argv[i + 1] : undefined;
 };
 const LIVE = process.argv.includes('--live');
+const ONLY = arg('--only'); // e.g. --only chips: one scenario, for working on it
 const LIVE_PORT = 8799;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'skimap-e2e-'));
 const out = arg('--out') ?? path.join(work, 'shots');
@@ -49,6 +54,11 @@ if (!site) {
 }
 const dist = path.join(work, 'dist');
 run('npx', ['vite', 'build', '--outDir', dist, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, ...(LIVE ? {VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`} : {})}});
+
+const distFake = path.join(work, 'dist-fake-live');
+if (!LIVE) {
+    run('npx', ['vite', 'build', '--outDir', distFake, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`}});
+}
 
 // 2. One static server per root, with CORS and range requests like R2.
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -82,7 +92,7 @@ function serve(root, port, spa) {
     return new Promise(resolve => server.listen(port, '127.0.0.1', () => resolve(server)));
 }
 
-const servers = [await serve(site, TILE_PORT, false), await serve(dist, SITE_PORT, true)];
+const servers = [await serve(site, TILE_PORT, false), await serve(dist, SITE_PORT, true), ...(LIVE ? [] : [await serve(distFake, FAKE_LIVE_SITE_PORT, true)])];
 const skiAreas = JSON.parse(fs.readFileSync(path.join(dist, 'map_data.json'), 'utf8')).ski_areas;
 const kaprunName = Object.keys(skiAreas).find(n => /kaprun/i.test(n));
 
@@ -1314,9 +1324,11 @@ async function topAreaScenario(browser) {
             const hit = (a, b) => a && b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
             const st = r('[data-testid=status-line]'), ctl = r('[data-testid=map-controls]'), key = r('[data-testid=legend]'), search = r('[data-testid=top-bar] > div');
             const chip = document.querySelector('[data-testid=offline-chip] span:last-child');
+            const cut = e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1; // an ellipsis or a clamped line
             return {st, ctl, key, wide: document.documentElement.scrollWidth > window.innerWidth, hit: {stCtl: hit(st, ctl), stSearch: hit(st, search), keyCtl: hit(key, ctl)},
-                minH: st && st.b - st.t, chipClipped: chip ? chip.scrollWidth > chip.clientWidth + 1 : null, keyRight: key && key.r, ctlRight: ctl && ctl.r, ctlW: ctl && ctl.r - ctl.l};
+                minH: st && st.b - st.t, chipClipped: chip ? cut(chip) : null, keyRight: key && key.r, ctlRight: ctl && ctl.r, ctlW: ctl && ctl.r - ctl.l};
         });
+        check(m.chipClipped === false, `the offline chip text is not cut off (ts ${ts})`);
         check(!m.wide, `no horizontal page overflow (ts ${ts})`);
         check(m.st && m.ctl && m.key, `the status line, controls and key bar show (ts ${ts})`);
         check(!m.hit.stCtl && !m.hit.stSearch && !m.hit.keyCtl, `the status line, search, controls and key bar do not overlap (ts ${ts}): ${JSON.stringify(m)}`);
@@ -1333,11 +1345,13 @@ async function topAreaScenario(browser) {
                 const b = r.getBoundingClientRect();
                 const texts = [...r.querySelectorAll('span')];
                 return {id: r.dataset.testid, h: b.height, inside: b.left >= box.left - 0.5 && b.right <= box.right + 0.5, clip: r.scrollWidth > r.clientWidth + 1,
-                    longest: Math.max(...texts.map(t => t.scrollWidth - t.clientWidth))};
+                    longest: Math.max(...texts.map(t => t.scrollWidth - t.clientWidth)),
+                    widest: texts.map(t => `${t.className.slice(0, 30)}|${t.textContent.slice(0, 20)}|${t.scrollWidth - t.clientWidth}`).filter(x => !x.endsWith('|0'))};
             });
         });
         check(rows.length >= 4, `More lists its rows (ts ${ts}): ${JSON.stringify(rows)}`);
         check(rows.every(r => r.inside && !r.clip && r.h >= 43.5), `the More rows fit the sheet and are 44 px tall (ts ${ts}): ${JSON.stringify(rows)}`);
+        check(rows.every(r => r.longest <= 1), `no More row text is wider than its box (ts ${ts}): ${JSON.stringify(rows)}`);
         check(await page.getByTestId('more-group').count() === 0, 'no Group row without a live server');
         const wrapped = await dlg.evaluate(el => [...el.querySelectorAll('[data-testid^=more-] span')].filter(t => {
             const cs = getComputedStyle(t);
@@ -1371,6 +1385,108 @@ async function topAreaScenario(browser) {
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
     console.log('OK top area hungarian 390');
+}
+
+/** A group server that is only the browser: answers the calls the live client makes, so the group UI is reachable without --live. */
+async function fakeLive(context, group, meet) {
+    const members = [{id: 'anna', name: 'Anna', lat: KAPRUN[0], lon: KAPRUN[1], acc: 10, age: 0, eta: null}];
+    await context.route(`http://127.0.0.1:${LIVE_PORT}/**`, route => {
+        const req = route.request();
+        const headers = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS'};
+        if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+        const url = new URL(req.url());
+        const body = req.method() === 'POST' && url.pathname === '/g' ? {group} : req.method() === 'DELETE' ? {} : {members, meet};
+        return route.fulfill({status: 200, contentType: 'application/json', headers, body: JSON.stringify(body)});
+    });
+}
+
+/** The status line's meeting-point banner, group chip and invite chip, in both languages at 390 px, at normal and 1.5 times text size:
+ * the text is never cut and the actions stay on screen. Needs no group server: the group client talks to fakeLive. */
+async function liveChipsScenario(browser) {
+    const size = {width: 390, height: 844};
+    const GROUP = 'AAAAAAAAAAAAAAAAAAAAAA';
+    const PLACE = 'Gipfelbahn Bergstation Kaprun, Parkplatz'; // 40 characters, the longest a label can be
+    const cut = el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+    for (const [locale, lang] of [['hu-HU', 'hu'], ['en-US', 'en']]) {
+        const T = lang === 'hu'
+            ? {join: 'Csatlakozás', notNow: 'Most nem', close: 'Bezárás', more: 'Továbbiak', routeMe: 'Útvonal oda'}
+            : {join: 'Join', notNow: 'Not now', close: 'Close', more: 'More', routeMe: 'Route me there'};
+        const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale, serviceWorkers: 'block'});
+        await fakeLive(context, GROUP, {lat: KAPRUN[0], lon: KAPRUN[1], label: PLACE, mode: 'fastest', noLifts: false, by: 'anna', age: 0});
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        step(`live chips (${lang}): the join card`);
+        await page.goto(`${FAKE_LIVE_SITE}/?group=${GROUP}#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await mapReady(page);
+        const card = page.getByRole('dialog').first();
+        await card.waitFor({timeout: 10000});
+        // The join card is a task sheet: Join is pinned in the footer, the header says Not now.
+        check(await card.getByRole('button', {name: T.notNow, exact: true}).count() === 1, `the join card's header button says "${T.notNow}" (${lang})`);
+        const joinBtn = card.getByRole('button', {name: T.join, exact: true});
+        const pinned = await joinBtn.evaluate(b => { const f = b.parentElement; return getComputedStyle(f).borderTopWidth !== '0px' && !f.closest('.overflow-y-auto'); });
+        check(pinned, `Join sits in the sheet's pinned footer, outside the scrolling body (${lang})`);
+        // 2. The invite chip: a second sheet on top of the join card leaves the invite waiting.
+        await page.evaluate(() => document.documentElement.style.setProperty('--ts', '1'));
+        await page.getByRole('button', {name: T.more, exact: true}).click({force: true});
+        const chip = page.getByTestId('invite-chip');
+        await chip.waitFor({timeout: 5000});
+        for (const ts of ['1', '1.5']) {
+            step(`live chips (${lang}): invite chip, text scale ${ts}`);
+            await page.evaluate(v => document.documentElement.style.setProperty('--ts', v), ts);
+            await page.waitForTimeout(250);
+            const m = await chip.evaluate((el, src) => {
+                const span = el.querySelector('span:last-child');
+                const r = el.closest('[data-testid=status-line]').getBoundingClientRect();
+                return {cut: eval(src)(span), right: r.right, text: span.textContent};
+            }, cut.toString());
+            check(!m.cut, `the invite chip text is not cut off (${lang}, ts ${ts}): ${JSON.stringify(m)}`);
+            check(m.right <= size.width - 56 + 1, `the invite chip stays clear of the controls (${lang}, ts ${ts}): ${m.right}`);
+        }
+        await page.evaluate(() => document.documentElement.style.setProperty('--ts', '1'));
+        await chip.click(); // the chip brings the join card back
+        // 3. Join: the group starts, and the fake server's meeting point arrives as the banner.
+        const dlg = page.getByRole('dialog').first();
+        await dlg.waitFor({timeout: 5000});
+        await dlg.getByRole('textbox').fill('Bela');
+        await dlg.getByRole('button', {name: T.join, exact: true}).click();
+        const banner = page.getByTestId('meet-banner');
+        await banner.waitFor({timeout: 15000});
+        for (const ts of ['1', '1.5']) {
+            step(`live chips (${lang}): meeting-point banner, text scale ${ts}`);
+            await page.evaluate(v => document.documentElement.style.setProperty('--ts', v), ts);
+            await page.waitForTimeout(250);
+            const m = await banner.evaluate((el, src) => {
+                const text = el.querySelector('[data-testid=meet-banner-text]');
+                const st = el.closest('[data-testid=status-line]').getBoundingClientRect();
+                const tb = text.getBoundingClientRect();
+                const btns = [...el.querySelectorAll('button')].map(b => { const r = b.getBoundingClientRect(); return {t: b.textContent.trim() || b.getAttribute('aria-label'), l: r.left, r: r.right, top: r.top, b: r.bottom}; });
+                return {cut: eval(src)(text), textW: tb.width, textB: tb.bottom, text: text.textContent, btns, stR: st.right, stB: st.bottom, stL: st.left};
+            }, cut.toString());
+            check(!m.cut, `the banner text is not cut off (${lang}, ts ${ts}): ${JSON.stringify(m)}`);
+            check(m.textW >= 200, `the banner text has at least 200 px (${lang}, ts ${ts}): ${m.textW}`);
+            check(m.text.includes(PLACE), `the banner shows the whole place name (${lang}, ts ${ts}): ${m.text}`);
+            check(m.btns.every(b => b.l >= m.stL - 1 && b.r <= m.stR + 1 && b.top >= m.textB - 1 && b.b <= m.stB + 1), `the banner's actions sit under the text, inside the status line (${lang}, ts ${ts}): ${JSON.stringify(m)}`);
+            check(m.stR <= size.width - 56 + 1, `the banner stays clear of the controls (${lang}, ts ${ts}): ${m.stR}`);
+            if (ts === '1.5' && lang === 'en') await page.screenshot({path: path.join(out, 'large-meet-banner.png')});
+        }
+        // 4. Dismiss the banner: the group chip is next. No position is going out here, which is the longest text.
+        await banner.getByRole('button', {name: T.close, exact: true}).click();
+        const group = page.getByTestId('group-chip');
+        await group.waitFor({timeout: 10000});
+        for (const ts of ['1', '1.5']) {
+            step(`live chips (${lang}): group chip, text scale ${ts}`);
+            await page.evaluate(v => document.documentElement.style.setProperty('--ts', v), ts);
+            await page.waitForTimeout(250);
+            const m = await group.evaluate((el, src) => ({cut: eval(src)(el.querySelector('span:last-child')), text: el.textContent, right: el.closest('[data-testid=status-line]').getBoundingClientRect().right}), cut.toString());
+            check(!m.cut, `the group chip text is not cut off (${lang}, ts ${ts}): ${JSON.stringify(m)}`);
+            check(m.right <= size.width - 56 + 1, `the group chip stays clear of the controls (${lang}, ts ${ts}): ${m.right}`);
+            if (ts === '1.5' && lang === 'hu') await page.screenshot({path: path.join(out, 'large-group-chip.png')});
+        }
+        check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+        await context.close();
+    }
+    console.log('OK live chips and banner (fake group server)');
 }
 
 /** The Sun day control in Hungarian at 390 px, at normal and 1.5 times text size: every day fits its segment. */
@@ -1422,7 +1538,7 @@ async function meanLuma(page, clip) {
 /** Dark and large text on the whole app at 390 px, plus the owner's screenshots (light and dark, 2x). */
 async function lookScenario(browser) {
     const size = {width: 390, height: 844};
-    const shots = '/tmp/claude-0/s/548310603789/scratchpad/ui-final';
+    const shots = arg('--shots') ?? path.join(out, 'look'); // the owner's screenshots
     fs.mkdirSync(shots, {recursive: true});
     const pair = manifest.routes ? routePair() : null;
     const luma = {};
@@ -1493,6 +1609,28 @@ async function lookScenario(browser) {
         await shot('layers');
         await page.keyboard.press('Escape');
         await dlg.waitFor({state: 'detached', timeout: 5000});
+        // The map's credits, opened: links and the close button read on the card (OSM requires legible credits).
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        await page.locator('.maplibregl-ctrl-attrib-button').click();
+        const attrib = page.locator('.maplibregl-ctrl-attrib.maplibregl-compact-show');
+        await attrib.waitFor({timeout: 5000});
+        await page.waitForTimeout(300);
+        const cr = await attrib.evaluate(el => {
+            const rgb = c => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+            const lum = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+            const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+            const bg = getComputedStyle(el).backgroundColor;
+            const links = [...el.querySelectorAll('a')].map(a => ({text: a.textContent, ratio: ratio(getComputedStyle(a).color, bg)}));
+            const btn = el.querySelector('.maplibregl-ctrl-attrib-button');
+            // The button's icon is a background SVG, black unless inverted: with the filter it is white on the card.
+            const inverted = getComputedStyle(btn).filter.includes('invert');
+            return {bg, links, inverted, text: ratio(getComputedStyle(el).color, bg), font: parseFloat(getComputedStyle(el).fontSize)};
+        });
+        check(cr.links.length >= 1 && cr.links.every(l => l.ratio >= 4.5), `the credit links reach 4.5:1 on the card (${scheme}): ${JSON.stringify(cr)}`);
+        check(cr.text >= 4.5, `the credit text reaches 4.5:1 on the card (${scheme}): ${JSON.stringify(cr)}`);
+        check(cr.inverted === (scheme === 'dark'), `the credits button icon is inverted in dark only (${scheme}): ${JSON.stringify(cr)}`);
+        await shot('credits');
+        await page.locator('.maplibregl-ctrl-attrib-button').click();
         await view(page, 14, KAPRUN[0], KAPRUN[1]);
         const spot = await descentPoint(page);
         if (spot) {
@@ -1921,11 +2059,15 @@ try {
     await new Promise(r => setTimeout(r, 1500));
     await liveScenario(browser);
   } else {
+    if (ONLY === 'top') { await topAreaScenario(browser); }
+    else if (ONLY === 'chips') { await liveChipsScenario(browser); console.log(`screenshots: ${out}`); process.exitCode = 0; }
+    else {
     await viewport(browser, 'phone', {width: 375, height: 812}, true);
     await viewport(browser, 'desktop', {width: 1280, height: 800}, false);
     await polishScenario(browser, 'phone', {width: 390, height: 844}, true);
     await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     await topAreaScenario(browser);
+    await liveChipsScenario(browser);
     if (manifest.sun) await sunDayHungarianScenario(browser);
     await lookScenario(browser);
     if (manifest.offline) {
@@ -1955,6 +2097,7 @@ try {
     }
     if (manifest.basemap) await basemapStep(browser);
     else console.log('skipped: no basemap');
+    }
   }
     console.log(`screenshots: ${out}`);
 } catch (e) {

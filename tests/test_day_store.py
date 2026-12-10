@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import sqlite3
@@ -436,3 +437,44 @@ def test_delete_account_drops_reports_by_others_on_its_parts(store):
     store.report(b, "descent", up["id"] + "-0", "gps_error")
     store.delete_account(a)
     assert store.admin_view()["reported"] == []
+
+
+def _fill(store, n_parts, pts_per_part):
+    """Insert parts straight into sqlite (a bulk fill, not through add_upload)."""
+    text = json.dumps([[47.0 + i * 1e-5, 12.0, 2000.0 - i * 0.1, i] for i in range(pts_per_part)],
+                      separators=(",", ":"))
+    with store._db:
+        for k in range(n_parts):
+            store._db.execute("insert into uploads(id, account, added, season) values(?,?,?,?)",
+                              (f"u{k}", "a", "2027-01-15", "2026-27"))
+            store._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",
+                              (f"u{k}-0", f"u{k}", 0, text))
+    return len(text)
+
+
+def test_export_stream_is_the_stored_text_and_valid_json(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    store.report(store.create_account("1.1.1.1"), "descent", up["id"] + "-1", "gps_error")
+    body = b"".join(store.export_stream())
+    out = json.loads(body)
+    assert out == {"parts": store.export()}
+    assert [p["id"] for p in out["parts"]] == ["day-" + up["id"] + "-0"]
+    assert b"".join(store.export_stream()) == body
+
+
+def test_export_stream_empty(store):
+    assert json.loads(b"".join(store.export_stream())) == {"parts": []}
+
+
+def test_export_memory_stays_flat_as_uploads_grow(store):
+    import tracemalloc
+    size = _fill(store, 600, 1000)
+    total = 0
+    tracemalloc.start()
+    for chunk in store.export_stream():
+        total += len(chunk)  # discard, like a socket
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert total > 600 * size
+    assert peak < 5_000_000, peak  # a few batches, whatever the total

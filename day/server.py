@@ -126,6 +126,20 @@ class Handler(BaseHTTPRequestHandler):
               cache: str = "no-store") -> None:
         self._send(status, json.dumps(obj, separators=(",", ":")).encode(), extra=extra, cache=cache)
 
+    def _stream(self, chunks) -> None:
+        """200 JSON with no Content-Length, closed at the end; the body is never held whole."""
+        self.send_response(200)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            for chunk in chunks:
+                self.wfile.write(chunk)
+        except Exception:  # headers are out already: the client sees a short body and skips tonight
+            pass
+
     def _read_body(self, limit: int, need_length: bool = False) -> bytes:
         if self.headers.get("Transfer-Encoding"):
             raise ApiError(411, "length_required")
@@ -241,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
             token = (self._token() or "").encode()
             if not hmac.compare_digest(token, server.export_token):
                 raise ApiError(401, "sign_in")
-            return self._json(200, {"parts": store.export()})
+            return self._stream(store.export_stream())
         raise ApiError(404, "not_found")
 
     # -- sign-in --

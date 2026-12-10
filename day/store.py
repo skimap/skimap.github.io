@@ -392,13 +392,35 @@ class DayStore:
     def is_owner(self, account):
         return account in self._owners
 
-    @locked
+    EXPORT_BATCH = 25
+
+    def export_stream(self):
+        """The export as bytes chunks of `{"parts":[...]}`, built from the stored JSON text without
+        parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
+        taken per batch only."""
+        yield b'{"parts":['
+        last, first = -1, True
+        while True:
+            with self._lock:
+                rows = self._db.execute(
+                    "select p.rowid, p.id, u.season, p.official, p.points from parts p "
+                    "join uploads u on u.id=p.upload where p.hidden=0 and p.rowid>? "
+                    "order by p.rowid limit ?", (last, self.EXPORT_BATCH)).fetchall()
+            if not rows:
+                break
+            out = []
+            for rowid, pid, season, official, points in rows:
+                out.append('%s{"id":%s,"season":%s,"official":%s,"points":%s}' % (
+                    "" if first else ",", json.dumps("day-" + pid), json.dumps(season),
+                    "true" if official else "false", points))
+                first = False
+                last = rowid
+            yield "".join(out).encode("utf-8")
+        yield b"]}"
+
     def export(self):
-        rows = self._db.execute(
-            "select p.id, u.season, p.official, p.points from parts p join uploads u on u.id=p.upload "
-            "where p.hidden=0 order by p.rowid").fetchall()
-        return [{"id": "day-" + r[0], "season": r[1], "official": bool(r[2]), "points": json.loads(r[3])}
-                for r in rows]
+        """The same parts as a list (parsed); the server streams `export_stream` instead."""
+        return json.loads(b"".join(self.export_stream()))["parts"]
 
     @locked
     def sweep(self):

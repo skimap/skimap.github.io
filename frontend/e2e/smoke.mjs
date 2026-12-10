@@ -1373,6 +1373,140 @@ async function topAreaScenario(browser) {
     console.log('OK top area hungarian 390');
 }
 
+/** The Sun day control in Hungarian at 390 px, at normal and 1.5 times text size: every day fits its segment. */
+async function sunDayHungarianScenario(browser) {
+    const size = {width: 390, height: 844};
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'hu-HU'});
+    await context.route('https://api.open-meteo.com/**', route => route.fulfill({status: 200, contentType: 'application/json',
+        headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(forecastStub(sunResort.tz, 10, -1))}));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(SITE + SUN_HASH);
+    await page.reload();
+    await mapReady(page);
+    await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+    for (const ts of ['1', '1.5']) {
+        step(`top area: Hungarian sun day control, text scale ${ts}`);
+        await page.evaluate(v => document.documentElement.style.setProperty('--ts', v), ts);
+        await page.waitForTimeout(300);
+        const opts = await page.getByTestId('sun-days').evaluate(el => [...el.querySelectorAll('[role=radiogroup] [role=radio]')]
+            .map(o => ({text: o.textContent, over: o.scrollWidth - o.clientWidth})));
+        check(opts.length >= 2, `the Sun day control shows its days (ts ${ts}): ${JSON.stringify(opts)}`);
+        check(opts.every(o => o.over <= 1), `every Sun day option fits its segment (ts ${ts}): ${JSON.stringify(opts)}`);
+        check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `the sun panel does not widen the page (ts ${ts})`);
+    }
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK sun day hungarian 390');
+}
+
+/** Dark and large text on the whole app at 390 px, plus the owner's screenshots (light and dark, 2x). */
+async function lookScenario(browser) {
+    const size = {width: 390, height: 844};
+    const shots = '/tmp/claude-0/s/548310603789/scratchpad/ui-final';
+    fs.mkdirSync(shots, {recursive: true});
+    const pair = manifest.routes ? routePair() : null;
+    const mapBg = {};
+    for (const scheme of ['light', 'dark']) {
+        step(`look: ${scheme}`);
+        const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US', colorScheme: scheme});
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        const shot = name => page.screenshot({path: path.join(shots, `${scheme}-${name}.png`)});
+        await shot('map');
+        mapBg[scheme] = await page.evaluate(() => getComputedStyle(document.querySelector('.maplibregl-map')).backgroundColor);
+        const canvas = await page.locator('.maplibregl-canvas').boundingBox();
+        check(canvas && canvas.width > 300 && canvas.height > 300, `the map canvas is visible (${scheme})`);
+        const ink = {light: 'rgb(20, 26, 38)', dark: 'rgb(232, 236, 243)'}[scheme];
+        const surface = {light: 'rgb(255, 255, 255)', dark: 'rgb(28, 35, 49)'}[scheme];
+        const colours = dlg => dlg.evaluate(el => ({bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color}));
+
+        await page.getByRole('button', {name: 'More', exact: true}).click();
+        let dlg = page.getByRole('dialog', {name: 'More'});
+        await dlg.waitFor({timeout: 5000});
+        await page.waitForTimeout(500);
+        let c = await colours(dlg);
+        check(c.bg === surface && c.ink === ink, `the More sheet uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
+        await shot('more');
+        if (await page.getByTestId('more-route').count() > 0) {
+            await page.getByTestId('more-route').click();
+            dlg = page.getByRole('dialog', {name: 'Route'});
+            await dlg.waitFor({timeout: 5000});
+            await page.waitForTimeout(500);
+            c = await colours(dlg);
+            check(c.bg === surface && c.ink === ink, `the Route sheet uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
+            await shot('route');
+            await page.keyboard.press('Escape');
+        } else {
+            await page.keyboard.press('Escape');
+        }
+        await dlg.waitFor({state: 'detached', timeout: 5000});
+        await page.getByTestId('layers').click();
+        dlg = page.getByRole('dialog', {name: 'Map layers'});
+        await dlg.waitFor({timeout: 5000});
+        await page.waitForTimeout(500);
+        c = await colours(dlg);
+        check(c.bg === surface && c.ink === ink, `the Layers sheet uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
+        await shot('layers');
+        await page.keyboard.press('Escape');
+        await dlg.waitFor({state: 'detached', timeout: 5000});
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        const spot = await descentPoint(page);
+        if (spot) {
+            await page.touchscreen.tap(spot.x, spot.y);
+            await page.getByTestId('descent-sheet').waitFor({timeout: 10000});
+            await page.waitForTimeout(400);
+            c = await colours(page.getByRole('dialog').filter({has: page.getByTestId('descent-sheet')}));
+            check(c.bg === surface && c.ink === ink, `the run card uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
+            await shot('run');
+        }
+        check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+        await context.close();
+    }
+    check(mapBg.light === mapBg.dark, `the map container colour does not change in dark mode (${mapBg.light} vs ${mapBg.dark})`);
+
+    // Larger text: nothing overlaps or clips at 1.5 times.
+    step('look: large text');
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US'});
+    const page = await context.newPage();
+    await view(page, 14, KAPRUN[0], KAPRUN[1]);
+    await page.evaluate(() => document.documentElement.style.setProperty('--ts', '1.5'));
+    await page.waitForTimeout(300);
+    if (pair) {
+        const sheet = await planRoute(page, true, pair);
+        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await page.waitForTimeout(400);
+        const m = await sheet.evaluate(el => {
+            const h = el.querySelector('h2'), hb = h.getBoundingClientRect(), box = el.getBoundingClientRect();
+            const go = document.querySelector('[data-testid=go]'), gb = go?.getBoundingClientRect();
+            return {title: h.textContent, titleClipped: h.scrollWidth > h.clientWidth + 1 || hb.left < box.left - 0.5 || hb.right > box.right + 0.5 || hb.top < 0,
+                go: gb ? {t: gb.top, b: gb.bottom, l: gb.left, r: gb.right} : null, vh: window.innerHeight, vw: window.innerWidth};
+        });
+        check(!m.titleClipped, `the Route title is fully visible at 1.5 (${JSON.stringify(m)})`);
+        check(m.go && m.go.t >= 0 && m.go.b <= m.vh && m.go.l >= 0 && m.go.r <= m.vw, `the Route footer button is inside the viewport at 1.5 (${JSON.stringify(m)})`);
+        await page.screenshot({path: path.join(shots, 'large-route.png')});
+        await page.goBack();
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+    }
+    await goOffline(context, page);
+    await page.getByTestId('offline-chip').waitFor({timeout: 10000});
+    await page.waitForTimeout(300);
+    const boxes = await page.evaluate(() => {
+        const r = sel => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return {l: b.left, r: b.right, t: b.top, b: b.bottom}; };
+        const hit = (a, b) => a && b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+        const search = r('[data-testid=top-bar] > div'), st = r('[data-testid=status-line]'), ctl = r('[data-testid=map-controls]');
+        return {search, st, ctl, searchSt: hit(search, st), searchCtl: hit(search, ctl), stCtl: hit(st, ctl)};
+    });
+    check(boxes.search && boxes.st && boxes.ctl, `the search, status line and controls show at 1.5 (${JSON.stringify(boxes)})`);
+    check(!boxes.searchSt && !boxes.searchCtl && !boxes.stCtl, `the search, status line and controls do not overlap at 1.5 (${JSON.stringify(boxes)})`);
+    await page.screenshot({path: path.join(shots, 'large-map.png')});
+    await context.close();
+    console.log('OK look: dark and large text');
+}
+
 /** UI polish: viewport meta, collapsed credits, route planner alignment, safe-area top bar. A real
  * iPhone is needed for the pinch guard (gesture events) and the standalone status bar. */
 async function polishScenario(browser, name, size, phone) {
@@ -1751,6 +1885,8 @@ try {
     await polishScenario(browser, 'phone', {width: 390, height: 844}, true);
     await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     await topAreaScenario(browser);
+    if (manifest.sun) await sunDayHungarianScenario(browser);
+    await lookScenario(browser);
     if (manifest.offline) {
         await offlineScenario(browser, 'phone', {width: 375, height: 812}, true);
         await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false);

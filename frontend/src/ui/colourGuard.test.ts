@@ -1,6 +1,5 @@
 import {describe, expect, it} from 'vitest'
 import {findRawColours} from './colourGuard'
-import {MIGRATED} from './migrated'
 
 // Every source file under src/, as text, keyed like '/src/ui/textScale.ts'.
 const SOURCES = import.meta.glob('/src/**/*.{ts,tsx,css}', {query: '?raw', import: 'default', eager: true}) as Record<string, string>
@@ -20,21 +19,14 @@ describe('findRawColours', () => {
   })
 })
 
-describe('migrated files', () => {
-  for (const path of MIGRATED) {
+describe('component and ui files', () => {
+  const files = Object.keys(SOURCES).filter(k => /^\/src\/(components|ui)\/[^/]+\.tsx?$/.test(k) && !/\.test\.tsx?$/.test(k))
+  it('finds the files to check', () => {
+    expect(files.length).toBeGreaterThan(30)
+  })
+  for (const path of files) {
     it(`${path} has no raw colours`, () => {
-      const source = SOURCES[`/src/${path}`]
-      expect(source, `${path} not found under src/`).toBeTypeOf('string')
-      expect(findRawColours(source)).toEqual([])
+      expect(findRawColours(SOURCES[path])).toEqual([])
     })
   }
-})
-
-describe('migration coverage', () => {
-  it('lists every non-test source file under components and ui', () => {
-    const all = Object.keys(SOURCES)
-      .filter(k => /^\/src\/(components|ui)\/[^/]+\.tsx?$/.test(k) && !/\.test\.tsx?$/.test(k))
-      .map(k => k.slice('/src/'.length))
-    expect(all.filter(f => !MIGRATED.includes(f))).toEqual([])
-  })
 })

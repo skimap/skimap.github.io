@@ -293,3 +293,48 @@ def test_glitch_at_day_end_does_not_unprotect_the_real_ends(name):
         for p in part["points"]:
             assert haversine(p, real_first) >= 300
             assert haversine(p, real_last) >= 300
+
+
+def _north(p, d=0.018):
+    return [round(p[0] + d, 6), p[1], p[2], p[3]]
+
+
+def test_lone_first_glitch_and_a_teleport_after_it():
+    # raw: G (2 km north, first), p1, Q (2 km south of the track), p3, p4, p5 ...
+    seg = [list(p) for p in load("one_run")["segments"][0]]
+    g = _north(seg[0])
+    g[3] -= 3
+    q = _north(seg[2], -0.018)
+    day = [g, seg[1], q] + seg[3:]
+    result = clean_day([day])
+    assert result["dropped_jumps"] == 2  # G and Q
+    assert "jumps" in result["left_out"]
+    assert all(p[0] > 47.15 for part in result["parts"] for p in part["points"])
+    got = {(p[0], p[1]) for part in result["parts"] for p in part["points"]}
+    assert (q[0], q[1]) not in got and (g[0], g[1]) not in got
+
+
+def test_lone_glitch_after_a_split_is_dropped_wherever_it_is():
+    # four glitch points in the middle of a run: the 4th starts a lone piece, the real track
+    # that follows jumps away from it four times, so it is discarded as well
+    seg = [list(p) for p in load("one_run")["segments"][0]]
+    mid = len(seg) // 2
+    for k in range(mid, mid + 4):
+        seg[k] = _north(seg[k])
+    result = clean_day([seg])
+    assert result["dropped_jumps"] == 4
+    assert len(result["parts"]) == 2
+    glitches = {(seg[k][0], seg[k][1]) for k in range(mid, mid + 4)}
+    assert not glitches & {(p[0], p[1]) for part in result["parts"] for p in part["points"]}
+
+
+def test_span_and_season_use_every_piece():
+    from day import clean
+
+    seg = [list(p) for p in load("one_run")["segments"][0]]
+    # a lone point 21 h later is its own 1-point piece: it still counts for the day span
+    far = [seg[-1][0], seg[-1][1], seg[-1][2], seg[-1][3] + 21 * 3600]
+    with pytest.raises(CleanError) as e:
+        clean_day([seg, [far]])
+    assert e.value.code == "too_long"
+    assert clean.season_of(seg[0][3]) == "2025-26"

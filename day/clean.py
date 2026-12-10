@@ -3,16 +3,25 @@
 Input: segments of (lat, lon, ele, unix_time), each sorted by time without duplicate times.
 All distances are haversine metres (R = 6371000), summed in plain sequential loops.
 
-1. Jumps. Per segment, walk the points keeping `prev` (the last kept point). A point is a jump
-   when dt <= 0, or distance(prev, p) > MAX_SPEED_JUMP * dt, or |ele - prev.ele| > MAX_VRATE * dt.
-   A jump is dropped (dropped_jumps += 1) and a counter of jumps in a row grows; a kept point
-   resets it. A jump that arrives with the counter already at 3 (the 4th in a row) is not dropped
-   but starts a new segment, and the counter resets. Exception, a glitch as the first point: when
-   that split happens and the segment being closed holds just 1 point, that point is discarded
-   (counted as 1 dropped jump), and the new segment starts with the 3 jumps just dropped plus
-   this 4th point (they are not counted as dropped).
-2. Gap split. Split every segment where the time step is over GAP_S (strictly). Pieces are then
-   ordered by their first time (stable). Day span = last time - first time, over all pieces.
+1. Jumps. Per segment keep `cur` (the points kept in the current piece), a counter `run` of jumps
+   in a row and the list `pending` of those jumps. Take points in order from a stack of points to
+   redo (last pushed first), then from the segment. A point p is a jump when dt <= 0, or
+   distance(cur[-1], p) > MAX_SPEED_JUMP * dt, or |ele - cur[-1].ele| > MAX_VRATE * dt, with
+   dt = p.time - cur[-1].time. A kept point is appended to cur and resets run and pending. A jump
+   with run < 3 is dropped (dropped_jumps += 1, run += 1, appended to pending). A jump that
+   arrives with run == 3 (the 4th in a row) is handled by the size of cur:
+   - len(cur) > 1: the piece cur is closed; a new piece starts as cur = [p]; run = 0, pending = [].
+   - len(cur) == 1 (a lone point that the next 4 points all jump from is a glitch, wherever it
+     is, first point of the segment or after an earlier split): the lone point is discarded
+     (dropped_jumps += 1) and the 3 pending jumps are un-counted (dropped_jumps -= 3). Then
+     cur = [pending[0]], run = 0, pending = [], and pending[1], pending[2], p are pushed on the
+     stack of points to redo (pending[1] taken first), so every one of them is checked against
+     its predecessor by the same rule. Each restart discards a point for good, so it ends.
+   dropped_jumps is the total of all points dropped or discarded this way.
+2. Gap split. Split every segment where the time step is over GAP_S (strictly). All pieces then
+   give the day's first time (the lowest first-point time, for the season) and the day span (the
+   highest last-point time minus the first time), pieces of 1 point included. Then pieces of
+   fewer than 2 points are dropped, and the rest are ordered by their first time (stable).
 3. Privacy trim. The day ends are up to 4 points: the raw first and the raw last point (lowest and
    highest time among ALL input points, before any filtering; the first one met in input order
    wins a tie; they can be glitches), and the surviving first and surviving last point (lowest
@@ -110,7 +119,13 @@ def _dist(a, b):
 
 def _remove_jumps(seg):
     out, cur, run, dropped, pending = [], [seg[0]], 0, 0, []
-    for p in seg[1:]:
+    stack, pos = [], 1
+    while stack or pos < len(seg):
+        if stack:
+            p = stack.pop()
+        else:
+            p = seg[pos]
+            pos += 1
         q = cur[-1]
         dt = p[3] - q[3]
         bad = dt <= 0 or _dist(q, p) > MAX_SPEED_JUMP * dt or abs(p[2] - q[2]) > MAX_VRATE * dt
@@ -122,13 +137,15 @@ def _remove_jumps(seg):
             run += 1
             dropped += 1
             pending.append(p)
+        elif len(cur) == 1:  # a lone glitch: forget it and re-check what followed
+            dropped += 1 - len(pending)
+            cur = [pending[0]]
+            stack.extend([p, pending[2], pending[1]])
+            run = 0
+            pending = []
         else:
-            if len(cur) == 1:  # the first point was a glitch: start from what followed it
-                dropped += 1 - len(pending)
-                cur = pending + [p]
-            else:
-                out.append(cur)
-                cur = [p]
+            out.append(cur)
+            cur = [p]
             run = 0
             pending = []
     out.append(cur)
@@ -242,6 +259,10 @@ def clean_day(segments):
         dropped += d
         for sub in subs:
             pieces.extend(_split_gaps(sub))
+    if not pieces:
+        raise CleanError("no_skiing")
+    first_t = min(p[0][3] for p in pieces)
+    span = max(p[-1][3] for p in pieces) - first_t
     pieces = [p for p in pieces if len(p) >= 2]
     if not pieces:
         raise CleanError("no_skiing")
@@ -255,8 +276,6 @@ def clean_day(segments):
                 surv_last = p
     ends += [surv_first, surv_last]
     pieces.sort(key=lambda p: p[0][3])
-    first_t = pieces[0][0][3]
-    span = max(p[-1][3] for p in pieces) - first_t
 
     # privacy trim: along-track distance over the whole day, nothing added across pieces
     dists, total = [], 0.0

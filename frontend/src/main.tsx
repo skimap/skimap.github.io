@@ -13,6 +13,7 @@ import {reportNetworkFailure, reportNetworkSuccess} from './offline/status'
 import {LangProvider} from './i18n'
 import './index.css'
 import {blockPageZoom} from './ui/pageZoom'
+import {installTextScale} from './ui/textScale'
 
 // Tiles come out of .pmtiles archives on R2 through HTTP range requests.
 // Every loaded tile is kept in IndexedDB, and stored tiles are served when the network fails.
@@ -27,6 +28,7 @@ maplibregl.addProtocol('pmtiles', cachingProtocol(pmtilesProtocol(tileProtocol),
 
 captureInstallPrompt()
 blockPageZoom()
+installTextScale(document)
 
 // A new app version waits until it is safe (the person left the app, or is idle and nothing is busy),
 // then replaces the old one (no prompt). The app also looks for new versions now and then.

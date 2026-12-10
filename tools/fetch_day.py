@@ -68,6 +68,17 @@ def to_gpx(part):
             '<trk><trkseg>' + ''.join(rows) + '</trkseg></trk></gpx>\n')
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an error: the export token must only ever go to the configured https host."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def no_redirect_open(req, timeout=None):
+    return urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout)
+
+
 def fetch(url, token, out_dir, opener=urllib.request.urlopen):
     """Download the export and write one <id>.gpx per valid part; returns how many were written."""
     req = urllib.request.Request(url.rstrip('/') + '/export', headers={'Authorization': f'Bearer {token}'})
@@ -100,8 +111,11 @@ def main():
     if not url or not token:
         print('day export: skipped (not configured)')
         return
+    if not url.lower().startswith('https://'):  # the token must never travel in clear
+        print('day export: skipped (DAY_URL must be https)')
+        return
     try:
-        n = fetch(url, token, OUT_DIR, urllib.request.urlopen)
+        n = fetch(url, token, OUT_DIR, no_redirect_open)
     except Exception as e:  # network, HTTP, size or JSON problems must never fail the build
         print(f'day export: skipped ({type(e).__name__}: {str(e)[:100]})')
         return

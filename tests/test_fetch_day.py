@@ -88,7 +88,7 @@ def test_main_survives_errors(monkeypatch, capsys, tmp_path, exc):
 
     def boom(req, timeout=None):
         raise exc
-    monkeypatch.setattr(fetch_day.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(fetch_day, "no_redirect_open", boom)
     fetch_day.main()
     assert "day export: skipped (" in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
@@ -98,7 +98,7 @@ def test_main_bad_json_skips(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("DAY_URL", "https://x.test/day")
     monkeypatch.setenv("DAY_EXPORT_TOKEN", "t")
     monkeypatch.setattr(fetch_day, "OUT_DIR", tmp_path)
-    monkeypatch.setattr(fetch_day.urllib.request, "urlopen", opener_for(b"<html>"))
+    monkeypatch.setattr(fetch_day, "no_redirect_open", opener_for(b"<html>"))
     fetch_day.main()
     assert "day export: skipped (" in capsys.readouterr().out
 
@@ -149,3 +149,47 @@ def test_write_error_keeps_stale_files(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         fetch_day.fetch("https://x.test", "t", tmp_path, opener_for({"parts": [part("day-new")]}))
     assert (tmp_path / "day-stale.gpx").read_text() == "old"
+
+
+@pytest.mark.parametrize("url", ["http://x.test/day", "ftp://x.test/day", "x.test/day", "file:///etc/passwd"])
+def test_main_refuses_a_non_https_url(monkeypatch, capsys, tmp_path, url):
+    monkeypatch.setenv("DAY_URL", url)
+    monkeypatch.setenv("DAY_EXPORT_TOKEN", "t")
+    monkeypatch.setattr(fetch_day, "OUT_DIR", tmp_path)
+    seen = []
+    monkeypatch.setattr(fetch_day, "no_redirect_open", opener_for({"parts": []}, seen))
+    fetch_day.main()
+    assert capsys.readouterr().out.strip() == "day export: skipped (DAY_URL must be https)"
+    assert seen == []
+
+
+def test_redirects_are_not_followed():
+    import http.server
+    import threading
+    hits = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append((self.path, self.headers.get("Authorization")))
+            if self.path.endswith("/export"):
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            fetch_day.fetch(f"http://127.0.0.1:{srv.server_address[1]}/day", "tok", "/nonexistent-never-made",
+                            fetch_day.no_redirect_open)
+        assert e.value.code == 302
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert [h[0] for h in hits] == ["/day/export"]

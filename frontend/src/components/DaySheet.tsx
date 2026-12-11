@@ -269,7 +269,7 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     }, [stop, open, token, onNeedSignIn]);
     useEffect(() => { if (stop === 'sign_in' && token) void batchRun.resume(token); }, [stop, token]);
 
-    const addBatch = () => { if (!token) { onNeedSignIn(); return; } void batchRun.resume(token); };
+    const addBatch = () => { void batchRun.resume(token); };
     const another = () => { if (batchRun.clear()) input.current?.click(); };
 
     const add = () => {

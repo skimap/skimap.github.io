@@ -634,3 +634,18 @@ def test_a_failing_push_service_never_breaks_the_upload(env, ec_k, capsys):
     assert store.push_endpoints() == [EPUSH]  # an error is not a 404/410: keep it
     assert api.call("GET", "/day/me", token=t)[0] == 200
     assert EPUSH not in capsys.readouterr().err  # logged by type only
+
+
+def test_view_an_upload_track(env, ec_k):
+    api, store, _ = env
+    t1 = signed_in(api, ec_k, b"cred-one")
+    st, up, _ = api.call("POST", "/day/uploads", token=t1, raw=GPX,
+                         headers={"Content-Type": "application/gpx+xml"})
+    st, track, _ = api.call("GET", f"/day/uploads/{up['id']}", token=t1)
+    assert st == 200 and track["id"] == up["id"] and len(track["parts"]) == up["parts"]
+    assert len(track["parts"][0]["points"][0]) >= 2
+    ek2 = ec.generate_private_key(ec.SECP256R1())
+    t2 = signed_in(api, ek2, b"cred-two")
+    assert api.call("GET", f"/day/uploads/{up['id']}", token=t2)[0] == 403
+    assert api.call("GET", f"/day/uploads/{up['id']}")[0] == 401
+    assert api.call("GET", "/day/uploads/no.pe", token=t1)[0] == 404

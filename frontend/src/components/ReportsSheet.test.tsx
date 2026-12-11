@@ -90,3 +90,17 @@ describe('reasonCounts', () => {
       .toEqual(['Wrong steepness', 'Not a ski run', 'Wrong place'])
   })
 })
+
+describe('owner: show an upload on the map', () => {
+  it('offers Show on map on reported descents and recent uploads, not on segments', () => {
+    vi.stubGlobal('navigator', {language: 'en'})
+    const h = renderToStaticMarkup(<LangProvider><ReportsBody data={{status: 'ready', view: VIEW}} problem={null} busy={false} confirmId={null}
+      onAct={() => {}} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}} showingId="abc" onShow={() => {}}/></LangProvider>)
+    const reported = h.split('data-testid="reports-reported-row"').slice(1).map(r => r.split('data-testid="reports-recent-row"')[0])
+    expect(reported[0]).toContain('Show on map')
+    expect(reported[1]).not.toContain('Show on map')
+    const recent = h.split('data-testid="reports-recent-row"').slice(1)
+    expect(recent[0]).toContain('Hide from map')
+    expect(recent[1]).toContain('Show on map')
+  })
+})

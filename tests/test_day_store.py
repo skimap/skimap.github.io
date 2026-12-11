@@ -801,3 +801,27 @@ def test_push_subs_of_a_database_that_still_has_the_added_column(tmp_path, clock
     store.add_push("owner1", "https://fcm.googleapis.com/new")
     store.add_push("owner1", "https://fcm.googleapis.com/old")  # re-adding moves it last
     assert store.push_endpoints() == ["https://fcm.googleapis.com/new", "https://fcm.googleapis.com/old"]
+
+
+def test_upload_track_for_its_owner_and_site_owners_only(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    res = result()
+    up = store.add_upload(a, "1.1.1.1", fresh(), res)
+    track = store.upload_track(up["id"], a)
+    assert [p["points"] for p in track["parts"]] == [[list(pt) for pt in part["points"]] for part in res["parts"]]
+    assert track["season"] == res["season"]
+    assert store.upload_track(up["id"], "owner1") == track
+    with pytest.raises(StoreError) as e:
+        store.upload_track(up["id"], b)
+    assert code(e) == (403, "forbidden")
+    with pytest.raises(StoreError) as e:
+        store.upload_track("nope", a)
+    assert e.value.status == 404
+
+
+def test_upload_track_of_a_part_id(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result())
+    part_id = f'{up["id"]}-0'
+    assert store.upload_track(part_id, "owner1")["id"] == up["id"]

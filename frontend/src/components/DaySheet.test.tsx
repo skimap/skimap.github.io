@@ -149,3 +149,14 @@ describe('adding a batch while signed out', () => {
         expect(add).not.toContain('onNeedSignIn')
     })
 })
+
+describe('showing a day on the map', () => {
+    const mine = {status: 'ready' as const, uploads: [{id: 'a', added: '2026-12-01', season: '2025-26', parts: 7, resort: null}]}
+    it('offers Show on map, and Hide for the day on the map', () => {
+        const h = wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}} showingId={null} onShow={() => {}}/>)
+        expect(h).toContain('Show on map')
+        const s = wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}} showingId="a" onShow={() => {}}/>)
+        expect(s).toContain('Hide from map')
+        expect(wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}} showingId={null} onShow={() => {}}/>, 'hu')).toContain(STRINGS.hu['day.show'])
+    })
+})

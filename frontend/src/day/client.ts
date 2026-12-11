@@ -61,6 +61,9 @@ export const upload = (file: Blob, token: string) =>
   dayRequest<UploadOk>('/day/uploads', {method: 'POST', headers: {'Content-Type': 'application/gpx+xml'}, body: file}, token, UPLOAD_TIMEOUT_MS)
 
 export const myUploads = (token: string) => dayRequest<{uploads: MyUpload[]}>('/day/uploads', {}, token)
+/** One upload's cleaned parts ([lat, lon, …] points), for the person who added it or a site owner. A part id works too. */
+export interface UploadTrack { id: string; added: string; season: string; parts: {points: number[][]}[] }
+export const uploadTrack = (id: string, token: string) => dayRequest<UploadTrack>(`/day/uploads/${encodeURIComponent(id)}`, {}, token)
 
 export const deleteUpload = (id: string, token: string) =>
   dayRequest<void>(`/day/uploads/${encodeURIComponent(id)}`, {method: 'DELETE'}, token)

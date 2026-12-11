@@ -9,6 +9,7 @@ import {afterAccountDelete, afterDelete, afterUpload, createGuard, createLife, R
 import {MAX_BYTES} from '../day/gpx'
 import {pushOffOnSignOut} from '../day/push'
 import {showPreview} from '../day/preview'
+import {useTrackView} from './useTrackView'
 import {format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
@@ -126,8 +127,9 @@ export function DayFooter({view, batch, offline, onAdd, onChoose, onMore, onSign
 export type Mine = {status: 'loading'} | {status: 'error'} | {status: 'ready'; uploads: MyUpload[]};
 
 /** The signed-in person's days, each with a Delete that asks first. */
-export function YourDays({mine, confirmId, onAsk, onDelete, onCancel}: {
+export function YourDays({mine, confirmId, onAsk, onDelete, onCancel, showingId = null, failedId = null, onShow}: {
     mine: Mine; confirmId: string | null; onAsk: (id: string) => void; onDelete: (id: string) => void; onCancel: () => void;
+    showingId?: string | null; failedId?: string | null; onShow?: (id: string) => void;
 }) {
     const {t} = useLang();
     return (
@@ -147,6 +149,12 @@ export function YourDays({mine, confirmId, onAsk, onDelete, onCancel}: {
                                 </div>
                                 {confirmId !== u.id && <Button variant="destructive" small onClick={() => onAsk(u.id)}>{t('day.delete')}</Button>}
                             </div>
+                            {onShow && confirmId !== u.id && (
+                                <div className="flex">
+                                    <Button variant="secondary" small aria-pressed={showingId === u.id} onClick={() => onShow(u.id)}>{t(showingId === u.id ? 'day.hide' : 'day.show')}</Button>
+                                </div>
+                            )}
+                            {failedId === u.id && <p role="alert" className="m-0 text-subhead text-danger">{t('day.showFailed')}</p>}
                             {confirmId === u.id && (
                                 <div role="alert" className="flex flex-col gap-2">
                                     <p className="m-0 text-subhead text-ink-2">{t('day.deleteConfirm')}</p>
@@ -233,6 +241,8 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
         if (!open || !map || !shown) return;
         return showPreview(map, shown);
     }, [open, map, shown]);
+    // A day already added, shown from the server; never while a new day is previewed (they share the layer).
+    const track = useTrackView(open && !shown, map, token);
 
     // Who the files are added for, so this phone can remember which of them are already on the map.
     const [account, setAccount] = useState<string | null>(null);
@@ -319,6 +329,7 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     };
     const remove = (id: string) => {
         if (!token) return;
+        if (track.showingId === id) track.hide(); // a deleted day leaves the map too
         void guard.current.run(async () => {
             setConfirmId(null); setActionError(null);
             const r = await deleteUpload(id, token);
@@ -352,7 +363,8 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
                 <input ref={input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file" onChange={e => void onFile(e)}/>
                 {batch ? <BatchList snapshot={batch} onRetry={i => void batchRun.retry(i, token)}/> : <DayBody view={view} onChoose={choose}/>}
                 <ActionNote error={actionError}/>
-                {token && <YourDays mine={mine} confirmId={confirmId} onAsk={setConfirmId} onDelete={remove} onCancel={() => setConfirmId(null)}/>}
+                {token && <YourDays mine={mine} confirmId={confirmId} onAsk={setConfirmId} onDelete={remove} onCancel={() => setConfirmId(null)}
+                    showingId={track.showingId} failedId={track.failedId} onShow={id => void track.toggle(id)}/>}
                 {token && <AccountActions confirming={confirmAccount} onSignOut={() => void signOut()} onAsk={() => setConfirmAccount(true)}
                                           onConfirm={eraseAccount} onCancel={() => setConfirmAccount(false)}/>}
             </div>

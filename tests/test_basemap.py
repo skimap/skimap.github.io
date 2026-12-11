@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -7,8 +8,8 @@ from pmtiles.reader import MmapSource, Reader
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import Writer
 
-from tools.build_basemap import (BasemapUnavailable, basemap_key, build_basemap, extract_cmds, footprint,
-                                 merge_archives, tiles_geojson)
+from tools.build_basemap import (BasemapUnavailable, basemap_key, build_basemap, choose_build, extract_cmds, footprint,
+                                 merge_archives, newest_build, tiles_geojson)
 from tools.tilemath import tile_lat, tile_lon
 
 CFG = {"protomaps_build": "20261201", "region_zoom": 7, "detail_zoom": 12, "footprint_pad": 1,
@@ -19,12 +20,71 @@ DETAIL = {(2192, 1437), (2193, 1437)}
 
 def test_basemap_key_stable():
     k = basemap_key(REGION, DETAIL, CFG)
-    assert len(k) == 12 and int(k, 16) >= 0
+    area, build = k.split('-')
+    assert len(area) == 12 and int(area, 16) >= 0 and build == "20261201"
     assert basemap_key(set(reversed(sorted(REGION))), set(DETAIL), dict(CFG)) == k
-    assert basemap_key(REGION, DETAIL, {**CFG, "protomaps_build": "20261202"}) != k
+    assert basemap_key(REGION, DETAIL, {**CFG, "protomaps_build": "20261202"}) == area + "-20261202"
     assert basemap_key(REGION, DETAIL, {**CFG, "resort_max_zoom": 14}) != k
     assert basemap_key(REGION, DETAIL, {**CFG, "world_max_zoom": 4}) != k
     assert basemap_key(REGION, DETAIL | {(2194, 1437)}, CFG) != k
+
+
+BUILDS = json.dumps([{"key": "20261203.pmtiles", "size": 1}, {"key": "20261210.pmtiles", "size": 1},
+                     {"key": "notes.txt"}, {"key": "20261209.pmtiles"}]).encode()
+
+
+def test_newest_build_picks_the_latest_dated_build():
+    assert newest_build(lambda: BUILDS) == "20261210"
+
+
+@pytest.mark.parametrize("fetch", [lambda: b"[]", lambda: b"not json", lambda: b'{"key": 1}'])
+def test_newest_build_without_a_usable_list_is_unavailable(fetch):
+    with pytest.raises(BasemapUnavailable, match="builds"):
+        newest_build(fetch)
+
+
+def test_newest_build_offline_is_unavailable():
+    def down():
+        raise OSError("no route to host")
+    with pytest.raises(BasemapUnavailable, match="no route to host"):
+        newest_build(down)
+
+
+LATEST = {**CFG, "protomaps_build": "latest", "basemap_max_age_days": 90}
+NEVER = lambda: pytest.fail("the build list must not be fetched")  # noqa: E731
+
+
+def test_choose_build_keeps_a_pinned_build():
+    assert choose_build(CFG, REGION, DETAIL, None, date(2026, 12, 11), NEVER) == "20261201"
+
+
+def test_choose_build_reuses_a_young_basemap_for_the_same_area():
+    prev = basemap_key(REGION, DETAIL, {**LATEST, "protomaps_build": "20261001"})
+    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), NEVER) == "20261001"
+
+
+@pytest.mark.parametrize("prev", [
+    None,
+    "295fb71aa5ac",  # the old key, without a build date
+    "zzz-20261201",
+])
+def test_choose_build_takes_the_newest_without_a_matching_basemap(prev):
+    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), lambda: BUILDS) == "20261210"
+
+
+def test_choose_build_refreshes_a_basemap_older_than_the_limit():
+    prev = basemap_key(REGION, DETAIL, {**LATEST, "protomaps_build": "20260901"})
+    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), lambda: BUILDS) == "20261210"
+
+
+def test_choose_build_for_new_tracks_takes_the_newest():
+    prev = basemap_key(REGION, DETAIL, {**LATEST, "protomaps_build": "20261201"})
+    assert choose_build(LATEST, REGION, DETAIL | {(2194, 1437)}, prev, date(2026, 12, 11), lambda: BUILDS) == "20261210"
+
+
+def test_the_shipped_config_follows_the_newest_build():
+    cfg = json.loads((Path(__file__).parent.parent / 'tools' / 'tiles_config.json').read_text())
+    assert cfg["protomaps_build"] == "latest" and cfg["basemap_max_age_days"] == 90
 
 
 def test_extract_cmds(tmp_path):

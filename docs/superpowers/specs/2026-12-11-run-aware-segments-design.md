@@ -128,6 +128,40 @@ workflow's work folder if available:
 
 The before and after numbers go into the pull request description.
 
+## Settled after the builder check (my calls, for the owner to check)
+
+1. **Strip cells: stats leave them out, the drawing includes them.**
+   - `divide(...)` returns the cut mask and the strip cells. `cut_segments` runs on the cut mask, so a segment's
+     `cells`, width, averages and pass counts come from its own cells only.
+   - Afterwards, strip cells take the label of the nearest segment, in `labels` only, so the drawn surface has no
+     gap.
+   - Before and after widths are measured the same way, from segment cells.
+2. **Each piece is segmented on its own.** A cut splits a mask component, and each side gets its own skeleton.
+   - The new ends are ordinary ends (`-e` names), not junctions.
+   - No cells are lost to spur pruning, because every mask cell already goes to its nearest branch pixel.
+   - Left and right pieces beside a lengthwise lift each run parallel to the other. That is intended.
+3. **No crumbs: a cut is made only when both sides stay long enough.**
+   - A run cut or lift cut is made only if every piece it creates is at least `min_segment_m` long.
+   - Length is the longest path through the piece's skeleton.
+   - There is no merge after the fact. A cut that would leave a crumb is simply not made.
+4. **Run group** has the same meaning as in `match_segments`: `r.group` from `tools/rungroups`, or the run's own
+   id when it has no group. The grouping key and the tie rule move into one shared helper used by both.
+5. **Crossings.**
+   - A crossing is two consecutive points of one pass, both with `c.reliable` set and at most 60 m apart, on
+     opposite sides of the lift line. Points within 3 m of the line don't count for either side, so the next
+     point decides.
+   - A part of the lift that leaves the component and comes back is two parts.
+6. **Pass counts.**
+   - Step 1 uses `s.passes` smoothed the way `streamline` smooths it for `thin`: `_nsmooth` with `THIN_SIGMA`.
+   - The local reference is the median smoothed count of cells with at least `thin_passes` within `fringe_m`.
+   - **Links are protected:** a non-core piece that touches the core of two different run groups, or two
+     separate core areas, is a link between them and is always kept.
+7. **Separate components are left alone.** Step 1 looks only inside one mask component. A whole component
+   without core is kept, whatever is next to it.
+8. **The 70 % share** is a fifth config key, `fringe_share`, set to 0.7.
+9. **The measuring reach** is 40 m, the same as `run_label_m` and the baseline. The measuring script is part of
+   the build, so before and after use the same code.
+
 ## Left to the builder
 
 - Exact strip width, and how strip cells are reassigned (the nearest label by distance transform is fine).

@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day|polish] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day|polish|route] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -496,6 +496,34 @@ async function planRoute(page, phone, pair) {
             `tapping the map while picking ${which} opens no descent or segment card`);
     }
     return sheet;
+}
+
+/** Closing and reopening the route sheet keeps the view the person moved to: the route is fitted once. */
+async function routeViewScenario(browser) {
+    const pair = routePair();
+    check(pair, 'routes.json has a route pair');
+    const context = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US'});
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await page.reload();
+    await mapReady(page);
+    step('route view: reopening keeps the view');
+    const sheet = await planRoute(page, true, pair);
+    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    await page.waitForTimeout(1000); // the fit animation
+    await page.evaluate(() => window.__map.jumpTo({center: [12.60, 47.16], zoom: 13}));
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({state: 'detached', timeout: 5000});
+    await openFromMore(page, 'more-route');
+    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    await page.waitForTimeout(1200);
+    const v = await page.evaluate(() => ({c: window.__map.getCenter(), z: window.__map.getZoom()}));
+    check(Math.abs(v.c.lng - 12.60) < 1e-4 && Math.abs(v.c.lat - 47.16) < 1e-4 && Math.abs(v.z - 13) < 1e-3,
+        `reopening the route sheet leaves the map where it was (${v.c.lng.toFixed(4)}, ${v.c.lat.toFixed(4)} z${v.z.toFixed(2)})`);
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
 }
 
 /** Routing and sharing: plan a route over Kaprun, open shared pins and bad links. Needs a site with routes.json. */
@@ -2387,6 +2415,7 @@ try {
     if (ONLY === 'top') { await topAreaScenario(browser); }
     else if (ONLY === 'polish') { await polishScenario(browser, 'phone', {width: 390, height: 844}, true); await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'day') { await dayScenario(browser); }
+    else if (ONLY === 'route') { await routeViewScenario(browser); }
     else if (ONLY === 'chips') { await liveChipsScenario(browser); console.log(`screenshots: ${out}`); process.exitCode = 0; }
     else {
     await viewport(browser, 'phone', {width: 375, height: 812}, true);
@@ -2407,6 +2436,7 @@ try {
     if (manifest.routes) {
         await routingScenario(browser, 'phone', {width: 375, height: 812}, true);
         await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false);
+        await routeViewScenario(browser);
     } else {
         console.log('skipped routing: the site has no routes');
     }

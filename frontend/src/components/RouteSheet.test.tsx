@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, afterLocate, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, afterLocate, routeFit, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -251,5 +251,24 @@ describe('RouteBody send to group', () => {
         expect(html({onSendToGroup: noop, result: null})).not.toContain('Send to group');
         expect(html({onSendToGroup: noop, result: {ok: false, reason: 'no-route'}})).not.toContain('Send to group');
         expect(html()).not.toContain('Send to group');
+    });
+});
+
+
+describe('routeFit', () => {
+    const r = {from: [47.2, 12.69] as [number, number], to: [47.21, 12.7] as [number, number], mode: 'fastest' as const, noLifts: false};
+    it('fits a route the first time it is shown', () => {
+        expect(routeFit(null, r)).not.toBeNull();
+    });
+    it('leaves the map alone when the same route is shown again', () => {
+        const k = routeFit(null, r)!;
+        expect(routeFit(k, {...r, from: [47.2, 12.69], to: [47.21, 12.7]})).toBeNull();
+    });
+    it('fits again when the start, destination, mode or lifts change', () => {
+        const k = routeFit(null, r)!;
+        expect(routeFit(k, {...r, to: [47.22, 12.7]})).not.toBeNull();
+        expect(routeFit(k, {...r, from: [47.19, 12.69]})).not.toBeNull();
+        expect(routeFit(k, {...r, mode: 'blue' as const})).not.toBeNull();
+        expect(routeFit(k, {...r, noLifts: true})).not.toBeNull();
     });
 });

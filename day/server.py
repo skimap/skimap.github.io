@@ -18,6 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import passkey
+from .builds import BuildError, Builds
 from .clean import CleanError, clean_day
 from .google import GoogleError, KeyCache, verify_id_token
 from .gpx import GpxError, parse_gpx
@@ -247,6 +248,15 @@ class Handler(BaseHTTPRequestHandler):
             body = self._read_json()
             store.report(account, body.get("kind"), body.get("target"), body.get("reason"))
             return self._send(204)
+        if parts == ["admin", "build"] and method in ("GET", "POST"):
+            self._owner()
+            try:
+                if method == "GET":
+                    return self._json(200, server.builds.latest())
+                server.builds.start()
+            except BuildError as e:
+                raise ApiError(e.status, e.code) from None
+            return self._json(202, {})
         if parts == ["admin"] and method == "GET":
             self._owner()
             return self._json(200, store.admin_view())
@@ -388,13 +398,15 @@ class DayServer(ThreadingHTTPServer):
 
 
 def make_server(port: int, origins, store: DayStore, google_client_id, google_keys,
-                export_token: str, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+                export_token: str, host: str = "127.0.0.1",
+                builds=None) -> ThreadingHTTPServer:
     server = DayServer((host, port), Handler)
     server.origins = frozenset(origins)
     server.store = store
     server.google_client_id = google_client_id or None
     server.google_keys = google_keys
     server.export_token = export_token.encode("utf-8")
+    server.builds = builds if builds is not None else Builds("")
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
     server.parse_slots = threading.Semaphore(MAX_PARSES)
     return server
@@ -425,7 +437,10 @@ def main() -> None:
                      _split(env.get("DAY_OWNERS", "")),
                      max_uploads=int(env.get("DAY_MAX_UPLOADS", "20000")))
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
-                         env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token)
+                         env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token,
+                         builds=Builds(env.get("DAY_GITHUB_TOKEN", "").strip(),
+                                       env.get("DAY_GITHUB_REPO", "skimap/skimap.github.io").strip()
+                                       or "skimap/skimap.github.io"))
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
     threading.Thread(target=store.backfill_fingerprints,
                      args=(lambda b: clean_day(parse_gpx(b)),), daemon=True).start()

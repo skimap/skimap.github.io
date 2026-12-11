@@ -466,3 +466,50 @@ def test_me_names_the_signed_in_account_and_whether_it_owns_the_site(env, ec_k):
     assert h["Cache-Control"] == "no-store"
     store._owners.add(account)
     assert api.call("GET", "/day/me", token=t)[1] == {"id": account, "owner": True}
+
+
+class FakeBuilds:
+    def __init__(self):
+        self.started = 0
+        self.fail = None
+
+    def latest(self):
+        if self.fail:
+            raise self.fail
+        return {"state": "running", "started": "2026-12-11T10:00:00Z", "finished": None}
+
+    def start(self):
+        if self.fail:
+            raise self.fail
+        self.started += 1
+
+
+def test_build_endpoints_are_for_owners(env, ec_k, tmp_path):
+    from day.builds import BuildError
+    api, store, server = env
+    t1 = signed_in(api, ec_k, b"cred-b1")
+    t2 = signed_in(api, ec_k, b"cred-b2")
+    assert api.call("GET", "/day/admin/build")[0] == 401
+    assert api.call("POST", "/day/admin/build")[0] == 401
+    assert api.call("GET", "/day/admin/build", token=t2)[0] == 403
+    assert api.call("POST", "/day/admin/build", {}, t2)[0] == 403
+    store._owners.add(store.account_for_token(t1))
+    # no builds given: not configured
+    st, out, _ = api.call("GET", "/day/admin/build", token=t1)
+    assert (st, out) == (503, {"error": "no_token"})
+    assert api.call("POST", "/day/admin/build", {}, t1)[1] == {"error": "no_token"}
+    fake = server.builds = FakeBuilds()
+    st, out, h = api.call("GET", "/day/admin/build", token=t1)
+    assert (st, out["state"]) == (200, "running")
+    assert h["Cache-Control"] == "no-store"
+    assert api.call("POST", "/day/admin/build", {}, t1)[:2] == (202, {})
+    assert fake.started == 1
+    # GitHub down: 502, and the next request still works
+    fake.fail = BuildError(502, "github_failed")
+    assert api.call("GET", "/day/admin/build", token=t1)[:2] == (502, {"error": "github_failed"})
+    assert api.call("POST", "/day/admin/build", {}, t1)[:2] == (502, {"error": "github_failed"})
+    fake.fail = BuildError(409, "already_running")
+    assert api.call("POST", "/day/admin/build", {}, t1)[:2] == (409, {"error": "already_running"})
+    fake.fail = None
+    assert api.call("GET", "/day/admin/build", token=t1)[0] == 200
+    assert api.call("POST", "/day/admin/build", {}, t1)[0] == 202

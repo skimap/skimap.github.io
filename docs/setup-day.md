@@ -2,22 +2,20 @@
 
 This puts the small upload server for "Add your day" on your Oracle Cloud VM, so signed-in visitors can add their GPS day to the map. It is optional: until you redeploy the site in step 8, the website shows no "Add your day" row.
 
-What you will have at the end: a small Python program (two Ubuntu Python packages, plus git, rsync and sqlite3 as tools; no pip) that listens only on the VM itself, and your existing nginx in front of it, which passes `https://live.siterkep.hu/day/...` to it. There is no new domain and no new certificate. It keeps accounts, the visitors' original files and the cleaned ski parts on the VM's disk. Every night the site build downloads only the cleaned parts.
+What you will have at the end: a small Python program (one Ubuntu Python package, plus git, rsync and sqlite3 as tools; no pip) that listens only on the VM itself, and your existing nginx in front of it, which passes `https://live.siterkep.hu/day/...` to it. There is no new domain and no new certificate. It keeps accounts, the visitors' original files and the cleaned ski parts on the VM's disk. Every night the site build downloads only the cleaned parts.
 
 You need: the VM from `docs/setup-live.md` (Ubuntu 24.04, nginx already serving `live.siterkep.hu` over HTTPS, the `skimap` user and `/opt/skimap-live` from that guide), SSH access with sudo, and admin access to the GitHub repository. Commands marked "on the VM" go into an SSH session; "on your computer" into a terminal.
 
-Until the work is merged into `main`, the code is on the branch `claude/clever-gates-kci1fs`. The commands below name that branch; after the merge, use `main` (see "Updating").
+## 1. Install the packages (on the VM)
 
-## 1. Install the two packages (on the VM)
-
-A safe XML reader and the signature checks for passkeys and Google come from Ubuntu itself.
+The signature checks for passkeys and Google come from Ubuntu itself; the GPX reader needs only Python's standard library.
 
 ```
 sudo apt update
-sudo apt install -y git rsync python3-defusedxml python3-cryptography sqlite3
+sudo apt install -y git rsync python3-cryptography sqlite3
 ```
 
-Check: `python3 -c "import defusedxml, cryptography; print('ok')"` prints `ok`.
+Check: `python3 -c "import cryptography; print('ok')"` prints `ok`.
 
 ## 2. Put the code beside the live server (on the VM)
 
@@ -25,10 +23,11 @@ A small sparse checkout holds just the server folders, not the whole track archi
 
 ```
 sudo git clone --depth 1 --filter=blob:none --sparse \
-  --branch claude/clever-gates-kci1fs \
+  --branch main \
   https://github.com/skimap/skimap.github.io /opt/skimap-src
 sudo git -C /opt/skimap-src sparse-checkout set live day
-sudo git -C /opt/skimap-src pull
+sudo git -C /opt/skimap-src fetch --depth 1 origin main
+sudo git -C /opt/skimap-src reset --hard FETCH_HEAD
 sudo mkdir -p /opt/skimap-live
 sudo rsync -a --delete /opt/skimap-src/day/ /opt/skimap-live/day/
 ls /opt/skimap-live /opt/skimap-live/day/deploy
@@ -158,7 +157,8 @@ If passkey sign-in fails because the site is served from another address, add th
 When new server code is pushed (this also updates the live group server, which shares the checkout):
 
 ```
-sudo git -C /opt/skimap-src pull --ff-only
+sudo git -C /opt/skimap-src fetch --depth 1 origin main
+sudo git -C /opt/skimap-src reset --hard FETCH_HEAD
 sudo rsync -a --delete /opt/skimap-src/live/ /opt/skimap-live/live/
 sudo rsync -a --delete /opt/skimap-src/day/ /opt/skimap-live/day/
 sudo systemctl restart skimap-live skimap-day
@@ -167,13 +167,7 @@ curl -s http://127.0.0.1:8787/health; echo; curl -s http://127.0.0.1:8788/day/he
 
 Both lines must print `ok`. Accounts and uploads are on disk and are kept; running live groups recover by themselves. If the `.service` file or the nginx block changed, copy it again as in steps 4 and 5, then `sudo systemctl daemon-reload` or `sudo nginx -t && sudo systemctl reload nginx`.
 
-After the work is merged into `main`, switch the checkout once:
-
-```
-sudo git -C /opt/skimap-src fetch --depth 1 origin main
-sudo git -C /opt/skimap-src checkout -B main FETCH_HEAD
-sudo git -C /opt/skimap-src branch --set-upstream-to=origin/main main
-```
+The first two lines always take the newest `main`, whichever branch the checkout was first made from (a checkout cloned from the old feature branch would keep following it with a plain `git pull`). Never edit files in `/opt/skimap-src`: the reset replaces them.
 
 ## Backups
 

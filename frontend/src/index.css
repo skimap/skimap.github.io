@@ -71,6 +71,25 @@ body {
     .sheet-enter { animation: none; }
 }
 
+/* iOS 26+ blurs whatever lies under the status bar of a Home Screen web app, unless a full-width,
+   opaque, fixed box at the top centre gives WebKit a colour to fill the bar with. This strip is that box:
+   it declares the surface colour but paints nothing (background-clip: text on an empty box), takes no
+   taps, and must stay over 10 px tall so WebKit reads its colour straight from CSS. It only works
+   without apple-mobile-web-app-status-bar-style "black-translucent", which keeps the blur whatever the
+   page does; an existing Home Screen icon keeps the old style until it is removed and added again. */
+.status-strip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 11px;
+    z-index: 2147483647;
+    pointer-events: none;
+    background-color: var(--surface);
+    -webkit-background-clip: text;
+    background-clip: text;
+}
+
 /* Floating surfaces over the map: frosted where supported, solid otherwise. */
 .glass {
     background: var(--surface);

@@ -1767,6 +1767,34 @@ async function polishScenario(browser, name, size, phone) {
     check(bar.top >= bar.inset, `the top bar starts at or below the safe-area inset (top ${bar.top}, inset ${bar.inset})`);
     check(bar.top >= 8, `the top bar keeps its 8 px margin (top ${bar.top})`);
 
+    step(`polish ${name}: status bar colour strip`);
+    // iOS 26+ fills the status bar from a full-width opaque fixed box at the top centre, 4 px down;
+    // without one it blurs the page there. The strip must qualify, paint nothing and take no taps.
+    const strip = await page.evaluate(() => {
+        const el = document.querySelector('.status-strip');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        const probe = document.createElement('div');
+        probe.style.cssText = 'background:var(--surface)';
+        document.body.append(probe);
+        const surface = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        const hit = document.elementFromPoint(window.innerWidth / 2, 4);
+        return {x: r.x, y: r.y, w: r.width, h: r.height, position: cs.position, bg: cs.backgroundColor, surface,
+            clip: cs.webkitBackgroundClip || cs.backgroundClip, pe: cs.pointerEvents, hitIsStrip: hit === el,
+            statusStyle: document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]')?.content ?? null};
+    });
+    check(strip !== null, 'the page has the status bar colour strip');
+    if (strip) {
+        check(strip.position === 'fixed' && strip.x === 0 && strip.y === 0 && strip.w === size.width && strip.h > 10,
+            `the strip is fixed, full width and over 10 px tall at the top (got ${JSON.stringify(strip)})`);
+        check(strip.bg === strip.surface && !/rgba\(.*,\s*0(\.\d+)?\)$/.test(strip.bg),
+            `the strip declares the opaque surface colour (${strip.bg} vs ${strip.surface})`);
+        check(strip.clip === 'text' && strip.pe === 'none' && !strip.hitIsStrip, 'the strip paints nothing and takes no taps');
+        check(strip.statusStyle !== 'black-translucent', `no translucent status bar style (got ${strip.statusStyle})`);
+    }
+
     if (manifest.routes) {
         step(`polish ${name}: route planner alignment`);
         await openFromMore(page, 'more-route');

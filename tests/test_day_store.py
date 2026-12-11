@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 
 import pytest
 
@@ -569,7 +570,7 @@ def test_deleting_an_upload_frees_its_day(store):
     assert store._db.execute("select count(*) from fingerprints where upload=?", (up["id"],)).fetchone()[0] == 0
 
 
-def test_backfill_fingerprints_old_uploads_and_skips_bad_ones(store):
+def test_backfill_fingerprints_old_uploads_and_skips_bad_ones(store, caplog):
     from day.clean import clean_day
     from day.gpx import parse_gpx
     gpx = open(os.path.join(os.path.dirname(__file__), "fixtures", "day", "one_run.gpx"), "rb").read()
@@ -580,8 +581,64 @@ def test_backfill_fingerprints_old_uploads_and_skips_bad_ones(store):
     store._db.commit()
     with open(store._original_path(bad["id"]), "wb") as f:
         f.write(b"not gzip at all")
-    assert store.backfill_fingerprints(lambda b: clean_day(parse_gpx(b))) == 1
+    unparsable = store.add_upload(a, "1.1.1.1", b"<gpx>nothing</gpx>", result(1))
+    store._db.execute("delete from fingerprints")
+    store._db.commit()
+    with caplog.at_level("WARNING", logger="day.store"):
+        assert store.backfill_fingerprints(lambda b: clean_day(parse_gpx(b))) == 1
+    assert "skipped 2" in caplog.text  # the corrupt one and the one that does not parse
+    assert unparsable["id"] in caplog.text
     with pytest.raises(StoreError) as e:
         store.add_upload(a, "1.1.1.1", gpx, clean_day(parse_gpx(gpx)))
     assert code(e) == (409, "duplicate")
     assert good["id"]
+
+
+def test_backfill_does_not_hold_the_store_lock_while_cleaning(store):
+    a = store.create_account("1.1.1.1")
+    store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    store._db.execute("delete from fingerprints")
+    store._db.commit()
+    seen = []
+
+    def clean(_):
+        done = threading.Event()
+        threading.Thread(target=lambda: (store.create_account("9.9.9.9"), done.set())).start()
+        seen.append(done.wait(5))  # another request gets the lock while we clean
+        return day_with(10, T0)
+
+    assert store.backfill_fingerprints(clean) == 1
+    assert seen == [True]
+
+
+def test_backfill_skips_an_upload_deleted_meanwhile(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    store._db.execute("delete from fingerprints")
+    store._db.commit()
+
+    def clean(_):
+        store.delete_upload(up["id"], a)
+        return day_with(10, T0)
+
+    assert store.backfill_fingerprints(clean) == 0
+    assert store._db.execute("select count(*) from fingerprints").fetchone()[0] == 0
+
+
+def test_two_same_day_uploads_at_once_store_only_one(store):
+    accounts = [store.create_account("1.1.1.1"), store.create_account("2.2.2.2")]
+    barrier = threading.Barrier(2)
+    outcomes = []
+
+    def go(account, ip):
+        barrier.wait()
+        try:
+            store.add_upload(account, ip, b"same", day_with(10, T0))
+            outcomes.append("stored")
+        except StoreError as e:
+            outcomes.append((e.status, e.code))
+
+    threads = [threading.Thread(target=go, args=(accounts[i], f"{i + 1}.{i + 1}.{i + 1}.{i + 1}")) for i in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(map(str, outcomes)) == sorted(["stored", str((409, "duplicate"))])

@@ -10,6 +10,7 @@ import gzip
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -21,6 +22,8 @@ from datetime import datetime, timezone
 from .fingerprint import fingerprint
 
 DUPLICATE_SHARE = 0.8  # of a new day's cells that an earlier upload of about the same time covers
+
+log = logging.getLogger(__name__)
 
 UPLOADS_PER_ACCOUNT = 10
 UPLOADS_PER_IP = 30
@@ -272,25 +275,34 @@ class DayStore:
                 return True
         return False
 
-    @locked
     def backfill_fingerprints(self, clean):
         """Fingerprint uploads stored before the duplicate check existed, from their originals.
-        `clean(original_bytes)` returns a cleaned day; an upload it cannot read is skipped.
-        Returns how many uploads got fingerprints."""
-        ids = [r[0] for r in self._db.execute(
-            "select id from uploads where id not in (select upload from fingerprints where kind='file')")]
-        added = 0
+        `clean(original_bytes)` returns a cleaned day; an upload it cannot read is skipped and
+        logged. Reading and cleaning happen without the store lock (the server keeps answering);
+        it is taken per upload, for the insert only. Returns how many uploads got fingerprints."""
+        with self._lock:
+            ids = [r[0] for r in self._db.execute(
+                "select id from uploads where id not in (select upload from fingerprints where kind='file')")]
+        added, skipped = 0, []
         for upload_id in ids:
             try:
                 with open(self._original_path(upload_id), "rb") as f:
                     original = gzip.decompress(f.read())
                 fp = fingerprint(original, clean(original))
-            except Exception:
+            except Exception as e:
+                skipped.append(upload_id)
+                log.warning("fingerprint backfill: upload %s skipped (%s: %s)", upload_id, type(e).__name__, e)
                 continue
-            with self._db:
-                self._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
-                                     self._fp_rows(upload_id, fp))
-            added += 1
+            with self._lock:  # gone or fingerprinted meanwhile: nothing to add
+                if (self._db.execute("select 1 from uploads where id=?", (upload_id,)).fetchone()
+                        and not self._db.execute("select 1 from fingerprints where upload=? and kind='file'",
+                                                 (upload_id,)).fetchone()):
+                    with self._db:
+                        self._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
+                                             self._fp_rows(upload_id, fp))
+                    added += 1
+        if skipped:
+            log.warning("fingerprint backfill: skipped %d upload(s): %s", len(skipped), ", ".join(skipped))
         return added
 
     def _remove_original(self, upload_id):

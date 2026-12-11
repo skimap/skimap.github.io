@@ -430,7 +430,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 <AccountSheet open={isOpen(sheets, 'account') && daySession.signedIn} onClose={() => hide('account')} token={daySession.token}
                               owner={daySession.owner} reportCount={daySession.reportCount} onSignOut={daySession.signOut}
                               onReports={() => show('reports')} onYourDays={() => show('day')}/>
-                {daySession.owner && <ReportsSheet open={isOpen(sheets, 'reports')} onClose={() => hide('reports')} token={daySession.token}/>}
+                {daySession.owner && <ReportsSheet open={isOpen(sheets, 'reports')} onClose={() => hide('reports')} token={daySession.token} map={map}/>}
             </>}
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}

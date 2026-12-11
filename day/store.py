@@ -395,6 +395,23 @@ class DayStore:
         return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": None} for r in rows]
 
     @locked
+    def upload_track(self, upload_id, account):
+        """The cleaned parts of one upload, for its own account or a site owner. A part id
+        ("<upload>-<n>", as reports name it) finds its upload too."""
+        row = self._db.execute("select id, account, added, season from uploads where id=?", (upload_id,)).fetchone()
+        if not row:
+            part = self._db.execute("select upload from parts where id=?", (upload_id,)).fetchone()
+            if part:
+                row = self._db.execute("select id, account, added, season from uploads where id=?", (part[0],)).fetchone()
+        if not row:
+            raise StoreError(404, "not_found")
+        if row[1] != account and account not in self._owners:
+            raise StoreError(403, "forbidden")
+        parts = self._db.execute("select points from parts where upload=? order by n", (row[0],)).fetchall()
+        return {"id": row[0], "added": row[2], "season": row[3],
+                "parts": [{"points": json.loads(p[0])} for p in parts]}
+
+    @locked
     def delete_upload(self, upload_id, account):
         row = self._db.execute("select account from uploads where id=?", (upload_id,)).fetchone()
         if not row:

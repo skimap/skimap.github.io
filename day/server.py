@@ -238,6 +238,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._upload()
         if parts == ["uploads"] and method == "GET":
             return self._json(200, {"uploads": store.uploads_of(self._account())})
+        if n == 2 and parts[0] == "uploads" and method == "GET":
+            account = self._account()
+            if not ID_RE.fullmatch(parts[1]):
+                raise ApiError(404, "not_found")
+            return self._json(200, store.upload_track(parts[1], account))
         if n == 2 and parts[0] == "uploads" and method == "DELETE":
             account = self._account()
             if not ID_RE.fullmatch(parts[1]):

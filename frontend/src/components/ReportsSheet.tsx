@@ -7,7 +7,9 @@ import {afterAdminAction, type AdminProblem} from '../day/reportState';
 import {format, StringKey, useLang} from '../i18n';
 import {Button} from '../ui/Button';
 import {ListGroup} from '../ui/List';
+import type maplibregl from 'maplibre-gl';
 import BottomSheet from './BottomSheet';
+import {useTrackView} from './useTrackView';
 import {useBackClose} from './useBackClose';
 
 const REASON_KEY: Record<string, StringKey> = {
@@ -43,9 +45,15 @@ function ConfirmDelete({onDelete, onCancel}: {onDelete: () => void; onCancel: ()
     );
 }
 
-function ReportedRow({item, busy, confirming, onAct, onAsk, onDelete, onCancel}: {
+function ShowButton({id, showingId, onShow}: {id: string; showingId: string | null; onShow?: (id: string) => void}) {
+    const {t} = useLang();
+    if (!onShow) return null;
+    return <Button variant="secondary" small aria-pressed={showingId === id} onClick={() => onShow(id)}>{t(showingId === id ? 'day.hide' : 'day.show')}</Button>;
+}
+
+function ReportedRow({item, busy, confirming, onAct, onAsk, onDelete, onCancel, showingId, onShow}: {
     item: ReportedItem; busy: boolean; confirming: boolean; onAct: (id: string, a: AdminAction) => void;
-    onAsk: () => void; onDelete: () => void; onCancel: () => void;
+    onAsk: () => void; onDelete: () => void; onCancel: () => void; showingId: string | null; onShow?: (id: string) => void;
 }) {
     const {t} = useLang();
     const flags = [item.hidden ? t('reports.hidden') : null, item.official ? t('reports.official') : null].filter(Boolean).join(', ');
@@ -59,6 +67,7 @@ function ReportedRow({item, busy, confirming, onAct, onAsk, onDelete, onCancel}:
             {!confirming && (
                 <div className="flex flex-wrap gap-2">
                     {descent ? <>
+                        <ShowButton id={item.target} showingId={showingId} onShow={onShow}/>
                         <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'restore')}>{t('reports.restore')}</Button>
                         <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'official')}>{t('reports.makeOfficial')}</Button>
                         <Button variant="destructive" small disabled={busy} onClick={onAsk}>{t('reports.delete')}</Button>
@@ -72,9 +81,9 @@ function ReportedRow({item, busy, confirming, onAct, onAsk, onDelete, onCancel}:
     );
 }
 
-function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct}: {
+function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct, showingId, onShow}: {
     u: RecentUpload; busy: boolean; confirming: boolean; onAsk: () => void; onDelete: () => void; onCancel: () => void;
-    onAct: (id: string, a: AdminAction) => void;
+    onAct: (id: string, a: AdminAction) => void; showingId: string | null; onShow?: (id: string) => void;
 }) {
     const {t} = useLang();
     return (
@@ -85,6 +94,7 @@ function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct}: {
             </div>
             {!confirming && (
                 <div className="flex flex-wrap gap-2">
+                    <ShowButton id={u.id} showingId={showingId} onShow={onShow}/>
                     <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'restore')}>{t('reports.restore')}</Button>
                     <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'official')}>{t('reports.makeOfficial')}</Button>
                     <Button variant="destructive" small disabled={busy} onClick={onAsk}>{t('reports.delete')}</Button>
@@ -96,8 +106,8 @@ function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct}: {
 }
 
 /** The owner's two lists. */
-export function ReportsBody({data, problem, busy, confirmId, onAct, onAsk, onDelete, onCancel}: {
-    data: Loaded; problem: AdminProblem | null; busy: boolean; confirmId: string | null;
+export function ReportsBody({data, problem, busy, confirmId, onAct, onAsk, onDelete, onCancel, showingId = null, onShow}: {
+    data: Loaded; problem: AdminProblem | null; busy: boolean; confirmId: string | null; showingId?: string | null; onShow?: (id: string) => void;
     onAct: (id: string, a: AdminAction) => void; onAsk: (id: string) => void; onDelete: (id: string) => void; onCancel: () => void;
 }) {
     const {t} = useLang();
@@ -112,7 +122,8 @@ export function ReportsBody({data, problem, busy, confirmId, onAct, onAsk, onDel
                         ? <p className="m-0 px-4 py-3 text-subhead text-ink-2">{t('reports.none')}</p>
                         : data.view.reported.map(i => (
                             <ReportedRow key={`${i.kind}:${i.target}`} item={i} busy={busy} confirming={confirmId === reportedKey(i.target)}
-                                         onAct={onAct} onAsk={() => onAsk(reportedKey(i.target))} onDelete={() => onDelete(uploadOfPart(i.target))} onCancel={onCancel}/>
+                                         onAct={onAct} onAsk={() => onAsk(reportedKey(i.target))} onDelete={() => onDelete(uploadOfPart(i.target))} onCancel={onCancel}
+                                         showingId={showingId} onShow={onShow}/>
                         ))}
                 </ListGroup>
                 <ListGroup label={t('reports.recent')}>
@@ -120,7 +131,8 @@ export function ReportsBody({data, problem, busy, confirmId, onAct, onAsk, onDel
                         ? <p className="m-0 px-4 py-3 text-subhead text-ink-2">{t('reports.noneRecent')}</p>
                         : data.view.recent.map(u => (
                             <RecentRow key={u.id} u={u} busy={busy} confirming={confirmId === u.id} onAsk={() => onAsk(u.id)}
-                                       onDelete={() => onDelete(u.id)} onCancel={onCancel} onAct={onAct}/>
+                                       onDelete={() => onDelete(u.id)} onCancel={onCancel} onAct={onAct}
+                                       showingId={showingId} onShow={onShow}/>
                         ))}
                 </ListGroup>
             </>}
@@ -132,10 +144,11 @@ interface ReportsSheetProps {
     open: boolean;
     onClose: () => void;
     token: string | null;
+    map?: maplibregl.Map | null;
 }
 
 /** What visitors reported and the latest uploads, with Restore, Mark official and Delete upload. */
-export default function ReportsSheet({open, onClose, token}: ReportsSheetProps) {
+export default function ReportsSheet({open, onClose, token, map = null}: ReportsSheetProps) {
     const {t} = useLang();
     const [data, setData] = useState<Loaded>({status: 'loading'});
     const [problem, setProblem] = useState<AdminProblem | null>(null);
@@ -145,6 +158,7 @@ export default function ReportsSheet({open, onClose, token}: ReportsSheetProps) 
     const guard = useRef(createGuard());
     useEffect(() => { const l = life.current; l.mount(); return () => l.unmount(); }, []);
     useBackClose(open, onClose);
+    const track = useTrackView(open, map, token);
 
     const load = useCallback(async () => {
         if (!token) return;
@@ -169,12 +183,15 @@ export default function ReportsSheet({open, onClose, token}: ReportsSheetProps) 
         });
     };
     const act = (id: string, a: AdminAction) => { if (token) run(async () => afterAdminAction(await adminAction(id, a, token))); };
-    const remove = (id: string) => { if (token) run(async () => afterAdminAction(await deleteUpload(id, token))); };
+    const remove = (id: string) => {
+        if (track.showingId === id || track.showingId?.startsWith(id + '-')) track.hide(); // a deleted day leaves the map too
+        if (token) run(async () => afterAdminAction(await deleteUpload(id, token))); };
 
     return (
         <BottomSheet open={open} onClose={onClose} kind="info" size="resizable" title={t('reports.title')}>
             <ReportsBody data={data} problem={problem} busy={busy} confirmId={confirmId} onAct={act} onAsk={setConfirmId}
-                         onDelete={remove} onCancel={() => setConfirmId(null)}/>
+                         onDelete={remove} onCancel={() => setConfirmId(null)} showingId={track.showingId} onShow={id => void track.toggle(id)}/>
+            {track.failedId && <p role="alert" className="m-0 px-4 text-subhead text-danger">{t('day.showFailed')}</p>}
         </BottomSheet>
     );
 }

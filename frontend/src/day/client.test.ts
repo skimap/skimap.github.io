@@ -125,6 +125,7 @@ describe('the calls', () => {
     const f = stub(async () => reply(204))
     await c.myUploads('t')
     await c.deleteUpload('a b', 't')
+    await c.uploadTrack('abc-1', 't')
     await c.report('descent', 'abc-1', 'gps_error', 't')
     await c.hiddenFiles()
     await c.admin('t')
@@ -132,12 +133,12 @@ describe('the calls', () => {
     await c.logout('t')
     await c.deleteAccount('t')
     const seen = f.mock.calls.map(([u, i]) => `${i.method ?? 'GET'} ${u.replace('https://day.example', '')}`)
-    expect(seen).toEqual(['GET /day/uploads', 'DELETE /day/uploads/a%20b', 'POST /day/reports', 'GET /day/hidden',
+    expect(seen).toEqual(['GET /day/uploads', 'DELETE /day/uploads/a%20b', 'GET /day/uploads/abc-1', 'POST /day/reports', 'GET /day/hidden',
       'GET /day/admin', 'POST /day/admin/abc', 'POST /day/logout', 'DELETE /day/account'])
-    expect(JSON.parse(f.mock.calls[2][1].body as string)).toEqual({kind: 'descent', target: 'abc-1', reason: 'gps_error'})
-    expect(JSON.parse(f.mock.calls[5][1].body as string)).toEqual({action: 'restore'})
-    expect(new Headers(f.mock.calls[2][1].headers).get('Content-Type')).toBe('application/json')
-    expect(new Headers(f.mock.calls[3][1].headers).has('Authorization')).toBe(false)
+    expect(JSON.parse(f.mock.calls[3][1].body as string)).toEqual({kind: 'descent', target: 'abc-1', reason: 'gps_error'})
+    expect(JSON.parse(f.mock.calls[6][1].body as string)).toEqual({action: 'restore'})
+    expect(new Headers(f.mock.calls[3][1].headers).get('Content-Type')).toBe('application/json')
+    expect(new Headers(f.mock.calls[4][1].headers).has('Authorization')).toBe(false)
   })
 })
 

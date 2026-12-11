@@ -1,7 +1,7 @@
 """Safe GPX parsing for "add your day".
 
 `parse_gpx(data)` returns segments of `(lat, lon, ele, unix_time)` and never reads a file or
-the network: any DOCTYPE or entity is refused before and by the parser (defusedxml). Only
+the network: any DOCTYPE or entity is refused before and by the parser (expat handlers, as defusedxml does). Only
 `trkpt` `lat`/`lon` and the `ele` and `time` children are read; names, extensions,
 waypoints, routes and metadata are ignored.
 """
@@ -9,9 +9,7 @@ import math
 import re
 from calendar import timegm
 from datetime import datetime
-
-import defusedxml.ElementTree as DET
-from defusedxml import DefusedXmlException
+from xml.parsers import expat
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_POINTS = 200_000
@@ -19,6 +17,7 @@ MAX_SEGMENTS = 50
 # A parsed tree costs about 100 bytes per element, whatever the body size: refuse a body with more
 # elements than any real 5 MB GPX has (about 0.5 million tags) before the parser builds the tree.
 MAX_ELEMENTS = 600_000
+MAX_DEPTH = 64  # real GPX nests about 8 deep
 MIN_YEAR, MAX_YEAR = 1990, 2100
 MAX_OFFSET_H = 14
 ELE_MIN, ELE_MAX = -500.0, 9000.0
@@ -82,6 +81,95 @@ def _number(text):
     return v if math.isfinite(v) else None
 
 
+def _read(data):
+    """Stream the document through expat and keep only what is needed: (segment count, point count, raw
+    segments of (lat, lon, ele, time), None for an unreadable value). No tree is built, so memory does not
+    grow with the number, names, attributes or text of elements; nesting deeper than MAX_DEPTH is
+    refused. Like defusedxml, any DOCTYPE, entity declaration or external reference is refused (and the
+    caller has refused a byte-level "<!doctype" already)."""
+    seg_count = point_count = 0
+    raw_segs = []
+    st = {"seg": None, "cur": None, "pdepth": 0, "text": None, "key": 0}
+    names = []
+
+    def forbidden(*_a):
+        raise GpxError("doctype")
+
+    def start(tag, attrs):
+        name = _local(tag)
+        if not names and name != "gpx":
+            raise GpxError("not_gpx")
+        names.append(name)
+        depth = len(names)
+        if depth > MAX_DEPTH:
+            raise GpxError("not_gpx")
+        st["text"] = None
+        cur = st["cur"]
+        if cur is not None:
+            if depth == st["pdepth"] + 1 and name in ("ele", "time"):
+                st["text"], st["key"] = [], (2 if name == "ele" else 3)
+            return
+        if name == "trkseg":
+            nonlocal seg_count
+            seg_count += 1
+            seg = [] if seg_count <= MAX_SEGMENTS else None
+            st["seg"] = seg
+            if seg is not None:
+                raw_segs.append(seg)
+        elif name == "trkpt" and depth >= 2 and names[-2] == "trkseg":
+            lat = lon = None
+            for i in range(0, len(attrs) - 1, 2):  # ordered_attributes: [name, value, name, value, ...]
+                if attrs[i] == "lat" and lat is None:
+                    lat = _number(attrs[i + 1])
+                elif attrs[i] == "lon" and lon is None:
+                    lon = _number(attrs[i + 1])
+            st["cur"], st["pdepth"] = [lat, lon, None, None], depth
+
+    def chars(text):
+        buf = st["text"]
+        if buf is not None:
+            buf.append(text)
+            if sum(map(len, buf)) > 256:  # no ele or time is this long
+                buf[:] = ["x" * 257]
+
+    def end(tag):
+        nonlocal point_count
+        name = names.pop()
+        cur = st["cur"]
+        if cur is None:
+            return
+        buf = st["text"]
+        if buf is not None and len(names) == st["pdepth"]:  # an ele or time of this point just ended
+            text = "".join(buf)
+            if st["key"] == 2 and cur[2] is None:
+                cur[2] = _number(text.strip())
+            elif st["key"] == 3 and cur[3] is None:
+                cur[3] = _parse_time(text)
+        st["text"] = None
+        if name == "trkpt" and len(names) == st["pdepth"] - 1:
+            point_count += 1
+            if st["seg"] is not None and point_count <= MAX_POINTS:
+                st["seg"].append(tuple(cur))
+            st["cur"] = None
+
+    parser = expat.ParserCreate(None, "}")
+    parser.ordered_attributes = True
+    parser.StartElementHandler, parser.EndElementHandler, parser.CharacterDataHandler = start, end, chars
+    parser.StartDoctypeDeclHandler = parser.EntityDeclHandler = parser.UnparsedEntityDeclHandler = forbidden
+    parser.ExternalEntityRefHandler = forbidden
+    parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    try:
+        for i in range(0, len(data), 65536):
+            parser.Parse(data[i:i + 65536], False)
+            parser.intern.clear()  # pyexpat keeps every distinct name it has seen; we never need them again
+        parser.Parse(b"", True)
+    except GpxError:
+        raise
+    except Exception:  # malformed XML and the like
+        raise GpxError("not_gpx") from None
+    return seg_count, point_count, raw_segs
+
+
 def parse_gpx(data):
     if len(data) > MAX_BYTES:
         raise GpxError("too_large")
@@ -93,35 +181,16 @@ def parse_gpx(data):
         raise GpxError("too_many_points")
     if re.search(rb"<!doctype", data, re.IGNORECASE):
         raise GpxError("doctype")
-    try:
-        root = DET.fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
-    except DefusedXmlException:
-        raise GpxError("doctype") from None
-    except Exception:  # malformed XML, RecursionError and the like
-        raise GpxError("not_gpx") from None
-    if _local(root.tag) != "gpx":
-        raise GpxError("not_gpx")
-
-    seg_elems = [e for e in root.iter() if _local(e.tag) == "trkseg"]
-    if len(seg_elems) > MAX_SEGMENTS:
+    seg_count, point_count, raw_segs = _read(data)
+    if seg_count > MAX_SEGMENTS:
         raise GpxError("too_many_segments")
-    pt_lists = [[c for c in seg if _local(c.tag) == "trkpt"] for seg in seg_elems]
-    if sum(len(p) for p in pt_lists) > MAX_POINTS:
+    if point_count > MAX_POINTS:
         raise GpxError("too_many_points")
 
     segments, untimed = [], False
-    for elems in pt_lists:
+    for elems in raw_segs:
         points, usable = [], True
-        for e in elems:
-            lat, lon = _number(e.get("lat")), _number(e.get("lon"))
-            ele = None
-            t = None
-            for c in e:
-                name = _local(c.tag)
-                if name == "ele" and ele is None:
-                    ele = _number((c.text or "").strip())
-                elif name == "time" and t is None:
-                    t = _parse_time(c.text)
+        for lat, lon, ele, t in elems:
             if (lat is None or lon is None or ele is None or not -90.0 <= lat <= 90.0
                     or not -180.0 <= lon <= 180.0 or not ELE_MIN <= ele <= ELE_MAX):
                 raise GpxError("bad_point")

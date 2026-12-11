@@ -389,3 +389,62 @@ def test_peak_memory_of_the_worst_allowed_body_is_bounded():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=os.path.dirname(os.path.dirname(__file__)))
     assert int(out.stdout) < 70  # MB above baseline, so two at once stay well under 256 MB
+
+
+_SHAPES = {
+    "attributes": "b'<gpx>' + b'<a b=\"\"/>' * 540000 + b'</gpx>'",
+    "many_attributes_in_one_element": "b'<gpx><a ' + b' '.join(b'b%d=\"\"' % i for i in range(420000)) + b'/></gpx>'",
+    "distinct_tag_names": "b'<gpx>' + b''.join(b'<t%d/>' % i for i in range(520000)) + b'</gpx>'",
+    "distinct_prefixed_names": "b'<gpx xmlns:p=\"u\">' + b''.join(b'<p:t%d/>' % i for i in range(440000)) + b'</gpx>'",
+    "long_text": "b'<gpx><a>' + b'x' * (5 * 1024 * 1024 - 100) + b'</a></gpx>'",
+    "inside_one_point": ("b'<gpx><trk><trkseg><trkpt lat=\"1\" lon=\"1\"><ele>1</ele>' + b'<e b=\"\"/>' * 500000"
+                         " + b'</trkpt></trkseg></trk></gpx>'"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
+def test_two_concurrent_parses_of_any_5mb_shape_stay_under_budget(shape):
+    """RSS sampled while two threads parse the same hostile body (the server runs 2 parses at once)."""
+    import subprocess
+    import sys
+    code = f"""
+import gc, threading, time
+from day.gpx import parse_gpx
+b = {_SHAPES[shape]}
+assert len(b) <= 5 * 1024 * 1024
+def rss(): return int(open('/proc/self/statm').read().split()[1]) * 4096 / 1048576
+gc.collect()
+base = rss(); peak = [base]; stop = []
+def sample():
+    while not stop:
+        peak[0] = max(peak[0], rss()); time.sleep(0.003)
+def run():
+    try: parse_gpx(b)
+    except Exception: pass
+s = threading.Thread(target=sample); s.start()
+ts = [threading.Thread(target=run) for _ in range(2)]
+[t.start() for t in ts]; [t.join() for t in ts]
+stop.append(1); s.join()
+print(int(peak[0] - base))
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert int(out.stdout) < 150, (shape, out.stdout)  # MB above the body itself; the service has 256 MB
+
+
+def test_realistic_gpx_with_attributes_everywhere_is_accepted():
+    p = ('<trkpt lat="47.2" lon="12.7" a="1" b="2"><ele>2000.5</ele><time>2026-02-01T10:00:00Z</time>'
+         '<extensions><x:y xmlns:x="u" k="v">1</x:y></extensions></trkpt>')
+    pts = "".join(p.replace("2026-02-01T10:00:00Z", "2026-02-01T10:%02d:%02dZ" % (i // 60 % 60, i % 60)) for i in range(3000))
+    (seg,) = parse_gpx(gpx("<trk><trkseg>" + pts + "</trkseg></trk>"))
+    assert len(seg) == 3000
+
+
+def test_deep_nesting_and_misplaced_points():
+    assert code_of(gpx("<a>" * 100 + "</a>" * 100)) == "not_gpx"
+    body = ('<wpt lat="47" lon="12"><ele>1</ele><time>2026-02-01T10:00:00Z</time></wpt><trk><trkseg><x>'
+            '<trkpt lat="47" lon="12"><ele>1</ele><time>2026-02-01T10:00:00Z</time></trkpt></x></trkseg></trk>')
+    assert code_of(gpx(body)) == "not_gpx"  # points not directly in a trkseg are not read
+    nested = ('<trk><trkseg><trkpt lat="47" lon="12"><extensions><ele>9999</ele></extensions><ele>5</ele>'
+              '<time>2026-02-01T10:00:00Z</time></trkpt></trkseg></trk>')
+    assert parse_gpx(gpx(nested))[0][0][2] == 5.0  # only direct ele children count

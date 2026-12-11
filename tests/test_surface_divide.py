@@ -1,9 +1,8 @@
 import numpy as np
 from scipy import ndimage
 
-from tools.surface.officials import group_key
-from tools.surface.divide import between_runs, group_key, keep_long_cuts, pick_group, run_labels
-from tools.surface.officials import OfficialRun, _densify
+from tools.surface.divide import between_runs, group_key, _piece_lengths, keep_long_cuts, pick_group, run_labels
+from tools.surface.officials import OfficialRun, _densify, group_key
 
 CELL = 3.0
 NY, NX = 240, 120
@@ -186,3 +185,21 @@ def test_timing_big_grid():
     keep_long_cuts(mask, strip, CELL, MIN_SEG)
     print('big grid seconds', time.time() - t0)
     assert time.time() - t0 < 20
+
+
+def test_short_piece_between_long_runs_keeps_one_cut():
+    mask = ribbon()
+    strip = np.zeros_like(mask)
+    strip[100:102] = True   # A | B, A is 240 m long
+    strip[118:120] = True   # B | C, B is about 50 m
+    strip &= mask
+    cuts = keep_long_cuts(mask, strip, CELL, MIN_SEG)
+    assert ndimage.label(cuts, N8)[1] == 1
+    assert pieces(mask & ~cuts) == 2
+
+
+def test_diagonal_strip_is_measured_not_short_cut():
+    m = np.zeros((60, 60), bool)
+    m[np.arange(35), np.arange(35)] = True
+    _, length = _piece_lengths(m, CELL, {1: 120.0})
+    assert length[1] >= 120.0

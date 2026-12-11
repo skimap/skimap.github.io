@@ -164,7 +164,7 @@ def _piece_lengths(rest, cell, need):
     for k, box in enumerate(ndimage.find_objects(lab), start=1):
         if k not in need:
             continue
-        if area[k] * cell < need[k]:  # the path cannot be longer than the cell count
+        if area[k] * cell * 1.5 < need[k]:  # a diagonal step is 1.41 cells, so the path is under 1.5 * cells
             out[k] = area[k] * cell
             continue
         sl = (slice(max(box[0].start - 1, 0), box[0].stop + 1), slice(max(box[1].start - 1, 0), box[1].stop + 1))
@@ -199,11 +199,17 @@ def keep_long_cuts(mask, strip, cell, min_len_m):
         cut_of, piece_of = pairs // m, pairs % m
         need = {int(p): min_len_m for p in np.unique(piece_of)}
         _, length = _piece_lengths(mask & ~cuts, cell, need)
-        short = {p for p, v in length.items() if v < min_len_m}
+        short = sorted(p for p, v in length.items() if v < min_len_m)
         npieces = np.bincount(cut_of, minlength=ns + 1)
-        bad = npieces < 2
-        bad[np.unique(cut_of[np.isin(piece_of, list(short))])] = True
-        bad &= alive
+        bad = (npieces < 2) & alive
+        # one cut per short piece: the one with the fewest strip cells (ties: lowest id), so the
+        # boundary between the runs on either side of a short piece survives
+        size = np.bincount(scomp.ravel(), minlength=ns + 1)
+        for p in short:
+            mine = np.unique(cut_of[piece_of == p])
+            if bad[mine].any():
+                continue
+            bad[min(mine, key=lambda c: (size[c], c))] = True
         if not bad.any():
             return alive[scomp]
         alive &= ~bad

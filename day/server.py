@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import passkey
 from .builds import BuildError, Builds
+from .webpush import Pusher, valid_endpoint
 from .clean import CleanError, clean_day
 from .google import GoogleError, KeyCache, verify_id_token
 from .gpx import GpxError, parse_gpx
@@ -257,6 +258,21 @@ class Handler(BaseHTTPRequestHandler):
             except BuildError as e:
                 raise ApiError(e.status, e.code) from None
             return self._json(202, {})
+        if parts == ["push", "key"] and method == "GET":
+            self._owner()
+            if server.pusher is None:
+                raise ApiError(503, "no_push")
+            return self._json(200, {"key": server.pusher.public_key()})
+        if parts == ["push"] and method in ("POST", "DELETE"):
+            account = self._owner()
+            endpoint = self._read_json().get("endpoint")
+            if not valid_endpoint(endpoint):
+                raise ApiError(400, "bad_endpoint")
+            if method == "POST":
+                store.add_push(account, endpoint)
+            else:
+                store.remove_push(account, endpoint)
+            return self._send(204)
         if parts == ["admin"] and method == "GET":
             self._owner()
             return self._json(200, store.admin_view())
@@ -363,7 +379,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(413 if e.code == "too_large" else 400, e.code) from None
             except CleanError as e:
                 raise ApiError(422, e.code) from None
-            self._json(201, store.add_upload(account, ip, data, result, counted=True))
+            out = store.add_upload(account, ip, data, result, counted=True)
+            server.notify_upload()  # returns at once; the push goes out in the background
+            self._json(201, out)
         finally:
             server.parse_slots.release()
 
@@ -390,8 +408,39 @@ class Handler(BaseHTTPRequestHandler):
         self._send(204, extra=extra)
 
 
+PUSH_EVERY = 600  # seconds: at most one push to the owners per this long
+
+
 class DayServer(ThreadingHTTPServer):
     daemon_threads = True
+    pusher = None
+    clock = staticmethod(time.time)
+    last_push = None
+
+    def notify_upload(self) -> None:
+        """Tell the owners about an upload: at most one push per PUSH_EVERY, never blocks, never raises."""
+        try:
+            if self.pusher is None:
+                return
+            with self.push_lock:
+                now = self.clock()
+                if self.last_push is not None and now - self.last_push < PUSH_EVERY:
+                    return
+                self.last_push = now
+            threading.Thread(target=self._push_all, daemon=True).start()
+        except Exception as e:
+            print("push", type(e).__name__, file=sys.stderr, flush=True)
+
+    def _push_all(self) -> None:
+        try:
+            for endpoint in self.store.push_endpoints():
+                try:
+                    if self.pusher.send(endpoint) in (404, 410):
+                        self.store.drop_push(endpoint)
+                except Exception as e:  # log the type only: the endpoint identifies a device
+                    print("push", type(e).__name__, file=sys.stderr, flush=True)
+        except Exception as e:
+            print("push", type(e).__name__, file=sys.stderr, flush=True)
 
     def handle_error(self, request, client_address) -> None:
         pass  # client disconnects must not print tracebacks (or addresses) into the journal
@@ -399,7 +448,7 @@ class DayServer(ThreadingHTTPServer):
 
 def make_server(port: int, origins, store: DayStore, google_client_id, google_keys,
                 export_token: str, host: str = "127.0.0.1",
-                builds=None) -> ThreadingHTTPServer:
+                builds=None, pusher=None, clock=time.time) -> ThreadingHTTPServer:
     server = DayServer((host, port), Handler)
     server.origins = frozenset(origins)
     server.store = store
@@ -407,6 +456,9 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.google_keys = google_keys
     server.export_token = export_token.encode("utf-8")
     server.builds = builds if builds is not None else Builds("")
+    server.pusher = pusher
+    server.clock = clock
+    server.push_lock = threading.Lock()
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
     server.parse_slots = threading.Semaphore(MAX_PARSES)
     return server
@@ -438,6 +490,7 @@ def main() -> None:
                      max_uploads=int(env.get("DAY_MAX_UPLOADS", "20000")))
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
                          env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token,
+                         pusher=Pusher(os.path.join(store.path, "vapid.pem")),
                          builds=Builds(env.get("DAY_GITHUB_TOKEN", "").strip(),
                                        env.get("DAY_GITHUB_REPO", "skimap/skimap.github.io").strip()
                                        or "skimap/skimap.github.io"))

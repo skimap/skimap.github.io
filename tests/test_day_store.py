@@ -653,3 +653,28 @@ def test_backfill_treats_a_vanished_original_as_gone_not_skipped(store, caplog):
     with caplog.at_level("INFO", logger="day.store"):
         assert store.backfill_fingerprints(lambda b: day_with(10, T0)) == 0
     assert "gone" in caplog.text and "skipped" not in caplog.text
+
+
+def test_push_subscriptions_are_capped_per_owner(store, clock):
+    for i in range(5):
+        clock.t += 1
+        store.add_push("owner1", f"https://fcm.googleapis.com/{i}")
+    store.add_push("owner2", "https://fcm.googleapis.com/other")
+    clock.t += 1
+    store.add_push("owner1", "https://fcm.googleapis.com/5")
+    eps = store.push_endpoints()
+    assert "https://fcm.googleapis.com/0" not in eps
+    assert len([e for e in eps if e != "https://fcm.googleapis.com/other"]) == 5
+    assert "https://fcm.googleapis.com/other" in eps
+    # adding the same endpoint again is not a new one
+    store.add_push("owner1", "https://fcm.googleapis.com/5")
+    assert len(store.push_endpoints()) == 6
+    # remove only removes the caller's own
+    store.remove_push("owner2", "https://fcm.googleapis.com/1")
+    assert "https://fcm.googleapis.com/1" in store.push_endpoints()
+    store.remove_push("owner1", "https://fcm.googleapis.com/1")
+    assert "https://fcm.googleapis.com/1" not in store.push_endpoints()
+    store.drop_push("https://fcm.googleapis.com/other")
+    assert "https://fcm.googleapis.com/other" not in store.push_endpoints()
+    store.delete_account("owner1")
+    assert store.push_endpoints() == []

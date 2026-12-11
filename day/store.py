@@ -69,6 +69,8 @@ create table if not exists reports(
   account text not null, kind text not null, target text not null, reason text not null,
   resolved integer not null default 0,
   primary key(account, kind, target));
+create table if not exists push_subs(
+  account text not null, endpoint text primary key, added real not null);
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
   primary key(kind, key, day));
@@ -190,6 +192,7 @@ class DayStore:
             self._db.execute("delete from reports where account=?", (account,))
             self._db.execute("delete from sessions where account=?", (account,))
             self._db.execute("delete from credentials where account=?", (account,))
+            self._db.execute("delete from push_subs where account=?", (account,))
             self._db.execute("delete from accounts where id=?", (account,))
         for uid in ids:
             self._remove_original(uid)
@@ -486,6 +489,33 @@ class DayStore:
     @locked
     def is_owner(self, account):
         return account in self._owners
+
+    # web push subscriptions (owners only; the caller checks that)
+    MAX_PUSH_PER_OWNER = 5
+
+    @locked
+    def add_push(self, account, endpoint):
+        with self._db:
+            self._db.execute("insert or replace into push_subs(account, endpoint, added) values(?,?,?)",
+                             (account, endpoint, float(self._clock())))
+            self._db.execute(
+                "delete from push_subs where account=? and endpoint not in ("
+                "select endpoint from push_subs where account=? order by added desc, rowid desc limit ?)",
+                (account, account, self.MAX_PUSH_PER_OWNER))
+
+    @locked
+    def remove_push(self, account, endpoint):
+        with self._db:
+            self._db.execute("delete from push_subs where account=? and endpoint=?", (account, endpoint))
+
+    @locked
+    def push_endpoints(self):
+        return [r[0] for r in self._db.execute("select endpoint from push_subs order by added, rowid")]
+
+    @locked
+    def drop_push(self, endpoint):
+        with self._db:
+            self._db.execute("delete from push_subs where endpoint=?", (endpoint,))
 
     EXPORT_BATCH = 25
 

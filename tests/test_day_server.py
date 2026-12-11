@@ -513,3 +513,111 @@ def test_build_endpoints_are_for_owners(env, ec_k, tmp_path):
     fake.fail = None
     assert api.call("GET", "/day/admin/build", token=t1)[0] == 200
     assert api.call("POST", "/day/admin/build", {}, t1)[0] == 202
+
+
+class FakePusher:
+    def __init__(self, status=201, delay=0.0, boom=False):
+        self.status, self.delay, self.boom = status, delay, boom
+        self.sent = []
+        self.done = threading.Event()
+
+    def public_key(self):
+        return "K" * 87
+
+    def send(self, endpoint):
+        self.sent.append(endpoint)
+        try:
+            time.sleep(self.delay)
+            if self.boom:
+                raise RuntimeError("push service on fire")
+            return self.status
+        finally:
+            self.done.set()
+
+
+EPUSH = "https://fcm.googleapis.com/fcm/send/abc"
+
+
+def test_push_endpoints_are_for_owners(env, ec_k):
+    api, store, server = env
+    server.pusher = FakePusher()
+    t1 = signed_in(api, ec_k, b"cred-p1")
+    t2 = signed_in(api, ec_k, b"cred-p2")
+    for method, path, body in (("GET", "/day/push/key", None), ("POST", "/day/push", {"endpoint": EPUSH}),
+                               ("DELETE", "/day/push", {"endpoint": EPUSH})):
+        assert api.call(method, path, body)[0] == 401
+        assert api.call(method, path, body, t2)[0] == 403
+    store._owners.add(store.account_for_token(t1))
+    st, out, h = api.call("GET", "/day/push/key", token=t1)
+    assert (st, out) == (200, {"key": "K" * 87}) and h["Cache-Control"] == "no-store"
+    for bad in ("http://fcm.googleapis.com/x", "https://evil.example/x", 5, None):
+        assert api.call("POST", "/day/push", {"endpoint": bad}, t1)[:2] == (400, {"error": "bad_endpoint"})
+    assert api.call("POST", "/day/push", {"endpoint": EPUSH}, t1)[0] == 204
+    assert store.push_endpoints() == [EPUSH]
+    assert api.call("DELETE", "/day/push", {"endpoint": EPUSH}, t1)[0] == 204
+    assert store.push_endpoints() == []
+
+
+_owner_ids = iter(range(10**6))
+
+
+def owner_with_push(api, store, server, key, pusher, clock=None):
+    server.pusher = pusher
+    if clock:
+        server.clock = clock
+    t = signed_in(api, key, b"cred-push-owner-%d" % next(_owner_ids))
+    store._owners.add(store.account_for_token(t))
+    assert api.call("POST", "/day/push", {"endpoint": EPUSH}, t)[0] == 204
+    return t
+
+
+def test_an_upload_pushes_owners_without_waiting(env, ec_k):
+    api, store, server = env
+    now = [10_000.0]
+    fake = FakePusher(delay=2)
+    t = owner_with_push(api, store, server, ec_k, fake, clock=lambda: now[0])
+    started = time.monotonic()
+    assert api.call("POST", "/day/uploads", token=t, raw=GPX)[0] == 201
+    assert time.monotonic() - started < 1
+    assert fake.done.wait(5)
+    assert fake.sent == [EPUSH]
+    # within 10 minutes: nothing more
+    now[0] += 599
+    assert api.call("POST", "/day/uploads", token=t, raw=(FIX / "lift_and_runs.gpx").read_bytes())[0] == 201
+    time.sleep(0.2)
+    assert fake.sent == [EPUSH]
+    # after 10 minutes: pushes again
+    now[0] += 2
+    fake.done.clear()
+    assert api.call("POST", "/day/uploads", token=t, raw=(FIX / "gap_split.gpx").read_bytes())[0] == 201
+    assert fake.done.wait(5)
+    assert len(fake.sent) == 2
+
+
+def test_gone_subscriptions_are_dropped(env, ec_k):
+    api, store, server = env
+    for status in (410, 404):
+        fake = FakePusher(status=status)
+        t = owner_with_push(api, store, server, ec_k, fake, clock=lambda: 10_000.0 + status * 10_000)
+        assert store.push_endpoints() == [EPUSH]
+        server.last_push = 0
+        server.notify_upload()
+        assert fake.done.wait(5)
+        for _ in range(50):
+            if not store.push_endpoints():
+                break
+            time.sleep(0.05)
+        assert store.push_endpoints() == []
+
+
+def test_a_failing_push_service_never_breaks_the_upload(env, ec_k, capsys):
+    api, store, server = env
+    fake = FakePusher(boom=True)
+    t = owner_with_push(api, store, server, ec_k, fake, clock=lambda: 10_000.0)
+    st, out, _ = api.call("POST", "/day/uploads", token=t, raw=GPX)
+    assert st == 201
+    assert fake.done.wait(5)
+    time.sleep(0.2)
+    assert store.push_endpoints() == [EPUSH]  # an error is not a 404/410: keep it
+    assert api.call("GET", "/day/me", token=t)[0] == 200
+    assert EPUSH not in capsys.readouterr().err  # logged by type only

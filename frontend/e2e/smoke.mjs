@@ -2140,8 +2140,9 @@ const DAY_TOKEN = 'smoke-token-not-real';
 const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer: Buffer.from(text, 'utf8')});
 
 /** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
-async function fakeDay(context, {hidden = [], log = [], build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
-    await context.route(`${DAY_API}/**`, route => {
+async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
+    const seen = new Set(); // upload bodies already taken: the same day again is a duplicate
+    await context.route(`${DAY_API}/**`, async route => {
         const req = route.request();
         // "*" does not cover Authorization in a preflight, so the headers are named.
         const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS'};
@@ -2150,7 +2151,13 @@ async function fakeDay(context, {hidden = [], log = [], build = {state: 'done', 
         log.push({method: req.method(), path: p, headers: req.headers(), body: req.postDataBuffer()});
         const json = (status, body) => route.fulfill({status, contentType: 'application/json', headers: cors, body: JSON.stringify(body)});
         if (p === '/day/hidden') return json(200, {files: hidden});
-        if (p === '/day/uploads' && req.method() === 'POST') return json(200, {id: 'u1', parts: 1, season: '2026-27'});
+        if (p === '/day/uploads' && req.method() === 'POST') {
+            if (slow.ms) await new Promise(r => setTimeout(r, slow.ms));
+            const key = req.postDataBuffer()?.toString('utf8') ?? '';
+            if (seen.has(key)) return json(409, {error: 'duplicate'});
+            seen.add(key);
+            return json(200, {id: 'u1', parts: 1, season: '2026-27'});
+        }
         if (p === '/day/uploads') return json(200, {uploads: []});
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/admin/build' && req.method() === 'POST') { build = {state: 'running', started: '2026-12-11T15:02:00Z', finished: null}; return json(202, {}); }
@@ -2196,7 +2203,8 @@ async function dayFlow(browser, scheme) {
     const size = {width: 390, height: 844};
     const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', colorScheme: scheme, serviceWorkers: 'block'});
     const log = [];
-    await fakeDay(context, {log});
+    const slow = {ms: 0};
+    await fakeDay(context, {log, slow});
     await dayNamedDescents(context);
     const page = await context.newPage();
     const errors = [];
@@ -2275,6 +2283,41 @@ async function dayFlow(browser, scheme) {
         `the upload carries the token and the file (${up.headers['content-type']}, ${up.body?.length} bytes)`);
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});
+
+    step(`day ${scheme}: several days at once`);
+    {
+        const one = fs.readFileSync(GPX_ONE_RUN, 'utf8');
+        const before = posts().length;
+        slow.ms = 1500; // slow enough to close the sheet while the batch runs
+        await page.getByRole('button', {name: 'More', exact: true}).click();
+        await page.getByTestId('more-day').click();
+        await sheet.waitFor({timeout: 5000});
+        check(await page.getByTestId('day-file').getAttribute('multiple') !== null, 'the file input takes several files');
+        await sendFile([gpxFile('d1.gpx', one.replace('</gpx>', '<!-- first --></gpx>')), gpxFile('d2.gpx', one.replace('</gpx>', '<!-- first --></gpx>')), gpxFile('d3.gpx', 'this is not xml <<<')]);
+        const rows = page.getByTestId('batch-row');
+        await rows.nth(2).waitFor({timeout: 15000});
+        check(await rows.count() === 3, 'the batch shows one row per picked file');
+        await shot('batch-running');
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+        await page.getByRole('button', {name: 'More', exact: true}).click();
+        await page.getByTestId('more-day').click();
+        await sheet.waitFor({timeout: 5000});
+        check(await page.getByTestId('batch-row').count() === 3, 'closing the sheet did not stop or forget the batch: the rows are still there');
+        await sheet.getByTestId('batch-summary').waitFor({timeout: 20000});
+        const statuses = await page.getByTestId('batch-row').evaluateAll(els => els.map(e => e.getAttribute('data-status')));
+        check(JSON.stringify(statuses) === JSON.stringify(['added', 'duplicate', 'left_out']), `the rows end Added, Already on the map, Left out (${statuses})`);
+        const rowText = (await sheet.getByTestId('batch-list').innerText()).replace(/\s+/g, ' ');
+        check(rowText.includes('Added') && rowText.includes('Already on the map') && rowText.includes('Left out'), `the rows say so (${rowText})`);
+        check(await sheet.getByTestId('batch-summary').innerText() === '1 added, 1 already on the map, 1 left out', 'the summary line counts them');
+        check(posts().length - before === 2, `two files were sent, the unreadable one was not (${posts().length - before})`);
+        check(await page.getByRole('button', {name: 'Add more', exact: true}).isVisible(), 'the footer offers Add more');
+        check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the batch does not scroll the page sideways');
+        await shot('batch-done');
+        slow.ms = 0;
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+    }
 
     step(`day ${scheme}: report a descent`);
     await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);

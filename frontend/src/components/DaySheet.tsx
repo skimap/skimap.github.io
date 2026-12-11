@@ -1,25 +1,22 @@
-import {useCallback, useEffect, useRef, useState, type ChangeEvent} from 'react'
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {setToken} from '../day/auth'
-import {readDay} from '../day/batch'
+import {batchCounts, readDay} from '../day/batch'
+import {batchRun, type BatchSnapshot} from '../day/batchRun'
 import {deleteAccount, deleteUpload, logout, myUploads, upload, type MyUpload} from '../day/client'
 import {afterAccountDelete, afterDelete, afterUpload, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
+import {MAX_BYTES} from '../day/gpx'
 import {pushOffOnSignOut} from '../day/push'
 import {showPreview} from '../day/preview'
 import {format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
+import BatchList from './BatchList'
 import BottomSheet from './BottomSheet'
 import {useOffline} from './OfflineChip'
+import {REJECT_KEY} from './rejectKey'
 import {useBackClose} from './useBackClose'
-
-const REJECT_KEY: Record<RejectCode, StringKey> = {
-    no_skiing: 'day.reject.no_skiing', too_many_parts: 'day.reject.too_many_parts', too_long: 'day.reject.too_long',
-    not_gpx: 'day.reject.not_gpx', doctype: 'day.reject.doctype', too_large: 'day.reject.too_large',
-    upload_limit: 'day.reject.upload_limit', full: 'day.reject.full', sign_in: 'day.reject.sign_in',
-    duplicate: 'day.reject.duplicate',
-};
 
 export {REJECT_CODES, rejectCode};
 export type {DayView, RejectCode};
@@ -94,9 +91,27 @@ export function DayBody({view, onChoose}: {view: DayView; onChoose: () => void})
     }
 }
 
-/** The pinned footer: only a day to add has one. */
-export function DayFooter({view, offline, onAdd, onChoose}: {view: DayView; offline: boolean; onAdd: () => void; onChoose: () => void}) {
+/** The pinned footer: a day to add has one, and so does a batch. */
+export function DayFooter({view, batch, offline, onAdd, onChoose, onMore, onSignIn}: {
+    view: DayView; batch?: BatchSnapshot | null; offline: boolean; onAdd: () => void; onChoose: () => void; onMore?: () => void; onSignIn?: () => void;
+}) {
     const {t} = useLang();
+    if (batch) {
+        const c = batchCounts(batch.items);
+        const total = batch.items.length - c.leftOut;
+        const n = Math.min(total, c.added + c.duplicate + c.failed + c.limit + 1);
+        const canAdd = c.ready > 0 && !batch.running && !batch.stop;
+        return (
+            <div className="flex flex-col gap-2">
+                {offline && (canAdd || batch.running) && <p data-testid="day-needs-net" className="m-0 text-subhead text-ink-2">{t('day.needNet')}</p>}
+                {batch.checking ? <Button full disabled>{t('day.checking')}</Button>
+                    : batch.running ? <Button full disabled>{format(t('day.batch.addingN'), {n, total})}</Button>
+                    : batch.stop === 'sign_in' ? <Button full onClick={onSignIn}>{t('day.batch.signIn')}</Button>
+                    : canAdd ? <Button full disabled={offline} onClick={onAdd}>{format(t('day.batch.addN'), {n: c.ready})}</Button>
+                    : <Button full onClick={onMore}>{t('day.batch.more')}</Button>}
+            </div>
+        );
+    }
     if (!hasPreview(view)) return null;
     return (
         <div className="flex flex-col gap-2">
@@ -192,6 +207,7 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     const {t} = useLang();
     const offline = useOffline();
     const [view, setView] = useState<DayView>(PICK);
+    const batch = useSyncExternalStore(batchRun.subscribe, batchRun.getSnapshot, () => null);
     const [mine, setMine] = useState<Mine>({status: 'loading'});
     const [actionError, setActionError] = useState<ActionError>(null);
     const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -228,18 +244,33 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     useEffect(() => { if (open && token) void refresh(); }, [open, token, refresh]);
 
     const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
+        const files = Array.from(e.target.files ?? []);
         e.target.value = ''; // the same file can be picked again
-        if (!file) return;
+        if (files.length === 0 || batchRun.getSnapshot()) return; // a batch is on the sheet: no new pick
+        if (files.length > 1) { setActionError(null); void batchRun.start(files, resorts, token); return; }
+        const file = files[0];
         const mark = life.current.begin();
         const fresh = () => life.current.current(mark);
         setActionError(null);
+        if (file.size > MAX_BYTES) { setView({kind: 'rejected', code: 'too_large'}); return; }
         setView({kind: 'checking'});
         const read = await readDay(file, resorts);
         if (!fresh()) return;
         if (!read.ok) { setView({kind: 'rejected', code: read.code}); return; }
         setView({kind: 'preview', file, result: read.result, summary: read.summary, sending: false, unconfirmed: false, serverError: false});
     };
+
+    // A batch that stopped for want of a token carries on once there is one; the sign-in sheet opens when it stops.
+    const lastStop = useRef<BatchSnapshot['stop']>(null);
+    const stop = batch?.stop ?? null;
+    useEffect(() => {
+        if (stop === 'sign_in' && lastStop.current !== 'sign_in' && open && !token) onNeedSignIn();
+        lastStop.current = stop;
+    }, [stop, open, token, onNeedSignIn]);
+    useEffect(() => { if (stop === 'sign_in' && token) void batchRun.resume(token); }, [stop, token]);
+
+    const addBatch = () => { if (!token) { onNeedSignIn(); return; } void batchRun.resume(token); };
+    const another = () => { if (batchRun.clear()) input.current?.click(); };
 
     const add = () => {
         if (!hasPreview(view) || view.sending) return;
@@ -293,10 +324,10 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     const choose = () => input.current?.click();
     return (
         <BottomSheet open={open} onClose={close} kind="task" size="resizable" title={t('day.title')}
-                     footer={hasPreview(view) ? <DayFooter view={view} offline={offline} onAdd={add} onChoose={choose}/> : undefined}>
+                     footer={batch || hasPreview(view) ? <DayFooter view={view} batch={batch} offline={offline} onAdd={batch ? addBatch : add} onChoose={choose} onMore={another} onSignIn={onNeedSignIn}/> : undefined}>
             <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
-                <input ref={input} type="file" accept=".gpx,application/gpx+xml" className="hidden" data-testid="day-file" onChange={e => void onFile(e)}/>
-                <DayBody view={view} onChoose={choose}/>
+                <input ref={input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file" onChange={e => void onFile(e)}/>
+                {batch ? <BatchList snapshot={batch} onRetry={i => void batchRun.retry(i, token)}/> : <DayBody view={view} onChoose={choose}/>}
                 <ActionNote error={actionError}/>
                 {token && <YourDays mine={mine} confirmId={confirmId} onAsk={setConfirmId} onDelete={remove} onCancel={() => setConfirmId(null)}/>}
                 {token && <AccountActions confirming={confirmAccount} onSignOut={() => void signOut()} onAsk={() => setConfirmAccount(true)}

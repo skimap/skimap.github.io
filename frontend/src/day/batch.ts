@@ -66,7 +66,7 @@ export function afterBatchUpload(items: BatchItem[], i: number, r: DayResult<Upl
   if (r.ok) return {...same, items: put(items, i, {status: 'added', parts: r.data.parts, file: null})}
   if (r.status === 401) return {...same, items: put(items, i, {status: 'ready'}), stop: 'sign_in'}
   if (r.status === 409 && r.code === 'duplicate') return {...same, items: put(items, i, {status: 'duplicate', code: 'duplicate', file: null})}
-  if (r.status === 429 && r.code === 'upload_limit') {
+  if (r.status === 429) {
     return {...same, stop: 'limit', items: items.map((it, k) =>
       k === i || it.status === 'ready' ? {...it, status: 'limit' as const, code: 'upload_limit' as const, file: null} : it)}
   }

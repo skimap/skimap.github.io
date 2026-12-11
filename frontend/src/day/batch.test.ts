@@ -80,6 +80,11 @@ describe('afterBatchUpload', () => {
     expect(statuses(o.items)).toEqual(['added', 'limit', 'limit', 'left_out'])
     expect(o.stop).toBe('limit')
   })
+  it('any 429 is the daily limit, whatever its code', () => {
+    const o = afterBatchUpload(list(), 0, fail(429))
+    expect(statuses(o.items)).toEqual(['limit', 'limit', 'left_out'])
+    expect(o.stop).toBe('limit')
+  })
   it('401 puts the item back to ready and asks to sign in; a later ok never touches an added item', () => {
     const l = [item('a', 'added', {parts: 2}), item('b', 'sending', {file: new File(['x'], 'b.gpx')}), item('c', 'ready')]
     const o = afterBatchUpload(l, 1, fail(401))

@@ -54,8 +54,8 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
   and the previous one are kept, older ones are deleted.
 - `assets/`: fonts and map icons.
 
-`protomaps_build` in `tools/tiles_config.json` is `"latest"`: each run reads Protomaps' list of builds
-(https://build-metadata.protomaps.dev/builds.json) and cuts from the newest one when a rebuild is due.
-A date (YYYYMMDD) there pins that build instead. If a run warns that the basemap was not rebuilt, the
-list could not be read or the build could not be extracted; the tracks were still published over the
-previous basemap, and the next run tries again.
+`protomaps_build` in `tools/tiles_config.json` is `"latest"`: when a rebuild is due, the run checks
+Protomaps' daily files (https://build.protomaps.com/YYYYMMDD.pmtiles) from today back 14 days with
+`pmtiles show` and cuts from the newest one that answers. A date (YYYYMMDD) there pins that build instead.
+If a run warns that the basemap was not rebuilt, no daily file answered or the extract failed; the tracks
+were still published over the previous basemap, and the next run tries again.

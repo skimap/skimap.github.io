@@ -2,12 +2,17 @@
 strip where two groups meet, and keep only the cuts that leave no crumbs."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 from scipy import ndimage
+from scipy.spatial import cKDTree
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 from skimage.morphology import skeletonize
 
+from .area import to_xy
 from .shape import THIN_SIGMA, _nsmooth
 from .officials import RUN_TIE_SHARE, OfficialRun, _densify, group_key, pick_group
 
@@ -218,20 +223,19 @@ def keep_long_cuts(mask, strip, cell, min_len_m):
             return np.zeros(mask.shape, bool)
 
 
-
-
 def _touching(piece, other_ids, npieces):
-    """Per piece (labels 1..npieces of the grid piece): how many distinct ids (> 0 in other_ids) of
-    cells in other_ids lie 8-next to one of its cells."""
+    """Per piece label 1..npieces of the grid `piece`: the number of distinct positive ids of the grid
+    `other_ids` found 8-next to a cell of that piece (index 0 of the result is unused)."""
     h, w = piece.shape
+    m = int(other_ids.max()) + 1
     pairs = []
     for dr, dc in NEIGH:
         a = piece[max(-dr, 0):h - max(dr, 0), max(-dc, 0):w - max(dc, 0)]
         b = other_ids[max(dr, 0):h - max(-dr, 0), max(dc, 0):w - max(-dc, 0)]
         ok = (a > 0) & (b > 0)
-        pairs.append(a[ok].astype(np.int64) * (int(other_ids.max()) + 1) + b[ok])
+        pairs.append(a[ok].astype(np.int64) * m + b[ok])
     pairs = np.unique(np.concatenate(pairs)) if pairs else np.zeros(0, np.int64)
-    return np.bincount(pairs // (int(other_ids.max()) + 1), minlength=npieces + 1)
+    return np.bincount(pairs // m, minlength=npieces + 1)
 
 
 def trim_fringe(mask, passes, labels, cfg):
@@ -271,7 +275,7 @@ def trim_fringe(mask, passes, labels, cfg):
     inn = np.bincount(piece.ravel(), weights=near.ravel(), minlength=npc + 1)
     fringe = inn >= cfg['fringe_share'] * np.maximum(cnt, 1)
     # links: touching two core areas, or the cores of two run groups
-    core_id, ncore = ndimage.label(core, N8)
+    core_id, _ = ndimage.label(core, N8)
     link = _touching(piece, core_id, npc) >= 2
     lab = np.asarray(labels)
     grp = np.where(core & (lab >= 0), lab + 1, 0).astype(np.int64)
@@ -280,3 +284,136 @@ def trim_fringe(mask, passes, labels, cfg):
     drop[0] = False
     removed = drop[piece] & nonc
     return mask & ~removed, removed
+
+
+# ---- surface lifts ----
+SURFACE_LIFTS = {'t-bar', 'platter', 'drag_lift', 'j-bar', 'rope_tow', 'magic_carpet'}
+LIFT_STEP_M = 1.0       # the lift line is sampled every metre (finer than half a cell)
+CROSS_MAX_M = 60.0      # two consecutive points further apart than this are not a crossing
+CROSS_SKIP_M = 3.0      # points this close to the line are skipped, the next point decides
+CROSS = ndimage.generate_binary_structure(2, 1)
+
+
+def read_lifts(path: Path) -> list[dict]:
+    """The surface lifts of a lifts geojson as {'type': liftType, 'lonlat': (n, 2) array}. Chair lifts,
+    gondolas, cable cars, funiculars, railways, mixed lifts and anything unknown are dropped."""
+    with open(path, encoding='utf-8') as f:
+        feats = json.load(f).get('features', [])
+    out = []
+    for ft in feats:
+        typ = (ft.get('properties') or {}).get('liftType')
+        g = ft.get('geometry') or {}
+        if typ not in SURFACE_LIFTS:
+            continue
+        if g.get('type') == 'LineString':
+            lines = [g['coordinates']]
+        elif g.get('type') == 'MultiLineString':
+            lines = g['coordinates']
+        else:
+            continue
+        for ln in lines:
+            ll = np.asarray([p[:2] for p in ln], float).reshape(-1, 2)
+            if len(ll) >= 2:
+                out.append({'type': typ, 'lonlat': ll})
+    return out
+
+
+def _sample_line(xy, step):
+    """Points every `step` metres along a polyline (n, 2), ends included."""
+    seg = np.hypot(*np.diff(xy, axis=0).T)
+    keep = np.r_[True, seg > 1e-9]
+    xy, seg = xy[keep], seg[keep[1:]]
+    if len(xy) < 2:
+        return xy
+    t = np.r_[0.0, np.cumsum(seg)]
+    s = np.unique(np.r_[np.arange(0.0, t[-1], step), t[-1]])
+    return np.stack([np.interp(s, t, xy[:, 0]), np.interp(s, t, xy[:, 1])], axis=1)
+
+
+def _lift_parts(mask, comp, x0, y0, cell, smp):
+    """(part id per sample, cell rows, cell cols). Part ids are 1.. along the line, 0 where the line is
+    off the mask. A part is a run of consecutive samples in one mask component: a lift that leaves the
+    component and comes back is two parts. A sample just off the mask takes a component from the 3x3
+    cells around it."""
+    h, w = mask.shape
+    r = np.floor((smp[:, 1] - y0) / cell).astype(np.int64)
+    c = np.floor((smp[:, 0] - x0) / cell).astype(np.int64)
+    inside = (r >= 0) & (r < h) & (c >= 0) & (c < w)
+    near = ndimage.maximum_filter(comp, size=3, mode='constant')
+    lab = np.zeros(len(smp), np.int64)
+    lab[inside] = np.where(comp[r[inside], c[inside]] > 0, comp[r[inside], c[inside]], near[r[inside], c[inside]])
+    prev = np.r_[0, lab[:-1]]
+    pid = np.cumsum((lab > 0) & (lab != prev))
+    pid[lab == 0] = 0
+    return pid, np.clip(r, 0, h - 1), np.clip(c, 0, w - 1), inside
+
+
+def _crossings(a, c, smp, pid, n_parts):
+    """Per part (index 0..n_parts): how many distinct passes cross it. A crossing is two consecutive
+    reliable points of one pass, at most CROSS_MAX_M apart, on opposite sides of the line; points within
+    CROSS_SKIP_M of the line, or beyond its ends, are skipped (the next point decides)."""
+    xy = np.asarray(a.xy, float)
+    lo, hi = smp.min(axis=0) - CROSS_MAX_M, smp.max(axis=0) + CROSS_MAX_M
+    box = ((xy >= lo) & (xy <= hi)).all(axis=1) & np.asarray(c.reliable, bool)
+    idx = np.flatnonzero(box)
+    out = np.zeros(n_parts + 1, np.int64)
+    if len(idx) < 2:
+        return out
+    tree = cKDTree(smp)
+    p = xy[idx]
+    d, j = tree.query(p, distance_upper_bound=CROSS_MAX_M)
+    ok = np.isfinite(d)
+    idx, p, d, j = idx[ok], p[ok], d[ok], j[ok]
+    last = len(smp) - 1
+    t = smp[np.minimum(j + 1, last)] - smp[np.maximum(j - 1, 0)]
+    t /= np.maximum(np.hypot(t[:, 0], t[:, 1]), 1e-12)[:, None]
+    q = p - smp[j]
+    side = t[:, 0] * q[:, 1] - t[:, 1] * q[:, 0]
+    along = (t * q).sum(axis=1)
+    beyond = ((j == 0) & (along < 0)) | ((j == last) & (along > 0))
+    keep = (d > CROSS_SKIP_M) & ~beyond
+    idx, p, side = idx[keep], p[keep], side[keep]
+    if len(idx) < 2:
+        return out
+    pass_id = np.asarray(a.pass_id)[idx]
+    same = pass_id[1:] == pass_id[:-1]
+    gap = np.hypot(*(p[1:] - p[:-1]).T)
+    cross = same & (gap <= CROSS_MAX_M) & (side[1:] * side[:-1] < 0)
+    if not cross.any():
+        return out
+    mid = (p[1:][cross] + p[:-1][cross]) / 2
+    dm, jm = tree.query(mid)
+    part = pid[jm]
+    both = np.unique(np.stack([pass_id[1:][cross], part], axis=1), axis=0)
+    both = both[both[:, 1] > 0]
+    return np.bincount(both[:, 1], minlength=n_parts + 1)
+
+
+def lift_strips(mask, x0, y0, cell, a, c, lifts, cfg):
+    """Bool strip along the parts of surface lifts that too few passes cross (fewer than
+    cfg['lift_cross_passes']). A lift is split into parts, one per stretch inside one 8-connected mask
+    component. Each part is judged on its own: crossings are counted per part (distinct passes), and an
+    uncrossed part is rasterised (a sample every metre, cell by cell) and thickened with a cross so the
+    strip is 4-connected and separates the mask under 8-connectivity. The strip lies inside the mask."""
+    mask = np.asarray(mask, bool)
+    strip = np.zeros(mask.shape, bool)
+    if not lifts or not mask.any():
+        return strip
+    need = int(cfg['lift_cross_passes'])
+    comp, _ = ndimage.label(mask, N8)
+    hit = np.zeros(mask.shape, bool)
+    for lift in lifts:
+        smp = _sample_line(to_xy(a, lift['lonlat'][:, 0], lift['lonlat'][:, 1]), LIFT_STEP_M)
+        if len(smp) < 2:
+            continue
+        pid, r, cc, inside = _lift_parts(mask, comp, x0, y0, cell, smp)
+        n = int(pid.max())
+        if n == 0:
+            continue
+        cut = _crossings(a, c, smp, pid, n) < need
+        cut[0] = False
+        sel = inside & (pid > 0) & cut[pid]
+        hit[r[sel], cc[sel]] = True
+    if hit.any():
+        strip = ndimage.binary_dilation(hit, CROSS) & mask
+    return strip

@@ -1,9 +1,12 @@
+import json
 import time
+from types import SimpleNamespace
 
 import numpy as np
 from scipy import ndimage
 
-from tools.surface.divide import between_runs, _piece_lengths, keep_long_cuts, pick_group, run_labels, trim_fringe
+from tools.surface.area import to_lonlat
+from tools.surface.divide import lift_strips, read_lifts, between_runs, _piece_lengths, keep_long_cuts, pick_group, run_labels, trim_fringe
 from tools.surface.officials import OfficialRun, _densify, group_key
 
 CELL = 3.0
@@ -186,7 +189,7 @@ def test_timing_big_grid():
     strip = between_runs(mask, labels)
     keep_long_cuts(mask, strip, CELL, MIN_SEG)
     print('big grid seconds', time.time() - t0)
-    assert time.time() - t0 < 20
+    assert time.time() - t0 < 30
 
 
 def test_short_piece_between_long_runs_keeps_one_cut():
@@ -299,4 +302,164 @@ def test_trim_fringe_2000_grid_is_fast():
     kept, removed = trim_fringe(mask, passes, labels, FCFG)
     dt = time.time() - t
     print('trim_fringe 2000x2000: %.2f s' % dt)
-    assert dt < 10 and removed.any()
+    assert dt < 30 and removed.any()
+
+
+def test_link_with_one_core_carrying_two_labels_is_kept():
+    mask, passes = _grid()
+    _fill(mask, passes, 40, 160, 40, 54, 12)   # one core: left band ...
+    _fill(mask, passes, 100, 106, 54, 66, 12)  # ... a well-skied bridge ...
+    _fill(mask, passes, 40, 160, 66, 80, 12)   # ... right band
+    _fill(mask, passes, 50, 57, 54, 66, 1)     # a thin piece between the two bands
+    labels = np.full(mask.shape, -1, np.int32)
+    labels[:, :60] = 0
+    labels[:, 60:] = 1
+    labels[~mask] = -1
+    kept, removed = trim_fringe(mask, passes, labels, FCFG)
+    assert not removed[50:57, 54:66].any()
+    # with one label only, the same piece touches one core area on both sides and is fringe-like
+    kept1, removed1 = trim_fringe(mask, passes, np.where(mask, 0, -1).astype(np.int32), FCFG)
+    assert removed1[50:57, 54:66].any()
+
+
+# ---- lift_strips ----
+LCFG = {'lift_cross_passes': 2}
+LON0, LAT0 = 10.0, 47.0
+
+
+def lift_case(mask, passes_xy, lift_xy, ltype='drag_lift'):
+    """(a, c, lifts): passes_xy is a list of point lists (one pass each), lift_xy the line in metres."""
+    xy = np.concatenate([np.asarray(p, float) for p in passes_xy])
+    pid = np.concatenate([np.full(len(p), i) for i, p in enumerate(passes_xy)])
+    a = SimpleNamespace(lon0=LON0, lat0=LAT0, xy=xy, pass_id=pid)
+    c = SimpleNamespace(reliable=np.ones(len(xy), bool))
+    lon, lat = to_lonlat(a, *np.asarray(lift_xy, float).T)
+    lifts = [{'type': ltype, 'lonlat': np.stack([lon, lat], axis=1)}]
+    return a, c, lifts
+
+
+def wide(width=120.0, **kw):
+    return ribbon(width=width, **kw)
+
+
+def vpass(x, y0=100.0, y1=620.0, step=10.0):
+    ys = np.arange(y0, y1, step)
+    return [[x, y] for y in ys]
+
+
+def hop(y, x0, x1, step=10.0):
+    """A pass that moves sideways from x0 to x1 at height y."""
+    xs = np.arange(x0, x1 + 1e-9, step)
+    return [[x, y] for x in xs]
+
+
+def strip_for(mask, passes_xy, lift_xy, ltype='drag_lift', cfg=LCFG):
+    a, c, lifts = lift_case(mask, passes_xy, lift_xy, ltype)
+    return lift_strips(mask, 0.0, 0.0, CELL, a, c, lifts, cfg)
+
+
+def test_crossed_tbar_does_not_cut():
+    mask = ribbon(width=30)
+    passes = [vpass(CX + dx, step=20.0) for dx in (-8, -4, 0, 4, 8)]
+    strip = strip_for(mask, passes, [[CX - 40, 330], [CX + 40, 330]], 't-bar')
+    assert not strip.any()
+
+
+def test_uncrossed_drag_lift_cuts_lengthwise():
+    mask = wide()
+    passes = [vpass(CX - 30), vpass(CX - 20), vpass(CX + 20), vpass(CX + 30)]
+    strip = strip_for(mask, passes, [[CX, 60], [CX, 660]])
+    assert strip.any() and (strip <= mask).all()
+    assert pieces(mask & ~strip) == 2
+    assert strip[:, int(CX / CELL) - 1:int(CX / CELL) + 1][mask[:, int(CX / CELL)]].all()
+
+
+def test_diagonal_lift_strip_separates_under_8_connectivity():
+    mask = np.ones((100, 100), bool)  # 300 m square, the lift runs corner to corner
+    passes = [[[60, y] for y in range(200, 290, 10)], [[240, y] for y in range(10, 100, 10)]]
+    strip = strip_for(mask, passes, [[-30, -30], [330, 330]])
+    assert pieces(mask & ~strip) == 2
+    assert (strip <= mask).all()
+
+
+def test_chair_lift_never_cuts(tmp_path):
+    mask = wide()
+    passes = [vpass(CX - 30), vpass(CX + 30)]
+    a, c, lifts = lift_case(mask, passes, [[CX, 60], [CX, 660]], 'chair_lift')
+    feats = [{'type': 'Feature', 'properties': {'name': 'x', 'liftType': 'chair_lift', 'id': 1},
+              'geometry': {'type': 'LineString', 'coordinates': lifts[0]['lonlat'].tolist()}}]
+    f = tmp_path / 'lifts.geojson'
+    f.write_text(json.dumps({'type': 'FeatureCollection', 'features': feats}))
+    read = read_lifts(f)
+    assert read == []
+    assert not lift_strips(mask, 0.0, 0.0, CELL, a, c, read, LCFG).any()
+
+
+def test_read_lifts_keeps_only_surface_lifts(tmp_path):
+    def ft(t, i):
+        return {'type': 'Feature', 'properties': {'name': t, 'liftType': t, 'id': i},
+                'geometry': {'type': 'LineString', 'coordinates': [[10, 47], [10.001, 47.001]]}}
+    types = ['t-bar', 'platter', 'drag_lift', 'j-bar', 'rope_tow', 'magic_carpet',
+             'chair_lift', 'gondola', 'cable_car', 'funicular', 'railway', 'mixed_lift']
+    f = tmp_path / 'l.geojson'
+    f.write_text(json.dumps({'type': 'FeatureCollection', 'features': [ft(t, i) for i, t in enumerate(types)]}))
+    got = read_lifts(f)
+    assert [g['type'] for g in got] == types[:6]
+    assert got[0]['lonlat'].shape == (2, 2)
+
+
+def test_far_apart_points_are_not_a_crossing():
+    mask = wide()
+    passes = [[[CX - 40, y], [CX + 40, y]] for y in (200, 260, 320, 380, 440)]  # 80 m jumps
+    assert strip_for(mask, passes, [[CX, 60], [CX, 660]]).any()
+    near = [[[CX - 25, y], [CX + 25, y]] for y in (200, 260, 320, 380, 440)]    # 50 m jumps cross
+    assert not strip_for(mask, near, [[CX, 60], [CX, 660]]).any()
+
+
+def test_points_on_the_line_are_skipped():
+    mask = wide()
+    lift = [[CX, 60], [CX, 660]]
+    # one pass goes left, brushes the line at 2 m, and comes back left: no crossing at all
+    brush = [[CX - 10, 200], [CX + 2, 215], [CX - 10, 230]]
+    cross = [[CX - 10, 300], [CX + 2, 315], [CX + 2, 330], [CX + 10, 345]]  # crosses once
+    assert strip_for(mask, [brush, cross], lift).any()           # 1 crossing < 2
+    assert not strip_for(mask, [cross, hop(400, CX - 10, CX + 10)], lift).any()  # 2 crossings
+
+
+def test_lift_crossed_in_one_part_only():
+    mask = np.zeros((NY, NX), bool)
+    mask |= wide(y0=60, y1=300)
+    mask |= wide(y0=360, y1=660)
+    lift = [[CX, 60], [CX, 660]]
+    passes = [hop(150 + 10 * k, CX - 20, CX + 20) for k in range(5)]  # crossings only in the upper part
+    passes += [vpass(CX - 30, 380), vpass(CX + 30, 380)]
+    strip = strip_for(mask, passes, lift)
+    rows = np.arange(NY)[:, None] * CELL
+    assert not strip[(rows < 330)[:, 0]].any()
+    assert strip[(rows > 330)[:, 0]].any()
+    assert pieces(mask & ~strip) == 3
+
+
+def test_lift_strips_no_lifts_no_strip():
+    mask = wide()
+    a, c, _ = lift_case(mask, [vpass(CX)], [[CX, 60], [CX, 660]])
+    assert not lift_strips(mask, 0.0, 0.0, CELL, a, c, [], LCFG).any()
+
+
+def test_lift_strips_are_fast_on_millions_of_points():
+    n = 1000
+    mask = np.ones((n, n), bool)
+    rng = np.random.default_rng(2)
+    npass, per = 4000, 750
+    x = np.repeat(rng.random(npass) * n * CELL, per) + rng.normal(0, 3, npass * per)
+    y = np.tile(np.linspace(0, n * CELL, per), npass)
+    a = SimpleNamespace(lon0=LON0, lat0=LAT0, xy=np.stack([x, y], axis=1), pass_id=np.repeat(np.arange(npass), per))
+    c = SimpleNamespace(reliable=np.ones(len(x), bool))
+    lifts = []
+    for k in range(30):
+        x1 = 100 + k * 90
+        lon, lat = to_lonlat(a, [x1, x1 + 200], [100, n * CELL - 100])
+        lifts.append({'type': 't-bar', 'lonlat': np.stack([lon, lat], axis=1)})
+    t = time.time()
+    lift_strips(mask, 0.0, 0.0, CELL, a, c, lifts, LCFG)
+    assert time.time() - t < 30

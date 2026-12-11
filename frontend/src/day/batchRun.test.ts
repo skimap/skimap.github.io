@@ -243,6 +243,13 @@ describe('batchRun, the phone situations', () => {
     expect(statuses(run)).toEqual(['ready'])
   })
 
+  it('a resume before the account is known again keeps remembering under the batch account', async () => {
+    const {run, memory} = setup([ok, ok])
+    await run.start([file('a.gpx'), file('b.gpx')], {}, 'acc')
+    await run.resume('T', null)
+    expect([...memory].sort()).toEqual(['acc|a.gpx', 'acc|b.gpx'])
+  })
+
   it('a 400-type rejection is not remembered', async () => {
     const {run, memory} = setup([fail(413, 'too_large')])
     await run.start([file('a.gpx')], {}, 'acc')

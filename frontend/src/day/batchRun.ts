@@ -93,7 +93,7 @@ export function createBatchRun(deps: BatchDeps) {
     /** Send the ready files, from the first unsent one: the Add tap, or a token back after sign-in. */
     async resume(token: string | null, accountId?: string | null): Promise<void> {
       if (!snap || snap.running || snap.checking) return
-      if (accountId !== undefined) account = accountId
+      if (accountId) account = accountId // an account not known yet (me() pending after a sign-in) keeps the batch's own
       await drive(token)
     },
     /** The person tapped "Sign in to go on": the batch may then carry on by itself once a token is back. */

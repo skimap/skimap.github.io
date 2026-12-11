@@ -1,7 +1,9 @@
+import time
+
 import numpy as np
 from scipy import ndimage
 
-from tools.surface.divide import between_runs, _piece_lengths, keep_long_cuts, pick_group, run_labels
+from tools.surface.divide import between_runs, _piece_lengths, keep_long_cuts, pick_group, run_labels, trim_fringe
 from tools.surface.officials import OfficialRun, _densify, group_key
 
 CELL = 3.0
@@ -203,3 +205,98 @@ def test_diagonal_strip_is_measured_not_short_cut():
     m[np.arange(35), np.arange(35)] = True
     _, length = _piece_lengths(m, CELL, {1: 120.0})
     assert length[1] >= 120.0
+
+
+# ---- trim_fringe ----
+FCFG = {'cell_m': 3, 'thin_passes': 3, 'fringe_ratio': 0.25, 'fringe_m': 25, 'fringe_share': 0.7}
+
+
+def _grid(ny=200, nx=200):
+    return np.zeros((ny, nx), bool), np.zeros((ny, nx), np.float32)
+
+
+def _fill(mask, passes, r0, r1, c0, c1, n):
+    mask[r0:r1, c0:c1] = True
+    passes[r0:r1, c0:c1] = n
+
+
+def test_fringe_beside_a_band_is_trimmed():
+    mask, passes = _grid()
+    _fill(mask, passes, 40, 160, 80, 94, 12)   # band 42 m wide
+    _fill(mask, passes, 40, 160, 94, 101, 1)   # strip 21 m wide, one side
+    labels = np.full(mask.shape, -1, np.int32)
+    kept, removed = trim_fringe(mask, passes, labels, FCFG)
+    assert (kept <= mask).all() and (removed == (mask & ~kept)).all()
+    assert (kept[:, 80:94] == mask[:, 80:94]).all()  # band untouched
+    strip = np.zeros_like(mask)
+    strip[40:160, 94:101] = True
+    assert removed[strip].mean() > 0.5  # all but the smoothed edge next to the band
+    assert not removed[:, :94].any()
+    assert removed[40:160, 97:101].all()
+
+
+def test_line_of_its_own_is_kept():
+    mask, passes = _grid(300, 200)
+    _fill(mask, passes, 40, 160, 80, 94, 12)
+    _fill(mask, passes, 100, 106, 94, 160, 1)  # 6-cell wide traverse, 200 m long
+    kept, removed = trim_fringe(mask, passes, np.full(mask.shape, -1, np.int32), FCFG)
+    assert not removed[100:106, 110:160].any()
+    assert kept[100:106, 110:160].all()
+
+
+def test_link_between_two_runs_is_kept():
+    mask, passes = _grid()
+    _fill(mask, passes, 40, 160, 40, 54, 12)
+    _fill(mask, passes, 40, 160, 66, 80, 12)
+    _fill(mask, passes, 90, 97, 54, 66, 1)  # 12 cells = 36 m? 7 cells x 12 cells link
+    labels = np.full(mask.shape, -1, np.int32)
+    labels[:, :60] = 0
+    labels[:, 60:] = 1
+    labels[~mask] = -1
+    kept, removed = trim_fringe(mask, passes, labels, FCFG)
+    assert not removed.any()
+    # the same piece with one run group on both sides is a fringe-like piece touching one core: still two cores
+    kept2, removed2 = trim_fringe(mask, passes, np.where(mask, 0, -1).astype(np.int32), FCFG)
+    assert not removed2.any()  # two separate core areas also protect it
+
+
+def test_component_without_core_is_kept():
+    mask, passes = _grid()
+    _fill(mask, passes, 40, 160, 40, 100, 1)
+    passes[40:160, 70:100] = 2
+    kept, removed = trim_fringe(mask, passes, np.full(mask.shape, -1, np.int32), FCFG)
+    assert (kept == mask).all() and not removed.any()
+
+
+def test_relative_core_on_small_samples():
+    mask, passes = _grid()
+    # every cell is under thin_passes (6), so an absolute test sees all of it as thin; fringe_ratio 0.25 of
+    # a 5-pass band is 1.25, above the fringe's 1 pass (a 3-pass band would put the line at 0.75 < 1)
+    cfg = dict(FCFG, thin_passes=6)
+    _fill(mask, passes, 40, 160, 80, 94, 5)
+    _fill(mask, passes, 40, 160, 94, 101, 1)
+    kept, removed = trim_fringe(mask, passes, np.full(mask.shape, -1, np.int32), cfg)
+    assert removed[40:160, 98:101].all()
+    assert not removed[:, 80:94].any()
+
+
+def test_trim_fringe_2000_grid_is_fast():
+    n = 2000
+    mask = np.zeros((n, n), bool)
+    passes = np.zeros((n, n), np.float32)
+    rng = np.random.default_rng(1)
+    for k in range(40):  # bands with fringes, some traverses
+        c = 30 + k * 48
+        mask[100:1900, c:c + 14] = True
+        passes[100:1900, c:c + 14] = 12
+        mask[100:1900, c + 14:c + 20] = True
+        passes[100:1900, c + 14:c + 20] = 1
+    mask[1000:1006, :20] = True  # a traverse of its own, off the bands
+    passes[1000:1006, :20] = 1
+    passes += rng.random((n, n)).astype(np.float32) * mask
+    labels = np.full(mask.shape, -1, np.int32)
+    t = time.time()
+    kept, removed = trim_fringe(mask, passes, labels, FCFG)
+    dt = time.time() - t
+    print('trim_fringe 2000x2000: %.2f s' % dt)
+    assert dt < 10 and removed.any()

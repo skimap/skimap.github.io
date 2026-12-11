@@ -8,6 +8,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 from skimage.morphology import skeletonize
 
+from .shape import THIN_SIGMA, _nsmooth
 from .officials import RUN_TIE_SHARE, OfficialRun, _densify, group_key, pick_group
 
 N8 = np.ones((3, 3), int)
@@ -217,3 +218,65 @@ def keep_long_cuts(mask, strip, cell, min_len_m):
             return np.zeros(mask.shape, bool)
 
 
+
+
+def _touching(piece, other_ids, npieces):
+    """Per piece (labels 1..npieces of the grid piece): how many distinct ids (> 0 in other_ids) of
+    cells in other_ids lie 8-next to one of its cells."""
+    h, w = piece.shape
+    pairs = []
+    for dr, dc in NEIGH:
+        a = piece[max(-dr, 0):h - max(dr, 0), max(-dc, 0):w - max(dc, 0)]
+        b = other_ids[max(dr, 0):h - max(-dr, 0), max(dc, 0):w - max(-dc, 0)]
+        ok = (a > 0) & (b > 0)
+        pairs.append(a[ok].astype(np.int64) * (int(other_ids.max()) + 1) + b[ok])
+    pairs = np.unique(np.concatenate(pairs)) if pairs else np.zeros(0, np.int64)
+    return np.bincount(pairs // (int(other_ids.max()) + 1), minlength=npieces + 1)
+
+
+def trim_fringe(mask, passes, labels, cfg):
+    """(kept mask, removed cells): drop thin fringes of stray tracks beside a well-skied band.
+    Smoothed pass counts p (_nsmooth, THIN_SIGMA, as streamline does for thin). A candidate band cell
+    has p >= thin_passes (or, where a component never reaches that, 0.8 of its own peak, so small samples
+    still have a band). The reference is the mean p of candidates within fringe_m (a disk convolution, not
+    a median: a median filter is too slow on millions of cells). Core: p >= fringe_ratio * reference.
+    A piece of non-core mask is removed when at least fringe_share of it lies within fringe_m of the core,
+    unless it touches two separate core areas or the cores of two run groups (a link). A mask component
+    with no core is left alone. Distance to the core is not limited to the piece's own component."""
+    mask = np.asarray(mask, bool)
+    cell = float(cfg['cell_m'])
+    if not mask.any():
+        return mask.copy(), np.zeros(mask.shape, bool)
+    p, _ = _nsmooth(np.asarray(passes, np.float32), mask.astype(np.float32), THIN_SIGMA)
+    p = np.where(mask, p, np.float32(0))
+    comp, nc = ndimage.label(mask, N8)
+    peak = np.zeros(nc + 1, np.float32)
+    peak[1:] = ndimage.maximum(p, comp, np.arange(1, nc + 1))
+    cand = mask & (p >= np.minimum(np.float32(cfg['thin_passes']), np.float32(0.8) * peak[comp]))
+    r = int(np.ceil(cfg['fringe_m'] / cell))
+    yy, xx = np.ogrid[-r:r + 1, -r:r + 1]
+    disk = ((yy * yy + xx * xx) * cell * cell <= cfg['fringe_m'] ** 2).astype(np.float32)
+    num = ndimage.convolve(np.where(cand, p, np.float32(0)), disk, mode='constant')
+    den = ndimage.convolve(cand.astype(np.float32), disk, mode='constant')
+    ref = np.where(den > 0.5, num / np.maximum(den, 1), np.float32(np.nan))
+    core = mask & (p >= cfg['fringe_ratio'] * ref)  # nan reference: not core
+    has_core = np.zeros(nc + 1, bool)
+    has_core[1:] = ndimage.maximum(core, comp, np.arange(1, nc + 1)) > 0
+    nonc = mask & ~core & has_core[comp]
+    if not nonc.any() or not core.any():
+        return mask.copy(), np.zeros(mask.shape, bool)
+    piece, npc = ndimage.label(nonc, N8)
+    near = ndimage.distance_transform_edt(~core) * cell <= cfg['fringe_m']
+    cnt = np.bincount(piece.ravel(), minlength=npc + 1)
+    inn = np.bincount(piece.ravel(), weights=near.ravel(), minlength=npc + 1)
+    fringe = inn >= cfg['fringe_share'] * np.maximum(cnt, 1)
+    # links: touching two core areas, or the cores of two run groups
+    core_id, ncore = ndimage.label(core, N8)
+    link = _touching(piece, core_id, npc) >= 2
+    lab = np.asarray(labels)
+    grp = np.where(core & (lab >= 0), lab + 1, 0).astype(np.int64)
+    link |= _touching(piece, grp, npc) >= 2
+    drop = fringe & ~link
+    drop[0] = False
+    removed = drop[piece] & nonc
+    return mask & ~removed, removed

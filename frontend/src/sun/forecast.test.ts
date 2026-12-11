@@ -1,0 +1,197 @@
+import {describe, expect, it, vi} from 'vitest'
+import {FORECAST_MAX_AGE_MS, forecastUrl, hourAt, loadForecast, parseForecast, snowLast24h} from './forecast'
+import {weatherLine} from './hints'
+import type {ForecastStorage} from './forecast'
+import type {SunResortInfo} from './format'
+
+const pad = (n: number) => String(n).padStart(2, '0');
+function canned(over: Partial<Record<string, unknown>> = {}, days = 4, startDay = 14) {
+  const time: string[] = [], low: (number | null)[] = [], mid: (number | null)[] = [], temp: (number | null)[] = [], snow: (number | null)[] = [];
+  for (let d = 0; d < days; d++) for (let h = 0; h < 24; h++) {
+    time.push(`2026-01-${pad(startDay + d)}T${pad(h)}:00`);
+    low.push(10); mid.push(h === 12 ? 95 : 5); temp.push(-3); snow.push(0.5);
+  }
+  return {hourly: {time, temperature_2m: temp, cloud_cover_low: low, cloud_cover_mid: mid, snowfall: snow, ...over}};
+}
+const info = {name: 'Kaprun', lat: 47.2, lon: 12.7, elev: 1800, tz: 'Europe/Vienna'} as SunResortInfo;
+function store(initial: Record<string, string> = {}): ForecastStorage & {m: Map<string, string>} {
+  const m = new Map(Object.entries(initial));
+  return {m, getItem: k => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v)};
+}
+const okFetch = (body: unknown) => vi.fn(async () => ({ok: true, json: async () => body}) as Response) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+const badFetch = () => vi.fn(async () => { throw new Error('offline'); }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+const KEY = 'skimap-sun-forecast:Kaprun';
+const NOW = Date.parse('2026-01-15T10:00:00Z');
+
+describe('forecastUrl', () => {
+  it('asks Open-Meteo for the hourly fields', () => {
+    const u = new URL(forecastUrl(47.2, 12.7, 1800));
+    expect(u.host).toBe('api.open-meteo.com');
+    expect(u.pathname).toBe('/v1/forecast');
+    const p = u.searchParams;
+    expect(p.get('latitude')).toBe('47.2000');
+    expect(p.get('longitude')).toBe('12.7000');
+    expect(p.get('elevation')).toBe('1800');
+    expect(p.get('hourly')).toBe('temperature_2m,cloud_cover_low,cloud_cover_mid,cloud_cover_high,snowfall,is_day');
+    expect(p.get('timezone')).toBe('auto');
+    expect(p.get('past_days')).toBe('1');
+    expect(p.get('forecast_days')).toBe('3');
+    expect(p.has('daily')).toBe(false);
+    expect([...p.keys()].some(k => /key/i.test(k))).toBe(false);
+  });
+});
+
+describe('parseForecast', () => {
+  it('sums low and mid cloud, capped at 100', () => {
+    const f = parseForecast(canned(), 5)!;
+    expect(f.fetchedAt).toBe(5);
+    expect(f.hours).toHaveLength(96);
+    expect(f.hours[0]).toEqual({t: '2026-01-14T00:00', temp: -3, cloud: 15, snow: 0.5});
+    expect(f.hours[12].cloud).toBe(100);
+  });
+  it('keeps a null cloud as null and hourAt then says no forecast', () => {
+    const c = canned();
+    c.hourly.cloud_cover_low[36] = null; // 2026-01-15T12:00
+    const f = parseForecast(c, 0)!;
+    expect(f.hours[36].cloud).toBeNull();
+    expect(hourAt(f, '2026-01-15', 749)).toBeNull();
+    expect(hourAt(f, '2026-01-15', 11 * 60)).not.toBeNull();
+  });
+  it('rejects unusable responses', () => {
+    expect(parseForecast(null, 0)).toBeNull();
+    expect(parseForecast({}, 0)).toBeNull();
+    expect(parseForecast({hourly: {time: []}}, 0)).toBeNull();
+    expect(parseForecast(canned({cloud_cover_mid: [1, 2]}), 0)).toBeNull();
+    expect(parseForecast(canned({snowfall: 'x'}), 0)).toBeNull();
+    expect(parseForecast(canned({time: [1, 2]}), 0)).toBeNull();
+  });
+  it('treats junk values as null', () => {
+    const c = canned();
+    (c.hourly.temperature_2m as unknown[])[0] = 'warm';
+    (c.hourly.cloud_cover_mid as unknown[])[1] = NaN;
+    const f = parseForecast(c, 0)!;
+    expect(f.hours[0].temp).toBeNull();
+    expect(f.hours[1].cloud).toBeNull();
+  });
+});
+
+describe('hourAt and snowLast24h', () => {
+  const f = parseForecast(canned(), 0)!;
+  it('hourAt returns the hour the time falls in', () => {
+    expect(hourAt(f, '2026-01-15', 749)?.t).toBe('2026-01-15T12:00');
+    expect(hourAt(f, '2026-02-15', 749)).toBeNull();
+    expect(hourAt(null, '2026-01-15', 749)).toBeNull();
+  });
+  it('sums the 24 hours up to the time, across midnight', () => {
+    expect(snowLast24h(f, '2026-01-15', 600)).toBeCloseTo(12);
+    expect(snowLast24h(f, '2026-01-14', 600)).toBeNull(); // yesterday's hours are missing
+    expect(snowLast24h(null, '2026-01-15', 600)).toBeNull();
+  });
+  it('is null when one hour is null', () => {
+    const c = canned();
+    (c.hourly.snowfall as (number | null)[])[30] = null; // 2026-01-15T06:00
+    const g = parseForecast(c, 0)!;
+    expect(snowLast24h(g, '2026-01-15', 600)).toBeNull();
+    expect(snowLast24h(g, '2026-01-16', 1020)).toBeCloseTo(12);
+  });
+});
+
+describe('loadForecast', () => {
+  it('fetches, stores and returns network', async () => {
+    const s = store(), fetch = okFetch(canned());
+    const r = await loadForecast(info, {fetch, storage: s, now: () => NOW});
+    expect(r.source).toBe('network');
+    expect(r.ageMs).toBe(0);
+    expect(r.forecast?.hours).toHaveLength(96);
+    const saved = JSON.parse(s.m.get(KEY)!);
+    expect(saved.t).toBe(NOW);
+    expect(saved.forecast.hours).toHaveLength(96);
+  });
+  it('reuses a young cache without fetching', async () => {
+    const s = store(), first = okFetch(canned());
+    await loadForecast(info, {fetch: first, storage: s, now: () => NOW});
+    const fetch = okFetch(canned());
+    const r = await loadForecast(info, {fetch, storage: s, now: () => NOW + 29 * 60_000});
+    expect(r.source).toBe('cache');
+    expect(r.ageMs).toBe(29 * 60_000);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('falls back to an older cache when offline', async () => {
+    const s = store();
+    await loadForecast(info, {fetch: okFetch(canned()), storage: s, now: () => NOW});
+    const r = await loadForecast(info, {fetch: badFetch(), storage: s, now: () => NOW + 3 * 3600_000});
+    expect(r.source).toBe('cache-offline');
+    expect(r.ageMs).toBe(3 * 3600_000);
+    expect(r.forecast).not.toBeNull();
+  });
+  it('falls back when the response is unusable or not ok', async () => {
+    const s = store();
+    await loadForecast(info, {fetch: okFetch(canned()), storage: s, now: () => NOW});
+    const bad = vi.fn(async () => ({ok: true, json: async () => ({hourly: {}})}) as Response) as unknown as typeof fetch;
+    expect((await loadForecast(info, {fetch: bad, storage: s, now: () => NOW + 3600_000})).source).toBe('cache-offline');
+    const notOk = vi.fn(async () => ({ok: false, json: async () => canned()}) as Response) as unknown as typeof fetch;
+    expect((await loadForecast(info, {fetch: notOk, storage: s, now: () => NOW + 3600_000})).source).toBe('cache-offline');
+  });
+  it('ignores a cache older than 6 h', async () => {
+    const s = store();
+    await loadForecast(info, {fetch: okFetch(canned()), storage: s, now: () => NOW});
+    const r = await loadForecast(info, {fetch: badFetch(), storage: s, now: () => NOW + FORECAST_MAX_AGE_MS + 1000});
+    expect(r).toEqual({forecast: null, source: 'none', ageMs: 0});
+  });
+  it('ignores corrupt, future-dated and wrong-resort caches', async () => {
+    const good = (over: object) => JSON.stringify({t: NOW - 3600_000, name: 'Kaprun', forecast: {fetchedAt: NOW - 3600_000, hours: parseForecast(canned(), 0)!.hours}, ...over});
+    const cases = [
+      'not json', '{}', 'null', '"x"',
+      good({t: NOW + 3600_000}),
+      good({name: 'Zell'}),
+      good({forecast: {fetchedAt: 1, hours: 'x'}}),
+      good({forecast: {fetchedAt: 1, hours: [{t: 5}]}}),
+      good({t: 'yesterday'}),
+    ];
+    for (const raw of cases) {
+      const r = await loadForecast(info, {fetch: badFetch(), storage: store({[KEY]: raw}), now: () => NOW});
+      expect(r.source, raw).toBe('none');
+      expect(r.forecast).toBeNull();
+    }
+    // sanity: the same helper produces an accepted cache
+    expect((await loadForecast(info, {fetch: badFetch(), storage: store({[KEY]: good({})}), now: () => NOW})).source).toBe('cache-offline');
+  });
+  it('copes with missing or throwing storage', async () => {
+    const r = await loadForecast(info, {fetch: okFetch(canned()), storage: undefined, now: () => NOW});
+    expect(r.source).toBe('network');
+    const throwing: ForecastStorage = {getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('full'); }};
+    expect((await loadForecast(info, {fetch: okFetch(canned()), storage: throwing, now: () => NOW})).source).toBe('network');
+    expect((await loadForecast(info, {fetch: badFetch(), storage: undefined, now: () => NOW})).source).toBe('none');
+  });
+});
+
+describe('weatherLine', () => {
+  const h = (cloud: number | null, temp: number | null) => ({t: 'x', temp, cloud, snow: 0});
+  const keys = (l: {key: string}[]) => l.map(m => m.key);
+  it('describes clear weather without a sky word', () => {
+    expect(weatherLine(h(15, 0), null, 'network', 0)).toEqual([
+      {key: 'sun.weather.temp', params: {t: '0'}}, {key: 'sun.weather.cloud', params: {n: 15}}, {key: 'sun.weather.goodLight'}]);
+  });
+  it('puts the flat-light warning first, then temperature and cloud', () => {
+    expect(keys(weatherLine(h(90, 1), null, 'network', 0))).toEqual(['sun.weather.flatLikely', 'sun.weather.temp', 'sun.weather.cloud']);
+    expect(keys(weatherLine(h(60, 1), null, 'cache', 0))).toEqual(['sun.weather.temp', 'sun.weather.cloud']);
+  });
+  it('uses a true minus sign', () => {
+    expect(weatherLine(h(15, -4), null, 'network', 0)[0].params).toEqual({t: '−4'});
+  });
+  it('leads with the forecast age and puts fresh snow before good light', () => {
+    const l = weatherLine(h(15, 0), 6, 'cache-offline', 3 * 3600_000);
+    expect(keys(l)).toEqual(['sun.weather.age', 'sun.weather.temp', 'sun.weather.cloud', 'sun.weather.fresh', 'sun.weather.goodLight']);
+    expect(l[0]).toEqual({key: 'sun.weather.age', params: {n: 3}});
+    expect(weatherLine(h(15, 0), 4.9, 'network', 0).some(m => m.key === 'sun.weather.fresh')).toBe(false);
+    expect(keys(weatherLine(h(95, 0), null, 'cache-offline', 3600_000))[0]).toBe('sun.weather.age');
+    expect(keys(weatherLine(h(95, 0), null, 'cache-offline', 3600_000))[1]).toBe('sun.weather.flatLikely');
+  });
+  it('says no forecast without data', () => {
+    expect(weatherLine(h(15, 0), 6, 'none', 0)).toEqual([{key: 'sun.weather.noForecast'}]);
+    expect(weatherLine(null, null, 'network', 0)).toEqual([{key: 'sun.weather.noForecast'}]);
+  });
+  it('skips what is unknown', () => {
+    expect(keys(weatherLine(h(15, null), null, 'network', 0))).toEqual(['sun.weather.cloud', 'sun.weather.goodLight']);
+  });
+});

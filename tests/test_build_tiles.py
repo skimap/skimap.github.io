@@ -305,3 +305,52 @@ def test_routes_stage_without_lifts_is_skipped(fake_builders, tmp_path, capsys):
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert 'routes' not in m and (site / m['tracks']).exists()
     assert 'warning: routes stage skipped: no lifts.geojson' in capsys.readouterr().err
+
+
+def fake_sun(monkeypatch, calls):
+    def build_sun(routes, resorts, out, dem, canopy=None):
+        calls.append({'routes': routes, 'dem': dem, 'canopy': canopy})
+        out.write_bytes(b'SKSN-stub')
+        return out
+    monkeypatch.setattr(build_tiles, 'build_sun', build_sun)
+    monkeypatch.setattr(build_tiles, 'sun_area_bytes', lambda p: {})
+
+
+def test_sun_stage_adds_manifest_key(fake_builders, tmp_path, monkeypatch, capsys):
+    calls = []
+    fake_routes(monkeypatch, [])
+    fake_sun(monkeypatch, calls)
+    write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert m['sun'] == f'v/{m["version"]}/sun.bin'
+    assert (site / m['sun']).read_bytes() == b'SKSN-stub'
+    assert calls[0]['routes'].name == 'routes.json' and calls[0]['canopy'] is build_tiles.eth_canopy_heights
+    assert re.search(r'sun\.bin: \d+ bytes', capsys.readouterr().out)
+
+
+def test_sun_stage_failure_publishes_without_sun(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise MemoryError('out of memory in the sun stage')
+    fake_routes(monkeypatch, [])
+    monkeypatch.setattr(build_tiles, 'build_sun', boom)
+    write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert 'sun' not in m and 'routes' in m and (site / m['tracks']).exists() and (site / 'latest.json').exists()
+    err = capsys.readouterr().err
+    assert 'sun stage failed, publishing without sun' in err and 'out of memory' in err
+
+
+def test_no_dem_skips_the_sun_stage(fake_builders, tmp_path, monkeypatch, capsys):
+    calls = []
+    fake_routes(monkeypatch, [])
+    fake_sun(monkeypatch, calls)
+    write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--no-dem',
+                          '--work', str(tmp_path / 'work')])
+    assert 'sun' not in m and calls == []
+    assert 'sun stage skipped' in capsys.readouterr().out

@@ -1,0 +1,449 @@
+"""The day server over HTTP, on an ephemeral port with a temporary data directory."""
+import base64
+import hashlib
+import json
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+from day.google import KeyCache
+from day.server import main, make_server
+from day.store import DayStore
+from tests.test_day_auth import (auth_data, b64u, client_data, ec_cose, jwks, jwt, make_reg, sign)
+
+ORIGIN = "https://siterkep.hu"
+EXPORT = "e" * 32
+CLIENT_ID = "client-123.apps.googleusercontent.com"
+FIX = Path(__file__).parent / "fixtures" / "day"
+GPX = (FIX / "one_run.gpx").read_bytes()
+
+
+def unb64(s):
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+class Api:
+    def __init__(self, port):
+        self.base = f"http://127.0.0.1:{port}"
+
+    def call(self, method, path, body=None, token=None, headers=None, raw=None):
+        h = dict(headers or {})
+        data = raw
+        if body is not None:
+            data = json.dumps(body).encode()
+            h["Content-Type"] = "application/json"
+        if token:
+            h["Authorization"] = "Bearer " + token
+        req = urllib.request.Request(self.base + path, data=data, method=method, headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                payload = r.read()
+                return r.status, (json.loads(payload) if payload.startswith((b"{", b"[")) else payload), r.headers
+        except urllib.error.HTTPError as e:
+            payload = e.read()
+            return e.code, json.loads(payload), e.headers
+
+    def register(self, key, cred_id):
+        st, o, _ = self.call("POST", "/day/passkey/register/start", {})
+        assert st == 200
+        ch = unb64(o["options"]["challenge"])
+        assert o["challengeId"] == o["options"]["challenge"]
+        cd = client_data("webauthn.create", ch)
+        st, out, _ = self.call("POST", "/day/passkey/register/finish", {
+            "challengeId": o["challengeId"], "clientDataJSON": b64u(cd),
+            "attestationObject": b64u(make_reg(key, ec_cose(key), cred_id))})
+        return st, out
+
+    def login_body(self, key, cred_id, count=1):
+        st, o, _ = self.call("POST", "/day/passkey/login/start", {})
+        assert st == 200
+        cd = client_data("webauthn.get", unb64(o["options"]["challenge"]))
+        ad = auth_data(0x05, count)
+        sig = sign(key, ad + hashlib.sha256(cd).digest())
+        return {"challengeId": o["challengeId"], "id": b64u(cred_id), "clientDataJSON": b64u(cd),
+                "authenticatorData": b64u(ad), "signature": b64u(sig)}
+
+
+@pytest.fixture(scope="module")
+def ec_k():
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+@pytest.fixture(scope="module")
+def rsa_k():
+    return rsa.generate_private_key(65537, 2048)
+
+
+@pytest.fixture
+def env(tmp_path, rsa_k):
+    store = DayStore(str(tmp_path / "data"), b"s" * 32, set())
+    keys = KeyCache(fetch=lambda: (json.dumps(jwks(rsa_k)).encode(), "max-age=3600"))
+    server = make_server(0, [ORIGIN, "https://test.example"], store, CLIENT_ID, keys, EXPORT)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    api = Api(server.server_address[1])
+    yield api, store, server
+    server.shutdown()
+    server.server_close()
+    store.close()
+
+
+def signed_in(api, key, cred_id):
+    st, out = api.register(key, cred_id)
+    assert st == 200
+    return out["token"]
+
+
+def test_health_and_unknown(env):
+    api, _, _ = env
+    st, body, h = api.call("GET", "/day/health")
+    assert (st, body) == (200, b"ok")
+    assert h["Cache-Control"] == "no-store"
+    assert api.call("GET", "/day/nope")[0] == 404
+    assert api.call("GET", "/other")[0] == 404
+
+
+def test_full_flow(env, ec_k):
+    api, store, _ = env
+    t1 = signed_in(api, ec_k, b"cred-one")
+    st, up, _ = api.call("POST", "/day/uploads", token=t1, raw=GPX,
+                         headers={"Content-Type": "application/gpx+xml"})
+    assert st == 201 and up["parts"] >= 1
+    st, mine, _ = api.call("GET", "/day/uploads", token=t1)
+    assert st == 200 and mine["uploads"][0]["id"] == up["id"]
+    assert "added" in mine["uploads"][0]
+    part = up["id"] + "-0"
+
+    ek2 = ec.generate_private_key(ec.SECP256R1())
+    t2 = signed_in(api, ek2, b"cred-two")
+    assert api.call("POST", "/day/reports", {"kind": "descent", "target": part, "reason": "gps_error"}, t2)[0] == 204
+    assert api.call("POST", "/day/reports", {"kind": "descent", "target": part, "reason": "gps_error"}, t2)[0] == 409
+
+    st, hid, h = api.call("GET", "/day/hidden")
+    assert hid == {"files": ["day-" + part]}
+    assert h["Cache-Control"] == "public, max-age=60"
+    assert "added" not in json.dumps(hid)
+
+    assert api.call("GET", "/day/export")[0] == 401
+    assert api.call("GET", "/day/export", token="wrong" * 8)[0] == 401
+    st, ex, _ = api.call("GET", "/day/export", token=EXPORT)
+    assert st == 200 and "day-" + part not in [p["id"] for p in ex["parts"]]
+
+    # not an owner yet
+    assert api.call("GET", "/day/admin", token=t2)[0] == 403
+    assert api.call("GET", "/day/admin")[0] == 401
+    store._owners.add(store.account_for_token(t1))
+    st, adm, _ = api.call("GET", "/day/admin", token=t1)
+    assert st == 200 and adm["reported"][0]["target"] == part
+    assert api.call("POST", "/day/admin/" + part, {"action": "restore"}, t1)[0] == 204
+    assert api.call("POST", "/day/admin/" + part, {"action": "bogus"}, t1)[0] == 400
+    assert api.call("GET", "/day/hidden")[1] == {"files": []}
+    st, ex, _ = api.call("GET", "/day/export", token=EXPORT)
+    assert "day-" + part in [p["id"] for p in ex["parts"]]
+    assert set(ex["parts"][0]) == {"id", "season", "official", "points"}
+
+    assert api.call("DELETE", "/day/uploads/" + up["id"], token=t2)[0] == 403
+    assert api.call("DELETE", "/day/uploads/" + up["id"], token=t1)[0] == 204
+    assert api.call("GET", "/day/uploads", token=t1)[1] == {"uploads": []}
+    assert api.call("DELETE", "/day/uploads/" + up["id"], token=t1)[0] == 404
+
+
+def test_login_logout_delete_account(env, ec_k):
+    api, _, _ = env
+    t1 = signed_in(api, ec_k, b"cred-one")
+    body = api.login_body(ec_k, b"cred-one", 5)
+    st, out, _ = api.call("POST", "/day/passkey/login/finish", body)
+    assert st == 200 and out["token"]
+    # same challenge again: single use
+    assert api.call("POST", "/day/passkey/login/finish", body)[:2] == (400, {"error": "bad_challenge"})
+    # counter going backwards
+    st, out, _ = api.call("POST", "/day/passkey/login/finish", api.login_body(ec_k, b"cred-one", 3))
+    assert (st, out) == (401, {"error": "counter_replay"})
+    # unknown credential
+    st, out, _ = api.call("POST", "/day/passkey/login/finish", api.login_body(ec_k, b"nobody", 9))
+    assert (st, out) == (401, {"error": "unknown_credential"})
+    # a registration challenge cannot be used for login
+    st, o, _ = api.call("POST", "/day/passkey/register/start", {})
+    bad = api.login_body(ec_k, b"cred-one", 9)
+    bad["challengeId"] = o["challengeId"]
+    assert api.call("POST", "/day/passkey/login/finish", bad)[0] == 400
+    # same credential id cannot register twice
+    assert api.register(ec_k, b"cred-one")[0] == 409
+    assert api.call("POST", "/day/logout", token=t1)[0] == 204
+    assert api.call("GET", "/day/uploads", token=t1)[0] == 401
+    t2 = out_token = api.call("POST", "/day/passkey/login/finish", api.login_body(ec_k, b"cred-one", 20))[1]["token"]
+    assert api.call("DELETE", "/day/account", token=t2)[0] == 204
+    assert api.call("GET", "/day/uploads", token=out_token)[0] == 401
+    assert api.call("POST", "/day/passkey/login/finish", api.login_body(ec_k, b"cred-one", 30))[0] == 401
+
+
+def test_register_refusals(env, ec_k):
+    api, _, _ = env
+    st, o, _ = api.call("POST", "/day/passkey/register/start", {})
+    ch = unb64(o["options"]["challenge"])
+    good = {"challengeId": o["challengeId"],
+            "clientDataJSON": b64u(client_data("webauthn.create", ch, origin="https://evil.example")),
+            "attestationObject": b64u(make_reg(ec_k, ec_cose(ec_k)))}
+    assert api.call("POST", "/day/passkey/register/finish", good)[:2] == (400, {"error": "bad_origin"})
+    # challenge already consumed by the failed try
+    assert api.call("POST", "/day/passkey/register/finish", good)[0] == 400
+    for bad in ({}, {"challengeId": 5}, {"challengeId": "!!"}, {"challengeId": "AAAA"},
+                {"challengeId": o["challengeId"], "clientDataJSON": 7, "attestationObject": "x"}):
+        assert api.call("POST", "/day/passkey/register/finish", bad)[0] == 400
+
+
+def test_five_accounts_per_ip(env):
+    api, _, _ = env
+    for i in range(5):
+        k = ec.generate_private_key(ec.SECP256R1())
+        assert api.register(k, b"c%d" % i)[0] == 200
+    st, out = api.register(ec.generate_private_key(ec.SECP256R1()), b"c-last")
+    assert (st, out) == (429, {"error": "account_limit"})
+
+
+def test_retry_after_on_429(env, ec_k):
+    api, _, server = env
+    server.auth_limiter.hits = 1
+    assert api.call("POST", "/day/passkey/login/start", {})[0] == 200
+    st, out, h = api.call("POST", "/day/passkey/login/start", {})
+    assert st == 429 and int(h["Retry-After"]) > 0
+
+
+def test_google(env, rsa_k):
+    api, _, server = env
+    now = time.time()
+    payload = {"iss": "https://accounts.google.com", "aud": CLIENT_ID, "exp": now + 600,
+               "iat": now, "sub": "12345"}
+    st, out, _ = api.call("POST", "/day/google", {"credential": jwt(rsa_k, payload)})
+    assert st == 200 and out["token"]
+    st, out, _ = api.call("POST", "/day/google", {"credential": jwt(rsa_k, payload)})
+    assert st == 200
+    assert api.call("POST", "/day/google", {"credential": jwt(rsa_k, {**payload, "aud": "x"})})[0] == 401
+    assert api.call("POST", "/day/google", {"credential": 5})[0] == 401
+    assert api.call("POST", "/day/google", {})[0] == 401
+    server.google_client_id = None
+    assert api.call("POST", "/day/google", {"credential": jwt(rsa_k, payload)}) [:1] == (404,)
+
+
+def test_report_needs_sign_in_and_valid(env, ec_k):
+    api, _, _ = env
+    assert api.call("POST", "/day/reports", {"kind": "segment", "target": "s1", "reason": "other"})[0] == 401
+    t = signed_in(api, ec_k, b"c1")
+    assert api.call("POST", "/day/reports", {"kind": "segment", "target": "s1", "reason": "other"}, t)[0] == 204
+    assert api.call("POST", "/day/reports", {"kind": "x", "target": "s1", "reason": "other"}, t)[0] == 400
+    assert api.call("POST", "/day/reports", {"kind": "segment", "target": ["a"], "reason": "other"}, t)[0] == 400
+    assert api.call("POST", "/day/reports", raw=b"[1]", token=t)[0] == 400
+    assert api.call("POST", "/day/reports", raw=b"{bad", token=t)[:2] == (400, {"error": "bad_json"})
+
+
+# ---------------- hostile uploads (Review Focus 1) ----------------
+
+BILLION = (b'<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY a "aaaaaaaaaa">'
+           b'<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]>'
+           b'<gpx><trk><trkseg><trkpt lat="1" lon="1"><ele>&c;</ele></trkpt></trkseg></trk></gpx>')
+EXTERNAL = (b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>'
+            b'<gpx><trk><trkseg><trkpt lat="1" lon="1"><ele>&e;</ele></trkpt></trkseg></trk></gpx>')
+DOCTYPE = b'<?xml version="1.0"?><!DOCTYPE gpx><gpx></gpx>'
+NAN = (b'<gpx><trk><trkseg><trkpt lat="nan" lon="1"><time>2026-01-01T10:00:00Z</time></trkpt>'
+       b'</trkseg></trk></gpx>')
+BADUTF = b'<gpx><trk><trkseg><trkpt lat="1" lon="1"><name>\xff\xfe</name></trkpt></trkseg></trk></gpx>'
+MANY = (b'<gpx><trk><trkseg>' + b'<trkpt lat="1" lon="1"/>' * 200_001
+        + b'</trkseg></trk></gpx>')
+YEAR_ONE = GPX.replace(b"2026-02-01", b"0001-01-01").replace(b"Z</time>", b"+23:59</time>")
+YEAR_9999 = GPX.replace(b"2026-02-01", b"9999-12-31").replace(b"Z</time>", b"-23:59</time>")
+EMPTIES = b"<gpx>" + b"<a/>" * 1_300_000 + b"</gpx>"
+EMPTYGPX = b'<gpx><trk><trkseg></trkseg></trk></gpx>'
+
+
+@pytest.mark.parametrize("body", [BILLION, EXTERNAL, DOCTYPE, NAN, BADUTF, MANY, EMPTYGPX, b"", b"\x00" * 100,
+                                  b"not xml", b"<gpx>" * 5000, YEAR_ONE, YEAR_9999, EMPTIES])
+def test_hostile_bodies_are_4xx_json(env, ec_k, body):
+    api, _, _ = env
+    t = signed_in(api, ec_k, b"c1")
+    start = time.time()
+    st, out, _ = api.call("POST", "/day/uploads", token=t, raw=body)
+    assert 400 <= st < 500, (st, out)
+    assert isinstance(out["error"], str)
+    assert time.time() - start < 2
+
+
+def test_clean_rejection_is_422(env, ec_k):
+    api, _, _ = env
+    t = signed_in(api, ec_k, b"c1")
+    flat = (FIX / "flat_walk.gpx").read_bytes()
+    assert api.call("POST", "/day/uploads", token=t, raw=flat)[:2] == (422, {"error": "no_skiing"})
+
+
+def raw_request(port, head, body=b""):
+    s = socket.create_connection(("127.0.0.1", port), timeout=2)
+    s.sendall(head.encode() + body)
+    out = b""
+    while True:
+        try:
+            chunk = s.recv(65536)
+        except socket.timeout:
+            break
+        if not chunk:
+            break
+        out += chunk
+    s.close()
+    return out
+
+
+def test_big_content_length_without_body_is_413(env, ec_k):
+    api, _, server = env
+    t = signed_in(api, ec_k, b"c1")
+    port = server.server_address[1]
+    start = time.time()
+    out = raw_request(port, f"POST /day/uploads HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n"
+                            f"Content-Length: {6 * 1024 * 1024}\r\n\r\n")
+    assert out.startswith(b"HTTP/1.0 413") or out.startswith(b"HTTP/1.1 413")
+    assert b'"too_large"' in out
+    assert time.time() - start < 2
+    out = raw_request(port, f"POST /day/uploads HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n\r\n")
+    assert b" 413 " in out.split(b"\r\n")[0]
+
+
+def test_chunked_is_411(env, ec_k):
+    api, _, server = env
+    t = signed_in(api, ec_k, b"c1")
+    out = raw_request(server.server_address[1],
+                      f"POST /day/uploads HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n"
+                      "Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n")
+    assert b" 411 " in out.split(b"\r\n")[0] and b"length_required" in out
+
+
+def test_upload_needs_sign_in_before_reading(env):
+    api, _, _ = env
+    assert api.call("POST", "/day/uploads", raw=GPX)[:2] == (401, {"error": "sign_in"})
+    assert api.call("POST", "/day/uploads", raw=GPX, token="junk")[0] == 401
+    assert api.call("POST", "/day/uploads", raw=GPX, headers={"Authorization": "Basic abc"})[0] == 401
+
+
+# ---------------- CORS ----------------
+
+def test_cors(env):
+    api, _, _ = env
+    st, _, h = api.call("GET", "/day/health", headers={"Origin": ORIGIN})
+    assert h["Access-Control-Allow-Origin"] == ORIGIN and h["Vary"] == "Origin"
+    st, _, h = api.call("GET", "/day/health", headers={"Origin": "https://evil.example"})
+    assert "Access-Control-Allow-Origin" not in h
+    req = urllib.request.Request(api.base + "/day/uploads", method="OPTIONS", headers={
+        "Origin": "https://test.example", "Access-Control-Request-Method": "POST"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        assert r.status == 204
+        assert r.headers["Access-Control-Allow-Origin"] == "https://test.example"
+        assert r.headers["Access-Control-Allow-Headers"] == "Content-Type, Authorization"
+        assert r.headers["Access-Control-Allow-Methods"] == "GET, POST, DELETE, OPTIONS"
+        assert r.headers["Access-Control-Max-Age"] == "600"
+    req = urllib.request.Request(api.base + "/day/uploads", method="OPTIONS", headers={"Origin": "https://evil.example"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        assert "Access-Control-Allow-Origin" not in r.headers
+    # errors carry CORS too, so the app can read them
+    st, _, h = api.call("GET", "/day/uploads", headers={"Origin": ORIGIN})
+    assert st == 401 and h["Access-Control-Allow-Origin"] == ORIGIN
+
+
+def test_client_ip_uses_last_forwarded_entry_from_loopback(env):
+    api, _, _ = env
+    for i in range(5):
+        k = ec.generate_private_key(ec.SECP256R1())
+        st, o, _ = api.call("POST", "/day/passkey/register/start", {})
+        ch = unb64(o["options"]["challenge"])
+        st, _, _ = api.call("POST", "/day/passkey/register/finish", {
+            "challengeId": o["challengeId"], "clientDataJSON": b64u(client_data("webauthn.create", ch)),
+            "attestationObject": b64u(make_reg(k, ec_cose(k), b"x%d" % i))},
+            headers={"X-Forwarded-For": "6.6.6.6, 9.9.9.9"})
+        assert st == 200
+    # a different last hop has its own allowance; a spoofed first hop does not help
+    k = ec.generate_private_key(ec.SECP256R1())
+    st, o, _ = api.call("POST", "/day/passkey/register/start", {})
+    ch = unb64(o["options"]["challenge"])
+    body = {"challengeId": o["challengeId"], "clientDataJSON": b64u(client_data("webauthn.create", ch)),
+            "attestationObject": b64u(make_reg(k, ec_cose(k), b"y"))}
+    assert api.call("POST", "/day/passkey/register/finish", body, headers={"X-Forwarded-For": "1.1.1.1, 9.9.9.9"})[0] == 429
+
+
+def test_main_refuses_without_secrets(monkeypatch):
+    for var in ("DAY_SECRET", "DAY_EXPORT_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+    with pytest.raises(SystemExit):
+        main()
+    monkeypatch.setenv("DAY_SECRET", "x" * 32)
+    with pytest.raises(SystemExit):
+        main()
+
+
+def test_store_sweep_drops_expired(tmp_path):
+    t = [1_800_000_000.0]
+    store = DayStore(str(tmp_path / "d"), b"s" * 32, set(), clock=lambda: t[0])
+    store.new_challenge("login")
+    tok = store.new_session(store.create_account("1.1.1.1"))
+    t[0] += 200 * 86400
+    store.sweep()
+    assert store._db.execute("select count(*) from challenges").fetchone()[0] == 0
+    assert store._db.execute("select count(*) from sessions").fetchone()[0] == 0
+    assert store.account_for_token(tok) is None
+
+
+# ---------------- upload limits before reading, failed attempts counted ----------------
+
+def test_failed_uploads_count_toward_limit(env, ec_k):
+    api, _, _ = env
+    t = signed_in(api, ec_k, b"c1")
+    for _ in range(10):
+        assert api.call("POST", "/day/uploads", token=t, raw=b"not xml")[0] == 400
+    st, out, h = api.call("POST", "/day/uploads", token=t, raw=GPX)
+    assert (st, out) == (429, {"error": "upload_limit"}) and int(h["Retry-After"]) > 0
+
+
+def test_limit_answers_without_reading_body(env, ec_k):
+    api, _, server = env
+    t = signed_in(api, ec_k, b"c1")
+    for _ in range(10):
+        api.call("POST", "/day/uploads", token=t, raw=b"x")
+    out = raw_request(server.server_address[1],
+                      f"POST /day/uploads HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n"
+                      "Content-Length: 1000000\r\n\r\n")
+    assert b" 429 " in out.split(b"\r\n")[0] and b"Retry-After" in out
+
+
+def test_busy_without_reading_body(env, ec_k):
+    api, _, server = env
+    t = signed_in(api, ec_k, b"c1")
+    assert server.parse_slots.acquire(blocking=False) and server.parse_slots.acquire(blocking=False)
+    try:
+        start = time.time()
+        out = raw_request(server.server_address[1],
+                          f"POST /day/uploads HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n"
+                          "Content-Length: 1000000\r\n\r\n")
+        assert b" 503 " in out.split(b"\r\n")[0] and b'"busy"' in out and b"Retry-After: 5" in out
+        assert time.time() - start < 2
+    finally:
+        server.parse_slots.release()
+        server.parse_slots.release()
+    assert api.call("POST", "/day/uploads", token=t, raw=GPX)[0] == 201
+    # the slot is released after failures too
+    for _ in range(3):
+        api.call("POST", "/day/uploads", token=t, raw=b"x")
+    assert api.call("POST", "/day/uploads", token=t, raw=GPX)[0] == 201
+
+
+def test_catch_all_logs_type_method_and_path_only(env, ec_k, capsys, monkeypatch):
+    api, store, server = env
+    t = signed_in(api, ec_k, b"c1")
+
+    def boom(account):
+        raise RuntimeError("secret detail " + account)
+    monkeypatch.setattr(server.store, "uploads_of", boom)
+    st, out, _ = api.call("GET", "/day/uploads?x=secretquery", token=t)
+    assert (st, out) == (500, {"error": "server_error"})
+    err = capsys.readouterr().err
+    assert "RuntimeError GET /day/uploads" in err
+    for leak in ("secretquery", "secret detail", t, "127.0.0.1"):
+        assert leak not in err

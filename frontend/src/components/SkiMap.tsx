@@ -2,16 +2,20 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoSheet from './InfoSheet'
-import Legend from './Legend'
+import Legend, {LayersSheet, useWide} from './Legend'
+import SunPanel from './SunPanel'
+import SunSheet from './SunSheet'
 import MapView, {AREA_ZOOM, HASH_ZOOM_OFFSET, writeHash} from './MapView'
 import DescentSheet from './DescentSheet'
 import SegmentSheet from './SegmentSheet'
 import LocateControl from './LocateControl'
-import OfflineControl from './OfflineControl'
-import OfflineChip from './OfflineChip'
+import OfflineChip, {useOffline} from './OfflineChip'
 import OfflineSheet from './OfflineSheet'
-import RouteControl from './RouteControl'
-import GroupControl, {useLive} from './GroupControl'
+import {useLive} from './useLive'
+import MapControls from './MapControls'
+import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
+import StatusLine, {InviteChip, pickStatus, ToastText} from './StatusLine'
+import {savedAreas} from '../offline/runtime'
 import GroupChip from './GroupChip'
 import GroupSheet, {JoinCard} from './GroupSheet'
 import LinkSheet from './LinkSheet'
@@ -19,19 +23,35 @@ import RouteSheet, {type Which} from './RouteSheet'
 import FollowLayer from './FollowLayer'
 import {useBackClose} from './useBackClose'
 import PinCard, {initialFromLink} from './PinCard'
-import {controlBox, controlButton} from './controls'
+import MeetSetCard from './MeetSetCard'
+import MeetBanner from './MeetBanner'
+import {useMeet} from './useMeet'
+import {useMeetMarker} from './useMeetMarker'
+import {useSun} from './useSun'
+import {cleanLabel, decideAutoGo, type PendingGo, type SheetReport, everyoneMin, meetRouteStart} from '../live/meetLogic'
+import type {Meet} from '../live/client'
 import {LayerId} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLink} from '../route/share'
 import {setMarker} from '../map/routeLayer'
-import {hashFor, parseHash} from '../map/hash'
+import {hashFor, parseHash, resolveLayer, storedLayer} from '../map/hash'
 import {Manifest, tileUrl} from '../map/manifest'
 import {LIVE_URL} from '../live/client'
+import {dayEnabled} from '../day/client'
+import {useDaySession} from '../day/auth'
+import DaySheet from './DaySheet'
+import SignInSheet from './SignInSheet'
+import {useHiddenSet} from '../day/hidden'
+import {hiddenFile, type ReportKind} from '../day/reportState'
+import ReportSheet from './ReportSheet'
+import ReportsSheet from './ReportsSheet'
+import {DescentStats, loadDescentStats} from '../map/descents'
 import {parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, closeSheet, isOpen, openSheet, routeCovered, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
+import {updatedNotice} from '../offline/update'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
 
@@ -41,54 +61,11 @@ interface SkiMapProps {
 }
 
 
-function ShareControl({onClick}: { onClick: () => void }) {
-    const {t} = useLang();
-    return (
-        <div className={controlBox}>
-            <button onClick={onClick} className={controlButton} title={t('link.title')} aria-label={t('link.title')} data-testid="links">
-                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none"
-                     strokeLinecap="round" strokeLinejoin="round" className="text-gray-700">
-                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-                </svg>
-            </button>
-        </div>
-    );
-}
-
-function LangControl() {
-    const {lang, setLang, t} = useLang();
-    return (
-        <div className={controlBox}>
-            <button onClick={() => setLang(lang === 'hu' ? 'en' : 'hu')} className={controlButton + ' text-[13px] font-bold text-gray-700'}
-                    title={t('lang.switch')} aria-label={t('lang.switch')} lang={lang === 'hu' ? 'en' : 'hu'}>
-                {lang === 'hu' ? 'EN' : 'HU'}
-            </button>
-        </div>
-    );
-}
-
-function InfoControl({onClick}: { onClick: () => void }) {
-    const {t} = useLang();
-    return (
-        <div className={controlBox}>
-            <button onClick={onClick} className={controlButton} title={t('about')} aria-label={t('about')}>
-                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none"
-                     strokeLinecap="round" strokeLinejoin="round" className="text-blue-600">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="16" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                </svg>
-            </button>
-        </div>
-    );
-}
-
 const LAYER_STORAGE_KEY = 'skimap.layer';
 
 function loadLayer(): LayerId {
     try {
-        return localStorage.getItem(LAYER_STORAGE_KEY) === 'heat' ? 'heat' : 'piste';
+        return storedLayer(localStorage.getItem(LAYER_STORAGE_KEY));
     } catch {
         return 'piste';
     }
@@ -98,6 +75,8 @@ function loadLayer(): LayerId {
 interface PinState { at: LatLon; label: string | null; time: string | null; mine: boolean }
 interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean} }
 const PIN_ZOOM = 15;
+/** The meeting point being named before it is sent to the group. */
+interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean }
 
 /** The route sheet's starting values from a shared route; a new `nonce` makes the sheet start afresh for a link opened again. */
 function routeFromLink(route: NonNullable<RouteStart['initial']> & {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}, nonce = ''): RouteStart {
@@ -125,15 +104,34 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         toastTimer.current = window.setTimeout(() => setToast(null), 1800);
     }, []);
     useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+    useEffect(() => { if (updatedNotice) showToast('app.updated'); }, [showToast]);
     const [layer, setLayerState] = useState<LayerId>(() => parseHash(window.location.hash)?.layer ?? loadLayer());
     const setLayer = useCallback((l: LayerId) => {
         setLayerState(l);
         if (l !== 'piste') setSheets(s => closeSheet(closeSheet(s, 'descent'), 'segment'));
+        if (l !== 'sun') setSheets(s => closeSheet(s, 'sun'));
         try { localStorage.setItem(LAYER_STORAGE_KEY, l); } catch { /* private mode */ }
     }, []);
-    const activeLayer: LayerId = layer === 'heat' && manifest.heat ? 'heat' : 'piste';
+    const activeLayer: LayerId = resolveLayer(layer, manifest);
     const [map, setMap] = useState<maplibregl.Map | null>(null);
+    const sun = useSun({manifest, map, active: activeLayer === 'sun'});
+    const wide = useWide();
+    const [panelHeight, setPanelHeight] = useState(0);
     const [selected, setSelected] = useState<number | null>(null);
+    // Reported descents the owner hid; nothing is fetched while the day server is off.
+    const descentsUrl = tileUrl(manifest, 'descents');
+    const [allStats, setAllStats] = useState<DescentStats[] | null>(null);
+    useEffect(() => {
+        if (!dayEnabled()) return;
+        let live = true;
+        loadDescentStats(descentsUrl).then(m => { if (live) setAllStats([...m.values()]); }).catch(() => {});
+        return () => { live = false; };
+    }, [descentsUrl]);
+    const {ids: hidden, add: addHidden} = useHiddenSet(allStats);
+    const daySession = useDaySession();
+    // What the report sheet is about, and which sheet the sign-in sheet returns to.
+    const [reporting, setReporting] = useState<{kind: ReportKind; target: string} | null>(null);
+    const signInFor = useRef<'day' | 'report'>('day');
     // Which sheet is on top, and whether a planned route waits underneath. `selected`, `segment` and `pin` are
     // the data of their sheets; they are cleared when their sheet is no longer the one on top.
     const [sheets, setSheets] = useState<Sheets>(() => {
@@ -145,9 +143,32 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     });
     const show = useCallback((id: SheetId) => setSheets(s => openSheet(s, id)), []);
     const hide = useCallback((id: SheetId) => setSheets(s => closeSheet(s, id)), []);
+    // Sun mode: the run card is the sun sheet. It opens with an edge and, closed any way, drops the edge.
+    const {edge: sunEdge, selectEdge: selectSunEdge} = sun;
+    const closeSun = useCallback(() => { hide('sun'); selectSunEdge(null); }, [hide, selectSunEdge]);
+    useEffect(() => { if (sunEdge !== null) show('sun'); else hide('sun'); }, [sunEdge, show, hide]);
+    // Another sheet opening over the card ends the run selection, so no highlight lingers without its card.
+    const prevSheetTop = useRef(sheets.top);
+    useEffect(() => {
+        const was = prevSheetTop.current;
+        prevSheetTop.current = sheets.top;
+        if (was === 'sun' && sheets.top !== null && sheets.top !== 'sun') selectSunEdge(null);
+    }, [sheets.top, selectSunEdge]);
+    const sunPanelShown = activeLayer === 'sun' && sun.available && (sheets.top === null || sheets.top === 'sun');
+    // The map's credits button sits above the panel so it stays reachable.
+    useEffect(() => {
+        const el = map?.getContainer().querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');
+        if (!el || !sunPanelShown || panelHeight === 0) return;
+        el.style.bottom = `${panelHeight + (wide ? 32 : 0)}px`;
+        return () => { el.style.bottom = ''; };
+    }, [map, sunPanelShown, panelHeight, wide]);
     const openOffline = useCallback(() => show('offline'), [show]);
+    const openLayers = useCallback(() => show('layers'), [show]);
+    const closeLayers = useCallback(() => hide('layers'), [hide]);
+    const {recheckOwner} = daySession;
+    const openMore = useCallback(() => { show('more'); recheckOwner(true); }, [show, recheckOwner]);
+    const closeMore = useCallback(() => hide('more'), [hide]);
     const closeOffline = useCallback(() => hide('offline'), [hide]);
-    const openInfo = useCallback(() => show('info'), [show]);
     const closeInfo = useCallback(() => hide('info'), [hide]);
     const openLinks = useCallback(() => show('link'), [show]);
     const closeLinks = useCallback(() => hide('link'), [hide]);
@@ -155,7 +176,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeGroup = useCallback(() => hide('group'), [hide]);
     const [picking, setPicking] = useState<Which | null>(null);
     const [picked, setPicked] = useState<{ which: Which; at: LatLon } | null>(null);
-    const openRoute = useCallback(() => show('route'), [show]);
     const closeRoute = useCallback(() => hide('route'), [hide]);
 
     // Following a planned route: the route sheet reports its route, the follow layer asks for a new one from the
@@ -185,6 +205,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [fall, setFall] = useState<{ c: [number, number]; fall: number } | null>(null);
     const closeDescent = useCallback(() => hide('descent'), [hide]);
     const closeSegment = useCallback(() => hide('segment'), [hide]);
+    const reportOn = useCallback((kind: ReportKind) => (target: string) => { setReporting({kind, target}); show('report'); }, [show]);
+    const onReportDescent = useMemo(() => dayEnabled() ? reportOn('descent') : undefined, [reportOn]);
+    const onReportSegment = useMemo(() => dayEnabled() ? reportOn('segment') : undefined, [reportOn]);
     const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) show('descent'); else hide('descent'); }, [show, hide]);
     const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) show('segment'); else hide('segment'); }, [show, hide]);
     useEffect(() => {
@@ -192,6 +215,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (sheets.top !== 'segment') setSegment(null);
         if (sheets.top !== 'pin') setPin(null);
         if (sheets.top !== 'route') setPicking(null);
+        if (sheets.top !== 'meetSet') setMeetDraft(null);
     }, [sheets.top]);
     const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
 
@@ -210,6 +234,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return () => { map.off('styledata', again); };
     }, [map, pin]);
 
+    const [meetDraft, setMeetDraft] = useState<MeetDraft | null>(null);
+    const [setting, setSetting] = useState(false);
+    const settingRef = useRef(false);
+    const openMeetSet = useCallback((at: LatLon, label: string, mode: Mode, noLifts: boolean) => {
+        setMeetDraft({at, label, mode, noLifts});
+        show('meetSet');
+    }, [show]);
     const dropPin = useCallback((at: LatLon) => {
         setPin({at, label: null, time: null, mine: true});
         show('pin');
@@ -231,21 +262,38 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return map && c ? hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, activeLayer) : window.location.hash;
     }, [map, activeLayer]);
     const live = useLive(map, opening.invite, currentHash, showToast, closeGroup);
-    // The join card shows while an invite is waiting to be answered, and again each time one is asked for
+    useMeetMarker(map, live.meet, openGroup);
+    // "Route me there": plan to the meeting point; Go starts by itself once that plan is ready, unless a follow is
+    // already running (it is then re-planned in place, and never started or stopped here).
+    const progress = useRef<{timeLeft: number; at: number} | null>(null);
+    useEffect(() => { if (!following) progress.current = null; }, [following]);
+    const {banner, dismissBanner} = useMeet({live, manifest, following, followTo: planned?.to ?? null, progress});
+    // One-shot, and tied to the sheet that "Route me there" opened: only that sheet's first settled result counts.
+    const [pendingGo, setPendingGo] = useState<PendingGo | null>(null);
+    const [report, setReport] = useState<SheetReport | null>(null);
+    const routeToMeet = useCallback((meet: Meet) => {
+        const start = meetRouteStart(meet, String(Date.now()));
+        setRouteStart(start);
+        setPlanned(null);
+        setReport(null);
+        show('route');
+        setPendingGo(following ? null : {to: [meet.lat, meet.lon], key: start.key});
+        dismissBanner();
+    }, [following, show, dismissBanner]);
+    useEffect(() => {
+        if (!pendingGo || !report) return;
+        const d = decideAutoGo(pendingGo, report);
+        if (d.pending !== pendingGo) setPendingGo(d.pending);
+        if (d.go) go();
+    }, [pendingGo, report, go]);
+    useEffect(() => { if (!sheets.route) setPendingGo(null); }, [sheets.route]);
+    // The join card shows once when an invite arrives, and again each time one is asked for
     // (a second paste of the same invite changes nothing in `joining`).
     const joining = live.joining !== null;
     const joinAsked = live.joinAsked;
     useEffect(() => { if (joining) show('join'); else hide('join'); }, [joining, joinAsked, show, hide]);
-    // Another sheet opened over the join card: it comes back once that sheet is gone.
-    const prevTop = useRef(sheets.top);
-    const joinCovered = useRef(false);
-    useEffect(() => {
-        const was = prevTop.current;
-        prevTop.current = sheets.top;
-        if (!joining || sheets.top === 'join') { joinCovered.current = false; return; }
-        if (was === 'join') joinCovered.current = sheets.top !== null && sheets.top !== 'route';
-        else if (joinCovered.current && (sheets.top === null || sheets.top === 'route')) { joinCovered.current = false; show('join'); }
-    }, [sheets.top, joining, show]);
+    // A pending invite shows in the status line while another sheet covers the join card.
+    const offline = useOffline();
 
     const shareView = useCallback(async () => {
         if (!map) return;
@@ -278,6 +326,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         }
     }, [live.startJoin, map, manifest.routes, show, setLayer]);
 
+    const status = pickStatus({
+        toast,
+        meet: live.enabled && !!banner && !!live.meet,
+        invite: live.enabled && joining && sheets.top !== 'join',
+        group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
+        offline,
+    });
+    const onMoreRow = useCallback((id: MoreRowId) => {
+        const sheet: Record<Exclude<MoreRowId, 'language'>, SheetId> = {route: 'route', day: 'day', reports: 'reports', group: 'group', offline: 'offline', link: 'link', about: 'info'};
+        if (id !== 'language') show(sheet[id]);
+    }, [show]);
+
     useEffect(() => {
         setFall(null);
         if (segment === null || !manifest.segstats) return;
@@ -294,49 +354,86 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} arrow={arrow} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
+                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
 
-            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSurface={!!manifest.segments}
-                    covered={sheets.top !== null} lift={barShown ? barHeight : 0}/>
+            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}
+                    onOpenLayers={openLayers} lift={barShown ? barHeight : sunPanelShown && !wide ? panelHeight + 8 : 0}/>
 
-            <div data-testid="top-bar" className="absolute top-2 right-2 left-2 sm:left-auto z-[1000] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
-                <div className="w-full sm:flex-none sm:w-[300px]">
+            {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight}/>}
+            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight : undefined}/>
+
+            <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none">
+                <div className="pointer-events-auto w-full sm:w-[300px]">
                     <SkiAreaSelector areas={skiAreas}
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>
                 </div>
-                <div className={`flex flex-row items-center justify-end ${live.enabled ? 'gap-1.5 sm:gap-2' : 'gap-2'}`}>
-                    <LocateControl map={map} want={following} bottomPadding={barShown ? barHeight : 0}/>
-                    {manifest.routes && <RouteControl onClick={openRoute}/>}
-                    {live.enabled && <GroupControl onClick={openGroup} active={live.sharing}/>}
-                    <OfflineControl onClick={openOffline}/>
-                    <ShareControl onClick={openLinks}/>
-                    <LangControl/>
-                    <InfoControl onClick={openInfo}/>
+                <div className="flex items-start justify-between gap-2">
+                    <StatusLine item={status}>
+                        {status?.kind === 'toast' && <ToastText text={t(status.key)}/>}
+                        {status?.kind === 'meet' && live.meet && banner &&
+                            <MeetBanner banner={banner} onRoute={manifest.routes ? () => routeToMeet(live.meet!) : undefined} onDismiss={dismissBanner}/>}
+                        {status?.kind === 'invite' && <InviteChip label={t('live.joinPending')} onClick={() => show('join')}/>}
+                        {status?.kind === 'group' && live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
+                            <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
+                                       meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
+                        {status?.kind === 'offline' && <OfflineChip onClick={openOffline}/>}
+                    </StatusLine>
+                    <div className="ml-auto">
+                        <MapControls onLayers={openLayers} onMore={openMore}
+                                     locate={<LocateControl map={map} want={following} bottomPadding={barShown ? barHeight : 0}/>}/>
+                    </div>
                 </div>
             </div>
 
-            <OfflineChip onClick={openOffline}/>
-            {live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
-                <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}/>}
             {live.enabled && <JoinCard open={isOpen(sheets, 'join')} name={live.joinName} onName={live.setJoinName}
                                        onJoin={live.join} onCancel={live.dismissJoin}/>}
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
                                          sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
-                                         onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}/>}
+                                         onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}
+                                         meet={live.meet} onRouteMeetMe={manifest.routes && live.meet ? () => routeToMeet(live.meet!) : undefined}
+                                         onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
+            <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}
+                         hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}/>
+            <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: !!manifest.routes, live: live.enabled, day: dayEnabled(), owner: daySession.owner})} onRow={onMoreRow}
+                       groupValue={live.sharing ? t('more.sharing') : undefined}
+                       offlineValue={offlineRowValue(savedAreas(), t)}
+                       reportsValue={String(daySession.reportCount)}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
+            {dayEnabled() && <>
+                <DaySheet open={isOpen(sheets, 'day')} onClose={() => hide('day')} token={daySession.token} map={map} resorts={skiAreas}
+                          onNeedSignIn={() => { signInFor.current = 'day'; show('signIn'); }}/>
+                <SignInSheet open={isOpen(sheets, 'signIn')} onClose={() => hide('signIn')}
+                             onSignedIn={() => setSheets(s => openSheet(closeSheet(s, 'signIn'), signInFor.current))}/>
+                {reporting && <ReportSheet key={`${reporting.kind}:${reporting.target}`} open={isOpen(sheets, 'report')} onClose={() => hide('report')}
+                                           kind={reporting.kind} target={reporting.target} token={daySession.token}
+                                           onNeedSignIn={() => { signInFor.current = 'report'; show('signIn'); }}
+                                           onReported={(kind, target) => { if (kind === 'descent') addHidden(hiddenFile(target)); }}/>}
+                {daySession.owner && <ReportsSheet open={isOpen(sheets, 'reports')} onClose={() => hide('reports')} token={daySession.token}/>}
+            </>}
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}
                              onRouteFromMe={routeFromMe}
+                             onMeetHere={live.canMeet ? () => openMeetSet(pin.at, cleanLabel(pin.label), 'fastest', false) : undefined}
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
-            {toast && <span role="status" className={`absolute z-[1200] left-1/2 -translate-x-1/2 ${live.enabled ? 'top-[192px]' : 'top-[116px]'} sm:top-16 whitespace-nowrap rounded bg-gray-800 text-white text-[13px] px-2 py-1`}>{t(toast)}</span>}
+            {live.enabled && <MeetSetCard open={isOpen(sheets, 'meetSet')} label={meetDraft?.label ?? ''}
+                                          onLabel={v => setMeetDraft(d => d && {...d, label: v})} onCancel={() => hide('meetSet')}
+                                          busy={setting} onSet={() => {
+                                              if (!meetDraft || settingRef.current) return;
+                                              settingRef.current = true; setSetting(true);
+                                              void live.setMeet({lat: meetDraft.at[0], lon: meetDraft.at[1], label: cleanLabel(meetDraft.label), mode: meetDraft.mode, noLifts: meetDraft.noLifts})
+                                                  .then(r => r === 'ok' ? hide('meetSet') : showToast(r === 'busy' ? 'live.busy' : 'live.offline'))
+                                                  .finally(() => { settingRef.current = false; setSetting(false); });
+                                          }}/>}
             {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets)} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
-                                           following={following} onGo={go} fixAt={fixAt} onComputed={setPlanned}/>}
+                                           following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
+                                           onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={barShown} lastFix={lastFix.current}
-                                       onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}/>}
-            <DescentSheet statsUrl={tileUrl(manifest, 'descents')} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent}/>
-            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment}/>}
+                                       onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}
+                                       onProgress={p => { progress.current = p; }}/>}
+            <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportDescent}/>
+            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportSegment}/>}
         </div>
     )
 }

@@ -1,0 +1,510 @@
+import json
+import os
+import re
+import sqlite3
+
+import pytest
+
+from day.store import DayStore, StoreError
+
+SECRET = b"s" * 32
+DAY = 86400
+T0 = 1_800_000_000  # a fixed UTC moment, 2027-01-15
+
+
+class Clock:
+    def __init__(self, t=T0):
+        self.t = float(t)
+
+    def __call__(self):
+        return self.t
+
+
+def result(n=2):
+    parts = []
+    for k in range(n):
+        parts.append({
+            "points": [(47.0 + k, 12.0, 2000.0 - i * 5, i * 10) for i in range(5)],
+            "drop": 20.0,
+            "length": 200.0,
+        })
+    return {"parts": parts, "season": "2026-27", "dropped_jumps": 0, "left_out": []}
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def store(tmp_path, clock):
+    return DayStore(str(tmp_path / "data"), SECRET, {"owner1"}, clock=clock)
+
+
+def code(exc):
+    return (exc.value.status, exc.value.code)
+
+
+def test_creates_dirs_and_paths(tmp_path, clock):
+    path = tmp_path / "a" / "b"
+    DayStore(str(path), SECRET, set(), clock=clock)
+    assert (path / "day.db").is_file()
+    assert (path / "originals").is_dir()
+
+
+def test_account_limit_per_ip_and_rollover(store, clock):
+    for _ in range(5):
+        store.create_account("1.1.1.1")
+    with pytest.raises(StoreError) as e:
+        store.create_account("1.1.1.1")
+    assert code(e) == (429, "account_limit")
+    store.create_account("2.2.2.2")
+    clock.t += DAY
+    store.create_account("1.1.1.1")
+
+
+def test_account_created_is_utc_date(store, clock):
+    a = store.create_account("1.1.1.1")
+    db = sqlite3.connect(os.path.join(store.path, "day.db"))
+    (created,) = db.execute("select created from accounts where id=?", (a,)).fetchone()
+    assert created == "2027-01-15"
+
+
+def test_google_account_is_stable_and_not_stored_raw(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, set(), clock=clock)
+    sub = "1234567890123456789"
+    a = s.account_for_google(sub, "1.1.1.1")
+    assert s.account_for_google(sub, "9.9.9.9") == a
+    assert s.account_for_google("other", "1.1.1.1") != a
+    s.new_session(a)
+    s.add_upload(a, "1.1.1.1", b"<gpx/>", result())
+    s.close()
+    for name in os.listdir(tmp_path / "d"):
+        p = tmp_path / "d" / name
+        if p.is_file():
+            assert sub.encode() not in p.read_bytes()
+    s2 = DayStore(str(tmp_path / "d"), SECRET, set(), clock=clock)
+    assert s2.account_for_google(sub, "1.1.1.1") == a
+    other = DayStore(str(tmp_path / "d2"), b"x" * 32, set(), clock=clock)
+    assert other.account_for_google(sub, "1.1.1.1") != a
+
+
+def test_google_new_accounts_count_toward_ip_limit(store):
+    for i in range(5):
+        store.account_for_google(f"sub{i}", "1.1.1.1")
+    with pytest.raises(StoreError) as e:
+        store.account_for_google("sub-new", "1.1.1.1")
+    assert code(e) == (429, "account_limit")
+    store.account_for_google("sub0", "1.1.1.1")  # existing sign-in is not limited
+
+
+def test_no_iso_timestamps_or_clear_ip_in_db(store, tmp_path):
+    a = store.create_account("203.0.113.7")
+    tok = store.new_session(a)
+    store.new_challenge("login")
+    store.add_credential(a, b"cid", b"key", 0)
+    store.add_upload(a, "203.0.113.7", b"<gpx/>", result())
+    store.close()
+    db = sqlite3.connect(os.path.join(store.path, "day.db"))
+    for (table,) in db.execute("select name from sqlite_master where type='table'").fetchall():
+        for row in db.execute(f"select * from {table}"):
+            for v in row:
+                if isinstance(v, str):
+                    assert not re.search(r"\d{4}-\d\d-\d\dT\d\d", v), (table, v)
+                    assert "203.0.113.7" not in v
+                    assert tok not in v
+    raw = open(os.path.join(store.path, "day.db"), "rb").read()
+    assert b"203.0.113.7" not in raw
+
+
+def test_session_roundtrip_hash_only_and_expiry(store, clock):
+    a = store.create_account("1.1.1.1")
+    tok = store.new_session(a)
+    assert store.account_for_token(tok) == a
+    assert store.account_for_token("nope") is None
+    db = sqlite3.connect(os.path.join(store.path, "day.db"))
+    assert tok not in repr(db.execute("select * from sessions").fetchall())
+    clock.t += 180 * DAY - 1
+    assert store.account_for_token(tok) == a
+    clock.t += 1
+    assert store.account_for_token(tok) is None
+
+
+def test_end_session(store):
+    a = store.create_account("1.1.1.1")
+    tok = store.new_session(a)
+    store.end_session(tok)
+    assert store.account_for_token(tok) is None
+
+
+def test_credentials(store):
+    a = store.create_account("1.1.1.1")
+    assert store.credential(b"c1") is None
+    store.add_credential(a, b"c1", b"cose", 5)
+    assert store.credential(b"c1") == (a, b"cose", 5)
+    store.update_sign_count(b"c1", 9)
+    assert store.credential(b"c1") == (a, b"cose", 9)
+
+
+def test_challenge_single_use_and_ttl(store, clock):
+    c = store.new_challenge("login")
+    assert isinstance(c, bytes) and len(c) == 32
+    assert store.take_challenge("register", c) is False  # wrong kind
+    assert store.take_challenge("login", c) is True
+    assert store.take_challenge("login", c) is False
+    c2 = store.new_challenge("login")
+    clock.t += 299
+    assert store.take_challenge("login", c2) is True
+    c3 = store.new_challenge("login")
+    clock.t += 300
+    assert store.take_challenge("login", c3) is False
+    assert store.take_challenge("login", b"x" * 32) is False
+
+
+def test_upload_roundtrip_and_original_file(store, clock):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"<gpx>data</gpx>", result(2))
+    assert up["parts"] == 2 and up["season"] == "2026-27"
+    f = os.path.join(store.path, "originals", up["id"] + ".gpx.gz")
+    import gzip
+    assert gzip.decompress(open(f, "rb").read()) == b"<gpx>data</gpx>"
+    assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
+    assert store.uploads_of(a) == [
+        {"id": up["id"], "added": "2027-01-15", "season": "2026-27", "parts": 2, "resort": None}]
+    assert store.uploads_of("someone") == []
+
+
+def test_upload_limit_per_account_exact_and_rollover(store, clock):
+    a = store.create_account("1.1.1.1")
+    for i in range(10):
+        store.add_upload(a, f"10.0.0.{i}", b"x", result(1))
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "10.0.0.99", b"x", result(1))
+    assert code(e) == (429, "upload_limit")
+    assert len(os.listdir(os.path.join(store.path, "originals"))) == 10
+    clock.t += DAY
+    store.add_upload(a, "10.0.0.99", b"x", result(1))
+
+
+def test_upload_limit_per_ip_exact(store):
+    accounts = [store.create_account(f"9.9.9.{i}") for i in range(4)]
+    n = 0
+    for a in accounts[:3]:
+        for _ in range(10):
+            store.add_upload(a, "5.5.5.5", b"x", result(1))
+            n += 1
+    assert n == 30
+    with pytest.raises(StoreError) as e:
+        store.add_upload(accounts[3], "5.5.5.5", b"x", result(1))
+    assert code(e) == (429, "upload_limit")
+    store.add_upload(accounts[3], "6.6.6.6", b"x", result(1))
+
+
+def test_deleting_does_not_refund_daily_limit(store):
+    a = store.create_account("1.1.1.1")
+    for _ in range(10):
+        up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+        store.delete_upload(up["id"], a)
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "1.1.1.1", b"x", result(1))
+    assert code(e) == (429, "upload_limit")
+
+
+def test_full(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, set(), clock=clock, max_uploads=2)
+    a = s.create_account("1.1.1.1")
+    s.add_upload(a, "1.1.1.1", b"x", result(1))
+    up = s.add_upload(a, "1.1.1.1", b"x", result(1))
+    with pytest.raises(StoreError) as e:
+        s.add_upload(a, "1.1.1.1", b"x", result(1))
+    assert code(e) == (503, "full")
+    s.delete_upload(up["id"], a)
+    s.add_upload(a, "1.1.1.1", b"x", result(1))
+
+
+def test_delete_upload_permissions(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result())
+    with pytest.raises(StoreError) as e:
+        store.delete_upload(up["id"], b)
+    assert code(e) == (403, "forbidden")
+    store.delete_upload(up["id"], "owner1")
+    assert store.uploads_of(a) == []
+    assert os.listdir(os.path.join(store.path, "originals")) == []
+    assert store.export() == []
+    with pytest.raises(StoreError) as e:
+        store.delete_upload(up["id"], a)
+    assert e.value.status == 404
+
+
+def test_delete_account_removes_everything(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    tok = store.new_session(a)
+    store.add_credential(a, b"cid", b"k", 0)
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    keep = store.add_upload(b, "1.1.1.1", b"y", result(1))
+    store.report(b, "descent", up["id"] + "-0", "gps_error")
+    store.report(a, "segment", "k1", "other")
+    store.delete_account(a)
+    assert os.listdir(os.path.join(store.path, "originals")) == [keep["id"] + ".gpx.gz"]
+    assert store.account_for_token(tok) is None
+    assert store.credential(b"cid") is None
+    assert store.uploads_of(a) == []
+    assert store.hidden_files() == []
+    assert [p["id"] for p in store.export()] == [f"day-{keep['id']}-0"]
+    view = store.admin_view()
+    assert all(r["target"] != "k1" for r in view["reported"])
+    assert all(r["id"] != up["id"] for r in view["recent"])
+
+
+def test_report_hide_restore_export(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    p0, p1 = up["id"] + "-0", up["id"] + "-1"
+    assert [p["id"] for p in store.export()] == ["day-" + p0, "day-" + p1]
+    assert store.hidden_files() == []
+    store.report(b, "descent", p0, "not_skiing")
+    assert store.hidden_files() == ["day-" + p0]
+    assert [p["id"] for p in store.export()] == ["day-" + p1]
+    view = store.admin_view()
+    assert any(r["target"] == p0 and r["kind"] == "descent" for r in view["reported"])
+    assert any(r["id"] == up["id"] for r in view["recent"])
+    store.admin_action(p0, "restore")
+    assert store.hidden_files() == []
+    assert [p["id"] for p in store.export()] == ["day-" + p0, "day-" + p1]
+    assert all(r["target"] != p0 for r in store.admin_view()["reported"])
+
+
+def test_export_shape(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    (p,) = store.export()
+    assert set(p) == {"id", "season", "official", "points"}
+    assert p["official"] is False and p["season"] == "2026-27"
+    assert [tuple(x) for x in p["points"]] == result(1)["parts"][0]["points"]
+    assert p["id"] == f"day-{up['id']}-0"
+
+
+def test_official_unreportable_and_unhides(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    p0, p1 = up["id"] + "-0", up["id"] + "-1"
+    store.report(b, "descent", p0, "duplicate")
+    assert "day-" + p0 in store.hidden_files()
+    store.admin_action(p0, "official")
+    assert store.hidden_files() == []
+    exp = {p["id"]: p for p in store.export()}
+    assert exp["day-" + p0]["official"] is True
+    c = store.create_account("1.1.1.1")
+    with pytest.raises(StoreError) as e:
+        store.report(c, "descent", p0, "gps_error")
+    assert code(e) == (409, "not_reportable")
+    # whole-upload action marks every part
+    store.admin_action(up["id"], "official")
+    assert all(p["official"] for p in store.export())
+    with pytest.raises(StoreError) as e:
+        store.report(c, "descent", p1, "gps_error")
+    assert code(e) == (409, "not_reportable")
+
+
+def test_report_errors(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    p0 = up["id"] + "-0"
+    for kind, target, reason in [("descent", p0, "other"), ("segment", "k", "gps_error"),
+                                 ("descent", p0, ""), ("bogus", "k", "other")]:
+        with pytest.raises(StoreError) as e:
+            store.report(b, kind, target, reason)
+        assert e.value.status == 400
+    with pytest.raises(StoreError) as e:
+        store.report(b, "descent", p0, "bad")
+    assert code(e) == (400, "bad_reason")
+    with pytest.raises(StoreError) as e:
+        store.report(b, "descent", "nope-0", "gps_error")
+    assert code(e) == (409, "not_reportable")
+    with pytest.raises(StoreError) as e:
+        store.report(b, "segment", "x" * 65, "other")
+    assert e.value.status == 400
+    with pytest.raises(StoreError) as e:
+        store.report(b, "segment", "", "other")
+    assert e.value.status == 400
+    store.report(b, "descent", p0, "gps_error")
+    with pytest.raises(StoreError) as e:
+        store.report(b, "descent", p0, "gps_error")
+    assert code(e) == (409, "already_reported")
+    store.report(b, "segment", "x" * 64, "wrong_steepness")
+    with pytest.raises(StoreError) as e:
+        store.report(b, "segment", "x" * 64, "not_a_run")
+    assert code(e) == (409, "already_reported")
+
+
+def test_report_limit_exact_and_rollover(store, clock):
+    a = store.create_account("1.1.1.1")
+    for i in range(20):
+        store.report(a, "segment", f"k{i}", "other")
+    with pytest.raises(StoreError) as e:
+        store.report(a, "segment", "k20", "other")
+    assert code(e) == (429, "report_limit")
+    clock.t += DAY
+    store.report(a, "segment", "k20", "other")
+
+
+def test_segment_report_in_admin_and_cleared_by_restore(store):
+    a = store.create_account("1.1.1.1")
+    store.report(a, "segment", "seg-1", "not_a_run")
+    rep = store.admin_view()["reported"]
+    assert [(r["kind"], r["target"]) for r in rep] == [("segment", "seg-1")]
+    store.admin_action("seg-1", "restore")
+    assert store.admin_view()["reported"] == []
+
+
+def test_admin_action_errors(store):
+    with pytest.raises(StoreError) as e:
+        store.admin_action("nope", "restore")
+    assert e.value.status == 404
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    with pytest.raises(StoreError) as e:
+        store.admin_action(up["id"], "explode")
+    assert e.value.status == 400
+
+
+def test_is_owner(store):
+    assert store.is_owner("owner1") and not store.is_owner("x")
+
+
+def test_no_timestamps_in_outputs(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    store.report(b, "descent", up["id"] + "-0", "gps_error")
+    blob = repr((store.export(), store.hidden_files(), store.uploads_of(a), store.admin_view()))
+    assert "2027-01-15T" not in blob and "T10:" not in blob
+
+
+def test_restore_keeps_report_rows_so_repeat_is_refused(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    p0 = up["id"] + "-0"
+    store.report(b, "descent", p0, "gps_error")
+    store.admin_action(p0, "restore")
+    with pytest.raises(StoreError) as e:
+        store.report(b, "descent", p0, "gps_error")
+    assert code(e) == (409, "already_reported")
+    assert store.hidden_files() == []
+    assert [p["id"] for p in store.export()] == ["day-" + p0]
+    assert store.admin_view()["reported"] == []
+    # another account can still report it, and it shows up again
+    c = store.create_account("1.1.1.1")
+    store.report(c, "descent", p0, "duplicate")
+    assert store.hidden_files() == ["day-" + p0]
+    assert store.admin_view()["reported"][0]["reasons"] == {"duplicate": 1}
+
+
+def test_resolved_segment_report_cannot_be_repeated(store):
+    a = store.create_account("1.1.1.1")
+    store.report(a, "segment", "seg-1", "other")
+    store.admin_action("seg-1", "restore")
+    assert store.admin_view()["reported"] == []
+    with pytest.raises(StoreError) as e:
+        store.report(a, "segment", "seg-1", "other")
+    assert code(e) == (409, "already_reported")
+
+
+def test_delete_upload_drops_reports_of_its_parts(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    c = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    other = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    store.report(b, "descent", up["id"] + "-0", "gps_error")
+    store.report(c, "descent", up["id"] + "-1", "duplicate")
+    store.report(b, "descent", other["id"] + "-0", "gps_error")
+    store.delete_upload(up["id"], a)
+    assert [r["target"] for r in store.admin_view()["reported"]] == [other["id"] + "-0"]
+
+
+def test_delete_account_drops_reports_by_others_on_its_parts(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    store.report(b, "descent", up["id"] + "-0", "gps_error")
+    store.delete_account(a)
+    assert store.admin_view()["reported"] == []
+
+
+def _fill(store, n_parts, pts_per_part):
+    """Insert parts straight into sqlite (a bulk fill, not through add_upload)."""
+    text = json.dumps([[47.0 + i * 1e-5, 12.0, 2000.0 - i * 0.1, i] for i in range(pts_per_part)],
+                      separators=(",", ":"))
+    with store._db:
+        for k in range(n_parts):
+            store._db.execute("insert into uploads(id, account, added, season) values(?,?,?,?)",
+                              (f"u{k}", "a", "2027-01-15", "2026-27"))
+            store._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",
+                              (f"u{k}-0", f"u{k}", 0, text))
+    return len(text)
+
+
+def test_export_stream_is_the_stored_text_and_valid_json(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    store.report(store.create_account("1.1.1.1"), "descent", up["id"] + "-1", "gps_error")
+    body = b"".join(store.export_stream())
+    out = json.loads(body)
+    assert out == {"parts": store.export()}
+    assert [p["id"] for p in out["parts"]] == ["day-" + up["id"] + "-0"]
+    assert b"".join(store.export_stream()) == body
+
+
+def test_export_stream_empty(store):
+    assert json.loads(b"".join(store.export_stream())) == {"parts": []}
+
+
+def test_export_memory_stays_flat_as_uploads_grow(store):
+    import tracemalloc
+    size = _fill(store, 600, 1000)
+    total = 0
+    tracemalloc.start()
+    for chunk in store.export_stream():
+        total += len(chunk)  # discard, like a socket
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert total > 600 * size
+    assert peak < 5_000_000, peak  # a few batches, whatever the total
+
+
+def test_deleting_the_reporter_keeps_the_report_and_the_part_restorable(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    c = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    p0 = up["id"] + "-0"
+    store.report(b, "descent", p0, "not_skiing")
+    store.report(c, "descent", p0, "gps_error")
+    store.report(b, "segment", "k1", "other")
+    store.delete_account(b)
+    store.delete_account(c)
+    assert "day-" + p0 in store.hidden_files()
+    (item,) = [r for r in store.admin_view()["reported"] if r["target"] == p0]
+    assert item["hidden"] is True and sum(item["reasons"].values()) >= 1
+    assert all(r["target"] != "k1" for r in store.admin_view()["reported"])
+    assert not store._db.execute("select 1 from reports where account in (?,?)", (b, c)).fetchall()
+    store.admin_action(p0, "restore")
+    assert store.hidden_files() == []
+    assert all(r["target"] != p0 for r in store.admin_view()["reported"])
+
+
+def test_segment_targets_are_safe_ids(store):
+    b = store.create_account("1.1.1.1")
+    for bad in ["a b", "a/b", "é", "a.b", "x" * 65, "", "a\n"]:
+        with pytest.raises(StoreError) as e:
+            store.report(b, "segment", bad, "other")
+        assert code(e) == (400, "bad_target"), bad
+    store.report(b, "segment", "Ab_9-" + "x" * 59, "other")

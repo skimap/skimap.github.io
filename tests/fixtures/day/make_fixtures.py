@@ -1,0 +1,145 @@
+"""Deterministic generator for the shared "add your day" fixtures.
+
+Writes `<name>.json` (read by the Python and the TypeScript tests) and the `<name>.gpx`
+twin (GPX 1.1, UTC times) into this directory. No randomness: elevation noise is a
+fixed sum of sines (never more than 1 m), sampling steps cycle through 2-5 s.
+
+Run:  python tests/fixtures/day/make_fixtures.py
+"""
+import json
+import math
+import os
+from calendar import timegm
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LAT0, LON0 = 47.2, 12.7
+M_PER_DEG = 6371000.0 * math.pi / 180.0
+DT_CYCLE = (3, 2, 4, 5, 3, 2, 4, 3)
+T0 = timegm((2026, 2, 1, 10, 0, 0))  # 1 Feb 2026 10:00 UTC, season 2025-26
+FLAT = 1.3  # m/s, walking pace: below MIN_SPEED
+
+
+def noise(i):
+    return 0.6 * math.sin(i * 1.7) + 0.4 * math.sin(i * 0.37 + 1.0)  # |noise| <= 1
+
+
+def track(legs, t0=T0, heading=35.0, start=(LAT0, LON0), ele0=2200.0, wiggle=20.0):
+    """legs: (horizontal length m, drop m (negative = climb), speed m/s or (lo, hi))."""
+    bounds, acc, ele = [], 0.0, ele0
+    for length, drop, speed in legs:
+        bounds.append((acc, acc + length, ele, ele - drop, speed))
+        acc += length
+        ele -= drop
+    total = acc
+    pts, s, t, x, y, i, li = [], 0.0, t0, 0.0, 0.0, 0, 0
+    while True:
+        while li < len(bounds) - 1 and s >= bounds[li][1]:
+            li += 1
+        a, b, e0, e1, sp = bounds[li]
+        frac = min(1.0, max(0.0, (s - a) / (b - a)))
+        ele_now = e0 + (e1 - e0) * frac + noise(i)
+        lat = start[0] + y / M_PER_DEG
+        lon = start[1] + x / (M_PER_DEG * math.cos(math.radians(start[0])))
+        pts.append([round(lat, 6), round(lon, 6), round(ele_now, 1), t])
+        if s >= total:
+            break
+        v = (sp[0] + (sp[1] - sp[0]) * (0.5 + 0.5 * math.sin(s / 500.0))) if isinstance(sp, tuple) else sp
+        dt = DT_CYCLE[i % len(DT_CYCLE)]
+        step = v * dt
+        h = math.radians(heading + wiggle * math.sin(s / 300.0))
+        x += step * math.sin(h)
+        y += step * math.cos(h)
+        s += step
+        t += dt
+        i += 1
+    return pts
+
+
+def run_legs(length=2000.0, drop=400.0):
+    return [(300.0, 0.0, FLAT), (length, drop, 12.0), (300.0, 0.0, FLAT)]
+
+
+def many_runs(n):
+    """n short runs joined by lifts, with 300 m of flat at both ends."""
+    legs = [(300.0, 0.0, FLAT)]
+    for k in range(n):
+        legs.append((400.0, 80.0, 10.0))
+        if k < n - 1:
+            legs.append((400.0, -80.0, 3.0))
+    legs.append((300.0, 0.0, FLAT))
+    return track(legs)
+
+
+def build():
+    out = {}
+    out["one_run"] = ([track(run_legs())], {"parts": 1, "drops": [382], "error": None})
+
+    legs = [(300.0, 0.0, FLAT), (1500.0, 300.0, 12.0), (40.0, 0.0, FLAT), (1400.0, -400.0, 5.0),
+            (40.0, 0.0, FLAT), (1800.0, 400.0, 12.0), (300.0, 0.0, FLAT)]
+    out["lift_and_runs"] = ([track(legs)], {"parts": 2, "drops": [291, 385], "error": None})
+
+    legs = [(12000.0, 600.0, (22.0, 30.0)), (8000.0, 0.0, (22.0, 30.0))]
+    out["car_road"] = ([track(legs)], {"parts": 0, "drops": None, "error": "no_skiing"})
+
+    pts = track(run_legs())
+    mid = len(pts) // 2
+    for k in (mid, mid + 1):
+        pts[k][0] = round(pts[k][0] + 0.018, 6)  # about 2 km north
+    out["gps_jump"] = ([pts], {"parts": 1, "drops": [382], "error": None, "dropped_jumps": 2})
+
+    pts = track(run_legs(3000.0, 600.0))
+    mid = len(pts) // 2
+    for p in pts[mid:]:
+        p[3] += 600  # ten minutes standing still
+    out["gap_split"] = ([pts], {"parts": 2, "drops": [272, 284], "error": None})
+
+    out["flat_walk"] = ([track([(3000.0, 0.0, FLAT)])], {"parts": 0, "drops": None, "error": "no_skiing"})
+
+    day1 = track(run_legs())
+    day2 = track(run_legs(), t0=T0 + 26 * 3600, start=(LAT0 + 0.05, LON0))
+    out["two_days"] = ([day1 + day2], {"parts": 0, "drops": None, "error": "too_long"})
+
+    # out and back on one straight line: run, lift back to the base, the same run again.
+    # The day starts and ends at the base, so the lift and both runs pass within 300 m of it.
+    out_run = [(300.0, 0.0, FLAT), (1500.0, 300.0, 12.0)]
+    a = track(out_run, wiggle=0.0)
+    b = track([(1800.0, -300.0, 5.0)], t0=a[-1][3] + 3, heading=215.0, start=(a[-1][0], a[-1][1]),
+              ele0=a[-1][2], wiggle=0.0)
+    c = track(out_run, t0=b[-1][3] + 3, start=(b[-1][0], b[-1][1]), ele0=b[-1][2], wiggle=0.0)
+    out["loop_to_base"] = ([a + b + c], {"parts": 2, "drops": [235, 235], "error": None})
+
+    # the same day with a GPS glitch 2 km away as the very first / the very last raw point
+    base = a + b + c
+    first = [round(base[0][0] + 0.018, 6), base[0][1], base[0][2], base[0][3] - 3]
+    last = [round(base[-1][0] + 0.018, 6), base[-1][1], base[-1][2], base[-1][3] + 3]
+    out["loop_glitch_start"] = ([[first] + base], {"parts": 2, "drops": [235, 235], "error": None, "dropped_jumps": 1})
+    out["loop_glitch_end"] = ([base + [last]], {"parts": 2, "drops": [235, 235], "error": None, "dropped_jumps": 1})
+    return out
+
+
+def gpx_text(segments):
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<gpx version="1.1" creator="siterkep fixtures" xmlns="http://www.topografix.com/GPX/1/1">',
+             '<trk><name>fixture</name>']
+    for seg in segments:
+        lines.append("<trkseg>")
+        for lat, lon, ele, t in seg:
+            ts = datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            lines.append('<trkpt lat="%.6f" lon="%.6f"><ele>%.1f</ele><time>%s</time></trkpt>' % (lat, lon, ele, ts))
+        lines.append("</trkseg>")
+    lines += ["</trk>", "</gpx>", ""]
+    return "\n".join(lines)
+
+
+def main():
+    for name, (segments, expect) in build().items():
+        with open(os.path.join(HERE, name + ".json"), "w") as f:
+            json.dump({"segments": segments, "expect": expect}, f, separators=(",", ":"))
+            f.write("\n")
+        with open(os.path.join(HERE, name + ".gpx"), "w") as f:
+            f.write(gpx_text(segments))
+
+
+if __name__ == "__main__":
+    main()

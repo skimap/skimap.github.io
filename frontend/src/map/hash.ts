@@ -1,4 +1,4 @@
-// Shareable view in the address: #zoom/lat/lon, plus /heat for the heat map. Links made by
+// Shareable view in the address: #zoom/lat/lon, plus /heat for the heat map and /sun for the sun map. Links made by
 // earlier versions of the site keep working.
 import type {LayerId} from '../legend'
 
@@ -9,7 +9,7 @@ export interface HashView {
     layer?: LayerId;
 }
 
-const HASH = /^#(\d{1,2})\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)(?:\/(piste|heat))?$/;
+const HASH = /^#(\d{1,2})\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)(?:\/(piste|heat|sun))?$/;
 
 export function parseHash(hash: string): HashView | null {
     const m = HASH.exec(hash);
@@ -22,5 +22,15 @@ export function parseHash(hash: string): HashView | null {
 export function hashFor(zoom: number, lat: number, lon: number, layer: LayerId): string {
     const z = Math.round(zoom);
     const p = z >= 12 ? 5 : 3;
-    return `#${z}/${lat.toFixed(p)}/${lon.toFixed(p)}${layer === 'heat' ? '/heat' : ''}`;
+    return `#${z}/${lat.toFixed(p)}/${lon.toFixed(p)}${layer === 'heat' || layer === 'sun' ? `/${layer}` : ''}`;
+}
+
+/** The layer remembered from the last visit (localStorage): heat and sun survive, anything else is the piste layer. */
+export function storedLayer(value: string | null): LayerId {
+    return value === 'heat' || value === 'sun' ? value : 'piste';
+}
+
+/** The layer that is really shown: a layer the site has no data for (heat, sun) falls back to the piste layer. */
+export function resolveLayer(layer: LayerId, has: {heat?: string; sun?: string}): LayerId {
+    return layer === 'sun' && has.sun ? 'sun' : layer === 'heat' && has.heat ? 'heat' : 'piste';
 }

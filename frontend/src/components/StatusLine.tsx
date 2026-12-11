@@ -1,0 +1,45 @@
+import type {ReactNode} from 'react'
+import type {StringKey} from '../i18n'
+
+export type StatusItem =
+    | {kind: 'meet'} | {kind: 'invite'} | {kind: 'group'} | {kind: 'offline'} | {kind: 'toast'; key: StringKey};
+
+/** The one thing the status line says: a toast first, then a meeting point, a waiting invite, the group, offline. */
+export function pickStatus(s: {toast: StringKey | null; meet: boolean; invite: boolean; group: boolean; offline: boolean}): StatusItem | null {
+    if (s.toast) return {kind: 'toast', key: s.toast};
+    if (s.meet) return {kind: 'meet'};
+    if (s.invite) return {kind: 'invite'};
+    if (s.group) return {kind: 'group'};
+    if (s.offline) return {kind: 'offline'};
+    return null;
+}
+
+/** One strip in the top area's column, left of the map controls. It never runs under them: on phones it stops
+ * 56 px short of the right edge. The caller passes the body that matches `item`. */
+export default function StatusLine({item, children}: {item: StatusItem | null; children?: ReactNode}) {
+    if (!item) return null;
+    return (
+        <div data-testid="status-line" data-kind={item.kind}
+             className="pointer-events-auto glass rounded-btn shadow-control min-h-[44px] min-w-0 max-w-[calc(100%-56px)] sm:max-w-[420px] flex items-center overflow-hidden">
+            {children}
+        </div>
+    );
+}
+
+const BODY = 'w-full min-h-[44px] px-3 flex items-center gap-2 text-left text-subhead font-semibold text-ink';
+
+/** The body for a waiting invite: a tap opens the join card. */
+export function InviteChip({label, onClick}: {label: string; onClick: () => void}) {
+    return (
+        <button type="button" onClick={onClick} data-testid="invite-chip"
+                className={`${BODY} active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text`}>
+            <span aria-hidden="true" className="shrink-0 w-2 h-2 rounded-full bg-accent"/>
+            <span className="min-w-0 line-clamp-2 break-words">{label}</span>
+        </button>
+    );
+}
+
+/** The body for a toast. */
+export function ToastText({text}: {text: string}) {
+    return <span role="status" className={`${BODY} min-w-0`}><span className="min-w-0 line-clamp-2 break-words">{text}</span></span>;
+}

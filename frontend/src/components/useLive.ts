@@ -1,34 +1,15 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {StringKey, useLang} from '../i18n'
-import {createGroup, LIVE_URL, type Member} from '../live/client'
+import {createGroup, LIVE_URL, type MeetInput, type Member} from '../live/client'
 import {inviteUrl} from '../live/invite'
-import {defaultSession, type LiveState} from '../live/session'
+import {defaultSession, type EtaSource, type LiveState, type MeetResult} from '../live/session'
 import {setMembers} from '../map/liveLayer'
 import {shareLink} from '../route/share'
-import {controlBox, controlButton} from './controls'
 
 const FLY_ZOOM = 15;
 const REDRAW_MS = 15000;
 const GROUP_ID = /^[A-Za-z0-9_-]{22}$/;
-
-/** The top-bar button that opens the group sheet; blue while a group is shared. */
-export default function GroupControl({onClick, active}: { onClick: () => void; active: boolean }) {
-    const {t} = useLang();
-    return (
-        <div className={controlBox}>
-            <button onClick={onClick} className={controlButton} title={t('live.open')} aria-label={t('live.open')} data-testid="group">
-                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none"
-                     strokeLinecap="round" strokeLinejoin="round" className={active ? 'text-blue-600' : 'text-gray-700'}>
-                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                    <circle cx="9" cy="7" r="4"></circle>
-                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-                </svg>
-            </button>
-        </div>
-    );
-}
 
 const failureKey = (why: string): StringKey =>
     why === 'busy' ? 'live.busy' : why === 'full' ? 'live.full' : why === 'ended' ? 'live.ended' : 'live.offline';
@@ -141,9 +122,15 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         setJoining(null);
     }, [session, joining, joinName]);
 
+    const setMeet = useCallback(async (m: MeetInput): Promise<MeetResult> => session ? session.setMeet(m) : 'offline', [session]);
+    const clearMeet = useCallback(async (): Promise<MeetResult> => session ? session.clearMeet() : 'offline', [session]);
+    const setEtaSource = useCallback((fn: EtaSource | null) => session?.setEtaSource(fn), [session]);
+    const supportsMeet = state?.supportsMeet ?? false;
+
     return {
         enabled: session !== null, status, sharing, noPosition: state?.noPosition ?? false, count, me, elapsed, members: members ?? [], name: state?.name ?? '',
         start, stop, fly, sendInvite,
+        meet: state?.meet ?? null, supportsMeet, canMeet: sharing && supportsMeet, setMeet, clearMeet, setEtaSource,
         joining, joinAsked, startJoin, joinName, setJoinName, join, dismissJoin,
     };
 }

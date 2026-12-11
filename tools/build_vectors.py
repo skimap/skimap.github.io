@@ -2,6 +2,7 @@
 
     python -m tools.build_vectors OUT_DIR [RENDERER]
 """
+import json
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,14 @@ def tippecanoe_cmd(pieces: Path, descents: Path, out: Path) -> list[str]:
             '-o', str(out), '--force', '--quiet']
 
 
+def mark_uploaded(descents: list[dict]) -> list[dict]:
+    """Visitors' uploaded parts carry no real date: null it for records whose file starts with day-."""
+    for d in descents:
+        if str(d.get('file', '')).startswith('day-'):
+            d['date'] = None
+    return descents
+
+
 def build_vectors(out_dir: Path, renderer: Path, input_dir: Path | None = None) -> dict[str, Path]:
     """Run the renderer once and return tracks.pmtiles, descents.json and heat.pmtiles.
 
@@ -42,7 +51,8 @@ def build_vectors(out_dir: Path, renderer: Path, input_dir: Path | None = None) 
         pack(tmp / 'tiles' / 'heat', out['heat'])
         descents = Path(f'{pieces}.descents.geojson')
         subprocess.run(tippecanoe_cmd(pieces, descents, out['tracks']), check=True)
-        shutil.copy(f'{pieces}.descents.json', out['descents'])
+        stats = mark_uploaded(json.loads(Path(f'{pieces}.descents.json').read_text()))
+        out['descents'].write_text(json.dumps(stats, separators=(',', ':')), encoding='utf-8')
         shutil.copy(f'{pieces}.points.csv', out_dir / POINTS_NAME)
     return out
 

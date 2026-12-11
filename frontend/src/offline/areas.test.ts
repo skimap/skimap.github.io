@@ -52,6 +52,38 @@ function makeDeps(store: TileStore, over: Partial<SaveDeps> = {}) {
     return {deps, calls, peak: () => peak};
 }
 
+describe('saveArea sun data', () => {
+    it('calls cacheSun after the assets when the manifest has sun, not otherwise', async () => {
+        const order: string[] = [];
+        const cacheSun = vi.fn(async (_name: string, _m: Manifest) => { order.push('sun'); });
+        const cacheAssets = vi.fn(async () => { order.push('assets'); });
+        const withSun: Manifest = {...M1, sun: 'v/1/sun.bin'};
+        const a = makeDeps(await fresh(), {cacheSun, cacheAssets});
+        expect(await saveArea('Alpha', AREA, INDEX, withSun, a.deps, {signal: sig(), onProgress: noop})).toEqual({status: 'done'});
+        expect(cacheSun).toHaveBeenCalledWith('Alpha', withSun);
+        expect(order).toEqual(['assets', 'sun']);
+        cacheSun.mockClear();
+        const b = makeDeps(await fresh(), {cacheSun});
+        await saveArea('Alpha', AREA, INDEX, M1, b.deps, {signal: sig(), onProgress: noop});
+        expect(cacheSun).not.toHaveBeenCalled();
+    });
+});
+
+describe('saveArea sun failure', () => {
+    it('still completes the area when cacheSun rejects', async () => {
+        const store = await fresh();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const cacheSun = vi.fn(async () => { throw new Error('no sun data for Alpha'); });
+        const {deps, calls} = makeDeps(store, {cacheSun});
+        const res = await saveArea('Alpha', AREA, INDEX, {...M1, sun: 'v/1/sun.bin'}, deps, {signal: sig(), onProgress: noop});
+        warn.mockRestore();
+        expect(res).toEqual({status: 'done'});
+        expect(cacheSun).toHaveBeenCalled();
+        expect(calls).toHaveLength(TOTAL);
+        expect((await store.getArea('Alpha'))!.complete).toBe(true);
+    });
+});
+
 describe('saveArea', () => {
     it('saves every listed tile and records a complete area', async () => {
         const store = await fresh();
@@ -283,6 +315,15 @@ describe('updateBytes', () => {
         expect(updateBytes(rec(M1), AREA, M2, INDEX.json)).toBe(6150);
         expect(updateBytes(rec(M1), AREA, M1, INDEX.json)).toBe(0);
     });
+    it('adds the sun bytes when the sun.bin of the build changed or was not saved', () => {
+        const S1: Manifest = {...M1, sun: 'v/1/sun.bin'};
+        const S2: Manifest = {...S1, version: 'v2', sun: 'v/2/sun.bin'};
+        const withSun: OfflineArea = {...AREA, sun: 700};
+        expect(updateBytes(rec(S1), withSun, S1)).toBe(0);
+        expect(updateBytes(rec(S1), withSun, S2)).toBe(700);
+        expect(updateBytes(rec(M1), withSun, S1)).toBe(700);
+        expect(updateBytes(rec(S1), AREA, S2)).toBe(0);
+    });
 });
 
 describe('alternativeUrls', () => {
@@ -357,6 +398,12 @@ describe('pruneAssetCache', () => {
         await pruneAssetCache([J('1', 'descents.json'), J('1', 'segments.json'), J('1', 'routes.json'), J('2', 'descents.json')], storage);
         expect(open).toHaveBeenCalledWith('skimap-assets');
         expect([...entries].sort()).toEqual([glyph, sprite, J('1', 'descents.json'), J('1', 'segments.json'), J('1', 'routes.json'), J('2', 'descents.json')].sort());
+    });
+    it('drops sun.bin parts of an old version and keeps the current ones', async () => {
+        const S = (v: string, part: string) => `${TILES_BASE}/v/${v}/sun.bin?part=${part}`;
+        const {entries, storage} = fakeCaches([S('1', 'dir'), S('1', 'Alpha'), S('2', 'dir'), S('2', 'Alpha')]);
+        await pruneAssetCache([`${TILES_BASE}/v/2/sun.bin`], storage);
+        expect([...entries].sort()).toEqual([S('2', 'Alpha'), S('2', 'dir')].sort());
     });
     it('does nothing without CacheStorage', async () => {
         await expect(pruneAssetCache([], undefined)).resolves.toBeUndefined();

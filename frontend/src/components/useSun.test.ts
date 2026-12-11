@@ -1,0 +1,35 @@
+import {describe, expect, it, vi} from 'vitest'
+import {forecastDue, memoize} from './useSun'
+import {FORECAST_REUSE_MS} from '../sun/forecast'
+
+describe('memoize', () => {
+    it('makes one promise per key', async () => {
+        const store = new Map<string, Promise<number>>();
+        const make = vi.fn(async () => 1);
+        await Promise.all([memoize(store, 'a', make), memoize(store, 'a', make)]);
+        expect(make).toHaveBeenCalledTimes(1);
+        await memoize(store, 'b', make);
+        expect(make).toHaveBeenCalledTimes(2);
+    });
+    it('forgets a failed one, so the next ask tries again', async () => {
+        const store = new Map<string, Promise<number>>();
+        await expect(memoize(store, 'a', () => Promise.reject(new Error('x')))).rejects.toThrow('x');
+        await Promise.resolve();
+        expect(store.has('a')).toBe(false);
+        await expect(memoize(store, 'a', async () => 2)).resolves.toBe(2);
+    });
+});
+
+describe('forecastDue', () => {
+    it('is due when never loaded or older than the reuse window', () => {
+        expect(forecastDue(null, null, 1000)).toBe(true);
+        expect(forecastDue(1000, null, 1000 + FORECAST_REUSE_MS - 1)).toBe(false);
+        expect(forecastDue(1000, null, 1000 + FORECAST_REUSE_MS)).toBe(true);
+    });
+    it('does not retry within the window after an attempt, even offline with an old forecast', () => {
+        const old = 0, tried = 5 * FORECAST_REUSE_MS;
+        expect(forecastDue(old, tried, tried + 1000)).toBe(false);
+        expect(forecastDue(null, tried, tried + 1000)).toBe(false);
+        expect(forecastDue(old, tried, tried + FORECAST_REUSE_MS)).toBe(true);
+    });
+});

@@ -1,0 +1,431 @@
+"""HTTP server for "add your day": sign-in, GPX upload, reports and the nightly export.
+
+Standard library plus the day package. Run with `python3 -m day.server` behind a TLS proxy
+(see docs/setup-day.md). Writes no access log and logs no IPs or account ids.
+"""
+from __future__ import annotations
+
+import base64
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import passkey
+from .clean import CleanError, clean_day
+from .google import GoogleError, KeyCache, verify_id_token
+from .gpx import GpxError, parse_gpx
+from .passkey import PasskeyError
+from .store import DayStore, StoreError
+
+MAX_UPLOAD = 5 * 1024 * 1024
+MAX_JSON = 64 * 1024
+MAX_PARSES = 2  # GPX parses at once; each can hold tens of MB
+SWEEP_EVERY = 3600
+AUTH_HITS = 60  # sign-in requests per IP per window
+AUTH_WINDOW = 600
+DEFAULT_ORIGINS = "https://siterkep.hu,https://www.siterkep.hu"
+ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+B64U_RE = re.compile(r"[A-Za-z0-9_-]*")
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, retry_after: int | None = None):
+        super().__init__(f"{status} {code}")
+        self.status = status
+        self.code = code
+        self.retry_after = retry_after
+
+
+class RateLimiter:
+    """In-memory sliding window per key, for the unauthenticated endpoints."""
+
+    def __init__(self, hits: int, window: int, clock=time.time):
+        self.hits, self.window, self.clock = hits, window, clock
+        self.lock = threading.Lock()
+        self.seen: dict[str, list[float]] = {}
+
+    def check(self, key: str) -> None:
+        with self.lock:
+            now = self.clock()
+            recent = [t for t in self.seen.get(key, []) if now - t < self.window]
+            if len(recent) >= self.hits:
+                self.seen[key] = recent
+                raise ApiError(429, "too_many_requests", int(self.window - (now - recent[0])) + 1)
+            recent.append(now)
+            self.seen[key] = recent
+
+    def sweep(self) -> None:
+        with self.lock:
+            now = self.clock()
+            for key in list(self.seen):
+                self.seen[key] = [t for t in self.seen[key] if now - t < self.window]
+                if not self.seen[key]:
+                    del self.seen[key]
+
+
+def _b64u_encode(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
+
+
+def _b64u_decode(value: object, max_len: int) -> bytes:
+    if not isinstance(value, str) or len(value) > max_len or not B64U_RE.fullmatch(value):
+        raise ApiError(400, "bad_request")
+    try:
+        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    except ValueError:
+        raise ApiError(400, "bad_request") from None
+
+
+def _until_midnight(now: float) -> int:
+    return 86400 - int(now) % 86400
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "skimap-day"
+    sys_version = ""
+    timeout = 15  # a stalled client must not hold a thread forever
+
+    def log_message(self, *args) -> None:  # no access log
+        pass
+
+    # -- plumbing --
+
+    def _client_ip(self) -> str:
+        peer = self.client_address[0]
+        forwarded = self.headers.get("X-Forwarded-For")
+        if peer == "127.0.0.1" and forwarded:
+            return forwarded.split(",")[-1].strip() or peer
+        return peer
+
+    def _send(self, status: int, payload: bytes = b"", ctype: str = "application/json",
+              extra: dict[str, str] | None = None, cache: str = "no-store") -> None:
+        self.send_response(status)
+        self.send_header("Cache-Control", cache)
+        self.send_header("Vary", "Origin")
+        origin = self.headers.get("Origin")
+        if origin and origin in self.server.origins:
+            self.send_header("Access-Control-Allow-Origin", origin)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        if status != 204:
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if payload and status != 204:
+            self.wfile.write(payload)
+
+    def _json(self, status: int, obj: object, extra: dict[str, str] | None = None,
+              cache: str = "no-store") -> None:
+        self._send(status, json.dumps(obj, separators=(",", ":")).encode(), extra=extra, cache=cache)
+
+    def _stream(self, chunks) -> None:
+        """200 JSON with no Content-Length, closed at the end; the body is never held whole."""
+        self.send_response(200)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            for chunk in chunks:
+                self.wfile.write(chunk)
+        except Exception:  # headers are out already: the client sees a short body and skips tonight
+            pass
+
+    def _read_body(self, limit: int, need_length: bool = False) -> bytes:
+        if self.headers.get("Transfer-Encoding"):
+            raise ApiError(411, "length_required")
+        raw = self.headers.get("Content-Length")
+        if raw is None:
+            if need_length:
+                raise ApiError(413, "too_large")
+            return b""
+        try:
+            length = int(raw)
+        except ValueError:
+            raise ApiError(400, "bad_request") from None
+        if length < 0:
+            raise ApiError(400, "bad_request")
+        if length > limit:
+            raise ApiError(413, "too_large")
+        data = self.rfile.read(length)
+        if len(data) != length:
+            raise ApiError(400, "bad_request")
+        return data
+
+    def _read_json(self) -> dict:
+        try:
+            body = json.loads(self._read_body(MAX_JSON))
+        except (ValueError, RecursionError):
+            raise ApiError(400, "bad_json") from None
+        if not isinstance(body, dict):
+            raise ApiError(400, "bad_request")
+        return body
+
+    def _token(self) -> str | None:
+        auth = self.headers.get("Authorization") or ""
+        if auth[:7].lower() == "bearer " and auth[7:].strip():
+            return auth[7:].strip()
+        return None
+
+    def _account(self) -> str:
+        account = self.server.store.account_for_token(self._token())
+        if account is None:
+            raise ApiError(401, "sign_in")
+        return account
+
+    def _owner(self) -> str:
+        account = self._account()
+        if not self.server.store.is_owner(account):
+            raise ApiError(403, "forbidden")
+        return account
+
+    def _dispatch(self, method: str) -> None:
+        try:
+            self._route(method)
+        except ApiError as e:
+            self._error(e.status, e.code, e.retry_after)
+        except StoreError as e:
+            self._error(e.status, e.code, _until_midnight(time.time()) if e.status == 429 else None)
+        except Exception as e:  # never a hang or a traceback for the client
+            # the owner needs to see why: type, method and path only (no query, IP, token or account)
+            print(type(e).__name__, method, self.path.split("?")[0][:120], file=sys.stderr, flush=True)
+            self._error(500, "server_error")
+
+    def _error(self, status: int, code: str, retry_after: int | None = None) -> None:
+        extra = {"Retry-After": str(retry_after)} if retry_after else None
+        self._json(status, {"error": code}, extra)
+
+    # -- routing --
+
+    def _route(self, method: str) -> None:
+        parts = self.path.split("?")[0].strip("/").split("/")
+        if not parts or parts[0] != "day":
+            raise ApiError(404, "not_found")
+        parts = parts[1:]
+        server = self.server
+        store: DayStore = server.store
+        n = len(parts)
+        if parts == ["health"] and method == "GET":
+            return self._send(200, b"ok", "text/plain")
+        if parts == ["hidden"] and method == "GET":
+            return self._json(200, {"files": store.hidden_files()}, cache="public, max-age=60")
+        if n == 3 and parts[0] == "passkey" and method == "POST":
+            return self._passkey(parts[1], parts[2])
+        if parts == ["google"] and method == "POST":
+            return self._google()
+        if parts == ["logout"] and method == "POST":
+            self._account()
+            store.end_session(self._token())
+            return self._send(204)
+        if parts == ["account"] and method == "DELETE":
+            store.delete_account(self._account())
+            return self._send(204)
+        if parts == ["uploads"] and method == "POST":
+            return self._upload()
+        if parts == ["uploads"] and method == "GET":
+            return self._json(200, {"uploads": store.uploads_of(self._account())})
+        if n == 2 and parts[0] == "uploads" and method == "DELETE":
+            account = self._account()
+            if not ID_RE.fullmatch(parts[1]):
+                raise ApiError(404, "not_found")
+            store.delete_upload(parts[1], account)
+            return self._send(204)
+        if parts == ["reports"] and method == "POST":
+            account = self._account()
+            body = self._read_json()
+            store.report(account, body.get("kind"), body.get("target"), body.get("reason"))
+            return self._send(204)
+        if parts == ["admin"] and method == "GET":
+            self._owner()
+            return self._json(200, store.admin_view())
+        if n == 2 and parts[0] == "admin" and method == "POST":
+            self._owner()
+            if not ID_RE.fullmatch(parts[1]):
+                raise ApiError(404, "not_found")
+            store.admin_action(parts[1], self._read_json().get("action"))
+            return self._send(204)
+        if parts == ["export"] and method == "GET":
+            token = (self._token() or "").encode()
+            if not hmac.compare_digest(token, server.export_token):
+                raise ApiError(401, "sign_in")
+            return self._stream(store.export_stream())
+        raise ApiError(404, "not_found")
+
+    # -- sign-in --
+
+    def _session(self, account: str) -> None:
+        self._json(200, {"token": self.server.store.new_session(account)})
+
+    def _take(self, kind: str, body: dict) -> bytes:
+        challenge = _b64u_decode(body.get("challengeId"), 43)
+        if len(challenge) != 32 or not self.server.store.take_challenge(kind, challenge):
+            raise ApiError(400, "bad_challenge")
+        return challenge
+
+    def _passkey(self, flow: str, step: str) -> None:
+        server, store = self.server, self.server.store
+        if flow not in ("register", "login") or step not in ("start", "finish"):
+            raise ApiError(404, "not_found")
+        ip = self._client_ip()
+        server.auth_limiter.check(ip)
+        if step == "start":
+            self._read_body(MAX_JSON)
+            challenge = store.new_challenge(flow)
+            if flow == "register":
+                options = passkey.registration_options(challenge, secrets.token_bytes(16))
+            else:
+                options = passkey.login_options(challenge)
+            return self._json(200, {"options": options, "challengeId": _b64u_encode(challenge)})
+        body = self._read_json()
+        cd = _b64u_decode(body.get("clientDataJSON"), 8192)
+        if flow == "register":
+            att = _b64u_decode(body.get("attestationObject"), 24000)
+            challenge = self._take("register", body)
+            try:
+                cred_id, cose, count = passkey.verify_registration(cd, att, challenge, server.origins)
+            except PasskeyError as e:
+                raise ApiError(400, e.code) from None
+            if store.credential(cred_id) is not None:
+                raise ApiError(409, "credential_exists")
+            account = store.create_account(ip)
+            try:
+                store.add_credential(account, cred_id, cose, count)
+            except sqlite3.IntegrityError:
+                store.delete_account(account)
+                raise ApiError(409, "credential_exists") from None
+            return self._session(account)
+        cred_id = _b64u_decode(body.get("id"), 1400)
+        auth_data = _b64u_decode(body.get("authenticatorData"), 24000)
+        signature = _b64u_decode(body.get("signature"), 2000)
+        challenge = self._take("login", body)
+        known = store.credential(cred_id)
+        if known is None:
+            raise ApiError(401, "unknown_credential")
+        account, cose, stored = known
+        try:
+            count = passkey.verify_login(cd, auth_data, signature, cose, stored, challenge, server.origins)
+        except PasskeyError as e:
+            raise ApiError(401, e.code) from None
+        store.update_sign_count(cred_id, count)
+        self._session(account)
+
+    def _google(self) -> None:
+        server = self.server
+        if not server.google_client_id:
+            raise ApiError(404, "not_found")
+        ip = self._client_ip()
+        server.auth_limiter.check(ip)
+        credential = self._read_json().get("credential")
+        try:
+            sub = verify_id_token(credential, server.google_client_id, server.google_keys, time.time())
+        except GoogleError as e:
+            raise ApiError(503 if e.code == "keys_unavailable" else 401, e.code) from None
+        self._session(server.store.account_for_google(sub, ip))
+
+    # -- upload --
+
+    def _upload(self) -> None:
+        server, store = self.server, self.server.store
+        account, ip = self._account(), self._client_ip()
+        store.check_upload_allowed(account, ip)  # 429 before anything is read
+        if not server.parse_slots.acquire(blocking=False):
+            raise ApiError(503, "busy", 5)  # at most MAX_PARSES bodies are in memory
+        try:
+            data = self._read_body(MAX_UPLOAD, need_length=True)
+            if not data:
+                raise ApiError(400, "not_gpx")
+            store.count_upload_attempt(account, ip)  # failed attempts count too
+            try:
+                result = clean_day(parse_gpx(data))
+            except GpxError as e:
+                raise ApiError(413 if e.code == "too_large" else 400, e.code) from None
+            except CleanError as e:
+                raise ApiError(422, e.code) from None
+            self._json(201, store.add_upload(account, ip, data, result, counted=True))
+        finally:
+            server.parse_slots.release()
+
+    # -- verbs --
+
+    def do_GET(self) -> None:
+        self._dispatch("GET")
+
+    def do_POST(self) -> None:
+        self._dispatch("POST")
+
+    def do_DELETE(self) -> None:
+        self._dispatch("DELETE")
+
+    def do_OPTIONS(self) -> None:
+        origin = self.headers.get("Origin")
+        extra = {}
+        if origin and origin in self.server.origins:
+            extra = {
+                "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+                "Access-Control-Allow-Headers": "Content-Type, Authorization",
+                "Access-Control-Max-Age": "600",
+            }
+        self._send(204, extra=extra)
+
+
+class DayServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:
+        pass  # client disconnects must not print tracebacks (or addresses) into the journal
+
+
+def make_server(port: int, origins, store: DayStore, google_client_id, google_keys,
+                export_token: str, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+    server = DayServer((host, port), Handler)
+    server.origins = frozenset(origins)
+    server.store = store
+    server.google_client_id = google_client_id or None
+    server.google_keys = google_keys
+    server.export_token = export_token.encode("utf-8")
+    server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
+    server.parse_slots = threading.Semaphore(MAX_PARSES)
+    return server
+
+
+def _sweep_forever(server) -> None:
+    while True:
+        time.sleep(SWEEP_EVERY)
+        try:
+            server.store.sweep()
+            server.auth_limiter.sweep()
+        except Exception:
+            pass
+
+
+def _split(value: str) -> list[str]:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def main() -> None:
+    env = os.environ
+    secret, export_token = env.get("DAY_SECRET", ""), env.get("DAY_EXPORT_TOKEN", "")
+    if len(secret) < 16 or len(export_token) < 16:
+        sys.exit("DAY_SECRET and DAY_EXPORT_TOKEN must be set (at least 16 characters each); "
+                 "see day/deploy/skimap-day.env.example")
+    origins = _split(DEFAULT_ORIGINS) + _split(env.get("DAY_ORIGINS", ""))
+    store = DayStore(env.get("DAY_DATA", "/var/lib/skimap-day"), secret.encode("utf-8"),
+                     _split(env.get("DAY_OWNERS", "")),
+                     max_uploads=int(env.get("DAY_MAX_UPLOADS", "20000")))
+    server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
+                         env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token)
+    threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

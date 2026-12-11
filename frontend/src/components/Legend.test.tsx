@@ -1,0 +1,90 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {renderToStaticMarkup} from 'react-dom/server'
+import Legend, {availableLayers, LayersSheet} from './Legend'
+import {STRINGS} from '../i18n'
+import {CONTOUR_COLOR, CONTOUR_KEY_GROUND, SUN_COLORS, THIN_HATCH} from '../legend'
+
+const noop = () => {};
+const html = (p: {layer: 'piste' | 'heat' | 'sun'; hasHeat: boolean; hasSun?: boolean}) =>
+    renderToStaticMarkup(<Legend {...p} onLayerChange={noop} onOpenLayers={noop}/>);
+
+// No jsdom: a wide screen, where the panel renders open from the first render.
+beforeEach(() => { vi.stubGlobal('window', {matchMedia: () => ({matches: true, addEventListener: noop, removeEventListener: noop})}); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('availableLayers', () => {
+    it('lists piste always, heat and sun when present', () => {
+        expect(availableLayers(false, false)).toEqual(['piste']);
+        expect(availableLayers(true, false)).toEqual(['piste', 'heat']);
+        expect(availableLayers(false, true)).toEqual(['piste', 'sun']);
+        expect(availableLayers(true, true)).toEqual(['piste', 'heat', 'sun']);
+    });
+});
+
+describe('Legend on a phone', () => {
+    it('is a compact key bar that opens the layers sheet, with no sheet of its own', () => {
+        vi.stubGlobal('window', {matchMedia: () => ({matches: false, addEventListener: noop, removeEventListener: noop})});
+        const h = renderToStaticMarkup(<Legend layer="piste" hasHeat={false} onLayerChange={noop} onOpenLayers={noop}/>);
+        expect(h).not.toContain('role="dialog"');
+        expect(h).toContain(STRINGS.hu['layer.piste']);
+        expect(h).toContain('h-11');
+    });
+});
+
+describe('LayersSheet', () => {
+    it('shows its title once, the switch and the key of the chosen layer', () => {
+        const h = renderToStaticMarkup(<LayersSheet open layer="heat" hasHeat hasSun onLayerChange={noop} onClose={noop}/>);
+        expect(h).toContain('role="dialog"');
+        expect(h.match(/<h2/g)).toHaveLength(1);
+        expect(h).toContain(STRINGS.hu['layers.title']);
+        expect(h).toContain('role="radiogroup"');
+        expect(h).toContain(STRINGS.hu['heat.rare']);
+    });
+});
+
+describe('Legend', () => {
+    const sun = STRINGS.hu['layer.sun'];
+    it('shows the Sun button only with sun data', () => {
+        expect(html({layer: 'piste', hasHeat: true, hasSun: true})).toContain(`>${sun}</button>`);
+        expect(html({layer: 'piste', hasHeat: true})).not.toContain(`>${sun}</button>`);
+    });
+    it('shows a switcher for sun alone, with 44 px buttons', () => {
+        const h = html({layer: 'piste', hasHeat: false, hasSun: true});
+        expect(h).toContain(`>${sun}</button>`);
+        expect(h).toContain('min-h-[44px]');
+    });
+    it('shows no switcher with piste alone', () => {
+        expect(html({layer: 'piste', hasHeat: false})).not.toContain('radiogroup');
+    });
+    it('shows the three-swatch key in the sun layer', () => {
+        const h = html({layer: 'sun', hasHeat: false, hasSun: true});
+        for (const k of ['sun', 'flat', 'shade'] as const) {
+            expect(h).toContain(STRINGS.hu[`sun.light.${k}`]);
+            expect(h).toContain(SUN_COLORS[k]);
+        }
+        expect(h).not.toContain(SUN_COLORS.dim);
+    });
+});
+
+describe('map-data keys use the fixed map colours, not appearance tokens', () => {
+    const h = renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat={false} hasSurface onLayerChange={noop} onClose={noop}/>);
+    it('draws the contour key with the map contour colour on the map ground', () => {
+        expect(h).toContain(`stroke="${CONTOUR_COLOR}"`);
+        expect(h).toContain(CONTOUR_KEY_GROUND);
+    });
+    it('draws the thin-data hatch as the map draws it', () => {
+        expect(h).toContain(THIN_HATCH.replace(/&/g, '&amp;'));
+        expect(h).not.toContain('var(--surface)');
+    });
+});
+
+describe('piste key labels', () => {
+    it('wrap instead of truncating', () => {
+        const h = renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat={false} onLayerChange={noop} onClose={noop}/>);
+        const i = h.indexOf(STRINGS.hu['group.black']);
+        expect(i).toBeGreaterThan(0);
+        expect(h.slice(h.lastIndexOf('<span', i), i)).not.toContain('truncate');
+        expect(h.slice(h.lastIndexOf('<span', i), i)).toContain('break-words');
+    });
+});
+

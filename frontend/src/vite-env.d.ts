@@ -11,6 +11,10 @@ interface ImportMetaEnv {
   readonly VITE_TILES_BASE?: string;
   /** Base URL of the live group server; empty or unset disables the feature. */
   readonly VITE_LIVE_URL?: string;
+  /** Base URL of the "add your day" server; empty or unset hides every day feature. */
+  readonly VITE_DAY_URL?: string;
+  /** Google sign-in client id; empty or unset hides the Google button. */
+  readonly VITE_GOOGLE_CLIENT_ID?: string;
 }
 
 interface ImportMeta {

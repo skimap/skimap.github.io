@@ -115,4 +115,11 @@ describe('FollowBar', () => {
         expect(onStop).toHaveBeenCalledTimes(1);
         expect(onOpen).toHaveBeenCalledTimes(1);
     });
+    it('sits on the live surface, with a 48 px stop target that has a press state', () => {
+        const h = html(info());
+        expect(h).toContain('bg-live');
+        expect(h).toContain('text-on-live-2');
+        expect(h).toContain('text-metric-sm');
+        expect(h).toMatch(/aria-label="[^"]*"[^>]*w-12 h-12[^>]*active:|w-12 h-12[^>]*active:[^>]*aria-label/);
+    });
 });

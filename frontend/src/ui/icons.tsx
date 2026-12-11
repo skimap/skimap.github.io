@@ -1,0 +1,125 @@
+import type { ReactNode } from 'react';
+
+type P = { size?: number };
+
+function Svg({ size, fill, children }: { size: number; fill?: boolean; children: ReactNode }) {
+    return (
+        <svg
+            width={size}
+            height={size}
+            viewBox="0 0 24 24"
+            fill={fill ? 'currentColor' : 'none'}
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+        >
+            {children}
+        </svg>
+    );
+}
+
+export const LayersIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 3 3 8l9 5 9-5-9-5Z" />
+        <path d="m3 13 9 5 9-5" />
+    </Svg>
+);
+export const LocateIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="12" cy="12" r="7" />
+        <circle cx="12" cy="12" r="2" />
+        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </Svg>
+);
+export const LocateFilledIcon = ({ size = 22 }: P) => (
+    <Svg size={size} fill>
+        <circle cx="12" cy="12" r="7" fill="none" />
+        <circle cx="12" cy="12" r="3.5" />
+        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </Svg>
+);
+export const MoreIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="5" cy="12" r="1" />
+        <circle cx="12" cy="12" r="1" />
+        <circle cx="19" cy="12" r="1" />
+    </Svg>
+);
+export const CloseIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M6 6l12 12M18 6 6 18" />
+    </Svg>
+);
+export const RouteIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="6" cy="19" r="2" />
+        <circle cx="18" cy="5" r="2" />
+        <path d="M8 19h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7" />
+    </Svg>
+);
+export const GroupIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="9" cy="8" r="3" />
+        <path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1" />
+        <path d="M16 5.5a3 3 0 0 1 0 5.5M18 14.5a5 5 0 0 1 3 4.5v1" />
+    </Svg>
+);
+export const OfflineIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 4v10m0 0-4-4m4 4 4-4" />
+        <path d="M5 19h14" />
+    </Svg>
+);
+export const LinkIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+        <path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1" />
+    </Svg>
+);
+export const LanguageIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18" />
+        <path d="M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9S9.5 5.5 12 3Z" />
+    </Svg>
+);
+export const InfoIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5" />
+        <path d="M12 8h.01" />
+    </Svg>
+);
+export const FlagIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M5 21V4" />
+        <path d="M5 4h11l-2 4 2 4H5" />
+    </Svg>
+);
+export const ChevronIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m9 5 7 7-7 7" />
+    </Svg>
+);
+export const StopIcon = ({ size = 22 }: P) => (
+    <Svg size={size} fill>
+        <rect x="6" y="6" width="12" height="12" rx="2" />
+    </Svg>
+);
+export const PasskeyIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="10" cy="8" r="4" />
+        <path d="M3 21v-1a6 6 0 0 1 6-6h2" />
+        <circle cx="18" cy="16" r="2.5" />
+        <path d="M18 18.5V22l1.5-1.2L18 19.6" />
+    </Svg>
+);
+export const UploadIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 16V4" />
+        <path d="m7 9 5-5 5 5" />
+        <path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+    </Svg>
+);

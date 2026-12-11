@@ -25,6 +25,10 @@ def body(member=M1, name="Anna", lat=47.5, lon=19.0, acc=12.0):
     return {"member": member, "name": name, "lat": lat, "lon": lon, "acc": acc}
 
 
+def meet_body(member=M1, **over):
+    return {"member": member, "lat": 47.2, "lon": 12.7, "label": "Top", "mode": "blue", "noLifts": True, **over}
+
+
 @pytest.fixture
 def clock():
     return Clock()
@@ -47,7 +51,7 @@ def test_create_and_post_round_trip(store, clock):
     out = store.post(gid, body(), "1.1.1.1")
     assert out["now"] == int(clock.t)
     assert out["members"] == [
-        {"id": M1, "name": "Anna", "lat": 47.5, "lon": 19.0, "acc": 12.0, "age": 0}
+        {"id": M1, "name": "Anna", "lat": 47.5, "lon": 19.0, "acc": 12.0, "age": 0, "eta": None}
     ]
 
 
@@ -353,3 +357,169 @@ def test_name_rejects_control_and_format_characters(store, bad):
     gid = store.create("ip")
     assert err(store.post, gid, body(name=bad), "ip").status == 400
     assert store.post(gid, body(name="Ágnes Ű"), "ip")["members"][0]["name"] == "Ágnes Ű"
+
+
+def test_post_without_eta_still_works(store):          # old-style client
+    out = store.post(store.create("ip"), body(), "ip")
+    assert out["members"][0]["eta"] is None and out["meet"] is None
+
+
+def test_eta_round_trip_and_bounds(store, clock):
+    gid = store.create("ip")
+    assert store.post(gid, {**body(), "eta": 360}, "ip")["members"][0]["eta"] == 360
+    clock.t += 5
+    assert store.post(gid, {**body(), "eta": 0}, "ip")["members"][0]["eta"] == 0
+    clock.t += 5
+    assert store.post(gid, {**body(), "eta": 86400}, "ip")["members"][0]["eta"] == 86400
+    clock.t += 5
+    assert store.post(gid, {**body(), "eta": None}, "ip")["members"][0]["eta"] is None
+
+
+@pytest.mark.parametrize("bad", [-1, 86401, 1.5, "5", True, [], {}])
+def test_eta_validation_400(store, bad):
+    assert err(store.post, store.create("ip"), {**body(), "eta": bad}, "ip").status == 400
+
+
+def test_eta_dropped_with_position(store, clock):
+    gid = store.create("ip")
+    store.post(gid, {**body(M1), "eta": 100}, "ip")
+    clock.t += 601
+    out = store.post(gid, body(M2, "Bela"), "ip")
+    assert [m["id"] for m in out["members"]] == [M2]
+    clock.t += 5
+    assert store.post(gid, body(M1), "ip")["members"][0]["eta"] is None   # M1 re-added without the old eta
+
+
+def test_set_meet_round_trip_and_age(store, clock):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    clock.t += 5
+    out = store.set_meet(gid, meet_body(label="  Gipfelbahn top "))
+    assert out["meet"] == {"lat": 47.2, "lon": 12.7, "label": "Gipfelbahn top", "mode": "blue",
+                           "noLifts": True, "by": M1, "age": 0}
+    clock.t += 30
+    assert store.post(gid, body(M2, "Bela"), "ip")["meet"]["age"] == 30
+
+
+def test_set_meet_defaults(store, clock):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    clock.t += 5
+    m = store.set_meet(gid, {"member": M1, "lat": 47.2, "lon": 12.7})["meet"]
+    assert (m["label"], m["mode"], m["noLifts"]) == ("", "fastest", False)
+
+
+def test_replace_and_clear_reset_etas(store, clock):
+    gid = store.create("ip")
+    store.post(gid, {**body(M1), "eta": 100}, "ip"); store.post(gid, {**body(M2, "Bela"), "eta": 200}, "ip")
+    clock.t += 5
+    out = store.set_meet(gid, meet_body(M2, label="B"))          # replaces: by changes, etas reset
+    assert out["meet"]["by"] == M2 and [m["eta"] for m in out["members"]] == [None, None]
+    clock.t += 5
+    store.post(gid, {**body(M1), "eta": 50}, "ip")
+    store.clear_meet(gid, M1)
+    clock.t += 5
+    out = store.post(gid, body(M2, "Bela"), "ip")
+    assert out["meet"] is None and all(m["eta"] is None for m in out["members"])
+
+
+def test_non_member_and_unknown_group_403(store):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    assert err(store.set_meet, gid, meet_body(M2)).status == 403
+    assert err(store.clear_meet, gid, M2).status == 403
+    assert err(store.set_meet, "C" * 22, meet_body()).status == 403      # unknown group: phones recreate it by posting
+
+
+@pytest.mark.parametrize("patch,code", [
+    ({"label": "x" * 41}, "bad_label"), ({"label": "a\u202eb"}, "bad_label"), ({"label": "a\nb"}, "bad_label"),
+    ({"label": 5}, "bad_label"), ({"mode": "green"}, "bad_request"), ({"noLifts": "yes"}, "bad_request"),
+    ({"lat": 91}, "bad_request"), ({"lon": "x"}, "bad_request"), ({"lat": None}, "bad_request"),
+])
+def test_set_meet_validation(store, patch, code):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    e = err(store.set_meet, gid, meet_body(**patch))
+    assert (e.status, e.code) == (400, code)
+
+
+def test_label_boundary_40_ok_and_emoji_counts_as_one(store, clock):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    clock.t += 5
+    assert store.set_meet(gid, meet_body(label="x" * 40))["meet"]["label"] == "x" * 40
+    clock.t += 5
+    assert store.set_meet(gid, meet_body(label="\U0001F3BF" * 40))["meet"]["label"] == "\U0001F3BF" * 40
+
+
+def test_meet_expires_after_3h(store, clock):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    clock.t += 5
+    store.set_meet(gid, meet_body())
+    clock.t += 10800
+    assert store.post(gid, body(M1), "ip")["meet"] is not None      # alive at exactly 3 h
+    clock.t += 6                                                     # 10 806 s after it was set
+    assert store.post(gid, body(M1), "ip")["meet"] is None
+
+
+def test_sweep_drops_expired_meet(store, clock):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    clock.t += 5
+    store.set_meet(gid, meet_body())
+    clock.t += 10801
+    store.sweep()
+    assert store.groups[gid]["meet"] is None
+
+
+def test_meet_shares_rate_limit_with_posts(store, clock):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    clock.t += 3
+    e = err(store.set_meet, gid, meet_body()); assert (e.status, e.retry_after) == (429, 2)
+    clock.t += 2
+    store.set_meet(gid, meet_body())
+    clock.t += 3
+    assert err(store.post, gid, body(M1), "ip").status == 429       # the PUT counts against posting
+
+
+def test_set_meet_does_not_refresh_position_age(store, clock):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    clock.t += 6
+    store.set_meet(gid, meet_body(M1))
+    out = store.post(gid, body(M2, "Bela"), "ip")
+    assert next(m for m in out["members"] if m["id"] == M1)["age"] == 6
+
+
+@pytest.fixture
+def clocked_base(clock):
+    srv = make_server(0, [ORIGIN], Store(clock=clock))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_http_meet_round_trip(clocked_base, clock):
+    base = clocked_base
+    _, raw, _ = call(base + "/g", "POST")
+    gid = json.loads(raw)["group"]
+    call(f"{base}/g/{gid}", "POST", body(M1))
+    clock.t += 5
+    status, raw, _ = call(f"{base}/g/{gid}/meet", "PUT", meet_body(M1))
+    assert status == 200 and json.loads(raw)["meet"]["by"] == M1
+    assert call(f"{base}/g/{gid}/meet?member={M2}", "DELETE")[0] == 403
+    assert call(f"{base}/g/{gid}/meet?member=bad", "DELETE")[0] == 400
+    assert call(f"{base}/g/{gid}/meet", "DELETE")[0] == 400
+    assert call(f"{base}/g/{gid}/meet", "PUT", raw=b"not json")[0] == 400
+    assert call(f"{base}/g/{gid}/meet", "PUT", raw=b"x" * 1025)[0] == 413
+    status, raw, _ = call(f"{base}/g/{gid}/meet?member={M1}", "DELETE")
+    assert (status, raw) == (204, b"")
+
+
+def test_preflight_allows_put(base):
+    _, _, h = call(base + "/g/" + "A" * 22 + "/meet", "OPTIONS",
+                   headers={"Origin": ORIGIN, "Access-Control-Request-Method": "PUT"})
+    assert "PUT" in h["Access-Control-Allow-Methods"] and "DELETE" in h["Access-Control-Allow-Methods"]
+
+
+def test_delete_member_path_still_leaves(base):
+    _, raw, _ = call(base + "/g", "POST")
+    gid = json.loads(raw)["group"]
+    call(f"{base}/g/{gid}", "POST", body(M1))
+    assert call(f"{base}/g/{gid}/{M1}", "DELETE")[0] == 204
+    _, raw, _ = call(f"{base}/g/{gid}", "POST", body(M2, "Bela"))
+    assert [m["id"] for m in json.loads(raw)["members"]] == [M2]

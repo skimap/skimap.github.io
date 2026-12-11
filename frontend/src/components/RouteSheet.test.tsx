@@ -25,6 +25,18 @@ const base: RouteBodyProps = {
 };
 const html = (over: Partial<RouteBodyProps> = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
 
+describe('RouteBody parts', () => {
+    it('picks the mode in a radiogroup and No lifts in a switch', () => {
+        const h = html();
+        expect(h).toContain('role="radiogroup"');
+        expect(h.match(/role="radio"/g)).toHaveLength(3);
+        expect(h).toContain('role="switch"');
+    });
+    it('leaves Go to the sheet footer', () => {
+        expect(html()).not.toContain('data-testid="go"');
+    });
+});
+
 describe('RouteBody', () => {
     it('shows the summary with minutes, lifts and arrival time', () => {
         expect(html()).toContain('18 min · 2 lifts · arrive 14:22');
@@ -46,6 +58,15 @@ describe('RouteBody', () => {
         expect(h).toContain('32%');
         expect(h).toContain(STRINGS.en['route.walk']);
         expect(h).toContain('>Lift<');
+    });
+    it('draws step strips in the fixed map colours, with the on-scale radius and the shared locate icon', () => {
+        const h = html();
+        expect(h).not.toContain('var(--ink)');
+        expect(h).not.toContain('var(--separator)');
+        expect(h.match(/background:#6b7280/g)).toHaveLength(3);
+        expect(h).toContain('rounded-[2px]');
+        expect(h).not.toContain('M12 20v3M1 12h3M20 12h3');
+        expect(h).toContain('M12 2v3M12 19v3M2 12h3M19 12h3');
     });
     it('caps a long step label at two lines and keeps the whole label in the title', () => {
         const long = 'The Challenge, Leogang-Runde, 222 · The Challenge, Leogang-Runde, Sonnkogelabfahrt';
@@ -99,16 +120,15 @@ describe('RouteBody', () => {
             expect(html({result: none, mode})).not.toContain('No blue route');
         }
     });
-    it('shows the No lifts chip as a toggle next to the grade chips', () => {
-        expect(html({mode: 'blue', noLifts: true})).toMatch(/aria-pressed="true"[^>]*>No lifts</);
-        expect(html({mode: 'blue', noLifts: true})).toMatch(/aria-pressed="true"[^>]*>Blue</);
-        expect(html({mode: 'blue'})).toMatch(/aria-pressed="false"[^>]*>No lifts</);
+    it('shows No lifts as a switch that follows the flag', () => {
+        expect(html({noLifts: true})).toMatch(/role="switch" aria-checked="true"[^>]*>.*No lifts/);
+        expect(html()).toMatch(/role="switch" aria-checked="false"[^>]*>.*No lifts/);
     });
-    it('shows the four mode chips with the chosen one pressed', () => {
+    it('shows the three modes with the chosen one checked', () => {
         const h = html({mode: 'red'});
         for (const k of ['route.fastest', 'route.blue', 'route.red', 'route.nolifts'] as const) expect(h).toContain(STRINGS.en[k]);
-        expect(h).toMatch(/aria-pressed="true"[^>]*>Red</);
-        expect(h).not.toMatch(/aria-pressed="true"[^>]*>(Fastest|Blue|No lifts)</);
+        expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>Red</);
+        expect(h).not.toMatch(/role="radio" aria-checked="true"[^>]*>(Fastest|Blue)</);
     });
     it('shows the lifts-close time and the From and To values', () => {
         const h = html({from: {kind: 'map', at: null}, to: null});
@@ -118,13 +138,6 @@ describe('RouteBody', () => {
     });
     it('shows the no-location message', () => {
         expect(html({noLocation: true})).toContain(STRINGS.en['route.noLocation']);
-    });
-    it('offers Go with a route, full width, and not without one or while following', () => {
-        expect(html({onGo: noop})).toMatch(/<button[^>]*data-testid="go"[^>]*w-full[^>]*>Go</);
-        expect(html({onGo: noop, lang: 'hu'})).toContain('>Indulás<');
-        expect(html({onGo: noop, result: {ok: false, reason: 'no-route'}})).not.toContain('data-testid="go"');
-        expect(html({onGo: noop, result: null})).not.toContain('data-testid="go"');
-        expect(html()).not.toContain('data-testid="go"');
     });
     it('shows nothing under the inputs without a result', () => {
         expect(html({result: null})).not.toContain('<ol');
@@ -228,5 +241,15 @@ describe('routeToDraw', () => {
         expect(routeToDraw(true, computed(NO), true, OK)).toBe(OK);
         expect(routeToDraw(true, computed(NO), true, null)).toBe(NO);
         expect(routeToDraw(true, computed(NO), false, OK)).toBe(NO);
+    });
+});
+
+describe('RouteBody send to group', () => {
+    it('shows Send to group with a route and the callback only', () => {
+        expect(html({onSendToGroup: noop})).toContain('Send to group');
+        expect(html({onSendToGroup: noop, lang: 'hu'})).toContain('Küldés a csoportnak');
+        expect(html({onSendToGroup: noop, result: null})).not.toContain('Send to group');
+        expect(html({onSendToGroup: noop, result: {ok: false, reason: 'no-route'}})).not.toContain('Send to group');
+        expect(html()).not.toContain('Send to group');
     });
 });

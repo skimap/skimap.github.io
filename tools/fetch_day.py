@@ -1,0 +1,127 @@
+"""Pulls visitors' cleaned ski parts from the day server and writes them as GPX for the renderer.
+
+    DAY_URL=https://live.siterkep.hu/day DAY_EXPORT_TOKEN=... python -m tools.fetch_day
+
+The export is untrusted input: size capped, every number checked, bad parts skipped.
+Times are synthetic (1 February of the season's second year, 10:00 UTC, plus t seconds).
+"""
+import json
+import math
+import os
+import re
+import sys
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+OUT_DIR = Path('tracks/raw/all')
+MAX_BYTES = 200 * 1024 * 1024
+MAX_T = 2 * 86400
+TIMEOUT = 60
+ID_RE = re.compile(r'^day-[A-Za-z0-9_-]{1,64}$')
+SEASON_RE = re.compile(r'^\d{4}-\d{2}$')
+
+
+def _num(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError('number')
+    try:
+        f = float(v)  # a 400-digit integer overflows here
+    except OverflowError:
+        raise ValueError('number') from None
+    if not math.isfinite(f):
+        raise ValueError('number')
+    return f
+
+
+def anchor(season):
+    y = int(season[:4])
+    if int(season[5:]) != (y + 1) % 100 or not 1990 <= y <= 2200:
+        raise ValueError('season')
+    return datetime(y + 1, 2, 1, 10, 0, 0, tzinfo=timezone.utc)
+
+
+def to_gpx(part):
+    """GPX text for one export part; raises ValueError (or TypeError/KeyError) when it is not valid."""
+    if not isinstance(part['id'], str) or not ID_RE.match(part['id']):
+        raise ValueError('id')
+    if not isinstance(part['season'], str) or not SEASON_RE.match(part['season']):
+        raise ValueError('season')
+    base = anchor(part['season'])
+    pts = part['points']
+    if not isinstance(pts, list) or len(pts) < 2:
+        raise ValueError('points')
+    rows = []
+    for p in pts:
+        if not isinstance(p, list) or len(p) != 4:
+            raise ValueError('point')
+        lat, lon, t = _num(p[0]), _num(p[1]), _num(p[3])
+        ele = None if p[2] is None else _num(p[2])
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 0 <= t <= MAX_T) or (ele is not None and abs(ele) > 20000):
+            raise ValueError('range')
+        when = (base + timedelta(seconds=int(round(t)))).strftime('%Y-%m-%dT%H:%M:%SZ')
+        e = '' if ele is None else f'<ele>{ele:.1f}</ele>'
+        rows.append(f'<trkpt lat="{lat:.6f}" lon="{lon:.6f}">{e}<time>{when}</time></trkpt>')
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<gpx version="1.1" creator="siterkep" xmlns="http://www.topografix.com/GPX/1/1">'
+            '<trk><trkseg>' + ''.join(rows) + '</trkseg></trk></gpx>\n')
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an error: the export token must only ever go to the configured https host."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def no_redirect_open(req, timeout=None):
+    return urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout)
+
+
+def fetch(url, token, out_dir, opener=urllib.request.urlopen):
+    """Download the export and write one <id>.gpx per valid part; returns how many were written."""
+    req = urllib.request.Request(url.rstrip('/') + '/export', headers={'Authorization': f'Bearer {token}'})
+    with opener(req, timeout=TIMEOUT) as resp:
+        raw = resp.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError('response too large')
+    parts = json.loads(raw)['parts']
+    if not isinstance(parts, list):
+        raise ValueError('bad export')
+    ready = []
+    for part in parts:
+        try:
+            ready.append((part['id'], to_gpx(part)))
+        except (ValueError, TypeError, KeyError):
+            continue
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for pid, text in ready:
+        (out_dir / f'{pid}.gpx').write_text(text, encoding='utf-8')
+    fresh = {f'{pid}.gpx' for pid, _ in ready}
+    for old in out_dir.glob('day-*.gpx'):  # parts hidden since the last run disappear
+        if old.name not in fresh:
+            old.unlink()
+    return len(ready)
+
+
+def main():
+    url, token = os.environ.get('DAY_URL', '').strip(), os.environ.get('DAY_EXPORT_TOKEN', '').strip()
+    if not url or not token:
+        print('day export: skipped (not configured)')
+        return
+    if not url.lower().startswith('https://'):  # the token must never travel in clear
+        print('day export: skipped (DAY_URL must be https)')
+        return
+    try:
+        n = fetch(url, token, OUT_DIR, no_redirect_open)
+    except Exception as e:  # network, HTTP, size or JSON problems must never fail the build
+        print(f'day export: skipped ({type(e).__name__}: {str(e)[:100]})')
+        return
+    print(f'day export: {n} parts')
+
+
+if __name__ == '__main__':
+    main()
+    sys.exit(0)

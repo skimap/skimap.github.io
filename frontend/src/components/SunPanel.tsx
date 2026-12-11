@@ -1,0 +1,96 @@
+import {useEffect, useRef} from 'react'
+import {format, STRINGS, useLang, type Lang, type StringKey} from '../i18n'
+import {DAY_END, DAY_START, STEP, addDays, hhmm, localParts} from '../sun/clock'
+import {hourAt, snowLast24h} from '../sun/forecast'
+import {weatherLine} from '../sun/hints'
+import {buttonClass} from '../ui/Button'
+import {Segmented} from '../ui/Segmented'
+import type {SunModel} from './useSun'
+
+// dayOptions is a plain function (no hook), so it reads the two words from the string table directly.
+const STRINGS_DAY = {
+    today: {hu: STRINGS.hu['sun.day.today'], en: STRINGS.en['sun.day.today']},
+    tomorrow: {hu: STRINGS.hu['sun.day.tomorrow'], en: STRINGS.en['sun.day.tomorrow']},
+};
+
+/** Today, tomorrow and the day after as a short weekday. */
+export function dayOptions(todayYmd: string, lang: Lang): { ymd: string; label: string }[] {
+    const weekday = new Intl.DateTimeFormat(lang === 'hu' ? 'hu-HU' : 'en-US', {weekday: 'short', timeZone: 'UTC'});
+    const [y, m, d] = addDays(todayYmd, 2).split('-').map(Number);
+    return [
+        {ymd: todayYmd, label: STRINGS_DAY.today[lang]},
+        {ymd: addDays(todayYmd, 1), label: STRINGS_DAY.tomorrow[lang]},
+        {ymd: addDays(todayYmd, 2), label: weekday.format(new Date(Date.UTC(y, m - 1, d)))},
+    ];
+}
+
+/** The resort's today: the day buttons count from it. */
+export function resortToday(model: Pick<SunModel, 'resort'>): string {
+    return localParts(new Date(), model.resort?.tz ?? 'Europe/Budapest').ymd;
+}
+
+export function WeatherIcon({cloudy}: { cloudy: boolean }) {
+    return cloudy
+        ? <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-2"><path d="M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.6 1.6A3.2 3.2 0 0 0 7 18z"/></svg>
+        : <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-warn"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>;
+}
+
+interface SunPanelProps { model: SunModel; covered: boolean; lang: Lang; onHeight: (px: number) => void }
+
+/** The time slider of Sun mode: a panel at the bottom on phones, bottom-right from 640 px. */
+export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps) {
+    const {t} = useLang();
+    const shown = model.available && !covered;
+    const root = useRef<HTMLDivElement>(null);
+    const latest = useRef(onHeight);
+    latest.current = onHeight;
+    useEffect(() => {
+        const el = root.current;
+        if (!shown || !el) return;
+        const report = () => latest.current(Math.round(el.getBoundingClientRect().height));
+        report();
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(report) : null;
+        ro?.observe(el);
+        return () => { ro?.disconnect(); latest.current(0); };
+    }, [shown]);
+
+    const days = dayOptions(resortToday(model), lang);
+    if (!shown) return null;
+
+    const ready = model.status === 'ready' && model.block !== null;
+    const msg = (m: { key: StringKey; params?: Record<string, string | number> }) => format(t(m.key), m.params ?? {});
+    const hour = hourAt(model.forecast, model.ymd, model.minutes);
+    const weather = weatherLine(hour, snowLast24h(model.forecast, model.ymd, model.minutes), model.source, model.ageMs);
+    const weatherText = weather.map(msg).join(' · ');
+    const cloudy = model.source !== 'none' && hour?.cloud != null && hour.cloud > 80;
+
+    return (
+        <div ref={root} data-testid="sun-panel"
+             className="absolute z-[1000] left-0 right-0 bottom-0 bg-surface text-ink rounded-t-sheet shadow-sheet
+                        px-4 pt-3 pb-[calc(10px+env(safe-area-inset-bottom))] flex flex-col gap-1.5
+                        sm:left-auto sm:right-2 sm:bottom-8 sm:w-[360px] sm:rounded-sheet sm:pb-3 sm:shadow-control">
+            {ready ? <>
+                <div data-testid="sun-weather" className="flex items-center gap-2 text-footnote text-ink-2 min-h-5">
+                    <WeatherIcon cloudy={cloudy}/>
+                    <span className="line-clamp-2 min-w-0" title={weatherText}>{weatherText}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                    <label htmlFor="sun-time" className="text-metric-sm font-bold tabular-nums">{hhmm(model.minutes)}</label>
+                    <button type="button" data-testid="sun-now" onClick={() => model.now()}
+                            className={buttonClass('secondary', {small: true}) + ' min-h-11'}>{t('sun.now')}</button>
+                </div>
+                <input id="sun-time" data-testid="sun-slider" type="range" min={DAY_START} max={DAY_END} step={STEP} value={model.minutes}
+                       aria-label={t('sun.time')} aria-valuetext={hhmm(model.minutes)} onChange={e => model.setSlot(model.ymd, Number(e.target.value))}
+                       className="w-full h-11 m-0 min-h-11 cursor-pointer" style={{accentColor: 'var(--accent)'}}/>
+                <div data-testid="sun-days">
+                    <Segmented label={t('sun.day')} value={model.ymd} onChange={ymd => model.setSlot(ymd, model.minutes)}
+                               options={days.map(d => ({value: d.ymd, label: d.label}))}/>
+                </div>
+            </> : (
+                <p data-testid="sun-weather" className="m-0 min-h-11 flex items-center text-subhead text-ink-2">
+                    {model.status === 'nodata' ? t('sun.noData') : t('sun.loading')}
+                </p>
+            )}
+        </div>
+    );
+}

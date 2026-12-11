@@ -1,0 +1,440 @@
+"""sqlite storage for "add your day": accounts, sessions, passkeys, uploads, reports, export.
+
+Everything here is fed by untrusted input: all SQL is parameterised, and the only ids that
+reach a file path are this store's own random upload ids. Nothing identifying is stored in
+clear: a Google `sub` and a client IP are kept only as HMACs with the server secret, a session
+token only as its sha256. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
+integer expiry of sessions and challenges.
+"""
+import gzip
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone
+
+UPLOADS_PER_ACCOUNT = 10
+UPLOADS_PER_IP = 30
+ACCOUNTS_PER_IP = 5
+REPORTS_PER_ACCOUNT = 20
+CHALLENGE_TTL_S = 300
+SESSION_TTL_S = 180 * 86400
+SEGMENT_TARGET_MAX = 64
+SEGMENT_TARGET = re.compile(r"[A-Za-z0-9_-]{1,64}")  # also what POST /day/admin/<id> accepts
+DELETED = "deleted"  # reports of a deleted account are kept under this id
+REASONS = {
+    "descent": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
+    "segment": {"wrong_steepness", "not_a_run", "other"},
+}
+
+
+class StoreError(Exception):
+    def __init__(self, status: int, code: str):
+        super().__init__(f"{status} {code}")
+        self.status = status
+        self.code = code
+
+
+SCHEMA = """
+create table if not exists accounts(
+  id text primary key, created text not null, google text unique);
+create table if not exists sessions(
+  hash text primary key, account text not null, expires integer not null);
+create table if not exists credentials(
+  id blob primary key, account text not null, cose blob not null, sign_count integer not null);
+create table if not exists challenges(
+  hash text primary key, kind text not null, expires integer not null);
+create table if not exists uploads(
+  id text primary key, account text not null, added text not null, season text not null);
+create table if not exists parts(
+  id text primary key, upload text not null, n integer not null, points text not null,
+  official integer not null default 0, hidden integer not null default 0);
+create index if not exists parts_upload on parts(upload);
+create table if not exists reports(
+  account text not null, kind text not null, target text not null, reason text not null,
+  resolved integer not null default 0,
+  primary key(account, kind, target));
+create table if not exists limits(
+  kind text not null, key text not null, day text not null, n integer not null,
+  primary key(kind, key, day));
+"""
+
+
+def locked(fn):
+    def wrapper(self, *a, **kw):
+        with self._lock:
+            return fn(self, *a, **kw)
+    wrapper.__name__ = fn.__name__
+    wrapper.__doc__ = fn.__doc__
+    return wrapper
+
+
+class DayStore:
+    def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000):
+        self.path = path
+        self._secret = secret
+        self._owners = set(owners)
+        self._clock = clock
+        self._max_uploads = max_uploads
+        self._lock = threading.RLock()
+        self._originals = os.path.join(path, "originals")
+        os.makedirs(self._originals, exist_ok=True)
+        self._db = sqlite3.connect(os.path.join(path, "day.db"), check_same_thread=False)
+        self._db.execute("pragma journal_mode=wal")
+        self._db.executescript(SCHEMA)
+
+    # helpers (call with the lock held)
+    def _now(self):
+        return int(self._clock())
+
+    def _today(self):
+        return datetime.fromtimestamp(self._now(), timezone.utc).strftime("%Y-%m-%d")
+
+    def _hmac(self, purpose, value):
+        return hmac.new(self._secret, purpose + value.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    @staticmethod
+    def _sha(data):
+        return hashlib.sha256(data).hexdigest()
+
+    def _count(self, kind, key):
+        row = self._db.execute(
+            "select n from limits where kind=? and key=? and day=?", (kind, key, self._today())).fetchone()
+        return row[0] if row else 0
+
+    def _bump(self, kind, key):
+        self._db.execute(
+            "insert into limits(kind, key, day, n) values(?,?,?,1) "
+            "on conflict(kind, key, day) do update set n = n + 1", (kind, key, self._today()))
+
+    def _purge_old_limits(self):
+        self._db.execute("delete from limits where day < ?", (self._today(),))
+
+    def close(self):
+        with self._lock:
+            self._db.close()
+
+    # accounts and sessions
+    def _new_account(self, ip, google=None):
+        ip_key = self._hmac(b"ip:", ip)
+        if self._count("account", ip_key) >= ACCOUNTS_PER_IP:
+            raise StoreError(429, "account_limit")
+        account = secrets.token_urlsafe(16)
+        with self._db:
+            self._purge_old_limits()
+            self._db.execute("insert into accounts(id, created, google) values(?,?,?)",
+                             (account, self._today(), google))
+            self._bump("account", ip_key)
+        return account
+
+    @locked
+    def create_account(self, ip):
+        return self._new_account(ip)
+
+    @locked
+    def account_for_google(self, sub, ip):
+        key = self._hmac(b"google:", sub)
+        row = self._db.execute("select id from accounts where google=?", (key,)).fetchone()
+        return row[0] if row else self._new_account(ip, key)
+
+    @locked
+    def new_session(self, account):
+        token = secrets.token_urlsafe(32)
+        with self._db:
+            self._db.execute("delete from sessions where expires <= ?", (self._now(),))
+            self._db.execute("insert into sessions(hash, account, expires) values(?,?,?)",
+                             (self._sha(token.encode()), account, self._now() + SESSION_TTL_S))
+        return token
+
+    @locked
+    def account_for_token(self, token):
+        if not isinstance(token, str):
+            return None
+        row = self._db.execute("select account, expires from sessions where hash=?",
+                               (self._sha(token.encode()),)).fetchone()
+        if not row or row[1] <= self._now():
+            return None
+        return row[0]
+
+    @locked
+    def end_session(self, token):
+        with self._db:
+            self._db.execute("delete from sessions where hash=?", (self._sha(str(token).encode()),))
+
+    @locked
+    def delete_account(self, account):
+        ids = [r[0] for r in self._db.execute("select id from uploads where account=?", (account,))]
+        with self._db:
+            for uid in ids:
+                self._drop_upload_rows(uid)
+            self._db.execute("delete from uploads where account=?", (account,))
+            # a descent the account's report hid stays hidden and in the owner's list: keep the report
+            # under a fixed id (a clash with another deleted account's report just drops the copy)
+            self._db.execute("update or ignore reports set account=? where account=? and kind='descent'",
+                             (DELETED, account))
+            self._db.execute("delete from reports where account=?", (account,))
+            self._db.execute("delete from sessions where account=?", (account,))
+            self._db.execute("delete from credentials where account=?", (account,))
+            self._db.execute("delete from accounts where id=?", (account,))
+        for uid in ids:
+            self._remove_original(uid)
+
+    # passkey credentials and challenges
+    @locked
+    def add_credential(self, account, cred_id, cose_key, sign_count):
+        with self._db:
+            self._db.execute("insert into credentials(id, account, cose, sign_count) values(?,?,?,?)",
+                             (bytes(cred_id), account, bytes(cose_key), int(sign_count)))
+
+    @locked
+    def credential(self, cred_id):
+        row = self._db.execute("select account, cose, sign_count from credentials where id=?",
+                               (bytes(cred_id),)).fetchone()
+        return (row[0], bytes(row[1]), row[2]) if row else None
+
+    @locked
+    def update_sign_count(self, cred_id, n):
+        with self._db:
+            self._db.execute("update credentials set sign_count=? where id=?", (int(n), bytes(cred_id)))
+
+    @locked
+    def new_challenge(self, kind):
+        challenge = secrets.token_bytes(32)
+        with self._db:
+            self._db.execute("delete from challenges where expires <= ?", (self._now(),))
+            self._db.execute("insert into challenges(hash, kind, expires) values(?,?,?)",
+                             (self._sha(challenge), kind, self._now() + CHALLENGE_TTL_S))
+        return challenge
+
+    @locked
+    def take_challenge(self, kind, challenge):
+        h = self._sha(bytes(challenge))
+        row = self._db.execute("select kind, expires from challenges where hash=?", (h,)).fetchone()
+        if not row:
+            return False
+        if row[0] != kind:
+            return False
+        with self._db:
+            self._db.execute("delete from challenges where hash=?", (h,))
+        return row[1] > self._now()
+
+    # uploads
+    def _original_path(self, upload_id):
+        return os.path.join(self._originals, upload_id + ".gpx.gz")
+
+    def _drop_upload_rows(self, upload_id):
+        """Delete an upload's parts and every report (by anyone) that targets them."""
+        self._db.execute("delete from reports where kind='descent' and target in "
+                         "(select id from parts where upload=?)", (upload_id,))
+        self._db.execute("delete from parts where upload=?", (upload_id,))
+
+    def _remove_original(self, upload_id):
+        try:
+            os.remove(self._original_path(upload_id))
+        except FileNotFoundError:
+            pass
+
+    def _upload_limits_hit(self, account, ip_key):
+        return (self._count("upload_account", account) >= UPLOADS_PER_ACCOUNT
+                or self._count("upload_ip", ip_key) >= UPLOADS_PER_IP)
+
+    @locked
+    def check_upload_allowed(self, account, ip):
+        """Read-only: raise 429 upload_limit if today's attempts for the account or IP are used up."""
+        if self._upload_limits_hit(account, self._hmac(b"ip:", ip)):
+            raise StoreError(429, "upload_limit")
+
+    @locked
+    def count_upload_attempt(self, account, ip):
+        """Count one upload attempt (successful or not) against both daily limits. Never refunded."""
+        ip_key = self._hmac(b"ip:", ip)
+        with self._db:
+            self._purge_old_limits()
+            self._bump("upload_account", account)
+            self._bump("upload_ip", ip_key)
+
+    @locked
+    def add_upload(self, account, ip, original, result, counted=False):
+        """Store a cleaned upload. With counted=True the caller already checked the limits and
+        counted this attempt (check_upload_allowed, count_upload_attempt)."""
+        ip_key = self._hmac(b"ip:", ip)
+        if not counted and self._upload_limits_hit(account, ip_key):
+            raise StoreError(429, "upload_limit")
+        (total,) = self._db.execute("select count(*) from uploads").fetchone()
+        if total >= self._max_uploads:
+            raise StoreError(503, "full")
+        upload_id = secrets.token_urlsafe(16)
+        final = self._original_path(upload_id)
+        tmp = final + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(gzip.compress(original, mtime=0))
+        os.replace(tmp, final)
+        parts = result["parts"]
+        try:
+            with self._db:
+                self._purge_old_limits()
+                self._db.execute("insert into uploads(id, account, added, season) values(?,?,?,?)",
+                                 (upload_id, account, self._today(), result["season"]))
+                for n, part in enumerate(parts):
+                    points = [list(p) for p in part["points"]]
+                    self._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",
+                                     (f"{upload_id}-{n}", upload_id, n, json.dumps(points, separators=(",", ":"))))
+                if not counted:
+                    self._bump("upload_account", account)
+                    self._bump("upload_ip", ip_key)
+        except BaseException:
+            self._remove_original(upload_id)
+            raise
+        return {"id": upload_id, "parts": len(parts), "season": result["season"]}
+
+    @locked
+    def uploads_of(self, account):
+        rows = self._db.execute(
+            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id) "
+            "from uploads u where u.account=? order by u.rowid", (account,)).fetchall()
+        return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": None} for r in rows]
+
+    @locked
+    def delete_upload(self, upload_id, account):
+        row = self._db.execute("select account from uploads where id=?", (upload_id,)).fetchone()
+        if not row:
+            raise StoreError(404, "not_found")
+        if row[0] != account and account not in self._owners:
+            raise StoreError(403, "forbidden")
+        with self._db:
+            self._drop_upload_rows(upload_id)
+            self._db.execute("delete from uploads where id=?", (upload_id,))
+        self._remove_original(upload_id)
+
+    # reports
+    @locked
+    def report(self, account, kind, target, reason):
+        if kind not in REASONS:
+            raise StoreError(400, "bad_kind")
+        if reason not in REASONS[kind]:
+            raise StoreError(400, "bad_reason")
+        if not isinstance(target, str) or not 0 < len(target) <= SEGMENT_TARGET_MAX:
+            raise StoreError(400, "bad_target")
+        if kind == "segment" and not SEGMENT_TARGET.fullmatch(target):
+            raise StoreError(400, "bad_target")
+        if kind == "descent":
+            row = self._db.execute("select official from parts where id=?", (target,)).fetchone()
+            if not row or row[0]:
+                raise StoreError(409, "not_reportable")
+        if self._db.execute("select 1 from reports where account=? and kind=? and target=?",
+                            (account, kind, target)).fetchone():
+            raise StoreError(409, "already_reported")
+        if self._count("report", account) >= REPORTS_PER_ACCOUNT:
+            raise StoreError(429, "report_limit")
+        with self._db:
+            self._purge_old_limits()
+            self._db.execute("insert into reports(account, kind, target, reason) values(?,?,?,?)",
+                             (account, kind, target, reason))
+            self._bump("report", account)
+            if kind == "descent":
+                self._db.execute("update parts set hidden=1 where id=?", (target,))
+
+    # reading
+    @locked
+    def hidden_files(self):
+        rows = self._db.execute("select id from parts where hidden=1 order by rowid").fetchall()
+        return ["day-" + r[0] for r in rows]
+
+    @locked
+    def admin_view(self):
+        reported = []
+        rows = self._db.execute(
+            "select kind, target, reason, count(*) from reports where resolved=0 "
+            "group by kind, target, reason "
+            "order by min(rowid)").fetchall()
+        index = {}
+        for kind, target, reason, n in rows:
+            item = index.get((kind, target))
+            if item is None:
+                item = index[(kind, target)] = {"kind": kind, "target": target, "reasons": {},
+                                                "hidden": False, "official": False}
+                if kind == "descent":
+                    row = self._db.execute("select hidden, official from parts where id=?", (target,)).fetchone()
+                    if row:
+                        item["hidden"], item["official"] = bool(row[0]), bool(row[1])
+                reported.append(item)
+            item["reasons"][reason] = n
+        recent = [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3]} for r in self._db.execute(
+            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id) "
+            "from uploads u order by u.rowid desc limit 50")]
+        return {"reported": reported, "recent": recent}
+
+    @locked
+    def admin_action(self, item_id, action):
+        if action not in ("restore", "official"):
+            raise StoreError(400, "bad_action")
+        part = self._db.execute("select 1 from parts where id=?", (item_id,)).fetchone()
+        upload = self._db.execute("select 1 from uploads where id=?", (item_id,)).fetchone()
+        segment = self._db.execute("select 1 from reports where kind='segment' and target=?",
+                                   (item_id,)).fetchone()
+        if not (part or upload or segment):
+            raise StoreError(404, "not_found")
+        with self._db:
+            if part or upload:
+                where = "id=?" if part else "upload=?"
+                if action == "official":
+                    self._db.execute(f"update parts set official=1, hidden=0 where {where}", (item_id,))
+                else:
+                    self._db.execute(f"update parts set hidden=0 where {where}", (item_id,))
+                # keep the rows (one report per account and target still holds), just resolve them
+                if part:
+                    self._db.execute("update reports set resolved=1 where kind='descent' and target=?",
+                                     (item_id,))
+                else:
+                    self._db.execute("update reports set resolved=1 where kind='descent' and target in "
+                                     "(select id from parts where upload=?)", (item_id,))
+            if segment:
+                self._db.execute("update reports set resolved=1 where kind='segment' and target=?",
+                                 (item_id,))
+
+    @locked
+    def is_owner(self, account):
+        return account in self._owners
+
+    EXPORT_BATCH = 25
+
+    def export_stream(self):
+        """The export as bytes chunks of `{"parts":[...]}`, built from the stored JSON text without
+        parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
+        taken per batch only."""
+        yield b'{"parts":['
+        last, first = -1, True
+        while True:
+            with self._lock:
+                rows = self._db.execute(
+                    "select p.rowid, p.id, u.season, p.official, p.points from parts p "
+                    "join uploads u on u.id=p.upload where p.hidden=0 and p.rowid>? "
+                    "order by p.rowid limit ?", (last, self.EXPORT_BATCH)).fetchall()
+            if not rows:
+                break
+            out = []
+            for rowid, pid, season, official, points in rows:
+                out.append('%s{"id":%s,"season":%s,"official":%s,"points":%s}' % (
+                    "" if first else ",", json.dumps("day-" + pid), json.dumps(season),
+                    "true" if official else "false", points))
+                first = False
+                last = rowid
+            yield "".join(out).encode("utf-8")
+        yield b"]}"
+
+    def export(self):
+        """The same parts as a list (parsed); the server streams `export_stream` instead."""
+        return json.loads(b"".join(self.export_stream()))["parts"]
+
+    @locked
+    def sweep(self):
+        """Drop expired challenges and sessions and yesterday's limit counters."""
+        with self._db:
+            self._db.execute("delete from challenges where expires <= ?", (self._now(),))
+            self._db.execute("delete from sessions where expires <= ?", (self._now(),))
+            self._purge_old_limits()

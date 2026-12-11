@@ -2,12 +2,11 @@ import type {Lang} from '../i18n'
 import {STRINGS, StringKey, useLang} from '../i18n'
 import type {LatLon, Mode} from '../route/graph'
 import type {SharedLink} from '../route/share'
+import {Button} from '../ui/Button'
+import {fieldClass} from '../ui/field'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
-const BUTTON = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#1d73d8] text-white';
-const QUIET = 'min-h-11 px-4 rounded-xl border-none text-[15px] font-semibold cursor-pointer bg-[#eef1f6] text-[#141a26]';
-const FIELD = 'min-h-11 px-3 rounded-xl border border-[#c9cfda] bg-white text-[16px] min-w-0';
 export const MAX_LABEL = 60;
 
 /** What a shared link asks the app to open at start. */
@@ -32,38 +31,42 @@ export interface PinBodyProps {
     onTime: (v: string) => void;
     onRouteFromMe: () => void;
     onShare: () => void;
+    /** Set this pin as the group's meeting point. Absent when there is no group to tell. */
+    onMeetHere?: () => void;
     onClose: () => void;
 }
 
 /** The contents of the pin card. Labels are always text nodes, never HTML. */
 export function PinBody(p: PinBodyProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
+    return p.editable ? (
+        <div className="flex flex-col gap-3 mt-3">
+            <label className="flex flex-col gap-1">
+                <span className="text-footnote font-semibold uppercase text-ink-2">{t('pin.label')}</span>
+                <input type="text" maxLength={MAX_LABEL} value={p.label ?? ''} onChange={e => p.onLabel(e.target.value)} className={fieldClass}/>
+            </label>
+            <label className="flex flex-col gap-1">
+                <span className="text-footnote font-semibold uppercase text-ink-2">{t('pin.time')}</span>
+                <input type="time" value={p.time ?? ''} onChange={e => p.onTime(e.target.value)} className={fieldClass}/>
+            </label>
+        </div>
+    ) : (
+        <div className="mt-2">
+            {p.label && <p className="m-0 text-headline font-bold break-words">{p.label}</p>}
+            {p.time && <p className="m-0 text-body text-ink-2 tabular-nums">{p.time}</p>}
+        </div>
+    );
+}
+
+/** The pin card's actions, pinned at the bottom of the sheet. Closing is the sheet's own (header Cancel or X). */
+export function PinActions(p: Omit<PinBodyProps, 'label' | 'time' | 'onLabel' | 'onTime' | 'onClose'>) {
+    const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
-        <>
-            {p.editable ? (
-                <div className="flex flex-col gap-2 mt-3">
-                    <label className="flex items-center gap-2 text-[15px]">
-                        <span className="w-16 shrink-0 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">{t('pin.label')}</span>
-                        <input type="text" maxLength={MAX_LABEL} value={p.label ?? ''} onChange={e => p.onLabel(e.target.value)}
-                               className={FIELD + ' flex-1'}/>
-                    </label>
-                    <label className="flex items-center gap-2 text-[15px]">
-                        <span className="w-16 shrink-0 text-[13px] font-semibold uppercase tracking-wide text-[#4a5263]">{t('pin.time')}</span>
-                        <input type="time" value={p.time ?? ''} onChange={e => p.onTime(e.target.value)} className={FIELD}/>
-                    </label>
-                </div>
-            ) : (
-                <div className="mt-2">
-                    {p.label && <p className="m-0 text-[17px] font-bold break-words">{p.label}</p>}
-                    {p.time && <p className="m-0 text-[15px] text-[#4a5263] tabular-nums">{p.time}</p>}
-                </div>
-            )}
-            <div className="flex flex-wrap gap-2 mt-3">
-                {p.editable && <button type="button" className={BUTTON} onClick={p.onShare}>{t('pin.share')}</button>}
-                <button type="button" className={p.editable ? QUIET : BUTTON} onClick={p.onRouteFromMe}>{t('pin.routeFromMe')}</button>
-                {!p.editable && <button type="button" className={QUIET} onClick={p.onClose}>{t('pin.close')}</button>}
-            </div>
-        </>
+        <div className="flex flex-col gap-2">
+            {p.editable && <Button full onClick={p.onShare}>{t('pin.share')}</Button>}
+            <Button variant={p.editable ? 'secondary' : 'primary'} full onClick={p.onRouteFromMe}>{t('pin.routeFromMe')}</Button>
+            {p.onMeetHere && <Button variant="secondary" full onClick={p.onMeetHere}>{t('meet.here')}</Button>}
+        </div>
     );
 }
 
@@ -75,8 +78,8 @@ export default function PinCard({open, ...body}: PinCardProps) {
     const {t, lang} = useLang();
     useBackClose(open, body.onClose);
     return (
-        <BottomSheet open={open} onClose={body.onClose} label={t('pin.title')}>
-            <h2 className="text-xl font-bold m-0 pr-12">{t('pin.title')}</h2>
+        <BottomSheet open={open} onClose={body.onClose} kind={body.editable ? 'task' : 'info'} title={t('pin.title')}
+                     footer={<PinActions lang={lang} editable={body.editable} onRouteFromMe={body.onRouteFromMe} onShare={body.onShare} onMeetHere={body.onMeetHere}/>}>
             <PinBody lang={lang} {...body}/>
         </BottomSheet>
     );

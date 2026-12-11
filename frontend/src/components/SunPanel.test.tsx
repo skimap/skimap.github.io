@@ -1,0 +1,110 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {renderToStaticMarkup} from 'react-dom/server'
+import SunPanel, {dayOptions} from './SunPanel'
+import type {SunModel} from './useSun'
+import type {Forecast} from '../sun/forecast'
+import {LangProvider} from '../i18n'
+import panelSource from './SunPanel.tsx?raw'
+import sheetSource from './SunSheet.tsx?raw'
+
+const RESORT = {name: 'Kreischberg', lat: 47.2, lon: 14.2, elev: 1500, tz: 'Europe/Budapest', trees: false,
+    bbox: [0, 0, 1, 1], spacing: 20, samples: 2, offset: 0, length: 0} as unknown as NonNullable<SunModel['resort']>;
+const FORECAST: Forecast = {fetchedAt: 0, hours: [{t: '2026-01-15T09:00', temp: -4, cloud: 10, snow: 0}]};
+
+const model = (o: Partial<SunModel> = {}): SunModel => ({
+    available: true, resort: RESORT, block: {} as SunModel['block'], status: 'ready', ymd: '2026-01-15', minutes: 570,
+    setSlot: () => {}, now: () => {}, forecast: FORECAST, source: 'network', ageMs: 0, features: null, edge: null, selectEdge: () => {},
+    ...o,
+});
+const html = (m: SunModel, covered = false) => renderToStaticMarkup(
+    <LangProvider><SunPanel model={m} covered={covered} lang="en" onHeight={() => {}}/></LangProvider>);
+
+beforeEach(() => { vi.useFakeTimers({toFake: ['Date']}); vi.setSystemTime(new Date('2026-01-15T10:00:00Z')); });
+afterEach(() => vi.useRealTimers());
+
+describe('dayOptions', () => {
+    it('is today, tomorrow and a short weekday', () => {
+        const d = dayOptions('2026-01-15', 'en');
+        expect(d.map(x => x.ymd)).toEqual(['2026-01-15', '2026-01-16', '2026-01-17']);
+        expect(d[0].label).toBe('Today');
+        expect(d[1].label).toBe('Tomorrow');
+        expect(d[2].label).toBe('Sat');
+    });
+    it('names the weekday in Hungarian', () => {
+        expect(dayOptions('2026-01-15', 'hu')[0].label).toBe('Ma');
+        expect(dayOptions('2026-01-15', 'hu')[2].label.toLowerCase()).toContain('szo');
+    });
+});
+
+describe('SunPanel', () => {
+    it('has a slider with the model value and the day range', () => {
+        const h = html(model());
+        expect(h).toContain('data-testid="sun-slider"');
+        expect(h).toMatch(/type="range"/);
+        expect(h).toContain('min="480"');
+        expect(h).toContain('max="1020"');
+        expect(h).toContain('step="10"');
+        expect(h).toContain('value="570"');
+        expect(h).toContain('aria-label="Time"');
+    });
+    it('shows the time as H:MM', () => {
+        expect(html(model())).toContain('9:30');
+    });
+    it('marks only the model day as pressed', () => {
+        const h = html(model({ymd: '2026-01-16'}));
+        expect(h.match(/aria-checked="true"/g)).toHaveLength(1);
+        expect(h.match(/aria-checked="false"/g)).toHaveLength(2);
+        expect(h).toMatch(/aria-checked="true"[^>]*>Tomorrow/);
+        expect(h).toContain('>Today<');
+        expect(h).toContain('>Sat<');
+    });
+    it('has 44 px touch targets', () => {
+        const h = html(model());
+        for (const id of ['sun-slider', 'sun-now']) {
+            expect(h).toMatch(new RegExp(`data-testid="${id}"[^>]*min-h-11|min-h-11[^>]*data-testid="${id}"`));
+        }
+        const days = h.slice(h.indexOf('data-testid="sun-days"'));
+        expect(days.match(/min-h-\[44px\]/g)!.length).toBeGreaterThanOrEqual(3);
+        expect(h).toContain('>Now<');
+    });
+    it('says there is no forecast without one', () => {
+        expect(html(model({forecast: null, source: 'none'}))).toContain('No forecast: showing where the sun would be');
+    });
+    it('says how old an offline forecast is', () => {
+        expect(html(model({source: 'cache-offline', ageMs: 3 * 3600_000}))).toContain('forecast from 3 h ago');
+    });
+    it('shows the weather at the slider time', () => {
+        const h = html(model());
+        expect(h).not.toContain('Clear');
+        expect(h).toContain('10% cloud');
+        expect(h).toContain('−4 °C');
+    });
+    it('allows the weather line two lines and keeps the full text in a title', () => {
+        const h = html(model());
+        expect(h).toMatch(/<span[^>]*line-clamp-2[^>]*title="−4 °C/);
+        expect(h.slice(0, h.indexOf('sun-now'))).not.toContain('truncate');
+    });
+    it('gives the slider a readable value text', () => {
+        expect(html(model())).toContain('aria-valuetext="9:30"');
+    });
+    it('has the days as a segmented radiogroup on the shared surface', () => {
+        const h = html(model());
+        expect(h).toContain('role="radiogroup"');
+        expect(h).toContain('bg-surface');
+        expect(h).toContain('rounded-t-sheet');
+    });
+    it('renders nothing when covered or unavailable', () => {
+        expect(html(model(), true)).toBe('');
+        expect(html(model({available: false}))).toBe('');
+    });
+    it('shows the no-data and loading lines instead of the controls', () => {
+        const none = html(model({status: 'nodata', resort: null, block: null}));
+        expect(none).toContain('No sun data for this area yet');
+        expect(none).not.toContain('sun-slider');
+        expect(html(model({status: 'loading', block: null}))).toContain('Loading sun data…');
+    });
+    it('never injects html', () => {
+        expect(panelSource).not.toContain('dangerouslySetInnerHTML');
+        expect(sheetSource).not.toContain('dangerouslySetInnerHTML');
+    });
+});

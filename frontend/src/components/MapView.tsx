@@ -3,20 +3,24 @@ import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'mapl
 import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
-import {buildStyle, selectionPaint} from '../map/style'
+import {buildStyle, selectionPaint, trackFilters} from '../map/style'
 import {Manifest} from '../map/manifest'
-import {hashFor, parseHash} from '../map/hash'
+import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {pickDescent} from '../map/descents'
 import {pickSegment} from '../map/segments'
+import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
 import {sheetPopRecently} from './useBackClose'
+import {startCollapsed} from '../map/attribution'
 
 // Share links count zoom like the old site and most web maps (256 px tiles). MapLibre draws 512 px
 // tiles, so the same scale is one zoom level lower. Old links keep their scale this way.
 export const HASH_ZOOM_OFFSET = 1;
 const DEFAULT_VIEW = {center: [16.01, 47.85] as [number, number], zoom: 5};
 export const AREA_ZOOM = 13;
+/** A finger is wider than a run: a tap finds runs within this many px. */
+const SUN_TAP_PAD = 12;
 
 interface MapViewProps {
     manifest: Manifest;
@@ -27,6 +31,12 @@ interface MapViewProps {
     segment: string | null;
     /** The tilt arrow of the selected segment, if it has a fall line. */
     arrow: FeatureCollection<Geometry> | null;
+    /** Sun mode: the coloured runs, and the selected one (index into the block's edges). */
+    sunFeatures: FeatureCollection | null;
+    sunEdge: number | null;
+    /** Descent ids to leave out (reported ones the owner hid). */
+    hidden: number[];
+    onSunEdge: (e: number | null) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
     onPick: (at: [number, number]) => void;
@@ -48,11 +58,13 @@ function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollec
 }
 
 function styleFor(p: MapViewProps): StyleSpecification {
-    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment);
+    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
     const arrow = style.sources['segment-arrow'] as { data: unknown } | undefined;
     if (arrow && p.arrow) arrow.data = p.arrow;
+    const sun = style.sources.sun as { data: unknown } | undefined;
+    if (sun && p.sunFeatures) sun.data = p.sunFeatures;
     return style;
 }
 
@@ -69,6 +81,8 @@ export default function MapView(props: MapViewProps) {
     latest.current = props;
     // What the current style was built from, so an unchanged render does not rebuild it.
     const applied = useRef<unknown[]>([]);
+    // The layer a pasted link asked for, until the render that shows it (see onHash).
+    const pendingLayer = useRef<LayerId | null>(null);
 
     useEffect(() => {
         const view = parseHash(window.location.hash);
@@ -83,6 +97,11 @@ export default function MapView(props: MapViewProps) {
             pitchWithRotate: false,
         });
         map.touchZoomRotate.disableRotation();
+        // Credits start on the info button; moving or tapping the map closes them again.
+        startCollapsed(map.getContainer(), close => {
+            for (const ev of ['movestart', 'click'] as const) map.on(ev, close);
+            return () => { for (const ev of ['movestart', 'click'] as const) map.off(ev, close); };
+        });
         mapRef.current = map;
         const p = latest.current;
         applied.current = [p.manifest, p.layer, p.lang, p.skiAreas];
@@ -91,7 +110,7 @@ export default function MapView(props: MapViewProps) {
 
         // Tiles an archive does not hold are expected (see map/protocol.ts); report anything else.
         map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });
-        map.on('moveend', () => writeHash(map, latest.current.layer));
+        map.on('moveend', () => writeHash(map, pendingLayer.current ?? latest.current.layer));
         // Long press (touch) and right-click (desktop) drop a pin. A click right after a drop is the
         // same gesture ending and must not select what lies under the finger.
         let droppedAt = -Infinity;
@@ -129,6 +148,11 @@ export default function MapView(props: MapViewProps) {
                 map.flyTo({center: (points[0].geometry as Point).coordinates as [number, number], zoom: AREA_ZOOM});
                 return;
             }
+            if (latest.current.layer === 'sun') {
+                if (!map.getLayer('sun-hit')) return;
+                latest.current.onSunEdge(pickEdge(map.queryRenderedFeatures([[e.point.x - SUN_TAP_PAD, e.point.y - SUN_TAP_PAD], [e.point.x + SUN_TAP_PAD, e.point.y + SUN_TAP_PAD]], {layers: ['sun-hit']})));
+                return;
+            }
             if (latest.current.layer !== 'piste') return;
             const segment = map.getLayer('segments-hit')
                 ? pickSegment(map.queryRenderedFeatures(e.point, {layers: ['segments-hit']})) : null;
@@ -140,7 +164,7 @@ export default function MapView(props: MapViewProps) {
             latest.current.onDescent(descent);
             if (descent === null) latest.current.onSegment(null);
         });
-        const hover = ['segments-hit', 'descents-hit', 'ski-areas-clusters', 'ski-areas-points'];
+        const hover = ['segments-hit', 'descents-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points'];
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'
@@ -154,8 +178,12 @@ export default function MapView(props: MapViewProps) {
             if (sheetPopRecently(window.location.href)) { writeHash(map, latest.current.layer); return; }
             const v = parseHash(window.location.hash);
             if (!v) return;
+            // moveend (inside jumpTo or later) would write the layer of the last render: the pasted layer must win,
+            // or a reload before the next render drops /sun or /heat.
+            pendingLayer.current = resolveLayer(v.layer ?? latest.current.layer, latest.current.manifest);
             map.jumpTo({center: [v.center[1], v.center[0]], zoom: v.zoom - HASH_ZOOM_OFFSET});
             if (v.layer) latest.current.onLayer(v.layer);
+            writeHash(map, pendingLayer.current);
         };
         window.addEventListener('hashchange', onHash);
         props.onMap(map);
@@ -174,6 +202,7 @@ export default function MapView(props: MapViewProps) {
         const inputs = [props.manifest, props.layer, props.lang, props.skiAreas];
         if (inputs.every((v, i) => v === applied.current[i])) return;
         applied.current = inputs;
+        pendingLayer.current = null;
         map.setStyle(styleFor(props), {diff: true});
         if (window.location.hash) writeHash(map, props.layer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -182,9 +211,23 @@ export default function MapView(props: MapViewProps) {
     useEffect(() => {
         const map = mapRef.current;
         if (!map?.getLayer('descent-selected')) return;
-        map.setFilter('descent-selected', ['==', ['get', 'd'], props.selected ?? -1]);
+        for (const [id, filter] of Object.entries(trackFilters(props.selected, props.hidden))) {
+            if (map.getLayer(id)) map.setFilter(id, filter ?? null);
+        }
         for (const [id, opacity] of Object.entries(selectionPaint(props.selected))) map.setPaintProperty(id, 'line-opacity', opacity);
-    }, [props.selected]);
+    }, [props.selected, props.hidden]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        (map?.getSource('sun') as GeoJSONSource | undefined)
+            ?.setData(props.sunFeatures ?? {type: 'FeatureCollection', features: []});
+    }, [props.sunFeatures]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map?.getLayer('sun-selected')) return;
+        map.setFilter('sun-selected', ['==', ['get', 'e'], props.sunEdge ?? -1]);
+    }, [props.sunEdge]);
 
     useEffect(() => {
         const map = mapRef.current;

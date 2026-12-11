@@ -16,7 +16,12 @@ describe('loadDescentStats', () => {
     it('maps descents by id', async () => {
         const stats = await loadDescentStats('https://t/a.json', counting([ROW]) as unknown as typeof fetch);
         expect(stats.get(3)?.max).toBe(38.9);
-        expect(stats.get(3)).toEqual({id: 3, date: '2019-04-06', len: 1234.5, drop: 310.2, avg: 21.4, max: 38.9});
+        expect(stats.get(3)).toEqual({id: 3, file: 'a.gpx', date: '2019-04-06', len: 1234.5, drop: 310.2, avg: 21.4, max: 38.9});
+    });
+    it('keeps the file and a null date', async () => {
+        const row = {...ROW, id: 5, file: 'day-abc-1.gpx', date: null};
+        const stats = await loadDescentStats('https://t/n.json', counting([row]) as unknown as typeof fetch);
+        expect(stats.get(5)).toMatchObject({file: 'day-abc-1.gpx', date: null});
     });
     it('fetches a file once', async () => {
         const f = counting([ROW]);
@@ -54,6 +59,9 @@ describe('formatLength', () => {
 });
 
 describe('formatDate', () => {
+    it('has no date for a visitor upload', () => {
+        expect(formatDate(null, 'en')).toBeNull();
+    });
     it('writes the day in the language', () => {
         expect(formatDate('2019-04-06', 'en')).toBe('6 April 2019');
         expect(formatDate('2019-04-06', 'hu')).toBe('2019. április 6.');

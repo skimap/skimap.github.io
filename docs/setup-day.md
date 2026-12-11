@@ -1,0 +1,214 @@
+# Setting up the "Add your day" server
+
+This puts the small upload server for "Add your day" on your Oracle Cloud VM, so signed-in visitors can add their GPS day to the map. It is optional: until you redeploy the site in step 8, the website shows no "Add your day" row.
+
+What you will have at the end: a small Python program (two Ubuntu Python packages, plus git, rsync and sqlite3 as tools; no pip) that listens only on the VM itself, and your existing nginx in front of it, which passes `https://live.siterkep.hu/day/...` to it. There is no new domain and no new certificate. It keeps accounts, the visitors' original files and the cleaned ski parts on the VM's disk. Every night the site build downloads only the cleaned parts.
+
+You need: the VM from `docs/setup-live.md` (Ubuntu 24.04, nginx already serving `live.siterkep.hu` over HTTPS, the `skimap` user and `/opt/skimap-live` from that guide), SSH access with sudo, and admin access to the GitHub repository. Commands marked "on the VM" go into an SSH session; "on your computer" into a terminal.
+
+Until the work is merged into `main`, the code is on the branch `claude/clever-gates-kci1fs`. The commands below name that branch; after the merge, use `main` (see "Updating").
+
+## 1. Install the two packages (on the VM)
+
+A safe XML reader and the signature checks for passkeys and Google come from Ubuntu itself.
+
+```
+sudo apt update
+sudo apt install -y git rsync python3-defusedxml python3-cryptography sqlite3
+```
+
+Check: `python3 -c "import defusedxml, cryptography; print('ok')"` prints `ok`.
+
+## 2. Put the code beside the live server (on the VM)
+
+A small sparse checkout holds just the server folders, not the whole track archive. The published server guide creates `/opt/skimap-src` when you update the live server; if it is not there yet, the clone line below creates it, and if it already exists, skip that line.
+
+```
+sudo git clone --depth 1 --filter=blob:none --sparse \
+  --branch claude/clever-gates-kci1fs \
+  https://github.com/skimap/skimap.github.io /opt/skimap-src
+sudo git -C /opt/skimap-src sparse-checkout set live day
+sudo git -C /opt/skimap-src pull
+sudo mkdir -p /opt/skimap-live
+sudo rsync -a --delete /opt/skimap-src/day/ /opt/skimap-live/day/
+ls /opt/skimap-live /opt/skimap-live/day/deploy
+```
+
+Check: the first list shows `day` (and `live`), the second shows `nginx-day-location.conf`, `skimap-day.env.example` and `skimap-day.service`.
+
+## 3. Create the settings file with two secrets (on the VM)
+
+`DAY_SECRET` keys the stored hashes (of Google account numbers and IPs). `DAY_EXPORT_TOKEN` is the password the nightly build uses to download the cleaned parts. Both come from `openssl rand -hex 32`. Keep a copy of the export token: you paste it into GitHub in step 7.
+
+```
+sudo install -m 600 -o root -g root /opt/skimap-live/day/deploy/skimap-day.env.example /etc/skimap-day.env \
+  && sudo sed -i "s/^DAY_SECRET=$/DAY_SECRET=$(openssl rand -hex 32)/" /etc/skimap-day.env \
+  && TOKEN=$(openssl rand -hex 32) \
+  && sudo sed -i "s/^DAY_EXPORT_TOKEN=$/DAY_EXPORT_TOKEN=$TOKEN/" /etc/skimap-day.env \
+  && echo "Export token for GitHub: $TOKEN"
+```
+
+The commands stop at the first failure, so a missing example file creates nothing. They fill in the two empty lines the example has. Paste the token only into GitHub.
+
+Never change `DAY_SECRET` after people have signed in with Google: their accounts would no longer be found.
+
+Leave `DAY_OWNERS` empty for now; step 9 fills it in. Everything else in the file is optional and explained in its comments (`sudo nano /etc/skimap-day.env`).
+
+Check: `sudo grep -cE '^DAY_(SECRET|EXPORT_TOKEN)=.{64}$' /etc/skimap-day.env` prints `2`, and `ls -l /etc/skimap-day.env` shows `-rw-------`.
+
+## 4. Install and start the service (on the VM)
+
+```
+sudo cp /opt/skimap-live/day/deploy/skimap-day.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now skimap-day
+curl http://127.0.0.1:8788/day/health
+```
+
+Check: `systemctl status skimap-day` shows "active (running)" (press `q` to leave) and the curl prints `ok`. The service runs as the `skimap` user, keeps its data in `/var/lib/skimap-day` (systemd creates it, mode 0700) and is limited to 256 MB of memory. If it does not start, `sudo journalctl -u skimap-day -n 50` says why.
+
+## 5. Route `/day/` through nginx (on the VM)
+
+Certbot turned your `live.siterkep.hu` file into two server blocks. Paste the location block into the one that says `listen 443 ssl`, just above its `location / {` line:
+
+```
+cat /opt/skimap-live/day/deploy/nginx-day-location.conf
+sudo nano /etc/nginx/sites-available/live.siterkep.hu
+```
+
+Use the file's own text. It looks like this:
+
+```
+location /day/ {
+    client_max_body_size 6m;
+    client_body_timeout 30s;
+    access_log off;
+    proxy_pass http://127.0.0.1:8788;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_read_timeout 30s;
+}
+```
+
+Then:
+
+```
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+`nginx -t` must say "syntax is ok" before the reload. Check, on your computer:
+
+```
+curl https://live.siterkep.hu/day/health
+```
+
+It prints `ok`. If it works on the VM but not from outside, the block is in the port 80 server block, or nginx was not reloaded. If uploads later fail with "file too large" below 5 MB, the `client_max_body_size 6m;` line is missing.
+
+## 6. Create a Google sign-in client id (optional, on your computer)
+
+Passkeys work without this. Google sign-in needs a free OAuth client id. It needs no client secret and no payment.
+
+1. Open the Google Cloud console, APIs & Services, Credentials (`console.cloud.google.com/apis/credentials`). Create a project (any name) and set up the OAuth consent screen as External, with the app name "siterkep.hu" and your contact address. Publish it.
+2. Create credentials, OAuth client ID, application type "Web application".
+3. Under Authorised JavaScript origins add `https://siterkep.hu` and `https://www.siterkep.hu`. Redirect URIs are not needed.
+4. Copy the client id (it ends in `.apps.googleusercontent.com`).
+
+Use the same id in two places: the GitHub variable `GOOGLE_CLIENT_ID` (step 7) and, on the VM, the line `DAY_GOOGLE_CLIENT_ID=...` in `/etc/skimap-day.env`. Then `sudo systemctl restart skimap-day`.
+
+Check (after step 8): the sign-in sheet shows a Google button.
+
+## 7. Tell the website and the nightly build (on GitHub)
+
+In the repository: Settings, Secrets and variables, Actions.
+
+| Tab | Name | Value |
+| --- | --- | --- |
+| Secrets | `DAY_EXPORT_TOKEN` | the export token printed in step 3 |
+| Variables | `DAY_URL` | `https://live.siterkep.hu/day` |
+| Variables | `GOOGLE_CLIENT_ID` | optional, from step 6 |
+
+`DAY_URL` and `GOOGLE_CLIENT_ID` are variables (public); the token is a secret. The deploy workflow builds the site with `DAY_URL` and `GOOGLE_CLIENT_ID`; the nightly tiles workflow uses `DAY_URL` and `DAY_EXPORT_TOKEN`. If one of them is missing, the nightly log says `day export: skipped` and the build goes on without visitor tracks.
+
+## 8. Redeploy the site
+
+Repository, Actions, "Deploy to GitHub Pages", Run workflow. When it finishes, More on your phone shows "Add your day".
+
+## 9. Sign in once and make yourself the owner
+
+On your phone: More, Add your day, pick any GPX, tap Add to the map, and create a passkey (or use Google). This creates your account. Then, on the VM, the newest account is yours:
+
+```
+sudo sqlite3 /var/lib/skimap-day/day.db "select id, created from accounts order by rowid desc limit 5"
+```
+
+Put the id into the settings file as `DAY_OWNERS=<your id>` (several owners: separate the ids with commas), then restart:
+
+```
+sudo nano /etc/skimap-day.env
+sudo systemctl restart skimap-day
+```
+
+Check: reopen the app. More now shows "Reports" for you. If it does not, `DAY_OWNERS` is empty or holds the wrong id.
+
+If passkey sign-in fails because the site is served from another address, add that address to `DAY_ORIGINS` (comma-separated) in the settings file and restart.
+
+## Updating
+
+When new server code is pushed (this also updates the live group server, which shares the checkout):
+
+```
+sudo git -C /opt/skimap-src pull --ff-only
+sudo rsync -a --delete /opt/skimap-src/live/ /opt/skimap-live/live/
+sudo rsync -a --delete /opt/skimap-src/day/ /opt/skimap-live/day/
+sudo systemctl restart skimap-live skimap-day
+curl -s http://127.0.0.1:8787/health; echo; curl -s http://127.0.0.1:8788/day/health; echo
+```
+
+Both lines must print `ok`. Accounts and uploads are on disk and are kept; running live groups recover by themselves. If the `.service` file or the nginx block changed, copy it again as in steps 4 and 5, then `sudo systemctl daemon-reload` or `sudo nginx -t && sudo systemctl reload nginx`.
+
+After the work is merged into `main`, switch the checkout once:
+
+```
+sudo git -C /opt/skimap-src fetch --depth 1 origin main
+sudo git -C /opt/skimap-src checkout -B main FETCH_HEAD
+sudo git -C /opt/skimap-src branch --set-upstream-to=origin/main main
+```
+
+## Backups
+
+Everything the day server keeps is in `/var/lib/skimap-day`. A safe copy while it runs:
+
+```
+sudo sqlite3 /var/lib/skimap-day/day.db ".backup '/root/day-$(date +%F).db'"
+sudo tar czf /root/day-originals-$(date +%F).tgz -C /var/lib/skimap-day originals
+```
+
+Copy the two files somewhere off the VM. To restore, stop the service (`sudo systemctl stop skimap-day`), put `day.db` and the `originals` folder back in `/var/lib/skimap-day`, run `sudo chown -R skimap: /var/lib/skimap-day`, then `sudo systemctl start skimap-day`. If the disk fills up, `sudo du -sh /var/lib/skimap-day` shows the size; lowering `DAY_MAX_UPLOADS` stops new uploads sooner.
+
+## Removing it
+
+On the VM:
+
+```
+sudo systemctl disable --now skimap-day
+sudo rm /etc/systemd/system/skimap-day.service /etc/skimap-day.env
+sudo rm -r /opt/skimap-live/day /var/lib/skimap-day
+```
+
+Then take the `location /day/` block out of the nginx file and run `sudo nginx -t && sudo systemctl reload nginx`. On GitHub, delete the `DAY_URL` variable (and `GOOGLE_CLIENT_ID`, `DAY_EXPORT_TOKEN`) and redeploy: the site hides every day feature when `DAY_URL` is empty. This deletes every account, upload and original for good.
+
+## What is stored
+
+On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` user and root):
+
+- the originals: each upload's full GPX file as the visitor sent it, gzipped, under `originals/` with a random name. They keep the real dates, clock times and positions, including the start and end of the day. They never leave the VM;
+- accounts: a random id and the date the account was created (no name, no email);
+- uploads: the date each was added, its season and its cleaned parts;
+- sessions, as hashes (the token itself is not stored);
+- IPs, as keyed hashes (keyed with `DAY_SECRET`), in the daily counters that enforce the upload and sign-up limits;
+- passkey public keys;
+- for Google sign-ins, only a keyed hash of Google's account number (never the email or the number itself);
+- reports, with their reason.
+
+What leaves the VM is only the cleaned ski parts the nightly build downloads: no date apart from the season (like `2025-26`), no clock times, and the first and last 300 m of the day trimmed away. Neither nginx (`access_log off` in the block) nor the day server writes an access log.

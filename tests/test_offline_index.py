@@ -134,6 +134,33 @@ def test_area_bytes_include_json_sizes(tmp_path):
     assert res['areas']['A']['point'] == A and len(res['areas']['A']['bbox']) == 4
 
 
+def test_area_bytes_include_sun(tmp_path):
+    lat, lon = A
+    path = archive(tmp_path / 'tracks.pmtiles', {tile_at(lon, lat, 12): b'z' * 11})
+    pts = points(tmp_path, {})
+    other = [lat + 1, lon]
+    args = (pts, {'A': A, 'B': other}, {'tracks': local_source(path)}, {'descents': 100})
+    plain = build_offline_index(*args)
+    res = build_offline_index(*args, sun_sizes={'A': 1234})
+    assert res['areas']['A']['sun'] == 1234
+    assert res['areas']['A']['bytes'] == plain['areas']['A']['bytes'] + 1234
+    assert 'sun' not in res['areas']['B'] and res['areas']['B']['bytes'] == plain['areas']['B']['bytes']
+
+
+def test_cli_reads_sun_sizes_from_the_manifest(tmp_path, monkeypatch):
+    lat, lon = A
+    site = tmp_path / 'site'
+    (site / 'v' / '1').mkdir(parents=True)
+    archive(site / 'v' / '1' / 'tracks.pmtiles', {tile_at(lon, lat, 12): b'z'})
+    (site / 'v' / '1' / 'sun.bin').write_bytes(b'sun')
+    (site / 'latest.json').write_text(json.dumps({'version': '1', 'tracks': 'v/1/tracks.pmtiles',
+                                                  'sun': 'v/1/sun.bin'}))
+    monkeypatch.setattr(oi, 'load_resorts', lambda: {'A': A})
+    monkeypatch.setattr(oi, 'sun_area_bytes', lambda p: {'A': 77})
+    oi.main([str(site), str(points(tmp_path, {}))])
+    assert json.loads((site / 'v' / '1' / 'offline.json').read_text())['areas']['A']['sun'] == 77
+
+
 def test_offline_index_counts_routes_json(tmp_path, monkeypatch):
     lat, lon = A
     site = tmp_path / 'site'

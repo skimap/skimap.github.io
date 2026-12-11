@@ -9,6 +9,7 @@
 export type SheetId =
   | 'route'
   | 'segment'
+  | 'sun'
   | 'descent'
   | 'pin'
   | 'offline'
@@ -16,6 +17,13 @@ export type SheetId =
   | 'join'
   | 'info'
   | 'link'
+  | 'meetSet'
+  | 'more'
+  | 'layers'
+  | 'day'
+  | 'signIn'
+  | 'report'
+  | 'reports'
 
 export interface Sheets {
   top: SheetId | null

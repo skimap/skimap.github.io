@@ -2,6 +2,89 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Design tokens. Light on :root, dark under prefers-color-scheme. --ts is the text scale (see ui/textScale.ts). */
+:root {
+    color-scheme: light dark;
+    --ts: 1;
+    --surface: #ffffff;
+    --surface-2: #eef1f6;
+    --segment-on: #ffffff;
+    --ink: #141a26;
+    --ink-2: #4a5263;
+    --ink-3: #6b7280;
+    --separator: #dfe4ec;
+    --field-border: #7d899c;
+    --accent: #1d73d8;
+    --accent-text: #0062ce;
+    --accent-tint: rgba(29, 115, 216, .12);
+    --danger: #b3261e;
+    --warn: #8a5a00;
+    --ok: #1d7a3c;
+    --mine: #c2187a;
+    --on-accent: #ffffff;
+    --on-danger: #ffffff;
+    --live: #141a26;
+    --on-live: #ffffff;
+    --on-live-2: #c9d6ea;
+    --scrim-shadow: rgba(20, 26, 38, .16);
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --surface: #1c2331;
+        --surface-2: #2a3345;
+        --segment-on: #46516a;
+        --ink: #e8ecf3;
+        --ink-2: #a7b0c0;
+        --ink-3: #98a2b5;
+        --separator: #343e52;
+        --field-border: #717d96;
+        --accent: #1d73d8;
+        --accent-text: #6cb0ff;
+        --accent-tint: rgba(29, 115, 216, .28);
+        --danger: #ff8a80;
+        --warn: #e0a030;
+        --ok: #4cc27a;
+        --mine: #e0509e;
+        --on-accent: #ffffff;
+        --on-danger: #1c2331;
+        --live: #0b0f17;
+        --on-live: #ffffff;
+        --on-live-2: #c9d6ea;
+        --scrim-shadow: rgba(0, 0, 0, .5);
+    }
+}
+
+body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+}
+
+/* Sheets slide up when they open. */
+@keyframes sheet-in {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+}
+.sheet-enter {
+    animation: sheet-in 300ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+    .sheet-enter { animation: none; }
+}
+
+/* Floating surfaces over the map: frosted where supported, solid otherwise. */
+.glass {
+    background: var(--surface);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+}
+@media (prefers-reduced-transparency: reduce) {
+    .glass { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass { background: var(--surface); }
+}
+
 /* The app fills the visible screen and the page itself never scrolls. On phones 100vh is taller
    than the visible area while the address bar shows; with a scrollable page, a sheet or popup could
    push the controls off screen and leave them there. */
@@ -10,4 +93,48 @@ html, body, #root {
     margin: 0;
     overflow: hidden;
     overscroll-behavior: none;
+}
+
+/* Only the map zooms: no page pinch and no double-tap zoom. Sheets keep their vertical scroll. */
+html, body {
+    touch-action: pan-x pan-y;
+}
+
+/* The map's credits start on the info button. Opened, they are a tidy card above the legend and the
+   follow bar, inside the screen margins. */
+.maplibregl-ctrl-bottom-right {
+    z-index: 1040;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact-show {
+    box-sizing: border-box;
+    max-width: calc(100vw - 16px);
+    margin: 0 8px 8px 0;
+    padding: 6px 34px 6px 12px;
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: calc(var(--ts) * 12px);
+    line-height: 1.45;
+    box-shadow: 0 2px 10px var(--scrim-shadow);
+}
+.maplibregl-ctrl-attrib.maplibregl-compact-show a {
+    color: var(--accent-text);
+    text-decoration: underline;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-inner {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+    left: auto;
+    right: 0;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
+    margin: 0 8px 8px 0;
+}
+/* The card is dark in dark mode; the button's icon is a black SVG, so flip it. */
+@media (prefers-color-scheme: dark) {
+    .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+        filter: invert(1);
+    }
 }

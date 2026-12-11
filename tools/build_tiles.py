@@ -21,8 +21,11 @@ from tools.build_basemap import ASSETS_COMMIT, BasemapUnavailable, basemap_key, 
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
+from tools.build_sun import build_sun
+from tools.canopy import eth_canopy_heights
 from tools.routes import build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
+from tools.sun_format import sun_area_bytes
 from tools.tilemath import load_config
 from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client, read_manifest
 
@@ -56,7 +59,9 @@ def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path
             print(f'warning: base archive {name} not found in the bucket, offline.json lists no {name} tiles',
                   file=sys.stderr)
     sizes = {k: files[k].stat().st_size for k in JSON_FILES if k in files}
-    return write_offline_index(work / 'tracks' / POINTS_NAME, load_resorts(), sources, sizes, work / 'offline.json')
+    sun_sizes = sun_area_bytes(files['sun']) if 'sun' in files else None
+    return write_offline_index(work / 'tracks' / POINTS_NAME, load_resorts(), sources, sizes, work / 'offline.json',
+                               sun_sizes)
 
 
 def main(argv=None):
@@ -102,6 +107,18 @@ def main(argv=None):
         except Exception as e:  # the router is optional: the map still goes out without it
             print(f'warning: routes stage failed, publishing without routes: {type(e).__name__}: {e}',
                   file=sys.stderr)
+        else:
+            if args.no_dem:
+                print('sun stage skipped: --no-dem')
+            else:
+                try:
+                    files['sun'] = build_sun(files['routes'], load_resorts(), work / 'sun.bin', dem_heights,
+                                             eth_canopy_heights)
+                    raw = files['sun'].read_bytes()
+                    print(f'sun.bin: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')
+                except Exception as e:  # sun data is optional: the map still goes out without it
+                    print(f'warning: sun stage failed, publishing without sun: {type(e).__name__}: {e}',
+                          file=sys.stderr)
 
     region, detail = track_areas(files['heat'], cfg)
     key = basemap_key(region, detail, cfg)

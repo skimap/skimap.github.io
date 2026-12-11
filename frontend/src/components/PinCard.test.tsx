@@ -1,8 +1,8 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import PinCard, {PinBody, initialFromLink, type PinBodyProps} from './PinCard'
+import PinCard, {PinActions, PinBody, initialFromLink, type PinBodyProps} from './PinCard'
 import {useBackClose} from './useBackClose'
-import {STRINGS} from '../i18n'
+import {LangProvider, STRINGS} from '../i18n'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
 
@@ -12,16 +12,25 @@ const shared: PinBodyProps = {
     onLabel: noop, onTime: noop, onRouteFromMe: noop, onShare: noop, onClose: noop,
 };
 const html = (over: Partial<PinBodyProps> = {}) => renderToStaticMarkup(<PinBody {...shared} {...over}/>);
+const actions = (over: Partial<PinBodyProps> = {}) => renderToStaticMarkup(<PinActions {...shared} {...over}/>);
+const card = (over: Partial<PinBodyProps> = {}) => renderToStaticMarkup(<LangProvider><PinCard open {...shared} {...over}/></LangProvider>);
 
 describe('PinBody (a shared pin)', () => {
-    it('shows the label and the time as text with Route from me and Close', () => {
+    it('shows the label and the time as text, with Route from me as the one action and the sheet X as the only close', () => {
         const h = html();
         expect(h).toContain('Hütte');
         expect(h).toContain('12:30');
-        expect(h).toContain('Route from me');
-        expect(h).toContain('Close');
         expect(h).not.toContain('<input');
-        expect(h).not.toContain('Share pin');
+        vi.stubGlobal('navigator', {language: 'en'});
+        const c = card();
+        expect(c).toContain('Route from me');
+        expect(c).not.toContain('Share pin');
+        expect(c.match(/>Close</g) ?? []).toHaveLength(0);
+        expect(c.match(/aria-label="Close"/g)).toHaveLength(1);
+        vi.unstubAllGlobals();
+    });
+    it('makes Route from me the primary action', () => {
+        expect(actions()).toMatch(/bg-accent[^>]*>Route from me</);
     });
     it('renders a label with markup escaped', () => {
         const h = html({label: '<script>alert(1)</script>'});
@@ -34,9 +43,7 @@ describe('PinBody (a shared pin)', () => {
         expect(h).not.toContain('12:30');
     });
     it('speaks Hungarian', () => {
-        const h = html({lang: 'hu'});
-        expect(h).toContain(STRINGS.hu['pin.routeFromMe']);
-        expect(h).toContain(STRINGS.hu['pin.close']);
+        expect(actions({lang: 'hu'})).toContain(STRINGS.hu['pin.routeFromMe']);
     });
 });
 
@@ -45,7 +52,7 @@ describe('PinBody (a dropped pin)', () => {
         const h = html({editable: true, label: '', time: ''});
         expect(h).toContain('maxLength="60"');
         expect(h).toContain('type="time"');
-        expect(h).toContain('Share pin');
+        expect(actions({editable: true})).toContain('Share pin');
         expect(h).toContain('Label');
         expect(h).toContain('Time');
     });
@@ -77,5 +84,17 @@ describe('PinCard', () => {
         expect(useBackClose).toHaveBeenLastCalledWith(true, onClose);
         renderToStaticMarkup(<PinCard open={false} {...props}/>);
         expect(useBackClose).toHaveBeenLastCalledWith(false, onClose);
+    });
+});
+
+describe('PinBody meet here', () => {
+    it('shows Meet here for dropped and shared pins when given', () => {
+        for (const editable of [true, false]) {
+            expect(actions({editable, onMeetHere: noop})).toContain('Meet here');
+            expect(actions({editable})).not.toContain('Meet here');
+        }
+    });
+    it('speaks Hungarian', () => {
+        expect(actions({lang: 'hu', onMeetHere: noop})).toContain('Találkozó itt');
     });
 });

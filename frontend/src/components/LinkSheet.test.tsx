@@ -17,7 +17,7 @@ describe('LinkBody', () => {
         expect(h).toContain('Share this view');
         expect(h).toContain('Open a link');
         expect(h).toContain('Paste a link someone sent you');
-        expect(h).toContain('text-[16px]');
+        expect(h).toContain('max(16px,calc(var(--ts)*16px))');
         expect(h).toContain('>Open<');
     });
     it('has a Paste button only when the clipboard can be read', () => {
@@ -38,6 +38,20 @@ describe('LinkBody', () => {
     });
 });
 
+describe('LinkBody reason', () => {
+    it('says why Open is disabled while the field is empty, in both languages', () => {
+        expect(html()).toContain('Paste a link first');
+        expect(html({lang: 'hu'})).toContain('Először illessz be egy linket');
+        expect(html({text: 'x'})).not.toContain('Paste a link first');
+    });
+    it('ties the reason to the disabled button', () => {
+        const h = html();
+        expect(h).toMatch(/<button[^>]*aria-describedby="link-need"[^>]*>Open</);
+        expect(h).toMatch(/<p[^>]*id="link-need"[^>]*>Paste a link first/);
+        expect(html({text: 'x'})).not.toContain('aria-describedby');
+    });
+});
+
 describe('LinkSheet', () => {
     it('has no Paste button without navigator.clipboard.readText', () => {
         vi.stubGlobal('navigator', {language: 'en', clipboard: {}});
@@ -45,6 +59,11 @@ describe('LinkSheet', () => {
         expect(h).toContain('<input');
         expect(h).toContain('>Open<');
         expect(h).not.toContain('>Paste<');
+    });
+    it('shows its title once', () => {
+        vi.stubGlobal('navigator', {language: 'en', clipboard: {}});
+        const h = renderToStaticMarkup(<LangProvider><LinkSheet open onClose={noop} onShareView={noop} onOpen={noop}/></LangProvider>);
+        expect(h.match(/<h2/g)).toHaveLength(1);
     });
 });
 

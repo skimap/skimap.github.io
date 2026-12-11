@@ -3,11 +3,14 @@ import { LIFT_COLOR, PISTE_LEGEND } from '../legend';
 import { useLang } from '../i18n';
 import BottomSheet from './BottomSheet';
 import { useBackClose } from './useBackClose';
+import { ListGroup } from '../ui/List';
+
+const CELL = 'm-0 px-4 py-3 text-subhead text-ink-2';
+const LINK = 'text-accent-text underline underline-offset-2 active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
 
 // Paragraphs of the sheet in both languages; legend labels come from i18n.tsx.
 const TEXT = {
   hu: {
-    title: 'A Sítérképről',
     lead: 'Sípályák valódi meredekségének vizualizációja valós GPS nyomvonalak alapján.',
     howTitle: 'Hogyan működik?',
     how: 'Síelők által rögzített valós GPS nyomvonalakat dolgozunk fel a pályák tényleges meredekségének kiszámításához. A térképen látható színek a lejtő dőlésszögét jelölik, ami pontosabb képet ad a nehézségről, mint a hagyományos jelölések.',
@@ -16,10 +19,11 @@ const TEXT = {
     heatBefore: 'A ', heatName: 'Hőtérkép', heatAfter: ' nézet azt mutatja, merre síelnek a legtöbben: minél világosabb a vonal, annál több nyomvonal halad ott.',
     creditsTitle: 'Készítők', idea: 'Ötlet', dev: 'Fejlesztés', data: 'Adatok', dataText: 'OpenSkiMap.org és közösségi beküldések',
     mapData: 'Térkép', mapDataText: 'Az alaptérkép az OpenStreetMap adataiból készül (© OpenStreetMap közreműködők, ODbL) a Protomaps segítségével; a felvonók az OpenSkiData adatai (ODbL). A domborzatárnyékolás a Copernicus DEM GLO-30 alapján készül (© DLR e.V. 2010–2014 és © Airbus 2014–2018, a Copernicus program keretében az Európai Unió és az ESA biztosítja).',
+    forecast: 'Előrejelzés', forecastLicence: ' (CC BY 4.0)',
+    trees: 'Fák magassága', treesText: 'ETH Zürich, Globális lombkoronamagasság 2020 (Lang és mtsai.), CC BY 4.0',
     source: 'A projekt forráskódja nyílt, elérhető a ', sourceLink: 'GitHubon', privacy: 'Adatvédelmi tájékoztató',
   },
   en: {
-    title: 'About Skimap',
     lead: 'The real steepness of ski runs, drawn from real GPS tracks.',
     howTitle: 'How does it work?',
     how: 'We process GPS tracks recorded by skiers to work out how steep the runs really are. The colours on the map show the slope gradient, which says more about difficulty than the signposted colour.',
@@ -28,6 +32,8 @@ const TEXT = {
     heatBefore: 'The ', heatName: 'Heat map', heatAfter: ' view shows where people ski most: the brighter the line, the more tracks pass there.',
     creditsTitle: 'Credits', idea: 'Idea', dev: 'Development', data: 'Data', dataText: 'OpenSkiMap.org and community submissions',
     mapData: 'Map', mapDataText: 'The basemap is built from OpenStreetMap data (© OpenStreetMap contributors, ODbL) with Protomaps; lifts come from OpenSkiData (ODbL). Hillshading is derived from Copernicus DEM GLO-30 (© DLR e.V. 2010–2014 and © Airbus 2014–2018, provided under COPERNICUS by the European Union and ESA).',
+    forecast: 'Forecast', forecastLicence: ' (CC BY 4.0)',
+    trees: 'Tree heights', treesText: 'ETH Zurich Global Canopy Height 2020 (Lang et al.), CC BY 4.0',
     source: 'The source code is open, available on ', sourceLink: 'GitHub', privacy: 'Privacy notice (Hungarian)',
   },
 };
@@ -43,59 +49,50 @@ const InfoSheet: React.FC<InfoSheetProps> = ({ open, onClose }) => {
   useBackClose(open, onClose);
 
   return (
-    <BottomSheet open={open} onClose={onClose} tall label={x.title}>
-      <div className="space-y-4 text-gray-600 leading-relaxed">
-        <h2 className="text-2xl font-bold text-gray-800 pr-12">{x.title}</h2>
+    <BottomSheet open={open} onClose={onClose} title={t('more.about')} size="resizable">
+      <div className="flex flex-col gap-5 text-body text-ink">
+        <p className="m-0 text-body font-semibold">{x.lead}</p>
 
-          <p className="text-lg font-medium text-gray-800">
-            {x.lead}
-          </p>
+        <ListGroup label={x.howTitle}>
+          <p className={CELL}>{x.how}</p>
+        </ListGroup>
 
-          <div className="bg-blue-50 p-4 rounded-md border-l-4 border-blue-500">
-            <h3 className="font-bold text-blue-800 mb-2">{x.howTitle}</h3>
-            <p className="text-sm">
-              {x.how}
-            </p>
-          </div>
-
-          <h3 className="text-xl font-semibold text-gray-800 mt-4">{x.keyTitle}</h3>
-          <p className="text-sm">
-            {x.key}
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+        <ListGroup label={x.keyTitle}>
+          <p className={CELL}>{x.key}</p>
+          <div className={`${CELL} grid grid-cols-1 sm:grid-cols-3 gap-3`}>
             {PISTE_LEGEND.map(group => (
               <div key={group.name}>
-                <div className="font-semibold text-gray-800 mb-1">{t(group.name)}</div>
+                <div className="font-semibold text-ink mb-1">{t(group.name)}</div>
                 {group.items.map(item => (
-                  <div key={item.label} className="flex items-center">
-                    <span className="w-6 h-1.5 rounded mr-2" style={{background: item.color}}></span>{item.label}
+                  <div key={item.label} className="flex items-center min-h-6">
+                    <span className="w-6 h-1.5 rounded-[2px] mr-2 shrink-0" style={{background: item.color}} aria-hidden="true"></span>{item.label}
                   </div>
                 ))}
               </div>
             ))}
           </div>
-          <div className="flex items-center text-sm">
-            <span className="w-6 h-1 mr-2" style={{background: `repeating-linear-gradient(90deg, ${LIFT_COLOR} 0 5px, transparent 5px 9px)`}}></span>
+          <div className={`${CELL} flex items-center`}>
+            <span className="w-6 h-1 mr-2 shrink-0" style={{background: `repeating-linear-gradient(90deg, ${LIFT_COLOR} 0 5px, transparent 5px 9px)`}} aria-hidden="true"></span>
             {t('lift')}
           </div>
-          <p className="text-sm">
-            {x.heatBefore}<strong>{x.heatName}</strong>{x.heatAfter}
-          </p>
+          <p className={CELL}>{x.heatBefore}<strong className="text-ink">{x.heatName}</strong>{x.heatAfter}</p>
+        </ListGroup>
 
-          <h3 className="text-xl font-semibold text-gray-800 mt-4">{x.creditsTitle}</h3>
-          <ul className="list-disc pl-5 space-y-1">
-            <li><strong>{x.idea}:</strong> Zsélyé Ujvári Mária</li>
-            <li><strong>{x.dev}:</strong> Zsély Bence {lang === 'hu' ? 'és' : 'and'} Zsély István</li>
-            <li><strong>{x.data}:</strong> {x.dataText}</li>
-            <li><strong>{x.mapData}:</strong> {x.mapDataText}</li>
-          </ul>
+        <ListGroup label={x.creditsTitle}>
+          <p className={CELL}><strong className="text-ink">{x.idea}:</strong> Zsélyé Ujvári Mária</p>
+          <p className={CELL}><strong className="text-ink">{x.dev}:</strong> Zsély Bence {lang === 'hu' ? 'és' : 'and'} Zsély István</p>
+          <p className={CELL}><strong className="text-ink">{x.data}:</strong> {x.dataText}</p>
+          <p className={CELL}><strong className="text-ink">{x.mapData}:</strong> {x.mapDataText}</p>
+          <p className={CELL}><strong className="text-ink">{x.forecast}:</strong> <a href="https://open-meteo.com/" className={LINK}>Open-Meteo.com</a>{x.forecastLicence}</p>
+          <p className={CELL}><strong className="text-ink">{x.trees}:</strong> <a href="https://langnico.github.io/globalcanopyheight/" className={LINK}>{x.treesText}</a></p>
+        </ListGroup>
 
-          <p className="text-xs text-gray-400 mt-8 border-t pt-4">
-            {x.source}<a href='https://github.com/skimap/skimap.github.io' className='text-blue-500 hover:underline'>{x.sourceLink}</a>.
-            {' '}<a href='adatvedelem/' className='text-blue-500 hover:underline'>{x.privacy}</a>
-          </p>
-          <p className="text-xs text-gray-400">{__APP_VERSION__}</p>
-              </div>
+        <ListGroup>
+          <p className={CELL}>{x.source}<a href="https://github.com/skimap/skimap.github.io" className={LINK}>{x.sourceLink}</a>.</p>
+          <a href="adatvedelem/" target="_blank" rel="noopener" className={`${LINK} min-h-[44px] flex items-center px-4 py-2`}>{x.privacy}</a>
+        </ListGroup>
+        <p className="m-0 text-footnote text-ink-2">{__APP_VERSION__}</p>
+      </div>
     </BottomSheet>
   );
 };

@@ -120,7 +120,7 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d live.siterkep.hu
 ```
 
-`nginx -t` must say "syntax is ok" before the reload. The DNS record from step 1 must already point at the VM, or certbot cannot get the certificate. Certbot adds the HTTPS part to the file and renews the certificate on its own. The supplied file writes no access log and keeps proxy errors out of nginx's error log, so the Caddy log check under "What is stored" does not apply.
+`nginx -t` must say "syntax is ok" before the reload. The DNS record from step 1 must already point at the VM, or certbot cannot get the certificate. Certbot adds the HTTPS part to the file and renews the certificate on its own. The "Add your day" server (`docs/setup-day.md`) reuses this nginx file: its `location /day/` block goes into the HTTPS server block certbot creates here. The supplied file writes no access log and keeps proxy errors out of nginx's error log, so the Caddy log check under "What is stored" does not apply.
 
 ## 8. Check it from the outside
 
@@ -147,7 +147,13 @@ Repository, Actions, "Deploy to GitHub Pages", Run workflow. When it finishes, t
 
 ## Updating the server
 
-After the server code changes, on your computer: `scp -r live ubuntu@VM_IP:/opt/skimap-live/`, then on the VM: `sudo systemctl restart skimap-live`. If you also changed the unit file or the Caddyfile, copy that file again (steps 6 and 7) and run `sudo systemctl daemon-reload && sudo systemctl restart skimap-live` or `sudo systemctl reload caddy`. Restarting forgets all running groups in memory, but the phones carry on by themselves: within about 15 seconds their next update recreates the group under the same invite link, and everyone reappears. (This works for 12 hours after a server start; after that, an unknown group really has ended.)
+After the server code changes, on your computer, in the project folder:
+
+```
+scp live/server.py ubuntu@VM_IP:/opt/skimap-live/live/server.py
+```
+
+Then on the VM: `sudo systemctl restart skimap-live`. Then check from your computer that `curl https://live.siterkep.hu/health` prints `ok`. The meeting-point feature stays hidden in the site until this update is done, because older servers do not know it. If you also changed the unit file or the Caddyfile, use the `scp -r live ubuntu@VM_IP:/opt/skimap-live/` form, copy that file again (steps 6 and 7) and run `sudo systemctl daemon-reload && sudo systemctl restart skimap-live` or `sudo systemctl reload caddy`. Restarting forgets all running groups and the meeting point in memory, but the phones carry on by themselves: within about 15 seconds their next update recreates the group under the same invite link, and everyone reappears (a meeting point has to be set again). (This works for 12 hours after a server start; after that, an unknown group really has ended.)
 
 If the site is ever served from another address, edit `Environment=LIVE_ORIGINS=...` in `/etc/systemd/system/skimap-live.service` (comma-separated), then `sudo systemctl daemon-reload && sudo systemctl restart skimap-live`.
 
@@ -165,7 +171,7 @@ Then delete the `LIVE_URL` variable on GitHub and re-run the deploy workflow, so
 
 ## What is stored
 
-Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. The server writes no access log. Caddy writes no access log by default either, but it does log proxy errors (for example while the app restarts), and those lines hold the request path (which includes the group id) and the client IP. The supplied Caddyfile sets `log { output discard }` for the site. That certainly discards the site's access log; whether it also silences the proxy-error lines could not be checked here, because Caddy was not available to test with. So check it once after installing:
+Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. A meeting point and each member's ETA (in seconds) live in memory too; the point is forgotten 3 hours after it was set. The server writes no access log. Caddy writes no access log by default either, but it does log proxy errors (for example while the app restarts), and those lines hold the request path (which includes the group id) and the client IP. The supplied Caddyfile sets `log { output discard }` for the site. That certainly discards the site's access log; whether it also silences the proxy-error lines could not be checked here, because Caddy was not available to test with. So check it once after installing:
 
 ```
 sudo systemctl stop skimap-live; curl -s -o /dev/null -X POST https://live.siterkep.hu/g/AAAAAAAAAAAAAAAAAAAAAA; sudo systemctl start skimap-live

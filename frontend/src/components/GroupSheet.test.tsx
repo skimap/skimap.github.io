@@ -1,12 +1,12 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {GroupBody, JoinBody, distanceText, ageText, type GroupBodyProps} from './GroupSheet'
-import {STRINGS} from '../i18n'
-import type {Member} from '../live/client'
+import {GroupBody, JoinAction, JoinBody, JoinCard, distanceText, ageText, type GroupBodyProps} from './GroupSheet'
+import {LangProvider, STRINGS} from '../i18n'
+import type {Meet, Member} from '../live/client'
 
 const noop = () => {};
 const mem = (id: string, name: string, over: Partial<Member> = {}): Member =>
-    ({id, name, lat: 47, lon: 12, acc: 10, age: 0, ...over});
+    ({id, name, lat: 47, lon: 12, acc: 10, age: 0, eta: null, ...over});
 const base: GroupBodyProps = {
     lang: 'en', status: 'idle', name: 'Ann', members: [], me: 'me', starting: false, error: null,
     onName: noop, onStart: noop, onInvite: noop, onStop: noop, onFly: noop,
@@ -21,6 +21,17 @@ describe('GroupBody idle', () => {
         expect(h).toContain('See your friends on the map while the app is open.');
         expect(h).toContain('maxLength="24"');
         expect(h).not.toContain('Stop sharing');
+    });
+    it('says why Start is disabled without a name, in both languages', () => {
+        expect(html({name: ''})).toContain('Enter a name first');
+        expect(html({name: '', lang: 'hu'})).toContain('Először adj meg egy nevet');
+        expect(html({name: 'Ann'})).not.toContain('Enter a name first');
+    });
+    it('ties the reason to the disabled Start button', () => {
+        const h = html({name: ''});
+        expect(h).toMatch(/<button[^>]*aria-describedby="live-need-name"[^>]*>Start a group</);
+        expect(h).toMatch(/<p[^>]*id="live-need-name"[^>]*>Enter a name first/);
+        expect(html({name: 'Ann'})).not.toContain('aria-describedby');
     });
     it('shows a failure or an ended group as an alert', () => {
         expect(html({error: 'live.full'})).toContain('The group is full (30)');
@@ -121,15 +132,79 @@ describe('formatters', () => {
 });
 
 describe('JoinBody', () => {
-    it('asks for a name with a limit of 24 and offers Join and Not now', () => {
-        const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop} onJoin={noop} onCancel={noop}/>);
-        expect(h).toContain('Join the group?');
+    it('asks for a name with a limit of 24 and leaves Join to the pinned footer', () => {
+        const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop}/>);
         expect(h).toContain('maxLength="24"');
-        expect(h).toContain('>Join<');
-        expect(h).toContain('Not now');
+        expect(h).not.toContain('>Join<');
+        expect(h).not.toContain('Not now');
     });
-    it('disables Join without a name', () => {
-        const h = renderToStaticMarkup(<JoinBody lang="en" name="  " onName={noop} onJoin={noop} onCancel={noop}/>);
-        expect(h).toMatch(/<button[^>]*disabled[^>]*>Join</);
+    it('says a name is needed, and ties Join to that hint', () => {
+        const h = renderToStaticMarkup(<JoinBody lang="en" name="  " onName={noop}/>);
+        expect(h).toContain('Enter a name first');
+        expect(h).toMatch(/<p[^>]*id="join-need-name"/);
+        const a = renderToStaticMarkup(<JoinAction lang="en" name="  " onJoin={noop}/>);
+        expect(a).toMatch(/<button[^>]*disabled[^>]*>Join</);
+        expect(a).toMatch(/<button[^>]*aria-describedby="join-need-name"[^>]*>Join</);
+    });
+    it('enables Join once there is a name', () => {
+        const a = renderToStaticMarkup(<JoinAction lang="en" name="Ann" onJoin={noop}/>);
+        expect(a).not.toMatch(/<button[^>]*\sdisabled=""/);
+        expect(a).toContain('>Join<');
+    });
+});
+
+describe('JoinCard', () => {
+    it('pins Join in the footer and cancels with Not now', () => {
+        vi.stubGlobal('navigator', {language: 'en'});
+        try {
+            const h = renderToStaticMarkup(<LangProvider><JoinCard open name="Ann" onName={noop} onJoin={noop} onCancel={noop}/></LangProvider>);
+            expect(h).toContain('>Not now<');
+            expect(h.indexOf('>Join<')).toBeGreaterThan(h.indexOf('border-separator'));
+            expect(h.indexOf('>Join<')).toBeGreaterThan(h.indexOf('maxLength="24"'));
+        } finally { vi.unstubAllGlobals(); }
+    });
+});
+
+describe('GroupBody with a meeting point', () => {
+    const meet: Meet = {lat: 47, lon: 12, label: 'Gipfelbahn top', mode: 'fastest', noLifts: false, by: 'bob', age: 0};
+    const far = {lat: 47.01};
+    const members = [
+        mem('me', 'Ann', {...far, eta: 120}),
+        mem('dee', 'Dee', {eta: 0}),
+        mem('cy', 'Cy', {...far, eta: 300}),
+        mem('bob', 'Bob', {...far, eta: 540}),
+    ];
+    const sharing = {status: 'sharing' as const, members, meet};
+
+    it('orders the others latest first and shows ETAs in place of distances', () => {
+        const h = html(sharing);
+        expect(h.indexOf('>Bob<')).toBeLessThan(h.indexOf('>Cy<'));
+        expect(h.indexOf('>Cy<')).toBeLessThan(h.indexOf('>Dee<'));
+        expect(h).toContain('9 min');
+        expect(h).toContain('5 min');
+        expect(h).toContain('there ✓');
+        expect(h).toContain('2 min');
+        expect(h).not.toMatch(/\d km|\d m</);
+    });
+    it('puts the card above the invite button', () => {
+        const h = html({...sharing, onRouteMeetMe: noop, onClearMeet: noop});
+        expect(h).toContain('Gipfelbahn top');
+        expect(h).toContain('Set by Bob');
+        expect(h).toContain('Everyone there in ~9 min');
+        expect(h.indexOf('Gipfelbahn top')).toBeLessThan(h.indexOf('Invite'));
+        expect(h).toContain('Route me there');
+    });
+    it('leaves out Route me there without a handler', () => {
+        expect(html(sharing)).not.toContain('Route me there');
+    });
+    it('escapes hostile names in the list and the card', () => {
+        const h = html({...sharing, members: [...members.slice(0, 3), mem('bob', '<img src=x>', {...far, eta: 540})]});
+        expect(h).toContain('&lt;img');
+        expect(h).not.toContain('<img');
+    });
+    it('changes nothing without a meeting point', () => {
+        const h = html({status: 'sharing', members: [mem('me', 'Ann'), mem('x', 'Xi', {age: 120, lat: 47.01})]});
+        expect(h).toContain('km');
+        expect(h).not.toContain('Set by');
     });
 });

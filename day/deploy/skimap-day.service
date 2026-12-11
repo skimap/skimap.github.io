@@ -1,0 +1,25 @@
+[Unit]
+Description=Skimap add-your-day upload server
+After=network.target
+
+[Service]
+User=skimap
+WorkingDirectory=/opt/skimap-live
+ExecStart=/usr/bin/python3 -m day.server
+# Secrets and settings live in /etc/skimap-day.env (mode 600, root). See skimap-day.env.example.
+EnvironmentFile=/etc/skimap-day.env
+Environment=DAY_DATA=/var/lib/skimap-day
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=skimap-day
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

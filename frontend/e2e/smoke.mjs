@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -24,6 +24,17 @@ const TILE_PORT = 4174;
 const SITE_PORT = 4173;
 const TILES = `http://localhost:${TILE_PORT}`;
 const SITE = `http://localhost:${SITE_PORT}`;
+// A second build of the same site with a live-group address that nothing listens on: the group scenario that runs
+// without --live answers its requests from the browser (see fakeLive).
+const FAKE_LIVE_SITE_PORT = 4175;
+const FAKE_LIVE_SITE = `http://localhost:${FAKE_LIVE_SITE_PORT}`;
+// A third build with the add-your-day server at an address that does not exist: the day scenario answers every call
+// from the browser (see fakeDay). The main build has no day address at all.
+const DAY_SITE_PORT = 4176;
+const DAY_SITE = `http://localhost:${DAY_SITE_PORT}`;
+const DAY_OFF_SITE = process.env.SMOKE_DAYOFF_PROOF ? DAY_SITE : SITE; // SMOKE_DAYOFF_PROOF: point the off check at the day-enabled build, to see it fail
+const DAY_API = 'https://day.invalid';
+const DAY_URL = `${DAY_API}/day`;
 const KAPRUN = [47.205, 12.69];
 
 const arg = name => {
@@ -31,10 +42,12 @@ const arg = name => {
     return i > 0 ? process.argv[i + 1] : undefined;
 };
 const LIVE = process.argv.includes('--live');
+const ONLY = arg('--only'); // e.g. --only chips: one scenario, for working on it
 const LIVE_PORT = 8799;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'skimap-e2e-'));
 const out = arg('--out') ?? path.join(work, 'shots');
 fs.mkdirSync(out, {recursive: true});
+const DAY_SHOTS = arg('--shots') ?? path.join(work, 'day-shots'); // under os.tmpdir(); --shots overrides
 
 function run(cmd, args, opts) {
     const r = spawnSync(cmd, args, {stdio: 'inherit', ...opts});
@@ -48,7 +61,16 @@ if (!site) {
     run('python3', ['-m', 'tools.build_tiles', '--local', site, '--skip-basemap', '--work', path.join(work, 'build')], {cwd: REPO});
 }
 const dist = path.join(work, 'dist');
-run('npx', ['vite', 'build', '--outDir', dist, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, ...(LIVE ? {VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`} : {})}});
+run('npx', ['vite', 'build', '--outDir', dist, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: '', VITE_GOOGLE_CLIENT_ID: '', ...(LIVE ? {VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`} : {})}});
+
+const distFake = path.join(work, 'dist-fake-live');
+if (!LIVE) {
+    run('npx', ['vite', 'build', '--outDir', distFake, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: '', VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`}});
+}
+const distDay = path.join(work, 'dist-day');
+if (!LIVE) {
+    run('npx', ['vite', 'build', '--outDir', distDay, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: DAY_URL, VITE_GOOGLE_CLIENT_ID: '', VITE_LIVE_URL: ''}});
+}
 
 // 2. One static server per root, with CORS and range requests like R2.
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -82,7 +104,7 @@ function serve(root, port, spa) {
     return new Promise(resolve => server.listen(port, '127.0.0.1', () => resolve(server)));
 }
 
-const servers = [await serve(site, TILE_PORT, false), await serve(dist, SITE_PORT, true)];
+const servers = [await serve(site, TILE_PORT, false), await serve(dist, SITE_PORT, true), ...(LIVE ? [] : [await serve(distFake, FAKE_LIVE_SITE_PORT, true), await serve(distDay, DAY_SITE_PORT, true)])];
 const skiAreas = JSON.parse(fs.readFileSync(path.join(dist, 'map_data.json'), 'utf8')).ski_areas;
 const kaprunName = Object.keys(skiAreas).find(n => /kaprun/i.test(n));
 
@@ -154,9 +176,30 @@ async function dropdownOnTop(page) {
     await page.keyboard.press('Escape');
 }
 
+/** Opens More and taps one of its rows (more-route, more-group, more-offline, more-link, more-about). */
+async function openFromMore(page, rowTestId) {
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId(rowTestId).click();
+}
+
 async function tap(page, phone, x, y) {
     if (phone) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
+}
+
+/** A two-finger pinch about (x, y): the fingers start gap px apart and end spread px apart, as real touch events. */
+async function pinch(page, x, y, gap, spread) {
+    const cdp = await page.context().newCDPSession(page);
+    const at = d => [{x: x - d / 2, y, id: 1}, {x: x + d / 2, y, id: 2}];
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: at(gap)});
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+        await page.waitForTimeout(30);
+        await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: at(gap + (spread - gap) * i / steps)});
+    }
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await cdp.detach();
+    await page.waitForTimeout(400);
 }
 
 /** A one-finger drag straight down by dy px over ms milliseconds, as real touch events. */
@@ -214,7 +257,7 @@ const emptyPoint = page => page.evaluate(() => {
     const m = window.__map;
     const {width, height} = m.getCanvas().getBoundingClientRect();
     for (let y = 125; y < height * 0.5; y += 17) {
-        for (let x = 30; x < width - 30; x += 17) {
+        for (let x = 30; x < width - 70; x += 17) {
             const box = [[x - 12, y - 12], [x + 12, y + 12]];
             if (!m.queryRenderedFeatures(box, {layers: ['descents-hit', 'ski-areas-clusters', 'ski-areas-points']}).length) {
                 return {x, y};
@@ -294,13 +337,18 @@ async function offlineScenario(browser, name, size, phone) {
     let {context, page, errors} = await freshContext(browser, size, phone);
     await view(page, 14, KAPRUN[0], KAPRUN[1]);
     await page.evaluate(() => navigator.serviceWorker.ready); // the app shell is kept before the network goes
-    await page.getByRole('button', {name: 'Offline maps'}).click();
+    await openFromMore(page, 'more-offline');
     const sheet = page.getByRole('dialog', {name: 'Offline maps'});
     await sheet.getByRole('button', {name: /^Save offline · /}).click();
     await sheet.getByText('Saved ✓', {exact: true}).waitFor({timeout: 120000});
     await page.screenshot({path: path.join(out, `${name}-offline-saved.png`)});
     await page.goBack(); // the sheet's back entry
     await sheet.waitFor({state: 'detached', timeout: 5000});
+    if (manifest.sun) {
+        step('offline sun parts kept');
+        const parts = await page.evaluate(async () => (await (await caches.open('skimap-assets')).keys()).map(r => r.url).filter(u => u.includes('sun.bin?part=')));
+        check(parts.length >= 2, `the save kept the sun.bin directory and the resort's block (got ${JSON.stringify(parts)})`);
+    }
 
     step('offline reload');
     await goOffline(context, page);
@@ -312,18 +360,6 @@ async function offlineScenario(browser, name, size, phone) {
         check(await trackCount(page) > 0, `saved tracks render at Kaprun, zoom ${z}, with no network`);
     }
     await page.screenshot({path: path.join(out, `${name}-offline-kaprun.png`)});
-
-    if (manifest.routes) {
-        step('offline route');
-        const pair = routePair();
-        check(pair, 'routes.json has a pair to plan');
-        await view(page, 14, KAPRUN[0], KAPRUN[1]);
-        const sheet = await planRoute(page, phone, pair);
-        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
-        await page.screenshot({path: path.join(out, `${name}-offline-route.png`)});
-        await page.goBack(); // the sheet's back entry
-        await sheet.waitFor({state: 'detached', timeout: 5000});
-    }
 
     check(segTarget || !(manifest.segments && manifest.segstats), 'the site has segments, so one near Kaprun must be found for the offline card check');
     if (segTarget) {
@@ -343,6 +379,36 @@ async function offlineScenario(browser, name, size, phone) {
     await view(page, 14, slat, slon);
     check(await trackCount(page) === 0, `no tracks render at ${secondName} (not saved)`);
     check(await page.getByTestId('offline-chip').isVisible(), 'the chip stays visible away from the saved area');
+    if (manifest.routes) {
+        step('offline route');
+        const pair = routePair();
+        check(pair, 'routes.json has a pair to plan');
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        const sheet = await planRoute(page, phone, pair);
+        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await page.screenshot({path: path.join(out, `${name}-offline-route.png`)});
+        await page.goBack(); // the sheet's back entry
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+    }
+
+    if (manifest.sun) {
+        step('offline sun');
+        // The realistic idiom, as view() does: open the address in the open tab, then reload straight away. The map's
+        // moveend inside the hashchange handler used to write the address back without /sun before the layer rendered.
+        await page.goto(SITE + SUN_HASH);
+        await page.reload();
+        await mapReady(page);
+        await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+        check(await page.evaluate(() => window.__map.getLayoutProperty('sun-pieces', 'visibility')) === 'visible', 'the sun layer shows with no network');
+        await page.waitForFunction(() => window.__map.querySourceFeatures('sun').length > 0, null, {timeout: 15000});
+        check(page.url().endsWith('/sun'), `the address still ends in /sun after the reload (got ${page.url()})`);
+        await page.getByTestId('sun-slider').focus();
+        await page.keyboard.press('End');
+        check(await sunLabel(page) === '17:00', 'the slider works with no network');
+        const line = await page.getByTestId('sun-weather').innerText();
+        check(/No forecast|forecast from \d+ h ago/.test(line), `the weather line shows the age or no forecast (got ${JSON.stringify(line)})`);
+    }
+
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
 
@@ -415,7 +481,7 @@ async function screenPair(page, a, b) {
 
 /** Opens the route sheet, taps From and To on the map, and returns the summary text. */
 async function planRoute(page, phone, pair) {
-    await page.getByRole('button', {name: 'Route', exact: true}).click();
+    await openFromMore(page, 'more-route');
     const sheet = page.getByRole('dialog', {name: 'Route'});
     await sheet.waitFor();
     for (const [which, spot] of [['From', pair.from], ['To', pair.to]]) {
@@ -520,10 +586,10 @@ async function routingScenario(browser, name, size, phone) {
         step('info over a route');
         // The info sheet takes part in the back button: back closes it and the route sheet returns, the page stays.
         const routeDialog = page.getByRole('dialog', {name: 'Route'});
-        if (await routeDialog.count() === 0) await page.getByRole('button', {name: 'Route'}).first().click();
+        if (await routeDialog.count() === 0) await openFromMore(page, 'more-route');
         await routeDialog.waitFor({timeout: 5000});
-        await page.getByRole('button', {name: 'About Skimap'}).click();
-        const infoDialog = page.getByRole('dialog', {name: 'About Skimap'});
+        await openFromMore(page, 'more-about');
+        const infoDialog = page.getByRole('dialog', {name: 'About siterkep.hu'});
         await infoDialog.waitFor({timeout: 5000});
         await page.goBack();
         await infoDialog.waitFor({state: 'detached', timeout: 5000});
@@ -555,7 +621,7 @@ async function routingScenario(browser, name, size, phone) {
     {
         const [pla, plo] = pair.to;
         ({context, page, errors} = await open(`${SITE}/#13/${slat}/${slon}`));
-        await page.getByTestId('links').click();
+        await openFromMore(page, 'more-link');
         const links = page.getByRole('dialog', {name: 'Links'});
         await links.waitFor();
         await inputsReadable(page, 'link sheet');
@@ -720,8 +786,8 @@ async function followScenario(browser, name, size, phone, shot) {
     check(await bar.count() === 1, 'the bar is still there after the re-route');
 
     step(`follow ${name}: info hides the bar, back returns it`);
-    await page.getByRole('button', {name: 'About Skimap'}).click();
-    const info = page.getByRole('dialog', {name: 'About Skimap'});
+    await openFromMore(page, 'more-about');
+    const info = page.getByRole('dialog', {name: 'About siterkep.hu'});
     await info.waitFor();
     check(await bar.count() === 0, 'the bar is hidden while the info sheet shows');
     await page.goBack();
@@ -837,9 +903,10 @@ async function viewport(browser, name, size, phone) {
 
     if (phone) {
         step('info sheet');
-        await page.getByRole('button', {name: 'About Skimap'}).click();
-        const info = page.getByRole('dialog', {name: 'About Skimap'});
+        await openFromMore(page, 'more-about');
+        const info = page.getByRole('dialog', {name: 'About siterkep.hu'});
         await info.waitFor({timeout: 5000});
+        await page.waitForTimeout(400); // the sheet slides in for 300 ms
         const ib = await info.boundingBox();
         check(ib.x >= 0 && ib.y >= 0 && ib.x + ib.width <= size.width + 0.5 && ib.y + ib.height <= size.height + 0.5,
             `the info sheet lies within the viewport (got ${JSON.stringify(ib)})`);
@@ -854,14 +921,14 @@ async function viewport(browser, name, size, phone) {
     }
 
     if (phone) {
-        step('legend back');
-        // The phone legend sheet closes with the back button too.
-        await page.getByRole('button', {name: 'Legend'}).click();
-        const legend = page.getByRole('dialog', {name: 'Legend'});
+        step('layers back');
+        // The layers sheet closes with the back button too.
+        await page.getByRole('button', {name: 'Map layers', exact: true}).click();
+        const legend = page.getByRole('dialog', {name: 'Map layers'});
         await legend.waitFor({timeout: 5000});
         await page.goBack();
         await legend.waitFor({state: 'detached', timeout: 5000});
-        check(page.url().startsWith(SITE) && await page.locator('canvas.maplibregl-canvas').isVisible(), `back closes the legend and stays on the map (got ${page.url()})`);
+        check(page.url().startsWith(SITE) && await page.locator('canvas.maplibregl-canvas').isVisible(), `back closes the layers sheet and stays on the map (got ${page.url()})`);
     }
 
     if (segTarget) {
@@ -881,7 +948,7 @@ async function viewport(browser, name, size, phone) {
         const segText = await seg.innerText();
         check(/Steepest/.test(segText) && /\d+%/.test(segText) && /phone passes/.test(segText),
             `the segment sheet shows numbers (got ${JSON.stringify(segText)})`);
-        if (segTarget.run) check(segText.includes(segTarget.run), 'the sheet names the run');
+        if (segTarget.run) check((await page.getByRole('dialog').first().innerText()).includes(segTarget.run), 'the sheet names the run');
         if (segTarget.tilt !== null) {
             check(await seg.getByTestId('tilt-glyph').isVisible(), 'the tilt glyph shows');
             check(/Tilts \d+% to the (left|right)/.test(segText), `the tilt sentence shows (got ${JSON.stringify(segText)})`);
@@ -1033,7 +1100,9 @@ async function viewport(browser, name, size, phone) {
     await mapReady(rp);
     const locate = rp.getByTestId('locate');
     await locate.click();
-    await rp.getByRole('alert').getByText(/position/i).waitFor({timeout: 5000});
+    // The failure message itself, not any alert that mentions "position": the compass notice ("showing your
+    // position only") shows first, before the fake failure at 50 ms, and a tap then would cancel the search.
+    await rp.getByRole('alert').getByText('Your position is not available right now.').waitFor({timeout: 5000});
     await locate.click();
     await rp.locator('.maplibregl-user-location-dot').waitFor({timeout: 10000});
     check(await locate.getAttribute('aria-pressed') === 'true', 'the button shows the position as on');
@@ -1076,7 +1145,7 @@ async function liveScenario(browser) {
     // a point on a tile edge is returned once per tile: count names
     const dots = page => page.evaluate(() => new Set(window.__map.querySourceFeatures('live').map(f => f.properties.name)).size);
     const open = async page => {
-        await page.getByTestId('group').click();
+        await openFromMore(page, 'more-group');
         await page.getByRole('dialog', {name: 'Group'}).waitFor();
     };
     const A = await phone(spots.anna), B = await phone(spots.bence);
@@ -1099,7 +1168,7 @@ async function liveScenario(browser) {
         const card = B.page.getByRole('dialog', {name: 'Join the group?'});
         const links = B.page.getByRole('dialog', {name: 'Links'});
         const paste = async () => {
-            await B.page.getByTestId('links').click();
+            await openFromMore(B.page, 'more-link');
             await links.getByPlaceholder('Paste a link someone sent you').fill(invite.replace(/^https?:\/\/[^/]+/, SITE));
             await links.getByRole('button', {name: 'Open', exact: true}).click();
         };
@@ -1109,11 +1178,12 @@ async function liveScenario(browser) {
         // the same invite pasted again, with the card showing under the link sheet, shows the card again
         await paste();
         await card.waitFor();
-        // a sheet opened over the card does not cancel the invite: the card comes back when it closes
-        await B.page.getByTestId('group').click();
+        // a sheet opened over the card does not cancel the invite: the status line keeps it, and a tap brings the card back
+        await openFromMore(B.page, 'more-group');
         await B.page.getByRole('dialog', {name: 'Group'}).waitFor();
         check(await card.count() === 0, 'the group sheet covers the join card');
         await B.page.keyboard.press('Escape');
+        await B.page.getByTestId('invite-chip').click();
         await card.waitFor();
         await card.getByLabel('Your name').fill('Bence');
         await card.getByRole('button', {name: 'Join', exact: true}).click();
@@ -1142,6 +1212,94 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
         await B.page.screenshot({path: path.join(out, 'live-bence.png')});
         await B.page.keyboard.press('Escape');
 
+        if (manifest.routes) {
+            const pair = routePair();
+            check(pair, 'routes.json has a pair for the meeting point');
+            const [la, lo] = pair.to;
+            const url = `${SITE}/?pin=${la},${lo}&label=Gipfelbahn%20top#15/${la}/${lo}`;
+            const meetFeatures = (page, label) => page.waitForFunction(l => window.__map.querySourceFeatures('meet')
+                .some(f => f.properties.label === l), label, {timeout: 20000});
+            const meetCount = page => page.evaluate(() => (window.__map.style && window.__map.getSource('meet') ? window.__map.querySourceFeatures('meet').length : 0));
+
+            step('live meet: an old server hides it');
+            await A.page.route('**/g/*', async route => {
+                const res = await route.fetch();
+                const body = await res.json().catch(() => null);
+                if (body && typeof body === 'object') delete body.meet;
+                await route.fulfill({response: res, json: body});
+            });
+            await A.page.goto(url);
+            await A.page.getByTestId('group-chip').waitFor({timeout: 20000});
+            await A.page.waitForTimeout(1500);
+            check(await A.page.getByRole('button', {name: 'Meet here'}).count() === 0, 'no Meet here without the meet key');
+            await A.page.unroute('**/g/*');
+            await A.page.goto(url);
+
+            step('live meet: Anna sets it from a pin');
+            await A.page.getByRole('dialog', {name: 'Pin'}).waitFor({timeout: 20000});
+            const meetHere = A.page.getByRole('button', {name: 'Meet here'});
+            await meetHere.waitFor({timeout: 20000});
+            await meetHere.click();
+            const setCard = A.page.getByRole('dialog', {name: 'Meet here'});
+            await setCard.waitFor();
+            check(await setCard.getByRole('textbox').inputValue() === 'Gipfelbahn top', 'the meet label starts as the pin label');
+            await inputsReadable(A.page, 'meet label');
+            await setCard.getByRole('button', {name: 'Set', exact: true}).click();
+            await meetFeatures(A.page, 'Gipfelbahn top');
+            await A.page.waitForFunction(() => /Meet|Meeting point/.test(document.querySelector('[data-testid=group-chip]')?.textContent ?? ''), null, {timeout: 20000});
+
+            step('live meet: Bence sees marker and banner');
+            await B.c.setGeolocation({latitude: pair.from[0], longitude: pair.from[1], accuracy: 10});
+            const banner = B.page.getByTestId('meet-banner');
+            await banner.waitFor({timeout: 30000});
+            const bannerText = await banner.innerText();
+            check(bannerText.includes('Anna set a meeting point: Gipfelbahn top'), `the banner names Anna and the place, got ${bannerText}`);
+            await meetFeatures(B.page, 'Gipfelbahn top');
+            await B.page.screenshot({path: path.join(out, 'live-meet-bence.png')});
+
+            step('live meet: Bence routes there');
+            await banner.getByRole('button', {name: 'Route me there'}).click();
+            await B.page.getByTestId('follow-bar').waitFor({timeout: 30000});
+            check(await B.page.getByTestId('meet-banner').count() === 0, 'the banner is gone once Bence routes there');
+
+            step("live meet: Anna sees Bence's ETA");
+            await open(A.page);
+            await A.page.waitForFunction(() => /\d+ min/.test([...document.querySelectorAll('[role=dialog] li')]
+                .find(li => li.textContent.includes('Bence'))?.textContent ?? ''), null, {timeout: 60000});
+            const sheetText = await A.page.getByRole('dialog', {name: 'Group'}).innerText();
+            check(/Everyone there in ~\d+ min/.test(sheetText), `the sheet sums up the ETAs, got ${sheetText}`);
+            const chipText = await A.page.getByTestId('group-chip').innerText();
+            check(/Meet · \d+ min/.test(chipText), `the chip shows the ETA, got ${chipText}`);
+            await A.page.screenshot({path: path.join(out, 'live-meet-anna.png')});
+
+            step('live meet: the flag opens the group sheet');
+            await A.page.keyboard.press('Escape');
+            await A.page.getByRole('dialog', {name: 'Group'}).waitFor({state: 'detached', timeout: 5000});
+            await A.page.evaluate(([la, lo]) => window.__map.jumpTo({center: [lo, la], zoom: 15}), [la, lo]);
+            await mapReady(A.page);
+            const spot = await A.page.evaluate(([la, lo]) => { const p = window.__map.project([lo, la]); return {x: p.x, y: p.y}; }, [la, lo]);
+            await A.page.touchscreen.tap(spot.x + 14, spot.y - 24);
+            await A.page.getByRole('dialog', {name: 'Group'}).waitFor({timeout: 10000});
+
+            step('live meet: Bence arrives');
+            await B.c.setGeolocation({latitude: pair.to[0], longitude: pair.to[1], accuracy: 10});
+            await A.page.waitForFunction(() => /there ✓/.test([...document.querySelectorAll('[role=dialog] li')]
+                .find(li => li.textContent.includes('Bence'))?.textContent ?? ''), null, {timeout: 60000});
+
+            step('live meet: Anna clears it');
+            const groupDlg = A.page.getByRole('dialog', {name: 'Group'});
+            await groupDlg.getByRole('button', {name: 'Clear', exact: true}).click();
+            await groupDlg.getByRole('button', {name: 'Clear for everyone?'}).waitFor({timeout: 3000});
+            check(await meetCount(A.page) > 0, 'the first tap on Clear only asks, the point stays');
+            await groupDlg.getByRole('button', {name: 'Clear for everyone?'}).click();
+            await A.page.waitForFunction(() => !!window.__map.style && (!window.__map.getSource('meet') || window.__map.querySourceFeatures('meet').length === 0), null, {timeout: 5000});
+            await B.page.waitForFunction(() => !!window.__map.style && (!window.__map.getSource('meet') || window.__map.querySourceFeatures('meet').length === 0), null, {timeout: 30000});
+            check(await meetCount(A.page) === 0 && await meetCount(B.page) === 0, 'the marker is gone on both phones');
+            await A.page.keyboard.press('Escape');
+        } else {
+            console.log('skipped live meet: the site has no routes');
+        }
+
         step('live: Anna stops');
         await open(A.page).catch(() => {});
         await A.page.getByRole('button', {name: 'Stop sharing'}).click();
@@ -1158,6 +1316,995 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
     console.log('OK live');
 }
 
+/** The top area and the key bar in Hungarian at 390 px, at normal and 1.5 times text size: nothing overlaps, overflows or clips. */
+async function topAreaScenario(browser) {
+    const size = {width: 390, height: 844};
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'hu-HU'});
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await mapReady(page);
+    await goOffline(context, page);
+    await page.getByTestId('offline-chip').waitFor({timeout: 10000});
+    for (const ts of ['1', '1.5']) {
+        step(`top area: Hungarian, text scale ${ts}`);
+        await page.evaluate(v => document.documentElement.style.setProperty('--ts', v), ts);
+        await page.waitForTimeout(200);
+        const m = await page.evaluate(() => {
+            const r = sel => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return {l: b.left, r: b.right, t: b.top, b: b.bottom}; };
+            const hit = (a, b) => a && b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+            const st = r('[data-testid=status-line]'), ctl = r('[data-testid=map-controls]'), key = r('[data-testid=legend]'), search = r('[data-testid=top-bar] > div');
+            const chip = document.querySelector('[data-testid=offline-chip] span:last-child');
+            const cut = e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1; // an ellipsis or a clamped line
+            return {st, ctl, key, wide: document.documentElement.scrollWidth > window.innerWidth, hit: {stCtl: hit(st, ctl), stSearch: hit(st, search), keyCtl: hit(key, ctl)},
+                minH: st && st.b - st.t, chipClipped: chip ? cut(chip) : null, keyRight: key && key.r, ctlRight: ctl && ctl.r, ctlW: ctl && ctl.r - ctl.l};
+        });
+        check(m.chipClipped === false, `the offline chip text is not cut off (ts ${ts})`);
+        check(!m.wide, `no horizontal page overflow (ts ${ts})`);
+        check(m.st && m.ctl && m.key, `the status line, controls and key bar show (ts ${ts})`);
+        check(!m.hit.stCtl && !m.hit.stSearch && !m.hit.keyCtl, `the status line, search, controls and key bar do not overlap (ts ${ts}): ${JSON.stringify(m)}`);
+        check(m.minH >= 43.5, `the status line is at least 44 px tall (ts ${ts}, got ${m.minH})`);
+        check(m.keyRight <= size.width && m.ctlRight <= size.width, `the key bar and controls stay on screen (ts ${ts})`);
+        check(m.ctlW >= 43.5, `the controls are at least 44 px wide (ts ${ts})`);
+        await page.getByRole('button', {name: 'Továbbiak', exact: true}).click();
+        const dlg = page.getByRole('dialog', {name: 'Továbbiak'});
+        await dlg.waitFor({timeout: 5000});
+        await page.waitForTimeout(400);
+        const rows = await dlg.evaluate(el => {
+            const box = el.getBoundingClientRect();
+            return [...el.querySelectorAll('[data-testid^=more-]')].map(r => {
+                const b = r.getBoundingClientRect();
+                const texts = [...r.querySelectorAll('span')];
+                return {id: r.dataset.testid, h: b.height, inside: b.left >= box.left - 0.5 && b.right <= box.right + 0.5, clip: r.scrollWidth > r.clientWidth + 1,
+                    longest: Math.max(...texts.map(t => t.scrollWidth - t.clientWidth)),
+                    widest: texts.map(t => `${t.className.slice(0, 30)}|${t.textContent.slice(0, 20)}|${t.scrollWidth - t.clientWidth}`).filter(x => !x.endsWith('|0'))};
+            });
+        });
+        check(rows.length >= 4, `More lists its rows (ts ${ts}): ${JSON.stringify(rows)}`);
+        check(rows.every(r => r.inside && !r.clip && r.h >= 43.5), `the More rows fit the sheet and are 44 px tall (ts ${ts}): ${JSON.stringify(rows)}`);
+        check(rows.every(r => r.longest <= 1), `no More row text is wider than its box (ts ${ts}): ${JSON.stringify(rows)}`);
+        check(await page.getByTestId('more-group').count() === 0, 'no Group row without a live server');
+        const wrapped = await dlg.evaluate(el => [...el.querySelectorAll('[data-testid^=more-] span')].filter(t => {
+            const cs = getComputedStyle(t);
+            const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3;
+            return t.getBoundingClientRect().height > 2 * line + 1;
+        }).map(t => t.textContent));
+        check(wrapped.length === 0, `no More row text wraps past two lines (ts ${ts}): ${wrapped}`);
+        // Each sheet with a segmented control: every option's label fits its segment (nothing is cut with an ellipsis).
+        const segmentsFit = async (name, what) => {
+            const sheet = page.getByRole('dialog', {name});
+            await sheet.waitFor({timeout: 5000});
+            await page.waitForTimeout(300);
+            const opts = await sheet.evaluate(el => [...el.querySelectorAll('[role=radiogroup] [role=radio]')].map(o => ({text: o.textContent, over: o.scrollWidth - o.clientWidth})));
+            check(opts.length >= 2, `${what} shows a segmented control (ts ${ts}): ${JSON.stringify(opts)}`);
+            check(opts.every(o => o.over <= 1), `every ${what} option fits its segment (ts ${ts}): ${JSON.stringify(opts)}`);
+            const tall = await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+            check(tall, `the ${what} sheet does not scroll sideways (ts ${ts})`);
+            await page.keyboard.press('Escape');
+            await sheet.waitFor({state: 'detached', timeout: 5000});
+        };
+        if (await page.getByTestId('more-route').count() > 0) {
+            await page.getByTestId('more-route').click();
+            await segmentsFit('Útvonal', 'Route');
+        } else {
+            await page.keyboard.press('Escape');
+            await dlg.waitFor({state: 'detached', timeout: 5000});
+        }
+        await page.getByTestId('layers').click();
+        await segmentsFit('Térképrétegek', 'Layers');
+    }
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK top area hungarian 390');
+}
+
+/** A group server that is only the browser: answers the calls the live client makes, so the group UI is reachable without --live. */
+async function fakeLive(context, group, meet) {
+    const members = [{id: 'anna', name: 'Anna', lat: KAPRUN[0], lon: KAPRUN[1], acc: 10, age: 0, eta: null}];
+    await context.route(`http://127.0.0.1:${LIVE_PORT}/**`, route => {
+        const req = route.request();
+        const headers = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS'};
+        if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+        const url = new URL(req.url());
+        const body = req.method() === 'POST' && url.pathname === '/g' ? {group} : req.method() === 'DELETE' ? {} : {members, meet};
+        return route.fulfill({status: 200, contentType: 'application/json', headers, body: JSON.stringify(body)});
+    });
+}
+
+/** The status line's meeting-point banner, group chip and invite chip, in both languages at 390 px, at normal and 1.5 times text size:
+ * the text is never cut and the actions stay on screen. Needs no group server: the group client talks to fakeLive. */
+async function liveChipsScenario(browser) {
+    const size = {width: 390, height: 844};
+    const GROUP = 'AAAAAAAAAAAAAAAAAAAAAA';
+    const PLACE = 'Gipfelbahn Bergstation Kaprun, Parkplatz'; // 40 characters, the longest a label can be
+    const cut = el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+    for (const [locale, lang] of [['hu-HU', 'hu'], ['en-US', 'en']]) {
+        const T = lang === 'hu'
+            ? {join: 'Csatlakozás', notNow: 'Most nem', close: 'Bezárás', more: 'Továbbiak', routeMe: 'Útvonal oda'}
+            : {join: 'Join', notNow: 'Not now', close: 'Close', more: 'More', routeMe: 'Route me there'};
+        const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale, serviceWorkers: 'block'});
+        await fakeLive(context, GROUP, {lat: KAPRUN[0], lon: KAPRUN[1], label: PLACE, mode: 'fastest', noLifts: false, by: 'anna', age: 0});
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        step(`live chips (${lang}): the join card`);
+        await page.goto(`${FAKE_LIVE_SITE}/?group=${GROUP}#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await mapReady(page);
+        const card = page.getByRole('dialog').first();
+        await card.waitFor({timeout: 10000});
+        // The join card is a task sheet: Join is pinned in the footer, the header says Not now.
+        check(await card.getByRole('button', {name: T.notNow, exact: true}).count() === 1, `the join card's header button says "${T.notNow}" (${lang})`);
+        const joinBtn = card.getByRole('button', {name: T.join, exact: true});
+        const pinned = await joinBtn.evaluate(b => { const f = b.parentElement; return getComputedStyle(f).borderTopWidth !== '0px' && !f.closest('.overflow-y-auto'); });
+        check(pinned, `Join sits in the sheet's pinned footer, outside the scrolling body (${lang})`);
+        // 2. The invite chip: a second sheet on top of the join card leaves the invite waiting.
+        await page.evaluate(() => document.documentElement.style.setProperty('--ts', '1'));
+        await page.getByRole('button', {name: T.more, exact: true}).click({force: true});
+        const chip = page.getByTestId('invite-chip');
+        await chip.waitFor({timeout: 5000});
+        for (const ts of ['1', '1.5']) {
+            step(`live chips (${lang}): invite chip, text scale ${ts}`);
+            await page.evaluate(v => document.documentElement.style.setProperty('--ts', v), ts);
+            await page.waitForTimeout(250);
+            const m = await chip.evaluate((el, src) => {
+                const span = el.querySelector('span:last-child');
+                const r = el.closest('[data-testid=status-line]').getBoundingClientRect();
+                return {cut: eval(src)(span), right: r.right, text: span.textContent};
+            }, cut.toString());
+            check(!m.cut, `the invite chip text is not cut off (${lang}, ts ${ts}): ${JSON.stringify(m)}`);
+            check(m.right <= size.width - 56 + 1, `the invite chip stays clear of the controls (${lang}, ts ${ts}): ${m.right}`);
+        }
+        await page.evaluate(() => document.documentElement.style.setProperty('--ts', '1'));
+        await chip.click(); // the chip brings the join card back
+        // 3. Join: the group starts, and the fake server's meeting point arrives as the banner.
+        const dlg = page.getByRole('dialog').first();
+        await dlg.waitFor({timeout: 5000});
+        await dlg.getByRole('textbox').fill('Bela');
+        await dlg.getByRole('button', {name: T.join, exact: true}).click();
+        const banner = page.getByTestId('meet-banner');
+        await banner.waitFor({timeout: 15000});
+        for (const ts of ['1', '1.5']) {
+            step(`live chips (${lang}): meeting-point banner, text scale ${ts}`);
+            await page.evaluate(v => document.documentElement.style.setProperty('--ts', v), ts);
+            await page.waitForTimeout(250);
+            const m = await banner.evaluate((el, src) => {
+                const text = el.querySelector('[data-testid=meet-banner-text]');
+                const st = el.closest('[data-testid=status-line]').getBoundingClientRect();
+                const tb = text.getBoundingClientRect();
+                const btns = [...el.querySelectorAll('button')].map(b => { const r = b.getBoundingClientRect(); return {t: b.textContent.trim() || b.getAttribute('aria-label'), l: r.left, r: r.right, top: r.top, b: r.bottom}; });
+                return {cut: eval(src)(text), textW: tb.width, textB: tb.bottom, text: text.textContent, btns, stR: st.right, stB: st.bottom, stL: st.left};
+            }, cut.toString());
+            check(!m.cut, `the banner text is not cut off (${lang}, ts ${ts}): ${JSON.stringify(m)}`);
+            check(m.textW >= 200, `the banner text has at least 200 px (${lang}, ts ${ts}): ${m.textW}`);
+            check(m.text.includes(PLACE), `the banner shows the whole place name (${lang}, ts ${ts}): ${m.text}`);
+            check(m.btns.every(b => b.l >= m.stL - 1 && b.r <= m.stR + 1 && b.top >= m.textB - 1 && b.b <= m.stB + 1), `the banner's actions sit under the text, inside the status line (${lang}, ts ${ts}): ${JSON.stringify(m)}`);
+            check(m.stR <= size.width - 56 + 1, `the banner stays clear of the controls (${lang}, ts ${ts}): ${m.stR}`);
+            if (ts === '1.5' && lang === 'en') await page.screenshot({path: path.join(out, 'large-meet-banner.png')});
+        }
+        // 4. Dismiss the banner: the group chip is next. No position is going out here, which is the longest text.
+        await banner.getByRole('button', {name: T.close, exact: true}).click();
+        const group = page.getByTestId('group-chip');
+        await group.waitFor({timeout: 10000});
+        for (const ts of ['1', '1.5']) {
+            step(`live chips (${lang}): group chip, text scale ${ts}`);
+            await page.evaluate(v => document.documentElement.style.setProperty('--ts', v), ts);
+            await page.waitForTimeout(250);
+            const m = await group.evaluate((el, src) => ({cut: eval(src)(el.querySelector('span:last-child')), text: el.textContent, right: el.closest('[data-testid=status-line]').getBoundingClientRect().right}), cut.toString());
+            check(!m.cut, `the group chip text is not cut off (${lang}, ts ${ts}): ${JSON.stringify(m)}`);
+            check(m.right <= size.width - 56 + 1, `the group chip stays clear of the controls (${lang}, ts ${ts}): ${m.right}`);
+            if (ts === '1.5' && lang === 'hu') await page.screenshot({path: path.join(out, 'large-group-chip.png')});
+        }
+        check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+        await context.close();
+    }
+    console.log('OK live chips and banner (fake group server)');
+}
+
+/** The Sun day control in Hungarian at 390 px, at normal and 1.5 times text size: every day fits its segment. */
+async function sunDayHungarianScenario(browser) {
+    const size = {width: 390, height: 844};
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'hu-HU'});
+    await context.route('https://api.open-meteo.com/**', route => route.fulfill({status: 200, contentType: 'application/json',
+        headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(forecastStub(sunResort.tz, 10, -1))}));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(SITE + SUN_HASH);
+    await page.reload();
+    await mapReady(page);
+    await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+    for (const ts of ['1', '1.5']) {
+        step(`top area: Hungarian sun day control, text scale ${ts}`);
+        await page.evaluate(v => document.documentElement.style.setProperty('--ts', v), ts);
+        await page.waitForTimeout(300);
+        const opts = await page.getByTestId('sun-days').evaluate(el => [...el.querySelectorAll('[role=radiogroup] [role=radio]')]
+            .map(o => ({text: o.textContent, over: o.scrollWidth - o.clientWidth})));
+        check(opts.length >= 2, `the Sun day control shows its days (ts ${ts}): ${JSON.stringify(opts)}`);
+        check(opts.every(o => o.over <= 1), `every Sun day option fits its segment (ts ${ts}): ${JSON.stringify(opts)}`);
+        check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `the sun panel does not widen the page (ts ${ts})`);
+    }
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK sun day hungarian 390');
+}
+
+/** Mean luminance (0-255) of a clip of the page: a real screenshot, decoded and drawn in the page. */
+async function meanLuma(page, clip) {
+    const png = await page.screenshot({clip});
+    return page.evaluate(async b64 => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        return sum / (d.length / 4);
+    }, png.toString('base64'));
+}
+
+/** Dark and large text on the whole app at 390 px, plus the owner's screenshots (light and dark, 2x). */
+async function lookScenario(browser) {
+    const size = {width: 390, height: 844};
+    const shots = arg('--shots') ?? path.join(out, 'look'); // the owner's screenshots
+    fs.mkdirSync(shots, {recursive: true});
+    const pair = manifest.routes ? routePair() : null;
+    const luma = {};
+    for (const scheme of ['light', 'dark']) {
+        step(`look: ${scheme}`);
+        const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US', colorScheme: scheme});
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        const shot = name => page.screenshot({path: path.join(shots, `${scheme}-${name}.png`)});
+        await shot('map');
+        await idle(page);
+        // The free middle of the map, clear of the search, controls and key bar: real drawn pixels.
+        luma[scheme] = await meanLuma(page, {x: 10, y: 150, width: 250, height: 450});
+        const canvas = await page.locator('.maplibregl-canvas').boundingBox();
+        check(canvas && canvas.width > 300 && canvas.height > 300, `the map canvas is visible (${scheme})`);
+        const ink = {light: 'rgb(20, 26, 38)', dark: 'rgb(232, 236, 243)'}[scheme];
+        const surface = {light: 'rgb(255, 255, 255)', dark: 'rgb(28, 35, 49)'}[scheme];
+        const colours = dlg => dlg.evaluate(el => ({bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color}));
+
+        await page.getByRole('button', {name: 'More', exact: true}).click();
+        let dlg = page.getByRole('dialog', {name: 'More'});
+        await dlg.waitFor({timeout: 5000});
+        await page.waitForTimeout(500);
+        let c = await colours(dlg);
+        check(c.bg === surface && c.ink === ink, `the More sheet uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
+        await shot('more');
+        if (await page.getByTestId('more-route').count() > 0) {
+            await page.getByTestId('more-route').click();
+            dlg = page.getByRole('dialog', {name: 'Route'});
+            await dlg.waitFor({timeout: 5000});
+            await page.waitForTimeout(500);
+            c = await colours(dlg);
+            check(c.bg === surface && c.ink === ink, `the Route sheet uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
+            // The medium detent scrolls its body: wait for the sheet to settle, then the last switch must be reachable.
+            let prev = '';
+            for (let i = 0; i < 40; i++) {
+                const now = JSON.stringify(await dlg.boundingBox());
+                if (now === prev) break;
+                prev = now;
+                await page.waitForTimeout(100);
+            }
+            const sw = dlg.getByText('No lifts', {exact: true});
+            await sw.scrollIntoViewIfNeeded();
+            const reach = await dlg.evaluate(el => {
+                const body = el.querySelector('.overflow-y-auto');
+                const box = el.getBoundingClientRect();
+                const t = [...el.querySelectorAll('*')].find(n => n.children.length === 0 && n.textContent === 'No lifts').getBoundingClientRect();
+                return {scrolls: body.scrollHeight > body.clientHeight, inSheet: t.top >= box.top - 0.5 && t.bottom <= box.bottom + 0.5,
+                    inView: t.top >= 0 && t.bottom <= window.innerHeight, t: [t.top, t.bottom], box: [box.top, box.bottom], vh: window.innerHeight};
+            });
+            check(reach.scrolls, `the Route sheet body scrolls in the empty state (${scheme}): ${JSON.stringify(reach)}`);
+            check(reach.inSheet && reach.inView, `the No lifts switch is fully inside the sheet and viewport after scrolling (${scheme}): ${JSON.stringify(reach)}`);
+            await page.evaluate(() => document.querySelector('[role=dialog] .overflow-y-auto').scrollTop = 0);
+            await shot('route');
+            await page.keyboard.press('Escape');
+        } else {
+            await page.keyboard.press('Escape');
+        }
+        await dlg.waitFor({state: 'detached', timeout: 5000});
+        await page.getByTestId('layers').click();
+        dlg = page.getByRole('dialog', {name: 'Map layers'});
+        await dlg.waitFor({timeout: 5000});
+        await page.waitForTimeout(500);
+        c = await colours(dlg);
+        check(c.bg === surface && c.ink === ink, `the Layers sheet uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
+        await shot('layers');
+        await page.keyboard.press('Escape');
+        await dlg.waitFor({state: 'detached', timeout: 5000});
+        // The map's credits, opened: links and the close button read on the card (OSM requires legible credits).
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        await page.locator('.maplibregl-ctrl-attrib-button').click();
+        const attrib = page.locator('.maplibregl-ctrl-attrib.maplibregl-compact-show');
+        await attrib.waitFor({timeout: 5000});
+        await page.waitForTimeout(300);
+        const cr = await attrib.evaluate(el => {
+            const rgb = c => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+            const lum = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+            const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+            const bg = getComputedStyle(el).backgroundColor;
+            const links = [...el.querySelectorAll('a')].map(a => ({text: a.textContent, ratio: ratio(getComputedStyle(a).color, bg)}));
+            const btn = el.querySelector('.maplibregl-ctrl-attrib-button');
+            // The button's icon is a background SVG, black unless inverted: with the filter it is white on the card.
+            const inverted = getComputedStyle(btn).filter.includes('invert');
+            return {bg, links, inverted, text: ratio(getComputedStyle(el).color, bg), font: parseFloat(getComputedStyle(el).fontSize)};
+        });
+        check(cr.links.length >= 1 && cr.links.every(l => l.ratio >= 4.5), `the credit links reach 4.5:1 on the card (${scheme}): ${JSON.stringify(cr)}`);
+        check(cr.text >= 4.5, `the credit text reaches 4.5:1 on the card (${scheme}): ${JSON.stringify(cr)}`);
+        check(cr.inverted === (scheme === 'dark'), `the credits button icon is inverted in dark only (${scheme}): ${JSON.stringify(cr)}`);
+        await shot('credits');
+        await page.locator('.maplibregl-ctrl-attrib-button').click();
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        const spot = await descentPoint(page);
+        if (spot) {
+            await page.touchscreen.tap(spot.x, spot.y);
+            await page.getByTestId('descent-sheet').waitFor({timeout: 10000});
+            await page.waitForTimeout(400);
+            c = await colours(page.getByRole('dialog').filter({has: page.getByTestId('descent-sheet')}));
+            check(c.bg === surface && c.ink === ink, `the run card uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
+            await shot('run');
+        }
+        check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+        await context.close();
+    }
+    check(luma.light > 150, `the light map is bright (mean luminance ${luma.light})`);
+    check(luma.dark > 150 && Math.abs(luma.dark - luma.light) < 12, `the map stays light in dark mode (mean luminance light ${luma.light}, dark ${luma.dark})`);
+
+    // Larger text: nothing overlaps or clips at 1.5 times.
+    step('look: large text');
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US'});
+    const page = await context.newPage();
+    await view(page, 14, KAPRUN[0], KAPRUN[1]);
+    await page.evaluate(() => document.documentElement.style.setProperty('--ts', '1.5'));
+    await page.waitForTimeout(300);
+    if (pair) {
+        const sheet = await planRoute(page, true, pair);
+        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await page.waitForTimeout(400);
+        const m = await sheet.evaluate(el => {
+            const h = el.querySelector('h2'), hb = h.getBoundingClientRect(), box = el.getBoundingClientRect();
+            const go = document.querySelector('[data-testid=go]'), gb = go?.getBoundingClientRect();
+            return {title: h.textContent, titleClipped: h.scrollWidth > h.clientWidth + 1 || hb.left < box.left - 0.5 || hb.right > box.right + 0.5 || hb.top < 0,
+                go: gb ? {t: gb.top, b: gb.bottom, l: gb.left, r: gb.right} : null, vh: window.innerHeight, vw: window.innerWidth};
+        });
+        check(!m.titleClipped, `the Route title is fully visible at 1.5 (${JSON.stringify(m)})`);
+        check(m.go && m.go.t >= 0 && m.go.b <= m.vh && m.go.l >= 0 && m.go.r <= m.vw, `the Route footer button is inside the viewport at 1.5 (${JSON.stringify(m)})`);
+        await page.screenshot({path: path.join(shots, 'large-route.png')});
+        await page.goBack();
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+    }
+    await goOffline(context, page);
+    await page.getByTestId('offline-chip').waitFor({timeout: 10000});
+    await page.waitForTimeout(300);
+    const boxes = await page.evaluate(() => {
+        const r = sel => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return {l: b.left, r: b.right, t: b.top, b: b.bottom}; };
+        const hit = (a, b) => a && b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+        const search = r('[data-testid=top-bar] > div'), st = r('[data-testid=status-line]'), ctl = r('[data-testid=map-controls]');
+        return {search, st, ctl, searchSt: hit(search, st), searchCtl: hit(search, ctl), stCtl: hit(st, ctl)};
+    });
+    check(boxes.search && boxes.st && boxes.ctl, `the search, status line and controls show at 1.5 (${JSON.stringify(boxes)})`);
+    check(!boxes.searchSt && !boxes.searchCtl && !boxes.stCtl, `the search, status line and controls do not overlap at 1.5 (${JSON.stringify(boxes)})`);
+    await page.screenshot({path: path.join(shots, 'large-map.png')});
+    await context.close();
+    console.log('OK look: dark and large text');
+}
+
+/** UI polish: viewport meta, collapsed credits, route planner alignment, safe-area top bar. A real
+ * iPhone is needed for the pinch guard (gesture events) and the standalone status bar. */
+async function polishScenario(browser, name, size, phone) {
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US'});
+    const page = await context.newPage();
+    const shot = what => page.screenshot({path: path.join(out, `polish-${name}-${what}.png`)});
+    step(`polish ${name}: viewport meta`);
+    await page.goto(`${SITE}/#5/47.85/16.01`);
+    await mapReady(page);
+    const meta = await page.evaluate(() => document.querySelector('meta[name=viewport]').content);
+    for (const part of ['initial-scale=1', 'maximum-scale=1', 'user-scalable=no', 'viewport-fit=cover']) {
+        check(meta.split(/,\s*/).includes(part), `the viewport meta has ${part} (got ${meta})`);
+    }
+    check(await page.evaluate(() => getComputedStyle(document.body).touchAction) === 'pan-x pan-y', 'the page allows only panning gestures');
+
+    step(`polish ${name}: credits collapsed`);
+    const attrib = page.locator('.maplibregl-ctrl-attrib');
+    await attrib.waitFor();
+    await page.waitForTimeout(500);
+    check(await attrib.evaluate(el => el.classList.contains('maplibregl-compact') && !el.classList.contains('maplibregl-compact-show')),
+        'the credits start collapsed to the info button');
+    const small = await attrib.boundingBox();
+    check(small.width < 60, `the collapsed credits are only the button (width ${small.width})`);
+    await shot('start');
+    await page.locator('.maplibregl-ctrl-attrib-button').click();
+    check(await attrib.evaluate(el => el.classList.contains('maplibregl-compact-show')), 'tapping the info button opens the credits');
+    const card = await attrib.boundingBox();
+    check(card.x >= 0 && card.x + card.width <= size.width && card.y >= 0 && card.y + card.height <= size.height,
+        `the open credits lie within the screen (got ${JSON.stringify(card)})`);
+    check(await attrib.evaluate(el => getComputedStyle(el.querySelector('.maplibregl-ctrl-attrib-inner')).fontSize) === '12px', 'credits text is 12 px');
+    const covered = await page.evaluate(() => {
+        const r = document.querySelector('.maplibregl-ctrl-attrib').getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return !top?.closest('.maplibregl-ctrl-attrib');
+    });
+    check(!covered, 'nothing covers the open credits');
+    await shot('credits');
+    await page.locator('.maplibregl-ctrl-attrib-button').click();
+    check(await attrib.evaluate(el => !el.classList.contains('maplibregl-compact-show')), 'tapping the info button again closes the credits');
+
+    if (phone) {
+        step(`polish ${name}: pinch`);
+        // Only the map zooms: a pinch on the top bar leaves the page scale alone, a pinch on the map zooms it.
+        // (iOS gesture events cannot be emulated here; this covers the viewport meta and touch-action.)
+        const scale = () => page.evaluate(() => window.visualViewport.scale);
+        const barBox = await page.getByTestId('top-bar').boundingBox();
+        await pinch(page, barBox.x + barBox.width / 2, barBox.y + 25, 40, 200);
+        check(await scale() === 1, `a pinch on the top bar leaves the page scale at 1 (got ${await scale()})`);
+        await mapReady(page);
+        const z0 = await page.evaluate(() => window.__map.getZoom());
+        await pinch(page, size.width / 2, size.height / 2, 40, 220);
+        const z1 = await page.evaluate(() => window.__map.getZoom());
+        check(z1 > z0 + 0.5, `a pinch on the map zooms it (zoom ${z0} -> ${z1})`);
+        check(await scale() === 1, `the map pinch leaves the page scale at 1 (got ${await scale()})`);
+    }
+
+    step(`polish ${name}: top bar below the safe area`);
+    const bar = await page.evaluate(() => {
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;top:env(safe-area-inset-top);height:0';
+        document.body.append(probe);
+        const inset = probe.getBoundingClientRect().top;
+        probe.remove();
+        const el = document.querySelector('[data-testid="top-bar"]');
+        return {inset, top: el.getBoundingClientRect().top, css: getComputedStyle(el).top};
+    });
+    check(bar.top >= bar.inset, `the top bar starts at or below the safe-area inset (top ${bar.top}, inset ${bar.inset})`);
+    check(bar.top >= 8, `the top bar keeps its 8 px margin (top ${bar.top})`);
+
+    if (manifest.routes) {
+        step(`polish ${name}: route planner alignment`);
+        await openFromMore(page, 'more-route');
+        const sheet = page.getByRole('dialog', {name: 'Route'});
+        await sheet.waitFor();
+        await page.waitForTimeout(400);
+        const boxes = await page.evaluate(() => {
+            const r = el => { const b = el.getBoundingClientRect(); return {cx: b.x + b.width / 2, cy: b.y + b.height / 2, w: b.width, h: b.height, right: b.right}; };
+            const sheetEl = document.querySelector('[role=dialog]');
+            const close = sheetEl.querySelector('button[aria-label="Close"]');
+            const locate = sheetEl.querySelector('button[aria-label="My location"]');
+            const fields = [...sheetEl.querySelectorAll('button.truncate')].map(r);
+            return {close: r(close), locate: r(locate), fields};
+        });
+        check(Math.abs(boxes.close.cx - boxes.locate.cx) <= 1, `the close and locate buttons share a centre line (${boxes.close.cx} vs ${boxes.locate.cx})`);
+        check(Math.abs(boxes.close.w - boxes.locate.w) <= 0.5 && Math.abs(boxes.close.h - boxes.locate.h) <= 0.5,
+            `the close and locate buttons are the same size (${boxes.close.w}x${boxes.close.h} vs ${boxes.locate.w}x${boxes.locate.h})`);
+        check(boxes.fields.length === 2 && Math.abs(boxes.fields[0].right - boxes.fields[1].right) <= 1,
+            `From and To end at the same edge (${JSON.stringify(boxes.fields.map(f => f.right))})`);
+        await shot('route');
+    }
+    await context.close();
+}
+
+// ---- Sun mode ----------------------------------------------------------------------------------------------------
+// The resort to open: one that is really in the site's sun.bin (12-byte header, then the JSON directory).
+const sunResort = (() => {
+    if (!manifest.sun) return null;
+    const buf = fs.readFileSync(path.join(site, manifest.sun));
+    const dir = JSON.parse(buf.subarray(12, 12 + buf.readUInt32LE(8)).toString('utf8'));
+    const kaprun = dir.resorts.find(r => /kaprun/i.test(r.name));
+    if (!kaprun) throw new Error('sun.bin has no Kaprun resort: the offline steps save Kaprun, so the e2e site must have sun data there');
+    return kaprun;
+})();
+const SUN_HASH = sunResort ? `#14/${sunResort.lat.toFixed(5)}/${sunResort.lon.toFixed(5)}/sun` : '';
+
+/** A canned Open-Meteo answer: hourly local times from yesterday to two days ahead in the resort's zone, at a fixed cloud cover. */
+function forecastStub(tz, cloudPct, tempC) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'})
+        .formatToParts(new Date()).map(x => [x.type, x.value]));
+    const time = [];
+    for (let d = -1; d <= 2; d++) {
+        const ymd = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + d)).toISOString().slice(0, 10);
+        for (let h = 0; h < 24; h++) time.push(`${ymd}T${String(h).padStart(2, '0')}:00`);
+    }
+    const col = v => time.map(() => v);
+    return {hourly: {time, temperature_2m: col(tempC), cloud_cover_low: col(cloudPct / 2), cloud_cover_mid: col(cloudPct / 2),
+        cloud_cover_high: col(0), snowfall: col(0), is_day: col(1)}};
+}
+
+/** forecast: 'clear' (10 % cloud), 'overcast' (90 %) or 'none' (the request fails). A fresh context, so no kept forecast is reused. */
+async function openSun(browser, size, phone, forecast) {
+    const {context, page, errors} = await freshContext(browser, size, phone);
+    // Only the failing forecast request may log a console error; anything else counts.
+    page.on('console', msg => { if (msg.type() === 'error' && !(forecast === 'none' && /ERR_FAILED/i.test(msg.text()))) errors.push(msg.text()); });
+    await context.route('https://api.open-meteo.com/**', route => forecast === 'none'
+        ? route.abort()
+        : route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
+            body: JSON.stringify(forecastStub(sunResort.tz, forecast === 'overcast' ? 90 : 10, -1))}));
+    await page.goto(SITE + SUN_HASH);
+    await page.reload();
+    await mapReady(page);
+    await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+    return {context, page, errors};
+}
+
+/** The map has drawn what it has (a repaint, then idle), so screenshots and feature queries are settled. */
+const idle = page => page.evaluate(() => new Promise(r => {
+    const m = window.__map;
+    const t = setTimeout(() => r(false), 8000);
+    m.once('idle', () => { clearTimeout(t); r(true); });
+    m.triggerRepaint();
+}));
+
+/** The light states drawn now, as {s: count}. */
+const sunStates = async page => {
+    await page.waitForTimeout(300);
+    await idle(page);
+    return page.evaluate(() => {
+        const seen = new Map(); // a feature can appear in several tiles: count each once by its edge and first point
+        for (const f of window.__map.querySourceFeatures('sun')) seen.set(`${f.properties.e}:${f.geometry.coordinates[0]}`, f.properties.s);
+        const out = {};
+        for (const s of seen.values()) out[s] = (out[s] ?? 0) + 1;
+        return out;
+    });
+};
+const sunLabel = page => page.getByTestId('sun-panel').locator('label').innerText();
+
+/** Moves the slider to 12:00: Home, then 24 steps of 10 minutes. */
+async function sunNoon(page) {
+    await page.getByTestId('sun-slider').focus();
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 24; i++) await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('[data-testid="sun-panel"] label')?.textContent?.trim() === '12:00', null, {timeout: 5000});
+}
+
+/** Taps a run (one in light state `want`, if given) in the free middle of the screen, clear of the panel and controls, and waits for its card. */
+async function tapSunRun(page, phone, want) {
+    const spot = await page.evaluate(want => {
+        const m = window.__map;
+        const {width, height} = m.getCanvas().getBoundingClientRect();
+        const panel = document.querySelector('[data-testid="sun-panel"]')?.getBoundingClientRect();
+        const limit = Math.min(height * 0.6, panel ? panel.top - 20 : height);
+        for (const f of m.queryRenderedFeatures({layers: ['sun-hit']})) {
+            if (want !== undefined && f.properties.s !== want) continue;
+            for (const xy of f.geometry.coordinates) {
+                const q = m.project(xy);
+                if (q.x > 40 && q.x < width - 40 && q.y > 130 && q.y < limit
+                    && m.queryRenderedFeatures([q.x, q.y], {layers: ['sun-hit']}).length) return {x: q.x, y: q.y};
+            }
+        }
+        return null;
+    }, want);
+    check(spot, 'a sun run is on screen in the free part of the map');
+    await tap(page, phone, spot.x, spot.y);
+    await page.getByTestId('sun-card').waitFor({timeout: 10000});
+}
+
+/** The slider panel with the longest weather line (flat light) at one more phone width. */
+async function sunPanelWidth(browser, size) {
+    step(`sun panel at ${size.width} px`);
+    const {context, page, errors} = await openSun(browser, size, true, 'overcast');
+    await sunNoon(page);
+    const clip = await page.getByTestId('sun-weather').locator('span').evaluate(el => ({sh: el.scrollHeight, ch: el.clientHeight}));
+    check(clip.sh <= clip.ch + 1, `the weather line is not clipped at ${size.width} px (scrollHeight ${clip.sh}, clientHeight ${clip.ch})`);
+    const h = Math.round((await page.getByTestId('sun-panel').boundingBox()).height);
+    console.log(`  sun panel height ${h} px at ${size.width} px`);
+    check(h <= 215, `the slider panel is at most 215 px high at ${size.width} px (got ${h})`);
+    await page.screenshot({path: path.join(out, `sun-${size.width}-panel.png`)});
+    check(errors.length === 0, `no console errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
+async function sunScenario(browser, name, size, phone) {
+    const shot = (page, what) => page.screenshot({path: path.join(out, `${name}-sun-${what}.png`)});
+
+    step(`sun ${name}: layer, hash and legend button`);
+    let {context, page, errors} = await openSun(browser, size, phone, 'clear');
+    const layers = await page.evaluate(() => ({
+        sun: window.__map.getLayoutProperty('sun-pieces', 'visibility'),
+        piste: window.__map.getLayoutProperty('pieces-piste', 'visibility'),
+    }));
+    check(layers.sun === 'visible', `sun-pieces is visible (got ${layers.sun})`);
+    check(layers.piste === 'none', `pieces-piste is hidden in Sun mode (got ${layers.piste})`);
+    check(page.url().endsWith('/sun'), `the address ends in /sun (got ${page.url()})`);
+    await page.getByRole('button', {name: 'Map layers', exact: true}).click();
+    const layersDialog = page.getByRole('dialog', {name: 'Map layers'});
+    await layersDialog.waitFor({timeout: 5000});
+    const button = layersDialog.getByRole('radio', {name: 'Sun', exact: true});
+    check(await button.count() > 0, 'the layers sheet has a Sun option');
+    check(await button.first().getAttribute('aria-checked') === 'true', 'the Sun option is selected');
+    await page.keyboard.press('Escape');
+    await layersDialog.waitFor({state: 'detached', timeout: 5000});
+
+    step(`sun ${name}: light states`);
+    await sunNoon(page);
+    const noon = await sunStates(page);
+    check(Object.keys(noon).length > 0, 'the sun source has features');
+    check((noon[0] ?? 0) > 0, `with the clear forecast some run is in the sun at 12:00 (got ${JSON.stringify(noon)})`);
+    check(!(2 in noon), `no flat light with a clear sky (got ${JSON.stringify(noon)})`);
+    const weather = await page.getByTestId('sun-weather').innerText();
+    check(/\d+% cloud/.test(weather) && !/Clear/.test(weather), `the weather line gives the cloud cover, not a sky word (got ${JSON.stringify(weather)})`);
+
+    step(`sun ${name}: slider`);
+    await page.getByTestId('sun-slider').focus();
+    await page.keyboard.press('End');
+    check(await sunLabel(page) === '17:00', `End gives 17:00 (got ${await sunLabel(page)})`);
+    const evening = await sunStates(page);
+    await page.keyboard.press('Home');
+    check(await sunLabel(page) === '8:00', `Home gives 8:00 (got ${await sunLabel(page)})`);
+    const morning = await sunStates(page);
+    check(JSON.stringify(evening) !== JSON.stringify(noon) && JSON.stringify(morning) !== JSON.stringify(noon),
+        `the light moves with the time (8:00 ${JSON.stringify(morning)}, 12:00 ${JSON.stringify(noon)}, 17:00 ${JSON.stringify(evening)})`);
+    await page.getByTestId('sun-now').click();
+    const now = await sunLabel(page);
+    check(/^\d{1,2}:\d0$/.test(now), `Now gives a 10 minute slot (got ${now})`);
+
+    step(`sun ${name}: tap targets`);
+    const heights = await page.evaluate(() => {
+        const h = el => Math.round(el.getBoundingClientRect().height * 10) / 10;
+        return {slider: h(document.querySelector('[data-testid=sun-slider]')), now: h(document.querySelector('[data-testid=sun-now]')),
+            days: [...document.querySelectorAll('[data-testid=sun-days] button')].map(h)};
+    });
+    check(heights.slider >= 44 && heights.now >= 44 && heights.days.length === 3 && heights.days.every(x => x >= 44),
+        `sun controls are at least 44 px tall (got ${JSON.stringify(heights)})`);
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no horizontal overflow');
+    if (phone) {
+        const boxes = await page.evaluate(() => {
+            const r = el => { const b = el.getBoundingClientRect(); return {x: b.x, y: b.y, w: b.width, h: b.height}; };
+            return {panel: r(document.querySelector('[data-testid=sun-panel]')),
+                attribution: [...document.querySelectorAll('.maplibregl-ctrl-attrib-button, .maplibregl-ctrl-attrib-inner')]
+                    .filter(el => el.getClientRects().length > 0).map(r)};
+        });
+        check(boxes.attribution.length > 0, 'the attribution is shown in Sun mode');
+        const p = boxes.panel;
+        const hits = boxes.attribution.filter(o => o.x < p.x + p.w && p.x < o.x + o.w && o.y < p.y + p.h && p.y < o.y + o.h);
+        check(hits.length === 0, `the panel does not cover the attribution (${JSON.stringify(hits)} vs ${JSON.stringify(p)})`);
+    }
+
+    step(`sun ${name}: run card`);
+    await sunNoon(page);
+    await sunStates(page);
+    await shot(page, 'map');
+    await tapSunRun(page, phone, 0);
+    const card = page.getByTestId('sun-card');
+    const goldCells = await page.getByTestId('sun-strip').locator('> div')
+        .evaluateAll(cells => cells.filter(c => getComputedStyle(c).backgroundColor === 'rgb(242, 169, 59)').length);
+    check(goldCells >= 1, `positive control: a run in the sun at 12:00 has a gold strip cell (got ${goldCells})`);
+    check(await page.getByTestId('sun-strip').locator('> div').count() === 54, 'the strip has 54 cells');
+    check(await page.getByTestId('sun-marker').count() === 1, 'the strip has a time marker');
+    check(await card.getByText('Estimate from terrain, trees and the forecast.').count() === 1, 'the card says the estimate includes trees');
+    check(await card.getByText('Trees are not included.').count() === 0, 'the card does not repeat itself about trees');
+    await page.waitForTimeout(400); // the sheet's slide
+    check(await page.getByTestId('sun-panel').isVisible(), 'the slider panel stays visible while the card is open');
+    const panelBox = await page.getByTestId('sun-panel').boundingBox();
+    const cardBox = await card.boundingBox();
+    check(cardBox.y + cardBox.height <= panelBox.y + 1, `the card lies above the panel (card bottom ${cardBox.y + cardBox.height}, panel top ${panelBox.y})`);
+    check(await page.evaluate(() => window.__map.getFilter('sun-selected')?.[2] >= 0), 'the tapped run is highlighted');
+    const settled = await idle(page);
+    console.log(`  sun ${name}: map idle with the card open: ${settled}`);
+    await shot(page, 'card');
+    await page.goBack();
+    await card.waitFor({state: 'detached', timeout: 5000});
+    check(await page.getByTestId('sun-panel').isVisible(), 'the panel is still there after back closes the card');
+    check(page.url().startsWith(SITE), `back stays on the site (got ${page.url()})`);
+
+    step(`sun ${name}: credits`);
+    await openFromMore(page, 'more-about');
+    const info = page.getByRole('dialog', {name: 'About siterkep.hu'});
+    await info.waitFor({timeout: 5000});
+    const credits = await info.innerText();
+    check(credits.includes('Open-Meteo'), 'the info sheet credits Open-Meteo');
+    check(credits.includes('ETH'), 'the info sheet credits the ETH tree heights');
+    await page.goBack();
+    await info.waitFor({state: 'detached', timeout: 5000});
+    check(errors.length === 0, `no console errors in Sun mode (${errors.join(' | ')})`);
+    await context.close();
+
+    step(`sun ${name}: flat light`);
+    ({context, page, errors} = await openSun(browser, size, phone, 'overcast'));
+    await sunNoon(page);
+    const flat = await sunStates(page);
+    check(Object.keys(flat).length > 0 && !(0 in flat), `no run is in the sun under 90 % cloud (got ${JSON.stringify(flat)})`);
+    const flatWeather = await page.getByTestId('sun-weather').innerText();
+    check(flatWeather.includes('flat light likely'), `the weather line says flat light is likely (got ${JSON.stringify(flatWeather)})`);
+    const clip = await page.getByTestId('sun-weather').locator('span').evaluate(el => ({sh: el.scrollHeight, ch: el.clientHeight}));
+    check(clip.sh <= clip.ch + 1, `the flat-light weather line is not clipped (scrollHeight ${clip.sh}, clientHeight ${clip.ch})`);
+    const panelH = Math.round((await page.getByTestId('sun-panel').boundingBox()).height);
+    console.log(`  sun ${name}: panel height ${panelH} px (viewport ${size.width} px)`);
+    if (phone) check(panelH <= 215, `the slider panel is at most 215 px high on a phone (got ${panelH})`);
+    await page.screenshot({path: path.join(out, `sun-${name}-${size.width}-panel.png`)});
+    await tapSunRun(page, phone);
+    const gold = await page.getByTestId('sun-strip').locator('> div')
+        .evaluateAll(cells => cells.filter(c => getComputedStyle(c).backgroundColor === 'rgb(242, 169, 59)').length);
+    check(gold === 0, `the strip has no gold cell under 90 % cloud (got ${gold})`);
+    check(errors.length === 0, `no console errors under cloud (${errors.join(' | ')})`);
+    await context.close();
+
+    step(`sun ${name}: no forecast`);
+    ({context, page, errors} = await openSun(browser, size, phone, 'none'));
+    await sunNoon(page);
+    await page.getByTestId('sun-weather').filter({hasText: 'No forecast: showing where the sun would be'}).waitFor({timeout: 15000});
+    const bare = await sunStates(page);
+    check((bare[0] ?? 0) + (bare[3] ?? 0) > 0, `the map still shows sun or shade without a forecast (got ${JSON.stringify(bare)})`);
+    check(errors.length === 0, `no console errors without a forecast (${errors.join(' | ')})`);
+    await context.close();
+
+    step(`sun ${name}: hidden without data`);
+    context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US', serviceWorkers: 'block'});
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await context.route('https://api.open-meteo.com/**', route => route.abort()); // never the real network
+    await context.route(`${TILES}/latest.json`, async route => {
+        const m = await (await route.fetch()).json();
+        delete m.sun;
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(m)});
+    });
+    await page.goto(SITE + SUN_HASH);
+    await page.reload();
+    await mapReady(page);
+    await page.getByRole('button', {name: 'Map layers', exact: true}).click();
+    const noSunDialog = page.getByRole('dialog', {name: 'Map layers'});
+    await noSunDialog.waitFor({timeout: 5000});
+    check(await noSunDialog.getByRole('radio', {name: 'Sun', exact: true}).count() === 0, 'no Sun option when the site has no sun data');
+    await page.keyboard.press('Escape');
+    await noSunDialog.waitFor({state: 'detached', timeout: 5000});
+    check(await page.evaluate(() => window.__map.getLayoutProperty('pieces-piste', 'visibility')) === 'visible', '#/sun falls back to the piste layer');
+    check(await page.getByTestId('sun-panel').count() === 0, 'no slider panel when the site has no sun data');
+    check(errors.length === 0, `no page errors without sun data (${errors.join(' | ')})`);
+    await context.close();
+    console.log(`OK sun ${name}`);
+}
+
+const GPX_ONE_RUN = path.join(REPO, 'tests', 'fixtures', 'day', 'one_run.gpx');
+const DAY_TOKEN = 'smoke-token-not-real';
+const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer: Buffer.from(text, 'utf8')});
+
+/** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
+async function fakeDay(context, {hidden = [], log = []} = {}) {
+    await context.route(`${DAY_API}/**`, route => {
+        const req = route.request();
+        // "*" does not cover Authorization in a preflight, so the headers are named.
+        const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS'};
+        if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+        const p = new URL(req.url()).pathname;
+        log.push({method: req.method(), path: p, headers: req.headers(), body: req.postDataBuffer()});
+        const json = (status, body) => route.fulfill({status, contentType: 'application/json', headers: cors, body: JSON.stringify(body)});
+        if (p === '/day/hidden') return json(200, {files: hidden});
+        if (p === '/day/uploads' && req.method() === 'POST') return json(200, {id: 'u1', parts: 1, season: '2026-27'});
+        if (p === '/day/uploads') return json(200, {uploads: []});
+        if (p === '/day/reports') return route.fulfill({status: 204, headers: cors});
+        if (p === '/day/admin') return json(200, {
+            reported: [{kind: 'descent', target: 't1', reasons: {gps_error: 2, duplicate: 1}, hidden: true, official: false},
+                {kind: 'segment', target: '4711', reasons: {wrong_steepness: 1}, hidden: false, official: false}],
+            recent: [{id: 'u1', added: '2026-12-10', season: '2026-27', parts: 3}],
+        });
+        return json(404, {error: 'not_found'});
+    });
+}
+
+/** The site's descent stats with every file renamed to a visitor's ("day-t<id>.gpx"), so any descent can be reported. */
+async function dayNamedDescents(context) {
+    await context.route('**/descents.json', async route => {
+        const rows = await (await route.fetch()).json();
+        for (const r of rows) r.file = `day-t${r.id}.gpx`;
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(rows)});
+    });
+}
+
+/** descentPoint, tried again for a few seconds while the tiles of a fresh style are drawn. */
+async function waitDescentPoint(page) {
+    for (let i = 0; i < 20; i++) {
+        const hit = await descentPoint(page);
+        if (hit) return hit;
+        await page.waitForTimeout(500);
+    }
+    return null;
+}
+
+const mapDescentIds = page => page.evaluate(() => {
+    const m = window.__map;
+    const layers = m.getStyle().layers.filter(l => l['source-layer'] === 'descents').map(l => l.id);
+    return [...new Set(m.queryRenderedFeatures({layers}).map(f => f.properties.d))];
+});
+
+/** The whole add-your-day path at 390x844 in one colour scheme: pick, preview, sign-in, upload, report, reports. */
+async function dayFlow(browser, scheme) {
+    const size = {width: 390, height: 844};
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', colorScheme: scheme, serviceWorkers: 'block'});
+    const log = [];
+    await fakeDay(context, {log});
+    await dayNamedDescents(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const shot = async name => { await page.waitForTimeout(600); await page.screenshot({path: path.join(DAY_SHOTS, `day-${name}-${scheme}.png`)}); }; // the sheet settles first
+    const sheet = page.getByTestId('day-sheet');
+    const posts = () => log.filter(r => r.method === 'POST' && r.path === '/day/uploads');
+    const sendFile = file => page.getByTestId('day-file').setInputFiles(file);
+
+    step(`day ${scheme}: More shows Add your day`);
+    await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await mapReady(page);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    const row = page.getByTestId('more-day');
+    await row.waitFor({timeout: 5000});
+    check((await row.innerText()).includes('Add your day'), 'More shows the "Add your day" row');
+    check(await page.getByTestId('more-reports').count() === 0, 'no Reports row without a token');
+    await row.click();
+    await sheet.waitFor({timeout: 5000});
+    await shot('pick');
+
+    step(`day ${scheme}: a real GPX on the real DOMParser`);
+    await sendFile(GPX_ONE_RUN);
+    await sheet.getByText('Add to the map', {exact: true}).or(page.getByRole('button', {name: 'Add to the map', exact: true})).first().waitFor({timeout: 15000});
+    const text = (await sheet.textContent()).replace(/\s+/g, ' ');
+    check(/Descents\s*1(?!\d)/i.test(text), `the preview shows 1 descent (got ${JSON.stringify(text)})`);
+    check(await page.evaluate(() => !!window.__map.getLayer('day-preview-line') && !!window.__map.getSource('day-preview')), 'the preview is drawn on the map (day-preview-line)');
+    check(posts().length === 0, 'nothing is sent before Add to the map');
+    await page.waitForTimeout(600);
+    await shot('preview');
+
+    step(`day ${scheme}: Add without a token asks to sign in`);
+    await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
+    await page.getByText('Sign in to add tracks', {exact: true}).waitFor({timeout: 5000});
+    check(posts().length === 0, 'no upload without a token');
+    await shot('signin');
+    await page.keyboard.press('Escape');
+    await page.getByText('Sign in to add tracks', {exact: true}).waitFor({state: 'detached', timeout: 5000});
+    // Sheets are one at a time: the sign-in sheet replaced the day sheet, so open it again.
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId('more-day').click();
+    await sheet.waitFor({timeout: 5000});
+
+    step(`day ${scheme}: hostile and unreadable files`);
+    await sendFile(gpxFile('evil.gpx', '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]><gpx version="1.1"><trk><trkseg><trkpt lat="47.2" lon="12.7"><ele>2000</ele><time>2026-02-01T10:00:00Z</time></trkpt></trkseg></trk></gpx>'));
+    await sheet.getByText('This file has parts we do not accept for safety.').waitFor({timeout: 5000});
+    check(await page.evaluate(() => !window.__map.getLayer('day-preview-line')), 'a rejected file leaves no preview on the map');
+    await sendFile(gpxFile('junk.gpx', 'this is not xml <<<'));
+    await sheet.getByText("We can't read this as a GPX track with times.").waitFor({timeout: 5000});
+    await sendFile(gpxFile('other.gpx', '<?xml version="1.0"?><html><body/></html>'));
+    await sheet.getByText("We can't read this as a GPX track with times.").waitFor({timeout: 5000});
+    check(posts().length === 0, 'no hostile file was sent');
+
+    step(`day ${scheme}: upload with a token`);
+    await page.evaluate(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
+    await page.reload();
+    await mapReady(page);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId('more-reports').waitFor({timeout: 10000});
+    await page.getByTestId('more-day').click();
+    await sheet.waitFor({timeout: 5000});
+    await sendFile(GPX_ONE_RUN);
+    await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
+    await sheet.getByText("Thanks, it's in").waitFor({timeout: 10000});
+    check(posts().length === 1, `exactly one upload POST (got ${posts().length})`);
+    const up = posts()[0];
+    check(up.headers['authorization'] === `Bearer ${DAY_TOKEN}` && up.headers['content-type'] === 'application/gpx+xml' && up.body && up.body.length > 200,
+        `the upload carries the token and the file (${up.headers['content-type']}, ${up.body?.length} bytes)`);
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({state: 'detached', timeout: 5000});
+
+    step(`day ${scheme}: report a descent`);
+    await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await page.reload();
+    await mapReady(page);
+    const hit = await waitDescentPoint(page);
+    check(hit, 'a descent is on screen at Kaprun');
+    await tap(page, true, hit.x, hit.y);
+    const card = page.getByTestId('descent-sheet');
+    await card.getByText('Steepest').waitFor({timeout: 10000});
+    await card.getByRole('button', {name: 'Report', exact: true}).click();
+    await page.getByTestId('report-sheet').waitFor({timeout: 5000});
+    await shot('report');
+    await page.getByTestId('report-reason-gps_error').click();
+    await page.getByRole('button', {name: 'Send report', exact: true}).click();
+    await page.getByTestId('report-done').waitFor({timeout: 10000});
+    const rep = log.find(r => r.path === '/day/reports');
+    const sent = rep && JSON.parse(rep.body.toString('utf8'));
+    check(sent && sent.kind === 'descent' && sent.target === `t${hit.d}` && sent.reason === 'gps_error', `the report names the descent and reason (${JSON.stringify(sent)})`);
+    await page.getByRole('button', {name: 'Close', exact: true}).click();
+    await page.getByTestId('report-done').waitFor({state: 'detached', timeout: 5000});
+
+    step(`day ${scheme}: the owner's reports sheet`);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId('more-reports').click();
+    await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
+    await shot('reports');
+    check(await page.getByTestId('reports-reported-row').count() === 2 && await page.getByTestId('reports-recent-row').count() === 1, 'the reports sheet lists both reported items and the recent upload');
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the page does not scroll sideways');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
+/** A hidden list that names a descent's file takes that descent off the map. */
+async function dayHiddenScenario(browser) {
+    const size = {width: 390, height: 844};
+    const open = async hidden => {
+        const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+        await fakeDay(context, {hidden});
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await mapReady(page);
+        return {context, page, errors};
+    };
+    step('day hidden: a descent is drawn');
+    let {context, page} = await open([]);
+    const hit = await waitDescentPoint(page);
+    check(hit, 'a descent is on screen at Kaprun');
+    const rows = JSON.parse(fs.readFileSync(path.join(site, manifest.descents), 'utf8'));
+    const file = rows.find(r => r.id === hit.d)?.file;
+    check(file && file.endsWith('.gpx'), `the descent has a file (${file})`);
+    check((await mapDescentIds(page)).includes(hit.d), 'the descent is in the rendered features while nothing is hidden');
+    await context.close();
+    step('day hidden: the hidden list takes it off');
+    let errors;
+    ({context, page, errors} = await open([file.replace(/\.gpx$/, '')]));
+    let ids = [];
+    for (let i = 0; i < 40; i++) {
+        ids = await mapDescentIds(page);
+        if (!ids.includes(hit.d)) break;
+        await page.waitForTimeout(250);
+    }
+    check(!ids.includes(hit.d), `descent ${hit.d} (${file}) is not in the rendered features once its file is hidden`);
+    check(ids.length > 0, 'other descents are still drawn');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
+/** Without a day address the app has no day row, no Report button and never touches the day server. */
+async function dayOffScenario(browser) {
+    step('day off: no day feature, no request');
+    const context = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+    const seen = [];
+    // Both the day address and a relative /day/... call on the site's own origin count: the build has no day address, so a stray call would be the latter.
+    context.on('request', r => { if (/day\.invalid/.test(r.url()) || new URL(r.url()).pathname.startsWith('/day/')) seen.push(r.url()); });
+    await context.route(`${DAY_API}/**`, route => route.abort());
+    await context.route('**/descents.json', async route => {
+        const rows = await (await route.fetch()).json();
+        for (const r of rows) r.file = `day-t${r.id}.gpx`;
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(rows)});
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`${DAY_OFF_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await page.evaluate(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
+    await page.reload();
+    await mapReady(page);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId('more-link').waitFor({timeout: 5000});
+    check(await page.getByTestId('more-day').count() === 0 && await page.getByTestId('more-reports').count() === 0, 'no day or reports row in More');
+    check(!(await page.locator('body').innerText()).includes('Add your day'), 'the words "Add your day" are not on the page');
+    await page.keyboard.press('Escape');
+    const hit = await waitDescentPoint(page);
+    check(hit, 'a descent is on screen at Kaprun');
+    await tap(page, true, hit.x, hit.y);
+    const card = page.getByTestId('descent-sheet');
+    await card.getByText('Steepest').waitFor({timeout: 10000});
+    check(await card.getByRole('button', {name: 'Report', exact: true}).count() === 0, 'a visitor-named descent has no Report button');
+    await page.waitForTimeout(500);
+    check(seen.length === 0, `no request to the day server (${seen.join(', ')})`);
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
+async function dayScenario(browser) {
+    fs.mkdirSync(DAY_SHOTS, {recursive: true});
+    await dayFlow(browser, 'light');
+    await dayFlow(browser, 'dark');
+    await dayHiddenScenario(browser);
+    await dayOffScenario(browser);
+    console.log(`OK add your day (screenshots in ${DAY_SHOTS})`);
+}
+
 const browser = await chromium.launch();
 let liveServer = null;
 let code = 0;
@@ -1168,8 +2315,19 @@ try {
     await new Promise(r => setTimeout(r, 1500));
     await liveScenario(browser);
   } else {
+    if (ONLY === 'top') { await topAreaScenario(browser); }
+    else if (ONLY === 'day') { await dayScenario(browser); }
+    else if (ONLY === 'chips') { await liveChipsScenario(browser); console.log(`screenshots: ${out}`); process.exitCode = 0; }
+    else {
     await viewport(browser, 'phone', {width: 375, height: 812}, true);
     await viewport(browser, 'desktop', {width: 1280, height: 800}, false);
+    await polishScenario(browser, 'phone', {width: 390, height: 844}, true);
+    await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false);
+    await topAreaScenario(browser);
+    await liveChipsScenario(browser);
+    await dayScenario(browser);
+    if (manifest.sun) await sunDayHungarianScenario(browser);
+    await lookScenario(browser);
     if (manifest.offline) {
         await offlineScenario(browser, 'phone', {width: 375, height: 812}, true);
         await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false);
@@ -1188,8 +2346,16 @@ try {
     } else {
         console.log('skipped follow: the site has no routes');
     }
+    if (manifest.sun) {
+        await sunScenario(browser, 'phone', {width: 375, height: 812}, true);
+        await sunPanelWidth(browser, {width: 390, height: 844});
+        await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false);
+    } else {
+        console.log('skipped sun: the site has no sun data');
+    }
     if (manifest.basemap) await basemapStep(browser);
     else console.log('skipped: no basemap');
+    }
   }
     console.log(`screenshots: ${out}`);
 } catch (e) {

@@ -13,6 +13,7 @@ import secrets
 import threading
 import time
 import unicodedata
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
@@ -25,6 +26,10 @@ MEMBER_TTL = 600
 GROUP_TTL = 43200
 SWEEP_EVERY = 60
 NAME_MAX = 24
+MEET_TTL = 10800
+LABEL_MAX = 40
+ETA_MAX = 86400
+MODES = ("fastest", "blue", "red")
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{22}")
 DEFAULT_ORIGINS = "https://siterkep.hu,https://www.siterkep.hu"
@@ -48,6 +53,26 @@ def _number(value: object) -> float:
     return float(value)
 
 
+def _eta(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= ETA_MAX:
+        raise LiveError(400, "bad_request")
+    return value
+
+
+def _label(value: object) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise LiveError(400, "bad_label")
+    value = value.strip()
+    # control (Cc) and format (Cf) characters have no place in a label, same as in a name
+    if len(value) > LABEL_MAX or any(unicodedata.category(c) in ("Cc", "Cf") for c in value):
+        raise LiveError(400, "bad_label")
+    return value
+
+
 class Store:
     """All groups. Every public method takes the one lock, so handler threads can share it."""
 
@@ -69,7 +94,7 @@ class Store:
         hits.append(now)
         self.creates[ip] = hits
         gid = gid or secrets.token_urlsafe(16)
-        self.groups[gid] = {"members": {}, "touched": now}
+        self.groups[gid] = {"members": {}, "meet": None, "touched": now}
         return gid
 
     def create(self, ip: str) -> str:
@@ -100,6 +125,7 @@ class Store:
             acc = _number(acc)
             if acc < 0:
                 raise LiveError(400, "bad_request")
+        eta = _eta(body.get("eta"))
         with self.lock:
             now = self.clock()
             group = self.groups.get(gid)
@@ -117,21 +143,82 @@ class Store:
             self._drop_stale(members, now)
             known = members.get(member)
             if known is not None:
-                wait = POST_INTERVAL - (now - known["t"])
+                wait = POST_INTERVAL - (now - known["req"])
                 if wait > 0:
                     raise LiveError(429, "too_fast", retry_after=math.ceil(wait))
             elif len(members) >= MAX_MEMBERS:
                 raise LiveError(409, "group_full")
-            members[member] = {"name": name, "lat": lat, "lon": lon, "acc": acc, "t": now}
+            members[member] = {"name": name, "lat": lat, "lon": lon, "acc": acc, "eta": eta,
+                               "t": now, "req": now}
             group["touched"] = now
-            return {
-                "members": [
-                    {"id": mid, "name": m["name"], "lat": m["lat"], "lon": m["lon"],
-                     "acc": m["acc"], "age": int(now - m["t"])}
-                    for mid, m in members.items()
-                ],
-                "now": int(now),
-            }
+            return self._view(group, now)
+
+    def _view(self, group: dict, now: float) -> dict:
+        """The response body every post and meet change returns. Caller holds the lock."""
+        self._drop_stale_meet(group, now)
+        meet = group["meet"]
+        return {
+            "members": [
+                {"id": mid, "name": m["name"], "lat": m["lat"], "lon": m["lon"],
+                 "acc": m["acc"], "age": int(now - m["t"]), "eta": m["eta"]}
+                for mid, m in group["members"].items()
+            ],
+            "meet": None if meet is None else {
+                "lat": meet["lat"], "lon": meet["lon"], "label": meet["label"], "mode": meet["mode"],
+                "noLifts": meet["noLifts"], "by": meet["by"], "age": int(now - meet["set"]),
+            },
+            "now": int(now),
+        }
+
+    def set_meet(self, gid: str, body: object) -> dict:
+        if not _is_id(gid) or not isinstance(body, dict):
+            raise LiveError(400, "bad_request")
+        member = body.get("member")
+        if not _is_id(member):
+            raise LiveError(400, "bad_request")
+        lat, lon = _number(body.get("lat")), _number(body.get("lon"))
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise LiveError(400, "bad_request")
+        label = _label(body.get("label"))
+        mode = body.get("mode", "fastest")
+        if mode not in MODES:
+            raise LiveError(400, "bad_request")
+        no_lifts = body.get("noLifts", False)
+        if not isinstance(no_lifts, bool):
+            raise LiveError(400, "bad_request")
+        with self.lock:
+            now = self.clock()
+            group = self._member_group(gid, member, now)
+            known = group["members"][member]
+            wait = POST_INTERVAL - (now - known["req"])
+            if wait > 0:
+                raise LiveError(429, "too_fast", retry_after=math.ceil(wait))
+            group["meet"] = {"lat": lat, "lon": lon, "label": label, "mode": mode,
+                             "noLifts": no_lifts, "by": member, "set": now}
+            for m in group["members"].values():
+                m["eta"] = None
+            known["req"] = now
+            group["touched"] = now
+            return self._view(group, now)
+
+    def clear_meet(self, gid: str, member: str) -> None:
+        if not _is_id(gid) or not _is_id(member):
+            raise LiveError(400, "bad_request")
+        with self.lock:
+            group = self._member_group(gid, member, self.clock())
+            group["meet"] = None
+            for m in group["members"].values():
+                m["eta"] = None
+
+    def _member_group(self, gid: str, member: str, now: float) -> dict:
+        """The live group `member` belongs to, else 403. Caller holds the lock."""
+        group = self.groups.get(gid)
+        if group is None or now - group["touched"] > GROUP_TTL:
+            raise LiveError(403, "not_member")
+        self._drop_stale(group["members"], now)
+        if member not in group["members"]:
+            raise LiveError(403, "not_member")
+        return group
 
     def leave(self, gid: str, mid: str) -> None:
         if not _is_id(gid) or not _is_id(mid):
@@ -148,10 +235,16 @@ class Store:
                 del self.groups[gid]
             for group in self.groups.values():
                 self._drop_stale(group["members"], now)
+                self._drop_stale_meet(group, now)
             for ip in list(self.creates):
                 self.creates[ip] = [t for t in self.creates[ip] if now - t < 3600]
                 if not self.creates[ip]:
                     del self.creates[ip]
+
+    @staticmethod
+    def _drop_stale_meet(group: dict, now: float) -> None:
+        if group["meet"] is not None and now - group["meet"]["set"] > MEET_TTL:
+            group["meet"] = None
 
     @staticmethod
     def _drop_stale(members: dict, now: float) -> None:
@@ -208,6 +301,13 @@ class Handler(BaseHTTPRequestHandler):
             raise LiveError(413, "too_large")
         return self.rfile.read(length)
 
+    def _read_json(self) -> object:
+        raw = self._read_body()
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise LiveError(400, "bad_json")
+
     def _dispatch(self, method: str) -> None:
         try:
             self._route(method)
@@ -224,12 +324,16 @@ class Handler(BaseHTTPRequestHandler):
             self._read_body()
             return self._json(201, {"group": store.create(self._client_ip())})
         if len(parts) == 2 and parts[0] == "g" and method == "POST":
-            raw = self._read_body()
-            try:
-                data = json.loads(raw)
-            except ValueError:
-                raise LiveError(400, "bad_json")
-            return self._json(200, store.post(parts[1], data, self._client_ip()))
+            return self._json(200, store.post(parts[1], self._read_json(), self._client_ip()))
+        if len(parts) == 3 and parts[0] == "g" and parts[2] == "meet":
+            if method == "PUT":
+                return self._json(200, store.set_meet(parts[1], self._read_json()))
+            if method == "DELETE":
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                if len(query.get("member", [])) != 1:
+                    raise LiveError(400, "bad_request")
+                store.clear_meet(parts[1], query["member"][0])
+                return self._send(204)
         if len(parts) == 3 and parts[0] == "g" and method == "DELETE":
             store.leave(parts[1], parts[2])
             return self._send(204)
@@ -243,12 +347,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._dispatch("POST")
 
+    def do_PUT(self) -> None:
+        self._dispatch("PUT")
+
     def do_DELETE(self) -> None:
         self._dispatch("DELETE")
 
     def do_OPTIONS(self) -> None:
         self._send(204, extra={
-            "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+            "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
             "Access-Control-Allow-Headers": "Content-Type",
             "Access-Control-Max-Age": "600",
         })

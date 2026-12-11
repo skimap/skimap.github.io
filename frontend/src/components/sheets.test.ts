@@ -146,4 +146,38 @@ describe('sheets state', () => {
       expect(backTarget(afterClose)).toBe('stop-follow')
     })
   })
+
+  describe('meetSet', () => {
+    it('opens like info: keeps the route and the follow state', () => {
+      expect(openSheet(NO_SHEETS, 'meetSet')).toEqual({ top: 'meetSet', route: false, follow: false })
+      const s = openSheet(routeOnTop, 'meetSet')
+      expect(s).toEqual({ top: 'meetSet', route: true, follow: false })
+      expect(routeCovered(s)).toBe(true)
+    })
+    it('closing it reveals the route, or the bar while following', () => {
+      expect(closeSheet(openSheet(routeOnTop, 'meetSet'), 'meetSet')).toEqual({ top: 'route', route: true, follow: false })
+      expect(closeSheet(openSheet(following, 'meetSet'), 'meetSet')).toEqual({ top: null, route: true, follow: true })
+    })
+  })
+
+  describe('sun', () => {
+    it('keeps a planned route and a followed route underneath, like segment', () => {
+      expect(openSheet(routeOnTop, 'sun')).toEqual({ top: 'sun', route: true, follow: false })
+      expect(openSheet(following, 'sun')).toEqual({ top: 'sun', route: true, follow: true })
+    })
+  })
+  it('More replaced by Route does not come back when Route closes', () => {
+    const s = openSheet(openSheet(NO_SHEETS, 'more'), 'route')
+    expect(s.top).toBe('route')
+    expect(closeSheet(s, 'route').top).toBe(null)
+  })
+
+  it('Layers over a followed route returns to the same following state', () => {
+    const f: Sheets = { top: null, route: true, follow: true }
+    const open = openSheet(f, 'layers')
+    expect(backTarget(open)).toBe('close-top')
+    expect(closeSheet(open, 'layers')).toEqual(f)
+    const more = openSheet(f, 'more')
+    expect(closeSheet(more, 'more')).toEqual(f)
+  })
 })

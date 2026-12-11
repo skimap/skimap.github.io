@@ -50,12 +50,13 @@ For duplicates, an exact file hash alone was rejected: the same day exported aga
 Each upload gets fingerprints, stored as HMACs with the server secret in a new table `fingerprints(upload, kind, value)`:
 
 - **file**: the HMAC of the original file's sha256. It catches the same file sent again.
-- **start**: the HMAC of the start time of the day's first ski part, rounded to 5 minutes. The neighbouring 5-minute slots are checked too, so a start 3 minutes off still matches.
-- **cells**: the HMACs of the roughly 100 m grid cells the ski parts pass through.
+- **tp** (time-place): for every 10 seconds of the recording (absolute time, floored to 10 s), the HMAC of that bucket plus the roughly 10 m grid cell of the first point in it. One key per bucket.
 
 An upload is a duplicate when:
 - its file fingerprint matches; or
-- its start slot matches an existing upload's, and at least 80 % of its cells are already in that upload's cells.
+- at least 80 % of its `tp` keys are among one existing upload's `tp` keys.
+
+The rule targets the same recording uploaded again (the owner's ask: "same track multiple uploads"), not two people recording the same runs. A re-export, or the same recording from another app, has the same times and nearly the same coordinates, so its keys match. A companion skiing the same runs is almost never in the same 10 m cell in the same 10 s, so they are not refused.
 
 This holds across all accounts. A duplicate is refused with 409 `duplicate`: "This day is already on the map." (Hungarian: "Ez a nap már fent van a térképen."). Nothing is stored, and the attempt counts against the daily upload limit like any other. Deleting an upload deletes its fingerprints. Existing uploads get fingerprints from their stored originals the first time the server starts with this change.
 
@@ -90,8 +91,8 @@ This holds across all accounts. A duplicate is refused with 409 `duplicate`: "Th
 
 ## Left to the builder
 
-- Exact grid for the cells (about 100 m; any stable rounding).
-- How the start of the first ski part is read from the cleaner's output.
+- Exact grid for the time-place cells (about 10 m; any stable rounding).
+- How the absolute time of each ski part is read from the cleaner's output.
 - Layout details of the new rows, following the existing list and switch components.
 
 ## What the owner has to do

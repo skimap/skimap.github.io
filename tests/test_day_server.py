@@ -558,6 +558,19 @@ def test_push_endpoints_are_for_owners(env, ec_k):
     assert store.push_endpoints() == []
 
 
+def test_a_corrupt_push_key_does_not_stop_the_server(env, ec_k, tmp_path, capsys):
+    from day.server import make_pusher
+    api, store, server = env
+    (tmp_path / "vapid.pem").write_text("this is not a key")
+    server.pusher = make_pusher(str(tmp_path / "vapid.pem"))
+    assert server.pusher is None
+    err = capsys.readouterr().err
+    assert err.startswith("push key ") and "not a key" not in err
+    t1 = signed_in(api, ec_k, b"cred-p-bad")
+    store._owners.add(store.account_for_token(t1))
+    assert api.call("GET", "/day/push/key", token=t1)[:2] == (503, {"error": "no_push"})
+
+
 _owner_ids = iter(range(10**6))
 
 

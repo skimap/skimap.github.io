@@ -5,12 +5,13 @@ the next one simply asks GitHub again. The token is never put into an error or a
 """
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
 
 QUEUED = {"queued", "waiting", "requested", "pending"}
-TIMEOUT = 10  # seconds per GitHub call
+TIMEOUT = 5  # seconds per GitHub call: starting a build makes two, and the client waits 8 s
 
 
 class BuildError(Exception):
@@ -40,7 +41,8 @@ class Builds:
         try:
             with self.opener(req, timeout=TIMEOUT) as r:
                 return r.read()
-        except (urllib.error.URLError, OSError, ValueError):  # HTTPError is a URLError; timeouts are OSError
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
+            # HTTPError is a URLError; timeouts are OSError; a cut-off reply is an HTTPException
             raise BuildError(502, "github_failed") from None
 
     def latest(self) -> dict:

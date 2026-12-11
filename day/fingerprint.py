@@ -1,27 +1,31 @@
-"""A fingerprint of a cleaned day, to tell whether the same day is already on the map.
+"""A fingerprint of a cleaned day, to tell whether the same recording is already on the map.
 
-Three things are kept (the store keeps them only as HMACs): the sha256 of the uploaded file, the
-five-minute slot of the day's first ski point, and the set of about-100 m grid cells its points
-touch. The same day exported again, or from another app, has other bytes but the same slot (give
-or take one) and nearly the same cells.
+Two things are kept (the store keeps them only as HMACs): the sha256 of the uploaded file, and
+time-place keys: for every 10 s of the recording, the ~10 m grid cell of its first point. The same
+recording exported again, or from another app, has other bytes but the same times and (give or
+take rounding) the same places. Two people skiing the same runs together do not: they are almost
+never in the same 10 m cell in the same 10 s.
 """
 import hashlib
 import math
 from typing import NamedTuple
 
-SLOT_S = 300
-CELL_LAT = 0.001  # about 111 m
-CELL_LON = 0.0015  # about 110 m at ski latitudes
+BUCKET_S = 10
+CELL_LAT = 0.00009  # about 10 m
+CELL_LON = 0.00013  # about 10 m at ski latitudes
 
 
 class Fingerprint(NamedTuple):
     file: str
-    slot: int
-    cells: frozenset
+    tp: frozenset
 
 
 def fingerprint(original: bytes, result: dict) -> Fingerprint:
-    cells = frozenset(
-        f"{math.floor(p[0] / CELL_LAT)}:{math.floor(p[1] / CELL_LON)}"
-        for part in result["parts"] for p in part["points"])
-    return Fingerprint(hashlib.sha256(original).hexdigest(), int(result["start"]) // SLOT_S, cells)
+    parts = result["parts"]
+    starts = result.get("starts") or [result["start"]] * len(parts)
+    keys = {}
+    for part, start in zip(parts, starts):
+        for lat, lon, _ele, t in part["points"]:
+            bucket = int(start + t) // BUCKET_S
+            keys.setdefault(bucket, f"{bucket}:{math.floor(lat / CELL_LAT)}:{math.floor(lon / CELL_LON)}")
+    return Fingerprint(hashlib.sha256(original).hexdigest(), frozenset(keys.values()))

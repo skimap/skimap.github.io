@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 import urllib.error
@@ -103,6 +104,8 @@ def test_no_token_is_503():
     urllib.error.HTTPError(RUNS, 401, "Bad credentials", {}, io.BytesIO(b"{}")),
     urllib.error.URLError("unreachable"),
     TimeoutError(),
+    http.client.IncompleteRead(b""),
+    http.client.RemoteDisconnected("closed"),
 ])
 def test_github_errors_are_502(error):
     b = Builds("t", opener=Fake(error=error))
@@ -110,6 +113,17 @@ def test_github_errors_are_502(error):
         with pytest.raises(BuildError) as e:
             call()
         assert (e.value.status, e.value.code) == (502, "github_failed")
+
+
+def test_each_github_call_has_a_5_second_timeout():
+    seen = []
+
+    def opener(req, timeout=None):
+        seen.append(timeout)
+        return Resp(json.dumps({"workflow_runs": []}).encode())
+
+    Builds("t", opener=opener).start()  # two calls: the runs list, then the dispatch
+    assert seen == [5, 5]
 
 
 def test_garbage_answer_is_502():

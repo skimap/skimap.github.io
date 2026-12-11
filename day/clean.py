@@ -332,8 +332,6 @@ def clean_day(segments):
         raise CleanError("too_many_parts")
     if span > MAX_DAY_H * 3600:
         raise CleanError("too_long")
-    start = parts[0]["start"]
-    for part in parts:
-        del part["start"]
+    starts = [part.pop("start") for part in parts]  # absolute (unix s); only fingerprinting uses them
     return {"parts": parts, "season": season_of(first_t), "dropped_jumps": dropped, "left_out": left_out,
-            "start": start}
+            "start": starts[0], "starts": starts}

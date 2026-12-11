@@ -2,8 +2,10 @@
 
 Everything here is fed by untrusted input: all SQL is parameterised, and the only ids that
 reach a file path are this store's own random upload ids. Nothing identifying is stored in
-clear: a Google `sub` and a client IP are kept only as HMACs with the server secret, a session
-token only as its sha256. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
+clear: a Google `sub`, a client IP and the fingerprints of an upload (its file hash and its
+time-place keys, for the duplicate check) are kept only as HMACs with the server secret, a session
+token only as its sha256. The one exception is an owner's web push endpoint, which must be kept
+as it is to be used; it is stored for owners only and dropped with their account. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
 integer expiry of sessions and challenges.
 """
 import gzip
@@ -21,7 +23,7 @@ from datetime import datetime, timezone
 
 from .fingerprint import fingerprint
 
-DUPLICATE_SHARE = 0.8  # of a new day's cells that an earlier upload of about the same time covers
+DUPLICATE_SHARE = 0.8  # of a new day's time-place keys that one earlier upload also has: the same recording
 
 log = logging.getLogger(__name__)
 
@@ -65,12 +67,13 @@ create index if not exists parts_upload on parts(upload);
 create table if not exists fingerprints(
   upload text not null, kind text not null, value text not null);
 create index if not exists fingerprints_kv on fingerprints(kind, value);
+create index if not exists fingerprints_upload on fingerprints(upload);
 create table if not exists reports(
   account text not null, kind text not null, target text not null, reason text not null,
   resolved integer not null default 0,
   primary key(account, kind, target));
 create table if not exists push_subs(
-  account text not null, endpoint text primary key, added real not null);
+  account text not null, endpoint text primary key);
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
   primary key(kind, key, day));
@@ -99,6 +102,11 @@ class DayStore:
         self._db = sqlite3.connect(os.path.join(path, "day.db"), check_same_thread=False)
         self._db.execute("pragma journal_mode=wal")
         self._db.executescript(SCHEMA)
+        # a database made by the first version has push_subs.added (not null): fill it, never read it
+        self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
+        with self._db:  # a former owner's devices are not pushed to (and not kept)
+            marks = ",".join("?" * len(self._owners))
+            self._db.execute("delete from push_subs where account not in (%s)" % marks, tuple(self._owners))
 
     # helpers (call with the lock held)
     def _now(self):
@@ -251,47 +259,44 @@ class DayStore:
         return self._hmac(b"fp-" + kind.encode() + b":", str(value))
 
     def _fp_rows(self, upload_id, fp):
-        rows = [(upload_id, "file", self._fp_value("file", fp.file)),
-                (upload_id, "slot", self._fp_value("slot", fp.slot))]
-        rows += [(upload_id, "cell", self._fp_value("cell", c)) for c in sorted(fp.cells)]
+        rows = [(upload_id, "file", self._fp_value("file", fp.file))]
+        rows += [(upload_id, "tp", self._fp_value("tp", k)) for k in sorted(fp.tp)]
         return rows
 
     def _is_duplicate(self, fp):
+        """The same file, or the same recording: one stored upload has at least DUPLICATE_SHARE of
+        this day's time-place keys."""
         if self._db.execute("select 1 from fingerprints where kind='file' and value=?",
                             (self._fp_value("file", fp.file),)).fetchone():
             return True
-        if not fp.cells:
+        if not fp.tp:
             return False
-        slots = [self._fp_value("slot", fp.slot + d) for d in (-1, 0, 1)]
-        cells = [self._fp_value("cell", c) for c in fp.cells]
-        marks = ",".join("?" * len(cells))
-        for (upload,) in self._db.execute(
-                "select distinct upload from fingerprints where kind='slot' and value in (?,?,?)", slots):
-            shared = 0
-            for i in range(0, len(cells), 500):  # stay under sqlite's variable limit
-                chunk = cells[i:i + 500]
-                (n,) = self._db.execute(
-                    "select count(*) from fingerprints where upload=? and kind='cell' and value in (%s)"
-                    % ",".join("?" * len(chunk)), (upload, *chunk)).fetchone()
-                shared += n
-            if shared / len(cells) >= DUPLICATE_SHARE:
-                return True
-        return False
+        keys = [self._fp_value("tp", k) for k in fp.tp]
+        shared = {}
+        for i in range(0, len(keys), 500):  # stay under sqlite's variable limit
+            chunk = keys[i:i + 500]
+            for upload, n in self._db.execute(
+                    "select upload, count(*) from fingerprints where kind='tp' and value in (%s) "
+                    "group by upload" % ",".join("?" * len(chunk)), chunk):
+                shared[upload] = shared.get(upload, 0) + n
+        return any(n / len(keys) >= DUPLICATE_SHARE for n in shared.values())
 
     def backfill_fingerprints(self, clean):
-        """Fingerprint uploads stored before the duplicate check existed, from their originals.
+        """Fingerprint uploads that have no time-place keys yet (stored before the duplicate check
+        existed, or fingerprinted by an earlier version of it), from their originals; an upload's
+        older fingerprint rows are replaced in the same transaction.
         `clean(original_bytes)` returns a cleaned day; an upload it cannot read is skipped and
         logged. Reading and cleaning happen without the store lock (the server keeps answering);
         it is taken per upload, for the insert only. Returns how many uploads got fingerprints.
 
         Known trade-off: while this runs, a new upload that duplicates an old upload not yet
-        fingerprinted passes the check, and both are stored. An old upload's start time is not
+        fingerprinted passes the check, and both are stored. An old upload's times are not
         stored in clear, so closing that window would mean cleaning every old upload inside
         add_upload. It exists only on the first start after this upgrade, lasts as long as the
         backfill, and the owner's review still sees both days."""
         with self._lock:
             ids = [r[0] for r in self._db.execute(
-                "select id from uploads where id not in (select upload from fingerprints where kind='file')")]
+                "select id from uploads where id not in (select upload from fingerprints where kind='tp')")]
         added, skipped = 0, []
         for upload_id in ids:
             try:
@@ -307,9 +312,10 @@ class DayStore:
                 continue
             with self._lock:  # gone or fingerprinted meanwhile: nothing to add
                 if (self._db.execute("select 1 from uploads where id=?", (upload_id,)).fetchone()
-                        and not self._db.execute("select 1 from fingerprints where upload=? and kind='file'",
+                        and not self._db.execute("select 1 from fingerprints where upload=? and kind='tp'",
                                                  (upload_id,)).fetchone()):
                     with self._db:
+                        self._db.execute("delete from fingerprints where upload=?", (upload_id,))  # older kinds
                         self._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
                                              self._fp_rows(upload_id, fp))
                     added += 1
@@ -496,11 +502,16 @@ class DayStore:
     @locked
     def add_push(self, account, endpoint):
         with self._db:
-            self._db.execute("insert or replace into push_subs(account, endpoint, added) values(?,?,?)",
-                             (account, endpoint, float(self._clock())))
+            # insert or replace gives the row a new rowid: rowid order is subscription order
+            if self._push_added:
+                self._db.execute("insert or replace into push_subs(account, endpoint, added) values(?,?,0)",
+                                 (account, endpoint))
+            else:
+                self._db.execute("insert or replace into push_subs(account, endpoint) values(?,?)",
+                                 (account, endpoint))
             self._db.execute(
                 "delete from push_subs where account=? and endpoint not in ("
-                "select endpoint from push_subs where account=? order by added desc, rowid desc limit ?)",
+                "select endpoint from push_subs where account=? order by rowid desc limit ?)",
                 (account, account, self.MAX_PUSH_PER_OWNER))
 
     @locked
@@ -510,7 +521,9 @@ class DayStore:
 
     @locked
     def push_endpoints(self):
-        return [r[0] for r in self._db.execute("select endpoint from push_subs order by added, rowid")]
+        """Endpoints of current owners only (a former owner's device gets nothing)."""
+        return [r[1] for r in self._db.execute("select account, endpoint from push_subs order by rowid")
+                if r[0] in self._owners]
 
     @locked
     def drop_push(self, endpoint):

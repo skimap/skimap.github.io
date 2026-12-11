@@ -19,7 +19,7 @@
 - No new Python or npm packages. The VM has `cryptography` (`python3-cryptography`).
 - Duplicate rule:
   - the file fingerprint matches; or
-  - the start slot (5 minutes) matches, the neighbouring slots counting too, and ≥ 80 % of the new upload's cells (about 100 m) are in the matching upload's cells.
+  - ≥ 80 % of the new upload's `tp` keys are among one stored upload's `tp` keys. A `tp` key is, for each 10 s bucket of absolute time, the HMAC of the bucket and the ~10 m grid cell of its first point. This catches the same recording again, not a companion on the same runs.
   - It holds across all accounts.
 - Duplicate answer: 409 `duplicate`. Copy: en "This day is already on the map." / hu "Ez a nap már fent van a térképen."
 - Settings: `DAY_GITHUB_TOKEN` (fine-grained, this repository only, "Actions: read and write"), and `DAY_GITHUB_REPO`, default `skimap/skimap.github.io`. The workflow is `tiles.yml` on `main`.

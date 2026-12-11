@@ -526,11 +526,11 @@ def test_segment_targets_are_safe_ids(store):
 
 # ---------------- duplicate check ----------------
 
-def day_with(n_cells, start, offset=0):
-    """A day walking east through n_cells distinct ~100 m cells, starting `offset` cells in."""
-    pts = [(47.0005, 12.00075 + (offset + i) * 0.0015, 2000.0 - i, i * 10) for i in range(n_cells)]
+def day_with(n_points, start, offset=0):
+    """A day walking east, one point every 10 s (so one time-place key each), `offset` points in."""
+    pts = [(47.0005, 12.00075 + (offset + i) * 0.0015, 2000.0 - i, i * 10) for i in range(n_points)]
     return {"parts": [{"points": pts, "drop": 20.0, "length": 200.0}], "season": "2026-27",
-            "dropped_jumps": 0, "left_out": [], "start": start}
+            "dropped_jumps": 0, "left_out": [], "start": start, "starts": [start]}
 
 
 def test_the_same_file_twice_is_a_duplicate(store):
@@ -545,14 +545,79 @@ def test_the_same_file_twice_is_a_duplicate(store):
     assert len(os.listdir(store._originals)) == 1  # nothing stored for the refusals
 
 
-def test_a_reexport_of_the_day_is_a_duplicate(store):
+def fixture_day(name="lift_and_runs"):
+    from day.clean import clean_day
+    from day.gpx import parse_gpx
+    gpx = open(os.path.join(os.path.dirname(__file__), "fixtures", "day", name + ".gpx"), "rb").read()
+    return gpx, clean_day(parse_gpx(gpx))
+
+
+def moved(day, north_m=0.0, east_m=0.0, later_s=0, noise_m=0.0, decimals=None):
+    """The same day recorded again: shifted, started later, with GPS noise, or rounded."""
+    import random
+    rng = random.Random(7)
+    parts = []
+    for part in day["parts"]:
+        pts = []
+        for lat, lon, ele, t in part["points"]:
+            lat += (north_m + rng.uniform(-noise_m, noise_m)) / 111_000.0
+            lon += (east_m + rng.uniform(-noise_m, noise_m)) / 75_000.0
+            if decimals is not None:
+                lat, lon = round(lat, decimals), round(lon, decimals)
+            pts.append((lat, lon, ele, t))
+        parts.append({**part, "points": pts})
+    starts = [s + later_s for s in day["starts"]]
+    return {**day, "parts": parts, "start": starts[0], "starts": starts}
+
+
+def test_a_reexport_of_the_same_recording_is_a_duplicate(store):
+    a = store.create_account("1.1.1.1")
+    gpx, day = fixture_day()
+    store.add_upload(a, "1.1.1.1", gpx, day)
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "1.1.1.1", gpx + b"<!-- other app -->", moved(day))
+    assert code(e) == (409, "duplicate")
+
+
+def test_the_same_recording_rounded_to_5_decimals_is_a_duplicate(store):
+    a = store.create_account("1.1.1.1")
+    gpx, day = fixture_day()
+    store.add_upload(a, "1.1.1.1", gpx, day)
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "1.1.1.1", gpx + b" ", moved(day, decimals=5))
+    assert code(e) == (409, "duplicate")
+
+
+@pytest.mark.parametrize("name", ["one_run", "gap_split", "gps_jump", "lift_and_runs", "loop_glitch_end",
+                                  "loop_glitch_start", "loop_to_base"])
+@pytest.mark.parametrize("later_s", [0, 240])
+def test_a_companion_on_the_same_runs_is_not_a_duplicate(store, name, later_s):
+    a, b = store.create_account("1.1.1.1"), store.create_account("2.2.2.2")
+    gpx, day = fixture_day(name)
+    store.add_upload(a, "1.1.1.1", gpx, day)
+    friend = moved(day, east_m=25.0, later_s=later_s, noise_m=8.0)
+    up = store.add_upload(b, "2.2.2.2", gpx + b"<!-- friend -->", friend)
+    assert up["parts"] == len(day["parts"])
+
+
+def test_two_different_days_are_not_duplicates(store):
+    a = store.create_account("1.1.1.1")
+    gpx, day = fixture_day()
+    store.add_upload(a, "1.1.1.1", gpx, day)
+    store.add_upload(a, "1.1.1.1", gpx + b" ", moved(day, later_s=7 * DAY))
+
+
+def test_a_mostly_matching_upload_is_a_duplicate_but_half_is_not(store):
     a = store.create_account("1.1.1.1")
     store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
-    again = day_with(10, T0 + 300)  # next slot
-    again["parts"][0]["points"][9] = (46.9, 11.9, 1.0, 90)  # one cell in ten differs: 90 % shared
+    again = day_with(10, T0)
+    again["parts"][0]["points"][9] = (46.9, 11.9, 1.0, 90)  # 9 of 10 keys shared: 90 %
     with pytest.raises(StoreError) as e:
         store.add_upload(a, "1.1.1.1", b"two", again)
     assert code(e) == (409, "duplicate")
+    half = day_with(10, T0)
+    half["parts"][0]["points"][5:] = [(46.9, 11.9, 1.0, i * 10) for i in range(5, 10)]
+    assert store.add_upload(a, "1.1.1.1", b"three", half)["parts"] == 1
 
 
 def test_a_different_day_at_the_same_place_is_not(store):
@@ -592,6 +657,25 @@ def test_backfill_fingerprints_old_uploads_and_skips_bad_ones(store, caplog):
         store.add_upload(a, "1.1.1.1", gpx, clean_day(parse_gpx(gpx)))
     assert code(e) == (409, "duplicate")
     assert good["id"]
+
+
+def test_backfill_gives_old_uploads_the_time_place_keys_and_drops_old_kinds(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    # a database the earlier version backfilled: file, slot and cell rows, no tp rows
+    store._db.execute("delete from fingerprints where kind='tp'")
+    store._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
+                          [(up["id"], "slot", "s"), (up["id"], "cell", "c1"), (up["id"], "cell", "c2")])
+    store._db.commit()
+    assert store.backfill_fingerprints(lambda b: day_with(10, T0)) == 1
+    kinds = dict(store._db.execute("select kind, count(*) from fingerprints where upload=? group by kind",
+                                   (up["id"],)).fetchall())
+    assert kinds == {"file": 1, "tp": 10}
+    assert store.backfill_fingerprints(lambda b: day_with(10, T0)) == 0  # nothing left to do
+    a2 = store.create_account("2.2.2.2")
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a2, "2.2.2.2", b"other bytes", day_with(10, T0))
+    assert code(e) == (409, "duplicate")
 
 
 def test_backfill_does_not_hold_the_store_lock_while_cleaning(store):
@@ -655,7 +739,8 @@ def test_backfill_treats_a_vanished_original_as_gone_not_skipped(store, caplog):
     assert "gone" in caplog.text and "skipped" not in caplog.text
 
 
-def test_push_subscriptions_are_capped_per_owner(store, clock):
+def test_push_subscriptions_are_capped_per_owner(tmp_path, clock):
+    store = DayStore(str(tmp_path / "data"), SECRET, {"owner1", "owner2"}, clock=clock)
     for i in range(5):
         clock.t += 1
         store.add_push("owner1", f"https://fcm.googleapis.com/{i}")
@@ -678,3 +763,32 @@ def test_push_subscriptions_are_capped_per_owner(store, clock):
     assert "https://fcm.googleapis.com/other" not in store.push_endpoints()
     store.delete_account("owner1")
     assert store.push_endpoints() == []
+
+
+def test_a_former_owner_gets_no_pushes_and_is_pruned_at_start(tmp_path, clock):
+    path = str(tmp_path / "data")
+    first = DayStore(path, SECRET, {"owner1", "owner2"}, clock=clock)
+    first.add_push("owner1", "https://fcm.googleapis.com/a")
+    first.add_push("owner2", "https://fcm.googleapis.com/b")
+    first.close()
+    second = DayStore(path, SECRET, {"owner1"}, clock=clock)
+    assert second.push_endpoints() == ["https://fcm.googleapis.com/a"]
+    assert second._db.execute("select count(*) from push_subs").fetchone()[0] == 1
+    second._owners.add("owner2")  # filtered on read too, not only pruned at start
+    second.add_push("owner2", "https://fcm.googleapis.com/c")
+    second._owners.discard("owner2")
+    assert second.push_endpoints() == ["https://fcm.googleapis.com/a"]
+
+
+def test_push_subs_of_a_database_that_still_has_the_added_column(tmp_path, clock):
+    path = tmp_path / "data"
+    path.mkdir()
+    db = sqlite3.connect(str(path / "day.db"))
+    db.execute("create table push_subs(account text not null, endpoint text primary key, added real not null)")
+    db.execute("insert into push_subs values('owner1','https://fcm.googleapis.com/old',5.0)")
+    db.commit()
+    db.close()
+    store = DayStore(str(path), SECRET, {"owner1"}, clock=clock)
+    store.add_push("owner1", "https://fcm.googleapis.com/new")
+    store.add_push("owner1", "https://fcm.googleapis.com/old")  # re-adding moves it last
+    assert store.push_endpoints() == ["https://fcm.googleapis.com/new", "https://fcm.googleapis.com/old"]

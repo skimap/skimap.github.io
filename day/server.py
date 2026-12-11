@@ -478,6 +478,16 @@ def _split(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
+def make_pusher(key_path: str):
+    """The push sender, or None when its key cannot be created or read (push is then off, the day
+    server still runs). Only the exception type is printed: never a path's content or a key."""
+    try:
+        return Pusher(key_path)
+    except Exception as e:
+        print("push key", type(e).__name__, file=sys.stderr, flush=True)
+        return None
+
+
 def main() -> None:
     env = os.environ
     secret, export_token = env.get("DAY_SECRET", ""), env.get("DAY_EXPORT_TOKEN", "")
@@ -490,7 +500,7 @@ def main() -> None:
                      max_uploads=int(env.get("DAY_MAX_UPLOADS", "20000")))
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
                          env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token,
-                         pusher=Pusher(os.path.join(store.path, "vapid.pem")),
+                         pusher=make_pusher(os.path.join(store.path, "vapid.pem")),
                          builds=Builds(env.get("DAY_GITHUB_TOKEN", "").strip(),
                                        env.get("DAY_GITHUB_REPO", "skimap/skimap.github.io").strip()
                                        or "skimap/skimap.github.io"))

@@ -1,7 +1,7 @@
 import numpy as np
 from scipy import ndimage
 
-from tools.surface.divide import between_runs, group_key, _piece_lengths, keep_long_cuts, pick_group, run_labels
+from tools.surface.divide import between_runs, _piece_lengths, keep_long_cuts, pick_group, run_labels
 from tools.surface.officials import OfficialRun, _densify, group_key
 
 CELL = 3.0

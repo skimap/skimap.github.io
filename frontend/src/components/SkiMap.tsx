@@ -39,6 +39,7 @@ import {Manifest, tileUrl} from '../map/manifest'
 import {LIVE_URL} from '../live/client'
 import {dayEnabled} from '../day/client'
 import {useDaySession} from '../day/auth'
+import {reviewStep} from '../day/owner';
 import DaySheet from './DaySheet'
 import SignInSheet from './SignInSheet'
 import {useHiddenSet} from '../day/hidden'
@@ -173,10 +174,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // clearShared above already took ?review=1 off the address (keeping the hash) with history.replaceState.
     const reviewAsked = useRef(opening.review);
     useEffect(() => {
-        if (!reviewAsked.current || !daySession.owner) return;
-        reviewAsked.current = false;
-        show('reports');
-    }, [daySession.owner, show]);
+        if (!reviewAsked.current) return;
+        const step = reviewStep({owner: daySession.owner, answered: daySession.ownerKnown || daySession.token === null});
+        if (step === 'wait') return;
+        reviewAsked.current = false; // not an owner (or signed out): the request is over, not pending for ever
+        if (step === 'open') show('reports');
+    }, [daySession.owner, daySession.ownerKnown, daySession.token, show]);
     const closeMore = useCallback(() => hide('more'), [hide]);
     const closeOffline = useCallback(() => hide('offline'), [hide]);
     const closeInfo = useCallback(() => hide('info'), [hide]);

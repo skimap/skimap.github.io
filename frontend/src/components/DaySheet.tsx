@@ -5,6 +5,7 @@ import {cleanDay} from '../day/clean'
 import {deleteAccount, deleteUpload, logout, myUploads, upload, type MyUpload} from '../day/client'
 import {afterAccountDelete, afterDelete, afterRead, afterUpload, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
 import {MAX_BYTES, parseGpx} from '../day/gpx'
+import {pushOffOnSignOut} from '../day/push'
 import {showPreview} from '../day/preview'
 import {nearestResort, summarize} from '../day/summary'
 import {format, StringKey, useLang} from '../i18n'
@@ -282,9 +283,10 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     };
     const signOut = async () => {
         const t0 = token;
+        const off = t0 ? pushOffOnSignOut(t0) : Promise.resolve(); // needs the token: finish before logging out
         setToken(null); // gone at once, whatever the server answers
         setMine({status: 'loading'}); setActionError(null);
-        if (t0) await logout(t0);
+        if (t0) { await off; await logout(t0); }
     };
     const eraseAccount = () => {
         if (!token) return;

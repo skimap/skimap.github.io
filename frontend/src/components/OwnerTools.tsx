@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
 import {buildState, pushKey, startBuild, type BuildInfo} from '../day/client'
-import {disablePush, enablePush, pushOn, pushSupport, type PushSupport} from '../day/push'
+import {disablePush, enablePush, pushOn, pushSupport, resyncPush, type PushSupport} from '../day/push'
 import {Button} from '../ui/Button'
 import {ListRow} from '../ui/List'
 import {SwitchRow} from '../ui/SwitchRow'
@@ -50,12 +50,18 @@ interface ViewProps {
 
 const running = (b: BuildView) => typeof b === 'object' && (b.state === 'queued' || b.state === 'running')
 
+/** Build polls are slow; one that started before a successful "Rebuild" must not overwrite what that said. */
+export function pollGuard() {
+  let epoch = 0
+  return {begin: () => epoch, started: () => { epoch++ }, stale: (began: number) => began !== epoch}
+}
+
 /** The owner's rows in Account: the map build and the upload notification switch. */
 export function OwnerToolsView({build, support, on, blocked, serverOff, busy, failed, onRebuild, onPush, now}: ViewProps) {
   const {t} = useLang()
   const hint = support === 'install' ? t('owner.push.install') : support === 'unsupported' ? t('owner.push.unsupported')
     : serverOff ? t('owner.pushServerOff') : blocked ? t('owner.push.blocked') : failed ? t('owner.push.failed') : undefined
-  const usable = support === 'ok' && !serverOff && !blocked && !busy
+  const usable = support === 'ok' && !serverOff && !blocked
   return (
     <>
       <div data-testid="owner-build">
@@ -65,7 +71,7 @@ export function OwnerToolsView({build, support, on, blocked, serverOff, busy, fa
         </div>
       </div>
       <div data-testid="owner-push" className="px-4">
-        <SwitchRow label={t('owner.push')} checked={on} onChange={onPush} detail={hint} disabled={!usable && !on}/>
+        <SwitchRow label={t('owner.push')} checked={on} onChange={onPush} detail={hint} disabled={busy || (!usable && !on)}/>
       </div>
     </>
   )
@@ -81,10 +87,12 @@ export default function OwnerTools({token}: {token: string}) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const live = useRef(true)
+  const guard = useRef(pollGuard())
 
   const load = useCallback(async () => {
+    const began = guard.current.begin()
     const r = await buildState(token)
-    if (!live.current) return
+    if (!live.current || guard.current.stale(began)) return
     setBuild(r.ok ? r.data : r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed')
   }, [token])
   useEffect(() => {
@@ -95,7 +103,11 @@ export default function OwnerTools({token}: {token: string}) {
   }, [load])
   useEffect(() => {
     if (support !== 'ok') return
-    void pushOn().then(v => { if (live.current) setOn(v) })
+    void pushOn().then(v => {
+      if (!live.current) return
+      setOn(v)
+      if (v) void resyncPush(token) // the switch is on: make sure the server knows this device
+    })
     setBlocked(typeof Notification !== 'undefined' && Notification.permission === 'denied')
     void pushKey(token).then(r => { if (live.current && !r.ok && r.code === 'no_push') setServerOff(true) })
   }, [support, token])
@@ -103,7 +115,7 @@ export default function OwnerTools({token}: {token: string}) {
   const rebuild = () => {
     void startBuild(token).then(async r => {
       if (!live.current) return
-      if (r.ok) { setBuild({state: 'queued', started: null, finished: null}); return } // the next poll says more
+      if (r.ok) { guard.current.started(); setBuild({state: 'queued', started: null, finished: null}); return } // the next poll says more
       if (r.status === 409) { await load(); return }
       setBuild(r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed')
     })

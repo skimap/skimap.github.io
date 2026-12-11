@@ -1,6 +1,7 @@
 // Upload notifications for the owner: a Web Push subscription whose endpoint the day server keeps.
 import {addPush, pushKey, removePush} from './client'
 import {b64url} from './auth'
+import {ownerOf} from './owner'
 
 export type PushSupport = 'ok' | 'unsupported' | 'install'
 
@@ -50,4 +51,17 @@ export async function disablePush(token: string): Promise<void> {
     await removePush(sub.endpoint, token)
     await sub.unsubscribe()
   } catch { /* nothing to undo */ }
+}
+
+/** The switch is on: tell the server this phone's endpoint again (it is idempotent), in case the server lost it. */
+export async function resyncPush(token: string): Promise<void> {
+  try {
+    const sub = await (await registration())?.pushManager.getSubscription()
+    if (sub) await addPush(sub.endpoint, token)
+  } catch { /* the next visit tries again */ }
+}
+
+/** Signing out of an owner's session takes this device off the notifications (best effort). */
+export async function pushOffOnSignOut(token: string): Promise<void> {
+  if (ownerOf(token)) await disablePush(token)
 }

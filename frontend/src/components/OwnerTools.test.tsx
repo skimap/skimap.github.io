@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
-import {buildLine, OwnerToolsView, type BuildView} from './OwnerTools'
+import {buildLine, OwnerToolsView, pollGuard, type BuildView} from './OwnerTools'
 import {readProjectFile} from '../testSupport'
 
 const en = (k: StringKey) => STRINGS.en[k]
@@ -9,9 +9,9 @@ const hu = (k: StringKey) => STRINGS.hu[k]
 // Local time of these instants, whatever the machine's zone.
 const at = (h: number, m: number) => new Date(2026, 11, 11, h, m).toISOString()
 const NOW = new Date(2026, 11, 11, 16, 0)
-const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean} = {}) =>
+const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean; busy?: boolean} = {}) =>
   renderToStaticMarkup(<LangProvider><OwnerToolsView build={build} support={support} on={extra.on ?? false} blocked={extra.blocked ?? false}
-    serverOff={extra.serverOff ?? false} busy={false} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
+    serverOff={extra.serverOff ?? false} busy={extra.busy ?? false} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
 
 describe('buildLine', () => {
   it('says what the latest build is doing', () => {
@@ -56,6 +56,30 @@ describe('OwnerToolsView', () => {
   it('does not offer the switch where it cannot work', () => {
     const b: BuildView = {state: 'none', started: null, finished: null}
     expect(view(b, 'install')).toMatch(/role="switch"[^>]*disabled=""|disabled=""[^>]*role="switch"/)
+  })
+})
+
+describe('the switch while busy', () => {
+  const b: BuildView = {state: 'none', started: null, finished: null}
+  const disabledSwitch = (h: string) => /role="switch"[^>]*disabled=""|disabled=""[^>]*role="switch"/.test(h)
+  it('cannot be toggled again while a change is in progress, on or off', () => {
+    expect(disabledSwitch(view(b, 'ok', {on: true, busy: true}))).toBe(true)
+    expect(disabledSwitch(view(b, 'ok', {on: false, busy: true}))).toBe(true)
+  })
+  it('can be switched off when it is on even if the server or browser says no, but not when idle and usable is false and off', () => {
+    expect(disabledSwitch(view(b, 'ok', {on: true, blocked: true}))).toBe(false)
+    expect(disabledSwitch(view(b, 'ok', {on: false}))).toBe(false)
+  })
+})
+
+describe('pollGuard', () => {
+  it('ignores a poll that started before the last successful start', () => {
+    const g = pollGuard()
+    const early = g.begin()
+    expect(g.stale(early)).toBe(false)
+    g.started()
+    expect(g.stale(early)).toBe(true)
+    expect(g.stale(g.begin())).toBe(false)
   })
 })
 

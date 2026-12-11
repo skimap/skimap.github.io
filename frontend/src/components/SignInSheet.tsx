@@ -12,13 +12,17 @@ const PROBLEM_TEXT = {
     unsupported: 'day.signIn.unsupported', offline: 'day.signIn.offline', failed: 'day.signIn.failed', noKey: 'day.signIn.noKey',
 } as const;
 
-const problemOf = (code: string): Problem =>
-    code === 'unsupported' ? 'unsupported' : code === 'offline' ? 'offline' : 'failed';
+/** What to say for a failed sign-in, and the short code shown under "did not work" so it can be looked up. */
+export function signInProblem(code: string): {problem: Problem; detail: string | null} {
+    if (code === 'unsupported' || code === 'offline') return {problem: code, detail: null};
+    return {problem: 'failed', detail: code};
+}
 
 function SignInContent({onSignedIn}: {onSignedIn: (token: string) => void}) {
-    const {t} = useLang();
+    const {t, lang} = useLang();
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<Problem>(null);
+    const [detail, setDetail] = useState<string | null>(null);
     const [offerCreate, setOfferCreate] = useState(false);
     const slot = useRef<HTMLDivElement>(null);
     const clientId = googleClientId();
@@ -26,7 +30,10 @@ function SignInContent({onSignedIn}: {onSignedIn: (token: string) => void}) {
     done.current = onSignedIn;
 
     const accept = (r: AuthResult) => {
-        if (r.ok) { setToken(r.token); done.current(r.token); } else setProblem(problemOf(r.code));
+        if (r.ok) { setToken(r.token); done.current(r.token); return; }
+        const p = signInProblem(r.code);
+        setProblem(p.problem);
+        setDetail(p.detail);
     };
     const noCredential = (r: AuthResult) => !r.ok && (r.code === 'cancelled' || r.code === 'unknown_credential');
 
@@ -35,7 +42,7 @@ function SignInContent({onSignedIn}: {onSignedIn: (token: string) => void}) {
         const r = await passkeyLogin();
         if (noCredential(r)) {
             setOfferCreate(true);
-            if (!r.ok && r.code === 'unknown_credential') setProblem('noKey');
+            if (!r.ok && r.code === 'unknown_credential') { setProblem('noKey'); setDetail(null); }
         } else accept(r);
         setBusy(false);
     };
@@ -54,9 +61,9 @@ function SignInContent({onSignedIn}: {onSignedIn: (token: string) => void}) {
             if (!live) return;
             setProblem(null);
             accept(await googleSignIn(credential));
-        }, el);
+        }, el, {lang, dark: window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false});
         return () => { live = false; };
-    }, [clientId]);
+    }, [clientId, lang]);
 
     return (
         <>
@@ -64,9 +71,11 @@ function SignInContent({onSignedIn}: {onSignedIn: (token: string) => void}) {
                 <span className="inline-flex items-center justify-center gap-2"><PasskeyIcon size={20}/>{offerCreate ? t('day.signIn.create') : t('day.signIn.passkey')}</span>
             </Button>
             {offerCreate && <Button variant="plain" full className="mt-2" disabled={busy} onClick={signIn}>{t('day.signIn.passkey')}</Button>}
-            {clientId && <div id="google-slot" ref={slot} className="mt-3 flex min-h-[44px] justify-center"/>}
+            {/* Light colour scheme on the frame's element, as inside Google's frame: otherwise a dark page gives it a white backdrop. */}
+            {clientId && <div id="google-slot" ref={slot} className="mt-3 flex min-h-[44px] justify-center [color-scheme:light]"/>}
             <p className="m-0 mt-3 text-subhead text-ink-2">{t('day.signIn.kept')}</p>
-            {problem && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t(PROBLEM_TEXT[problem])}</p>}
+            {problem && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t(PROBLEM_TEXT[problem])}
+                {problem === 'failed' && detail && <span className="block text-footnote text-ink-2">{t('day.signIn.code')} {detail}</span>}</p>}
         </>
     );
 }

@@ -65,6 +65,13 @@ describe('passkeyLogin', () => {
     vi.stubGlobal('PublicKeyCredential', function () {})
     expect(await passkeyLogin()).toEqual({ok: false, code: 'cancelled'})
   })
+  it('names the browser error when the passkey prompt fails for another reason', async () => {
+    const {passkeyLogin} = await load()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, {options: {challenge: 'AQID'}, challengeId: 'c'})))
+    vi.stubGlobal('navigator', {credentials: {get: vi.fn().mockRejectedValue(new DOMException('x', 'SecurityError'))}})
+    vi.stubGlobal('PublicKeyCredential', function () {})
+    expect(await passkeyLogin()).toEqual({ok: false, code: 'webauthn_SecurityError'})
+  })
   it('is unsupported without WebAuthn and offline without a network', async () => {
     const m = await load()
     vi.stubGlobal('navigator', {})
@@ -144,6 +151,21 @@ describe('loadGoogle', () => {
     expect(await Promise.all([p1, p2])).toEqual([true, true])
     expect(initialize).toHaveBeenCalledWith(expect.objectContaining({client_id: 'cid'}))
     expect(renderButton).toHaveBeenCalledWith(el, expect.objectContaining({type: 'standard'}))
+  })
+  it('draws the button in the app language, dark on a dark sheet, as wide as its slot (Google allows 400 px)', async () => {
+    const scripts: {src: string; remove(): void; onload?: () => void}[] = []
+    vi.stubGlobal('document', {createElement: () => { const t = {src: '', remove() {}}; scripts.push(t); return t }, head: {appendChild: () => {}}})
+    const renderButton = vi.fn()
+    const {loadGoogle} = await load()
+    const pending = [
+      loadGoogle('cid', () => {}, {clientWidth: 348} as unknown as HTMLElement, {lang: 'hu', dark: true}),
+      loadGoogle('cid', () => {}, {clientWidth: 600} as unknown as HTMLElement, {lang: 'en', dark: false}),
+    ]
+    vi.stubGlobal('google', {accounts: {id: {initialize: vi.fn(), renderButton}}})
+    scripts[0].onload!()
+    await Promise.all(pending)
+    expect(renderButton.mock.calls[0][1]).toEqual(expect.objectContaining({theme: 'filled_black', locale: 'hu', width: 348}))
+    expect(renderButton.mock.calls[1][1]).toEqual(expect.objectContaining({theme: 'outline', locale: 'en', width: 400}))
   })
   it('loads nothing without a client id or without the day server', async () => {
     const createElement = vi.fn()

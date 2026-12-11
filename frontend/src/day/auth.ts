@@ -96,7 +96,8 @@ async function passkeyFlow(flow: 'register' | 'login'): Promise<AuthResult> {
     const publicKey = decodeIds(options) as unknown as PublicKeyCredentialCreationOptions & PublicKeyCredentialRequestOptions
     cred = flow === 'register' ? await navigator.credentials.create({publicKey}) : await navigator.credentials.get({publicKey})
   } catch (e) {
-    return {ok: false, code: dismissed(e) ? 'cancelled' : 'failed'}
+    // Named, so a failure on someone's device can be looked up (SecurityError: wrong site for the passkey).
+    return {ok: false, code: dismissed(e) ? 'cancelled' : `webauthn_${e instanceof Error ? e.name : 'error'}`}
   }
   if (!cred) return {ok: false, code: 'cancelled'}
   const pk = cred as PublicKeyCredential
@@ -142,15 +143,16 @@ function loadScript(): Promise<void> {
 }
 
 /** Adds the Google Identity Services script once (only when a client id is given and the day server
- * is on) and renders the sign-in button into `el`. Resolves false when it could not. */
+ * is on) and renders the sign-in button into `el`: in the app's language, dark on a dark sheet, as wide as
+ * `el` up to Google's 400 px. Resolves false when it could not. */
 export async function loadGoogle(clientId: string, onCredential: (credential: string) => void,
-  el: HTMLElement): Promise<boolean> {
+  el: HTMLElement, look: {lang: string; dark: boolean} = {lang: 'en', dark: false}): Promise<boolean> {
   if (!clientId || !dayEnabled()) return false
   try { await loadScript() } catch { return false }
   const id = (globalThis as any).google?.accounts?.id
   if (!id) return false
   id.initialize({client_id: clientId, callback: (r: {credential?: string}) => { if (r.credential) onCredential(r.credential) }})
-  id.renderButton(el, {type: 'standard', theme: 'outline', size: 'large', shape: 'pill',
-    width: Math.max(200, Math.min(320, el.clientWidth || 280))})
+  id.renderButton(el, {type: 'standard', theme: look.dark ? 'filled_black' : 'outline', size: 'large', shape: 'pill',
+    text: 'continue_with', locale: look.lang, width: Math.max(200, Math.min(400, el.clientWidth || 280))})
   return true
 }

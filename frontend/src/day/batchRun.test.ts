@@ -33,7 +33,11 @@ describe('batchRun', () => {
 
   it('sends one file at a time, in order, leaving out the unreadable one', async () => {
     const {run, sent} = setup([ok, fail(409, 'duplicate')])
-    await run.start([file('a.gpx'), file('b.bad'), file('c.gpx')], {}, 'T')
+    await run.start([file('a.gpx'), file('b.bad'), file('c.gpx')], {})
+    expect(sent).toEqual([])
+    expect(statuses(run)).toEqual(['ready', 'left_out', 'ready'])
+    expect(run.getSnapshot()).toMatchObject({running: false, stop: null})
+    await run.resume('T')
     expect(sent).toEqual(['a.gpx:T', 'c.gpx:T'])
     expect(statuses(run)).toEqual(['added', 'left_out', 'duplicate'])
     expect(run.getSnapshot()).toMatchObject({running: false, checking: false, stop: null, cut: false})
@@ -41,7 +45,8 @@ describe('batchRun', () => {
 
   it('takes the first 100 files and says it cut', async () => {
     const {run, sent} = setup([])
-    await run.start(Array.from({length: MAX_BATCH + 5}, (_, i) => file(`f${i}.gpx`)), {}, 'T')
+    await run.start(Array.from({length: MAX_BATCH + 5}, (_, i) => file(`f${i}.gpx`)), {})
+    await run.resume('T')
     expect(run.getSnapshot()?.items).toHaveLength(MAX_BATCH)
     expect(run.getSnapshot()?.cut).toBe(true)
     expect(sent).toHaveLength(MAX_BATCH)
@@ -49,7 +54,8 @@ describe('batchRun', () => {
 
   it('waits 5 s on busy and sends the same file again, then gives up after three', async () => {
     const {run, sent, slept} = setup([fail(503, 'busy'), fail(503, 'busy'), fail(503, 'busy'), fail(503, 'busy')])
-    await run.start([file('a.gpx')], {}, 'T')
+    await run.start([file('a.gpx')], {})
+    await run.resume('T')
     expect(sent).toEqual(['a.gpx:T', 'a.gpx:T', 'a.gpx:T', 'a.gpx:T'])
     expect(slept).toEqual([5, 5, 5])
     expect(statuses(run)).toEqual(['failed'])
@@ -57,7 +63,8 @@ describe('batchRun', () => {
 
   it('stops on the daily limit: every unsent file reads limit and nothing more is sent', async () => {
     const {run, sent} = setup([ok, fail(429)])
-    await run.start([file('a.gpx'), file('b.gpx'), file('c.gpx')], {}, 'T')
+    await run.start([file('a.gpx'), file('b.gpx'), file('c.gpx')], {})
+    await run.resume('T')
     expect(sent).toHaveLength(2)
     expect(statuses(run)).toEqual(['added', 'limit', 'limit'])
     expect(run.getSnapshot()?.stop).toBe('limit')
@@ -65,7 +72,8 @@ describe('batchRun', () => {
 
   it('stops on sign-in with the token cleared, and resume carries on from the first unsent file', async () => {
     const {run, sent, cleared} = setup([ok, fail(401), ok, ok])
-    await run.start([file('a.gpx'), file('b.gpx'), file('c.gpx')], {}, 'T')
+    await run.start([file('a.gpx'), file('b.gpx'), file('c.gpx')], {})
+    await run.resume('T')
     expect(cleared).toHaveLength(1)
     expect(run.getSnapshot()).toMatchObject({running: false, stop: 'sign_in'})
     expect(statuses(run)).toEqual(['added', 'ready', 'ready'])
@@ -77,7 +85,8 @@ describe('batchRun', () => {
 
   it('without a token it stops on sign-in before sending anything', async () => {
     const {run, sent} = setup([])
-    await run.start([file('a.gpx')], {}, null)
+    await run.start([file('a.gpx')], {})
+    await run.resume(null)
     expect(sent).toEqual([])
     expect(run.getSnapshot()?.stop).toBe('sign_in')
     await run.resume('T')
@@ -86,7 +95,8 @@ describe('batchRun', () => {
 
   it('retry sends a failed file again', async () => {
     const {run, sent} = setup([fail(500), ok])
-    await run.start([file('a.gpx')], {}, 'T')
+    await run.start([file('a.gpx')], {})
+    await run.resume('T')
     expect(statuses(run)).toEqual(['failed'])
     await run.retry(0, 'T')
     expect(sent).toHaveLength(2)
@@ -95,7 +105,8 @@ describe('batchRun', () => {
 
   it('a snapshot is the same object until something changes, and survives a re-subscribe', async () => {
     const {run} = setup([])
-    await run.start([file('a.gpx')], {}, 'T')
+    await run.start([file('a.gpx')], {})
+    await run.resume('T')
     const s = run.getSnapshot()
     expect(run.getSnapshot()).toBe(s)
     let calls = 0
@@ -111,7 +122,8 @@ describe('batchRun', () => {
     const {run} = setup([])
     let calls = 0
     const off = run.subscribe(() => { calls++ })
-    await run.start([file('a.gpx')], {}, 'T')
+    await run.start([file('a.gpx')], {})
+    await run.resume('T')
     expect(calls).toBeGreaterThan(1)
     off()
     const before = calls
@@ -124,11 +136,12 @@ describe('batchRun', () => {
     const run = createBatchRun({
       upload: () => new Promise(res => { release = res }), sleep: async () => {}, check, clearToken: () => {},
     })
-    const first = run.start([file('a.gpx')], {}, 'T')
+    await run.start([file('a.gpx')], {})
+    const first = run.resume('T')
     await new Promise(r => setTimeout(r, 0))
     expect(run.getSnapshot()?.running).toBe(true)
     expect(run.clear()).toBe(false)
-    await run.start([file('z.gpx')], {}, 'T') // ignored
+    await run.start([file('z.gpx')], {}) // ignored
     expect(run.getSnapshot()?.items.map(i => i.name)).toEqual(['a.gpx'])
     release(ok)
     await first

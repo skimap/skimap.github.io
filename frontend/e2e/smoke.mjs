@@ -2297,6 +2297,12 @@ async function dayFlow(browser, scheme) {
         const rows = page.getByTestId('batch-row');
         await rows.nth(2).waitFor({timeout: 15000});
         check(await rows.count() === 3, 'the batch shows one row per picked file');
+        const addDays = page.getByRole('button', {name: 'Add 2 days', exact: true});
+        await addDays.waitFor({timeout: 10000});
+        check(posts().length === before, 'nothing is sent before Add 2 days');
+        check(/2026/.test(await rows.first().innerText()) && /1 run/.test(await rows.first().innerText()), `a row shows the date and the runs (${JSON.stringify(await rows.first().innerText())})`);
+        await addDays.click();
+        await page.getByRole('button', {name: /^Adding \d of 2$/}).waitFor({timeout: 5000});
         await shot('batch-running');
         await page.keyboard.press('Escape');
         await sheet.waitFor({state: 'detached', timeout: 5000});

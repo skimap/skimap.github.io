@@ -23,12 +23,17 @@ const noop = () => {}
 const list = (s: BatchSnapshot, lang = 'en') => wrap(<BatchList snapshot={s} onRetry={noop}/>, lang)
 
 describe('BatchList', () => {
-  it('ready and sending rows: title from the summary, status text', () => {
-    const h = list(snap([item('a.gpx', 'ready', {summary}), item('b.gpx', 'sending', {summary: {...summary, resort: null}})], {running: true}))
-    expect(h).toContain('Kaprun')
+  it('ready and sending rows: date and resort as the title, run count, status text', () => {
+    const h = list(snap([item('a.gpx', 'ready', {summary, date: '2026-02-01'}), item('b.gpx', 'sending', {summary: {...summary, resort: null, descents: 1}, date: '2026-02-02'})], {running: true}))
+    expect(h).toContain('1 February 2026 · Kaprun')
+    expect(h).toContain('2 February 2026<')
+    expect(h).toContain('3 runs')
+    expect(h).toContain('1 run<')
     expect(h).toContain('Ready')
     expect(h).toContain('Adding…')
-    expect(h).toContain('b.gpx')
+  })
+  it('without a timestamp the title falls back to the file name', () => {
+    expect(list(snap([item('a.gpx', 'ready', {summary, date: null})]))).toContain('a.gpx · Kaprun')
   })
   it('added, duplicate and limit rows', () => {
     const h = list(snap([item('a.gpx', 'added', {summary}), item('b.gpx', 'duplicate', {summary}), item('c.gpx', 'limit', {summary})]))
@@ -39,7 +44,7 @@ describe('BatchList', () => {
   it('a left-out row shows the file name and the day.reject reason', () => {
     const h = list(snap([item('junk.gpx', 'left_out', {code: 'not_gpx'})]))
     expect(h).toContain('junk.gpx')
-    expect(h).toContain('Left out: ')
+    expect(h).toContain('>Left out<')
     expect(h).toContain(STRINGS.en['day.reject.not_gpx'].replace(/'/g, '&#x27;'))
   })
   it('a failed row says Failed and has Try again', () => {
@@ -61,7 +66,8 @@ describe('BatchList', () => {
     expect(list(snap([], {checking: true, running: true}))).toContain('Checking your day')
   })
   it('speaks Hungarian', () => {
-    const h = list(snap([item('a.gpx', 'added'), item('c.gpx', 'duplicate')]), 'hu')
+    const h = list(snap([item('a.gpx', 'added', {summary, date: '2026-02-01'}), item('c.gpx', 'duplicate')]), 'hu')
+    expect(h).toContain('3 lesiklás')
     expect(h).toContain('Hozzáadva')
     expect(h).toContain('1 hozzáadva, 1 már fent volt, 0 kihagyva')
   })

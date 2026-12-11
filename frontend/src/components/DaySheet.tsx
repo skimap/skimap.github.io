@@ -247,7 +247,7 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
         const files = Array.from(e.target.files ?? []);
         e.target.value = ''; // the same file can be picked again
         if (files.length === 0 || batchRun.getSnapshot()) return; // a batch is on the sheet: no new pick
-        if (files.length > 1) { setActionError(null); void batchRun.start(files, resorts, token); return; }
+        if (files.length > 1) { setActionError(null); void batchRun.start(files, resorts); return; }
         const file = files[0];
         const mark = life.current.begin();
         const fresh = () => life.current.current(mark);

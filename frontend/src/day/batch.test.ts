@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {afterBatchUpload, batchCounts, checkFile, MAX_BATCH, nextToSend, retryItem, type BatchItem} from './batch'
+import {afterBatchUpload, batchCounts, checkFile, firstDate, MAX_BATCH, nextToSend, retryItem, type BatchItem} from './batch'
 import type {Seg} from './clean'
 import type {DayResult, UploadOk} from './client'
 import {MAX_BYTES, type XmlNode} from './gpx'
@@ -24,6 +24,17 @@ const good = () => fakeDoc((fixture as unknown as {segments: Seg[]}).segments)
 const parser = (text: string) => text.startsWith('<gpx') ? good() : null
 
 describe('MAX_BATCH', () => { it('is 100', () => expect(MAX_BATCH).toBe(100)) })
+
+describe('the day of a track', () => {
+  it('is the first timestamp of the track itself, in UTC', async () => {
+    expect((await checkFile(new File(['<gpx/>'], 'a.gpx'), {}, parser)).date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(firstDate([[[47, 12, 2000, Date.UTC(2026, 2, 5, 23, 59) / 1000], [47, 12, 1990, Date.UTC(2026, 2, 5, 10) / 1000]]])).toBe('2026-03-05')
+  })
+  it('is null when there is no timestamp', () => {
+    expect(firstDate([])).toBeNull()
+    expect(firstDate([[]])).toBeNull()
+  })
+})
 
 describe('checkFile', () => {
   it('gives a ready item with a summary for a good day', async () => {

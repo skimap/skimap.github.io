@@ -1,6 +1,7 @@
 import {batchCounts, type BatchItem} from '../day/batch'
 import type {BatchSnapshot} from '../day/batchRun'
 import {format, StringKey, useLang} from '../i18n'
+import {formatDate} from '../map/descents'
 import {Button} from '../ui/Button'
 import {ListGroup, ListRow} from '../ui/List'
 import {REJECT_KEY} from './rejectKey'
@@ -12,12 +13,16 @@ const STATUS_KEY: Record<Exclude<BatchItem['status'], 'left_out'>, StringKey> = 
 
 /** The days of a batch, one row each, with what became of it. */
 export default function BatchList({snapshot, onRetry}: {snapshot: BatchSnapshot; onRetry: (i: number) => void}) {
-    const {t} = useLang();
+    const {t, lang} = useLang();
     const c = batchCounts(snapshot.items);
-    const title = (it: BatchItem) => it.summary ? `${it.summary.resort ?? t('day.preview')} · ${it.name}` : it.name;
-    const value = (it: BatchItem) => it.status === 'left_out'
-        ? format(t('day.batch.leftOut'), {why: it.code ? t(REJECT_KEY[it.code]) : ''})
-        : t(STATUS_KEY[it.status]);
+    const title = (it: BatchItem) => it.summary
+        ? [(it.date ? formatDate(it.date, lang) : null) ?? it.name, it.summary.resort].filter(Boolean).join(' · ')
+        : it.name;
+    const value = (it: BatchItem) => t(it.status === 'left_out' ? 'day.batch.leftOut' : STATUS_KEY[it.status]);
+    // The second line: why a file was left out, or how many runs a day has.
+    const note = (it: BatchItem) => it.status === 'left_out'
+        ? (it.code ? t(REJECT_KEY[it.code]) : null)
+        : it.summary ? (it.summary.descents === 1 ? t('day.batch.run') : format(t('day.batch.runs'), {n: it.summary.descents})) : null;
     return (
         <div data-testid="batch-list" className="flex flex-col gap-3">
             {snapshot.cut && <p data-testid="batch-cut" className="m-0 text-subhead text-ink-2">{t('day.batch.cut')}</p>}
@@ -27,6 +32,7 @@ export default function BatchList({snapshot, onRetry}: {snapshot: BatchSnapshot;
                     {snapshot.items.map((it, i) => (
                         <div key={it.key} data-testid="batch-row" data-status={it.status}>
                             <ListRow title={title(it)} value={value(it)} tone={it.status === 'failed' ? 'danger' : 'default'}/>
+                            {note(it) && <p data-testid="batch-note" className="m-0 px-4 pb-2 -mt-1 text-subhead text-ink-2 break-words">{note(it)}</p>}
                             {it.status === 'failed' && (
                                 <div className="px-4 pb-2">
                                     <Button variant="secondary" small onClick={() => onRetry(i)}>{t('day.batch.retry')}</Button>

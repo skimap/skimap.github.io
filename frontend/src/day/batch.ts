@@ -1,5 +1,5 @@
 // Adding several days at once: the pure part. One list item per picked file; the runner and the list UI build on this.
-import {cleanDay, type CleanResult} from './clean'
+import {cleanDay, type CleanResult, type Seg} from './clean'
 import type {DayResult, UploadOk} from './client'
 import {afterRead, rejectCode, type RejectCode} from './dayState'
 import {domParser, MAX_BYTES, parseGpx, type XmlParser} from './gpx'
@@ -22,13 +22,22 @@ export interface BatchItem {
   summary: DaySummary | null
   parts: number | null
   tries: number
+  /** the track's own first timestamp as YYYY-MM-DD (UTC), when it has one */
+  date?: string | null
 }
 
 let seq = 0
 const base = (file: File): BatchItem =>
   ({key: `${Date.now().toString(36)}-${++seq}`, name: file.name, file: null, status: 'left_out', code: null, summary: null, parts: null, tries: 0})
 
-export type Read = {ok: true; result: CleanResult; summary: DaySummary} | {ok: false; code: RejectCode}
+export type Read = {ok: true; result: CleanResult; summary: DaySummary; date: string | null} | {ok: false; code: RejectCode}
+
+/** The day of the earliest timestamp in the track, YYYY-MM-DD in UTC; null when there is none. */
+export function firstDate(segments: Seg[]): string | null {
+  let first = Infinity
+  for (const s of segments) for (const p of s) if (p[3] < first) first = p[3]
+  return Number.isFinite(first) ? new Date(first * 1000).toISOString().slice(0, 10) : null
+}
 
 /** Read one picked file: size, UTF-8, GPX, clean, summary. Never throws. The single-file sheet and the batch share it. */
 export async function readDay(file: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser): Promise<Read> {
@@ -37,8 +46,9 @@ export async function readDay(file: File, resorts: Record<string, [number, numbe
     const buf = await file.arrayBuffer()
     let text: string
     try { text = new TextDecoder('utf-8', {fatal: true}).decode(buf) } catch { return {ok: false, code: 'not_gpx'} }
-    const result = cleanDay(parseGpx(text, parse))
-    return {ok: true, result, summary: summarize(result, nearestResort(result, resorts))}
+    const segments = parseGpx(text, parse)
+    const result = cleanDay(segments)
+    return {ok: true, result, summary: summarize(result, nearestResort(result, resorts)), date: firstDate(segments)}
   } catch (err) {
     const v = afterRead({err})
     return {ok: false, code: v.kind === 'rejected' ? v.code : 'not_gpx'}
@@ -49,7 +59,7 @@ export async function readDay(file: File, resorts: Record<string, [number, numbe
 export async function checkFile(file: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser): Promise<BatchItem> {
   const item = base(file)
   const r = await readDay(file, resorts, parse)
-  return r.ok ? {...item, file, status: 'ready', summary: r.summary} : {...item, code: r.code}
+  return r.ok ? {...item, file, status: 'ready', summary: r.summary, date: r.date} : {...item, code: r.code}
 }
 
 /** Index of the first item still to send, or -1. */

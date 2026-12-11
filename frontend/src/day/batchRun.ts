@@ -53,18 +53,17 @@ export function createBatchRun(deps: BatchDeps) {
   return {
     subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l) } },
     getSnapshot: () => snap,
-    /** Read the picked files (the first 100), then send them. Ignored while a batch runs. */
-    async start(files: File[], resorts: Record<string, [number, number]>, token: string | null): Promise<void> {
+    /** Read the picked files (the first 100) and list them as ready; nothing is sent until resume. Ignored while a batch runs. */
+    async start(files: File[], resorts: Record<string, [number, number]>): Promise<void> {
       if (snap?.running) return
       set({items: [], cut: files.length > MAX_BATCH, checking: true, running: true, stop: null})
       for (const f of files.slice(0, MAX_BATCH)) {
         const item = await deps.check(f, resorts)
         patch({items: [...snap!.items, item]})
       }
-      patch({checking: false})
-      await drive(token)
+      patch({checking: false, running: false})
     },
-    /** Carry on from the first unsent file, e.g. once a token is back. */
+    /** Send the ready files, from the first unsent one: the Add tap, or a token back after sign-in. */
     async resume(token: string | null): Promise<void> {
       if (!snap || snap.running || snap.checking) return
       await drive(token)

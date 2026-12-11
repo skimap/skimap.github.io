@@ -71,6 +71,22 @@ def test_footprint_pads_the_tiles_with_tracks(tmp_path):
     assert footprint(heat, 7, 0) == {(68, 44)}
 
 
+def test_track_areas_pad_the_detail_wider_than_the_region(tmp_path):
+    # The detail area (full basemap and hillshade) reaches two z12 tiles past the tracks, so a wide screen
+    # at resort zoom rarely sees where it ends; the region stays one z7 tile around them.
+    from tools.build_basemap import track_areas
+    heat = tmp_path / 'heat.pmtiles'
+    _heat(heat, [(12, 2192, 1437), (7, 68, 44)])
+    region, detail = track_areas(heat, {**CFG, 'detail_pad': 2})
+    assert region == {(x, y) for x in (67, 68, 69) for y in (43, 44, 45)}
+    assert detail == {(x, y) for x in range(2190, 2195) for y in range(1435, 1440)}
+
+
+def test_the_shipped_config_pads_the_detail_by_two_tiles():
+    cfg = json.loads((Path(__file__).parent.parent / 'tools' / 'tiles_config.json').read_text())
+    assert cfg['detail_pad'] == 2 and cfg['footprint_pad'] == 1
+
+
 def test_footprint_clamps_at_the_world_edge(tmp_path):
     heat = tmp_path / 'heat.pmtiles'
     _heat(heat, [(7, 0, 0)])

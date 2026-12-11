@@ -192,9 +192,11 @@ def copy_fonts(out_dir: Path) -> Path:
 
 
 def track_areas(heat: Path, cfg: dict) -> tuple[Tiles, Tiles]:
-    """(region tiles, detail tiles) around the tracks in the heat archive."""
-    pad = cfg['footprint_pad']
-    return footprint(heat, cfg['region_zoom'], pad), footprint(heat, cfg['detail_zoom'], pad)
+    """(region tiles, detail tiles) around the tracks in the heat archive. The detail area (full basemap
+    and hillshade) reaches detail_pad tiles past the tracks, so a wide screen at resort zoom rarely sees
+    where it ends; the region reaches footprint_pad tiles."""
+    return (footprint(heat, cfg['region_zoom'], cfg['footprint_pad']),
+            footprint(heat, cfg['detail_zoom'], cfg['detail_pad']))
 
 
 if __name__ == '__main__':

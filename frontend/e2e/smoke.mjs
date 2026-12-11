@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day|polish] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -1767,6 +1767,24 @@ async function polishScenario(browser, name, size, phone) {
     check(bar.top >= bar.inset, `the top bar starts at or below the safe-area inset (top ${bar.top}, inset ${bar.inset})`);
     check(bar.top >= 8, `the top bar keeps its 8 px margin (top ${bar.top})`);
 
+    step(`polish ${name}: map controls beside the search field`);
+    // A column under the search field on phones; from 640 px a row on the search field's line, at the right.
+    const place = await page.evaluate(() => {
+        const box = el => el.getBoundingClientRect();
+        const search = box(document.querySelector('[data-testid="top-bar"] input'));
+        const field = document.querySelector('[data-testid="top-bar"] input').closest('.pointer-events-auto');
+        return {search: box(field), controls: box(document.querySelector('[data-testid="map-controls"]')), width: window.innerWidth, inputTop: search.top};
+    });
+    if (phone) {
+        check(place.controls.top >= place.search.bottom, `on a phone the map controls sit below the search field (${JSON.stringify(place)})`);
+    } else {
+        const mid = r => r.top + r.height / 2;
+        check(Math.abs(mid(place.controls) - mid(place.search)) <= 1,
+            `on a wide screen the map controls sit centred on the search field's line (controls ${JSON.stringify(place.controls)}, search ${JSON.stringify(place.search)})`);
+        check(Math.abs(place.search.width - 300) <= 1, `the search field stays 300 px wide (${place.search.width})`);
+        check(Math.abs(place.width - place.controls.right - 8) <= 1, `the map controls keep the 8 px right margin (right ${place.controls.right} of ${place.width})`);
+    }
+
     step(`polish ${name}: status bar colour strip`);
     // iOS 26+ fills the status bar from a full-width opaque fixed box at the top centre, 4 px down;
     // without one it blurs the page there. The strip must qualify, paint nothing and take no taps.
@@ -2344,6 +2362,7 @@ try {
     await liveScenario(browser);
   } else {
     if (ONLY === 'top') { await topAreaScenario(browser); }
+    else if (ONLY === 'polish') { await polishScenario(browser, 'phone', {width: 390, height: 844}, true); await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'chips') { await liveChipsScenario(browser); console.log(`screenshots: ${out}`); process.exitCode = 0; }
     else {

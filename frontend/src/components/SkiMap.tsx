@@ -362,12 +362,16 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight}/>}
             <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight : undefined}/>
 
-            <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none">
-                <div className="pointer-events-auto w-full sm:w-[300px]">
+            <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none sm:grid sm:grid-cols-[300px_minmax(0,1fr)_auto] sm:items-start">
+                <div className="pointer-events-auto w-full sm:col-start-1 sm:row-start-1">
                     <SkiAreaSelector areas={skiAreas}
                                      onSelect={([lat, lon]) => map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM})}/>
                 </div>
-                <div className="flex items-start justify-between gap-2">
+                {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:
+                    the search field and the map controls (a row, centred on the field) share the first line, the
+                    status line goes under the field. */}
+                <div className="flex items-start justify-between gap-2 sm:contents">
+                    <div className="contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0">
                     <StatusLine item={status}>
                         {status?.kind === 'toast' && <ToastText text={t(status.key)}/>}
                         {status?.kind === 'meet' && live.meet && banner &&
@@ -378,7 +382,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                        meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline}/>}
                     </StatusLine>
-                    <div className="ml-auto">
+                    </div>
+                    <div className="ml-auto sm:col-start-3 sm:row-start-1 sm:self-center">
                         <MapControls onLayers={openLayers} onMore={openMore}
                                      locate={<LocateControl map={map} want={following} bottomPadding={barShown ? barHeight : 0}/>}/>
                     </div>

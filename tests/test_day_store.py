@@ -642,3 +642,14 @@ def test_two_same_day_uploads_at_once_store_only_one(store):
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert sorted(map(str, outcomes)) == sorted(["stored", str((409, "duplicate"))])
+
+
+def test_backfill_treats_a_vanished_original_as_gone_not_skipped(store, caplog):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    store._db.execute("delete from fingerprints")
+    store._db.commit()
+    os.remove(store._original_path(up["id"]))
+    with caplog.at_level("INFO", logger="day.store"):
+        assert store.backfill_fingerprints(lambda b: day_with(10, T0)) == 0
+    assert "gone" in caplog.text and "skipped" not in caplog.text

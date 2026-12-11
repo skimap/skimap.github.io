@@ -279,7 +279,13 @@ class DayStore:
         """Fingerprint uploads stored before the duplicate check existed, from their originals.
         `clean(original_bytes)` returns a cleaned day; an upload it cannot read is skipped and
         logged. Reading and cleaning happen without the store lock (the server keeps answering);
-        it is taken per upload, for the insert only. Returns how many uploads got fingerprints."""
+        it is taken per upload, for the insert only. Returns how many uploads got fingerprints.
+
+        Known trade-off: while this runs, a new upload that duplicates an old upload not yet
+        fingerprinted passes the check, and both are stored. An old upload's start time is not
+        stored in clear, so closing that window would mean cleaning every old upload inside
+        add_upload. It exists only on the first start after this upgrade, lasts as long as the
+        backfill, and the owner's review still sees both days."""
         with self._lock:
             ids = [r[0] for r in self._db.execute(
                 "select id from uploads where id not in (select upload from fingerprints where kind='file')")]
@@ -289,6 +295,9 @@ class DayStore:
                 with open(self._original_path(upload_id), "rb") as f:
                     original = gzip.decompress(f.read())
                 fp = fingerprint(original, clean(original))
+            except FileNotFoundError:  # deleted between the snapshot and the read: not a failure
+                log.info("fingerprint backfill: upload %s is gone (deleted meanwhile)", upload_id)
+                continue
             except Exception as e:
                 skipped.append(upload_id)
                 log.warning("fingerprint backfill: upload %s skipped (%s: %s)", upload_id, type(e).__name__, e)

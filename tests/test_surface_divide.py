@@ -6,7 +6,8 @@ import numpy as np
 from scipy import ndimage
 
 from tools.surface.area import to_lonlat
-from tools.surface.divide import lift_strips, read_lifts, between_runs, _piece_lengths, keep_long_cuts, pick_group, run_labels, trim_fringe
+from tools.surface.divide import (Divided, divide, fill_strips, lift_strips, read_lifts, between_runs, _piece_lengths,
+                                  keep_long_cuts, pick_group, run_labels, trim_fringe)
 from tools.surface.officials import OfficialRun, _densify, group_key
 
 CELL = 3.0
@@ -37,7 +38,7 @@ def pieces(mask):
     return ndimage.label(mask, N8)[1]
 
 
-def divide(mask, runs):
+def divide_steps(mask, runs):
     labels, _ = run_labels(mask, 0.0, 0.0, CELL, runs, 40.0)
     strip = between_runs(mask, labels)
     return labels, strip, keep_long_cuts(mask, strip, CELL, MIN_SEG)
@@ -46,7 +47,7 @@ def divide(mask, runs):
 def test_two_runs_end_to_end_cut_once():
     mask = ribbon()
     runs = [run('A', line(CX, 360, 660)), run('B', line(CX, 60, 360))]
-    labels, strip, cuts = divide(mask, runs)
+    labels, strip, cuts = divide_steps(mask, runs)
     assert strip.any() and (strip <= mask).all()
     assert pieces(mask) == 1
     assert pieces(mask & ~cuts) == 2
@@ -59,7 +60,7 @@ def test_two_runs_end_to_end_cut_once():
 def test_side_by_side_runs_cut_lengthwise():
     mask = ribbon(width=90.0)
     runs = [run('L', line(CX - 30, 60, 660)), run('R', line(CX + 30, 60, 660))]
-    labels, strip, cuts = divide(mask, runs)
+    labels, strip, cuts = divide_steps(mask, runs)
     rest = mask & ~cuts
     lab, n = ndimage.label(rest, N8)
     assert n == 2
@@ -70,7 +71,7 @@ def test_side_by_side_runs_cut_lengthwise():
 def test_overlapping_runs_one_label():
     mask = ribbon()
     runs = [run('A', line(CX, 60, 360), size=(0.0, 0, 1)), run('B', line(CX, 60, 360), size=(1.0, 0, 1))]
-    labels, strip, cuts = divide(mask, runs)
+    labels, strip, cuts = divide_steps(mask, runs)
     assert not strip.any() and not cuts.any()
     assert len(set(labels[labels >= 0].tolist())) == 1
 
@@ -78,7 +79,7 @@ def test_overlapping_runs_one_label():
 def test_offset_overlap_one_stable_label():
     mask = ribbon(width=30.0)
     runs = [run('A', line(CX, 60, 660), size=(0.0, 0, 1)), run('B', line(CX + 10, 60, 660), size=(1.0, 0, 1))]
-    labels, strip, cuts = divide(mask, runs)
+    labels, strip, cuts = divide_steps(mask, runs)
     assert not strip.any() and not cuts.any()
     assert len(set(labels[labels >= 0].tolist())) == 1
 
@@ -145,7 +146,7 @@ def test_pieces_of_one_group_do_not_cut():
 def test_short_piece_cut_is_dropped():
     mask = ribbon()
     runs = [run('A', line(CX, 60 + 60, 660)), run('B', line(CX, 60, 60 + 60))]
-    labels, strip, cuts = divide(mask, runs)
+    labels, strip, cuts = divide_steps(mask, runs)
     assert strip.any()
     assert not cuts.any()
 
@@ -463,3 +464,99 @@ def test_lift_strips_are_fast_on_millions_of_points():
     t = time.time()
     lift_strips(mask, 0.0, 0.0, CELL, a, c, lifts, LCFG)
     assert time.time() - t < 30
+
+
+def test_one_pass_crossing_three_times_counts_once():
+    mask = wide()
+    lift = [[CX, 60], [CX, 660]]
+    zig = [[CX - 10, 200], [CX + 10, 210], [CX - 10, 220], [CX + 10, 230]]  # three crossings, one pass
+    assert strip_for(mask, [zig], lift).any()                                # 1 pass < 2: still cut
+    assert not strip_for(mask, [zig, hop(400, CX - 10, CX + 10)], lift).any()  # a second pass crosses
+
+
+def test_lift_strips_reports_parts():
+    mask = wide()
+    lift = [[CX, 60], [CX, 660]]
+    a, c, lifts = lift_case(mask, [hop(200, CX - 10, CX + 10), hop(300, CX - 10, CX + 10)], lift)
+    st = {}
+    assert not lift_strips(mask, 0.0, 0.0, CELL, a, c, lifts, LCFG, st).any()
+    assert st == {'parts': 1, 'parts_crossed': 1}
+
+
+DCFG = {'divide': True, 'cell_m': CELL, 'thin_passes': 3, 'fringe_ratio': 0.25, 'fringe_m': 25, 'fringe_share': 0.7,
+        'run_label_m': 40, 'lift_cross_passes': 2, 'min_segment_m': MIN_SEG}
+
+
+def divide_case(mask, runs, passes_xy=(), lift_xy=None, cfg=DCFG, npass=10.0):
+    """(Divided, lifts): lifts only when lift_xy is given."""
+    a, c, lifts = lift_case(mask, list(passes_xy) or [vpass(CX)], lift_xy or [[CX, 60], [CX, 660]])
+    s = SimpleNamespace(passes=np.where(mask, npass, 0.0).astype(np.float32), x0=0.0, y0=0.0, cell=CELL)
+    lifts = lifts if lift_xy else []
+    return divide(a, c, s, SimpleNamespace(mask=mask), runs, lifts, cfg), lifts
+
+
+def test_divide_two_runs_end_to_end():
+    mask = ribbon()
+    runs = [run('A', line(CX, 360, 660)), run('B', line(CX, 60, 360))]
+    d, _ = divide_case(mask, runs)
+    assert isinstance(d, Divided)
+    assert d.strip.any() and (d.strip <= mask).all() and not (d.strip & d.mask).any()
+    assert (d.mask | d.strip | d.removed).tolist() == mask.tolist()
+    assert not d.removed.any()
+    assert pieces(d.mask) == 2
+    assert d.stats == {'run_cuts': 1, 'lift_cuts': 0, 'lift_parts_crossed': 0, 'trimmed_cells': 0}
+
+
+def test_divide_lift_cut_and_run_cut_counted():
+    mask = wide()
+    runs = [run('A', [[CX - 40, 60], [CX - 40, 660]]), run('B', [[CX + 40, 60], [CX + 40, 660]])]
+    lift = [[CX, 60], [CX, 660]]
+    d, _ = divide_case(mask, runs, passes_xy=[vpass(CX - 30), vpass(CX + 30)], lift_xy=lift)
+    assert pieces(d.mask) == 2
+    assert d.stats['lift_cuts'] >= 1 and d.stats['lift_parts_crossed'] == 0
+
+
+def test_divide_counts_crossed_lift_parts():
+    mask = wide()
+    lift = [[CX, 60], [CX, 660]]
+    d, _ = divide_case(mask, [], passes_xy=[hop(200, CX - 10, CX + 10), hop(300, CX - 10, CX + 10)], lift_xy=lift)
+    assert not d.strip.any() and d.stats['lift_parts_crossed'] == 1 and d.stats['lift_cuts'] == 0
+
+
+def test_divide_trims_fringe_and_counts_cells():
+    mask = wide(width=90.0)
+    s_pass = np.ones(mask.shape, np.float32)    # a thin fringe (7 cells, 21 m wide) beside the band
+    s_pass[:, 52:76] = 20.0                     # a well-skied band
+    a, c, _ = lift_case(mask, [vpass(CX)], [[CX, 60], [CX, 660]])
+    s = SimpleNamespace(passes=np.where(mask, s_pass, 0).astype(np.float32), x0=0.0, y0=0.0, cell=CELL)
+    d = divide(a, c, s, SimpleNamespace(mask=mask), [], [], DCFG)
+    assert d.removed.any() and d.stats['trimmed_cells'] == int(d.removed.sum())
+    assert not (d.mask & d.removed).any()
+
+
+def test_divide_off_changes_nothing():
+    mask = ribbon()
+    runs = [run('A', line(CX, 360, 660)), run('B', line(CX, 60, 360))]
+    d, _ = divide_case(mask, runs, cfg=dict(DCFG, divide=False))
+    assert (d.mask == mask).all() and not d.strip.any() and not d.removed.any()
+    assert d.stats == {'run_cuts': 0, 'lift_cuts': 0, 'lift_parts_crossed': 0, 'trimmed_cells': 0}
+
+
+def test_fill_strips_leaves_no_gap():
+    mask = ribbon()
+    runs = [run('A', line(CX, 360, 660)), run('B', line(CX, 60, 360))]
+    d, _ = divide_case(mask, runs)
+    labels = np.full(mask.shape, -1, np.int32)
+    lab, n = ndimage.label(d.mask, N8)
+    labels[d.mask] = lab[d.mask] - 1
+    out = fill_strips(labels, d.strip)
+    assert (out[mask] >= 0).all()
+    assert (out[d.mask] == labels[d.mask]).all()           # real cells keep their label
+    assert set(np.unique(out[d.strip])) <= {0, 1}
+    assert (out[~mask] == -1).all()
+
+
+def test_fill_strips_without_labels_stays_empty():
+    strip = np.zeros((5, 5), bool)
+    strip[2] = True
+    assert (fill_strips(np.full((5, 5), -1, np.int32), strip) == -1).all()

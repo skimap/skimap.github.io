@@ -3,6 +3,7 @@ strip where two groups meet, and keep only the cuts that leave no crumbs."""
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -330,16 +331,15 @@ def _sample_line(xy, step):
     return np.stack([np.interp(s, t, xy[:, 0]), np.interp(s, t, xy[:, 1])], axis=1)
 
 
-def _lift_parts(mask, comp, x0, y0, cell, smp):
+def _lift_parts(mask, comp, near, x0, y0, cell, smp):
     """(part id per sample, cell rows, cell cols). Part ids are 1.. along the line, 0 where the line is
     off the mask. A part is a run of consecutive samples in one mask component: a lift that leaves the
     component and comes back is two parts. A sample just off the mask takes a component from the 3x3
-    cells around it."""
+    cells around it (near = that filter of comp, computed once per area)."""
     h, w = mask.shape
     r = np.floor((smp[:, 1] - y0) / cell).astype(np.int64)
     c = np.floor((smp[:, 0] - x0) / cell).astype(np.int64)
     inside = (r >= 0) & (r < h) & (c >= 0) & (c < w)
-    near = ndimage.maximum_filter(comp, size=3, mode='constant')
     lab = np.zeros(len(smp), np.int64)
     lab[inside] = np.where(comp[r[inside], c[inside]] > 0, comp[r[inside], c[inside]], near[r[inside], c[inside]])
     prev = np.r_[0, lab[:-1]]
@@ -382,38 +382,94 @@ def _crossings(a, c, smp, pid, n_parts):
     if not cross.any():
         return out
     mid = (p[1:][cross] + p[:-1][cross]) / 2
-    dm, jm = tree.query(mid)
+    # a crossing is assigned to the lift sample nearest the segment midpoint
+    _, jm = tree.query(mid)
     part = pid[jm]
     both = np.unique(np.stack([pass_id[1:][cross], part], axis=1), axis=0)
     both = both[both[:, 1] > 0]
     return np.bincount(both[:, 1], minlength=n_parts + 1)
 
 
-def lift_strips(mask, x0, y0, cell, a, c, lifts, cfg):
+def lift_strips(mask, x0, y0, cell, a, c, lifts, cfg, stats=None):
     """Bool strip along the parts of surface lifts that too few passes cross (fewer than
     cfg['lift_cross_passes']). A lift is split into parts, one per stretch inside one 8-connected mask
     component. Each part is judged on its own: crossings are counted per part (distinct passes), and an
     uncrossed part is rasterised (a sample every metre, cell by cell) and thickened with a cross so the
-    strip is 4-connected and separates the mask under 8-connectivity. The strip lies inside the mask."""
+    strip is 4-connected and separates the mask under 8-connectivity. The strip lies inside the mask.
+    stats, when given a dict, gets 'parts' (parts judged) and 'parts_crossed' (parts left whole)."""
     mask = np.asarray(mask, bool)
+    if stats is not None:
+        stats.update(parts=0, parts_crossed=0)
     strip = np.zeros(mask.shape, bool)
     if not lifts or not mask.any():
         return strip
     need = int(cfg['lift_cross_passes'])
     comp, _ = ndimage.label(mask, N8)
+    near = ndimage.maximum_filter(comp, size=3, mode='constant')
     hit = np.zeros(mask.shape, bool)
     for lift in lifts:
         smp = _sample_line(to_xy(a, lift['lonlat'][:, 0], lift['lonlat'][:, 1]), LIFT_STEP_M)
         if len(smp) < 2:
             continue
-        pid, r, cc, inside = _lift_parts(mask, comp, x0, y0, cell, smp)
+        pid, r, cc, inside = _lift_parts(mask, comp, near, x0, y0, cell, smp)
         n = int(pid.max())
         if n == 0:
             continue
         cut = _crossings(a, c, smp, pid, n) < need
         cut[0] = False
+        if stats is not None:
+            stats['parts'] += n
+            stats['parts_crossed'] += int((~cut[1:]).sum())
         sel = inside & (pid > 0) & cut[pid]
         hit[r[sel], cc[sel]] = True
     if hit.any():
         strip = ndimage.binary_dilation(hit, CROSS) & mask
     return strip
+
+
+@dataclass
+class Divided:
+    mask: np.ndarray      # the mask to segment: trimmed, with the strips cut out
+    strip: np.ndarray     # the cut strips (kept out of the segments' stats, filled for drawing only)
+    removed: np.ndarray   # the fringe cells trimmed away
+    stats: dict = field(default_factory=dict)
+
+
+ZERO_STATS = {'run_cuts': 0, 'lift_cuts': 0, 'lift_parts_crossed': 0, 'trimmed_cells': 0}
+
+
+def divide(a, c, s, sh, runs, lifts, cfg) -> Divided:
+    """Prepare the skied mask before segments are cut: trim the fringe, label the cells by run, cut
+    where the run changes and along uncrossed surface lifts, keeping only cuts that leave no crumbs.
+    runs: OfficialRun list of the area; lifts: read_lifts output (or empty). With cfg['divide'] false
+    the mask comes back unchanged. The run labels are computed once on the full mask (a cell's label
+    does not depend on the mask); the trim reads them for its link test, the cuts use the kept cells."""
+    mask = np.asarray(sh.mask, bool)
+    none = np.zeros(mask.shape, bool)
+    if not cfg.get('divide'):
+        return Divided(mask.copy(), none, none.copy(), dict(ZERO_STATS))
+    labels, _ = run_labels(mask, s.x0, s.y0, s.cell, runs or [], cfg['run_label_m'])
+    kept, removed = trim_fringe(mask, s.passes, labels, cfg)
+    run_strip = between_runs(kept, np.where(kept, labels, -1))
+    lstats: dict = {}
+    lift_strip = lift_strips(kept, s.x0, s.y0, s.cell, a, c, lifts or [], cfg, lstats)
+    cuts = keep_long_cuts(kept, run_strip | lift_strip, s.cell, cfg['min_segment_m'])
+    comp, n = ndimage.label(cuts, N8)
+    by_run = np.unique(comp[cuts & run_strip])
+    by_lift = np.unique(comp[cuts & lift_strip])
+    stats = {'run_cuts': int((by_run > 0).sum()), 'lift_cuts': int((by_lift > 0).sum()),
+             'lift_parts_crossed': int(lstats.get('parts_crossed', 0)), 'trimmed_cells': int(removed.sum())}
+    return Divided(kept & ~cuts, cuts, removed, stats)
+
+
+def fill_strips(labels, strip):
+    """labels with each strip cell given the nearest non-negative label (distance-transform index).
+    For drawing only: the segments' own cells and numbers do not include the strip."""
+    labels = np.asarray(labels)
+    strip = np.asarray(strip, bool)
+    out = labels.copy()
+    if not strip.any() or not (labels >= 0).any():
+        return out
+    _, (ri, ci) = ndimage.distance_transform_edt(labels < 0, return_indices=True)
+    out[strip] = labels[ri[strip], ci[strip]]
+    return out

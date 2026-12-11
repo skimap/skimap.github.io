@@ -72,7 +72,7 @@ def test_build_surface_writes_run_profiles_but_does_not_publish_them(tmp_path, m
     monkeypatch.setattr(bs, 'load_points', lambda p: None)
     monkeypatch.setattr(bs, 'split_areas', lambda p, cfg: [a])
     monkeypatch.setattr(bs, 'correct_heights', lambda *_: None)
-    monkeypatch.setattr(bs, 'fit_surface', lambda *_: SimpleNamespace(shape=(40, 40)))
+    monkeypatch.setattr(bs, 'fit_surface', lambda *_: SimpleNamespace(shape=(40, 40), passes=np.ones((40, 40), np.float32), x0=0.0, y0=0.0, cell=3.0))
     monkeypatch.setattr(bs, 'streamline', lambda *_: sh)
     monkeypatch.setattr(bs, 'cut_segments', lambda *_: ([], None))
     monkeypatch.setattr(bs, 'segment_stats', lambda *_: {})

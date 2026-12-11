@@ -61,7 +61,7 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('fonts')
         return out_dir / 'assets'
 
-    def build_surface(points, runs, out_dir, cfg, dem=None):
+    def build_surface(points, runs, out_dir, cfg, dem=None, lifts=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'surface': out_dir / 'surface.pmtiles', 'segments': out_dir / 'segments.pmtiles',
                'segstats': out_dir / 'segments.json'}
@@ -98,6 +98,17 @@ areas = {}
 def kaprun():
     areas.clear()
     areas.update(region={(68, 44)}, detail={(2192, 1437)}, builds=['20261203', '20261210'], today=date(2026, 12, 11))
+
+
+def test_lifts_are_passed_to_the_surface_stage(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_surface
+    monkeypatch.setattr(build_tiles, 'build_surface', lambda *a, **k: (seen.append(k.get('lifts', 'missing')), inner(*a, **k))[1])
+    build_tiles.main(['--local', str(tmp_path / 's1'), '--skip-basemap', '--work', str(tmp_path / 'w1')])
+    assert seen == [None]                                    # no lifts file: none passed
+    write_lifts(build_tiles.LIFTS)
+    build_tiles.main(['--local', str(tmp_path / 's2'), '--skip-basemap', '--work', str(tmp_path / 'w2')])
+    assert seen[1] == build_tiles.LIFTS
 
 
 def test_local_skip_basemap(fake_builders, tmp_path):

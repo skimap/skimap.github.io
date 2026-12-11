@@ -1,7 +1,7 @@
 """Quality checks for the segment surfaces: drop-one-pass stability, tilt consistency, verdict
 agreement with the signed runs, and the terrain-model rescue.
 
-    python -m tools.surface.check POINTS_CSV [--runs PATH] [--areas N] [--workers N] [--no-rescue]
+    python -m tools.surface.check POINTS_CSV [--runs PATH] [--lifts PATH] [--no-divide] [--areas N] [--workers N] [--no-rescue]
 
 Drop-one runs on a crop (the dropped pass's bounding box plus CROP_PAD_M) twice, with and without
 the pass, and compares every crop segment with enough passes that has a cell within NEAR_M of the
@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import multiprocessing as mp
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,7 @@ from scipy.spatial import cKDTree
 from tools.surface.area import M_LAT, M_LON, Points, load_points, split_areas, to_lonlat
 from tools.surface.colors import grade_of_steepness
 from tools.surface.correct import correct_heights
+from tools.surface.divide import divide, read_lifts
 from tools.surface.grid import fit_surface
 from tools.surface.officials import load_runs, match_segments, read_runs
 from tools.surface.segments import cut_segments
@@ -35,14 +37,18 @@ TILT_MIN = 0.05
 Q_M = 3.0
 
 
-def chain(a, cfg, dem=None, runs=None):
-    """Correction, grid, shape and segments of one area; matches when runs (read_runs output) given."""
+def chain(a, cfg, dem=None, runs=None, lifts=None):
+    """Correction, grid, shape and segments of one area, divided as build_surface does (runs: read_runs
+    output, lifts: read_lifts output); matches when runs given."""
     c = correct_heights(a, cfg, dem)
     s = fit_surface(a, c, cfg)
     sh = streamline(s, cfg, None, a)
+    rl = load_runs(runs, a) if runs is not None else []
+    d = divide(a, c, s, sh, rl, lifts or [], cfg)
+    sh = replace(sh, mask=d.mask)
     s.gx = s.gy = s.passes = s.covered = s.fitted = None
     segs, labels = cut_segments(a, c, s, sh, cfg)
-    matches = match_segments(segs, labels, s, load_runs(runs, a), cfg) if runs is not None and segs else {}
+    matches = match_segments(segs, labels, s, rl, cfg) if runs is not None and segs else {}
     return c, s, segs, matches
 
 
@@ -68,11 +74,11 @@ def _seg_dicts(a, s, segs, ref_lat):
     return out
 
 
-def _segments(p: Points, cfg, dem, ref_lat):
+def _segments(p: Points, cfg, dem, ref_lat, runs=None, lifts=None):
     """Every segment of every area in p: dict(avg, tilt, passes, w=world cell centres)."""
     out = []
     for a in split_areas(p, cfg):
-        _, s, segs, _ = chain(a, cfg, dem)
+        _, s, segs, _ = chain(a, cfg, dem, runs, lifts)
         out += _seg_dicts(a, s, segs, ref_lat)
     return out
 
@@ -152,18 +158,18 @@ _FULL = None  # (keys, seg index) of the full-area segments; set before the pool
 
 
 def _drop_case(args):
-    pts, drop, cfg, dem, ref_lat = args
-    base = _segments(pts, cfg, dem, ref_lat)
+    pts, drop, cfg, dem, ref_lat, runs, lifts = args
+    base = _segments(pts, cfg, dem, ref_lat, runs, lifts)
     if not base:
         return []
     keep = pts.d != drop
     rest = Points(pts.d[keep], pts.lon[keep], pts.lat[keep], pts.ele[keep], pts.t[keep])
-    after = _segments(rest, cfg, dem, ref_lat)
+    after = _segments(rest, cfg, dem, ref_lat, runs, lifts)
     dp = pts.d == drop
     return _compare(base, after, _world(pts.lon[dp], pts.lat[dp], ref_lat), cfg, *_FULL)
 
 
-def _crop_tasks(a, cfg, dem, max_passes, seed):
+def _crop_tasks(a, cfg, dem, max_passes, seed, runs=None, lifts=None):
     lon, lat = to_lonlat(a, a.xy[:, 0], a.xy[:, 1])
     ref_lat = float(a.lat0)
     w = _world(lon, lat, ref_lat)
@@ -176,17 +182,18 @@ def _crop_tasks(a, cfg, dem, max_passes, seed):
         lo, hi = pw.min(axis=0) - CROP_PAD_M, pw.max(axis=0) + CROP_PAD_M
         m = ((w >= lo) & (w <= hi)).all(axis=1)
         pts = Points(a.pass_id[m].astype(np.int64), lon[m], lat[m], a.z[m], a.t[m])
-        tasks.append((pts, int(d), cfg, dem, ref_lat))
+        tasks.append((pts, int(d), cfg, dem, ref_lat, runs, lifts))
     return tasks
 
 
-def area_cases(a, cfg, dem=None, max_passes=MAX_PASSES, seed=0, workers=1, fsegs=None) -> list[dict]:
+def area_cases(a, cfg, dem=None, max_passes=MAX_PASSES, seed=0, workers=1, fsegs=None, runs=None,
+               lifts=None) -> list[dict]:
     """drop_one for one area; fsegs are the area's full segment dicts when the caller has them."""
     global _FULL
     if fsegs is None:
-        fsegs = _segments(points_of(a), cfg, dem, float(a.lat0))
+        fsegs = _segments(points_of(a), cfg, dem, float(a.lat0), runs, lifts)
     _FULL = _lookup(fsegs)
-    tasks = _crop_tasks(a, cfg, dem, max_passes, seed)
+    tasks = _crop_tasks(a, cfg, dem, max_passes, seed, runs, lifts)
     if workers > 1 and len(tasks) > 1:
         with mp.get_context('fork').Pool(workers) as pool:
             res = pool.map(_drop_case, tasks, chunksize=1)
@@ -225,12 +232,12 @@ def largest_areas(points: Points, cfg, n: int):
     return areas[:n]
 
 
-def full_check(points: Points, runs, cfg, n_areas, dem=None, workers=1):
+def full_check(points: Points, runs, cfg, n_areas, dem=None, workers=1, lifts=None):
     """Stability, tilt, verdict agreement and rescue counts over the n largest areas."""
     out = {'delta': [], 'flip': [], 'agree': [], 'unreliable': 0, 'rescued': 0, 'passes': 0, 'lost': 0}
     for a in largest_areas(points, cfg, n_areas):
         t0 = time.time()
-        c, s, segs, matches = chain(a, cfg, dem, runs)
+        c, s, segs, matches = chain(a, cfg, dem, runs, lifts)
         ids = np.unique(a.pass_id)
         out['passes'] += len(ids)
         out['rescued'] += len(c.rescued)
@@ -244,7 +251,8 @@ def full_check(points: Points, runs, cfg, n_areas, dem=None, workers=1):
             top = max(g.steepest for g in group if np.isfinite(g.steepest)) if any(
                 np.isfinite(g.steepest) for g in group) else 0.0
             out['agree'].append(grade_of_steepness(top) == run.grade)
-        cases = area_cases(a, cfg, dem, workers=workers, fsegs=_seg_dicts(a, s, segs, float(a.lat0)))
+        cases = area_cases(a, cfg, dem, workers=workers, fsegs=_seg_dicts(a, s, segs, float(a.lat0)),
+                           runs=runs, lifts=lifts)
         out['delta'] += [x['delta'] for x in cases]
         out['flip'] += [x['flip'] for x in cases if x['flip'] is not None]
         out['lost'] += sum(x['lost'] for x in cases)
@@ -266,20 +274,25 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('points')
     ap.add_argument('--runs', type=Path)
+    ap.add_argument('--lifts', type=Path, help='lifts.geojson: surface lifts cut segments when divide is on')
+    ap.add_argument('--no-divide', action='store_true', help='cfg divide off: the segments as they were')
     ap.add_argument('--areas', type=int, default=10)
     ap.add_argument('--workers', type=int, default=1)
     ap.add_argument('--no-rescue', action='store_true', help='skip the run with the terrain-model rescue on')
     args = ap.parse_args(argv)
     cfg = load_config()['surface']
+    if args.no_divide:
+        cfg = dict(cfg, divide=False)
     points = load_points(Path(args.points))
     runs = read_runs(args.runs) if args.runs else None
+    lifts = read_lifts(args.lifts) if args.lifts else None
     modes = [('rescue off', dict(cfg, dem_rescue=False), None)]
     if not args.no_rescue:
         from tools.build_hillshade import dem_heights
         modes.append(('rescue on', dict(cfg, dem_rescue=True), dem_heights))
     for name, c, dem in modes:
         t0 = time.time()
-        r = summary(full_check(points, runs, c, args.areas, dem, args.workers))
+        r = summary(full_check(points, runs, c, args.areas, dem, args.workers, lifts))
         pct = lambda v: 'n/a' if v is None else f'{100 * v:.1f}%'  # noqa: E731
         print(f'{name}: stability {pct(r["stability"])} of {r["cases"]} segment cases '
               f'(vanished {r["lost"]}); tilt consistency {pct(r["tilt"])} of {r["tilt_cases"]}; '

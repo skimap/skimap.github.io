@@ -26,6 +26,11 @@ Four fixes the owner asked for on 2026-12-09, done before the group layer (part 
   `apple-mobile-web-app-status-bar-style: black-translucent`. The map then shows behind the clock,
   and the top bar moves down by the safe-area inset *(chosen)*. (b) A solid status bar in the
   brand colour: it wastes space and still looks bolted on. Rejected.
+  *Superseded 2026-12-11:* on iOS 26+ `black-translucent` makes the system keep a frosted blur over the
+  status bar whatever the page does. The tag is gone; an invisible, full-width fixed strip in the surface
+  colour (`.status-strip` in `index.html`/`index.css`) gives WebKit the colour to fill the bar with instead,
+  so the bar is a solid band and the map starts below it. Existing Home Screen icons keep the old style
+  until removed and added again.
 
 ## Design
 

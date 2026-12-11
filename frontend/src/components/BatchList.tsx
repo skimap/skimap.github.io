@@ -18,14 +18,15 @@ export default function BatchList({snapshot, onRetry}: {snapshot: BatchSnapshot;
     const title = (it: BatchItem) => it.summary
         ? [(it.date ? formatDate(it.date, lang) : null) ?? it.name, it.summary.resort].filter(Boolean).join(' · ')
         : it.name;
-    const value = (it: BatchItem) => t(it.status === 'left_out' ? 'day.batch.leftOut' : STATUS_KEY[it.status]);
+    const value = (it: BatchItem) => t(it.status === 'left_out' ? 'day.batch.leftOut' : it.status === 'limit' && it.code === 'full' ? 'day.batch.notAdded' : STATUS_KEY[it.status]);
     // The second line: why a file was left out, or how many runs a day has.
-    const note = (it: BatchItem) => it.status === 'left_out'
+    const note = (it: BatchItem) => it.status === 'left_out' || it.status === 'failed' || (it.status === 'limit' && it.code === 'full')
         ? (it.code ? t(REJECT_KEY[it.code]) : null)
         : it.summary ? (it.summary.descents === 1 ? t('day.batch.run') : format(t('day.batch.runs'), {n: it.summary.descents})) : null;
     return (
         <div data-testid="batch-list" className="flex flex-col gap-3">
             {snapshot.cut && <p data-testid="batch-cut" className="m-0 text-subhead text-ink-2">{t('day.batch.cut')}</p>}
+            {snapshot.stop === 'offline' && <p role="status" data-testid="batch-paused" className="m-0 text-subhead font-semibold text-warn">{t('day.batch.paused')}</p>}
             {snapshot.checking && <p role="status" className="m-0 text-subhead text-ink-2">{t('day.checking')}</p>}
             {snapshot.items.length > 0 && (
                 <ListGroup>
@@ -33,7 +34,7 @@ export default function BatchList({snapshot, onRetry}: {snapshot: BatchSnapshot;
                         <div key={it.key} data-testid="batch-row" data-status={it.status}>
                             <ListRow title={title(it)} value={value(it)} tone={it.status === 'failed' ? 'danger' : 'default'}/>
                             {note(it) && <p data-testid="batch-note" className="m-0 px-4 pb-2 -mt-1 text-subhead text-ink-2 break-words">{note(it)}</p>}
-                            {it.status === 'failed' && (
+                            {it.status === 'failed' && !it.final && (
                                 <div className="px-4 pb-2">
                                     <Button variant="secondary" small onClick={() => onRetry(i)}>{t('day.batch.retry')}</Button>
                                 </div>

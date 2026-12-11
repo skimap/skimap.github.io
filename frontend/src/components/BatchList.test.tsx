@@ -18,7 +18,7 @@ const summary = {resort: 'Kaprun', descents: 3, totalDrop: 900, longest: 500, st
 const item = (name: string, status: BatchItem['status'], extra: Partial<BatchItem> = {}): BatchItem =>
   ({key: name, name, file: null, status, code: null, summary: null, parts: null, tries: 0, ...extra})
 const snap = (items: BatchItem[], extra: Partial<BatchSnapshot> = {}): BatchSnapshot =>
-  ({items, cut: false, checking: false, running: false, stop: null, ...extra})
+  ({items, cut: false, checking: false, running: false, stop: null, asked: false, ...extra})
 const noop = () => {}
 const list = (s: BatchSnapshot, lang = 'en') => wrap(<BatchList snapshot={s} onRetry={noop}/>, lang)
 
@@ -73,6 +73,24 @@ describe('BatchList', () => {
   })
 })
 
+describe('BatchList, reasons and stops', () => {
+  it('a final failure shows its reason and no Try again; a plain failure keeps Try again', () => {
+    const final = list(snap([item('a.gpx', 'failed', {code: 'too_large', final: true})]))
+    expect(final).toContain('Failed')
+    expect(final).toContain('This file is over 5 MB. Export a single day.')
+    expect(final).not.toContain('Try again')
+    expect(list(snap([item('a.gpx', 'failed', {file: new File(['x'], 'a.gpx')})]))).toContain('Try again')
+  })
+  it('after a full map the unsent rows say so', () => {
+    const h = list(snap([item('a.gpx', 'limit', {code: 'full'})], {stop: 'full'}))
+    expect(h).toContain(STRINGS.en['day.reject.full'])
+    expect(h).not.toContain('Daily limit reached')
+  })
+  it('a stop for no connection says nothing is lost', () => {
+    expect(list(snap([item('a.gpx', 'ready')], {stop: 'offline'}))).toContain('Stopped: no connection')
+  })
+})
+
 describe('DayFooter with a batch', () => {
   const foot = (s: BatchSnapshot, offline = false) =>
     wrap(<DayFooter view={{kind: 'pick'}} batch={s} offline={offline} onAdd={noop} onChoose={noop} onMore={noop} onSignIn={noop}/>)
@@ -86,6 +104,11 @@ describe('DayFooter with a batch', () => {
   })
   it('Sign in to go on when stopped on sign-in', () => {
     expect(foot(snap([item('a', 'ready')], {stop: 'sign_in'}))).toContain('Sign in to go on')
+  })
+  it('Add N days after an offline stop, never only Add more with files unsent', () => {
+    const h = foot(snap([item('a', 'added'), item('b', 'ready'), item('c', 'ready')], {stop: 'offline'}))
+    expect(h).toContain('Add 2 days')
+    expect(h).not.toContain('Add more')
   })
   it('Add more when done', () => {
     expect(foot(snap([item('a', 'added')]))).toContain('Add more')
@@ -101,5 +124,15 @@ describe('the sheet wiring', () => {
     expect(sheet).toContain('multiple')
     expect(sheet.indexOf('too_large')).toBeGreaterThan(-1)
     expect(sheet.indexOf("code: 'too_large'")).toBeLessThan(sheet.indexOf("setView({kind: 'checking'})"))
+  })
+  it('a many-file pick discards an open preview before the batch starts', () => {
+    const multi = sheet.slice(sheet.indexOf('files.length > 1'), sheet.indexOf('batchRun.start('))
+    expect(multi).toContain('setView(PICK)')
+    expect(multi).toContain('life.current.invalidate()')
+  })
+  it('the refresh, the sign-out stop and the unload guard are wired', () => {
+    expect(sheet).toContain('refreshAfter(')
+    expect(sheet).toContain('shouldAutoResume(')
+    expect(readProjectFile('src/day/batchRun.ts')).toContain("'beforeunload'")
   })
 })

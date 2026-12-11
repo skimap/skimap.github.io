@@ -24,6 +24,8 @@ export interface BatchItem {
   tries: number
   /** the track's own first timestamp as YYYY-MM-DD (UTC), when it has one */
   date?: string | null
+  /** a failure that sending again cannot mend (the server turned the file away) */
+  final?: boolean
 }
 
 let seq = 0
@@ -68,7 +70,11 @@ export const nextToSend = (items: BatchItem[]): number => items.findIndex(i => i
 const put = (items: BatchItem[], i: number, next: Partial<BatchItem>): BatchItem[] =>
   items.map((it, k) => k === i ? {...it, ...next} : it)
 
-export interface BatchStep { items: BatchItem[]; stop: 'limit' | 'sign_in' | null; retryInS: number | null }
+export type BatchStop = 'limit' | 'sign_in' | 'offline' | 'full'
+export interface BatchStep { items: BatchItem[]; stop: BatchStop | null; retryInS: number | null }
+
+/** A file the phone remembers adding: listed as already on the map, never sent. */
+export const knownItem = (file: File): BatchItem => ({...base(file), status: 'duplicate', code: 'duplicate'})
 
 /** The list after the upload of item i answered. */
 export function afterBatchUpload(items: BatchItem[], i: number, r: DayResult<UploadOk>): BatchStep {
@@ -80,16 +86,23 @@ export function afterBatchUpload(items: BatchItem[], i: number, r: DayResult<Upl
     return {...same, stop: 'limit', items: items.map((it, k) =>
       k === i || it.status === 'ready' ? {...it, status: 'limit' as const, code: 'upload_limit' as const, file: null} : it)}
   }
-  if (r.status === 503 && r.code === 'busy' && items[i].tries < MAX_BUSY_TRIES) {
-    return {...same, items: put(items, i, {status: 'ready', tries: items[i].tries + 1}), retryInS: BUSY_WAIT_S}
+  if (r.status === 503 && r.code === 'busy') {
+    if (items[i].tries < MAX_BUSY_TRIES) return {...same, items: put(items, i, {status: 'ready', tries: items[i].tries + 1}), retryInS: BUSY_WAIT_S}
+    return {...same, items: put(items, i, {status: 'failed', code: null})}
   }
-  const code = r.status !== 'offline' && r.code ? rejectCode(r.code) : null
-  return {...same, items: put(items, i, {status: 'failed', code})}
+  if (r.status === 503 && r.code === 'full') {
+    return {...same, stop: 'full', items: items.map((it, k) =>
+      k === i || it.status === 'ready' ? {...it, status: 'limit' as const, code: 'full' as const, file: null} : it)}
+  }
+  // No answer, or the server itself failed: nothing is lost, the file waits for the next Add.
+  if (r.status === 'offline' || r.status >= 500) return {...same, items: put(items, i, {status: 'ready'}), stop: 'offline'}
+  // The server turned this file away: sending it again would only spend an attempt.
+  return {...same, items: put(items, i, {status: 'failed', code: r.code ? rejectCode(r.code) : null, final: true})}
 }
 
 /** A failed item goes back to ready, with its tries counted afresh. */
 export const retryItem = (items: BatchItem[], i: number): BatchItem[] =>
-  items[i]?.status === 'failed' ? put(items, i, {status: 'ready', tries: 0, code: null}) : items
+  items[i]?.status === 'failed' && !items[i].final ? put(items, i, {status: 'ready', tries: 0, code: null}) : items
 
 export interface BatchCounts { added: number; duplicate: number; leftOut: number; failed: number; limit: number; ready: number }
 

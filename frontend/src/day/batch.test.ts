@@ -121,13 +121,28 @@ describe('afterBatchUpload', () => {
     expect(last.items[0]).toMatchObject({status: 'failed'})
     expect(last.retryInS).toBeNull()
   })
-  it('anything else, offline included, gives failed and keeps the file for a retry', () => {
-    for (const r of [fail('offline'), fail(500), fail(400, 'bad'), fail(503)]) {
+  it('offline or a 5xx that is not busy puts the item back to ready and stops, so Add can go on', () => {
+    for (const r of [fail('offline'), fail(500), fail(502, 'oops'), fail(503)]) {
       const o = afterBatchUpload(list(), 0, r)
-      expect(o.items[0].status).toBe('failed')
+      expect(o.items[0].status).toBe('ready')
       expect(o.items[0].file).not.toBeNull()
-      expect(o).toMatchObject({stop: null, retryInS: null})
+      expect(o).toMatchObject({stop: 'offline', retryInS: null})
+      expect(nextToSend(o.items)).toBe(0)
     }
+  })
+  it('a 4xx rejection is final for that file: failed, with its reason, no retry', () => {
+    const o = afterBatchUpload(list(), 0, fail(413, 'too_large'))
+    expect(o.items[0]).toMatchObject({status: 'failed', code: 'too_large', final: true})
+    expect(o.stop).toBeNull()
+    expect(afterBatchUpload(list(), 0, fail(400, 'bad'))).toMatchObject({stop: null})
+    expect(afterBatchUpload(list(), 0, fail(400, 'bad')).items[0]).toMatchObject({status: 'failed', final: true})
+    expect(retryItem(o.items, 0)[0].status).toBe('failed')
+  })
+  it('503 full stops the batch like the limit and marks every unsent file with the full reason', () => {
+    const o = afterBatchUpload(list(), 0, fail(503, 'full'))
+    expect(statuses(o.items)).toEqual(['limit', 'limit', 'left_out'])
+    expect(o.items[1]).toMatchObject({code: 'full', file: null})
+    expect(o.stop).toBe('full')
   })
 })
 

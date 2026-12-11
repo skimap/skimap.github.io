@@ -133,7 +133,7 @@ git commit -m "feat: a two-deep sheet memory, so Back and close return to the sh
 git add frontend/src/ui/sheetMemory.ts frontend/src/ui/sheetMemory.test.ts frontend/src/ui/sheetFocus.ts frontend/src/ui/sheetFocus.test.ts frontend/src/components/BottomSheet.tsx frontend/src/components/BottomSheet.test.tsx frontend/src/components/RouteSheet.tsx frontend/src/components/DaySheet.tsx frontend/src/components/InfoSheet.tsx frontend/src/components/OfflineSheet.tsx frontend/src/components/GroupSheet.tsx frontend/src/components/ReportsSheet.tsx
 git commit -m "feat: sheets take focus on open, give it back on close, and remember size and scroll"
 ```
-(`DaySheet.tsx` carries the batch change: stage only the `memory` line with `git add -p`.)
+(`DaySheet.tsx` carries the batch change: stage the whole file (the batch work has landed by then).)
 
 ---
 
@@ -263,7 +263,7 @@ The batch GPX upload change lands before this task. Before any edit, **re-read `
 
 ```bash
 git add frontend/src/day/dayState.ts frontend/src/day/dayState.test.ts frontend/src/components/SkiMap.tsx
-git add -p frontend/src/components/DaySheet.tsx frontend/src/components/DaySheet.test.tsx frontend/src/i18n.tsx frontend/e2e/smoke.mjs
+git add frontend/src/components/DaySheet.tsx frontend/src/components/DaySheet.test.tsx frontend/src/i18n.tsx frontend/e2e/smoke.mjs
 git commit -m "feat: Add your ski day survives a sign-in detour, asks before discarding, and ends with Done"
 ```
 

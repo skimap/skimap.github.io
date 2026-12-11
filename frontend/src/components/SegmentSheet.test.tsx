@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {SegmentBody, SegmentReport} from './SegmentSheet'
-import {LangProvider, STRINGS} from '../i18n'
+import {SegmentBody} from './SegmentSheet'
+import {readProjectFile} from '../testSupport'
+import {STRINGS} from '../i18n'
 import type {SegmentStats} from '../map/segments'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
@@ -43,11 +44,9 @@ describe('SegmentBody', () => {
     });
 });
 
-describe('SegmentReport', () => {
-    it('is a Report button in both languages', () => {
-        const h = renderToStaticMarkup(<LangProvider><SegmentReport onReport={() => {}}/></LangProvider>);
-        expect(h).toContain('>Report<');
-        expect(STRINGS.en['report.button']).toBe('Report');
-        expect(STRINGS.hu['report.button']).toBe('Jelentés');
+describe('segment card', () => {
+    it('has no Report button: segments come from the official archive', () => {
+        expect(readProjectFile('src/components/SegmentSheet.tsx')).not.toContain('report.button');
+        expect(readProjectFile('src/components/SkiMap.tsx')).not.toMatch(/<SegmentSheet[^>]*onReport/);
     });
 });

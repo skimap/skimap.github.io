@@ -226,6 +226,9 @@ class Handler(BaseHTTPRequestHandler):
             self._account()
             store.end_session(self._token())
             return self._send(204)
+        if parts == ["me"] and method == "GET":
+            account = self._account()
+            return self._json(200, {"id": account, "owner": store.is_owner(account)})
         if parts == ["account"] and method == "DELETE":
             store.delete_account(self._account())
             return self._send(204)

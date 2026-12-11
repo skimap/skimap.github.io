@@ -45,6 +45,7 @@ import {useHiddenSet} from '../day/hidden'
 import {hiddenFile, type ReportKind} from '../day/reportState'
 import ReportSheet from './ReportSheet'
 import ReportsSheet from './ReportsSheet'
+import AccountSheet, {accountRowValue} from './AccountSheet'
 import {DescentStats, loadDescentStats} from '../map/descents'
 import {parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
@@ -131,7 +132,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const daySession = useDaySession();
     // What the report sheet is about, and which sheet the sign-in sheet returns to.
     const [reporting, setReporting] = useState<{kind: ReportKind; target: string} | null>(null);
-    const signInFor = useRef<'day' | 'report'>('day');
+    const signInFor = useRef<'day' | 'report' | 'account'>('day');
     // Which sheet is on top, and whether a planned route waits underneath. `selected`, `segment` and `pin` are
     // the data of their sheets; they are cleared when their sheet is no longer the one on top.
     const [sheets, setSheets] = useState<Sheets>(() => {
@@ -207,7 +208,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeSegment = useCallback(() => hide('segment'), [hide]);
     const reportOn = useCallback((kind: ReportKind) => (target: string) => { setReporting({kind, target}); show('report'); }, [show]);
     const onReportDescent = useMemo(() => dayEnabled() ? reportOn('descent') : undefined, [reportOn]);
-    const onReportSegment = useMemo(() => dayEnabled() ? reportOn('segment') : undefined, [reportOn]);
     const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) show('descent'); else hide('descent'); }, [show, hide]);
     const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) show('segment'); else hide('segment'); }, [show, hide]);
     useEffect(() => {
@@ -334,9 +334,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         offline,
     });
     const onMoreRow = useCallback((id: MoreRowId) => {
-        const sheet: Record<Exclude<MoreRowId, 'language'>, SheetId> = {route: 'route', day: 'day', reports: 'reports', group: 'group', offline: 'offline', link: 'link', about: 'info'};
+        const sheet: Record<Exclude<MoreRowId, 'language'>, SheetId> = {route: 'route', day: 'day', account: 'account', reports: 'reports', group: 'group', offline: 'offline', link: 'link', about: 'info'};
+        if (id === 'account' && !daySession.signedIn) { signInFor.current = 'account'; show('signIn'); return; }
         if (id !== 'language') show(sheet[id]);
-    }, [show]);
+    }, [show, daySession.signedIn]);
 
     useEffect(() => {
         setFall(null);
@@ -402,17 +403,21 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: !!manifest.routes, live: live.enabled, day: dayEnabled(), owner: daySession.owner})} onRow={onMoreRow}
                        groupValue={live.sharing ? t('more.sharing') : undefined}
                        offlineValue={offlineRowValue(savedAreas(), t)}
-                       reportsValue={String(daySession.reportCount)}/>
+                       reportsValue={String(daySession.reportCount)}
+                       accountValue={accountRowValue(daySession, t)}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             {dayEnabled() && <>
                 <DaySheet open={isOpen(sheets, 'day')} onClose={() => hide('day')} token={daySession.token} map={map} resorts={skiAreas}
                           onNeedSignIn={() => { signInFor.current = 'day'; show('signIn'); }}/>
-                <SignInSheet open={isOpen(sheets, 'signIn')} onClose={() => hide('signIn')}
+                <SignInSheet open={isOpen(sheets, 'signIn')} onClose={() => hide('signIn')} plain={signInFor.current === 'account'}
                              onSignedIn={() => setSheets(s => openSheet(closeSheet(s, 'signIn'), signInFor.current))}/>
                 {reporting && <ReportSheet key={`${reporting.kind}:${reporting.target}`} open={isOpen(sheets, 'report')} onClose={() => hide('report')}
                                            kind={reporting.kind} target={reporting.target} token={daySession.token}
                                            onNeedSignIn={() => { signInFor.current = 'report'; show('signIn'); }}
                                            onReported={(kind, target) => { if (kind === 'descent') addHidden(hiddenFile(target)); }}/>}
+                <AccountSheet open={isOpen(sheets, 'account') && daySession.signedIn} onClose={() => hide('account')} token={daySession.token}
+                              owner={daySession.owner} reportCount={daySession.reportCount} onSignOut={daySession.signOut}
+                              onReports={() => show('reports')} onYourDays={() => show('day')}/>
                 {daySession.owner && <ReportsSheet open={isOpen(sheets, 'reports')} onClose={() => hide('reports')} token={daySession.token}/>}
             </>}
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
@@ -438,7 +443,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}
                                        onProgress={p => { progress.current = p; }}/>}
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportDescent}/>
-            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportSegment}/>}
+            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment}/>}
         </div>
     )
 }

@@ -447,3 +447,15 @@ def test_catch_all_logs_type_method_and_path_only(env, ec_k, capsys, monkeypatch
     assert "RuntimeError GET /day/uploads" in err
     for leak in ("secretquery", "secret detail", t, "127.0.0.1"):
         assert leak not in err
+
+
+def test_me_names_the_signed_in_account_and_whether_it_owns_the_site(env, ec_k):
+    api, store, _ = env
+    assert api.call("GET", "/day/me")[0] == 401
+    t = signed_in(api, ec_k, b"cred-me")
+    account = store.account_for_token(t)
+    st, me, h = api.call("GET", "/day/me", token=t)
+    assert (st, me) == (200, {"id": account, "owner": False})
+    assert h["Cache-Control"] == "no-store"
+    store._owners.add(account)
+    assert api.call("GET", "/day/me", token=t)[1] == {"id": account, "owner": True}

@@ -71,6 +71,8 @@ export const report = (kind: 'descent' | 'segment', target: string, reason: stri
 export const hiddenFiles = () => dayRequest<{files: string[]}>('/day/hidden')
 
 export const admin = (token: string) => dayRequest<AdminView>('/day/admin', {}, token)
+/** The signed-in account's own id (an owner puts it in DAY_OWNERS) and whether it owns the site. */
+export const me = (token: string) => dayRequest<{id: string; owner: boolean}>('/day/me', {}, token)
 
 export const adminAction = (id: string, action: AdminAction, token: string) =>
   dayRequest<void>(`/day/admin/${encodeURIComponent(id)}`, json('POST', {action}), token)

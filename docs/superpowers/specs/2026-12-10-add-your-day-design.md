@@ -71,13 +71,16 @@ First use of a passkey creates the account. A Google sign-in creates the account
 ### Reporting
 
 - On a run card (DescentSheet) of an uploaded descent (file name starts with `day-`), a plain **Report** button opens a task sheet: **What's wrong with it?** It offers one choice from fixed reasons: Not skiing (car, lift, walking) · GPS error · Wrong place · Duplicate of another track. Footer primary: **Send report**. Signing in is required. A run card of an official descent shows no Report button.
-- On a segment card (SegmentSheet), **Report** offers: Wrong steepness · Not a ski run · Other. It goes to the owner's list only.
+- ~~On a segment card (SegmentSheet), **Report** offers: Wrong steepness · Not a ski run · Other. It goes to the owner's list only.~~ Changed 2026-12-11 (owner): segment cards have no Report button. Segments are built from the official archive, and official things cannot be reported. Only uploaded descents can.
 - Limits: 20 reports a day per account, one report per descent per account.
 - Effect of a descent report: the server marks that part hidden at once. The app fetches the public hidden list on start and every 10 minutes while open, and hides those descents (lines, pieces and heat stay as built until the next build). The next nightly export leaves the part out, so the build drops it for good. Unless the owner restores it.
 
 ### Owner
 
 Owner accounts are listed in the server's `DAY_OWNERS` (account ids). For an owner, More shows **Reports · N**. It opens a resizable sheet:
+
+Added 2026-12-11 (owner): More has an **Account** row whenever the day server is on. Signed out it opens a plain Sign in sheet; signed in it shows the whole account id with Copy (for `DAY_OWNERS`), **Reports to review · N** for an owner, Your days, Sign out and Delete my account. `GET /day/me` (signed in) answers `{id, owner}`.
+
 
 - **Reported**: each reported part, or a segment with its reason counts. Actions: **Restore** (unhide and clear reports), **Mark official** (unhide, clear reports, the whole upload becomes official), **Delete upload** (destructive confirm).
 - **Recent uploads**: the last 50 uploads, with Mark official and Delete.

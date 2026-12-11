@@ -2140,7 +2140,7 @@ const DAY_TOKEN = 'smoke-token-not-real';
 const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer: Buffer.from(text, 'utf8')});
 
 /** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
-async function fakeDay(context, {hidden = [], log = []} = {}) {
+async function fakeDay(context, {hidden = [], log = [], build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
     await context.route(`${DAY_API}/**`, route => {
         const req = route.request();
         // "*" does not cover Authorization in a preflight, so the headers are named.
@@ -2153,6 +2153,9 @@ async function fakeDay(context, {hidden = [], log = []} = {}) {
         if (p === '/day/uploads' && req.method() === 'POST') return json(200, {id: 'u1', parts: 1, season: '2026-27'});
         if (p === '/day/uploads') return json(200, {uploads: []});
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
+        if (p === '/day/admin/build' && req.method() === 'POST') { build = {state: 'running', started: '2026-12-11T15:02:00Z', finished: null}; return json(202, {}); }
+        if (p === '/day/admin/build') return json(200, build);
+        if (p === '/day/push/key') return json(503, {error: 'no_push'});
         if (p === '/day/reports') return route.fulfill({status: 204, headers: cors});
         if (p === '/day/admin') return json(200, {
             reported: [{kind: 'descent', target: 't1', reasons: {gps_error: 2, duplicate: 1}, hidden: true, official: false},
@@ -2311,12 +2314,38 @@ async function dayFlow(browser, scheme) {
     await acct.getByText('SmokeOwnerId0123456789').waitFor({timeout: 10000});
     check(await acct.getByTestId('account-copy').count() === 1, 'Account shows the whole id with Copy');
     await shot('account');
+    step(`day ${scheme}: the owner's map build in Account`);
+    const ownerBuild = page.getByTestId('owner-build');
+    await ownerBuild.waitFor({timeout: 10000});
+    check(/Done \d\d:\d\d/.test(await ownerBuild.innerText()), `Account shows Map build "Done hh:mm" (${JSON.stringify(await ownerBuild.innerText())})`);
+    await page.getByTestId('owner-rebuild').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="owner-rebuild"]')?.disabled === true, null, {timeout: 10000});
+    check(log.some(r => r.method === 'POST' && r.path === '/day/admin/build'), 'Rebuild sent POST /day/admin/build');
+    check(await page.getByTestId('owner-rebuild').isDisabled(), 'the button is disabled while the build runs');
+    check((await ownerBuild.innerText()).includes('Running since'), 'the row says Running since');
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the owner rows do not scroll the page sideways');
+    await shot('owner-tools');
     await acct.getByTestId('account-reports').click();
     await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
     check(true, 'Reports to review opens the owner\'s reports sheet');
+
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the page does not scroll sideways');
-    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
+    step(`day ${scheme}: ?review=1 opens the reports for the owner`);
+    {
+        const ctx = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', colorScheme: scheme, serviceWorkers: 'block'});
+        await fakeDay(ctx);
+        await ctx.addInitScript(() => localStorage.setItem('skimap.day.token', 'smoke-token'));
+        const p2 = await ctx.newPage();
+        p2.on('pageerror', e => errors.push(String(e)));
+        await p2.goto(`${DAY_SITE}/?review=1#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await p2.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 15000});
+        check(true, '?review=1 opened the reports sheet');
+        const u = new URL(p2.url());
+        check(u.search === '' && u.hash.startsWith('#14/'), `the query is gone and the hash kept (${u.search}${u.hash})`);
+        await ctx.close();
+    }
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
 }
 
 /** A hidden list that names a descent's file takes that descent off the map. */

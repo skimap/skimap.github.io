@@ -7,6 +7,7 @@ import {afterAccountDelete, createGuard, type ActionError} from '../day/dayState
 import {Button} from '../ui/Button'
 import {FlagIcon, UploadIcon} from '../ui/icons'
 import {ListGroup, ListRow} from '../ui/List'
+import OwnerTools from './OwnerTools';
 import BottomSheet from './BottomSheet'
 import {AccountActions, ActionNote} from './DaySheet'
 import {useBackClose} from './useBackClose'
@@ -20,6 +21,7 @@ interface BodyProps {
     /** The account id, null while it loads, '' when it could not be loaded. */
     id: string | null;
     owner: boolean;
+    token?: string | null;
     reportCount: number;
     onReports: () => void;
     onYourDays: () => void;
@@ -31,7 +33,7 @@ interface BodyProps {
 }
 
 /** Who you are signed in as, the owner's way to the reports, your days, and leaving. */
-export function AccountBody({id, owner, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel}: BodyProps) {
+export function AccountBody({id, owner, token, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel}: BodyProps) {
     const {t} = useLang();
     const [copied, setCopied] = useState(false);
     const copy = () => {
@@ -52,6 +54,7 @@ export function AccountBody({id, owner, reportCount, onReports, onYourDays, conf
             {owner && <>
                 <ListGroup label={t('account.ownerSection')}>
                     <ListRow testId="account-reports" icon={<FlagIcon/>} title={t('account.reports')} value={String(reportCount)} chevron onClick={onReports}/>
+                    {token && <OwnerTools token={token}/>}
                 </ListGroup>
                 <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.reportsHint')}</p>
             </>}
@@ -107,7 +110,7 @@ export default function AccountSheet({open, onClose, token, owner, reportCount, 
         <BottomSheet open={open} onClose={onClose} title={t('account.title')}>
             <div data-testid="account-sheet" className="flex flex-col gap-3">
                 <ActionNote error={error}/>
-                <AccountBody id={id} owner={owner} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
+                <AccountBody id={id} owner={owner} token={token} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
                              confirming={confirming} onSignOut={() => { onClose(); void onSignOut(); }} onAsk={() => setConfirming(true)}
                              onConfirm={erase} onCancel={() => setConfirming(false)}/>
             </div>

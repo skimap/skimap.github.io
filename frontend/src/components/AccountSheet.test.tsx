@@ -21,6 +21,13 @@ describe('AccountBody', () => {
         expect(h).toContain('data-testid="account-reports"')
         expect(h).toContain('>4<')
     })
+    it('gives an owner with a session the build and notification rows, and a visitor none', () => {
+        const withToken = (owner: boolean) => renderToStaticMarkup(
+            <LangProvider><AccountBody id="x" owner={owner} token="t" reportCount={0} onReports={noop} onYourDays={noop} confirming={false}
+                                       onSignOut={noop} onAsk={noop} onConfirm={noop} onCancel={noop}/></LangProvider>)
+        expect(withToken(true)).toContain('data-testid="owner-build"')
+        expect(withToken(false)).not.toContain('owner-build')
+    })
     it('has no reports row for a visitor', () => {
         expect(body({owner: false})).not.toContain('account-reports')
     })

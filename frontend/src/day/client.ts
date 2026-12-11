@@ -80,3 +80,15 @@ export const adminAction = (id: string, action: AdminAction, token: string) =>
 export const logout = (token: string) => dayRequest<void>('/day/logout', {method: 'POST'}, token)
 
 export const deleteAccount = (token: string) => dayRequest<void>('/day/account', {method: 'DELETE'}, token)
+
+export type BuildKind = 'queued' | 'running' | 'done' | 'failed' | 'none'
+export interface BuildInfo { state: BuildKind; started: string | null; finished: string | null }
+
+/** The owner's map build: the latest GitHub run, and starting a new one. */
+export const buildState = (token: string) => dayRequest<BuildInfo>('/day/admin/build', {}, token)
+export const startBuild = (token: string) => dayRequest<Record<string, never>>('/day/admin/build', {method: 'POST'}, token)
+
+/** Upload notifications: the server's VAPID public key (base64url), and the phone's push subscription endpoint. */
+export const pushKey = (token: string) => dayRequest<{key: string}>('/day/push/key', {}, token)
+export const addPush = (endpoint: string, token: string) => dayRequest<void>('/day/push', json('POST', {endpoint}), token)
+export const removePush = (endpoint: string, token: string) => dayRequest<void>('/day/push', json('DELETE', {endpoint}), token)

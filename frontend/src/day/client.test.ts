@@ -140,3 +140,20 @@ describe('the calls', () => {
     expect(new Headers(f.mock.calls[3][1].headers).has('Authorization')).toBe(false)
   })
 })
+
+describe('owner tools', () => {
+  it('routes the build and push calls with the right method and body', async () => {
+    const c = await load()
+    const f = stub(async () => reply(200, {}))
+    await c.buildState('t')
+    await c.startBuild('t')
+    await c.pushKey('t')
+    await c.addPush('https://push.example/abc', 't')
+    await c.removePush('https://push.example/abc', 't')
+    const seen = f.mock.calls.map(([u, i]) => `${i.method ?? 'GET'} ${u.replace('https://day.example', '')}`)
+    expect(seen).toEqual(['GET /day/admin/build', 'POST /day/admin/build', 'GET /day/push/key', 'POST /day/push', 'DELETE /day/push'])
+    expect(JSON.parse(f.mock.calls[3][1].body as string)).toEqual({endpoint: 'https://push.example/abc'})
+    expect(JSON.parse(f.mock.calls[4][1].body as string)).toEqual({endpoint: 'https://push.example/abc'})
+    expect(new Headers(f.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer t')
+  })
+})

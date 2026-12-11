@@ -1,6 +1,6 @@
 # Owner tools: duplicate check, rebuild button, upload notifications
 
-Status: draft for the owner's approval (2026-12-11).
+Status: built (2026-12-11).
 
 ## Why
 

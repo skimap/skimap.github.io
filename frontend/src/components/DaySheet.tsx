@@ -1,13 +1,11 @@
 import {useCallback, useEffect, useRef, useState, type ChangeEvent} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {setToken} from '../day/auth'
-import {cleanDay} from '../day/clean'
+import {readDay} from '../day/batch'
 import {deleteAccount, deleteUpload, logout, myUploads, upload, type MyUpload} from '../day/client'
-import {afterAccountDelete, afterDelete, afterRead, afterUpload, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
-import {MAX_BYTES, parseGpx} from '../day/gpx'
+import {afterAccountDelete, afterDelete, afterUpload, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
 import {pushOffOnSignOut} from '../day/push'
 import {showPreview} from '../day/preview'
-import {nearestResort, summarize} from '../day/summary'
 import {format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
@@ -236,19 +234,11 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
         const mark = life.current.begin();
         const fresh = () => life.current.current(mark);
         setActionError(null);
-        if (file.size > MAX_BYTES) { setView({kind: 'rejected', code: 'too_large'}); return; }
         setView({kind: 'checking'});
-        try {
-            const buf = await file.arrayBuffer();
-            let text: string;
-            try { text = new TextDecoder('utf-8', {fatal: true}).decode(buf); }
-            catch { if (fresh()) setView({kind: 'rejected', code: 'not_gpx'}); return; }
-            const result = cleanDay(parseGpx(text));
-            if (!fresh()) return;
-            setView({kind: 'preview', file, result, summary: summarize(result, nearestResort(result, resorts)), sending: false, unconfirmed: false, serverError: false});
-        } catch (err) {
-            if (fresh()) setView(afterRead({err}));
-        }
+        const read = await readDay(file, resorts);
+        if (!fresh()) return;
+        if (!read.ok) { setView({kind: 'rejected', code: read.code}); return; }
+        setView({kind: 'preview', file, result: read.result, summary: read.summary, sending: false, unconfirmed: false, serverError: false});
     };
 
     const add = () => {

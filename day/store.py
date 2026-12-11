@@ -27,8 +27,8 @@ DUPLICATE_SHARE = 0.8  # of a new day's time-place keys that one earlier upload 
 
 log = logging.getLogger(__name__)
 
-UPLOADS_PER_ACCOUNT = 10
-UPLOADS_PER_IP = 30
+UPLOADS_PER_ACCOUNT = 100
+UPLOADS_PER_IP = 150
 ACCOUNTS_PER_IP = 5
 REPORTS_PER_ACCOUNT = 20
 CHALLENGE_TTL_S = 300

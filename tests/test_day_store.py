@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from day.store import DayStore, StoreError
+from day.store import DayStore, StoreError, UPLOADS_PER_ACCOUNT, UPLOADS_PER_IP
 
 SECRET = b"s" * 32
 DAY = 86400
@@ -190,33 +190,42 @@ def test_upload_roundtrip_and_original_file(store, clock):
 
 def test_upload_limit_per_account_exact_and_rollover(store, clock):
     a = store.create_account("1.1.1.1")
-    for i in range(10):
-        store.add_upload(a, f"10.0.0.{i}", fresh(), result(1))
+    for i in range(UPLOADS_PER_ACCOUNT):
+        store.add_upload(a, f"10.0.{i // 200}.{i % 200}", fresh(), result(1))
     with pytest.raises(StoreError) as e:
-        store.add_upload(a, "10.0.0.99", fresh(), result(1))
+        store.add_upload(a, "10.9.9.9", fresh(), result(1))
     assert code(e) == (429, "upload_limit")
-    assert len(os.listdir(os.path.join(store.path, "originals"))) == 10
+    assert len(os.listdir(os.path.join(store.path, "originals"))) == UPLOADS_PER_ACCOUNT
     clock.t += DAY
     store.add_upload(a, "10.0.0.99", fresh(), result(1))
 
 
-def test_upload_limit_per_ip_exact(store):
-    accounts = [store.create_account(f"9.9.9.{i}") for i in range(4)]
-    n = 0
-    for a in accounts[:3]:
-        for _ in range(10):
-            store.add_upload(a, "5.5.5.5", fresh(), result(1))
-            n += 1
-    assert n == 30
+def test_daily_limits_allow_a_season_batch(store):
+    assert (UPLOADS_PER_ACCOUNT, UPLOADS_PER_IP) == (100, 150)
+    a = store.create_account("1.1.1.1")
+    for _ in range(100):
+        store.add_upload(a, "2.2.2.2", fresh(), result(1))
     with pytest.raises(StoreError) as e:
-        store.add_upload(accounts[3], "5.5.5.5", fresh(), result(1))
+        store.add_upload(a, "2.2.2.2", fresh(), result(1))
     assert code(e) == (429, "upload_limit")
-    store.add_upload(accounts[3], "6.6.6.6", fresh(), result(1))
+
+
+def test_upload_limit_per_ip_exact(store):
+    accounts = [store.create_account(f"9.9.9.{i}") for i in range(3)]
+    n = 0
+    for k in range(UPLOADS_PER_IP):
+        store.add_upload(accounts[k % 2], "5.5.5.5", fresh(), result(1))
+        n += 1
+    assert n == UPLOADS_PER_IP
+    with pytest.raises(StoreError) as e:
+        store.add_upload(accounts[2], "5.5.5.5", fresh(), result(1))
+    assert code(e) == (429, "upload_limit")
+    store.add_upload(accounts[2], "6.6.6.6", fresh(), result(1))
 
 
 def test_deleting_does_not_refund_daily_limit(store):
     a = store.create_account("1.1.1.1")
-    for _ in range(10):
+    for _ in range(UPLOADS_PER_ACCOUNT):
         up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
         store.delete_upload(up["id"], a)
     with pytest.raises(StoreError) as e:

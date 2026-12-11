@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 from day.google import KeyCache
 from day.server import main, make_server
-from day.store import DayStore
+from day.store import DayStore, UPLOADS_PER_ACCOUNT
 from tests.test_day_auth import (auth_data, b64u, client_data, ec_cose, jwks, jwt, make_reg, sign)
 
 ORIGIN = "https://siterkep.hu"
@@ -396,7 +396,7 @@ def test_store_sweep_drops_expired(tmp_path):
 def test_failed_uploads_count_toward_limit(env, ec_k):
     api, _, _ = env
     t = signed_in(api, ec_k, b"c1")
-    for _ in range(10):
+    for _ in range(UPLOADS_PER_ACCOUNT):
         assert api.call("POST", "/day/uploads", token=t, raw=b"not xml")[0] == 400
     st, out, h = api.call("POST", "/day/uploads", token=t, raw=GPX)
     assert (st, out) == (429, {"error": "upload_limit"}) and int(h["Retry-After"]) > 0
@@ -412,7 +412,7 @@ def test_uploading_the_same_day_twice_answers_duplicate(env, ec_k):
 def test_limit_answers_without_reading_body(env, ec_k):
     api, _, server = env
     t = signed_in(api, ec_k, b"c1")
-    for _ in range(10):
+    for _ in range(UPLOADS_PER_ACCOUNT):
         api.call("POST", "/day/uploads", token=t, raw=b"x")
     out = raw_request(server.server_address[1],
                       f"POST /day/uploads HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n"

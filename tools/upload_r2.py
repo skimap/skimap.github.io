@@ -2,7 +2,7 @@
 
 Layout in the bucket:
     v/<version>/tracks.pmtiles, descents.json, heat.pmtiles   one folder per track build
-    base/<key>/basemap.pmtiles, hillshade.pmtiles             reused until the track areas or zooms change
+    base/<area>-<build>/basemap.pmtiles, hillshade.pmtiles    reused until the areas or zooms change or it ages out
     assets/fonts/..., assets/sprites/v4/light*                glyphs and icons for the style
     latest.json                                               the manifest, written last
 """

@@ -6,18 +6,20 @@
     python -m tools.build_tiles --skip-basemap ...   # never build the basemap or hillshade
 
 The basemap and hillshade cover the areas around the tracks (read from the heat archive) and are
-built only when the bucket has no copy for those areas, zooms and Protomaps build (see basemap_key).
-If the Protomaps build cannot be extracted, the tracks are still published over the previous basemap.
+built only when the bucket has no copy for those areas and zooms, cut from a Protomaps build no older than
+basemap_max_age_days (see choose_build and basemap_key). If no Protomaps build can be found or extracted,
+the tracks are still published over the previous basemap.
 """
 import argparse
 import gzip
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
-from tools.build_basemap import ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, copy_fonts, track_areas
+from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, choose_build, copy_fonts,
+                                 track_areas)
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
@@ -62,6 +64,10 @@ def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path
     sun_sizes = sun_area_bytes(files['sun']) if 'sun' in files else None
     return write_offline_index(work / 'tracks' / POINTS_NAME, load_resorts(), sources, sizes, work / 'offline.json',
                                sun_sizes)
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
 
 
 def main(argv=None):
@@ -121,27 +127,30 @@ def main(argv=None):
                           file=sys.stderr)
 
     region, detail = track_areas(files['heat'], cfg)
-    key = basemap_key(region, detail, cfg)
     previous = read_manifest(client, bucket) if client is not None else None
     prev_key = previous['basemap'].split('/')[1] if previous and 'basemap' in previous else None
     base_files: dict[str, Path | None] = {'basemap': None, 'hillshade': None}
-    have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in base_files)
-    if not args.skip_basemap and not have_base:
-        base_dir = work / 'base' / key
-        base_dir.mkdir(parents=True, exist_ok=True)
+    key = prev_key or ''
+    if not args.skip_basemap:
         try:
-            basemap = build_basemap(region, detail, cfg, base_dir / 'basemap.pmtiles')
+            build_cfg = {**cfg, 'protomaps_build': choose_build(cfg, region, detail, prev_key, _today())}
+            key = basemap_key(region, detail, build_cfg)
+            have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in base_files)
+            if not have_base:
+                base_dir = work / 'base' / key
+                base_dir.mkdir(parents=True, exist_ok=True)
+                basemap = build_basemap(region, detail, build_cfg, base_dir / 'basemap.pmtiles')
+                size = basemap.stat().st_size
+                if size > MAX_BASEMAP_BYTES:
+                    sys.exit(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
+                             f'lower resort_max_zoom in tools/tiles_config.json. Nothing was published.')
+                base_files = {'basemap': basemap,
+                              'hillshade': build_hillshade(detail, build_cfg, base_dir / 'hillshade.pmtiles')}
         except BasemapUnavailable as e:
             print(f'warning: basemap not rebuilt, keeping the previous one ({prev_key or "none"}).\n{e}',
                   file=sys.stderr)
-            key = prev_key or key
-        else:
-            size = basemap.stat().st_size
-            if size > MAX_BASEMAP_BYTES:
-                sys.exit(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
-                         f'lower resort_max_zoom in tools/tiles_config.json. Nothing was published.')
-            base_files = {'basemap': basemap,
-                          'hillshade': build_hillshade(detail, cfg, base_dir / 'hillshade.pmtiles')}
+            key = prev_key or ''
+            base_files = {'basemap': None, 'hillshade': None}
 
     assets = copy_fonts(work)
     for name, path in {**files, **base_files}.items():

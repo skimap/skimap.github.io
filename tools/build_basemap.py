@@ -6,12 +6,15 @@ The areas come from the heat archive, so they follow where people actually skied
 """
 import hashlib
 import json
+import re
+import urllib.request
+from datetime import date
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from pmtiles.reader import MmapSource, Reader
 from pmtiles.tile import Compression, TileType, deserialize_directory, deserialize_header, tileid_to_zxy
@@ -27,6 +30,11 @@ FONTSTACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic']
 SPRITE_FLAVOR = 'light'
 
 
+# Protomaps' list of its daily builds; old ones are deleted, so a pinned date stops working.
+BUILDS_URL = 'https://build-metadata.protomaps.dev/builds.json'
+BUILD_RE = re.compile(r'(\d{8})\.pmtiles')
+
+
 def source_url(cfg: dict) -> str:
     return f'https://build.protomaps.com/{cfg["protomaps_build"]}.pmtiles'
 
@@ -38,13 +46,57 @@ class BasemapUnavailable(RuntimeError):
 Tiles = set[tuple[int, int]]
 
 
-def basemap_key(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict) -> str:
-    """Changes whenever the extract would change: the areas, the Protomaps build or the zooms.
+def area_key(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict) -> str:
+    """Changes whenever the extracted area would change: the areas or the zooms.
     The areas are tile sets, so new tracks inside an area already covered keep the key."""
-    ident = {'region': sorted(region_tiles), 'detail': sorted(detail_tiles), 'build': cfg['protomaps_build'],
+    ident = {'region': sorted(region_tiles), 'detail': sorted(detail_tiles),
              'zooms': [cfg['region_zoom'], cfg['detail_zoom'], cfg['region_max_zoom'], cfg['resort_max_zoom'],
                        cfg['world_max_zoom']]}
     return hashlib.sha256(json.dumps(ident, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def basemap_key(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict) -> str:
+    """The bucket folder of one basemap: its area key, then the Protomaps build (YYYYMMDD) it was cut from.
+    cfg["protomaps_build"] must already be a date here (see choose_build)."""
+    return f'{area_key(region_tiles, detail_tiles, cfg)}-{cfg["protomaps_build"]}'
+
+
+def _fetch_builds() -> bytes:
+    with urllib.request.urlopen(BUILDS_URL, timeout=60) as r:
+        return r.read()
+
+
+def newest_build(fetch: Callable[[], bytes] | None = None) -> str:
+    """The date (YYYYMMDD) of the newest build Protomaps still serves."""
+    try:
+        listing = json.loads((fetch or _fetch_builds)())
+    except (OSError, ValueError) as e:
+        raise BasemapUnavailable(f'the Protomaps builds list ({BUILDS_URL}) could not be read: {e}') from e
+    keys = [x.get('key') if isinstance(x, dict) else x for x in listing] if isinstance(listing, list) else []
+    dates = [m.group(1) for k in keys if isinstance(k, str) and (m := BUILD_RE.fullmatch(k))]
+    if not dates:
+        raise BasemapUnavailable(f'the Protomaps builds list ({BUILDS_URL}) names no builds')
+    return max(dates)
+
+
+def choose_build(cfg: dict, region_tiles: Tiles, detail_tiles: Tiles, prev_key: str | None, today: date,
+                 fetch: Callable[[], bytes] | None = None) -> str:
+    """Which Protomaps build to cut the basemap from. A date in "protomaps_build" is used as it is. With
+    "latest", the previous basemap's build is kept while it covers the same area and is younger than
+    basemap_max_age_days, so the basemap is not cut and uploaded again every night; otherwise the
+    newest build. Raises BasemapUnavailable when the newest build cannot be found."""
+    pinned = cfg['protomaps_build']
+    if pinned != 'latest':
+        return pinned
+    area, _, built = (prev_key or '').partition('-')
+    if area == area_key(region_tiles, detail_tiles, cfg) and re.fullmatch(r'\d{8}', built):
+        try:
+            age = (today - date(int(built[:4]), int(built[4:6]), int(built[6:]))).days
+        except ValueError:
+            age = None
+        if age is not None and 0 <= age <= cfg['basemap_max_age_days']:
+            return built
+    return newest_build(fetch)
 
 
 def footprint(heat: Path, z: int, pad: int) -> Tiles:
@@ -148,7 +200,8 @@ def _run(cmd: list[str], cfg: dict, capture: bool = False) -> subprocess.Complet
         out = f'{getattr(e, "stdout", "") or ""}{getattr(e, "stderr", "") or ""}' or str(e)
         raise BasemapUnavailable(
             f'{" ".join(cmd)} failed:\n{out}\nIf {source_url(cfg)} no longer exists, set "protomaps_build" in '
-            f'tools/tiles_config.json to a current build (YYYYMMDD) from https://maps.protomaps.com/builds/') from e
+            f'tools/tiles_config.json to "latest", or to a current build (YYYYMMDD) from '
+            f'https://maps.protomaps.com/builds/') from e
 
 
 def build_basemap(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict, out: Path, dry_run: bool = False) -> Path:

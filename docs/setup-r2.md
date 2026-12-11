@@ -48,12 +48,14 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
 - `latest.json`: the manifest the site reads first (cached for 60 s). It is written last, only
   after every file of a build uploaded, so a failed build never shows.
 - `v/<version>/`: descent vectors, stats and heat for one build. The two newest are kept.
-- `base/<key>/`: basemap and hillshade around the tracks. Rebuilt only when tracks reach a new area,
-  or the zooms or Protomaps build in `tools/tiles_config.json` change; the current and the previous
-  one are kept, older ones are deleted.
+- `base/<area>-<YYYYMMDD>/`: basemap and hillshade around the tracks, cut from the Protomaps build of
+  that date. Rebuilt from the newest Protomaps build when tracks reach a new area, when the zooms in
+  `tools/tiles_config.json` change, or when it is older than `basemap_max_age_days` (90); the current
+  and the previous one are kept, older ones are deleted.
 - `assets/`: fonts and map icons.
 
-If a run warns that the basemap was not rebuilt ("no longer exists"), the pinned Protomaps daily build
-has expired. The tracks were still published over the previous basemap, but new areas have no basemap
-until you set `protomaps_build` in `tools/tiles_config.json` to a recent date from
-https://maps.protomaps.com/builds/ and push.
+`protomaps_build` in `tools/tiles_config.json` is `"latest"`: each run reads Protomaps' list of builds
+(https://build-metadata.protomaps.dev/builds.json) and cuts from the newest one when a rebuild is due.
+A date (YYYYMMDD) there pins that build instead. If a run warns that the basemap was not rebuilt, the
+list could not be read or the build could not be extracted; the tracks were still published over the
+previous basemap, and the next run tries again.

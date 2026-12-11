@@ -1,8 +1,9 @@
 import numpy as np
 from scipy import ndimage
 
+from tools.surface.officials import group_key
 from tools.surface.divide import between_runs, group_key, keep_long_cuts, pick_group, run_labels
-from tools.surface.officials import OfficialRun
+from tools.surface.officials import OfficialRun, _densify
 
 CELL = 3.0
 NY, NX = 240, 120
@@ -64,12 +65,69 @@ def test_side_by_side_runs_cut_lengthwise():
 
 def test_overlapping_runs_one_label():
     mask = ribbon()
-    runs = [run('A', line(CX, 60, 360)), run('B', line(CX, 60, 360)), run('C', line(CX, 360, 660))]
-    runs[0].size, runs[1].size = (0.0, 0, 1), (1.0, 0, 1)
-    runs = runs[:2]
+    runs = [run('A', line(CX, 60, 360), size=(0.0, 0, 1)), run('B', line(CX, 60, 360), size=(1.0, 0, 1))]
     labels, strip, cuts = divide(mask, runs)
     assert not strip.any() and not cuts.any()
     assert len(set(labels[labels >= 0].tolist())) == 1
+
+
+def test_offset_overlap_one_stable_label():
+    mask = ribbon(width=30.0)
+    runs = [run('A', line(CX, 60, 660), size=(0.0, 0, 1)), run('B', line(CX + 10, 60, 660), size=(1.0, 0, 1))]
+    labels, strip, cuts = divide(mask, runs)
+    assert not strip.any() and not cuts.any()
+    assert len(set(labels[labels >= 0].tolist())) == 1
+
+
+def test_three_way_junction_keeps_all_long_cuts():
+    mask = np.zeros((200, 200), bool)
+    mask[90:100, 20:180] = True    # a bar
+    mask[100:200, 95:105] = True   # a stem under its middle
+    runs = [run('L', [[22 * CELL, 95 * CELL], [95 * CELL, 95 * CELL]]),
+            run('R', [[105 * CELL, 95 * CELL], [178 * CELL, 95 * CELL]]),
+            run('S', [[100 * CELL, 105 * CELL], [100 * CELL, 198 * CELL]])]
+    labels, _ = run_labels(mask, 0.0, 0.0, CELL, runs, 40.0)
+    strip = between_runs(mask, labels)
+    cuts = keep_long_cuts(mask, strip, CELL, 120.0)
+    assert pieces(mask) == 1 and pieces(mask & ~cuts) == 3
+    assert (cuts <= strip).all()
+
+
+def test_two_cuts_in_one_component():
+    mask = ribbon(y1=1260.0, ny=480)
+    runs = [run('A', line(CX, 60, 460)), run('B', line(CX, 460, 860)), run('C', line(CX, 860, 1260))]
+    labels, _ = run_labels(mask, 0.0, 0.0, CELL, runs, 40.0)
+    cuts = keep_long_cuts(mask, between_runs(mask, labels), CELL, MIN_SEG)
+    assert pieces(mask) == 1 and pieces(mask & ~cuts) == 3
+    assert ndimage.label(cuts, N8)[1] == 2
+
+
+def test_vectorised_labels_match_pick_group():
+    rng = np.random.default_rng(3)
+    ny, nx = 40, 40
+    mask = rng.random((ny, nx)) < 0.8
+    runs = []
+    for i in range(7):
+        pts = rng.random((3, 2)) * [nx * CELL, ny * CELL]
+        runs.append(run(f'r{i}', pts, group=i % 4 if i < 6 else None,
+                        size=(float(rng.integers(0, 3)), int(rng.integers(0, 2)), 0)))
+    reach = 25.0
+    labels, keys = run_labels(mask, 0.0, 0.0, CELL, runs, reach)
+    groups = {}
+    for r in sorted(runs, key=lambda r: r.id):
+        groups.setdefault(group_key(r), []).append(r)
+    for row, col in zip(*np.nonzero(mask)):
+        p = np.array([(col + 0.5) * CELL, (row + 0.5) * CELL])
+        found = []
+        for rs in groups.values():
+            cnts = [(int((np.hypot(*(_densify(r.xy) - p).T) <= reach).sum()), r) for r in rs]
+            tot = sum(c for c, _ in cnts)
+            top = max(cnts, key=lambda cr: cr[0])  # first piece wins ties
+            if tot:
+                found.append((tot, top[1].size, top[1].id, top[1]))
+        win = pick_group(found)
+        want = -1 if win is None else keys.index(group_key(win[3]))
+        assert labels[row, col] == want, (row, col)
 
 
 def test_pieces_of_one_group_do_not_cut():
@@ -111,3 +169,20 @@ def test_group_key_and_pick_group():
     assert pick_group(f)[3] is big
     f = [(10, small.size, 's', small), (5, big.size, 'b', big)]
     assert pick_group(f)[3] is small
+
+
+def test_timing_big_grid():
+    import time
+    n = 2000
+    mask = np.ones((n, n), bool)
+    rng = np.random.default_rng(1)
+    runs = []
+    for i in range(20):
+        a, b = rng.random(2) * n * CELL, rng.random(2) * n * CELL
+        runs.append(run(f'r{i}', [[a[0], 0], [b[0], n * CELL]]))
+    t0 = time.time()
+    labels, _ = run_labels(mask, 0.0, 0.0, CELL, runs, 40.0)
+    strip = between_runs(mask, labels)
+    keep_long_cuts(mask, strip, CELL, MIN_SEG)
+    print('big grid seconds', time.time() - t0)
+    assert time.time() - t0 < 20

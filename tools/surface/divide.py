@@ -6,55 +6,110 @@ import numpy as np
 from scipy import ndimage
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
-from scipy.spatial import cKDTree
 from skimage.morphology import skeletonize
 
-from .officials import OfficialRun, _densify, group_key, pick_group
+from .officials import RUN_TIE_SHARE, OfficialRun, _densify, group_key, pick_group
 
 N8 = np.ones((3, 3), int)
 NEIGH = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 
 
+def _points_in_reach(d, x0, y0, cell, reach_m, cellid):
+    """For one run's points d (n, 2): the mask cells (indices into cellid's cells) with at least one
+    point within reach_m of their centre, and for each the number of such points."""
+    h, w = cellid.shape
+    k = int(np.ceil(reach_m / cell)) + 1
+    off = np.arange(-k, k + 1)
+    dr, dc = np.meshgrid(off, off, indexing='ij')
+    dr, dc = dr.ravel(), dc.ravel()
+    col0 = np.floor((d[:, 0] - x0) / cell).astype(np.int64)
+    row0 = np.floor((d[:, 1] - y0) / cell).astype(np.int64)
+    flat = []
+    step = max(1, 2_000_000 // len(dr))
+    for s in range(0, len(d), step):
+        c = col0[s:s + step, None] + dc
+        r = row0[s:s + step, None] + dr
+        ex = x0 + (c + 0.5) * cell - d[s:s + step, 0, None]
+        ey = y0 + (r + 0.5) * cell - d[s:s + step, 1, None]
+        ok = (ex * ex + ey * ey <= reach_m * reach_m) & (c >= 0) & (c < w) & (r >= 0) & (r < h)
+        flat.append(r[ok] * w + c[ok])
+    flat = np.concatenate(flat) if flat else np.zeros(0, np.int64)
+    ids = cellid.ravel()[flat]
+    ids = ids[ids >= 0]
+    cells, n = np.unique(ids, return_counts=True)
+    return cells, n
+
+
 def run_labels(mask, x0, y0, cell, runs: list[OfficialRun], reach_m):
     """An int32 grid: -1 for no run, else an index into the returned list of group keys. A mask cell
     takes the group with most run points within reach_m of its centre; groups within RUN_TIE_SHARE of
-    the best tie and the bigger run wins (the same rule as match_segments)."""
+    the best tie and the bigger run wins (the same rule as match_segments, see pick_group).
+    The pieces of one group sum their point counts. match_segments counts a cell once however many
+    pieces reach it; for the tie that makes no practical difference."""
     mask = np.asarray(mask, bool)
     labels = np.full(mask.shape, -1, np.int32)
     members: dict = {}
     for r in sorted(runs, key=lambda r: r.id):
         members.setdefault(group_key(r), []).append(r)
     keys = list(members)
-    rr, cc = np.nonzero(mask)
+    rr, cc = np.nonzero(mask)  # row-major, so rows are sorted
     if not len(keys) or not len(rr):
         return labels, keys
-    pts = np.stack([x0 + (cc + 0.5) * cell, y0 + (rr + 0.5) * cell], axis=1)
-    cand: list[list] = [[] for _ in range(len(rr))]  # per cell: (count, size, id, run, group index)
-    for gi, key in enumerate(keys):
-        pieces = [(r, _densify(r.xy)) for r in members[key]]
-        near = np.zeros(len(rr), bool)
-        for r, d in pieces:
-            dist, _ = cKDTree(d).query(pts, distance_upper_bound=reach_m)
-            near |= np.isfinite(dist)
-        idx = np.nonzero(near)[0]
-        if not len(idx):
+    cellid = np.full(mask.shape, -1, np.int64)
+    cellid[rr, cc] = np.arange(len(rr))
+    size_rank = {s: i for i, s in enumerate(sorted({r.size for r in runs}))}
+    id_rank = {s: i for i, s in enumerate(sorted({r.id for r in runs}))}
+    near = []  # per group: (cell indices, count, size rank of the top piece, id rank of the top piece)
+    best = np.zeros(len(rr), np.int64)
+    for key in keys:
+        idx_all, cnt_all, top_n, top_r = None, None, None, None
+        for r in members[key]:
+            d = _densify(r.xy)
+            sub, n = _points_in_reach(d, x0, y0, cell, reach_m, cellid)
+            if not len(sub):
+                continue
+            if idx_all is None:
+                idx_all, cnt_all = sub, n.astype(np.int64)
+                top_n = n.astype(np.int64)
+                top_s, top_i = (np.full(len(sub), size_rank[r.size]), np.full(len(sub), id_rank[r.id]))
+                continue
+            # merge this piece into the group's cells
+            allidx = np.union1d(idx_all, sub)
+            m = len(allidx)
+            cnt = np.zeros(m, np.int64)
+            tn = np.zeros(m, np.int64)
+            ts = np.zeros(m, np.int64)
+            ti = np.zeros(m, np.int64)
+            pos = np.searchsorted(allidx, idx_all)
+            cnt[pos], tn[pos], ts[pos], ti[pos] = cnt_all, top_n, top_s, top_i
+            pos = np.searchsorted(allidx, sub)
+            cnt[pos] += n
+            better = n > tn[pos]
+            tn[pos[better]] = n[better]
+            ts[pos[better]] = size_rank[r.size]
+            ti[pos[better]] = id_rank[r.id]
+            idx_all, cnt_all, top_n, top_s, top_i = allidx, cnt, tn, ts, ti
+        if idx_all is None:
+            near.append(None)
             continue
-        cnt = np.zeros(len(idx), int)
-        top = [None] * len(idx)
-        topn = np.zeros(len(idx), int)
-        for r, d in pieces:
-            n = cKDTree(d).query_ball_point(pts[idx], reach_m, return_length=True)
-            cnt += n
-            better = n > topn
-            for j in np.nonzero(better)[0]:
-                top[j] = r
-            topn = np.maximum(topn, n)
-        for j, i in enumerate(idx):
-            cand[i].append((int(cnt[j]), top[j].size, top[j].id, top[j], gi))
-    for i, found in enumerate(cand):
-        if found:
-            win = pick_group([f[:4] for f in found])
-            labels[rr[i], cc[i]] = next(f[4] for f in found if f[3] is win[3])
+        near.append((idx_all, cnt_all, top_s, top_i))
+        best[idx_all] = np.maximum(best[idx_all], cnt_all)
+    # the tie rule, lexicographic min over (size, -count, id) among groups within RUN_TIE_SHARE of the best
+    win = np.full(len(rr), -1, np.int32)
+    ws = np.zeros(len(rr), np.int64)
+    wc = np.zeros(len(rr), np.int64)
+    wi = np.zeros(len(rr), np.int64)
+    for gi, g in enumerate(near):
+        if g is None:
+            continue
+        idx, cnt, ts, ti = g
+        ok = cnt >= RUN_TIE_SHARE * best[idx]
+        idx, cnt, ts, ti = idx[ok], cnt[ok], ts[ok], ti[ok]
+        cur = win[idx]
+        less = ((ts < ws[idx]) | ((ts == ws[idx]) & ((cnt > wc[idx]) | ((cnt == wc[idx]) & (ti < wi[idx]))))) | (cur < 0)
+        idx = idx[less]
+        win[idx], ws[idx], wc[idx], wi[idx] = gi, ts[less], cnt[less], ti[less]
+    labels[rr, cc] = win
     return labels, keys
 
 
@@ -77,22 +132,23 @@ def longest_path_m(piece, cell):
     """Length of the longest path through the skeleton of one piece, in metres (a piece with one
     skeleton pixel counts one cell)."""
     sk = skeletonize(piece)
-    pix = np.argwhere(sk)
-    n = len(pix)
+    n = int(sk.sum())
     if n == 0:
         return 0.0
     if n == 1:
         return cell
-    lut = {(int(r), int(c)): i for i, (r, c) in enumerate(pix)}
+    ids = np.full(sk.shape, -1, np.int64)
+    ids[sk] = np.arange(n)
+    h, w = sk.shape
     rows, cols, wts = [], [], []
-    for i, (r, c) in enumerate(pix):
-        for dr, dc in NEIGH:
-            j = lut.get((int(r) + dr, int(c) + dc))
-            if j is not None:
-                rows.append(i)
-                cols.append(j)
-                wts.append(float(np.hypot(dr, dc)))
-    g = csr_matrix((wts, (rows, cols)), shape=(n, n))
+    for dr, dc in NEIGH:
+        a = ids[max(-dr, 0):h - max(dr, 0), max(-dc, 0):w - max(dc, 0)]
+        b = ids[max(dr, 0):h - max(-dr, 0), max(dc, 0):w - max(-dc, 0)]
+        ok = (a >= 0) & (b >= 0)
+        rows.append(a[ok])
+        cols.append(b[ok])
+        wts.append(np.full(int(ok.sum()), float(np.hypot(dr, dc))))
+    g = csr_matrix((np.concatenate(wts), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
     d0 = dijkstra(g, indices=0)
     d0[~np.isfinite(d0)] = -1
     d = dijkstra(g, indices=int(np.argmax(d0)))
@@ -100,33 +156,58 @@ def longest_path_m(piece, cell):
     return (float(d.max()) + 1.0) * cell
 
 
+def _piece_lengths(rest, cell, need):
+    """{piece label: longest skeleton path in m} for the labelled pieces in need."""
+    lab, n = ndimage.label(rest, N8)
+    out = {}
+    area = np.bincount(lab.ravel(), minlength=n + 1)
+    for k, box in enumerate(ndimage.find_objects(lab), start=1):
+        if k not in need:
+            continue
+        if area[k] * cell < need[k]:  # the path cannot be longer than the cell count
+            out[k] = area[k] * cell
+            continue
+        sl = (slice(max(box[0].start - 1, 0), box[0].stop + 1), slice(max(box[1].start - 1, 0), box[1].stop + 1))
+        out[k] = longest_path_m(lab[sl] == k, cell)
+    return lab, out
+
+
 def keep_long_cuts(mask, strip, cell, min_len_m):
     """The strip reduced to the cuts that leave every piece at least min_len_m long (longest skeleton
-    path). A cut is one connected piece of strip; it is made only if it splits its mask component and
-    every piece beside it is long enough. Cuts are tried in turn, each on what the earlier ones left."""
+    path). A cut is one connected piece of strip. It is kept only if it separates the mask (it touches
+    at least two pieces) and every piece it touches is long enough. Cuts that fail are dropped, their
+    cells rejoin the mask, and the rest are checked again against the merged pieces, until none fails."""
     mask = np.asarray(mask, bool)
     strip = np.asarray(strip, bool) & mask
-    out = np.zeros(mask.shape, bool)
     if not strip.any():
-        return out
-    comp, _ = ndimage.label(mask, N8)
+        return np.zeros(mask.shape, bool)
     scomp, ns = ndimage.label(strip, N8)
-    boxes = ndimage.find_objects(comp)
-    by_comp: dict = {}
-    for k in range(1, ns + 1):
-        by_comp.setdefault(int(comp[scomp == k][0]), []).append(k)
-    for ck, ks in by_comp.items():
-        b = boxes[ck - 1]
-        sl = (slice(max(b[0].start - 1, 0), b[0].stop + 1), slice(max(b[1].start - 1, 0), b[1].stop + 1))
-        cur = comp[sl] == ck
-        for k in ks:
-            cut = (scomp[sl] == k) & cur
-            rest = cur & ~cut
-            lab, _ = ndimage.label(rest, N8)
-            touch = np.unique(lab[ndimage.binary_dilation(cut, N8) & rest])
-            if len(touch) < 2:
-                continue
-            if all(longest_path_m(lab == t, cell) >= min_len_m for t in touch):
-                cur = rest
-                out[sl] |= cut
-    return out
+    alive = np.ones(ns + 1, bool)
+    alive[0] = False
+    h, w = mask.shape
+    while True:
+        cuts = alive[scomp]
+        lab, _ = ndimage.label(mask & ~cuts, N8)
+        pairs = []  # (cut, piece) for cells of a cut next to a piece
+        for dr, dc in NEIGH:
+            a = scomp[max(-dr, 0):h - max(dr, 0), max(-dc, 0):w - max(dc, 0)]
+            b = lab[max(dr, 0):h - max(-dr, 0), max(dc, 0):w - max(-dc, 0)]
+            ok = (a > 0) & alive[a] & (b > 0)
+            pairs.append(a[ok].astype(np.int64) * (lab.max() + 1) + b[ok])
+        pairs = np.unique(np.concatenate(pairs)) if pairs else np.zeros(0, np.int64)
+        m = int(lab.max()) + 1
+        cut_of, piece_of = pairs // m, pairs % m
+        need = {int(p): min_len_m for p in np.unique(piece_of)}
+        _, length = _piece_lengths(mask & ~cuts, cell, need)
+        short = {p for p, v in length.items() if v < min_len_m}
+        npieces = np.bincount(cut_of, minlength=ns + 1)
+        bad = npieces < 2
+        bad[np.unique(cut_of[np.isin(piece_of, list(short))])] = True
+        bad &= alive
+        if not bad.any():
+            return alive[scomp]
+        alive &= ~bad
+        if not alive.any():
+            return np.zeros(mask.shape, bool)
+
+

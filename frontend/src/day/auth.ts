@@ -2,7 +2,8 @@
 // successful finish, and is never logged.
 import {useCallback, useEffect, useState} from 'react'
 import {dayEnabled, dayRequest, logout} from './client'
-import {checkOwner, ownerOf, reportedCount, subscribeOwner} from './owner'
+import {checkOwner, ownerAnswered, ownerOf, reportedCount, subscribeOwner} from './owner'
+import {pushOffOnSignOut} from './push'
 
 export type AuthResult = {ok: true; token: string} | {ok: false; code: 'cancelled' | 'unsupported' | 'offline' | string}
 
@@ -37,7 +38,7 @@ export function setToken(t: string | null): void {
   listeners.forEach(l => l())
 }
 
-export function useDaySession(): {token: string | null; signedIn: boolean; owner: boolean; reportCount: number; recheckOwner: (refresh?: boolean) => void; signOut: () => Promise<void>} {
+export function useDaySession(): {token: string | null; signedIn: boolean; owner: boolean; ownerKnown: boolean; reportCount: number; recheckOwner: (refresh?: boolean) => void; signOut: () => Promise<void>} {
   const [token, setLocal] = useState<string | null>(getToken)
   const [, bump] = useState(0)
   useEffect(() => {
@@ -54,10 +55,11 @@ export function useDaySession(): {token: string | null; signedIn: boolean; owner
   useEffect(() => { recheckOwner() }, [recheckOwner])
   const signOut = useCallback(async () => {
     const t = getToken()
+    const off = t ? pushOffOnSignOut(t) : Promise.resolve() // needs the token: finish before logging out
     setToken(null)
-    if (t) await logout(t) // best effort: the local token is gone either way
+    if (t) { await off; await logout(t) } // best effort: the local token is gone either way
   }, [])
-  return {token, signedIn: token !== null, owner: ownerOf(token), reportCount: reportedCount(token), recheckOwner, signOut}
+  return {token, signedIn: token !== null, owner: ownerOf(token), ownerKnown: ownerAnswered(token), reportCount: reportedCount(token), recheckOwner, signOut}
 }
 
 // -- passkeys --

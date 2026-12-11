@@ -94,7 +94,8 @@ def main(argv=None):
     runs = RUNS
     try:
         files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
-                                   work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights))
+                                   work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
+                                   lifts=LIFTS if LIFTS.exists() else None))
     except Exception as e:  # the surface keys are optional: the tracks still go out without them
         print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
               f'{type(e).__name__}: {e}', file=sys.stderr)

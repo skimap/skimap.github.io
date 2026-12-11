@@ -39,6 +39,7 @@ import {Manifest, tileUrl} from '../map/manifest'
 import {LIVE_URL} from '../live/client'
 import {dayEnabled} from '../day/client'
 import {useDaySession} from '../day/auth'
+import {reviewStep} from '../day/owner';
 import DaySheet from './DaySheet'
 import SignInSheet from './SignInSheet'
 import {useHiddenSet} from '../day/hidden'
@@ -92,8 +93,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [opening] = useState(() => {
         const link = initialFromLink(parseShared(window.location.search));
         const invite = LIVE_URL !== '' ? parseInvite(window.location.search) : null;
+        // The owner's upload notification opens "./?review=1": the reports, once we know this is the owner.
+        const review = new URLSearchParams(window.location.search).get('review') === '1';
         clearShared();
-        return {...link, invite};
+        return {...link, invite, review};
     });
     const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route ? routeFromLink(opening.route) : {key: 'default'});
@@ -168,6 +171,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeLayers = useCallback(() => hide('layers'), [hide]);
     const {recheckOwner} = daySession;
     const openMore = useCallback(() => { show('more'); recheckOwner(true); }, [show, recheckOwner]);
+    // clearShared above already took ?review=1 off the address (keeping the hash) with history.replaceState.
+    const reviewAsked = useRef(opening.review);
+    useEffect(() => {
+        if (!reviewAsked.current) return;
+        const step = reviewStep({owner: daySession.owner, answered: daySession.ownerKnown || daySession.token === null});
+        if (step === 'wait') return;
+        reviewAsked.current = false; // not an owner (or signed out): the request is over, not pending for ever
+        if (step === 'open') show('reports');
+    }, [daySession.owner, daySession.ownerKnown, daySession.token, show]);
     const closeMore = useCallback(() => hide('more'), [hide]);
     const closeOffline = useCallback(() => hide('offline'), [hide]);
     const closeInfo = useCallback(() => hide('info'), [hide]);

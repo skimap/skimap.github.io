@@ -2,10 +2,11 @@ import json
 import os
 import re
 import sqlite3
+import threading
 
 import pytest
 
-from day.store import DayStore, StoreError
+from day.store import DayStore, StoreError, UPLOADS_PER_ACCOUNT, UPLOADS_PER_IP
 
 SECRET = b"s" * 32
 DAY = 86400
@@ -20,15 +21,28 @@ class Clock:
         return self.t
 
 
-def result(n=2):
+_days = iter(range(1, 10**6))
+
+
+def fresh():
+    """Original bytes no earlier upload had (the same file twice is refused as a duplicate)."""
+    return b"<gpx>%d</gpx>" % next(_days)
+
+
+def result(n=2, start=None, shift=0.0):
+    """A cleaned day. Each call is a different day (its start moves by a day) unless `start` is given,
+    so storing several never trips the duplicate check by accident."""
+    if start is None:
+        start = T0 + next(_days) * DAY
     parts = []
     for k in range(n):
         parts.append({
-            "points": [(47.0 + k, 12.0, 2000.0 - i * 5, i * 10) for i in range(5)],
+            "points": [(47.0 + k + shift, 12.0, 2000.0 - i * 5, i * 10) for i in range(5)],
             "drop": 20.0,
             "length": 200.0,
         })
-    return {"parts": parts, "season": "2026-27", "dropped_jumps": 0, "left_out": []}
+    return {"parts": parts, "season": "2026-27", "dropped_jumps": 0, "left_out": [],
+            "start": start}
 
 
 @pytest.fixture
@@ -176,56 +190,65 @@ def test_upload_roundtrip_and_original_file(store, clock):
 
 def test_upload_limit_per_account_exact_and_rollover(store, clock):
     a = store.create_account("1.1.1.1")
-    for i in range(10):
-        store.add_upload(a, f"10.0.0.{i}", b"x", result(1))
+    for i in range(UPLOADS_PER_ACCOUNT):
+        store.add_upload(a, f"10.0.{i // 200}.{i % 200}", fresh(), result(1))
     with pytest.raises(StoreError) as e:
-        store.add_upload(a, "10.0.0.99", b"x", result(1))
+        store.add_upload(a, "10.9.9.9", fresh(), result(1))
     assert code(e) == (429, "upload_limit")
-    assert len(os.listdir(os.path.join(store.path, "originals"))) == 10
+    assert len(os.listdir(os.path.join(store.path, "originals"))) == UPLOADS_PER_ACCOUNT
     clock.t += DAY
-    store.add_upload(a, "10.0.0.99", b"x", result(1))
+    store.add_upload(a, "10.0.0.99", fresh(), result(1))
+
+
+def test_daily_limits_allow_a_season_batch(store):
+    assert (UPLOADS_PER_ACCOUNT, UPLOADS_PER_IP) == (100, 150)
+    a = store.create_account("1.1.1.1")
+    for _ in range(100):
+        store.add_upload(a, "2.2.2.2", fresh(), result(1))
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "2.2.2.2", fresh(), result(1))
+    assert code(e) == (429, "upload_limit")
 
 
 def test_upload_limit_per_ip_exact(store):
-    accounts = [store.create_account(f"9.9.9.{i}") for i in range(4)]
+    accounts = [store.create_account(f"9.9.9.{i}") for i in range(3)]
     n = 0
-    for a in accounts[:3]:
-        for _ in range(10):
-            store.add_upload(a, "5.5.5.5", b"x", result(1))
-            n += 1
-    assert n == 30
+    for k in range(UPLOADS_PER_IP):
+        store.add_upload(accounts[k % 2], "5.5.5.5", fresh(), result(1))
+        n += 1
+    assert n == UPLOADS_PER_IP
     with pytest.raises(StoreError) as e:
-        store.add_upload(accounts[3], "5.5.5.5", b"x", result(1))
+        store.add_upload(accounts[2], "5.5.5.5", fresh(), result(1))
     assert code(e) == (429, "upload_limit")
-    store.add_upload(accounts[3], "6.6.6.6", b"x", result(1))
+    store.add_upload(accounts[2], "6.6.6.6", fresh(), result(1))
 
 
 def test_deleting_does_not_refund_daily_limit(store):
     a = store.create_account("1.1.1.1")
-    for _ in range(10):
-        up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    for _ in range(UPLOADS_PER_ACCOUNT):
+        up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
         store.delete_upload(up["id"], a)
     with pytest.raises(StoreError) as e:
-        store.add_upload(a, "1.1.1.1", b"x", result(1))
+        store.add_upload(a, "1.1.1.1", fresh(), result(1))
     assert code(e) == (429, "upload_limit")
 
 
 def test_full(tmp_path, clock):
     s = DayStore(str(tmp_path / "d"), SECRET, set(), clock=clock, max_uploads=2)
     a = s.create_account("1.1.1.1")
-    s.add_upload(a, "1.1.1.1", b"x", result(1))
-    up = s.add_upload(a, "1.1.1.1", b"x", result(1))
+    s.add_upload(a, "1.1.1.1", fresh(), result(1))
+    up = s.add_upload(a, "1.1.1.1", fresh(), result(1))
     with pytest.raises(StoreError) as e:
-        s.add_upload(a, "1.1.1.1", b"x", result(1))
+        s.add_upload(a, "1.1.1.1", fresh(), result(1))
     assert code(e) == (503, "full")
     s.delete_upload(up["id"], a)
-    s.add_upload(a, "1.1.1.1", b"x", result(1))
+    s.add_upload(a, "1.1.1.1", fresh(), result(1))
 
 
 def test_delete_upload_permissions(store):
     a = store.create_account("1.1.1.1")
     b = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result())
+    up = store.add_upload(a, "1.1.1.1", fresh(), result())
     with pytest.raises(StoreError) as e:
         store.delete_upload(up["id"], b)
     assert code(e) == (403, "forbidden")
@@ -243,7 +266,7 @@ def test_delete_account_removes_everything(store):
     b = store.create_account("1.1.1.1")
     tok = store.new_session(a)
     store.add_credential(a, b"cid", b"k", 0)
-    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
     keep = store.add_upload(b, "1.1.1.1", b"y", result(1))
     store.report(b, "descent", up["id"] + "-0", "gps_error")
     store.report(a, "segment", "k1", "other")
@@ -262,7 +285,7 @@ def test_delete_account_removes_everything(store):
 def test_report_hide_restore_export(store):
     a = store.create_account("1.1.1.1")
     b = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
     p0, p1 = up["id"] + "-0", up["id"] + "-1"
     assert [p["id"] for p in store.export()] == ["day-" + p0, "day-" + p1]
     assert store.hidden_files() == []
@@ -280,7 +303,7 @@ def test_report_hide_restore_export(store):
 
 def test_export_shape(store):
     a = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
     (p,) = store.export()
     assert set(p) == {"id", "season", "official", "points"}
     assert p["official"] is False and p["season"] == "2026-27"
@@ -291,7 +314,7 @@ def test_export_shape(store):
 def test_official_unreportable_and_unhides(store):
     a = store.create_account("1.1.1.1")
     b = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
     p0, p1 = up["id"] + "-0", up["id"] + "-1"
     store.report(b, "descent", p0, "duplicate")
     assert "day-" + p0 in store.hidden_files()
@@ -314,7 +337,7 @@ def test_official_unreportable_and_unhides(store):
 def test_report_errors(store):
     a = store.create_account("1.1.1.1")
     b = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
     p0 = up["id"] + "-0"
     for kind, target, reason in [("descent", p0, "other"), ("segment", "k", "gps_error"),
                                  ("descent", p0, ""), ("bogus", "k", "other")]:
@@ -368,7 +391,7 @@ def test_admin_action_errors(store):
         store.admin_action("nope", "restore")
     assert e.value.status == 404
     a = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
     with pytest.raises(StoreError) as e:
         store.admin_action(up["id"], "explode")
     assert e.value.status == 400
@@ -381,7 +404,7 @@ def test_is_owner(store):
 def test_no_timestamps_in_outputs(store):
     a = store.create_account("1.1.1.1")
     b = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
     store.report(b, "descent", up["id"] + "-0", "gps_error")
     blob = repr((store.export(), store.hidden_files(), store.uploads_of(a), store.admin_view()))
     assert "2027-01-15T" not in blob and "T10:" not in blob
@@ -390,7 +413,7 @@ def test_no_timestamps_in_outputs(store):
 def test_restore_keeps_report_rows_so_repeat_is_refused(store):
     a = store.create_account("1.1.1.1")
     b = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
     p0 = up["id"] + "-0"
     store.report(b, "descent", p0, "gps_error")
     store.admin_action(p0, "restore")
@@ -421,8 +444,8 @@ def test_delete_upload_drops_reports_of_its_parts(store):
     a = store.create_account("1.1.1.1")
     b = store.create_account("1.1.1.1")
     c = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
-    other = store.add_upload(a, "1.1.1.1", b"x", result(1))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    other = store.add_upload(a, "1.1.1.1", fresh(), result(1))
     store.report(b, "descent", up["id"] + "-0", "gps_error")
     store.report(c, "descent", up["id"] + "-1", "duplicate")
     store.report(b, "descent", other["id"] + "-0", "gps_error")
@@ -433,7 +456,7 @@ def test_delete_upload_drops_reports_of_its_parts(store):
 def test_delete_account_drops_reports_by_others_on_its_parts(store):
     a = store.create_account("1.1.1.1")
     b = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
     store.report(b, "descent", up["id"] + "-0", "gps_error")
     store.delete_account(a)
     assert store.admin_view()["reported"] == []
@@ -454,7 +477,7 @@ def _fill(store, n_parts, pts_per_part):
 
 def test_export_stream_is_the_stored_text_and_valid_json(store):
     a = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
     store.report(store.create_account("1.1.1.1"), "descent", up["id"] + "-1", "gps_error")
     body = b"".join(store.export_stream())
     out = json.loads(body)
@@ -484,7 +507,7 @@ def test_deleting_the_reporter_keeps_the_report_and_the_part_restorable(store):
     a = store.create_account("1.1.1.1")
     b = store.create_account("1.1.1.1")
     c = store.create_account("1.1.1.1")
-    up = store.add_upload(a, "1.1.1.1", b"x", result(2))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
     p0 = up["id"] + "-0"
     store.report(b, "descent", p0, "not_skiing")
     store.report(c, "descent", p0, "gps_error")
@@ -508,3 +531,273 @@ def test_segment_targets_are_safe_ids(store):
             store.report(b, "segment", bad, "other")
         assert code(e) == (400, "bad_target"), bad
     store.report(b, "segment", "Ab_9-" + "x" * 59, "other")
+
+
+# ---------------- duplicate check ----------------
+
+def day_with(n_points, start, offset=0):
+    """A day walking east, one point every 10 s (so one time-place key each), `offset` points in."""
+    pts = [(47.0005, 12.00075 + (offset + i) * 0.0015, 2000.0 - i, i * 10) for i in range(n_points)]
+    return {"parts": [{"points": pts, "drop": 20.0, "length": 200.0}], "season": "2026-27",
+            "dropped_jumps": 0, "left_out": [], "start": start, "starts": [start]}
+
+
+def test_the_same_file_twice_is_a_duplicate(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("2.2.2.2")
+    store.add_upload(a, "1.1.1.1", b"same", result(1, start=T0))
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "1.1.1.1", b"same", result(1, start=T0 + 7 * DAY))
+    assert code(e) == (409, "duplicate")
+    with pytest.raises(StoreError) as e:
+        store.add_upload(b, "2.2.2.2", b"same", result(1, start=T0 + 9 * DAY))
+    assert code(e) == (409, "duplicate")
+    assert len(os.listdir(store._originals)) == 1  # nothing stored for the refusals
+
+
+def fixture_day(name="lift_and_runs"):
+    from day.clean import clean_day
+    from day.gpx import parse_gpx
+    gpx = open(os.path.join(os.path.dirname(__file__), "fixtures", "day", name + ".gpx"), "rb").read()
+    return gpx, clean_day(parse_gpx(gpx))
+
+
+def moved(day, north_m=0.0, east_m=0.0, later_s=0, noise_m=0.0, decimals=None):
+    """The same day recorded again: shifted, started later, with GPS noise, or rounded."""
+    import random
+    rng = random.Random(7)
+    parts = []
+    for part in day["parts"]:
+        pts = []
+        for lat, lon, ele, t in part["points"]:
+            lat += (north_m + rng.uniform(-noise_m, noise_m)) / 111_000.0
+            lon += (east_m + rng.uniform(-noise_m, noise_m)) / 75_000.0
+            if decimals is not None:
+                lat, lon = round(lat, decimals), round(lon, decimals)
+            pts.append((lat, lon, ele, t))
+        parts.append({**part, "points": pts})
+    starts = [s + later_s for s in day["starts"]]
+    return {**day, "parts": parts, "start": starts[0], "starts": starts}
+
+
+def test_a_reexport_of_the_same_recording_is_a_duplicate(store):
+    a = store.create_account("1.1.1.1")
+    gpx, day = fixture_day()
+    store.add_upload(a, "1.1.1.1", gpx, day)
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "1.1.1.1", gpx + b"<!-- other app -->", moved(day))
+    assert code(e) == (409, "duplicate")
+
+
+def test_the_same_recording_rounded_to_5_decimals_is_a_duplicate(store):
+    a = store.create_account("1.1.1.1")
+    gpx, day = fixture_day()
+    store.add_upload(a, "1.1.1.1", gpx, day)
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "1.1.1.1", gpx + b" ", moved(day, decimals=5))
+    assert code(e) == (409, "duplicate")
+
+
+@pytest.mark.parametrize("name", ["one_run", "gap_split", "gps_jump", "lift_and_runs", "loop_glitch_end",
+                                  "loop_glitch_start", "loop_to_base"])
+@pytest.mark.parametrize("later_s", [0, 240])
+def test_a_companion_on_the_same_runs_is_not_a_duplicate(store, name, later_s):
+    a, b = store.create_account("1.1.1.1"), store.create_account("2.2.2.2")
+    gpx, day = fixture_day(name)
+    store.add_upload(a, "1.1.1.1", gpx, day)
+    friend = moved(day, east_m=25.0, later_s=later_s, noise_m=8.0)
+    up = store.add_upload(b, "2.2.2.2", gpx + b"<!-- friend -->", friend)
+    assert up["parts"] == len(day["parts"])
+
+
+def test_two_different_days_are_not_duplicates(store):
+    a = store.create_account("1.1.1.1")
+    gpx, day = fixture_day()
+    store.add_upload(a, "1.1.1.1", gpx, day)
+    store.add_upload(a, "1.1.1.1", gpx + b" ", moved(day, later_s=7 * DAY))
+
+
+def test_a_mostly_matching_upload_is_a_duplicate_but_half_is_not(store):
+    a = store.create_account("1.1.1.1")
+    store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    again = day_with(10, T0)
+    again["parts"][0]["points"][9] = (46.9, 11.9, 1.0, 90)  # 9 of 10 keys shared: 90 %
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "1.1.1.1", b"two", again)
+    assert code(e) == (409, "duplicate")
+    half = day_with(10, T0)
+    half["parts"][0]["points"][5:] = [(46.9, 11.9, 1.0, i * 10) for i in range(5, 10)]
+    assert store.add_upload(a, "1.1.1.1", b"three", half)["parts"] == 1
+
+
+def test_a_different_day_at_the_same_place_is_not(store):
+    a = store.create_account("1.1.1.1")
+    store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    up = store.add_upload(a, "1.1.1.1", b"two", day_with(10, T0 + 3 * 300))
+    assert up["parts"] == 1
+
+
+def test_deleting_an_upload_frees_its_day(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    store.delete_upload(up["id"], a)
+    store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    assert store._db.execute("select count(*) from fingerprints where upload=?", (up["id"],)).fetchone()[0] == 0
+
+
+def test_backfill_fingerprints_old_uploads_and_skips_bad_ones(store, caplog):
+    from day.clean import clean_day
+    from day.gpx import parse_gpx
+    gpx = open(os.path.join(os.path.dirname(__file__), "fixtures", "day", "one_run.gpx"), "rb").read()
+    a = store.create_account("1.1.1.1")
+    good = store.add_upload(a, "1.1.1.1", gpx, clean_day(parse_gpx(gpx)))
+    bad = store.add_upload(a, "1.1.1.1", b"<gpx/>", result(1))
+    store._db.execute("delete from fingerprints")
+    store._db.commit()
+    with open(store._original_path(bad["id"]), "wb") as f:
+        f.write(b"not gzip at all")
+    unparsable = store.add_upload(a, "1.1.1.1", b"<gpx>nothing</gpx>", result(1))
+    store._db.execute("delete from fingerprints")
+    store._db.commit()
+    with caplog.at_level("WARNING", logger="day.store"):
+        assert store.backfill_fingerprints(lambda b: clean_day(parse_gpx(b))) == 1
+    assert "skipped 2" in caplog.text  # the corrupt one and the one that does not parse
+    assert unparsable["id"] in caplog.text
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a, "1.1.1.1", gpx, clean_day(parse_gpx(gpx)))
+    assert code(e) == (409, "duplicate")
+    assert good["id"]
+
+
+def test_backfill_gives_old_uploads_the_time_place_keys_and_drops_old_kinds(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    # a database the earlier version backfilled: file, slot and cell rows, no tp rows
+    store._db.execute("delete from fingerprints where kind='tp'")
+    store._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
+                          [(up["id"], "slot", "s"), (up["id"], "cell", "c1"), (up["id"], "cell", "c2")])
+    store._db.commit()
+    assert store.backfill_fingerprints(lambda b: day_with(10, T0)) == 1
+    kinds = dict(store._db.execute("select kind, count(*) from fingerprints where upload=? group by kind",
+                                   (up["id"],)).fetchall())
+    assert kinds == {"file": 1, "tp": 10}
+    assert store.backfill_fingerprints(lambda b: day_with(10, T0)) == 0  # nothing left to do
+    a2 = store.create_account("2.2.2.2")
+    with pytest.raises(StoreError) as e:
+        store.add_upload(a2, "2.2.2.2", b"other bytes", day_with(10, T0))
+    assert code(e) == (409, "duplicate")
+
+
+def test_backfill_does_not_hold_the_store_lock_while_cleaning(store):
+    a = store.create_account("1.1.1.1")
+    store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    store._db.execute("delete from fingerprints")
+    store._db.commit()
+    seen = []
+
+    def clean(_):
+        done = threading.Event()
+        threading.Thread(target=lambda: (store.create_account("9.9.9.9"), done.set())).start()
+        seen.append(done.wait(5))  # another request gets the lock while we clean
+        return day_with(10, T0)
+
+    assert store.backfill_fingerprints(clean) == 1
+    assert seen == [True]
+
+
+def test_backfill_skips_an_upload_deleted_meanwhile(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    store._db.execute("delete from fingerprints")
+    store._db.commit()
+
+    def clean(_):
+        store.delete_upload(up["id"], a)
+        return day_with(10, T0)
+
+    assert store.backfill_fingerprints(clean) == 0
+    assert store._db.execute("select count(*) from fingerprints").fetchone()[0] == 0
+
+
+def test_two_same_day_uploads_at_once_store_only_one(store):
+    accounts = [store.create_account("1.1.1.1"), store.create_account("2.2.2.2")]
+    barrier = threading.Barrier(2)
+    outcomes = []
+
+    def go(account, ip):
+        barrier.wait()
+        try:
+            store.add_upload(account, ip, b"same", day_with(10, T0))
+            outcomes.append("stored")
+        except StoreError as e:
+            outcomes.append((e.status, e.code))
+
+    threads = [threading.Thread(target=go, args=(accounts[i], f"{i + 1}.{i + 1}.{i + 1}.{i + 1}")) for i in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(map(str, outcomes)) == sorted(["stored", str((409, "duplicate"))])
+
+
+def test_backfill_treats_a_vanished_original_as_gone_not_skipped(store, caplog):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", b"one", day_with(10, T0))
+    store._db.execute("delete from fingerprints")
+    store._db.commit()
+    os.remove(store._original_path(up["id"]))
+    with caplog.at_level("INFO", logger="day.store"):
+        assert store.backfill_fingerprints(lambda b: day_with(10, T0)) == 0
+    assert "gone" in caplog.text and "skipped" not in caplog.text
+
+
+def test_push_subscriptions_are_capped_per_owner(tmp_path, clock):
+    store = DayStore(str(tmp_path / "data"), SECRET, {"owner1", "owner2"}, clock=clock)
+    for i in range(5):
+        clock.t += 1
+        store.add_push("owner1", f"https://fcm.googleapis.com/{i}")
+    store.add_push("owner2", "https://fcm.googleapis.com/other")
+    clock.t += 1
+    store.add_push("owner1", "https://fcm.googleapis.com/5")
+    eps = store.push_endpoints()
+    assert "https://fcm.googleapis.com/0" not in eps
+    assert len([e for e in eps if e != "https://fcm.googleapis.com/other"]) == 5
+    assert "https://fcm.googleapis.com/other" in eps
+    # adding the same endpoint again is not a new one
+    store.add_push("owner1", "https://fcm.googleapis.com/5")
+    assert len(store.push_endpoints()) == 6
+    # remove only removes the caller's own
+    store.remove_push("owner2", "https://fcm.googleapis.com/1")
+    assert "https://fcm.googleapis.com/1" in store.push_endpoints()
+    store.remove_push("owner1", "https://fcm.googleapis.com/1")
+    assert "https://fcm.googleapis.com/1" not in store.push_endpoints()
+    store.drop_push("https://fcm.googleapis.com/other")
+    assert "https://fcm.googleapis.com/other" not in store.push_endpoints()
+    store.delete_account("owner1")
+    assert store.push_endpoints() == []
+
+
+def test_a_former_owner_gets_no_pushes_and_is_pruned_at_start(tmp_path, clock):
+    path = str(tmp_path / "data")
+    first = DayStore(path, SECRET, {"owner1", "owner2"}, clock=clock)
+    first.add_push("owner1", "https://fcm.googleapis.com/a")
+    first.add_push("owner2", "https://fcm.googleapis.com/b")
+    first.close()
+    second = DayStore(path, SECRET, {"owner1"}, clock=clock)
+    assert second.push_endpoints() == ["https://fcm.googleapis.com/a"]
+    assert second._db.execute("select count(*) from push_subs").fetchone()[0] == 1
+    second._owners.add("owner2")  # filtered on read too, not only pruned at start
+    second.add_push("owner2", "https://fcm.googleapis.com/c")
+    second._owners.discard("owner2")
+    assert second.push_endpoints() == ["https://fcm.googleapis.com/a"]
+
+
+def test_push_subs_of_a_database_that_still_has_the_added_column(tmp_path, clock):
+    path = tmp_path / "data"
+    path.mkdir()
+    db = sqlite3.connect(str(path / "day.db"))
+    db.execute("create table push_subs(account text not null, endpoint text primary key, added real not null)")
+    db.execute("insert into push_subs values('owner1','https://fcm.googleapis.com/old',5.0)")
+    db.commit()
+    db.close()
+    store = DayStore(str(path), SECRET, {"owner1"}, clock=clock)
+    store.add_push("owner1", "https://fcm.googleapis.com/new")
+    store.add_push("owner1", "https://fcm.googleapis.com/old")  # re-adding moves it last
+    assert store.push_endpoints() == ["https://fcm.googleapis.com/new", "https://fcm.googleapis.com/old"]

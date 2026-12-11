@@ -1,25 +1,23 @@
-import {useCallback, useEffect, useRef, useState, type ChangeEvent} from 'react'
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {setToken} from '../day/auth'
-import {cleanDay} from '../day/clean'
-import {deleteAccount, deleteUpload, logout, myUploads, upload, type MyUpload} from '../day/client'
-import {afterAccountDelete, afterDelete, afterRead, afterUpload, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
-import {MAX_BYTES, parseGpx} from '../day/gpx'
+import {batchCounts, readDay} from '../day/batch'
+import {rememberSent} from '../day/sentMemory'
+import {batchRun, refreshAfter, shouldAutoResume, type BatchSnapshot} from '../day/batchRun'
+import {deleteAccount, deleteUpload, logout, me, myUploads, upload, type MyUpload} from '../day/client'
+import {afterAccountDelete, afterDelete, afterUpload, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
+import {MAX_BYTES} from '../day/gpx'
+import {pushOffOnSignOut} from '../day/push'
 import {showPreview} from '../day/preview'
-import {nearestResort, summarize} from '../day/summary'
 import {format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
+import BatchList from './BatchList'
 import BottomSheet from './BottomSheet'
 import {useOffline} from './OfflineChip'
+import {REJECT_KEY} from './rejectKey'
 import {useBackClose} from './useBackClose'
-
-const REJECT_KEY: Record<RejectCode, StringKey> = {
-    no_skiing: 'day.reject.no_skiing', too_many_parts: 'day.reject.too_many_parts', too_long: 'day.reject.too_long',
-    not_gpx: 'day.reject.not_gpx', doctype: 'day.reject.doctype', too_large: 'day.reject.too_large',
-    upload_limit: 'day.reject.upload_limit', full: 'day.reject.full', sign_in: 'day.reject.sign_in',
-};
 
 export {REJECT_CODES, rejectCode};
 export type {DayView, RejectCode};
@@ -94,9 +92,27 @@ export function DayBody({view, onChoose}: {view: DayView; onChoose: () => void})
     }
 }
 
-/** The pinned footer: only a day to add has one. */
-export function DayFooter({view, offline, onAdd, onChoose}: {view: DayView; offline: boolean; onAdd: () => void; onChoose: () => void}) {
+/** The pinned footer: a day to add has one, and so does a batch. */
+export function DayFooter({view, batch, offline, onAdd, onChoose, onMore, onSignIn}: {
+    view: DayView; batch?: BatchSnapshot | null; offline: boolean; onAdd: () => void; onChoose: () => void; onMore?: () => void; onSignIn?: () => void;
+}) {
     const {t} = useLang();
+    if (batch) {
+        const c = batchCounts(batch.items);
+        const total = batch.items.length - c.leftOut;
+        const n = Math.min(total, c.added + c.duplicate + c.failed + c.limit + 1);
+        const canAdd = c.ready > 0 && !batch.running && (!batch.stop || batch.stop === 'offline');
+        return (
+            <div className="flex flex-col gap-2">
+                {offline && (canAdd || batch.running) && <p data-testid="day-needs-net" className="m-0 text-subhead text-ink-2">{t('day.needNet')}</p>}
+                {batch.checking ? <Button full disabled>{t('day.checking')}</Button>
+                    : batch.running ? <Button full disabled>{format(t('day.batch.addingN'), {n, total})}</Button>
+                    : batch.stop === 'sign_in' ? <Button full onClick={onSignIn}>{t('day.batch.signIn')}</Button>
+                    : canAdd ? <Button full disabled={offline} onClick={onAdd}>{format(t('day.batch.addN'), {n: c.ready})}</Button>
+                    : <Button full onClick={onMore}>{t('day.batch.more')}</Button>}
+            </div>
+        );
+    }
     if (!hasPreview(view)) return null;
     return (
         <div className="flex flex-col gap-2">
@@ -192,6 +208,7 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     const {t} = useLang();
     const offline = useOffline();
     const [view, setView] = useState<DayView>(PICK);
+    const batch = useSyncExternalStore(batchRun.subscribe, batchRun.getSnapshot, () => null);
     const [mine, setMine] = useState<Mine>({status: 'loading'});
     const [actionError, setActionError] = useState<ActionError>(null);
     const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -217,6 +234,16 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
         return showPreview(map, shown);
     }, [open, map, shown]);
 
+    // Who the files are added for, so this phone can remember which of them are already on the map.
+    const [account, setAccount] = useState<string | null>(null);
+    useEffect(() => {
+        setAccount(null);
+        if (!token) return;
+        let live = true;
+        void me(token).then(r => { if (live && r.ok) setAccount(r.data.id); });
+        return () => { live = false; };
+    }, [token]);
+
     const refresh = useCallback(async () => {
         if (!token) return;
         const r = await myUploads(token);
@@ -228,26 +255,44 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     useEffect(() => { if (open && token) void refresh(); }, [open, token, refresh]);
 
     const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
+        const files = Array.from(e.target.files ?? []);
         e.target.value = ''; // the same file can be picked again
-        if (!file) return;
+        if (files.length === 0 || batchRun.getSnapshot()) return; // a batch is on the sheet: no new pick
+        if (files.length > 1) {
+            // The batch replaces any day being previewed: its map layer goes with it.
+            life.current.invalidate(); setView(PICK); setActionError(null);
+            void batchRun.start(files, resorts, account);
+            return;
+        }
+        const file = files[0];
         const mark = life.current.begin();
         const fresh = () => life.current.current(mark);
         setActionError(null);
         if (file.size > MAX_BYTES) { setView({kind: 'rejected', code: 'too_large'}); return; }
         setView({kind: 'checking'});
-        try {
-            const buf = await file.arrayBuffer();
-            let text: string;
-            try { text = new TextDecoder('utf-8', {fatal: true}).decode(buf); }
-            catch { if (fresh()) setView({kind: 'rejected', code: 'not_gpx'}); return; }
-            const result = cleanDay(parseGpx(text));
-            if (!fresh()) return;
-            setView({kind: 'preview', file, result, summary: summarize(result, nearestResort(result, resorts)), sending: false, unconfirmed: false, serverError: false});
-        } catch (err) {
-            if (fresh()) setView(afterRead({err}));
-        }
+        const read = await readDay(file, resorts);
+        if (!fresh()) return;
+        if (!read.ok) { setView({kind: 'rejected', code: read.code}); return; }
+        setView({kind: 'preview', file, result: read.result, summary: read.summary, sending: false, unconfirmed: false, serverError: false});
     };
+
+    // The sign-in sheet opens when the batch itself asks for it (a 401, or Add while signed out); the batch carries on
+    // by itself only after that, and only while this sheet is open. A sign-out the person chose just stops it.
+    const lastStop = useRef<BatchSnapshot['stop']>(null);
+    const stop = batch?.stop ?? null;
+    const asked = batch?.asked ?? false;
+    useEffect(() => {
+        if (stop === 'sign_in' && asked && lastStop.current !== 'sign_in' && open && !token) onNeedSignIn();
+        lastStop.current = stop;
+    }, [stop, asked, open, token, onNeedSignIn]);
+    useEffect(() => { if (shouldAutoResume(batch, token, open)) void batchRun.resume(token, account); }, [batch, token, open, account]);
+    // When a batch ends, "Your days" is out of date.
+    const prevBatch = useRef(batch);
+    useEffect(() => { if (refreshAfter(prevBatch.current, batch)) void refresh(); prevBatch.current = batch; }, [batch, refresh]);
+
+    const addBatch = () => { void batchRun.resume(token, account); };
+    const signInForBatch = () => { batchRun.askSignIn(); onNeedSignIn(); };
+    const another = () => { if (batchRun.clear()) input.current?.click(); };
 
     const add = () => {
         if (!hasPreview(view) || view.sending) return;
@@ -257,6 +302,7 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
             const mark = life.current.begin();
             setView({...sent, sending: true, unconfirmed: false, serverError: false});
             const r = await upload(sent.file, token);
+            if (r.ok || (r.status === 409 && r.code === 'duplicate')) rememberSent(account, sent.file);
             if (!life.current.current(mark)) return;
             const o = afterUpload(sent, r);
             setView(o.view);
@@ -281,9 +327,10 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     };
     const signOut = async () => {
         const t0 = token;
+        const off = t0 ? pushOffOnSignOut(t0) : Promise.resolve(); // needs the token: finish before logging out
         setToken(null); // gone at once, whatever the server answers
         setMine({status: 'loading'}); setActionError(null);
-        if (t0) await logout(t0);
+        if (t0) { await off; await logout(t0); }
     };
     const eraseAccount = () => {
         if (!token) return;
@@ -300,10 +347,10 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
     const choose = () => input.current?.click();
     return (
         <BottomSheet open={open} onClose={close} kind="task" size="resizable" title={t('day.title')}
-                     footer={hasPreview(view) ? <DayFooter view={view} offline={offline} onAdd={add} onChoose={choose}/> : undefined}>
+                     footer={batch || hasPreview(view) ? <DayFooter view={view} batch={batch} offline={offline} onAdd={batch ? addBatch : add} onChoose={choose} onMore={another} onSignIn={signInForBatch}/> : undefined}>
             <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
-                <input ref={input} type="file" accept=".gpx,application/gpx+xml" className="hidden" data-testid="day-file" onChange={e => void onFile(e)}/>
-                <DayBody view={view} onChoose={choose}/>
+                <input ref={input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file" onChange={e => void onFile(e)}/>
+                {batch ? <BatchList snapshot={batch} onRetry={i => void batchRun.retry(i, token)}/> : <DayBody view={view} onChoose={choose}/>}
                 <ActionNote error={actionError}/>
                 {token && <YourDays mine={mine} confirmId={confirmId} onAsk={setConfirmId} onDelete={remove} onCancel={() => setConfirmId(null)}/>}
                 {token && <AccountActions confirming={confirmAccount} onSignOut={() => void signOut()} onAsk={() => setConfirmAccount(true)}

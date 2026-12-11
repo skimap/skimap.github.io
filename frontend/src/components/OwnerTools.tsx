@@ -1,0 +1,141 @@
+import {useCallback, useEffect, useRef, useState} from 'react'
+import {format, useLang, type StringKey} from '../i18n'
+import {buildState, pushKey, startBuild, type BuildInfo} from '../day/client'
+import {disablePush, enablePush, pushOn, pushSupport, resyncPush, type PushSupport} from '../day/push'
+import {Button} from '../ui/Button'
+import {ListRow} from '../ui/List'
+import {SwitchRow} from '../ui/SwitchRow'
+
+/** The latest build, or what went wrong asking GitHub (via the day server), or not asked yet. */
+export type BuildView = BuildInfo | 'github_failed' | 'no_token' | 'loading'
+
+const POLL_MS = 30_000
+
+/** Local HH:MM of an ISO time; the current time when the server sent none. */
+function clock(iso: string | null, now: Date): string {
+  const d = iso ? new Date(iso) : now
+  const x = Number.isNaN(d.getTime()) ? now : d
+  return `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`
+}
+
+/** One line for the Map build row. */
+export function buildLine(b: BuildView, t: (k: StringKey) => string, now: Date): string {
+  if (b === 'loading') return '…'
+  if (b === 'no_token') return t('owner.build.noToken')
+  if (b === 'github_failed') return t('owner.build.github')
+  switch (b.state) {
+    case 'done': return format(t('owner.build.done'), {time: clock(b.finished, now)})
+    case 'failed': return format(t('owner.build.failed'), {time: clock(b.finished, now)})
+    case 'running': return format(t('owner.build.running'), {time: clock(b.started, now)})
+    case 'queued': return t('owner.build.queued')
+    default: return t('owner.build.none')
+  }
+}
+
+interface ViewProps {
+  build: BuildView
+  support: PushSupport
+  on: boolean
+  /** The browser's permission for notifications is "denied". */
+  blocked: boolean
+  /** The day server has no push key. */
+  serverOff: boolean
+  /** Turning the switch on or off is in progress. */
+  busy: boolean
+  failed?: boolean
+  onRebuild: () => void
+  onPush: (on: boolean) => void
+  now: Date
+}
+
+const running = (b: BuildView) => typeof b === 'object' && (b.state === 'queued' || b.state === 'running')
+
+/** Build polls are slow; one that started before a successful "Rebuild" must not overwrite what that said. */
+export function pollGuard() {
+  let epoch = 0
+  return {begin: () => epoch, started: () => { epoch++ }, stale: (began: number) => began !== epoch}
+}
+
+/** The owner's rows in Account: the map build and the upload notification switch. */
+export function OwnerToolsView({build, support, on, blocked, serverOff, busy, failed, onRebuild, onPush, now}: ViewProps) {
+  const {t} = useLang()
+  const hint = support === 'install' ? t('owner.push.install') : support === 'unsupported' ? t('owner.push.unsupported')
+    : serverOff ? t('owner.pushServerOff') : blocked ? t('owner.push.blocked') : failed ? t('owner.push.failed') : undefined
+  const usable = support === 'ok' && !serverOff && !blocked
+  return (
+    <>
+      <div data-testid="owner-build">
+        <ListRow title={t('owner.build')} value={buildLine(build, t, now)}/>
+        <div className="px-4 pb-3">
+          <Button variant="secondary" full data-testid="owner-rebuild" disabled={running(build)} onClick={onRebuild}>{t('owner.rebuild')}</Button>
+        </div>
+      </div>
+      <div data-testid="owner-push" className="px-4">
+        <SwitchRow label={t('owner.push')} checked={on} onChange={onPush} detail={hint} disabled={busy || (!usable && !on)}/>
+      </div>
+    </>
+  )
+}
+
+/** Account → Running the site: the map build and the upload notifications. Asks the build every 30 s while mounted. */
+export default function OwnerTools({token}: {token: string}) {
+  const [build, setBuild] = useState<BuildView>('loading')
+  const [support] = useState<PushSupport>(() => typeof window === 'undefined' ? 'unsupported' : pushSupport(navigator as never, window))
+  const [on, setOn] = useState(false)
+  const [blocked, setBlocked] = useState(false)
+  const [serverOff, setServerOff] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const live = useRef(true)
+  const guard = useRef(pollGuard())
+
+  const load = useCallback(async () => {
+    const began = guard.current.begin()
+    const r = await buildState(token)
+    if (!live.current || guard.current.stale(began)) return
+    setBuild(r.ok ? r.data : r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed')
+  }, [token])
+  useEffect(() => {
+    live.current = true
+    void load()
+    const timer = setInterval(() => { void load() }, POLL_MS)
+    return () => { live.current = false; clearInterval(timer) }
+  }, [load])
+  useEffect(() => {
+    if (support !== 'ok') return
+    void pushOn().then(v => {
+      if (!live.current) return
+      setOn(v)
+      if (v) void resyncPush(token) // the switch is on: make sure the server knows this device
+    })
+    setBlocked(typeof Notification !== 'undefined' && Notification.permission === 'denied')
+    void pushKey(token).then(r => { if (live.current && !r.ok && r.code === 'no_push') setServerOff(true) })
+  }, [support, token])
+
+  const rebuild = () => {
+    void startBuild(token).then(async r => {
+      if (!live.current) return
+      if (r.ok) { guard.current.started(); setBuild({state: 'queued', started: null, finished: null}); return } // the next poll says more
+      if (r.status === 409) { await load(); return }
+      setBuild(r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed')
+    })
+  }
+  const push = (want: boolean) => {
+    setBusy(true); setFailed(false)
+    void (async () => {
+      if (want) {
+        const r = await enablePush(token)
+        if (!live.current) return
+        setOn(r === 'on')
+        if (r === 'denied') setBlocked(true)
+        if (r === 'failed') setFailed(true)
+      } else {
+        await disablePush(token)
+        if (live.current) setOn(false)
+      }
+      if (live.current) setBusy(false)
+    })()
+  }
+  return <OwnerToolsView build={build} support={support} on={on} blocked={blocked} serverOff={serverOff} busy={busy} failed={failed}
+                         onRebuild={rebuild} onPush={push} now={new Date()}/>
+}

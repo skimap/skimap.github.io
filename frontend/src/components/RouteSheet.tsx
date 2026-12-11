@@ -51,6 +51,15 @@ function readClose(): string {
 }
 
 /** What to draw on the map: the computed route, but while following a re-route with no way keeps the last good one. */
+/** Which route the map was last fitted to. Returns the new key when the map should be fitted to this route
+ *  (a new start, destination, mode or lift choice), or null when it already was: reopening the sheet keeps
+ *  the view the person left. Points are compared to about 10 m, so GPS jitter on "from me" does not refit. */
+export function routeFit(last: string | null, r: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}): string | null {
+    const p = (a: LatLon) => `${a[0].toFixed(4)},${a[1].toFixed(4)}`;
+    const key = `${p(r.from)}|${p(r.to)}|${r.mode}|${r.noLifts ? 1 : 0}`;
+    return key === last ? null : key;
+}
+
 export function routeToDraw(open: boolean, computed: {result: RouteResult} | null, following: boolean, lastOk: RouteResult | null): RouteResult | null {
     if (!open || !computed) return null;
     return following && !computed.result.ok && lastOk ? lastOk : computed.result;
@@ -241,7 +250,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const [noLifts, setNoLifts] = useState(initial?.noLifts ?? false);
     const [close, setCloseState] = useState(readClose);
     const [noLocation, setNoLocation] = useState(false);
-    const [computed, setComputed] = useState<{result: RouteResult; depart: Date} | null>(null);
+    const [computed, setComputed] = useState<{result: RouteResult; depart: Date; for: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}} | null>(null);
 
     const setClose = (v: string) => {
         setCloseState(v);
@@ -300,7 +309,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     // The route follows its inputs.
     useEffect(() => {
         if (!open || !graph || !from.at || !to) { setComputed(null); return; }
-        setComputed({result: route(graph, from.at, to, mode, {noLifts}), depart: new Date()});
+        setComputed({result: route(graph, from.at, to, mode, {noLifts}), depart: new Date(), for: {from: from.at, to, mode, noLifts}});
     }, [open, graph, from.at, to, mode, noLifts]);
 
     const toRef = useRef(to);
@@ -338,9 +347,13 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         return () => { map.off('styledata', again); };
     }, [map, open, draw]);
 
-    // Show the whole route above the sheet.
+    // Show the whole route above the sheet, once per route: reopening the sheet keeps the person's view.
+    const fitted = useRef<string | null>(null);
     useEffect(() => {
         if (!map || !open || !computed || !computed.result.ok || followingRef.current) return;
+        const key = routeFit(fitted.current, computed.for);
+        if (key === null) return;
+        fitted.current = key;
         const b = new maplibregl.LngLatBounds();
         for (const s of computed.result.steps) for (const c of s.coords) b.extend(c);
         const phone = window.innerWidth < 640;

@@ -82,6 +82,20 @@ def _densify(xy, step=DENSIFY_M):
     return np.concatenate(parts)
 
 
+def group_key(r: OfficialRun):
+    """The run group a piece belongs to: its group index, or its own id when it has none."""
+    return ('id', r.id) if r.group is None else r.group
+
+
+def pick_group(found):
+    """The tie rule. found: (count, size, piece id, piece) per run group. Groups with at least
+    RUN_TIE_SHARE of the best count tie, and the bigger run (smallest size) wins. None when empty."""
+    if not found:
+        return None
+    top_cnt = max(f[0] for f in found)
+    return min((f for f in found if f[0] >= RUN_TIE_SHARE * top_cnt), key=lambda f: (f[1], -f[0], f[2]))
+
+
 def match_segments(segs, labels, s, runs, cfg) -> dict[str, Match]:
     """Each segment takes the run group with most of its cells within run_match_m (a cell counts once
     however many pieces of the group reach it). Groups with at least RUN_TIE_SHARE of the best count
@@ -92,7 +106,7 @@ def match_segments(segs, labels, s, runs, cfg) -> dict[str, Match]:
     reach, share = cfg['run_match_m'], cfg['run_match_share']
     members: dict = {}
     for r in sorted(runs, key=lambda r: r.id):
-        members.setdefault(('id', r.id) if r.group is None else r.group, []).append((r, cKDTree(_densify(r.xy))))
+        members.setdefault(group_key(r), []).append((r, cKDTree(_densify(r.xy))))
     best, height = {}, {}
     for sg in segs:
         cells = np.asarray(sg.cells, np.int64)
@@ -112,19 +126,16 @@ def match_segments(segs, labels, s, runs, cfg) -> dict[str, Match]:
                     top, top_n = r, int(ok.sum())
             if top is not None:
                 found.append((int(hit.sum()), top.size, top.id, top))
-        win = None
-        if found and len(cells):
-            top_cnt = max(f[0] for f in found)
-            win = min((f for f in found if f[0] >= RUN_TIE_SHARE * top_cnt), key=lambda f: (f[1], -f[0], f[2]))
-            if win[0] < share * len(cells):
-                win = None
+        win = pick_group(found) if len(cells) else None
+        if win is not None and win[0] < share * len(cells):
+            win = None
         best[sg.id] = None if win is None else win[3]
     out = {sg.id: Match(None, None, None) for sg in segs}
     by_run = {}
     for sg in segs:
         r = best[sg.id]
         if r is not None:
-            by_run.setdefault(('id', r.id) if r.group is None else r.group, []).append(sg.id)
+            by_run.setdefault(group_key(r), []).append(sg.id)
     for ids in by_run.values():
         ids.sort(key=lambda i: (-height[i], i))
         for k, i in enumerate(ids, start=1):

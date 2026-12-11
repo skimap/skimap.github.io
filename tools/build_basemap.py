@@ -7,8 +7,7 @@ The areas come from the heat archive, so they follow where people actually skied
 import hashlib
 import json
 import re
-import urllib.request
-from datetime import date
+from datetime import date, timedelta
 import shutil
 import subprocess
 import sys
@@ -30,9 +29,8 @@ FONTSTACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic']
 SPRITE_FLAVOR = 'light'
 
 
-# Protomaps' list of its daily builds; old ones are deleted, so a pinned date stops working.
-BUILDS_URL = 'https://build-metadata.protomaps.dev/builds.json'
-BUILD_RE = re.compile(r'(\d{8})\.pmtiles')
+# Protomaps publishes one build a day and deletes old ones, so a pinned date stops working.
+LOOK_BACK_DAYS = 14
 
 
 def source_url(cfg: dict) -> str:
@@ -61,26 +59,28 @@ def basemap_key(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict) -> str:
     return f'{area_key(region_tiles, detail_tiles, cfg)}-{cfg["protomaps_build"]}'
 
 
-def _fetch_builds() -> bytes:
-    with urllib.request.urlopen(BUILDS_URL, timeout=60) as r:
-        return r.read()
-
-
-def newest_build(fetch: Callable[[], bytes] | None = None) -> str:
-    """The date (YYYYMMDD) of the newest build Protomaps still serves."""
+def _probe_build(build: str) -> bool:
+    """Whether Protomaps still serves the daily build of that date (pmtiles reads its header)."""
     try:
-        listing = json.loads((fetch or _fetch_builds)())
-    except (OSError, ValueError) as e:
-        raise BasemapUnavailable(f'the Protomaps builds list ({BUILDS_URL}) could not be read: {e}') from e
-    keys = [x.get('key') if isinstance(x, dict) else x for x in listing] if isinstance(listing, list) else []
-    dates = [m.group(1) for k in keys if isinstance(k, str) and (m := BUILD_RE.fullmatch(k))]
-    if not dates:
-        raise BasemapUnavailable(f'the Protomaps builds list ({BUILDS_URL}) names no builds')
-    return max(dates)
+        return subprocess.run(['pmtiles', 'show', source_url({'protomaps_build': build})],
+                              capture_output=True, text=True, timeout=60).returncode == 0
+    except (subprocess.SubprocessError, OSError):
+        return False
+
+
+def newest_build(probe: Callable[[str], bool] | None = None, today: date | None = None) -> str:
+    """The date (YYYYMMDD) of the newest daily build Protomaps still serves, looking back LOOK_BACK_DAYS days."""
+    day = today or date.today()
+    for back in range(LOOK_BACK_DAYS):
+        build = (day - timedelta(days=back)).strftime('%Y%m%d')
+        if (probe or _probe_build)(build):
+            return build
+    raise BasemapUnavailable(f'no Protomaps daily build of the last {LOOK_BACK_DAYS} days answered '
+                             f'(https://build.protomaps.com/YYYYMMDD.pmtiles)')
 
 
 def choose_build(cfg: dict, region_tiles: Tiles, detail_tiles: Tiles, prev_key: str | None, today: date,
-                 fetch: Callable[[], bytes] | None = None) -> str:
+                 probe: Callable[[str], bool] | None = None) -> str:
     """Which Protomaps build to cut the basemap from. A date in "protomaps_build" is used as it is. With
     "latest", the previous basemap's build is kept while it covers the same area and is younger than
     basemap_max_age_days, so the basemap is not cut and uploaded again every night; otherwise the
@@ -96,7 +96,7 @@ def choose_build(cfg: dict, region_tiles: Tiles, detail_tiles: Tiles, prev_key: 
             age = None
         if age is not None and 0 <= age <= cfg['basemap_max_age_days']:
             return built
-    return newest_build(fetch)
+    return newest_build(probe, today)
 
 
 def footprint(heat: Path, z: int, pad: int) -> Tiles:

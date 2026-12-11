@@ -31,6 +31,18 @@ export function ownerOf(token: string | null): boolean {
   return token !== null && known?.token === token && known.owner
 }
 
+/** The server has said, for this token, whether it is an owner (so "not an owner" can be told from "not known yet"). */
+export function ownerAnswered(token: string | null): boolean {
+  return token !== null && known?.token === token
+}
+
+/** What to do with a pending "?review=1" (the owner's upload notification): open the reports once the
+ *  server says owner, drop the request if it says anyone else, wait until it has answered. */
+export function reviewStep(s: {owner: boolean; answered: boolean}): 'open' | 'drop' | 'wait' {
+  if (!s.answered) return 'wait'
+  return s.owner ? 'open' : 'drop'
+}
+
 /** `refresh` asks an owner's count again (a non-owner stays settled: one question per token). */
 export async function checkOwner(token: string | null, enabled = dayEnabled(), refresh = false): Promise<OwnerCheck> {
   if (!enabled || !token) return 'skipped'

@@ -66,3 +66,21 @@ describe('checkOwner', () => {
     expect(o.reportedCount('t1')).toBe(2)
   })
 })
+
+describe('reviewStep', () => {
+  it('waits until the owner answer is known, then opens for an owner and drops for anyone else', async () => {
+    const o = await load()
+    expect(o.reviewStep({owner: false, answered: false})).toBe('wait')
+    expect(o.reviewStep({owner: true, answered: true})).toBe('open')
+    expect(o.reviewStep({owner: false, answered: true})).toBe('drop')
+  })
+  it('answeredOwner is true once the server said owner or not, for that token only', async () => {
+    const o = await load()
+    stub(async () => reply(403, {error: 'forbidden'}))
+    expect(o.ownerAnswered('t1')).toBe(false)
+    await o.checkOwner('t1')
+    expect(o.ownerAnswered('t1')).toBe(true)
+    expect(o.ownerAnswered('t2')).toBe(false)
+    expect(o.ownerAnswered(null)).toBe(false)
+  })
+})

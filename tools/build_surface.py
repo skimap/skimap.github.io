@@ -8,12 +8,14 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from tools.build_hillshade import dem_heights
 from tools.pack_pmtiles import pack
 from tools.surface.area import load_points, split_areas
 from tools.surface.correct import correct_heights
+from tools.surface.divide import divide, fill_strips, read_lifts
 from tools.surface.export import (break_features, contour_features, merge_tiles, segment_features,
                                   segment_stats, wash_tile, wash_tile_ids)
 from tools.surface.grid import fit_surface
@@ -68,7 +70,8 @@ def _add_wash(tiles: Path, a, sh, z0: int, z1: int) -> int:
     return n
 
 
-def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict, dem=None) -> dict[str, Path]:
+def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict, dem=None,
+                  lifts: Path | None = None) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     out = {'surface': out_dir / 'surface.pmtiles', 'segments': out_dir / 'segments.pmtiles',
            'segstats': out_dir / 'segments.json'}
@@ -81,6 +84,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     profiles: dict[str, list[float | None]] = {}
     n_tiles = 0
     all_runs = read_runs(runs) if runs is not None and areas else None
+    surface_lifts = read_lifts(lifts) if lifts is not None and areas and cfg.get('divide') else []
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
         tiles = tmp / 'wash'
@@ -90,23 +94,27 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
             c = correct_heights(a, cfg, rescue_dem)
             s = fit_surface(a, c, cfg)
             sh = streamline(s, cfg, dem, a)
+            rl = load_runs(all_runs, a) if all_runs is not None else []
+            d = divide(a, c, s, sh, rl, surface_lifts, cfg)  # needs s.passes and the points, so before the drop
+            sh = replace(sh, mask=d.mask)  # trimmed and cut cells are not painted or segmented
             # the segment stage reads only these grids; the rest is dead weight on the big areas
             s.gx = s.gy = s.passes = s.covered = s.fitted = None
             segs, labels = cut_segments(a, c, s, sh, cfg)
             matches = {}
             if all_runs is not None and segs:
-                matches = match_segments(segs, labels, s, load_runs(all_runs, a), cfg)
+                matches = match_segments(segs, labels, s, rl, cfg)
             stats.update(segment_stats(a, segs, matches))
             if all_runs is not None:
                 merge_profiles(profiles, run_profiles(a, sh, all_runs))
-            sink.write('segments', segment_features(a, segs, labels, sh))
-            sink.write('breaks', break_features(a, segs, labels, sh))
+            drawn = fill_strips(labels, d.strip)  # strip cells take the nearest label: drawing only
+            sink.write('segments', segment_features(a, segs, drawn, sh))
+            sink.write('breaks', break_features(a, segs, drawn, sh))
             sink.write('contours', contour_features(a, sh, cfg))
             t1 = time.time()
             n_tiles += _add_wash(tiles, a, sh, z0, z1)
             print(f'surface: area {n}/{len(areas)} {a.key} grid={s.shape} segments={len(segs)} '
                   f'{time.time() - t0:.1f}s (wash {time.time() - t1:.1f}s)', flush=True)
-            del c, s, sh, segs, labels
+            del c, s, sh, segs, labels, drawn, d
         sink.close()
         print(f'surface: {n_tiles} wash tiles', flush=True)
         if n_tiles == 0:

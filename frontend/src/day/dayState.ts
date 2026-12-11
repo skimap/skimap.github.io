@@ -4,7 +4,7 @@ import type {DayResult, UploadOk} from './client'
 import {GpxError} from './gpx'
 import type {DaySummary} from './summary'
 
-export const REJECT_CODES = ['no_skiing', 'too_many_parts', 'too_long', 'not_gpx', 'doctype', 'too_large', 'upload_limit', 'full', 'sign_in'] as const
+export const REJECT_CODES = ['no_skiing', 'too_many_parts', 'too_long', 'not_gpx', 'doctype', 'too_large', 'upload_limit', 'full', 'sign_in', 'duplicate'] as const
 export type RejectCode = typeof REJECT_CODES[number]
 
 /** Reader codes that have no message of their own say the nearest thing that is true. */

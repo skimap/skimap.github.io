@@ -150,6 +150,21 @@ Check: reload the app. More now says "Owner" beside Account, and Account has **R
 
 If passkey sign-in fails because the site is served from another address, add that address to `DAY_ORIGINS` (comma-separated) in the settings file and restart.
 
+## 10. Owner tools: the map build button and upload notifications
+
+Account (for an owner) has two more rows under **Reports to review**: **Map build**, with a **Rebuild the map now** button, and **Notify me of new uploads**.
+
+1. **The build button.** Create a fine-grained personal access token on GitHub (Settings, Developer settings, Personal access tokens) for the `skimap/skimap.github.io` repository only, with the repository permission **Actions: Read and write**. Put it into the settings file as `DAY_GITHUB_TOKEN=<token>` (and `DAY_GITHUB_REPO=<owner>/<name>` if the site lives in another repository), then restart:
+
+   ```
+   sudo nano /etc/skimap-day.env
+   sudo systemctl restart skimap-day
+   ```
+
+   Account now shows the latest build ("Done 14:47", "Running since 15:02", ...). "No GitHub token on the server" means `DAY_GITHUB_TOKEN` is empty or the service was not restarted; "Could not reach GitHub" means the token is expired or revoked (or GitHub is down); the button stays usable once it is fixed.
+
+2. **Notifications.** On your phone, open siterkep.hu as the **Home Screen app** (on an iPhone: Share, Add to Home Screen; a Safari tab cannot receive notifications and the switch says so). Account, **Notify me of new uploads**, and Allow. After that every upload sends "siterkep.hu: someone added a day. Tap to review." and tapping it opens the reports. The server creates its own push key (`vapid.pem`, mode 600, in `DAY_DATA`) the first time it starts, so there is nothing to configure. If the switch says notifications are not set up on the server, that key file could not be created or read (the rest of the day server still runs, and the log has a `push key` line with the error type): check the service log (`journalctl -u skimap-day`) and that the service can write to `DAY_DATA`, then restart it; if it says they are blocked for this site, allow notifications for siterkep.hu in the phone's settings.
+
 ## Updating
 
 When new server code is pushed (this also updates the live group server, which shares the checkout):

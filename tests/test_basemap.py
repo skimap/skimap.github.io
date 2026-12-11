@@ -29,29 +29,46 @@ def test_basemap_key_stable():
     assert basemap_key(REGION, DETAIL | {(2194, 1437)}, CFG) != k
 
 
-BUILDS = json.dumps([{"key": "20261203.pmtiles", "size": 1}, {"key": "20261210.pmtiles", "size": 1},
-                     {"key": "notes.txt"}, {"key": "20261209.pmtiles"}]).encode()
+AVAILABLE = {"20261203", "20261209", "20261210"}
+SERVED = lambda d: d in AVAILABLE  # noqa: E731
 
 
-def test_newest_build_picks_the_latest_dated_build():
-    assert newest_build(lambda: BUILDS) == "20261210"
+def test_newest_build_is_the_newest_daily_file_that_answers():
+    asked = []
+    assert newest_build(lambda d: asked.append(d) or SERVED(d), date(2026, 12, 11)) == "20261210"
+    assert asked == ["20261211", "20261210"]
 
 
-@pytest.mark.parametrize("fetch", [lambda: b"[]", lambda: b"not json", lambda: b'{"key": 1}'])
-def test_newest_build_without_a_usable_list_is_unavailable(fetch):
-    with pytest.raises(BasemapUnavailable, match="builds"):
-        newest_build(fetch)
+def test_newest_build_looks_back_two_weeks_at_most():
+    asked = []
+    with pytest.raises(BasemapUnavailable, match="14 days"):
+        newest_build(lambda d: asked.append(d) or False, date(2026, 12, 11))
+    assert len(asked) == 14 and asked[-1] == "20261128"
 
 
-def test_newest_build_offline_is_unavailable():
-    def down():
-        raise OSError("no route to host")
-    with pytest.raises(BasemapUnavailable, match="no route to host"):
-        newest_build(down)
+def test_a_daily_file_is_checked_with_pmtiles_show(monkeypatch):
+    import subprocess
+    from tools import build_basemap as bm
+    seen = []
+    def run(cmd, **kw):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0 if "20261210" in cmd[-1] else 1, "", "")
+    monkeypatch.setattr(subprocess, "run", run)
+    assert bm._probe_build("20261210") and not bm._probe_build("20261211")
+    assert seen[0] == ["pmtiles", "show", "https://build.protomaps.com/20261210.pmtiles"]
+
+
+def test_a_daily_file_check_that_cannot_run_counts_as_missing(monkeypatch):
+    import subprocess
+    from tools import build_basemap as bm
+    def run(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, 60)
+    monkeypatch.setattr(subprocess, "run", run)
+    assert bm._probe_build("20261210") is False
 
 
 LATEST = {**CFG, "protomaps_build": "latest", "basemap_max_age_days": 90}
-NEVER = lambda: pytest.fail("the build list must not be fetched")  # noqa: E731
+NEVER = lambda d: pytest.fail("no daily file may be checked")  # noqa: E731
 
 
 def test_choose_build_keeps_a_pinned_build():
@@ -69,17 +86,17 @@ def test_choose_build_reuses_a_young_basemap_for_the_same_area():
     "zzz-20261201",
 ])
 def test_choose_build_takes_the_newest_without_a_matching_basemap(prev):
-    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), lambda: BUILDS) == "20261210"
+    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), SERVED) == "20261210"
 
 
 def test_choose_build_refreshes_a_basemap_older_than_the_limit():
     prev = basemap_key(REGION, DETAIL, {**LATEST, "protomaps_build": "20260901"})
-    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), lambda: BUILDS) == "20261210"
+    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), SERVED) == "20261210"
 
 
 def test_choose_build_for_new_tracks_takes_the_newest():
     prev = basemap_key(REGION, DETAIL, {**LATEST, "protomaps_build": "20261201"})
-    assert choose_build(LATEST, REGION, DETAIL | {(2194, 1437)}, prev, date(2026, 12, 11), lambda: BUILDS) == "20261210"
+    assert choose_build(LATEST, REGION, DETAIL | {(2194, 1437)}, prev, date(2026, 12, 11), SERVED) == "20261210"
 
 
 def test_the_shipped_config_follows_the_newest_build():

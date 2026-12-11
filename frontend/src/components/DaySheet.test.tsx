@@ -139,3 +139,13 @@ describe('the day sheet and the More row', () => {
     expect(dayEnabled()).toBe(false)
   })
 })
+
+describe('adding a batch while signed out', () => {
+    it('goes through the batch runner, so the batch carries on by itself after sign-in', async () => {
+        const {readProjectFile} = await import('../testSupport')
+        const src = readProjectFile('src/components/DaySheet.tsx')
+        const add = src.match(/const addBatch = [^\n]*/)?.[0] ?? ''
+        expect(add).toContain('batchRun.resume(token')
+        expect(add).not.toContain('onNeedSignIn')
+    })
+})

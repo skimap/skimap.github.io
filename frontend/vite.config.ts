@@ -40,6 +40,7 @@ export default defineConfig({
         globIgnores: ['tiles/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',
+        importScripts: ['push-sw.js'],
         clientsClaim: false,
         skipWaiting: false,
         // The tiles host is any origin but the app's own; routes match on the path. Each

@@ -2322,7 +2322,7 @@ async function dayFlow(browser, scheme) {
     await page.waitForFunction(() => document.querySelector('[data-testid="owner-rebuild"]')?.disabled === true, null, {timeout: 10000});
     check(log.some(r => r.method === 'POST' && r.path === '/day/admin/build'), 'Rebuild sent POST /day/admin/build');
     check(await page.getByTestId('owner-rebuild').isDisabled(), 'the button is disabled while the build runs');
-    check((await ownerBuild.innerText()).includes('Running since'), 'the row says Running since');
+    check(/Waiting to start|Running since/.test(await ownerBuild.innerText()), 'the row says the build is waiting or running');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the owner rows do not scroll the page sideways');
     await shot('owner-tools');
     await acct.getByTestId('account-reports').click();

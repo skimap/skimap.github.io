@@ -7,7 +7,7 @@ import {ListRow} from '../ui/List'
 import {SwitchRow} from '../ui/SwitchRow'
 
 /** The latest build, or what went wrong asking GitHub (via the day server), or not asked yet. */
-export type BuildView = BuildInfo | 'github_failed' | 'loading'
+export type BuildView = BuildInfo | 'github_failed' | 'no_token' | 'loading'
 
 const POLL_MS = 30_000
 
@@ -21,6 +21,7 @@ function clock(iso: string | null, now: Date): string {
 /** One line for the Map build row. */
 export function buildLine(b: BuildView, t: (k: StringKey) => string, now: Date): string {
   if (b === 'loading') return '…'
+  if (b === 'no_token') return t('owner.build.noToken')
   if (b === 'github_failed') return t('owner.build.github')
   switch (b.state) {
     case 'done': return format(t('owner.build.done'), {time: clock(b.finished, now)})
@@ -84,7 +85,7 @@ export default function OwnerTools({token}: {token: string}) {
   const load = useCallback(async () => {
     const r = await buildState(token)
     if (!live.current) return
-    setBuild(r.ok ? r.data : 'github_failed')
+    setBuild(r.ok ? r.data : r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed')
   }, [token])
   useEffect(() => {
     live.current = true
@@ -102,8 +103,9 @@ export default function OwnerTools({token}: {token: string}) {
   const rebuild = () => {
     void startBuild(token).then(async r => {
       if (!live.current) return
-      if (!r.ok && r.status !== 409) { setBuild('github_failed'); return }
-      await load()
+      if (r.ok) { setBuild({state: 'queued', started: null, finished: null}); return } // the next poll says more
+      if (r.status === 409) { await load(); return }
+      setBuild(r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed')
     })
   }
   const push = (want: boolean) => {

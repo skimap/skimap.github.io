@@ -16,8 +16,10 @@ self.addEventListener('notificationclick', event => {
   event.notification.close()
   const url = new URL('./?review=1', self.registration.scope).href
   event.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(list => {
-    const open = list[0]
-    if (open && 'navigate' in open) return open.navigate(url).then(c => (c || open).focus())
-    return self.clients.openWindow(url)
+    // A window of this app, preferably one in scope. navigate() rejects for a client this worker does not control
+    // (clientsClaim is off), so any failure falls back to a new window.
+    const open = list.find(c => c.url.startsWith(self.registration.scope))
+    if (!open || !('navigate' in open)) return self.clients.openWindow(url)
+    return open.navigate(url).then(c => (c || open).focus()).catch(() => self.clients.openWindow(url))
   }))
 })

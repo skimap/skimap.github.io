@@ -59,6 +59,51 @@ describe('OwnerToolsView', () => {
   })
 })
 
+describe('push-sw.js notificationclick', () => {
+  const run = async (list: unknown[], opened: string[]) => {
+    const handlers: Record<string, (e: unknown) => void> = {}
+    const self = {
+      addEventListener: (n: string, f: (e: unknown) => void) => { handlers[n] = f },
+      registration: {scope: 'https://siterkep.hu/'},
+      clients: {matchAll: async () => list, openWindow: async (u: string) => { opened.push(u) }},
+    }
+    new Function('self', readProjectFile('public/push-sw.js'))(self)
+    let done: Promise<unknown> = Promise.resolve()
+    handlers.notificationclick({notification: {close() {}}, waitUntil: (p: Promise<unknown>) => { done = p }})
+    await done
+  }
+  it('opens a new window when navigate() rejects for an uncontrolled client', async () => {
+    const opened: string[] = []
+    await run([{url: 'https://siterkep.hu/', navigate: () => Promise.reject(new Error('uncontrolled')), focus: async () => {}}], opened)
+    expect(opened).toEqual(['https://siterkep.hu/?review=1'])
+  })
+  it('navigates and focuses an in-scope window, ignoring others', async () => {
+    const opened: string[] = [], calls: string[] = []
+    const w = {url: 'https://siterkep.hu/#14/1/2', navigate: async (u: string) => { calls.push('nav ' + u); return w }, focus: async () => { calls.push('focus') }}
+    await run([{url: 'https://other.example/', navigate: async () => { calls.push('wrong') }}, w], opened)
+    expect(calls).toEqual(['nav https://siterkep.hu/?review=1', 'focus'])
+    expect(opened).toEqual([])
+  })
+  it('opens a window when none is open', async () => {
+    const opened: string[] = []
+    await run([], opened)
+    expect(opened).toEqual(['https://siterkep.hu/?review=1'])
+  })
+})
+
+describe('no token and rebuild', () => {
+  it('says there is no GitHub token on the server, apart from an unreachable GitHub', () => {
+    expect(buildLine('no_token', en, NOW)).toBe('No GitHub token on the server')
+    expect(buildLine('no_token', hu, NOW)).toBe('Nincs GitHub-token a szerveren')
+    expect(buildLine('no_token', en, NOW)).not.toBe(buildLine('github_failed', en, NOW))
+  })
+  it('queues at once after Rebuild is accepted', () => {
+    const src = readProjectFile('src/components/OwnerTools.tsx')
+    expect(src).toMatch(/setBuild\(\{state: 'queued'/)
+    expect(src).toContain("'no_token'")
+  })
+})
+
 describe('copy and files', () => {
   it('has Hungarian for every owner string', () => {
     for (const k of Object.keys(STRINGS.en).filter(k => k.startsWith('owner.')) as StringKey[]) expect(STRINGS.hu[k], k).toBeTruthy()

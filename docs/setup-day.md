@@ -161,9 +161,9 @@ Account (for an owner) has two more rows under **Reports to review**: **Map buil
    sudo systemctl restart skimap-day
    ```
 
-   Account now shows the latest build ("Done 14:47", "Running since 15:02", ...). If it says "Could not reach GitHub", the token is missing, expired or revoked; the button stays usable once it is fixed.
+   Account now shows the latest build ("Done 14:47", "Running since 15:02", ...). "No GitHub token on the server" means `DAY_GITHUB_TOKEN` is empty or the service was not restarted; "Could not reach GitHub" means the token is expired or revoked (or GitHub is down); the button stays usable once it is fixed.
 
-2. **Notifications.** On your phone, open siterkep.hu as the **Home Screen app** (on an iPhone: Share, Add to Home Screen; a Safari tab cannot receive notifications and the switch says so). Account, **Notify me of new uploads**, and Allow. After that every upload sends "siterkep.hu: someone added a day. Tap to review." and tapping it opens the reports. If the switch says notifications are not set up on the server, the server has no push key yet (see the server settings); if it says they are blocked for this site, allow notifications for siterkep.hu in the phone's settings.
+2. **Notifications.** On your phone, open siterkep.hu as the **Home Screen app** (on an iPhone: Share, Add to Home Screen; a Safari tab cannot receive notifications and the switch says so). Account, **Notify me of new uploads**, and Allow. After that every upload sends "siterkep.hu: someone added a day. Tap to review." and tapping it opens the reports. The server creates its own push key (`vapid.pem`, mode 600, in `DAY_DATA`) the first time it starts, so there is nothing to configure. If the switch says notifications are not set up on the server, that key file could not be created or read: check the service log (`journalctl -u skimap-day`) and that the service can write to `DAY_DATA`, then restart it; if it says they are blocked for this site, allow notifications for siterkep.hu in the phone's settings.
 
 ## Updating
 

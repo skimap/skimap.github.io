@@ -2,8 +2,9 @@ import {describe, expect, it} from 'vitest'
 import type {CleanResult} from './clean'
 import {CleanError} from './clean'
 import {GpxError} from './gpx'
-import {afterAccountDelete, afterDelete, afterUpload, afterRead, createGuard, createLife, rejectCode, type DayView} from './dayState'
+import {REJECT_CODES, afterAccountDelete, afterDelete, afterUpload, afterRead, createGuard, createLife, rejectCode, type DayView} from './dayState'
 import {summarize} from './summary'
+import {STRINGS} from '../i18n'
 
 const result: CleanResult = {season: '2025-26', droppedJumps: 0, leftOut: [], parts: [{points: [[47.2, 12.7, 2000, 0], [47.19, 12.7, 1900, 0]], drop: 120, length: 900}]}
 const preview = (o: object = {}): Extract<DayView, {kind: 'preview'}> =>
@@ -105,5 +106,14 @@ describe('rejectCode', () => {
   it('maps the reader codes', () => {
     expect(rejectCode('too_many_points')).toBe('too_large')
     expect(rejectCode('nonsense')).toBeNull()
+  })
+})
+
+describe('duplicate reject', () => {
+  it('is a known code with copy in both languages', () => {
+    expect(REJECT_CODES).toContain('duplicate')
+    expect(rejectCode('duplicate')).toBe('duplicate')
+    expect(STRINGS.en['day.reject.duplicate']).toBe('This day is already on the map.')
+    expect(STRINGS.hu['day.reject.duplicate']).toBe('Ez a nap már fent van a térképen.')
   })
 })

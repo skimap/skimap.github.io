@@ -448,3 +448,13 @@ def test_deep_nesting_and_misplaced_points():
     nested = ('<trk><trkseg><trkpt lat="47" lon="12"><extensions><ele>9999</ele></extensions><ele>5</ele>'
               '<time>2026-02-01T10:00:00Z</time></trkpt></trkseg></trk>')
     assert parse_gpx(gpx(nested))[0][0][2] == 5.0  # only direct ele children count
+
+
+def test_result_names_the_first_ski_part_start():
+    fx = load("one_run")
+    result = clean_day(fx["segments"])
+    start = result["start"]
+    assert isinstance(start, int) and 946684800 < start < 4102444800  # 2000..2100
+    first = result["parts"][0]["points"][0]
+    raw = [p for seg in fx["segments"] for p in seg if (p[0], p[1]) == (first[0], first[1])]
+    assert raw and start == int(raw[0][3])

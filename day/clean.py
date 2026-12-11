@@ -229,6 +229,7 @@ def _piece_parts(pts):
             "points": [(p[0], p[1], p[2], int(math.floor(p[3] - t0 + 0.5))) for p in pts[s:e + 1]],
             "drop": drop,
             "length": length,
+            "start": int(math.floor(t0)),
         })
         for x in range(s, e + 1):
             in_part[x] = True
@@ -331,4 +332,8 @@ def clean_day(segments):
         raise CleanError("too_many_parts")
     if span > MAX_DAY_H * 3600:
         raise CleanError("too_long")
-    return {"parts": parts, "season": season_of(first_t), "dropped_jumps": dropped, "left_out": left_out}
+    start = parts[0]["start"]
+    for part in parts:
+        del part["start"]
+    return {"parts": parts, "season": season_of(first_t), "dropped_jumps": dropped, "left_out": left_out,
+            "start": start}

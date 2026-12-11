@@ -18,6 +18,10 @@ import threading
 import time
 from datetime import datetime, timezone
 
+from .fingerprint import fingerprint
+
+DUPLICATE_SHARE = 0.8  # of a new day's cells that an earlier upload of about the same time covers
+
 UPLOADS_PER_ACCOUNT = 10
 UPLOADS_PER_IP = 30
 ACCOUNTS_PER_IP = 5
@@ -55,6 +59,9 @@ create table if not exists parts(
   id text primary key, upload text not null, n integer not null, points text not null,
   official integer not null default 0, hidden integer not null default 0);
 create index if not exists parts_upload on parts(upload);
+create table if not exists fingerprints(
+  upload text not null, kind text not null, value text not null);
+create index if not exists fingerprints_kv on fingerprints(kind, value);
 create table if not exists reports(
   account text not null, kind text not null, target text not null, reason text not null,
   resolved integer not null default 0,
@@ -232,6 +239,59 @@ class DayStore:
         self._db.execute("delete from reports where kind='descent' and target in "
                          "(select id from parts where upload=?)", (upload_id,))
         self._db.execute("delete from parts where upload=?", (upload_id,))
+        self._db.execute("delete from fingerprints where upload=?", (upload_id,))
+
+    def _fp_value(self, kind, value):
+        return self._hmac(b"fp-" + kind.encode() + b":", str(value))
+
+    def _fp_rows(self, upload_id, fp):
+        rows = [(upload_id, "file", self._fp_value("file", fp.file)),
+                (upload_id, "slot", self._fp_value("slot", fp.slot))]
+        rows += [(upload_id, "cell", self._fp_value("cell", c)) for c in sorted(fp.cells)]
+        return rows
+
+    def _is_duplicate(self, fp):
+        if self._db.execute("select 1 from fingerprints where kind='file' and value=?",
+                            (self._fp_value("file", fp.file),)).fetchone():
+            return True
+        if not fp.cells:
+            return False
+        slots = [self._fp_value("slot", fp.slot + d) for d in (-1, 0, 1)]
+        cells = [self._fp_value("cell", c) for c in fp.cells]
+        marks = ",".join("?" * len(cells))
+        for (upload,) in self._db.execute(
+                "select distinct upload from fingerprints where kind='slot' and value in (?,?,?)", slots):
+            shared = 0
+            for i in range(0, len(cells), 500):  # stay under sqlite's variable limit
+                chunk = cells[i:i + 500]
+                (n,) = self._db.execute(
+                    "select count(*) from fingerprints where upload=? and kind='cell' and value in (%s)"
+                    % ",".join("?" * len(chunk)), (upload, *chunk)).fetchone()
+                shared += n
+            if shared / len(cells) >= DUPLICATE_SHARE:
+                return True
+        return False
+
+    @locked
+    def backfill_fingerprints(self, clean):
+        """Fingerprint uploads stored before the duplicate check existed, from their originals.
+        `clean(original_bytes)` returns a cleaned day; an upload it cannot read is skipped.
+        Returns how many uploads got fingerprints."""
+        ids = [r[0] for r in self._db.execute(
+            "select id from uploads where id not in (select upload from fingerprints where kind='file')")]
+        added = 0
+        for upload_id in ids:
+            try:
+                with open(self._original_path(upload_id), "rb") as f:
+                    original = gzip.decompress(f.read())
+                fp = fingerprint(original, clean(original))
+            except Exception:
+                continue
+            with self._db:
+                self._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
+                                     self._fp_rows(upload_id, fp))
+            added += 1
+        return added
 
     def _remove_original(self, upload_id):
         try:
@@ -268,6 +328,9 @@ class DayStore:
         (total,) = self._db.execute("select count(*) from uploads").fetchone()
         if total >= self._max_uploads:
             raise StoreError(503, "full")
+        fp = fingerprint(original, result)
+        if self._is_duplicate(fp):  # same lock as the insert below: two copies cannot both pass
+            raise StoreError(409, "duplicate")
         upload_id = secrets.token_urlsafe(16)
         final = self._original_path(upload_id)
         tmp = final + ".tmp"
@@ -284,6 +347,8 @@ class DayStore:
                     points = [list(p) for p in part["points"]]
                     self._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",
                                      (f"{upload_id}-{n}", upload_id, n, json.dumps(points, separators=(",", ":"))))
+                self._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
+                                     self._fp_rows(upload_id, fp))
                 if not counted:
                     self._bump("upload_account", account)
                     self._bump("upload_ip", ip_key)

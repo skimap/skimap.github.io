@@ -427,6 +427,8 @@ def main() -> None:
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
                          env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token)
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
+    threading.Thread(target=store.backfill_fingerprints,
+                     args=(lambda b: clean_day(parse_gpx(b)),), daemon=True).start()
     server.serve_forever()
 
 

@@ -135,11 +135,9 @@ Repository, Actions, "Deploy to GitHub Pages", Run workflow. When it finishes, M
 
 ## 9. Sign in once and make yourself the owner
 
-On your phone: More, Add your day, pick any GPX, tap Add to the map, and create a passkey (or use Google). This creates your account. Then, on the VM, the newest account is yours:
+On your phone: More, Account, and sign in with Google or a passkey. This creates your account. Account now shows your **Account ID** with a Copy button.
 
-```
-sudo sqlite3 /var/lib/skimap-day/day.db "select id, created from accounts order by rowid desc limit 5"
-```
+(Without the app at hand, the newest account on the VM is yours: `sudo sqlite3 /var/lib/skimap-day/day.db "select id, created from accounts order by rowid desc limit 5"`.)
 
 Put the id into the settings file as `DAY_OWNERS=<your id>` (several owners: separate the ids with commas), then restart:
 
@@ -148,7 +146,7 @@ sudo nano /etc/skimap-day.env
 sudo systemctl restart skimap-day
 ```
 
-Check: reopen the app. More now shows "Reports" for you. If it does not, `DAY_OWNERS` is empty or holds the wrong id.
+Check: reload the app. More now says "Owner" beside Account, and Account has **Reports to review** (More also has a Reports row). That is where you restore, mark official or delete reported uploads. If it does not, `DAY_OWNERS` is empty or holds the wrong id.
 
 If passkey sign-in fails because the site is served from another address, add that address to `DAY_ORIGINS` (comma-separated) in the settings file and restart.
 

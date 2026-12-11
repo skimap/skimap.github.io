@@ -16,7 +16,7 @@ describe('moreRows', () => {
 
 describe('moreRows owner', () => {
     it('lists reports after day only for an owner with day on', () => {
-        expect(moreRows({routes: false, live: false, day: true, owner: true})).toEqual(['day', 'reports', 'offline', 'link', 'language', 'about']);
+        expect(moreRows({routes: false, live: false, day: true, owner: true})).toEqual(['day', 'account', 'reports', 'offline', 'link', 'language', 'about']);
         expect(moreRows({routes: false, live: false, day: true, owner: false})).not.toContain('reports');
         expect(moreRows({routes: false, live: false, day: false, owner: true})).not.toContain('reports');
     });
@@ -34,6 +34,18 @@ describe('moreRows owner', () => {
     it('has no reports row for a visitor', () => {
         const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: false, live: false, day: true})} onRow={() => {}}/>);
         expect(h).not.toContain('more-reports');
+    });
+});
+
+describe('moreRows account', () => {
+    it('offers Account to everyone once the day server is on, and never without it', () => {
+        expect(moreRows({routes: false, live: false, day: true})).toEqual(['day', 'account', 'offline', 'link', 'language', 'about']);
+        expect(moreRows({routes: false, live: false, day: false})).not.toContain('account');
+    });
+    it('shows the sign-in state beside Account', () => {
+        const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={['account']} accountValue="Signed in" onRow={() => {}}/>);
+        expect(h).toContain('data-testid="more-account"');
+        expect(h).toContain('>Signed in<');
     });
 });
 

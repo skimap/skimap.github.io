@@ -2124,6 +2124,7 @@ async function fakeDay(context, {hidden = [], log = []} = {}) {
         if (p === '/day/hidden') return json(200, {files: hidden});
         if (p === '/day/uploads' && req.method() === 'POST') return json(200, {id: 'u1', parts: 1, season: '2026-27'});
         if (p === '/day/uploads') return json(200, {uploads: []});
+        if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/reports') return route.fulfill({status: 204, headers: cors});
         if (p === '/day/admin') return json(200, {
             reported: [{kind: 'descent', target: 't1', reasons: {gps_error: 2, duplicate: 1}, hidden: true, official: false},
@@ -2182,6 +2183,14 @@ async function dayFlow(browser, scheme) {
     await row.waitFor({timeout: 5000});
     check((await row.innerText()).includes('Add your day'), 'More shows the "Add your day" row');
     check(await page.getByTestId('more-reports').count() === 0, 'no Reports row without a token');
+    check((await page.getByTestId('more-account').innerText()).includes('Sign in'), 'More offers Account, saying Sign in');
+    await page.getByTestId('more-account').click();
+    await page.getByRole('dialog', {name: 'Sign in', exact: true}).waitFor({timeout: 5000});
+    check(true, 'signed out, Account opens a plain Sign in sheet');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', {name: 'Sign in', exact: true}).waitFor({state: 'detached', timeout: 5000});
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await row.waitFor({timeout: 5000});
     await row.click();
     await sheet.waitFor({timeout: 5000});
     await shot('pick');
@@ -2263,6 +2272,20 @@ async function dayFlow(browser, scheme) {
     await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
     await shot('reports');
     check(await page.getByTestId('reports-reported-row').count() === 2 && await page.getByTestId('reports-recent-row').count() === 1, 'the reports sheet lists both reported items and the recent upload');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('reports-sheet').waitFor({state: 'detached', timeout: 5000});
+
+    step(`day ${scheme}: the owner reaches the reports from Account`);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    check((await page.getByTestId('more-account').innerText()).includes('Owner'), 'More says Owner beside Account');
+    await page.getByTestId('more-account').click();
+    const acct = page.getByTestId('account-sheet');
+    await acct.getByText('SmokeOwnerId0123456789').waitFor({timeout: 10000});
+    check(await acct.getByTestId('account-copy').count() === 1, 'Account shows the whole id with Copy');
+    await shot('account');
+    await acct.getByTestId('account-reports').click();
+    await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
+    check(true, 'Reports to review opens the owner\'s reports sheet');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the page does not scroll sideways');
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();

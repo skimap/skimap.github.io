@@ -81,11 +81,12 @@ function SignInContent({onSignedIn}: {onSignedIn: (token: string) => void}) {
 }
 
 /** Sign in with a passkey (or Google, when configured). Not wired into any screen yet. */
-export default function SignInSheet({open, onClose, onSignedIn}: {open: boolean; onClose: () => void; onSignedIn: (token: string) => void}) {
+/** `plain` asks just to sign in (from More → Account), not to add tracks. */
+export default function SignInSheet({open, onClose, onSignedIn, plain = false}: {open: boolean; onClose: () => void; onSignedIn: (token: string) => void; plain?: boolean}) {
     const {t} = useLang();
     useBackClose(open, onClose);
     return (
-        <BottomSheet open={open} onClose={onClose} kind="task" title={t('day.signIn.title')}>
+        <BottomSheet open={open} onClose={onClose} kind="task" title={t(plain ? 'account.signIn' : 'day.signIn.title')}>
             <SignInContent onSignedIn={onSignedIn}/>
         </BottomSheet>
     );

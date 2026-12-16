@@ -11,14 +11,55 @@ derived database under the same licence; keep json/lifts/README.md next to it.
     python tools/fetch_lifts.py [--km 12]
 """
 import argparse
+import codecs
 import json
 import math
 import os
+import re
 import sys
 import urllib.request
 
 URL = "https://tiles.openskimap.org/geojson/lifts.geojson"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def iter_features(stream, chunk_size=65536):
+    """Yield GeoJSON Feature dicts from a FeatureCollection stream regardless of whitespace/newlines."""
+    utf8 = codecs.getincrementaldecoder("utf-8")()
+    decoder = json.JSONDecoder()
+    buf = ""
+    in_features = False
+
+    while True:
+        raw = stream.read(chunk_size)
+        buf += utf8.decode(raw, final=not raw)
+
+        if not in_features:
+            m = re.search(r'"features"\s*:\s*\[', buf)
+            if m:
+                buf = buf[m.end():]
+                in_features = True
+            elif len(buf) > 1024:
+                buf = buf[-64:]
+
+        if in_features:
+            while True:
+                buf = buf.lstrip(" \t\r\n,")
+                if not buf:
+                    break
+                if buf[0] == "]":
+                    return
+                try:
+                    feat, idx = decoder.raw_decode(buf)
+                except json.JSONDecodeError:
+                    break
+                buf = buf[idx:]
+                yield feat
+
+        if not raw:
+            if not in_features:
+                raise ValueError("GeoJSON stream missing 'features' array")
+            return
 
 
 def main():
@@ -40,22 +81,21 @@ def main():
 
     kept, scanned = [], 0
     req = urllib.request.Request(URL, headers={"User-Agent": "skimap-fetch-lifts/1.0"})
-    with urllib.request.urlopen(req) as r:  # one feature per line
-        for raw in r:
-            line = raw.decode("utf-8").strip().rstrip(",")
-            if not line.startswith('{"type":"Feature"'):
-                continue
+    with urllib.request.urlopen(req) as r:
+        for f in iter_features(r):
             scanned += 1
-            f = json.loads(line)
-            g, p = f["geometry"], f["properties"]
-            if g["type"] != "LineString" or p.get("status") not in (None, "operating"):
+            g = f.get("geometry") or {}
+            p = f.get("properties") or {}
+            if g.get("type") != "LineString" or p.get("status") not in (None, "operating"):
                 continue
-            c = g["coordinates"]
-            if not (near(*c[0][:2]) or near(*c[-1][:2])):
+            c = g.get("coordinates") or []
+            if len(c) < 2 or not (near(*c[0][:2]) or near(*c[-1][:2])):
                 continue
             kept.append({"type": "Feature",
                          "properties": {"name": p.get("name"), "liftType": p.get("liftType"), "id": p.get("id")},
                          "geometry": {"type": "LineString", "coordinates": [[round(x, 6), round(y, 6)] for x, y, *_ in c]}})
+    if scanned == 0 or not kept:
+        sys.exit(f"Aborting: scanned {scanned} lifts, kept {len(kept)} (upstream format or filter mismatch)")
     kept.sort(key=lambda f: f["properties"]["id"] or "")
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fo:

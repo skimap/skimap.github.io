@@ -11,9 +11,11 @@ derived database under the same licence; keep json/runs/README.md next to it.
     python tools/fetch_runs.py [--km 12]
 """
 import argparse
+import codecs
 import json
 import math
 import os
+import re
 import sys
 import urllib.request
 
@@ -21,14 +23,54 @@ URL = "https://tiles.openskimap.org/geojson/runs.geojson"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def iter_features(stream, chunk_size=65536):
+    """Yield GeoJSON Feature dicts from a FeatureCollection stream regardless of whitespace/newlines."""
+    utf8 = codecs.getincrementaldecoder("utf-8")()
+    decoder = json.JSONDecoder()
+    buf = ""
+    in_features = False
+
+    while True:
+        raw = stream.read(chunk_size)
+        buf += utf8.decode(raw, final=not raw)
+
+        if not in_features:
+            m = re.search(r'"features"\s*:\s*\[', buf)
+            if m:
+                buf = buf[m.end():]
+                in_features = True
+            elif len(buf) > 1024:
+                buf = buf[-64:]
+
+        if in_features:
+            while True:
+                buf = buf.lstrip(" \t\r\n,")
+                if not buf:
+                    break
+                if buf[0] == "]":
+                    return
+                try:
+                    feat, idx = decoder.raw_decode(buf)
+                except json.JSONDecodeError:
+                    break
+                buf = buf[idx:]
+                yield feat
+
+        if not raw:
+            if not in_features:
+                raise ValueError("GeoJSON stream missing 'features' array")
+            return
+
+
 def keep_feature(f, near):
     """The feature to keep (id, name, ref, difficulty, area, line) or None if it is not an operating downhill run near a ski area."""
-    g, p = f["geometry"], f["properties"]
-    if g["type"] != "LineString" or p.get("status") not in (None, "operating"):
+    g = f.get("geometry") or {}
+    p = f.get("properties") or {}
+    if g.get("type") != "LineString" or p.get("status") not in (None, "operating"):
         return None
     if "downhill" not in (p.get("uses") or []):
         return None
-    c = g["coordinates"]
+    c = g.get("coordinates") or []
     if not any(near(x, y) for x, y, *_ in c):
         return None
     areas = p.get("skiAreas") or []
@@ -58,16 +100,14 @@ def main():
 
     kept, scanned = [], 0
     req = urllib.request.Request(URL, headers={"User-Agent": "skimap-fetch-runs/1.0"})
-    with urllib.request.urlopen(req) as r:  # one feature per line
-        for raw in r:
-            line = raw.decode("utf-8").strip().rstrip(",")
-            if not line.startswith('{"type":"Feature"'):
-                continue
+    with urllib.request.urlopen(req) as r:
+        for f in iter_features(r):
             scanned += 1
-            f = json.loads(line)
             k = keep_feature(f, near)
             if k:
                 kept.append(k)
+    if scanned == 0 or not kept:
+        sys.exit(f"Aborting: scanned {scanned} runs, kept {len(kept)} (upstream format or filter mismatch)")
     kept.sort(key=lambda f: f["properties"]["id"] or "")
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fo:

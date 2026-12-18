@@ -1,0 +1,14 @@
+# On the HOMESERVER. Pulls the VM's nightly snapshot (see docs/setup-backups.md).
+[Unit]
+Description=Skimap: pull the day server's backup from the VM
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/skimap-backup.env
+ExecStart=/usr/local/bin/skimap-backup-pull.sh
+# Try again later if the VM or the network is down
+Restart=on-failure
+RestartSec=30min
+StartLimitIntervalSec=0

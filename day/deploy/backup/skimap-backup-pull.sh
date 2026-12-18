@@ -1,0 +1,54 @@
+#!/bin/bash
+# Runs on the HOMESERVER: pulls the day server's nightly snapshot from the VM into a new dated
+# folder, hard-linking files that did not change since the last copy (so each copy costs only
+# what is new), checks it, then points "latest" at it and drops copies past the retention.
+# Settings come from /etc/skimap-backup.env (see skimap-backup.env.example and docs/setup-backups.md).
+set -euo pipefail
+
+SRC="${SKIMAP_BACKUP_SOURCE:?set SKIMAP_BACKUP_SOURCE, e.g. skimap-backup@live.siterkep.hu:}"
+DEST="${SKIMAP_BACKUP_DIR:-/srv/skimap-backups}"
+KEEP="${SKIMAP_BACKUP_KEEP:-30}"              # dated copies to keep (never fewer than 3)
+MAX_AGE_H="${SKIMAP_BACKUP_MAX_AGE_HOURS:-36}"  # refuse a snapshot older than this
+STAMP="${SKIMAP_BACKUP_STAMP:-$(date -u +%Y-%m-%dT%H%MZ)}"
+SSH_KEY="${SKIMAP_BACKUP_KEY:-/etc/skimap-backup/id_ed25519}"
+
+mkdir -p "$DEST"
+new="$DEST/.partial-$STAMP"
+rm -rf "$new"
+trap 'rm -rf "$new"' EXIT
+
+opts=(-a --delete --chmod=D750,F640)
+if [ -e "$DEST/latest" ]; then
+    opts+=(--link-dest="$(readlink -f "$DEST/latest")")
+fi
+if [[ "$SRC" == *:* ]]; then
+    opts+=(-e "ssh -i $SSH_KEY -o BatchMode=yes -o StrictHostKeyChecking=yes")
+fi
+rsync "${opts[@]}" "$SRC" "$new/"
+
+python3 - "$new" "$MAX_AGE_H" <<'PY'
+import json, sqlite3, sys, time
+folder, max_age_h = sys.argv[1], float(sys.argv[2])
+info = json.load(open(f"{folder}/SNAPSHOT.json"))
+age_h = (time.time() - info["time"]) / 3600
+if age_h > max_age_h:
+    sys.exit(f"snapshot is {age_h:.0f} hours old (limit {max_age_h:.0f}): is skimap-day-snapshot.timer running on the VM?")
+db = sqlite3.connect(f"file:{folder}/day.db?mode=ro", uri=True)
+if db.execute("pragma integrity_check").fetchone()[0] != "ok":
+    sys.exit("day.db failed SQLite's integrity check")
+n = db.execute("select count(*) from uploads").fetchone()[0]
+if n != info["uploads"]:
+    sys.exit(f"day.db holds {n} uploads, SNAPSHOT.json says {info['uploads']}")
+print(f"backup ok: {info['uploads']} uploads, {info['parts']} parts, {info['originals']} originals")
+PY
+
+mv "$new" "$DEST/$STAMP"
+trap - EXIT
+ln -sfn "$STAMP" "$DEST/latest"
+
+[ "$KEEP" -lt 3 ] && KEEP=3
+mapfile -t copies < <(find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' | sort)
+drop=$(( ${#copies[@]} - KEEP ))
+for ((i = 0; i < drop; i++)); do
+    rm -rf "${DEST:?}/${copies[i]}"
+done

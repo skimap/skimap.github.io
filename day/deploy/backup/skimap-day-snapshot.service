@@ -1,0 +1,20 @@
+# On the VM. Copies the day server's data into /var/lib/skimap-day-backup for the homeserver to pull.
+[Unit]
+Description=Skimap day server: nightly snapshot for the homeserver backup
+
+[Service]
+Type=oneshot
+User=skimap
+Group=skimap-backup
+WorkingDirectory=/opt/skimap-live
+ExecStart=/usr/bin/python3 -m day.snapshot --data /var/lib/skimap-day --out /var/lib/skimap-day-backup
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=skimap-day-backup
+StateDirectoryMode=0750
+UMask=0027
+# SQLite needs to write its shared-memory file to read a database in WAL mode
+ReadWritePaths=/var/lib/skimap-day
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

@@ -1,0 +1,11 @@
+# On the VM. Ready before the homeserver pulls (skimap-backup-pull.timer, 04:20 its time).
+[Unit]
+Description=Skimap day server: nightly snapshot
+
+[Timer]
+OnCalendar=*-*-* 03:40:00 UTC
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

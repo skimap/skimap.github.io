@@ -1,0 +1,11 @@
+# On the HOMESERVER. Persistent=true: a night the homeserver was off is pulled when it is back on.
+[Unit]
+Description=Skimap: nightly backup pull
+
+[Timer]
+OnCalendar=*-*-* 04:20:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

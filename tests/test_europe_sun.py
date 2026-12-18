@@ -191,3 +191,11 @@ def test_big_area_gets_wider_spacing(tmp_path, monkeypatch):
                  budget_s=1e9, tz_of=tz)
     assert seen["Berg"] == 20.0
     assert 24.0 < seen["Alm"] < 26.0
+
+
+def test_unique_names_never_reuse_a_given_name():
+    areas = [{"id": "1", "name": "Alm 2", "country": None}, {"id": "2", "name": "Alm", "country": None},
+             {"id": "3", "name": "Alm", "country": None}]
+    got = unique_names(areas)
+    assert len(set(got.values())) == 3
+    assert got["1"] == "Alm 2" and got["2"] == "Alm"

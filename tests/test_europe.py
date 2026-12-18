@@ -3,7 +3,8 @@ import math
 
 import pytest
 
-from tools.europe import EUROPE, area_entry, estimate, in_europe, keep_run, write_layers
+from tools.europe import EUROPE, area_entry, estimate, in_europe, keep_run, outside_tracks, write_layers
+from tools.tilemath import tile_of
 
 M = 1 / 111_320  # degrees of latitude per metre
 
@@ -88,3 +89,18 @@ def test_write_layers_gives_one_run_line_and_its_pieces(tmp_path):
     pieces = [json.loads(x) for x in open(tmp_path / "pieces.geojsonl")]
     assert pieces and all(p["properties"]["id"] == "r1" and p["properties"]["g"] == 20.0 for p in pieces)
     assert all(len(c) == 2 for p in pieces for c in p["geometry"]["coordinates"])  # heights dropped
+
+
+def test_runs_where_tracks_are_measured_are_left_out():
+    near = {"id": "a", "c": [[12.68, 47.20, 2000], [12.69, 47.21, 1900], [12.70, 47.22, 1800]]}
+    far = {"id": "b", "c": [[11.0, 46.0, 2000], [11.01, 46.01, 1900]]}
+    tracks = {tile_of(12.69, 47.21, 12)}
+    assert [r["id"] for r in outside_tracks([near, far], tracks, 12)] == ["b"]
+    assert [r["id"] for r in outside_tracks([near, far], set(), 12)] == ["a", "b"]
+
+
+def test_tile_of_matches_the_tile_math():
+    from tools.tilemath import tile_lat, tile_lon
+    x, y = tile_of(12.69, 47.21, 12)
+    assert tile_lon(x, 12) <= 12.69 < tile_lon(x + 1, 12)
+    assert tile_lat(y + 1, 12) < 47.21 <= tile_lat(y, 12)

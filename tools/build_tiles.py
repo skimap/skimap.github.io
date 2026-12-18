@@ -20,7 +20,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, choose_build, copy_fonts,
-                                 track_areas)
+                                 footprint, track_areas)
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
@@ -95,8 +95,11 @@ def main(argv=None):
 
     work = args.work
     files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
+    region, detail = track_areas(files['heat'], cfg)
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
-        files.update(build_europe(work / 'europe'))
+        # left out where tracks are: there they are the measure
+        files.update(build_europe(work / 'europe', tracks=footprint(files['heat'], cfg['detail_zoom'], 0),
+                                  zoom=cfg['detail_zoom']))
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)
@@ -113,7 +116,7 @@ def main(argv=None):
     if 'areas' in files and client is not None and not args.no_dem and not args.skip_basemap:
         try:  # terrain shading under every European run, tiles cached in the bucket: optional
             template = build_eu_hillshade(files['areas'].parent / 'eu_runs.geojsonl', client, bucket,
-                                          cfg['eu_hillshade_minutes'] * 60)
+                                          cfg['eu_hillshade_minutes'] * 60, skip=detail, skip_zoom=cfg['detail_zoom'])
             if template:
                 links['euhillshade'] = template
         except Exception as e:
@@ -155,7 +158,6 @@ def main(argv=None):
                     print(f'warning: sun stage failed, publishing without sun: {type(e).__name__}: {e}',
                           file=sys.stderr)
 
-    region, detail = track_areas(files['heat'], cfg)
     previous = read_manifest(client, bucket) if client is not None else None
     prev_key = previous['basemap'].split('/')[1] if previous and 'basemap' in previous else None
     base_files: dict[str, Path | None] = {'basemap': None, 'hillshade': None}

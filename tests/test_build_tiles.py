@@ -72,7 +72,7 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('surface')
         return out
 
-    def build_europe(out_dir):
+    def build_europe(out_dir, tracks=frozenset(), zoom=12):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text('{"areas":[]}')
@@ -85,8 +85,9 @@ def fake_builders(monkeypatch, tmp_path):
         return out
 
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'footprint', lambda heat, z, pad: {('track', z, pad)})
     monkeypatch.setattr(build_tiles, 'build_eu_sun', build_eu_sun)
-    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s: None)
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s, **kw: None)
     monkeypatch.setattr(build_tiles, 'build_vectors', build_vectors)
     monkeypatch.setattr(build_tiles, 'build_surface', build_surface)
     monkeypatch.setattr(build_tiles, 'build_basemap', build_basemap)
@@ -473,11 +474,21 @@ def test_europe_sun_failure_still_publishes(fake_builders, tmp_path, monkeypatch
 
 def test_europe_hillshade_template_in_manifest(fake_builders, tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s:
-                        (seen.append((runs.name, budget_s)), 'europe/hillshade/v1/{z}/{x}/{y}.png')[1])
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s, skip, skip_zoom:
+                        (seen.append((runs.name, budget_s, skip, skip_zoom)), 'europe/hillshade/v1/{z}/{x}/{y}.png')[1])
     m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
     assert m['euhillshade'] == 'europe/hillshade/v1/{z}/{x}/{y}.png'
-    assert seen == [('eu_runs.geojsonl', build_tiles.load_config()['eu_hillshade_minutes'] * 60)]
+    cfg = build_tiles.load_config()
+    assert seen == [('eu_runs.geojsonl', cfg['eu_hillshade_minutes'] * 60, areas['detail'], cfg['detail_zoom'])]
+
+
+def test_europe_leaves_out_runs_where_tracks_are(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_europe
+    monkeypatch.setattr(build_tiles, 'build_europe', lambda out, **kw: (seen.append(kw), inner(out, **kw))[1])
+    build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
+    z = build_tiles.load_config()['detail_zoom']
+    assert seen == [{'tracks': {('track', z, 0)}, 'zoom': z}]
 
 
 def test_europe_hillshade_skipped_with_skip_basemap_or_no_dem(fake_builders, tmp_path, monkeypatch):

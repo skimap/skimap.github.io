@@ -41,13 +41,17 @@ def unique_names(areas: list[dict]) -> dict[str, str]:
     (or no name) gets the country, then a number."""
     base = {a["id"]: a.get("name") or NO_NAME for a in areas}
     shared = Counter(base.values())
-    out, used = {}, Counter()
+    out, given = {}, set()
     for a in areas:
         name = base[a["id"]]
         if (shared[name] > 1 or not a.get("name")) and a.get("country"):
             name = f"{name} ({a['country']})"
-        used[name] += 1
-        out[a["id"]] = name if used[name] == 1 else f"{name} {used[name]}"
+        label, k = name, 1
+        while label in given:  # never a name already given out, numbered or not
+            k += 1
+            label = f"{name} {k}"
+        given.add(label)
+        out[a["id"]] = label
     return out
 
 

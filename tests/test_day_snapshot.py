@@ -137,3 +137,19 @@ def test_pull_prunes_old_copies_but_keeps_the_newest_three(tmp_path):
                      SKIMAP_BACKUP_KEEP=str(3)).returncode == 0
     names = sorted(p.name for p in (tmp_path / "home").iterdir())
     assert names == ["2026-12-03T0340Z", "2026-12-04T0340Z", "2026-12-05T0340Z", "latest"]
+
+
+@needs_rsync
+def test_pull_refuses_a_snapshot_missing_originals_and_keeps_latest(tmp_path):
+    s = _store(tmp_path)
+    _upload(s)
+    snapshot(tmp_path / "data", tmp_path / "snap")
+    assert _pull(tmp_path, tmp_path / "snap", SKIMAP_BACKUP_STAMP="2026-12-01T0340Z").returncode == 0
+    # the VM's originals folder vanished: the next snapshot mirrors that
+    shutil.rmtree(tmp_path / "data" / "originals")
+    (tmp_path / "data" / "originals").mkdir()
+    snapshot(tmp_path / "data", tmp_path / "snap")
+    r = _pull(tmp_path, tmp_path / "snap", SKIMAP_BACKUP_STAMP="2026-12-02T0340Z")
+    assert r.returncode != 0 and "original" in r.stderr
+    assert os.readlink(tmp_path / "home" / "latest") == "2026-12-01T0340Z"
+    assert len(os.listdir(tmp_path / "home" / "latest" / "originals")) == 1

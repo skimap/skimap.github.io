@@ -23,8 +23,10 @@ import numpy as np
 
 try:
     from geojson_stream import iter_features
+    from tilemath import tile_of
 except ImportError:
     from tools.geojson_stream import iter_features
+    from tools.tilemath import tile_of
 
 RUNS_URL = "https://tiles.openskimap.org/geojson/runs.geojson"
 AREAS_URL = "https://tiles.openskimap.org/geojson/ski_areas.geojson"
@@ -133,15 +135,24 @@ def write_layers(runs, runs_path, pieces_path) -> int:
     return n
 
 
+def outside_tracks(runs, tracks, zoom: int) -> list:
+    """The runs whose middle vertex is not in a zoom-`zoom` tile holding tracks: where phone tracks
+    exist they are the measure, and an estimate beside them would only contradict them."""
+    if not tracks:
+        return list(runs)
+    return [r for r in runs if tile_of(*r["c"][len(r["c"]) // 2][:2], zoom) not in tracks]
+
+
 def _stream(url):
     return iter_features(urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120))
 
 
-def build_europe(out_dir: Path) -> dict[str, Path]:
-    """Fetch, estimate and tile; returns {"europe": europe.pmtiles, "areas": areas.json}."""
+def build_europe(out_dir: Path, tracks=frozenset(), zoom: int = 12) -> dict[str, Path]:
+    """Fetch, estimate and tile; returns {"europe": europe.pmtiles, "areas": areas.json}. Runs in the
+    zoom-`zoom` tiles holding tracks are left out."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    runs = [k for k in map(keep_run, _stream(RUNS_URL)) if k]
+    runs = outside_tracks([k for k in map(keep_run, _stream(RUNS_URL)) if k], tracks, zoom)
     if not runs:
         raise RuntimeError("no European runs in OpenSkiData's file")
     with_runs = {r["area"] for r in runs if r["area"]}

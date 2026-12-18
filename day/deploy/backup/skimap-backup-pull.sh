@@ -31,7 +31,7 @@ rsync "${opts[@]}" "${ssh_opt[@]}" "$SRC" "$new/"
 rsync -a --checksum --chmod=F640 "${ssh_opt[@]}" "${SRC}day.db" "${SRC}SNAPSHOT.json" "$new/"
 
 python3 - "$new" "$MAX_AGE_H" <<'PY'
-import json, sqlite3, sys, time
+import json, os, sqlite3, sys, time
 folder, max_age_h = sys.argv[1], float(sys.argv[2])
 info = json.load(open(f"{folder}/SNAPSHOT.json"))
 age_h = (time.time() - info["time"]) / 3600
@@ -43,6 +43,11 @@ if db.execute("pragma integrity_check").fetchone()[0] != "ok":
 n = db.execute("select count(*) from uploads").fetchone()[0]
 if n != info["uploads"]:
     sys.exit(f"day.db holds {n} uploads, SNAPSHOT.json says {info['uploads']}")
+# every upload keeps its original GPX: one missing means the VM lost files, and this copy would drop them
+missing = [u for (u,) in db.execute("select id from uploads") if not os.path.isfile(f"{folder}/originals/{u}.gpx.gz")]
+if missing:
+    sys.exit(f"{len(missing)} of {n} uploads have no original in this snapshot (first: {missing[0]}); "
+             "check /var/lib/skimap-day/originals on the VM")
 print(f"backup ok: {info['uploads']} uploads, {info['parts']} parts, {info['originals']} originals")
 PY
 

@@ -1,0 +1,40 @@
+import {format, StringKey, useLang} from '../i18n'
+import {pisteColor} from '../legend'
+import {formatLength} from '../map/descents'
+import {diffGroup, Estimate} from '../map/estimate'
+import {StatTile} from '../ui/StatTile'
+import BottomSheet from './BottomSheet'
+import {useBackClose} from './useBackClose'
+
+export function estimateTitle(e: Estimate, t: (k: StringKey) => string): string {
+    return e.name ?? t('est.unnamed');
+}
+
+/** The numbers of one European run, estimated from the terrain model: always marked ≈, never shown as measured. */
+export function EstimateBody({e}: { e: Estimate }) {
+    const {t} = useLang();
+    const group = diffGroup(e.diff);
+    return <>
+        <div className="grid grid-cols-2 gap-2.5">
+            <StatTile label={t('seg.avg')} value={`≈${Math.round(e.avg)}%`} swatch={pisteColor(e.avg)}/>
+            <StatTile label={t('seg.max')} value={`≈${Math.round(e.max)}%`} swatch={pisteColor(e.max)}/>
+            <StatTile label={t('est.len')} value={formatLength(e.len)}/>
+            <StatTile label={t('est.drop')} value={`≈${Math.round(e.drop)} m`}/>
+        </div>
+        {group && <p className="m-0 text-subhead text-ink-2">{format(t('est.marked'), {diff: t(group)})}</p>}
+        <p className="m-0 text-footnote text-ink-2">{t('est.note')}</p>
+    </>;
+}
+
+/** A tapped European run without tracks: its terrain-model estimate. */
+export default function EstimateSheet({estimate, onClose}: { estimate: Estimate | null; onClose: () => void }) {
+    const {t} = useLang();
+    useBackClose(estimate !== null, onClose);
+    return (
+        <BottomSheet open={estimate !== null} onClose={onClose} title={estimate ? estimateTitle(estimate, t) : ''}>
+            <div className="flex flex-col gap-3" data-testid="estimate-sheet">
+                {estimate && <EstimateBody e={estimate}/>}
+            </div>
+        </BottomSheet>
+    );
+}

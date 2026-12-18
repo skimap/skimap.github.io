@@ -8,6 +8,8 @@ import SunSheet from './SunSheet'
 import MapView, {AREA_ZOOM, HASH_ZOOM_OFFSET, writeHash} from './MapView'
 import DescentSheet from './DescentSheet'
 import SegmentSheet from './SegmentSheet'
+import EstimateSheet from './EstimateSheet'
+import type {Estimate} from '../map/estimate'
 import LocateControl from './LocateControl'
 import OfflineChip, {useOffline} from './OfflineChip'
 import OfflineSheet from './OfflineSheet'
@@ -112,7 +114,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [layer, setLayerState] = useState<LayerId>(() => parseHash(window.location.hash)?.layer ?? loadLayer());
     const setLayer = useCallback((l: LayerId) => {
         setLayerState(l);
-        if (l !== 'piste') setSheets(s => closeSheet(closeSheet(s, 'descent'), 'segment'));
+        if (l !== 'piste') setSheets(s => closeSheet(closeSheet(closeSheet(s, 'descent'), 'segment'), 'estimate'));
         if (l !== 'sun') setSheets(s => closeSheet(s, 'sun'));
         try { localStorage.setItem(LAYER_STORAGE_KEY, l); } catch { /* private mode */ }
     }, []);
@@ -215,6 +217,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         setPicking(null);
     }, [picking]);
     const [segment, setSegment] = useState<string | null>(null);
+    const [estimate, setEstimate] = useState<Estimate | null>(null);
     const [fall, setFall] = useState<{ c: [number, number]; fall: number } | null>(null);
     const closeDescent = useCallback(() => hide('descent'), [hide]);
     const closeSegment = useCallback(() => hide('segment'), [hide]);
@@ -228,9 +231,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [allStats]);
     const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) show('descent'); else hide('descent'); }, [show, hide]);
     const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) show('segment'); else hide('segment'); }, [show, hide]);
+    const selectEstimate = useCallback((e: Estimate | null) => { setEstimate(e); if (e !== null) show('estimate'); else hide('estimate'); }, [show, hide]);
     useEffect(() => {
         if (sheets.top !== 'descent') setSelected(null);
         if (sheets.top !== 'segment') setSegment(null);
+        if (sheets.top !== 'estimate') setEstimate(null);
         if (sheets.top !== 'pin') setPin(null);
         if (sheets.top !== 'route') setPicking(null);
         if (sheets.top !== 'meetSet') setMeetDraft(null);
@@ -373,7 +378,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onLayer={setLayer}/>
+                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}
                     onOpenLayers={openLayers} lift={barShown ? barHeight : sunPanelShown && !wide ? panelHeight + 8 : 0}/>
@@ -464,6 +469,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}
                                        onProgress={p => { progress.current = p; }}/>}
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack}/>
+            <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor}/>}
         </div>
     )

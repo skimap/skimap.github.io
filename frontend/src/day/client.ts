@@ -13,15 +13,18 @@ export type DayResult<T> = {ok: true; data: T} | {ok: false; status: number | 'o
 export interface UploadOk { id: string; parts: number; season: string }
 export interface MyUpload { id: string; added: string; season: string; parts: number; resort: string | null }
 export interface ReportedItem {
-  kind: 'descent' | 'segment'
+  kind: 'descent' | 'segment' | 'track'
   target: string
   reasons: Record<string, number>
   hidden: boolean
   official: boolean
+  /** tracks only: an archive file (queued, hidden only by the owner) rather than a visitor's upload */
+  archive?: boolean
 }
 export interface RecentUpload { id: string; added: string; season: string; parts: number }
 export interface AdminView { reported: ReportedItem[]; recent: RecentUpload[] }
 export type AdminAction = 'restore' | 'official'
+export type TrackAction = 'hide' | 'restore' | 'official' | 'dismiss'
 
 const TIMEOUT_MS = 8000
 /** A GPX can be 5 MB, sent from a phone on a slope: an abort mid-upload could leave a stored upload the user then repeats. */
@@ -68,7 +71,7 @@ export const uploadTrack = (id: string, token: string) => dayRequest<UploadTrack
 export const deleteUpload = (id: string, token: string) =>
   dayRequest<void>(`/day/uploads/${encodeURIComponent(id)}`, {method: 'DELETE'}, token)
 
-export const report = (kind: 'descent' | 'segment', target: string, reason: string, token: string) =>
+export const report = (kind: 'descent' | 'segment' | 'track', target: string, reason: string, token: string) =>
   dayRequest<void>('/day/reports', json('POST', {kind, target, reason}), token)
 
 export const hiddenFiles = () => dayRequest<{files: string[]}>('/day/hidden')
@@ -79,6 +82,10 @@ export const me = (token: string) => dayRequest<{id: string; owner: boolean}>('/
 
 export const adminAction = (id: string, action: AdminAction, token: string) =>
   dayRequest<void>(`/day/admin/${encodeURIComponent(id)}`, json('POST', {action}), token)
+
+/** The owner's decision on a reported track (the name goes in the body: archive names hold spaces). */
+export const adminTrack = (target: string, action: TrackAction, token: string) =>
+  dayRequest<void>('/day/admin/track', json('POST', {target, action}), token)
 
 export const logout = (token: string) => dayRequest<void>('/day/logout', {method: 'POST'}, token)
 

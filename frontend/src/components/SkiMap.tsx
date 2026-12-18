@@ -43,7 +43,7 @@ import {reviewStep} from '../day/owner';
 import DaySheet from './DaySheet'
 import SignInSheet from './SignInSheet'
 import {useHiddenSet} from '../day/hidden'
-import {hiddenFile, type ReportKind} from '../day/reportState'
+import {hiddenFile, type ReportKind, segmentTracks, trackFiles} from '../day/reportState'
 import ReportSheet from './ReportSheet'
 import ReportsSheet from './ReportsSheet'
 import AccountSheet, {accountRowValue} from './AccountSheet'
@@ -219,7 +219,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeDescent = useCallback(() => hide('descent'), [hide]);
     const closeSegment = useCallback(() => hide('segment'), [hide]);
     const reportOn = useCallback((kind: ReportKind) => (target: string) => { setReporting({kind, target}); show('report'); }, [show]);
-    const onReportDescent = useMemo(() => dayEnabled() ? reportOn('descent') : undefined, [reportOn]);
+    // Reports name whole tracks: from a descent, or from the list of tracks a segment is made of.
+    const onReportTrack = useMemo(() => dayEnabled() ? reportOn('track') : undefined, [reportOn]);
+    const tracksFor = useMemo(() => {
+        if (!allStats) return undefined;
+        const byId = new Map(allStats.map(s => [s.id, s] as const));
+        return (ids: number[]) => segmentTracks(ids, byId);
+    }, [allStats]);
     const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) show('descent'); else hide('descent'); }, [show, hide]);
     const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) show('segment'); else hide('segment'); }, [show, hide]);
     useEffect(() => {
@@ -426,7 +432,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 {reporting && <ReportSheet key={`${reporting.kind}:${reporting.target}`} open={isOpen(sheets, 'report')} onClose={() => hide('report')}
                                            kind={reporting.kind} target={reporting.target} token={daySession.token}
                                            onNeedSignIn={() => { signInFor.current = 'report'; show('signIn'); }}
-                                           onReported={(kind, target) => { if (kind === 'descent') addHidden(hiddenFile(target)); }}/>}
+                                           onReported={(kind, target) => {
+                                               if (kind === 'descent') addHidden(hiddenFile(target));
+                                               if (kind === 'track') trackFiles(target, allStats ?? []).forEach(addHidden);
+                                           }}/>}
                 <AccountSheet open={isOpen(sheets, 'account') && daySession.signedIn} onClose={() => hide('account')} token={daySession.token}
                               owner={daySession.owner} reportCount={daySession.reportCount} onSignOut={daySession.signOut}
                               onReports={() => show('reports')} onYourDays={() => show('day')}/>
@@ -454,8 +463,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={barShown} lastFix={lastFix.current}
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}
                                        onProgress={p => { progress.current = p; }}/>}
-            <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportDescent}/>
-            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment}/>}
+            <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack}/>
+            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor}/>}
         </div>
     )
 }

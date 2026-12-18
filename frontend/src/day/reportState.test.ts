@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {afterAdminAction, afterReport, descentTarget, hiddenFile, REASONS} from './reportState'
+import {afterAdminAction, afterReport, descentTarget, hiddenFile, isVisitorTrack, REASONS, segmentTracks, trackFiles, trackOf} from './reportState'
 
 describe('descentTarget', () => {
   it('takes the part id out of a day file', () => {
@@ -44,5 +44,33 @@ describe('afterAdminAction', () => {
   it('keeps the list on a failure and clears the token on 401', () => {
     expect(afterAdminAction({ok: false, status: 'offline'})).toEqual({problem: 'action', clearToken: false, refresh: false})
     expect(afterAdminAction({ok: false, status: 401})).toEqual({problem: 'sign_in', clearToken: true, refresh: false})
+  })
+})
+
+describe('tracks', () => {
+  const st = (id: number, file: string, date: string | null = null) => ({id, file, date, len: 0, drop: 0, avg: 0, max: 0})
+  it('names the track a descent belongs to', () => {
+    expect(trackOf('day-abc_1-x-3.gpx')).toBe('day-abc_1-x')
+    expect(trackOf('Mátra 5.gpx')).toBe('Mátra 5')
+    expect(trackOf('2019_02_25_09_15_38.gpx')).toBe('2019_02_25_09_15_38')
+    expect(isVisitorTrack('day-abc')).toBe(true)
+    expect(isVisitorTrack('Mátra 5')).toBe(false)
+  })
+  it('lists the hidden-set names of every part of a visitor track', () => {
+    const all = [st(1, 'day-u1-0.gpx'), st(2, 'day-u1-1.gpx'), st(3, 'day-u10-0.gpx'), st(4, 'a.gpx')]
+    expect(trackFiles('day-u1', all)).toEqual(['day-u1-0', 'day-u1-1'])
+    expect(trackFiles('a', all)).toEqual([])
+  })
+  it('groups a segment\'s descents into tracks, newest first, archive dates kept', () => {
+    const all = new Map([[1, st(1, 'b.gpx', '2019-02-25')], [2, st(2, 'b.gpx', '2019-02-25')],
+                         [3, st(3, 'a.gpx', '2024-03-03')], [4, st(4, 'day-u1-0.gpx')]])
+    expect(segmentTracks([1, 2, 3, 4, 99], all)).toEqual([
+      {track: 'a', date: '2024-03-03', descents: 1},
+      {track: 'b', date: '2019-02-25', descents: 2},
+      {track: 'day-u1', date: null, descents: 1},
+    ])
+  })
+  it('reports tracks with the descent reasons', () => {
+    expect(REASONS.track).toEqual(REASONS.descent)
   })
 })

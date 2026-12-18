@@ -104,3 +104,30 @@ describe('owner: show an upload on the map', () => {
     expect(recent[1]).toContain('Show on map')
   })
 })
+
+describe('owner: reported tracks', () => {
+  const view = (items: AdminView['reported']): Loaded => ({status: 'ready', view: {reported: items, recent: []}})
+  const row = (item: AdminView['reported'][number], confirmId: string | null = null) => {
+    vi.stubGlobal('navigator', {language: 'en'})
+    return renderToStaticMarkup(<LangProvider><ReportsBody data={view([item])} problem={null} busy={false} confirmId={confirmId}
+      onAct={() => {}} onTrack={() => {}} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}} onShow={() => {}}/></LangProvider>)
+  }
+  it('offers Restore, Mark official, Keep as is, Show on map and Delete upload on a hidden visitor track', () => {
+    const h = row({kind: 'track', target: 'day-abc', reasons: {gps_error: 1}, hidden: true, official: false, archive: false})
+    expect(h).toContain('Track day-abc')
+    for (const label of ['Restore', 'Mark official', 'Keep as is', 'Show on map', 'Delete upload']) expect(h).toContain(label)
+    expect(h).not.toContain('>Hide<')
+  })
+  it('offers Hide and Keep as is on an archive track, nothing that needs an upload', () => {
+    const h = row({kind: 'track', target: 'Mátra 5', reasons: {wrong_place: 1}, hidden: false, official: true, archive: true})
+    expect(h).toContain('Archive track Mátra 5')
+    expect(h).toContain('>Hide<')
+    expect(h).toContain('Keep as is')
+    for (const label of ['Restore', 'Mark official', 'Show on map', 'Delete upload']) expect(h).not.toContain(label)
+  })
+  it('offers Restore once an archive track is hidden', () => {
+    const h = row({kind: 'track', target: 'Mátra 5', reasons: {wrong_place: 1}, hidden: true, official: true, archive: true})
+    expect(h).toContain('Restore')
+    expect(h).not.toContain('>Hide<')
+  })
+})

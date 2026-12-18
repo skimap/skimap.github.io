@@ -1,7 +1,10 @@
 import {useEffect, useState} from 'react'
+import type {SegmentTrack} from '../day/reportState'
 import {format, useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, tiltText, verdictKey} from '../map/segments'
+import {Button} from '../ui/Button'
+import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
@@ -11,8 +14,13 @@ interface SegmentSheetProps {
     statsUrl: string;
     id: string | null;
     onClose: () => void;
-    /** Given only while the day server is on: opens the report sheet for this segment key. */
+    /** The tracks behind a segment's descent ids (from the descent stats); absent while they are loading. */
+    tracksFor?: (ids: number[]) => SegmentTrack[];
+    /** Given only while the day server is on: opens the report sheet for one of those tracks. */
+    onReport?: (track: string) => void;
 }
+
+const MAX_TRACKS = 20
 
 /** The swatch of a number that is not known: the neutral field border. */
 const UNKNOWN_SWATCH = 'var(--field-border)'
@@ -89,8 +97,32 @@ export function SegmentBody({s}: { s: SegmentStats }) {
     </>;
 }
 
+/** The tracks a segment is made of, each with its own Report button: a bad track is reported
+ * whole, which takes it out of every segment it crosses. */
+export function SegmentTracks({tracks, onReport}: { tracks: SegmentTrack[]; onReport?: (track: string) => void }) {
+    const {t} = useLang();
+    if (tracks.length === 0) return null;
+    const shown = tracks.slice(0, MAX_TRACKS);
+    return (
+        <div data-testid="seg-tracks" className="flex flex-col gap-1">
+            <ListGroup label={t('seg.tracks')}>
+                {shown.map(r => (
+                    <div key={r.track} className="min-h-[44px] flex items-center gap-3 px-4 py-1.5">
+                        <span className="flex-1 min-w-0">
+                            <span className="block text-body font-semibold truncate">{r.date ?? t('seg.trackUndated')}</span>
+                            <span className="block text-footnote text-ink-2">{format(t('seg.trackDescents'), {n: r.descents})}</span>
+                        </span>
+                        {onReport && <Button variant="secondary" onClick={() => onReport(r.track)}>{t('report.button')}</Button>}
+                    </div>
+                ))}
+            </ListGroup>
+            {tracks.length > MAX_TRACKS && <p className="m-0 px-4 text-footnote text-ink-2">{format(t('seg.trackMore'), {n: tracks.length - MAX_TRACKS})}</p>}
+        </div>
+    );
+}
+
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     useBackClose(id !== null, onClose);
@@ -116,6 +148,7 @@ export default function SegmentSheet({statsUrl, id, onClose}: SegmentSheetProps)
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
                 {s && <SegmentBody s={s}/>}
+                {s && s.d && tracksFor && <SegmentTracks tracks={tracksFor(s.d)} onReport={onReport}/>}
             </div>
         </BottomSheet>
     );

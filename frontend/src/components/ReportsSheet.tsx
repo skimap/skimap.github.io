@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {setToken} from '../day/auth';
-import {admin, adminAction, deleteUpload, type AdminAction, type AdminView, type RecentUpload, type ReportedItem} from '../day/client';
+import {admin, adminAction, adminTrack, deleteUpload, type AdminAction, type AdminView, type RecentUpload, type ReportedItem, type TrackAction} from '../day/client';
 import {createGuard, createLife} from '../day/dayState';
 import {noteReported} from '../day/owner';
 import {afterAdminAction, type AdminProblem} from '../day/reportState';
@@ -106,9 +106,41 @@ function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct, showi
 }
 
 /** The owner's two lists. */
-export function ReportsBody({data, problem, busy, confirmId, onAct, onAsk, onDelete, onCancel, showingId = null, onShow}: {
+/** A reported track: a visitor's upload ("day-<id>") or an archive file, with the owner's four decisions. */
+function TrackRow({item, busy, confirming, onTrack, onAsk, onDelete, onCancel, showingId, onShow}: {
+    item: ReportedItem; busy: boolean; confirming: boolean; onTrack: (target: string, a: TrackAction) => void;
+    onAsk: () => void; onDelete: () => void; onCancel: () => void; showingId: string | null; onShow?: (id: string) => void;
+}) {
+    const {t} = useLang();
+    const archive = item.archive ?? !item.target.startsWith('day-');
+    const flags = [item.hidden ? t('reports.hidden') : null, !archive && item.official ? t('reports.official') : null].filter(Boolean).join(', ');
+    const act = (a: TrackAction) => () => onTrack(item.target, a);
+    return (
+        <div data-testid="reports-reported-row" className="px-4 py-2 flex flex-col gap-2">
+            <div className="min-h-[44px] flex flex-col justify-center">
+                <p className="m-0 text-body font-semibold break-words">{t(archive ? 'reports.archive' : 'reports.track')} {item.target}{flags && ` (${flags})`}</p>
+                <p className="m-0 text-subhead text-ink-2">{reasonCounts(item.reasons, t)}</p>
+            </div>
+            {!confirming && (
+                <div className="flex flex-wrap gap-2">
+                    {!archive && <ShowButton id={item.target.slice(4)} showingId={showingId} onShow={onShow}/>}
+                    {item.hidden
+                        ? <Button variant="secondary" small disabled={busy} onClick={act('restore')}>{t('reports.restore')}</Button>
+                        : <Button variant="secondary" small disabled={busy} onClick={act('hide')}>{t('reports.hide')}</Button>}
+                    {!archive && <Button variant="secondary" small disabled={busy} onClick={act('official')}>{t('reports.makeOfficial')}</Button>}
+                    <Button variant="secondary" small disabled={busy} onClick={act('dismiss')}>{t('reports.dismiss')}</Button>
+                    {!archive && <Button variant="destructive" small disabled={busy} onClick={onAsk}>{t('reports.delete')}</Button>}
+                </div>
+            )}
+            {confirming && <ConfirmDelete onDelete={onDelete} onCancel={onCancel}/>}
+        </div>
+    );
+}
+
+export function ReportsBody({data, problem, busy, confirmId, onAct, onTrack = () => {}, onAsk, onDelete, onCancel, showingId = null, onShow}: {
     data: Loaded; problem: AdminProblem | null; busy: boolean; confirmId: string | null; showingId?: string | null; onShow?: (id: string) => void;
-    onAct: (id: string, a: AdminAction) => void; onAsk: (id: string) => void; onDelete: (id: string) => void; onCancel: () => void;
+    onAct: (id: string, a: AdminAction) => void; onTrack?: (target: string, a: TrackAction) => void;
+    onAsk: (id: string) => void; onDelete: (id: string) => void; onCancel: () => void;
 }) {
     const {t} = useLang();
     return (
@@ -120,7 +152,11 @@ export function ReportsBody({data, problem, busy, confirmId, onAct, onAsk, onDel
                 <ListGroup label={t('reports.reported')}>
                     {data.view.reported.length === 0
                         ? <p className="m-0 px-4 py-3 text-subhead text-ink-2">{t('reports.none')}</p>
-                        : data.view.reported.map(i => (
+                        : data.view.reported.map(i => i.kind === 'track' ? (
+                            <TrackRow key={`${i.kind}:${i.target}`} item={i} busy={busy} confirming={confirmId === reportedKey(i.target)}
+                                      onTrack={onTrack} onAsk={() => onAsk(reportedKey(i.target))} onDelete={() => onDelete(i.target.slice(4))}
+                                      onCancel={onCancel} showingId={showingId} onShow={onShow}/>
+                        ) : (
                             <ReportedRow key={`${i.kind}:${i.target}`} item={i} busy={busy} confirming={confirmId === reportedKey(i.target)}
                                          onAct={onAct} onAsk={() => onAsk(reportedKey(i.target))} onDelete={() => onDelete(uploadOfPart(i.target))} onCancel={onCancel}
                                          showingId={showingId} onShow={onShow}/>
@@ -183,13 +219,14 @@ export default function ReportsSheet({open, onClose, token, map = null}: Reports
         });
     };
     const act = (id: string, a: AdminAction) => { if (token) run(async () => afterAdminAction(await adminAction(id, a, token))); };
+    const decide = (target: string, a: TrackAction) => { if (token) run(async () => afterAdminAction(await adminTrack(target, a, token))); };
     const remove = (id: string) => {
         if (track.showingId === id || track.showingId?.startsWith(id + '-')) track.hide(); // a deleted day leaves the map too
         if (token) run(async () => afterAdminAction(await deleteUpload(id, token))); };
 
     return (
         <BottomSheet open={open} onClose={onClose} kind="info" size="resizable" title={t('reports.title')}>
-            <ReportsBody data={data} problem={problem} busy={busy} confirmId={confirmId} onAct={act} onAsk={setConfirmId}
+            <ReportsBody data={data} problem={problem} busy={busy} confirmId={confirmId} onAct={act} onTrack={decide} onAsk={setConfirmId}
                          onDelete={remove} onCancel={() => setConfirmId(null)} showingId={track.showingId} onShow={id => void track.toggle(id)}/>
             {track.failedId && <p role="alert" className="m-0 px-4 text-subhead text-danger">{t('day.showFailed')}</p>}
         </BottomSheet>

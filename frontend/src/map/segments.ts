@@ -33,6 +33,8 @@ export interface SegmentStats {
     n: number | null;
     ends: [string, string];
     time_s: number | null;
+    /** ids of the descents that make it up (older builds lack it) */
+    d?: number[];
 }
 
 const cache = new Map<string, Promise<Record<string, SegmentStats>>>();

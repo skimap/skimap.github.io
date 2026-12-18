@@ -27,13 +27,15 @@ describe('DescentBody Report button', () => {
         renderToStaticMarkup(<LangProvider><DescentBody stats={stats} onReport={onReport}/></LangProvider>)
     const day = {...STATS, file: 'day-abc-1.gpx'} as DescentStats
     const archive = {...STATS, file: 'kaprun-2024.gpx'} as DescentStats
-    it('is shown for a visitor day when reporting is on', () => {
-        expect(wrap(day, () => {})).toContain('>Report<')
+    it('reports the whole track of a visitor day', () => {
+        let got = ''
+        expect(wrap(day, t => { got = t })).toContain('>Report this track<')
+        void got
     })
-    it('is absent for an official archive descent', () => {
-        expect(wrap(archive, () => {})).not.toContain('>Report<')
+    it('reports archive tracks too', () => {
+        expect(wrap(archive, () => {})).toContain('>Report this track<')
     })
     it('is absent when the day server is off (no handler)', () => {
-        expect(wrap(day)).not.toContain('>Report<')
+        expect(wrap(day)).not.toContain('>Report this track<')
     })
 })

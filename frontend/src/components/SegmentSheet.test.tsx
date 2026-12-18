@@ -1,8 +1,8 @@
-import {describe, expect, it} from 'vitest'
+import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {SegmentBody} from './SegmentSheet'
+import {SegmentBody, SegmentTracks} from './SegmentSheet'
 import {readProjectFile} from '../testSupport'
-import {STRINGS} from '../i18n'
+import {LangProvider, STRINGS} from '../i18n'
 import type {SegmentStats} from '../map/segments'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
@@ -45,8 +45,35 @@ describe('SegmentBody', () => {
 });
 
 describe('segment card', () => {
-    it('has no Report button: segments come from the official archive', () => {
-        expect(readProjectFile('src/components/SegmentSheet.tsx')).not.toContain('report.button');
-        expect(readProjectFile('src/components/SkiMap.tsx')).not.toMatch(/<SegmentSheet[^>]*onReport/);
+    it('reports the tracks it is made of, never the segment itself', () => {
+        expect(readProjectFile('src/components/SegmentSheet.tsx')).not.toContain("'segment'");
+        expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/<SegmentSheet[^>]*onReport=\{onReportTrack\}/);
     });
 });
+
+describe('SegmentTracks', () => {
+    afterEach(() => { vi.unstubAllGlobals() })
+    const rows = [{track: 'a', date: '2024-03-03', descents: 2}, {track: 'day-u1', date: null, descents: 1}]
+    const tracks = (onReport?: (t: string) => void, list = rows) =>
+        (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={onReport}/></LangProvider>))
+    it('lists each track with its date or as a visitor day, and how many descents it adds', () => {
+        const h = tracks(() => {})
+        expect(h).toContain('Tracks in this segment')
+        expect(h).toContain('2024-03-03')
+        expect(h).toContain('2 descents')
+        expect(h).toContain('A visitor&#x27;s day')
+        expect(h.match(/>Report</g)?.length).toBe(2)
+    })
+    it('has no report buttons while the day server is off', () => {
+        expect(tracks()).not.toContain('>Report<')
+    })
+    it('shows the first 20 and counts the rest', () => {
+        const many = Array.from({length: 23}, (_, i) => ({track: `t${i}`, date: null, descents: 1}))
+        const h = tracks(() => {}, many)
+        expect(h.match(/>Report</g)?.length).toBe(20)
+        expect(h).toContain('and 3 more')
+    })
+    it('renders nothing for no tracks', () => {
+        expect(tracks(() => {}, [])).toBe('')
+    })
+})

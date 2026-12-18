@@ -28,7 +28,7 @@ Outputs, published as manifest keys `europe` and `areas`:
    - `sun-eu.bin` uses the existing sun.bin format and lists **every** ski area in its directory. The forecast needs only the area's point and height, so weather works for all of them at once.
    - Sun blocks are computed a batch per build and cached in the bucket, so the set fills in over a few nights. An area with no block yet shows weather and "Sun data for this area is coming soon".
    - The app prefers the track resorts' `sun` file within 40 km, otherwise the nearest European area within 15 km.
-3. **Hillshade:** a separate `euhillshade` archive at zooms 8–10 around every area (the map stretches it above that). It is rebuilt only when the set of areas changes and sits under the track resorts' finer hillshade.
+3. **Hillshade:** terrarium tiles at zooms 8–10 covering every run (the map stretches them above that), drawn under the track resorts' finer hillshade. *Changed while building:* a single archive measured ~640 MB and over an hour to rebuild whenever an area appeared, so each tile is stored once in the bucket (`europe/hillshade/v1/{z}/{x}/{y}.png`, 2,790 tiles, ~240 MB), rendered lowest zoom first within a nightly time budget, and the manifest key `euhillshade` names the tile template.
 
 ## Non-goals
 

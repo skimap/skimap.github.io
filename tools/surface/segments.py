@@ -3,7 +3,7 @@ and per-segment numbers. Pure geometry on the grid: nothing here reads official 
 from __future__ import annotations
 
 import warnings
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -37,6 +37,7 @@ class Segment:
     time_s: float | None
     centre: tuple
     end_xy: tuple = ((np.nan, np.nan), (np.nan, np.nan))
+    descents: list = field(default_factory=list)  # ids of the descents among its passes, ascending
 
 
 def _degree(sk):
@@ -187,7 +188,7 @@ def _pass_stats(a, c, labels, s, nseg, radius):
     ny, nx = labels.shape
     xy = np.asarray(a.xy, float)
     rel = np.asarray(c.reliable, bool)
-    pidx = np.unique(a.pass_id, return_inverse=True)[1]
+    pids, pidx = np.unique(a.pass_id, return_inverse=True)
     npass = int(pidx.max()) + 1 if len(pidx) else 1
     sel = np.flatnonzero(rel)
     px, py = xy[sel, 0], xy[sel, 1]
@@ -226,7 +227,7 @@ def _pass_stats(a, c, labels, s, nseg, radius):
             tmin.append(t_lo)
             tmax.append(t_hi)
     if not keys:
-        return np.zeros(nseg, int), [[] for _ in range(nseg)], npass
+        return np.zeros(nseg, int), [[] for _ in range(nseg)], [[] for _ in range(nseg)]
     keys = np.concatenate(keys)
     uk, inv = np.unique(keys, return_inverse=True)
     n = len(uk)
@@ -239,9 +240,11 @@ def _pass_stats(a, c, labels, s, nseg, radius):
     seg = uk // npass
     count = np.bincount(seg, minlength=nseg)
     per = [[] for _ in range(nseg)]
-    for i in range(n):
+    ids = [[] for _ in range(nseg)]
+    for i in range(n):  # uk is sorted, so each segment's descents come out ascending
         per[seg[i]].append((out[1][i] - out[0][i], out[3][i] - out[2][i]))
-    return count, per, npass
+        ids[seg[i]].append(int(pids[uk[i] % npass]))
+    return count, per, ids
 
 
 def cut_segments(a, c, s, sh, cfg):
@@ -268,9 +271,10 @@ def cut_segments(a, c, s, sh, cfg):
             segs.append(sg)
         sub = labels[sl]
         sub[m] = lab_c[m]
-    count, per, _ = _pass_stats(a, c, labels, s, len(segs), cfg['seg_pass_radius_m'])
+    count, per, ids = _pass_stats(a, c, labels, s, len(segs), cfg['seg_pass_radius_m'])
     for k, sg in enumerate(segs):
         sg.passes = int(count[k])
+        sg.descents = ids[k]
         spans = [dt for da, dt in per[k] if da >= MIN_TIME_SHARE * sg.length_m and np.isfinite(dt)
                  and 0 < dt < 1e12]
         sg.time_s = float(np.median(spans)) if spans else None

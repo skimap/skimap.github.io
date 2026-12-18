@@ -39,7 +39,12 @@ DELETED = "deleted"  # reports of a deleted account are kept under this id
 REASONS = {
     "descent": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
     "segment": {"wrong_steepness", "not_a_run", "other"},
+    "track": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
 }
+# A track is a visitor's upload ("day-<upload id>") or an archive GPX file's name without ".gpx",
+# which may hold spaces and accents ("Mátra 5") but no path or control characters.
+TRACK_TARGET = re.compile(r"[^\x00-\x1f\x7f/\\]{1,120}")
+TRACK_ACTIONS = ("hide", "restore", "official", "dismiss")
 
 
 class StoreError(Exception):
@@ -72,6 +77,8 @@ create table if not exists reports(
   account text not null, kind text not null, target text not null, reason text not null,
   resolved integer not null default 0,
   primary key(account, kind, target));
+create table if not exists hidden_tracks(
+  name text primary key);
 create table if not exists push_subs(
   account text not null, endpoint text primary key);
 create table if not exists limits(
@@ -195,7 +202,7 @@ class DayStore:
             self._db.execute("delete from uploads where account=?", (account,))
             # a descent the account's report hid stays hidden and in the owner's list: keep the report
             # under a fixed id (a clash with another deleted account's report just drops the copy)
-            self._db.execute("update or ignore reports set account=? where account=? and kind='descent'",
+            self._db.execute("update or ignore reports set account=? where account=? and kind in ('descent','track')",
                              (DELETED, account))
             self._db.execute("delete from reports where account=?", (account,))
             self._db.execute("delete from sessions where account=?", (account,))
@@ -252,6 +259,7 @@ class DayStore:
         """Delete an upload's parts and every report (by anyone) that targets them."""
         self._db.execute("delete from reports where kind='descent' and target in "
                          "(select id from parts where upload=?)", (upload_id,))
+        self._db.execute("delete from reports where kind='track' and target=?", ("day-" + upload_id,))
         self._db.execute("delete from parts where upload=?", (upload_id,))
         self._db.execute("delete from fingerprints where upload=?", (upload_id,))
 
@@ -438,6 +446,16 @@ class DayStore:
             row = self._db.execute("select official from parts where id=?", (target,)).fetchone()
             if not row or row[0]:
                 raise StoreError(409, "not_reportable")
+        hide_upload = None
+        if kind == "track":
+            if not TRACK_TARGET.fullmatch(target) or target.lower().endswith(".gpx") or target != target.strip():
+                raise StoreError(400, "bad_target")
+            if target.startswith("day-"):
+                upload = target[4:]
+                if not self._db.execute("select 1 from uploads where id=?", (upload,)).fetchone():
+                    raise StoreError(404, "not_found")
+                official = self._db.execute("select max(official) from parts where upload=?", (upload,)).fetchone()[0]
+                hide_upload = None if official else upload  # an owner-checked track waits for the owner
         if self._db.execute("select 1 from reports where account=? and kind=? and target=?",
                             (account, kind, target)).fetchone():
             raise StoreError(409, "already_reported")
@@ -450,12 +468,15 @@ class DayStore:
             self._bump("report", account)
             if kind == "descent":
                 self._db.execute("update parts set hidden=1 where id=?", (target,))
+            if hide_upload is not None:
+                self._db.execute("update parts set hidden=1 where upload=?", (hide_upload,))
 
     # reading
     @locked
     def hidden_files(self):
         rows = self._db.execute("select id from parts where hidden=1 order by rowid").fetchall()
-        return ["day-" + r[0] for r in rows]
+        archive = self._db.execute("select name from hidden_tracks order by rowid").fetchall()
+        return ["day-" + r[0] for r in rows] + [r[0] for r in archive]
 
     @locked
     def admin_view(self):
@@ -474,6 +495,8 @@ class DayStore:
                     row = self._db.execute("select hidden, official from parts where id=?", (target,)).fetchone()
                     if row:
                         item["hidden"], item["official"] = bool(row[0]), bool(row[1])
+                if kind == "track":
+                    item.update(self._track_state(target))
                 reported.append(item)
             item["reasons"][reason] = n
         recent = [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3]} for r in self._db.execute(
@@ -508,6 +531,35 @@ class DayStore:
             if segment:
                 self._db.execute("update reports set resolved=1 where kind='segment' and target=?",
                                  (item_id,))
+
+    def _track_state(self, target):
+        if target.startswith("day-"):
+            row = self._db.execute("select min(hidden), max(official) from parts where upload=?",
+                                   (target[4:],)).fetchone()
+            return {"archive": False, "hidden": bool(row[0]), "official": bool(row[1])}
+        hidden = self._db.execute("select 1 from hidden_tracks where name=?", (target,)).fetchone()
+        return {"archive": True, "hidden": bool(hidden), "official": True}
+
+    @locked
+    def admin_track(self, target, action):
+        """The owner's decision on a reported track: hide it, restore it, mark a visitor's track
+        official (checked: reports then only queue), or dismiss the reports. Every one resolves them."""
+        if action not in TRACK_ACTIONS:
+            raise StoreError(400, "bad_action")
+        if not isinstance(target, str) or not self._db.execute(
+                "select 1 from reports where kind='track' and target=?", (target,)).fetchone():
+            raise StoreError(404, "not_found")
+        visitor = target.startswith("day-")
+        with self._db:
+            if visitor and action in ("hide", "restore", "official"):
+                hidden = 1 if action == "hide" else 0
+                extra = ", official=1" if action == "official" else ""
+                self._db.execute(f"update parts set hidden=?{extra} where upload=?", (hidden, target[4:]))
+            elif not visitor and action == "hide":
+                self._db.execute("insert or ignore into hidden_tracks(name) values(?)", (target,))
+            elif not visitor and action == "restore":
+                self._db.execute("delete from hidden_tracks where name=?", (target,))
+            self._db.execute("update reports set resolved=1 where kind='track' and target=?", (target,))
 
     @locked
     def is_owner(self, account):

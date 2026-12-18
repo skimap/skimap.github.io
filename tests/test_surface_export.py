@@ -153,7 +153,7 @@ def test_stats_fields():
     st = segment_stats(a, segs, {sg.id: Match(run_, 1, 2)})[sg.id]
     assert set(st) == {'avg', 'max', 'tilt', 'drop', 'len', 'width', 'passes', 'rough', 'c', 'heading',
                        'fall', 'run', 'signed', 'measured', 'verdict', 'steps', 'k', 'n', 'ends',
-                       'time_s'}
+                       'time_s', 'd'}
     assert abs(st['avg'] - 20.0) < 1 and st['avg'] == round(st['avg'], 1)
     assert abs(st['tilt'] - 8.0) < 1 and st['drop'] == round(abs(sg.tilt) * sg.width_m)
     assert isinstance(st['len'], int) and isinstance(st['width'], int) and isinstance(st['passes'], int)
@@ -161,6 +161,7 @@ def test_stats_fields():
     assert st['run'] == 'Hang' and st['signed'] == 0 and st['measured'] == 0
     assert st['verdict'] == 'within' and st['steps'] == 0 and st['k'] == 1 and st['n'] == 2
     assert st['ends'] == list(sg.ends) and st['rough'] is False
+    assert st['d'] == sg.descents and len(st['d']) == st['passes']
     lon, lat = st['c']
     assert lon == round(lon, 6) and abs(lat - 47.0) < 0.01
     assert st['time_s'] is None or isinstance(st['time_s'], int)

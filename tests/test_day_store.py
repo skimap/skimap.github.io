@@ -825,3 +825,95 @@ def test_upload_track_of_a_part_id(store):
     up = store.add_upload(a, "1.1.1.1", fresh(), result())
     part_id = f'{up["id"]}-0'
     assert store.upload_track(part_id, "owner1")["id"] == up["id"]
+
+
+# ---------------- per-track reports ----------------
+
+def _track_view(store, target):
+    return next(r for r in store.admin_view()["reported"] if r["kind"] == "track" and r["target"] == target)
+
+
+def test_reporting_a_visitor_track_hides_every_part_until_restored(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    store.report(b, "track", "day-" + up["id"], "gps_error")
+    assert store.hidden_files() == ["day-" + up["id"] + "-0", "day-" + up["id"] + "-1"]
+    assert store.export() == []
+    item = _track_view(store, "day-" + up["id"])
+    assert item["hidden"] is True and item["archive"] is False and item["reasons"] == {"gps_error": 1}
+    store.admin_track("day-" + up["id"], "restore")
+    assert store.hidden_files() == [] and len(store.export()) == 2
+    assert all(r["target"] != "day-" + up["id"] for r in store.admin_view()["reported"])
+
+
+def test_an_official_visitor_track_is_queued_not_hidden(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    store.admin_action(up["id"], "official")
+    store.report(b, "track", "day-" + up["id"], "duplicate")
+    assert store.hidden_files() == []
+    assert _track_view(store, "day-" + up["id"])["official"] is True
+    store.admin_track("day-" + up["id"], "hide")
+    assert len(store.hidden_files()) == 2
+
+
+def test_an_archive_track_is_queued_and_hidden_only_by_the_owner(store):
+    b = store.create_account("1.1.1.1")
+    store.report(b, "track", "Mátra 5", "wrong_place")
+    assert store.hidden_files() == []
+    item = _track_view(store, "Mátra 5")
+    assert item["archive"] is True and item["hidden"] is False and item["official"] is True
+    store.admin_track("Mátra 5", "hide")
+    assert store.hidden_files() == ["Mátra 5"]
+    assert all(r["target"] != "Mátra 5" for r in store.admin_view()["reported"])
+    store.admin_track("Mátra 5", "restore")
+    assert store.hidden_files() == []
+
+
+def test_dismiss_resolves_without_changing_the_map(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    store.report(b, "track", "day-" + up["id"], "not_skiing")
+    store.admin_track("day-" + up["id"], "dismiss")
+    assert store.admin_view()["reported"] == []
+    assert store.hidden_files() == ["day-" + up["id"] + "-0"]  # dismiss keeps what the report did
+
+
+def test_track_report_errors(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    for target, want in [("day-nope", (404, "not_found")), ("", (400, "bad_target")), ("a/b", (400, "bad_target")),
+                         ("x.gpx", (400, "bad_target")), ("a\nb", (400, "bad_target")), ("x" * 121, (400, "bad_target")),
+                         (["x"], (400, "bad_target"))]:
+        with pytest.raises(StoreError) as e:
+            store.report(b, "track", target, "gps_error")
+        assert code(e) == want, target
+    with pytest.raises(StoreError) as e:
+        store.report(b, "track", "day-" + up["id"], "wrong_steepness")
+    assert code(e) == (400, "bad_reason")
+    store.report(b, "track", "day-" + up["id"], "gps_error")
+    with pytest.raises(StoreError) as e:
+        store.report(b, "track", "day-" + up["id"], "duplicate")
+    assert code(e) == (409, "already_reported")
+    with pytest.raises(StoreError) as e:
+        store.admin_track("day-" + up["id"], "explode")
+    assert code(e) == (400, "bad_action")
+    with pytest.raises(StoreError) as e:
+        store.admin_track("never reported", "hide")
+    assert code(e) == (404, "not_found")
+
+
+def test_deleting_an_upload_drops_its_track_reports(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    store.report(b, "track", "day-" + up["id"], "gps_error")
+    store.delete_upload(up["id"], a)
+    assert store.admin_view()["reported"] == []
+
+
+def test_a_track_report_outlives_the_reporters_account(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    store.report(b, "track", "day-" + up["id"], "gps_error")
+    store.delete_account(b)
+    assert _track_view(store, "day-" + up["id"])["hidden"] is True

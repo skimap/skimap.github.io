@@ -649,3 +649,20 @@ def test_view_an_upload_track(env, ec_k):
     assert api.call("GET", f"/day/uploads/{up['id']}", token=t2)[0] == 403
     assert api.call("GET", f"/day/uploads/{up['id']}")[0] == 401
     assert api.call("GET", "/day/uploads/no.pe", token=t1)[0] == 404
+
+
+def test_track_report_and_owner_decision(env, ec_k):
+    api, store, _ = env
+    t1, t2 = signed_in(api, ec_k, b"o1"), signed_in(api, ec_k, b"r1")
+    body = {"kind": "track", "target": "Mátra 5", "reason": "wrong_place"}
+    assert api.call("POST", "/day/reports", body, t2)[0] == 204
+    assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "hide"}, t1)[0] == 403
+    store._owners.add(store.account_for_token(t1))
+    st, adm, _ = api.call("GET", "/day/admin", token=t1)
+    assert adm["reported"] == [{"kind": "track", "target": "Mátra 5", "reasons": {"wrong_place": 1},
+                                "hidden": False, "official": True, "archive": True}]
+    assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "hide"}, t1)[0] == 204
+    assert api.call("GET", "/day/hidden")[1] == {"files": ["Mátra 5"]}
+    assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "nope"}, t1)[0] == 400
+    assert api.call("POST", "/day/admin/track", {"target": "other", "action": "hide"}, t1)[0] == 404
+    assert api.call("POST", "/day/admin/track", {"target": ["x"], "action": "hide"}, t1)[0] == 404

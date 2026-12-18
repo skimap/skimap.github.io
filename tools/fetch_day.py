@@ -106,6 +106,29 @@ def fetch(url, token, out_dir, opener=urllib.request.urlopen):
     return len(ready)
 
 
+def drop_hidden_archive(names, archive_dir):
+    """Delete the archive GPX files the owner hid after a report (names without ".gpx"; visitors'
+    "day-" parts are already left out of the export). Meant for the CI checkout only: run with
+    DAY_DROP_HIDDEN_ARCHIVE=1. Returns the names removed."""
+    archive_dir = Path(archive_dir)
+    gone = []
+    for name in names:
+        if not isinstance(name, str) or not name or name.startswith('day-') or Path(name).name != name \
+                or name in ('.', '..'):
+            continue
+        f = archive_dir / f'{name}.gpx'
+        if f.is_file():
+            f.unlink()
+            gone.append(name)
+    return gone
+
+
+def hidden_names(url, opener=urllib.request.urlopen):
+    with opener(urllib.request.Request(url.rstrip('/') + '/hidden'), timeout=TIMEOUT) as resp:
+        files = json.loads(resp.read(MAX_BYTES))['files']
+    return files if isinstance(files, list) else []
+
+
 def main():
     url, token = os.environ.get('DAY_URL', '').strip(), os.environ.get('DAY_EXPORT_TOKEN', '').strip()
     if not url or not token:
@@ -120,6 +143,13 @@ def main():
         print(f'day export: skipped ({type(e).__name__}: {str(e)[:100]})')
         return
     print(f'day export: {n} parts')
+    if os.environ.get('DAY_DROP_HIDDEN_ARCHIVE') == '1':
+        try:
+            gone = drop_hidden_archive(hidden_names(url, no_redirect_open), OUT_DIR)
+        except Exception as e:  # never fails the build: the map then filters them in the browser only
+            print(f'hidden archive tracks: skipped ({type(e).__name__}: {str(e)[:100]})')
+            return
+        print(f'hidden archive tracks left out: {len(gone)}')
 
 
 if __name__ == '__main__':

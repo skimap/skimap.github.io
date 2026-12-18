@@ -25,6 +25,7 @@ from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
 from tools.build_sun import build_sun
 from tools.canopy import eth_canopy_heights
+from tools.europe import build_europe
 from tools.routes import build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
 from tools.sun_format import sun_area_bytes
@@ -91,6 +92,11 @@ def main(argv=None):
 
     work = args.work
     files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
+    try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
+        files.update(build_europe(work / 'europe'))
+    except Exception as e:
+        print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
+              file=sys.stderr)
     runs = RUNS
     try:
         files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,

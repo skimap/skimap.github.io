@@ -72,6 +72,15 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('surface')
         return out
 
+    def build_europe(out_dir):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
+        out['areas'].write_text('{"areas":[]}')
+        tiny_archive(out['europe'])
+        calls.append('europe')
+        return out
+
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
     monkeypatch.setattr(build_tiles, 'build_vectors', build_vectors)
     monkeypatch.setattr(build_tiles, 'build_surface', build_surface)
     monkeypatch.setattr(build_tiles, 'build_basemap', build_basemap)
@@ -118,7 +127,7 @@ def test_local_skip_basemap(fake_builders, tmp_path):
     assert 'basemap' not in m and 'hillshade' not in m
     assert (site / m['tracks']).exists() and (site / m['heat']).exists()
     assert (site / 'assets' / 'fonts' / 'Noto Sans Regular' / '0-255.pbf').exists()
-    assert fake_builders == ['vectors', 'surface', 'fonts']
+    assert fake_builders == ['vectors', 'europe', 'surface', 'fonts']
     for k in ('surface', 'segments', 'segstats'):
         assert (site / m[k]).exists()
 
@@ -409,3 +418,21 @@ def test_no_reachable_daily_build_keeps_the_previous_basemap(fake_builders, tmp_
     assert second['basemap'] == first['basemap'] and second['hillshade'] == first['hillshade']
     assert fake_builders.count('basemap') == 1
     assert 'no Protomaps daily build' in capsys.readouterr().err
+
+
+def test_europe_runs_and_areas_are_published(fake_builders, tmp_path):
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert m['europe'].endswith('/europe.pmtiles') and m['areas'].endswith('/areas.json')
+    assert (site / m['europe']).exists() and (site / m['areas']).exists()
+
+
+def test_europe_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise OSError('OpenSkiData is down')
+    monkeypatch.setattr(build_tiles, 'build_europe', boom)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert not {'europe', 'areas'} & set(m) and (site / m['tracks']).exists()
+    out = capsys.readouterr()
+    assert 'europe stage failed' in (out.out + out.err)

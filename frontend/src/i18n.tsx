@@ -241,6 +241,13 @@ export const STRINGS = {
         'day.mineError': 'A napjaid nem töltődtek be.',
         'day.descentsN': '{n} lesiklás',
         'day.addedN': '{n} lesiklás hozzáadva',
+        'day.addedOne': '1 lesiklás hozzáadva',
+        'day.descentsOne': '1 lesiklás',
+        'day.batch.addOne': '1 nap hozzáadása',
+        'day.discard': 'Eldobod ezt a síelős napot?',
+        'day.discardYes': 'Eldobom',
+        'day.finish': 'Kész',
+        'day.addAnother': 'Másik síelős nap hozzáadása',
         'day.delete': 'Törlés',
         'day.show': 'Megjelenítés a térképen',
         'day.hide': 'Elrejtés a térképről',
@@ -640,6 +647,13 @@ export const STRINGS = {
         'day.mineError': "Couldn't load your days.",
         'day.descentsN': '{n} descents',
         'day.addedN': '{n} descents added',
+        'day.addedOne': '1 descent added',
+        'day.descentsOne': '1 descent',
+        'day.batch.addOne': 'Add 1 day',
+        'day.discard': 'Discard this ski day?',
+        'day.discardYes': 'Discard',
+        'day.finish': 'Done',
+        'day.addAnother': 'Add another ski day',
         'day.delete': 'Delete',
         'day.show': 'Show on map',
         'day.hide': 'Hide from map',
@@ -811,6 +825,11 @@ export function format(template: string, vars: Record<string, string | number>):
 }
 
 export type StringKey = keyof typeof STRINGS.hu;
+
+/** The singular key for exactly 1, the plural one otherwise (Hungarian has the same text for both). */
+export function countKey<K extends StringKey>(n: number, one: K, other: K): K {
+    return n === 1 ? one : other;
+}
 
 const STORAGE_KEY = 'skimap.lang';
 

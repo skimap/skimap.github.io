@@ -2300,10 +2300,18 @@ async function dayFlow(browser, scheme) {
     await shot('signin');
     await page.keyboard.press('Escape');
     await page.getByText('Sign in to add tracks', {exact: true}).waitFor({state: 'detached', timeout: 5000});
-    // Sheets are one at a time: the sign-in sheet replaced the day sheet, so open it again.
-    await page.getByRole('button', {name: 'More', exact: true}).click();
-    await page.getByTestId('more-day').click();
+    // Cancelling the sign-in detour returns to the same preview, still drawn on the map.
     await sheet.waitFor({timeout: 5000});
+    await page.getByRole('button', {name: 'Add to the map', exact: true}).waitFor({timeout: 5000});
+    check(await page.evaluate(() => !!window.__map.getLayer('day-preview-line')), 'cancelling sign-in returns to the same preview, the day-preview-line still on the map');
+
+    step(`day ${scheme}: Esc on a preview asks before discarding`);
+    await page.keyboard.press('Escape');
+    await page.getByText('Discard this ski day?', {exact: true}).waitFor({timeout: 5000});
+    check(await sheet.isVisible(), 'the sheet stays open while the question is asked');
+    await page.getByRole('button', {name: 'Keep it', exact: true}).click();
+    await page.getByRole('button', {name: 'Add to the map', exact: true}).waitFor({timeout: 5000});
+    check(await page.getByText('Discard this ski day?').count() === 0, 'Keep returns to the preview');
 
     step(`day ${scheme}: hostile and unreadable files`);
     await sendFile(gpxFile('evil.gpx', '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]><gpx version="1.1"><trk><trkseg><trkpt lat="47.2" lon="12.7"><ele>2000</ele><time>2026-02-01T10:00:00Z</time></trkpt></trkseg></trk></gpx>'));
@@ -2326,6 +2334,9 @@ async function dayFlow(browser, scheme) {
     await sendFile(GPX_ONE_RUN);
     await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
     await sheet.getByText("Thanks, it's in").waitFor({timeout: 10000});
+    check(await sheet.getByTestId('day-added').innerText() === '1 descent added', 'the done text says 1 descent added');
+    check(await page.getByRole('button', {name: 'Close', exact: true}).first().isVisible() && await page.getByRole('button', {name: 'Cancel', exact: true}).count() === 0, 'after success the leading button reads Close, not Cancel');
+    check(await page.getByRole('button', {name: 'Done', exact: true}).isVisible() && await page.getByRole('button', {name: 'Add another ski day', exact: true}).isVisible(), 'the footer offers Done and Add another ski day');
     check(posts().length === 1, `exactly one upload POST (got ${posts().length})`);
     const up = posts()[0];
     check(up.headers['authorization'] === `Bearer ${DAY_TOKEN}` && up.headers['content-type'] === 'application/gpx+xml' && up.body && up.body.length > 200,

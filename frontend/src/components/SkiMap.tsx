@@ -441,7 +441,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                        accountValue={accountRowValue(daySession, t)}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             {dayEnabled() && <>
-                <DaySheet open={isOpen(sheets, 'day')} onClose={() => hide('day')} token={daySession.token} map={map} resorts={skiAreas}
+                <DaySheet open={isOpen(sheets, 'day')} kept={held(sheets, 'day')} onClose={() => hide('day')} token={daySession.token} map={map} resorts={skiAreas}
                           onNeedSignIn={() => { signInFor.current = 'day'; show('signIn'); }}/>
                 <SignInSheet open={isOpen(sheets, 'signIn')} onClose={() => hide('signIn')} plain={signInFor.current === 'account'}
                              onSignedIn={() => setSheets(s => signInFor.current === 'account' ? replaceTop(s, 'account') : closeSheet(s, 'signIn'))}/>

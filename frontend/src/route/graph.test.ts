@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {boardings, liftsCloseFlag, parseRoutes, route, snap, loadRoutes, GRADE_LIMIT} from './graph'
+import {boardings, liftsCloseFlag, parseRoutes, route, snap, nearestName, loadRoutes, GRADE_LIMIT} from './graph'
 import type {LatLon, RouteResult} from './graph'
 
 const M_PER_DEG = 111195
@@ -408,5 +408,25 @@ describe.skipIf(!REAL)('real routes.json timing (ROUTES_JSON)', () => {
         console.log(`real graph: component ${scc.length} nodes, ${times.length} routes (${found} found), avg ${(times.reduce((x, y) => x + y, 0) / times.length).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`)
         expect(found).toBeGreaterThan(10)
         expect(Math.max(...times)).toBeLessThan(50)
+    })
+})
+
+describe('nearestName', () => {
+    const two = (names: [string | null, string | null]) => parseRoutes({format: 2,
+        nodes: [pt(0, 0), pt(1000, 0), pt(1000, 1000)], ids: ['a', 'b', 'c'],
+        runs: [[names[0], 10], [names[1], null]],
+        edges: [[0, 1, SKI, 100, 10, 0, 0, 0], [1, 2, LIFT, 100, null, 0, 1, 1]],
+        geoms: [[pt(0, 0), pt(1000, 0)], [pt(1000, 0), pt(1000, 1000)]]})
+    it('names the run within range and not one further away', () => {
+        const n = two(['Hang', 'Gondel'])
+        expect(nearestName(n, ll(500, 30))).toBe('Hang')
+        expect(nearestName(n, ll(500, 60))).toBeNull()
+    })
+    it('counts lifts', () => {
+        expect(nearestName(two(['Hang', 'Gondel']), ll(1020, 500))).toBe('Gondel')
+    })
+    it('skips an unnamed edge for the next named one in range', () => {
+        expect(nearestName(two([null, 'Gondel']), ll(990, 20))).toBe('Gondel')
+        expect(nearestName(two([null, 'Gondel']), ll(500, 10))).toBeNull()
     })
 })

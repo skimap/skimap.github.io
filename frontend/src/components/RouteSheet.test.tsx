@@ -20,7 +20,7 @@ const OK: RouteResult = {
 const noop = () => {};
 const base: RouteBodyProps = {
     lang: 'en', from: {kind: 'location', at: [47, 12]}, to: [47.01, 12], mode: 'fastest', noLifts: false, close: '16:00',
-    result: OK, depart: new Date(2026, 11, 7, 14, 4, 0), closed: [], noLocation: false, loadFailed: false, loading: false,
+    result: OK, depart: new Date(2026, 11, 7, 14, 4, 0), closed: [], noLocation: false, nameOf: () => 'Pointname', loadFailed: false, loading: false,
     onPick: noop, onLocation: noop, onMode: noop, onNoLifts: noop, onClose: noop,
 };
 const html = (over: Partial<RouteBodyProps> = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
@@ -136,8 +136,26 @@ describe('RouteBody', () => {
         expect(h.match(/Tap the map/g)).toHaveLength(2);
         expect(html()).toContain('My location');
     });
-    it('shows the no-location message', () => {
-        expect(html({noLocation: true})).toContain(STRINGS.en['route.noLocation']);
+    it('shows a quiet hint, not an alert, before anything was asked of the person', () => {
+        const h = html({noLocation: 'hint'});
+        expect(h).toContain(STRINGS.en['route.locationHint']);
+        expect(h).not.toContain('text-danger');
+        expect(h).not.toContain('role="alert"');
+    });
+    it('shows the red no-location alert only after the locate button failed', () => {
+        const h = html({noLocation: 'failed'});
+        expect(h).toContain(STRINGS.en['route.noLocation']);
+        expect(h).toContain('role="alert"');
+        expect(h).toContain('text-danger');
+        const none = html({noLocation: false});
+        expect(none).not.toContain(STRINGS.en['route.noLocation']);
+        expect(none).not.toContain(STRINGS.en['route.locationHint']);
+    });
+    it('names picked points instead of showing coordinates', () => {
+        const h = html({from: {kind: 'map', at: [47.1891, 12.6848]}, to: [47.2, 12.7], nameOf: at => at[0] > 47.19 ? 'Kaprun' : 'Point on map'});
+        expect(h).toContain('Point on map');
+        expect(h).toContain('Kaprun');
+        expect(h).not.toMatch(/\d+\.\d{4}, \d+\.\d{4}/);
     });
     it('shows nothing under the inputs without a result', () => {
         expect(html({result: null})).not.toContain('<ol');

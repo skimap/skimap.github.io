@@ -5,7 +5,7 @@ import {padTop, safeAreaTop} from '../ui/safeArea'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
-import {liftsCloseFlag, loadRoutes, route, type LatLon, type Mode, type RouteGraph, type RouteResult, type Step} from '../route/graph'
+import {liftsCloseFlag, loadRoutes, route, nearestName, type LatLon, type Mode, type RouteGraph, type RouteResult, type Step} from '../route/graph'
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
 import {fieldClass} from '../ui/field'
@@ -92,7 +92,10 @@ export interface RouteBodyProps {
     depart: Date;
     /** Indices of steps whose lift is boarded after closing. */
     closed: number[];
-    noLocation: boolean;
+    /** false: fine; 'hint': no position yet (a quiet hint); 'failed': the locate button found none (an alert). */
+    noLocation: false | 'hint' | 'failed';
+    /** What a point on the map is called (a run or lift nearby, else a generic label). */
+    nameOf: (at: LatLon) => string;
     loadFailed: boolean;
     loading: boolean;
     onPick: (which: Which) => void;
@@ -112,7 +115,7 @@ const LABEL = 'block text-footnote font-semibold uppercase text-ink-2';
 /** The contents of the route sheet, below its title. */
 export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onShowFastest?: () => void}) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
-    const point = (at: LatLon | null) => at ? `${at[0].toFixed(4)}, ${at[1].toFixed(4)}` : t('route.tapMap');
+    const point = (at: LatLon | null) => at ? p.nameOf(at) : t('route.tapMap');
     const fromText = p.from.kind === 'location' ? t('route.myLocation') : point(p.from.at);
     const r = p.result;
     const stepLabel = (s: Step) => stepName(s, t);
@@ -136,7 +139,8 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                     <span className="w-11 shrink-0" aria-hidden="true"/>
                 </div>
             </div>
-            {p.noLocation && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('route.noLocation')}</p>}
+            {p.noLocation === 'hint' && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.locationHint')}</p>}
+            {p.noLocation === 'failed' && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('route.noLocation')}</p>}
 
             <div className="mt-4">
                 <Segmented label={t('route.title')} value={p.mode} onChange={p.onMode}
@@ -264,7 +268,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const [mode, setMode] = useState<Mode>(initial?.mode ?? 'fastest');
     const [noLifts, setNoLifts] = useState(initial?.noLifts ?? false);
     const [close, setCloseState] = useState(readClose);
-    const [noLocation, setNoLocation] = useState(false);
+    const [noLocation, setNoLocation] = useState<false | 'hint' | 'failed'>(false);
     const [computed, setComputed] = useState<{result: RouteResult; depart: Date; for: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}} | null>(null);
 
     const setClose = (v: string) => {
@@ -288,18 +292,18 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const hadFix = useRef(false);
     hadFix.current = from.kind === 'location' && from.at !== null;
     const request = useRef(0);
-    const refreshLocation = useCallback(() => {
+    const refreshLocation = useCallback((manual: boolean) => {
         const mine = ++request.current;
         setNoLocation(false);
         locate().then(at => { if (mine === request.current) setFrom(f => afterLocate(f, at)); }).catch(() => {
             if (mine !== request.current) return;
-            if (fromKind.current === 'location' && !hadFix.current) setNoLocation(true);
+            if (fromKind.current === 'location' && !hadFix.current) setNoLocation(manual ? 'failed' : 'hint');
             setFrom(f => afterLocate(f, null));
         });
     }, []);
     const useLocation = useCallback(() => {
         setFrom({kind: 'location', at: null});
-        refreshLocation();
+        refreshLocation(true);
     }, [refreshLocation]);
     // Every time the sheet opens with My location, ask again: skiers move.
     // While following, the follow layer is the source of the position.
@@ -310,7 +314,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const keptRef = useRef(false);
     keptRef.current = computed !== null;
     useEffect(() => {
-        if (shouldAskLocation({visible, fromKind: fromKind.current, following: followingRef.current, kept: keptRef.current})) refreshLocation();
+        if (shouldAskLocation({visible, fromKind: fromKind.current, following: followingRef.current, kept: keptRef.current})) refreshLocation(false);
     }, [visible, refreshLocation]);
     useEffect(() => {
         if (!following) return;
@@ -382,6 +386,8 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         });
     }, [map, open, computed]);
 
+    const nameOf = useCallback((at: LatLon) => (graph && nearestName(graph, at)) ?? t('route.pointOnMap'), [graph, t]);
+
     const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode, noLifts}) : undefined;
     const shareArrival = to && computed && computed.result.ok ? () => {
         const r = computed.result;
@@ -407,7 +413,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                 <RouteBody
                     lang={lang} from={from} to={to} mode={mode} noLifts={noLifts} close={close}
                     result={computed?.result ?? null} depart={computed?.depart ?? new Date()} closed={closed}
-                    noLocation={noLocation} loadFailed={loadFailed} loading={!graph && !loadFailed}
+                    noLocation={noLocation} nameOf={nameOf} loadFailed={loadFailed} loading={!graph && !loadFailed}
                     onPick={onPicking} onLocation={useLocation} onMode={setMode} onNoLifts={setNoLifts} onClose={setClose}
                     onShareRoute={shareRoute} onShareArrival={shareArrival} onSendToGroup={sendToGroup}
                     onWithoutLifts={() => setNoLifts(true)} onShowFastest={() => setMode('fastest')}

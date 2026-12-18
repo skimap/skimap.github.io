@@ -21,10 +21,14 @@ opts=(-a --delete --chmod=D750,F640)
 if [ -e "$DEST/latest" ]; then
     opts+=(--link-dest="$(readlink -f "$DEST/latest")")
 fi
+ssh_opt=()
 if [[ "$SRC" == *:* ]]; then
-    opts+=(-e "ssh -i $SSH_KEY -o BatchMode=yes -o StrictHostKeyChecking=yes")
+    ssh_opt=(-e "ssh -i $SSH_KEY -o BatchMode=yes -o StrictHostKeyChecking=yes")
 fi
-rsync "${opts[@]}" "$SRC" "$new/"
+case "$SRC" in */|*:) ;; *) SRC="$SRC/" ;; esac
+rsync "${opts[@]}" "${ssh_opt[@]}" "$SRC" "$new/"
+# rsync skips a file whose size and time look unchanged: compare the two small files by content
+rsync -a --checksum --chmod=F640 "${ssh_opt[@]}" "${SRC}day.db" "${SRC}SNAPSHOT.json" "$new/"
 
 python3 - "$new" "$MAX_AGE_H" <<'PY'
 import json, sqlite3, sys, time

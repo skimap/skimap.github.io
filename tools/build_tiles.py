@@ -12,6 +12,7 @@ the tracks are still published over the previous basemap.
 """
 import argparse
 import gzip
+import json
 import os
 import subprocess
 import sys
@@ -26,6 +27,7 @@ from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
 from tools.build_sun import build_sun
 from tools.canopy import eth_canopy_heights
 from tools.europe import build_europe
+from tools.europe_sun import build_eu_sun
 from tools.routes import build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
 from tools.sun_format import sun_area_bytes
@@ -97,6 +99,15 @@ def main(argv=None):
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)
+    if 'areas' in files and client is not None and not args.no_dem:
+        try:  # sun for every European area, cached in the bucket and filled in a batch per build: optional
+            areas = json.loads(files['areas'].read_text())['areas']
+            files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
+                                          client, bucket, dem_heights, eth_canopy_heights,
+                                          cfg['eu_sun_minutes'] * 60)
+        except Exception as e:
+            print(f'warning: europe sun stage failed, publishing without suneu: {type(e).__name__}: {e}',
+                  file=sys.stderr)
     runs = RUNS
     try:
         files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,

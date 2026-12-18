@@ -80,7 +80,12 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('europe')
         return out
 
+    def build_eu_sun(areas, runs, out, client, bucket, dem, canopy, budget_s, **kw):
+        out.write_bytes(b'SKSN-eu')
+        return out
+
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', build_eu_sun)
     monkeypatch.setattr(build_tiles, 'build_vectors', build_vectors)
     monkeypatch.setattr(build_tiles, 'build_surface', build_surface)
     monkeypatch.setattr(build_tiles, 'build_basemap', build_basemap)
@@ -436,3 +441,30 @@ def test_europe_stage_failure_still_publishes(fake_builders, tmp_path, monkeypat
     assert not {'europe', 'areas'} & set(m) and (site / m['tracks']).exists()
     out = capsys.readouterr()
     assert 'europe stage failed' in (out.out + out.err)
+
+
+def test_europe_sun_published(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', lambda areas, runs, out, client, bucket, dem, canopy, budget_s:
+                        (seen.append((areas, runs.name, dem, canopy, budget_s)), out.write_bytes(b'SKSN-eu'))[1] and out)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert m['suneu'].endswith('/sun-eu.bin') and (site / m['suneu']).read_bytes() == b'SKSN-eu'
+    assert seen == [([], 'eu_runs.geojsonl', build_tiles.dem_heights, build_tiles.eth_canopy_heights,
+                     build_tiles.load_config()['eu_sun_minutes'] * 60)]
+
+
+def test_europe_sun_skipped_without_dem_or_bucket(fake_builders, tmp_path, monkeypatch):
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', lambda *a, **k: pytest.fail('must not run'))
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--no-dem', '--work', str(tmp_path / 'w')])
+    assert 'suneu' not in m
+    assert build_tiles.main(['--dry-run', '--skip-basemap', '--work', str(tmp_path / 'w2')]) is None
+
+
+def test_europe_sun_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise RuntimeError('canopy server down')
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', boom)
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
+    assert 'suneu' not in m and 'europe' in m
+    assert 'europe sun stage failed' in capsys.readouterr().err

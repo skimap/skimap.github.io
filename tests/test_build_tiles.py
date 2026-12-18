@@ -86,6 +86,7 @@ def fake_builders(monkeypatch, tmp_path):
 
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
     monkeypatch.setattr(build_tiles, 'build_eu_sun', build_eu_sun)
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s: None)
     monkeypatch.setattr(build_tiles, 'build_vectors', build_vectors)
     monkeypatch.setattr(build_tiles, 'build_surface', build_surface)
     monkeypatch.setattr(build_tiles, 'build_basemap', build_basemap)
@@ -468,3 +469,28 @@ def test_europe_sun_failure_still_publishes(fake_builders, tmp_path, monkeypatch
     m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
     assert 'suneu' not in m and 'europe' in m
     assert 'europe sun stage failed' in capsys.readouterr().err
+
+
+def test_europe_hillshade_template_in_manifest(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s:
+                        (seen.append((runs.name, budget_s)), 'europe/hillshade/v1/{z}/{x}/{y}.png')[1])
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
+    assert m['euhillshade'] == 'europe/hillshade/v1/{z}/{x}/{y}.png'
+    assert seen == [('eu_runs.geojsonl', build_tiles.load_config()['eu_hillshade_minutes'] * 60)]
+
+
+def test_europe_hillshade_skipped_with_skip_basemap_or_no_dem(fake_builders, tmp_path, monkeypatch):
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda *a, **k: pytest.fail('must not run'))
+    for flag in ('--skip-basemap', '--no-dem'):
+        m = build_tiles.main(['--local', str(tmp_path / flag), flag, '--work', str(tmp_path / ('w' + flag))])
+        assert 'euhillshade' not in m
+
+
+def test_europe_hillshade_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise OSError('DEM bucket unreachable')
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', boom)
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
+    assert 'euhillshade' not in m and 'europe' in m
+    assert 'europe hillshade stage failed' in capsys.readouterr().err

@@ -27,6 +27,7 @@ from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
 from tools.build_sun import build_sun
 from tools.canopy import eth_canopy_heights
 from tools.europe import build_europe
+from tools.europe_hillshade import build_eu_hillshade
 from tools.europe_sun import build_eu_sun
 from tools.routes import build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
@@ -108,6 +109,16 @@ def main(argv=None):
         except Exception as e:
             print(f'warning: europe sun stage failed, publishing without suneu: {type(e).__name__}: {e}',
                   file=sys.stderr)
+    links = {}
+    if 'areas' in files and client is not None and not args.no_dem and not args.skip_basemap:
+        try:  # terrain shading under every European run, tiles cached in the bucket: optional
+            template = build_eu_hillshade(files['areas'].parent / 'eu_runs.geojsonl', client, bucket,
+                                          cfg['eu_hillshade_minutes'] * 60)
+            if template:
+                links['euhillshade'] = template
+        except Exception as e:
+            print(f'warning: europe hillshade stage failed, publishing without euhillshade: '
+                  f'{type(e).__name__}: {e}', file=sys.stderr)
     runs = RUNS
     try:
         files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
@@ -187,7 +198,7 @@ def main(argv=None):
 
     version = make_version(git_sha())
     manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
-                       assets_id=ASSETS_COMMIT[:12])
+                       assets_id=ASSETS_COMMIT[:12], links=links)
     # The previous base stays one more build, for pages still open on the previous manifest.
     keep_base = {k for k in (key, prev_key) if k} if 'basemap' in manifest else None
     deleted = prune(client, bucket, cfg['keep_track_builds'], keep_base=keep_base)

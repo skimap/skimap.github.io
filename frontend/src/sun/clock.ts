@@ -57,7 +57,9 @@ export function addDays(ymd: string, n: number): string {
   return `${pad(t.getUTCFullYear(), 4)}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
 }
 
-export function nowSlot(at: Date, tz: string): { ymd: string; minutes: number } {
+export type Slot = { ymd: string; minutes: number };
+
+export function nowSlot(at: Date, tz: string): Slot {
   const { ymd, minutes } = localParts(at, tz);
   if (minutes < DAY_START || minutes > DAY_END) return { ymd, minutes: DAY_START };
   return { ymd, minutes: Math.floor(minutes / STEP) * STEP };

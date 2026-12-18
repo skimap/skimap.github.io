@@ -193,3 +193,14 @@ def test_redirects_are_not_followed():
         srv.shutdown()
         srv.server_close()
     assert [h[0] for h in hits] == ["/day/export"]
+
+
+def test_drop_hidden_archive_removes_only_named_archive_files(tmp_path):
+    from tools.fetch_day import drop_hidden_archive
+    for n in ["Mátra 5.gpx", "keep.gpx", "day-a-0.gpx"]:
+        (tmp_path / n).write_text("x")
+    (tmp_path.parent / "outside.gpx").write_text("x")
+    gone = drop_hidden_archive(["Mátra 5", "day-a-0", "../outside", "a/b", "", 5, "missing"], tmp_path)
+    assert gone == ["Mátra 5"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["day-a-0.gpx", "keep.gpx"]
+    assert (tmp_path.parent / "outside.gpx").exists()

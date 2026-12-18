@@ -369,5 +369,6 @@ def segment_stats(a, segs, matches) -> dict[str, dict]:
             'n': None if m is None or m.n is None else int(m.n),
             'ends': list(sg.ends),
             'time_s': None if sg.time_s is None else int(round(sg.time_s)),
+            'd': [int(d) for d in sg.descents],  # the descents that make it up: tracks to report
         }
     return out

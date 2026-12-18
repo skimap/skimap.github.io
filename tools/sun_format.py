@@ -90,15 +90,22 @@ def decode_block(payload: bytes, info: dict) -> ResortSun:
 
 
 def write_sun(path: Path, resorts: list) -> Path:
-    entries, blocks, offset = [], [], 0
-    for r in resorts:
-        block = gzip.compress(encode_block(r), 9, mtime=0)
-        entries.append({"name": r.name, "lat": float(r.lat), "lon": float(r.lon), "elev": int(r.elev), "tz": r.tz,
-                        "trees": bool(r.trees), "bbox": [float(v) for v in r.bbox], "spacing": int(r.spacing),
-                        "samples": len(r.lons), "offset": offset, "length": len(block)})
+    return write_sun_blocks(path, [(
+        {"name": r.name, "lat": float(r.lat), "lon": float(r.lon), "elev": int(r.elev), "tz": r.tz,
+         "trees": bool(r.trees), "bbox": [float(v) for v in r.bbox], "spacing": int(r.spacing),
+         "samples": len(r.lons)},
+        gzip.compress(encode_block(r), 9, mtime=0)) for r in resorts])
+
+
+def write_sun_blocks(path: Path, entries: list) -> Path:
+    """The container from (entry fields without offset/length, gzip block) pairs; an empty block is listed
+    with length 0 (an area the app knows about, with no sun data yet)."""
+    directory_entries, blocks, offset = [], [], 0
+    for info, block in entries:
+        directory_entries.append({**info, "offset": offset if block else 0, "length": len(block)})
         blocks.append(block)
         offset += len(block)
-    directory = json.dumps({"format": FORMAT, "dirs": DIRS, "resorts": entries},
+    directory = json.dumps({"format": FORMAT, "dirs": DIRS, "resorts": directory_entries},
                            separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     path = Path(path)
     path.write_bytes(MAGIC + bytes([FORMAT, 0, 0, 0]) + struct.pack("<I", len(directory))

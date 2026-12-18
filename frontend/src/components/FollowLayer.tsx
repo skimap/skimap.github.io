@@ -6,6 +6,7 @@ import {createFollowDriver, type Action} from '../route/followDriver'
 import {createWakeLock} from '../route/wakeLock'
 import type {LatLon} from '../route/graph'
 import FollowBar from './FollowBar'
+import {useBarHeight} from './useBarHeight'
 
 /** Space kept between the bar and the dot, on top of the bar's own height. */
 const BAR_GAP = 16
@@ -80,17 +81,7 @@ export default function FollowLayer({route, to, showBar, lastFix, onReroute, onO
         return () => { document.removeEventListener('visibilitychange', onVisible); lock.release(); };
     }, []);
 
-    const box = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        const el = box.current;
-        if (!showBar || !el) { onHeight(0); return; }
-        const report = () => onHeight(el.offsetHeight + BAR_GAP);
-        report();
-        if (typeof ResizeObserver === 'undefined') return () => onHeight(0);
-        const ro = new ResizeObserver(report);
-        ro.observe(el);
-        return () => { ro.disconnect(); onHeight(0); };
-    }, [showBar, onHeight]);
+    const box = useBarHeight(showBar, onHeight, BAR_GAP);
 
     if (!showBar) return null;
     const after = route ? route.steps[Math.min(follow.step, route.steps.length - 1) + 2] ?? null : null;

@@ -103,6 +103,8 @@ jobs:
         env:
           DAY_URL: ${{ vars.DAY_URL }}
           DAY_EXPORT_TOKEN: ${{ secrets.DAY_EXPORT_TOKEN }}
+          # tracks the owner hid after a report leave this throwaway checkout before the build
+          DAY_DROP_HIDDEN_ARCHIVE: "1"
         run: python -m tools.fetch_day
 
       - name: Build and publish

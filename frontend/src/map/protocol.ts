@@ -23,6 +23,9 @@ export function missingTile(url: string): Error {
     return new Error(MISSING + url);
 }
 
+/** Also a 404 for a European terrain tile (europe/hillshade/...): they are rendered a batch per build. */
 export function isMissingTile(err: unknown): boolean {
-    return err instanceof Error && err.message.startsWith(MISSING);
+    if (!(err instanceof Error)) return false;
+    const {status, url} = err as Error & {status?: number; url?: string};
+    return err.message.startsWith(MISSING) || (status === 404 && !!url?.includes('/europe/hillshade/'));
 }

@@ -58,6 +58,12 @@ describe('shared parts', () => {
         expect(seg).toMatch(/aria-checked="false"[^>]*class="[^"]*active:/);
         expect(renderToStaticMarkup(<SwitchRow label="x" checked={false} onChange={() => {}} />)).toContain('active:opacity-70');
     });
+    it('a truncating Segmented never widens past its container', () => {
+        const seg = renderToStaticMarkup(<Segmented truncate label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);
+        expect(seg).toContain('auto-cols-[minmax(0,1fr)]');
+        expect(seg).not.toContain('min-content');
+        expect(seg).toContain('truncate');
+    });
     it('segments are equal-width grid columns that widen only for their label', () => {
         const seg = renderToStaticMarkup(<Segmented label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);
         const group = seg.match(/<div[^>]*role="radiogroup"[^>]*class="([^"]*)"/)?.[1] ?? seg.match(/class="([^"]*)"[^>]*role="radiogroup"/)![1];

@@ -281,6 +281,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["admin"] and method == "GET":
             self._owner()
             return self._json(200, store.admin_view())
+        if parts == ["admin", "track"] and method == "POST":
+            self._owner()
+            body = self._read_json()
+            store.admin_track(body.get("target"), body.get("action"))
+            return self._send(204)
         if n == 2 and parts[0] == "admin" and method == "POST":
             self._owner()
             if not ID_RE.fullmatch(parts[1]):

@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest'
 import type {CleanResult} from './clean'
 import {CleanError} from './clean'
 import {GpxError} from './gpx'
-import {REJECT_CODES, afterAccountDelete, afterDelete, afterUpload, afterRead, createGuard, createLife, rejectCode, type DayView} from './dayState'
+import {REJECT_CODES, afterAccountDelete, afterDelete, afterUpload, afterRead, closeAction, createGuard, createLife, rejectCode, type DayView} from './dayState'
 import {summarize} from './summary'
 import {STRINGS} from '../i18n'
 
@@ -115,5 +115,26 @@ describe('duplicate reject', () => {
     expect(rejectCode('duplicate')).toBe('duplicate')
     expect(STRINGS.en['day.reject.duplicate']).toBe('This day is already on the map.')
     expect(STRINGS.hu['day.reject.duplicate']).toBe('Ez a nap már fent van a térképen.')
+  })
+})
+
+describe('closeAction', () => {
+  const prev = (o: Partial<Extract<DayView, {kind: 'preview'}>> = {}): DayView =>
+    ({kind: 'preview', file: {} as File, result: {season: 's', droppedJumps: 0, leftOut: [], parts: []}, summary: {} as never, sending: false, unconfirmed: false, serverError: false, ...o})
+  const free = {batch: false, asking: false}
+  it('asks before throwing a preview away', () => {
+    expect(closeAction(prev(), free)).toBe('ask')
+  })
+  it('closes at once from every other view', () => {
+    for (const v of [{kind: 'pick'}, {kind: 'checking'}, {kind: 'done', parts: 1}, {kind: 'rejected', code: 'not_gpx'}, {kind: 'error'}] as DayView[])
+      expect(closeAction(v, free)).toBe('close')
+  })
+  it('closes while sending, and with a batch present', () => {
+    expect(closeAction(prev({sending: true}), free)).toBe('close')
+    expect(closeAction(prev(), {batch: true, asking: false})).toBe('close')
+  })
+  it('keeps the day whenever the question is already asked', () => {
+    expect(closeAction(prev(), {batch: false, asking: true})).toBe('keep')
+    expect(closeAction({kind: 'pick'}, {batch: false, asking: true})).toBe('keep')
   })
 })

@@ -8,18 +8,20 @@ import {tileUrl} from '../map/manifest'
 import {ASSET_CACHE} from '../offline/areas'
 import {tileStore} from '../offline/runtime'
 import {sunFeatures} from '../map/sunLayer'
-import {nowSlot} from '../sun/clock'
+import {nowSlot, type Slot} from '../sun/clock'
 import {createLoadGuard} from './loadGuard'
 import {FORECAST_REUSE_MS, loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
-import {loadSunBlock, loadSunDirectory, pickResort, type SunBlock, type SunDeps, type SunDirectory, type SunResortInfo} from '../sun/format'
+import {blockWanted, pickArea} from '../sun/area'
+import {loadSunBlock, loadSunDirectory, type SunBlock, type SunDeps, type SunDirectory, type SunResortInfo} from '../sun/format'
 import {sampleStatesAt} from '../sun/strip'
 
 export interface SunModel {
-    /** The manifest has sun data. */
+    /** The manifest has sun data (track resorts, European areas or both). */
     available: boolean;
     resort: SunResortInfo | null;
     block: SunBlock | null;
-    status: 'idle' | 'loading' | 'ready' | 'nodata';
+    /** nosun: a European area with weather but no sun block yet. */
+    status: 'idle' | 'loading' | 'ready' | 'nodata' | 'nosun';
     ymd: string;
     minutes: number;
     setSlot(ymd: string, minutes: number): void;
@@ -65,9 +67,20 @@ function storage() {
 
 const todayAt = (tz: string) => nowSlot(new Date(), tz);
 
+/** The slot after (re)locating: a time chosen earlier survives, unless its day has passed. */
+export function nextSlot(prev: Slot, now: Slot, entered: boolean): Slot {
+    return entered && prev.ymd >= now.ymd ? prev : now;
+}
+
+/** An area listed in the European directory still has its weather when its block fails; a track resort has nothing. */
+export function failedBlockStatus(dir: 'main' | 'eu'): 'nodata' | 'nosun' {
+    return dir === 'eu' ? 'nosun' : 'nodata';
+}
+
 export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; active: boolean}): SunModel {
     const {manifest, map, active} = p;
     const url = manifest.sun ? tileUrl(manifest, 'sun') : null;
+    const euUrl = manifest.suneu ? tileUrl(manifest, 'suneu') : null;
     const [resort, setResort] = useState<SunResortInfo | null>(null);
     const [block, setBlock] = useState<SunBlock | null>(null);
     const [status, setStatus] = useState<SunModel['status']>('idle');
@@ -84,6 +97,8 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const fcAt = useRef<number | null>(null);
     const fcBusy = useRef(false);
     const fcTried = useRef<number | null>(null);
+    // Set once the first area is located: from then on a chosen time is kept.
+    const entered = useRef(false);
 
     // loadForecast keeps its own copy in storage; asking again only goes to the network once that is old.
     const fetchForecast = useCallback((info: SunResortInfo, token: number | null) => {
@@ -106,23 +121,35 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     }, [fetchForecast]);
 
     useEffect(() => {
-        if (!active || !map || !url) return;
+        if (!active || !map || (!url && !euUrl)) return;
         const g = guard.current;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let stale = false;
         const locate = async () => {
             let token: number | null = null;
+            let pickedDir: 'main' | 'eu' | null = null;
             try {
                 const deps = await defaultDeps();
                 const c = map.getCenter();
-                const dir = await memoize(dirs.current, url, () => loadSunDirectory(url, deps));
-                const info = pickResort(dir, c.lat, c.lng);
-                if (!info) {
+                const load = (u: string) => memoize(dirs.current, u, () => loadSunDirectory(u, deps));
+                // The track resorts first; the large European directory only where none is near.
+                const main = url ? await load(url).catch(err => { if (!euUrl) throw err; return null; }) : null;
+                let picked = pickArea(main, null, c.lat, c.lng);
+                let eu: SunDirectory | null = null;
+                if (!picked && euUrl) {
+                    eu = await load(euUrl);
+                    picked = pickArea(main, eu, c.lat, c.lng);
+                }
+                if (!picked) {
                     g.reset();
                     resortRef.current = null; setResort(null); setBlock(null); setStatus('nodata');
                     return;
                 }
-                const key = `${url}#${info.name}`;
+                const info = picked.info;
+                pickedDir = picked.dir;
+                const dirUrl = picked.dir === 'main' ? url! : euUrl!;
+                const dir = picked.dir === 'main' ? main! : eu!;
+                const key = `${dirUrl}#${info.name}`;
                 token = g.start(key);
                 if (token === null) return;
                 resortRef.current = info;
@@ -131,18 +158,21 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 setResort(info);
                 setBlock(null);
                 setEdge(null);
-                setStatus('loading');
-                setSlotState(todayAt(info.tz));
+                setStatus(blockWanted(info) ? 'loading' : 'nosun');
+                setSlotState(prev => nextSlot(prev, todayAt(info.tz), entered.current));
+                entered.current = true;
                 setFc({forecast: null, source: 'none', ageMs: 0});
                 // The forecast is not waited for: the map shows terrain light until it arrives.
                 fetchForecast(info, token);
+                if (!blockWanted(info)) return;
                 const b = await memoize(blocks.current, key, async () => {
-                    try { return await loadSunBlock(url, dir, info.name, deps); } catch (err) {
+                    try { return await loadSunBlock(dirUrl, dir, info.name, deps); } catch (err) {
+                        if (picked.dir === 'eu') throw err;
                         // Offline, the manifest in use may be a newer build than the one this area was saved with.
                         const saved = await (await tileStore)?.listAreas().catch(() => []) ?? [];
                         const others = saved.flatMap(r => (r.manifest.sun ? [tileUrl(r.manifest, 'sun')] : []));
                         if (!others.length) throw err;
-                        return loadSunBlock(url, dir, info.name, deps, others);
+                        return loadSunBlock(dirUrl, dir, info.name, deps, others);
                     }
                 });
                 if (!g.isCurrent(token)) return;
@@ -154,14 +184,14 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 if (token !== null && !g.fail(token)) return;
                 if (token === null) { if (stale) return; g.reset(); resortRef.current = null; setResort(null); }
                 setBlock(null);
-                setStatus('nodata');
+                setStatus(token !== null && pickedDir ? failedBlockStatus(pickedDir) : 'nodata');
             }
         };
         const later = () => { clearTimeout(timer); timer = setTimeout(locate, MOVE_DEBOUNCE_MS); };
         locate();
         map.on('moveend', later);
         return () => { stale = true; g.reset(); clearTimeout(timer); map.off('moveend', later); };
-    }, [active, map, url, fetchForecast]);
+    }, [active, map, url, euUrl, fetchForecast]);
 
     useEffect(() => { if (!active) setEdge(null); }, [active]);
 
@@ -180,7 +210,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const now = useCallback(() => { setSlotState(todayAt(resort?.tz ?? 'Europe/Budapest')); refreshForecast(); }, [resort, refreshForecast]);
 
     return {
-        available: !!manifest.sun, resort, block, status: active && url ? status : 'idle',
+        available: !!(manifest.sun || manifest.suneu), resort, block, status: active && (url || euUrl) ? status : 'idle',
         ymd: slot.ymd, minutes: slot.minutes, setSlot, now,
         forecast: fc.forecast, source: fc.source, ageMs: fc.ageMs,
         features, edge, selectEdge: setEdge,

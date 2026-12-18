@@ -1,0 +1,201 @@
+import gzip
+import json
+
+import numpy as np
+
+import tools.europe_sun as eu
+from tests.sun_fixture import small_resorts
+from tools.europe_sun import (build_eu_sun, edges_by_area, pack_cached, unique_names, unpack_cached)
+from tools.sun_format import encode_block, read_block, read_directory, write_sun, write_sun_blocks
+from tools.sun_horizon import DIRS
+from tools.upload_r2 import LocalClient
+
+
+def entry_of(r):
+    return {"name": r.name, "lat": float(r.lat), "lon": float(r.lon), "elev": int(r.elev), "tz": r.tz,
+            "trees": bool(r.trees), "bbox": [float(v) for v in r.bbox], "spacing": int(r.spacing),
+            "samples": len(r.lons)}
+
+
+def test_write_sun_blocks_matches_write_sun(tmp_path):
+    resorts = small_resorts()
+    a = write_sun(tmp_path / "a.bin", resorts).read_bytes()
+    entries = [(entry_of(r), gzip.compress(encode_block(r), 9, mtime=0)) for r in resorts]
+    b = write_sun_blocks(tmp_path / "b.bin", entries).read_bytes()
+    assert a == b
+
+
+def test_pack_roundtrip():
+    info = {"lat": 47.1, "tz": "Europe/Vienna", "samples": 3}
+    assert unpack_cached(pack_cached(info, b"\x1f\x8bxyz")) == (info, b"\x1f\x8bxyz")
+    assert unpack_cached(pack_cached({}, b"")) == ({}, b"")
+
+
+def test_unique_names_appends_country_then_number():
+    areas = [{"id": "a", "name": "Alm", "country": "AT"}, {"id": "b", "name": "Alm", "country": "AT"},
+             {"id": "c", "name": "Alm", "country": "CH"}, {"id": "d", "name": None, "country": "IT"},
+             {"id": "e", "name": "Solo", "country": "FR"}]
+    assert unique_names(areas) == {"a": "Alm (AT)", "b": "Alm (AT) 2", "c": "Alm (CH)",
+                                   "d": "Ski area (IT)", "e": "Solo"}
+
+
+def _runs_file(path, runs):
+    with open(path, "w", encoding="utf-8") as f:
+        for rid, area, name, coords in runs:
+            f.write(json.dumps({"type": "Feature", "properties": {"id": rid, "name": name, "area": area},
+                                "geometry": {"type": "LineString", "coordinates": coords}}) + "\n")
+    return path
+
+
+def test_edges_by_area_groups_runs_in_file_order(tmp_path):
+    p = _runs_file(tmp_path / "r.geojsonl", [
+        ("r1", "A", "One", [[10.0, 47.0], [10.001, 47.001]]),
+        ("r2", "B", None, [[11.0, 46.0], [11.001, 46.001]]),
+        ("r3", "A", "Three", [[10.002, 47.002], [10.003, 47.003]]),
+        ("r4", None, "Loose", [[9.0, 45.0], [9.001, 45.001]]),
+    ])
+    got = edges_by_area(p)
+    assert set(got) == {"A", "B"}
+    assert [(e.index, e.name) for e in got["A"]] == [(0, "One"), (2, "Three")]
+    assert got["A"][0].coords == [(10.0, 47.0), (10.001, 47.001)]
+    assert [(e.index, e.name) for e in got["B"]] == [(1, None)]
+
+
+AREAS = [
+    {"id": "A", "name": "Alm", "lon": 10.0, "lat": 47.0, "elev": 1500, "country": "AT"},
+    {"id": "B", "name": "Berg", "lon": 11.0, "lat": 46.0, "elev": None, "country": "IT"},
+    {"id": "C", "name": "Col", "lon": 6.0, "lat": 45.0, "elev": 2000, "country": "FR"},
+]
+
+
+def _setup(tmp_path):
+    runs = _runs_file(tmp_path / "r.geojsonl", [
+        ("r1", "A", "One", [[10.0, 47.0], [10.001, 47.001]]),
+        ("r2", "B", "Two", [[11.0, 46.0], [11.001, 46.001]]),
+        ("r3", "B", "Three", [[11.002, 46.0], [11.003, 46.001]]),
+        ("r4", "C", "Four", [[6.0, 45.0], [6.001, 45.001]]),
+    ])
+    return runs, LocalClient(tmp_path / "bucket")
+
+
+def _fake_builder(calls):
+    template = small_resorts()[0]
+
+    def build(name, point, edges, dem, canopy, tz, spacing_m=20.0):
+        calls.append((name, list(point), [e.index for e in edges], tz))
+        return eu.ResortSun(name=name, lat=point[0], lon=point[1], elev=1234, tz=tz, trees=False, spacing=20,
+                            bbox=template.bbox, names=template.names, edges=template.edges,
+                            lons=template.lons, lats=template.lats, aspect=template.aspect,
+                            horizon=template.horizon)
+    return build
+
+
+def _dir(path):
+    data = path.read_bytes()
+    return data, read_directory(data)
+
+
+def tz(lat, lon):
+    return f"Zone/{lat:g}"
+
+
+def test_budget_zero_lists_every_area_with_no_samples(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    out = build_eu_sun(AREAS, runs, tmp_path / "sun-eu.bin", client, "b", None, None, budget_s=0, tz_of=tz)
+    _, d = _dir(out)
+    assert calls == []
+    assert [r["name"] for r in d["resorts"]] == ["Alm", "Berg", "Col"]
+    assert all(r["length"] == 0 and r["samples"] == 0 for r in d["resorts"])
+    assert [r["elev"] for r in d["resorts"]] == [1500, 0, 2000]
+    assert [r["tz"] for r in d["resorts"]] == ["Zone/47", "Zone/46", "Zone/45"]
+    assert [(r["lat"], r["lon"]) for r in d["resorts"]] == [(47.0, 10.0), (46.0, 11.0), (45.0, 6.0)]
+
+
+def test_computed_block_is_cached_and_reused(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    first = build_eu_sun(AREAS, runs, tmp_path / "1.bin", client, "b", None, None, budget_s=1e9, tz_of=tz)
+    # biggest area first (B has two runs), then areas.json order; the point is [lat, lon]
+    assert [c[0] for c in calls] == ["Berg", "Alm", "Col"]
+    assert calls[0][1] == [46.0, 11.0] and calls[0][2] == [1, 2]
+    assert (tmp_path / "bucket" / "europe/sun/v1/A.bin").is_file()
+    calls.clear()
+    second = build_eu_sun(AREAS, runs, tmp_path / "2.bin", client, "b", None, None, budget_s=1e9, tz_of=tz)
+    assert calls == []
+    assert first.read_bytes() == second.read_bytes()
+    data, d = _dir(second)
+    assert all(r["length"] > 0 and r["samples"] == 5 for r in d["resorts"])
+    b = read_block(data, d["resorts"][1])
+    assert b.name == "Berg" and b.elev == 1234 and len(b.lons) == 5
+
+
+def test_old_version_object_is_ignored(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    junk = pack_cached({"lat": 0, "lon": 0, "elev": 9, "tz": "X", "trees": False, "bbox": [0, 0, 1, 1],
+                        "spacing": 20, "samples": 99}, b"not a gzip block")
+    client.put_object(Bucket="b", Key="europe/sun/v0/A.bin", Body=junk)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    out = build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=1e9, tz_of=tz)
+    assert "Alm" in [c[0] for c in calls]
+    _, d = _dir(out)
+    assert d["resorts"][0]["samples"] == 5
+
+
+def test_budget_stops_between_areas(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    ticks = iter([0.0, 0.0, 100.0, 100.0, 100.0, 100.0, 100.0])
+    out = build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=10,
+                       tz_of=tz, clock=lambda: next(ticks))
+    assert [c[0] for c in calls] == ["Berg"]
+    _, d = _dir(out)
+    assert [r["length"] > 0 for r in d["resorts"]] == [False, True, False]
+    assert not (tmp_path / "bucket" / "europe/sun/v1/A.bin").exists()
+
+
+def test_no_block_is_cached_as_empty_marker(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", lambda *a, **k: calls.append(a[0]))
+    build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=1e9, tz_of=tz)
+    assert len(calls) == 3
+    calls.clear()
+    out = build_eu_sun(AREAS, runs, tmp_path / "t.bin", client, "b", None, None, budget_s=1e9, tz_of=tz)
+    assert calls == []
+    _, d = _dir(out)
+    assert all(r["length"] == 0 for r in d["resorts"])
+
+
+def test_names_are_unique_in_the_directory(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    areas = [dict(a, name="Same", country="AT") for a in AREAS]
+    out = build_eu_sun(areas, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=0, tz_of=tz)
+    _, d = _dir(out)
+    assert [r["name"] for r in d["resorts"]] == ["Same (AT)", "Same (AT) 2", "Same (AT) 3"]
+
+
+def test_big_area_gets_wider_spacing(tmp_path, monkeypatch):
+    # 400 km of runs at 20 m would be ~20,000 samples (over the 500 kB block cap): spacing widens to 25 m
+    long_run = [[10.0 + i * 0.01, 47.0] for i in range(530)]  # ~400 km along 47 N
+    runs = _runs_file(tmp_path / "r.geojsonl", [("r1", "A", "Long", long_run),
+                                               ("r2", "B", "Short", [[11.0, 46.0], [11.001, 46.001]])])
+    seen = {}
+    monkeypatch.setattr(eu, "build_resort", lambda name, point, edges, dem, canopy, tz, spacing_m=20.0:
+                        seen.__setitem__(name, spacing_m))
+    build_eu_sun(AREAS[:2], runs, tmp_path / "s.bin", LocalClient(tmp_path / "bk"), "b", None, None,
+                 budget_s=1e9, tz_of=tz)
+    assert seen["Berg"] == 20.0
+    assert 24.0 < seen["Alm"] < 26.0
+
+
+def test_unique_names_never_reuse_a_given_name():
+    areas = [{"id": "1", "name": "Alm 2", "country": None}, {"id": "2", "name": "Alm", "country": None},
+             {"id": "3", "name": "Alm", "country": None}]
+    got = unique_names(areas)
+    assert len(set(got.values())) == 3
+    assert got["1"] == "Alm 2" and got["2"] == "Alm"

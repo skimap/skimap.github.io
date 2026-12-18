@@ -109,6 +109,14 @@ describe('timeouts', () => {
 })
 
 describe('the calls', () => {
+  it('sends a track decision with the name in the body', async () => {
+    const c = await load()
+    const f = stub(async () => reply(204))
+    await c.adminTrack('Mátra 5', 'hide', 't')
+    expect(f.mock.calls[0][0]).toBe('https://day.example/day/admin/track')
+    expect(f.mock.calls[0][1].method).toBe('POST')
+    expect(JSON.parse(f.mock.calls[0][1].body as string)).toEqual({target: 'Mátra 5', action: 'hide'})
+  })
   it('upload sends the raw gpx', async () => {
     const c = await load()
     const f = stub(async () => reply(201, {id: 'abc', parts: 2, season: '2025-26'}))

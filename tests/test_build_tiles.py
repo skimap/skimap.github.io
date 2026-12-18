@@ -72,6 +72,22 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('surface')
         return out
 
+    def build_europe(out_dir, tracks=frozenset(), zoom=12):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
+        out['areas'].write_text('{"areas":[]}')
+        tiny_archive(out['europe'])
+        calls.append('europe')
+        return out
+
+    def build_eu_sun(areas, runs, out, client, bucket, dem, canopy, budget_s, **kw):
+        out.write_bytes(b'SKSN-eu')
+        return out
+
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'footprint', lambda heat, z, pad: {('track', z, pad)})
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', build_eu_sun)
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s, **kw: None)
     monkeypatch.setattr(build_tiles, 'build_vectors', build_vectors)
     monkeypatch.setattr(build_tiles, 'build_surface', build_surface)
     monkeypatch.setattr(build_tiles, 'build_basemap', build_basemap)
@@ -118,7 +134,7 @@ def test_local_skip_basemap(fake_builders, tmp_path):
     assert 'basemap' not in m and 'hillshade' not in m
     assert (site / m['tracks']).exists() and (site / m['heat']).exists()
     assert (site / 'assets' / 'fonts' / 'Noto Sans Regular' / '0-255.pbf').exists()
-    assert fake_builders == ['vectors', 'surface', 'fonts']
+    assert fake_builders == ['vectors', 'europe', 'surface', 'fonts']
     for k in ('surface', 'segments', 'segstats'):
         assert (site / m[k]).exists()
 
@@ -409,3 +425,83 @@ def test_no_reachable_daily_build_keeps_the_previous_basemap(fake_builders, tmp_
     assert second['basemap'] == first['basemap'] and second['hillshade'] == first['hillshade']
     assert fake_builders.count('basemap') == 1
     assert 'no Protomaps daily build' in capsys.readouterr().err
+
+
+def test_europe_runs_and_areas_are_published(fake_builders, tmp_path):
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert m['europe'].endswith('/europe.pmtiles') and m['areas'].endswith('/areas.json')
+    assert (site / m['europe']).exists() and (site / m['areas']).exists()
+
+
+def test_europe_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise OSError('OpenSkiData is down')
+    monkeypatch.setattr(build_tiles, 'build_europe', boom)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert not {'europe', 'areas'} & set(m) and (site / m['tracks']).exists()
+    out = capsys.readouterr()
+    assert 'europe stage failed' in (out.out + out.err)
+
+
+def test_europe_sun_published(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', lambda areas, runs, out, client, bucket, dem, canopy, budget_s:
+                        (seen.append((areas, runs.name, dem, canopy, budget_s)), out.write_bytes(b'SKSN-eu'))[1] and out)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert m['suneu'].endswith('/sun-eu.bin') and (site / m['suneu']).read_bytes() == b'SKSN-eu'
+    assert seen == [([], 'eu_runs.geojsonl', build_tiles.dem_heights, build_tiles.eth_canopy_heights,
+                     build_tiles.load_config()['eu_sun_minutes'] * 60)]
+
+
+def test_europe_sun_skipped_without_dem_or_bucket(fake_builders, tmp_path, monkeypatch):
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', lambda *a, **k: pytest.fail('must not run'))
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--no-dem', '--work', str(tmp_path / 'w')])
+    assert 'suneu' not in m
+    assert build_tiles.main(['--dry-run', '--skip-basemap', '--work', str(tmp_path / 'w2')]) is None
+
+
+def test_europe_sun_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise RuntimeError('canopy server down')
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', boom)
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
+    assert 'suneu' not in m and 'europe' in m
+    assert 'europe sun stage failed' in capsys.readouterr().err
+
+
+def test_europe_hillshade_template_in_manifest(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s, skip, skip_zoom:
+                        (seen.append((runs.name, budget_s, skip, skip_zoom)), 'europe/hillshade/v1/{z}/{x}/{y}.png')[1])
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
+    assert m['euhillshade'] == 'europe/hillshade/v1/{z}/{x}/{y}.png'
+    cfg = build_tiles.load_config()
+    assert seen == [('eu_runs.geojsonl', cfg['eu_hillshade_minutes'] * 60, areas['detail'], cfg['detail_zoom'])]
+
+
+def test_europe_leaves_out_runs_where_tracks_are(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_europe
+    monkeypatch.setattr(build_tiles, 'build_europe', lambda out, **kw: (seen.append(kw), inner(out, **kw))[1])
+    build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
+    z = build_tiles.load_config()['detail_zoom']
+    assert seen == [{'tracks': {('track', z, 0)}, 'zoom': z}]
+
+
+def test_europe_hillshade_skipped_with_skip_basemap_or_no_dem(fake_builders, tmp_path, monkeypatch):
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda *a, **k: pytest.fail('must not run'))
+    for flag in ('--skip-basemap', '--no-dem'):
+        m = build_tiles.main(['--local', str(tmp_path / flag), flag, '--work', str(tmp_path / ('w' + flag))])
+        assert 'euhillshade' not in m
+
+
+def test_europe_hillshade_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise OSError('DEM bucket unreachable')
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', boom)
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
+    assert 'euhillshade' not in m and 'europe' in m
+    assert 'europe hillshade stage failed' in capsys.readouterr().err

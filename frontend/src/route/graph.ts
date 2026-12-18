@@ -107,6 +107,26 @@ export function loadRoutes(url: string, fetchFn: typeof fetch = fetch): Promise<
     return p
 }
 
+/** The name of the nearest named edge (run or lift) whose line passes within `maxMeters` of `p`, else null. */
+export function nearestName(g: RouteGraph, p: LatLon, maxMeters = 50): string | null {
+    const at: LonLat = [p[1], p[0]]
+    const k = Math.cos(at[1] * Math.PI / 180)
+    let name: string | null = null, best = Infinity
+    for (const e of g.edges) {
+        if (e.name === null || e.geom < 0) continue
+        const geom = g.geoms[e.geom]
+        for (let s = 1; s < geom.length; s++) {
+            const a = geom[s - 1], b = geom[s]
+            const ax = (a[0] - at[0]) * k, ay = a[1] - at[1], bx = (b[0] - at[0]) * k, by = b[1] - at[1]
+            const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy
+            const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, -(ax * dx + ay * dy) / len2))
+            const d = Math.hypot(ax + t * dx, ay + t * dy) * M_PER_DEG
+            if (d <= maxMeters && d < best) { best = d; name = e.name }
+        }
+    }
+    return name
+}
+
 export type Snap = {node: number; dist: number} | {edge: number; frac: number; dist: number}
 
 /** Edges too steep for `mode` are not candidates; with no mode every edge is. */

@@ -1,11 +1,48 @@
 // What the report and owner sheets show for each outcome, as pure functions so every path is testable.
 import type {DayResult} from './client'
+import type {DescentStats} from '../map/descents'
 
-export type ReportKind = 'descent' | 'segment'
+export type ReportKind = 'descent' | 'segment' | 'track'
 
 export const REASONS: Record<ReportKind, readonly string[]> = {
   descent: ['not_skiing', 'gps_error', 'wrong_place', 'duplicate'],
   segment: ['wrong_steepness', 'not_a_run', 'other'],
+  track: ['not_skiing', 'gps_error', 'wrong_place', 'duplicate'],
+}
+
+/** The track a descent's file belongs to, as reports name it: a visitor's upload ("day-abc-1.gpx" gives
+ * "day-abc") or an archive file's name without ".gpx". */
+export function trackOf(file: string): string {
+  const day = /^(day-.+)-\d+\.gpx$/.exec(file)
+  if (day) return day[1]
+  return file.replace(/\.gpx$/i, '')
+}
+
+export const isVisitorTrack = (track: string) => track.startsWith('day-')
+
+/** The hidden-set names of a visitor track's parts (all of them go when it is reported); none for an archive track. */
+export function trackFiles(track: string, stats: DescentStats[]): string[] {
+  if (!isVisitorTrack(track)) return []
+  const names = new Set<string>()
+  for (const s of stats) if (trackOf(s.file) === track) names.add(s.file.replace(/\.gpx$/, ''))
+  return [...names]
+}
+
+export interface SegmentTrack { track: string; date: string | null; descents: number }
+
+/** The tracks behind a segment's descents: one row each, newest dated first, visitors' undated tracks last. */
+export function segmentTracks(ids: number[], stats: Map<number, DescentStats>): SegmentTrack[] {
+  const rows = new Map<string, SegmentTrack>()
+  for (const id of ids) {
+    const s = stats.get(id)
+    if (!s) continue
+    const track = trackOf(s.file)
+    const row = rows.get(track)
+    if (row) row.descents += 1
+    else rows.set(track, {track, date: s.date, descents: 1})
+  }
+  return [...rows.values()].sort((a, b) =>
+    (b.date ?? '').localeCompare(a.date ?? '') || a.track.localeCompare(b.track))
 }
 
 /** The part id behind a descent record's file ("day-abc-1.gpx" gives "abc-1"); null for an archive descent. */

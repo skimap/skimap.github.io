@@ -29,7 +29,7 @@ export interface PinBodyProps {
     time: string | null;
     onLabel: (v: string) => void;
     onTime: (v: string) => void;
-    onRouteFromMe: () => void;
+    onRouteHere: () => void;
     onShare: () => void;
     /** Set this pin as the group's meeting point. Absent when there is no group to tell. */
     onMeetHere?: () => void;
@@ -64,7 +64,7 @@ export function PinActions(p: Omit<PinBodyProps, 'label' | 'time' | 'onLabel' | 
     return (
         <div className="flex flex-col gap-2">
             {p.editable && <Button full onClick={p.onShare}>{t('pin.share')}</Button>}
-            <Button variant={p.editable ? 'secondary' : 'primary'} full onClick={p.onRouteFromMe}>{t('pin.routeFromMe')}</Button>
+            <Button variant={p.editable ? 'secondary' : 'primary'} full onClick={p.onRouteHere}>{t('pin.routeHere')}</Button>
             {p.onMeetHere && <Button variant="secondary" full onClick={p.onMeetHere}>{t('meet.here')}</Button>}
         </div>
     );
@@ -79,7 +79,7 @@ export default function PinCard({open, ...body}: PinCardProps) {
     useBackClose(open, body.onClose);
     return (
         <BottomSheet open={open} onClose={body.onClose} kind={body.editable ? 'task' : 'info'} title={t('pin.title')}
-                     footer={<PinActions lang={lang} editable={body.editable} onRouteFromMe={body.onRouteFromMe} onShare={body.onShare} onMeetHere={body.onMeetHere}/>}>
+                     footer={<PinActions lang={lang} editable={body.editable} onRouteHere={body.onRouteHere} onShare={body.onShare} onMeetHere={body.onMeetHere}/>}>
             <PinBody lang={lang} {...body}/>
         </BottomSheet>
     );

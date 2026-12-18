@@ -136,6 +136,7 @@ def test_numbers_on_a_tilted_plane():
     assert abs(((s.fall - s.heading) % 360) - 90) < 5
     assert abs(s.heading - 180) < 1 and abs(s.length_m - 600) < 40 and not s.rough
     assert s.passes == 3 and s.branch == 0 and s.id == 't-0'
+    assert len(s.descents) == 3 and s.descents == sorted(s.descents) and all(isinstance(d, int) for d in s.descents)
     assert abs(s.centre[1] - 360) < 40 and abs(s.centre[0]) < 15
 
 

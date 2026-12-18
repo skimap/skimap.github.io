@@ -2,7 +2,7 @@
 // descents in piste colours (or the heat map) and the clustered ski areas.
 import type {ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
-import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, SUN_COLORS} from '../legend'
+import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 
@@ -14,6 +14,7 @@ export const ATTRIBUTION = {
     basemap: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     hillshade: '<a href="https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model">Copernicus DEM GLO-30</a> © DLR, Airbus',
     sun: 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)',
+    europe: 'Runs: <a href="https://openskidata.org">OpenSkiData</a> © OpenStreetMap contributors',
     tracks: 'Lifts: <a href="https://openskidata.org">OpenSkiData</a> © OpenStreetMap contributors · Tracks: siterkep.hu',
 };
 
@@ -59,6 +60,12 @@ export function selectionPaint(selected: number | null): Record<PieceLayer, numb
     return out;
 }
 
+/** A grade property (%) in the legend's piste colours, for the European estimates. */
+export function estimateColor(prop: 'avg' | 'g'): ExpressionSpecification {
+    return ['step', ['get', prop], PISTE_COLORS[0], ...PISTE_LIMITS.flatMap((limit, i) => [limit, PISTE_COLORS[i + 1]])] as
+        unknown as ExpressionSpecification;
+}
+
 const visible = (on: boolean) => ({visibility: on ? 'visible' : 'none'} as const);
 
 /** Width in px at zoom 16, scaled over the zoom range like the piste lines. */
@@ -84,8 +91,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = []): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
-    const sun = layer === 'sun' && !!m.sun;
-    const piste = layer === 'piste' || (layer === 'sun' && !m.sun);
+    const hasSun = !!(m.sun || m.suneu);
+    const sun = layer === 'sun' && hasSun;
+    const piste = layer === 'piste' || (layer === 'sun' && !hasSun);
     const light = piste || sun;
     const heat = layer === 'heat' && !!m.heat;
     const sources: StyleSpecification['sources'] = {
@@ -111,6 +119,13 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sources.hillshade = {type: 'raster-dem', url: tileUrl(m, 'hillshade'), encoding: 'terrarium', tileSize: 256,
             attribution: ATTRIBUTION.hillshade};
     }
+    if (m.euhillshade) {
+        sources.euhillshade = {type: 'raster-dem', tiles: [`${TILES_BASE}/${m.euhillshade}`], minzoom: 8, maxzoom: 10,
+            encoding: 'terrarium', tileSize: 256, attribution: ATTRIBUTION.hillshade};
+    }
+    if (m.europe) {
+        sources.europe = {type: 'vector', url: tileUrl(m, 'europe'), attribution: ATTRIBUTION.europe};
+    }
     if (m.heat) {
         sources.heat = {type: 'raster', url: tileUrl(m, 'heat'), tileSize: 512};
     }
@@ -122,7 +137,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sources.segments = {type: 'vector', url: tileUrl(m, 'segments')};
         sources['segment-arrow'] = {type: 'geojson', data: {type: 'FeatureCollection', features: []}};
     }
-    if (m.sun) {
+    if (hasSun) {
         sources.sun = {type: 'geojson', data: {type: 'FeatureCollection', features: []}, attribution: ATTRIBUTION.sun};
     }
 
@@ -141,17 +156,18 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             paint: {'fill-color': ICE, 'fill-opacity': 0.8},
         });
     }
-    if (m.hillshade) {
-        relief.push({
-            id: 'hillshade', type: 'hillshade', source: 'hillshade',
-            // The 30 m DEM's shading blurs into stripes up close; where the measured surface draws
-            // its own contours it fades back so they stand out.
-            paint: {'hillshade-exaggeration': !light ? 0.2 : m.surface
-                    ? ['interpolate', ['linear'], ['zoom'], 13, 0.35, 14.6, 0.08] : 0.35,
-                'hillshade-shadow-color': '#8a96a8',
-                'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#8a96a8'},
-        });
-    }
+    const shade = (id: string, source: string): LayerSpecification => ({
+        id, type: 'hillshade', source,
+        // The 30 m DEM's shading blurs into stripes up close; where the measured surface draws
+        // its own contours it fades back so they stand out.
+        paint: {'hillshade-exaggeration': !light ? 0.2 : m.surface
+                ? ['interpolate', ['linear'], ['zoom'], 13, 0.35, 14.6, 0.08] : 0.35,
+            'hillshade-shadow-color': '#8a96a8',
+            'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#8a96a8'},
+    });
+    // Coarse shading under every European run, beneath the track resorts' finer one.
+    if (m.euhillshade) relief.push(shade('eu-hillshade', 'euhillshade'));
+    if (m.hillshade) relief.push(shade('hillshade', 'hillshade'));
     const groundLayers = firstRoad < 0 ? [...ground, ...relief]
         : [...ground.slice(0, firstRoad), ...relief, ...ground.slice(firstRoad)];
 
@@ -196,7 +212,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         layout: {...visible(sun), 'line-cap': 'round', 'line-join': 'round'},
         paint: {'line-color': '#b9c1ce', 'line-width': lineWidth()},
     };
-    const sunLayers: LayerSpecification[] = m.sun ? [
+    const sunLayers: LayerSpecification[] = hasSun ? [
         {
             id: 'sun-selected', type: 'line', source: 'sun', filter: ['==', ['get', 'e'], sunEdge ?? -1],
             layout: {...visible(sun), 'line-cap': 'round', 'line-join': 'round'},
@@ -272,6 +288,27 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             },
         );
     }
+    // Terrain-model estimates for the European runs: dashed, so they never pass for measured, and under
+    // every measured layer. One line per run up to z12, then ~100 m pieces coloured by their own grade.
+    const euLayers: LayerSpecification[] = m.europe ? [
+        {
+            id: 'eu-runs', type: 'line', source: 'europe', 'source-layer': 'eu_runs', maxzoom: 12,
+            layout: {...visible(piste), 'line-join': 'round'},
+            paint: {'line-color': estimateColor('avg'), 'line-width': lineWidth(0.8), 'line-opacity': 0.85,
+                'line-dasharray': [2, 1]},
+        },
+        {
+            id: 'eu-pieces', type: 'line', source: 'europe', 'source-layer': 'eu_pieces', minzoom: 12,
+            layout: {...visible(piste), 'line-join': 'round'},
+            paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': 0.9,
+                'line-dasharray': [2, 1]},
+        },
+        {
+            // Invisible and wide, so a finger finds a run.
+            id: 'eu-runs-hit', type: 'line', source: 'europe', 'source-layer': 'eu_runs', layout: visible(piste),
+            paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 18},
+        },
+    ] : [];
     const heatLayers: LayerSpecification[] = m.heat
         ? [{id: 'heat', type: 'raster', source: 'heat', layout: visible(heat), paint: {'raster-fade-duration': 0}}]
         : [];
@@ -305,6 +342,6 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sprite: `${TILES_BASE}/${m.sprite}`,
         sources,
         layers: [...groundLayers.filter(l => l.type === 'background'), ...lowGround,
-            ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers, ...tracks, ...lowLabels, ...labels, ...areas],
+            ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers, ...euLayers, ...tracks, ...lowLabels, ...labels, ...areas],
     };
 }

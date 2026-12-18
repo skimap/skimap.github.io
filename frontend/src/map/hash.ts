@@ -31,6 +31,6 @@ export function storedLayer(value: string | null): LayerId {
 }
 
 /** The layer that is really shown: a layer the site has no data for (heat, sun) falls back to the piste layer. */
-export function resolveLayer(layer: LayerId, has: {heat?: string; sun?: string}): LayerId {
-    return layer === 'sun' && has.sun ? 'sun' : layer === 'heat' && has.heat ? 'heat' : 'piste';
+export function resolveLayer(layer: LayerId, has: {heat?: string; sun?: string; suneu?: string}): LayerId {
+    return layer === 'sun' && (has.sun || has.suneu) ? 'sun' : layer === 'heat' && has.heat ? 'heat' : 'piste';
 }

@@ -1,8 +1,10 @@
-import {CSSProperties, ReactNode, useEffect, useRef, useState} from 'react'
+import {CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {useLang} from '../i18n'
 import {buttonClass, IconButton} from '../ui/Button'
 import {CloseIcon} from '../ui/icons'
 import {Detent, detentAfterDrag, releaseCloses} from '../ui/sheetDrag'
+import {restoreTarget} from '../ui/sheetFocus'
+import {recall, remember} from '../ui/sheetMemory'
 
 interface BottomSheetProps {
     open: boolean;
@@ -19,22 +21,44 @@ interface BottomSheetProps {
     footer?: ReactNode;
     /** Sit this many px above the bottom edge (a panel is there); on phones the sheet lies directly on it. */
     lift?: number;
+    /** The sheet's id: its size and scroll position are kept for the session and come back on reopening. Omitted: no memory. */
+    memory?: string;
     children?: ReactNode;
 }
 
 /** A sheet at the bottom of the screen on phones, a floating card bottom-right from 640 px
  * (the legend panel holds the bottom-left corner). */
-export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', footer, lift, children}: BottomSheetProps) {
+export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', footer, lift, memory, children}: BottomSheetProps) {
     const {t} = useLang();
     const sheet = useRef<HTMLElement>(null);
     const head = useRef<HTMLDivElement>(null);
     const body = useRef<HTMLDivElement>(null);
+    const titleEl = useRef<HTMLHeadingElement>(null);
     const [detent, setDetent] = useState<Detent>('medium');
     const detentRef = useRef<Detent>('medium');
     const resizable = size === 'resizable';
     const still = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const setBoth = (d: Detent) => { detentRef.current = d; setDetent(d); };
-    useEffect(() => { if (open) setBoth('medium'); }, [open]);
+    const setBoth = (d: Detent) => { detentRef.current = d; setDetent(d); remember(memory, {detent: d}); };
+    useEffect(() => { if (open) setBoth(recall(memory).detent); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Take focus on open (the heading, so a screen reader announces the sheet) and give it back to
+    // the opener on close. Every cleanup of a commit runs before the next effects, so a reopened
+    // previous sheet takes focus after this one has restored.
+    useEffect(() => {
+        if (!open) return;
+        const a = document.activeElement;
+        const opener = a && a !== document.body && typeof (a as HTMLElement).focus === 'function' ? a as HTMLElement : null;
+        const el = sheet.current;
+        titleEl.current?.focus({preventScroll: true});
+        return () => {
+            restoreTarget(opener, document.activeElement, document.body, el)?.focus({preventScroll: true});
+        };
+    }, [open]);
+
+    // Scroll back to where the person left it.
+    useLayoutEffect(() => {
+        if (open && body.current) body.current.scrollTop = recall(memory).scroll;
+    }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         if (!open) return;
@@ -119,7 +143,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]';
     const heading = (
         <div className="flex-1 min-w-0">
-            <h2 className="m-0 text-title font-bold break-words">{title}</h2>
+            <h2 ref={titleEl} tabIndex={-1} className="m-0 text-title font-bold break-words outline-none">{title}</h2>
             {subtitle && <p className="m-0 mt-0.5 text-subhead text-ink-2">{subtitle}</p>}
         </div>
     );
@@ -152,7 +176,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                     )}
                 </div>
             </div>
-            <div ref={body} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+            <div ref={body} onScroll={e => remember(memory, {scroll: e.currentTarget.scrollTop})} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 {children}
             </div>
             {footer && <div className="shrink-0 pt-3 border-t border-separator">{footer}</div>}

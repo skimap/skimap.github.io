@@ -98,3 +98,10 @@ export function createLife() {
     invalidate() { run++ },
   }
 }
+
+/** What closing the sheet (X, Cancel, Esc, Back, drag) does: ask before throwing a previewed day away. */
+export function closeAction(view: DayView, o: {batch: boolean; asking: boolean}): 'close' | 'ask' | 'keep' {
+  if (o.asking) return 'keep'
+  if (view.kind === 'preview' && !view.sending && !o.batch) return 'ask'
+  return 'close'
+}

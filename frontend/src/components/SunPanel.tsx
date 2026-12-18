@@ -13,14 +13,16 @@ const STRINGS_DAY = {
     tomorrow: {hu: STRINGS.hu['sun.day.tomorrow'], en: STRINGS.en['sun.day.tomorrow']},
 };
 
-/** Today, tomorrow and the day after as a short weekday. */
+/** Today, tomorrow and the day after tomorrow as a full weekday ("Sunday", "Vasárnap"). */
 export function dayOptions(todayYmd: string, lang: Lang): { ymd: string; label: string }[] {
-    const weekday = new Intl.DateTimeFormat(lang === 'hu' ? 'hu-HU' : 'en-US', {weekday: 'short', timeZone: 'UTC'});
+    const locale = lang === 'hu' ? 'hu-HU' : 'en-US';
+    const weekday = new Intl.DateTimeFormat(locale, {weekday: 'long', timeZone: 'UTC'});
     const [y, m, d] = addDays(todayYmd, 2).split('-').map(Number);
+    const name = weekday.format(new Date(Date.UTC(y, m - 1, d)));
     return [
         {ymd: todayYmd, label: STRINGS_DAY.today[lang]},
         {ymd: addDays(todayYmd, 1), label: STRINGS_DAY.tomorrow[lang]},
-        {ymd: addDays(todayYmd, 2), label: weekday.format(new Date(Date.UTC(y, m - 1, d)))},
+        {ymd: addDays(todayYmd, 2), label: name.slice(0, 1).toLocaleUpperCase(locale) + name.slice(1)},
     ];
 }
 
@@ -57,7 +59,9 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
     const days = dayOptions(resortToday(model), lang);
     if (!shown) return null;
 
-    const ready = model.status === 'ready' && model.block !== null;
+    // An area without sun data yet still has the weather, so the time controls stay.
+    const soon = model.status === 'nosun';
+    const ready = (model.status === 'ready' && model.block !== null) || soon;
     const msg = (m: { key: StringKey; params?: Record<string, string | number> }) => format(t(m.key), m.params ?? {});
     const hour = hourAt(model.forecast, model.ymd, model.minutes);
     const weather = weatherLine(hour, snowLast24h(model.forecast, model.ymd, model.minutes), model.source, model.ageMs);
@@ -74,6 +78,7 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
                     <WeatherIcon cloudy={cloudy}/>
                     <span className="line-clamp-2 min-w-0" title={weatherText}>{weatherText}</span>
                 </div>
+                {soon && <p data-testid="sun-soon" className="m-0 text-footnote text-ink-2">{t('sun.soon')}</p>}
                 <div className="flex items-center justify-between">
                     <label htmlFor="sun-time" className="text-metric-sm font-bold tabular-nums">{hhmm(model.minutes)}</label>
                     <button type="button" data-testid="sun-now" onClick={() => model.now()}
@@ -83,7 +88,7 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
                        aria-label={t('sun.time')} aria-valuetext={hhmm(model.minutes)} onChange={e => model.setSlot(model.ymd, Number(e.target.value))}
                        className="w-full h-11 m-0 min-h-11 cursor-pointer" style={{accentColor: 'var(--accent)'}}/>
                 <div data-testid="sun-days">
-                    <Segmented label={t('sun.day')} value={model.ymd} onChange={ymd => model.setSlot(ymd, model.minutes)}
+                    <Segmented truncate label={t('sun.day')} value={model.ymd} onChange={ymd => model.setSlot(ymd, model.minutes)}
                                options={days.map(d => ({value: d.ymd, label: d.label}))}/>
                 </div>
             </> : (

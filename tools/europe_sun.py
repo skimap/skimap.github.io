@@ -1,0 +1,141 @@
+"""Sun data for every European ski area, filled in over several builds.
+
+sun-eu.bin uses the sun.bin container (tools/sun_format.py) and lists every area in areas.json, so the app
+has a point, a height and a time zone for the weather everywhere. Each area's block is computed once, cached
+in the bucket under europe/sun/v1/<area id>.bin, and reused; a build computes new blocks until its time
+budget runs out (largest areas first), and lists the rest with length 0 ("sun data coming soon").
+
+Bump CACHE_PREFIX whenever encode_block or build_resort output changes: older objects are then ignored.
+"""
+import gzip
+import json
+import math
+import struct
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+from tools.build_sun import M_PER_DEG, SkiEdge, build_resort, resort_timezone  # noqa: F401  (build_resort patched in tests)
+from tools.sun_format import ResortSun, encode_block, write_sun_blocks  # noqa: F401
+
+CACHE_PREFIX = "europe/sun/v1/"
+NO_NAME = "Ski area"
+SPACING_M = 20.0
+MAX_SAMPLES = 16000  # about 31 gzip bytes a sample: keeps a block near the 500 kB the track resorts are held to
+
+
+def pack_cached(info: dict, block: bytes) -> bytes:
+    """u32 info length | info JSON | gzip block. An empty block marks an area with no sun data."""
+    raw = json.dumps(info, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return struct.pack("<I", len(raw)) + raw + block
+
+
+def unpack_cached(data: bytes) -> tuple[dict, bytes]:
+    (n,) = struct.unpack_from("<I", data, 0)
+    return json.loads(data[4:4 + n].decode("utf-8")), data[4 + n:]
+
+
+def unique_names(areas: list[dict]) -> dict[str, str]:
+    """Area id -> directory name. The app keys sun blocks by name, so names must be unique: a shared name
+    (or no name) gets the country, then a number."""
+    base = {a["id"]: a.get("name") or NO_NAME for a in areas}
+    shared = Counter(base.values())
+    out, given = {}, set()
+    for a in areas:
+        name = base[a["id"]]
+        if (shared[name] > 1 or not a.get("name")) and a.get("country"):
+            name = f"{name} ({a['country']})"
+        label, k = name, 1
+        while label in given:  # never a name already given out, numbered or not
+            k += 1
+            label = f"{name} {k}"
+        given.add(label)
+        out[a["id"]] = label
+    return out
+
+
+def edges_by_area(runs_geojsonl: Path) -> dict[str, list[SkiEdge]]:
+    """The runs of eu_runs.geojsonl grouped by ski area; an edge's index is its line in the file."""
+    out: dict[str, list[SkiEdge]] = {}
+    with open(runs_geojsonl, encoding="utf-8") as f:
+        for i, line in enumerate(f):
+            if not line.strip():
+                continue
+            feat = json.loads(line)
+            area = feat["properties"].get("area")
+            if area:
+                out.setdefault(area, []).append(SkiEdge(i, feat["properties"].get("name"),
+                                                        [tuple(p[:2]) for p in feat["geometry"]["coordinates"]]))
+    return out
+
+
+def run_metres(edges: list[SkiEdge]) -> float:
+    total = 0.0
+    for e in edges:
+        for (x0, y0), (x1, y1) in zip(e.coords, e.coords[1:]):
+            total += math.hypot((x1 - x0) * M_PER_DEG * math.cos(math.radians((y0 + y1) / 2)), (y1 - y0) * M_PER_DEG)
+    return total
+
+
+def _default_tz():
+    from timezonefinder import TimezoneFinder
+    finder = TimezoneFinder()
+    return lambda lat, lon: finder.timezone_at(lat=lat, lng=lon) or "UTC"
+
+
+def _get(client, bucket: str, key: str) -> bytes | None:
+    try:
+        return client.get_object(Bucket=bucket, Key=key)["Body"].read()
+    except Exception as e:  # botocore ClientError, or LocalClient's NotFound
+        code = getattr(e, "response", {}).get("Error", {}).get("Code")
+        if code in ("404", "NoSuchKey", "NotFound"):
+            return None
+        raise
+
+
+def _info(r: ResortSun) -> dict:
+    return {"lat": float(r.lat), "lon": float(r.lon), "elev": int(r.elev), "tz": r.tz, "trees": bool(r.trees),
+            "bbox": [float(v) for v in r.bbox], "spacing": int(r.spacing), "samples": len(r.lons)}
+
+
+def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, bucket: str, dem, canopy,
+                 budget_s: float, tz_of=None, clock=time.monotonic) -> Path:
+    tz_of = tz_of or _default_tz()
+    edges = edges_by_area(runs_geojsonl)
+    names = unique_names(areas)
+    start = clock()
+    found: dict[str, tuple[dict, bytes]] = {}
+    new = 0
+    order = sorted(areas, key=lambda a: -len(edges.get(a["id"], [])))  # stable: areas.json order within a size
+    for a in order:
+        aid, key = a["id"], CACHE_PREFIX + f"{a['id']}.bin"
+        if not edges.get(aid):
+            continue
+        cached = _get(client, bucket, key)
+        if cached is not None:
+            try:
+                found[aid] = unpack_cached(cached)
+                continue
+            except (struct.error, ValueError) as e:
+                print(f"warning: {key} unreadable, rebuilding: {e}", file=sys.stderr)
+        if clock() - start >= budget_s:
+            continue
+        tz = tz_of(a["lat"], a["lon"])
+        spacing = max(SPACING_M, run_metres(edges[aid]) / MAX_SAMPLES)
+        r = build_resort(names[aid], [a["lat"], a["lon"]], edges[aid], dem, canopy, tz, spacing_m=spacing)
+        found[aid] = ({}, b"") if r is None else (_info(r), gzip.compress(encode_block(r), 9, mtime=0))
+        client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*found[aid]))
+        new += 1
+
+    entries = []
+    for a in areas:
+        info, block = found.get(a["id"], ({}, b""))
+        if not block:
+            lat, lon = round(float(a["lat"]), 5), round(float(a["lon"]), 5)
+            info = {"lat": lat, "lon": lon, "elev": int(a.get("elev") or 0), "tz": tz_of(a["lat"], a["lon"]),
+                    "trees": False, "bbox": [lon, lat, lon, lat], "spacing": 0, "samples": 0}
+        entries.append(({"name": names[a["id"]], **info}, block))
+    with_sun = sum(1 for _, b in entries if b)
+    print(f"sun-eu.bin: {len(entries)} areas, {with_sun} with sun data ({new} computed this build)")
+    return write_sun_blocks(Path(out), entries)

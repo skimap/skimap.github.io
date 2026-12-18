@@ -8,6 +8,7 @@ import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {pickDescent} from '../map/descents'
 import {pickSegment} from '../map/segments'
+import {Estimate, pickEstimate} from '../map/estimate'
 import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
@@ -45,6 +46,8 @@ interface MapViewProps {
     onMap: (m: maplibregl.Map) => void;
     onDescent: (id: number | null) => void;
     onSegment: (id: string | null) => void;
+    /** A tapped European run with no tracks (its terrain-model estimate), or null. */
+    onEstimate?: (e: Estimate | null) => void;
     onLayer: (l: LayerId) => void;
 }
 
@@ -162,9 +165,14 @@ export default function MapView(props: MapViewProps) {
             }
             const descent = pickDescent(map.queryRenderedFeatures(e.point, {layers: ['descents-hit']}));
             latest.current.onDescent(descent);
-            if (descent === null) latest.current.onSegment(null);
+            if (descent !== null) return;
+            latest.current.onSegment(null);
+            // Measured data wins: an estimated run is only asked for where no segment or descent is.
+            const estimate = map.getLayer('eu-runs-hit')
+                ? pickEstimate(map.queryRenderedFeatures(e.point, {layers: ['eu-runs-hit']})) : null;
+            latest.current.onEstimate?.(estimate);
         });
-        const hover = ['segments-hit', 'descents-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points'];
+        const hover = ['segments-hit', 'descents-hit', 'eu-runs-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points'];
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'

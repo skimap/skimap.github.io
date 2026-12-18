@@ -389,6 +389,7 @@ async function offlineScenario(browser, name, size, phone) {
         await page.screenshot({path: path.join(out, `${name}-offline-route.png`)});
         await page.goBack(); // the sheet's back entry
         await sheet.waitFor({state: 'detached', timeout: 5000});
+        await clearRouteBar(page);
     }
 
     if (manifest.sun) {
@@ -479,6 +480,12 @@ async function screenPair(page, a, b) {
     }, [a, b]);
 }
 
+/** Closing the route sheet leaves the route as a bar; end it so the next scenario starts clean. */
+async function clearRouteBar(page) {
+    const clear = page.getByTestId('route-bar-clear');
+    if (await clear.count() > 0) await clear.click();
+}
+
 /** Opens the route sheet, taps From and To on the map, and returns the summary text. */
 async function planRoute(page, phone, pair) {
     await openFromMore(page, 'more-route');
@@ -516,12 +523,31 @@ async function routeViewScenario(browser) {
     await page.evaluate(() => window.__map.jumpTo({center: [12.60, 47.16], zoom: 13}));
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});
-    await openFromMore(page, 'more-route');
+    // Closing the sheet minimises the route: still drawn, summarised on a bar that opens it again.
+    const bar = page.getByTestId('route-bar');
+    await bar.waitFor({timeout: 5000});
+    check(await bar.getByText(ROUTE_SUMMARY).count() === 1, 'the route bar shows the route summary');
+    check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) > 0,
+        'the route line stays drawn after the sheet closes');
+    await page.getByTestId('route-bar-open').click();
     await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
     await page.waitForTimeout(1200);
     const v = await page.evaluate(() => ({c: window.__map.getCenter(), z: window.__map.getZoom()}));
     check(Math.abs(v.c.lng - 12.60) < 1e-4 && Math.abs(v.c.lat - 47.16) < 1e-4 && Math.abs(v.z - 13) < 1e-3,
         `reopening the route sheet leaves the map where it was (${v.c.lng.toFixed(4)}, ${v.c.lat.toFixed(4)} z${v.z.toFixed(2)})`);
+    step('route view: Back while picking, and Clear');
+    await sheet.getByText('To', {exact: true}).locator('xpath=following-sibling::button[1]').click();
+    await page.getByText('Tap the map', {exact: false}).waitFor({timeout: 5000});
+    await page.goBack();
+    await page.getByText('Tap the map', {exact: false}).waitFor({state: 'detached', timeout: 5000});
+    await sheet.waitFor({timeout: 5000});
+    check(await sheet.getByText(ROUTE_SUMMARY).count() === 1, 'Back while picking cancels the pick and keeps the route sheet');
+    await page.keyboard.press('Escape');
+    await bar.waitFor({timeout: 5000});
+    await page.getByTestId('route-bar-clear').click();
+    await bar.waitFor({state: 'detached', timeout: 5000});
+    check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) === 0,
+        'Clear empties the route line');
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
 }
@@ -608,6 +634,8 @@ async function routingScenario(browser, name, size, phone) {
         await page.goBack();
         await routeDialog.waitFor({state: 'detached', timeout: 5000});
         check(await dialogs() === 0, 'no sheet shows after the second back');
+        await page.getByTestId('route-bar').waitFor({timeout: 5000});
+        check(await routeFeatures() > 0, 'the route stays drawn under the bar after the second back');
         check(page.url().startsWith(SITE), `the second back stays on the site (got ${page.url()})`);
     }
     {
@@ -638,7 +666,7 @@ async function routingScenario(browser, name, size, phone) {
     await card.getByText('14:30', {exact: true}).waitFor();
     check(await page.evaluate(() => location.search) === '', 'the address no longer has the query');
     await page.screenshot({path: path.join(out, `${name}-pin.png`)});
-    await card.getByRole('button', {name: 'Route from me'}).click();
+    await card.getByRole('button', {name: 'Route here'}).click();
     sheet = page.getByRole('dialog', {name: 'Route'});
     await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
     await page.screenshot({path: path.join(out, `${name}-pin-route.png`)});
@@ -686,6 +714,7 @@ async function routingScenario(browser, name, size, phone) {
         await linkSheet.getByRole('button', {name: 'Close'}).click();
         await linkSheet.waitFor({state: 'hidden'});
         check(await pg.evaluate(() => location.search) === '', 'closing the shared route sheet does not bring the query back');
+        check(await pg.getByTestId('route-bar').count() === 1, 'closing the shared route sheet leaves the route bar');
         check(errs.length === 0, `no page errors (got ${JSON.stringify(errs)})`);
         await ctx.close();
     }
@@ -1709,6 +1738,7 @@ async function lookScenario(browser) {
         await page.screenshot({path: path.join(shots, 'large-route.png')});
         await page.goBack();
         await sheet.waitFor({state: 'detached', timeout: 5000});
+        await clearRouteBar(page);
     }
     await goOffline(context, page);
     await page.getByTestId('offline-chip').waitFor({timeout: 10000});
@@ -2018,6 +2048,25 @@ async function sunScenario(browser, name, size, phone) {
     const now = await sunLabel(page);
     check(/^\d{1,2}:\d0$/.test(now), `Now gives a 10 minute slot (got ${now})`);
 
+    step(`sun ${name}: the chosen time survives a layer switch`);
+    await page.getByTestId('sun-slider').focus();
+    await page.keyboard.press('Home');
+    check(await sunLabel(page) === '8:00', `Home gives 8:00 before the layer switch (got ${await sunLabel(page)})`);
+    for (const layer of ['Steepness', 'Sun']) {
+        await page.getByRole('button', {name: 'Map layers', exact: true}).click();
+        const switchDialog = page.getByRole('dialog', {name: 'Map layers'});
+        await switchDialog.waitFor({timeout: 5000});
+        await switchDialog.getByRole('radio', {name: layer, exact: true}).click();
+        await page.keyboard.press('Escape');
+        await switchDialog.waitFor({state: 'detached', timeout: 5000});
+    }
+    await page.getByTestId('sun-slider').waitFor({timeout: 10000});
+    check(await sunLabel(page) === '8:00', `Sun keeps 8:00 across Layers > Steepness > Sun (got ${await sunLabel(page)})`);
+    const thirdDay = (w => w[0].toUpperCase() + w.slice(1))(new Intl.DateTimeFormat('en-US', {weekday: 'long', timeZone: sunResort.tz}).format(new Date(Date.now() + 2 * 86400000)));
+    const dayLabels = await page.getByTestId('sun-days').locator('[role=radio]').allInnerTexts();
+    check(dayLabels.length === 3 && dayLabels[0] === 'Today' && dayLabels[1] === 'Tomorrow' && dayLabels[2] === thirdDay,
+        `the day control names the third day in full (want ${thirdDay}, got ${JSON.stringify(dayLabels)})`);
+
     step(`sun ${name}: tap targets`);
     const heights = await page.evaluate(() => {
         const h = el => Math.round(el.getBoundingClientRect().height * 10) / 10;
@@ -2251,10 +2300,18 @@ async function dayFlow(browser, scheme) {
     await shot('signin');
     await page.keyboard.press('Escape');
     await page.getByText('Sign in to add tracks', {exact: true}).waitFor({state: 'detached', timeout: 5000});
-    // Sheets are one at a time: the sign-in sheet replaced the day sheet, so open it again.
-    await page.getByRole('button', {name: 'More', exact: true}).click();
-    await page.getByTestId('more-day').click();
+    // Cancelling the sign-in detour returns to the same preview, still drawn on the map.
     await sheet.waitFor({timeout: 5000});
+    await page.getByRole('button', {name: 'Add to the map', exact: true}).waitFor({timeout: 5000});
+    check(await page.evaluate(() => !!window.__map.getLayer('day-preview-line')), 'cancelling sign-in returns to the same preview, the day-preview-line still on the map');
+
+    step(`day ${scheme}: Esc on a preview asks before discarding`);
+    await page.keyboard.press('Escape');
+    await page.getByText('Discard this ski day?', {exact: true}).waitFor({timeout: 5000});
+    check(await sheet.isVisible(), 'the sheet stays open while the question is asked');
+    await page.getByRole('button', {name: 'Keep it', exact: true}).click();
+    await page.getByRole('button', {name: 'Add to the map', exact: true}).waitFor({timeout: 5000});
+    check(await page.getByText('Discard this ski day?').count() === 0, 'Keep returns to the preview');
 
     step(`day ${scheme}: hostile and unreadable files`);
     await sendFile(gpxFile('evil.gpx', '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]><gpx version="1.1"><trk><trkseg><trkpt lat="47.2" lon="12.7"><ele>2000</ele><time>2026-02-01T10:00:00Z</time></trkpt></trkseg></trk></gpx>'));
@@ -2277,6 +2334,9 @@ async function dayFlow(browser, scheme) {
     await sendFile(GPX_ONE_RUN);
     await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
     await sheet.getByText("Thanks, it's in").waitFor({timeout: 10000});
+    check(await sheet.getByTestId('day-added').innerText() === '1 descent added', 'the done text says 1 descent added');
+    check(await page.getByRole('button', {name: 'Close', exact: true}).first().isVisible() && await page.getByRole('button', {name: 'Cancel', exact: true}).count() === 0, 'after success the leading button reads Close, not Cancel');
+    check(await page.getByRole('button', {name: 'Done', exact: true}).isVisible() && await page.getByRole('button', {name: 'Add another ski day', exact: true}).isVisible(), 'the footer offers Done and Add another ski day');
     check(posts().length === 1, `exactly one upload POST (got ${posts().length})`);
     const up = posts()[0];
     check(up.headers['authorization'] === `Bearer ${DAY_TOKEN}` && up.headers['content-type'] === 'application/gpx+xml' && up.body && up.body.length > 200,

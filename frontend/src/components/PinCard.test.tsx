@@ -9,28 +9,28 @@ vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
 const noop = () => {};
 const shared: PinBodyProps = {
     lang: 'en', editable: false, label: 'Hütte', time: '12:30',
-    onLabel: noop, onTime: noop, onRouteFromMe: noop, onShare: noop, onClose: noop,
+    onLabel: noop, onTime: noop, onRouteHere: noop, onShare: noop, onClose: noop,
 };
 const html = (over: Partial<PinBodyProps> = {}) => renderToStaticMarkup(<PinBody {...shared} {...over}/>);
 const actions = (over: Partial<PinBodyProps> = {}) => renderToStaticMarkup(<PinActions {...shared} {...over}/>);
 const card = (over: Partial<PinBodyProps> = {}) => renderToStaticMarkup(<LangProvider><PinCard open {...shared} {...over}/></LangProvider>);
 
 describe('PinBody (a shared pin)', () => {
-    it('shows the label and the time as text, with Route from me as the one action and the sheet X as the only close', () => {
+    it('shows the label and the time as text, with Route here as the one action and the sheet X as the only close', () => {
         const h = html();
         expect(h).toContain('Hütte');
         expect(h).toContain('12:30');
         expect(h).not.toContain('<input');
         vi.stubGlobal('navigator', {language: 'en'});
         const c = card();
-        expect(c).toContain('Route from me');
+        expect(c).toContain('Route here');
         expect(c).not.toContain('Share pin');
         expect(c.match(/>Close</g) ?? []).toHaveLength(0);
         expect(c.match(/aria-label="Close"/g)).toHaveLength(1);
         vi.unstubAllGlobals();
     });
-    it('makes Route from me the primary action', () => {
-        expect(actions()).toMatch(/bg-accent[^>]*>Route from me</);
+    it('makes Route here the primary action', () => {
+        expect(actions()).toMatch(/bg-accent[^>]*>Route here</);
     });
     it('renders a label with markup escaped', () => {
         const h = html({label: '<script>alert(1)</script>'});
@@ -43,7 +43,7 @@ describe('PinBody (a shared pin)', () => {
         expect(h).not.toContain('12:30');
     });
     it('speaks Hungarian', () => {
-        expect(actions({lang: 'hu'})).toContain(STRINGS.hu['pin.routeFromMe']);
+        expect(actions({lang: 'hu'})).toContain(STRINGS.hu['pin.routeHere']);
     });
 });
 
@@ -79,7 +79,7 @@ describe('initialFromLink', () => {
 describe('PinCard', () => {
     it('closes on the back button while open, like every other sheet', () => {
         const onClose = vi.fn();
-        const props = {editable: false, label: 'x', time: null, onLabel: noop, onTime: noop, onRouteFromMe: noop, onShare: noop, onClose};
+        const props = {editable: false, label: 'x', time: null, onLabel: noop, onTime: noop, onRouteHere: noop, onShare: noop, onClose};
         renderToStaticMarkup(<PinCard open {...props}/>);
         expect(useBackClose).toHaveBeenLastCalledWith(true, onClose);
         renderToStaticMarkup(<PinCard open={false} {...props}/>);

@@ -11,7 +11,7 @@ function fakeWindow() {
             get state() { return entries[at].state; },
             pushState(state: unknown, _t: string, url: string) { entries.splice(at + 1); entries.push({state, url}); at++; },
             replaceState(state: unknown, _t: string, url: string) { entries[at] = {state, url}; },
-            back() { at--; listeners.forEach(l => l()); },
+            back() { at--; [...listeners].forEach(l => l()); },
         },
         location: {get href() { return entries[at].url; }},
         addEventListener: (_: 'popstate', l: () => void) => { listeners.add(l); },
@@ -96,5 +96,22 @@ describe('createBackCloser', () => {
         expect(f.depth()).toBe(1);
         f.win.history.back();
         expect(second).toBe(1);
+    });
+    it('a handler that re-attaches keeps one entry and a second back reaches it again', () => {
+        const f = fakeWindow();
+        const attach = createBackCloser(f.win);
+        let calls = 0;
+        const handler = () => {
+            calls++;
+            if (calls === 1) attach(handler); // what the hook does for 'stay'
+        };
+        attach(handler);
+        expect(f.depth()).toBe(1);
+        f.win.history.back();
+        expect(calls).toBe(1);
+        expect(f.depth()).toBe(1); // a new entry was pushed
+        f.win.history.back();
+        expect(calls).toBe(2);
+        expect(f.depth()).toBe(0);
     });
 });

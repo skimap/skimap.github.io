@@ -16,6 +16,14 @@ export interface Manifest {
     routes?: string;
     sun?: string;
     offline?: string;
+    /** Every European OpenSkiData run with its terrain-model estimate (tools/europe.py). */
+    europe?: string;
+    /** The European ski areas: id, name, point, height, country. */
+    areas?: string;
+    /** sun.bin for every European ski area; areas without sun data yet have length 0. */
+    suneu?: string;
+    /** Tile template ({z}/{x}/{y}) of the European terrain-shading tiles, zooms 8–10. */
+    euhillshade?: string;
     glyphs: string;
     sprite: string;
     built: string;
@@ -67,7 +75,7 @@ export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{
     return {manifest: m as Manifest, fromKept: false};
 }
 
-export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'sun' | 'offline' | 'glyphs' | 'sprite';
+export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {
     const path = m[key];

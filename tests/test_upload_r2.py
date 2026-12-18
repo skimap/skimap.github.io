@@ -204,3 +204,11 @@ def test_publish_reports_each_upload(files, capsys):
     publish(FakeClient(), 'b', 'v1', own, 'k' * 12, base)
     out = capsys.readouterr().out
     assert 'v/v1/tracks.pmtiles' in out and 'MB' in out
+
+
+def test_publish_links_set_manifest_entries_without_uploading(files):
+    c = FakeClient()
+    own, base = _split(files)
+    m = publish(c, 'b', 'v1', own, 'k' * 12, base, links={'euhillshade': 'europe/hillshade/v1/{z}/{x}/{y}.png'})
+    assert m['euhillshade'] == 'europe/hillshade/v1/{z}/{x}/{y}.png'
+    assert not any('europe/' in k for kind, k, _ in c.calls if kind == 'upload')

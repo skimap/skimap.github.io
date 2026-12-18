@@ -2,7 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {setToken} from '../day/auth';
 import {report} from '../day/client';
 import {createGuard, createLife} from '../day/dayState';
-import {afterReport, REASONS, type ReportKind, type ReportProblem} from '../day/reportState';
+import {afterReport, isVisitorTrack, REASONS, type ReportKind, type ReportProblem} from '../day/reportState';
 import {StringKey, useLang} from '../i18n';
 import {Button} from '../ui/Button';
 import {ListGroup} from '../ui/List';
@@ -22,12 +22,15 @@ const PROBLEM_KEY: Record<ReportProblem, StringKey> = {
 };
 
 /** The reasons as radio rows, or the thanks once the report is in. */
-export function ReportBody({kind, reason, onPick, done, problem}: {
-    kind: ReportKind; reason: string | null; onPick: (r: string) => void; done: boolean; problem: ReportProblem | null;
+export function ReportBody({kind, target, reason, onPick, done, problem}: {
+    kind: ReportKind; target?: string; reason: string | null; onPick: (r: string) => void; done: boolean; problem: ReportProblem | null;
 }) {
     const {t} = useLang();
     if (done) {
-        return <p role="status" data-testid="report-done" className="m-0 text-body font-semibold">{t(kind === 'descent' ? 'report.done.descent' : 'report.done.segment')}</p>;
+        const thanks: StringKey = kind === 'descent' ? 'report.done.descent'
+            : kind === 'track' ? (target && isVisitorTrack(target) ? 'report.done.track' : 'report.done.trackQueued')
+            : 'report.done.segment';
+        return <p role="status" data-testid="report-done" className="m-0 text-body font-semibold">{t(thanks)}</p>;
     }
     return (
         <div data-testid="report-sheet" className="flex flex-col gap-3">
@@ -69,7 +72,7 @@ interface ReportSheetProps {
     open: boolean;
     onClose: () => void;
     kind: ReportKind;
-    /** The part id of a descent, or the key of a segment. */
+    /** The part id of a descent, the key of a segment, or a track's name ("day-<upload>" or an archive file's). */
     target: string;
     token: string | null;
     onNeedSignIn: () => void;
@@ -77,7 +80,7 @@ interface ReportSheetProps {
     onReported?: (kind: ReportKind, target: string) => void;
 }
 
-/** "What's wrong with it?" for a descent or a segment. */
+/** "What's wrong with it?" for a track, a descent or a segment. */
 export default function ReportSheet({open, onClose, kind, target, token, onNeedSignIn, onReported}: ReportSheetProps) {
     const {t} = useLang();
     const offline = useOffline();
@@ -117,7 +120,7 @@ export default function ReportSheet({open, onClose, kind, target, token, onNeedS
     return (
         <BottomSheet open={open} onClose={close} kind="task" title={t('report.title')}
                      footer={<ReportFooter reason={reason} sending={sending} done={done} offline={offline} onSend={send} onClose={close}/>}>
-            <ReportBody kind={kind} reason={reason} onPick={setReason} done={done} problem={problem}/>
+            <ReportBody kind={kind} target={target} reason={reason} onPick={setReason} done={done} problem={problem}/>
         </BottomSheet>
     );
 }

@@ -23,16 +23,21 @@ beforeEach(() => { vi.useFakeTimers({toFake: ['Date']}); vi.setSystemTime(new Da
 afterEach(() => vi.useRealTimers());
 
 describe('dayOptions', () => {
-    it('is today, tomorrow and a short weekday', () => {
-        const d = dayOptions('2026-01-15', 'en');
-        expect(d.map(x => x.ymd)).toEqual(['2026-01-15', '2026-01-16', '2026-01-17']);
-        expect(d[0].label).toBe('Today');
-        expect(d[1].label).toBe('Tomorrow');
-        expect(d[2].label).toBe('Sat');
+    it('is today, tomorrow and the weekday of the day after in full', () => {
+        const d = dayOptions('2026-12-11', 'en'); // a Friday
+        expect(d.map(x => x.ymd)).toEqual(['2026-12-11', '2026-12-12', '2026-12-13']);
+        expect(d.map(x => x.label)).toEqual(['Today', 'Tomorrow', 'Sunday']);
     });
-    it('names the weekday in Hungarian', () => {
-        expect(dayOptions('2026-01-15', 'hu')[0].label).toBe('Ma');
-        expect(dayOptions('2026-01-15', 'hu')[2].label.toLowerCase()).toContain('szo');
+    it('names the weekday in Hungarian, capitalised', () => {
+        expect(dayOptions('2026-12-11', 'hu').map(x => x.label)).toEqual(['Ma', 'Holnap', 'Vasárnap']);
+    });
+});
+
+describe('SunPanel day control', () => {
+    it('truncates rather than widening the panel', () => {
+        const h = html(model());
+        expect(h).toContain('auto-cols-[minmax(0,1fr)]');
+        expect(h).toContain('truncate');
     });
 });
 
@@ -56,7 +61,7 @@ describe('SunPanel', () => {
         expect(h.match(/aria-checked="false"/g)).toHaveLength(2);
         expect(h).toMatch(/aria-checked="true"[^>]*>Tomorrow/);
         expect(h).toContain('>Today<');
-        expect(h).toContain('>Sat<');
+        expect(h).toContain('>Saturday<');
     });
     it('has 44 px touch targets', () => {
         const h = html(model());
@@ -108,3 +113,17 @@ describe('SunPanel', () => {
         expect(sheetSource).not.toContain('dangerouslySetInnerHTML');
     });
 });
+
+describe('SunPanel, an area with weather but no sun data yet', () => {
+    it('says the sun data is coming and still shows the weather and the time controls', () => {
+        const h = html(model({status: 'nosun', block: null}));
+        expect(h).toContain('Sun data for this area is coming soon.');
+        expect(h).toContain('data-testid="sun-slider"');
+        expect(h).toContain('°');
+    });
+    it('has the Hungarian line', async () => {
+        const {STRINGS} = await import('../i18n');
+        expect(STRINGS.hu['sun.soon']).toBe('A napadatok ehhez a területhez hamarosan érkeznek.');
+    });
+});
+

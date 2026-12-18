@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, afterLocate, routeFit, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, afterLocate, shouldAskLocation, routeFit, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -20,7 +20,7 @@ const OK: RouteResult = {
 const noop = () => {};
 const base: RouteBodyProps = {
     lang: 'en', from: {kind: 'location', at: [47, 12]}, to: [47.01, 12], mode: 'fastest', noLifts: false, close: '16:00',
-    result: OK, depart: new Date(2026, 11, 7, 14, 4, 0), closed: [], noLocation: false, loadFailed: false, loading: false,
+    result: OK, depart: new Date(2026, 11, 7, 14, 4, 0), closed: [], noLocation: false, nameOf: () => 'Pointname', loadFailed: false, loading: false,
     onPick: noop, onLocation: noop, onMode: noop, onNoLifts: noop, onClose: noop,
 };
 const html = (over: Partial<RouteBodyProps> = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
@@ -136,8 +136,26 @@ describe('RouteBody', () => {
         expect(h.match(/Tap the map/g)).toHaveLength(2);
         expect(html()).toContain('My location');
     });
-    it('shows the no-location message', () => {
-        expect(html({noLocation: true})).toContain(STRINGS.en['route.noLocation']);
+    it('shows a quiet hint, not an alert, before anything was asked of the person', () => {
+        const h = html({noLocation: 'hint'});
+        expect(h).toContain(STRINGS.en['route.locationHint']);
+        expect(h).not.toContain('text-danger');
+        expect(h).not.toContain('role="alert"');
+    });
+    it('shows the red no-location alert only after the locate button failed', () => {
+        const h = html({noLocation: 'failed'});
+        expect(h).toContain(STRINGS.en['route.noLocation']);
+        expect(h).toContain('role="alert"');
+        expect(h).toContain('text-danger');
+        const none = html({noLocation: false});
+        expect(none).not.toContain(STRINGS.en['route.noLocation']);
+        expect(none).not.toContain(STRINGS.en['route.locationHint']);
+    });
+    it('names picked points instead of showing coordinates', () => {
+        const h = html({from: {kind: 'map', at: [47.1891, 12.6848]}, to: [47.2, 12.7], nameOf: at => at[0] > 47.19 ? 'Kaprun' : 'Point on map'});
+        expect(h).toContain('Point on map');
+        expect(h).toContain('Kaprun');
+        expect(h).not.toMatch(/\d+\.\d{4}, \d+\.\d{4}/);
     });
     it('shows nothing under the inputs without a result', () => {
         expect(html({result: null})).not.toContain('<ol');
@@ -229,6 +247,33 @@ describe('RouteSheet picking bar', () => {
     });
 });
 
+describe('RouteSheet Back while picking', () => {
+    const manifest = {routes: {}} as unknown as Manifest;
+    const backHandler = (picking: 'from' | 'to' | null) => {
+        const onPicking = vi.fn(), onClose = vi.fn();
+        vi.mocked(useBackClose).mockClear();
+        renderToStaticMarkup(
+            <LangProvider>
+                <RouteSheet map={null} manifest={manifest} open covered={false} onClose={onClose}
+                            picking={picking} onPicking={onPicking} picked={null} onShare={noop}
+                            following={false} onGo={noop} fixAt={null} onComputed={noop}/>
+            </LangProvider>);
+        return {handler: vi.mocked(useBackClose).mock.calls[0][1], onPicking, onClose};
+    };
+    it('cancels the pick and keeps the route open', () => {
+        const {handler, onPicking, onClose} = backHandler('from');
+        expect(handler()).toBe('stay');
+        expect(onPicking).toHaveBeenCalledWith(null);
+        expect(onClose).not.toHaveBeenCalled();
+    });
+    it('closes the route sheet when not picking', () => {
+        const {handler, onPicking, onClose} = backHandler(null);
+        expect(handler()).not.toBe('stay');
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(onPicking).not.toHaveBeenCalled();
+    });
+});
+
 describe('routeToDraw', () => {
     const NO: RouteResult = {ok: false, reason: 'no-way'} as unknown as RouteResult;
     const computed = (result: RouteResult) => ({result, depart: new Date(0)});
@@ -270,5 +315,20 @@ describe('routeFit', () => {
         expect(routeFit(k, {...r, from: [47.19, 12.69]})).not.toBeNull();
         expect(routeFit(k, {...r, mode: 'blue' as const})).not.toBeNull();
         expect(routeFit(k, {...r, noLifts: true})).not.toBeNull();
+    });
+});
+
+describe('shouldAskLocation', () => {
+    const ask = {visible: true, fromKind: 'location' as const, following: false, kept: false};
+    it('asks when the sheet opens fresh from My location', () => {
+        expect(shouldAskLocation(ask)).toBe(true);
+    });
+    it('does not ask when reopened from the bar or uncovered with a route kept', () => {
+        expect(shouldAskLocation({...ask, kept: true})).toBe(false);
+    });
+    it('does not ask while hidden, following, or from a map point', () => {
+        expect(shouldAskLocation({...ask, visible: false})).toBe(false);
+        expect(shouldAskLocation({...ask, following: true})).toBe(false);
+        expect(shouldAskLocation({...ask, fromKind: 'map'})).toBe(false);
     });
 });

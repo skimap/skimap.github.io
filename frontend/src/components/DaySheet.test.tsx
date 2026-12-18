@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import type {CleanResult} from '../day/clean'
 import {summarize} from '../day/summary'
-import {STRINGS, LangProvider} from '../i18n'
+import {STRINGS, LangProvider, countKey, format} from '../i18n'
 import {AccountActions, ActionNote, DayBody, DayFooter, REJECT_CODES, rejectCode, YourDays, type DayView} from './DaySheet'
 import {moreRows} from './MoreSheet'
 
@@ -91,6 +91,64 @@ describe('DayFooter', () => {
     const off = wrap(<DayFooter view={preview()} offline onAdd={() => {}} onChoose={() => {}}/>)
     expect(off).toContain('disabled=""')
     expect(off).toContain('Adding needs a connection')
+  })
+})
+
+describe('discarding, and the end state', () => {
+  const foot = (view: DayView, o: Record<string, unknown> = {}, lang = 'en') =>
+    wrap(<DayFooter view={view} offline={false} onAdd={() => {}} onChoose={() => {}} {...o}/>, lang)
+  it('asking: the question with Discard and Keep, and no Add', () => {
+    const h = foot(preview(), {asking: true, onDiscard: () => {}, onKeep: () => {}})
+    expect(h).toContain('Discard this ski day?')
+    expect(h).toContain('>Discard<')
+    expect(h).toContain('>Keep it<')
+    expect(h).not.toContain('Add to the map')
+  })
+  it('not asking: no question', () => {
+    expect(foot(preview())).not.toContain('Discard this ski day?')
+  })
+  it('done: a primary Done and a secondary Add another ski day', () => {
+    const h = foot({kind: 'done', parts: 1}, {onDone: () => {}, onAddAnother: () => {}})
+    expect(h).toContain('>Done<')
+    expect(h).toContain('Add another ski day')
+    expect(h.indexOf('>Done<')).toBeLessThan(h.indexOf('Add another ski day'))
+  })
+  it('the Hungarian footer has both', () => {
+    const h = foot({kind: 'done', parts: 1}, {onDone: () => {}, onAddAnother: () => {}}, 'hu')
+    expect(h).toContain('Másik síelős nap hozzáadása')
+    expect(h).toContain('>Kész<')
+  })
+  it('one descent is not "1 descents"', () => {
+    const one = wrap(<DayBody view={{kind: 'done', parts: 1}} onChoose={() => {}}/>)
+    expect(one).toContain('1 descent added')
+    expect(one).not.toContain('1 descents')
+    expect(wrap(<DayBody view={{kind: 'done', parts: 3}} onChoose={() => {}}/>)).toContain('3 descents added')
+  })
+  it('countKey picks the singular only for 1', () => {
+    expect(countKey(1, 'day.addedOne', 'day.addedN')).toBe('day.addedOne')
+    expect(countKey(0, 'day.addedOne', 'day.addedN')).toBe('day.addedN')
+    expect(countKey(2, 'day.addedOne', 'day.addedN')).toBe('day.addedN')
+  })
+  it('Hungarian has no singular: the one-forms read as the plural pattern with 1', () => {
+    for (const [one, many] of [['day.addedOne', 'day.addedN'], ['day.descentsOne', 'day.descentsN'], ['day.batch.addOne', 'day.batch.addN']] as const)
+      expect(STRINGS.hu[one]).toBe(format(STRINGS.hu[many], {n: 1}))
+  })
+  it('YourDays says 1 descent for one', () => {
+    const mine = {status: 'ready' as const, uploads: [{id: 'a', added: '2026-12-01', season: '2025-26', parts: 1, resort: null}]}
+    const h = wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}}/>)
+    expect(h).toContain('1 descent<')
+    expect(h).not.toContain('1 descents')
+  })
+  it('the batch Add button reads Add 1 day for one', () => {
+    const it1 = {key: 'a', name: 'a', file: null, status: 'ready' as const, code: null, summary: null, parts: null, tries: 0}
+    const h = wrap(<DayFooter view={{kind: 'pick'}} offline={false} onAdd={() => {}} onChoose={() => {}} batch={{items: [it1], cut: false, checking: false, running: false, stop: null, asked: false}}/>)
+    expect(h).toContain('Add 1 day<')
+  })
+  it('a finished batch has Done first and Add more second', () => {
+    const it1 = {key: 'a', name: 'a', file: null, status: 'added' as const, code: null, summary: null, parts: null, tries: 0}
+    const h = wrap(<DayFooter view={{kind: 'pick'}} offline={false} onAdd={() => {}} onChoose={() => {}} onDone={() => {}} onMore={() => {}} batch={{items: [it1], cut: false, checking: false, running: false, stop: null, asked: false}}/>)
+    expect(h.indexOf('>Done<')).toBeGreaterThan(-1)
+    expect(h.indexOf('>Done<')).toBeLessThan(h.indexOf('Add more'))
   })
 })
 

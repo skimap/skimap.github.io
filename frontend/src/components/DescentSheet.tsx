@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {descentTarget} from '../day/reportState'
+import {trackOf} from '../day/reportState'
 import {useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {DescentStats, formatDate, formatLength, loadDescentStats} from '../map/descents'
@@ -13,7 +13,7 @@ interface DescentSheetProps {
     statsUrl: string;
     id: number | null;
     onClose: () => void;
-    /** Given only while the day server is on: opens the report sheet for this part id. */
+    /** Given only while the day server is on: opens the report sheet for this descent's whole track. */
     onReport?: (target: string) => void;
 }
 
@@ -22,8 +22,8 @@ type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; st
 /** The four numbers of one descent. */
 export function DescentBody({stats, onReport}: { stats: DescentStats; onReport?: (target: string) => void }) {
     const {t} = useLang();
-    // Archive descents are official: only a visitor's day ("day-...") can be reported.
-    const target = onReport ? descentTarget(stats.file) : null;
+    // A report names the whole track the descent came from, archive or visitor's day.
+    const target = onReport ? trackOf(stats.file) : null;
     return (<>
         <div className="grid grid-cols-2 gap-2.5">
             <StatTile label={t('sheet.avg')} value={`${Math.round(stats.avg)}%`} swatch={pisteColor(stats.avg)}/>
@@ -31,7 +31,7 @@ export function DescentBody({stats, onReport}: { stats: DescentStats; onReport?:
             <StatTile label={t('sheet.length')} value={formatLength(stats.len)}/>
             <StatTile label={t('sheet.drop')} value={`${Math.round(stats.drop)} m`}/>
         </div>
-        {target !== null && <Button variant="secondary" full onClick={() => onReport!(target)}>{t('report.button')}</Button>}
+        {target !== null && <Button variant="secondary" full onClick={() => onReport!(target)}>{t('report.track')}</Button>}
     </>);
 }
 

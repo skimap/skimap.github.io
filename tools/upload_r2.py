@@ -76,9 +76,10 @@ def _upload(client, bucket: str, path: Path, key: str, cache: str = IMMUTABLE, q
 
 def publish(client, bucket: str, version: str, files: dict[str, Path], base_key: str,
             base_files: dict[str, Path | None], assets_dir: Path | None = None,
-            assets_id: str | None = None) -> Manifest:
+            assets_id: str | None = None, links: dict[str, str] | None = None) -> Manifest:
     """Upload everything, then switch latest.json. Any failed upload raises before the switch,
-    so a partial build is never visible."""
+    so a partial build is never visible. `links` are manifest entries naming what is already in the
+    bucket (the European hillshade tile template)."""
     manifest: dict = {'version': version}
     for name, path in files.items():
         key = f'v/{version}/{path.name}'
@@ -99,6 +100,7 @@ def publish(client, bucket: str, version: str, files: dict[str, Path], base_key:
             for f in assets:
                 _upload(client, bucket, f, f'assets/{f.relative_to(assets_dir).as_posix()}', ASSETS_CACHE, quiet=True)
             client.put_object(Bucket=bucket, Key=marker, Body=b'', ContentType='text/plain')
+    manifest.update(links or {})
     manifest.update({'glyphs': GLYPHS, 'sprite': SPRITE,
                      'built': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})
     client.put_object(Bucket=bucket, Key='latest.json', Body=json.dumps(manifest, indent=1).encode(),

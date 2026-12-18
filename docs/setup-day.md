@@ -184,7 +184,7 @@ The first two lines always take the newest `main`, whichever branch the checkout
 
 ## Backups
 
-Everything the day server keeps is in `/var/lib/skimap-day`. A safe copy while it runs:
+Everything the day server keeps is in `/var/lib/skimap-day`. For automatic nightly copies pulled by your homeserver, follow `docs/setup-backups.md`. A one-off safe copy while it runs:
 
 ```
 sudo sqlite3 /var/lib/skimap-day/day.db ".backup '/root/day-$(date +%F).db'"

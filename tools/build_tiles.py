@@ -12,6 +12,7 @@ the tracks are still published over the previous basemap.
 """
 import argparse
 import gzip
+import json
 import os
 import subprocess
 import sys
@@ -19,12 +20,15 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, choose_build, copy_fonts,
-                                 track_areas)
+                                 footprint, track_areas)
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
 from tools.build_sun import build_sun
 from tools.canopy import eth_canopy_heights
+from tools.europe import build_europe
+from tools.europe_hillshade import build_eu_hillshade
+from tools.europe_sun import build_eu_sun
 from tools.routes import build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
 from tools.sun_format import sun_area_bytes
@@ -91,6 +95,33 @@ def main(argv=None):
 
     work = args.work
     files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
+    region, detail = track_areas(files['heat'], cfg)
+    try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
+        # left out where tracks are: there they are the measure
+        files.update(build_europe(work / 'europe', tracks=footprint(files['heat'], cfg['detail_zoom'], 0),
+                                  zoom=cfg['detail_zoom']))
+    except Exception as e:
+        print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
+              file=sys.stderr)
+    if 'areas' in files and client is not None and not args.no_dem:
+        try:  # sun for every European area, cached in the bucket and filled in a batch per build: optional
+            areas = json.loads(files['areas'].read_text())['areas']
+            files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
+                                          client, bucket, dem_heights, eth_canopy_heights,
+                                          cfg['eu_sun_minutes'] * 60)
+        except Exception as e:
+            print(f'warning: europe sun stage failed, publishing without suneu: {type(e).__name__}: {e}',
+                  file=sys.stderr)
+    links = {}
+    if 'areas' in files and client is not None and not args.no_dem and not args.skip_basemap:
+        try:  # terrain shading under every European run, tiles cached in the bucket: optional
+            template = build_eu_hillshade(files['areas'].parent / 'eu_runs.geojsonl', client, bucket,
+                                          cfg['eu_hillshade_minutes'] * 60, skip=detail, skip_zoom=cfg['detail_zoom'])
+            if template:
+                links['euhillshade'] = template
+        except Exception as e:
+            print(f'warning: europe hillshade stage failed, publishing without euhillshade: '
+                  f'{type(e).__name__}: {e}', file=sys.stderr)
     runs = RUNS
     try:
         files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
@@ -127,7 +158,6 @@ def main(argv=None):
                     print(f'warning: sun stage failed, publishing without sun: {type(e).__name__}: {e}',
                           file=sys.stderr)
 
-    region, detail = track_areas(files['heat'], cfg)
     previous = read_manifest(client, bucket) if client is not None else None
     prev_key = previous['basemap'].split('/')[1] if previous and 'basemap' in previous else None
     base_files: dict[str, Path | None] = {'basemap': None, 'hillshade': None}
@@ -170,7 +200,7 @@ def main(argv=None):
 
     version = make_version(git_sha())
     manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
-                       assets_id=ASSETS_COMMIT[:12])
+                       assets_id=ASSETS_COMMIT[:12], links=links)
     # The previous base stays one more build, for pages still open on the previous manifest.
     keep_base = {k for k in (key, prev_key) if k} if 'basemap' in manifest else None
     deleted = prune(client, bucket, cfg['keep_track_builds'], keep_base=keep_base)

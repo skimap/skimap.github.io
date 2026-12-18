@@ -88,7 +88,7 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
                        aria-label={t('sun.time')} aria-valuetext={hhmm(model.minutes)} onChange={e => model.setSlot(model.ymd, Number(e.target.value))}
                        className="w-full h-11 m-0 min-h-11 cursor-pointer" style={{accentColor: 'var(--accent)'}}/>
                 <div data-testid="sun-days">
-                    <Segmented label={t('sun.day')} value={model.ymd} onChange={ymd => model.setSlot(ymd, model.minutes)}
+                    <Segmented truncate label={t('sun.day')} value={model.ymd} onChange={ymd => model.setSlot(ymd, model.minutes)}
                                options={days.map(d => ({value: d.ymd, label: d.label}))}/>
                 </div>
             </> : (

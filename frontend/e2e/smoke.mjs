@@ -2062,9 +2062,10 @@ async function sunScenario(browser, name, size, phone) {
     }
     await page.getByTestId('sun-slider').waitFor({timeout: 10000});
     check(await sunLabel(page) === '8:00', `Sun keeps 8:00 across Layers > Steepness > Sun (got ${await sunLabel(page)})`);
+    const thirdDay = (w => w[0].toUpperCase() + w.slice(1))(new Intl.DateTimeFormat('en-US', {weekday: 'long', timeZone: sunResort.tz}).format(new Date(Date.now() + 2 * 86400000)));
     const dayLabels = await page.getByTestId('sun-days').locator('[role=radio]').allInnerTexts();
-    check(dayLabels.length === 3 && dayLabels[0] === 'Today' && dayLabels[1] === 'Tomorrow' && /^[A-Z][a-z]{5,8}day$/.test(dayLabels[2]),
-        `the day control names the third day in full (got ${JSON.stringify(dayLabels)})`);
+    check(dayLabels.length === 3 && dayLabels[0] === 'Today' && dayLabels[1] === 'Tomorrow' && dayLabels[2] === thirdDay,
+        `the day control names the third day in full (want ${thirdDay}, got ${JSON.stringify(dayLabels)})`);
 
     step(`sun ${name}: tap targets`);
     const heights = await page.evaluate(() => {

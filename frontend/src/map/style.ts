@@ -91,8 +91,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = []): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
-    const sun = layer === 'sun' && !!m.sun;
-    const piste = layer === 'piste' || (layer === 'sun' && !m.sun);
+    const hasSun = !!(m.sun || m.suneu);
+    const sun = layer === 'sun' && hasSun;
+    const piste = layer === 'piste' || (layer === 'sun' && !hasSun);
     const light = piste || sun;
     const heat = layer === 'heat' && !!m.heat;
     const sources: StyleSpecification['sources'] = {
@@ -136,7 +137,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sources.segments = {type: 'vector', url: tileUrl(m, 'segments')};
         sources['segment-arrow'] = {type: 'geojson', data: {type: 'FeatureCollection', features: []}};
     }
-    if (m.sun) {
+    if (hasSun) {
         sources.sun = {type: 'geojson', data: {type: 'FeatureCollection', features: []}, attribution: ATTRIBUTION.sun};
     }
 
@@ -211,7 +212,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         layout: {...visible(sun), 'line-cap': 'round', 'line-join': 'round'},
         paint: {'line-color': '#b9c1ce', 'line-width': lineWidth()},
     };
-    const sunLayers: LayerSpecification[] = m.sun ? [
+    const sunLayers: LayerSpecification[] = hasSun ? [
         {
             id: 'sun-selected', type: 'line', source: 'sun', filter: ['==', ['get', 'e'], sunEdge ?? -1],
             layout: {...visible(sun), 'line-cap': 'round', 'line-join': 'round'},

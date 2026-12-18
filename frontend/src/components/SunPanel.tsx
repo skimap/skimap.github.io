@@ -57,7 +57,9 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
     const days = dayOptions(resortToday(model), lang);
     if (!shown) return null;
 
-    const ready = model.status === 'ready' && model.block !== null;
+    // An area without sun data yet still has the weather, so the time controls stay.
+    const soon = model.status === 'nosun';
+    const ready = (model.status === 'ready' && model.block !== null) || soon;
     const msg = (m: { key: StringKey; params?: Record<string, string | number> }) => format(t(m.key), m.params ?? {});
     const hour = hourAt(model.forecast, model.ymd, model.minutes);
     const weather = weatherLine(hour, snowLast24h(model.forecast, model.ymd, model.minutes), model.source, model.ageMs);
@@ -74,6 +76,7 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
                     <WeatherIcon cloudy={cloudy}/>
                     <span className="line-clamp-2 min-w-0" title={weatherText}>{weatherText}</span>
                 </div>
+                {soon && <p data-testid="sun-soon" className="m-0 text-footnote text-ink-2">{t('sun.soon')}</p>}
                 <div className="flex items-center justify-between">
                     <label htmlFor="sun-time" className="text-metric-sm font-bold tabular-nums">{hhmm(model.minutes)}</label>
                     <button type="button" data-testid="sun-now" onClick={() => model.now()}

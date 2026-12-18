@@ -301,6 +301,12 @@ describe('buildStyle, sun view', () => {
     it('uses the light basemap', () => {
         expect(layer(s, 'earth').paint['fill-color']).toBe('#f6f8fb');
     });
+    it('shows the sun layers with only the European sun file', () => {
+        const eu = buildStyle({...M, suneu: 'v/v1/sun-eu.bin'}, 'sun', 'en');
+        expect(eu.sources.sun).toBeDefined();
+        expect(visibility(eu, 'sun-pieces')).toBe('visible');
+        expect(visibility(eu, 'pieces-piste')).toBe('none');
+    });
     it('behaves as piste without sun data', () => {
         const without = buildStyle(M, 'sun', 'en');
         expect(JSON.stringify(without)).toBe(JSON.stringify(piste));

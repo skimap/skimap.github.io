@@ -380,7 +380,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
                      segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
-            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}
+            <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                     onOpenLayers={openLayers} lift={barShown ? barHeight : sunPanelShown && !wide ? panelHeight + 8 : 0}/>
 
             {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight}/>}
@@ -422,7 +422,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                          meet={live.meet} onRouteMeetMe={manifest.routes && live.meet ? () => routeToMeet(live.meet!) : undefined}
                                          onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
             <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}
-                         hasHeat={!!manifest.heat} hasSun={!!manifest.sun} hasSurface={!!manifest.segments}/>
+                         hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}/>
             <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: !!manifest.routes, live: live.enabled, day: dayEnabled(), owner: daySession.owner})} onRow={onMoreRow}
                        groupValue={live.sharing ? t('more.sharing') : undefined}
                        offlineValue={offlineRowValue(savedAreas(), t)}

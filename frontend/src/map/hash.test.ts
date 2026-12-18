@@ -46,6 +46,9 @@ describe('resolveLayer', () => {
         expect(resolveLayer('sun', {heat: 'h.pmtiles'})).toBe('piste');
         expect(resolveLayer('heat', {sun: 's.bin'})).toBe('piste');
     });
+    it('keeps the sun layer with only the European sun file', () => {
+        expect(resolveLayer('sun', {suneu: 'sun-eu.bin'})).toBe('sun');
+    });
     // A pasted link or a hash change must write the layer it asks for into the address at once: the map's
     // moveend fires inside the handler, before React has rendered the new layer, and a reload in that gap
     // used to land on the piste layer.

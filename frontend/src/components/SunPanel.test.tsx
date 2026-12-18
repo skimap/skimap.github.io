@@ -108,3 +108,17 @@ describe('SunPanel', () => {
         expect(sheetSource).not.toContain('dangerouslySetInnerHTML');
     });
 });
+
+describe('SunPanel, an area with weather but no sun data yet', () => {
+    it('says the sun data is coming and still shows the weather and the time controls', () => {
+        const h = html(model({status: 'nosun', block: null}));
+        expect(h).toContain('Sun data for this area is coming soon.');
+        expect(h).toContain('data-testid="sun-slider"');
+        expect(h).toContain('°');
+    });
+    it('has the Hungarian line', async () => {
+        const {STRINGS} = await import('../i18n');
+        expect(STRINGS.hu['sun.soon']).toBe('A napadatok ehhez a területhez hamarosan érkeznek.');
+    });
+});
+

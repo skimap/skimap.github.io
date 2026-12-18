@@ -35,14 +35,24 @@ describe('RouteBar', () => {
         const h = html('hu');
         expect(h).toContain('18 perc · 2 felvonó · érkezés 14:22');
         expect(h).toContain('Megnyitás');
-        expect(h).toContain('Törlés');
-    });
+            });
     it('has Open and Clear buttons at least 44px tall', () => {
         const h = html();
-        expect(h).toContain('Open');
-        expect(h).toContain('Clear');
+        expect(h).toContain('>Open<');
         expect(button(h, 'route-bar-open')).toContain('min-h-[44px]');
         expect(button(h, 'route-bar-clear')).toContain('min-h-[44px]');
+    });
+    it('makes Clear a 44px square icon button named by aria-label and title', () => {
+        const b = button(html(), 'route-bar-clear');
+        expect(b).toContain('min-h-[44px]');
+        expect(b).toContain('min-w-[44px]');
+        expect(b).toContain('aria-label="Clear"');
+        expect(b).toContain('title="Clear"');
+        expect(html()).not.toContain('>Clear<');
+        expect(button(html('hu'), 'route-bar-clear')).toContain('aria-label="Törlés"');
+    });
+    it('carries the full summary in a title', () => {
+        expect(html()).toContain('title="18 min · 2 lifts · arrive 14:22"');
     });
     it('keeps the summary on one line', () => {
         expect(html()).toMatch(/<span[^>]*class="[^"]*truncate[^"]*"[^>]*>18 min/);

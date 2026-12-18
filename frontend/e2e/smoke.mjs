@@ -480,13 +480,13 @@ async function screenPair(page, a, b) {
     }, [a, b]);
 }
 
-/** Opens the route sheet, taps From and To on the map, and returns the summary text. */
 /** Closing the route sheet leaves the route as a bar; end it so the next scenario starts clean. */
 async function clearRouteBar(page) {
     const clear = page.getByTestId('route-bar-clear');
     if (await clear.count() > 0) await clear.click();
 }
 
+/** Opens the route sheet, taps From and To on the map, and returns the summary text. */
 async function planRoute(page, phone, pair) {
     await openFromMore(page, 'more-route');
     const sheet = page.getByRole('dialog', {name: 'Route'});

@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, afterLocate, routeFit, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, afterLocate, shouldAskLocation, routeFit, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -297,5 +297,20 @@ describe('routeFit', () => {
         expect(routeFit(k, {...r, from: [47.19, 12.69]})).not.toBeNull();
         expect(routeFit(k, {...r, mode: 'blue' as const})).not.toBeNull();
         expect(routeFit(k, {...r, noLifts: true})).not.toBeNull();
+    });
+});
+
+describe('shouldAskLocation', () => {
+    const ask = {visible: true, fromKind: 'location' as const, following: false, kept: false};
+    it('asks when the sheet opens fresh from My location', () => {
+        expect(shouldAskLocation(ask)).toBe(true);
+    });
+    it('does not ask when reopened from the bar or uncovered with a route kept', () => {
+        expect(shouldAskLocation({...ask, kept: true})).toBe(false);
+    });
+    it('does not ask while hidden, following, or from a map point', () => {
+        expect(shouldAskLocation({...ask, visible: false})).toBe(false);
+        expect(shouldAskLocation({...ask, following: true})).toBe(false);
+        expect(shouldAskLocation({...ask, fromKind: 'map'})).toBe(false);
     });
 });

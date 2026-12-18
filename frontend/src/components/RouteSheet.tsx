@@ -60,6 +60,12 @@ export function routeFit(last: string | null, r: {from: LatLon; to: LatLon; mode
     return key === last ? null : key;
 }
 
+/** Ask for a position when the sheet shows from My location, unless a route is already kept (reopened from the
+ *  bar, or uncovered): that route stays as the bar summarised it. */
+export function shouldAskLocation(o: {visible: boolean; fromKind: 'location' | 'map'; following: boolean; kept: boolean}): boolean {
+    return o.visible && o.fromKind === 'location' && !o.following && !o.kept;
+}
+
 /** "18 min · 2 lifts · arrive 14:22", for the sheet and the minimised bar. */
 export function routeSummary(r: RouteOk, depart: Date, t: (k: StringKey) => string): string {
     return format(t(r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
@@ -301,8 +307,10 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     followingRef.current = following;
     // `open` stays true while the route is minimised, so ask when the sheet becomes visible.
     const visible = open && !covered;
+    const keptRef = useRef(false);
+    keptRef.current = computed !== null;
     useEffect(() => {
-        if (visible && fromKind.current === 'location' && !followingRef.current) refreshLocation();
+        if (shouldAskLocation({visible, fromKind: fromKind.current, following: followingRef.current, kept: keptRef.current})) refreshLocation();
     }, [visible, refreshLocation]);
     useEffect(() => {
         if (!following) return;

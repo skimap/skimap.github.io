@@ -11,55 +11,19 @@ derived database under the same licence; keep json/lifts/README.md next to it.
     python tools/fetch_lifts.py [--km 12]
 """
 import argparse
-import codecs
 import json
 import math
 import os
-import re
 import sys
 import urllib.request
 
+try:  # run as a script (tools/ is on the path) or imported as tools.fetch_*
+    from geojson_stream import iter_features
+except ImportError:
+    from tools.geojson_stream import iter_features
+
 URL = "https://tiles.openskimap.org/geojson/lifts.geojson"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def iter_features(stream, chunk_size=65536):
-    """Yield GeoJSON Feature dicts from a FeatureCollection stream regardless of whitespace/newlines."""
-    utf8 = codecs.getincrementaldecoder("utf-8")()
-    decoder = json.JSONDecoder()
-    buf = ""
-    in_features = False
-
-    while True:
-        raw = stream.read(chunk_size)
-        buf += utf8.decode(raw, final=not raw)
-
-        if not in_features:
-            m = re.search(r'"features"\s*:\s*\[', buf)
-            if m:
-                buf = buf[m.end():]
-                in_features = True
-            elif len(buf) > 1024:
-                buf = buf[-64:]
-
-        if in_features:
-            while True:
-                buf = buf.lstrip(" \t\r\n,")
-                if not buf:
-                    break
-                if buf[0] == "]":
-                    return
-                try:
-                    feat, idx = decoder.raw_decode(buf)
-                except json.JSONDecodeError:
-                    break
-                buf = buf[idx:]
-                yield feat
-
-        if not raw:
-            if not in_features:
-                raise ValueError("GeoJSON stream missing 'features' array")
-            return
 
 
 def main():

@@ -54,7 +54,7 @@ import {parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
-import {NO_SHEETS, backTarget, closeSheet, isOpen, openSheet, routeCovered, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
+import {NO_SHEETS, backTarget, closeSheet, dropUnavailable, held, isOpen, openSheet, replaceTop, routeCovered, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice} from '../offline/update'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
@@ -139,7 +139,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [reporting, setReporting] = useState<{kind: ReportKind; target: string} | null>(null);
     const signInFor = useRef<'day' | 'report' | 'account'>('day');
     // Which sheet is on top, and whether a planned route waits underneath. `selected`, `segment` and `pin` are
-    // the data of their sheets; they are cleared when their sheet is no longer the one on top.
+    // the data of their sheets; they are cleared when their sheet is no longer held (on top or just under it).
     const [sheets, setSheets] = useState<Sheets>(() => {
         let s = NO_SHEETS;
         if (opening.route && manifest.routes) s = openSheet(s, 'route');
@@ -149,17 +149,22 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     });
     const show = useCallback((id: SheetId) => setSheets(s => openSheet(s, id)), []);
     const hide = useCallback((id: SheetId) => setSheets(s => closeSheet(s, id)), []);
+    // A sheet that cannot be shown any more (the account sheet after sign-out) gives way to the one under it.
+    useEffect(() => {
+        setSheets(s => dropUnavailable(s, id => !(id === 'account' && !daySession.signedIn) && !(id === 'reports' && !daySession.owner)));
+    }, [daySession.signedIn, daySession.owner]);
     // Sun mode: the run card is the sun sheet. It opens with an edge and, closed any way, drops the edge.
     const {edge: sunEdge, selectEdge: selectSunEdge} = sun;
     const closeSun = useCallback(() => { hide('sun'); selectSunEdge(null); }, [hide, selectSunEdge]);
     useEffect(() => { if (sunEdge !== null) show('sun'); else hide('sun'); }, [sunEdge, show, hide]);
     // Another sheet opening over the card ends the run selection, so no highlight lingers without its card.
-    const prevSheetTop = useRef(sheets.top);
+    const sunHeld = held(sheets, 'sun');
+    const wasSunHeld = useRef(sunHeld);
     useEffect(() => {
-        const was = prevSheetTop.current;
-        prevSheetTop.current = sheets.top;
-        if (was === 'sun' && sheets.top !== null && sheets.top !== 'sun') selectSunEdge(null);
-    }, [sheets.top, selectSunEdge]);
+        const was = wasSunHeld.current;
+        wasSunHeld.current = sunHeld;
+        if (was && !sunHeld) selectSunEdge(null);
+    }, [sunHeld, selectSunEdge]);
     const sunPanelShown = activeLayer === 'sun' && sun.available && (sheets.top === null || sheets.top === 'sun');
     // The map's credits button sits above the panel so it stays reachable.
     useEffect(() => {
@@ -211,7 +216,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // Back: sheets close themselves first; with nothing on top it ends following, and never leaves the site.
     const following = sheets.follow;
     const barShown = following && sheets.top === null;
-    useBackClose(barShown, useCallback(() => setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s), []));
+    useBackClose(barShown, useCallback(() => { setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s); }, []));
     const onPick = useCallback((at: LatLon) => {
         if (picking) setPicked({which: picking, at});
         setPicking(null);
@@ -233,13 +238,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) show('segment'); else hide('segment'); }, [show, hide]);
     const selectEstimate = useCallback((e: Estimate | null) => { setEstimate(e); if (e !== null) show('estimate'); else hide('estimate'); }, [show, hide]);
     useEffect(() => {
-        if (sheets.top !== 'descent') setSelected(null);
-        if (sheets.top !== 'segment') setSegment(null);
-        if (sheets.top !== 'estimate') setEstimate(null);
-        if (sheets.top !== 'pin') setPin(null);
+        if (!held(sheets, 'descent')) setSelected(null);
+        if (!held(sheets, 'segment')) setSegment(null);
+        if (!held(sheets, 'estimate')) setEstimate(null);
+        if (!held(sheets, 'pin') && !sheets.route) setPin(null);
         if (sheets.top !== 'route') setPicking(null);
         if (sheets.top !== 'meetSet') setMeetDraft(null);
-    }, [sheets.top]);
+    }, [sheets]);
     const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
 
     // A shared pin: fly to it once the map exists.
@@ -271,7 +276,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const routeFromMe = useCallback(() => {
         if (!pin) return;
         setRouteStart({key: `pin:${pin.at}:${Date.now()}`, initial: {to: pin.at}});
-        setPin(null); show('route');
+        show('route');
     }, [pin, show]);
     const share = useCallback(async (link: SharedLink) => {
         const base = window.location.origin + window.location.pathname;
@@ -433,7 +438,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 <DaySheet open={isOpen(sheets, 'day')} onClose={() => hide('day')} token={daySession.token} map={map} resorts={skiAreas}
                           onNeedSignIn={() => { signInFor.current = 'day'; show('signIn'); }}/>
                 <SignInSheet open={isOpen(sheets, 'signIn')} onClose={() => hide('signIn')} plain={signInFor.current === 'account'}
-                             onSignedIn={() => setSheets(s => openSheet(closeSheet(s, 'signIn'), signInFor.current))}/>
+                             onSignedIn={() => setSheets(s => signInFor.current === 'account' ? replaceTop(s, 'account') : closeSheet(s, 'signIn'))}/>
                 {reporting && <ReportSheet key={`${reporting.kind}:${reporting.target}`} open={isOpen(sheets, 'report')} onClose={() => hide('report')}
                                            kind={reporting.kind} target={reporting.target} token={daySession.token}
                                            onNeedSignIn={() => { signInFor.current = 'report'; show('signIn'); }}
@@ -449,7 +454,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}
-                             onRouteFromMe={routeFromMe}
+                             onRouteHere={routeFromMe}
                              onMeetHere={live.canMeet ? () => openMeetSet(pin.at, cleanLabel(pin.label), 'fastest', false) : undefined}
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
             {live.enabled && <MeetSetCard open={isOpen(sheets, 'meetSet')} label={meetDraft?.label ?? ''}

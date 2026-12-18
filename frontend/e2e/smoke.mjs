@@ -638,7 +638,7 @@ async function routingScenario(browser, name, size, phone) {
     await card.getByText('14:30', {exact: true}).waitFor();
     check(await page.evaluate(() => location.search) === '', 'the address no longer has the query');
     await page.screenshot({path: path.join(out, `${name}-pin.png`)});
-    await card.getByRole('button', {name: 'Route from me'}).click();
+    await card.getByRole('button', {name: 'Route here'}).click();
     sheet = page.getByRole('dialog', {name: 'Route'});
     await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
     await page.screenshot({path: path.join(out, `${name}-pin-route.png`)});

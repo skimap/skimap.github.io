@@ -1,4 +1,4 @@
-import {useEffect, useRef} from 'react'
+import {useEffect, useRef, useState} from 'react'
 
 // The phone's back button closes an open sheet instead of leaving the map. Opening a sheet pushes
 // one history entry with the same URL (so the map's #zoom/lat/lon address is unchanged); back pops
@@ -65,13 +65,15 @@ export function createBackCloser(win: Win) {
 
 let shared: ReturnType<typeof createBackCloser> | null = null;
 
-/** While `open`, the back button calls `onClose`. */
-export function useBackClose(open: boolean, onClose: () => void): void {
+/** While `open`, the back button calls `onClose`. A handler that returns 'stay' keeps the sheet open
+ * and gets a fresh history entry, so the next back reaches it again. */
+export function useBackClose(open: boolean, onClose: () => void | 'stay'): void {
     const latest = useRef(onClose);
     latest.current = onClose;
+    const [arm, setArm] = useState(0);
     useEffect(() => {
         if (!open) return;
         shared ??= createBackCloser(window);
-        return shared(() => latest.current());
-    }, [open]);
+        return shared(() => { if (latest.current() === 'stay') setArm(a => a + 1); });
+    }, [open, arm]);
 }

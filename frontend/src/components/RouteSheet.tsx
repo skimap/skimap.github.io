@@ -383,7 +383,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                     <Button variant="plain" small className="shrink-0" onClick={() => onPicking(null)}>{t('route.cancel')}</Button>
                 </div>
             )}
-            <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable"
+            <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable" memory="route"
                          footer={goable ? <Button full data-testid="go" onClick={onGo}>{t('follow.go')}</Button> : undefined}>
                 <RouteBody
                     lang={lang} from={from} to={to} mode={mode} noLifts={noLifts} close={close}

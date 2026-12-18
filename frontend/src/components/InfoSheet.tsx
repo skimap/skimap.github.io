@@ -49,7 +49,7 @@ const InfoSheet: React.FC<InfoSheetProps> = ({ open, onClose }) => {
   useBackClose(open, onClose);
 
   return (
-    <BottomSheet open={open} onClose={onClose} title={t('more.about')} size="resizable">
+    <BottomSheet open={open} onClose={onClose} title={t('more.about')} size="resizable" memory="about">
       <div className="flex flex-col gap-5 text-body text-ink">
         <p className="m-0 text-body font-semibold">{x.lead}</p>
 

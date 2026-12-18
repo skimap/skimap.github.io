@@ -23,6 +23,13 @@ describe('BottomSheet', () => {
         expect(h).toMatch(/<h2[^>]*>Route<\/h2>/);
         expect(h).toContain('aria-label="Route"');
     });
+    it('makes the heading focusable so a sheet can take focus on open', () => {
+        const h = renderToStaticMarkup(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);
+        expect(h).toMatch(/<h2[^>]*tabindex="-1"/);
+    });
+    it('memory does not change a closed sheet', () => {
+        expect(renderToStaticMarkup(<BottomSheet open={false} memory="about" onClose={noop} title="Route">x</BottomSheet>)).toBe('');
+    });
     it('closes with an X by default and has no Cancel', () => {
         const h = en(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);
         expect(h).toContain('aria-label="Close"');

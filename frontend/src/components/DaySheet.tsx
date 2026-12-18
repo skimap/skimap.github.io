@@ -357,7 +357,7 @@ export default function DaySheet({open, onClose, token, onNeedSignIn, map, resor
 
     const choose = () => input.current?.click();
     return (
-        <BottomSheet open={open} onClose={close} kind="task" size="resizable" title={t('day.title')}
+        <BottomSheet open={open} onClose={close} kind="task" size="resizable" memory="day" title={t('day.title')}
                      footer={batch || hasPreview(view) ? <DayFooter view={view} batch={batch} offline={offline} onAdd={batch ? addBatch : add} onChoose={choose} onMore={another} onSignIn={signInForBatch}/> : undefined}>
             <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
                 <input ref={input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file" onChange={e => void onFile(e)}/>

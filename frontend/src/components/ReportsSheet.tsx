@@ -225,7 +225,7 @@ export default function ReportsSheet({open, onClose, token, map = null}: Reports
         if (token) run(async () => afterAdminAction(await deleteUpload(id, token))); };
 
     return (
-        <BottomSheet open={open} onClose={onClose} kind="info" size="resizable" title={t('reports.title')}>
+        <BottomSheet open={open} onClose={onClose} kind="info" size="resizable" memory="reports" title={t('reports.title')}>
             <ReportsBody data={data} problem={problem} busy={busy} confirmId={confirmId} onAct={act} onTrack={decide} onAsk={setConfirmId}
                          onDelete={remove} onCancel={() => setConfirmId(null)} showingId={track.showingId} onShow={id => void track.toggle(id)}/>
             {track.failedId && <p role="alert" className="m-0 px-4 text-subhead text-danger">{t('day.showFailed')}</p>}

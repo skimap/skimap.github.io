@@ -198,7 +198,7 @@ export default function GroupSheet(p: GroupSheetProps) {
     };
     const sharing = p.status === 'sharing' || p.status === 'offline';
     return (
-        <BottomSheet open={p.open} onClose={p.onClose} title={t('live.title')} size="resizable">
+        <BottomSheet open={p.open} onClose={p.onClose} title={t('live.title')} size="resizable" memory="group">
             <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} noPosition={p.noPosition} elapsed={p.elapsed}
                        starting={starting} error={error} onName={setName} onStart={() => void start()}
                        onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}

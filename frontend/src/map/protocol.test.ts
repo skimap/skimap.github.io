@@ -24,4 +24,10 @@ describe('pmtilesProtocol', () => {
         expect(isMissingTile(new Error('Bad response code: 500'))).toBe(false);
         expect(isMissingTile(undefined)).toBe(false);
     });
+    it('counts a 404 for a European terrain tile not rendered yet as missing, and no other 404', () => {
+        const ajax = (status: number, url: string) => Object.assign(new Error('AJAXError'), {status, url});
+        expect(isMissingTile(ajax(404, 'https://t/europe/hillshade/v1/10/544/359.png'))).toBe(true);
+        expect(isMissingTile(ajax(500, 'https://t/europe/hillshade/v1/10/544/359.png'))).toBe(false);
+        expect(isMissingTile(ajax(404, 'https://t/v/v1/descents.json'))).toBe(false);
+    });
 });

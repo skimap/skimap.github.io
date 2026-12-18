@@ -313,3 +313,66 @@ describe('buildStyle, sun view', () => {
         expect(visibility(p, 'pieces-piste')).toBe('visible');
     });
 });
+
+describe('buildStyle, European estimates', () => {
+    const EU: Manifest = {...M, surface: 'v/v1/surface.pmtiles', segments: 'v/v1/segments.pmtiles',
+        europe: 'v/v1/europe.pmtiles', euhillshade: 'europe/hillshade/v1/{z}/{x}/{y}.png'};
+    const EU_LAYERS = ['eu-runs', 'eu-pieces', 'eu-runs-hit'];
+
+    it('reads the europe archive and draws the three layers in the piste view', () => {
+        const s = buildStyle(EU, 'piste', 'en');
+        expect(url(s.sources.europe)).toBe(`pmtiles://${TILES_BASE}/v/v1/europe.pmtiles`);
+        expect(layer(s, 'eu-runs')).toMatchObject({type: 'line', source: 'europe', 'source-layer': 'eu_runs', maxzoom: 12});
+        expect(layer(s, 'eu-pieces')).toMatchObject({type: 'line', source: 'europe', 'source-layer': 'eu_pieces', minzoom: 12});
+        expect(layer(s, 'eu-runs-hit')).toMatchObject({source: 'europe', 'source-layer': 'eu_runs'});
+        expect(layer(s, 'eu-runs-hit').paint).toMatchObject({'line-opacity': 0, 'line-width': 18});
+        for (const id of EU_LAYERS) expect(visibility(s, id)).toBe('visible');
+    });
+
+    it('hides them in the heat and sun views', () => {
+        for (const view of ['heat', 'sun'] as const) {
+            const s = buildStyle({...EU, sun: 'v/v1/sun.bin'}, view, 'en');
+            for (const id of EU_LAYERS) expect(visibility(s, id)).toBe('none');
+        }
+    });
+
+    it('dashes the pieces, so an estimate never looks measured', () => {
+        expect(layer(buildStyle(EU, 'piste', 'en'), 'eu-pieces').paint['line-dasharray']).toEqual([2, 1]);
+        expect(layer(buildStyle(EU, 'piste', 'en'), 'eu-runs').paint['line-dasharray']).toEqual([2, 1]);
+    });
+
+    it('colours by grade with the legend steps', () => {
+        const s = buildStyle(EU, 'piste', 'en');
+        const colours = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
+        expect(layer(s, 'eu-runs').paint['line-color']).toEqual(['step', ['get', 'avg'], colours[0], 10, colours[1], 18,
+            colours[2], 25, colours[3], 30, colours[4], 35, colours[5], 40, colours[6], 50, colours[7]]);
+        expect(layer(s, 'eu-pieces').paint['line-color'][1]).toEqual(['get', 'g']);
+    });
+
+    it('draws them under every measured layer', () => {
+        const s = buildStyle(EU, 'piste', 'en');
+        const index = (id: string) => s.layers.findIndex(l => l.id === id);
+        const measured = ['pieces-casing', 'pieces-piste', 'surface-wash', 'segments-dim', 'segments-hit', 'descents-hit']
+            .map(index).filter(i => i >= 0);
+        expect(measured.length).toBeGreaterThan(4);
+        for (const id of EU_LAYERS) expect(index(id)).toBeLessThan(Math.min(...measured));
+    });
+
+    it('has no europe source or layer without the manifest key', () => {
+        const s = buildStyle(M, 'piste', 'en');
+        expect(s.sources.europe).toBeUndefined();
+        expect(s.sources.euhillshade).toBeUndefined();
+        for (const id of [...EU_LAYERS, 'eu-hillshade']) expect(s.layers.some(l => l.id === id)).toBe(false);
+    });
+
+    it('shades the European terrain from the tile template, under the resorts\u2019 finer hillshade', () => {
+        const s = buildStyle(EU, 'piste', 'en');
+        expect(s.sources.euhillshade).toMatchObject({type: 'raster-dem', encoding: 'terrarium', minzoom: 8, maxzoom: 10,
+            tiles: [`${TILES_BASE}/europe/hillshade/v1/{z}/{x}/{y}.png`]});
+        const index = (id: string) => s.layers.findIndex(l => l.id === id);
+        expect(index('eu-hillshade')).toBeGreaterThan(-1);
+        expect(index('eu-hillshade')).toBeLessThan(index('hillshade'));
+        const alone = buildStyle({...EU, hillshade: undefined}, 'piste', 'en');
+        expect(alone.layers.some(l => l.id === 'eu-hillshade')).toBe(true);
+    });
+});

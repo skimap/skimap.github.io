@@ -1,6 +1,6 @@
 // Which bottom sheet is on top, and whether a planned route is still
-// underneath it. The route is kept beneath other sheets so it can be
-// revealed again when they close. A sheet opened from another remembers it
+// kept. Closing the route sheet minimises the route to a bar; a sheet
+// opened over the route returns to it through `previous`. A sheet opened from another remembers it
 // (`previous`), so close and Back return there.
 //
 // While following, the route stays put under everything (pins included)
@@ -47,17 +47,36 @@ export function openSheet(s: Sheets, id: SheetId): Sheets {
 
 export function closeSheet(s: Sheets, id: SheetId): Sheets {
   if (id === 'route') {
-    // Following: the route collapses to the bar rather than ending.
-    if (s.follow) return { top: null, previous: null, route: true, follow: true }
-    // Closing the route ends it, wherever it sits.
-    if (s.top === 'route') return { top: s.previous, previous: null, route: false, follow: false }
-    return { top: s.top, previous: s.previous === 'route' ? null : s.previous, route: false, follow: false }
+    // Closing the route sheet minimises the route (to the bar); it ends only through clearRoute.
+    if (s.top === 'route') return { top: s.previous, previous: null, route: true, follow: s.follow }
+    return s.previous === 'route' ? { ...s, previous: null } : s
   }
-  if (s.top === id) {
-    return { top: s.previous ?? (s.route && !s.follow ? 'route' : null), previous: null, route: s.route, follow: s.follow }
-  }
+  if (s.top === id) return { top: s.previous, previous: null, route: s.route, follow: s.follow }
   if (s.previous === id) return { ...s, previous: null }
   return s
+}
+
+// Leaving the route sheet: minimise a plan, but with nothing planned (and not
+// following) there is nothing to keep, so the route ends too.
+export function leaveRoute(s: Sheets, planned: boolean): Sheets {
+  if (s.top !== 'route') return s
+  if (!planned && !s.follow) return clearRoute(s)
+  return closeSheet(s, 'route')
+}
+
+// End the route (and following), keeping any other sheet.
+export function clearRoute(s: Sheets): Sheets {
+  return {
+    top: s.top === 'route' ? s.previous : s.top,
+    previous: s.top === 'route' || s.previous === 'route' ? null : s.previous,
+    route: false,
+    follow: false,
+  }
+}
+
+// The route is kept but shows only as the bar: no sheet on top, not following.
+export function routeMinimised(s: Sheets): boolean {
+  return s.route && !s.follow && s.top === null
 }
 
 // Swap the sheet on top in place, keeping what it covers.

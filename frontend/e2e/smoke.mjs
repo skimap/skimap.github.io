@@ -389,6 +389,7 @@ async function offlineScenario(browser, name, size, phone) {
         await page.screenshot({path: path.join(out, `${name}-offline-route.png`)});
         await page.goBack(); // the sheet's back entry
         await sheet.waitFor({state: 'detached', timeout: 5000});
+        await clearRouteBar(page);
     }
 
     if (manifest.sun) {
@@ -480,6 +481,12 @@ async function screenPair(page, a, b) {
 }
 
 /** Opens the route sheet, taps From and To on the map, and returns the summary text. */
+/** Closing the route sheet leaves the route as a bar; end it so the next scenario starts clean. */
+async function clearRouteBar(page) {
+    const clear = page.getByTestId('route-bar-clear');
+    if (await clear.count() > 0) await clear.click();
+}
+
 async function planRoute(page, phone, pair) {
     await openFromMore(page, 'more-route');
     const sheet = page.getByRole('dialog', {name: 'Route'});
@@ -516,12 +523,31 @@ async function routeViewScenario(browser) {
     await page.evaluate(() => window.__map.jumpTo({center: [12.60, 47.16], zoom: 13}));
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});
-    await openFromMore(page, 'more-route');
+    // Closing the sheet minimises the route: still drawn, summarised on a bar that opens it again.
+    const bar = page.getByTestId('route-bar');
+    await bar.waitFor({timeout: 5000});
+    check(await bar.getByText(ROUTE_SUMMARY).count() === 1, 'the route bar shows the route summary');
+    check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) > 0,
+        'the route line stays drawn after the sheet closes');
+    await page.getByTestId('route-bar-open').click();
     await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
     await page.waitForTimeout(1200);
     const v = await page.evaluate(() => ({c: window.__map.getCenter(), z: window.__map.getZoom()}));
     check(Math.abs(v.c.lng - 12.60) < 1e-4 && Math.abs(v.c.lat - 47.16) < 1e-4 && Math.abs(v.z - 13) < 1e-3,
         `reopening the route sheet leaves the map where it was (${v.c.lng.toFixed(4)}, ${v.c.lat.toFixed(4)} z${v.z.toFixed(2)})`);
+    step('route view: Back while picking, and Clear');
+    await sheet.getByText('To', {exact: true}).locator('xpath=following-sibling::button[1]').click();
+    await page.getByText('Tap the map', {exact: false}).waitFor({timeout: 5000});
+    await page.goBack();
+    await page.getByText('Tap the map', {exact: false}).waitFor({state: 'detached', timeout: 5000});
+    await sheet.waitFor({timeout: 5000});
+    check(await sheet.getByText(ROUTE_SUMMARY).count() === 1, 'Back while picking cancels the pick and keeps the route sheet');
+    await page.keyboard.press('Escape');
+    await bar.waitFor({timeout: 5000});
+    await page.getByTestId('route-bar-clear').click();
+    await bar.waitFor({state: 'detached', timeout: 5000});
+    check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) === 0,
+        'Clear empties the route line');
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
 }
@@ -608,6 +634,8 @@ async function routingScenario(browser, name, size, phone) {
         await page.goBack();
         await routeDialog.waitFor({state: 'detached', timeout: 5000});
         check(await dialogs() === 0, 'no sheet shows after the second back');
+        await page.getByTestId('route-bar').waitFor({timeout: 5000});
+        check(await routeFeatures() > 0, 'the route stays drawn under the bar after the second back');
         check(page.url().startsWith(SITE), `the second back stays on the site (got ${page.url()})`);
     }
     {
@@ -686,6 +714,7 @@ async function routingScenario(browser, name, size, phone) {
         await linkSheet.getByRole('button', {name: 'Close'}).click();
         await linkSheet.waitFor({state: 'hidden'});
         check(await pg.evaluate(() => location.search) === '', 'closing the shared route sheet does not bring the query back');
+        check(await pg.getByTestId('route-bar').count() === 1, 'closing the shared route sheet leaves the route bar');
         check(errs.length === 0, `no page errors (got ${JSON.stringify(errs)})`);
         await ctx.close();
     }
@@ -1709,6 +1738,7 @@ async function lookScenario(browser) {
         await page.screenshot({path: path.join(shots, 'large-route.png')});
         await page.goBack();
         await sheet.waitFor({state: 'detached', timeout: 5000});
+        await clearRouteBar(page);
     }
     await goOffline(context, page);
     await page.getByTestId('offline-chip').waitFor({timeout: 10000});

@@ -23,6 +23,7 @@ import GroupSheet, {JoinCard} from './GroupSheet'
 import LinkSheet from './LinkSheet'
 import RouteSheet, {type Which} from './RouteSheet'
 import FollowLayer from './FollowLayer'
+import RouteBar from './RouteBar'
 import {useBackClose} from './useBackClose'
 import PinCard, {initialFromLink} from './PinCard'
 import MeetSetCard from './MeetSetCard'
@@ -54,7 +55,7 @@ import {parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
-import {NO_SHEETS, backTarget, closeSheet, dropUnavailable, held, isOpen, openSheet, replaceTop, routeCovered, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
+import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, openSheet, replaceTop, routeCovered, routeMinimised, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice} from '../offline/update'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
@@ -196,11 +197,14 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeGroup = useCallback(() => hide('group'), [hide]);
     const [picking, setPicking] = useState<Which | null>(null);
     const [picked, setPicked] = useState<{ which: Which; at: LatLon } | null>(null);
-    const closeRoute = useCallback(() => hide('route'), [hide]);
 
     // Following a planned route: the route sheet reports its route, the follow layer asks for a new one from the
     // latest fix (`fixAt`), and the bar's height pads the map so the dot sits above it.
-    const [planned, setPlanned] = useState<{route: RouteOk; to: LatLon} | null>(null);
+    const [planned, setPlanned] = useState<{route: RouteOk; to: LatLon; depart: Date} | null>(null);
+    // Closing the route sheet minimises a plan to a bar; with nothing planned there is nothing to keep.
+    const plannedRef = useRef(planned);
+    plannedRef.current = planned;
+    const closeRoute = useCallback(() => setSheets(s => leaveRoute(s, plannedRef.current !== null)), []);
     const [fixAt, setFixAt] = useState<LatLon | null>(null);
     const [barHeight, setBarHeight] = useState(0);
     const lastFix = useRef<Fix | null>(null);
@@ -215,8 +219,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const openFromBar = useCallback(() => show('route'), [show]);
     // Back: sheets close themselves first; with nothing on top it ends following, and never leaves the site.
     const following = sheets.follow;
-    const barShown = following && sheets.top === null;
-    useBackClose(barShown, useCallback(() => { setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s); }, []));
+    const followBarShown = following && sheets.top === null;
+    const minimised = routeMinimised(sheets) && planned !== null;
+    const barShown = followBarShown || minimised;
+    useBackClose(followBarShown, useCallback(() => { setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s); }, []));
     const onPick = useCallback((at: LatLon) => {
         if (picking) setPicked({which: picking, at});
         setPicking(null);
@@ -470,9 +476,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
                                            following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}/>}
-            {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={barShown} lastFix={lastFix.current}
+            {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={followBarShown} lastFix={lastFix.current}
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}
                                        onProgress={p => { progress.current = p; }}/>}
+            {minimised && planned && <RouteBar route={planned.route} depart={planned.depart} onOpen={() => show('route')}
+                                               onClear={() => setSheets(clearRoute)} onHeight={setBarHeight}/>}
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack}/>
             <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor}/>}

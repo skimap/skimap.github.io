@@ -60,6 +60,13 @@ export function routeFit(last: string | null, r: {from: LatLon; to: LatLon; mode
     return key === last ? null : key;
 }
 
+/** "18 min · 2 lifts · arrive 14:22", for the sheet and the minimised bar. */
+export function routeSummary(r: RouteOk, depart: Date, t: (k: StringKey) => string): string {
+    return format(t(r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
+        min: minutes(r.total), lifts: r.lifts, time: hhmm(new Date(depart.getTime() + r.total * 1000)),
+    });
+}
+
 export function routeToDraw(open: boolean, computed: {result: RouteResult} | null, following: boolean, lastOk: RouteResult | null): RouteResult | null {
     if (!open || !computed) return null;
     return following && !computed.result.ok && lastOk ? lastOk : computed.result;
@@ -151,9 +158,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
             {r && r.ok && (
                 <div className="mt-3">
                     <p className="m-0 text-headline font-bold">
-                        {format(t(r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
-                            min: minutes(r.total), lifts: r.lifts, time: hhmm(new Date(p.depart.getTime() + r.total * 1000)),
-                        })}
+                        {routeSummary(r, p.depart, t)}
                     </p>
                     {r.steepest !== null && (
                         <p className="m-0 text-subhead text-ink-2">
@@ -223,7 +228,7 @@ export interface RouteSheetProps {
     fixAt: LatLon | null;
     /** The planned route and where it goes (null: none, or no way). Reported whenever it is computed anew. */
     /** `settled` is false while nothing has been computed yet (data loading, no start); true once there is a plan or "no way". */
-    onComputed: (r: {route: RouteOk; to: LatLon} | null, settled: boolean) => void;
+    onComputed: (r: {route: RouteOk; to: LatLon; depart: Date} | null, settled: boolean) => void;
     /** Send the destination to the group as the meeting point (absent: no group to tell). */
     onSendToGroup?: (m: {at: LatLon; mode: Mode; noLifts: boolean}) => void;
 }
@@ -241,7 +246,11 @@ function locate(): Promise<LatLon> {
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
 export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup}: RouteSheetProps) {
     const {t, lang} = useLang();
-    useBackClose(open && !covered, onClose);
+    useBackClose(open && !covered, () => {
+        // Back while choosing a point on the map cancels the choice and keeps the sheet.
+        if (picking) { onPicking(null); return 'stay'; }
+        onClose();
+    });
     const [graph, setGraph] = useState<RouteGraph | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [from, setFrom] = useState<FromPoint>(() => initial?.from ? {kind: 'map', at: initial.from} : {kind: 'location', at: null});
@@ -290,9 +299,11 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     // While following, the follow layer is the source of the position.
     const followingRef = useRef(following);
     followingRef.current = following;
+    // `open` stays true while the route is minimised, so ask when the sheet becomes visible.
+    const visible = open && !covered;
     useEffect(() => {
-        if (open && fromKind.current === 'location' && !followingRef.current) refreshLocation();
-    }, [open, refreshLocation]);
+        if (visible && fromKind.current === 'location' && !followingRef.current) refreshLocation();
+    }, [visible, refreshLocation]);
     useEffect(() => {
         if (!following) return;
         request.current++; // an answer still on its way must not move the start
@@ -317,7 +328,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const reported = useRef(onComputed);
     reported.current = onComputed;
     useEffect(() => {
-        reported.current(computed && computed.result.ok && toRef.current ? {route: computed.result, to: toRef.current} : null, computed !== null);
+        reported.current(computed && computed.result.ok && toRef.current ? {route: computed.result, to: toRef.current, depart: computed.depart} : null, computed !== null);
     }, [computed]);
 
     const closed = useMemo(

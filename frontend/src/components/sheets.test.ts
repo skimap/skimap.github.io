@@ -11,6 +11,9 @@ import {
   dropUnavailable,
   held,
   replaceTop,
+  leaveRoute,
+  clearRoute,
+  routeMinimised,
   type Sheets,
 } from './sheets'
 
@@ -34,13 +37,13 @@ describe('sheets state', () => {
     expect(closeSheet(s, 'segment')).toEqual({ top: 'route', previous: null, route: true, follow: false })
   })
 
-  it('an offline sheet over a covering segment returns to the segment, then the route', () => {
+  it('an offline sheet over a covering segment returns to the segment, then the minimised route', () => {
     const covered = openSheet(routeOnTop, 'segment')
     const offline = openSheet(covered, 'offline')
     expect(offline).toEqual({ top: 'offline', previous: 'segment', route: true, follow: false })
     const back = closeSheet(offline, 'offline')
     expect(back).toEqual({ top: 'segment', previous: null, route: true, follow: false })
-    expect(closeSheet(back, 'segment')).toEqual({ top: 'route', previous: null, route: true, follow: false })
+    expect(closeSheet(back, 'segment')).toEqual({ top: null, previous: null, route: true, follow: false })
   })
 
   it('a pin dropped over the route keeps the route', () => {
@@ -106,16 +109,54 @@ describe('sheets state', () => {
     })
   })
 
-  it('closing the route when it is on top clears everything', () => {
-    expect(closeSheet(routeOnTop, 'route')).toEqual(NO_SHEETS)
+  it('closing the route sheet keeps the route and shows no sheet', () => {
+    expect(closeSheet(routeOnTop, 'route')).toEqual({ top: null, previous: null, route: true, follow: false })
   })
 
-  it('closing the route while a segment covers it ends the route but keeps the segment', () => {
-    expect(closeSheet({ top: 'segment', previous: null, route: true, follow: false }, 'route')).toEqual({
-      top: 'segment',
-      previous: null,
-      route: false,
-      follow: false,
+  it('closing the route sheet returns to the sheet it was opened from', () => {
+    const s: Sheets = { top: 'route', previous: 'pin', route: true, follow: false }
+    expect(closeSheet(s, 'route')).toEqual({ top: 'pin', previous: null, route: true, follow: false })
+  })
+
+  it('closing the route sheet while following returns to the pin it was opened over', () => {
+    const s: Sheets = { top: 'route', previous: 'pin', route: true, follow: true }
+    expect(closeSheet(s, 'route')).toEqual({ top: 'pin', previous: null, route: true, follow: true })
+  })
+
+  it('a sheet closed over a minimised route does not reopen the route sheet', () => {
+    const s: Sheets = { top: 'pin', previous: null, route: true, follow: false }
+    expect(closeSheet(s, 'pin')).toEqual({ top: null, previous: null, route: true, follow: false })
+  })
+
+  describe('leaving and clearing the route', () => {
+    it('leaveRoute with nothing planned clears the route', () => {
+      expect(leaveRoute(routeOnTop, false)).toEqual({ top: null, previous: null, route: false, follow: false })
+    })
+    it('leaveRoute with a plan minimises it', () => {
+      expect(leaveRoute(routeOnTop, true)).toEqual({ top: null, previous: null, route: true, follow: false })
+    })
+    it('leaveRoute while following keeps the route even with no plan', () => {
+      const s: Sheets = { top: 'route', previous: null, route: true, follow: true }
+      expect(leaveRoute(s, false)).toEqual({ top: null, previous: null, route: true, follow: true })
+    })
+    it('leaveRoute changes nothing when the route is not on top', () => {
+      const s: Sheets = { top: 'segment', previous: 'route', route: true, follow: false }
+      expect(leaveRoute(s, false)).toBe(s)
+    })
+    it('clearRoute from a pin opened over the route keeps the pin', () => {
+      const s: Sheets = { top: 'pin', previous: 'route', route: true, follow: false }
+      expect(clearRoute(s)).toEqual({ top: 'pin', previous: null, route: false, follow: false })
+    })
+    it('clearRoute from the route sheet takes the sheet under it, and stops following', () => {
+      expect(clearRoute({ top: 'route', previous: 'pin', route: true, follow: true })).toEqual({ top: 'pin', previous: null, route: false, follow: false })
+      expect(clearRoute(routeOnTop)).toEqual(NO_SHEETS)
+    })
+    it('routeMinimised: the route kept, not followed, no sheet on top', () => {
+      expect(routeMinimised({ top: null, previous: null, route: true, follow: false })).toBe(true)
+      expect(routeMinimised(following)).toBe(false)
+      expect(routeMinimised(routeOnTop)).toBe(false)
+      expect(routeMinimised({ top: 'pin', previous: null, route: true, follow: false })).toBe(false)
+      expect(routeMinimised(NO_SHEETS)).toBe(false)
     })
   })
 
@@ -177,8 +218,6 @@ describe('sheets state', () => {
     it('closing the route while following collapses to the bar and keeps follow', () => {
       const followingRoute: Sheets = { top: 'route', previous: null, route: true, follow: true }
       expect(closeSheet(followingRoute, 'route')).toEqual(following)
-      const covered: Sheets = { top: 'segment', previous: null, route: true, follow: true }
-      expect(closeSheet(covered, 'route')).toEqual(following)
     })
 
     it('closing a covering sheet while following returns to the bar', () => {
@@ -231,10 +270,10 @@ describe('sheets state', () => {
       expect(openSheet(following, 'sun')).toEqual({ top: 'sun', previous: null, route: true, follow: true })
     })
   })
-  it('Route opened from More returns to More when closed, ending the route', () => {
+  it('Route opened from More returns to More when closed, keeping the route minimised', () => {
     const s = openSheet(openSheet(NO_SHEETS, 'more'), 'route')
     expect(s.top).toBe('route')
-    expect(closeSheet(s, 'route')).toEqual({ top: 'more', previous: null, route: false, follow: false })
+    expect(closeSheet(s, 'route')).toEqual({ top: 'more', previous: null, route: true, follow: false })
   })
 
   it('Layers over a followed route returns to the same following state', () => {

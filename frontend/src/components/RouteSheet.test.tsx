@@ -229,6 +229,33 @@ describe('RouteSheet picking bar', () => {
     });
 });
 
+describe('RouteSheet Back while picking', () => {
+    const manifest = {routes: {}} as unknown as Manifest;
+    const backHandler = (picking: 'from' | 'to' | null) => {
+        const onPicking = vi.fn(), onClose = vi.fn();
+        vi.mocked(useBackClose).mockClear();
+        renderToStaticMarkup(
+            <LangProvider>
+                <RouteSheet map={null} manifest={manifest} open covered={false} onClose={onClose}
+                            picking={picking} onPicking={onPicking} picked={null} onShare={noop}
+                            following={false} onGo={noop} fixAt={null} onComputed={noop}/>
+            </LangProvider>);
+        return {handler: vi.mocked(useBackClose).mock.calls[0][1], onPicking, onClose};
+    };
+    it('cancels the pick and keeps the route open', () => {
+        const {handler, onPicking, onClose} = backHandler('from');
+        expect(handler()).toBe('stay');
+        expect(onPicking).toHaveBeenCalledWith(null);
+        expect(onClose).not.toHaveBeenCalled();
+    });
+    it('closes the route sheet when not picking', () => {
+        const {handler, onPicking, onClose} = backHandler(null);
+        expect(handler()).not.toBe('stay');
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(onPicking).not.toHaveBeenCalled();
+    });
+});
+
 describe('routeToDraw', () => {
     const NO: RouteResult = {ok: false, reason: 'no-way'} as unknown as RouteResult;
     const computed = (result: RouteResult) => ({result, depart: new Date(0)});

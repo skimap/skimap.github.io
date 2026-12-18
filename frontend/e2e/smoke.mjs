@@ -2048,6 +2048,24 @@ async function sunScenario(browser, name, size, phone) {
     const now = await sunLabel(page);
     check(/^\d{1,2}:\d0$/.test(now), `Now gives a 10 minute slot (got ${now})`);
 
+    step(`sun ${name}: the chosen time survives a layer switch`);
+    await page.getByTestId('sun-slider').focus();
+    await page.keyboard.press('Home');
+    check(await sunLabel(page) === '8:00', `Home gives 8:00 before the layer switch (got ${await sunLabel(page)})`);
+    for (const layer of ['Steepness', 'Sun']) {
+        await page.getByRole('button', {name: 'Map layers', exact: true}).click();
+        const switchDialog = page.getByRole('dialog', {name: 'Map layers'});
+        await switchDialog.waitFor({timeout: 5000});
+        await switchDialog.getByRole('radio', {name: layer, exact: true}).click();
+        await page.keyboard.press('Escape');
+        await switchDialog.waitFor({state: 'detached', timeout: 5000});
+    }
+    await page.getByTestId('sun-slider').waitFor({timeout: 10000});
+    check(await sunLabel(page) === '8:00', `Sun keeps 8:00 across Layers > Steepness > Sun (got ${await sunLabel(page)})`);
+    const dayLabels = await page.getByTestId('sun-days').locator('[role=radio]').allInnerTexts();
+    check(dayLabels.length === 3 && dayLabels[0] === 'Today' && dayLabels[1] === 'Tomorrow' && /^[A-Z][a-z]{5,8}day$/.test(dayLabels[2]),
+        `the day control names the third day in full (got ${JSON.stringify(dayLabels)})`);
+
     step(`sun ${name}: tap targets`);
     const heights = await page.evaluate(() => {
         const h = el => Math.round(el.getBoundingClientRect().height * 10) / 10;

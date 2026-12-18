@@ -13,14 +13,16 @@ const STRINGS_DAY = {
     tomorrow: {hu: STRINGS.hu['sun.day.tomorrow'], en: STRINGS.en['sun.day.tomorrow']},
 };
 
-/** Today, tomorrow and the day after as a short weekday. */
+/** Today, tomorrow and the day after tomorrow as a full weekday ("Sunday", "Vasárnap"). */
 export function dayOptions(todayYmd: string, lang: Lang): { ymd: string; label: string }[] {
-    const weekday = new Intl.DateTimeFormat(lang === 'hu' ? 'hu-HU' : 'en-US', {weekday: 'short', timeZone: 'UTC'});
+    const locale = lang === 'hu' ? 'hu-HU' : 'en-US';
+    const weekday = new Intl.DateTimeFormat(locale, {weekday: 'long', timeZone: 'UTC'});
     const [y, m, d] = addDays(todayYmd, 2).split('-').map(Number);
+    const name = weekday.format(new Date(Date.UTC(y, m - 1, d)));
     return [
         {ymd: todayYmd, label: STRINGS_DAY.today[lang]},
         {ymd: addDays(todayYmd, 1), label: STRINGS_DAY.tomorrow[lang]},
-        {ymd: addDays(todayYmd, 2), label: weekday.format(new Date(Date.UTC(y, m - 1, d)))},
+        {ymd: addDays(todayYmd, 2), label: name.slice(0, 1).toLocaleUpperCase(locale) + name.slice(1)},
     ];
 }
 

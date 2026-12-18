@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest'
-import {forecastDue, memoize} from './useSun'
+import {failedBlockStatus, forecastDue, memoize, nextSlot} from './useSun'
 import {FORECAST_REUSE_MS} from '../sun/forecast'
 
 describe('memoize', () => {
@@ -31,5 +31,30 @@ describe('forecastDue', () => {
         expect(forecastDue(old, tried, tried + 1000)).toBe(false);
         expect(forecastDue(null, tried, tried + 1000)).toBe(false);
         expect(forecastDue(old, tried, tried + FORECAST_REUSE_MS)).toBe(true);
+    });
+});
+
+describe('nextSlot', () => {
+    const now = {ymd: '2026-12-11', minutes: 480};
+    it('the first entry takes the present moment', () => {
+        expect(nextSlot({ymd: '2026-12-11', minutes: 720}, now, false)).toEqual(now);
+    });
+    it('a later entry on the same day keeps the chosen time', () => {
+        expect(nextSlot({ymd: '2026-12-11', minutes: 720}, now, true)).toEqual({ymd: '2026-12-11', minutes: 720});
+    });
+    it('a kept slot from a past day gives the present moment', () => {
+        expect(nextSlot({ymd: '2026-12-10', minutes: 720}, now, true)).toEqual(now);
+    });
+    it('a kept slot for tomorrow stays', () => {
+        expect(nextSlot({ymd: '2026-12-12', minutes: 600}, now, true)).toEqual({ymd: '2026-12-12', minutes: 600});
+    });
+});
+
+describe('failedBlockStatus', () => {
+    it('an area listed in the European directory keeps its controls and weather when its block fails', () => {
+        expect(failedBlockStatus('eu')).toBe('nosun');
+    });
+    it('a track resort whose block fails has no data', () => {
+        expect(failedBlockStatus('main')).toBe('nodata');
     });
 });

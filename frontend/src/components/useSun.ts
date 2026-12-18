@@ -8,7 +8,7 @@ import {tileUrl} from '../map/manifest'
 import {ASSET_CACHE} from '../offline/areas'
 import {tileStore} from '../offline/runtime'
 import {sunFeatures} from '../map/sunLayer'
-import {nowSlot} from '../sun/clock'
+import {nowSlot, type Slot} from '../sun/clock'
 import {createLoadGuard} from './loadGuard'
 import {FORECAST_REUSE_MS, loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
 import {blockWanted, pickArea} from '../sun/area'
@@ -67,6 +67,16 @@ function storage() {
 
 const todayAt = (tz: string) => nowSlot(new Date(), tz);
 
+/** The slot after (re)locating: a time chosen earlier survives, unless its day has passed. */
+export function nextSlot(prev: Slot, now: Slot, entered: boolean): Slot {
+    return entered && prev.ymd >= now.ymd ? prev : now;
+}
+
+/** An area listed in the European directory still has its weather when its block fails; a track resort has nothing. */
+export function failedBlockStatus(dir: 'main' | 'eu'): 'nodata' | 'nosun' {
+    return dir === 'eu' ? 'nosun' : 'nodata';
+}
+
 export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; active: boolean}): SunModel {
     const {manifest, map, active} = p;
     const url = manifest.sun ? tileUrl(manifest, 'sun') : null;
@@ -87,6 +97,8 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const fcAt = useRef<number | null>(null);
     const fcBusy = useRef(false);
     const fcTried = useRef<number | null>(null);
+    // Set once the first area is located: from then on a chosen time is kept.
+    const entered = useRef(false);
 
     // loadForecast keeps its own copy in storage; asking again only goes to the network once that is old.
     const fetchForecast = useCallback((info: SunResortInfo, token: number | null) => {
@@ -115,6 +127,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
         let stale = false;
         const locate = async () => {
             let token: number | null = null;
+            let pickedDir: 'main' | 'eu' | null = null;
             try {
                 const deps = await defaultDeps();
                 const c = map.getCenter();
@@ -133,6 +146,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                     return;
                 }
                 const info = picked.info;
+                pickedDir = picked.dir;
                 const dirUrl = picked.dir === 'main' ? url! : euUrl!;
                 const dir = picked.dir === 'main' ? main! : eu!;
                 const key = `${dirUrl}#${info.name}`;
@@ -145,7 +159,8 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 setBlock(null);
                 setEdge(null);
                 setStatus(blockWanted(info) ? 'loading' : 'nosun');
-                setSlotState(todayAt(info.tz));
+                setSlotState(prev => nextSlot(prev, todayAt(info.tz), entered.current));
+                entered.current = true;
                 setFc({forecast: null, source: 'none', ageMs: 0});
                 // The forecast is not waited for: the map shows terrain light until it arrives.
                 fetchForecast(info, token);
@@ -169,7 +184,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 if (token !== null && !g.fail(token)) return;
                 if (token === null) { if (stale) return; g.reset(); resortRef.current = null; setResort(null); }
                 setBlock(null);
-                setStatus('nodata');
+                setStatus(token !== null && pickedDir ? failedBlockStatus(pickedDir) : 'nodata');
             }
         };
         const later = () => { clearTimeout(timer); timer = setTimeout(locate, MOVE_DEBOUNCE_MS); };

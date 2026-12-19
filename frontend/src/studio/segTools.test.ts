@@ -43,3 +43,12 @@ it('prefers the published stats, then the entry stats', () => {
   expect(statsFor({}, 'k-1', {...entry, stats: own})).toBe(own)
   expect(statsFor(null, 'k-1', entry)).toBeNull()
 })
+
+it('stops drawing a build-hidden section once its decision is not a hide', () => {
+  const data = {segments: {a: {...entry, hidden: true, shape: SQ}}, decisions: {}, exported: null} as StudioData
+  const d = (p: Partial<DecisionRow>) => ({id: 'd1', seg: 'a', active: true, version: 'v1', shape: SQ, accept: false, hide: false, run: null, signed: null, grade: null, ...p}) as DecisionRow
+  expect(mapShapes(data, [d({accept: true})], 'v1').hidden).toEqual([])
+  expect(mapShapes(data, [d({active: false})], 'v1').hidden).toEqual([])
+  expect(mapShapes(data, [d({hide: true})], 'v1').hidden).toContain(SQ)
+  expect(mapShapes(data, [], 'v1').hidden).toEqual([SQ])
+})

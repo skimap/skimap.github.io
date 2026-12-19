@@ -70,6 +70,13 @@ export function cutEdits(edits: Edits | null, a: number, b: number, n?: number):
   return {keep, cuts: from > to ? cuts : mergeCuts([...cuts, [from, to]])}
 }
 
+/** What the draft handles describe over the stored edits: the trim, and the cut when one is marked. The map
+ *  preview and the Cut button both use it, so Cut applies exactly what the preview shows. */
+export function cutDraftEdits(stored: Edits | null, d: Draft, n: number): Edits | null {
+  const trimmed = trimEdits(stored, d.start, d.end, n)
+  return d.cutTo > d.cutFrom ? cutEdits(trimmed, d.cutFrom, d.cutTo, n) : trimmed
+}
+
 type LonLat = [number, number]
 /** The lines of a track that stay and the ones the edits take away, as [lon, lat]. A removed run reaches
  *  the neighbouring kept point so the two colours join. */

@@ -22,7 +22,7 @@ function panel(p: {row: TrackRow; editable: boolean; pieces?: number[][][]; lang
 
 it('says an unreadable file cannot be trimmed and hides the trim controls', () => {
   const h = panel({row: unsortedArchive, editable: false})
-  expect(h).toContain('cannot be trimmed or cut'); expect(h).not.toContain('Save the trim'); expect(h).toContain('Add to map')
+  expect(h).toContain('can&#x27;t be trimmed or cut'); expect(h).not.toContain('Save the trim'); expect(h).toContain('Add to map')
 })
 it('shows the trim and cut controls with point counts in Hungarian', () => {
   const h = panel({row: dayRow, editable: true, pieces: P, lang: 'hu'})

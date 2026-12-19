@@ -42,6 +42,15 @@ it('says nothing about a state for an undecided section whose stats name a run',
   const h = panel({decision: null})
   expect(h).toContain('Piros 2')
   // only the colour select's "none" option says it; no state line and no stats row do
-  expect(h.match(/No marked run/g)?.length).toBe(1)
-  expect(h).not.toMatch(/<p[^>]*>No marked run/)
+  expect(h.match(/No marked run/g)).toBeNull()
+  expect(h.match(/No colour/g)?.length).toBe(1)
+  expect(h).not.toMatch(/<p[^>]*>No colour/)
+})
+
+it('limits the run name to what the server keeps', () => {
+  expect(panel({decision: null})).toMatch(/<input[^>]*maxLength="80"/)
+})
+it('names the blank colour option in both languages', () => {
+  expect(STRINGS.en['studio.seg.noColour']).toBe('No colour')
+  expect(STRINGS.hu['studio.seg.noColour']).toBe('Nincs szín')
 })

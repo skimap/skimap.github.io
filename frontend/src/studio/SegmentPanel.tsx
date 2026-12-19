@@ -43,12 +43,12 @@ function EditForm({decision, stats, busy, t, onSave}: {
     <form className="mt-4 flex flex-col gap-2" onSubmit={e => { e.preventDefault(); onSave(formChange(run, colour, grade)) }}>
       <label className="flex flex-col gap-1 text-subhead text-ink-2">
         {t('studio.seg.runName')}
-        <input className={FIELD} type="text" value={run} placeholder={stats?.run ?? ''} onChange={e => setRun(e.target.value)}/>
+        <input className={FIELD} type="text" maxLength={80} value={run} placeholder={stats?.run ?? ''} onChange={e => setRun(e.target.value)}/>
       </label>
       <label className="flex flex-col gap-1 text-subhead text-ink-2">
         {t('studio.seg.runColour')}
         <select className={FIELD} value={run.trim() === '' ? '' : colour} disabled={run.trim() === ''} onChange={e => setColour(e.target.value)}>
-          <option value="">{t('studio.seg.none')}</option>
+          <option value="">{t('studio.seg.noColour')}</option>
           {LEVELS.map(l => <option key={l} value={String(l)}>{t(LEVEL_TEXT[l])}</option>)}
         </select>
       </label>

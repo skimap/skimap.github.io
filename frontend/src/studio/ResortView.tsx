@@ -17,7 +17,7 @@ import {decideBody, mapShapes, statsFor} from './segTools'
 import StudioMap from './StudioMap'
 import {TrackPanelView, type MetaBody} from './TrackPanel'
 import {
-  actionProblem, cutEdits, draftFor, moveHandle, nearestIndex, splitKept, trimEdits, type Draft, type ReportAction, type TrackButton,
+  actionProblem, cutDraftEdits, draftFor, moveHandle, nearestIndex, splitKept, trimEdits, type Draft, type ReportAction, type TrackButton,
 } from './trackTools'
 
 export type TodoItem =
@@ -235,6 +235,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   }
   const showTrack = (key: string, id: string) => {
     setSelected(key); setSelSeg(null); setProblem(null)
+    setSel(null); setDraft(null)
     return loadSelection(id, true)
   }
   const onSelect = (item: TodoItem) => {
@@ -256,8 +257,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const total = sel ? sel.pieces.reduce((n, p) => n + p.length, 0) : 0
   const trackFocus = useMemo((): FeatureCollection | null => {
     if (!sel || !draft) return null
-    let edits = trimEdits(sel.row.edits, draft.start, draft.end, total)
-    if (draft.cutTo > draft.cutFrom) edits = cutEdits(edits, draft.cutFrom, draft.cutTo, total)
+    const edits = cutDraftEdits(sel.row.edits, draft, total)
     const {kept, removed} = splitKept(sel.pieces, edits)
     const line = (coordinates: [number, number][], gone: boolean): Feature<LineString> => ({type: 'Feature',
       properties: gone ? {id: sel.row.id, removed: true} : {id: sel.row.id}, geometry: {type: 'LineString', coordinates}})
@@ -317,7 +317,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
             resorts={resortNames} busy={busy} problem={problem}
             onAction={b => void send(BUTTON_ACTION[b])} onDraft={setDraft}
             onSaveTrim={() => void send('edits', {edits: trimEdits(sel.row.edits, draft.start, draft.end, total)})}
-            onCut={() => void send('edits', {edits: cutEdits(sel.row.edits, draft.cutFrom, draft.cutTo, total)})}
+            onCut={() => void send('edits', {edits: cutDraftEdits(sel.row.edits, draft, total)})}
             onClearEdits={() => void send('edits', {edits: null})}
             onMeta={(body: MetaBody) => void send('meta', body)} onReport={(r, a) => void onReport(r, a)}/>
         )}

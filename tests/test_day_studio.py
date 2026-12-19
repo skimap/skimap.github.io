@@ -595,3 +595,13 @@ def test_a_binned_edited_day_is_not_exported(store):
     _edits(store, t, {"keep": [1, 3]})
     store.track_action("editor1", t, "bin", {})
     assert store.export() == []
+
+
+def test_export_pagination_with_two_edited_days_lists_each_once(store):
+    a = store.create_account("1.1.1.1")
+    ups = [store.add_upload(a, "1.1.1.1", fresh(), result(1)) for _ in range(2)]
+    store.EXPORT_BATCH = 1
+    for up in ups:
+        _edits(store, "day-" + up["id"], {"keep": [1, 4]})
+    ids = [p["id"] for p in store.export()]
+    assert sorted(ids) == sorted(f"day-{up['id']}-0" for up in ups) and len(set(ids)) == 2

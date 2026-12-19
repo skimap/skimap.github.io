@@ -48,6 +48,13 @@ missing = [u for (u,) in db.execute("select id from uploads") if not os.path.isf
 if missing:
     sys.exit(f"{len(missing)} of {n} uploads have no original in this snapshot (first: {missing[0]}); "
              "check /var/lib/skimap-day/originals on the VM")
+# archive tracks keep theirs too (older snapshots have no tracks table and skip this)
+if db.execute("select 1 from sqlite_master where type='table' and name='tracks'").fetchone():
+    lost = [o for (o,) in db.execute("select orig from tracks where source='archive'")
+            if not os.path.isfile(f"{folder}/originals/{o}.gpx.gz")]
+    if lost:
+        sys.exit(f"{len(lost)} archive tracks have no original in this snapshot (first: {lost[0]}); "
+                 "check /var/lib/skimap-day/originals on the VM")
 print(f"backup ok: {info['uploads']} uploads, {info['parts']} parts, {info['originals']} originals")
 PY
 

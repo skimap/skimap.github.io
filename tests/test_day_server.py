@@ -715,6 +715,28 @@ def test_editor_resolves_reports_but_is_not_the_owner(env, ec_k):
     assert api.call("POST", "/day/studio/undo", {"id": 9999}, t_own)[:2] == (404, {"error": "not_found"})
 
 
+def test_studio_track_of_an_archive_file_is_busy_while_parse_slots_are_held(env, ec_k, tmp_path):
+    api, store, server = env
+    t = signed_in(api, ec_k, b"ed")
+    store._editors.add(store.account_for_token(t))
+    from day.archive import import_archive
+    root = tmp_path / "tracks"
+    (root / "raw" / "all").mkdir(parents=True)
+    (root / "raw" / "all" / "A.gpx").write_bytes(GPX)
+    import_archive(store, root)
+    assert api.call("GET", "/day/studio/track?id=A", token=t)[0] == 200
+    held = 0
+    while server.parse_slots.acquire(blocking=False):
+        held += 1
+    try:
+        st, out, h = api.call("GET", "/day/studio/track?id=A", token=t)
+        assert (st, out) == (503, {"error": "busy"}) and h["Retry-After"] == "5"
+    finally:
+        for _ in range(held):
+            server.parse_slots.release()
+    assert api.call("GET", "/day/studio/track?id=A", token=t)[0] == 200
+
+
 def test_studio_resort_names_with_slash_and_accents(tmp_path, ec_k):
     name = "Kaprun - Kitzsteinhorn/Maiskogel"
     store = DayStore(str(tmp_path / "data"), b"s" * 32, set(), resorts=[(name, 47.2, 12.7), ("Sölden", 46.9, 11.0)])

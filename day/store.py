@@ -8,6 +8,7 @@ token only as its sha256. Staff actions on reports are logged with an integer ti
 as it is to be used; it is stored for owners only and dropped with their account. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
 integer expiry of sessions and challenges.
 """
+import base64
 import gzip
 import hashlib
 import hmac
@@ -19,11 +20,13 @@ import secrets
 import sqlite3
 import threading
 import time
+import zlib
 from datetime import datetime, timezone
 
-from .consts import AREA_ID, PRIORITY_MAX, SEGMENT_TARGET, TRACK_TARGET
+from .consts import AREA_ID, PRIORITY_MAX, SAFE_ORIG, SEGMENT_TARGET, TRACK_TARGET
 from .errors import StoreError
 from .fingerprint import fingerprint
+from .gpx import GpxError
 from .studio import StudioMixin
 from .tracks import TracksMixin
 
@@ -44,7 +47,6 @@ REASONS = {
     "segment": {"wrong_steepness", "not_a_run", "other"},
     "track": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
 }
-SAFE_ORIG = re.compile(r"(?:a-)?[A-Za-z0-9_-]{1,64}")  # an upload id, or "a-" + an archive original's id
 TRACK_ACTIONS = ("hide", "restore", "official", "dismiss")
 
 
@@ -87,7 +89,8 @@ create table if not exists tracks(
   checked integer not null default 0, edits text, points integer, bbox text,
   added text not null, changed integer);
 create index if not exists tracks_resort on tracks(resort, state);
-create unique index if not exists tracks_sha on tracks(sha) where sha is not null;
+drop index if exists tracks_sha;
+create index if not exists tracks_sha_idx on tracks(sha) where sha is not null;
 create table if not exists meta(key text primary key, value text not null);
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
@@ -688,7 +691,7 @@ class DayStore(StudioMixin, TracksMixin):
     EXPORT_BATCH = 25
 
     def export_stream(self):
-        """The export as bytes chunks of `{"priority":[...],"parts":[...]}`, built from the stored JSON text without
+        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"imported":bool}`, built from the stored JSON text without
         parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
         taken per batch only."""
         yield b'{"priority":' + json.dumps(self.priority()).encode("utf-8") + b',"parts":['
@@ -737,11 +740,47 @@ class DayStore(StudioMixin, TracksMixin):
                 out.append("%s%s" % ("" if first else ",", json.dumps(entry, separators=(",", ":"))))
                 first = False
             yield "".join(out).encode("utf-8")
-        yield b"]}"
+        yield b'],"archive":['
+        yield from self._export_archive()
+        with self._lock:
+            row = self._db.execute("select value from meta where key='archive_imported'").fetchone()
+        yield b'],"imported":' + (b"true" if row and row[0] == "1" else b"false") + b"}"
+
+    def _export_archive(self):
+        """Archive tracks on the map and not hidden: `{"name": id, "gpx_gz": base64}`. An unedited one is
+        its stored gzip as it is; an edited one is the pieces left by its edits, one <trkseg> each. Rows are
+        read per batch under the lock, files outside it."""
+        after, first = None, True
+        while True:
+            with self._lock:
+                rows = self._db.execute(
+                    "select t.id, t.orig, t.edits from tracks t where t.source='archive' and t.state='map' "
+                    "and not exists(select 1 from hidden_tracks h where h.name=t.id) "
+                    "and (? is null or t.id>?) order by t.id limit ?", (after, after, self.EXPORT_BATCH)).fetchall()
+            if not rows:
+                return
+            after = rows[-1][0]
+            out = []
+            for tid, orig, edits in rows:
+                try:
+                    gz = self._archive_gz(orig, json.loads(edits) if edits else None)
+                except (OSError, EOFError, zlib.error, GpxError) as e:
+                    log.warning("export: archive track %r skipped (%s)", tid, type(e).__name__)
+                    continue
+                out.append("%s%s" % ("" if first else ",", json.dumps(
+                    {"name": tid, "gpx_gz": base64.b64encode(gz).decode("ascii")}, separators=(",", ":"))))
+                first = False
+            if out:
+                yield "".join(out).encode("utf-8")
+
+    def export_all(self):
+        """The whole export, parsed (the server streams `export_stream` instead)."""
+        return json.loads(b"".join(self.export_stream()))
 
     def export(self):
-        """The same parts as a list (parsed); the server streams `export_stream` instead."""
-        return json.loads(b"".join(self.export_stream()))["parts"]
+        """The parts as a list (parsed)."""
+        return self.export_all()["parts"]
+
 
     @locked
     def sweep(self):

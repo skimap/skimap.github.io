@@ -153,3 +153,43 @@ def test_pull_refuses_a_snapshot_missing_originals_and_keeps_latest(tmp_path):
     assert r.returncode != 0 and "original" in r.stderr
     assert os.readlink(tmp_path / "home" / "latest") == "2026-12-01T0340Z"
     assert len(os.listdir(tmp_path / "home" / "latest" / "originals")) == 1
+
+
+def _archive_store(tmp_path):
+    from day.archive import import_archive
+    s = _store(tmp_path)
+    root = tmp_path / "tracks"
+    (root / "raw" / "all").mkdir(parents=True)
+    (root / "raw" / "all" / "A.gpx").write_bytes((REPO / "tests" / "fixtures" / "day" / "one_run.gpx").read_bytes())
+    import_archive(s, root)
+    return s
+
+
+def test_snapshot_copies_archive_originals(tmp_path):
+    s = _archive_store(tmp_path)
+    info = snapshot(tmp_path / "data", tmp_path / "snap")
+    assert info["tracks"] == 1 and json.loads((tmp_path / "snap" / "SNAPSHOT.json").read_text())["tracks"] == 1
+    (orig,) = s._db.execute("select orig from tracks").fetchone()
+    assert os.listdir(tmp_path / "snap" / "originals") == [orig + ".gpx.gz"]
+
+
+def test_snapshot_of_an_older_database_has_no_tracks_count(tmp_path):
+    (tmp_path / "data").mkdir()
+    db = sqlite3.connect(tmp_path / "data" / "day.db")
+    db.executescript("create table uploads(id text); create table parts(id text);")
+    db.commit()
+    db.close()
+    assert "tracks" not in snapshot(tmp_path / "data", tmp_path / "snap")
+
+
+@needs_rsync
+def test_pull_refuses_a_snapshot_missing_an_archive_original(tmp_path):
+    s = _archive_store(tmp_path)
+    snapshot(tmp_path / "data", tmp_path / "snap")
+    assert _pull(tmp_path, tmp_path / "snap", SKIMAP_BACKUP_STAMP="2026-12-01T0340Z").returncode == 0
+    (orig,) = s._db.execute("select orig from tracks").fetchone()
+    os.remove(tmp_path / "data" / "originals" / (orig + ".gpx.gz"))
+    snapshot(tmp_path / "data", tmp_path / "snap")
+    r = _pull(tmp_path, tmp_path / "snap", SKIMAP_BACKUP_STAMP="2026-12-02T0340Z")
+    assert r.returncode != 0 and "original" in r.stderr
+    assert os.readlink(tmp_path / "home" / "latest") == "2026-12-01T0340Z"

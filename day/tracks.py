@@ -5,15 +5,21 @@ A mixin of DayStore. A reader returns None when the target no longer exists. An 
 track's id is its file name stem ("Mátra 5"): reports, `hidden_tracks` and the build use that id;
 `orig` only names the stored original.
 """
+import gzip
+import hashlib
 import json
 import os
 import re
+import secrets
 import sys
 import unicodedata
+import zlib
 from datetime import datetime, timedelta, timezone
 
-from .edits import EditError, apply_edits, normalize_edits
+from .consts import SAFE_ORIG
+from .edits import EditError, apply_edits, normalize_edits, pieces_to_gpx
 from .errors import StoreError
+from .gpx import GpxError, parse_points
 from .resorts import bbox_of, guess_resort
 
 STATES = ("map", "unsorted", "bin")
@@ -32,6 +38,31 @@ ROW_SQL = (
     "case when t.source='day' then coalesce((select min(p.hidden) from parts p where p.upload=t.orig), 0) "
     "else exists(select 1 from hidden_tracks h where h.name=t.id) end "
     "from tracks t ")
+
+
+def date_from_name(name):
+    """YYYY-MM-DD from the first eight digits of a file name (2020_01_02_10_22_16.gpx), as the renderer does
+    for a track without times; None when they are not a date from 1990 on."""
+    digits = "".join(c for c in name if c in "0123456789")[:8]
+    try:
+        d = datetime.strptime(digits, "%Y%m%d").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return d.strftime("%Y-%m-%d") if d >= DATE_MIN else None
+
+
+def unique_name(stem, taken):
+    """An archive track id from a file name stem: control characters and slashes become "_", at most 100
+    characters, a leading "day-" (any case, reserved for visitor days) gets the prefix "archive ", then
+    " (2)", " (3)"... until it is not in `taken`. Always matches TRACK_TARGET."""
+    name = re.sub(r"[\x00-\x1f\x7f/\\]", "_", stem)[:100] or "track"
+    if name[:4].lower() == "day-":
+        name = "archive " + name
+    out, n = name, 1
+    while out in taken:
+        n += 1
+        out = f"{name} ({n})"
+    return out
 
 
 def _text(value):
@@ -158,15 +189,103 @@ class TracksMixin:
             "select hidden, points from parts where upload=? order by n", (upload_id,))]
 
     def track_points(self, track_id):
-        """{"pieces": [[ [lat, lon, ele|None, t], ... ], ...], "editable": bool}: the stored pieces an edit's
-        indices count over (hidden parts included). Archive tracks are read by a later task."""
+        """{"pieces": [[ [lat, lon, ele|None, t|None], ... ], ...], "editable": bool}: the stored pieces an
+        edit's indices count over (hidden parts included). An archive track is read from its original with
+        the lenient reader (indices are places in the file); no readable point or no original: not editable."""
         with self._lock:
             core = self._core(track_id)
             if core is None:
                 raise StoreError(404, "not_found")
             if core[0] == "day":
                 return {"pieces": [pts for _, pts in self._day_parts(core[1])], "editable": True}
+            orig = core[1]
+        try:
+            pieces = [[list(p) for p in seg] for seg in self._archive_segments(orig)]
+        except (OSError, EOFError, zlib.error, GpxError):
             return {"pieces": [], "editable": False}
+        return {"pieces": pieces, "editable": True}
+
+    def _archive_gz(self, orig, edits):
+        """The gzip bytes the export carries for an archive original: as stored, or the edited pieces."""
+        if not SAFE_ORIG.fullmatch(orig):
+            raise OSError("unsafe original name")
+        with open(self._original_path(orig), "rb") as f:
+            stored = f.read()
+        if not edits:
+            return stored
+        pieces = apply_edits(self._parse_archive(stored), edits)
+        return gzip.compress(pieces_to_gpx([pts for _, pts in pieces]), mtime=0)
+
+    def _parse_archive(self, stored_gz):
+        return parse_points(gzip.decompress(stored_gz))
+
+    def _archive_segments(self, orig):
+        if not SAFE_ORIG.fullmatch(orig):
+            raise OSError("unsafe original name")
+        with open(self._original_path(orig), "rb") as f:
+            return self._parse_archive(f.read())
+
+    def add_archive_track(self, original, path, on_map):
+        """Store one archive GPX file: its gzipped original and a `tracks` row. -> {"status": "added" |
+        "duplicate", "id", "readable"}. A byte-identical file is a duplicate, except inside raw/all, where
+        only the same path with the same bytes is (every raw/all file is drawn, even an identical pair).
+        The lenient reader gives the points, bbox, resort and the stored count; the date comes from the
+        file name, else the first point's time. Nothing readable: those stay NULL."""
+        sha = hashlib.sha256(original).hexdigest()
+        in_all = re.fullmatch(r"raw/all/[^/]+", path) is not None
+
+        def known():
+            if in_all:
+                return self._db.execute("select 1 from tracks where sha=? and path=?", (sha, path)).fetchone()
+            return self._db.execute("select 1 from tracks where sha=?", (sha,)).fetchone()
+
+        with self._lock:
+            if known():
+                return {"status": "duplicate", "id": None, "readable": True}
+        points = bbox = resort = date = None
+        readable = True
+        try:
+            segs = parse_points(original)
+            flat = [p for seg in segs for p in seg]
+            points, resort = len(flat), guess_resort(flat, self._resorts or [])
+            box = bbox_of(segs)
+            bbox = json.dumps(box, separators=(",", ":")) if box else None
+            if flat[0][3] is not None:
+                date = datetime.fromtimestamp(flat[0][3], timezone.utc).strftime("%Y-%m-%d")
+        except GpxError:
+            readable = False
+        date = date_from_name(os.path.basename(path)) or date
+        orig = "a-" + secrets.token_urlsafe(16)
+        final = self._original_path(orig)
+        tmp = final + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(gzip.compress(original, mtime=0))
+        os.replace(tmp, final)
+        try:
+            with self._lock:
+                if known():
+                    os.remove(final)
+                    return {"status": "duplicate", "id": None, "readable": readable}
+                stem = os.path.basename(path)
+                stem = stem[:-4] if stem.lower().endswith(".gpx") else stem
+                base = unique_name(stem, set())
+                esc = base.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                taken = {r[0] for r in self._db.execute(
+                    "select id from tracks where id=? or id like ? escape '\\'", (base, esc + " (%"))}
+                tid = unique_name(stem, taken)
+                with self._db:
+                    self._db.execute(
+                        "insert into tracks(id, source, orig, path, sha, resort, date, state, checked, points, "
+                        "bbox, added) values(?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (tid, "archive", orig, path, sha, resort, date, "map" if on_map else "unsorted",
+                         1 if on_map else 0, points, bbox, self._today()))
+        except BaseException:
+            try:
+                os.remove(final)
+            except FileNotFoundError:
+                pass
+            raise
+        return {"status": "added", "id": tid, "readable": readable, "resort": resort}
 
     def edited_parts(self, upload_id, edits):
         """[(part n, hidden, [piece, ...])] for an edited upload: `apply_edits` over all its parts,

@@ -486,13 +486,13 @@ def test_export_stream_is_the_stored_text_and_valid_json(store):
     store.report(store.create_account("1.1.1.1"), "descent", up["id"] + "-1", "gps_error")
     body = b"".join(store.export_stream())
     out = json.loads(body)
-    assert out == {"priority": [], "parts": store.export()}
+    assert out == {"priority": [], "parts": store.export(), "archive": [], "imported": False}
     assert [p["id"] for p in out["parts"]] == ["day-" + up["id"] + "-0"]
     assert b"".join(store.export_stream()) == body
 
 
 def test_export_stream_empty(store):
-    assert json.loads(b"".join(store.export_stream())) == {"priority": [], "parts": []}
+    assert json.loads(b"".join(store.export_stream())) == {"priority": [], "parts": [], "archive": [], "imported": False}
 
 
 def test_export_memory_stays_flat_as_uploads_grow(store):

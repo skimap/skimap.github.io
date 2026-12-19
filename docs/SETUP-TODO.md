@@ -61,7 +61,10 @@ sudo git -C /opt/skimap-src sparse-checkout set live day tracks
 sudo git -C /opt/skimap-src fetch --depth 1 origin main
 sudo git -C /opt/skimap-src reset --hard FETCH_HEAD
 cd /opt/skimap-live && sudo -u skimap python3 -m day.archive /opt/skimap-src/tracks --data /var/lib/skimap-day
+sudo git -C /opt/skimap-src sparse-checkout set live day
 ```
+
+(The last line drops `tracks` from the VM again. Details: `docs/setup-day.md`, section 11.)
 
 - Running it twice adds nothing new.
 - After it, the nightly build takes the archive from the server; the repo's copy is no longer read.

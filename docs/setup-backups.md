@@ -2,7 +2,7 @@
 
 Every night the VM copies the day server's data into a snapshot folder. Later the homeserver logs in and pulls that snapshot. The backup is pull-based: the VM holds no key to the homeserver and cannot write to it. The homeserver's key can only read the snapshot folder, because its login runs nothing but read-only rsync.
 
-What you get on the homeserver: `/srv/skimap-backups/2026-12-19T0420Z/`, one folder per night, and `latest` pointing at the newest. Each folder holds `day.db`, a consistent copy of the database with accounts, uploads, parts and reports, and `originals/`, every GPX file as uploaded. A file that did not change since the night before is hard-linked, not stored again, so 30 nights cost little more than one. The pull checks each copy (age, SQLite integrity, upload count) before it becomes `latest`.
+What you get on the homeserver: `/srv/skimap-backups/2026-12-19T0420Z/`, one folder per night, and `latest` pointing at the newest. Each folder holds `day.db`, a consistent copy of the database with accounts, uploads, parts and reports, and `originals/`, every GPX file as uploaded (the imported archive's files live in the same folder). A file that did not change since the night before is hard-linked, not stored again, so 30 nights cost little more than one. The pull checks each copy (age, SQLite integrity, upload count, and that every archive track still has its original) before it becomes `latest`.
 
 You need: the VM from `docs/setup-day.md` with the day server running, and a Linux homeserver with systemd, rsync and python3 that can reach the VM over SSH.
 

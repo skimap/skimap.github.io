@@ -1,4 +1,5 @@
 import {describe, expect, it} from 'vitest'
+import {featureFilter} from '@maplibre/maplibre-gl-style-spec'
 import type {FillLayerSpecification, LayerSpecification, SourceSpecification} from 'maplibre-gl'
 import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
@@ -434,7 +435,7 @@ describe('highlighted descents (a reported track shown on the map)', () => {
         expect(trackFilters(null)).toEqual({
             'descent-selected': ['==', ['get', 'd'], -1], 'pieces-casing': undefined, 'pieces-lifts': ['==', ['get', 'c'], 8],
             'pieces-piste': ['<', ['get', 'c'], 8], 'descents-hit': undefined, 'pieces-neutral': undefined,
-            'highlight-casing': ['==', ['get', 'd'], -1], 'highlight-piste': ['==', ['get', 'd'], -1],
+            'highlight-casing': ['boolean', false], 'highlight-piste': ['boolean', false],
         });
         expect(trackFilters(7)['descent-selected']).toEqual(['==', ['get', 'd'], 7]);
         expect(trackFilters(7, [], [])).toEqual(trackFilters(7));
@@ -466,6 +467,25 @@ describe('highlighted descents (a reported track shown on the map)', () => {
     });
 });
 
+describe('the track pieces, as MapLibre filters them', () => {
+    // Lift rides and climbs are pieces with c 8 and no descent (d -1); so are flat bits outside any descent.
+    const LIFT = {c: 8, d: -1, s: 2024}, LOOSE = {c: 0, d: -1, s: 2024}, RUN = {c: 2, d: 3, s: 2024};
+    const draws = (filter: unknown, props: Record<string, number>) => filter === undefined ||
+        featureFilter(filter as never).filter({zoom: 16}, {type: 2, properties: props} as never);
+
+    it('draws a lift ride only as a lift when no track is shown', () => {
+        const f = trackFilters(null);
+        expect(draws(f['pieces-lifts'], LIFT)).toBe(true);
+        for (const id of ['pieces-piste', 'highlight-piste']) expect([id, draws(f[id], LIFT)]).toEqual([id, false]);
+        expect(draws(f['highlight-piste'], LOOSE)).toBe(false);
+    });
+    it('never lights a lift ride or a loose piece on top, with a selection or a shown track', () => {
+        for (const f of [trackFilters(3), trackFilters(null, [], [3]), trackFilters(7, [4], [3, 9])])
+            for (const props of [LIFT, LOOSE]) expect([props, draws(f['highlight-piste'], props)]).toEqual([props, false]);
+        expect(draws(trackFilters(null, [], [3])['highlight-piste'], RUN)).toBe(true);
+    });
+});
+
 describe('buildStyle, a shown track on top', () => {
     const IN = ['in', ['get', 'd'], ['literal', [3, 4]]];
     const ids = buildStyle(MS, 'piste', 'en').layers.map(l => l.id);
@@ -481,7 +501,7 @@ describe('buildStyle, a shown track on top', () => {
     it('lights only the highlighted descents, without their lift rides, and never a hidden one', () => {
         expect(trackFilters(null, [], [3, 4])['highlight-casing']).toEqual(IN);
         expect(trackFilters(7, [], [3, 4])['highlight-piste']).toEqual(['all', ['<', ['get', 'c'], 8], IN]);
-        expect(trackFilters(7)['highlight-piste']).toEqual(['==', ['get', 'd'], -1]);
+        expect(trackFilters(7)['highlight-piste']).toEqual(['boolean', false]);
         const notHidden = ['!', ['in', ['get', 'd'], ['literal', [4]]]];
         expect(trackFilters(null, [4], [3, 4])['highlight-casing']).toEqual(['all', IN, notHidden]);
     });

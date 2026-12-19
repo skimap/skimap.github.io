@@ -1,0 +1,7 @@
+[
+  {"name": "none", "pieces": [[0, 1, 2, 3, 4]], "edits": null, "out": [[0, [0, 1, 2, 3, 4]]]},
+  {"name": "trim", "pieces": [[0, 1, 2, 3, 4]], "edits": {"keep": [1, 3], "cuts": []}, "out": [[0, [1, 2, 3]]]},
+  {"name": "cut splits", "pieces": [[0, 1, 2, 3, 4]], "edits": {"keep": null, "cuts": [[2, 2]]}, "out": [[0, [0, 1]], [0, [3, 4]]]},
+  {"name": "trim across parts", "pieces": [[0, 1, 2], [3, 4, 5]], "edits": {"keep": [1, 4], "cuts": []}, "out": [[0, [1, 2]], [1, [3, 4]]]},
+  {"name": "short pieces dropped", "pieces": [[0, 1, 2], [3, 4, 5]], "edits": {"keep": null, "cuts": [[1, 3]]}, "out": [[1, [4, 5]]]}
+]

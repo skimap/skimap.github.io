@@ -90,22 +90,71 @@ jobs:
           pmtiles version
           pytest -q
 
-      - name: Resort list
-        run: python merge.py --html-only
-
       - name: Lifts from OpenSkiData
         run: python tools/fetch_lifts.py
 
       - name: Runs from OpenSkiData
         run: python tools/fetch_runs.py
 
-      - name: Tracks added by visitors
+      # The last good day export is kept encrypted in the workflow's cache (never in the public bucket:
+      # it holds visitors' tracks). A failed restore or decrypt just means there is no cached export.
+      - name: Restore the last good day export
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: build/day-export-cache.enc
+          key: day-export-${{ github.run_id }}
+          restore-keys: day-export-
+
+      - name: Decrypt the cached day export
+        env:
+          DAY_EXPORT_TOKEN: ${{ secrets.DAY_EXPORT_TOKEN }}
+        run: |
+          if [ -s build/day-export-cache.enc ] && [ -n "$DAY_EXPORT_TOKEN" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DAY_EXPORT_TOKEN \
+              -in build/day-export-cache.enc -out build/day-export-cache.json.gz 2>/dev/null \
+              || { echo "cached day export unreadable, ignoring it"; rm -f build/day-export-cache.json.gz; }
+          fi
+          rm -f build/day-export-cache.enc
+          exit 0
+
+      - name: Tracks from the day server (archive and visitors)
+        id: day
         env:
           DAY_URL: ${{ vars.DAY_URL }}
           DAY_EXPORT_TOKEN: ${{ secrets.DAY_EXPORT_TOKEN }}
-          # tracks the owner hid after a report leave this throwaway checkout before the build
-          DAY_DROP_HIDDEN_ARCHIVE: "1"
         run: python -m tools.fetch_day
+
+      - name: Encrypt the day export for the cache
+        if: steps.day.outputs.source == 'live'
+        env:
+          DAY_EXPORT_TOKEN: ${{ secrets.DAY_EXPORT_TOKEN }}
+        run: |
+          rm -f build/day-export-cache.enc
+          if [ -s build/day-export-cache.json.gz ] && [ -n "$DAY_EXPORT_TOKEN" ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:DAY_EXPORT_TOKEN \
+              -in build/day-export-cache.json.gz -out build/day-export-cache.enc 2>/dev/null \
+              || { echo "could not encrypt the day export, not caching it"; rm -f build/day-export-cache.enc; }
+          fi
+          rm -f build/day-export-cache.json.gz
+          exit 0
+
+      - name: Save the day export
+        if: steps.day.outputs.source == 'live' && hashFiles('build/day-export-cache.enc') != ''
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: build/day-export-cache.enc
+          key: day-export-${{ github.run_id }}
+
+      - name: Remove the plaintext day export
+        if: always()
+        run: rm -f build/day-export-cache.json.gz
+
+      - name: Resort list
+        env:
+          SKIMAP_GPX_DIR: build/gpx
+        run: python merge.py --html-only
 
       - name: Build and publish
         env:
@@ -113,4 +162,4 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: python -m tools.build_tiles
+        run: python -m tools.build_tiles --input build/gpx --decisions build/day/decisions.json

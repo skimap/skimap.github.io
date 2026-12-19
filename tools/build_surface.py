@@ -11,10 +11,15 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+from shapely.geometry import shape
+
+from day.resorts import load_resorts
 from tools.build_hillshade import dem_heights
 from tools.pack_pmtiles import pack
 from tools.surface.area import load_points, split_areas
 from tools.surface.correct import correct_heights
+from tools.surface.decisions import (Decision, apply_to_features, apply_to_stats, match_decisions, merge_status,
+                                    studio_segments)
 from tools.surface.divide import divide, fill_strips, read_lifts
 from tools.surface.export import (break_features, contour_features, merge_tiles, segment_features,
                                   segment_stats, wash_tile, wash_tile_ids)
@@ -71,7 +76,8 @@ def _add_wash(tiles: Path, a, sh, z0: int, z1: int) -> int:
 
 
 def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict, dem=None,
-                  lifts: Path | None = None) -> dict[str, Path]:
+                  lifts: Path | None = None, decisions: list[Decision] | None = None,
+                  exported: int | None = None) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     out = {'surface': out_dir / 'surface.pmtiles', 'segments': out_dir / 'segments.pmtiles',
            'segstats': out_dir / 'segments.json'}
@@ -82,6 +88,9 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     print(f'surface: {len(areas)} areas')
     stats: dict[str, dict] = {}
     profiles: dict[str, list[float | None]] = {}
+    studio: dict[str, dict] = {}
+    status: dict[str, dict] = {}
+    resorts = load_resorts()
     n_tiles = 0
     all_runs = read_runs(runs) if runs is not None and areas else None
     surface_lifts = read_lifts(lifts) if lifts is not None and areas and cfg.get('divide') else []
@@ -103,18 +112,27 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
             matches = {}
             if all_runs is not None and segs:
                 matches = match_segments(segs, labels, s, rl, cfg)
-            stats.update(segment_stats(a, segs, matches))
+            area_stats = segment_stats(a, segs, matches)
             if all_runs is not None:
                 merge_profiles(profiles, run_profiles(a, sh, all_runs))
             drawn = fill_strips(labels, d.strip)  # strip cells take the nearest label: drawing only
-            sink.write('segments', segment_features(a, segs, drawn, sh))
-            sink.write('breaks', break_features(a, segs, drawn, sh))
+            feats = segment_features(a, segs, drawn, sh)
+            outcome = match_decisions(decisions, {f['properties']['id']: shape(f['geometry']) for f in feats}, cfg) \
+                if decisions else None
+            hidden_stats = apply_to_stats(area_stats, outcome) if outcome else {}
+            studio.update(studio_segments(feats, area_stats, hidden_stats, resorts, cfg))  # before hidden ones are dropped
+            if outcome:
+                merge_status(status, outcome.status)
+                feats = apply_to_features(feats, outcome)
+            stats.update(area_stats)
+            sink.write('segments', feats)
+            sink.write('breaks', break_features(a, segs, drawn, sh, hidden=outcome.hidden if outcome else frozenset()))
             sink.write('contours', contour_features(a, sh, cfg))
             t1 = time.time()
             n_tiles += _add_wash(tiles, a, sh, z0, z1)
             print(f'surface: area {n}/{len(areas)} {a.key} grid={s.shape} segments={len(segs)} '
                   f'{time.time() - t0:.1f}s (wash {time.time() - t1:.1f}s)', flush=True)
-            del c, s, sh, segs, labels, drawn, d
+            del c, s, sh, segs, labels, drawn, d, feats
         sink.close()
         print(f'surface: {n_tiles} wash tiles', flush=True)
         if n_tiles == 0:
@@ -124,6 +142,11 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
         subprocess.run(tippecanoe_cmd(sink.paths['contours'], sink.paths['breaks'], sink.paths['segments'],
                                       out['segments']), check=True)
     out['segstats'].write_text(json.dumps(stats, separators=(',', ':')))
+    out['studio'] = out_dir / 'studio.json'
+    for d in decisions or []:  # a decision no area matched is lost, not missing
+        status.setdefault(d.id, {'seg': None, 'score': 0.0, 'status': 'lost'})
+    out['studio'].write_text(json.dumps({'segments': studio, 'decisions': status, 'exported': exported},
+                                        separators=(',', ':')))
     if all_runs is not None:  # build-only: read by the route builder, never published
         (out_dir / 'run_profiles.json').write_text(json.dumps(profiles, separators=(',', ':')))
     print(f'surface: {len(stats)} segments, total {time.time() - t_all:.1f}s')

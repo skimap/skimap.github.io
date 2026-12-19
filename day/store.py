@@ -8,21 +8,26 @@ token only as its sha256. Staff actions on reports are logged with an integer ti
 as it is to be used; it is stored for owners only and dropped with their account. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
 integer expiry of sessions and challenges.
 """
+import base64
 import gzip
 import hashlib
 import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import threading
 import time
+import zlib
 from datetime import datetime, timezone
 
-from .consts import AREA_ID, PRIORITY_MAX, SEGMENT_TARGET, TRACK_TARGET
+from .consts import AREA_ID, PRIORITY_MAX, SAFE_ORIG, SEGMENT_TARGET, TRACK_TARGET
+from .decisions import DecisionsMixin
 from .errors import StoreError
 from .fingerprint import fingerprint
+from .gpx import GpxError
 from .studio import StudioMixin
 from .tracks import TracksMixin
 
@@ -78,7 +83,21 @@ create table if not exists priority(
 create table if not exists log(
   id integer primary key autoincrement, at integer not null, account text not null, role text not null,
   action text not null, kind text not null, target text not null,
-  before text, after text, undone integer not null default 0);
+  before text, after text, undone integer not null default 0, note integer not null default 0);
+create table if not exists tracks(
+  id text primary key, source text not null, orig text not null, path text, sha text,
+  resort text, skier text, date text, state text not null, was text,
+  checked integer not null default 0, edits text, points integer, bbox text,
+  added text not null, changed integer);
+create index if not exists tracks_resort on tracks(resort, state);
+drop index if exists tracks_sha;
+create index if not exists tracks_sha_idx on tracks(sha) where sha is not null;
+create table if not exists decisions(
+  id text primary key, shape text not null, resort text, seg text, version text,
+  accept integer not null default 0, hide integer not null default 0,
+  run text, signed integer, grade integer, active integer not null default 1,
+  added text not null, changed integer);
+create table if not exists meta(key text primary key, value text not null);
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
   primary key(kind, key, day));
@@ -94,14 +113,14 @@ def locked(fn):
     return wrapper
 
 
-class DayStore(StudioMixin, TracksMixin):
+class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000, editors=(),
                  resorts=None, prune_push=True):
         self.path = path
         self._secret = secret
         self._owners = set(owners)
         self._editors = set(editors)
-        self._resorts = resorts
+        self._resorts = list(resorts) if resorts else []
         self._clock = clock
         self._max_uploads = max_uploads
         self._lock = threading.RLock()
@@ -110,12 +129,16 @@ class DayStore(StudioMixin, TracksMixin):
         self._db = sqlite3.connect(os.path.join(path, "day.db"), check_same_thread=False)
         self._db.execute("pragma journal_mode=wal")
         self._db.executescript(SCHEMA)
+        if not any(r[1] == "note" for r in self._db.execute("pragma table_info(log)")):
+            with self._db:  # a database made before log_note rows were marked
+                self._db.execute("alter table log add column note integer not null default 0")
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
         if prune_push:
             with self._db:  # a former owner's devices are not pushed to (and not kept)
                 marks = ",".join("?" * len(self._owners))
                 self._db.execute("delete from push_subs where account not in (%s)" % marks, tuple(self._owners))
+        self.backfill_tracks()
 
     # helpers (call with the lock held)
     def _now(self):
@@ -198,10 +221,17 @@ class DayStore(StudioMixin, TracksMixin):
     @locked
     def delete_account(self, account):
         ids = [r[0] for r in self._db.execute("select id from uploads where account=?", (account,))]
+        if self.role_of(account):  # staff leaving: their days go to the bin, not away
+            for uid in ids:
+                try:
+                    self.track_action(account, "day-" + uid, "bin", {})
+                except StoreError:  # already binned
+                    pass
+            ids = []
         with self._db:
             for uid in ids:
                 self._drop_upload_rows(uid)
-            self._db.execute("delete from uploads where account=?", (account,))
+                self._db.execute("delete from uploads where id=?", (uid,))
             # a descent the account's report hid stays hidden and in the owner's list: keep the report
             # under a fixed id (a clash with another deleted account's report just drops the copy)
             self._db.execute("update or ignore reports set account=? where account=? and kind in ('descent','track')",
@@ -263,6 +293,7 @@ class DayStore(StudioMixin, TracksMixin):
                          "(select id from parts where upload=?)", (upload_id,))
         self._db.execute("delete from reports where kind='track' and target=?", ("day-" + upload_id,))
         self._db.execute("delete from parts where upload=?", (upload_id,))
+        self._db.execute("delete from tracks where id=?", ("day-" + upload_id,))
         self._db.execute("delete from fingerprints where upload=?", (upload_id,))
 
     def _fp_value(self, kind, value):
@@ -334,6 +365,8 @@ class DayStore(StudioMixin, TracksMixin):
         return added
 
     def _remove_original(self, upload_id):
+        if not SAFE_ORIG.fullmatch(upload_id):  # never a path outside originals/
+            return
         try:
             os.remove(self._original_path(upload_id))
         except FileNotFoundError:
@@ -378,6 +411,7 @@ class DayStore(StudioMixin, TracksMixin):
             f.write(gzip.compress(original, mtime=0))
         os.replace(tmp, final)
         parts = result["parts"]
+        pieces = [[list(p) for p in part["points"]] for part in parts]
         try:
             with self._db:
                 self._purge_old_limits()
@@ -387,6 +421,7 @@ class DayStore(StudioMixin, TracksMixin):
                     points = [list(p) for p in part["points"]]
                     self._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",
                                      (f"{upload_id}-{n}", upload_id, n, json.dumps(points, separators=(",", ":"))))
+                self._insert_day_track(upload_id, self._today(), pieces)
                 self._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
                                      self._fp_rows(upload_id, fp))
                 if not counted:
@@ -400,9 +435,10 @@ class DayStore(StudioMixin, TracksMixin):
     @locked
     def uploads_of(self, account):
         rows = self._db.execute(
-            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id) "
+            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
+            "(select resort from tracks t where t.id='day-'||u.id) "
             "from uploads u where u.account=? order by u.rowid", (account,)).fetchall()
-        return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": None} for r in rows]
+        return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": r[4]} for r in rows]
 
     @locked
     def upload_track(self, upload_id, account):
@@ -426,7 +462,10 @@ class DayStore(StudioMixin, TracksMixin):
         row = self._db.execute("select account from uploads where id=?", (upload_id,)).fetchone()
         if not row:
             raise StoreError(404, "not_found")
-        if row[0] != account and account not in self._owners:
+        if self.role_of(account):  # an owner or editor never deletes for real: the ski day goes to the bin
+            self.track_action(account, "day-" + upload_id, "bin", {})
+            return
+        if row[0] != account:
             raise StoreError(403, "forbidden")
         with self._db:
             self._drop_upload_rows(upload_id)
@@ -478,7 +517,15 @@ class DayStore(StudioMixin, TracksMixin):
     def hidden_files(self):
         rows = self._db.execute("select id from parts where hidden=1 order by rowid").fetchall()
         archive = self._db.execute("select name from hidden_tracks order by rowid").fetchall()
-        return ["day-" + r[0] for r in rows] + [r[0] for r in archive]
+        binned = self._db.execute(
+            "select p.id from parts p join tracks t on t.id='day-'||p.upload "
+            "where t.state='bin' and p.hidden=0 order by p.rowid").fetchall()
+        archive_binned = self._db.execute(
+            "select id from tracks where source='archive' and state='bin' order by rowid").fetchall()
+        out = ["day-" + r[0] for r in rows] + [r[0] for r in archive]
+        out += ["day-" + r[0] for r in binned]
+        out += [r[0] for r in archive_binned if r[0] not in out]
+        return out
 
     @locked
     def admin_view(self):
@@ -650,7 +697,7 @@ class DayStore(StudioMixin, TracksMixin):
     EXPORT_BATCH = 25
 
     def export_stream(self):
-        """The export as bytes chunks of `{"priority":[...],"parts":[...]}`, built from the stored JSON text without
+        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],"imported":bool}`, built from the stored JSON text without
         parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
         taken per batch only."""
         yield b'{"priority":' + json.dumps(self.priority()).encode("utf-8") + b',"parts":['
@@ -659,7 +706,8 @@ class DayStore(StudioMixin, TracksMixin):
             with self._lock:
                 rows = self._db.execute(
                     "select p.rowid, p.id, u.season, p.official, p.points from parts p "
-                    "join uploads u on u.id=p.upload where p.hidden=0 and p.rowid>? "
+                    "join uploads u on u.id=p.upload left join tracks t on t.id='day-'||u.id "
+                    "where p.hidden=0 and coalesce(t.state,'map')='map' and t.edits is null and p.rowid>? "
                     "order by p.rowid limit ?", (last, self.EXPORT_BATCH)).fetchall()
             if not rows:
                 break
@@ -671,11 +719,80 @@ class DayStore(StudioMixin, TracksMixin):
                 first = False
                 last = rowid
             yield "".join(out).encode("utf-8")
-        yield b"]}"
+        # edited days last: their stored parts are replayed through the instructions. Still one entry
+        # (one file) per part; a cut makes extra pieces, which travel as "pieces" and become trksegs.
+        after = ""
+        while True:
+            with self._lock:
+                rows = self._db.execute(
+                    "select t.id, t.orig, t.edits, u.season from tracks t join uploads u on u.id=t.orig "
+                    "where t.source='day' and t.state='map' and t.edits is not null and t.id>? "
+                    "order by t.id limit ?", (after, self.EXPORT_BATCH)).fetchall()
+                batch = []
+                for tid, orig, edits, season in rows:
+                    flags = dict(self._db.execute("select n, official from parts where upload=?", (orig,)))
+                    ids = dict(self._db.execute("select n, id from parts where upload=?", (orig,)))
+                    for n, hidden, pieces in self.edited_parts(orig, json.loads(edits)):
+                        if not hidden:
+                            batch.append((ids[n], season, flags[n], pieces))
+            if not rows:
+                break
+            after = rows[-1][0]
+            out = []
+            for pid, season, official, pieces in batch:
+                entry = {"id": "day-" + pid, "season": season, "official": bool(official), "points": pieces[0]}
+                if len(pieces) > 1:
+                    entry["pieces"] = pieces
+                out.append("%s%s" % ("" if first else ",", json.dumps(entry, separators=(",", ":"))))
+                first = False
+            yield "".join(out).encode("utf-8")
+        yield b'],"archive":['
+        yield from self._export_archive()
+        yield b'],"decisions":' + json.dumps(self._export_decisions(), separators=(",", ":")).encode("utf-8")
+        with self._lock:
+            row = self._db.execute("select value from meta where key='archive_imported'").fetchone()
+        yield b',"imported":' + (b"true" if row and row[0] == "1" else b"false") + b"}"
+
+    def _export_decisions(self):
+        """Active slope section decisions as the build reads them."""
+        return [{k: d[k] for k in ("id", "shape", "accept", "hide", "run", "signed", "grade")}
+                for d in self.decisions_list()]
+
+    def _export_archive(self):
+        """Archive tracks on the map and not hidden: `{"name": id, "gpx_gz": base64}`. An unedited one is
+        its stored gzip as it is; an edited one is the pieces left by its edits, one <trkseg> each. Rows are
+        read per batch under the lock, files outside it."""
+        after, first = None, True
+        while True:
+            with self._lock:
+                rows = self._db.execute(
+                    "select t.id, t.orig, t.edits from tracks t where t.source='archive' and t.state='map' "
+                    "and not exists(select 1 from hidden_tracks h where h.name=t.id) "
+                    "and (? is null or t.id>?) order by t.id limit ?", (after, after, self.EXPORT_BATCH)).fetchall()
+            if not rows:
+                return
+            after = rows[-1][0]
+            out = []
+            for tid, orig, edits in rows:
+                try:
+                    gz = self._archive_gz(orig, json.loads(edits) if edits else None)
+                except (OSError, EOFError, zlib.error, GpxError) as e:
+                    log.warning("export: archive track %r skipped (%s)", tid, type(e).__name__)
+                    continue
+                out.append("%s%s" % ("" if first else ",", json.dumps(
+                    {"name": tid, "gpx_gz": base64.b64encode(gz).decode("ascii")}, separators=(",", ":"))))
+                first = False
+            if out:
+                yield "".join(out).encode("utf-8")
+
+    def export_all(self):
+        """The whole export, parsed (the server streams `export_stream` instead)."""
+        return json.loads(b"".join(self.export_stream()))
 
     def export(self):
-        """The same parts as a list (parsed); the server streams `export_stream` instead."""
-        return json.loads(b"".join(self.export_stream()))["parts"]
+        """The parts as a list (parsed)."""
+        return self.export_all()["parts"]
+
 
     @locked
     def sweep(self):

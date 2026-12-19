@@ -61,10 +61,10 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('fonts')
         return out_dir / 'assets'
 
-    def build_surface(points, runs, out_dir, cfg, dem=None, lifts=None):
+    def build_surface(points, runs, out_dir, cfg, dem=None, lifts=None, **kw):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'surface': out_dir / 'surface.pmtiles', 'segments': out_dir / 'segments.pmtiles',
-               'segstats': out_dir / 'segments.json'}
+               'segstats': out_dir / 'segments.json', 'studio': out_dir / 'studio.json'}
         for p in out.values():
             p.write_bytes(b'[]')
         tiny_archive(out['surface'])
@@ -128,6 +128,24 @@ def test_lifts_are_passed_to_the_surface_stage(fake_builders, tmp_path, monkeypa
     assert seen[1] == build_tiles.LIFTS
 
 
+def test_decisions_and_export_time_reach_the_surface_stage(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_surface
+    monkeypatch.setattr(build_tiles, 'build_surface', lambda *a, **k: (seen.append(k), inner(*a, **k))[1])
+    monkeypatch.setattr(build_tiles, 'EXPORTED_FILE', tmp_path / 'no-export.json')
+    build_tiles.main(['--local', str(tmp_path / 's1'), '--skip-basemap', '--work', str(tmp_path / 'w1')])
+    assert seen[0]['decisions'] == [] and seen[0]['exported'] is None
+    dec = tmp_path / 'decisions.json'
+    dec.write_text(json.dumps([{'id': 'a', 'shape': {'type': 'Polygon', 'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 0]]]},
+                                'accept': True, 'hide': False, 'run': None, 'signed': None, 'grade': None}]))
+    exp = tmp_path / 'exported.json'
+    exp.write_text('{"exported": 1700000000, "source": "cached"}')
+    monkeypatch.setattr(build_tiles, 'EXPORTED_FILE', exp)
+    build_tiles.main(['--local', str(tmp_path / 's2'), '--skip-basemap', '--work', str(tmp_path / 'w2'),
+                      '--decisions', str(dec)])
+    assert [d.id for d in seen[1]['decisions']] == ['a'] and seen[1]['exported'] == 1700000000
+
+
 def test_local_skip_basemap(fake_builders, tmp_path):
     site = tmp_path / 'site'
     build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
@@ -136,7 +154,7 @@ def test_local_skip_basemap(fake_builders, tmp_path):
     assert (site / m['tracks']).exists() and (site / m['heat']).exists()
     assert (site / 'assets' / 'fonts' / 'Noto Sans Regular' / '0-255.pbf').exists()
     assert fake_builders == ['vectors', 'europe', 'surface', 'fonts']
-    for k in ('surface', 'segments', 'segstats'):
+    for k in ('surface', 'segments', 'segstats', 'studio'):
         assert (site / m[k]).exists()
 
 

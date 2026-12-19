@@ -5,6 +5,7 @@ import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
 import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
+import {GRADE_COLORS} from './segments'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
 const SNOW = '#f6f8fb';
@@ -78,10 +79,11 @@ export function selectionPaint(selected: number | null, highlight: number[] = []
 
 /** The steepness wash and contours, faded far back while a recorded track is shown (the segment card's
  *  Show), so its lines stand out on a dark wash. [paint property, value] per layer, set live by the map. */
-export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours', [string, number | ExpressionSpecification]> {
+export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours' | 'segment-grade', [string, number | ExpressionSpecification]> {
     return {
         'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, showing ? 0.15 : 1]],
         'surface-contours': ['line-opacity', showing ? 0.25 : 0.8],
+        'segment-grade': ['fill-opacity', showing ? 0.25 : 0.82],
     };
 }
 
@@ -106,6 +108,10 @@ export function trackFilters(selected: number | null, hidden: number[] = [], hig
         'pieces-piste': ['<', ['get', 'c'], 8],
         'descents-hit': undefined,
         'pieces-neutral': undefined,
+        // A shown track (the segment card's Show) is drawn again on top of everything it would hide under.
+        'highlight-casing': highlight.length ? ['in', ['get', 'd'], ['literal', highlight]] : ['==', ['get', 'd'], -1],
+        'highlight-piste': highlight.length ? ['all', ['<', ['get', 'c'], 8], ['in', ['get', 'd'], ['literal', highlight]]]
+            : ['==', ['get', 'd'], -1],
     };
     if (!hidden.length) return base;
     const notHidden: FilterSpecification = ['!', ['in', ['get', 'd'], ['literal', hidden]]];
@@ -274,6 +280,13 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         const mine = segment ?? '';
         surface.push(
             {
+                // A slope section whose grade was set by hand, in its grade colour.
+                id: 'segment-grade', type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
+                filter: ['has', 'g'], layout: visible(piste),
+                paint: {'fill-color': ['match', ['get', 'g'], 0, GRADE_COLORS[0], 1, GRADE_COLORS[1], GRADE_COLORS[2]],
+                    'fill-opacity': fade['segment-grade'][1]},
+            },
+            {
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
                 // stripes, and white contours ran together with it.
                 id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
@@ -357,9 +370,26 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         },
     ];
 
+    // The shown track again, above the other tracks and the slope section shading, so it never hides
+    // behind them; both layers draw nothing without a highlight.
+    const shown: LayerSpecification[] = [
+        {
+            id: 'highlight-casing', type: 'line', source: 'tracks', 'source-layer': 'descents',
+            filter: filters['highlight-casing'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            paint: {'line-color': '#141a26', 'line-width': lineWidth(2.8), 'line-opacity': 0.85},
+        },
+        {
+            id: 'highlight-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
+            filter: filters['highlight-piste'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            paint: {
+                'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as unknown as ExpressionSpecification,
+                'line-width': lineWidth(),
+            },
+        },
+    ];
     // The surface sits right after the piste lines and below the basemap labels.
     const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;
-    tracks.splice(at, 0, neutral, ...surface);
+    tracks.splice(at, 0, neutral, ...surface, ...shown);
     tracks.push(...sunLayers);
 
     return {

@@ -3,8 +3,8 @@
     python3 -m day.snapshot [--data /var/lib/skimap-day] [--out /var/lib/skimap-day-backup]
 
 Writes into OUT: day.db (a consistent copy made with SQLite's online backup, so uploads arriving
-meanwhile are safe), originals/ (the uploaded GPX files, new ones copied, deleted ones removed)
-and SNAPSHOT.json (time and counts, which the pull script checks). Files are 0640 so the backup
+meanwhile are safe), originals/ (the uploaded GPX files and the archive's, new ones copied, deleted ones
+removed) and SNAPSHOT.json (time and counts, which the pull script checks). Files are 0640 so the backup
 account, in the snapshot's group, can read them over a read-only rsync login; the live data
 stays 0700. Runs as the day server's user. See docs/setup-backups.md.
 """
@@ -28,7 +28,9 @@ def _copy_db(src: Path, dst: Path) -> dict:
         live.backup(out)
         if out.execute("pragma integrity_check").fetchone()[0] != "ok":
             raise RuntimeError("snapshot failed SQLite's integrity check")
-        counts = {t: out.execute(f"select count(*) from {t}").fetchone()[0] for t in ("uploads", "parts")}
+        tables = {r[0] for r in out.execute("select name from sqlite_master where type='table'")}
+        counts = {t: out.execute(f"select count(*) from {t}").fetchone()[0]
+                  for t in ("uploads", "parts", "tracks") if t in tables or t != "tracks"}
     out.close()
     live.close()
     os.chmod(tmp, MODE)

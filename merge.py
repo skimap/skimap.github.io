@@ -35,7 +35,7 @@ except ImportError:
 # -----------------------------------------------------------------------------
 # CONFIGURATION
 # -----------------------------------------------------------------------------
-MERGE_DIRECTORY = "tracks/raw/all"
+MERGE_DIRECTORY = os.environ.get("SKIMAP_GPX_DIR", "tracks/raw/all")
 OUTPUT_GEOJSON_DIR = "tracks_geojson"
 TILES_OUTPUT_DIR = "tiles"
 SKI_AREAS_FILE = "json/ski_areas/ski_areas.geojson"
@@ -190,7 +190,7 @@ def main():
     # 4. GENERATE DATA FOR FRONTEND
     print("Step 2: Indexing Resorts...")
     with ProcessPoolExecutor(max_workers=mp.cpu_count()) as ex:
-        files = [f for f in os.listdir(MERGE_DIRECTORY) if f.endswith('.gpx')]
+        files = [f for f in os.listdir(MERGE_DIRECTORY) if f.endswith('.gpx') and not f.startswith('day-')]  # visitors' days never name a resort
         resorts = defaultdict(list)
         for fut in tqdm(as_completed([ex.submit(process_gpx_file_optimized, f) for f in files]), total=len(files)):
             _, _, name, center = fut.result()

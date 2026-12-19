@@ -41,11 +41,11 @@ class StudioMixin:
             self._db.execute("update reports set resolved=? where kind='segment' and target=?",
                              (0 if fields["open"] else 1, target))
 
-    def _insert_log(self, account, role, action, kind, target, before, after) -> int:
+    def _insert_log(self, account, role, action, kind, target, before, after, note=False) -> int:
         cur = self._db.execute(
-            "insert into log(at, account, role, action, kind, target, before, after) values(?,?,?,?,?,?,?,?)",
+            "insert into log(at, account, role, action, kind, target, before, after, note) values(?,?,?,?,?,?,?,?,?)",
             (self._now(), account, role, action, kind, target,
-             None if before is None else _dump(before), None if after is None else _dump(after)))
+             None if before is None else _dump(before), None if after is None else _dump(after), int(note)))
         return cur.lastrowid
 
     def _act(self, account: str, action: str, kind: str, target: str, keys: tuple[str, ...],
@@ -64,36 +64,37 @@ class StudioMixin:
         """A log row that cannot be undone (rebuild, empty bin, import, priority)."""
         with self._lock, self._db:
             return self._insert_log(account, role or self.role_of(account) or "owner", action, kind,
-                                    target, before, after)
+                                    target, before, after, note=True)
 
-    def _undoable(self, action, kind, before, after) -> bool:
-        """Only rows `_act` wrote: a dict of fields before and after, for a kind that has a reader."""
-        return (action not in NOT_UNDOABLE and isinstance(before, dict) and isinstance(after, dict)
+    def _undoable(self, action, kind, before, after, note=False) -> bool:
+        """Only rows `_act` wrote: a dict of fields before and after, for a kind that has a reader.
+        A `log_note` row (marked in the `note` column) never is, whatever its kind or values."""
+        return (not note and action not in NOT_UNDOABLE and isinstance(before, dict) and isinstance(after, dict)
                 and hasattr(self, "_read_" + kind) and hasattr(self, "_write_" + kind))
 
     def log_entries(self, before: int | None = None, limit: int = LOG_PAGE) -> dict:
         with self._lock:
-            sql = ("select id, at, account, role, action, kind, target, before, after, undone from log "
+            sql = ("select id, at, account, role, action, kind, target, before, after, undone, note from log "
                    + ("where id < ? " if before is not None else "") + "order by id desc limit ?")
             args = ((before,) if before is not None else ()) + (limit + 1,)
             rows = self._db.execute(sql, args).fetchall()
         entries = []
-        for i, at, account, role, action, kind, target, b, a, undone in rows[:limit]:
+        for i, at, account, role, action, kind, target, b, a, undone, note in rows[:limit]:
             b, a = (json.loads(b) if b else None), (json.loads(a) if a else None)
             entries.append({"id": i, "at": at, "role": role, "who": account[-6:], "action": action,
                             "kind": kind, "target": target, "undone": bool(undone),
-                            "undoable": self._undoable(action, kind, b, a)})
+                            "undoable": self._undoable(action, kind, b, a, note)})
         return {"entries": entries, "more": len(rows) > limit}
 
     def undo(self, account: str, entry_id: int) -> None:
         with self._lock:
-            row = self._db.execute("select action, kind, target, before, after, undone from log where id=?",
+            row = self._db.execute("select action, kind, target, before, after, undone, note from log where id=?",
                                    (entry_id,)).fetchone()
             if not row:
                 raise StoreError(404, "not_found")
-            action, kind, target, b, a, undone = row
+            action, kind, target, b, a, undone, note = row
             b, a = (json.loads(b) if b else None), (json.loads(a) if a else None)
-            if not self._undoable(action, kind, b, a):
+            if not self._undoable(action, kind, b, a, note):
                 raise StoreError(400, "not_undoable")
             if undone:
                 raise StoreError(409, "already_undone")

@@ -37,9 +37,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,json}'],
-        globIgnores: ['tiles/**'],
+        globIgnores: ['tiles/**', 'studio/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',
+        // The studio is its own page; the app's service worker never answers for it.
+        navigateFallbackDenylist: [/\/studio\//],
         importScripts: ['push-sw.js'],
         clientsClaim: false,
         skipWaiting: false,
@@ -68,5 +70,6 @@ export default defineConfig({
     }),
   ],
   base: './', // CRITICAL for GitHub Pages
+  build: {rollupOptions: {input: {main: 'index.html', studio: 'studio/index.html'}}},
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
 })

@@ -36,7 +36,7 @@ def test_build_surface_on_real_tracks(tmp_path, monkeypatch):
     runs.write_text('{"type":"FeatureCollection","features":[]}')
     out = build_surface(points, runs, tmp_path / 'out', load_config()['surface'])
     assert len(parses) == 1
-    assert set(out) == {'surface', 'segments', 'segstats'}
+    assert set(out) == {'surface', 'segments', 'segstats', 'studio'}
     stats = json.loads(out['segstats'].read_text())
     assert stats and all({'avg', 'max', 'passes', 'ends'} <= set(v) for v in stats.values())
     assert Reader(MmapSource(open(out['surface'], 'rb'))).header()['tile_type'] == TileType.PNG
@@ -77,7 +77,7 @@ def test_build_surface_writes_run_profiles_but_does_not_publish_them(tmp_path, m
     monkeypatch.setattr(bs, 'cut_segments', lambda *_: ([], None))
     monkeypatch.setattr(bs, 'segment_stats', lambda *_: {})
     monkeypatch.setattr(bs, 'segment_features', lambda *_: [])
-    monkeypatch.setattr(bs, 'break_features', lambda *_: [])
+    monkeypatch.setattr(bs, 'break_features', lambda *_, **kw: [])
     monkeypatch.setattr(bs, 'contour_features', lambda *_: [])
     monkeypatch.setattr(bs, '_add_wash', lambda *_: 1)
     monkeypatch.setattr(bs, 'pack', lambda *_: None)
@@ -92,3 +92,86 @@ def test_build_surface_writes_run_profiles_but_does_not_publish_them(tmp_path, m
     assert 'profiles' not in out and 'run_profiles' not in out
     prof = json.loads((tmp_path / 'out' / 'run_profiles.json').read_text())
     assert prof == {'r1': [15.0] * 7}
+
+
+def _patched_two_square_segments(monkeypatch, tmp_path, seen=None):
+    """build_surface over one area whose segments are two known squares s1 and s2."""
+    import numpy as np
+    from types import SimpleNamespace
+    from tools.surface.area import Area
+    from tools.surface.shape import Shaped
+
+    a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+    z = np.zeros((40, 40))
+    sh = Shaped(np.ones((40, 40), bool), z, np.full((40, 40), 0.15), z, z, z.astype(bool), z.astype(bool),
+                x0=0.0, y0=0.0, cell=3.0)
+
+    def square(lon, lat, d=0.001):
+        return {'type': 'Polygon', 'coordinates': [[[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d], [lon, lat]]]}
+
+    def feat(i, lon):
+        return {'type': 'Feature', 'geometry': square(lon, 47.0), 'properties': {'id': i, 'r': 0}}
+
+    def stat(lon):
+        return {'avg': 20.0, 'run': None, 'signed': None, 'measured': 1, 'verdict': None, 'steps': 0,
+                'passes': 5, 'rough': False, 'c': [lon + 0.0005, 47.0005]}
+
+    sinks = {}
+
+    def fake_run(cmd, **kw):
+        for arg in cmd:
+            if arg.startswith('segments:'):
+                sinks['segments'] = Path(arg.split(':', 1)[1]).read_text()
+            if arg.startswith('breaks:') and seen is not None:
+                seen['breaks'] = Path(arg.split(':', 1)[1]).read_text()
+
+    def fake_breaks(*args, **kw):
+        if seen is not None:
+            seen['hidden'] = kw.get('hidden')
+        return []
+
+    monkeypatch.setattr(bs, 'load_points', lambda p: None)
+    monkeypatch.setattr(bs, 'split_areas', lambda p, cfg: [a])
+    monkeypatch.setattr(bs, 'correct_heights', lambda *_: None)
+    monkeypatch.setattr(bs, 'fit_surface', lambda *_: SimpleNamespace(shape=(40, 40), passes=None, x0=0.0, y0=0.0, cell=3.0))
+    monkeypatch.setattr(bs, 'streamline', lambda *_: sh)
+    monkeypatch.setattr(bs, 'cut_segments', lambda *_: ([], None))
+    monkeypatch.setattr(bs, 'segment_stats', lambda *_: {'s1': stat(10.0), 's2': stat(10.01)})
+    monkeypatch.setattr(bs, 'segment_features', lambda *_: [feat('s1', 10.0), feat('s2', 10.01)])
+    monkeypatch.setattr(bs, 'break_features', fake_breaks)
+    monkeypatch.setattr(bs, 'contour_features', lambda *_: [])
+    monkeypatch.setattr(bs, '_add_wash', lambda *_: 1)
+    monkeypatch.setattr(bs, 'pack', lambda *_: None)
+    monkeypatch.setattr(bs.subprocess, 'run', fake_run)
+    return sinks
+
+
+def test_build_surface_applies_decisions_and_writes_studio_json(tmp_path, monkeypatch):
+    from shapely.geometry import shape
+    from tools.surface.decisions import Decision
+    seen = {}
+    sinks = _patched_two_square_segments(monkeypatch, tmp_path, seen)
+    hide = Decision('hide1', shape({'type': 'Polygon', 'coordinates': [[[9.9995, 46.9995], [10.0015, 46.9995], [10.0015, 47.0015], [9.9995, 47.0015], [9.9995, 46.9995]]]}),
+                    False, True, None, None, None)
+    out = build_surface(tmp_path / 'p.csv', None, tmp_path / 'out', load_config()['surface'],
+                        decisions=[hide], exported=1234)
+    assert out['studio'] == tmp_path / 'out' / 'studio.json'
+    stats = json.loads(out['segstats'].read_text())
+    assert set(stats) == {'s2'}
+    assert [json.loads(l)['properties']['id'] for l in sinks['segments'].splitlines()] == ['s2']
+    assert seen['hidden'] == frozenset({'s1'})
+    studio = json.loads(out['studio'].read_text())
+    assert studio['segments']['s1']['hidden'] is True and studio['segments']['s1']['stats']['passes'] == 5
+    assert studio['segments']['s1']['shape']['type'] == 'Polygon'
+    assert studio['segments']['s2']['hidden'] is False and 'stats' not in studio['segments']['s2']
+    assert studio['decisions']['hide1']['status'] == 'applied' and studio['decisions']['hide1']['seg'] == 's1'
+    assert studio['exported'] == 1234
+
+
+def test_without_decisions_the_published_files_are_unchanged_and_exported_is_null(tmp_path, monkeypatch):
+    sinks = _patched_two_square_segments(monkeypatch, tmp_path)
+    out = build_surface(tmp_path / 'p.csv', None, tmp_path / 'out', load_config()['surface'])
+    assert set(json.loads(out['segstats'].read_text())) == {'s1', 's2'}
+    assert len(sinks['segments'].splitlines()) == 2 and '"g"' not in sinks['segments']
+    studio = json.loads(out['studio'].read_text())
+    assert studio['exported'] is None and studio['decisions'] == {} and set(studio['segments']) == {'s1', 's2'}

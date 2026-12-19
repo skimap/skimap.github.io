@@ -1,3 +1,6 @@
+import json
+import os
+
 import pytest
 
 from day.store import DayStore, StoreError
@@ -11,7 +14,12 @@ def clock():
 
 @pytest.fixture
 def store(tmp_path, clock):
-    return DayStore(str(tmp_path / "data"), SECRET, {"owner1"}, clock=clock, editors={"editor1"})
+    return DayStore(str(tmp_path / "data"), SECRET, {"owner1"}, clock=clock, editors={"editor1"},
+                    resorts=[("Testberg", 47.5, 12.0)])
+
+
+def originals(store):
+    return sorted(os.listdir(os.path.join(store.path, "originals")))
 
 
 def hidden_upload(store):
@@ -146,3 +154,454 @@ def test_log_pages_newest_first(store):
     assert first["entries"][0]["target"] == "59"
     rest = store.log_entries(before=first["entries"][-1]["id"])
     assert len(rest["entries"]) == 10 and not rest["more"]
+
+
+def test_a_note_never_undoable_whatever_it_holds(store):
+    up, _ = hidden_upload(store)
+    t = "day-" + up["id"]
+    parts = [[1, 0], [1, 0]]
+    i = store.log_note("owner1", "tweak", "track", t, before={"parts": parts}, after={"parts": parts})
+    e = store.log_entries()["entries"][0]
+    assert e["id"] == i and e["undoable"] is False
+    with pytest.raises(StoreError) as x:
+        store.undo("owner1", i)
+    assert code(x) == (400, "not_undoable")
+    j = store.log_note("owner1", "empty_bin", "track", t, before={"state": "map"}, after={"state": "bin"})
+    assert not store.log_entries()["entries"][0]["undoable"]
+    with pytest.raises(StoreError) as x:
+        store.undo("owner1", j)
+    assert code(x) == (400, "not_undoable")
+
+
+def test_an_old_database_gets_the_note_column(tmp_path, clock):
+    import sqlite3
+    path = tmp_path / "old"
+    DayStore(str(path), SECRET, {"owner1"}, clock=clock).close()
+    db = sqlite3.connect(str(path / "day.db"))
+    db.execute("alter table log drop column note")
+    db.execute("insert into log(at, account, role, action, kind, target, before, after) "
+               "values(1,'a','owner','rebuild','build','',null,null)")
+    db.commit()
+    db.close()
+    s = DayStore(str(path), SECRET, {"owner1"}, clock=clock)
+    assert [e["action"] for e in s.log_entries()["entries"]] == ["rebuild"]
+
+
+def test_upload_gets_a_track_in_its_resort(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    row = store.track_row("day-" + up["id"])
+    assert (row["resort"], row["state"], row["checked"], row["parts"], row["changed"]) == ("Testberg", "map", False, 2, None)
+    assert (row["source"], row["label"], row["points"], row["hidden"], row["edits"]) == ("day", None, 10, False, None)
+    assert row["bbox"] == [12.0, 47.0, 12.0, 48.0] and row["added"] == store._today()
+    assert store.uploads_of(a)[0]["resort"] == "Testberg"
+    with pytest.raises(StoreError) as x:
+        store.track_row("day-nope")
+    assert code(x) == (404, "not_found")
+
+
+def test_resort_counts_and_accept(store, clock):
+    a = store.create_account("1.1.1.1")
+    u1, u2 = (store.add_upload(a, "1.1.1.1", fresh(), result(2)) for _ in range(2))
+    store.add_upload(a, "1.1.1.1", fresh(), result(1, shift=5))
+    store.track_action("editor1", "day-" + u1["id"], "accept", {})
+    assert store.studio_resorts() == [{"resort": "Testberg", "new": 1, "reports": 0, "unsorted": 0},
+                                      {"resort": None, "new": 1, "reports": 0, "unsorted": 0}]
+    assert store.track_row("day-" + u1["id"])["changed"] == int(clock.t)
+    assert store.track_row("day-" + u1["id"])["checked"] is True
+    assert all(p["official"] for p in store.export() if p["id"].startswith("day-" + u1["id"]))
+    assert not any(p["official"] for p in store.export() if p["id"].startswith("day-" + u2["id"]))
+
+
+def test_accept_of_a_reported_day_unhides_and_undo_restores(store):
+    up, _ = hidden_upload(store)
+    t = "day-" + up["id"]
+    assert store.export() == []
+    store.track_action("editor1", t, "accept", {})
+    assert len(store.export()) == 2 and store.staff_reports() == []
+    e = store.log_entries()["entries"][0]
+    assert (e["action"], e["kind"], e["target"], e["undoable"]) == ("accept", "track", t, True)
+    store.undo("owner1", e["id"])
+    assert store.export() == [] and [r["target"] for r in store.staff_reports()] == [t]
+
+
+def test_resort_view_lists_tracks_and_open_reports(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    u1 = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    u2 = store.add_upload(a, "1.1.1.1", fresh(), result(1, shift=5))
+    store.report(b, "track", "day-" + u1["id"], "gps_error")
+    store.report(b, "descent", u1["id"] + "-1", "wrong_place")
+    store.report(b, "track", "Not imported yet", "wrong_place")
+    assert store.studio_resorts() == [{"resort": "Testberg", "new": 1, "reports": 2, "unsorted": 0},
+                                      {"resort": None, "new": 1, "reports": 1, "unsorted": 0}]
+    view = store.studio_resort("Testberg")
+    assert [t["id"] for t in view["tracks"]] == ["day-" + u1["id"]]
+    assert sorted((r["kind"], r["target"], r["track"]) for r in view["reports"]) == sorted([
+        ("track", "day-" + u1["id"], "day-" + u1["id"]), ("descent", u1["id"] + "-1", "day-" + u1["id"])])
+    unknown = store.studio_resort(None)
+    assert [t["id"] for t in unknown["tracks"]] == ["day-" + u2["id"]]
+    assert [(r["target"], r["track"]) for r in unknown["reports"]] == [("Not imported yet", "Not imported yet")]
+    assert store.studio_resort("Nowhere") == {"tracks": [], "reports": []}
+
+
+def test_bin_keeps_the_original_and_restore_brings_it_back(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    t = "day-" + up["id"]
+    store.track_action("editor1", t, "bin", {})
+    assert store.export() == [] and originals(store) == [up["id"] + ".gpx.gz"]
+    assert [r["id"] for r in store.bin_list()] == [t]
+    assert store.track_row(t)["state"] == "bin"
+    assert store._db.execute("select was from tracks where id=?", (t,)).fetchone()[0] == "map"
+    assert store.studio_resorts() == [] and store.studio_resort("Testberg")["tracks"] == []
+    store.track_action("editor1", t, "restore", {})
+    assert len(store.export()) == 2 and store.bin_list() == [] and store.track_row(t)["state"] == "map"
+    assert [e["action"] for e in store.log_entries()["entries"][:2]] == ["restore", "bin"]
+    assert all(e["undoable"] for e in store.log_entries()["entries"][:2])
+
+
+def test_bin_closes_the_days_reports_and_undo_reopens_them(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    t = "day-" + up["id"]
+    store.report(b, "track", t, "gps_error")
+    store.report(b, "descent", up["id"] + "-0", "gps_error")
+    assert len(store.staff_reports()) == 2
+    store.track_action("editor1", t, "bin", {})
+    assert store.staff_reports() == [] and store.studio_resorts() == []
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert len(store.staff_reports()) == 2 and store.track_row(t)["state"] == "map"
+
+
+def test_staff_delete_of_someone_elses_upload_goes_to_the_bin(store):
+    a = store.create_account("1.1.1.1")
+    u1, u2, u3 = (store.add_upload(a, "1.1.1.1", fresh(), result(1)) for _ in range(3))
+    store.delete_upload(u1["id"], "editor1")
+    store.delete_upload(u2["id"], "owner1")
+    for u in (u1, u2):
+        assert store.track_row("day-" + u["id"])["state"] == "bin"
+    assert len(originals(store)) == 3 and len(store.uploads_of(a)) == 3
+    store.delete_upload(u3["id"], a)
+    assert originals(store) == sorted(u["id"] + ".gpx.gz" for u in (u1, u2))
+    with pytest.raises(StoreError) as x:
+        store.track_row("day-" + u3["id"])
+    assert code(x) == (404, "not_found")
+    stranger = store.create_account("1.1.1.1")
+    with pytest.raises(StoreError) as x:
+        store.delete_upload(u1["id"], stranger)
+    assert code(x) == (403, "forbidden")
+
+
+def test_a_staff_members_own_delete_and_account_delete_go_to_the_bin(store):
+    up = store.add_upload("owner1", "1.1.1.1", fresh(), result(1))
+    store.delete_upload(up["id"], "owner1")
+    assert store.track_row("day-" + up["id"])["state"] == "bin"
+    other = store.add_upload("editor1", "1.1.1.1", fresh(), result(1))
+    store.delete_account("editor1")
+    assert store.track_row("day-" + other["id"])["state"] == "bin"
+    assert originals(store) == sorted(u["id"] + ".gpx.gz" for u in (up, other))
+
+
+def test_a_visitors_account_delete_is_for_real(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    store.delete_account(a)
+    assert originals(store) == []
+    with pytest.raises(StoreError):
+        store.track_row("day-" + up["id"])
+
+
+def test_empty_bin_removes_for_good_and_is_not_undoable(store):
+    a = store.create_account("1.1.1.1")
+    keep = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    gone = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    store.report(store.create_account("1.1.1.1"), "descent", gone["id"] + "-0", "gps_error")
+    t = "day-" + gone["id"]
+    store.track_action("editor1", t, "bin", {})
+    assert store.empty_bin("owner1") == 1
+    assert originals(store) == [keep["id"] + ".gpx.gz"]
+    with pytest.raises(StoreError) as x:
+        store.track_row(t)
+    assert code(x) == (404, "not_found")
+    assert store._db.execute("select count(*) from reports").fetchone()[0] == 0
+    assert store._db.execute("select count(*) from parts where upload=?", (gone["id"],)).fetchone()[0] == 0
+    assert store.bin_list() == [] and len(store.uploads_of(a)) == 1
+    e, bin_entry = store.log_entries()["entries"][:2]
+    assert (e["action"], e["kind"], e["target"], e["undoable"]) == ("empty_bin", "bin", "", False)
+    assert store._db.execute("select before from log where id=?", (e["id"],)).fetchone()[0] == json.dumps([t])
+    with pytest.raises(StoreError) as x:
+        store.undo("owner1", bin_entry["id"])
+    assert code(x) == (409, "gone")
+    assert store.empty_bin("owner1") == 0
+
+
+def test_meta_rules(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    t = "day-" + up["id"]
+    assert store.track_action("editor1", t, "meta", {"resort": " Kaprun - Kitz/Maiskogel "})["resort"] == "Kaprun - Kitz/Maiskogel"
+    assert store.track_action("editor1", t, "meta", {"resort": "Sölden"})["resort"] == "Sölden"
+    assert store.track_action("editor1", t, "meta", {"resort": None})["resort"] is None
+    assert [e["action"] for e in store.log_entries()["entries"][:1]] == ["meta"]
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert store.track_row(t)["resort"] == "Sölden"
+    for bad in ({"skier": "X"}, {"date": "2026-01-01"}, {"resort": "\n"}, {"resort": "a\x00b"}, {"resort": "x" * 121},
+                {"resort": 5}, {}, {"resort": "ok", "edits": "x"}):
+        with pytest.raises(StoreError) as x:
+            store.track_action("editor1", t, "meta", bad)
+        assert code(x) == (400, "bad_meta"), bad
+    with pytest.raises(StoreError) as x:
+        store.track_action("editor1", t, "restore", {})
+    assert code(x) == (409, "not_in_bin")
+    with pytest.raises(StoreError) as x:
+        store.track_action("editor1", t, "x", {})
+    assert code(x) == (400, "bad_action")
+    store.track_action("editor1", t, "bin", {})
+    for action in ("meta", "accept", "bin"):
+        with pytest.raises(StoreError) as x:
+            store.track_action("editor1", t, action, {"resort": "Y"})
+        assert code(x) == (409, "in_bin")
+    with pytest.raises(StoreError) as x:
+        store.track_action("editor1", "day-nope", "accept", {})
+    assert code(x) == (404, "not_found")
+
+
+def test_archive_track_skier_date_and_unsorted_accept(store, clock):
+    store._db.execute("insert into tracks(id, source, orig, path, state, added) values"
+                      "('arch-1','archive','Mátra 5','a/Mátra 5.gpx','unsorted','2026-01-01')")
+    store._db.commit()
+    row = store.track_action("editor1", "arch-1", "meta", {"skier": "Apa", "date": "2026-02-01", "resort": "Mátra"})
+    assert (row["skier"], row["date"], row["resort"], row["label"], row["source"]) == ("Apa", "2026-02-01", "Mátra", "a/Mátra 5.gpx", "archive")
+    for bad in ("2026-2-1", "1989-12-31", "2099-01-01", "2026-02-30", 5):
+        with pytest.raises(StoreError) as x:
+            store.track_action("editor1", "arch-1", "meta", {"date": bad})
+        assert code(x) == (400, "bad_meta"), bad
+    assert store.studio_resorts() == [{"resort": "Mátra", "new": 0, "reports": 0, "unsorted": 1}]
+    row = store.track_action("editor1", "arch-1", "accept", {})
+    assert (row["state"], row["checked"]) == ("map", True)
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert (store.track_row("arch-1")["state"], store.track_row("arch-1")["checked"]) == ("unsorted", False)
+
+
+def test_backfill_on_start(tmp_path, clock):
+    path = str(tmp_path / "data")
+    s = DayStore(path, SECRET, {"owner1"}, clock=clock, resorts=[("Testberg", 47.5, 12.0)])
+    up = s.add_upload(s.create_account("1.1.1.1"), "1.1.1.1", fresh(), result(2))
+    s._db.execute("delete from tracks")
+    s._db.commit()
+    s.close()
+    s = DayStore(path, SECRET, {"owner1"}, clock=clock, resorts=[("Testberg", 47.5, 12.0)])
+    row = s.track_row("day-" + up["id"])
+    assert (row["resort"], row["state"], row["parts"], row["points"]) == ("Testberg", "map", 2, 10)
+
+
+def test_binned_days_are_on_the_hidden_list_until_restored(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    t = "day-" + up["id"]
+    store.track_action("editor1", t, "bin", {})
+    assert store.hidden_files() == [f"day-{up['id']}-0", f"day-{up['id']}-1"]
+    store.track_action("editor1", t, "restore", {})
+    assert store.hidden_files() == []
+
+
+def test_binned_archive_tracks_are_on_the_hidden_list(store):
+    store._db.execute("insert into tracks(id, source, orig, path, state, added) values"
+                      "('Mátra 5','archive','a-xyz','a/Mátra 5.gpx','map','2026-01-01')")
+    store._db.commit()
+    store.track_action("editor1", "Mátra 5", "bin", {})
+    assert store.hidden_files() == ["Mátra 5"]
+    store.track_action("editor1", "Mátra 5", "restore", {})
+    assert store.hidden_files() == []
+
+
+def test_archive_reports_and_hiding_use_the_track_id_not_orig(store):
+    store._db.execute("insert into tracks(id, source, orig, path, state, added) values"
+                      "('Mátra 5','archive','a-xyz','a/Mátra 5.gpx','map','2026-01-01')")
+    store._db.commit()
+    b = store.create_account("1.1.1.1")
+    store.report(b, "track", "Mátra 5", "wrong_place")
+    assert store.studio_resorts() == [{"resort": None, "new": 1, "reports": 1, "unsorted": 0}]
+    assert [(r["target"], r["track"]) for r in store.studio_resort(None)["reports"]] == [("Mátra 5", "Mátra 5")]
+    store.admin_track("Mátra 5", "hide", by="editor1")
+    assert store.hidden_files() == ["Mátra 5"] and store.track_row("Mátra 5")["hidden"] is True
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert store.hidden_files() == [] and store.track_row("Mátra 5")["hidden"] is False
+    store.track_action("editor1", "Mátra 5", "bin", {})
+    assert store.staff_reports() == []
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert [r["target"] for r in store.staff_reports()] == ["Mátra 5"]
+    store.track_action("editor1", "Mátra 5", "bin", {})
+    assert store.empty_bin("owner1") == 1
+    assert store._db.execute("select count(*) from reports").fetchone()[0] == 0
+
+
+def test_empty_bin_only_removes_files_inside_originals(store, tmp_path):
+    outside = tmp_path / "data" / "secret.gpx.gz"
+    outside.write_bytes(b"x")
+    store._db.execute("insert into tracks(id, source, orig, path, state, added) values"
+                      "('Evil','archive','../secret','a/Evil.gpx','bin','2026-01-01')")
+    store._db.commit()
+    assert store.empty_bin("owner1") == 1
+    assert outside.exists()
+
+
+def test_empty_bin_logs_in_the_same_transaction(store, monkeypatch):
+    up = store.add_upload(store.create_account("1.1.1.1"), "1.1.1.1", fresh(), result(1))
+    store.track_action("editor1", "day-" + up["id"], "bin", {})
+
+    def boom(*a, **kw):
+        raise RuntimeError("log failed")
+    monkeypatch.setattr(store, "_insert_log", boom)
+    with pytest.raises(RuntimeError):
+        store.empty_bin("owner1")
+    assert store.track_row("day-" + up["id"])["state"] == "bin"  # nothing was deleted
+    assert originals(store) == [up["id"] + ".gpx.gz"]
+
+
+def test_one_corrupt_upload_does_not_block_the_backfill(tmp_path, clock, capsys):
+    path = str(tmp_path / "data")
+    s = DayStore(path, SECRET, {"owner1"}, clock=clock)
+    a = s.create_account("1.1.1.1")
+    bad = s.add_upload(a, "1.1.1.1", fresh(), result(1))
+    good = s.add_upload(a, "1.1.1.1", fresh(), result(1))
+    s._db.execute("delete from tracks")
+    s._db.execute("update parts set points='not json' where upload=?", (bad["id"],))
+    s._db.commit()
+    s.close()
+    s = DayStore(path, SECRET, {"owner1"}, clock=clock)
+    assert s.track_row("day-" + good["id"])["state"] == "map"
+    with pytest.raises(StoreError):
+        s.track_row("day-" + bad["id"])
+    assert capsys.readouterr().err.count(bad["id"]) == 1
+
+
+def _edits(store, t, edits, who="editor1"):
+    return store.track_action(who, t, "edits", {"edits": edits})
+
+
+def test_trim_and_cut_a_visitor_day_stays_one_file_per_part(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))      # two parts of 5 points: indices 0-4, 5-9
+    t = "day-" + up["id"]
+    got = store.track_points(t)
+    assert len(got["pieces"]) == 2 and got["editable"] and len(got["pieces"][0][0]) == 4
+    row = _edits(store, t, {"keep": [1, 9], "cuts": [[7, 7]]})
+    assert row["edits"] == {"keep": [1, 9], "cuts": [[7, 7]]}
+    parts = store.export()
+    assert [p["id"] for p in parts] == [f"{t}-0", f"{t}-1"]       # no -<k> ids: one file per part
+    assert len(parts[0]["points"]) == 4 and "pieces" not in parts[0]
+    assert [len(p) for p in parts[1]["pieces"]] == [2, 2]          # the cut makes two trksegs in part 1
+    assert parts[1]["points"] == parts[1]["pieces"][0]
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    parts = store.export()
+    assert [p["id"] for p in parts] == [f"{t}-0", f"{t}-1"] and all("pieces" not in p for p in parts)
+    assert [len(p["points"]) for p in parts] == [5, 5]
+    assert store.track_row(t)["edits"] is None
+
+
+def test_the_original_is_untouched_and_edits_can_be_cleared(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    t = "day-" + up["id"]
+    before = store.track_points(t)
+    _edits(store, t, {"keep": [1, 3]})
+    assert store.track_points(t) == before
+    assert [len(p["points"]) for p in store.export()] == [3]
+    assert _edits(store, t, None)["edits"] is None
+    assert [len(p["points"]) for p in store.export()] == [5]
+
+
+@pytest.mark.parametrize("raw,code", [({"keep": [0, 99]}, "bad_edits"),
+                                      ({"keep": [0, 1], "cuts": [[0, 0]]}, "nothing_left"),
+                                      ({"keep": [4, 5]}, "nothing_left"),
+                                      ({"keep": [3, 1]}, "bad_edits"),
+                                      ("x", "bad_edits")])
+def test_edits_refused_and_nothing_stored(store, raw, code):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    t = "day-" + up["id"]
+    n = len(store.log_entries()["entries"])
+    with pytest.raises(StoreError) as e:
+        _edits(store, t, raw)
+    assert (e.value.status, e.value.code) == (400, code)
+    assert store.track_row(t)["edits"] is None and len(store.log_entries()["entries"]) == n
+    assert [len(p["points"]) for p in store.export()] == [5, 5]
+
+
+def test_export_never_has_a_one_point_piece(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    t = "day-" + up["id"]
+    _edits(store, t, {"keep": None, "cuts": [[1, 1]]})   # 0 | 2 3 4: the lone first point is dropped
+    (p,) = store.export()
+    assert len(p["points"]) == 3 and "pieces" not in p
+    with pytest.raises(StoreError) as e:
+        _edits(store, t, {"keep": None, "cuts": [[1, 1], [3, 3]]})  # 0 | 2 | 4 -> nothing left
+    assert e.value.code == "nothing_left"
+    assert [len(p["points"]) for p in store.export()] == [3]
+
+
+def test_edits_body_and_state_checks(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    t = "day-" + up["id"]
+    with pytest.raises(StoreError) as e:
+        store.track_action("editor1", t, "edits", {})
+    assert (e.value.status, e.value.code) == (400, "bad_edits")
+    with pytest.raises(StoreError) as e:
+        store.track_action("editor1", "Mátra 5", "edits", {"edits": None})
+    assert e.value.status == 404
+    store.track_action("editor1", t, "bin", {})
+    with pytest.raises(StoreError) as e:
+        _edits(store, t, {"keep": [1, 3]})
+    assert (e.value.status, e.value.code) == (409, "in_bin")
+
+
+def test_an_archive_track_without_readable_points_is_not_editable(store):
+    store._db.execute("insert into tracks(id, source, orig, state, points, added) "
+                      "values('Mátra 5','archive','a-x','map',0,'2026-01-01')")
+    assert store.track_points("Mátra 5") == {"pieces": [], "editable": False}
+    with pytest.raises(StoreError) as e:
+        _edits(store, "Mátra 5", {"keep": [0, 3]})
+    assert (e.value.status, e.value.code) == (409, "not_editable")
+
+
+def test_hidden_part_stays_out_after_a_cut(store):
+    up, _ = hidden_upload(store)            # a report hides both parts
+    t = "day-" + up["id"]
+    store._db.execute("update parts set hidden=0 where id=?", (up["id"] + "-1",))
+    store._db.commit()
+    _edits(store, t, {"keep": [2, 9], "cuts": [[3, 3]]})   # part 0: 2 | 4 -> gone; part 1 whole
+    parts = store.export()
+    assert [p["id"] for p in parts] == [f"{t}-1"] and len(parts[0]["points"]) == 5
+
+
+def test_a_cut_inside_a_hidden_part_leaves_the_other_part_whole(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    t = "day-" + up["id"]
+    store._db.execute("update parts set hidden=1 where id=?", (up["id"] + "-0",))
+    store._db.commit()
+    _edits(store, t, {"keep": None, "cuts": [[2, 2]]})
+    parts = store.export()
+    assert [p["id"] for p in parts] == [f"{t}-1"] and len(parts[0]["points"]) == 5
+
+
+def test_a_binned_edited_day_is_not_exported(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    t = "day-" + up["id"]
+    _edits(store, t, {"keep": [1, 3]})
+    store.track_action("editor1", t, "bin", {})
+    assert store.export() == []
+
+
+def test_export_pagination_with_two_edited_days_lists_each_once(store):
+    a = store.create_account("1.1.1.1")
+    ups = [store.add_upload(a, "1.1.1.1", fresh(), result(1)) for _ in range(2)]
+    store.EXPORT_BATCH = 1
+    for up in ups:
+        _edits(store, "day-" + up["id"], {"keep": [1, 4]})
+    ids = [p["id"] for p in store.export()]
+    assert sorted(ids) == sorted(f"day-{up['id']}-0" for up in ups) and len(set(ids)) == 2

@@ -111,6 +111,14 @@ def test_contours_stay_inside_the_ribbon():
 
 
 
+def test_breaks_skip_hidden_segments():
+    a, c, s, sh = geo(ribbon([(0, .15), (300, .30)]))
+    segs, labels = cut_segments_(a, c, s, sh)
+    assert len(segs) == 2 and break_features(a, segs, labels, sh)
+    assert break_features(a, segs, labels, sh, hidden=frozenset({segs[0].id})) == []
+    assert break_features(a, segs, labels, sh, hidden=frozenset({'other'}))
+
+
 def test_breaks_only_between_segments():
     a, c, s, sh = geo(ribbon([(0, .15), (300, .30)]))
     segs, labels = cut_segments_(a, c, s, sh)

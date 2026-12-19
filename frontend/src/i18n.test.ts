@@ -10,6 +10,12 @@ describe('format', () => {
 });
 
 describe('STRINGS', () => {
+    it('names a passkey the way the sign-in sheet does', () => {
+        const hu = Object.values(STRINGS.hu).join('\n');
+        expect(hu).not.toMatch(/jelkulcs/i);
+        expect(STRINGS.hu['account.addPasskey']).toMatch(/^Hozzáférési kulcs/);
+        expect(STRINGS.en['account.addPasskey']).toContain('Face ID');
+    });
     it('has every key in both languages', () => {
         expect(Object.keys(STRINGS.hu).sort()).toEqual(Object.keys(STRINGS.en).sort());
     });

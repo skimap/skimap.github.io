@@ -485,7 +485,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={followBarShown} lastFix={lastFix.current}
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}
                                        onProgress={p => { progress.current = p; }}/>}
-            {minimised && planned && <RouteBar route={planned.route} depart={planned.depart} onOpen={() => show('route')}
+            {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}/>}
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack}/>
             <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')}/>

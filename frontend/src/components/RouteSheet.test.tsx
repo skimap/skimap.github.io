@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, afterLocate, shouldAskLocation, routeFit, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, afterLocate, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -330,5 +330,14 @@ describe('shouldAskLocation', () => {
         expect(shouldAskLocation({...ask, visible: false})).toBe(false);
         expect(shouldAskLocation({...ask, following: true})).toBe(false);
         expect(shouldAskLocation({...ask, fromKind: 'map'})).toBe(false);
+    });
+});
+
+describe('shouldRefreshDepart', () => {
+    it('refreshes the clock when a kept route becomes visible again, not on first show or while it stays visible', () => {
+        expect(shouldRefreshDepart({visible: true, wasVisible: false, kept: true})).toBe(true);
+        expect(shouldRefreshDepart({visible: true, wasVisible: false, kept: false})).toBe(false);
+        expect(shouldRefreshDepart({visible: true, wasVisible: true, kept: true})).toBe(false);
+        expect(shouldRefreshDepart({visible: false, wasVisible: true, kept: true})).toBe(false);
     });
 });

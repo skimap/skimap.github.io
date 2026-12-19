@@ -467,6 +467,8 @@ function routePair() {
     return found[0] ? {from: [found[0].from[1], found[0].from[0]], to: [found[0].to[1], found[0].to[0]]} : null; // [lat, lon]
 }
 const ROUTE_SUMMARY = /\d+ min · \d+ lifts? · arrive \d\d:\d\d/;
+// the minimised bar leaves the arrival out: it would go stale
+const BAR_SUMMARY = /^\d+ min · \d+ lifts?$/;
 
 /** Screen points of two [lat, lon] spots with both in view, clear of the top bar and the bottom bar. */
 async function screenPair(page, a, b) {
@@ -534,7 +536,7 @@ async function routeViewScenario(browser) {
     await page.keyboard.press('Escape');
     const bar = page.getByTestId('route-bar');
     await bar.waitFor({timeout: 5000});
-    check(await bar.getByText(ROUTE_SUMMARY).count() === 1, 'the route bar shows the route summary');
+    check(await bar.getByText(BAR_SUMMARY).count() === 1, 'the route bar shows the route summary');
     check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) > 0,
         'the route line stays drawn after the sheet closes');
     await page.getByTestId('route-bar-open').click();
@@ -631,7 +633,7 @@ async function sequencesScenario(browser) {
         await more.waitFor({state: 'detached', timeout: 5000});
         const bar = page.getByTestId('route-bar');
         await bar.waitFor({timeout: 5000});
-        check(await bar.getByText(ROUTE_SUMMARY).count() === 1, 'the route bar shows the summary');
+        check(await bar.getByText(BAR_SUMMARY).count() === 1, 'the route bar shows the summary');
         check(await routeLine() > 0, 'the route line stays drawn');
         await page.getByTestId('route-bar-open').click();
         await sheet.waitFor({timeout: 5000});

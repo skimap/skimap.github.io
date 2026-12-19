@@ -73,6 +73,16 @@ export function routeSummary(r: RouteOk, depart: Date, t: (k: StringKey) => stri
     });
 }
 
+/** "18 min · 2 lifts", for the minimised bar: no arrival time, which would be stale by the time it is read. */
+export function routeBarSummary(r: RouteOk, t: (k: StringKey) => string): string {
+    return format(t(r.lifts === 1 ? 'route.bar.summaryOne' : 'route.bar.summary'), {min: minutes(r.total), lifts: r.lifts});
+}
+
+/** A kept route that becomes visible again leaves from now: its clock is refreshed, its start point is not. */
+export function shouldRefreshDepart(o: {visible: boolean; wasVisible: boolean; kept: boolean}): boolean {
+    return o.visible && !o.wasVisible && o.kept;
+}
+
 export function routeToDraw(open: boolean, computed: {result: RouteResult} | null, following: boolean, lastOk: RouteResult | null): RouteResult | null {
     if (!open || !computed) return null;
     return following && !computed.result.ok && lastOk ? lastOk : computed.result;
@@ -313,6 +323,12 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const visible = open && !covered;
     const keptRef = useRef(false);
     keptRef.current = computed !== null;
+    const wasVisible = useRef(visible);
+    useEffect(() => {
+        const was = wasVisible.current;
+        wasVisible.current = visible;
+        if (shouldRefreshDepart({visible, wasVisible: was, kept: keptRef.current})) setComputed(c => c && {...c, depart: new Date()});
+    }, [visible]);
     useEffect(() => {
         if (shouldAskLocation({visible, fromKind: fromKind.current, following: followingRef.current, kept: keptRef.current})) refreshLocation(false);
     }, [visible, refreshLocation]);

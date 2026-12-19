@@ -1451,6 +1451,23 @@ async function topAreaScenario(browser) {
         await page.getByTestId('layers').click();
         await segmentsFit('Térképrétegek', 'Layers');
     }
+    // Links that cannot do what they say tell the visitor so (English, signed out).
+    {
+        const ctx = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+        const p = await ctx.newPage();
+        p.on('pageerror', e => errors.push(String(e)));
+        step('top area: ?review=1 signed out says the link is for the owner');
+        await p.goto(`${SITE}/?review=1#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await mapReady(p);
+        await p.getByText('This link is for the site owner', {exact: true}).waitFor({timeout: 10000});
+        check(true, '?review=1 signed out shows "This link is for the site owner"');
+        step('top area: ?group=bogus says the invite is not valid');
+        await p.goto(`${FAKE_LIVE_SITE}/?group=bogus#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await mapReady(p);
+        await p.getByText('This invite has expired or is not valid', {exact: true}).waitFor({timeout: 10000});
+        check(true, '?group=bogus shows "This invite has expired or is not valid"');
+        await ctx.close();
+    }
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
     console.log('OK top area hungarian 390');

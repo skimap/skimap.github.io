@@ -4,7 +4,7 @@ import { useLang } from '../i18n';
 
 interface SkiAreaSelectorProps {
   areas: Record<string, [number, number]>;
-  onSelect: (coords: [number, number]) => void;
+  onSelect: (coords: [number, number], name: string) => void;
 }
 
 export interface Option {
@@ -67,6 +67,11 @@ export const selectStyles: StylesConfig<Option, false> = {
           }),
 };
 
+/** A pick in the list: the area's coordinates and its name. */
+export function pickArea(option: SingleValue<Option>, onSelect: SkiAreaSelectorProps['onSelect']) {
+  if (option) onSelect(option.coords, option.label);
+}
+
 const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) => {
   const { t } = useLang();
   const options: Option[] = Object.entries(areas)
@@ -78,9 +83,7 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) =>
     }));
 
   const handleChange = (selectedOption: SingleValue<Option>) => {
-    if (selectedOption) {
-      onSelect(selectedOption.coords);
-    }
+    pickArea(selectedOption, onSelect);
   };
 
   return (

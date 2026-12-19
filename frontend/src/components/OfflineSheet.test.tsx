@@ -140,3 +140,16 @@ describe('delete confirm while saving', () => {
         expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Yes/);
     });
 });
+
+describe('OfflineBody: the area is not listed twice', () => {
+    const saved = [{name: 'Hochkönig', bytes: 23e6, savedAt: 0, updateBytes: 0}];
+    it('hides the This area heading while the area is in the saved list', () => {
+        const h = html({saved, area: {name: 'Hochkönig', bytes: 23e6, state: 'current', updateBytes: 0}});
+        expect(h).not.toContain('This area');
+        expect(h).toContain('Saved areas');
+    });
+    it('shows it when the area is not saved', () => {
+        expect(html({saved: [{...saved[0], name: 'Other'}]})).toContain('This area');
+        expect(html({})).toContain('This area');
+    });
+});

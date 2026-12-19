@@ -25,6 +25,11 @@ export function hashFor(zoom: number, lat: number, lon: number, layer: LayerId):
     return `#${z}/${lat.toFixed(p)}/${lon.toFixed(p)}${layer === 'heat' || layer === 'sun' ? `/${layer}` : ''}`;
 }
 
+/** Whether a pasted view link is the view the map already shows (same zoom, centre and layer, as the address writes them). */
+export function isSameView(pasted: HashView, currentHash: string, currentLayer: LayerId): boolean {
+    return hashFor(pasted.zoom, ...pasted.center, pasted.layer ?? currentLayer) === currentHash;
+}
+
 /** The layer remembered from the last visit (localStorage): heat and sun survive, anything else is the piste layer. */
 export function storedLayer(value: string | null): LayerId {
     return value === 'heat' || value === 'sun' ? value : 'piste';

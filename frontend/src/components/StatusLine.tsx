@@ -1,12 +1,14 @@
 import type {ReactNode} from 'react'
 import type {StringKey} from '../i18n'
 
+export type Toast = {key: StringKey; vars?: Record<string, string | number>};
+
 export type StatusItem =
-    | {kind: 'meet'} | {kind: 'invite'} | {kind: 'group'} | {kind: 'offline'} | {kind: 'toast'; key: StringKey};
+    | {kind: 'meet'} | {kind: 'invite'} | {kind: 'group'} | {kind: 'offline'} | {kind: 'toast'; key: StringKey; vars?: Record<string, string | number>};
 
 /** The one thing the status line says: a toast first, then a meeting point, a waiting invite, the group, offline. */
-export function pickStatus(s: {toast: StringKey | null; meet: boolean; invite: boolean; group: boolean; offline: boolean}): StatusItem | null {
-    if (s.toast) return {kind: 'toast', key: s.toast};
+export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; group: boolean; offline: boolean}): StatusItem | null {
+    if (s.toast) return {kind: 'toast', ...s.toast};
     if (s.meet) return {kind: 'meet'};
     if (s.invite) return {kind: 'invite'};
     if (s.group) return {kind: 'group'};

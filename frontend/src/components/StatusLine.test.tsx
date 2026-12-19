@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import StatusLine, {InviteChip, pickStatus, ToastText} from './StatusLine'
+import {format} from '../i18n'
 import GroupChip from './GroupChip'
 import OfflineChip from './OfflineChip'
 
@@ -8,13 +9,16 @@ const none = {toast: null, meet: false, invite: false, group: false, offline: fa
 
 describe('pickStatus', () => {
     it('puts toast over everything', () => {
-        expect(pickStatus({...none, toast: 'share.done', meet: true, invite: true, group: true, offline: true})).toEqual({kind: 'toast', key: 'share.done'});
+        expect(pickStatus({...none, toast: {key: 'share.done'}, meet: true, invite: true, group: true, offline: true})).toEqual({kind: 'toast', key: 'share.done'});
     });
     it('orders meet, invite, group, offline', () => {
         expect(pickStatus({...none, meet: true, invite: true})).toEqual({kind: 'meet'});
         expect(pickStatus({...none, invite: true, group: true})).toEqual({kind: 'invite'});
         expect(pickStatus({...none, group: true, offline: true})).toEqual({kind: 'group'});
         expect(pickStatus({...none, offline: true})).toEqual({kind: 'offline'});
+    });
+    it('carries the toast variables', () => {
+        expect(pickStatus({...none, toast: {key: 'area.showing', vars: {resort: 'Kaprun'}}})).toEqual({kind: 'toast', key: 'area.showing', vars: {resort: 'Kaprun'}});
     });
     it('is null when nothing is going on', () => {
         expect(pickStatus(none)).toBeNull();
@@ -39,6 +43,13 @@ describe('ToastText', () => {
         expect(h).toContain('role="status"');
         expect(h).toContain('line-clamp-2');
         expect(h).not.toContain('truncate');
+    });
+});
+
+describe('ToastText with a long resort name', () => {
+    it('still clamps to two lines and breaks long words', () => {
+        const h = renderToStaticMarkup(<ToastText text={format('Showing {resort}', {resort: 'Sankt Johann im Pongau-Wagrain-Kleinarl-Flachau-Zauchensee'})}/>);
+        expect(h).toContain('line-clamp-2 break-words');
     });
 });
 

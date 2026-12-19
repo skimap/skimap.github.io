@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {hashFor, parseHash, resolveLayer, storedLayer} from './hash'
+import {hashFor, isSameView, parseHash, resolveLayer, storedLayer} from './hash'
 
 describe('parseHash', () => {
     it('parses a heat view', () => {
@@ -65,5 +65,23 @@ describe('storedLayer', () => {
         expect(storedLayer('piste')).toBe('piste');
         expect(storedLayer(null)).toBe('piste');
         expect(storedLayer('junk')).toBe('piste');
+    });
+});
+
+describe('isSameView', () => {
+    const cur = hashFor(14, 47.20313, 12.6865, 'heat');
+    const pasted = (h: string) => parseHash(h)!;
+    it('is the same view and layer', () => {
+        expect(isSameView(pasted('#14/47.20313/12.68650/heat'), cur, 'heat')).toBe(true);
+    });
+    it('differs in centre, zoom or layer', () => {
+        expect(isSameView(pasted('#14/47.20400/12.68650/heat'), cur, 'heat')).toBe(false);
+        expect(isSameView(pasted('#13/47.20313/12.68650/heat'), cur, 'heat')).toBe(false);
+        expect(isSameView(pasted('#14/47.20313/12.68650/sun'), cur, 'heat')).toBe(false);
+        expect(isSameView(pasted('#14/47.20313/12.68650'), cur, 'heat')).toBe(true);
+        expect(isSameView(pasted('#14/47.20313/12.68650/piste'), cur, 'heat')).toBe(false);
+    });
+    it('a link with no layer matches the piste layer', () => {
+        expect(isSameView(pasted('#14/47.20313/12.68650'), hashFor(14, 47.20313, 12.6865, 'piste'), 'piste')).toBe(true);
     });
 });

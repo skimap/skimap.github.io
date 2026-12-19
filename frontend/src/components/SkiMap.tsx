@@ -31,7 +31,7 @@ import MeetBanner from './MeetBanner'
 import {useMeet} from './useMeet'
 import {useMeetMarker} from './useMeetMarker'
 import {useSun} from './useSun'
-import {cleanLabel, decideAutoGo, type PendingGo, type SheetReport, everyoneMin, meetRouteStart} from '../live/meetLogic'
+import {cleanLabel, decideAutoGo, type PendingGo, type SheetReport, everyoneMin, meetRouteStart, clearedRouteStart} from '../live/meetLogic'
 import type {Meet} from '../live/client'
 import {LayerId} from '../legend'
 import {format, StringKey, useLang} from '../i18n'
@@ -486,7 +486,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight}
                                        onProgress={p => { progress.current = p; }}/>}
             {minimised && planned && <RouteBar route={planned.route} depart={planned.depart} onOpen={() => show('route')}
-                                               onClear={() => setSheets(clearRoute)} onHeight={setBarHeight}/>}
+                                               onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}/>}
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack}/>
             <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor}/>}

@@ -527,7 +527,7 @@ def test_skipped_archive_items_are_counted_in_the_log(rig, capsys):
     assert "1 archive items skipped" in capsys.readouterr().out
 
 
-def test_no_archive_message_says_what_happened(rig, monkeypatch, capsys):
+def test_no_archive_message_says_what_happened(rig):
     rig.legacy.rmdir()
     with pytest.raises(fetch_day.NoArchive, match="repository"):
         rig.run(down)
@@ -542,9 +542,22 @@ def test_main_no_archive_message_comes_from_the_cause(monkeypatch, capsys, main_
 
 
 def test_the_workflow_always_removes_the_plaintext_export_after_saving():
-    import yaml
-    steps = yaml.safe_load(open(fetch_day.REPO / ".github/workflows/tiles.yml"))["jobs"]["tiles"]["steps"]
-    names = [x["name"] for x in steps]
-    clean = steps[[i for i, x in enumerate(steps) if "plaintext" in x["name"]][0]]
-    assert clean["if"] == "always()" and "rm -f build/day-export-cache.json.gz" in clean["run"]
-    assert names.index(clean["name"]) > names.index("Save the day export")
+    lines = (fetch_day.REPO / ".github/workflows/tiles.yml").read_text().splitlines()
+    starts = [(i, l.split("- name:", 1)[1].strip()) for i, l in enumerate(lines) if l.startswith("      - name:")]
+    names = [n for _, n in starts]
+    assert names.index("Remove the plaintext day export") > names.index("Save the day export") \
+        > names.index("Encrypt the day export for the cache")
+    k = names.index("Remove the plaintext day export")
+    end = starts[k + 1][0] if k + 1 < len(starts) else len(lines)
+    block = "\n".join(lines[starts[k][0]:end])
+    assert "if: always()" in block and "rm -f build/day-export-cache.json.gz" in block
+
+
+def test_an_unrelated_value_error_mentioning_archive_is_not_a_refusal(rig, monkeypatch):
+    (rig.legacy / "a.gpx").write_text("x")
+
+    def boom(raw):
+        raise ValueError("bad archive header")
+    monkeypatch.setattr(fetch_day, "parse_export", boom)
+    assert rig.run(export()) == "none"  # falls back like any failed fetch, no NoArchive
+    assert rig.names() == ["a.gpx"]

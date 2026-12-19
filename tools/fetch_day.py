@@ -145,6 +145,10 @@ def parse_export(raw):
         raise ValueError('bad export') from None
 
 
+class RefusedExport(ValueError):
+    """A live export that parses but looks degraded (an imported archive that is missing or shrank)."""
+
+
 class NoArchive(Exception):
     """The archive cannot be drawn: no export, no cached one, and no repository archive."""
 
@@ -305,13 +309,13 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
             if export['imported']:  # a degraded export (originals unreadable on the server) must not replace a good one
                 usable = sum(1 for item in export['archive'] if _usable(item))
                 if usable == 0:
-                    raise ValueError('imported but no usable archive file')
+                    raise RefusedExport('imported but no usable archive file')
                 if cached and usable < len(cached[0]['archive']) / 2:
-                    raise ValueError(f"archive shrank from {len(cached[0]['archive'])} to {usable} files")
+                    raise RefusedExport(f"archive shrank from {len(cached[0]['archive'])} to {usable} files")
             exported, mode = int(time.time()), 'live'
         except Exception as e:  # network, HTTP, size, JSON, a truncated stream or a degraded export: use the cache
             export = None
-            if isinstance(e, ValueError) and 'archive' in str(e) and raw:
+            if isinstance(e, RefusedExport):
                 refused = str(e)
                 print(f'day export: live export refused, no usable archive ({refused})')
             else:

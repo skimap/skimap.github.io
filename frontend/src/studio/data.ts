@@ -32,3 +32,7 @@ export async function loadStudioData(m: Manifest, fetchFn: typeof fetch = fetch)
     exported: typeof j?.exported === 'number' ? j.exported : null,
   }
 }
+
+/** When the build the map shows was made: the day server's export time (R6), else the manifest's `built`. */
+export const builtIsoOf = (m: Manifest, data: StudioData): string =>
+  data.exported !== null ? new Date(data.exported * 1000).toISOString() : m.built

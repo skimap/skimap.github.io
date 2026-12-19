@@ -9,9 +9,10 @@ import {loadManifest, type Manifest} from '../map/manifest'
 import {Button} from '../ui/Button'
 import {PasskeyIcon} from '../ui/icons'
 import {studioDecisions, studioReports, studioResorts, type DecisionRow, type ResortCount, type Role} from './api'
-import {loadStudioData, type StudioData} from './data'
+import {builtIsoOf, loadStudioData, type StudioData} from './data'
 import {parseStudioHash, studioHash, type StudioRoute} from './hash'
 import {ResortListView, resortRows} from './ResortList'
+import ResortView from './ResortView'
 import {segmentCounts, segmentTodo} from './segTodo'
 
 export type GateState = 'signed_out' | 'not_staff' | 'failed'
@@ -163,13 +164,13 @@ export default function StudioApp() {
   }
 
   const ready = session.phase === 'ready' ? session : null
-  const rows = useMemo(() => {
-    if (!ready) return []
+  const todo = useMemo(() => {
+    if (!ready) return null
     const {manifest, data, decisions, reports} = ready.loaded
-    const builtIso = data.exported !== null ? new Date(data.exported * 1000).toISOString() : manifest.built
-    const todo = segmentTodo(data, decisions, reports, builtIso, manifest.version)
-    return resortRows(ready.loaded.resorts, segmentCounts(todo))
+    const builtIso = builtIsoOf(manifest, data)
+    return {builtIso, items: segmentTodo(data, decisions, reports, builtIso, manifest.version)}
   }, [ready])
+  const rows = useMemo(() => ready && todo ? resortRows(ready.loaded.resorts, segmentCounts(todo.items)) : [], [ready, todo])
 
   if (session.phase === 'checking') return <div className="p-6 text-subhead text-ink-2" aria-busy="true"/>
   if (session.phase === 'signed_out') {
@@ -200,7 +201,10 @@ export default function StudioApp() {
             <ResortListView rows={rows} query={query} onQuery={setQuery} onOpen={resort => go({view: 'resort', resort})}/>
           </div>
         )}
-        {route.view === 'resort' && <h1 className="m-4 text-title">{route.resort ?? t('studio.unknownResort')}</h1>}
+        {route.view === 'resort' && todo && (
+          <ResortView token={token!} manifest={session.loaded.manifest} data={session.loaded.data} decisions={session.loaded.decisions}
+            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} onBack={() => go({view: 'list'})}/>
+        )}
         {route.view === 'changes' && <h1 className="m-4 text-title">{t('studio.changes')}</h1>}
         {route.view === 'bin' && <h1 className="m-4 text-title">{t('studio.binTitle')}</h1>}
       </main>

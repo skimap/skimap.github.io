@@ -449,6 +449,13 @@ export const STRINGS = {
         'studio.retry': 'Újrapróbálom',
         'studio.changes': 'Legutóbbi változások',
         'studio.binTitle': 'Lomtár',
+        'studio.back': 'Összes síterep',
+        'studio.pending': 'A változtatásaid a ma éjjeli térképfrissítés után jelennek meg.',
+        'studio.item.day': 'Síelős nap, feltöltve: {date}',
+        'studio.item.unchecked': 'Új, nincs ellenőrizve',
+        'studio.reason.reported': 'Jelentették',
+        'studio.reason.drift': 'Megváltozott, mióta ellenőrizték',
+        'studio.reason.low': 'Kevés rögzített lesiklás vagy nincs jelölt pálya',
     },
     en: {
         'layer.piste': 'Steepness',
@@ -894,6 +901,13 @@ export const STRINGS = {
         'studio.retry': 'Try again',
         'studio.changes': 'Recent changes',
         'studio.binTitle': 'Bin',
+        'studio.back': 'All resorts',
+        'studio.pending': 'Your changes go live after tonight\'s map update.',
+        'studio.item.day': 'Ski day added {date}',
+        'studio.item.unchecked': 'New, not checked',
+        'studio.reason.reported': 'Reported',
+        'studio.reason.drift': 'Changed since it was checked',
+        'studio.reason.low': 'Few recorded runs or no marked run',
     },
 } as const;
 

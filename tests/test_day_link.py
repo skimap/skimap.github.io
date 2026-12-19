@@ -4,7 +4,7 @@ import time
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from day.store import DayStore, StoreError
+from day.store import FRESH_SIGN_IN_S, SESSION_TTL_S, DayStore, StoreError
 from tests.test_day_server import CLIENT_ID, GPX, ec_k, env, rsa_k, signed_in, unb64  # noqa: F401 (fixtures)
 import hashlib
 
@@ -284,3 +284,68 @@ def test_link_no_op_is_not_logged(env, ec_k):
     p = signed_in(api, ec_k, b"cred-p")
     assert link_login(api, p, ec_k, b"cred-p")[0] == 200
     assert link_rows(store) == []
+
+
+# -- fresh sign-in --
+
+def test_session_age(tmp_path):
+    t = [1_800_000_000.0]
+    store = DayStore(str(tmp_path / "d"), SECRET, set(), clock=lambda: t[0])
+    tok = store.new_session(account(store))
+    assert store.session_age(tok) == 0
+    t[0] += 125
+    assert store.session_age(tok) == 125
+    assert store.session_age("unknown") is None
+    assert store.session_age(None) is None
+    t[0] += SESSION_TTL_S
+    assert store.session_age(tok) is None
+
+
+def clocked(store):
+    now = [1_800_000_000.0]
+    store._clock = lambda: now[0]
+    return now
+
+
+def test_link_refuses_a_session_older_than_ten_minutes(env, rsa_k, ec_k):
+    api, store, _ = env
+    other = signed_in(api, ec_k, b"cred-other")
+    g = google_in(api, rsa_k, "gold")
+    now = clocked(store)
+    g = store.new_session(me(api, g)["id"])
+    now[0] += FRESH_SIGN_IN_S + 1
+    before = me(api, g)
+    for path, body in (("/day/link/passkey/register/start", {}), ("/day/link/passkey/register/finish", {}),
+                       ("/day/link/passkey/login/start", {}), ("/day/link/passkey/login/finish", {}),
+                       ("/day/link/google", {"credential": google_token(rsa_k, "late")})):
+        st, out, _ = api.call("POST", path, body, g)
+        assert (st, out) == (403, {"error": "fresh_sign_in"}), path
+    assert me(api, g) == before
+    assert store.account_by_google("late") is None
+    assert store.credential(b"cred-other") is not None and me(api, other)["passkeys"] == 1
+
+
+def test_link_works_just_inside_ten_minutes_and_returns_a_fresh_token(env, rsa_k, ec_k):
+    api, store, _ = env
+    g = google_in(api, rsa_k, "gfresh")
+    now = clocked(store)
+    g = store.new_session(me(api, g)["id"])
+    now[0] += FRESH_SIGN_IN_S - 1
+    st, out, _ = link_register(api, g, ec_k, b"phone-1")
+    assert st == 200
+    now[0] += FRESH_SIGN_IN_S - 1  # the new token is measured from the link, not the old sign-in
+    st, out, _ = link_register(api, out["token"], ec.generate_private_key(ec.SECP256R1()), b"phone-2")
+    assert st == 200
+    assert me(api, out["token"])["passkeys"] == 2
+
+
+def test_link_freshness_is_checked_before_the_rate_limiter(env, rsa_k, ec_k):
+    api, store, server = env
+    p = signed_in(api, ec_k, b"cred-p")
+    now = clocked(store)
+    p = store.new_session(me(api, p)["id"])
+    now[0] += FRESH_SIGN_IN_S + 1
+    server.auth_limiter.seen.clear()
+    server.auth_limiter.hits = 0
+    st, out, _ = api.call("POST", "/day/link/google", {"credential": "x"}, p)
+    assert (st, out) == (403, {"error": "fresh_sign_in"})

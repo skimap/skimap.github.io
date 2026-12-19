@@ -28,6 +28,7 @@ export function linkError(code: string): ActionError | 'none' {
     if (code === 'google_already_linked') return 'google_taken';
     if (code === 'unsupported') return 'unsupported';
     if (code === 'sign_in') return 'sign_in';
+    if (code === 'fresh_sign_in') return 'fresh';
     return 'link';
 }
 

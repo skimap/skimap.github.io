@@ -26,7 +26,7 @@ from .google import GoogleError, KeyCache, verify_id_token
 from .gpx import GpxError, parse_gpx
 from .passkey import PasskeyError
 from .resorts import load_resorts
-from .store import DayStore, StoreError
+from .store import FRESH_SIGN_IN_S, DayStore, StoreError
 
 MAX_UPLOAD = 5 * 1024 * 1024
 MAX_JSON = 64 * 1024
@@ -186,6 +186,14 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(401, "sign_in")
         return account
 
+    def _fresh_account(self) -> str:
+        """The signed-in account, if its session is from the last FRESH_SIGN_IN_S (linking needs that)."""
+        account = self._account()
+        age = self.server.store.session_age(self._token())
+        if age is None or age > FRESH_SIGN_IN_S:
+            raise ApiError(403, "fresh_sign_in")
+        return account
+
     def _owner(self) -> str:
         account = self._account()
         if not self.server.store.is_owner(account):
@@ -233,9 +241,9 @@ class Handler(BaseHTTPRequestHandler):
         if n == 3 and parts[0] == "passkey" and method == "POST":
             return self._passkey(parts[1], parts[2])
         if n == 4 and parts[:2] == ["link", "passkey"] and method == "POST":
-            return self._passkey(parts[2], parts[3], link=self._account())
+            return self._passkey(parts[2], parts[3], link=self._fresh_account())
         if parts == ["link", "google"] and method == "POST":
-            return self._google(link=self._account())
+            return self._google(link=self._fresh_account())
         if parts == ["google"] and method == "POST":
             return self._google()
         if parts == ["logout"] and method == "POST":

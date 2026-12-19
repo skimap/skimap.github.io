@@ -41,6 +41,7 @@ ACCOUNTS_PER_IP = 5
 REPORTS_PER_ACCOUNT = 20
 CHALLENGE_TTL_S = 300
 SESSION_TTL_S = 180 * 86400
+FRESH_SIGN_IN_S = 600  # linking a sign-in method needs a session this young
 SEGMENT_TARGET_MAX = 64
 DELETED = "deleted"  # reports of a deleted account are kept under this id
 REASONS = {
@@ -266,6 +267,17 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not row or row[1] <= self._now():
             return None
         return row[0]
+
+    @locked
+    def session_age(self, token):
+        """Seconds since the session was made, or None for an unknown or expired token.
+        (Expiry is set once at creation and never extended, so the age follows from it.)"""
+        if not isinstance(token, str):
+            return None
+        row = self._db.execute("select expires from sessions where hash=?", (self._sha(token.encode()),)).fetchone()
+        if not row or row[0] <= self._now():
+            return None
+        return self._now() - (row[0] - SESSION_TTL_S)
 
     @locked
     def end_session(self, token):

@@ -83,6 +83,13 @@ def test_decisions_list_is_oldest_first_and_active_only(store):
     {"shape": SQ, "resort": "", "accept": True},
     {"shape": {"type": "Polygon", "coordinates": [[[0, 0], [float("nan"), 0], [1, 1], [0, 0]]]}, "accept": True},
     {"shape": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]] + [[0, 0]] * 2000]}, "accept": True},
+    {"shape": {"type": "Polygon", "coordinates": [[[0, 0], [10 ** 400, 0], [1, 1], [0, 0]]]}, "accept": True},
+    {"shape": {"type": "Polygon", "coordinates": [[[0, 0], [float("inf"), 0], [1, 1], [0, 0]]]}, "accept": True},
+    {"shape": {"type": "Polygon", "coordinates": [[[0, 0], [0, float("nan")], [1, 1], [0, 0]]]}, "accept": True},
+    {"shape": SQ, "grade": True}, {"shape": SQ, "run": "Red", "signed": False},
+    {"shape": {"type": "Polygon", "coordinates": SQ["coordinates"][0]}, "accept": True},  # one level too shallow
+    {"shape": {"type": "Polygon", "coordinates": [SQ["coordinates"]]}, "accept": True},  # one level too deep
+    {"shape": {"type": "MultiPolygon", "coordinates": [[[[0, 0]] * 1001 + [[0, 1], [1, 1], [0, 0]]]] * 2}, "accept": True},
 ])
 def test_bad_decisions_refused(store, body):
     with pytest.raises(StoreError) as e:

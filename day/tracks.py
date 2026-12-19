@@ -12,11 +12,10 @@ import os
 import re
 import secrets
 import sys
-import unicodedata
 import zlib
 from datetime import datetime, timedelta, timezone
 
-from .consts import SAFE_ORIG
+from .consts import SAFE_ORIG, clean_text as _text
 from .edits import EditError, apply_edits, normalize_edits, pieces_to_gpx
 from .errors import StoreError
 from .gpx import GpxError, parse_points
@@ -63,18 +62,6 @@ def unique_name(stem, taken):
         n += 1
         out = f"{name} ({n})"
     return out
-
-
-def _text(value):
-    """A resort or skier: 1-120 characters without control characters once stripped, or None."""
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise StoreError(400, "bad_meta")
-    s = value.strip()
-    if not 1 <= len(s) <= 120 or any(unicodedata.category(c) == "Cc" for c in s):
-        raise StoreError(400, "bad_meta")
-    return s
 
 
 class TracksMixin:

@@ -5,14 +5,12 @@ A mixin of DayStore. A decision with no verdict left stays stored with `active =
 log keep working; `decisions_list` and the export carry active ones only.
 """
 import json
-import math
 import re
 import secrets
 import unicodedata
 
-from .consts import SEGMENT_TARGET
+from .consts import SEGMENT_TARGET, clean_text
 from .errors import StoreError
-from .tracks import _text
 
 SHAPE_TYPES = ("Polygon", "MultiPolygon")
 SHAPE_POSITIONS_MAX = 2000
@@ -32,15 +30,15 @@ def _position(p):
     if not isinstance(p, (list, tuple)) or len(p) < 2:
         raise _bad()
     lon, lat = p[0], p[1]
-    for v in (lon, lat):
-        if type(v) not in (int, float) or not math.isfinite(v):
-            raise _bad()
-    if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+    if type(lon) not in (int, float) or type(lat) not in (int, float):
+        raise _bad()
+    if not (-180 <= lon <= 180 and -90 <= lat <= 90):  # also false for nan; ints of any size compare fine
         raise _bad()
 
 
-def _ring(ring):
-    if not isinstance(ring, list) or len(ring) < 4:
+def _ring(ring, room):
+    """Validate one ring that may have at most `room` positions; -> its length."""
+    if not isinstance(ring, list) or not 4 <= len(ring) <= room:
         raise _bad()
     for p in ring:
         _position(p)
@@ -64,9 +62,7 @@ def _shape(shape):
         if not isinstance(poly, list) or not poly:
             raise _bad()
         for ring in poly:
-            total += _ring(ring)
-            if total > SHAPE_POSITIONS_MAX:
-                raise _bad()
+            total += _ring(ring, SHAPE_POSITIONS_MAX - total)
     return {"type": shape["type"], "coordinates": coords}
 
 
@@ -76,7 +72,7 @@ def _optional(value, check):
 
 def _resort(value):
     try:
-        return _text(value)
+        return clean_text(value)
     except StoreError:
         raise _bad() from None
 

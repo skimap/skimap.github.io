@@ -75,6 +75,13 @@ describe('optional surface keys', () => {
     });
 });
 
+describe('the studio key', () => {
+    it('resolves the studio file when present', async () => {
+        const m = await loadManifest(fakeFetch(200, {...FULL, studio: 'v/x/studio.json'}));
+        expect(tileUrl(m, 'studio')).toBe(`${TILES_BASE}/v/x/studio.json`);
+    });
+});
+
 describe('the kept manifest', () => {
     const store = new Map<string, string>();
     beforeEach(() => {

@@ -1,9 +1,10 @@
 import {describe, expect, it} from 'vitest'
-import type {LayerSpecification, SourceSpecification} from 'maplibre-gl'
+import type {FillLayerSpecification, LayerSpecification, SourceSpecification} from 'maplibre-gl'
 import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
+import {GRADE_COLORS} from './segments'
 
 const M: Manifest = {
     version: 'v1', tracks: 'v/v1/tracks.pmtiles', descents: 'v/v1/descents.json', heat: 'v/v1/heat.pmtiles',
@@ -212,6 +213,17 @@ describe('buildStyle, segment surfaces', () => {
         expect(url(s.sources.segments)).toBe(`pmtiles://${TILES_BASE}/${MS.segments}`);
         expect(s.sources.surface).toMatchObject({type: 'raster', tileSize: 512});
         expect(s.sources['segment-arrow']).toMatchObject({type: 'geojson'});
+    });
+
+    it('fills a slope section whose grade was set by hand in its grade colour, under the contours', () => {
+        expect(ids.indexOf('segment-grade')).toBe(ids.indexOf('surface-wash') + 1);
+        expect(ids.indexOf('segment-grade')).toBeLessThan(ids.indexOf('surface-contours'));
+        const l = layer(s, 'segment-grade') as FillLayerSpecification;
+        expect(l.source).toBe('segments');
+        expect(l['source-layer']).toBe('segments');
+        expect(l.filter).toEqual(['has', 'g']);
+        expect(l.paint?.['fill-color']).toEqual(['match', ['get', 'g'], 0, GRADE_COLORS[0], 1, GRADE_COLORS[1], GRADE_COLORS[2]]);
+        expect(l.paint?.['fill-opacity']).toBe(0.82);
     });
 
     it('fades the wash in from zoom 14', () => {

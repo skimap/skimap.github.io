@@ -5,6 +5,7 @@ import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
 import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
+import {GRADE_COLORS} from './segments'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
 const SNOW = '#f6f8fb';
@@ -277,6 +278,12 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     if (m.segments) {
         const mine = segment ?? '';
         surface.push(
+            {
+                // A slope section whose grade was set by hand, in its grade colour.
+                id: 'segment-grade', type: 'fill', source: 'segments', 'source-layer': 'segments',
+                filter: ['has', 'g'], layout: visible(piste),
+                paint: {'fill-color': ['match', ['get', 'g'], 0, GRADE_COLORS[0], 1, GRADE_COLORS[1], GRADE_COLORS[2]], 'fill-opacity': 0.82},
+            },
             {
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
                 // stripes, and white contours ran together with it.

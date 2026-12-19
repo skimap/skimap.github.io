@@ -154,6 +154,7 @@ describe('segment card wiring', () => {
         const sheet = readProjectFile('src/components/SegmentSheet.tsx')
         expect(sheet).toMatch(/onShowTrack\??\.\(/)
         expect(sheet).toMatch(/kind: 'reset'/)
+        expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/highlight=\{visibleIds\}/)
         expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/kept=\{held\(sheets, 'segment'\)\}/)
         expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/onShowTrack=\{setHighlight\}/)
         expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/!held\(sheets, 'segment'\)\) \{ setSegment\(null\); setHighlight/)

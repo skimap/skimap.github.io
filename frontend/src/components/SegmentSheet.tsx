@@ -153,6 +153,7 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
+    // The id effect must read the current shown track without re-running when it changes.
     const shownRef = useRef(shown);
     shownRef.current = shown;
     const step = (e: ShowEvent) => {

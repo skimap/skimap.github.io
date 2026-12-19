@@ -47,6 +47,7 @@ import {reviewStep} from '../day/owner';
 import DaySheet from './DaySheet'
 import SignInSheet from './SignInSheet'
 import {useHiddenSet} from '../day/hidden'
+import {visibleHighlight} from '../map/style'
 import {hiddenFile, type ReportKind, segmentTracks, trackFiles} from '../day/reportState'
 import ReportSheet from './ReportSheet'
 import ReportsSheet from './ReportsSheet'
@@ -236,6 +237,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [segment, setSegment] = useState<string | null>(null);
     // The descents of the track shown from the segment card; kept while a report sheet covers the card.
     const [highlight, setHighlight] = useState<number[]>([]);
+    const visibleIds = useMemo(() => visibleHighlight(highlight, hidden), [highlight, hidden]);
     const [estimate, setEstimate] = useState<Estimate | null>(null);
     const [fall, setFall] = useState<{ c: [number, number]; fall: number } | null>(null);
     const closeDescent = useCallback(() => hide('descent'), [hide]);
@@ -398,7 +400,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} highlight={highlight} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} highlight={visibleIds} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                     onOpenLayers={openLayers} lift={legendLift({barShown, barHeight, panelHeight: sunPanelShown ? panelHeight : 0, wide})}/>

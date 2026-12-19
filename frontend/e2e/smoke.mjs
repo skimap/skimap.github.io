@@ -2793,6 +2793,12 @@ async function dayTrackShowScenario(browser) {
     step('day track show: a segment card row highlights its track');
     const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
     await fakeDay(context);
+    // Visitor-named tracks, so a report hides them on the map as it does for a visitor's ski day.
+    await context.route('**/descents.json', async route => {
+        const rows = await (await route.fetch()).json();
+        for (const r of rows) r.file = `day-t${r.id}.gpx`;
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(rows)});
+    });
     await context.addInitScript(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
     const page = await context.newPage();
     const errors = [];
@@ -2838,9 +2844,31 @@ async function dayTrackShowScenario(browser) {
     check(JSON.stringify(await filter()) === JSON.stringify(none), 'Hide clears the highlight');
     await showBtn.first().click();
     await hideBtn.first().waitFor({timeout: 5000});
+    // Reporting the shown track hides its descents: nothing is left to light, and the rest must not dim.
+    const shownIds = (await filter())[2][1].slice(0, 1);
+    const dimmed = () => page.evaluate(() => JSON.stringify(window.__map.getPaintProperty('pieces-piste', 'line-opacity')).includes('case'));
+    check(await dimmed(), 'while a track is shown the other descents are dimmed');
+    await rows.getByRole('button', {name: 'Report a problem'}).first().click();
+    await page.getByTestId('report-sheet').waitFor({timeout: 5000});
+    await page.getByTestId('report-reason-gps_error').click();
+    await page.getByRole('button', {name: 'Send report', exact: true}).click();
+    await page.getByTestId('report-done').waitFor({timeout: 10000});
+    await page.keyboard.press('Escape');
+    await page.getByTestId('report-sheet').waitFor({state: 'detached', timeout: 5000});
+    await page.waitForFunction(() => !JSON.stringify(window.__map.getPaintProperty('pieces-piste', 'line-opacity')).includes('case'), null, {timeout: 5000});
+    const after = await filter();
+    check(JSON.stringify(after[1]) === JSON.stringify(none) && JSON.stringify(after[2]).includes(String(shownIds[0])),
+        `descent-selected matches nothing, the reported ids are only in the hidden part (got ${JSON.stringify(after)})`);
+    check(!(await dimmed()), 'the other descents are not dimmed once the shown track is reported');
     await page.goBack();
     await seg.waitFor({state: 'detached', timeout: 5000});
-    check(JSON.stringify(await filter()) === JSON.stringify(none), 'closing the card clears the highlight');
+    check(JSON.stringify(await filter()) === JSON.stringify(none) || !(await dimmed()), 'closing the card leaves nothing dimmed');
+    await open();
+    await showBtn.first().click();
+    await hideBtn.first().waitFor({timeout: 5000});
+    await page.goBack();
+    await seg.waitFor({state: 'detached', timeout: 5000});
+    check(JSON.stringify(await filter()) === JSON.stringify(none) || !(await dimmed()), 'closing the card clears the highlight');
     await open();
     check(await hideBtn.count() === 0, 'reopened, no row is shown');
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);

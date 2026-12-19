@@ -60,6 +60,12 @@ function pickedTest(selected: number | null, highlight: number[]): ExpressionSpe
     return one ? ['any', one, many] : many;
 }
 
+/** The highlighted ids that are not hidden: a reported (hidden) track has nothing to light, and a highlight
+ *  that matches no drawn descent would dim the whole map. */
+export function visibleHighlight(highlight: number[], hidden: number[]): number[] {
+    return hidden.length ? highlight.filter(id => !hidden.includes(id)) : highlight;
+}
+
 /** line-opacity per track layer: with a descent selected (or some highlighted), every other one fades back. */
 export function selectionPaint(selected: number | null, highlight: number[] = []): Record<PieceLayer, number | ExpressionSpecification> {
     const out = {} as Record<PieceLayer, number | ExpressionSpecification>;

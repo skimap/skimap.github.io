@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {LayerSpecification, SourceSpecification} from 'maplibre-gl'
-import {ATTRIBUTION, buildStyle, selectionPaint, trackFilters} from './style'
+import {ATTRIBUTION, buildStyle, selectionPaint, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
@@ -423,5 +423,14 @@ describe('highlighted descents (a reported track shown on the map)', () => {
         const s = buildStyle(M, 'piste', 'hu', null, null, null, [], [3, 4]);
         expect(layer(s, 'descent-selected').filter).toEqual(IN);
         expect(layer(s, 'pieces-piste').paint['line-opacity']).toEqual(['case', IN, 1, 0.3]);
+    });
+});
+
+describe('visibleHighlight', () => {
+    it('drops hidden ids, so a fully hidden track dims nothing', () => {
+        expect(visibleHighlight([3, 4], [3, 4, 9])).toEqual([]);
+        expect(visibleHighlight([3, 4, 5], [4])).toEqual([3, 5]);
+        expect(visibleHighlight([3, 4], [])).toEqual([3, 4]);
+        expect(visibleHighlight([], [4])).toEqual([]);
     });
 });

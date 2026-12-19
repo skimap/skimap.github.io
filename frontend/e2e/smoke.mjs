@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day|polish|route|sequences] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day|polish|route|sequences|offline|routing|follow|sun] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -340,7 +340,10 @@ async function offlineScenario(browser, name, size, phone) {
     await openFromMore(page, 'more-offline');
     const sheet = page.getByRole('dialog', {name: 'Offline maps'});
     await sheet.getByRole('button', {name: /^Save for offline use · /}).click();
-    await sheet.getByText('Saved ✓', {exact: true}).waitFor({timeout: 120000});
+    // A saved area moves into the Saved areas list (the This area block does not repeat it).
+    await sheet.getByText('Saved areas', {exact: true}).waitFor({timeout: 120000});
+    await sheet.getByRole('button', {name: 'Delete'}).first().waitFor({timeout: 120000});
+    await sheet.getByRole('status').waitFor({state: 'detached', timeout: 120000});
     await page.screenshot({path: path.join(out, `${name}-offline-saved.png`)});
     await page.goBack(); // the sheet's back entry
     await sheet.waitFor({state: 'detached', timeout: 5000});
@@ -523,7 +526,12 @@ async function routeViewScenario(browser) {
     await page.evaluate(() => window.__map.jumpTo({center: [12.60, 47.16], zoom: 13}));
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});
-    // Closing the sheet minimises the route: still drawn, summarised on a bar that opens it again.
+    // The sheet was opened from More, so it returns there (the route stays drawn); closing More minimises the route
+    // to a bar that opens it again.
+    await page.getByRole('dialog', {name: 'More', exact: true}).waitFor({timeout: 5000});
+    check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) > 0,
+        'the route line stays drawn while More is on top');
+    await page.keyboard.press('Escape');
     const bar = page.getByTestId('route-bar');
     await bar.waitFor({timeout: 5000});
     check(await bar.getByText(ROUTE_SUMMARY).count() === 1, 'the route bar shows the route summary');
@@ -618,6 +626,7 @@ async function sequencesScenario(browser) {
         await sheet.waitFor({state: 'detached', timeout: 5000});
         // The route sheet was opened from More, so closing it returns to More (the sheet stack); closing that leaves the bar.
         await more.waitFor({timeout: 5000});
+        check(await routeLine() > 0, 'the route line stays drawn while More is on top');
         await page.keyboard.press('Escape');
         await more.waitFor({state: 'detached', timeout: 5000});
         const bar = page.getByTestId('route-bar');
@@ -791,7 +800,12 @@ async function routingScenario(browser, name, size, phone) {
         await infoDialog.waitFor({timeout: 5000});
         await page.goBack();
         await infoDialog.waitFor({state: 'detached', timeout: 5000});
-        await routeDialog.waitFor({timeout: 5000});
+        // About was opened from More (which the route sheet gave way to), so Back returns to More; the route stays drawn.
+        const moreDialog = page.getByRole('dialog', {name: 'More', exact: true});
+        await moreDialog.waitFor({timeout: 5000});
+        await page.keyboard.press('Escape');
+        await moreDialog.waitFor({state: 'detached', timeout: 5000});
+        await page.getByTestId('route-bar').waitFor({timeout: 5000});
         check(page.url().startsWith(SITE), `back from the info sheet stays on the site (got ${page.url()})`);
         check(await page.locator('canvas.maplibregl-canvas').isVisible(), 'the map is still there after back from the info sheet');
     }
@@ -991,8 +1005,13 @@ async function followScenario(browser, name, size, phone, shot) {
     check(await bar.count() === 0, 'the bar is hidden while the info sheet shows');
     await page.goBack();
     await info.waitFor({state: 'detached', timeout: 5000});
+    // About was opened from More, so the first back returns there; the second leaves the bar.
+    const moreSheet = page.getByRole('dialog', {name: 'More', exact: true});
+    await moreSheet.waitFor({timeout: 5000});
+    await page.goBack();
+    await moreSheet.waitFor({state: 'detached', timeout: 5000});
     await bar.waitFor({timeout: 5000});
-    check(await page.getByRole('dialog', {name: 'Plan a route'}).count() === 0, 'the first back closes info and leaves the bar, not the route sheet');
+    check(await page.getByRole('dialog', {name: 'Plan a route'}).count() === 0, 'back from info and More leaves the bar, not the route sheet');
     await page.goBack();
     await bar.waitFor({state: 'detached', timeout: 5000});
     await page.getByRole('dialog', {name: 'Plan a route'}).waitFor({timeout: 5000});
@@ -1117,6 +1136,11 @@ async function viewport(browser, name, size, phone) {
         await shot('info');
         await closeBtn.click();
         await info.waitFor({state: 'detached', timeout: 5000});
+        // About was opened from More, so closing it returns there; close More too.
+        const moreBack = page.getByRole('dialog', {name: 'More', exact: true});
+        await moreBack.waitFor({timeout: 5000});
+        await page.keyboard.press('Escape');
+        await moreBack.waitFor({state: 'detached', timeout: 5000});
     }
 
     if (phone) {
@@ -2322,7 +2346,7 @@ async function sunScenario(browser, name, size, phone) {
     await context.route('https://api.open-meteo.com/**', route => route.abort()); // never the real network
     await context.route(`${TILES}/latest.json`, async route => {
         const m = await (await route.fetch()).json();
-        delete m.sun;
+        delete m.sun; delete m.suneu; // a site with Europe sun data still offers Sun
         await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(m)});
     });
     await page.goto(SITE + SUN_HASH);
@@ -2551,7 +2575,7 @@ async function dayFlow(browser, scheme) {
     await tap(page, true, hit.x, hit.y);
     const card = page.getByTestId('descent-sheet');
     await card.getByText('Steepest').waitFor({timeout: 10000});
-    await card.getByRole('button', {name: 'Report a problem', exact: true}).click();
+    await card.getByRole('button', {name: 'Report this ski day', exact: true}).click();
     await page.getByTestId('report-sheet').waitFor({timeout: 5000});
     await shot('report');
     await page.getByTestId('report-reason-gps_error').click();
@@ -2559,7 +2583,7 @@ async function dayFlow(browser, scheme) {
     await page.getByTestId('report-done').waitFor({timeout: 10000});
     const rep = log.find(r => r.path === '/day/reports');
     const sent = rep && JSON.parse(rep.body.toString('utf8'));
-    check(sent && sent.kind === 'descent' && sent.target === `t${hit.d}` && sent.reason === 'gps_error', `the report names the descent and reason (${JSON.stringify(sent)})`);
+    check(sent && sent.kind === 'track' && sent.target === `day-t${hit.d}` && sent.reason === 'gps_error', `the report names the ski day and reason (${JSON.stringify(sent)})`);
     await page.getByRole('button', {name: 'Close', exact: true}).click();
     await page.getByTestId('report-done').waitFor({state: 'detached', timeout: 5000});
 
@@ -2681,7 +2705,7 @@ async function dayOffScenario(browser) {
     await tap(page, true, hit.x, hit.y);
     const card = page.getByTestId('descent-sheet');
     await card.getByText('Steepest').waitFor({timeout: 10000});
-    check(await card.getByRole('button', {name: 'Report a problem', exact: true}).count() === 0, 'a visitor-named descent has no Report button');
+    check(await card.getByRole('button', {name: 'Report this ski day', exact: true}).count() === 0, 'a visitor-named descent has no Report button');
     await page.waitForTimeout(500);
     check(seen.length === 0, `no request to the day server (${seen.join(', ')})`);
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
@@ -2709,6 +2733,10 @@ try {
   } else {
     if (ONLY === 'top') { await topAreaScenario(browser); }
     else if (ONLY === 'polish') { await polishScenario(browser, 'phone', {width: 390, height: 844}, true); await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'offline') { await offlineScenario(browser, 'phone', {width: 375, height: 812}, true); await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'routing') { await routingScenario(browser, 'phone', {width: 375, height: 812}, true); await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'route') { await routeViewScenario(browser); }
     else if (ONLY === 'sequences') { await sequencesScenario(browser); }

@@ -280,7 +280,7 @@ def test_staff_delete_of_someone_elses_upload_goes_to_the_bin(store):
     store.delete_upload(u2["id"], "owner1")
     for u in (u1, u2):
         assert store.track_row("day-" + u["id"])["state"] == "bin"
-    assert len(originals(store)) == 3 and [u["id"] for u in store.uploads_of(a)] == [u3["id"]]
+    assert len(originals(store)) == 3 and len(store.uploads_of(a)) == 3
     store.delete_upload(u3["id"], a)
     assert originals(store) == sorted(u["id"] + ".gpx.gz" for u in (u1, u2))
     with pytest.raises(StoreError) as x:

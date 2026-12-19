@@ -603,3 +603,15 @@ def test_a_missing_list_prints_a_workflow_warning(rig, capsys):
 def test_an_empty_missing_list_prints_no_warning(rig, capsys):
     rig.run(export(missing=[]))
     assert "::warning" not in capsys.readouterr().out
+
+
+def test_tracks_binned_long_ago_do_not_mask_a_degraded_export(rig):
+    rig.run(export(archive=archive_of(10), off_map=20))
+    before = rig.cache.read_bytes()
+    assert rig.run(export(archive=archive_of(2), off_map=20)) == "cached"  # 8 originals lost; off_map did not rise
+    assert rig.cache.read_bytes() == before and "t9.gpx" in rig.names()
+
+
+def test_a_fresh_clean_out_on_top_of_older_ones_is_accepted(rig):
+    rig.run(export(archive=archive_of(10), off_map=5))
+    assert rig.run(export(archive=archive_of(2), off_map=13)) == "live"

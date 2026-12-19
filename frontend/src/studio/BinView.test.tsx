@@ -33,7 +33,9 @@ it('tells binned ski days apart by the day they went into the bin', () => {
   const b = {...row, id: 'day-b', date: null, changed: Date.UTC(2026, 11, 5, 10) / 1000} as unknown as TrackRow
   const h = bin({role: 'owner', tracks: [a, b]})
   expect(h).toContain('3 December 2026'); expect(h).toContain('5 December 2026')
-  expect(bin({role: 'owner', tracks: [a], lang: 'hu'})).toContain('2026. december 3.')
+  expect(h).toContain('In the bin since 3 December 2026')
+  expect(bin({role: 'owner', tracks: [a], lang: 'hu'})).toContain('In the bin since 2026. december 3.')  // the date follows lang, the words follow t
+  expect(STRINGS.hu['studio.bin.since']).toBe('Lomtárban {date} óta')
   expect(bin({role: 'owner', tracks: [{...row2, changed: Date.UTC(2026, 11, 3) / 1000} as unknown as TrackRow]})).not.toContain('December')
 })
 it('words the empty confirmation for anything in the bin and keeps the count', () => {

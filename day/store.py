@@ -505,8 +505,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
             "(select resort from tracks t where t.id='day-'||u.id) "
             "from uploads u where u.account=? "
-            "and not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin') "
-            "order by u.rowid", (account,)).fetchall()
+            "and (? or not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin')) "
+            "order by u.rowid", (account, 0 if account in self._owners or account in self._editors else 1)).fetchall()
         return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": r[4]} for r in rows]
 
     @locked

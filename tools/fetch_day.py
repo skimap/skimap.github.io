@@ -315,8 +315,9 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
                 usable = sum(1 for item in export['archive'] if _usable(item))
                 if usable == 0:
                     raise RefusedExport('imported but no usable archive file')
-                # tracks staff took off the map on purpose count as kept: only unreadable ones are a shrink
-                if cached and usable + export['off_map'] < len(cached[0]['archive']) / 2:
+                # tracks staff took off the map since the cached export count as kept (a deliberate clean-out);
+                # ones off the map already then must not hide originals lost since
+                if cached and usable + max(0, export['off_map'] - cached[0]['off_map']) < len(cached[0]['archive']) / 2:
                     raise RefusedExport(f"archive shrank from {len(cached[0]['archive'])} to {usable} files")
             exported, mode = int(time.time()), 'live'
         except Exception as e:  # network, HTTP, size, JSON, a truncated stream or a degraded export: use the cache

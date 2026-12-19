@@ -253,13 +253,13 @@ def test_delete_upload_permissions(store):
         store.delete_upload(up["id"], b)
     assert code(e) == (403, "forbidden")
     store.delete_upload(up["id"], "owner1")  # an owner's delete goes to the bin
-    assert store.uploads_of(a) == []  # a binned day is no longer listed under its uploader's days
+    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]  # a visitor still sees it, and can delete it
     assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     assert store.export() == []
     assert store.track_row("day-" + up["id"])["state"] == "bin"
     own = store.add_upload(a, "1.1.1.1", fresh(), result())  # the uploader's own delete is for real
     store.delete_upload(own["id"], a)
-    assert store.uploads_of(a) == []
+    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]
     assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     with pytest.raises(StoreError) as e:
         store.track_row("day-" + own["id"])
@@ -960,3 +960,11 @@ def test_export_carries_the_priority(store):
     body = json.loads(b"".join(store.export_stream()))
     assert body["priority"] == ["z", "y"] and body["parts"] == []
     assert store.export() == []
+
+
+def test_a_visitors_binned_upload_stays_in_their_days_and_can_be_deleted(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result())
+    store.track_action("owner1", "day-" + up["id"], "bin", {})
+    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]
+    store.delete_upload(up["id"], a)

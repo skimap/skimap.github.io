@@ -235,7 +235,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   }
   const showTrack = (key: string, id: string) => {
     setSelected(key); setSelSeg(null); setProblem(null)
-    setSel(null); setDraft(null)
+    setSel(null); setDraft(null); setFocus(null)
     return loadSelection(id, true)
   }
   const onSelect = (item: TodoItem) => {

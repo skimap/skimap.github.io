@@ -27,9 +27,14 @@ function binnedOn(r: TrackRow, lang: Lang): string | null {
   return typeof r.changed !== 'number' ? null : formatDate(new Date(r.changed * 1000).toISOString().slice(0, 10), lang)
 }
 
+function since(r: TrackRow, t: T, lang: Lang): string | null {
+  const date = binnedOn(r, lang)
+  return date === null ? null : format(t('studio.bin.since'), {date})
+}
+
 function lineName(r: TrackRow, t: T, lang: Lang): string {
   if (r.source === 'archive') return r.id
-  return [t('studio.skiDay'), r.date, r.resort, binnedOn(r, lang)].filter(Boolean).join(' · ')
+  return [t('studio.skiDay'), r.date, r.resort, since(r, t, lang)].filter(Boolean).join(' · ')
 }
 
 export function BinListView({tracks, role, confirming, busy, problem, t: tProp, lang: langProp, onRestore, onEmpty, onConfirm, onCancel}: ListProps) {

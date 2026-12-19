@@ -106,6 +106,10 @@ export function trackFilters(selected: number | null, hidden: number[] = [], hig
         'pieces-piste': ['<', ['get', 'c'], 8],
         'descents-hit': undefined,
         'pieces-neutral': undefined,
+        // A shown track (the segment card's Show) is drawn again on top of everything it would hide under.
+        'highlight-casing': highlight.length ? ['in', ['get', 'd'], ['literal', highlight]] : ['==', ['get', 'd'], -1],
+        'highlight-piste': highlight.length ? ['all', ['<', ['get', 'c'], 8], ['in', ['get', 'd'], ['literal', highlight]]]
+            : ['==', ['get', 'd'], -1],
     };
     if (!hidden.length) return base;
     const notHidden: FilterSpecification = ['!', ['in', ['get', 'd'], ['literal', hidden]]];
@@ -357,9 +361,26 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         },
     ];
 
+    // The shown track again, above the other tracks and the slope section shading, so it never hides
+    // behind them; both layers draw nothing without a highlight.
+    const shown: LayerSpecification[] = [
+        {
+            id: 'highlight-casing', type: 'line', source: 'tracks', 'source-layer': 'descents',
+            filter: filters['highlight-casing'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            paint: {'line-color': '#141a26', 'line-width': lineWidth(2.8), 'line-opacity': 0.85},
+        },
+        {
+            id: 'highlight-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
+            filter: filters['highlight-piste'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
+            paint: {
+                'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as unknown as ExpressionSpecification,
+                'line-width': lineWidth(),
+            },
+        },
+    ];
     // The surface sits right after the piste lines and below the basemap labels.
     const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;
-    tracks.splice(at, 0, neutral, ...surface);
+    tracks.splice(at, 0, neutral, ...surface, ...shown);
     tracks.push(...sunLayers);
 
     return {

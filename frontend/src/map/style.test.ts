@@ -406,20 +406,23 @@ describe('highlighted descents (a reported track shown on the map)', () => {
         return h.toString(16);
     };
     const IN = ['in', ['get', 'd'], ['literal', [3, 4]]];
+    // The two highlight layers are new and draw nothing without a highlight; the rest is as before.
+    const old = (layers: ReturnType<typeof buildStyle>['layers']) => layers.filter(l => !l.id.startsWith('highlight-'));
 
     it('changes nothing without a highlight (values taken before the feature)', () => {
         expect(trackFilters(null)).toEqual({
             'descent-selected': ['==', ['get', 'd'], -1], 'pieces-casing': undefined, 'pieces-lifts': ['==', ['get', 'c'], 8],
             'pieces-piste': ['<', ['get', 'c'], 8], 'descents-hit': undefined, 'pieces-neutral': undefined,
+            'highlight-casing': ['==', ['get', 'd'], -1], 'highlight-piste': ['==', ['get', 'd'], -1],
         });
         expect(trackFilters(7)['descent-selected']).toEqual(['==', ['get', 'd'], 7]);
         expect(trackFilters(7, [], [])).toEqual(trackFilters(7));
         expect(selectionPaint(null)).toEqual({'pieces-casing': 0.92, 'pieces-lifts': 1, 'pieces-piste': 1});
         expect(selectionPaint(7, [])).toEqual(selectionPaint(7));
-        expect(sha(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9]).layers)).toBe('3b2744c5');
-        expect(sha(buildStyle(M, 'piste', 'hu').layers)).toBe('4b3b69c1');
-        expect(sha(buildStyle(M, 'piste', 'hu', null, null, null, [4]).layers)).toBe('417c479a');
-        expect(sha(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9], []).layers)).toBe('3b2744c5');
+        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9]).layers))).toBe('3b2744c5');
+        expect(sha(old(buildStyle(M, 'piste', 'hu').layers))).toBe('4b3b69c1');
+        expect(sha(old(buildStyle(M, 'piste', 'hu', null, null, null, [4]).layers))).toBe('417c479a');
+        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9], []).layers))).toBe('3b2744c5');
     });
     it('draws highlighted descents like a selected one', () => {
         expect(trackFilters(null, [], [3, 4])['descent-selected']).toEqual(IN);
@@ -439,6 +442,33 @@ describe('highlighted descents (a reported track shown on the map)', () => {
         const s = buildStyle(M, 'piste', 'hu', null, null, null, [], [3, 4]);
         expect(layer(s, 'descent-selected').filter).toEqual(IN);
         expect(layer(s, 'pieces-piste').paint['line-opacity']).toEqual(['case', IN, 1, 0.3]);
+    });
+});
+
+describe('buildStyle, a shown track on top', () => {
+    const IN = ['in', ['get', 'd'], ['literal', [3, 4]]];
+    const ids = buildStyle(MS, 'piste', 'en').layers.map(l => l.id);
+
+    it('draws the shown track above every other track and the slope section shading', () => {
+        const casing = ids.indexOf('highlight-casing'), piste = ids.indexOf('highlight-piste');
+        expect(casing).toBeGreaterThan(-1);
+        expect(piste).toBe(casing + 1);
+        for (const id of ['pieces-piste', 'pieces-casing', 'pieces-lifts', 'surface-wash', 'surface-contours',
+            'segments-dim', 'segment-selected', 'segment-arrow']) expect(casing).toBeGreaterThan(ids.indexOf(id));
+        expect(piste).toBeLessThan(ids.indexOf('places_locality'));
+    });
+    it('lights only the highlighted descents, without their lift rides, and never a hidden one', () => {
+        expect(trackFilters(null, [], [3, 4])['highlight-casing']).toEqual(IN);
+        expect(trackFilters(7, [], [3, 4])['highlight-piste']).toEqual(['all', ['<', ['get', 'c'], 8], IN]);
+        expect(trackFilters(7)['highlight-piste']).toEqual(['==', ['get', 'd'], -1]);
+        const notHidden = ['!', ['in', ['get', 'd'], ['literal', [4]]]];
+        expect(trackFilters(null, [4], [3, 4])['highlight-casing']).toEqual(['all', IN, notHidden]);
+    });
+    it('reaches the style, in the piste colours on a dark casing', () => {
+        const s = buildStyle(MS, 'piste', 'en', null, null, null, [], [3, 4]);
+        expect(layer(s, 'highlight-casing').filter).toEqual(IN);
+        expect(layer(s, 'highlight-piste').paint['line-color']).toEqual(layer(s, 'pieces-piste').paint['line-color']);
+        expect(layer(s, 'highlight-piste').paint['line-opacity']).toBeUndefined();
     });
 });
 

@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|chips|top|day|polish|route|sequences|offline|routing|follow|sun] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|chips|top|day|dayshow|polish|route|sequences|offline|routing|follow|sun] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -2826,6 +2826,17 @@ async function dayTrackShowScenario(browser) {
     await hideBtn.first().waitFor({timeout: 5000});
     const f = await filter();
     check(f[0] === 'in' && f[2][0] === 'literal' && f[2][1].length >= 1, `Show highlights that track's descents (got ${JSON.stringify(f)})`);
+    // The shown track is drawn again on top: above every other track and the slope section shading.
+    const top = await page.evaluate(() => {
+        const ids = window.__map.getStyle().layers.map(l => l.id);
+        const above = ['pieces-piste', 'segments-dim', 'segment-selected', 'surface-wash']
+            .filter(id => ids.includes(id)).every(id => ids.indexOf('highlight-piste') > ids.indexOf(id));
+        return {above, filter: window.__map.getFilter('highlight-piste'),
+            drawn: window.__map.queryRenderedFeatures({layers: ['highlight-piste']}).length};
+    });
+    check(top.above, 'the shown track is drawn above the other tracks and the slope section shading');
+    check(JSON.stringify(top.filter).includes(JSON.stringify(f[2])), `the top layer lights the same descents (got ${JSON.stringify(top.filter)})`);
+    check(top.drawn > 0, 'the shown track is on screen in the top layer');
     check(await hideBtn.count() === 1 && await hideBtn.first().getAttribute('aria-pressed') === 'true', 'the shown row reads Hide (pressed), and only it');
     if (nRows > 1) {
         await showBtn.first().click();
@@ -2956,6 +2967,7 @@ try {
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'day') { await dayScenario(browser); }
+    else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
     else if (ONLY === 'route') { await routeViewScenario(browser); }
     else if (ONLY === 'sequences') { await sequencesScenario(browser); }
     else if (ONLY === 'chips') { await liveChipsScenario(browser); console.log(`screenshots: ${out}`); process.exitCode = 0; }

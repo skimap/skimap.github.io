@@ -106,6 +106,13 @@ export async function loadAll(token: string): Promise<Session> {
   }
 }
 
+/** The parts of the studio that a change can alter, fetched again; null when any call fails. */
+export async function reloadLive(token: string): Promise<Pick<Loaded, 'resorts' | 'reports' | 'decisions'> | null> {
+  const [resorts, reports, decisions] = await Promise.all([studioResorts(token), studioReports(token), studioDecisions(token)])
+  if (!resorts.ok || !reports.ok || !decisions.ok) return null
+  return {resorts: resorts.data.resorts, reports: reports.data.reported, decisions: decisions.data.decisions}
+}
+
 function useHashRoute(): [StudioRoute, (r: StudioRoute) => void] {
   const [route, setRoute] = useState(() => parseStudioHash(location.hash))
   useEffect(() => {
@@ -183,10 +190,9 @@ export default function StudioApp() {
   /** After a change in a resort: the counts and the report list come from the server again. */
   const refreshCounts = async () => {
     if (!token) return
-    const [resorts, reports] = await Promise.all([studioResorts(token), studioReports(token)])
-    if (!resorts.ok || !reports.ok) return
-    setSession(s => s.phase === 'ready'
-      ? {...s, loaded: {...s.loaded, resorts: resorts.data.resorts, reports: reports.data.reported}} : s)
+    const live = await reloadLive(token)
+    if (!live) return
+    setSession(s => s.phase === 'ready' ? {...s, loaded: {...s.loaded, ...live}} : s)
   }
 
   if (session.phase === 'checking') return <div className="p-6 text-subhead text-ink-2" aria-busy="true"/>

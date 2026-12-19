@@ -1,0 +1,62 @@
+// The pure parts of the slope section panel: a section's state, the body of a decision, the shapes the
+// map draws for sections changed since the build, and the edit form's values.
+import type {MultiPolygon, Polygon} from 'geojson'
+import type {StringKey} from '../i18n'
+import type {DecideBody, DecisionRow, Level} from './api'
+import type {StudioData, StudioSegment} from './data'
+
+export type SegState = 'none' | 'accepted' | 'hidden' | 'edited'
+
+/** Hidden beats edited (a run, signed or grade set), which beats accepted. */
+export function segState(d: DecisionRow | null): SegState {
+  if (!d) return 'none'
+  if (d.hide) return 'hidden'
+  if (d.run != null || d.signed != null || d.grade != null) return 'edited'
+  return d.accept ? 'accepted' : 'none'
+}
+
+export const STATE_TEXT = {
+  accepted: 'studio.seg.state.accepted', hidden: 'studio.seg.state.hidden', edited: 'studio.seg.state.edited', none: 'studio.seg.none',
+} as const satisfies Record<SegState, StringKey>
+
+type Change = Partial<Pick<DecideBody, 'accept' | 'hide' | 'run' | 'signed' | 'grade'>>
+
+/** The decision to send: the current verdict (with its id) with `change` merged in. Hiding clears accept and accepting clears hide. */
+export function decideBody(seg: string, entry: StudioSegment, version: string, current: DecisionRow | null, change: Change): DecideBody {
+  const merged = {
+    accept: current?.accept ?? false, hide: current?.hide ?? false, run: current?.run ?? null,
+    signed: current?.signed ?? null, grade: current?.grade ?? null, ...change,
+  }
+  if (change.accept === true) merged.hide = false
+  if (change.hide === true) merged.accept = false
+  return {...(current ? {id: current.id} : {}), shape: entry.shape, resort: entry.resort, seg, version, ...merged}
+}
+
+/** Takes the decision back: no verdict left, so the server stores it inactive. */
+export const clearChange: Change = {accept: false, hide: false, run: null, signed: null, grade: null}
+
+type Shape = Polygon | MultiPolygon
+
+/** The sections to draw as hidden (hidden on this build, or by a decision since) and as edited (a run, signed or grade set). */
+export function mapShapes(data: StudioData, decisions: DecisionRow[], version: string): {hidden: Shape[]; edited: Shape[]} {
+  const hidden: Shape[] = Object.values(data.segments).filter(s => s.hidden).map(s => s.shape)
+  const edited: Shape[] = []
+  for (const d of decisions) {
+    if (!d.active || d.version !== version) continue
+    const state = segState(d)
+    if (state === 'hidden') hidden.push(d.shape)
+    else if (state === 'edited') edited.push(d.shape)
+  }
+  return {hidden, edited}
+}
+
+export const LEVEL_TEXT = ['group.blue', 'group.red', 'group.black'] as const satisfies readonly StringKey[]
+
+/** A select value to a level: '' is none. */
+export const levelOf = (value: string): Level | null => value === '' ? null : Number(value) as Level
+
+/** The edit form's values as a decision change: an empty run name means no run and no colour. */
+export function formChange(runName: string, colour: string, grade: string): Pick<DecideBody, 'run' | 'signed' | 'grade'> {
+  const run = runName.trim() === '' ? null : runName.trim()
+  return {run, signed: run === null ? null : levelOf(colour), grade: levelOf(grade)}
+}

@@ -213,7 +213,8 @@ export default function StudioApp() {
         )}
         {route.view === 'resort' && todo && (
           <ResortView key={route.resort ?? '\u0000unknown'} token={token!} manifest={session.loaded.manifest} data={session.loaded.data} decisions={session.loaded.decisions}
-            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} resortNames={resortNames}
+            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} resortNames={resortNames} reports={session.loaded.reports}
+            onDecisions={decisions => setSession(s => s.phase === 'ready' ? {...s, loaded: {...s.loaded, decisions}} : s)}
             onChanged={() => void refreshCounts()} onBack={() => go({view: 'list'})}/>
         )}
         {route.view === 'changes' && <h1 className="m-4 text-title">{t('studio.changes')}</h1>}

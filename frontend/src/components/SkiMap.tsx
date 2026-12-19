@@ -55,7 +55,7 @@ import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
-import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, openSheet, replaceTop, routeCovered, routeMinimised, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
+import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, openSheet, replaceTop, routeCovered, routeMinimised, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice} from '../offline/update'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
@@ -223,6 +223,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // Back: sheets close themselves first; with nothing on top it ends following, and never leaves the site.
     const following = sheets.follow;
     const followBarShown = following && sheets.top === null;
+    // A kept route with no plan and nothing to show it (pushed out of the sheet memory) ends.
+    useEffect(() => { setSheets(s => settleRoute(s, planned !== null)); }, [sheets, planned]);
     const minimised = routeMinimised(sheets) && planned !== null;
     const barShown = followBarShown || minimised;
     useBackClose(followBarShown, useCallback(() => { setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s); }, []));

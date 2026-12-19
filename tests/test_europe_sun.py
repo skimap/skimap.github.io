@@ -1,5 +1,6 @@
 import gzip
 import json
+from datetime import date
 
 import numpy as np
 
@@ -199,3 +200,82 @@ def test_unique_names_never_reuse_a_given_name():
     got = unique_names(areas)
     assert len(set(got.values())) == 3
     assert got["1"] == "Alm 2" and got["2"] == "Alm"
+
+
+TODAY = date(2026, 12, 19)
+
+
+def _none_for(calls, failing):
+    ok = _fake_builder(calls)
+
+    def build(name, *a, **k):
+        r = ok(name, *a, **k)
+        return None if name in failing else r
+    return build
+
+
+def test_failed_block_is_marked_with_its_date(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    monkeypatch.setattr(eu, "build_resort", _none_for([], {"Alm"}))
+    build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=1e9, tz_of=tz, today=TODAY)
+    data = (tmp_path / "bucket" / "europe/sun/v1/A.bin").read_bytes()
+    assert unpack_cached(data) == ({"failed": "2026-12-19"}, b"")
+
+
+def test_failed_block_is_not_retried_within_seven_days(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    monkeypatch.setattr(eu, "build_resort", _none_for([], {"Alm"}))
+    build_eu_sun(AREAS, runs, tmp_path / "1.bin", client, "b", None, None, budget_s=1e9, tz_of=tz, today=TODAY)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    out = build_eu_sun(AREAS, runs, tmp_path / "2.bin", client, "b", None, None, budget_s=1e9, tz_of=tz,
+                       today=date(2026, 12, 25))
+    assert calls == []
+    _, d = _dir(out)
+    assert d["resorts"][0]["name"] == "Alm" and d["resorts"][0]["length"] == 0
+    out = build_eu_sun(AREAS, runs, tmp_path / "3.bin", client, "b", None, None, budget_s=1e9, tz_of=tz,
+                       today=date(2026, 12, 26))
+    assert [c[0] for c in calls] == ["Alm"]
+    _, d = _dir(out)
+    assert d["resorts"][0]["length"] > 0
+    info, block = unpack_cached((tmp_path / "bucket" / "europe/sun/v1/A.bin").read_bytes())
+    assert block and "failed" not in info
+
+
+def test_old_undated_marker_is_retried(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    client.put_object(Bucket="b", Key="europe/sun/v1/A.bin", Body=pack_cached({}, b""))
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=1e9, tz_of=tz, today=TODAY)
+    assert [c[0] for c in calls].count("Alm") == 1
+
+
+def test_a_raising_builder_marks_that_area_and_continues(tmp_path, monkeypatch, capsys):
+    runs, client = _setup(tmp_path)
+    calls = []
+    ok = _fake_builder(calls)
+
+    def build(name, *a, **k):
+        if name == "Alm":
+            raise RuntimeError("boom")
+        return ok(name, *a, **k)
+    monkeypatch.setattr(eu, "build_resort", build)
+    out = build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=1e9, tz_of=tz, today=TODAY)
+    assert unpack_cached((tmp_path / "bucket" / "europe/sun/v1/A.bin").read_bytes()) == ({"failed": "2026-12-19"}, b"")
+    assert [c[0] for c in calls] == ["Berg", "Col"]
+    _, d = _dir(out)
+    assert [r["length"] > 0 for r in d["resorts"]] == [False, True, True]
+    assert "warning: sun block for Alm failed" in capsys.readouterr().err
+
+
+def test_retry_counts_against_the_budget(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    for k in "ABC":
+        client.put_object(Bucket="b", Key=f"europe/sun/v1/{k}.bin", Body=pack_cached({"failed": "2026-12-01"}, b""))
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    ticks = iter([0.0, 0.0, 100.0, 100.0, 100.0, 100.0, 100.0])
+    build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=10, tz_of=tz,
+                 clock=lambda: next(ticks), today=TODAY)
+    assert [c[0] for c in calls] == ["Berg"]

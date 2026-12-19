@@ -2,7 +2,8 @@
 
 sun-eu.bin uses the sun.bin container (tools/sun_format.py) and lists every area in areas.json, so the app
 has a point, a height and a time zone for the weather everywhere. Each area's block is computed once, cached
-in the bucket under europe/sun/v1/<area id>.bin, and reused; a build computes new blocks until its time
+in the bucket under europe/sun/v1/<area id>.bin, and reused (a failed area is marked with the date and tried
+again after 7 days); a build computes new blocks until its time
 budget runs out (largest areas first), and lists the rest with length 0 ("sun data coming soon").
 
 Bump CACHE_PREFIX whenever encode_block or build_resort output changes: older objects are then ignored.
@@ -14,12 +15,14 @@ import struct
 import sys
 import time
 from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from tools.build_sun import M_PER_DEG, SkiEdge, build_resort, resort_timezone  # noqa: F401  (build_resort patched in tests)
 from tools.sun_format import ResortSun, encode_block, write_sun_blocks  # noqa: F401
 
 CACHE_PREFIX = "europe/sun/v1/"
+RETRY_DAYS = 7
 NO_NAME = "Ski area"
 SPACING_M = 20.0
 MAX_SAMPLES = 16000  # about 31 gzip bytes a sample: keeps a block near the 500 kB the track resorts are held to
@@ -34,6 +37,14 @@ def pack_cached(info: dict, block: bytes) -> bytes:
 def unpack_cached(data: bytes) -> tuple[dict, bytes]:
     (n,) = struct.unpack_from("<I", data, 0)
     return json.loads(data[4:4 + n].decode("utf-8")), data[4 + n:]
+
+
+def failed_on(info: dict) -> date | None:
+    """The date a block failed to build (info["failed"], YYYY-MM-DD), or None when absent or malformed."""
+    try:
+        return date.fromisoformat(info["failed"])
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def unique_names(areas: list[dict]) -> dict[str, str]:
@@ -100,7 +111,9 @@ def _info(r: ResortSun) -> dict:
 
 
 def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, bucket: str, dem, canopy,
-                 budget_s: float, tz_of=None, clock=time.monotonic) -> Path:
+                 budget_s: float, tz_of=None, clock=time.monotonic,
+                 today: date | None = None) -> Path:
+    today = today or datetime.now(timezone.utc).date()
     tz_of = tz_of or _default_tz()
     edges = edges_by_area(runs_geojsonl)
     names = unique_names(areas)
@@ -115,16 +128,24 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
         cached = _get(client, bucket, key)
         if cached is not None:
             try:
-                found[aid] = unpack_cached(cached)
-                continue
+                info, block = unpack_cached(cached)
+                failed = failed_on(info)
+                if block or (failed is not None and today - failed < timedelta(days=RETRY_DAYS)):
+                    found[aid] = (info, block)
+                    continue
             except (struct.error, ValueError) as e:
                 print(f"warning: {key} unreadable, rebuilding: {e}", file=sys.stderr)
         if clock() - start >= budget_s:
             continue
         tz = tz_of(a["lat"], a["lon"])
         spacing = max(SPACING_M, run_metres(edges[aid]) / MAX_SAMPLES)
-        r = build_resort(names[aid], [a["lat"], a["lon"]], edges[aid], dem, canopy, tz, spacing_m=spacing)
-        found[aid] = ({}, b"") if r is None else (_info(r), gzip.compress(encode_block(r), 9, mtime=0))
+        try:
+            r = build_resort(names[aid], [a["lat"], a["lon"]], edges[aid], dem, canopy, tz, spacing_m=spacing)
+        except Exception as e:
+            print(f"warning: sun block for {names[aid]} failed: {e}", file=sys.stderr)
+            r = None
+        found[aid] = ({"failed": today.isoformat()}, b"") if r is None \
+            else (_info(r), gzip.compress(encode_block(r), 9, mtime=0))
         client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*found[aid]))
         new += 1
 

@@ -12,6 +12,8 @@ import {studioDecisions, studioReports, studioResorts, type DecisionRow, type Re
 import {builtIsoOf, loadStudioData, type StudioData} from './data'
 import {parseStudioHash, studioHash, type StudioRoute} from './hash'
 import {ResortListView, resortRows} from './ResortList'
+import BinView from './BinView'
+import ChangesView from './ChangesView'
 import ResortView from './ResortView'
 import {segmentCounts, segmentTodo} from './segTodo'
 
@@ -126,6 +128,11 @@ export default function StudioApp() {
   const [query, setQuery] = useState('')
   const [route, go] = useHashRoute()
 
+  // The owner's list of changes is not for the editor: a pasted #changes link sends them to the list.
+  useEffect(() => {
+    if (session.phase === 'ready' && session.role !== 'owner' && route.view === 'changes') go({view: 'list'})
+  }, [session, route, go])
+
   useEffect(() => {
     if (!token) { setSession({phase: 'signed_out'}); return }
     let live = true
@@ -217,8 +224,8 @@ export default function StudioApp() {
             onDecisions={decisions => setSession(s => s.phase === 'ready' ? {...s, loaded: {...s.loaded, decisions}} : s)}
             onChanged={() => void refreshCounts()} onBack={() => go({view: 'list'})}/>
         )}
-        {route.view === 'changes' && <h1 className="m-4 text-title">{t('studio.changes')}</h1>}
-        {route.view === 'bin' && <h1 className="m-4 text-title">{t('studio.binTitle')}</h1>}
+        {route.view === 'changes' && session.role === 'owner' && <ChangesView token={token!} onChanged={() => void refreshCounts()}/>}
+        {route.view === 'bin' && <BinView token={token!} role={session.role} onChanged={() => void refreshCounts()}/>}
       </main>
     </div>
   )

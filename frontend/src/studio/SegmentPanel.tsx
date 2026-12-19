@@ -73,7 +73,7 @@ export function SegmentPanelView(p: SegmentPanelProps) {
   return (
     <section className="border-t border-separator p-3" data-testid="segment-panel">
       <h2 className="m-0 break-words text-headline font-semibold text-ink">{t('seg.title')}</h2>
-      <p className="m-0 mt-1 text-subhead text-ink-2">{t(STATE_TEXT[state])}</p>
+      {STATE_TEXT[state] && <p className="m-0 mt-1 text-subhead text-ink-2">{t(STATE_TEXT[state])}</p>}
       {p.problem && <p role="alert" className="m-0 mt-2 text-subhead font-semibold text-danger">{t(p.problem)}</p>}
 
       {stats && (

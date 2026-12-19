@@ -15,9 +15,10 @@ export function segState(d: DecisionRow | null): SegState {
   return d.accept ? 'accepted' : 'none'
 }
 
+/** The state line; an undecided section has none. */
 export const STATE_TEXT = {
-  accepted: 'studio.seg.state.accepted', hidden: 'studio.seg.state.hidden', edited: 'studio.seg.state.edited', none: 'studio.seg.none',
-} as const satisfies Record<SegState, StringKey>
+  accepted: 'studio.seg.state.accepted', hidden: 'studio.seg.state.hidden', edited: 'studio.seg.state.edited', none: null,
+} as const satisfies Record<SegState, StringKey | null>
 
 type Change = Partial<Pick<DecideBody, 'accept' | 'hide' | 'run' | 'signed' | 'grade'>>
 

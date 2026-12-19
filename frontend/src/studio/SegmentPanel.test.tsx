@@ -38,3 +38,10 @@ it('lists the reasons of a reported section with Keep as is', () => {
 it('shows a problem line', () => {
   expect(panel({decision: null, problem: 'studio.failed'})).toContain('That did not work')
 })
+it('says nothing about a state for an undecided section whose stats name a run', () => {
+  const h = panel({decision: null})
+  expect(h).toContain('Piros 2')
+  // only the colour select's "none" option says it; no state line and no stats row do
+  expect(h.match(/No marked run/g)?.length).toBe(1)
+  expect(h).not.toMatch(/<p[^>]*>No marked run/)
+})

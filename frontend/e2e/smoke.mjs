@@ -2340,6 +2340,42 @@ async function sunScenario(browser, name, size, phone) {
     check(errors.length === 0, `no console errors without a forecast (${errors.join(' | ')})`);
     await context.close();
 
+    step(`sun ${name}: the minimised route bar clears the panel`);
+    {
+        const pair = routePair();
+        const [fla, flo] = pair.from.map(v => v.toFixed(5));
+        const [tla, tlo] = pair.to.map(v => v.toFixed(5));
+        ({context, page, errors} = await freshContext(browser, size, phone));
+        await context.route('https://api.open-meteo.com/**', route => route.fulfill({status: 200, contentType: 'application/json',
+            headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(forecastStub(sunResort.tz, 10, -1))}));
+        await page.goto(`${SITE}/?from=${fla},${flo}&to=${tla},${tlo}&mode=fastest${SUN_HASH}`);
+        await mapReady(page);
+        const routeSheet = page.getByRole('dialog', {name: 'Plan a route'});
+        await routeSheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await routeSheet.getByRole('button', {name: 'Close'}).click();
+        await routeSheet.waitFor({state: 'hidden'});
+        const bar = page.getByTestId('route-bar');
+        await bar.waitFor({timeout: 5000});
+        await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+        await page.waitForTimeout(500);
+        const b = await page.evaluate(() => {
+            const r = el => { const x = el.getBoundingClientRect(); return {x: x.x, y: x.y, w: x.width, h: x.height}; };
+            return {bar: r(document.querySelector('[data-testid=route-bar]')), panel: r(document.querySelector('[data-testid=sun-panel]')),
+                days: r(document.querySelector('[data-testid=sun-days]')), vh: innerHeight};
+        });
+        console.log(`  sun ${name}: bar ${JSON.stringify(b.bar)} panel ${JSON.stringify(b.panel)}`);
+        check(b.bar.y + b.bar.h <= b.panel.y + 1, `the route bar lies above the sun panel (bar bottom ${b.bar.y + b.bar.h}, panel top ${b.panel.y})`);
+        check(await page.getByTestId('sun-now').isVisible() && b.days.y >= b.panel.y, 'the panel controls stay uncovered');
+        if (phone) {
+            const keys = await page.evaluate(() => [...document.querySelectorAll('.maplibregl-ctrl-attrib-button, [data-testid=legend]')]
+                .filter(el => el.getClientRects().length > 0).map(el => { const x = el.getBoundingClientRect(); return {y: x.y, b: x.bottom}; }));
+            const hit = keys.filter(k => k.b > b.panel.y + 1);
+            check(hit.length === 0, `the key and credits stay above the panel (${JSON.stringify(hit)})`);
+        }
+        check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+        await context.close();
+    }
+
     step(`sun ${name}: hidden without data`);
     context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US', serviceWorkers: 'block'});
     page = await context.newPage();

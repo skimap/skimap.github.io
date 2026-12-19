@@ -20,13 +20,17 @@ const OK: RouteOk = {
     ],
 };
 const noop = () => {};
-const html = (l: 'en' | 'hu' = 'en') => {
+const html = (l: 'en' | 'hu' = 'en', bottom?: string) => {
     lang = l;
-    return renderToStaticMarkup(<RouteBar route={OK} onOpen={noop} onClear={noop} onHeight={noop}/>);
+    return renderToStaticMarkup(<RouteBar route={OK} bottom={bottom} onOpen={noop} onClear={noop} onHeight={noop}/>);
 };
 const button = (h: string, id: string) => h.match(new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`))![0];
 
 describe('RouteBar', () => {
+    it('sits above the sun panel when given a bottom, and keeps its own place otherwise', () => {
+        expect(html('en', '188px')).toMatch(/data-testid="route-bar"[^>]*style="bottom:188px"/);
+        expect(html()).not.toContain('style=');
+    });
     it('shows the duration and lifts without an arrival time that would go stale', () => {
         const h = html();
         expect(h).toContain('18 min · 2 lifts');

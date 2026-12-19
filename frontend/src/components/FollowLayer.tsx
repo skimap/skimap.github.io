@@ -25,13 +25,15 @@ interface FollowLayerProps {
     onStop: () => void;
     /** Pixels at the bottom the bar covers (0 when it is not shown). */
     onHeight: (px: number) => void;
+    /** CSS bottom when the bar must clear the sun panel; unset keeps its own place. */
+    bottom?: string;
     /** Time left on the route, after each route or follow change; null when there is no route. */
     onProgress?: (p: {timeLeft: number; at: number} | null) => void;
 }
 
 /** Follows a route while mounted: reads the position feed, ticks the clock, re-routes, ends on arrival.
  * It holds the per-fix state itself, so a fix re-renders the bar and nothing above it. */
-export default function FollowLayer({route, to, showBar, lastFix, onReroute, onOpen, onStop, onHeight, onProgress}: FollowLayerProps) {
+export default function FollowLayer({route, to, showBar, lastFix, onReroute, onOpen, onStop, onHeight, bottom, onProgress}: FollowLayerProps) {
     const driver = useRef(createFollowDriver()).current;
     const [follow, setFollow] = useState(driver.follow);
     const [now, setNow] = useState(() => Date.now());
@@ -86,7 +88,7 @@ export default function FollowLayer({route, to, showBar, lastFix, onReroute, onO
     if (!showBar) return null;
     const after = route ? route.steps[Math.min(follow.step, route.steps.length - 1) + 2] ?? null : null;
     return (
-        <div ref={box} className="absolute z-[1050] left-2 right-2 bottom-[calc(8px+env(safe-area-inset-bottom))] sm:left-auto sm:right-2 sm:bottom-8 sm:w-[380px]">
+        <div ref={box} className="absolute z-[1050] left-2 right-2 bottom-[calc(8px+env(safe-area-inset-bottom))] sm:left-auto sm:right-2 sm:bottom-8 sm:w-[380px]" style={bottom ? {bottom} : undefined}>
             <FollowBar info={route ? barInfo(route, follow, now) : null} after={after} noWay={route === null} onOpen={onOpen} onStop={onStop}/>
         </div>
     );

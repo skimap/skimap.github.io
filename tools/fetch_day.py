@@ -5,18 +5,29 @@
 The export is untrusted input: size capped, every number checked, bad parts skipped.
 Times are synthetic (1 February of the season's second year, 10:00 UTC, plus t seconds).
 """
+import base64
+import binascii
+import gzip
 import json
 import math
 import os
 import re
+import shutil
 import sys
+import time
 import urllib.request
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-OUT_DIR = Path('tracks/raw/all')
+OUT_DIR = Path('build/gpx')
+LEGACY_DIR = REPO / 'tracks' / 'raw' / 'all'
+DECISIONS = Path('build/day/decisions.json')
+CACHE_PATH = Path('build/day-export-cache.json.gz')
+EXPORTED_FILE = REPO / 'build' / 'day-exported.json'  # {"exported": epoch seconds, "source": "live"|"cached"}
 MAX_BYTES = 200 * 1024 * 1024
+MAX_GPX_BYTES = 20 * 1024 * 1024
 MAX_T = 2 * 86400
 TIMEOUT = 60
 ID_RE = re.compile(r'^day-[A-Za-z0-9_-]{1,64}$')
@@ -100,54 +111,158 @@ def clean_priority(raw):
     return out
 
 
-def fetch(url, token, out_dir, opener=urllib.request.urlopen, priority_path=None):
-    """Download the export and write one <id>.gpx per valid part; returns how many were written.
-    With priority_path, also writes the owner's priority list there as a JSON list."""
+def fetch_raw(url, token, opener):
+    """The export's bytes (size capped); a response above MAX_BYTES is an error."""
     req = urllib.request.Request(url.rstrip('/') + '/export', headers={'Authorization': f'Bearer {token}'})
     with opener(req, timeout=TIMEOUT) as resp:
         raw = resp.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError('response too large')
-    export = json.loads(raw)
-    parts = export['parts']
-    if not isinstance(parts, list):
+    return raw
+
+
+def _checked(export):
+    if not isinstance(export, dict):
         raise ValueError('bad export')
-    ready = []
-    for part in parts:
-        try:
-            ready.append((part['id'], to_gpx(part)))
-        except (ValueError, TypeError, KeyError):
-            continue
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for pid, text in ready:
-        (out_dir / f'{pid}.gpx').write_text(text, encoding='utf-8')
-    fresh = {f'{pid}.gpx' for pid, _ in ready}
-    for old in out_dir.glob('day-*.gpx'):  # parts hidden since the last run disappear
-        if old.name not in fresh:
-            old.unlink()
-    if priority_path is not None:
-        priority_path = Path(priority_path)
-        priority_path.parent.mkdir(parents=True, exist_ok=True)
-        priority_path.write_text(json.dumps(clean_priority(export.get('priority'))), encoding='utf-8')
-    return len(ready)
+    out = {'priority': export.get('priority', []), 'parts': export.get('parts', []),
+           'archive': export.get('archive', []), 'decisions': export.get('decisions', []),
+           'imported': export.get('imported', False)}
+    for k in ('parts', 'archive', 'decisions'):
+        if not isinstance(out[k], list):
+            raise ValueError('bad export')
+    if not isinstance(out['imported'], bool):
+        raise ValueError('bad export')
+    return out
 
 
-def drop_hidden_archive(names, archive_dir):
-    """Delete the archive GPX files the owner hid after a report (names without ".gpx"; visitors'
-    "day-" parts are already left out of the export). Meant for the CI checkout only: run with
-    DAY_DROP_HIDDEN_ARCHIVE=1. Returns the names removed."""
-    archive_dir = Path(archive_dir)
-    gone = []
-    for name in names:
-        if not isinstance(name, str) or not name or name.startswith('day-') or Path(name).name != name \
-                or name in ('.', '..'):
-            continue
-        f = archive_dir / f'{name}.gpx'
-        if f.is_file():
-            f.unlink()
-            gone.append(name)
-    return gone
+def parse_export(raw):
+    """The export as a dict {"priority", "parts", "archive", "decisions", "imported"} (missing keys
+    default to []/False). ValueError when it is not valid; a truncated stream is invalid JSON."""
+    try:
+        return _checked(json.loads(raw))
+    except RecursionError:
+        raise ValueError('bad export') from None
+
+
+class NoArchive(Exception):
+    """The archive cannot be drawn: no export, no cached one, and no repository archive."""
+
+
+def _gunzip_capped(data, limit):
+    d = zlib.decompressobj(31)
+    out, pos = [], 0
+    size = 0
+    while pos < len(data):
+        chunk = d.decompress(data[pos:pos + 65536], limit + 1 - size)
+        size += len(chunk)
+        out.append(chunk)
+        if size > limit or d.unconsumed_tail:
+            raise ValueError('too large')
+        pos += 65536
+    out.append(d.flush())
+    if size + len(out[-1]) > limit:
+        raise ValueError('too large')
+    if not d.eof:
+        raise ValueError('truncated gzip')
+    return b''.join(out)
+
+
+def archive_gpx(item):
+    """(file stem, GPX bytes) of one export archive entry; ValueError when it is not safe or valid."""
+    if not isinstance(item, dict):
+        raise ValueError('item')
+    name, blob = item.get('name'), item.get('gpx_gz')
+    if not isinstance(name, str) or not 1 <= len(name) <= 120 or name in ('.', '..') or name.startswith('day-') \
+            or '/' in name or '\\' in name or any(ord(c) < 32 or ord(c) == 127 for c in name) \
+            or len(name.encode('utf-8')) > 240:
+        raise ValueError('name')
+    if not isinstance(blob, str):
+        raise ValueError('gpx_gz')
+    try:
+        gz = base64.b64decode(blob, validate=True)
+    except (ValueError, binascii.Error):
+        raise ValueError('gpx_gz') from None
+    try:
+        data = _gunzip_capped(gz, MAX_GPX_BYTES)
+    except zlib.error:
+        raise ValueError('gzip') from None
+    if not data:
+        raise ValueError('empty')
+    return name, data
+
+
+def save_cache(path, raw, exported):
+    """Keep the last good export (gzip of {"exported", "export"}) at path, replaced atomically."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = b'{"exported":' + json.dumps(exported).encode() + b',"export":' + raw + b'}'
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_bytes(gzip.compress(body, mtime=0))
+    os.replace(tmp, path)
+
+
+def load_cache(path):
+    """(export dict, exported epoch) from the cache file, or None when it is missing or unreadable."""
+    try:
+        data = _gunzip_capped(Path(path).read_bytes(), MAX_BYTES + 1024)
+        env = json.loads(data)
+        exported = _num(env['exported'])
+        return _checked(env['export']), exported
+    except (OSError, ValueError, KeyError, TypeError, EOFError, zlib.error, RecursionError):
+        return None
+
+
+def _swap_in(tmp, out_dir):
+    old = out_dir.with_name(out_dir.name + '.old')
+    shutil.rmtree(old, ignore_errors=True)
+    if out_dir.exists():
+        os.replace(out_dir, old)
+    os.replace(tmp, out_dir)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def write_tracks(export, out_dir, legacy_dir, hidden):
+    """Write every track as GPX into a temp folder beside out_dir, then swap it in; out_dir is never left
+    empty or partial. With an imported export the archive comes from it; otherwise from legacy_dir (minus
+    the hidden names; NoArchive when it is missing). Returns {"mode_archive", "archive", "parts"}."""
+    out_dir, legacy_dir = Path(out_dir), Path(legacy_dir)
+    imported = bool(export and export['imported'])
+    if not imported and not legacy_dir.is_dir():
+        raise NoArchive('no archive')
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_dir.with_name(out_dir.name + '.new')
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir()
+    try:
+        archive = parts = 0
+        if imported:
+            for item in export['archive']:
+                try:
+                    name, data = archive_gpx(item)
+                except ValueError:
+                    continue
+                (tmp / f'{name}.gpx').write_bytes(data)
+                archive += 1
+        else:
+            skip = {h for h in hidden if isinstance(h, str)}
+            for f in sorted(legacy_dir.glob('*.gpx')):
+                if f.stem not in skip and f.is_file():
+                    shutil.copyfile(f, tmp / f.name)
+                    archive += 1
+        for part in (export['parts'] if export else []):
+            try:
+                pid, text = part['id'], to_gpx(part)
+            except (ValueError, TypeError, KeyError):
+                continue
+            (tmp / f'{pid}.gpx').write_text(text, encoding='utf-8')
+            parts += 1
+        if archive + parts == 0:
+            raise ValueError('no tracks to draw')  # never publish an empty map
+        _swap_in(tmp, out_dir)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return {'mode_archive': 'export' if imported else 'repository', 'archive': archive, 'parts': parts}
 
 
 def hidden_names(url, opener=urllib.request.urlopen):
@@ -156,27 +271,74 @@ def hidden_names(url, opener=urllib.request.urlopen):
     return files if isinstance(files, list) else []
 
 
+def _write_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value), encoding='utf-8')
+
+
+def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_dir=OUT_DIR, legacy_dir=LEGACY_DIR,
+        decisions_path=DECISIONS, priority_path=PRIORITY_FILE, exported_path=EXPORTED_FILE):
+    """Fetch the export (live), else use the cached one, else the repository's archive; write the tracks,
+    the priority list, the decisions and when the export was obtained. Returns "live", "cached" or "none".
+    A failed fetch is quiet; anything failing after data was obtained raises. NoArchive when nothing is left."""
+    export = exported = None
+    mode = 'none'
+    raw = b''
+    if url:
+        try:
+            raw = fetch_raw(url, token, opener)
+            export = parse_export(raw)
+            exported, mode = int(time.time()), 'live'
+        except Exception as e:  # network, HTTP, size, JSON or a truncated stream: use the cache
+            print(f'day export: live fetch failed ({type(e).__name__}: {str(e)[:100]})')
+    if export is None:
+        hit = load_cache(cache_path)
+        if hit:
+            (export, exported), mode = hit, 'cached'
+    hidden = []
+    if url and mode == 'live' and not export['imported']:
+        try:
+            hidden = hidden_names(url, opener)
+        except Exception as e:
+            print(f'hidden archive tracks: skipped ({type(e).__name__}: {str(e)[:100]})')
+    stats = write_tracks(export, out_dir, legacy_dir, hidden)
+    _write_json(priority_path, clean_priority(export['priority']) if export else [])
+    _write_json(decisions_path, export['decisions'] if export else [])
+    if export:
+        _write_json(exported_path, {'exported': exported, 'source': mode})
+    else:
+        Path(exported_path).unlink(missing_ok=True)
+    if mode == 'live':
+        try:
+            save_cache(cache_path, raw, exported)
+        except OSError as e:
+            print(f'day export: cache not saved ({type(e).__name__})')
+    where = mode if stats['mode_archive'] == 'export' else 'repository'
+    print(f"day export: {stats['parts']} parts, {stats['archive']} archive files ({where})")
+    return mode
+
+
 def main():
     url, token = os.environ.get('DAY_URL', '').strip(), os.environ.get('DAY_EXPORT_TOKEN', '').strip()
     if not url or not token:
         print('day export: skipped (not configured)')
-        return
-    if not url.lower().startswith('https://'):  # the token must never travel in clear
+        url = ''
+    elif not url.lower().startswith('https://'):  # the token must never travel in clear
         print('day export: skipped (DAY_URL must be https)')
-        return
+        url = ''
     try:
-        n = fetch(url, token, OUT_DIR, no_redirect_open, priority_path=PRIORITY_FILE)
-    except Exception as e:  # network, HTTP, size or JSON problems must never fail the build
-        print(f'day export: skipped ({type(e).__name__}: {str(e)[:100]})')
-        return
-    print(f'day export: {n} parts')
-    if os.environ.get('DAY_DROP_HIDDEN_ARCHIVE') == '1':
-        try:
-            gone = drop_hidden_archive(hidden_names(url, no_redirect_open), OUT_DIR)
-        except Exception as e:  # never fails the build: the map then filters them in the browser only
-            print(f'hidden archive tracks: skipped ({type(e).__name__}: {str(e)[:100]})')
-            return
-        print(f'hidden archive tracks left out: {len(gone)}')
+        mode = run(url, token, CACHE_PATH, no_redirect_open, OUT_DIR, LEGACY_DIR, DECISIONS, PRIORITY_FILE, EXPORTED_FILE)
+    except NoArchive:
+        print('no archive: the day server is unreachable and no export is cached')
+        sys.exit(1)
+    except Exception as e:  # data was obtained but could not be written: never publish a partial map
+        print(f'day export failed: {type(e).__name__}: {str(e)[:100]}')
+        sys.exit(1)
+    out = os.environ.get('GITHUB_OUTPUT')
+    if out:
+        with open(out, 'a', encoding='utf-8') as f:
+            f.write(f'source={mode}\n')
 
 
 if __name__ == '__main__':

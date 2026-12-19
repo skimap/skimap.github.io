@@ -31,6 +31,8 @@ describe('ReportsBody', () => {
     expect(h).toContain('(hidden)')
     expect(h).toContain('2026-27')
     expect(h).toContain('3 descents')
+    expect(h).toContain('2026-27 · 1 descent<')
+    expect(h).not.toContain('1 descents')
     expect(h.match(/data-testid="reports-reported-row"/g)).toHaveLength(2)
     expect(h.match(/data-testid="reports-recent-row"/g)).toHaveLength(2)
   })

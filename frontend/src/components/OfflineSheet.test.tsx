@@ -148,6 +148,11 @@ describe('OfflineBody: the area is not listed twice', () => {
         expect(h).not.toContain('This area');
         expect(h).toContain('Saved areas');
     });
+    it('keeps the block for a listed partial download, so Resume works', () => {
+        const h = html({saved, area: {name: 'Hochkönig', bytes: 23e6, state: 'partial', updateBytes: 0}});
+        expect(h).toContain('This area');
+        expect(h).toContain('Resume download');
+    });
     it('shows it when the area is not saved', () => {
         expect(html({saved: [{...saved[0], name: 'Other'}]})).toContain('This area');
         expect(html({})).toContain('This area');

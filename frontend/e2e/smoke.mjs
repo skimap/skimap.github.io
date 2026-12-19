@@ -1458,12 +1458,10 @@ async function topAreaScenario(browser) {
         p.on('pageerror', e => errors.push(String(e)));
         step('top area: ?review=1 signed out says the link is for the owner');
         await p.goto(`${SITE}/?review=1#14/${KAPRUN[0]}/${KAPRUN[1]}`);
-        await mapReady(p);
         await p.getByText('This link is for the site owner', {exact: true}).waitFor({timeout: 10000});
         check(true, '?review=1 signed out shows "This link is for the site owner"');
         step('top area: ?group=bogus says the invite is not valid');
         await p.goto(`${FAKE_LIVE_SITE}/?group=bogus#14/${KAPRUN[0]}/${KAPRUN[1]}`);
-        await mapReady(p);
         await p.getByText('This invite has expired or is not valid', {exact: true}).waitFor({timeout: 10000});
         check(true, '?group=bogus shows "This invite has expired or is not valid"');
         await ctx.close();

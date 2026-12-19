@@ -187,3 +187,13 @@ Final: minor (deferred): showTrack keeps the previous panel until the new track 
 - Final: minor (deferred): section unmounts/remounts after a link; no message on a no-op link; every passkey has the same name (shared device picker hazard); Google row is GSI's "Continue with Google" with no "Link" label; HTTP test gaps (google_already_linked via route, Google no-op, owner-signed-in merge); log_note commits inside merge tx; lookup→write races 500
 Task 12: complete (commits 1214669..74eaccc, review clean); deferred minors: equal cut handles cut an unshown point; details panel stays on a row that left the resort; change() busy if run() throws
 - Task 3 (fresh sign-in, owner decision): complete 89f7642..d1c896f, review clean; minors: _fresh_account does two lookups; age math depends on expires never being extended (no created column)
+
+---
+## Deferred minors fixed (2026-12-19)
+Implementer DONE_WITH_CONCERNS — a53ade4 (front end), b11fcbe (server/build); review (sonnet): all 10 ✅, 2 Important
+Ruling: uploads_of hides binned uploads only for staff accounts; visitors keep seeing (and can delete) a day staff binned — their own data stays visible to them — cost if wrong: a visitor sees a day that is off the map
+Ruling: shrink guard counts only the increase in off_map since the cached export (cached off_map, default 0 for old caches) — off-map tracks from long ago must not mask a degraded server — cost if wrong: a first deliberate clean-out after deploy still passes via the default 0
+Fix round 1: I1 visitor binned days, I2 guard delta, + minors: showTrack also clears focus; bin date labelled "In the bin since {date}"
+Fix round 1 — f811884; scoped re-review (haiku): 2,3,4 addressed; 1 flagged "not addressed" but its description (staff hide binned, visitors keep) is the ruling itself — controller read store.py uploads_of and confirmed; suites re-run by controller: pytest 1087 + 2 known, vitest 1729, tsc clean
+Complete (commits 6e9100c..f811884)
+Minor (deferred): the guard compares counts, so restoring some off-map tracks while losing as many originals can still mask a loss; the ::warning:: repeats nightly while served from cache; Cut/showTrack wiring has no DOM test

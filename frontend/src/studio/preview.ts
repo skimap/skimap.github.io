@@ -16,10 +16,12 @@ function descentsOf(row: TrackRow, stats: DescentStats[]): DescentStats[] {
 }
 
 /** Descents of pending rows that are not on the map any more or are edited: the map hides them, the preview redraws them. */
-export function hiddenDescentsFor(rows: TrackRow[], stats: DescentStats[], builtIso: string): number[] {
+export function hiddenDescentsFor(rows: TrackRow[], stats: DescentStats[], builtIso: string, previewed?: Set<string>): number[] {
   const ids = new Set<number>()
   for (const row of rows) {
     if (!isPending(row, builtIso) || (row.state === 'map' && row.edits === null)) continue
+    // An edited row on the map loses its published line only once its edited line is there to replace it.
+    if (row.state === 'map' && previewed && !previewed.has(row.id)) continue
     for (const s of descentsOf(row, stats)) ids.add(s.id)
   }
   return stats.filter(s => ids.has(s.id)).map(s => s.id)
@@ -28,10 +30,10 @@ export function hiddenDescentsFor(rows: TrackRow[], stats: DescentStats[], built
 export const PREVIEW_MAX = 50
 
 /** The rows whose points the preview needs: on the map and pending, edited or new since the build (no published
- *  descent). A row changed only by accept or meta keeps its published line. Newest change first, at most `max`. */
-export function previewRows(rows: TrackRow[], stats: DescentStats[], builtIso: string, max = PREVIEW_MAX): TrackRow[] {
+ *  descent; with unknown stats, edited rows only). A row changed only by accept or meta keeps its published line. Newest change first, at most `max`. */
+export function previewRows(rows: TrackRow[], stats: DescentStats[] | null, builtIso: string, max = PREVIEW_MAX): TrackRow[] {
   return rows
-    .filter(r => r.state === 'map' && isPending(r, builtIso) && (r.edits !== null || descentsOf(r, stats).length === 0))
+    .filter(r => r.state === 'map' && isPending(r, builtIso) && (r.edits !== null || (stats !== null && descentsOf(r, stats).length === 0)))
     .sort((a, b) => (b.changed ?? 0) - (a.changed ?? 0))
     .slice(0, max)
 }

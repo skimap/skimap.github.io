@@ -75,6 +75,12 @@ export default function StudioMap(props: Props) {
     })
     mapRef.current = map
     applied.current = [p.manifest, p.lang]
+    // Data that arrived before the style loaded was dropped: apply the latest once it has.
+    map.on('load', () => {
+      const q = latest.current
+      for (const [id, data] of Object.entries(dataOf(q))) (map.getSource(id) as GeoJSONSource | undefined)?.setData(data)
+      applyHidden(map, q.hiddenDescents)
+    })
     map.on('click', (e: MapMouseEvent) => {
       const seg = map.getLayer('segments-hit') ? pickSegment(map.queryRenderedFeatures(e.point, {layers: ['segments-hit']})) : null
       if (seg !== null) latest.current.onSegment(seg)
@@ -92,12 +98,14 @@ export default function StudioMap(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.manifest, props.lang])
 
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map?.getLayer('descent-selected')) return
-    for (const [id, filter] of Object.entries(trackFilters(null, props.hiddenDescents, []))) {
+  const applyHidden = (map: maplibregl.Map, hidden: number[]) => {
+    if (!map.getLayer('descent-selected')) return
+    for (const [id, filter] of Object.entries(trackFilters(null, hidden, []))) {
       if (map.getLayer(id)) map.setFilter(id, filter ?? null)
     }
+  }
+  useEffect(() => {
+    if (mapRef.current) applyHidden(mapRef.current, props.hiddenDescents)
   }, [props.hiddenDescents])
 
   const sources: [typeof STUDIO_LAYERS[number], FeatureCollection][] = [

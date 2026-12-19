@@ -202,7 +202,7 @@ export default function StudioApp() {
           </div>
         )}
         {route.view === 'resort' && todo && (
-          <ResortView token={token!} manifest={session.loaded.manifest} data={session.loaded.data} decisions={session.loaded.decisions}
+          <ResortView key={route.resort ?? '\u0000unknown'} token={token!} manifest={session.loaded.manifest} data={session.loaded.data} decisions={session.loaded.decisions}
             segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} onBack={() => go({view: 'list'})}/>
         )}
         {route.view === 'changes' && <h1 className="m-4 text-title">{t('studio.changes')}</h1>}

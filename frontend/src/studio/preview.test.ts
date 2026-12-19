@@ -29,6 +29,15 @@ it('previews only edited or brand-new map rows, newest first, at most the cap', 
   expect(previewRows([day, arch, fresh, accepted], s, built).map(r => r.id)).toEqual(['day-u2', 'Mátra 5'])
   expect(previewRows([day, arch, fresh], s, built, 1).map(r => r.id)).toEqual(['day-u2'])
 })
+it('with unknown stats previews only edited rows', () => {
+  const fresh = {id: 'day-u2', source: 'day', state: 'map', changed: after + 5, edits: null} as unknown as TrackRow
+  expect(previewRows([arch, fresh], null, built).map(r => r.id)).toEqual(['Mátra 5'])
+})
+it('keeps the published line of an edited row that is not previewed, and hides a binned one anyway', () => {
+  const rows = [arch, day]
+  expect(hiddenDescentsFor(rows, stats, built, new Set())).toEqual([1, 2])
+  expect(hiddenDescentsFor(rows, stats, built, new Set(['Mátra 5']))).toEqual([1, 2, 3])
+})
 it('bounds rows and shapes, or nothing', () => {
   expect(boundsOf([], [])).toBeNull()
   expect(boundsOf([{bbox: null} as unknown as TrackRow], [])).toBeNull()

@@ -73,10 +73,10 @@ export function TodoListView({groups, selected, pending, onSelect, t: tProp}: Li
     <div className="p-3">
       {pending > 0 && <p className="m-0 rounded-btn bg-accent-soft p-2 text-subhead text-ink">{t('studio.pending')}</p>}
       <Group title="studio.col.new" items={groups.new.map(row => ({item: {kind: 'track', row}, label: trackLabel(row), note: t('studio.item.unchecked')}))}/>
-      <Group title="studio.col.reports" items={groups.reports.map(report => ({item: {kind: 'report', report}, label: report.track ?? report.target}))}/>
+      <Group title="studio.col.reports" items={groups.reports.map(report => ({item: {kind: 'report', report}, label: report.track || report.target || report.kind}))}/>
       <Group title="studio.col.unsorted" items={groups.unsorted.map(row => ({item: {kind: 'track', row}, label: trackLabel(row)}))}/>
       <Group title="studio.col.segments" items={groups.segments.map(item => ({item: {kind: 'segment', item},
-        label: item.seg ?? item.decision ?? '', note: t(REASON_TEXT[item.reason])}))}/>
+        label: item.seg ?? item.decision ?? '—', note: t(REASON_TEXT[item.reason])}))}/>
     </div>
   )
 }
@@ -100,7 +100,8 @@ interface Props {
 export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, onBack}: Props) {
   const {t, lang} = useLang()
   const [loaded, setLoaded] = useState<ResortData | 'failed' | null>(null)
-  const [stats, setStats] = useState<DescentStats[]>([])
+  const [stats, setStats] = useState<DescentStats[] | null>(null)
+  const [statsFailed, setStatsFailed] = useState(false)
   const [points, setPoints] = useState<Map<string, number[][][]>>(new Map())
   const [selected, setSelected] = useState<string | null>(null)
   const [focus, setFocus] = useState<FeatureCollection | null>(null)
@@ -117,13 +118,14 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
 
   useEffect(() => {
     let live = true
-    loadDescentStats(tileUrl(manifest, 'descents')).then(m => { if (live) setStats([...m.values()]) }).catch(() => {})
+    setStats(null); setStatsFailed(false)
+    loadDescentStats(tileUrl(manifest, 'descents')).then(m => { if (live) setStats([...m.values()]) })
+      .catch(e => { console.error(e); if (live) setStatsFailed(true) })
     return () => { live = false }
   }, [manifest])
 
   const groups = useMemo(() => loaded && loaded !== 'failed' ? todoGroups(loaded, segItems, resort) : null,
     [loaded, segItems, resort])
-  const hiddenDescents = useMemo(() => rows ? hiddenDescentsFor(rows, stats, builtIso) : [], [rows, stats, builtIso])
   const pending = rows ? rows.filter(r => isPending(r, builtIso)).length : 0
 
   // The map opens on everything of the resort.
@@ -137,23 +139,26 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   }, [rows])
 
   // The unpublished lines: points of the pending rows that need drawing, kept by row and change time.
-  const fetched = useRef(new Map<string, number[][][]>())
-  const wanted = useMemo(() => rows ? previewRows(rows, stats, builtIso) : [], [rows, stats, builtIso])
+  // Nothing is fetched while the stats load; if they fail, only edited rows can be told from the published map.
+  const fetched = useRef(new Map<string, Promise<number[][][] | null>>())
+  const wanted = useMemo(() => rows && (stats !== null || statsFailed) ? previewRows(rows, stats, builtIso) : [],
+    [rows, stats, statsFailed, builtIso])
   useEffect(() => {
     let live = true
-    void Promise.all(wanted.map(async row => {
+    void Promise.all(wanted.map(async (row): Promise<[string, number[][][]] | null> => {
       const key = `${row.id}:${row.changed}`
-      if (fetched.current.has(key)) return
-      const r = await studioTrack(row.id, token)
-      if (r.ok) fetched.current.set(key, r.data.pieces as number[][][])
-    })).then(() => {
-      if (live) setPoints(new Map(wanted.flatMap(r => {
-        const p = fetched.current.get(`${r.id}:${r.changed}`)
-        return p ? [[r.id, p] as [string, number[][][]]] : []
-      })))
-    })
+      let p = fetched.current.get(key)
+      if (!p) {
+        p = studioTrack(row.id, token).then(r => r.ok ? r.data.pieces as number[][][] : null)
+        fetched.current.set(key, p)
+      }
+      const pieces = await p
+      return pieces ? [row.id, pieces] : null
+    })).then(done => { if (live) setPoints(new Map(done.flatMap(d => d ? [d] : []))) })
     return () => { live = false }
   }, [wanted, token])
+  const hiddenDescents = useMemo(() => rows ? hiddenDescentsFor(rows, stats ?? [], builtIso, new Set(points.keys())) : [],
+    [rows, stats, builtIso, points])
   const preview = useMemo(() => previewLines(wanted.flatMap(row => {
     const pieces = points.get(row.id)
     return pieces ? [{row, pieces}] : []

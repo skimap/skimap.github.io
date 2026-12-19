@@ -66,7 +66,13 @@ def test_hide_on_empty_ground_is_lost():
 def test_two_decisions_on_one_segment_the_better_overlap_wins():
     out = match_decisions([dec("far", sq(10), grade=1), dec("near", sq(0), grade=3)], {"s": sq(0)}, CFG)
     assert out.edits["s"].id == "near"
-    assert out.status["far"]["status"] == "applied" and out.status["near"]["score"] == 1.0
+    assert out.status["near"]["status"] == "applied" and out.status["near"]["score"] == 1.0
+    assert out.status["far"] == {"seg": None, "score": 0.82, "status": "lost"}  # edits not applied: look again
+
+
+def test_the_displaced_decision_is_lost_whichever_comes_first():
+    out = match_decisions([dec("near", sq(0), grade=3), dec("far", sq(10), grade=1)], {"s": sq(0)}, CFG)
+    assert out.edits["s"].id == "near" and out.status["far"]["status"] == "lost" and out.status["far"]["seg"] is None
 
 
 def test_merge_status_keeps_the_higher_score():
@@ -134,3 +140,33 @@ def test_studio_segments_carry_hidden_shape_and_stats():
     assert out["h"]["hidden"] is True and out["h"]["low"] is True and out["h"]["stats"] == gone["h"]
     ring = out["h"]["shape"]["coordinates"][0]
     assert all(round(v, 6) == v for pt in ring for v in pt)
+
+
+def bowtie(dx):
+    pts = [(dx, 0), (dx + 100, 100), (dx + 100, 0), (dx, 100), (dx, 0)]
+    return Polygon([(LON0 + x / KX, LAT0 + y / KY) for x, y in pts])
+
+
+def test_a_self_intersecting_segment_does_not_fail_the_match():
+    assert not bowtie(0).is_valid
+    out = match_decisions([dec("d", sq(0), grade=2)], {"bad": bowtie(0), "good": sq(0)}, CFG)
+    assert out.status["d"]["seg"] == "good" and out.status["d"]["status"] == "applied"
+    hide = match_decisions([dec("h", sq(0), hide=True)], {"bad": bowtie(0)}, CFG)
+    assert hide.status["h"]["status"] in ("applied", "lost")  # returned, did not raise
+
+
+def test_a_candidate_that_raises_scores_zero(monkeypatch):
+    from shapely.errors import GEOSException
+    from tools.surface import decisions as dm
+    real = dm.overlap
+
+    def flaky(a, b):
+        if a.equals(sq(500)):
+            raise GEOSException("TopologyException")
+        return real(a, b)
+
+    monkeypatch.setattr(dm, "overlap", flaky)
+    out = match_decisions([dec("d", sq(500), grade=2)], {"s": sq(500)}, CFG)
+    assert out.status["d"] == {"seg": None, "score": 0.0, "status": "lost"}
+    out = match_decisions([dec("h", sq(500), hide=True)], {"s": sq(500)}, CFG)
+    assert out.hidden == set() and out.status["h"]["status"] == "lost"

@@ -4,7 +4,7 @@ Everything here is fed by untrusted input: all SQL is parameterised, and the onl
 reach a file path are this store's own random upload ids. Nothing identifying is stored in
 clear: a Google `sub`, a client IP and the fingerprints of an upload (its file hash and its
 time-place keys, for the duplicate check) are kept only as HMACs with the server secret, a session
-token only as its sha256. The one exception is an owner's web push endpoint, which must be kept
+token only as its sha256. Staff actions on reports are logged with an integer time (the action log). The one exception is an owner's web push endpoint, which must be kept
 as it is to be used; it is stored for owners only and dropped with their account. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
 integer expiry of sessions and challenges.
 """
@@ -14,14 +14,17 @@ import hmac
 import json
 import logging
 import os
-import re
 import secrets
 import sqlite3
 import threading
 import time
 from datetime import datetime, timezone
 
+from .consts import AREA_ID, PRIORITY_MAX, SEGMENT_TARGET, TRACK_TARGET
+from .errors import StoreError
 from .fingerprint import fingerprint
+from .studio import StudioMixin
+from .tracks import TracksMixin
 
 DUPLICATE_SHARE = 0.8  # of a new day's time-place keys that one earlier upload also has: the same recording
 
@@ -34,26 +37,13 @@ REPORTS_PER_ACCOUNT = 20
 CHALLENGE_TTL_S = 300
 SESSION_TTL_S = 180 * 86400
 SEGMENT_TARGET_MAX = 64
-PRIORITY_MAX = 100
-AREA_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
-SEGMENT_TARGET = re.compile(r"[A-Za-z0-9_-]{1,64}")  # also what POST /day/admin/<id> accepts
 DELETED = "deleted"  # reports of a deleted account are kept under this id
 REASONS = {
     "descent": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
     "segment": {"wrong_steepness", "not_a_run", "other"},
     "track": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
 }
-# A track is a visitor's upload ("day-<upload id>") or an archive GPX file's name without ".gpx",
-# which may hold spaces and accents ("Mátra 5") but no path or control characters.
-TRACK_TARGET = re.compile(r"[^\x00-\x1f\x7f/\\]{1,120}")
 TRACK_ACTIONS = ("hide", "restore", "official", "dismiss")
-
-
-class StoreError(Exception):
-    def __init__(self, status: int, code: str):
-        super().__init__(f"{status} {code}")
-        self.status = status
-        self.code = code
 
 
 SCHEMA = """
@@ -85,6 +75,10 @@ create table if not exists push_subs(
   account text not null, endpoint text primary key);
 create table if not exists priority(
   pos integer primary key autoincrement, area text not null unique);
+create table if not exists log(
+  id integer primary key autoincrement, at integer not null, account text not null, role text not null,
+  action text not null, kind text not null, target text not null,
+  before text, after text, undone integer not null default 0);
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
   primary key(kind, key, day));
@@ -100,11 +94,14 @@ def locked(fn):
     return wrapper
 
 
-class DayStore:
-    def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000):
+class DayStore(StudioMixin, TracksMixin):
+    def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000, editors=(),
+                 resorts=None, prune_push=True):
         self.path = path
         self._secret = secret
         self._owners = set(owners)
+        self._editors = set(editors)
+        self._resorts = resorts
         self._clock = clock
         self._max_uploads = max_uploads
         self._lock = threading.RLock()
@@ -115,9 +112,10 @@ class DayStore:
         self._db.executescript(SCHEMA)
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
-        with self._db:  # a former owner's devices are not pushed to (and not kept)
-            marks = ",".join("?" * len(self._owners))
-            self._db.execute("delete from push_subs where account not in (%s)" % marks, tuple(self._owners))
+        if prune_push:
+            with self._db:  # a former owner's devices are not pushed to (and not kept)
+                marks = ",".join("?" * len(self._owners))
+                self._db.execute("delete from push_subs where account not in (%s)" % marks, tuple(self._owners))
 
     # helpers (call with the lock held)
     def _now(self):
@@ -484,6 +482,12 @@ class DayStore:
 
     @locked
     def admin_view(self):
+        recent = [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3]} for r in self._db.execute(
+            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id) "
+            "from uploads u order by u.rowid desc limit 50")]
+        return {"reported": self._report_items(), "recent": recent}
+
+    def _report_items(self):
         reported = []
         rows = self._db.execute(
             "select kind, target, reason, count(*) from reports where resolved=0 "
@@ -503,22 +507,20 @@ class DayStore:
                     item.update(self._track_state(target))
                 reported.append(item)
             item["reasons"][reason] = n
-        recent = [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3]} for r in self._db.execute(
-            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id) "
-            "from uploads u order by u.rowid desc limit 50")]
-        return {"reported": reported, "recent": recent}
+        return reported
 
     @locked
-    def admin_action(self, item_id, action):
+    def admin_action(self, item_id, action, by=None):
         if action not in ("restore", "official"):
             raise StoreError(400, "bad_action")
-        part = self._db.execute("select 1 from parts where id=?", (item_id,)).fetchone()
+        part = self._db.execute("select upload from parts where id=?", (item_id,)).fetchone()
         upload = self._db.execute("select 1 from uploads where id=?", (item_id,)).fetchone()
         segment = self._db.execute("select 1 from reports where kind='segment' and target=?",
                                    (item_id,)).fetchone()
         if not (part or upload or segment):
             raise StoreError(404, "not_found")
-        with self._db:
+
+        def apply():
             if part or upload:
                 where = "id=?" if part else "upload=?"
                 if action == "official":
@@ -535,6 +537,14 @@ class DayStore:
             if segment:
                 self._db.execute("update reports set resolved=1 where kind='segment' and target=?",
                                  (item_id,))
+        if by is None:
+            with self._db:
+                apply()
+        elif part or upload:
+            self._act(by, "report_" + action, "track", "day-" + (part[0] if part else item_id),
+                      ("parts", "open"), apply)
+        else:
+            self._act(by, "report_" + action, "segment", item_id, ("open",), apply)
 
     def _track_state(self, target):
         if target.startswith("day-"):
@@ -545,16 +555,18 @@ class DayStore:
         return {"archive": True, "hidden": bool(hidden), "official": True}
 
     @locked
-    def admin_track(self, target, action):
-        """The owner's decision on a reported track: hide it, restore it, mark a visitor's track
-        official (checked: reports then only queue), or dismiss the reports. Every one resolves them."""
+    def admin_track(self, target, action, by=None):
+        """A decision on a reported track: hide it, restore it, mark a visitor's track
+        official (checked: reports then only queue), or dismiss the reports. Every one resolves them.
+        With `by` (an account) the change is logged and can be undone."""
         if action not in TRACK_ACTIONS:
             raise StoreError(400, "bad_action")
         if not isinstance(target, str) or not self._db.execute(
                 "select 1 from reports where kind='track' and target=?", (target,)).fetchone():
             raise StoreError(404, "not_found")
         visitor = target.startswith("day-")
-        with self._db:
+
+        def apply():
             if visitor and action in ("hide", "restore", "official"):
                 hidden = 1 if action == "hide" else 0
                 extra = ", official=1" if action == "official" else ""
@@ -564,10 +576,23 @@ class DayStore:
             elif not visitor and action == "restore":
                 self._db.execute("delete from hidden_tracks where name=?", (target,))
             self._db.execute("update reports set resolved=1 where kind='track' and target=?", (target,))
+        if by is None:
+            with self._db:
+                apply()
+        else:
+            self._act(by, "report_" + action, "track", target,
+                      ("parts", "open") if visitor else ("hidden", "open"), apply)
 
     @locked
     def is_owner(self, account):
         return account in self._owners
+
+    @locked
+    def role_of(self, account):
+        """'owner', 'editor' or None (an id in both lists is an owner)."""
+        if account in self._owners:
+            return "owner"
+        return "editor" if account in self._editors else None
 
     # web push subscriptions (owners only; the caller checks that)
     MAX_PUSH_PER_OWNER = 5

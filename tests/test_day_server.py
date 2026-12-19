@@ -462,10 +462,10 @@ def test_me_names_the_signed_in_account_and_whether_it_owns_the_site(env, ec_k):
     t = signed_in(api, ec_k, b"cred-me")
     account = store.account_for_token(t)
     st, me, h = api.call("GET", "/day/me", token=t)
-    assert (st, me) == (200, {"id": account, "owner": False})
+    assert (st, me) == (200, {"id": account, "owner": False, "editor": False})
     assert h["Cache-Control"] == "no-store"
     store._owners.add(account)
-    assert api.call("GET", "/day/me", token=t)[1] == {"id": account, "owner": True}
+    assert api.call("GET", "/day/me", token=t)[1] == {"id": account, "owner": True, "editor": False}
 
 
 class FakeBuilds:
@@ -504,6 +504,8 @@ def test_build_endpoints_are_for_owners(env, ec_k, tmp_path):
     assert h["Cache-Control"] == "no-store"
     assert api.call("POST", "/day/admin/build", {}, t1)[:2] == (202, {})
     assert fake.started == 1
+    e = store.log_entries()["entries"][0]
+    assert e["action"] == "rebuild" and e["undoable"] is False
     # GitHub down: 502, and the next request still works
     fake.fail = BuildError(502, "github_failed")
     assert api.call("GET", "/day/admin/build", token=t1)[:2] == (502, {"error": "github_failed"})
@@ -679,9 +681,34 @@ def test_priority_endpoints(env, ec_k):
     store._owners.add(store.account_for_token(t1))
     assert api.call("GET", "/day/admin/priority", token=t1)[:2] == (200, {"areas": []})
     assert api.call("POST", "/day/admin/priority", {"areas": ["b", "a"]}, t1)[0] == 204
+    e = store.log_entries()["entries"][0]
+    assert (e["action"], e["kind"], e["undoable"]) == ("priority", "build", False)
     assert api.call("GET", "/day/admin/priority", token=t1)[:2] == (200, {"areas": ["b", "a"]})
     assert api.call("POST", "/day/admin/priority", {"areas": "x"}, t1)[:2] == (400, {"error": "bad_priority"})
     assert api.call("POST", "/day/admin/priority", {}, t1)[:2] == (400, {"error": "bad_priority"})
     assert api.call("GET", "/day/admin/priority", token=t1)[1] == {"areas": ["b", "a"]}
     st, ex, _ = api.call("GET", "/day/export", token=EXPORT)
     assert st == 200 and ex["priority"] == ["b", "a"]
+
+
+def test_editor_resolves_reports_but_is_not_the_owner(env, ec_k):
+    api, store, _ = env
+    t_ed, t_own, t_vis = (signed_in(api, ec_k, c) for c in (b"ed", b"own", b"vis"))
+    store._editors.add(store.account_for_token(t_ed))
+    store._owners.add(store.account_for_token(t_own))
+    assert api.call("POST", "/day/reports", {"kind": "track", "target": "Mátra 5", "reason": "wrong_place"}, t_vis)[0] == 204
+    assert api.call("GET", "/day/me", token=t_ed)[1] == {"id": store.account_for_token(t_ed), "owner": False, "editor": True}
+    assert api.call("GET", "/day/admin", token=t_ed)[0] == 403          # the phone's owner check stays owner-only
+    st, rep, _ = api.call("GET", "/day/studio/reports", token=t_ed)
+    assert st == 200 and rep["reported"][0]["target"] == "Mátra 5"
+    assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "hide"}, t_ed)[0] == 204
+    for path in ("/day/admin/build", "/day/push/key", "/day/studio/log"):
+        assert api.call("GET", path, token=t_ed)[0] == 403
+    st, log, _ = api.call("GET", "/day/studio/log", token=t_own)
+    assert st == 200 and log["entries"][0]["action"] == "report_hide"
+    assert api.call("POST", "/day/studio/undo", {"id": log["entries"][0]["id"]}, t_own)[0] == 204
+    assert api.call("GET", "/day/hidden")[1] == {"files": []}
+    assert api.call("POST", "/day/studio/undo", {"id": "x"}, t_own)[0] == 400
+    assert api.call("GET", "/day/studio/reports", token=t_vis)[0] == 403
+    assert api.call("GET", "/day/studio/log?before=abc", token=t_own)[0] == 400
+    assert api.call("POST", "/day/studio/undo", {"id": 9999}, t_own)[:2] == (404, {"error": "not_found"})

@@ -29,7 +29,7 @@ ROW_SQL = (
     "case when t.source='day' then coalesce((select max(p.official) from parts p where p.upload=t.orig), 0) "
     "else t.checked end, "
     "case when t.source='day' then coalesce((select min(p.hidden) from parts p where p.upload=t.orig), 0) "
-    "else exists(select 1 from hidden_tracks h where h.name=t.orig) end "
+    "else exists(select 1 from hidden_tracks h where h.name=t.id) end "
     "from tracks t ")
 
 

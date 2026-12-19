@@ -424,9 +424,9 @@ def test_archive_reports_and_hiding_use_the_track_id_not_orig(store):
     assert store.studio_resorts() == [{"resort": None, "new": 1, "reports": 1, "unsorted": 0}]
     assert [(r["target"], r["track"]) for r in store.studio_resort(None)["reports"]] == [("Mátra 5", "Mátra 5")]
     store.admin_track("Mátra 5", "hide", by="editor1")
-    assert store.hidden_files() == ["Mátra 5"]
+    assert store.hidden_files() == ["Mátra 5"] and store.track_row("Mátra 5")["hidden"] is True
     store.undo("owner1", store.log_entries()["entries"][0]["id"])
-    assert store.hidden_files() == []
+    assert store.hidden_files() == [] and store.track_row("Mátra 5")["hidden"] is False
     store.track_action("editor1", "Mátra 5", "bin", {})
     assert store.staff_reports() == []
     store.undo("owner1", store.log_entries()["entries"][0]["id"])

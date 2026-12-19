@@ -41,7 +41,7 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',
         // The studio is its own page; the app's service worker never answers for it.
-        navigateFallbackDenylist: [/\/studio\//],
+        navigateFallbackDenylist: [/\/studio(\/|$)/],
         importScripts: ['push-sw.js'],
         clientsClaim: false,
         skipWaiting: false,

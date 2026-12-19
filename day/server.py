@@ -26,7 +26,7 @@ from .google import GoogleError, KeyCache, verify_id_token
 from .gpx import GpxError, parse_gpx
 from .passkey import PasskeyError
 from .resorts import load_resorts
-from .store import DayStore, StoreError
+from .store import FRESH_SIGN_IN_S, DayStore, StoreError
 
 MAX_UPLOAD = 5 * 1024 * 1024
 MAX_JSON = 64 * 1024
@@ -186,6 +186,14 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(401, "sign_in")
         return account
 
+    def _fresh_account(self) -> str:
+        """The signed-in account, if its session is from the last FRESH_SIGN_IN_S (linking needs that)."""
+        account = self._account()
+        age = self.server.store.session_age(self._token())
+        if age is None or age > FRESH_SIGN_IN_S:
+            raise ApiError(403, "fresh_sign_in")
+        return account
+
     def _owner(self) -> str:
         account = self._account()
         if not self.server.store.is_owner(account):
@@ -232,6 +240,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"files": store.hidden_files()}, cache="public, max-age=60")
         if n == 3 and parts[0] == "passkey" and method == "POST":
             return self._passkey(parts[1], parts[2])
+        if n == 4 and parts[:2] == ["link", "passkey"] and method == "POST":
+            return self._passkey(parts[2], parts[3], link=self._fresh_account())
+        if parts == ["link", "google"] and method == "POST":
+            return self._google(link=self._fresh_account())
         if parts == ["google"] and method == "POST":
             return self._google()
         if parts == ["logout"] and method == "POST":
@@ -241,7 +253,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["me"] and method == "GET":
             account = self._account()
             role = store.role_of(account)
-            return self._json(200, {"id": account, "owner": role == "owner", "editor": role == "editor"})
+            return self._json(200, {"id": account, "owner": role == "owner", "editor": role == "editor",
+                                    **store.sign_in_methods(account)})
         if parts == ["account"] and method == "DELETE":
             store.delete_account(self._account())
             return self._send(204)
@@ -392,7 +405,20 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "bad_challenge")
         return challenge
 
-    def _passkey(self, flow: str, step: str) -> None:
+    def _linked(self, link: str, other: str | None, added: str | None = None) -> None:
+        """Answer a link route: attach/merge, then a new session of the account that survives.
+        `added` names a login this request attached to `link` ("passkey" | "google"); it is logged."""
+        store = self.server.store
+        keep, merged = link, False
+        if other is not None and other != link:
+            keep, gone = store.survivor(link, other)
+            store.merge_accounts(keep, gone)
+            merged = True
+        if added:
+            store.log_note(keep, "link", added, "", role=store.role_of(keep) or "visitor")
+        self._json(200, {"token": store.new_session(keep), "merged": merged})
+
+    def _passkey(self, flow: str, step: str, link: str | None = None) -> None:
         server, store = self.server, self.server.store
         if flow not in ("register", "login") or step not in ("start", "finish"):
             raise ApiError(404, "not_found")
@@ -417,6 +443,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, e.code) from None
             if store.credential(cred_id) is not None:
                 raise ApiError(409, "credential_exists")
+            if link is not None:
+                try:
+                    store.add_credential(link, cred_id, cose, count)
+                except sqlite3.IntegrityError:
+                    raise ApiError(409, "credential_exists") from None
+                return self._linked(link, None, "passkey")
             account = store.create_account(ip)
             try:
                 store.add_credential(account, cred_id, cose, count)
@@ -437,9 +469,11 @@ class Handler(BaseHTTPRequestHandler):
         except PasskeyError as e:
             raise ApiError(401, e.code) from None
         store.update_sign_count(cred_id, count)
+        if link is not None:
+            return self._linked(link, account)
         self._session(account)
 
-    def _google(self) -> None:
+    def _google(self, link: str | None = None) -> None:
         server = self.server
         if not server.google_client_id:
             raise ApiError(404, "not_found")
@@ -450,6 +484,11 @@ class Handler(BaseHTTPRequestHandler):
             sub = verify_id_token(credential, server.google_client_id, server.google_keys, time.time())
         except GoogleError as e:
             raise ApiError(503 if e.code == "keys_unavailable" else 401, e.code) from None
+        if link is not None:
+            other = server.store.account_by_google(sub)
+            if other is None:
+                server.store.set_google(link, sub)
+            return self._linked(link, other, "google" if other is None else None)
         self._session(server.store.account_for_google(sub, ip))
 
     # -- upload --

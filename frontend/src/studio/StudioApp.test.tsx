@@ -37,3 +37,17 @@ it('goes back to sign-in when a studio call says the token expired', async () =>
 it('keeps other failures as a failed load', async () => {
   stub(500); expect(await loadAll('t')).toEqual({phase: 'failed'})
 })
+
+import {reloadLive} from './StudioApp'
+it('refetches the decisions along with the counts and reports after a change', async () => {
+  const seen: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    seen.push(url)
+    if (url.includes('/studio/resorts')) return new Response(JSON.stringify({resorts: [], role: 'owner'}))
+    if (url.includes('/studio/decisions')) return new Response(JSON.stringify({decisions: [{id: 'd1'}]}))
+    return new Response(JSON.stringify({reported: []}))
+  }))
+  const r = await reloadLive('tok')
+  expect(r).not.toBeNull(); expect(r!.decisions).toEqual([{id: 'd1'}])
+  expect(seen.some(u => u.includes('/studio/decisions'))).toBe(true)
+})

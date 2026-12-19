@@ -51,3 +51,14 @@ it('lists the reports of the track with the actions the server accepts', () => {
 it('shows a problem line', () => {
   expect(panel({row: dayRow, editable: true, pieces: P, problem: 'studio.err.in_bin'})).toContain('restore it first')
 })
+it('keeps "Cut out this stretch" disabled while both handles sit on the same point', () => {
+  const cutButton = (h: string) => h.match(/<button[^>]*>Cut out this stretch<\/button>/)?.[0] ?? ''
+  const same = panel({row: dayRow, editable: true, pieces: P})
+  expect(cutButton(same)).toMatch(/ disabled(="")?[ >]/)
+  const draft = {...draftFor(null, 4), cutFrom: 1, cutTo: 2}
+  const wide = renderToStaticMarkup(
+    <TrackPanelView row={dayRow} pieces={P} editable draft={draft} reports={[]} resorts={['Mátra']} busy={false} problem={null}
+      t={k => STRINGS.en[k]} onAction={noop} onDraft={noop} onSaveTrim={noop} onCut={noop} onClearEdits={noop}
+      onMeta={noop} onReport={noop}/>)
+  expect(cutButton(wide)).not.toMatch(/ disabled(="")?[ >]/)
+})

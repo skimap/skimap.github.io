@@ -553,6 +553,18 @@ def test_the_workflow_always_removes_the_plaintext_export_after_saving():
     assert "if: always()" in block and "rm -f build/day-export-cache.json.gz" in block
 
 
+def test_the_resort_list_is_made_before_the_steps_that_read_it():
+    # fetch_lifts and fetch_runs read frontend/public/map_data.json, which merge.py writes,
+    # and merge.py lists resorts from build/gpx, which the day step writes.
+    lines = (fetch_day.REPO / ".github/workflows/tiles.yml").read_text().splitlines()
+    names = [l.split("- name:", 1)[1].strip() for l in lines if l.startswith("      - name:")]
+    resorts = names.index("Resort list")
+    assert names.index("Tracks from the day server (archive and visitors)") < resorts
+    assert resorts < names.index("Lifts from OpenSkiData")
+    assert resorts < names.index("Runs from OpenSkiData")
+    assert resorts < names.index("Build and publish")
+
+
 def test_an_unrelated_value_error_mentioning_archive_is_not_a_refusal(rig, monkeypatch):
     (rig.legacy / "a.gpx").write_text("x")
 

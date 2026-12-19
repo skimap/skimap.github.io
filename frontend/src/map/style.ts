@@ -98,6 +98,10 @@ const visible = (on: boolean) => ({visibility: on ? 'visible' : 'none'} as const
 /** Width in px at zoom 16, scaled over the zoom range like the piste lines. */
 const sunWidth = (px: number) => lineWidth(px / 7);
 
+/** Matches no feature. Not `d == -1`: the lift and climb pieces carry d -1, so that test drew every lift
+ *  ride as a light-blue run on top of the map. */
+const NONE: FilterSpecification = ['boolean', false];
+
 /** The filters of the layers that draw descents, with the hidden descents (reported ones, see day/hidden.ts)
  *  taken out. Without any hidden descent they are exactly the layers' own filters. */
 export function trackFilters(selected: number | null, hidden: number[] = [], highlight: number[] = []): Record<string, FilterSpecification | undefined> {
@@ -109,9 +113,9 @@ export function trackFilters(selected: number | null, hidden: number[] = [], hig
         'descents-hit': undefined,
         'pieces-neutral': undefined,
         // A shown track (the segment card's Show) is drawn again on top of everything it would hide under.
-        'highlight-casing': highlight.length ? ['in', ['get', 'd'], ['literal', highlight]] : ['==', ['get', 'd'], -1],
+        'highlight-casing': highlight.length ? ['in', ['get', 'd'], ['literal', highlight]] : NONE,
         'highlight-piste': highlight.length ? ['all', ['<', ['get', 'c'], 8], ['in', ['get', 'd'], ['literal', highlight]]]
-            : ['==', ['get', 'd'], -1],
+            : NONE,
     };
     if (!hidden.length) return base;
     const notHidden: FilterSpecification = ['!', ['in', ['get', 'd'], ['literal', hidden]]];

@@ -62,8 +62,9 @@ export interface DecideBody {
 }
 export interface LogEntry {
   id: number
-  at: string
-  role: Role
+  /** epoch seconds */
+  at: number
+  role: Role | 'visitor'
   /** the last six characters of the account id */
   who: string
   action: string

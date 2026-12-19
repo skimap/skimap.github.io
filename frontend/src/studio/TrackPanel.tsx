@@ -100,7 +100,7 @@ export function TrackPanelView(p: PanelProps) {
           <Range label={t('studio.trimStart')} value={draft.cutFrom} max={last} onChange={v => set({cutFrom: Math.min(v, draft.cutTo)})}/>
           <Range label={t('studio.trimEnd')} value={draft.cutTo} max={last} onChange={v => set({cutTo: Math.max(v, draft.cutFrom)})}/>
           <p className="m-0 text-footnote text-ink-2">{format(t('studio.points'), {n: draft.cutTo - draft.cutFrom + 1})}</p>
-          <Button variant="secondary" small className="mt-1" disabled={busy} onClick={p.onCut}>{t('studio.cutApply')}</Button>
+          <Button variant="secondary" small className="mt-1" disabled={busy || draft.cutFrom === draft.cutTo} onClick={p.onCut}>{t('studio.cutApply')}</Button>
           {has && <Button variant="plain" small className="mt-2 block" disabled={busy} onClick={p.onClearEdits}>{t('studio.clearEdits')}</Button>}
         </>
       )}

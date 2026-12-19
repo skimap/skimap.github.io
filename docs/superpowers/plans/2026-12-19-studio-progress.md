@@ -1,4 +1,4 @@
-# Studio plan: progress ledger and rulings (copy of the working ledger, for resuming)
+# Studio plan: progress ledger and rulings (copy of the working ledger; the working folder is deleted after the final review)
 
 # Studio preflight rulings (binding; they amend the plan). Each task applies the ones naming it.
 Full findings with plan line numbers: preflight.md (same folder), "Findings needing a ruling" R1–R19.
@@ -23,8 +23,6 @@ Full findings with plan line numbers: preflight.md (same folder), "Findings need
 - R18 (T3, docs): keep plan Rulings 1, 4 and 7. Global constraint now reads: originals are never modified or removed except by the owner emptying the bin, or by visitors deleting their own uploads or account (their privacy right).
 - R19 (T1): POST /day/admin/priority writes log_note(account, "priority", "build", "", after=<list>) (not undoable); strings studio.act.priority come with T14's Recent changes.
 - CACHE OVERRIDE (T6, T15; replaces plan Ruling 9): no bucket cache. fetch_day.run(url, token, cache_path, ...) reads/writes a plain gzip file at a path (default build/day-export-cache.json.gz). tiles.yml restores it with actions/cache/restore (key day-export-${{ github.run_id }}, restore-keys day-export-) and decrypts with `openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DAY_EXPORT_TOKEN`; after a LIVE success it encrypts the same way and saves with actions/cache/save. No upload_r2 changes, no R2_* secrets in the day step. Fallback order unchanged: live -> cached -> repository raw/all (only while the import has not run, or nothing was ever cached) -> exit 1. A truncated stream counts as a failed fetch. Docs say the last good export is kept, encrypted, in the workflow's cache.
-
----
 
 # SDD ledger — plan: docs/superpowers/plans/2026-12-19-studio.md
 Spec: docs/superpowers/specs/2026-12-19-studio-design.md
@@ -140,4 +138,52 @@ Task 11: complete (commits d70fd00..1214669, 1 fix round, review clean)
 Task 12: BASE 1214669
 Ruling (T12, R10): report actions per kind — visitor day: hide | restore | official | dismiss; archive track: hide | restore | dismiss; recorded run (descent): restore | official; slope section handled in T13. Labels reuse the owner sheet's existing keys (ReportsSheet.tsx) for the same actions; one test per kind; no button the server would refuse
 Ruling (T12, R15): cutEdits/trimEdits clamp cuts to keep, merge overlapping/adjacent cuts, drop cuts outside a new keep, so every body passes day/edits.py normalize_edits; StudioMap.tsx joins T12's files: focus features carry `removed: true` for removed points/stretches, painted red
+Task 12: implementer DONE_WITH_CONCERNS — 74eaccc (vitest 1676/1 skipped, tsc clean); NOT reviewed, NOT pushed (owner near usage limit). Next: review-package 1214669..74eaccc, sonnet review
 Task 12: pushed unreviewed at the owner's go-ahead (4% usage left) — review it FIRST next session (BASE 1214669..74eaccc). Account linking spec: docs/superpowers/specs/2026-12-19-account-linking-design.md
+Task 12: complete (commits 1214669..74eaccc, review clean; sonnet, 0 Critical/Important)
+Task 12: deferred minors — cut handles start equal so a first "Cut out this stretch" press cuts one unshown point (disable when cutFrom===cutTo); details panel stays on a row that left the resort after a resort change; change() leaves busy if run() ever throws; TrackPanel test-only `t` prop, duplicate ./api import in trackTools.test.ts
+Hotfix (owner): tiles.yml Lifts/Runs after Resort list (489fa3a, owner's own commit on main); regression test cd767bf
+Task 13: Ruling — run colour select maps blue/red/black → signed 0/1/2 and "none" → null; grade select "As measured" → null, blue/red/black → 0/1/2 (day/decisions.py LEVELS); run name is trimmed, empty → null, and the colour select is disabled and sent as null while the name is empty (signed without run → 400, T7 ruling) — cost if wrong: a colour can't be set without naming the run
+Task 13: BASE d1c896f
+Task 13: implementer DONE_WITH_CONCERNS — 211a9b8 (vitest 1707/1, tsc clean)
+Task 13: review (sonnet) Approved with 1 Important — undecided section shows "No marked run"; fix round 1 sent to implementer (FIX_BASE 211a9b8)
+Task 13: minor (deferred): run name input lacks maxLength 80 (Save → 400 "That did not work"); mapShapes misses a decision made between the build's export and publish, or with version null (a `changed > built` fallback would cover it); a section the build hid keeps its grey fill after "Show again"/"Remove" until the next build; Save with an empty form and no decision creates an inactive row + log entry; no ResortView test for the decide flow, report dismiss or map selection outside the to-do
+Task 14: Ruling — the log also holds account-linking rows (action "link" kind "passkey"|"google"; action "merge" kind "account"; role may be "visitor") and R19's "priority" rows: add studio.act.link "Sign-in method added" / "Bejelentkezési mód hozzáadva", studio.act.merge "Accounts joined" / "Fiókok összevonva", studio.act.priority "Map update order changed" / "Térképfrissítési sorrend módosítva", studio.role.visitor "Visitor" / "Látogató"; LogEntry.role widens to Role | 'visitor'; describeEntry shows no target for kinds account/passkey/google/build; an action missing from the literal table shows the raw action name — cost if wrong: four extra strings
+Task 13: fix round 1/5 (1 addressed, 0 open — undecided state line; commits 211a9b8..93c28b8)
+Task 13: complete (commits d1c896f..93c28b8, 0 open after round 1)
+Task 13: minor (deferred): the run colour select's blank option reuses studio.seg.none and reads "No marked run" (should read e.g. "No colour")
+Task 14: BASE 93c28b8; implementer DONE — 7ef0a55
+Task 14: review (sonnet) Approved with 1 Important — Undo of a decide row leaves session.loaded.decisions stale (refreshCounts refetches resorts+reports only); fix round 1 queued until Task 15's implementer finishes (no parallel implementers)
+Task 14: minor (deferred): after Undo the log reloads page 1 only (paged-in older entries vanish); emptyConfirm says "ski days" though the bin may hold archive tracks; a failed reload keeps the stale list
+Task 15: BASE 7ef0a55; implementer DONE — 7c08317 (also touched docs/SETUP-TODO.md step 5)
+Task 14: fix round 1/5 (1 addressed, 0 open — decisions refetched after Undo; commits 7c08317..2ac6597)
+Task 14: complete (commits 93c28b8..7ef0a55 + 2ac6597, 0 open after round 1)
+Task 14: minor (deferred): reloadLive drops all three results if one call fails; reloadLive ignores 401/403 (loadAll signs out on them); no test of the setSession merge; mid-file import in StudioApp.test.tsx
+Task 15: review (haiku) Needs fixes — 1 Important: docs name the button 'Rebuild the map now' (real: 'Update the map now', section 'Map update'); fix round 1 sent with build/gpx wording and originals/ check
+Task 15: fix round 1/5 (1 addressed, 0 open — button label; commits 2ac6597..ca3fa62; scoped check by controller: grep shows "Map update"/"Update the map now" matching i18n en, build/gpx named, originals/ confirmed at day/store.py:128-129,353-354)
+Task 15: complete (commits 7ef0a55..7c08317 + ca3fa62, 0 open)
+Final review (opus): ready with fixes — 0 Critical, 2 Important (descent report opens nothing; section panel lacks segstats). Fix wave: I1, I2 + fix-first minors M1 (equal cut handles), M3 (raw-id report labels), M4 (/studio without slash). Ruling: the three fix-first minors join the wave — the reviewer named them blockers for the father's routine use; cost if wrong: one larger fix diff.
+Final: minor (deferred): Cut ignores unsaved trim handles (preview draws both; reload resets trim handles)
+Final: minor (deferred): studio.notEditable blames unreadable times; under R1 it shows only for an unreadable/too-large/missing original
+Final: minor (deferred): a section the build hid stays grey after "Show again"/"Remove my decision" until the next build
+Final: minor (deferred): binned ski days read "Ski day · {resort}" with no date; emptyConfirm says "ski days" when archive files are binned
+Final: minor (deferred): export skips an archive track with a missing/corrupt original with only a log line (backup pull check flags it)
+Final: minor (deferred): the shrink guard (>half the archive leaves in one day) refuses every later night until the Actions cache is cleared
+Final: minor (deferred): a staff member's own deleted upload stays in "Your days" (binned; second delete -> 409 in_bin)
+Final: minor (deferred): visitor link/merge log rows carry a clock time; store.py:7 docstring mentions staff only
+Final: minor (deferred): run colour blank option reads "No marked run"; run name lacks maxLength 80
+Final: Ruling: declined-to-judge items stand as built (every unmatched section is "low confidence"; Check un-hides all parts; no studio way back after a report-hide resolves; checked-day run report offers show/check only; section ids may change between builds) — all follow settled spec items; cost if wrong: the owner asks for changes after seeing real counts
+Final: fixed I1 descent report opens its track; I2 published segstats in the section panel; M1 cut disabled on equal handles; M3 report labels; M4 /studio denylist — commit 00cae27, tests RED→GREEN, suite 1723 passed; scoped re-review (sonnet) Approved, also covering the map lift fix e35eaaf
+Final: minor (deferred): showTrack keeps the previous panel until the new track loads; a failed segstats load has no hint (falls back silently)
+
+---
+## Account linking (2026-12-19), rulings and deferred minors
+- Ruling: staff account survives a merge; 409 staff_account only when both are staff — owner case from the laptop — a staff account gains visitor uploads
+- Ruling: add "Use a passkey you already have" (link/passkey/login) — a new passkey can never merge — one extra row
+- Task 1: deferred minors — log_note commits inside the merge transaction (correct only while last); lookup→write races can 500 (survivor/merge, account_by_google/set_google, sign_in_methods on a just-deleted account); sign count advanced before a refused merge; fixtures imported from test_day_server instead of conftest
+- Task 1: raise with owner — a stolen session can link its own login permanently (no unlink, no fresh sign-in required)
+- Ruling (T2): passkey copy follows the existing sign-in sheet (en 'passkey' with what the person does; hu 'hozzáférési kulcs', not 'jelkulcs') — the plan's hu strings disagreed with the app's — one string pass
+- Task 2: deferred minors — setLinking(false) not in finally; section unmounts/remounts after a link (vanishes if the me reload fails); linkGoogle repeats the failure mapping and a 401 shows "Couldn't link" instead of signing out; 'unsupported' shows the generic message; -mt-3 hint hack
+- Final: minor (deferred): section unmounts/remounts after a link; no message on a no-op link; every passkey has the same name (shared device picker hazard); Google row is GSI's "Continue with Google" with no "Link" label; HTTP test gaps (google_already_linked via route, Google no-op, owner-signed-in merge); log_note commits inside merge tx; lookup→write races 500
+Task 12: complete (commits 1214669..74eaccc, review clean); deferred minors: equal cut handles cut an unshown point; details panel stays on a row that left the resort; change() busy if run() throws
+- Task 3 (fresh sign-in, owner decision): complete 89f7642..d1c896f, review clean; minors: _fresh_account does two lookups; age math depends on expires never being extended (no created column)

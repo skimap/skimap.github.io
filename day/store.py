@@ -41,6 +41,7 @@ ACCOUNTS_PER_IP = 5
 REPORTS_PER_ACCOUNT = 20
 CHALLENGE_TTL_S = 300
 SESSION_TTL_S = 180 * 86400
+FRESH_SIGN_IN_S = 600  # linking a sign-in method needs a session this young
 SEGMENT_TARGET_MAX = 64
 DELETED = "deleted"  # reports of a deleted account are kept under this id
 REASONS = {
@@ -195,6 +196,60 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         return row[0] if row else self._new_account(ip, key)
 
     @locked
+    def account_by_google(self, sub):
+        """The account holding this Google id, or None (never creates one)."""
+        row = self._db.execute("select id from accounts where google=?", (self._hmac(b"google:", sub),)).fetchone()
+        return row[0] if row else None
+
+    @locked
+    def set_google(self, account, sub):
+        key = self._hmac(b"google:", sub)
+        (held,) = self._db.execute("select google from accounts where id=?", (account,)).fetchone()
+        if held == key:
+            return
+        if held is not None:
+            raise StoreError(409, "google_already_linked")
+        with self._db:
+            self._db.execute("update accounts set google=? where id=?", (key, account))
+
+    @locked
+    def sign_in_methods(self, account):
+        (passkeys,) = self._db.execute("select count(*) from credentials where account=?", (account,)).fetchone()
+        (google,) = self._db.execute("select google from accounts where id=?", (account,)).fetchone()
+        return {"passkeys": passkeys, "google": google is not None}
+
+    @locked
+    def survivor(self, a, b):
+        """(keep, gone) for merging two accounts: staff is kept (its role hangs on its id), else `a`."""
+        if self.role_of(a) and self.role_of(b):
+            raise StoreError(409, "staff_account")
+        return (b, a) if self.role_of(b) else (a, b)
+
+    @locked
+    def merge_accounts(self, keep, gone):
+        """Move everything of `gone` to `keep` and delete `gone`, in one transaction."""
+        if keep == gone:
+            return keep
+        if self.role_of(gone):
+            raise StoreError(409, "staff_account")
+        (keep_google,) = self._db.execute("select google from accounts where id=?", (keep,)).fetchone()
+        (gone_google,) = self._db.execute("select google from accounts where id=?", (gone,)).fetchone()
+        if keep_google is not None and gone_google is not None and keep_google != gone_google:
+            raise StoreError(409, "google_already_linked")
+        with self._db:
+            self._db.execute("update accounts set google=null where id=?", (gone,))  # unique: clear before setting
+            if keep_google is None and gone_google is not None:
+                self._db.execute("update accounts set google=? where id=?", (gone_google, keep))
+            for table in ("uploads", "credentials", "push_subs"):
+                self._db.execute("update %s set account=? where account=?" % table, (keep, gone))
+            self._db.execute("update or ignore reports set account=? where account=?", (keep, gone))
+            self._db.execute("delete from reports where account=?", (gone,))
+            self._db.execute("delete from sessions where account=?", (gone,))
+            self._db.execute("delete from accounts where id=?", (gone,))
+            self.log_note(keep, "merge", "account", gone, role=self.role_of(keep) or "visitor")
+        return keep
+
+    @locked
     def new_session(self, account):
         token = secrets.token_urlsafe(32)
         with self._db:
@@ -212,6 +267,17 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not row or row[1] <= self._now():
             return None
         return row[0]
+
+    @locked
+    def session_age(self, token):
+        """Seconds since the session was made, or None for an unknown or expired token.
+        (Expiry is set once at creation and never extended, so the age follows from it.)"""
+        if not isinstance(token, str):
+            return None
+        row = self._db.execute("select expires from sessions where hash=?", (self._sha(token.encode()),)).fetchone()
+        if not row or row[0] <= self._now():
+            return None
+        return self._now() - (row[0] - SESSION_TTL_S)
 
     @locked
     def end_session(self, token):

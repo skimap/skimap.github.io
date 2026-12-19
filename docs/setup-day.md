@@ -150,9 +150,9 @@ Check: reload the app. More now says "Owner" beside Account, and Account has **R
 
 If passkey sign-in fails because the site is served from another address, add that address to `DAY_ORIGINS` (comma-separated) in the settings file and restart.
 
-## 10. Owner tools: the map build button and upload notifications
+## 10. Owner tools: the map update button and upload notifications
 
-Account (for an owner) has two more rows under **Reports to review**: **Map build**, with a **Rebuild the map now** button, and **Notify me of new uploads**.
+Account (for an owner) has two more rows under **Reports to review**: **Map update**, with an **Update the map now** button, and **Notify me of new uploads**.
 
 1. **The build button.** Create a fine-grained personal access token on GitHub (Settings, Developer settings, Personal access tokens) for the `skimap/skimap.github.io` repository only, with the repository permission **Actions: Read and write**. Put it into the settings file as `DAY_GITHUB_TOKEN=<token>` (and `DAY_GITHUB_REPO=<owner>/<name>` if the site lives in another repository), then restart:
 
@@ -164,6 +164,41 @@ Account (for an owner) has two more rows under **Reports to review**: **Map buil
    Account now shows the latest build ("Done 14:47", "Running since 15:02", ...). "No GitHub token on the server" means `DAY_GITHUB_TOKEN` is empty or the service was not restarted; "Could not reach GitHub" means the token is expired or revoked (or GitHub is down); the button stays usable once it is fixed.
 
 2. **Notifications.** On your phone, open siterkep.hu as the **Home Screen app** (on an iPhone: Share, Add to Home Screen; a Safari tab cannot receive notifications and the switch says so). Account, **Notify me of new uploads**, and Allow. After that every upload sends "siterkep.hu: someone added a day. Tap to review." and tapping it opens the reports. The server creates its own push key (`vapid.pem`, mode 600, in `DAY_DATA`) the first time it starts, so there is nothing to configure. If the switch says notifications are not set up on the server, that key file could not be created or read (the rest of the day server still runs, and the log has a `push key` line with the error type): check the service log (`journalctl -u skimap-day`) and that the service can write to `DAY_DATA`, then restart it; if it says they are blocked for this site, allow notifications for siterkep.hu in the phone's settings.
+
+## 11. The studio: editors and the archive import
+
+The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks and slope sections. This step makes editors and moves the old GPX archive (the repository's `tracks/`) onto the server, once.
+
+1. **Update the server code (on the VM).** Do the commands under "Updating" below (the sparse checkout's `day` folder now carries `resorts.json`), then `sudo systemctl restart skimap-day`. Check: `curl -s http://127.0.0.1:8788/day/health` prints `ok`.
+
+2. **Make an editor.** The editor opens `https://siterkep.hu/studio/` on their laptop and creates their passkey; the page shows their account ID. On the VM, put the ID into `DAY_EDITORS=` in `/etc/skimap-day.env` (several editors: separate the ids with commas), then restart:
+
+   ```
+   sudo nano /etc/skimap-day.env
+   sudo systemctl restart skimap-day
+   ```
+
+   Check: the editor reloads the studio and it lists resorts. Editors never get the map update button, the bin emptying or Recent changes; those stay with the owners.
+
+   If an editor signs in on a second device with another method (say Google instead of the passkey), they should link it to their account (More, Account, Sign-in methods; this needs a sign-in from the last 10 minutes), not make a second account: the editor role is tied to the account ID and would not apply to the new one.
+
+3. **Import the archive once (on the VM).** Add `tracks` to the sparse checkout, take the newest `main`, run the import, then drop `tracks` again so the 220 MB folder does not stay on the VM:
+
+   ```
+   sudo git -C /opt/skimap-src sparse-checkout add tracks
+   sudo git -C /opt/skimap-src fetch --depth 1 origin main
+   sudo git -C /opt/skimap-src reset --hard FETCH_HEAD
+   cd /opt/skimap-live && sudo -u skimap python3 -m day.archive /opt/skimap-src/tracks --data /var/lib/skimap-day
+   sudo git -C /opt/skimap-src sparse-checkout set live day
+   ```
+
+   The import prints `archive import: N on the map, N unsorted, N duplicates, N without readable points`, then the count per resort. Check: "on the map" is 146, the number of files in `tracks/raw/all` (every one of them is imported, even byte-identical ones). The other files from `tracks/` are unsorted: they stay off the map until someone presses "Add to map" in the studio. Running the import again adds nothing. The service keeps running meanwhile, and nginx is not touched.
+
+4. **Check the next build.** Run "Update the map now" (Account, as owner) or wait for the night. The nightly log of the day step says `day export: <n> parts, <m> archive files (live)`, and the map looks exactly as before.
+
+5. **If the day server is down at night.** The build uses the last good export, which the tiles workflow keeps encrypted in the GitHub Actions cache; the log then says `(cached)`. The order is live, then cached, then the repository's `tracks/raw/all` (only while the import has not run, or nothing was ever cached; the log says `(repository)`). If none of these is available, the build stops without publishing, and the site keeps the previous map. Rotating `DAY_EXPORT_TOKEN` drops the cached export (it cannot be decrypted with the new token); the next night that the server answers caches it again. `tracks/` stays in the repository, read-only, until the owner approves its removal.
+
+6. **Good to know.** The resort list behind the offline downloads and the sun data comes from the tracks the build received (`build/gpx`). A resort whose only tracks are hidden gets no offline or sun data until one of them is restored.
 
 ## Updating
 

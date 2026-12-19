@@ -12,6 +12,8 @@ import {studioDecisions, studioReports, studioResorts, type DecisionRow, type Re
 import {builtIsoOf, loadStudioData, type StudioData} from './data'
 import {parseStudioHash, studioHash, type StudioRoute} from './hash'
 import {ResortListView, resortRows} from './ResortList'
+import BinView from './BinView'
+import ChangesView from './ChangesView'
 import ResortView from './ResortView'
 import {segmentCounts, segmentTodo} from './segTodo'
 
@@ -104,6 +106,13 @@ export async function loadAll(token: string): Promise<Session> {
   }
 }
 
+/** The parts of the studio that a change can alter, fetched again; null when any call fails. */
+export async function reloadLive(token: string): Promise<Pick<Loaded, 'resorts' | 'reports' | 'decisions'> | null> {
+  const [resorts, reports, decisions] = await Promise.all([studioResorts(token), studioReports(token), studioDecisions(token)])
+  if (!resorts.ok || !reports.ok || !decisions.ok) return null
+  return {resorts: resorts.data.resorts, reports: reports.data.reported, decisions: decisions.data.decisions}
+}
+
 function useHashRoute(): [StudioRoute, (r: StudioRoute) => void] {
   const [route, setRoute] = useState(() => parseStudioHash(location.hash))
   useEffect(() => {
@@ -125,6 +134,11 @@ export default function StudioApp() {
   const [offerCreate, setOfferCreate] = useState(false)
   const [query, setQuery] = useState('')
   const [route, go] = useHashRoute()
+
+  // The owner's list of changes is not for the editor: a pasted #changes link sends them to the list.
+  useEffect(() => {
+    if (session.phase === 'ready' && session.role !== 'owner' && route.view === 'changes') go({view: 'list'})
+  }, [session, route, go])
 
   useEffect(() => {
     if (!token) { setSession({phase: 'signed_out'}); return }
@@ -176,10 +190,9 @@ export default function StudioApp() {
   /** After a change in a resort: the counts and the report list come from the server again. */
   const refreshCounts = async () => {
     if (!token) return
-    const [resorts, reports] = await Promise.all([studioResorts(token), studioReports(token)])
-    if (!resorts.ok || !reports.ok) return
-    setSession(s => s.phase === 'ready'
-      ? {...s, loaded: {...s.loaded, resorts: resorts.data.resorts, reports: reports.data.reported}} : s)
+    const live = await reloadLive(token)
+    if (!live) return
+    setSession(s => s.phase === 'ready' ? {...s, loaded: {...s.loaded, ...live}} : s)
   }
 
   if (session.phase === 'checking') return <div className="p-6 text-subhead text-ink-2" aria-busy="true"/>
@@ -213,11 +226,12 @@ export default function StudioApp() {
         )}
         {route.view === 'resort' && todo && (
           <ResortView key={route.resort ?? '\u0000unknown'} token={token!} manifest={session.loaded.manifest} data={session.loaded.data} decisions={session.loaded.decisions}
-            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} resortNames={resortNames}
+            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} resortNames={resortNames} reports={session.loaded.reports}
+            onDecisions={decisions => setSession(s => s.phase === 'ready' ? {...s, loaded: {...s.loaded, decisions}} : s)}
             onChanged={() => void refreshCounts()} onBack={() => go({view: 'list'})}/>
         )}
-        {route.view === 'changes' && <h1 className="m-4 text-title">{t('studio.changes')}</h1>}
-        {route.view === 'bin' && <h1 className="m-4 text-title">{t('studio.binTitle')}</h1>}
+        {route.view === 'changes' && session.role === 'owner' && <ChangesView token={token!} onChanged={() => void refreshCounts()}/>}
+        {route.view === 'bin' && <BinView token={token!} role={session.role} onChanged={() => void refreshCounts()}/>}
       </main>
     </div>
   )

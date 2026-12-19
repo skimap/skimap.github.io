@@ -286,14 +286,15 @@ def segment_features(a, segs, labels, sh) -> list[dict]:
     return out
 
 
-def break_features(a, segs, labels, sh) -> list[dict]:
+def break_features(a, segs, labels, sh, hidden: frozenset[str] = frozenset()) -> list[dict]:
+    """Lines between neighbouring segments; a hidden segment counts as not shown."""
     ny, nx = labels.shape
     reach = int(math.ceil(BREAK_REACH_CELLS))
     offs = [(dr, dc) for dr in range(-reach, reach + 1) for dc in range(-reach, reach + 1)
             if dr * dr + dc * dc <= BREAK_REACH_CELLS ** 2 + 1e-9]
     out = []
     boxes = _boxes(labels)
-    shown = [_has_numbers(sg) for sg in segs]
+    shown = [_has_numbers(sg) and sg.id not in hidden for sg in segs]
     for i in range(len(segs)):
         if not shown[i]:
             continue

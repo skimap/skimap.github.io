@@ -30,8 +30,10 @@ from tools.europe import build_europe
 from tools.europe_hillshade import build_eu_hillshade
 from tools.europe_rollout import load_priority, write_status
 from tools.europe_sun import build_eu_sun
+from tools.fetch_day import EXPORTED_FILE
 from tools.routes import build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
+from tools.surface.decisions import load_decisions
 from tools.sun_format import sun_area_bytes
 from tools.tilemath import load_config
 from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client, read_manifest
@@ -83,6 +85,15 @@ def _today() -> date:
     return datetime.now(timezone.utc).date()
 
 
+def read_exported(path: Path) -> int | None:
+    """Epoch seconds the day export was obtained, None when there is no (readable) record."""
+    try:
+        v = json.loads(Path(path).read_text())['exported']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--skip-basemap', action='store_true', help='never build the basemap or hillshade')
@@ -92,6 +103,7 @@ def main(argv=None):
     ap.add_argument('--renderer', type=Path, default=DEFAULT_RENDERER)
     ap.add_argument('--no-dem', action='store_true', help='do not fetch terrain-model heights (offline runs)')
     ap.add_argument('--input', type=Path, help='GPX folder (default: the renderer default)')
+    ap.add_argument('--decisions', type=Path, help='slope section decisions from the day server (decisions.json)')
     args = ap.parse_args(argv)
 
     cfg = load_config()
@@ -146,7 +158,8 @@ def main(argv=None):
     try:
         files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
                                    work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
-                                   lifts=LIFTS if LIFTS.exists() else None))
+                                   lifts=LIFTS if LIFTS.exists() else None,
+                                   decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE)))
     except Exception as e:  # the surface keys are optional: the tracks still go out without them
         print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
               f'{type(e).__name__}: {e}', file=sys.stderr)

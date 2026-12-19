@@ -49,7 +49,7 @@ Single-key shortcuts drive both the rail and the bar.
 - **Upload privacy trim (a bug found 2026-12-19):** `clean_day` erases every point within 300 m of the day's start/end, anywhere on the track. At Mátraszentistván that removes about half of each day's skiing: 18.9 km down to 9.6 km on 2023-03-12. New rule:
   - The radius erase applies only to a day end that lies outside every resort (no resort within `RESORT_KM`, as `day/resorts.py` `guess_resort` decides).
   - An end inside a resort gets only the along-track 300 m cut.
-  - Stored uploads are re-cleaned from their originals.
+  - Every stored upload is re-cleaned from its original, edited or not (owner, 2026-12-19: "I need all recleaned"). The editor's work carries over by time; see Task 0.
 - **Non-goals:** a phone layout for the studio (it stays laptop-first); new map styles; changing what Approve, Bin and Hide do to a single track.
 
 ## Global Constraints
@@ -67,7 +67,7 @@ Single-key shortcuts drive both the rail and the bar.
 2. **Undo of a batch after one of its tracks was edited**: expect 409 `changed_since` and nothing changed.
 3. **Shortcuts while typing**: a key pressed in the search box, run name or any input must not fire a tool.
 4. **A selection that the filter hides**: after "select all filtered" and a filter change, the action acts only on what is still both selected and visible. The bar's count says so.
-6. **A re-cleaned upload the editor already touched**: an upload with edits, a checked state or part flags is NOT re-cleaned. It is listed for the editor instead; nothing he decided is lost.
+6. **A re-cleaned upload the editor already touched**: it is re-cleaned too. Its checked state, bin/map state, date and resort stay as they are. Part flags and trims/cuts carry over by time, and anything that cannot be carried over is listed. The run can be reverted.
 7. **The browser preview and the server disagree**: `frontend/src/day/clean.ts` must apply the same new rule as `day/clean.py`, proven by the shared fixture tests both already use.
 5. **Queue at the end of the list**: after acting on the last file, nothing opens. The panel says the filtered list is empty, with a link to "All".
 
@@ -84,13 +84,28 @@ Single-key shortcuts drive both the rail and the bar.
 **Interfaces:**
 - `clean_day(segments, resorts=None)`. `resorts` is the list `day/resorts.py` `load_resorts()` returns. An end is "inside" when `guess_resort([end], resorts)` is not None. With `resorts=None`, every end counts as outside, so today's behaviour holds.
 - The server passes its loaded resorts. The app passes the resort list it already loads.
-- `day/reclean.py` re-runs `clean_day` on each upload's original (`originals/<id>.gpx.gz`) and replaces its parts, but only for uploads with no edits, not checked, and all part flags at their defaults. It prints the ids it skipped. It writes one log row `reclean` with the count.
+- `day/reclean.py` re-runs `clean_day` on EVERY upload that still has its original (`originals/<id>.gpx.gz`), bin included, and replaces its parts. What stays and what carries over:
+  - **Upload-level state stays:** checked, bin/map state, date, resort, reports on the day.
+  - **Part flags (hidden, official) carry over by time.** A new part takes the flags of the old part it overlaps most in time (absolute times = the upload's start + each part's seconds). A new part that overlaps no old part gets the defaults.
+  - **Reports on a run carry over the same way.** A descent report moves to the new part with the most time overlap. With no overlap, it stays on the day and is listed.
+  - **Trims and cuts carry over by time.** Each edit index becomes the time of that point, then the index of the nearest point of the new pieces. An edit that no longer lands inside the track is dropped and listed.
+  - **The old rows are kept, so the run can be reverted.** Before replacing anything, the old `parts` rows and `tracks.edits` go into a table `reclean_backup(run, upload, parts_json, edits_json)`. `python -m day.reclean --revert <run>` restores them.
+  - **Logging:** one log row `reclean` with the run id and counts (re-cleaned, flags carried, edits carried, items listed). It prints the list of things it could not carry over.
+  - `--dry-run` prints the same numbers and changes nothing.
+  - It is idempotent: a second run with the same rule changes nothing.
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_a_day_that_starts_and_ends_at_a_resort_base_keeps_its_base_runs`: a synthetic day that starts and ends at a resort centre and has runs passing within 300 m of the base. With resorts, the runs are kept; without, today's result.
   - `test_an_end_outside_every_resort_is_still_erased_by_radius`.
   - The same two in `clean.test.ts`.
-  - `test_reclean_restores_runs_and_skips_touched_uploads`.
+  - `test_reclean_restores_runs_on_an_untouched_upload`
+  - `test_reclean_carries_hidden_and_official_flags_by_time_overlap`
+  - `test_reclean_carries_trims_and_cuts_by_time_and_lists_what_it_drops`
+  - `test_reclean_moves_a_run_report_to_the_overlapping_new_part`
+  - `test_reclean_keeps_checked_state_bin_date_and_resort`
+  - `test_reclean_revert_restores_the_old_parts_and_edits_exactly`
+  - `test_reclean_dry_run_changes_nothing`
+  - `test_reclean_twice_is_a_no_op`
 - [ ] **Step 2: Run them.** Command: `python -m pytest -q tests/test_day_clean.py tests/test_day_reclean.py`, plus the vitest file. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Check.** The whole pytest and vitest suites are green (except the 2 known failures). Real-data check: run the three Mátra files (`tracks/raw/all/2023-03-12.gpx`, `2023-01-01b.gpx`, `2022-12-28c.gpx`) through `clean_day` with `load_resorts()`. Their kept length must be close to the untrimmed numbers (about 18.9, 17.5 and 13.8 km, less the first and last 300 m).

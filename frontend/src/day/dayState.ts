@@ -31,8 +31,8 @@ export type DayView =
   | {kind: 'rejected'; code: RejectCode}
   | {kind: 'error'}
 
-/** What a failed delete shows: it did not happen, or the session is gone. */
-export type ActionError = 'delete' | 'account' | 'sign_in' | null
+/** What a failed delete or link shows: it did not happen, or the session is gone. */
+export type ActionError = 'delete' | 'account' | 'sign_in' | 'link' | 'staff' | 'google_taken' | null
 
 /** After reading and cleaning a file went wrong. */
 export function afterRead({err}: {err: unknown}): DayView {

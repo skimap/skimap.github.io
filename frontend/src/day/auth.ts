@@ -64,8 +64,8 @@ export function useDaySession(): {token: string | null; signedIn: boolean; owner
 
 // -- passkeys --
 
-const post = (path: string, body: unknown) => dayRequest<{token?: string; options?: Record<string, any>; challengeId?: string}>(
-  path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+const post = (path: string, body: unknown, bearer?: string) => dayRequest<{token?: string; merged?: boolean; options?: Record<string, any>; challengeId?: string}>(
+  path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}, bearer)
 
 const webauthn = () => typeof navigator !== 'undefined' && !!navigator.credentials && typeof PublicKeyCredential !== 'undefined'
 
@@ -87,9 +87,16 @@ function decodeIds(options: Record<string, any>): Record<string, any> {
   return o
 }
 
-async function passkeyFlow(flow: 'register' | 'login'): Promise<AuthResult> {
+/** Adding a login to the signed-in account: the new session of the account that survives, and whether two accounts were joined. */
+export type LinkResult = {ok: true; token: string; merged: boolean} | {ok: false; code: string}
+
+const linked = (r: AuthResult & {merged?: boolean}): LinkResult => r.ok ? {ok: true, token: r.token, merged: r.merged === true} : {ok: false, code: r.code}
+
+/** `link` is the session token of the account to add the login to; without it this signs in. */
+async function passkeyFlow(flow: 'register' | 'login', link?: string): Promise<AuthResult & {merged?: boolean}> {
   if (!dayEnabled() || !webauthn()) return {ok: false, code: 'unsupported'}
-  const start = await post(`/day/passkey/${flow}/start`, {})
+  const base = link ? `/day/link/passkey/${flow}` : `/day/passkey/${flow}`
+  const start = await post(`${base}/start`, {}, link)
   if (!start.ok) return failure(start)
   const {options, challengeId} = start.data
   if (!options || typeof challengeId !== 'string') return {ok: false, code: 'failed'}
@@ -108,13 +115,16 @@ async function passkeyFlow(flow: 'register' | 'login'): Promise<AuthResult> {
     ? {challengeId, clientDataJSON: b64url.encode(r.clientDataJSON), attestationObject: b64url.encode(r.attestationObject)}
     : {challengeId, id: pk.id, clientDataJSON: b64url.encode(r.clientDataJSON),
        authenticatorData: b64url.encode(r.authenticatorData), signature: b64url.encode(r.signature)}
-  const fin = await post(`/day/passkey/${flow}/finish`, body)
+  const fin = await post(`${base}/finish`, body, link)
   if (!fin.ok) return failure(fin)
-  return typeof fin.data.token === 'string' ? {ok: true, token: fin.data.token} : {ok: false, code: 'failed'}
+  if (typeof fin.data.token !== 'string') return {ok: false, code: 'failed'}
+  return link ? {ok: true, token: fin.data.token, merged: fin.data.merged === true} : {ok: true, token: fin.data.token}
 }
 
 export const passkeyRegister = (): Promise<AuthResult> => passkeyFlow('register')
 export const passkeyLogin = (): Promise<AuthResult> => passkeyFlow('login')
+/** Register a new passkey on this account ('register') or prove one that already belongs to an account, which joins that account ('login'). */
+export const linkPasskey = async (token: string, mode: 'register' | 'login'): Promise<LinkResult> => linked(await passkeyFlow(mode, token))
 
 // -- Google --
 
@@ -126,6 +136,12 @@ export async function googleSignIn(credential: string): Promise<AuthResult> {
   const r = await post('/day/google', {credential})
   if (!r.ok) return failure(r)
   return typeof r.data.token === 'string' ? {ok: true, token: r.data.token} : {ok: false, code: 'failed'}
+}
+
+export async function linkGoogle(token: string, credential: string): Promise<LinkResult> {
+  const r = await post('/day/link/google', {credential}, token)
+  if (!r.ok) return {ok: false, code: r.status === 'offline' ? 'offline' : r.code ?? `http_${r.status}`}
+  return typeof r.data.token === 'string' ? {ok: true, token: r.data.token, merged: r.data.merged === true} : {ok: false, code: 'failed'}
 }
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client'

@@ -348,6 +348,12 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body.get("id"), str) or not isinstance(body.get("action"), str):
                 raise ApiError(400, "bad_request")
             return self._json(200, store.track_action(account, body["id"], body["action"], body))
+        if parts == ["studio", "decisions"] and method == "GET":
+            self._staff()
+            return self._json(200, {"decisions": store.decisions_list()})
+        if parts == ["studio", "decision"] and method == "POST":
+            account, _ = self._staff()
+            return self._json(200, store.decide(account, self._read_json()))
         if parts == ["studio", "bin"] and method == "GET":
             self._staff()
             return self._json(200, {"tracks": store.bin_list()})

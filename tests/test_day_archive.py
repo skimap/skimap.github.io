@@ -84,11 +84,11 @@ def test_export_carries_on_map_archive_byte_for_byte(tree, store):
     assert ex["imported"] is True and [a["name"] for a in ex["archive"]] == ["A", "B", "U"]
     gz = base64.b64decode(ex["archive"][0]["gpx_gz"])
     assert gzip.decompress(gz) == (tree / "raw/all/A.gpx").read_bytes()
-    assert list(ex) == ["priority", "parts", "archive", "imported"]
+    assert list(ex) == ["priority", "parts", "archive", "decisions", "imported"]
 
 
 def test_export_before_the_import(store):
-    assert store.export_all() == {"priority": [], "parts": [], "archive": [], "imported": False}
+    assert store.export_all() == {"priority": [], "parts": [], "archive": [], "decisions": [], "imported": False}
 
 
 def edit(store, tid, edits):

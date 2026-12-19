@@ -24,6 +24,7 @@ import zlib
 from datetime import datetime, timezone
 
 from .consts import AREA_ID, PRIORITY_MAX, SAFE_ORIG, SEGMENT_TARGET, TRACK_TARGET
+from .decisions import DecisionsMixin
 from .errors import StoreError
 from .fingerprint import fingerprint
 from .gpx import GpxError
@@ -91,6 +92,11 @@ create table if not exists tracks(
 create index if not exists tracks_resort on tracks(resort, state);
 drop index if exists tracks_sha;
 create index if not exists tracks_sha_idx on tracks(sha) where sha is not null;
+create table if not exists decisions(
+  id text primary key, shape text not null, resort text, seg text, version text,
+  accept integer not null default 0, hide integer not null default 0,
+  run text, signed integer, grade integer, active integer not null default 1,
+  added text not null, changed integer);
 create table if not exists meta(key text primary key, value text not null);
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
@@ -107,7 +113,7 @@ def locked(fn):
     return wrapper
 
 
-class DayStore(StudioMixin, TracksMixin):
+class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000, editors=(),
                  resorts=None, prune_push=True):
         self.path = path
@@ -691,7 +697,7 @@ class DayStore(StudioMixin, TracksMixin):
     EXPORT_BATCH = 25
 
     def export_stream(self):
-        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"imported":bool}`, built from the stored JSON text without
+        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],"imported":bool}`, built from the stored JSON text without
         parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
         taken per batch only."""
         yield b'{"priority":' + json.dumps(self.priority()).encode("utf-8") + b',"parts":['
@@ -742,9 +748,15 @@ class DayStore(StudioMixin, TracksMixin):
             yield "".join(out).encode("utf-8")
         yield b'],"archive":['
         yield from self._export_archive()
+        yield b'],"decisions":' + json.dumps(self._export_decisions(), separators=(",", ":")).encode("utf-8")
         with self._lock:
             row = self._db.execute("select value from meta where key='archive_imported'").fetchone()
-        yield b'],"imported":' + (b"true" if row and row[0] == "1" else b"false") + b"}"
+        yield b',"imported":' + (b"true" if row and row[0] == "1" else b"false") + b"}"
+
+    def _export_decisions(self):
+        """Active slope section decisions as the build reads them."""
+        return [{k: d[k] for k in ("id", "shape", "accept", "hide", "run", "signed", "grade")}
+                for d in self.decisions_list()]
 
     def _export_archive(self):
         """Archive tracks on the map and not hidden: `{"name": id, "gpx_gz": base64}`. An unedited one is

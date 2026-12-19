@@ -795,3 +795,23 @@ def test_studio_resort_names_with_slash_and_accents(tmp_path, ec_k):
         server.shutdown()
         server.server_close()
         store.close()
+
+
+def test_decision_endpoints_are_for_staff(env, ec_k):
+    api, store, _ = env
+    t_ed, t_vis = signed_in(api, ec_k, b"ed"), signed_in(api, ec_k, b"vis")
+    store._editors.add(store.account_for_token(t_ed))
+    sq = {"type": "Polygon", "coordinates": [[[12, 47], [12.001, 47], [12.001, 47.001], [12, 47.001], [12, 47]]]}
+    assert api.call("GET", "/day/studio/decisions")[0] == 401
+    assert api.call("POST", "/day/studio/decision", {"shape": sq, "accept": True})[0] == 401
+    assert api.call("GET", "/day/studio/decisions", token=t_vis)[0] == 403
+    assert api.call("POST", "/day/studio/decision", {"shape": sq, "accept": True}, t_vis)[0] == 403
+    st, d, _ = api.call("POST", "/day/studio/decision", {"shape": sq, "accept": True}, t_ed)
+    assert st == 200 and d["id"].startswith("d-") and d["accept"] is True
+    st, out, _ = api.call("GET", "/day/studio/decisions", token=t_ed)
+    assert (st, out) == (200, {"decisions": [d]})
+    assert api.call("POST", "/day/studio/decision", {"id": "d-nope", "shape": sq, "accept": True}, t_ed)[:2] == (
+        404, {"error": "not_found"})
+    assert api.call("POST", "/day/studio/decision", {"shape": sq, "grade": 7}, t_ed)[:2] == (
+        400, {"error": "bad_decision"})
+    assert api.call("GET", "/day/export", token=EXPORT)[1]["decisions"][0]["id"] == d["id"]

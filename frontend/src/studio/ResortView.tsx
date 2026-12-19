@@ -8,11 +8,12 @@ import {tileUrl, type Manifest} from '../map/manifest'
 import {Button} from '../ui/Button'
 import {adminAction, adminTrack} from '../day/client'
 import {decide, studioDecisions, studioResort, studioTrack, trackAction, type DecisionRow, type ResortData, type StudioReport, type TrackAction, type TrackRow} from './api'
-import type {StudioData, StudioSegment} from './data'
+import {loadPublishedStats, type StudioData, type StudioSegment} from './data'
+import type {SegmentStats} from '../map/segments'
 import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, todoGroups, type TodoGroups} from './preview'
 import {SegmentPanelView, type SegChange} from './SegmentPanel'
 import {decisionFor, type SegTodoItem} from './segTodo'
-import {decideBody, mapShapes} from './segTools'
+import {decideBody, mapShapes, statsFor} from './segTools'
 import StudioMap from './StudioMap'
 import {TrackPanelView, type MetaBody} from './TrackPanel'
 import {
@@ -23,6 +24,14 @@ export type TodoItem =
   | {kind: 'track'; row: TrackRow}
   | {kind: 'report'; report: StudioReport}
   | {kind: 'segment'; item: SegTodoItem}
+
+/** What a report in the to-do opens: the track panel (a recorded run opens its ski day's), or a slope section. */
+export function reportOpens(r: StudioReport): {track: string} | {seg: string} | null {
+  if (r.kind === 'track') return {track: r.track ?? r.target}
+  if (r.kind === 'descent') return r.track ? {track: r.track} : null
+  if (r.kind === 'segment') return {seg: r.target}
+  return null
+}
 
 /** A stable key for an item, to mark the selected one. */
 export function itemKey(i: TodoItem): string {
@@ -42,11 +51,13 @@ interface ListProps {
   selected: string | null
   /** changes waiting for the nightly build */
   pending: number
+  /** the resort's track rows, to name a report by its ski day */
+  tracks?: TrackRow[]
   onSelect: (item: TodoItem) => void
   t?: (key: StringKey) => string
 }
 
-export function TodoListView({groups, selected, pending, onSelect, t: tProp}: ListProps) {
+export function TodoListView({groups, selected, pending, tracks, onSelect, t: tProp}: ListProps) {
   const lang = useLang()
   const t = tProp ?? lang.t
   const Group = ({title, items}: {title: StringKey; items: {item: TodoItem; label: string; note?: string}[]}) => (
@@ -75,11 +86,17 @@ export function TodoListView({groups, selected, pending, onSelect, t: tProp}: Li
   const trackLabel = (row: TrackRow) => row.source === 'day'
     ? format(t('studio.item.day'), {date: (row.added && formatDate(row.added.slice(0, 10), lang.lang)) || row.added || ''})
     : row.label ?? row.id
+  // A report reads like its track's row; with no row, a plain "Ski day" / "Recorded run", never the raw id.
+  const reportLabel = (r: StudioReport) => {
+    if (r.kind === 'segment') return r.target
+    const row = tracks?.find(x => x.id === (r.track ?? r.target))
+    return row ? trackLabel(row) : t(r.kind === 'descent' ? 'reports.descent' : 'reports.track')
+  }
   return (
     <div className="p-3">
       {pending > 0 && <p className="m-0 rounded-btn bg-accent-soft p-2 text-subhead text-ink">{t('studio.pending')}</p>}
       <Group title="studio.col.new" items={groups.new.map(row => ({item: {kind: 'track', row}, label: trackLabel(row), note: t('studio.item.unchecked')}))}/>
-      <Group title="studio.col.reports" items={groups.reports.map(report => ({item: {kind: 'report', report}, label: report.track || report.target || report.kind}))}/>
+      <Group title="studio.col.reports" items={groups.reports.map(report => ({item: {kind: 'report', report}, label: reportLabel(report)}))}/>
       <Group title="studio.col.unsorted" items={groups.unsorted.map(row => ({item: {kind: 'track', row}, label: trackLabel(row)}))}/>
       <Group title="studio.col.segments" items={groups.segments.map(item => ({item: {kind: 'segment', item},
         label: item.seg ?? item.decision ?? '—', note: t(REASON_TEXT[item.reason])}))}/>
@@ -121,6 +138,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const {t, lang} = useLang()
   const [loaded, setLoaded] = useState<ResortData | 'failed' | null>(null)
   const [stats, setStats] = useState<DescentStats[] | null>(null)
+  const [published, setPublished] = useState<Record<string, SegmentStats> | null>(null)
   const [statsFailed, setStatsFailed] = useState(false)
   const [points, setPoints] = useState<Map<string, number[][][]>>(new Map())
   const [selected, setSelected] = useState<string | null>(null)
@@ -146,6 +164,12 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     setStats(null); setStatsFailed(false)
     loadDescentStats(tileUrl(manifest, 'descents')).then(m => { if (live) setStats([...m.values()]) })
       .catch(e => { console.error(e); if (live) setStatsFailed(true) })
+    return () => { live = false }
+  }, [manifest])
+
+  useEffect(() => {
+    let live = true
+    void loadPublishedStats(manifest).then(m => { if (live) setPublished(m) })
     return () => { live = false }
   }, [manifest])
 
@@ -217,8 +241,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     const key = itemKey(item)
     if (item.kind === 'track') void showTrack(key, item.row.id)
     else if (item.kind === 'report') {
-      if (item.report.kind === 'track') void showTrack(key, item.report.track ?? item.report.target)
-      else if (item.report.kind === 'segment') show(key, data.segments[item.report.target]?.shape ?? null, item.report.target)
+      const opens = reportOpens(item.report)
+      if (opens && 'track' in opens) void showTrack(key, opens.track)
+      else if (opens) show(key, data.segments[opens.seg]?.shape ?? null, opens.seg)
       else show(key, null)
     } else {
       const {seg, decision} = item.item
@@ -286,7 +311,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
           <h1 className="m-0 min-w-0 truncate text-title">{resort ?? t('studio.unknownResort')}</h1>
         </div>
         {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}
-        {groups && <TodoListView groups={groups} selected={selected} pending={pending} onSelect={onSelect}/>}
+        {groups && <TodoListView groups={groups} tracks={rows ?? undefined} selected={selected} pending={pending} onSelect={onSelect}/>}
         {sel && draft && (
           <TrackPanelView row={sel.row} pieces={sel.pieces} editable={sel.editable} draft={draft} reports={reportsHere}
             resorts={resortNames} busy={busy} problem={problem}
@@ -297,7 +322,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
             onMeta={(body: MetaBody) => void send('meta', body)} onReport={(r, a) => void onReport(r, a)}/>
         )}
         {selSeg !== null && segEntry && (
-          <SegmentPanelView seg={selSeg} entry={segEntry} stats={segEntry.stats ?? null}
+          <SegmentPanelView seg={selSeg} entry={segEntry} stats={statsFor(published, selSeg, segEntry)}
             decision={decisionFor(selSeg, data, decisions, manifest.version)} reported={segReport} busy={busy} problem={problem}
             onDecide={change => void onDecide(selSeg, segEntry, change)}
             onDismissReport={() => void segChange(() => adminAction(selSeg, 'restore', token))}/>

@@ -28,3 +28,24 @@ it('names a slope section by its reason', () => {
   const g = {...emptyGroups, segments: [{seg: 's', decision: null, reason: 'drift' as const, resort: 'R'}]}
   expect(render({groups: g, pending: 0})).toContain('Changed since it was checked')
 })
+
+import {reportOpens} from './ResortView'
+import type {StudioReport} from './api'
+const rep = (p: Partial<StudioReport>) => ({kind: 'descent', target: 'day-1-2', track: 'day-1', reasons: {}, hidden: false, official: false, ...p}) as StudioReport
+it('opens the track panel for a recorded-run report, as for a ski-day report', () => {
+  expect(reportOpens(rep({}))).toEqual({track: 'day-1'})
+  expect(reportOpens(rep({kind: 'track', target: 'day-1', track: 'day-1'}))).toEqual({track: 'day-1'})
+  expect(reportOpens(rep({kind: 'track', track: undefined as never, target: 'Mátra 5'}))).toEqual({track: 'Mátra 5'})
+  expect(reportOpens(rep({kind: 'segment', target: 's-1', track: undefined as never}))).toEqual({seg: 's-1'})
+  expect(reportOpens(rep({track: undefined as never}))).toBeNull()
+})
+const renderWith = (reports: StudioReport[], tracks: TrackRow[]) => renderToStaticMarkup(
+  <LangProvider><TodoListView groups={{...emptyGroups, reports}} tracks={tracks} selected={null} pending={0} onSelect={() => {}}/></LangProvider>)
+it('labels a report by its track row, or generically, never by the raw id', () => {
+  const day = row('day-AbCdEfGhIjKlMnOpQrStUv', {added: '2026-12-01'})
+  const known = renderWith([rep({track: day.id}), rep({kind: 'track', target: day.id, track: day.id})], [day])
+  expect(known).toContain('Ski day added'); expect(known).not.toContain('day-AbCdEf')
+  const unknown = renderWith([rep({track: 'day-ZzZzZzZzZzZzZzZzZzZzZz'}), rep({kind: 'track', target: 'day-QqQqQqQqQqQqQqQqQqQqQq', track: 'day-QqQqQqQqQqQqQqQqQqQqQq'})], [])
+  expect(unknown).toContain('Recorded run'); expect(unknown).toContain('Ski day'); expect(unknown).not.toContain('day-ZzZz'); expect(unknown).not.toContain('day-QqQq')
+  expect(renderWith([rep({kind: 'segment', target: 'seg-1', track: undefined as never})], [])).toContain('seg-1')
+})

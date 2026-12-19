@@ -5,6 +5,13 @@ import type {StringKey} from '../i18n'
 import type {DecideBody, DecisionRow, Level} from './api'
 import type {StudioData, StudioSegment} from './data'
 
+import type {SegmentStats} from '../map/segments'
+
+/** The numbers of a section: the published ones, else the ones studio.json carries (hidden sections only). */
+export function statsFor(published: Record<string, SegmentStats> | null, seg: string, entry: StudioSegment): SegmentStats | null {
+  return published?.[seg] ?? entry.stats ?? null
+}
+
 export type SegState = 'none' | 'accepted' | 'hidden' | 'edited'
 
 /** Hidden beats edited (a run, signed or grade set), which beats accepted. */

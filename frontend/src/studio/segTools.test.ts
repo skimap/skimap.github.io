@@ -35,3 +35,11 @@ it('turns the form into a decision change: no run name means no colour', () => {
   expect(formChange('  ', '2', '0')).toEqual({run: null, signed: null, grade: 0})
   expect(formChange('A', '', '2')).toEqual({run: 'A', signed: null, grade: 2})
 })
+
+import {statsFor} from './segTools'
+it('prefers the published stats, then the entry stats', () => {
+  const pub = {avg: 1} as never, own = {avg: 2} as never
+  expect(statsFor({'k-1': pub}, 'k-1', {...entry, stats: own})).toBe(pub)
+  expect(statsFor({}, 'k-1', {...entry, stats: own})).toBe(own)
+  expect(statsFor(null, 'k-1', entry)).toBeNull()
+})

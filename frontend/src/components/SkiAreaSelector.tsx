@@ -115,7 +115,7 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
         aria-label={placeholder ?? t('search')}
         isClearable={true}
         className="text-body text-ink"
-        menuPortalTarget={document.body}
+        menuPortalTarget={typeof document === 'undefined' ? undefined : document.body}
         menuPosition="fixed"
         styles={selectStyles}
       />

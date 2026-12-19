@@ -8,6 +8,7 @@ import {Button} from '../ui/Button'
 import {FlagIcon, UploadIcon} from '../ui/icons'
 import {ListGroup, ListRow} from '../ui/List'
 import OwnerTools from './OwnerTools';
+import PriorityList from './PriorityList';
 import BottomSheet from './BottomSheet'
 import {AccountActions, ActionNote} from './DaySheet'
 import {useBackClose} from './useBackClose'
@@ -22,6 +23,9 @@ interface BodyProps {
     id: string | null;
     owner: boolean;
     token?: string | null;
+    /** areas.json and europe-status.json for the owner's "Get these first" list. */
+    areasUrl?: string;
+    statusUrl?: string;
     reportCount: number;
     onReports: () => void;
     onYourDays: () => void;
@@ -33,7 +37,7 @@ interface BodyProps {
 }
 
 /** Who you are signed in as, the owner's way to the reports, your days, and leaving. */
-export function AccountBody({id, owner, token, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel}: BodyProps) {
+export function AccountBody({id, owner, token, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel}: BodyProps) {
     const {t} = useLang();
     const [copied, setCopied] = useState(false);
     const copy = () => {
@@ -57,6 +61,7 @@ export function AccountBody({id, owner, token, reportCount, onReports, onYourDay
                     {token && <OwnerTools token={token}/>}
                 </ListGroup>
                 <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.reportsHint')}</p>
+                {token && <PriorityList token={token} areasUrl={areasUrl} statusUrl={statusUrl}/>}
             </>}
             <ListGroup>
                 <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
@@ -71,6 +76,8 @@ interface AccountSheetProps {
     onClose: () => void;
     token: string | null;
     owner: boolean;
+    areasUrl?: string;
+    statusUrl?: string;
     reportCount: number;
     onReports: () => void;
     onYourDays: () => void;
@@ -78,7 +85,7 @@ interface AccountSheetProps {
 }
 
 /** More → Account, for a signed-in person. Signed out, More opens the sign-in sheet instead. */
-export default function AccountSheet({open, onClose, token, owner, reportCount, onReports, onYourDays, onSignOut}: AccountSheetProps) {
+export default function AccountSheet({open, onClose, token, owner, areasUrl, statusUrl, reportCount, onReports, onYourDays, onSignOut}: AccountSheetProps) {
     const {t} = useLang();
     useBackClose(open, onClose);
     const [id, setId] = useState<string | null>(null);
@@ -110,7 +117,7 @@ export default function AccountSheet({open, onClose, token, owner, reportCount, 
         <BottomSheet open={open} onClose={onClose} title={t('account.title')}>
             <div data-testid="account-sheet" className="flex flex-col gap-3">
                 <ActionNote error={error}/>
-                <AccountBody id={id} owner={owner} token={token} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
+                <AccountBody id={id} owner={owner} token={token} areasUrl={areasUrl} statusUrl={statusUrl} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
                              confirming={confirming} onSignOut={() => { onClose(); void onSignOut(); }} onAsk={() => setConfirming(true)}
                              onConfirm={erase} onCancel={() => setConfirming(false)}/>
             </div>

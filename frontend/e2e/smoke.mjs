@@ -2439,6 +2439,7 @@ const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer:
 /** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
 async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
     const seen = new Set(); // upload bodies already taken: the same day again is a duplicate
+    let priority = ['x1', 'x2']; // the owner's "Get these first" list
     await context.route(`${DAY_API}/**`, async route => {
         const req = route.request();
         // "*" does not cover Authorization in a preflight, so the headers are named.
@@ -2459,6 +2460,8 @@ async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = 
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/admin/build' && req.method() === 'POST') { build = {state: 'running', started: '2026-12-11T15:02:00Z', finished: null}; return json(202, {}); }
         if (p === '/day/admin/build') return json(200, build);
+        if (p === '/day/admin/priority' && req.method() === 'POST') { priority = JSON.parse(req.postData() ?? '{}').areas ?? priority; return route.fulfill({status: 204, headers: cors}); }
+        if (p === '/day/admin/priority') return json(200, {areas: priority});
         if (p === '/day/push/key') return json(503, {error: 'no_push'});
         if (p === '/day/reports') return route.fulfill({status: 204, headers: cors});
         if (p === '/day/admin') return json(200, {
@@ -2681,6 +2684,22 @@ async function dayFlow(browser, scheme) {
     check(await page.getByTestId('owner-rebuild').isDisabled(), 'the button is disabled while the build runs');
     check(/Waiting to start|Running since/.test(await ownerBuild.innerText()), 'the row says the build is waiting or running');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the owner rows do not scroll the page sideways');
+    step(`day ${scheme}: the owner's "Get these first" list`);
+    const first = page.getByTestId('owner-first');
+    await first.getByTestId('owner-first-row').first().waitFor({timeout: 10000});
+    const firstRows = first.getByTestId('owner-first-row');
+    const lastSaved = () => JSON.stringify(JSON.parse(log.filter(r => r.method === 'POST' && r.path === '/day/admin/priority').at(-1)?.body?.toString('utf8') ?? '{}').areas);
+    check(await firstRows.count() === 2, 'the list shows its two rows');
+    check(await first.getByRole('button', {name: 'Move up', exact: true}).count() === 1, 'Move up is on the second row only');
+    check(await firstRows.first().evaluate(e => e.getBoundingClientRect().height >= 44), 'a row is at least 44 px high');
+    check(/Status appears after the next map update|Sun:/.test(await firstRows.first().innerText()), 'a row has its status line');
+    await first.getByRole('button', {name: 'Move up', exact: true}).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="owner-first-row"]')?.textContent?.includes('x2'), null, {timeout: 10000});
+    check(lastSaved() === '["x2","x1"]', `Move up saved the new order (${lastSaved()})`);
+    await first.getByRole('button', {name: 'Remove', exact: true}).first().click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="owner-first-row"]').length === 1, null, {timeout: 10000});
+    check(lastSaved() === '["x1"]', `Remove saved the shorter list (${lastSaved()})`);
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the list does not scroll the page sideways');
     await shot('owner-tools');
     await acct.getByTestId('account-reports').click();
     await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});

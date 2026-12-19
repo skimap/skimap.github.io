@@ -462,6 +462,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                            }}/>}
                 <AccountSheet open={isOpen(sheets, 'account') && daySession.signedIn} onClose={() => hide('account')} token={daySession.token}
                               owner={daySession.owner} reportCount={daySession.reportCount} onSignOut={daySession.signOut}
+                              areasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
+                              statusUrl={manifest.eustatus ? tileUrl(manifest, 'eustatus') : undefined}
                               onReports={() => show('reports')} onYourDays={() => show('day')}/>
                 {daySession.owner && <ReportsSheet open={isOpen(sheets, 'reports')} onClose={() => hide('reports')} token={daySession.token} map={map}/>}
             </>}

@@ -166,3 +166,21 @@ describe('owner tools', () => {
     expect(new Headers(f.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer t')
   })
 })
+
+describe('the priority list', () => {
+  it('reads and writes the whole list with the bearer token', async () => {
+    const c = await load()
+    const f = stub(async (_u, init) => init.method === 'POST' ? reply(204) : reply(200, {areas: ['a', 'b']}))
+    expect(await c.getPriority('tok')).toEqual({ok: true, data: {areas: ['a', 'b']}})
+    expect(await c.setPriority(['b', 'a'], 'tok')).toEqual({ok: true, data: undefined})
+    const seen = f.mock.calls.map(([u, i]) => `${i.method ?? 'GET'} ${u.replace('https://day.example', '')}`)
+    expect(seen).toEqual(['GET /day/admin/priority', 'POST /day/admin/priority'])
+    expect(JSON.parse(f.mock.calls[1][1].body as string)).toEqual({areas: ['b', 'a']})
+    for (const call of f.mock.calls) expect(new Headers(call[1].headers).get('Authorization')).toBe('Bearer tok')
+  })
+  it('carries the error code of a refused list', async () => {
+    const c = await load()
+    stub(async () => reply(400, {error: 'bad_priority'}))
+    expect(await c.setPriority(['x'], 't')).toEqual({ok: false, status: 400, code: 'bad_priority'})
+  })
+})

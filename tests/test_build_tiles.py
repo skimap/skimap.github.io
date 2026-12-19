@@ -72,7 +72,7 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('surface')
         return out
 
-    def build_europe(out_dir, tracks=frozenset(), zoom=12):
+    def build_europe(out_dir, tracks=frozenset(), zoom=12, dem=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text('{"areas":[]}')
@@ -488,7 +488,16 @@ def test_europe_leaves_out_runs_where_tracks_are(fake_builders, tmp_path, monkey
     monkeypatch.setattr(build_tiles, 'build_europe', lambda out, **kw: (seen.append(kw), inner(out, **kw))[1])
     build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
     z = build_tiles.load_config()['detail_zoom']
-    assert seen == [{'tracks': {('track', z, 0)}, 'zoom': z}]
+    assert seen == [{'tracks': {('track', z, 0)}, 'zoom': z, 'dem': build_tiles.dem_heights}]
+
+
+def test_europe_gets_the_dem_unless_no_dem(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_europe
+    monkeypatch.setattr(build_tiles, 'build_europe', lambda out, **kw: (seen.append(kw['dem']), inner(out, **kw))[1])
+    build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
+    build_tiles.main(['--local', str(tmp_path / 's2'), '--skip-basemap', '--no-dem', '--work', str(tmp_path / 'w2')])
+    assert seen == [build_tiles.dem_heights, None]
 
 
 def test_europe_hillshade_skipped_with_skip_basemap_or_no_dem(fake_builders, tmp_path, monkeypatch):

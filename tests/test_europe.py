@@ -3,7 +3,11 @@ import math
 
 import pytest
 
-from tools.europe import EUROPE, area_entry, estimate, in_europe, keep_run, outside_tracks, write_layers
+import numpy as np
+
+from tools import europe
+from tools.europe import (EUROPE, area_entry, estimate, fill_heights, has_heights, in_europe, keep_run,
+                          outside_tracks, write_layers)
 from tools.tilemath import tile_of
 
 M = 1 / 111_320  # degrees of latitude per metre
@@ -104,3 +108,81 @@ def test_tile_of_matches_the_tile_math():
     x, y = tile_of(12.69, 47.21, 12)
     assert tile_lon(x, 12) <= 12.69 < tile_lon(x + 1, 12)
     assert tile_lat(y + 1, 12) < 47.21 <= tile_lat(y, 12)
+
+
+def fake_dem(lon, lat):
+    return 1000 + np.asarray(lat) * 10
+
+
+def test_fill_heights_fills_only_missing_points():
+    run = {"id": "a", "c": [[11, 47], [11, 46.99, 1500.0], [11, 46.98]]}
+    assert not has_heights(run)
+    assert fill_heights([run], fake_dem) == (1, 0)
+    assert has_heights(run) and run["c"][1][2] == 1500.0
+    assert run["c"][0][2] == pytest.approx(1470.0) and run["c"][2][2] == pytest.approx(1469.8)
+    assert estimate(run["c"]) is not None
+
+
+def test_fill_heights_leaves_unplaceable_runs():
+    bad = {"id": "bad", "c": [[11, 47], [11, 46.99]]}
+    good = {"id": "good", "c": [[12, 46], [12, 45.99]]}
+
+    def dem(lon, lat):
+        return np.where(np.asarray(lon) < 11.5, np.nan, 1000.0)
+
+    assert fill_heights([bad, good], dem) == (1, 1)
+    assert bad["c"] == [[11, 47], [11, 46.99]] and not has_heights(bad)
+    assert has_heights(good)
+
+
+def test_fill_heights_survives_a_failing_or_missing_dem():
+    runs = [{"id": "a", "c": [[11, 47], [11, 46.99]]}, {"id": "b", "c": [[11, 46], [11, 45.99]]},
+            {"id": "c", "c": [[11, 46, 1.0], [11, 45.99, 2.0]]}]
+
+    def boom(lon, lat):
+        raise RuntimeError("no tiles")
+
+    assert fill_heights(runs, boom) == (0, 2)
+    assert fill_heights(runs, None) == (0, 2)
+    assert not has_heights(runs[0]) and has_heights(runs[2])
+
+
+def test_fill_heights_asks_the_dem_once():
+    calls = []
+
+    def dem(lon, lat):
+        calls.append(len(lon))
+        return fake_dem(lon, lat)
+
+    runs = [{"id": i, "c": [[11, 47 - i], [11, 46.9 - i]]} for i in range(3)]
+    assert fill_heights(runs, dem) == (3, 0)
+    assert calls == [6]
+    fill_heights(runs, dem)
+    assert calls == [6]
+
+
+def _fake_europe(monkeypatch, with_heights_run=True):
+    def feat(i, area, heights):
+        c = [[11.0, 47.0, 2000.0], [11.0, 46.99, 1900.0]] if heights else [[12.0, 47.0], [12.0, 46.99]]
+        return {"type": "Feature", "geometry": {"type": "LineString", "coordinates": c},
+                "properties": {"id": i, "uses": ["downhill"], "skiAreas": [{"properties": {"id": area}}]}}
+
+    def area(i):
+        return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [11.0, 47.0]},
+                "properties": {"id": i, "name": i, "activities": ["downhill"]}}
+
+    feeds = {europe.RUNS_URL: [feat("r1", "A", True), feat("r2", "B", False)],
+             europe.AREAS_URL: [area("A"), area("B")]}
+    monkeypatch.setattr(europe, "_stream", lambda url: iter(feeds[url]))
+    monkeypatch.setattr(europe.subprocess, "run", lambda *a, **k: None)
+
+
+def test_build_europe_lists_only_areas_with_estimable_runs(monkeypatch, tmp_path, capsys):
+    _fake_europe(monkeypatch)
+    europe.build_europe(tmp_path / "a")
+    assert [a["id"] for a in json.loads((tmp_path / "a" / "areas.json").read_text())["areas"]] == ["A"]
+    assert "1 with heights" in capsys.readouterr().out
+    europe.build_europe(tmp_path / "b", dem=fake_dem)
+    assert [a["id"] for a in json.loads((tmp_path / "b" / "areas.json").read_text())["areas"]] == ["A", "B"]
+    out = capsys.readouterr().out
+    assert "2 with heights" in out and "1 filled" in out and "0 left out" in out

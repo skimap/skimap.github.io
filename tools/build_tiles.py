@@ -99,7 +99,7 @@ def main(argv=None):
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
         # left out where tracks are: there they are the measure
         files.update(build_europe(work / 'europe', tracks=footprint(files['heat'], cfg['detail_zoom'], 0),
-                                  zoom=cfg['detail_zoom']))
+                                  zoom=cfg['detail_zoom'], dem=None if args.no_dem else dem_heights))
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)

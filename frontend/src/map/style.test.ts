@@ -224,6 +224,13 @@ describe('buildStyle, segment surfaces', () => {
         expect(l.filter).toEqual(['has', 'g']);
         expect(l.paint?.['fill-color']).toEqual(['match', ['get', 'g'], 0, GRADE_COLORS[0], 1, GRADE_COLORS[1], GRADE_COLORS[2]]);
         expect(l.paint?.['fill-opacity']).toBe(0.82);
+        expect(l.minzoom).toBe(14);
+    });
+
+    it('fades the hand-set grade with the shading while a recorded track is shown', () => {
+        const shown = buildStyle(MS, 'piste', 'en', null, null, null, [], [7]);
+        expect(layer(shown, 'segment-grade').paint['fill-opacity']).toBe(0.25);
+        expect(layer(s, 'segment-grade').paint['fill-opacity']).toBe(0.82);
     });
 
     it('fades the wash in from zoom 14', () => {
@@ -242,10 +249,12 @@ describe('buildStyle, segment surfaces', () => {
         expect(surfacePaint(true)).toEqual({
             'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 0.15]],
             'surface-contours': ['line-opacity', 0.25],
+            'segment-grade': ['fill-opacity', 0.25],
         });
         expect(surfacePaint(false)).toEqual({
             'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1]],
             'surface-contours': ['line-opacity', 0.8],
+            'segment-grade': ['fill-opacity', 0.82],
         });
     });
 

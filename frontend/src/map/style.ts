@@ -79,10 +79,11 @@ export function selectionPaint(selected: number | null, highlight: number[] = []
 
 /** The steepness wash and contours, faded far back while a recorded track is shown (the segment card's
  *  Show), so its lines stand out on a dark wash. [paint property, value] per layer, set live by the map. */
-export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours', [string, number | ExpressionSpecification]> {
+export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours' | 'segment-grade', [string, number | ExpressionSpecification]> {
     return {
         'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, showing ? 0.15 : 1]],
         'surface-contours': ['line-opacity', showing ? 0.25 : 0.8],
+        'segment-grade': ['fill-opacity', showing ? 0.25 : 0.82],
     };
 }
 
@@ -280,9 +281,10 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         surface.push(
             {
                 // A slope section whose grade was set by hand, in its grade colour.
-                id: 'segment-grade', type: 'fill', source: 'segments', 'source-layer': 'segments',
+                id: 'segment-grade', type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
                 filter: ['has', 'g'], layout: visible(piste),
-                paint: {'fill-color': ['match', ['get', 'g'], 0, GRADE_COLORS[0], 1, GRADE_COLORS[1], GRADE_COLORS[2]], 'fill-opacity': 0.82},
+                paint: {'fill-color': ['match', ['get', 'g'], 0, GRADE_COLORS[0], 1, GRADE_COLORS[1], GRADE_COLORS[2]],
+                    'fill-opacity': fade['segment-grade'][1]},
             },
             {
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white

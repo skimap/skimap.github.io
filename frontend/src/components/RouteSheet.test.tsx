@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, afterLocate, shouldAskLocation, routeFit, routeToDraw, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, afterLocate, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -121,14 +121,14 @@ describe('RouteBody', () => {
         }
     });
     it('shows No lifts as a switch that follows the flag', () => {
-        expect(html({noLifts: true})).toMatch(/role="switch" aria-checked="true"[^>]*>.*No lifts/);
-        expect(html()).toMatch(/role="switch" aria-checked="false"[^>]*>.*No lifts/);
+        expect(html({noLifts: true})).toMatch(/role="switch" aria-checked="true"[^>]*>.*Avoid lifts/);
+        expect(html()).toMatch(/role="switch" aria-checked="false"[^>]*>.*Avoid lifts/);
     });
     it('shows the three modes with the chosen one checked', () => {
         const h = html({mode: 'red'});
         for (const k of ['route.fastest', 'route.blue', 'route.red', 'route.nolifts'] as const) expect(h).toContain(STRINGS.en[k]);
-        expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>Red</);
-        expect(h).not.toMatch(/role="radio" aria-checked="true"[^>]*>(Fastest|Blue)</);
+        expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>Up to red</);
+        expect(h).not.toMatch(/role="radio" aria-checked="true"[^>]*>(Fastest|Up to blue)</);
     });
     it('shows the lifts-close time and the From and To values', () => {
         const h = html({from: {kind: 'map', at: null}, to: null});
@@ -330,5 +330,14 @@ describe('shouldAskLocation', () => {
         expect(shouldAskLocation({...ask, visible: false})).toBe(false);
         expect(shouldAskLocation({...ask, following: true})).toBe(false);
         expect(shouldAskLocation({...ask, fromKind: 'map'})).toBe(false);
+    });
+});
+
+describe('shouldRefreshDepart', () => {
+    it('refreshes the clock when a kept route becomes visible again, not on first show or while it stays visible', () => {
+        expect(shouldRefreshDepart({visible: true, wasVisible: false, kept: true})).toBe(true);
+        expect(shouldRefreshDepart({visible: true, wasVisible: false, kept: false})).toBe(false);
+        expect(shouldRefreshDepart({visible: true, wasVisible: true, kept: true})).toBe(false);
+        expect(shouldRefreshDepart({visible: false, wasVisible: true, kept: true})).toBe(false);
     });
 });

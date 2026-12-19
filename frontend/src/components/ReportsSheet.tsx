@@ -4,7 +4,7 @@ import {admin, adminAction, adminTrack, deleteUpload, type AdminAction, type Adm
 import {createGuard, createLife} from '../day/dayState';
 import {noteReported} from '../day/owner';
 import {afterAdminAction, type AdminProblem} from '../day/reportState';
-import {format, StringKey, useLang} from '../i18n';
+import {countKey, format, StringKey, useLang} from '../i18n';
 import {Button} from '../ui/Button';
 import {ListGroup} from '../ui/List';
 import type maplibregl from 'maplibre-gl';
@@ -89,7 +89,7 @@ function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct, showi
     return (
         <div data-testid="reports-recent-row" className="px-4 py-2 flex flex-col gap-2">
             <div className="min-h-[44px] flex flex-col justify-center">
-                <p className="m-0 text-body font-semibold break-words">{u.season} · {format(t('day.descentsN'), {n: u.parts})}</p>
+                <p className="m-0 text-body font-semibold break-words">{u.season} · {format(t(countKey(u.parts, 'day.descentsOne', 'day.descentsN')), {n: u.parts})}</p>
                 <p className="m-0 text-subhead text-ink-2 break-words">{u.added}</p>
             </div>
             {!confirming && (

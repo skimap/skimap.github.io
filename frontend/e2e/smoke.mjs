@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day|polish|route] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|chips|top|day|polish|route|sequences|offline|routing|follow|sun] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -339,8 +339,11 @@ async function offlineScenario(browser, name, size, phone) {
     await page.evaluate(() => navigator.serviceWorker.ready); // the app shell is kept before the network goes
     await openFromMore(page, 'more-offline');
     const sheet = page.getByRole('dialog', {name: 'Offline maps'});
-    await sheet.getByRole('button', {name: /^Save offline · /}).click();
-    await sheet.getByText('Saved ✓', {exact: true}).waitFor({timeout: 120000});
+    await sheet.getByRole('button', {name: /^Save for offline use · /}).click();
+    // A saved area moves into the Saved areas list (the This area block does not repeat it).
+    await sheet.getByText('Saved areas', {exact: true}).waitFor({timeout: 120000});
+    await sheet.getByRole('button', {name: 'Delete'}).first().waitFor({timeout: 120000});
+    await sheet.getByRole('status').waitFor({state: 'detached', timeout: 120000});
     await page.screenshot({path: path.join(out, `${name}-offline-saved.png`)});
     await page.goBack(); // the sheet's back entry
     await sheet.waitFor({state: 'detached', timeout: 5000});
@@ -464,6 +467,8 @@ function routePair() {
     return found[0] ? {from: [found[0].from[1], found[0].from[0]], to: [found[0].to[1], found[0].to[0]]} : null; // [lat, lon]
 }
 const ROUTE_SUMMARY = /\d+ min · \d+ lifts? · arrive \d\d:\d\d/;
+// the minimised bar leaves the arrival out: it would go stale
+const BAR_SUMMARY = /^\d+ min · \d+ lifts?$/;
 
 /** Screen points of two [lat, lon] spots with both in view, clear of the top bar and the bottom bar. */
 async function screenPair(page, a, b) {
@@ -489,7 +494,7 @@ async function clearRouteBar(page) {
 /** Opens the route sheet, taps From and To on the map, and returns the summary text. */
 async function planRoute(page, phone, pair) {
     await openFromMore(page, 'more-route');
-    const sheet = page.getByRole('dialog', {name: 'Route'});
+    const sheet = page.getByRole('dialog', {name: 'Plan a route'});
     await sheet.waitFor();
     for (const [which, spot] of [['From', pair.from], ['To', pair.to]]) {
         // the sheet hides while picking, so the points are projected on the visible map each time
@@ -523,10 +528,15 @@ async function routeViewScenario(browser) {
     await page.evaluate(() => window.__map.jumpTo({center: [12.60, 47.16], zoom: 13}));
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});
-    // Closing the sheet minimises the route: still drawn, summarised on a bar that opens it again.
+    // The sheet was opened from More, so it returns there (the route stays drawn); closing More minimises the route
+    // to a bar that opens it again.
+    await page.getByRole('dialog', {name: 'More', exact: true}).waitFor({timeout: 5000});
+    check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) > 0,
+        'the route line stays drawn while More is on top');
+    await page.keyboard.press('Escape');
     const bar = page.getByTestId('route-bar');
     await bar.waitFor({timeout: 5000});
-    check(await bar.getByText(ROUTE_SUMMARY).count() === 1, 'the route bar shows the route summary');
+    check(await bar.getByText(BAR_SUMMARY).count() === 1, 'the route bar shows the route summary');
     check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) > 0,
         'the route line stays drawn after the sheet closes');
     await page.getByTestId('route-bar-open').click();
@@ -550,6 +560,149 @@ async function routeViewScenario(browser) {
         'Clear empties the route line');
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
+}
+
+/** The sheet sequences on a 375 px phone: Back unwinds one sheet at a time, a closed route sheet leaves a bar, focus
+ * follows the sheets, and no label is wider than its box in either language. */
+async function sequencesScenario(browser) {
+    const {context, page, errors} = await freshContext(browser, {width: 375, height: 812}, true);
+    const open = async () => {
+        await page.goto('about:blank'); // a clean history: no sheet entries left from the step before
+        await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await page.reload();
+        await mapReady(page);
+    };
+    const moreButton = page.locator('button[aria-label="More"], button[aria-label="Menü"]');
+    const routeLine = () => page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length);
+    const onSite = () => page.url().startsWith(SITE) && page.locator('canvas.maplibregl-canvas').isVisible();
+    await open();
+
+    step('sequences: More > Offline > Back lands on More');
+    await moreButton.click();
+    const more = page.getByRole('dialog', {name: 'More', exact: true});
+    await more.waitFor({timeout: 5000});
+    await page.getByTestId('more-offline').click();
+    const offline = page.getByRole('dialog', {name: 'Offline maps'});
+    await offline.waitFor({timeout: 5000});
+    await page.goBack();
+    await offline.waitFor({state: 'detached', timeout: 5000});
+    await more.waitFor({timeout: 5000});
+    check(await more.isVisible(), 'Back from Offline maps lands on More');
+    await page.goBack();
+    await more.waitFor({state: 'detached', timeout: 5000});
+    check(await page.getByRole('dialog').count() === 0, 'a second Back leaves More and the map is bare');
+    check(await onSite(), `a second Back stays on the site (got ${page.url()})`);
+
+    if (segTarget) {
+        step('sequences: run card > segment > Back lands on the run card');
+        const hit = await descentPoint(page);
+        check(hit, 'a descent is on screen at Kaprun');
+        await tap(page, true, hit.x, hit.y);
+        const descent = page.getByTestId('descent-sheet');
+        await descent.getByText('Steepest').waitFor({timeout: 10000});
+        const [slon, slat] = segTarget.c;
+        await page.evaluate(([lon, lat]) => window.__map.jumpTo({center: [lon, lat], zoom: 15}), [slon, slat]);
+        await mapReady(page);
+        const spot = await segmentSpot(page, segTarget);
+        check(spot, `segment ${segTarget.id} is tappable beside the run card`);
+        await tap(page, true, spot.x, spot.y);
+        const seg = page.getByTestId('segment-sheet');
+        await seg.getByText('Average').waitFor({timeout: 10000});
+        await page.goBack();
+        await seg.waitFor({state: 'detached', timeout: 5000});
+        await descent.waitFor({timeout: 5000});
+        check(await descent.isVisible(), 'Back from the segment card shows the run card');
+        await page.goBack();
+        await descent.waitFor({state: 'detached', timeout: 5000});
+        check(await onSite(), 'Back closes the run card and stays on the site');
+    }
+
+    if (manifest.routes) {
+        const pair = routePair();
+        check(pair, 'routes.json has a route pair');
+        await open();
+        step('sequences: the route stays after its sheet closes');
+        const sheet = await planRoute(page, true, pair);
+        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+        // The route sheet was opened from More, so closing it returns to More (the sheet stack); closing that leaves the bar.
+        await more.waitFor({timeout: 5000});
+        check(await routeLine() > 0, 'the route line stays drawn while More is on top');
+        await page.keyboard.press('Escape');
+        await more.waitFor({state: 'detached', timeout: 5000});
+        const bar = page.getByTestId('route-bar');
+        await bar.waitFor({timeout: 5000});
+        check(await bar.getByText(BAR_SUMMARY).count() === 1, 'the route bar shows the summary');
+        check(await routeLine() > 0, 'the route line stays drawn');
+        await page.getByTestId('route-bar-open').click();
+        await sheet.waitFor({timeout: 5000});
+        check(await sheet.getByText('From', {exact: true}).count() === 1 && await sheet.getByText('To', {exact: true}).count() === 1,
+            'the bar opens the sheet with its inputs');
+        await page.keyboard.press('Escape');
+        await bar.waitFor({timeout: 5000});
+        await page.getByTestId('route-bar-clear').click();
+        await bar.waitFor({state: 'detached', timeout: 5000});
+        check(await routeLine() === 0, 'Clear empties the route line');
+    }
+
+    if (manifest.routes) {
+        await open();
+        step('sequences: Back while picking keeps the sheet');
+        await openFromMore(page, 'more-route');
+        const sheet = page.getByRole('dialog', {name: 'Plan a route'});
+        await sheet.waitFor({timeout: 5000});
+        await sheet.getByText('From', {exact: true}).locator('xpath=following-sibling::button[1]').click();
+        const banner = page.getByText('From: Tap the map');
+        await banner.waitFor({timeout: 5000});
+        await page.goBack();
+        await banner.waitFor({state: 'detached', timeout: 5000});
+        await sheet.waitFor({timeout: 5000});
+        check(await sheet.isVisible(), 'Back while picking returns to the sheet');
+        await page.goBack();
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+        check(await onSite(), 'a second Back closes the sheet and stays on the site');
+    }
+
+    step('sequences: focus lands in the sheet and returns');
+    await open();
+    await moreButton.click();
+    await more.waitFor({timeout: 5000});
+    await page.waitForFunction(() => document.activeElement?.tagName === 'H2' && !!document.activeElement.closest('[role=dialog]'), null, {timeout: 5000});
+    check(await page.evaluate(() => document.activeElement.textContent) === 'More', 'focus is on the sheet title when More opens');
+    await page.keyboard.press('Escape');
+    await more.waitFor({state: 'detached', timeout: 5000});
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More', null, {timeout: 5000});
+    check(true, 'focus returns to the More button');
+
+    step('sequences: labels fit at 375 px');
+    for (const lang of ['en', 'hu']) {
+        await page.evaluate(l => localStorage.setItem('skimap.lang', l), lang);
+        await open();
+        const fit = async what => {
+            const bad = await page.evaluate(() => {
+                const wide = el => el.scrollWidth > el.clientWidth;
+                const out = [...document.querySelectorAll('[role=dialog] h2, [role=dialog] button, [data-testid^=more-]')]
+                    .filter(wide).map(el => (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40));
+                if (document.documentElement.scrollWidth > innerWidth) out.push('page');
+                return out;
+            });
+            check(bad.length === 0, `${what} (${lang}): nothing is wider than its box (${bad.join(' | ')})`);
+        };
+        await moreButton.click();
+        await page.getByTestId('more-offline').waitFor({timeout: 5000});
+        await fit('More');
+        if (manifest.routes) {
+            await page.getByTestId('more-route').click();
+            await page.getByRole('dialog').first().waitFor({timeout: 5000});
+            await fit('Plan a route');
+        }
+        await page.keyboard.press('Escape');
+    }
+    await page.evaluate(() => localStorage.removeItem('skimap.lang'));
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK sequences');
 }
 
 /** Routing and sharing: plan a route over Kaprun, open shared pins and bad links. Needs a site with routes.json. */
@@ -599,7 +752,7 @@ async function routingScenario(browser, name, size, phone) {
         // One sheet at a time: a tapped segment covers the route sheet, the route stays drawn underneath,
         // and back brings the route sheet again before the next back closes it.
         const dialogs = () => page.locator('section[role=dialog]').count();
-        const routeDialog = page.getByRole('dialog', {name: 'Route'});
+        const routeDialog = page.getByRole('dialog', {name: 'Plan a route'});
         const routeFeatures = () => page.evaluate(async () => {
             const src = window.__map.getSource('route');
             return src ? (await src.getData()).features.length : -1;
@@ -641,7 +794,7 @@ async function routingScenario(browser, name, size, phone) {
     {
         step('info over a route');
         // The info sheet takes part in the back button: back closes it and the route sheet returns, the page stays.
-        const routeDialog = page.getByRole('dialog', {name: 'Route'});
+        const routeDialog = page.getByRole('dialog', {name: 'Plan a route'});
         if (await routeDialog.count() === 0) await openFromMore(page, 'more-route');
         await routeDialog.waitFor({timeout: 5000});
         await openFromMore(page, 'more-about');
@@ -649,7 +802,12 @@ async function routingScenario(browser, name, size, phone) {
         await infoDialog.waitFor({timeout: 5000});
         await page.goBack();
         await infoDialog.waitFor({state: 'detached', timeout: 5000});
-        await routeDialog.waitFor({timeout: 5000});
+        // About was opened from More (which the route sheet gave way to), so Back returns to More; the route stays drawn.
+        const moreDialog = page.getByRole('dialog', {name: 'More', exact: true});
+        await moreDialog.waitFor({timeout: 5000});
+        await page.keyboard.press('Escape');
+        await moreDialog.waitFor({state: 'detached', timeout: 5000});
+        await page.getByTestId('route-bar').waitFor({timeout: 5000});
         check(page.url().startsWith(SITE), `back from the info sheet stays on the site (got ${page.url()})`);
         check(await page.locator('canvas.maplibregl-canvas').isVisible(), 'the map is still there after back from the info sheet');
     }
@@ -659,7 +817,7 @@ async function routingScenario(browser, name, size, phone) {
     step('shared pin');
     const [la, lo] = pair.to;
     ({context, page, errors} = await open(`${SITE}/?pin=${la},${lo}&label=Meet%20%3Cb%3Ehere%3C%2Fb%3E&at=14:30#15/${la}/${lo}`));
-    const card = page.getByRole('dialog', {name: 'Pin'});
+    const card = page.getByRole('dialog', {name: 'Dropped pin'});
     await card.waitFor();
     check(await card.getByText('Meet <b>here</b>', {exact: true}).count() === 1, 'the label shows as plain text');
     check(await card.locator('b').count() === 0, 'the label made no <b> element');
@@ -667,7 +825,7 @@ async function routingScenario(browser, name, size, phone) {
     check(await page.evaluate(() => location.search) === '', 'the address no longer has the query');
     await page.screenshot({path: path.join(out, `${name}-pin.png`)});
     await card.getByRole('button', {name: 'Route here'}).click();
-    sheet = page.getByRole('dialog', {name: 'Route'});
+    sheet = page.getByRole('dialog', {name: 'Plan a route'});
     await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
     await page.screenshot({path: path.join(out, `${name}-pin-route.png`)});
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
@@ -678,7 +836,7 @@ async function routingScenario(browser, name, size, phone) {
         const [pla, plo] = pair.to;
         ({context, page, errors} = await open(`${SITE}/#13/${slat}/${slon}`));
         await openFromMore(page, 'more-link');
-        const links = page.getByRole('dialog', {name: 'Links'});
+        const links = page.getByRole('dialog', {name: 'Share or open a link'});
         await links.waitFor();
         await inputsReadable(page, 'link sheet');
         await links.getByPlaceholder('Paste a link someone sent you').fill('hello');
@@ -686,10 +844,10 @@ async function routingScenario(browser, name, size, phone) {
         await links.getByText('This is not a siterkep.hu link').waitFor();
         await links.getByPlaceholder('Paste a link someone sent you').fill(`siterkep.hu/?pin=${pla},${plo}&label=Kaprun%20spot`);
         await links.getByRole('button', {name: 'Open', exact: true}).click();
-        const pasted = page.getByRole('dialog', {name: 'Pin'});
+        const pasted = page.getByRole('dialog', {name: 'Dropped pin'});
         await pasted.waitFor();
         check(await pasted.getByText('Kaprun spot', {exact: true}).count() === 1, 'the pasted pin link opens its card');
-        check(await page.getByRole('dialog', {name: 'Links'}).count() === 0, 'the link sheet closed after opening');
+        check(await page.getByRole('dialog', {name: 'Share or open a link'}).count() === 0, 'the link sheet closed after opening');
         await page.screenshot({path: path.join(out, `${name}-link-pin.png`)});
         check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
         await context.close();
@@ -708,7 +866,7 @@ async function routingScenario(browser, name, size, phone) {
         pg.on('pageerror', e => errs.push(String(e)));
         await pg.goto(`${SITE}/?from=${fla},${flo}&to=${tla},${tlo}&mode=fastest#15/${tla}/${tlo}`);
         await mapReady(pg);
-        const linkSheet = pg.getByRole('dialog', {name: 'Route'});
+        const linkSheet = pg.getByRole('dialog', {name: 'Plan a route'});
         await linkSheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
         check(await pg.evaluate(() => location.search) === '', 'the address has no query while the shared route is open');
         await linkSheet.getByRole('button', {name: 'Close'}).click();
@@ -721,7 +879,7 @@ async function routingScenario(browser, name, size, phone) {
 
     step('bad link');
     ({context, page, errors} = await open(`${SITE}/?pin=999,abc#14/47.2/12.69`));
-    check(await page.getByRole('dialog', {name: 'Pin'}).count() === 0, 'a bad pin link opens no pin card');
+    check(await page.getByRole('dialog', {name: 'Dropped pin'}).count() === 0, 'a bad pin link opens no pin card');
     check(await page.locator('canvas.maplibregl-canvas').isVisible(), 'the map opens normally');
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
@@ -767,7 +925,7 @@ async function followScenario(browser, name, size, phone, shot) {
     await sheet.getByTestId('go').click();
     await bar.waitFor({timeout: 10000});
     await barName().waitFor({timeout: 15000}); // the first fix plans from the skier; then the bar names the step
-    check(await page.getByRole('dialog', {name: 'Route'}).count() === 0, 'Go closes the route sheet to the bar');
+    check(await page.getByRole('dialog', {name: 'Plan a route'}).count() === 0, 'Go closes the route sheet to the bar');
     const first = await barName().getAttribute('title');
     check(first && first.length > 0, 'the bar names the first step');
     if (shot) await page.screenshot({path: shot});
@@ -849,15 +1007,20 @@ async function followScenario(browser, name, size, phone, shot) {
     check(await bar.count() === 0, 'the bar is hidden while the info sheet shows');
     await page.goBack();
     await info.waitFor({state: 'detached', timeout: 5000});
+    // About was opened from More, so the first back returns there; the second leaves the bar.
+    const moreSheet = page.getByRole('dialog', {name: 'More', exact: true});
+    await moreSheet.waitFor({timeout: 5000});
+    await page.goBack();
+    await moreSheet.waitFor({state: 'detached', timeout: 5000});
     await bar.waitFor({timeout: 5000});
-    check(await page.getByRole('dialog', {name: 'Route'}).count() === 0, 'the first back closes info and leaves the bar, not the route sheet');
+    check(await page.getByRole('dialog', {name: 'Plan a route'}).count() === 0, 'back from info and More leaves the bar, not the route sheet');
     await page.goBack();
     await bar.waitFor({state: 'detached', timeout: 5000});
-    await page.getByRole('dialog', {name: 'Route'}).waitFor({timeout: 5000});
+    await page.getByRole('dialog', {name: 'Plan a route'}).waitFor({timeout: 5000});
     check(page.url().startsWith(SITE), `back stays on the site (got ${page.url()})`);
 
     step(`follow ${name}: arrival`);
-    await page.getByRole('dialog', {name: 'Route'}).getByTestId('go').click();
+    await page.getByRole('dialog', {name: 'Plan a route'}).getByTestId('go').click();
     await bar.waitFor({timeout: 10000});
     await at(off[0] + 0.00001, off[1]); // a fresh fix: the one from before Go is old on the page clock
     await barName().waitFor({timeout: 15000}).catch(async e => { throw new Error(`${e.message}\nthe bar reads: ${JSON.stringify(await barText())}`); });
@@ -910,6 +1073,8 @@ async function viewport(browser, name, size, phone) {
     });
     const page = await context.newPage();
     const errors = [];
+    const areaRequests = [];
+    page.on('request', r => { if (/\/areas\.json/.test(r.url())) areaRequests.push(r.url()); });
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
     page.on('pageerror', e => errors.push(String(e)));
     const shot = step => page.screenshot({path: path.join(out, `${name}-${step}.png`)});
@@ -975,13 +1140,18 @@ async function viewport(browser, name, size, phone) {
         await shot('info');
         await closeBtn.click();
         await info.waitFor({state: 'detached', timeout: 5000});
+        // About was opened from More, so closing it returns there; close More too.
+        const moreBack = page.getByRole('dialog', {name: 'More', exact: true});
+        await moreBack.waitFor({timeout: 5000});
+        await page.keyboard.press('Escape');
+        await moreBack.waitFor({state: 'detached', timeout: 5000});
     }
 
     if (phone) {
         step('layers back');
         // The layers sheet closes with the back button too.
-        await page.getByRole('button', {name: 'Map layers', exact: true}).click();
-        const legend = page.getByRole('dialog', {name: 'Map layers'});
+        await page.getByRole('button', {name: 'Map view', exact: true}).click();
+        const legend = page.getByRole('dialog', {name: 'Map view'});
         await legend.waitFor({timeout: 5000});
         await page.goBack();
         await legend.waitFor({state: 'detached', timeout: 5000});
@@ -1003,7 +1173,7 @@ async function viewport(browser, name, size, phone) {
         await tap(page, phone, spot.x, spot.y);
         await seg.getByText('Average').waitFor({timeout: 10000});
         const segText = await seg.innerText();
-        check(/Steepest/.test(segText) && /\d+%/.test(segText) && /phone passes/.test(segText),
+        check(/Steepest/.test(segText) && /\d+%/.test(segText) && /recorded runs/.test(segText),
             `the segment sheet shows numbers (got ${JSON.stringify(segText)})`);
         if (segTarget.run) check((await page.getByRole('dialog').first().innerText()).includes(segTarget.run), 'the sheet names the run');
         if (segTarget.tilt !== null) {
@@ -1078,9 +1248,9 @@ async function viewport(browser, name, size, phone) {
             await seg.getByText('Average').waitFor({timeout: 10000});
             const rt = await seg.innerText();
             check(/≈\d+%/.test(rt), `a rough segment's numbers carry ≈ (got ${JSON.stringify(rt)})`);
-            check(/Rough: few passes/.test(rt), 'a rough segment says so');
-            check(!/Steeper than signed|Within its grade|Not on a marked piste|No grade signed/.test(rt), `a rough segment has no verdict (got ${JSON.stringify(rt)})`);
-            check(rt.indexOf('Rough: few passes') < rt.indexOf('phone passes') || !/phone passes/.test(rt), 'the rough label sits above the passes line');
+            check(/Few recorded runs/.test(rt), 'a rough segment says so');
+            check(!/steeper than marked|Within its grade|Not on a marked piste|No marked grade/.test(rt), `a rough segment has no verdict (got ${JSON.stringify(rt)})`);
+            check(!/Based on/.test(rt) || rt.indexOf('Few recorded runs') < rt.indexOf('Based on'), 'the rough label sits above the passes line');
             await shot('segment-rough');
             await page.goBack();
             await seg.waitFor({state: 'detached', timeout: 5000});
@@ -1131,6 +1301,33 @@ async function viewport(browser, name, size, phone) {
     check(Math.abs(there[0] - lat) < 1e-3 && Math.abs(there[1] - lon) < 1e-3, `search flies to ${kaprunName} (got ${there})`);
     await shot('search');
     await inputsReadable(page, `${name} search`);
+
+    if (manifest.areas) {
+        step('search every area');
+        // The European list loads when the search opens, not before; every area can be found and picked.
+        await page.goto(`${SITE}/#7/47.85000/16.01000`);
+        await mapReady(page);
+        areaRequests.length = 0; // the Kaprun search above opened it already; a reload starts clean
+        await page.reload();
+        await mapReady(page);
+        await page.waitForTimeout(500);
+        check(areaRequests.length === 0, `areas.json is not requested before the search opens (got ${areaRequests.length})`);
+        const box = page.getByRole('combobox');
+        await box.click();
+        await box.pressSequentially('hogfjall');
+        const opt = page.getByRole('option', {name: 'Högfjället'});
+        await opt.waitFor({timeout: 10000});
+        check(areaRequests.length === 1, `areas.json is requested once when the search opens (got ${areaRequests.length})`);
+        check(await page.getByRole('option').count() <= 50, 'the list is capped');
+        const toast = page.getByText('Showing Högfjället').waitFor({timeout: 8000}).then(() => true, () => false);
+        await opt.click();
+        check(await toast, 'the "Showing Högfjället" toast appears');
+        await page.waitForFunction(() => window.__map.isMoving(), null, {timeout: 5000}).catch(() => {});
+        await mapReady(page);
+        const se = await center(page);
+        check(Math.abs(se[0] - 61.2227) < 1e-2 && Math.abs(se[1] - 13.05422) < 1e-2, `picking Högfjället flies there (got ${se})`);
+        await shot('search-eu');
+    }
 
     check(errors.length === 0, `no console errors (got ${JSON.stringify(errors)})`);
     await context.close();
@@ -1198,12 +1395,12 @@ async function liveScenario(browser) {
         page.on('pageerror', e => errors.push(String(e)));
         return {c, page, errors};
     };
-    const listed = (page, name) => page.getByRole('dialog', {name: 'Group'}).getByText(name, {exact: true});
+    const listed = (page, name) => page.getByRole('dialog', {name: 'Ski with friends'}).getByText(name, {exact: true});
     // a point on a tile edge is returned once per tile: count names
     const dots = page => page.evaluate(() => new Set(window.__map.querySourceFeatures('live').map(f => f.properties.name)).size);
     const open = async page => {
         await openFromMore(page, 'more-group');
-        await page.getByRole('dialog', {name: 'Group'}).waitFor();
+        await page.getByRole('dialog', {name: 'Ski with friends'}).waitFor();
     };
     const A = await phone(spots.anna), B = await phone(spots.bence);
     try {
@@ -1213,7 +1410,7 @@ async function liveScenario(browser) {
         await open(A.page);
         await A.page.getByLabel('Your name').fill('Anna');
         await inputsReadable(A.page, 'live name');
-        await A.page.getByRole('button', {name: 'Start a group'}).click();
+        await A.page.getByRole('button', {name: 'Share my location'}).click();
         await A.page.getByRole('button', {name: 'Invite friends'}).click();
         await A.page.waitForFunction(() => window.__shared.length > 0, null, {timeout: 20000});
         const invite = await A.page.evaluate(() => window.__shared[0]);
@@ -1223,7 +1420,7 @@ async function liveScenario(browser) {
         await B.page.goto(`${SITE}/#15/47.20800/12.69400`);
         await mapReady(B.page);
         const card = B.page.getByRole('dialog', {name: 'Join the group?'});
-        const links = B.page.getByRole('dialog', {name: 'Links'});
+        const links = B.page.getByRole('dialog', {name: 'Share or open a link'});
         const paste = async () => {
             await openFromMore(B.page, 'more-link');
             await links.getByPlaceholder('Paste a link someone sent you').fill(invite.replace(/^https?:\/\/[^/]+/, SITE));
@@ -1237,7 +1434,7 @@ async function liveScenario(browser) {
         await card.waitFor();
         // a sheet opened over the card does not cancel the invite: the status line keeps it, and a tap brings the card back
         await openFromMore(B.page, 'more-group');
-        await B.page.getByRole('dialog', {name: 'Group'}).waitFor();
+        await B.page.getByRole('dialog', {name: 'Ski with friends'}).waitFor();
         check(await card.count() === 0, 'the group sheet covers the join card');
         await B.page.keyboard.press('Escape');
         await B.page.getByTestId('invite-chip').click();
@@ -1251,7 +1448,7 @@ async function liveScenario(browser) {
         await open(A.page).catch(() => {});
         const row = listed(A.page, 'Bence');
         await row.waitFor({timeout: 20000});
-        const rowOf = page => page.getByRole('dialog', {name: 'Group'}).getByRole('listitem').filter({hasText: 'Bence'});
+        const rowOf = page => page.getByRole('dialog', {name: 'Ski with friends'}).getByRole('listitem').filter({hasText: 'Bence'});
         // the distance needs both positions, so it may arrive a post later than the name
         await A.page.waitForFunction(() => /\d (m|km)/.test([...document.querySelectorAll('[role=dialog] li')]
             .find(li => li.textContent.includes('Bence'))?.textContent ?? ''), null, {timeout: 20000});
@@ -1293,7 +1490,7 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
             await A.page.goto(url);
 
             step('live meet: Anna sets it from a pin');
-            await A.page.getByRole('dialog', {name: 'Pin'}).waitFor({timeout: 20000});
+            await A.page.getByRole('dialog', {name: 'Dropped pin'}).waitFor({timeout: 20000});
             const meetHere = A.page.getByRole('button', {name: 'Meet here'});
             await meetHere.waitFor({timeout: 20000});
             await meetHere.click();
@@ -1301,7 +1498,7 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
             await setCard.waitFor();
             check(await setCard.getByRole('textbox').inputValue() === 'Gipfelbahn top', 'the meet label starts as the pin label');
             await inputsReadable(A.page, 'meet label');
-            await setCard.getByRole('button', {name: 'Set', exact: true}).click();
+            await setCard.getByRole('button', {name: 'Set meeting point', exact: true}).click();
             await meetFeatures(A.page, 'Gipfelbahn top');
             await A.page.waitForFunction(() => /Meet|Meeting point/.test(document.querySelector('[data-testid=group-chip]')?.textContent ?? ''), null, {timeout: 20000});
 
@@ -1323,7 +1520,7 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
             await open(A.page);
             await A.page.waitForFunction(() => /\d+ min/.test([...document.querySelectorAll('[role=dialog] li')]
                 .find(li => li.textContent.includes('Bence'))?.textContent ?? ''), null, {timeout: 60000});
-            const sheetText = await A.page.getByRole('dialog', {name: 'Group'}).innerText();
+            const sheetText = await A.page.getByRole('dialog', {name: 'Ski with friends'}).innerText();
             check(/Everyone there in ~\d+ min/.test(sheetText), `the sheet sums up the ETAs, got ${sheetText}`);
             const chipText = await A.page.getByTestId('group-chip').innerText();
             check(/Meet · \d+ min/.test(chipText), `the chip shows the ETA, got ${chipText}`);
@@ -1331,12 +1528,12 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
 
             step('live meet: the flag opens the group sheet');
             await A.page.keyboard.press('Escape');
-            await A.page.getByRole('dialog', {name: 'Group'}).waitFor({state: 'detached', timeout: 5000});
+            await A.page.getByRole('dialog', {name: 'Ski with friends'}).waitFor({state: 'detached', timeout: 5000});
             await A.page.evaluate(([la, lo]) => window.__map.jumpTo({center: [lo, la], zoom: 15}), [la, lo]);
             await mapReady(A.page);
             const spot = await A.page.evaluate(([la, lo]) => { const p = window.__map.project([lo, la]); return {x: p.x, y: p.y}; }, [la, lo]);
             await A.page.touchscreen.tap(spot.x + 14, spot.y - 24);
-            await A.page.getByRole('dialog', {name: 'Group'}).waitFor({timeout: 10000});
+            await A.page.getByRole('dialog', {name: 'Ski with friends'}).waitFor({timeout: 10000});
 
             step('live meet: Bence arrives');
             await B.c.setGeolocation({latitude: pair.to[0], longitude: pair.to[1], accuracy: 10});
@@ -1344,11 +1541,11 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
                 .find(li => li.textContent.includes('Bence'))?.textContent ?? ''), null, {timeout: 60000});
 
             step('live meet: Anna clears it');
-            const groupDlg = A.page.getByRole('dialog', {name: 'Group'});
-            await groupDlg.getByRole('button', {name: 'Clear', exact: true}).click();
-            await groupDlg.getByRole('button', {name: 'Clear for everyone?'}).waitFor({timeout: 3000});
+            const groupDlg = A.page.getByRole('dialog', {name: 'Ski with friends'});
+            await groupDlg.getByRole('button', {name: 'End meeting point', exact: true}).click();
+            await groupDlg.getByRole('button', {name: 'End meeting point for everyone?'}).waitFor({timeout: 3000});
             check(await meetCount(A.page) > 0, 'the first tap on Clear only asks, the point stays');
-            await groupDlg.getByRole('button', {name: 'Clear for everyone?'}).click();
+            await groupDlg.getByRole('button', {name: 'End meeting point for everyone?'}).click();
             await A.page.waitForFunction(() => !!window.__map.style && (!window.__map.getSource('meet') || window.__map.querySourceFeatures('meet').length === 0), null, {timeout: 5000});
             await B.page.waitForFunction(() => !!window.__map.style && (!window.__map.getSource('meet') || window.__map.querySourceFeatures('meet').length === 0), null, {timeout: 30000});
             check(await meetCount(A.page) === 0 && await meetCount(B.page) === 0, 'the marker is gone on both phones');
@@ -1362,7 +1559,7 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
         await A.page.getByRole('button', {name: 'Stop sharing'}).click();
         await B.page.waitForTimeout(500);
         await open(B.page).catch(() => {});
-        await B.page.getByRole('dialog', {name: 'Group'}).getByText('Anna', {exact: true}).waitFor({state: 'detached', timeout: 20000});
+        await B.page.getByRole('dialog', {name: 'Ski with friends'}).getByText('Anna', {exact: true}).waitFor({state: 'detached', timeout: 20000});
         check(await dots(B.page) === 0, 'no dots left on the map for Bence');
         await B.page.screenshot({path: path.join(out, 'live-bence-after.png')});
         check(A.errors.length === 0 && B.errors.length === 0, `no page errors: ${[...A.errors, ...B.errors]}`);
@@ -1404,8 +1601,8 @@ async function topAreaScenario(browser) {
         check(m.minH >= 43.5, `the status line is at least 44 px tall (ts ${ts}, got ${m.minH})`);
         check(m.keyRight <= size.width && m.ctlRight <= size.width, `the key bar and controls stay on screen (ts ${ts})`);
         check(m.ctlW >= 43.5, `the controls are at least 44 px wide (ts ${ts})`);
-        await page.getByRole('button', {name: 'Továbbiak', exact: true}).click();
-        const dlg = page.getByRole('dialog', {name: 'Továbbiak'});
+        await page.getByRole('button', {name: 'Menü', exact: true}).click();
+        const dlg = page.getByRole('dialog', {name: 'Menü'});
         await dlg.waitFor({timeout: 5000});
         await page.waitForTimeout(400);
         const rows = await dlg.evaluate(el => {
@@ -1443,13 +1640,28 @@ async function topAreaScenario(browser) {
         };
         if (await page.getByTestId('more-route').count() > 0) {
             await page.getByTestId('more-route').click();
-            await segmentsFit('Útvonal', 'Route');
+            await segmentsFit('Útvonaltervezés', 'Route');
         } else {
             await page.keyboard.press('Escape');
             await dlg.waitFor({state: 'detached', timeout: 5000});
         }
         await page.getByTestId('layers').click();
-        await segmentsFit('Térképrétegek', 'Layers');
+        await segmentsFit('Térképnézet', 'Layers');
+    }
+    // Links that cannot do what they say tell the visitor so (English, signed out).
+    {
+        const ctx = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+        const p = await ctx.newPage();
+        p.on('pageerror', e => errors.push(String(e)));
+        step('top area: ?review=1 signed out says the link is for the owner');
+        await p.goto(`${SITE}/?review=1#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await p.getByText('This link is for the site owner', {exact: true}).waitFor({timeout: 10000});
+        check(true, '?review=1 signed out shows "This link is for the site owner"');
+        step('top area: ?group=bogus says the invite is not valid');
+        await p.goto(`${FAKE_LIVE_SITE}/?group=bogus#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await p.getByText('This invite has expired or is not valid', {exact: true}).waitFor({timeout: 10000});
+        check(true, '?group=bogus shows "This invite has expired or is not valid"');
+        await ctx.close();
     }
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
@@ -1478,7 +1690,7 @@ async function liveChipsScenario(browser) {
     const cut = el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
     for (const [locale, lang] of [['hu-HU', 'hu'], ['en-US', 'en']]) {
         const T = lang === 'hu'
-            ? {join: 'Csatlakozás', notNow: 'Most nem', close: 'Bezárás', more: 'Továbbiak', routeMe: 'Útvonal oda'}
+            ? {join: 'Csatlakozás', notNow: 'Most nem', close: 'Bezárás', more: 'Menü', routeMe: 'Útvonal oda'}
             : {join: 'Join', notNow: 'Not now', close: 'Close', more: 'More', routeMe: 'Route me there'};
         const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale, serviceWorkers: 'block'});
         await fakeLive(context, GROUP, {lat: KAPRUN[0], lon: KAPRUN[1], label: PLACE, mode: 'fastest', noLifts: false, by: 'anna', age: 0});
@@ -1638,7 +1850,7 @@ async function lookScenario(browser) {
         await shot('more');
         if (await page.getByTestId('more-route').count() > 0) {
             await page.getByTestId('more-route').click();
-            dlg = page.getByRole('dialog', {name: 'Route'});
+            dlg = page.getByRole('dialog', {name: 'Plan a route'});
             await dlg.waitFor({timeout: 5000});
             await page.waitForTimeout(500);
             c = await colours(dlg);
@@ -1651,12 +1863,12 @@ async function lookScenario(browser) {
                 prev = now;
                 await page.waitForTimeout(100);
             }
-            const sw = dlg.getByText('No lifts', {exact: true});
+            const sw = dlg.getByText('Avoid lifts', {exact: true});
             await sw.scrollIntoViewIfNeeded();
             const reach = await dlg.evaluate(el => {
                 const body = el.querySelector('.overflow-y-auto');
                 const box = el.getBoundingClientRect();
-                const t = [...el.querySelectorAll('*')].find(n => n.children.length === 0 && n.textContent === 'No lifts').getBoundingClientRect();
+                const t = [...el.querySelectorAll('*')].find(n => n.children.length === 0 && n.textContent === 'Avoid lifts').getBoundingClientRect();
                 return {scrolls: body.scrollHeight > body.clientHeight, inSheet: t.top >= box.top - 0.5 && t.bottom <= box.bottom + 0.5,
                     inView: t.top >= 0 && t.bottom <= window.innerHeight, t: [t.top, t.bottom], box: [box.top, box.bottom], vh: window.innerHeight};
             });
@@ -1670,7 +1882,7 @@ async function lookScenario(browser) {
         }
         await dlg.waitFor({state: 'detached', timeout: 5000});
         await page.getByTestId('layers').click();
-        dlg = page.getByRole('dialog', {name: 'Map layers'});
+        dlg = page.getByRole('dialog', {name: 'Map view'});
         await dlg.waitFor({timeout: 5000});
         await page.waitForTimeout(500);
         c = await colours(dlg);
@@ -1874,7 +2086,7 @@ async function polishScenario(browser, name, size, phone) {
     if (manifest.routes) {
         step(`polish ${name}: route planner alignment`);
         await openFromMore(page, 'more-route');
-        const sheet = page.getByRole('dialog', {name: 'Route'});
+        const sheet = page.getByRole('dialog', {name: 'Plan a route'});
         await sheet.waitFor();
         await page.waitForTimeout(400);
         const boxes = await page.evaluate(() => {
@@ -2016,10 +2228,10 @@ async function sunScenario(browser, name, size, phone) {
     check(layers.sun === 'visible', `sun-pieces is visible (got ${layers.sun})`);
     check(layers.piste === 'none', `pieces-piste is hidden in Sun mode (got ${layers.piste})`);
     check(page.url().endsWith('/sun'), `the address ends in /sun (got ${page.url()})`);
-    await page.getByRole('button', {name: 'Map layers', exact: true}).click();
-    const layersDialog = page.getByRole('dialog', {name: 'Map layers'});
+    await page.getByRole('button', {name: 'Map view', exact: true}).click();
+    const layersDialog = page.getByRole('dialog', {name: 'Map view'});
     await layersDialog.waitFor({timeout: 5000});
-    const button = layersDialog.getByRole('radio', {name: 'Sun', exact: true});
+    const button = layersDialog.getByRole('radio', {name: 'Sun and shade', exact: true});
     check(await button.count() > 0, 'the layers sheet has a Sun option');
     check(await button.first().getAttribute('aria-checked') === 'true', 'the Sun option is selected');
     await page.keyboard.press('Escape');
@@ -2052,9 +2264,9 @@ async function sunScenario(browser, name, size, phone) {
     await page.getByTestId('sun-slider').focus();
     await page.keyboard.press('Home');
     check(await sunLabel(page) === '8:00', `Home gives 8:00 before the layer switch (got ${await sunLabel(page)})`);
-    for (const layer of ['Steepness', 'Sun']) {
-        await page.getByRole('button', {name: 'Map layers', exact: true}).click();
-        const switchDialog = page.getByRole('dialog', {name: 'Map layers'});
+    for (const layer of ['Steepness', 'Sun and shade']) {
+        await page.getByRole('button', {name: 'Map view', exact: true}).click();
+        const switchDialog = page.getByRole('dialog', {name: 'Map view'});
         await switchDialog.waitFor({timeout: 5000});
         await switchDialog.getByRole('radio', {name: layer, exact: true}).click();
         await page.keyboard.press('Escape');
@@ -2157,6 +2369,42 @@ async function sunScenario(browser, name, size, phone) {
     check(errors.length === 0, `no console errors without a forecast (${errors.join(' | ')})`);
     await context.close();
 
+    step(`sun ${name}: the minimised route bar clears the panel`);
+    {
+        const pair = routePair();
+        const [fla, flo] = pair.from.map(v => v.toFixed(5));
+        const [tla, tlo] = pair.to.map(v => v.toFixed(5));
+        ({context, page, errors} = await freshContext(browser, size, phone));
+        await context.route('https://api.open-meteo.com/**', route => route.fulfill({status: 200, contentType: 'application/json',
+            headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(forecastStub(sunResort.tz, 10, -1))}));
+        await page.goto(`${SITE}/?from=${fla},${flo}&to=${tla},${tlo}&mode=fastest${SUN_HASH}`);
+        await mapReady(page);
+        const routeSheet = page.getByRole('dialog', {name: 'Plan a route'});
+        await routeSheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await routeSheet.getByRole('button', {name: 'Close'}).click();
+        await routeSheet.waitFor({state: 'hidden'});
+        const bar = page.getByTestId('route-bar');
+        await bar.waitFor({timeout: 5000});
+        await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+        await page.waitForTimeout(500);
+        const b = await page.evaluate(() => {
+            const r = el => { const x = el.getBoundingClientRect(); return {x: x.x, y: x.y, w: x.width, h: x.height}; };
+            return {bar: r(document.querySelector('[data-testid=route-bar]')), panel: r(document.querySelector('[data-testid=sun-panel]')),
+                days: r(document.querySelector('[data-testid=sun-days]')), vh: innerHeight};
+        });
+        console.log(`  sun ${name}: bar ${JSON.stringify(b.bar)} panel ${JSON.stringify(b.panel)}`);
+        check(b.bar.y + b.bar.h <= b.panel.y + 1, `the route bar lies above the sun panel (bar bottom ${b.bar.y + b.bar.h}, panel top ${b.panel.y})`);
+        check(await page.getByTestId('sun-now').isVisible() && b.days.y >= b.panel.y, 'the panel controls stay uncovered');
+        if (phone) {
+            const keys = await page.evaluate(() => [...document.querySelectorAll('.maplibregl-ctrl-attrib-button, [data-testid=legend]')]
+                .filter(el => el.getClientRects().length > 0).map(el => { const x = el.getBoundingClientRect(); return {y: x.y, b: x.bottom}; }));
+            const hit = keys.filter(k => k.b > b.panel.y + 1);
+            check(hit.length === 0, `the key and credits stay above the panel (${JSON.stringify(hit)})`);
+        }
+        check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+        await context.close();
+    }
+
     step(`sun ${name}: hidden without data`);
     context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US', serviceWorkers: 'block'});
     page = await context.newPage();
@@ -2165,16 +2413,16 @@ async function sunScenario(browser, name, size, phone) {
     await context.route('https://api.open-meteo.com/**', route => route.abort()); // never the real network
     await context.route(`${TILES}/latest.json`, async route => {
         const m = await (await route.fetch()).json();
-        delete m.sun;
+        delete m.sun; delete m.suneu; // a site with Europe sun data still offers Sun
         await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(m)});
     });
     await page.goto(SITE + SUN_HASH);
     await page.reload();
     await mapReady(page);
-    await page.getByRole('button', {name: 'Map layers', exact: true}).click();
-    const noSunDialog = page.getByRole('dialog', {name: 'Map layers'});
+    await page.getByRole('button', {name: 'Map view', exact: true}).click();
+    const noSunDialog = page.getByRole('dialog', {name: 'Map view'});
     await noSunDialog.waitFor({timeout: 5000});
-    check(await noSunDialog.getByRole('radio', {name: 'Sun', exact: true}).count() === 0, 'no Sun option when the site has no sun data');
+    check(await noSunDialog.getByRole('radio', {name: 'Sun and shade', exact: true}).count() === 0, 'no Sun option when the site has no sun data');
     await page.keyboard.press('Escape');
     await noSunDialog.waitFor({state: 'detached', timeout: 5000});
     check(await page.evaluate(() => window.__map.getLayoutProperty('pieces-piste', 'visibility')) === 'visible', '#/sun falls back to the piste layer');
@@ -2191,6 +2439,7 @@ const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer:
 /** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
 async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
     const seen = new Set(); // upload bodies already taken: the same day again is a duplicate
+    let priority = ['0074cb1c4f19403be0ee5f830da0015c522e7509', 'x2']; // Högfjället (in the site's areas.json) and an id nothing knows // the owner's "Get these first" list
     await context.route(`${DAY_API}/**`, async route => {
         const req = route.request();
         // "*" does not cover Authorization in a preflight, so the headers are named.
@@ -2211,6 +2460,8 @@ async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = 
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/admin/build' && req.method() === 'POST') { build = {state: 'running', started: '2026-12-11T15:02:00Z', finished: null}; return json(202, {}); }
         if (p === '/day/admin/build') return json(200, build);
+        if (p === '/day/admin/priority' && req.method() === 'POST') { priority = JSON.parse(req.postData() ?? '{}').areas ?? priority; return route.fulfill({status: 204, headers: cors}); }
+        if (p === '/day/admin/priority') return json(200, {areas: priority});
         if (p === '/day/push/key') return json(503, {error: 'no_push'});
         if (p === '/day/reports') return route.fulfill({status: 204, headers: cors});
         if (p === '/day/admin') return json(200, {
@@ -2255,6 +2506,13 @@ async function dayFlow(browser, scheme) {
     const slow = {ms: 0};
     await fakeDay(context, {log, slow});
     await dayNamedDescents(context);
+    // The manifest names a status file in which Högfjället has its sun done.
+    await context.route('**/latest.json', async route => {
+        const res = await route.fetch();
+        await route.fulfill({response: res, json: {...await res.json(), eustatus: 'v/smoke/europe-status.json'}});
+    });
+    await context.route('**/v/smoke/europe-status.json', route => route.fulfill({status: 200, contentType: 'application/json',
+        headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify({built: '2026-12-19T03:00:00Z', sun: {done: ['0074cb1c4f19403be0ee5f830da0015c522e7509'], failed: []}, shade: []})}));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -2263,13 +2521,13 @@ async function dayFlow(browser, scheme) {
     const posts = () => log.filter(r => r.method === 'POST' && r.path === '/day/uploads');
     const sendFile = file => page.getByTestId('day-file').setInputFiles(file);
 
-    step(`day ${scheme}: More shows Add your day`);
+    step(`day ${scheme}: More shows Add your ski day`);
     await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
     await mapReady(page);
     await page.getByRole('button', {name: 'More', exact: true}).click();
     const row = page.getByTestId('more-day');
     await row.waitFor({timeout: 5000});
-    check((await row.innerText()).includes('Add your day'), 'More shows the "Add your day" row');
+    check((await row.innerText()).includes('Add your ski day'), 'More shows the "Add your ski day" row');
     check(await page.getByTestId('more-reports').count() === 0, 'no Reports row without a token');
     check((await page.getByTestId('more-account').innerText()).includes('Sign in'), 'More offers Account, saying Sign in');
     await page.getByTestId('more-account').click();
@@ -2295,11 +2553,11 @@ async function dayFlow(browser, scheme) {
 
     step(`day ${scheme}: Add without a token asks to sign in`);
     await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
-    await page.getByText('Sign in to add tracks', {exact: true}).waitFor({timeout: 5000});
+    await page.getByText('Sign in to add your ski day', {exact: true}).waitFor({timeout: 5000});
     check(posts().length === 0, 'no upload without a token');
     await shot('signin');
     await page.keyboard.press('Escape');
-    await page.getByText('Sign in to add tracks', {exact: true}).waitFor({state: 'detached', timeout: 5000});
+    await page.getByText('Sign in to add your ski day', {exact: true}).waitFor({state: 'detached', timeout: 5000});
     // Cancelling the sign-in detour returns to the same preview, still drawn on the map.
     await sheet.waitFor({timeout: 5000});
     await page.getByRole('button', {name: 'Add to the map', exact: true}).waitFor({timeout: 5000});
@@ -2357,9 +2615,9 @@ async function dayFlow(browser, scheme) {
         const rows = page.getByTestId('batch-row');
         await rows.nth(2).waitFor({timeout: 15000});
         check(await rows.count() === 3, 'the batch shows one row per picked file');
-        const addDays = page.getByRole('button', {name: 'Add 2 days', exact: true});
+        const addDays = page.getByRole('button', {name: 'Add 2 ski days', exact: true});
         await addDays.waitFor({timeout: 10000});
-        check(posts().length === before, 'nothing is sent before Add 2 days');
+        check(posts().length === before, 'nothing is sent before Add 2 ski days');
         check(/2026/.test(await rows.first().innerText()) && /1 run/.test(await rows.first().innerText()), `a row shows the date and the runs (${JSON.stringify(await rows.first().innerText())})`);
         await addDays.click();
         await page.getByRole('button', {name: /^Adding \d of 2$/}).waitFor({timeout: 5000});
@@ -2377,7 +2635,7 @@ async function dayFlow(browser, scheme) {
         check(rowText.includes('Added') && rowText.includes('Already on the map') && rowText.includes('Left out'), `the rows say so (${rowText})`);
         check(await sheet.getByTestId('batch-summary').innerText() === '1 added, 1 already on the map, 1 left out', 'the summary line counts them');
         check(posts().length - before === 2, `two files were sent, the unreadable one was not (${posts().length - before})`);
-        check(await page.getByRole('button', {name: 'Add more', exact: true}).isVisible(), 'the footer offers Add more');
+        check(await page.getByRole('button', {name: 'Add more ski days', exact: true}).isVisible(), 'the footer offers Add more');
         check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the batch does not scroll the page sideways');
         await shot('batch-done');
         slow.ms = 0;
@@ -2394,7 +2652,7 @@ async function dayFlow(browser, scheme) {
     await tap(page, true, hit.x, hit.y);
     const card = page.getByTestId('descent-sheet');
     await card.getByText('Steepest').waitFor({timeout: 10000});
-    await card.getByRole('button', {name: 'Report', exact: true}).click();
+    await card.getByRole('button', {name: 'Report this ski day', exact: true}).click();
     await page.getByTestId('report-sheet').waitFor({timeout: 5000});
     await shot('report');
     await page.getByTestId('report-reason-gps_error').click();
@@ -2402,7 +2660,7 @@ async function dayFlow(browser, scheme) {
     await page.getByTestId('report-done').waitFor({timeout: 10000});
     const rep = log.find(r => r.path === '/day/reports');
     const sent = rep && JSON.parse(rep.body.toString('utf8'));
-    check(sent && sent.kind === 'descent' && sent.target === `t${hit.d}` && sent.reason === 'gps_error', `the report names the descent and reason (${JSON.stringify(sent)})`);
+    check(sent && sent.kind === 'track' && sent.target === `day-t${hit.d}` && sent.reason === 'gps_error', `the report names the ski day and reason (${JSON.stringify(sent)})`);
     await page.getByRole('button', {name: 'Close', exact: true}).click();
     await page.getByTestId('report-done').waitFor({state: 'detached', timeout: 5000});
 
@@ -2433,6 +2691,41 @@ async function dayFlow(browser, scheme) {
     check(await page.getByTestId('owner-rebuild').isDisabled(), 'the button is disabled while the build runs');
     check(/Waiting to start|Running since/.test(await ownerBuild.innerText()), 'the row says the build is waiting or running');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the owner rows do not scroll the page sideways');
+    step(`day ${scheme}: the owner's "Get these first" list`);
+    await page.setViewportSize({width: 375, height: 812});
+    const first = page.getByTestId('owner-first');
+    await first.getByTestId('owner-first-row').first().waitFor({timeout: 10000});
+    const firstRows = first.getByTestId('owner-first-row');
+    const lastSaved = () => JSON.stringify(JSON.parse(log.filter(r => r.method === 'POST' && r.path === '/day/admin/priority').at(-1)?.body?.toString('utf8') ?? '{}').areas);
+    check(await firstRows.count() === 2, 'the list shows its two rows');
+    const row0 = await firstRows.nth(0).innerText(), row1 = await firstRows.nth(1).innerText();
+    check(row0.includes('Högfjället') && row0.includes('SE'), `the first row has the area's real name and country (${JSON.stringify(row0)})`);
+    check(row0.includes('Sun: done · Terrain shading: waiting'), `the first row says Sun: done (${JSON.stringify(row0)})`);
+    check(row1.includes('x2') && row1.includes('Sun: waiting · Terrain shading: waiting'), `an unknown id shows raw, with its status (${JSON.stringify(row1)})`);
+    check(await first.getByRole('button', {name: 'Move up', exact: true}).count() === 1, 'Move up is on the second row only');
+    check(await firstRows.first().evaluate(e => e.getBoundingClientRect().height >= 44), 'a row is at least 44 px high');
+    await first.getByRole('button', {name: 'Move up', exact: true}).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="owner-first-row"]')?.textContent?.includes('x2'), null, {timeout: 10000});
+    check(lastSaved() === '["x2","0074cb1c4f19403be0ee5f830da0015c522e7509"]', `Move up saved the new order (${lastSaved()})`);
+    await first.getByRole('button', {name: 'Remove', exact: true}).first().click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="owner-first-row"]').length === 1, null, {timeout: 10000});
+    check(lastSaved() === '["0074cb1c4f19403be0ee5f830da0015c522e7509"]', `Remove saved the shorter list (${lastSaved()})`);
+    // The add-area menu opens inside the window although the search is the last thing in the sheet.
+    const addBox = first.getByRole('combobox');
+    await addBox.scrollIntoViewIfNeeded();
+    await addBox.click();
+    await addBox.pressSequentially('hogfjall');
+    const hogOpt = page.getByRole('option', {name: 'Högfjället'});
+    await hogOpt.waitFor({timeout: 10000});
+    const ob = await hogOpt.boundingBox();
+    const vp = page.viewportSize();
+    check(ob && ob.y >= 0 && ob.y + ob.height <= vp.height && ob.x >= 0 && ob.x + ob.width <= vp.width, `the add menu's option lies inside the 375x812 window (${JSON.stringify(ob)})`);
+    await addBox.fill('');
+    await addBox.pressSequentially('orskog');
+    await page.getByRole('option', {name: /Ørskogfjell/}).click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="owner-first-row"]').length === 2, null, {timeout: 10000});
+    check(lastSaved() === '["0074cb1c4f19403be0ee5f830da0015c522e7509","fd170acb29a116aee6dcda2cab111802c95ebcd8"]', `picking an area saved it at the end (${lastSaved()})`);
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the list does not scroll the page sideways');
     await shot('owner-tools');
     await acct.getByTestId('account-reports').click();
     await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
@@ -2494,6 +2787,104 @@ async function dayHiddenScenario(browser) {
     await context.close();
 }
 
+/** A track row of the segment card: Show puts that track's descents on the map like a selected one. */
+async function dayTrackShowScenario(browser) {
+    if (!segTarget) { console.log('  no segment in this site: the track Show scenario is skipped'); return; }
+    step('day track show: a segment card row highlights its track');
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+    await fakeDay(context);
+    // Visitor-named tracks, so a report hides them on the map as it does for a visitor's ski day.
+    await context.route('**/descents.json', async route => {
+        const rows = await (await route.fetch()).json();
+        for (const r of rows) r.file = `day-t${r.id}.gpx`;
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(rows)});
+    });
+    await context.addInitScript(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const [slon, slat] = segTarget.c;
+    await page.goto(`${DAY_SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
+    await mapReady(page);
+    const spot = await segmentSpot(page, segTarget);
+    check(spot, `segment ${segTarget.id} is tappable`);
+    const seg = page.getByTestId('segment-sheet');
+    const rows = seg.getByTestId('seg-tracks');
+    const open = async () => { await tap(page, true, spot.x, spot.y); await seg.getByText('Average').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
+    const filter = () => page.evaluate(() => window.__map.getFilter('descent-selected'));
+    const none = ['==', ['get', 'd'], -1];
+    // With reported descents the filter is wrapped as ['all', test, notHidden]; the test itself must be the empty one.
+    const isNone = f => JSON.stringify(f[0] === 'all' ? f[1] : f) === JSON.stringify(none);
+    const hideBtn = rows.getByRole('button', {name: 'Hide', exact: true});
+    const showBtn = rows.getByRole('button', {name: 'Show', exact: true});
+    await open();
+    check(JSON.stringify(await filter()) === JSON.stringify(none), 'nothing is highlighted before Show');
+    const nRows = await showBtn.count();
+    check(nRows >= 1, 'every track row has a Show button');
+    check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'every track row still has Report');
+    await showBtn.first().click();
+    await hideBtn.first().waitFor({timeout: 5000});
+    const f = await filter();
+    check(f[0] === 'in' && f[2][0] === 'literal' && f[2][1].length >= 1, `Show highlights that track's descents (got ${JSON.stringify(f)})`);
+    check(await hideBtn.count() === 1 && await hideBtn.first().getAttribute('aria-pressed') === 'true', 'the shown row reads Hide (pressed), and only it');
+    if (nRows > 1) {
+        await showBtn.first().click();
+        await hideBtn.first().waitFor({timeout: 5000});
+        const g = await filter();
+        check(g[0] === 'in' && JSON.stringify(g) !== JSON.stringify(f) && await hideBtn.count() === 1, 'tapping another row switches the highlight');
+    }
+    // Report opens over the card; the highlight stays while it is open and is gone with the card.
+    await rows.getByRole('button', {name: 'Report a problem'}).first().click();
+    await page.getByTestId('report-sheet').waitFor({timeout: 5000});
+    check((await filter())[0] === 'in', 'the highlight stays while the report sheet is open');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('report-sheet').waitFor({state: 'detached', timeout: 5000});
+    await hideBtn.first().waitFor({timeout: 5000});
+    check((await filter())[0] === 'in', 'back on the card the track is still shown');
+    await hideBtn.first().click();
+    await showBtn.first().waitFor({timeout: 5000});
+    check(JSON.stringify(await filter()) === JSON.stringify(none), 'Hide clears the highlight');
+    await showBtn.first().click();
+    await hideBtn.first().waitFor({timeout: 5000});
+    // Reporting the shown track hides its descents: nothing is left to light, and the rest must not dim.
+    const shownIds = (await filter())[2][1].slice(0, 1);
+    const dimmed = () => page.evaluate(() => JSON.stringify(window.__map.getPaintProperty('pieces-piste', 'line-opacity')).includes('case'));
+    check(await dimmed(), 'while a track is shown the other descents are dimmed');
+    await rows.getByRole('button', {name: 'Report a problem'}).first().click();
+    await page.getByTestId('report-sheet').waitFor({timeout: 5000});
+    await page.getByTestId('report-reason-gps_error').click();
+    await page.getByRole('button', {name: 'Send report', exact: true}).click();
+    await page.getByTestId('report-done').waitFor({timeout: 10000});
+    await page.keyboard.press('Escape');
+    await page.getByTestId('report-sheet').waitFor({state: 'detached', timeout: 5000});
+    await page.waitForFunction(() => !JSON.stringify(window.__map.getPaintProperty('pieces-piste', 'line-opacity')).includes('case'), null, {timeout: 5000});
+    const after = await filter();
+    check(JSON.stringify(after[1]) === JSON.stringify(none) && JSON.stringify(after[2]).includes(String(shownIds[0])),
+        `descent-selected matches nothing, the reported ids are only in the hidden part (got ${JSON.stringify(after)})`);
+    check(!(await dimmed()), 'the other descents are not dimmed once the shown track is reported');
+    check(await hideBtn.count() === 0 && await showBtn.count() === nRows - 1, 'the reported row is no longer shown, and offers no Show');
+    await page.goBack();
+    await seg.waitFor({state: 'detached', timeout: 5000});
+    check(isNone(await filter()), 'closing the card after a report: no highlight');
+    check(!(await dimmed()), 'closing the card after a report: nothing dimmed');
+    await open();
+    check(await hideBtn.count() === 0, 'reopened, no row is shown');
+    check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'the reported row still lists Report');
+    check(await showBtn.count() === nRows - 1, 'the reported row (all descents hidden) has no Show button');
+    check(!(await dimmed()), 'nothing is dimmed with the card reopened');
+    if (nRows > 1) {
+        await showBtn.first().click();
+        await hideBtn.first().waitFor({timeout: 5000});
+        { const f2 = await filter(); check((f2[0] === 'all' ? f2[1] : f2)[0] === 'in', `another row still shows (got ${JSON.stringify(f2)})`); };
+        await page.goBack();
+        await seg.waitFor({state: 'detached', timeout: 5000});
+        check(isNone(await filter()), 'closing the card clears the highlight');
+        check(!(await dimmed()), 'closing the card leaves nothing dimmed');
+    }
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
 /** Without a day address the app has no day row, no Report button and never touches the day server. */
 async function dayOffScenario(browser) {
     step('day off: no day feature, no request');
@@ -2517,14 +2908,14 @@ async function dayOffScenario(browser) {
     await page.getByRole('button', {name: 'More', exact: true}).click();
     await page.getByTestId('more-link').waitFor({timeout: 5000});
     check(await page.getByTestId('more-day').count() === 0 && await page.getByTestId('more-reports').count() === 0, 'no day or reports row in More');
-    check(!(await page.locator('body').innerText()).includes('Add your day'), 'the words "Add your day" are not on the page');
+    check(!(await page.locator('body').innerText()).includes('Add your ski day'), 'the words "Add your ski day" are not on the page');
     await page.keyboard.press('Escape');
     const hit = await waitDescentPoint(page);
     check(hit, 'a descent is on screen at Kaprun');
     await tap(page, true, hit.x, hit.y);
     const card = page.getByTestId('descent-sheet');
     await card.getByText('Steepest').waitFor({timeout: 10000});
-    check(await card.getByRole('button', {name: 'Report', exact: true}).count() === 0, 'a visitor-named descent has no Report button');
+    check(await card.getByRole('button', {name: 'Report this ski day', exact: true}).count() === 0, 'a visitor-named descent has no Report button');
     await page.waitForTimeout(500);
     check(seen.length === 0, `no request to the day server (${seen.join(', ')})`);
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
@@ -2536,6 +2927,7 @@ async function dayScenario(browser) {
     await dayFlow(browser, 'light');
     await dayFlow(browser, 'dark');
     await dayHiddenScenario(browser);
+    await dayTrackShowScenario(browser);
     await dayOffScenario(browser);
     console.log(`OK add your day (screenshots in ${DAY_SHOTS})`);
 }
@@ -2550,10 +2942,16 @@ try {
     await new Promise(r => setTimeout(r, 1500));
     await liveScenario(browser);
   } else {
-    if (ONLY === 'top') { await topAreaScenario(browser); }
+    if (ONLY === 'viewport') { await viewport(browser, 'phone', {width: 375, height: 812}, true); }
+    else if (ONLY === 'top') { await topAreaScenario(browser); }
     else if (ONLY === 'polish') { await polishScenario(browser, 'phone', {width: 390, height: 844}, true); await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'offline') { await offlineScenario(browser, 'phone', {width: 375, height: 812}, true); await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'routing') { await routingScenario(browser, 'phone', {width: 375, height: 812}, true); await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'route') { await routeViewScenario(browser); }
+    else if (ONLY === 'sequences') { await sequencesScenario(browser); }
     else if (ONLY === 'chips') { await liveChipsScenario(browser); console.log(`screenshots: ${out}`); process.exitCode = 0; }
     else {
     await viewport(browser, 'phone', {width: 375, height: 812}, true);
@@ -2578,6 +2976,7 @@ try {
     } else {
         console.log('skipped routing: the site has no routes');
     }
+    await sequencesScenario(browser);
     if (manifest.routes) {
         await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png'));
         await followScenario(browser, 'desktop', {width: 1280, height: 800}, false);

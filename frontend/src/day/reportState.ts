@@ -28,7 +28,7 @@ export function trackFiles(track: string, stats: DescentStats[]): string[] {
   return [...names]
 }
 
-export interface SegmentTrack { track: string; date: string | null; descents: number }
+export interface SegmentTrack { track: string; date: string | null; descents: number; ids: number[] }
 
 /** The tracks behind a segment's descents: one row each, newest dated first, visitors' undated tracks last. */
 export function segmentTracks(ids: number[], stats: Map<number, DescentStats>): SegmentTrack[] {
@@ -38,8 +38,8 @@ export function segmentTracks(ids: number[], stats: Map<number, DescentStats>): 
     if (!s) continue
     const track = trackOf(s.file)
     const row = rows.get(track)
-    if (row) row.descents += 1
-    else rows.set(track, {track, date: s.date, descents: 1})
+    if (row) { row.descents += 1; row.ids.push(id) }
+    else rows.set(track, {track, date: s.date, descents: 1, ids: [id]})
   }
   return [...rows.values()].sort((a, b) =>
     (b.date ?? '').localeCompare(a.date ?? '') || a.track.localeCompare(b.track))

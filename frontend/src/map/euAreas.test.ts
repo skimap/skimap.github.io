@@ -1,0 +1,104 @@
+import {describe, expect, it, vi} from 'vitest'
+import {createEuAreasLoader, EuArea, fold, loadEuAreas, matchOptions, searchOptions} from './euAreas'
+
+const reply = (areas: unknown[]) => vi.fn(async () => ({ok: true, json: async () => ({areas})}) as unknown as Response)
+const area = (id: string, name: string, country: string | null = 'AT', lat = 47, lon = 12): EuArea => ({id, name, lat, lon, country})
+
+describe('loadEuAreas', () => {
+    it('fetches once for two calls with the same url', async () => {
+        const f = reply([{id: 'a', name: 'Alpe', lat: 1, lon: 2, country: 'AT'}]);
+        const [x, y] = await Promise.all([loadEuAreas('u://once', f), loadEuAreas('u://once', f)]);
+        expect(f).toHaveBeenCalledTimes(1);
+        expect(x).toEqual(y);
+        expect(x).toEqual([{id: 'a', name: 'Alpe', lat: 1, lon: 2, country: 'AT'}]);
+    });
+    it('retries after a failed fetch', async () => {
+        const f = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementation(reply([{id: 'a', name: 'A', lat: 1, lon: 2}]));
+        await expect(loadEuAreas('u://retry', f)).rejects.toThrow('offline');
+        expect(await loadEuAreas('u://retry', f)).toHaveLength(1);
+        expect(f).toHaveBeenCalledTimes(2);
+    });
+    it('does not keep a non-ok answer', async () => {
+        const f = vi.fn().mockResolvedValueOnce({ok: false, status: 404}).mockImplementation(reply([]));
+        await expect(loadEuAreas('u://404', f)).rejects.toThrow();
+        await loadEuAreas('u://404', f);
+        expect(f).toHaveBeenCalledTimes(2);
+    });
+    it('drops rows without an id, a finite point or a name', async () => {
+        const f = reply([
+            {id: 'ok', name: 'Fine', lat: 1, lon: 2, country: 'DE'},
+            {name: 'No id', lat: 1, lon: 2}, {id: 3, name: 'Numeric id', lat: 1, lon: 2},
+            {id: 'nolat', name: 'X', lon: 2}, {id: 'nan', name: 'X', lat: NaN, lon: 2},
+            {id: 'noname', lat: 1, lon: 2}, {id: 'empty', name: '  ', lat: 1, lon: 2}, null,
+        ]);
+        expect((await loadEuAreas('u://bad', f)).map(a => a.id)).toEqual(['ok']);
+    });
+    it('gives a null country when the row has none', async () => {
+        expect((await loadEuAreas('u://cc', reply([{id: 'a', name: 'A', lat: 1, lon: 2}])))[0].country).toBeNull();
+    });
+});
+
+describe('createEuAreasLoader', () => {
+    it('does not fetch until asked, fetches once for two asks, and retries after a failure', async () => {
+        const f = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementation(reply([{id: 'a', name: 'A', lat: 1, lon: 2}]));
+        const loader = createEuAreasLoader('u://lazy', f);
+        expect(f).not.toHaveBeenCalled();
+        expect(loader.areas()).toEqual([]);
+        expect(await loader.ask()).toBeNull();           // failed: silent
+        expect(await loader.ask()).toHaveLength(1);       // retried
+        await loader.ask();
+        expect(f).toHaveBeenCalledTimes(2);
+        expect(loader.areas()).toHaveLength(1);
+    });
+    it('an ask without a url does nothing', async () => {
+        const f = vi.fn();
+        expect(await createEuAreasLoader(undefined, f).ask()).toBeNull();
+        expect(f).not.toHaveBeenCalled();
+    });
+});
+
+describe('searchOptions', () => {
+    it('lists track resorts first, sorted, then European areas as eu:<id>', () => {
+        const o = searchOptions({Zell: [1, 2], Ahorn: [3, 4]}, [area('x1', 'Hogfjall', 'SE', 61, 13)]);
+        expect(o.map(x => x.value)).toEqual(['Ahorn', 'Zell', 'eu:x1']);
+        expect(o[0]).toMatchObject({label: 'Ahorn', coords: [3, 4]});
+        expect(o[2]).toMatchObject({id: 'x1', coords: [61, 13], label: 'Hogfjall'});
+        expect(o[0].id).toBeUndefined();
+    });
+    it('adds the country only to duplicated names', () => {
+        const o = searchOptions({}, [area('1', 'Alpe', 'AT'), area('2', 'Alpe', 'IT'), area('3', 'Unique', 'FR')]);
+        expect(o.map(x => x.label)).toEqual(['Alpe (AT)', 'Alpe (IT)', 'Unique']);
+    });
+    it('suffixes a European name equal to a track resort, and keeps the track resort plain', () => {
+        const o = searchOptions({Kaprun: [1, 2]}, [area('1', 'Kaprun', 'AT')]);
+        expect(o.map(x => x.label)).toEqual(['Kaprun', 'Kaprun (AT)']);
+    });
+    it('does not suffix a duplicate without a country', () => {
+        const o = searchOptions({}, [area('1', 'Alpe', null), area('2', 'Alpe', null)]);
+        expect(o.map(x => x.label)).toEqual(['Alpe', 'Alpe']);
+    });
+    it('gives each option a folded key', () => {
+        expect(searchOptions({'Zöldmező': [1, 2]}, [])[0].key).toBe('zoldmezo');
+    });
+});
+
+describe('matchOptions', () => {
+    const opts = searchOptions({Kaprun: [1, 2], 'Zell am See': [3, 4]}, [area('1', 'Zöldmező'), area('2', 'Alpe Zell', 'AT'), area('3', 'Hogfjall', 'SE')]);
+    it('shows only the track resorts for an empty query', () => {
+        expect(matchOptions(opts, '').map(o => o.label)).toEqual(['Kaprun', 'Zell am See']);
+        expect(matchOptions(opts, '   ').some(o => o.id)).toBe(false);
+    });
+    it('ignores accents and case', () => {
+        expect(matchOptions(opts, 'zoldmezo').map(o => o.label)).toEqual(['Zöldmező']);
+        expect(matchOptions(opts, 'ZÖLDMEZŐ').map(o => o.label)).toEqual(['Zöldmező']);
+        expect(fold('Ørskog Łódź')).toBe('orskog lodz');
+    });
+    it('puts prefix matches first', () => {
+        expect(matchOptions(opts, 'zell').map(o => o.label)).toEqual(['Zell am See', 'Alpe Zell']);
+    });
+    it('caps a big list', () => {
+        const big = searchOptions({}, Array.from({length: 3000}, (_, i) => area(`i${i}`, `Area ${i}`, 'AT', 1, 1)));
+        expect(matchOptions(big, 'a')).toHaveLength(50);
+        expect(matchOptions(big, '')).toHaveLength(0);
+    });
+});

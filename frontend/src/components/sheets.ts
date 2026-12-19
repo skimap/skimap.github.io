@@ -64,6 +64,14 @@ export function leaveRoute(s: Sheets, planned: boolean): Sheets {
   return closeSheet(s, 'route')
 }
 
+// A route the sheets still hold but nothing is planned for (it was pushed out of the two-deep
+// memory, or never found a way): with no sheet on top and not following there is no bar either,
+// so it would only leave a ghost line and pins. End it.
+export function settleRoute(s: Sheets, planned: boolean): Sheets {
+  if (s.route && !s.follow && s.top === null && !planned) return clearRoute(s)
+  return s
+}
+
 // End the route (and following), keeping any other sheet.
 export function clearRoute(s: Sheets): Sheets {
   return {

@@ -19,21 +19,27 @@ const OK: RouteOk = {
         {kind: 'lift', name: null, time: 240, grade: null, coords: [[12.001, 47], [12.001, 47.01]], startOffset: 840, est: false, run: -1, runGrade: null},
     ],
 };
-const depart = new Date(2026, 11, 7, 14, 4, 0);
 const noop = () => {};
-const html = (l: 'en' | 'hu' = 'en') => {
+const html = (l: 'en' | 'hu' = 'en', bottom?: string) => {
     lang = l;
-    return renderToStaticMarkup(<RouteBar route={OK} depart={depart} onOpen={noop} onClear={noop} onHeight={noop}/>);
+    return renderToStaticMarkup(<RouteBar route={OK} bottom={bottom} onOpen={noop} onClear={noop} onHeight={noop}/>);
 };
 const button = (h: string, id: string) => h.match(new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`))![0];
 
 describe('RouteBar', () => {
-    it('shows the route summary', () => {
-        expect(html()).toContain('18 min · 2 lifts · arrive 14:22');
+    it('sits above the sun panel when given a bottom, and keeps its own place otherwise', () => {
+        expect(html('en', '188px')).toMatch(/data-testid="route-bar"[^>]*style="bottom:188px"/);
+        expect(html()).not.toContain('style=');
+    });
+    it('shows the duration and lifts without an arrival time that would go stale', () => {
+        const h = html();
+        expect(h).toContain('18 min · 2 lifts');
+        expect(h).not.toContain('arrive');
     });
     it('shows the summary and the buttons in Hungarian', () => {
         const h = html('hu');
-        expect(h).toContain('18 perc · 2 felvonó · érkezés 14:22');
+        expect(h).toContain('18 perc · 2 felvonó');
+        expect(h).not.toContain('érkezés');
         expect(h).toContain('Megnyitás');
             });
     it('has Open and Clear buttons at least 44px tall', () => {
@@ -52,7 +58,7 @@ describe('RouteBar', () => {
         expect(button(html('hu'), 'route-bar-clear')).toContain('aria-label="Törlés"');
     });
     it('carries the full summary in a title', () => {
-        expect(html()).toContain('title="18 min · 2 lifts · arrive 14:22"');
+        expect(html()).toContain('title="18 min · 2 lifts"');
     });
     it('keeps the summary on one line', () => {
         expect(html()).toMatch(/<span[^>]*class="[^"]*truncate[^"]*"[^>]*>18 min/);

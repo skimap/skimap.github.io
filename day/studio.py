@@ -1,0 +1,115 @@
+"""The studio's base: the action log, Undo and the staff view of reports.
+
+A mixin of DayStore: it uses the store's lock, connection and clock. Every logged change goes
+through `_act`, which records the fields it touched before and after, so Undo can put exactly
+those back (and refuses when something changed them since).
+"""
+import json
+from typing import Callable
+
+from .errors import StoreError
+
+NOT_UNDOABLE = ("undo", "rebuild", "empty_bin", "import")
+LOG_PAGE = 50
+
+
+def _dump(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+class StudioMixin:
+    # fields: kind -> self._read_<kind>(target, keys) / self._write_<kind>(target, fields)
+    def _fields_read(self, kind: str, target: str, keys: tuple[str, ...]) -> dict | None:
+        return getattr(self, "_read_" + kind)(target, keys)
+
+    def _fields_write(self, kind: str, target: str, fields: dict) -> None:
+        getattr(self, "_write_" + kind)(target, fields)
+
+    def _read_segment(self, target, keys):
+        if not self._db.execute("select 1 from reports where kind='segment' and target=?", (target,)).fetchone():
+            return None
+        out = {}
+        for k in keys:
+            if k == "open":
+                out[k] = bool(self._db.execute(
+                    "select 1 from reports where kind='segment' and target=? and resolved=0",
+                    (target,)).fetchone())
+        return out
+
+    def _write_segment(self, target, fields):
+        if "open" in fields:
+            self._db.execute("update reports set resolved=? where kind='segment' and target=?",
+                             (0 if fields["open"] else 1, target))
+
+    def _insert_log(self, account, role, action, kind, target, before, after) -> int:
+        cur = self._db.execute(
+            "insert into log(at, account, role, action, kind, target, before, after) values(?,?,?,?,?,?,?,?)",
+            (self._now(), account, role, action, kind, target,
+             None if before is None else _dump(before), None if after is None else _dump(after)))
+        return cur.lastrowid
+
+    def _act(self, account: str, action: str, kind: str, target: str, keys: tuple[str, ...],
+             apply: Callable[[], None]) -> int:
+        """Run `apply` and log it, in one transaction. Call with the lock held."""
+        with self._db:
+            before = self._fields_read(kind, target, keys)
+            if before is None:
+                raise StoreError(404, "not_found")
+            apply()
+            after = self._fields_read(kind, target, keys)
+            return self._insert_log(account, self.role_of(account) or "owner", action, kind, target,
+                                    before, after)
+
+    def log_note(self, account, action, kind, target, before=None, after=None, role=None) -> int:
+        """A log row that cannot be undone (rebuild, empty bin, import, priority)."""
+        with self._lock, self._db:
+            return self._insert_log(account, role or self.role_of(account) or "owner", action, kind,
+                                    target, before, after)
+
+    def _undoable(self, action, kind, before, after) -> bool:
+        """Only rows `_act` wrote: a dict of fields before and after, for a kind that has a reader."""
+        return (action not in NOT_UNDOABLE and isinstance(before, dict) and isinstance(after, dict)
+                and hasattr(self, "_read_" + kind) and hasattr(self, "_write_" + kind))
+
+    def log_entries(self, before: int | None = None, limit: int = LOG_PAGE) -> dict:
+        with self._lock:
+            sql = ("select id, at, account, role, action, kind, target, before, after, undone from log "
+                   + ("where id < ? " if before is not None else "") + "order by id desc limit ?")
+            args = ((before,) if before is not None else ()) + (limit + 1,)
+            rows = self._db.execute(sql, args).fetchall()
+        entries = []
+        for i, at, account, role, action, kind, target, b, a, undone in rows[:limit]:
+            b, a = (json.loads(b) if b else None), (json.loads(a) if a else None)
+            entries.append({"id": i, "at": at, "role": role, "who": account[-6:], "action": action,
+                            "kind": kind, "target": target, "undone": bool(undone),
+                            "undoable": self._undoable(action, kind, b, a)})
+        return {"entries": entries, "more": len(rows) > limit}
+
+    def undo(self, account: str, entry_id: int) -> None:
+        with self._lock:
+            row = self._db.execute("select action, kind, target, before, after, undone from log where id=?",
+                                   (entry_id,)).fetchone()
+            if not row:
+                raise StoreError(404, "not_found")
+            action, kind, target, b, a, undone = row
+            b, a = (json.loads(b) if b else None), (json.loads(a) if a else None)
+            if not self._undoable(action, kind, b, a):
+                raise StoreError(400, "not_undoable")
+            if undone:
+                raise StoreError(409, "already_undone")
+            keys = tuple(a)
+            current = self._fields_read(kind, target, keys)
+            if current is None:
+                raise StoreError(409, "gone")
+            if current != a:
+                raise StoreError(409, "changed_since")
+
+            def put_back():
+                self._fields_write(kind, target, b)
+                self._db.execute("update log set undone=1 where id=?", (entry_id,))
+            self._act(account, "undo", kind, target, keys, put_back)
+
+    # staff view
+    def staff_reports(self) -> list:
+        with self._lock:
+            return self._report_items()

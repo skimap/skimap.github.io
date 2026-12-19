@@ -65,9 +65,9 @@ describe('tracks', () => {
     const all = new Map([[1, st(1, 'b.gpx', '2019-02-25')], [2, st(2, 'b.gpx', '2019-02-25')],
                          [3, st(3, 'a.gpx', '2024-03-03')], [4, st(4, 'day-u1-0.gpx')]])
     expect(segmentTracks([1, 2, 3, 4, 99], all)).toEqual([
-      {track: 'a', date: '2024-03-03', descents: 1},
-      {track: 'b', date: '2019-02-25', descents: 2},
-      {track: 'day-u1', date: null, descents: 1},
+      {track: 'a', date: '2024-03-03', descents: 1, ids: [3]},
+      {track: 'b', date: '2019-02-25', descents: 2, ids: [1, 2]},
+      {track: 'day-u1', date: null, descents: 1, ids: [4]},
     ])
   })
   it('reports tracks with the descent reasons', () => {

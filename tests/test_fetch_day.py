@@ -204,3 +204,42 @@ def test_drop_hidden_archive_removes_only_named_archive_files(tmp_path):
     assert gone == ["Mátra 5"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["day-a-0.gpx", "keep.gpx"]
     assert (tmp_path.parent / "outside.gpx").exists()
+
+
+def test_priority_written_from_the_export(tmp_path):
+    p = tmp_path / "priority.json"
+    fetch_day.fetch("https://x.test/day", "t", tmp_path / "o", opener_for({"priority": ["a1", "b_2"], "parts": []}), priority_path=p)
+    assert json.loads(p.read_text()) == ["a1", "b_2"]
+
+
+def test_hostile_priority_values_are_dropped(tmp_path):
+    p = tmp_path / "priority.json"
+    body = {"priority": ["../x", 3, "a1", "a1", None, "x" * 65], "parts": []}
+    fetch_day.fetch("https://x.test/day", "t", tmp_path / "o", opener_for(body), priority_path=p)
+    assert json.loads(p.read_text()) == ["a1"]
+
+
+def test_trailing_newline_id_is_dropped(tmp_path):
+    p = tmp_path / "priority.json"
+    fetch_day.fetch("https://x.test/day", "t", tmp_path / "o", opener_for({"priority": ["a1\n", "b2"], "parts": []}), priority_path=p)
+    assert json.loads(p.read_text()) == ["b2"]
+
+
+@pytest.mark.parametrize("pri", [None, "abc", {"a": 1}, 5])
+def test_missing_or_malformed_priority_writes_an_empty_list(tmp_path, pri):
+    p = tmp_path / "priority.json"
+    body = {"parts": []} if pri is None else {"priority": pri, "parts": []}
+    fetch_day.fetch("https://x.test/day", "t", tmp_path / "o", opener_for(body), priority_path=p)
+    assert json.loads(p.read_text()) == []
+
+
+def test_priority_capped_at_100(tmp_path):
+    p = tmp_path / "priority.json"
+    body = {"priority": ["a%d" % i for i in range(150)], "parts": []}
+    fetch_day.fetch("https://x.test/day", "t", tmp_path / "o", opener_for(body), priority_path=p)
+    assert json.loads(p.read_text()) == ["a%d" % i for i in range(100)]
+
+
+def test_no_priority_path_writes_no_file(tmp_path):
+    fetch_day.fetch("https://x.test/day", "t", tmp_path / "o", opener_for({"priority": ["a"], "parts": []}))
+    assert not list(tmp_path.glob("*.json"))

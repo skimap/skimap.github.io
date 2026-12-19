@@ -24,7 +24,7 @@ describe('MeetCard', () => {
         const h = html();
         expect(h).toContain('Gipfelbahn top');
         expect(h).toContain('Set by Anna · 5 min ago');
-        expect(h).toContain('Clear');
+        expect(h).toContain('End meeting point');
     });
     it('shows the everyone line only with a number', () => {
         expect(html({everyoneMin: 9})).toContain('Everyone there in ~9 min');
@@ -45,13 +45,13 @@ describe('MeetCard', () => {
     it('is in Hungarian', () => {
         const h = html({lang: 'hu', onRouteMe: noop});
         expect(h).toContain('Útvonal oda');
-        expect(h).toContain('Törlés');
+        expect(h).toContain('Találkozó lezárása');
     });
     it('turns Clear into a confirm while confirming', () => {
         const h = html({confirming: true});
-        expect(h).toContain('Clear for everyone?');
-        expect(h).not.toContain('>Clear<');
-        expect(html({confirming: true, lang: 'hu'})).toContain('Törlöd mindenkinek?');
-        expect(html()).toContain('>Clear<');
+        expect(h).toContain('End meeting point for everyone?');
+        expect(h).not.toContain('>End meeting point<');
+        expect(html({confirming: true, lang: 'hu'})).toContain('Lezárod a találkozót mindenkinek?');
+        expect(html()).toContain('>End meeting point<');
     });
 });

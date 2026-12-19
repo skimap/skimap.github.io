@@ -63,7 +63,7 @@ describe('BatchList', () => {
     expect(list(snap(items, {running: true}))).not.toContain('already on the map,')
   })
   it('says it is reading the files while checking', () => {
-    expect(list(snap([], {checking: true, running: true}))).toContain('Checking your day')
+    expect(list(snap([], {checking: true, running: true}))).toContain('Checking your ski day')
   })
   it('speaks Hungarian', () => {
     const h = list(snap([item('a.gpx', 'added', {summary, date: '2026-02-01'}), item('c.gpx', 'duplicate')]), 'hu')
@@ -77,7 +77,7 @@ describe('BatchList, reasons and stops', () => {
   it('a final failure shows its reason and no Try again; a plain failure keeps Try again', () => {
     const final = list(snap([item('a.gpx', 'failed', {code: 'too_large', final: true})]))
     expect(final).toContain('Failed')
-    expect(final).toContain('This file is over 5 MB. Export a single day.')
+    expect(final).toContain('This file is over 5 MB. Export a single ski day.')
     expect(final).not.toContain('Try again')
     expect(list(snap([item('a.gpx', 'failed', {file: new File(['x'], 'a.gpx')})]))).toContain('Try again')
   })
@@ -95,7 +95,7 @@ describe('DayFooter with a batch', () => {
   const foot = (s: BatchSnapshot, offline = false) =>
     wrap(<DayFooter view={{kind: 'pick'}} batch={s} offline={offline} onAdd={noop} onChoose={noop} onMore={noop} onSignIn={noop}/>)
   it('Add N days while ready and idle', () => {
-    expect(foot(snap([item('a', 'ready'), item('b', 'ready'), item('c', 'added')]))).toContain('Add 2 days')
+    expect(foot(snap([item('a', 'ready'), item('b', 'ready'), item('c', 'added')]))).toContain('Add 2 ski days')
   })
   it('Adding n of N, disabled, while sending', () => {
     const h = foot(snap([item('a', 'added'), item('b', 'sending'), item('c', 'ready'), item('d', 'left_out')], {running: true}))
@@ -107,7 +107,7 @@ describe('DayFooter with a batch', () => {
   })
   it('Add N days after an offline stop, never only Add more with files unsent', () => {
     const h = foot(snap([item('a', 'added'), item('b', 'ready'), item('c', 'ready')], {stop: 'offline'}))
-    expect(h).toContain('Add 2 days')
+    expect(h).toContain('Add 2 ski days')
     expect(h).not.toContain('Add more')
   })
   it('Add more when done', () => {

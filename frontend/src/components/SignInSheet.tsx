@@ -67,10 +67,10 @@ function SignInContent({onSignedIn}: {onSignedIn: (token: string) => void}) {
 
     return (
         <>
-            <Button full className="mt-3" disabled={busy} onClick={offerCreate ? create : signIn}>
+            <Button full className="mt-3 py-3" disabled={busy} onClick={offerCreate ? create : signIn}>
                 <span className="inline-flex items-center justify-center gap-2"><PasskeyIcon size={20}/>{offerCreate ? t('day.signIn.create') : t('day.signIn.passkey')}</span>
             </Button>
-            {offerCreate && <Button variant="plain" full className="mt-2" disabled={busy} onClick={signIn}>{t('day.signIn.passkey')}</Button>}
+            {offerCreate && <Button variant="plain" full className="mt-2 py-3" disabled={busy} onClick={signIn}>{t('day.signIn.passkey')}</Button>}
             {/* Light colour scheme on the frame's element, as inside Google's frame: otherwise a dark page gives it a white backdrop. */}
             {clientId && <div id="google-slot" ref={slot} className="mt-3 flex min-h-[44px] justify-center [color-scheme:light]"/>}
             <p className="m-0 mt-3 text-subhead text-ink-2">{t('day.signIn.kept')}</p>

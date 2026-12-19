@@ -101,3 +101,8 @@ export function meetRouteStart(meet: Pick<Meet, 'lat' | 'lon' | 'mode' | 'noLift
     initial: {to: [meet.lat, meet.lon], mode: meet.mode, noLifts: meet.noLifts},
   }
 }
+
+/** An empty start for the route sheet after Clear: a new key remounts it, so it does not redraw the cleared route. */
+export function clearedRouteStart(nonce: string): {key: string; initial?: undefined} {
+  return {key: `cleared|${nonce}`}
+}

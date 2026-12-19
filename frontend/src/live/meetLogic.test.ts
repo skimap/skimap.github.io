@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {autoGoReady, decideAutoGo, cleanLabel, everyoneMin, meetKey, meetRouteStart, memberEta, nextBanner, sortByEta, type BannerMemory} from './meetLogic'
+import {autoGoReady, decideAutoGo, cleanLabel, everyoneMin, meetKey, meetRouteStart, clearedRouteStart, memberEta, nextBanner, sortByEta, type BannerMemory} from './meetLogic'
 import type {Meet, Member} from './client'
 
 const M = 1 / 111195
@@ -126,6 +126,15 @@ describe('autoGoReady / meetRouteStart', () => {
     expect(a.initial).toEqual({to: [47, 12], mode: 'red', noLifts: true})
     expect('from' in a.initial).toBe(false)
     expect(a.key).not.toBe(meetRouteStart({lat: 47, lon: 12, mode: 'red', noLifts: true}, 'n2').key)
+  })
+})
+
+describe('clearedRouteStart', () => {
+  it('is a new, empty start each time, so the route sheet remounts without the cleared route', () => {
+    const a = clearedRouteStart('n1')
+    expect(a.initial).toBeUndefined()
+    expect(a.key).not.toBe('default')
+    expect(a.key).not.toBe(clearedRouteStart('n2').key)
   })
 })
 

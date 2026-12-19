@@ -28,6 +28,7 @@ from tools.build_sun import build_sun
 from tools.canopy import eth_canopy_heights
 from tools.europe import build_europe
 from tools.europe_hillshade import build_eu_hillshade
+from tools.europe_rollout import load_priority, write_status
 from tools.europe_sun import build_eu_sun
 from tools.routes import build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
@@ -39,6 +40,14 @@ REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
 LIFTS = REPO / 'json' / 'lifts' / 'lifts.geojson'
 RUNS = REPO / 'json' / 'runs' / 'runs.geojson'
+PRIORITY_FILE = REPO / 'build' / 'priority.json'  # the owner's priority areas, written by tools/fetch_day.py
+
+
+def gdal_env():
+    """The terrain-model reads' GDAL settings (HTTP retries, no directory listings), as hillshade uses."""
+    import rasterio
+    from tools.build_hillshade import GDAL_ENV
+    return rasterio.Env(**GDAL_ENV)
 
 
 def make_version(sha: str) -> str:
@@ -98,17 +107,21 @@ def main(argv=None):
     region, detail = track_areas(files['heat'], cfg)
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
         # left out where tracks are: there they are the measure
-        files.update(build_europe(work / 'europe', tracks=footprint(files['heat'], cfg['detail_zoom'], 0),
-                                  zoom=cfg['detail_zoom']))
+        with gdal_env():
+            files.update(build_europe(work / 'europe', tracks=footprint(files['heat'], cfg['detail_zoom'], 0),
+                                      zoom=cfg['detail_zoom'], dem=None if args.no_dem else dem_heights))
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)
+    priority = load_priority(PRIORITY_FILE)  # the owner's listed areas go first; the budgets are unchanged
+    progress: dict = {}
     if 'areas' in files and client is not None and not args.no_dem:
         try:  # sun for every European area, cached in the bucket and filled in a batch per build: optional
             areas = json.loads(files['areas'].read_text())['areas']
-            files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
-                                          client, bucket, dem_heights, eth_canopy_heights,
-                                          cfg['eu_sun_minutes'] * 60)
+            with gdal_env():
+                files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
+                                              client, bucket, dem_heights, eth_canopy_heights,
+                                              cfg['eu_sun_minutes'] * 60, priority=priority, progress=progress)
         except Exception as e:
             print(f'warning: europe sun stage failed, publishing without suneu: {type(e).__name__}: {e}',
                   file=sys.stderr)
@@ -116,12 +129,19 @@ def main(argv=None):
     if 'areas' in files and client is not None and not args.no_dem and not args.skip_basemap:
         try:  # terrain shading under every European run, tiles cached in the bucket: optional
             template = build_eu_hillshade(files['areas'].parent / 'eu_runs.geojsonl', client, bucket,
-                                          cfg['eu_hillshade_minutes'] * 60, skip=detail, skip_zoom=cfg['detail_zoom'])
+                                          cfg['eu_hillshade_minutes'] * 60, skip=detail, skip_zoom=cfg['detail_zoom'],
+                                          priority=priority, progress=progress)
             if template:
                 links['euhillshade'] = template
         except Exception as e:
             print(f'warning: europe hillshade stage failed, publishing without euhillshade: '
                   f'{type(e).__name__}: {e}', file=sys.stderr)
+    if 'areas' in files and progress:
+        try:  # which areas have sun and terrain shading yet: the owner's page reads it
+            files['eustatus'] = write_status(work / 'europe-status.json', progress)
+        except Exception as e:
+            print(f'warning: europe status failed, publishing without eustatus: {type(e).__name__}: {e}',
+                  file=sys.stderr)
     runs = RUNS
     try:
         files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,

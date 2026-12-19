@@ -20,9 +20,9 @@ describe('STRINGS', () => {
         }
     });
     it('has the segment sheet strings', () => {
-        expect(STRINGS.en['seg.of']).toBe('Segment {k} of {n}');
-        expect(STRINGS.hu['seg.of']).toBe('{k}. szakasz / {n}');
-        expect(STRINGS.en['legend.tapSegment']).toBe('Tap a segment for its numbers');
+        expect(STRINGS.en['seg.of']).toBe('Slope section {k} of {n}');
+        expect(STRINGS.hu['seg.of']).toBe('{k}. pályaszakasz / {n}');
+        expect(STRINGS.en['legend.tapSegment']).toBe('Tap a slope section for its numbers');
     });
 });
 
@@ -84,7 +84,7 @@ describe('unused strings', () => {
 
 describe('add your day copy', () => {
   it('says a deleted day leaves the map after tonight\'s update', () => {
-    expect(STRINGS.en['day.deleteConfirm']).toBe("Delete this day from the map? It leaves the map after tonight's update.")
+    expect(STRINGS.en['day.deleteConfirm']).toBe("Delete this ski day from the map? It leaves the map after tonight's update.")
     expect(STRINGS.hu['day.deleteConfirm']).toContain('esti frissítés után')
   })
   it('has the added-descents line in both languages', () => {
@@ -92,9 +92,120 @@ describe('add your day copy', () => {
     expect(format(STRINGS.hu['day.addedN'], {n: 2})).toBe('2 lesiklás hozzáadva')
   })
   it('uses the agreed Hungarian wording', () => {
-    expect(STRINGS.hu['day.signIn.title']).toBe('Jelentkezz be a nyomvonalaid hozzáadásához')
-    expect(STRINGS.hu['day.stat.drop']).toBe('Összes szintkülönbség')
+    expect(STRINGS.hu['day.signIn.title']).toBe('Jelentkezz be a síelős napod hozzáadásához')
+    expect(STRINGS.hu['day.stat.drop']).toBe('Lesiklott szint')
     expect(STRINGS.hu['reports.done']).toBeTruthy()
     expect(STRINGS.en['reports.done']).toBe('Done')
+  })
+})
+
+describe('names (UX sequences naming pass)', () => {
+  const NAMES: [string, string, string][] = [
+    ['layer.heat', 'Popular runs', 'Népszerű pályák'],
+    ['layer.sun', 'Sun and shade', 'Napsütés'],
+    ['layers.title', 'Map view', 'Térképnézet'],
+    ['more.title', 'More', 'Menü'],
+    ['more.route', 'Plan a route', 'Útvonaltervezés'],
+    ['route.title', 'Plan a route', 'Útvonaltervezés'],
+    ['more.group', 'Ski with friends', 'Síelés barátokkal'],
+    ['live.title', 'Ski with friends', 'Síelés barátokkal'],
+    ['live.start', 'Share my location', 'Helyzetem megosztása'],
+    ['live.offline', 'No connection to group', 'Nincs kapcsolat a csoporttal'],
+    ['offline.save', 'Save for offline use · {mb} MB', 'Mentés offline használatra · {mb} MB'],
+    ['more.link', 'Share or open a link', 'Link megosztása vagy megnyitása'],
+    ['link.title', 'Share or open a link', 'Link megosztása vagy megnyitása'],
+    ['link.shareView', 'Share this map spot', 'Térképrészlet megosztása'],
+    ['more.language', 'Language · Nyelv', 'Nyelv · Language'],
+    ['more.day', 'Add your ski day', 'Síelős napod hozzáadása'],
+    ['day.title', 'Add your ski day', 'Síelős napod hozzáadása'],
+    ['day.signIn.title', 'Sign in to add your ski day', 'Jelentkezz be a síelős napod hozzáadásához'],
+    ['day.mine', 'Your ski days', 'Síelős napjaim'],
+    ['day.pick', 'Choose your recording (GPX)', 'Válaszd ki a felvételt (GPX)'],
+    ['day.stat.steepest', 'Steepest run (average)', 'Legmeredekebb lesiklás (átl.)'],
+    ['day.stat.drop', 'Vertical skied', 'Lesiklott szint'],
+    ['day.signIn.passkey', 'Continue with a passkey (Face ID, fingerprint or screen lock)', 'Folytatás hozzáférési kulccsal (arc, ujjlenyomat vagy képernyőzár)'],
+    ['day.signIn.create', 'Create a passkey (Face ID, fingerprint or screen lock)', 'Hozzáférési kulcs létrehozása (arc, ujjlenyomat vagy képernyőzár)'],
+    ['day.signIn.unsupported', 'This browser does not support passkeys.', 'Ez a böngésző nem támogatja a hozzáférési kulcsot.'],
+    ['day.signIn.noKey', 'No passkey found on this device. Create one.', 'Ezen az eszközön nincs hozzáférési kulcsod. Hozz létre egyet.'],
+    ['sheet.title', 'Recorded run', 'Rögzített lesiklás'],
+    ['sheet.error', `Could not load this recorded run's numbers.`, 'Nem sikerült betölteni a rögzített lesiklás adatait.'],
+    ['sheet.avg', 'Average steepness', 'Átlagos meredekség'],
+    ['seg.avg', 'Average steepness', 'Átlagos meredekség'],
+    ['sheet.max', 'Steepest part', 'Legmeredekebb rész'],
+    ['seg.max', 'Steepest part', 'Legmeredekebb rész'],
+    ['seg.title', 'Slope section', 'Pályaszakasz'],
+    ['seg.of', 'Slope section {k} of {n}', '{k}. pályaszakasz / {n}'],
+    ['legend.tapSegment', 'Tap a slope section for its numbers', 'Koppints egy pályaszakaszra a részletekért'],
+    ['seg.signed', 'Marked grade', 'Kitáblázott'],
+    ['seg.measured', 'Measured', 'Mért'],
+    ['seg.within', 'Within its grade', 'A kitáblázott besoroláson belül'],
+    ['seg.steeper', '1 colour steeper than marked', '1 színnel meredekebb a kitáblázottnál'],
+    ['seg.steeper2', '{n} colours steeper than marked', '{n} színnel meredekebb a kitáblázottnál'],
+    ['seg.ungraded', 'No marked grade', 'Nincs kitáblázott besorolás'],
+    ['seg.passes', 'Based on {n} recorded runs', '{n} rögzített lesiklás alapján'],
+    ['legend.thin', 'Few recorded runs (1–2)', 'Kevés rögzített lesiklás (1–2)'],
+    ['seg.rough', 'Few recorded runs (1–2)', 'Kevés rögzített lesiklás (1–2)'],
+    ['legend.contours', 'Contour lines every 5 m', 'Szintvonal 5 méterenként'],
+    ['route.blue', 'Up to blue', 'Kékig'],
+    ['route.red', 'Up to red', 'Pirosig'],
+    ['route.nolifts', 'Avoid lifts', 'Felvonók nélkül'],
+    ['follow.go', 'Start', 'Indítás'],
+    ['follow.stop', 'End route', 'Útvonal vége'],
+    ['pin.title', 'Dropped pin', 'Kitűzött pont'],
+    ['pin.label', 'Name', 'Név'],
+    ['pin.time', 'Time', 'Mikor'],
+    ['meet.set', 'Set meeting point', 'Találkozó kijelölése'],
+    ['meet.setting', 'Setting…', 'Kijelölés…'],
+    ['meet.clear', 'End meeting point', 'Találkozó lezárása'],
+    ['meet.clearConfirm', 'End meeting point for everyone?', 'Lezárod a találkozót mindenkinek?'],
+    ['report.button', 'Report a problem', 'Hiba jelzése'],
+    ['owner.build', 'Map update', 'Térképfrissítés'],
+    ['owner.rebuild', 'Update the map now', 'Térkép frissítése most'],
+    ['owner.build.none', 'No map updates yet', 'Még nem volt frissítés'],
+    ['day.preview', 'Your ski day', 'A síelős napod'],
+    ['day.previewAt', 'Your ski day at {resort}', 'A síelős napod: {resort}'],
+    ['day.checking', 'Checking your ski day...', 'A síelős napod ellenőrzése...'],
+    ['day.pickHint', 'Export your ski day as GPX from your tracker app, then pick the file here.', 'Exportáld a síelős napodat GPX-ként a követő alkalmazásodból, majd itt válaszd ki a fájlt.'],
+    ['day.unconfirmed', `We couldn't confirm it arrived. Look in Your ski days below before you try again.`, 'Nem tudtuk megerősíteni, hogy megérkezett. Nézd meg lent a Síelős napjaim listát, mielőtt újra próbálod.'],
+    ['day.reject.too_many_parts', 'This file has too many separate descents. Try a single ski day.', 'Ebben a fájlban túl sok különálló lesiklás van. Próbálj egyetlen síelős napot.'],
+    ['day.reject.too_long', 'This track runs longer than a day. Try a single ski day.', 'Ez a nyomvonal hosszabb egy napnál. Próbálj egyetlen síelős napot.'],
+    ['day.reject.too_large', 'This file is over 5 MB. Export a single ski day.', 'Ez a fájl 5 MB-nál nagyobb. Exportálj egyetlen síelős napot.'],
+    ['day.reject.full', 'The map cannot take more ski days right now.', 'A térkép most nem fogad több síelős napot.'],
+    ['day.reject.sign_in', 'Please sign in again to add your ski day.', 'Jelentkezz be újra a síelős napod hozzáadásához.'],
+    ['day.reject.duplicate', 'This ski day is already on the map.', 'Ez a síelős nap már fent van a térképen.'],
+    ['day.batch.addN', 'Add {n} ski days', '{n} síelős nap hozzáadása'],
+    ['day.batch.addOne', 'Add 1 ski day', '1 síelős nap hozzáadása'],
+    ['day.batch.more', 'Add more ski days', 'További síelős napok hozzáadása'],
+    ['day.mineError', `Couldn't load your ski days.`, 'A síelős napjaid nem töltődtek be.'],
+    ['day.showFailed', 'This ski day could not be shown just now. Try again.', 'Ez a síelős nap most nem jeleníthető meg. Próbáld újra.'],
+    ['day.deleteConfirm', `Delete this ski day from the map? It leaves the map after tonight's update.`, 'Törlöd ezt a síelős napot a térképről? A mai esti frissítés után tűnik el onnan.'],
+    ['day.deleteAccountConfirm', 'This deletes your account, every ski day you added to the map and the original files too. It cannot be undone.', 'Ez törli a fiókodat, minden hozzáadott síelős napodat a térképről és az eredeti fájlokat is. Nem vonható vissza.'],
+    ['day.deleteFailed', 'That ski day was not deleted. Try again.', 'Ez a síelős nap nem lett törölve. Próbáld újra.'],
+    ['report.track', 'Report this ski day', 'Síelős nap jelentése'],
+    ['report.done.track', 'Thanks. The whole ski day is hidden from the map now.', 'Köszönjük. Az egész síelős nap most már nem látszik a térképen.'],
+    ['report.done.trackQueued', 'Thanks. The site owner will check this ski day.', 'Köszönjük. Az oldal tulajdonosa megnézi ezt a síelős napot.'],
+    ['seg.tracks', 'Ski days on this slope section', 'Síelős napok ezen a pályaszakaszon'],
+    ['seg.trackUndated', `A visitor's ski day`, 'Egy látogató síelős napja'],
+    ['reports.track', 'Ski day', 'Síelős nap'],
+    ['reports.archive', 'Archive ski day', 'Archív síelős nap'],
+    ['reports.segment', 'Slope section', 'Pályaszakasz'],
+    ['reports.descent', 'Recorded run', 'Rögzített lesiklás'],
+    ['est.note', 'Rough estimate from the terrain. No recorded runs here yet.', 'Becslés a domborzatból. Itt még nincs rögzített lesiklás.'],
+    ['route.estimated', '≈ estimated from the terrain and the marked grade', '≈ becsült érték: a terep és a kitáblázott nehézség alapján'],
+    ['seg.trackDescentsOne', '1 descent', '1 lesiklás'],
+  ]
+  it.each(NAMES)('%s', (k, en, hu) => {
+    expect((STRINGS.en as Record<string, string>)[k]).toBe(en)
+    expect((STRINGS.hu as Record<string, string>)[k]).toBe(hu)
+  })
+  it('more rows and their sheets share a title', () => {
+    for (const l of ['en', 'hu'] as const) {
+      const S = STRINGS[l]
+      expect(S['more.route']).toBe(S['route.title'])
+      expect(S['more.group']).toBe(S['live.title'])
+      expect(S['more.link']).toBe(S['link.title'])
+      expect(S['more.day']).toBe(S['day.title'])
+      expect(S['more.offline']).toBe(S['offline.title'])
+    }
   })
 })

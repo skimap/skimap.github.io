@@ -72,7 +72,7 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('surface')
         return out
 
-    def build_europe(out_dir, tracks=frozenset(), zoom=12):
+    def build_europe(out_dir, tracks=frozenset(), zoom=12, dem=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text('{"areas":[]}')
@@ -84,6 +84,7 @@ def fake_builders(monkeypatch, tmp_path):
         out.write_bytes(b'SKSN-eu')
         return out
 
+    monkeypatch.setattr(build_tiles, 'PRIORITY_FILE', tmp_path / 'no-priority.json')
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
     monkeypatch.setattr(build_tiles, 'footprint', lambda heat, z, pad: {('track', z, pad)})
     monkeypatch.setattr(build_tiles, 'build_eu_sun', build_eu_sun)
@@ -447,7 +448,7 @@ def test_europe_stage_failure_still_publishes(fake_builders, tmp_path, monkeypat
 
 def test_europe_sun_published(fake_builders, tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(build_tiles, 'build_eu_sun', lambda areas, runs, out, client, bucket, dem, canopy, budget_s:
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', lambda areas, runs, out, client, bucket, dem, canopy, budget_s, **kw:
                         (seen.append((areas, runs.name, dem, canopy, budget_s)), out.write_bytes(b'SKSN-eu'))[1] and out)
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
@@ -474,7 +475,7 @@ def test_europe_sun_failure_still_publishes(fake_builders, tmp_path, monkeypatch
 
 def test_europe_hillshade_template_in_manifest(fake_builders, tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s, skip, skip_zoom:
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s, skip, skip_zoom, **kw:
                         (seen.append((runs.name, budget_s, skip, skip_zoom)), 'europe/hillshade/v1/{z}/{x}/{y}.png')[1])
     m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
     assert m['euhillshade'] == 'europe/hillshade/v1/{z}/{x}/{y}.png'
@@ -488,7 +489,16 @@ def test_europe_leaves_out_runs_where_tracks_are(fake_builders, tmp_path, monkey
     monkeypatch.setattr(build_tiles, 'build_europe', lambda out, **kw: (seen.append(kw), inner(out, **kw))[1])
     build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
     z = build_tiles.load_config()['detail_zoom']
-    assert seen == [{'tracks': {('track', z, 0)}, 'zoom': z}]
+    assert seen == [{'tracks': {('track', z, 0)}, 'zoom': z, 'dem': build_tiles.dem_heights}]
+
+
+def test_europe_gets_the_dem_unless_no_dem(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_europe
+    monkeypatch.setattr(build_tiles, 'build_europe', lambda out, **kw: (seen.append(kw['dem']), inner(out, **kw))[1])
+    build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
+    build_tiles.main(['--local', str(tmp_path / 's2'), '--skip-basemap', '--no-dem', '--work', str(tmp_path / 'w2')])
+    assert seen == [build_tiles.dem_heights, None]
 
 
 def test_europe_hillshade_skipped_with_skip_basemap_or_no_dem(fake_builders, tmp_path, monkeypatch):
@@ -505,3 +515,62 @@ def test_europe_hillshade_failure_still_publishes(fake_builders, tmp_path, monke
     m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
     assert 'euhillshade' not in m and 'europe' in m
     assert 'europe hillshade stage failed' in capsys.readouterr().err
+
+
+def _spy_stages(monkeypatch):
+    seen = {}
+
+    def sun(areas, runs, out, client, bucket, dem, canopy, budget_s, **kw):
+        seen['sun'] = kw
+        kw['progress']['sun'] = {'A': 'done', 'B': 'failed'}
+        out.write_bytes(b'SKSN-eu')
+        return out
+
+    def shade(runs, client, bucket, budget_s, **kw):
+        seen['shade'] = kw
+        kw['progress']['shade'] = ['A']
+        return None
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', sun)
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', shade)
+    return seen
+
+
+def test_priority_list_and_progress_reach_both_stages_and_status_is_published(fake_builders, tmp_path, monkeypatch):
+    pri = tmp_path / 'priority.json'
+    pri.write_text('["B", "A"]')
+    monkeypatch.setattr(build_tiles, 'PRIORITY_FILE', pri)
+    seen = _spy_stages(monkeypatch)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'w')])
+    assert seen['sun']['priority'] == ['B', 'A'] and seen['shade']['priority'] == ['B', 'A']
+    assert seen['sun']['progress'] is seen['shade']['progress']
+    assert m['eustatus'].endswith('/europe-status.json')
+    status = json.loads((site / m['eustatus']).read_text())
+    assert status['sun'] == {'done': ['A'], 'failed': ['B']} and status['shade'] == ['A']
+
+
+@pytest.mark.parametrize('content', [None, '', '{broken', '{"a": 1}', '[]'])
+def test_missing_or_bad_priority_file_behaves_as_before(fake_builders, tmp_path, monkeypatch, content):
+    pri = tmp_path / 'priority.json'
+    if content is not None:
+        pri.write_text(content)
+    monkeypatch.setattr(build_tiles, 'PRIORITY_FILE', pri)
+    seen = _spy_stages(monkeypatch)
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
+    assert seen['sun']['priority'] == [] and seen['shade']['priority'] == []
+    assert 'suneu' in m and 'tracks' in m
+
+
+def test_no_status_without_dem_or_when_nothing_was_recorded(fake_builders, tmp_path, monkeypatch):
+    seen = _spy_stages(monkeypatch)
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--no-dem', '--work', str(tmp_path / 'w')])
+    assert 'eustatus' not in m and not seen
+    monkeypatch.setattr(build_tiles, 'build_eu_sun', lambda *a, **k: (a[2].write_bytes(b'x'), a[2])[1])
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda *a, **k: None)
+    m = build_tiles.main(['--local', str(tmp_path / 's2'), '--work', str(tmp_path / 'w2')])
+    assert 'eustatus' not in m
+
+
+def test_dry_run_writes_no_status(fake_builders, tmp_path):
+    assert build_tiles.main(['--dry-run', '--skip-basemap', '--work', str(tmp_path / 'w')]) is None
+    assert not (tmp_path / 'w' / 'europe' / 'europe-status.json').exists()

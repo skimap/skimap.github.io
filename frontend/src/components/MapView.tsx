@@ -37,6 +37,8 @@ interface MapViewProps {
     sunEdge: number | null;
     /** Descent ids to leave out (reported ones the owner hid). */
     hidden: number[];
+    /** Descents drawn like the selected one (a reported track shown from the segment card). */
+    highlight: number[];
     onSunEdge: (e: number | null) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
@@ -61,7 +63,7 @@ function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollec
 }
 
 function styleFor(p: MapViewProps): StyleSpecification {
-    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden);
+    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
     const arrow = style.sources['segment-arrow'] as { data: unknown } | undefined;
@@ -219,11 +221,11 @@ export default function MapView(props: MapViewProps) {
     useEffect(() => {
         const map = mapRef.current;
         if (!map?.getLayer('descent-selected')) return;
-        for (const [id, filter] of Object.entries(trackFilters(props.selected, props.hidden))) {
+        for (const [id, filter] of Object.entries(trackFilters(props.selected, props.hidden, props.highlight))) {
             if (map.getLayer(id)) map.setFilter(id, filter ?? null);
         }
-        for (const [id, opacity] of Object.entries(selectionPaint(props.selected))) map.setPaintProperty(id, 'line-opacity', opacity);
-    }, [props.selected, props.hidden]);
+        for (const [id, opacity] of Object.entries(selectionPaint(props.selected, props.highlight))) map.setPaintProperty(id, 'line-opacity', opacity);
+    }, [props.selected, props.hidden, props.highlight]);
 
     useEffect(() => {
         const map = mapRef.current;

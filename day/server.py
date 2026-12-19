@@ -15,6 +15,7 @@ import sqlite3
 import sys
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import passkey
@@ -190,6 +191,14 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(403, "forbidden")
         return account
 
+    def _staff(self) -> tuple[str, str]:
+        """The signed-in owner or editor: (account, role)."""
+        account = self._account()
+        role = self.server.store.role_of(account)
+        if role is None:
+            raise ApiError(403, "forbidden")
+        return account, role
+
     def _dispatch(self, method: str) -> None:
         try:
             self._route(method)
@@ -230,7 +239,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(204)
         if parts == ["me"] and method == "GET":
             account = self._account()
-            return self._json(200, {"id": account, "owner": store.is_owner(account)})
+            role = store.role_of(account)
+            return self._json(200, {"id": account, "owner": role == "owner", "editor": role == "editor"})
         if parts == ["account"] and method == "DELETE":
             store.delete_account(self._account())
             return self._send(204)
@@ -255,13 +265,14 @@ class Handler(BaseHTTPRequestHandler):
             store.report(account, body.get("kind"), body.get("target"), body.get("reason"))
             return self._send(204)
         if parts == ["admin", "build"] and method in ("GET", "POST"):
-            self._owner()
+            account = self._owner()
             try:
                 if method == "GET":
                     return self._json(200, server.builds.latest())
                 server.builds.start()
             except BuildError as e:
                 raise ApiError(e.status, e.code) from None
+            store.log_note(account, "rebuild", "build", "")
             return self._json(202, {})
         if parts == ["push", "key"] and method == "GET":
             self._owner()
@@ -281,16 +292,40 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["admin"] and method == "GET":
             self._owner()
             return self._json(200, store.admin_view())
+        if parts == ["admin", "priority"] and method in ("GET", "POST"):
+            account = self._owner()
+            if method == "GET":
+                return self._json(200, {"areas": store.priority()})
+            store.set_priority(self._read_json().get("areas"))
+            store.log_note(account, "priority", "build", "", after=store.priority())
+            return self._send(204)
         if parts == ["admin", "track"] and method == "POST":
-            self._owner()
+            account, _ = self._staff()
             body = self._read_json()
-            store.admin_track(body.get("target"), body.get("action"))
+            store.admin_track(body.get("target"), body.get("action"), by=account)
             return self._send(204)
         if n == 2 and parts[0] == "admin" and method == "POST":
-            self._owner()
+            account, _ = self._staff()
             if not ID_RE.fullmatch(parts[1]):
                 raise ApiError(404, "not_found")
-            store.admin_action(parts[1], self._read_json().get("action"))
+            store.admin_action(parts[1], self._read_json().get("action"), by=account)
+            return self._send(204)
+        if parts == ["studio", "reports"] and method == "GET":
+            self._staff()
+            return self._json(200, {"reported": store.staff_reports()})
+        if parts == ["studio", "log"] and method == "GET":
+            self._owner()
+            query = parse_qs(urlsplit(self.path).query)
+            before = query.get("before", [None])[0]
+            if before is not None and not before.isdigit():
+                raise ApiError(400, "bad_before")
+            return self._json(200, store.log_entries(before=None if before is None else int(before)))
+        if parts == ["studio", "undo"] and method == "POST":
+            account = self._owner()
+            entry = self._read_json().get("id")
+            if type(entry) is not int:
+                raise ApiError(400, "bad_id")
+            store.undo(account, entry)
             return self._send(204)
         if parts == ["export"] and method == "GET":
             token = (self._token() or "").encode()
@@ -506,7 +541,7 @@ def main() -> None:
                  "see day/deploy/skimap-day.env.example")
     origins = _split(DEFAULT_ORIGINS) + _split(env.get("DAY_ORIGINS", ""))
     store = DayStore(env.get("DAY_DATA", "/var/lib/skimap-day"), secret.encode("utf-8"),
-                     _split(env.get("DAY_OWNERS", "")),
+                     _split(env.get("DAY_OWNERS", "")), editors=_split(env.get("DAY_EDITORS", "")),
                      max_uploads=int(env.get("DAY_MAX_UPLOADS", "20000")))
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
                          env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token,

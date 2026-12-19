@@ -19,7 +19,7 @@ describe('buildLine', () => {
     expect(buildLine({state: 'running', started: at(15, 2), finished: null}, en, NOW)).toBe('Running since 15:02')
     expect(buildLine({state: 'queued', started: null, finished: null}, en, NOW)).toBe('Waiting to start')
     expect(buildLine({state: 'failed', started: at(14, 40), finished: at(14, 47)}, en, NOW)).toBe('Failed 14:47')
-    expect(buildLine({state: 'none', started: null, finished: null}, en, NOW)).toBe('No builds yet')
+    expect(buildLine({state: 'none', started: null, finished: null}, en, NOW)).toBe('No map updates yet')
     expect(buildLine('github_failed', en, NOW)).toBe('Could not reach GitHub')
   })
   it('speaks Hungarian too', () => {
@@ -33,7 +33,7 @@ describe('OwnerToolsView', () => {
     const h = view({state: 'done', started: null, finished: at(14, 47)})
     expect(h).toContain('data-testid="owner-build"')
     expect(h).toContain('Done 14:47')
-    expect(h).toContain('Rebuild the map now')
+    expect(h).toContain('Update the map now')
     expect(h).not.toMatch(/data-testid="owner-rebuild"[^>]*disabled/)
   })
   it('disables Rebuild while queued or running', () => {

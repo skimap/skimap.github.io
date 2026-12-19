@@ -109,12 +109,14 @@ export function OfflineBody(p: OfflineBodyProps) {
     );
     // The saved list shows a running or failed save on the area's own row, so "This area" does not repeat it.
     const listed = !!p.area && p.saved.some(s => s.name === p.area?.name);
+    // A listed area is already in the list below, so the block is not repeated, except to resume a partial download.
+    const showHere = !listed || p.area?.state === 'partial';
     const here = (name: string) => p.running?.name !== name;
     return (
         <>
-            <h3 className="text-footnote font-semibold uppercase text-ink-2 mt-3 mb-1">{t('offline.thisArea')}</h3>
+            {showHere && <h3 className="text-footnote font-semibold uppercase text-ink-2 mt-3 mb-1">{t('offline.thisArea')}</h3>}
             {!a && <p className="m-0 text-body">{t('offline.zoomIn')}</p>}
-            {a && (
+            {a && showHere && (
                 <div className="flex flex-col gap-2">
                     <div className="flex justify-between gap-3 text-body">
                         <b>{a.name}</b><span className="tabular-nums">{mb(a.bytes)} MB</span>

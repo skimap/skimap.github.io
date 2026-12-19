@@ -1,16 +1,26 @@
-import React from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import Select, { SingleValue, StylesConfig } from 'react-select';
 import { useLang } from '../i18n';
+import {createEuAreasLoader, EuArea, matchOptions, searchOptions} from '../map/euAreas';
 
 interface SkiAreaSelectorProps {
   areas: Record<string, [number, number]>;
-  onSelect: (coords: [number, number]) => void;
+  onSelect: (coords: [number, number], name: string, id?: string) => void;
+  /** areas.json of the European ski areas; fetched when the search first opens. */
+  euAreasUrl?: string;
+  placeholder?: string;
+  /** Where the menu opens; "auto" flips it above when there is no room below (a selector at the end of a sheet). */
+  menuPlacement?: 'auto' | 'bottom' | 'top';
 }
 
 export interface Option {
   value: string;
   label: string;
   coords: [number, number];
+  /** European areas only: the areas.json id. */
+  id?: string;
+  /** The label folded for matching (see euAreas.fold). */
+  key?: string;
 }
 
 /** 16 px at least, so iOS does not zoom on focus; it grows with the text scale. */
@@ -67,33 +77,49 @@ export const selectStyles: StylesConfig<Option, false> = {
           }),
 };
 
-const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect }) => {
-  const { t } = useLang();
-  const options: Option[] = Object.entries(areas)
-    .sort(([nameA], [nameB]) => nameA.localeCompare(nameB))
-    .map(([name, coords]) => ({
-      value: name,
-      label: name,
-      coords: coords
-    }));
+/** A pick in the list: the area's coordinates, its name and, for a European area, its id. */
+export function pickArea(option: SingleValue<Option>, onSelect: SkiAreaSelectorProps['onSelect']) {
+  if (!option) return;
+  if (option.id) onSelect(option.coords, option.label, option.id);
+  else onSelect(option.coords, option.label);
+}
 
-  const handleChange = (selectedOption: SingleValue<Option>) => {
-    if (selectedOption) {
-      onSelect(selectedOption.coords);
-    }
-  };
+/** The text of an empty list: a hint before typing, "no match" after. */
+export function noOptionsText(input: string, t: (key: 'search.none' | 'search.type') => string): string {
+  return t(input.trim() ? 'search.none' : 'search.type');
+}
+
+const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, placeholder, menuPlacement = 'bottom' }) => {
+  const { t } = useLang();
+  const loader = useMemo(() => createEuAreasLoader(euAreasUrl), [euAreasUrl]);
+  const [eu, setEu] = useState<EuArea[]>([]);
+  const [input, setInput] = useState('');
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  // The list loads when the search first opens, not before; a failed load is silent and the next open retries.
+  const loadOnOpen = () => { void loader.ask().then(a => { if (a && alive.current) setEu(a); }); };
+
+  const all = useMemo(() => searchOptions(areas, eu), [areas, eu]);
+  const options = useMemo(() => matchOptions(all, input), [all, input]);
 
   return (
     <div className="bg-surface rounded-btn shadow-control p-1 border border-field-border">
       <Select
         options={options}
-        onChange={handleChange}
-        placeholder={t('search')}
-        aria-label={t('search')}
+        onChange={(o: SingleValue<Option>) => pickArea(o, onSelect)}
+        inputValue={input}
+        onInputChange={(v) => setInput(v)}
+        filterOption={null}
+        onMenuOpen={loadOnOpen}
+        noOptionsMessage={({inputValue}) => noOptionsText(inputValue, t)}
+        placeholder={placeholder ?? t('search')}
+        aria-label={placeholder ?? t('search')}
         isClearable={true}
         className="text-body text-ink"
-        menuPortalTarget={document.body}
+        menuPortalTarget={typeof document === 'undefined' ? undefined : document.body}
         menuPosition="fixed"
+        menuPlacement={menuPlacement}
         styles={selectStyles}
       />
     </div>

@@ -14,7 +14,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('LinkBody', () => {
     it('offers to share the view, and an input with Open', () => {
         const h = html();
-        expect(h).toContain('Share this view');
+        expect(h).toContain('Share this map spot');
         expect(h).toContain('Open a link');
         expect(h).toContain('Paste a link someone sent you');
         expect(h).toContain('max(16px,calc(var(--ts)*16px))');

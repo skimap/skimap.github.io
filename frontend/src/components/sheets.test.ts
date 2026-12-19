@@ -14,6 +14,7 @@ import {
   leaveRoute,
   clearRoute,
   routeMinimised,
+  settleRoute,
   type Sheets,
 } from './sheets'
 
@@ -283,5 +284,23 @@ describe('sheets state', () => {
     expect(closeSheet(open, 'layers')).toEqual(f)
     const more = openSheet(f, 'more')
     expect(closeSheet(more, 'more')).toEqual(f)
+  })
+
+  it('a route pushed out of the two-deep stack with nothing planned ends, a planned one is kept', () => {
+    // route > segment > descent, then close twice: nothing on top, route flag still set
+    let s = openSheet(openSheet(openSheet(NO_SHEETS, 'route'), 'segment'), 'descent')
+    s = closeSheet(closeSheet(s, 'descent'), 'segment')
+    expect(s).toEqual({ top: null, previous: null, route: true, follow: false })
+    expect(settleRoute(s, true)).toBe(s)
+    expect(settleRoute(s, false)).toEqual(NO_SHEETS)
+  })
+
+  it('settleRoute leaves a covered, following or open route alone', () => {
+    const covered: Sheets = { top: 'segment', previous: 'route', route: true, follow: false }
+    expect(settleRoute(covered, false)).toBe(covered)
+    const following: Sheets = { top: null, previous: null, route: true, follow: true }
+    expect(settleRoute(following, false)).toBe(following)
+    const open: Sheets = { top: 'route', previous: null, route: true, follow: false }
+    expect(settleRoute(open, false)).toBe(open)
   })
 })

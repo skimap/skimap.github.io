@@ -31,6 +31,8 @@ describe('ReportsBody', () => {
     expect(h).toContain('(hidden)')
     expect(h).toContain('2026-27')
     expect(h).toContain('3 descents')
+    expect(h).toContain('2026-27 · 1 descent<')
+    expect(h).not.toContain('1 descents')
     expect(h.match(/data-testid="reports-reported-row"/g)).toHaveLength(2)
     expect(h.match(/data-testid="reports-recent-row"/g)).toHaveLength(2)
   })
@@ -114,13 +116,13 @@ describe('owner: reported tracks', () => {
   }
   it('offers Restore, Mark official, Keep as is, Show on map and Delete upload on a hidden visitor track', () => {
     const h = row({kind: 'track', target: 'day-abc', reasons: {gps_error: 1}, hidden: true, official: false, archive: false})
-    expect(h).toContain('Track day-abc')
+    expect(h).toContain('Ski day day-abc')
     for (const label of ['Restore', 'Mark official', 'Keep as is', 'Show on map', 'Delete upload']) expect(h).toContain(label)
     expect(h).not.toContain('>Hide<')
   })
   it('offers Hide and Keep as is on an archive track, nothing that needs an upload', () => {
     const h = row({kind: 'track', target: 'Mátra 5', reasons: {wrong_place: 1}, hidden: false, official: true, archive: true})
-    expect(h).toContain('Archive track Mátra 5')
+    expect(h).toContain('Archive ski day Mátra 5')
     expect(h).toContain('>Hide<')
     expect(h).toContain('Keep as is')
     for (const label of ['Restore', 'Mark official', 'Show on map', 'Delete upload']) expect(h).not.toContain(label)

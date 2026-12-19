@@ -5,7 +5,9 @@ this is the fallback, and the app marks it "≈".
     python -m tools.europe OUT_DIR
 
 OpenSkiData's run coordinates carry heights taken from a terrain model (within about a metre of
-Copernicus GLO-30 on a 38,000-point sample), so no terrain-model tiles are fetched here. A run is cut
+Copernicus GLO-30 on a 38,000-point sample); where a run has none, the heights come from the terrain
+model through the `dem` function build_europe is given (none without it). No tiles are fetched here
+beyond what `dem` does. A run the terrain model cannot give heights for is left out. A run is cut
 into pieces of about PIECE_M metres; a piece's grade is its height difference over its length.
 Layers: eu_runs (one line per run: name, difficulty, ski area, avg/max %, length, drop) from
 zoom 9, and eu_pieces (grade per piece) from zoom 12. Also writes areas.json, the ski areas
@@ -16,6 +18,7 @@ import json
 import math
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -135,6 +138,47 @@ def write_layers(runs, runs_path, pieces_path) -> int:
     return n
 
 
+def has_heights(run) -> bool:
+    """Whether every point of the run has a height."""
+    return all(len(p) > 2 and p[2] is not None for p in run["c"])
+
+
+def fill_heights(runs, dem) -> tuple[int, int]:
+    """Give the points lacking a height one from `dem(lon, lat)` (arrays in, array out, NaN where
+    unknown), asked once per 1-degree cell; heights already there stay. A cell that fails leaves its
+    points as they were and the other cells keep theirs. Mutates the runs and returns (filled,
+    unplaced): runs that now have heights, runs that still lack them (the terrain model could not say,
+    it raised, or there is none)."""
+    missing = [r for r in runs if not has_heights(r)]
+    if not missing:
+        return 0, 0
+    if dem is not None:
+        cells: dict[tuple[int, int], list] = {}
+        for r in missing:
+            for i, p in enumerate(r["c"]):
+                if len(p) < 3 or p[2] is None:
+                    cells.setdefault((math.floor(p[1]), math.floor(p[0])), []).append((r, i))
+        failed, start = 0, time.monotonic()
+        for (cell_lat, cell_lon), where in cells.items():
+            try:
+                lon = np.array([r["c"][i][0] for r, i in where], float)
+                lat = np.array([r["c"][i][1] for r, i in where], float)
+                z = np.asarray(dem(lon, lat), float)
+                if z.shape != lon.shape:
+                    raise ValueError(f"terrain model returned {z.shape}, wanted {lon.shape}")
+            except Exception as e:
+                failed += 1
+                print(f"warning: europe heights not filled for cell {cell_lat},{cell_lon}: "
+                      f"{type(e).__name__}: {e}", file=sys.stderr)
+                continue
+            for (r, i), h in zip(where, z):
+                if math.isfinite(h):
+                    r["c"][i] = r["c"][i][:2] + [round(float(h), 1)]
+        print(f"europe heights: {len(cells)} cells, {failed} failed, {time.monotonic() - start:.1f}s")
+    filled = sum(has_heights(r) for r in missing)
+    return filled, len(missing) - filled
+
+
 def outside_tracks(runs, tracks, zoom: int) -> list:
     """The runs whose middle vertex is not in a zoom-`zoom` tile holding tracks: where phone tracks
     exist they are the measure, and an estimate beside them would only contradict them."""
@@ -147,20 +191,22 @@ def _stream(url):
     return iter_features(urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120))
 
 
-def build_europe(out_dir: Path, tracks=frozenset(), zoom: int = 12) -> dict[str, Path]:
+def build_europe(out_dir: Path, tracks=frozenset(), zoom: int = 12, dem=None) -> dict[str, Path]:
     """Fetch, estimate and tile; returns {"europe": europe.pmtiles, "areas": areas.json}. Runs in the
-    zoom-`zoom` tiles holding tracks are left out."""
+    zoom-`zoom` tiles holding tracks are left out; missing heights are filled from `dem`, if given."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     runs = outside_tracks([k for k in map(keep_run, _stream(RUNS_URL)) if k], tracks, zoom)
     if not runs:
         raise RuntimeError("no European runs in OpenSkiData's file")
-    with_runs = {r["area"] for r in runs if r["area"]}
+    filled, unplaced = fill_heights(runs, dem) if dem is not None else (0, sum(not has_heights(r) for r in runs))
+    with_runs = {r["area"] for r in runs if r["area"] and has_heights(r)}
     areas = [a for a in map(area_entry, _stream(AREAS_URL)) if a and a["id"] in with_runs]
     areas.sort(key=lambda a: a["id"])
     (out_dir / "areas.json").write_text(json.dumps({"areas": areas}, ensure_ascii=False, separators=(",", ":")))
     n = write_layers(runs, out_dir / "eu_runs.geojsonl", out_dir / "eu_pieces.geojsonl")
-    print(f"europe: {len(runs)} runs ({n} with heights), {len(areas)} ski areas")
+    print(f"europe: {len(runs)} runs ({n} with heights, {filled} filled from the terrain model, "
+          f"{unplaced} left out), {len(areas)} ski areas")
     pm = out_dir / "europe.pmtiles"
     subprocess.run(["tippecanoe", "-o", str(pm), "--force", "--read-parallel", "-q",
                     "-L", json.dumps({"file": str(out_dir / "eu_runs.geojsonl"), "layer": "eu_runs",

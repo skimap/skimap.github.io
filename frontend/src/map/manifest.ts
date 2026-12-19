@@ -24,6 +24,8 @@ export interface Manifest {
     suneu?: string;
     /** Tile template ({z}/{x}/{y}) of the European terrain-shading tiles, zooms 8–10. */
     euhillshade?: string;
+    /** europe-status.json: which European areas have sun and terrain shading built. */
+    eustatus?: string;
     glyphs: string;
     sprite: string;
     built: string;
@@ -75,7 +77,7 @@ export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{
     return {manifest: m as Manifest, fromKept: false};
 }
 
-export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'glyphs' | 'sprite';
+export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {
     const path = m[key];

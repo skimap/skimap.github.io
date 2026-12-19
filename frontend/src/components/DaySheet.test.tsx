@@ -23,20 +23,20 @@ const preview = (o: Partial<Extract<DayView, {kind: 'preview'}>> = {}): DayView 
 describe('DayBody', () => {
   it('pick: a primary button and the checked-on-the-phone line', () => {
     const h = wrap(<DayBody view={{kind: 'pick'}} onChoose={() => {}}/>)
-    expect(h).toContain('Choose a GPX file')
+    expect(h).toContain('Choose your recording (GPX)')
     expect(h).toContain('checked on this phone first')
   })
   it('preview: title with the resort, four stat tiles, the left-out line', () => {
     const h = wrap(<DayBody view={preview()} onChoose={() => {}}/>)
-    expect(h).toContain('Your day at Kaprun')
+    expect(h).toContain('Your ski day at Kaprun')
     expect(h.match(/rounded-tile/g)?.length).toBe(4)
-    for (const l of ['Descents', 'Total drop', 'Longest', 'Steepest avg']) expect(h).toContain(l)
+    for (const l of ['Descents', 'Vertical skied', 'Longest', 'Steepest run (average)']) expect(h).toContain(l)
     expect(h).toContain('Left out: lift rides, GPS jumps.')
     expect(h).not.toContain('confirm that')
   })
-  it('preview without a resort says Your day; an offline upload says we could not confirm', () => {
+  it('preview without a resort says Your ski day; an offline upload says we could not confirm', () => {
     const h = wrap(<DayBody view={preview({summary: summarize(result, null), unconfirmed: true})} onChoose={() => {}}/>)
-    expect(h).toContain('Your day<')
+    expect(h).toContain('Your ski day<')
     expect(h).toContain("We couldn&#x27;t confirm it arrived")
   })
   it('done: thanks and tonight\'s update', () => {
@@ -61,12 +61,12 @@ describe('DayBody', () => {
 describe('server failure and action errors', () => {
   it('shows the server line with the preview kept', () => {
     const h = wrap(<DayBody view={preview({serverError: true})} onChoose={() => {}}/>)
-    expect(h).toContain('Your day at Kaprun')
+    expect(h).toContain('Your ski day at Kaprun')
     expect(h).toContain('The server had a problem, so nothing was added')
     expect(wrap(<DayBody view={preview({serverError: true})} onChoose={() => {}}/>, 'hu')).toContain('A szerver hibázott')
   })
   it('a failed delete or account delete says it did not happen', () => {
-    expect(wrap(<ActionNote error="delete"/>)).toContain('That day was not deleted')
+    expect(wrap(<ActionNote error="delete"/>)).toContain('That ski day was not deleted')
     expect(wrap(<ActionNote error="account"/>)).toContain('Your account was not deleted')
     expect(wrap(<ActionNote error="sign_in"/>)).toContain('sign in again')
     expect(wrap(<ActionNote error={null}/>)).toBe('')
@@ -142,7 +142,7 @@ describe('discarding, and the end state', () => {
   it('the batch Add button reads Add 1 day for one', () => {
     const it1 = {key: 'a', name: 'a', file: null, status: 'ready' as const, code: null, summary: null, parts: null, tries: 0}
     const h = wrap(<DayFooter view={{kind: 'pick'}} offline={false} onAdd={() => {}} onChoose={() => {}} batch={{items: [it1], cut: false, checking: false, running: false, stop: null, asked: false}}/>)
-    expect(h).toContain('Add 1 day<')
+    expect(h).toContain('Add 1 ski day<')
   })
   it('a finished batch has Done first and Add more second', () => {
     const it1 = {key: 'a', name: 'a', file: null, status: 'added' as const, code: null, summary: null, parts: null, tries: 0}
@@ -156,7 +156,7 @@ describe('YourDays and AccountActions', () => {
   it('lists days with Delete and an inline confirm', () => {
     const mine = {status: 'ready' as const, uploads: [{id: 'a', added: '2026-12-01', season: '2025-26', parts: 7, resort: null}]}
     const h = wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}}/>)
-    expect(h).toContain('Your days')
+    expect(h).toContain('Your ski days')
     expect(h).toContain('7 descents')
     expect(h).toContain('Delete')
     const c = wrap(<YourDays mine={mine} confirmId="a" onAsk={() => {}} onDelete={() => {}} onCancel={() => {}}/>)
@@ -186,7 +186,7 @@ describe('the day sheet and the More row', () => {
   }
   it('renders the titled task sheet with the file input in the pick state', async () => {
     const h = await sheet('https://day.example')
-    expect(h).toContain('Add your day')
+    expect(h).toContain('Add your ski day')
     expect(h).toContain('accept=".gpx,application/gpx+xml"')
     expect(h).not.toContain('day-mine')
   })

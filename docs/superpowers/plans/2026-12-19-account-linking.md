@@ -106,3 +106,25 @@
   - `account.googleTaken`: "This account already has a different Google login." / "Ehhez a fiókhoz már másik Google-fiók tartozik."
 - [ ] **Step 5: Run** the two test files, then `./node_modules/.bin/vitest run`, `./node_modules/.bin/tsc --noEmit -p tsconfig.json` (then `rm -f tsconfig*.tsbuildinfo`) — Expected: all pass, tsc clean.
 - [ ] **Step 6: Commit** `feat(app): sign-in methods in the Account sheet: add a passkey, link Google`.
+
+### Task 3: Require a fresh sign-in before linking (owner decision, 2026-12-19)
+
+Why: the final review found that a stolen session could attach its own login, which outlives sign-out (no unlink). Owner: "Yes, require a fresh sign-in".
+
+**Files:** `day/store.py`, `day/server.py`, `tests/test_day_link.py`; `frontend/src/components/AccountSheet.tsx`, `frontend/src/day/dayState.ts`, `frontend/src/components/DaySheet.tsx`, `frontend/src/i18n.tsx`, `frontend/src/components/AccountSheet.test.tsx`, `frontend/src/i18n.test.ts` if strings are checked there.
+
+**Interfaces:**
+- `FRESH_SIGN_IN_S = 600` in `day/store.py`.
+- `DayStore.session_age(token: str) -> int | None` (`@locked`): seconds since the session was made, `now - (expires - SESSION_TTL_S)`; None for an unknown or expired token. (Session expiry is set once at creation and never extended.)
+- Every `/day/link/...` route (passkey start and finish, both flows; google) refuses a signed-in session older than `FRESH_SIGN_IN_S` with 403 `fresh_sign_in`, checked right after the 401 `sign_in` check and before the rate limiter or any body read. The token a link returns is new, so linking again right after stays possible.
+- App: `linkError('fresh_sign_in')` → ActionError `'fresh'`, shown with `account.freshSignIn`:
+  - en: "To add a sign-in method, sign out and sign in again, then add it within 10 minutes."
+  - hu: "Új bejelentkezési mód hozzáadásához jelentkezz ki, majd be újra, és 10 percen belül add hozzá."
+  The hint `account.methodsHint` gains nothing; the message appears only when the server refuses.
+
+**Tests:**
+- store: `session_age` is 0 for a new session, grows with the clock, None after expiry and for an unknown token.
+- HTTP: with a clock advanced past 600 s after sign-in, each of `/day/link/passkey/register/start`, `/day/link/passkey/login/finish`, `/day/link/google` → 403 `fresh_sign_in`, nothing changed; at 599 s a link still works; the token returned by a link is fresh (a second link right after works).
+- app: `linkError('fresh_sign_in')` maps to `'fresh'`; the string exists in both languages.
+
+**Commit:** `feat: linking a sign-in method needs a sign-in from the last 10 minutes`.

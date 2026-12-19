@@ -141,3 +141,13 @@ Task 12: BASE 1214669
 Ruling (T12, R10): report actions per kind — visitor day: hide | restore | official | dismiss; archive track: hide | restore | dismiss; recorded run (descent): restore | official; slope section handled in T13. Labels reuse the owner sheet's existing keys (ReportsSheet.tsx) for the same actions; one test per kind; no button the server would refuse
 Ruling (T12, R15): cutEdits/trimEdits clamp cuts to keep, merge overlapping/adjacent cuts, drop cuts outside a new keep, so every body passes day/edits.py normalize_edits; StudioMap.tsx joins T12's files: focus features carry `removed: true` for removed points/stretches, painted red
 Task 12: pushed unreviewed at the owner's go-ahead (4% usage left) — review it FIRST next session (BASE 1214669..74eaccc). Account linking spec: docs/superpowers/specs/2026-12-19-account-linking-design.md
+
+## Account linking (2026-12-19), rulings and deferred minors
+- Ruling: staff account survives a merge; 409 staff_account only when both are staff — owner case from the laptop — a staff account gains visitor uploads
+- Ruling: add "Use a passkey you already have" (link/passkey/login) — a new passkey can never merge — one extra row
+- Task 1: deferred minors — log_note commits inside the merge transaction (correct only while last); lookup→write races can 500 (survivor/merge, account_by_google/set_google, sign_in_methods on a just-deleted account); sign count advanced before a refused merge; fixtures imported from test_day_server instead of conftest
+- Task 1: raise with owner — a stolen session can link its own login permanently (no unlink, no fresh sign-in required)
+- Ruling (T2): passkey copy follows the existing sign-in sheet (en 'passkey' with what the person does; hu 'hozzáférési kulcs', not 'jelkulcs') — the plan's hu strings disagreed with the app's — one string pass
+- Task 2: deferred minors — setLinking(false) not in finally; section unmounts/remounts after a link (vanishes if the me reload fails); linkGoogle repeats the failure mapping and a 401 shows "Couldn't link" instead of signing out; 'unsupported' shows the generic message; -mt-3 hint hack
+- Final: minor (deferred): section unmounts/remounts after a link; no message on a no-op link; every passkey has the same name (shared device picker hazard); Google row is GSI's "Continue with Google" with no "Link" label; HTTP test gaps (google_already_linked via route, Google no-op, owner-signed-in merge); log_note commits inside merge tx; lookup→write races 500
+Task 12: complete (commits 1214669..74eaccc, review clean); deferred minors: equal cut handles cut an unshown point; details panel stays on a row that left the resort; change() busy if run() throws

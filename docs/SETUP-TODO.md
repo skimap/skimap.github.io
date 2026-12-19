@@ -10,9 +10,9 @@ Plain checklist. Longer explanations are in `docs/setup-day.md` and `docs/setup-
   - The Studio server side: editor role, log and undo, bin, archive import, trims and cuts, slope-section decisions.
   - The nightly build reading tracks from the day server.
   - The Studio pages: sign-in, resort list, resort view with map and to-do list.
+  - Studio track tools (Task 12, reviewed).
+  - Account linking: More → Account → Sign-in methods. It appears only after the day server on the VM is updated (step 3). Every link and merge is written to the log.
 - Not done yet:
-  - Studio track tools (Task 12): committed but NOT reviewed. Review it first in the next session.
-  - Account linking (passkey + Google, with merging): approved design in `docs/superpowers/specs/2026-12-19-account-linking-design.md`, not built.
   - Slope-section tools (13).
   - Recent changes and Bin views (14).
   - Docs (15).
@@ -80,6 +80,6 @@ GitHub, Actions, the latest tiles run, the log of the day step. It should say `s
 
 ## To continue the work later
 
-Start a session and say: "continue the studio plan from Task 12 (or the first task without a complete line)".
+Start a session and say: "continue the studio plan from Task 13 (or the first task without a complete line)".
 - The plan is `docs/superpowers/plans/2026-12-19-studio.md`.
 - The progress notes and rulings are in `docs/superpowers/plans/2026-12-19-studio-progress.md`.

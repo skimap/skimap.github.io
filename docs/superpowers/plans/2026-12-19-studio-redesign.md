@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Let the editor clear 300+ unsorted GPX files per resort without scrolling, with every tool and action always on screen, as in Photoshop.
+**Goal:** Let the editor clear 300+ unsorted GPX files per resort without scrolling, with every tool and action always on screen (as in Photoshop) and a video-editor timeline for removing GPS jumps. Also: fix the upload privacy trim that erased half the skiing at small resorts, and remove upload limits for staff.
 
 **Architecture:** The server gains one batch action route (one log row, one Undo for the whole batch) and a per-track `warnings` list. The studio's resort page becomes a fixed four-zone layout:
 - a left tool rail
@@ -31,11 +31,25 @@ Single-key shortcuts drive both the rail and the bar.
   - The tool rail and action bar never scroll away.
 - **List:**
   - collapsible groups by season, then by day
-  - filter chips: Unsorted (default), Reported, Warnings, Approved, All
+  - filter chips: Unsorted (default), Reported, Warnings, Approved, Official, All
   - a search box (file name, date)
   - virtualised: only rows on screen are rendered
-- **Shortcuts:** V select, T trim, X cut, S section, A approve, B bin, H hide run, O official, Z undo, J/K next/previous, Esc clears the selection. Each icon's tooltip shows its key. The mouse still does everything.
+- **Shortcuts:** V select, T trim, X cut, S section, A approve, B bin, H hide run, O official, Z undo, J/K next/previous, N next GPS jump, Delete cut the selected range, Esc clears the selection. Each icon's tooltip shows its key. The mouse still does everything.
 - **Extra:** editor and owner accounts have no upload limits (per account and per IP).
+- **Official (archive) tracks:** full editing. Every tool and action works on them exactly as on visitor days: trim, cut, hide single runs, exclude the whole file, change date/resort. The original file is always kept. Every change is logged and undoable. The list gets an "Official" filter chip.
+- **Map click selects a track:** clicking a track line (or a slope section's line) selects its track.
+  - One track under the cursor: it is selected.
+  - Several: a small pick list (date, file) appears; hovering an entry highlights it on the map; clicking again at the same spot cycles to the next.
+  - This is how he finds a GPS jump by eye.
+- **Timeline (video-editor style):** a strip under the map showing the selected track over time, coloured by speed, with GPS jumps marked red.
+  - Drag the in/out handles to trim; drag-select a range and press Delete to cut.
+  - Scrubbing moves a dot on the map.
+  - N jumps to the next jump; each red marker has a one-click "Cut this jump".
+  - Trim and cut in the tool rail work through this timeline.
+- **Upload privacy trim (a bug found 2026-12-19):** `clean_day` erases every point within 300 m of the day's start/end, anywhere on the track. At Mátraszentistván that removes about half of each day's skiing: 18.9 km down to 9.6 km on 2023-03-12. New rule:
+  - The radius erase applies only to a day end that lies outside every resort (no resort within `RESORT_KM`, as `day/resorts.py` `guess_resort` decides).
+  - An end inside a resort gets only the along-track 300 m cut.
+  - Stored uploads are re-cleaned from their originals.
 - **Non-goals:** a phone layout for the studio (it stays laptop-first); new map styles; changing what Approve, Bin and Hide do to a single track.
 
 ## Global Constraints
@@ -53,9 +67,34 @@ Single-key shortcuts drive both the rail and the bar.
 2. **Undo of a batch after one of its tracks was edited**: expect 409 `changed_since` and nothing changed.
 3. **Shortcuts while typing**: a key pressed in the search box, run name or any input must not fire a tool.
 4. **A selection that the filter hides**: after "select all filtered" and a filter change, the action acts only on what is still both selected and visible. The bar's count says so.
+6. **A re-cleaned upload the editor already touched**: an upload with edits, a checked state or part flags is NOT re-cleaned. It is listed for the editor instead; nothing he decided is lost.
+7. **The browser preview and the server disagree**: `frontend/src/day/clean.ts` must apply the same new rule as `day/clean.py`, proven by the shared fixture tests both already use.
 5. **Queue at the end of the list**: after acting on the last file, nothing opens. The panel says the filtered list is empty, with a link to "All".
 
 ---
+
+### Task 0: Upload privacy trim keeps skiing inside resorts, and re-cleans stored days
+
+**Files:**
+- Modify: `day/clean.py` (step 3b plus its docstring), `frontend/src/day/clean.ts` (same rule), and their shared fixtures
+- Create: `day/reclean.py`, run with `python -m day.reclean [--dry-run]`
+- Modify: `docs/setup-day.md` (how to run it on the VM)
+- Tests: `tests/test_day_clean.py`, `frontend/src/day/clean.test.ts`, `tests/test_day_reclean.py`
+
+**Interfaces:**
+- `clean_day(segments, resorts=None)`. `resorts` is the list `day/resorts.py` `load_resorts()` returns. An end is "inside" when `guess_resort([end], resorts)` is not None. With `resorts=None`, every end counts as outside, so today's behaviour holds.
+- The server passes its loaded resorts. The app passes the resort list it already loads.
+- `day/reclean.py` re-runs `clean_day` on each upload's original (`originals/<id>.gpx.gz`) and replaces its parts, but only for uploads with no edits, not checked, and all part flags at their defaults. It prints the ids it skipped. It writes one log row `reclean` with the count.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_a_day_that_starts_and_ends_at_a_resort_base_keeps_its_base_runs`: a synthetic day that starts and ends at a resort centre and has runs passing within 300 m of the base. With resorts, the runs are kept; without, today's result.
+  - `test_an_end_outside_every_resort_is_still_erased_by_radius`.
+  - The same two in `clean.test.ts`.
+  - `test_reclean_restores_runs_and_skips_touched_uploads`.
+- [ ] **Step 2: Run them.** Command: `python -m pytest -q tests/test_day_clean.py tests/test_day_reclean.py`, plus the vitest file. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Check.** The whole pytest and vitest suites are green (except the 2 known failures). Real-data check: run the three Mátra files (`tracks/raw/all/2023-03-12.gpx`, `2023-01-01b.gpx`, `2022-12-28c.gpx`) through `clean_day` with `load_resorts()`. Their kept length must be close to the untrimmed numbers (about 18.9, 17.5 and 13.8 km, less the first and last 300 m).
+- [ ] **Step 5: Commit.**
 
 ### Task 1: Server: batch actions, warnings, no upload limits for staff
 
@@ -102,7 +141,7 @@ Single-key shortcuts drive both the rail and the bar.
 
 **Interfaces:**
 - `listModel.ts`:
-  - `filterRows(rows, filter: 'new'|'reported'|'warnings'|'approved'|'all', query: string): Row[]`
+  - `filterRows(rows, filter: 'new'|'reported'|'warnings'|'approved'|'official'|'all', query: string): Row[]`
   - `groupRows(rows): Group[]`, where `Group = {key, label, rows, collapsed}`, grouping season → day
   - `selectRange(order: string[], anchor: string, target: string, prev: Set<string>, mode: 'replace'|'add'|'toggle'): Set<string>`
   - `windowRows(flat: Item[], scrollTop, viewportH, rowH = 32, overscan = 10): {start, end, padTop, padBottom}`
@@ -177,10 +216,48 @@ Single-key shortcuts drive both the rail and the bar.
 - [ ] **Step 4: Check.** Run the whole vitest suite and tsc. Both clean.
 - [ ] **Step 5: Commit.**
 
-### Task 5: Docs and copy pass
+### Task 5: Map click selects a track, with a pick list on overlap
 
 **Files:**
-- `docs/setup-day.md` §11: a short "Working through a big pile" with the shortcuts table
+- Modify: `frontend/src/studio/StudioMap.tsx`
+- Create: `frontend/src/studio/pickTracks.ts`
+- Tests: `pickTracks.test.ts`
+
+**Interfaces:**
+- `pickAt(features: {id: string}[], last: {x, y, index} | null, x, y): {ids: string[], index: number}`. It returns the distinct track ids under the click in draw order. A click within 4 px of the last click advances `index` (cycling).
+- `StudioMap` queries the rendered track layers in a 6 px box, calls `onPick(ids, index)`, and ResortView selects `ids[index]`. When `ids.length > 1`, a small pick list shows date and file; hovering an entry highlights it.
+
+- [ ] **Step 1: Failing tests.** Distinct ids in order; cycling on a repeated click; a lone id gives no list.
+- [ ] **Step 2: Implement** and run vitest and tsc.
+- [ ] **Step 3: Commit.**
+
+### Task 6: Timeline editor
+
+**Files:**
+- Create: `frontend/src/studio/Timeline.tsx`
+- Create: `frontend/src/studio/timelineModel.ts`
+- Modify: `ResortView.tsx` (mount under the map); `ToolRail`/`shortcuts` (N = next jump; Delete = cut the selected range)
+- Tests: `timelineModel.test.ts`, `Timeline.test.tsx`
+
+**Interfaces:**
+- `speeds(points): number[]` gives m/s per point. Untimed archive points use distance per index step, and the lane is then labelled "no times".
+- `jumps(points): {from: number, to: number}[]` uses the same 55 m/s rule as the server's `"jump"` warning.
+- `xToIndex(x, width, n)` and `indexToX(i, width, n)`.
+- `Timeline` props: `{points, draft: {start, end, cutFrom, cutTo}, onDraft(d), onScrub(i|null), onCutJump(j)}`. It draws one lane coloured by speed, red jump markers, in/out handles and the selected range.
+- Trim and Cut go through the existing draft and `cutDraftEdits`, so saving works as today.
+
+- [ ] **Step 1: Failing tests.**
+  - `jumps` finds a synthetic 300 m one-second hop
+  - `xToIndex` and `indexToX` round-trip
+  - dragging a handle clamps it inside the track
+  - "Cut this jump" sets `cutFrom` and `cutTo` to the jump's points
+- [ ] **Step 2: Implement** and run vitest and tsc.
+- [ ] **Step 3: Commit.**
+
+### Task 7: Docs and copy pass
+
+**Files:**
+- `docs/setup-day.md` §11: a short "Working through a big pile" section with the shortcuts table, the timeline, map picking, and running `python -m day.reclean` once after deploying
 - `docs/SETUP-TODO.md`
 - Check that every new string in `frontend/src/i18n.tsx` has en and hu
 

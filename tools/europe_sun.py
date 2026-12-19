@@ -23,6 +23,7 @@ from tools.build_sun import M_PER_DEG, SkiEdge, build_resort, resort_timezone  #
 from tools.sun_format import ResortSun, encode_block, write_sun_blocks  # noqa: F401
 
 CACHE_PREFIX = "europe/sun/v1/"
+MAX_CONSECUTIVE_RAISES = 3  # this many builds raising in a row: the terrain model is unreachable
 RETRY_DAYS = 7
 NO_NAME = "Ski area"
 SPACING_M = 20.0
@@ -124,6 +125,8 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
     start = clock()
     found: dict[str, tuple[dict, bytes]] = {}
     new = 0
+    raised = 0  # consecutive builds that raised
+    stopped = False
     # stable: areas.json order within a size; the owner's listed areas go first
     order = prioritised(sorted(areas, key=lambda a: -len(edges.get(a["id"], []))), lambda a: a["id"], priority)
     for a in order:
@@ -140,7 +143,7 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
                     continue
             except (struct.error, ValueError) as e:
                 print(f"warning: {key} unreadable, rebuilding: {e}", file=sys.stderr)
-        if clock() - start >= budget_s:
+        if stopped or clock() - start >= budget_s:
             continue
         tz = tz_of(a["lat"], a["lon"])
         spacing = max(SPACING_M, run_metres(edges[aid]) / MAX_SAMPLES)
@@ -148,7 +151,15 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
             r = build_resort(names[aid], [a["lat"], a["lon"]], edges[aid], dem, canopy, tz, spacing_m=spacing)
         except Exception as e:
             print(f"warning: sun block for {names[aid]} failed: {e}", file=sys.stderr)
+            raised += 1
+            if raised >= MAX_CONSECUTIVE_RAISES:  # no marker: the area is not at fault, retry next build
+                print(f"terrain model looks unreachable ({raised} builds in a row raised): "
+                      f"sun stage stopped early after {new} computed")
+                stopped = True  # cached areas still join the directory; nothing more is built
+                continue
             r = None
+        else:
+            raised = 0
         found[aid] = ({"failed": today.isoformat()}, b"") if r is None \
             else (_info(r), gzip.compress(encode_block(r), 9, mtime=0))
         client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*found[aid]))

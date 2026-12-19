@@ -324,3 +324,44 @@ def test_progress_counts_cached_blocks_and_fresh_failures(tmp_path, monkeypatch)
     build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=1e9, tz_of=tz, today=TODAY,
                  progress=progress)
     assert progress["sun"] == {"A": "failed", "B": "done", "C": "done"}
+
+
+def _raising(calls, raising):
+    ok = _fake_builder(calls)
+
+    def build(name, *a, **k):
+        attempts.append(name)
+        if name in raising:
+            raise RuntimeError("terrain model down")
+        return ok(name, *a, **k)
+    attempts: list = []
+    return build, attempts
+
+
+def _marker(tmp_path, aid):
+    return (tmp_path / "bucket" / f"europe/sun/v1/{aid}.bin")
+
+
+def test_three_consecutive_raises_stop_the_stage_without_marking_the_third(tmp_path, monkeypatch, capsys):
+    runs, client = _setup(tmp_path)
+    build, attempts = _raising([], {"Alm", "Berg", "Col"})
+    monkeypatch.setattr(eu, "build_resort", build)
+    build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=1e9, tz_of=tz, today=TODAY)
+    assert len(attempts) == 3
+    marked = [aid for aid in "ABC" if _marker(tmp_path, aid).exists()]
+    assert len(marked) == 2
+    unmarked = [aid for aid in "ABC" if aid not in marked]
+    assert len(unmarked) == 1
+    assert "terrain model" in capsys.readouterr().out
+
+
+def test_a_success_resets_the_consecutive_raise_count(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    # build order is B (two runs), then A, then C: raise, succeed, raise
+    build, attempts = _raising([], {"Berg", "Col"})
+    monkeypatch.setattr(eu, "build_resort", build)
+    build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=1e9, tz_of=tz, today=TODAY)
+    assert len(attempts) == 3
+    for aid, failed in (("A", False), ("B", True), ("C", True)):
+        info, block = unpack_cached(_marker(tmp_path, aid).read_bytes())
+        assert (block == b"") == failed

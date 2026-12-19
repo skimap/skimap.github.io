@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from day.resorts import bbox_of, centroid, guess_resort, load_resorts
-from tools.day_resorts import resort_points
+from tools.day_resorts import _mean, resort_points
 
 REPO = Path(__file__).resolve().parent.parent
 RES = [("A", 47.0, 12.0), ("B", 47.1, 12.0)]
@@ -65,3 +65,10 @@ def test_committed_file_matches_the_ski_areas():
     gj = json.loads((REPO / "json/ski_areas/ski_areas.geojson").read_text())
     assert [list(r) for r in load_resorts()] == resort_points(gj)
     assert any(r[0] == "Silvretta Arena Ischgl/Samnaun" for r in load_resorts())
+
+
+def test_averages_are_exact_on_every_python_version():
+    # sum() is compensated from Python 3.12 on; CI runs 3.11. Exact sums keep
+    # the committed resorts.json identical whichever version wrote it.
+    assert centroid([(0.1, 0.1)] * 10) == (0.1, 0.1)
+    assert _mean([[0.1, 0.1]] * 10) == (0.1, 0.1)

@@ -29,7 +29,7 @@ def centroid(points: Iterable[Sequence[float]]) -> tuple[float, float] | None:
     if n > SAMPLE_MAX:
         pts = [pts[round(k * (n - 1) / (SAMPLE_MAX - 1))] for k in range(SAMPLE_MAX)]
         n = SAMPLE_MAX
-    return sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n
+    return math.fsum(p[0] for p in pts) / n, math.fsum(p[1] for p in pts) / n
 
 
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

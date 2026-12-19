@@ -15,6 +15,7 @@ import re
 import shutil
 import sys
 import time
+import unicodedata
 import urllib.request
 import zlib
 from datetime import datetime, timedelta, timezone
@@ -173,7 +174,7 @@ def archive_gpx(item):
         raise ValueError('item')
     name, blob = item.get('name'), item.get('gpx_gz')
     if not isinstance(name, str) or not 1 <= len(name) <= 120 or name in ('.', '..') or name.startswith('day-') \
-            or '/' in name or '\\' in name or any(ord(c) < 32 or ord(c) == 127 for c in name) \
+            or '/' in name or '\\' in name or any(unicodedata.category(c)[0] == 'C' or unicodedata.category(c) in ('Zl', 'Zp') for c in name) \
             or len(name.encode('utf-8')) > 240:
         raise ValueError('name')
     if not isinstance(blob, str):
@@ -228,18 +229,19 @@ def write_tracks(export, out_dir, legacy_dir, hidden):
     out_dir, legacy_dir = Path(out_dir), Path(legacy_dir)
     imported = bool(export and export['imported'])
     if not imported and not legacy_dir.is_dir():
-        raise NoArchive('no archive')
+        raise NoArchive('no repository archive folder (tracks/raw/all) and no usable export')
     out_dir.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_dir.with_name(out_dir.name + '.new')
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir()
     try:
-        archive = parts = 0
+        archive = parts = skipped = 0
         if imported:
             for item in export['archive']:
                 try:
                     name, data = archive_gpx(item)
                 except ValueError:
+                    skipped += 1
                     continue
                 (tmp / f'{name}.gpx').write_bytes(data)
                 archive += 1
@@ -262,7 +264,8 @@ def write_tracks(export, out_dir, legacy_dir, hidden):
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    return {'mode_archive': 'export' if imported else 'repository', 'archive': archive, 'parts': parts}
+    return {'mode_archive': 'export' if imported else 'repository', 'archive': archive, 'parts': parts,
+            'skipped': skipped}
 
 
 def hidden_names(url, opener=urllib.request.urlopen):
@@ -277,6 +280,14 @@ def _write_json(path, value):
     path.write_text(json.dumps(value), encoding='utf-8')
 
 
+def _usable(item):
+    try:
+        archive_gpx(item)
+        return True
+    except ValueError:
+        return False
+
+
 def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_dir=OUT_DIR, legacy_dir=LEGACY_DIR,
         decisions_path=DECISIONS, priority_path=PRIORITY_FILE, exported_path=EXPORTED_FILE):
     """Fetch the export (live), else use the cached one, else the repository's archive; write the tracks,
@@ -285,15 +296,28 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
     export = exported = None
     mode = 'none'
     raw = b''
+    refused = None
+    cached = load_cache(cache_path) if url else None
     if url:
         try:
             raw = fetch_raw(url, token, opener)
             export = parse_export(raw)
+            if export['imported']:  # a degraded export (originals unreadable on the server) must not replace a good one
+                usable = sum(1 for item in export['archive'] if _usable(item))
+                if usable == 0:
+                    raise ValueError('imported but no usable archive file')
+                if cached and usable < len(cached[0]['archive']) / 2:
+                    raise ValueError(f"archive shrank from {len(cached[0]['archive'])} to {usable} files")
             exported, mode = int(time.time()), 'live'
-        except Exception as e:  # network, HTTP, size, JSON or a truncated stream: use the cache
-            print(f'day export: live fetch failed ({type(e).__name__}: {str(e)[:100]})')
+        except Exception as e:  # network, HTTP, size, JSON, a truncated stream or a degraded export: use the cache
+            export = None
+            if isinstance(e, ValueError) and 'archive' in str(e) and raw:
+                refused = str(e)
+                print(f'day export: live export refused, no usable archive ({refused})')
+            else:
+                print(f'day export: live fetch failed ({type(e).__name__}: {str(e)[:100]})')
     if export is None:
-        hit = load_cache(cache_path)
+        hit = cached if url else load_cache(cache_path)
         if hit:
             (export, exported), mode = hit, 'cached'
     hidden = []
@@ -302,7 +326,11 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
             hidden = hidden_names(url, opener)
         except Exception as e:
             print(f'hidden archive tracks: skipped ({type(e).__name__}: {str(e)[:100]})')
+    if export is None and refused:  # the server says the archive was imported: the repository's copy is not it
+        raise NoArchive(f'the live export was refused ({refused}) and no export is cached')
     stats = write_tracks(export, out_dir, legacy_dir, hidden)
+    if stats['skipped']:
+        print(f"day export: {stats['skipped']} archive items skipped (unsafe name or unreadable file)")
     _write_json(priority_path, clean_priority(export['priority']) if export else [])
     _write_json(decisions_path, export['decisions'] if export else [])
     if export:
@@ -329,8 +357,8 @@ def main():
         url = ''
     try:
         mode = run(url, token, CACHE_PATH, no_redirect_open, OUT_DIR, LEGACY_DIR, DECISIONS, PRIORITY_FILE, EXPORTED_FILE)
-    except NoArchive:
-        print('no archive: the day server is unreachable and no export is cached')
+    except NoArchive as e:
+        print(f'no archive: {e}')
         sys.exit(1)
     except Exception as e:  # data was obtained but could not be written: never publish a partial map
         print(f'day export failed: {type(e).__name__}: {str(e)[:100]}')

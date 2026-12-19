@@ -147,6 +147,10 @@ jobs:
           path: build/day-export-cache.enc
           key: day-export-${{ github.run_id }}
 
+      - name: Remove the plaintext day export
+        if: always()
+        run: rm -f build/day-export-cache.json.gz
+
       - name: Resort list
         env:
           SKIMAP_GPX_DIR: build/gpx

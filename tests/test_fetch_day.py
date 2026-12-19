@@ -243,7 +243,7 @@ def test_an_empty_result_is_never_swapped_in(rig):
     rig.out.mkdir(parents=True)
     (rig.out / "day-stale.gpx").write_text("old")
     with pytest.raises(ValueError):
-        rig.run({"parts": [], "archive": [], "imported": True})
+        rig.run({"parts": [], "archive": [], "imported": False})
     assert rig.names() == ["day-stale.gpx"]
 
 
@@ -446,7 +446,7 @@ def test_a_missing_repository_archive_does_not_touch_the_old_folder(rig):
     assert rig.names() == ["day-old.gpx"]
 
 
-@pytest.mark.parametrize("name", ["../x", "a/b", "a\\b", "day-1", "", ".", "..", "x" * 121, "a\x01", "€" * 120, 5])
+@pytest.mark.parametrize("name", ["../x", "a/b", "a\\b", "day-1", "", ".", "..", "x" * 121, "a\x01", "a\x85b", "a\u2028b", "a\u202eb", "a\u200bb", "€" * 120, 5])
 def test_unsafe_archive_names_skipped(rig, name):
     rig.run(export(archive=[{"name": name, "gpx_gz": gz64()}, {"name": "ok", "gpx_gz": gz64()}]))
     assert rig.names() == ["day-abc_1-0.gpx", "ok.gpx"]
@@ -483,3 +483,68 @@ def test_parse_export_defaults_and_priority():
         "priority": ["a"], "parts": [], "archive": [], "decisions": [], "imported": False}
     with pytest.raises(ValueError):
         fetch_day.parse_export(b'{"parts":[')
+
+
+def archive_of(n):
+    return [{"name": f"t{i}", "gpx_gz": gz64(b"<gpx>%d</gpx>" % i)} for i in range(n)]
+
+
+def test_a_live_export_with_an_empty_archive_is_refused_and_never_cached(rig, capsys):
+    rig.run(export(archive=archive_of(4)))
+    before = rig.cache.read_bytes()
+    capsys.readouterr()
+    assert rig.run(export(archive=[])) == "cached"
+    assert len(rig.names()) == 5 and "t3.gpx" in rig.names()
+    assert rig.cache.read_bytes() == before
+    assert "no usable archive" in capsys.readouterr().out
+
+
+def test_a_live_archive_under_half_the_cached_one_is_refused(rig):
+    rig.run(export(archive=archive_of(4)))
+    before = rig.cache.read_bytes()
+    assert rig.run(export(archive=archive_of(1))) == "cached"
+    assert rig.cache.read_bytes() == before and "t3.gpx" in rig.names()
+
+
+def test_a_live_archive_of_three_against_four_is_taken_and_cached(rig):
+    rig.run(export(archive=archive_of(4)))
+    before = rig.cache.read_bytes()
+    assert rig.run(export(archive=archive_of(3))) == "live"
+    assert "t3.gpx" not in rig.names() and rig.cache.read_bytes() != before
+
+
+def test_a_refused_empty_archive_with_no_cache_is_no_archive(rig):
+    (rig.legacy / "a.gpx").write_text("x")  # the repository archive must not stand in for an imported one
+    rig.out.mkdir(parents=True)
+    (rig.out / "day-old.gpx").write_text("old")
+    with pytest.raises(fetch_day.NoArchive, match="refused"):
+        rig.run(export(archive=[]))
+    assert rig.names() == ["day-old.gpx"] and not rig.cache.exists()
+
+
+def test_skipped_archive_items_are_counted_in_the_log(rig, capsys):
+    rig.run(export(archive=archive_of(2) + [{"name": "../x", "gpx_gz": gz64()}]))
+    assert "1 archive items skipped" in capsys.readouterr().out
+
+
+def test_no_archive_message_says_what_happened(rig, monkeypatch, capsys):
+    rig.legacy.rmdir()
+    with pytest.raises(fetch_day.NoArchive, match="repository"):
+        rig.run(down)
+
+
+def test_main_no_archive_message_comes_from_the_cause(monkeypatch, capsys, main_rig):
+    monkeypatch.setattr(fetch_day, "no_redirect_open", opener_for(export(archive=[])))
+    with pytest.raises(SystemExit):
+        fetch_day.main()
+    out = capsys.readouterr().out
+    assert "refused" in out and "unreachable" not in out
+
+
+def test_the_workflow_always_removes_the_plaintext_export_after_saving():
+    import yaml
+    steps = yaml.safe_load(open(fetch_day.REPO / ".github/workflows/tiles.yml"))["jobs"]["tiles"]["steps"]
+    names = [x["name"] for x in steps]
+    clean = steps[[i for i, x in enumerate(steps) if "plaintext" in x["name"]][0]]
+    assert clean["if"] == "always()" and "rm -f build/day-export-cache.json.gz" in clean["run"]
+    assert names.index(clean["name"]) > names.index("Save the day export")

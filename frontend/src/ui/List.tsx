@@ -27,7 +27,7 @@ export function ListRow({ icon, title, value, chevron, onClick, tone = 'default'
     const inner = (
         <>
             {icon && <span className="shrink-0 flex items-center">{icon}</span>}
-            <span className="flex-1 min-w-0 text-body font-semibold">{title}</span>
+            <span className="flex-1 min-w-0 break-words text-body font-semibold">{title}</span>
             {value && <span className="shrink-0 max-w-[40%] break-words text-right text-body text-ink-2">{value}</span>}
             {chevron && (
                 <span className="shrink-0 text-ink-3 flex items-center">

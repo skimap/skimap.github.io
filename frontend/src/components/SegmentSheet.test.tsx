@@ -95,3 +95,12 @@ describe('SegmentTracks labels', () => {
         expect(h).toContain('>1 descent<')
     })
 })
+
+describe('passes line plural', () => {
+    it('says 1 recorded run for one pass and N recorded runs otherwise (hu has the same text)', () => {
+        expect(html({...BASE, passes: 1})).toContain(STRINGS.hu['seg.passesOne']);
+        expect(html({...BASE, passes: 3})).toContain('3 rögzített lesiklás alapján');
+        expect(STRINGS.en['seg.passesOne']).toBe('Based on 1 recorded run');
+        expect(STRINGS.hu['seg.passesOne']).toBe('1 rögzített lesiklás alapján');
+    });
+});

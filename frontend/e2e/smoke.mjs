@@ -1080,7 +1080,7 @@ async function viewport(browser, name, size, phone) {
             check(/≈\d+%/.test(rt), `a rough segment's numbers carry ≈ (got ${JSON.stringify(rt)})`);
             check(/Few recorded runs/.test(rt), 'a rough segment says so');
             check(!/steeper than marked|Within its grade|Not on a marked piste|No marked grade/.test(rt), `a rough segment has no verdict (got ${JSON.stringify(rt)})`);
-            check(rt.indexOf('Rough: few passes') < rt.indexOf('phone passes') || !/recorded runs/.test(rt), 'the rough label sits above the passes line');
+            check(!/Based on/.test(rt) || rt.indexOf('Few recorded runs') < rt.indexOf('Based on'), 'the rough label sits above the passes line');
             await shot('segment-rough');
             await page.goBack();
             await seg.waitFor({state: 'detached', timeout: 5000});
@@ -2374,7 +2374,7 @@ async function dayFlow(browser, scheme) {
         check(await rows.count() === 3, 'the batch shows one row per picked file');
         const addDays = page.getByRole('button', {name: 'Add 2 ski days', exact: true});
         await addDays.waitFor({timeout: 10000});
-        check(posts().length === before, 'nothing is sent before Add 2 days');
+        check(posts().length === before, 'nothing is sent before Add 2 ski days');
         check(/2026/.test(await rows.first().innerText()) && /1 run/.test(await rows.first().innerText()), `a row shows the date and the runs (${JSON.stringify(await rows.first().innerText())})`);
         await addDays.click();
         await page.getByRole('button', {name: /^Adding \d of 2$/}).waitFor({timeout: 5000});

@@ -95,7 +95,7 @@ export function SegmentBody({s}: { s: SegmentStats }) {
             </div>
         )}
         {tilt?.key === 'seg.level' && <p className="m-0 text-callout font-semibold">{t('seg.level')}</p>}
-        {s.passes > 0 && <p data-testid="seg-passes" className="m-0 text-footnote text-ink-2">{format(t('seg.passes'), {n: s.passes})}</p>}
+        {s.passes > 0 && <p data-testid="seg-passes" className="m-0 text-footnote text-ink-2">{format(t(countKey(s.passes, 'seg.passesOne', 'seg.passes')), {n: s.passes})}</p>}
     </>;
 }
 

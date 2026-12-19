@@ -40,6 +40,10 @@ describe('shared parts', () => {
         expect(h).toContain('break-words text-right');
         expect(h).not.toContain('truncate');
     });
+    it('ListRow title breaks long words instead of running into the value', () => {
+        const h = renderToStaticMarkup(<ListRow title="Síelés barátokkal" value="Megosztva" />);
+        expect(h).toMatch(/flex-1 min-w-0 break-words[^"]*">Síelés barátokkal/);
+    });
     it('ListRow is a button only with onClick', () => {
         expect(renderToStaticMarkup(<ListRow title="a" onClick={() => {}} />)).toContain('<button');
         expect(renderToStaticMarkup(<ListGroup label="g"><ListRow title="a" /></ListGroup>)).not.toContain('<button');

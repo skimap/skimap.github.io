@@ -15,6 +15,12 @@ async function html(clientId: string, lang = 'en') {
 }
 
 describe('SignInSheet', () => {
+  it('pads its long passkey buttons vertically so wrapped text keeps clear of the edge', async () => {
+    const h = await html('')
+    const btn = h.match(/<button[^>]*>(?:(?!<\/button>).)*passkey/)?.[0] ?? ''
+    expect(btn).toContain('py-3')
+    expect(btn).toContain('min-h-[50px]')
+  })
   it('shows the title, the passkey button and the kept line', async () => {
     const h = await html('')
     expect(h).toContain('Sign in to add your ski day')

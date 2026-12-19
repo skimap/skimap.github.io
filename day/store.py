@@ -34,6 +34,8 @@ REPORTS_PER_ACCOUNT = 20
 CHALLENGE_TTL_S = 300
 SESSION_TTL_S = 180 * 86400
 SEGMENT_TARGET_MAX = 64
+PRIORITY_MAX = 100
+AREA_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SEGMENT_TARGET = re.compile(r"[A-Za-z0-9_-]{1,64}")  # also what POST /day/admin/<id> accepts
 DELETED = "deleted"  # reports of a deleted account are kept under this id
 REASONS = {
@@ -81,6 +83,8 @@ create table if not exists hidden_tracks(
   name text primary key);
 create table if not exists push_subs(
   account text not null, endpoint text primary key);
+create table if not exists priority(
+  pos integer primary key autoincrement, area text not null unique);
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
   primary key(kind, key, day));
@@ -599,13 +603,32 @@ class DayStore:
         with self._db:
             self._db.execute("delete from push_subs where endpoint=?", (endpoint,))
 
+    @locked
+    def priority(self):
+        """The owner's ordered list of ski area ids (what the build shades first)."""
+        return [r[0] for r in self._db.execute("select area from priority order by pos")]
+
+    @locked
+    def set_priority(self, ids):
+        """Replace the whole list, all or nothing."""
+        if not isinstance(ids, list) or len(ids) > PRIORITY_MAX:
+            raise StoreError(400, "bad_priority")
+        for i in ids:
+            if not isinstance(i, str) or not AREA_ID.fullmatch(i):
+                raise StoreError(400, "bad_priority")
+        if len(set(ids)) != len(ids):
+            raise StoreError(400, "bad_priority")
+        with self._db:
+            self._db.execute("delete from priority")
+            self._db.executemany("insert into priority(area) values(?)", [(i,) for i in ids])
+
     EXPORT_BATCH = 25
 
     def export_stream(self):
-        """The export as bytes chunks of `{"parts":[...]}`, built from the stored JSON text without
+        """The export as bytes chunks of `{"priority":[...],"parts":[...]}`, built from the stored JSON text without
         parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
         taken per batch only."""
-        yield b'{"parts":['
+        yield b'{"priority":' + json.dumps(self.priority()).encode("utf-8") + b',"parts":['
         last, first = -1, True
         while True:
             with self._lock:

@@ -20,6 +20,9 @@ MAX_BYTES = 200 * 1024 * 1024
 MAX_T = 2 * 86400
 TIMEOUT = 60
 ID_RE = re.compile(r'^day-[A-Za-z0-9_-]{1,64}$')
+PRIORITY_FILE = REPO / 'build' / 'priority.json'
+PRIORITY_MAX = 100
+AREA_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 SEASON_RE = re.compile(r'^\d{4}-\d{2}$')
 
 
@@ -79,14 +82,29 @@ def no_redirect_open(req, timeout=None):
     return urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout)
 
 
-def fetch(url, token, out_dir, opener=urllib.request.urlopen):
-    """Download the export and write one <id>.gpx per valid part; returns how many were written."""
+def clean_priority(raw):
+    """The valid, deduplicated, capped area ids of an untrusted priority value ([] when malformed)."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for v in raw:
+        if isinstance(v, str) and AREA_RE.match(v) and v not in out:
+            out.append(v)
+            if len(out) == PRIORITY_MAX:
+                break
+    return out
+
+
+def fetch(url, token, out_dir, opener=urllib.request.urlopen, priority_path=None):
+    """Download the export and write one <id>.gpx per valid part; returns how many were written.
+    With priority_path, also writes the owner's priority list there as a JSON list."""
     req = urllib.request.Request(url.rstrip('/') + '/export', headers={'Authorization': f'Bearer {token}'})
     with opener(req, timeout=TIMEOUT) as resp:
         raw = resp.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError('response too large')
-    parts = json.loads(raw)['parts']
+    export = json.loads(raw)
+    parts = export['parts']
     if not isinstance(parts, list):
         raise ValueError('bad export')
     ready = []
@@ -103,6 +121,10 @@ def fetch(url, token, out_dir, opener=urllib.request.urlopen):
     for old in out_dir.glob('day-*.gpx'):  # parts hidden since the last run disappear
         if old.name not in fresh:
             old.unlink()
+    if priority_path is not None:
+        priority_path = Path(priority_path)
+        priority_path.parent.mkdir(parents=True, exist_ok=True)
+        priority_path.write_text(json.dumps(clean_priority(export.get('priority'))), encoding='utf-8')
     return len(ready)
 
 
@@ -138,7 +160,7 @@ def main():
         print('day export: skipped (DAY_URL must be https)')
         return
     try:
-        n = fetch(url, token, OUT_DIR, no_redirect_open)
+        n = fetch(url, token, OUT_DIR, no_redirect_open, priority_path=PRIORITY_FILE)
     except Exception as e:  # network, HTTP, size or JSON problems must never fail the build
         print(f'day export: skipped ({type(e).__name__}: {str(e)[:100]})')
         return

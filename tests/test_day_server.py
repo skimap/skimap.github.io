@@ -666,3 +666,22 @@ def test_track_report_and_owner_decision(env, ec_k):
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "nope"}, t1)[0] == 400
     assert api.call("POST", "/day/admin/track", {"target": "other", "action": "hide"}, t1)[0] == 404
     assert api.call("POST", "/day/admin/track", {"target": ["x"], "action": "hide"}, t1)[0] == 404
+
+
+def test_priority_endpoints(env, ec_k):
+    api, store, server = env
+    t1 = signed_in(api, ec_k, b"cred-p1")
+    t2 = signed_in(api, ec_k, b"cred-p2")
+    assert api.call("GET", "/day/admin/priority")[0] == 401
+    assert api.call("POST", "/day/admin/priority", {"areas": []})[0] == 401
+    assert api.call("GET", "/day/admin/priority", token=t2)[0] == 403
+    assert api.call("POST", "/day/admin/priority", {"areas": []}, t2)[0] == 403
+    store._owners.add(store.account_for_token(t1))
+    assert api.call("GET", "/day/admin/priority", token=t1)[:2] == (200, {"areas": []})
+    assert api.call("POST", "/day/admin/priority", {"areas": ["b", "a"]}, t1)[0] == 204
+    assert api.call("GET", "/day/admin/priority", token=t1)[:2] == (200, {"areas": ["b", "a"]})
+    assert api.call("POST", "/day/admin/priority", {"areas": "x"}, t1)[:2] == (400, {"error": "bad_priority"})
+    assert api.call("POST", "/day/admin/priority", {}, t1)[:2] == (400, {"error": "bad_priority"})
+    assert api.call("GET", "/day/admin/priority", token=t1)[1] == {"areas": ["b", "a"]}
+    st, ex, _ = api.call("GET", "/day/export", token=EXPORT)
+    assert st == 200 and ex["priority"] == ["b", "a"]

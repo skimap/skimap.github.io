@@ -281,6 +281,12 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["admin"] and method == "GET":
             self._owner()
             return self._json(200, store.admin_view())
+        if parts == ["admin", "priority"] and method in ("GET", "POST"):
+            self._owner()
+            if method == "GET":
+                return self._json(200, {"areas": store.priority()})
+            store.set_priority(self._read_json().get("areas"))
+            return self._send(204)
         if parts == ["admin", "track"] and method == "POST":
             self._owner()
             body = self._read_json()

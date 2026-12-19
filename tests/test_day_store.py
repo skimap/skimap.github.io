@@ -481,13 +481,13 @@ def test_export_stream_is_the_stored_text_and_valid_json(store):
     store.report(store.create_account("1.1.1.1"), "descent", up["id"] + "-1", "gps_error")
     body = b"".join(store.export_stream())
     out = json.loads(body)
-    assert out == {"parts": store.export()}
+    assert out == {"priority": [], "parts": store.export()}
     assert [p["id"] for p in out["parts"]] == ["day-" + up["id"] + "-0"]
     assert b"".join(store.export_stream()) == body
 
 
 def test_export_stream_empty(store):
-    assert json.loads(b"".join(store.export_stream())) == {"parts": []}
+    assert json.loads(b"".join(store.export_stream())) == {"priority": [], "parts": []}
 
 
 def test_export_memory_stays_flat_as_uploads_grow(store):
@@ -917,3 +917,29 @@ def test_a_track_report_outlives_the_reporters_account(store):
     store.report(b, "track", "day-" + up["id"], "gps_error")
     store.delete_account(b)
     assert _track_view(store, "day-" + up["id"])["hidden"] is True
+
+
+def test_priority_roundtrip_keeps_order(store):
+    assert store.priority() == []
+    store.set_priority(["b", "a"])
+    assert store.priority() == ["b", "a"]
+    store.set_priority(["c", "a"])
+    assert store.priority() == ["c", "a"]
+    store.set_priority([])
+    assert store.priority() == []
+
+
+@pytest.mark.parametrize("bad", ["x", [1], ["a b"], ["a", "a"], ["x%d" % i for i in range(101)], [""]])
+def test_priority_rejects_bad_lists(store, bad):
+    store.set_priority(["keep", "me"])
+    with pytest.raises(StoreError) as e:
+        store.set_priority(bad)
+    assert (e.value.status, e.value.code) == (400, "bad_priority")
+    assert store.priority() == ["keep", "me"]
+
+
+def test_export_carries_the_priority(store):
+    store.set_priority(["z", "y"])
+    body = json.loads(b"".join(store.export_stream()))
+    assert body["priority"] == ["z", "y"] and body["parts"] == []
+    assert store.export() == []

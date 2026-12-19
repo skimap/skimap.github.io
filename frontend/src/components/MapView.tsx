@@ -3,7 +3,7 @@ import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'mapl
 import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
-import {buildStyle, selectionPaint, trackFilters} from '../map/style'
+import {buildStyle, selectionPaint, surfacePaint, trackFilters} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {pickDescent} from '../map/descents'
@@ -225,6 +225,9 @@ export default function MapView(props: MapViewProps) {
             if (map.getLayer(id)) map.setFilter(id, filter ?? null);
         }
         for (const [id, opacity] of Object.entries(selectionPaint(props.selected, props.highlight))) map.setPaintProperty(id, 'line-opacity', opacity);
+        for (const [id, [prop, value]] of Object.entries(surfacePaint(props.highlight.length > 0))) {
+            if (map.getLayer(id)) map.setPaintProperty(id, prop, value);
+        }
     }, [props.selected, props.hidden, props.highlight]);
 
     useEffect(() => {

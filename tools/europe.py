@@ -18,6 +18,7 @@ import json
 import math
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -144,26 +145,36 @@ def has_heights(run) -> bool:
 
 def fill_heights(runs, dem) -> tuple[int, int]:
     """Give the points lacking a height one from `dem(lon, lat)` (arrays in, array out, NaN where
-    unknown), asked once for all of them; heights already there stay. Mutates the runs and returns
-    (filled, unplaced): runs that now have heights, runs that still lack them (the terrain model could
-    not say, it raised, or there is none)."""
+    unknown), asked once per 1-degree cell; heights already there stay. A cell that fails leaves its
+    points as they were and the other cells keep theirs. Mutates the runs and returns (filled,
+    unplaced): runs that now have heights, runs that still lack them (the terrain model could not say,
+    it raised, or there is none)."""
     missing = [r for r in runs if not has_heights(r)]
     if not missing:
         return 0, 0
     if dem is not None:
-        where = [(r, i) for r in missing for i, p in enumerate(r["c"]) if len(p) < 3 or p[2] is None]
-        try:
-            lon = np.array([r["c"][i][0] for r, i in where], float)
-            lat = np.array([r["c"][i][1] for r, i in where], float)
-            z = np.asarray(dem(lon, lat), float)
-            if z.shape != lon.shape:
-                raise ValueError(f"terrain model returned {z.shape}, wanted {lon.shape}")
-        except Exception as e:
-            print(f"warning: europe heights not filled: {type(e).__name__}: {e}", file=sys.stderr)
-        else:
+        cells: dict[tuple[int, int], list] = {}
+        for r in missing:
+            for i, p in enumerate(r["c"]):
+                if len(p) < 3 or p[2] is None:
+                    cells.setdefault((math.floor(p[1]), math.floor(p[0])), []).append((r, i))
+        failed, start = 0, time.monotonic()
+        for (cell_lat, cell_lon), where in cells.items():
+            try:
+                lon = np.array([r["c"][i][0] for r, i in where], float)
+                lat = np.array([r["c"][i][1] for r, i in where], float)
+                z = np.asarray(dem(lon, lat), float)
+                if z.shape != lon.shape:
+                    raise ValueError(f"terrain model returned {z.shape}, wanted {lon.shape}")
+            except Exception as e:
+                failed += 1
+                print(f"warning: europe heights not filled for cell {cell_lat},{cell_lon}: "
+                      f"{type(e).__name__}: {e}", file=sys.stderr)
+                continue
             for (r, i), h in zip(where, z):
                 if math.isfinite(h):
                     r["c"][i] = r["c"][i][:2] + [round(float(h), 1)]
+        print(f"europe heights: {len(cells)} cells, {failed} failed, {time.monotonic() - start:.1f}s")
     filled = sum(has_heights(r) for r in missing)
     return filled, len(missing) - filled
 

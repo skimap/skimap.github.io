@@ -154,7 +154,7 @@ def test_fill_heights_asks_the_dem_once():
         calls.append(len(lon))
         return fake_dem(lon, lat)
 
-    runs = [{"id": i, "c": [[11, 47 - i], [11, 46.9 - i]]} for i in range(3)]
+    runs = [{"id": i, "c": [[11.1, 46.1 + i / 10], [11.1, 46.15 + i / 10]]} for i in range(3)]  # one cell
     assert fill_heights(runs, dem) == (3, 0)
     assert calls == [6]
     fill_heights(runs, dem)
@@ -186,3 +186,31 @@ def test_build_europe_lists_only_areas_with_estimable_runs(monkeypatch, tmp_path
     assert [a["id"] for a in json.loads((tmp_path / "b" / "areas.json").read_text())["areas"]] == ["A", "B"]
     out = capsys.readouterr().out
     assert "2 with heights" in out and "1 filled" in out and "0 left out" in out
+
+
+def test_fill_heights_asks_the_dem_once_per_cell():
+    calls = []
+
+    def dem(lon, lat):
+        calls.append((int(np.floor(lon[0])), int(np.floor(lat[0]))))
+        assert len({(int(np.floor(a)), int(np.floor(b))) for a, b in zip(lon, lat)}) == 1
+        return fake_dem(lon, lat)
+
+    runs = [{"id": 1, "c": [[11.1, 47.1], [11.2, 47.2]]}, {"id": 2, "c": [[11.3, 47.3], [11.4, 47.4]]},
+            {"id": 3, "c": [[12.1, 47.1], [12.2, 47.2]]}]
+    assert fill_heights(runs, dem) == (3, 0)
+    assert sorted(calls) == [(11, 47), (12, 47)]
+
+
+def test_fill_heights_keeps_other_cells_when_one_cell_fails(capsys):
+    def dem(lon, lat):
+        if np.floor(lon[0]) == 12:
+            raise RuntimeError("cell down")
+        return fake_dem(lon, lat)
+
+    runs = [{"id": 1, "c": [[11.1, 47.1], [11.2, 47.2]]}, {"id": 2, "c": [[12.1, 47.1], [12.2, 47.2]]},
+            {"id": 3, "c": [[11.5, 46.1], [11.6, 46.2]]}]
+    assert fill_heights(runs, dem) == (2, 1)
+    assert has_heights(runs[0]) and has_heights(runs[2]) and not has_heights(runs[1])
+    out = capsys.readouterr()
+    assert "3 cells" in out.out + out.err and "1 failed" in out.out + out.err

@@ -43,6 +43,13 @@ RUNS = REPO / 'json' / 'runs' / 'runs.geojson'
 PRIORITY_FILE = REPO / 'build' / 'priority.json'  # the owner's priority areas, written by tools/fetch_day.py
 
 
+def gdal_env():
+    """The terrain-model reads' GDAL settings (HTTP retries, no directory listings), as hillshade uses."""
+    import rasterio
+    from tools.build_hillshade import GDAL_ENV
+    return rasterio.Env(**GDAL_ENV)
+
+
 def make_version(sha: str) -> str:
     return f'{datetime.now(timezone.utc):%Y%m%d-%H%M}-{sha}'
 
@@ -100,8 +107,9 @@ def main(argv=None):
     region, detail = track_areas(files['heat'], cfg)
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
         # left out where tracks are: there they are the measure
-        files.update(build_europe(work / 'europe', tracks=footprint(files['heat'], cfg['detail_zoom'], 0),
-                                  zoom=cfg['detail_zoom'], dem=None if args.no_dem else dem_heights))
+        with gdal_env():
+            files.update(build_europe(work / 'europe', tracks=footprint(files['heat'], cfg['detail_zoom'], 0),
+                                      zoom=cfg['detail_zoom'], dem=None if args.no_dem else dem_heights))
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)
@@ -110,9 +118,10 @@ def main(argv=None):
     if 'areas' in files and client is not None and not args.no_dem:
         try:  # sun for every European area, cached in the bucket and filled in a batch per build: optional
             areas = json.loads(files['areas'].read_text())['areas']
-            files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
-                                          client, bucket, dem_heights, eth_canopy_heights,
-                                          cfg['eu_sun_minutes'] * 60, priority=priority, progress=progress)
+            with gdal_env():
+                files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
+                                              client, bucket, dem_heights, eth_canopy_heights,
+                                              cfg['eu_sun_minutes'] * 60, priority=priority, progress=progress)
         except Exception as e:
             print(f'warning: europe sun stage failed, publishing without suneu: {type(e).__name__}: {e}',
                   file=sys.stderr)

@@ -83,7 +83,7 @@ type Session =
   | {phase: 'failed'}
   | {phase: 'ready'; id: string; role: Role; loaded: Loaded}
 
-async function loadAll(token: string): Promise<Session> {
+export async function loadAll(token: string): Promise<Session> {
   const who = await me(token)
   if (!who.ok) return who.status === 401 || who.status === 403 ? {phase: 'signed_out'} : {phase: 'failed'}
   const role: Role | null = who.data.owner ? 'owner' : who.data.editor ? 'editor' : null
@@ -91,6 +91,9 @@ async function loadAll(token: string): Promise<Session> {
   try {
     const [manifest, resorts, decisions, reports] = await Promise.all([
       loadManifest(), studioResorts(token), studioDecisions(token), studioReports(token)])
+    for (const r of [resorts, decisions, reports]) {
+      if (!r.ok && (r.status === 401 || r.status === 403)) return {phase: 'signed_out'}
+    }
     if (!resorts.ok || !decisions.ok || !reports.ok) return {phase: 'failed'}
     const data = await loadStudioData(manifest)
     return {phase: 'ready', id: who.data.id, role, loaded: {
@@ -180,7 +183,7 @@ export default function StudioApp() {
   }
 
   return (
-    <div className="flex h-screen flex-col bg-surface text-ink">
+    <div className="flex h-dvh flex-col bg-surface text-ink">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-separator px-4 py-2">
         <button type="button" onClick={() => go({view: 'list'})} className="min-h-[44px] text-title font-semibold text-ink">{t('studio.title')}</button>
         <span className="text-subhead text-ink-2">{t(ROLE_TEXT[session.role])}</span>

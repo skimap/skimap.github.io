@@ -19,3 +19,21 @@ it('offers a retry when loading failed', () => {
   const h = gate({state: 'failed'})
   expect(h).toContain('The studio did not load.'); expect(h).toContain('Try again')
 })
+
+import {afterEach, vi} from 'vitest'
+import {loadAll} from './StudioApp'
+
+afterEach(() => vi.unstubAllGlobals())
+const stub = (resortsStatus: number) => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  if (url.includes('/day/me')) return new Response(JSON.stringify({id: 'a', owner: true}))
+  if (url.includes('/studio/resorts')) return new Response('{}', {status: resortsStatus})
+  if (url.includes('latest.json')) return new Response(JSON.stringify({version: 'v', tracks: 't', descents: 'd', glyphs: 'g', sprite: 's', built: 'b'}))
+  return new Response(JSON.stringify({decisions: [], reported: [], resorts: []}))
+}))
+
+it('goes back to sign-in when a studio call says the token expired', async () => {
+  for (const status of [401, 403]) { stub(status); expect(await loadAll('t')).toEqual({phase: 'signed_out'}) }
+})
+it('keeps other failures as a failed load', async () => {
+  stub(500); expect(await loadAll('t')).toEqual({phase: 'failed'})
+})

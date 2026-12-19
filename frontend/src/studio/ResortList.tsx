@@ -32,6 +32,7 @@ export function ResortListView({rows, query, onQuery, onOpen}: Props) {
       {shown.length === 0
         ? <p className="mt-4 text-subhead text-ink-2">{t('studio.nothing')}</p>
         : (
+          <div className="overflow-x-auto">
           <table className="mt-4 w-full text-left text-body">
             <thead>
               <tr className="text-footnote text-ink-2">
@@ -59,6 +60,7 @@ export function ResortListView({rows, query, onQuery, onOpen}: Props) {
               ))}
             </tbody>
           </table>
+          </div>
         )}
     </div>
   )

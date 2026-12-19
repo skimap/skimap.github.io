@@ -150,9 +150,9 @@ Check: reload the app. More now says "Owner" beside Account, and Account has **R
 
 If passkey sign-in fails because the site is served from another address, add that address to `DAY_ORIGINS` (comma-separated) in the settings file and restart.
 
-## 10. Owner tools: the map build button and upload notifications
+## 10. Owner tools: the map update button and upload notifications
 
-Account (for an owner) has two more rows under **Reports to review**: **Map build**, with a **Rebuild the map now** button, and **Notify me of new uploads**.
+Account (for an owner) has two more rows under **Reports to review**: **Map update**, with an **Update the map now** button, and **Notify me of new uploads**.
 
 1. **The build button.** Create a fine-grained personal access token on GitHub (Settings, Developer settings, Personal access tokens) for the `skimap/skimap.github.io` repository only, with the repository permission **Actions: Read and write**. Put it into the settings file as `DAY_GITHUB_TOKEN=<token>` (and `DAY_GITHUB_REPO=<owner>/<name>` if the site lives in another repository), then restart:
 
@@ -194,11 +194,11 @@ The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks 
 
    The import prints `archive import: N on the map, N unsorted, N duplicates, N without readable points`, then the count per resort. Check: "on the map" is 146, the number of files in `tracks/raw/all` (every one of them is imported, even byte-identical ones). The other files from `tracks/` are unsorted: they stay off the map until someone presses "Add to map" in the studio. Running the import again adds nothing. The service keeps running meanwhile, and nginx is not touched.
 
-4. **Check the next build.** Run "Rebuild the map now" (Account, as owner) or wait for the night. The nightly log of the day step says `day export: <n> parts, <m> archive files (live)`, and the map looks exactly as before.
+4. **Check the next build.** Run "Update the map now" (Account, as owner) or wait for the night. The nightly log of the day step says `day export: <n> parts, <m> archive files (live)`, and the map looks exactly as before.
 
 5. **If the day server is down at night.** The build uses the last good export, which the tiles workflow keeps encrypted in the GitHub Actions cache; the log then says `(cached)`. The order is live, then cached, then the repository's `tracks/raw/all` (only while the import has not run, or nothing was ever cached; the log says `(repository)`). If none of these is available, the build stops without publishing, and the site keeps the previous map. Rotating `DAY_EXPORT_TOKEN` drops the cached export (it cannot be decrypted with the new token); the next night that the server answers caches it again. `tracks/` stays in the repository, read-only, until the owner approves its removal.
 
-6. **Good to know.** The resort list behind the offline downloads and the sun data comes from the tracks the build received. A resort whose only tracks are hidden gets no offline or sun data until one of them is restored.
+6. **Good to know.** The resort list behind the offline downloads and the sun data comes from the tracks the build received (`build/gpx`). A resort whose only tracks are hidden gets no offline or sun data until one of them is restored.
 
 ## Updating
 

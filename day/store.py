@@ -14,6 +14,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -43,6 +44,7 @@ REASONS = {
     "segment": {"wrong_steepness", "not_a_run", "other"},
     "track": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
 }
+SAFE_ORIG = re.compile(r"(?:a-)?[A-Za-z0-9_-]{1,64}")  # an upload id, or "a-" + an archive original's id
 TRACK_ACTIONS = ("hide", "restore", "official", "dismiss")
 
 
@@ -354,6 +356,8 @@ class DayStore(StudioMixin, TracksMixin):
         return added
 
     def _remove_original(self, upload_id):
+        if not SAFE_ORIG.fullmatch(upload_id):  # never a path outside originals/
+            return
         try:
             os.remove(self._original_path(upload_id))
         except FileNotFoundError:
@@ -504,7 +508,15 @@ class DayStore(StudioMixin, TracksMixin):
     def hidden_files(self):
         rows = self._db.execute("select id from parts where hidden=1 order by rowid").fetchall()
         archive = self._db.execute("select name from hidden_tracks order by rowid").fetchall()
-        return ["day-" + r[0] for r in rows] + [r[0] for r in archive]
+        binned = self._db.execute(
+            "select p.id from parts p join tracks t on t.id='day-'||p.upload "
+            "where t.state='bin' and p.hidden=0 order by p.rowid").fetchall()
+        archive_binned = self._db.execute(
+            "select id from tracks where source='archive' and state='bin' order by rowid").fetchall()
+        out = ["day-" + r[0] for r in rows] + [r[0] for r in archive]
+        out += ["day-" + r[0] for r in binned]
+        out += [r[0] for r in archive_binned if r[0] not in out]
+        return out
 
     @locked
     def admin_view(self):

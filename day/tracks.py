@@ -1,12 +1,14 @@
 """The one track model: a row in `tracks` per visitor day ("day-<upload id>") or archive file,
 the bin, and what the studio reads and writes of them (for the action log and Undo).
 
-A mixin of DayStore. A reader returns None when the target no longer exists. Archive reports
-name the file (`orig`), a track's id is what the studio uses; `_report_name` maps one to the other.
+A mixin of DayStore. A reader returns None when the target no longer exists. An archive
+track's id is its file name stem ("Mátra 5"): reports, `hidden_tracks` and the build use that id;
+`orig` only names the stored original.
 """
 import json
 import os
 import re
+import sys
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
@@ -51,22 +53,11 @@ class TracksMixin:
         return self._db.execute("select source, orig, state, was from tracks where id=?",
                                 (track_id,)).fetchone() if isinstance(track_id, str) else None
 
-    def _report_name(self, target):
-        """The target that reports use for this track: its id for a visitor day, the file name for an archive file."""
-        if not target.startswith("day-"):
-            row = self._db.execute("select orig from tracks where id=? and source='archive'", (target,)).fetchone()
-            if row:
-                return row[0]
-        return target
-
     def _track_id_of(self, kind, target):
         """The id of the track a track/descent report is about, or None when it has no row."""
         if kind == "descent":
             row = self._db.execute("select upload from parts where id=?", (target,)).fetchone()
             target = "day-" + row[0] if row else None
-        elif kind == "track" and not target.startswith("day-"):
-            row = self._db.execute("select id from tracks where source='archive' and orig=?", (target,)).fetchone()
-            return row[0] if row else None
         if target is None:
             return None
         return target if self._core(target) else None
@@ -81,7 +72,7 @@ class TracksMixin:
             upload = target[4:]
             if not db.execute("select 1 from uploads where id=?", (upload,)).fetchone():
                 return None
-        name = self._report_name(target)
+        name = target
         if core is None and not visitor and not (
                 db.execute("select 1 from reports where kind='track' and target=?", (target,)).fetchone()
                 or db.execute("select 1 from hidden_tracks where name=?", (target,)).fetchone()):
@@ -116,7 +107,7 @@ class TracksMixin:
     def _write_track(self, target, fields):
         db = self._db
         visitor = target.startswith("day-")
-        name = self._report_name(target)
+        name = target
         if "parts" in fields and visitor:
             for n, (hidden, official) in enumerate(fields["parts"]):
                 db.execute("update parts set hidden=?, official=? where upload=? and n=?",
@@ -177,11 +168,14 @@ class TracksMixin:
             ids = self._db.execute("select u.id, u.added from uploads u where not exists "
                                    "(select 1 from tracks t where t.id='day-'||u.id)").fetchall()
         for upload_id, added in ids:
-            with self._lock, self._db:
-                parts = [json.loads(r[0]) for r in self._db.execute(
-                    "select points from parts where upload=? order by n", (upload_id,))]
-                if self._db.execute("select 1 from uploads where id=?", (upload_id,)).fetchone():
-                    self._insert_day_track(upload_id, added, parts)
+            try:
+                with self._lock, self._db:
+                    parts = [json.loads(r[0]) for r in self._db.execute(
+                        "select points from parts where upload=? order by n", (upload_id,))]
+                    if self._db.execute("select 1 from uploads where id=?", (upload_id,)).fetchone():
+                        self._insert_day_track(upload_id, added, parts)
+            except Exception as e:  # one unreadable upload must not stop the service from starting
+                print(f"track backfill: upload {upload_id} skipped ({type(e).__name__})", file=sys.stderr, flush=True)
 
     # -- the studio's lists --
 
@@ -242,8 +236,7 @@ class TracksMixin:
     # -- actions --
 
     def _resolve_reports(self, track_id, source, orig):
-        self._db.execute("update reports set resolved=1 where kind='track' and target=?",
-                         (track_id if source == "day" else orig,))
+        self._db.execute("update reports set resolved=1 where kind='track' and target=?", (track_id,))
         if source == "day":
             self._db.execute("update reports set resolved=1 where kind='descent' and target in "
                              "(select id from parts where upload=?)", (orig,))
@@ -340,10 +333,11 @@ class TracksMixin:
                         self._drop_upload_rows(orig)
                         self._db.execute("delete from uploads where id=?", (orig,))
                     else:
-                        self._db.execute("delete from reports where kind='track' and target=?", (orig,))
-                        self._db.execute("delete from hidden_tracks where name=?", (orig,))
+                        self._db.execute("delete from reports where kind='track' and target=?", (tid,))
+                        self._db.execute("delete from hidden_tracks where name=?", (tid,))
                     self._db.execute("delete from tracks where id=?", (tid,))
+                self._insert_log(account, self.role_of(account) or "owner", "empty_bin", "bin", "",
+                                 [r[0] for r in rows], None, note=True)
             for _, _, orig in rows:
                 self._remove_original(orig)
-            self.log_note(account, "empty_bin", "bin", "", before=[r[0] for r in rows])
             return len(rows)

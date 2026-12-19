@@ -393,3 +393,84 @@ def test_backfill_on_start(tmp_path, clock):
     s = DayStore(path, SECRET, {"owner1"}, clock=clock, resorts=[("Testberg", 47.5, 12.0)])
     row = s.track_row("day-" + up["id"])
     assert (row["resort"], row["state"], row["parts"], row["points"]) == ("Testberg", "map", 2, 10)
+
+
+def test_binned_days_are_on_the_hidden_list_until_restored(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    t = "day-" + up["id"]
+    store.track_action("editor1", t, "bin", {})
+    assert store.hidden_files() == [f"day-{up['id']}-0", f"day-{up['id']}-1"]
+    store.track_action("editor1", t, "restore", {})
+    assert store.hidden_files() == []
+
+
+def test_binned_archive_tracks_are_on_the_hidden_list(store):
+    store._db.execute("insert into tracks(id, source, orig, path, state, added) values"
+                      "('Mátra 5','archive','a-xyz','a/Mátra 5.gpx','map','2026-01-01')")
+    store._db.commit()
+    store.track_action("editor1", "Mátra 5", "bin", {})
+    assert store.hidden_files() == ["Mátra 5"]
+    store.track_action("editor1", "Mátra 5", "restore", {})
+    assert store.hidden_files() == []
+
+
+def test_archive_reports_and_hiding_use_the_track_id_not_orig(store):
+    store._db.execute("insert into tracks(id, source, orig, path, state, added) values"
+                      "('Mátra 5','archive','a-xyz','a/Mátra 5.gpx','map','2026-01-01')")
+    store._db.commit()
+    b = store.create_account("1.1.1.1")
+    store.report(b, "track", "Mátra 5", "wrong_place")
+    assert store.studio_resorts() == [{"resort": None, "new": 1, "reports": 1, "unsorted": 0}]
+    assert [(r["target"], r["track"]) for r in store.studio_resort(None)["reports"]] == [("Mátra 5", "Mátra 5")]
+    store.admin_track("Mátra 5", "hide", by="editor1")
+    assert store.hidden_files() == ["Mátra 5"]
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert store.hidden_files() == []
+    store.track_action("editor1", "Mátra 5", "bin", {})
+    assert store.staff_reports() == []
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert [r["target"] for r in store.staff_reports()] == ["Mátra 5"]
+    store.track_action("editor1", "Mátra 5", "bin", {})
+    assert store.empty_bin("owner1") == 1
+    assert store._db.execute("select count(*) from reports").fetchone()[0] == 0
+
+
+def test_empty_bin_only_removes_files_inside_originals(store, tmp_path):
+    outside = tmp_path / "data" / "secret.gpx.gz"
+    outside.write_bytes(b"x")
+    store._db.execute("insert into tracks(id, source, orig, path, state, added) values"
+                      "('Evil','archive','../secret','a/Evil.gpx','bin','2026-01-01')")
+    store._db.commit()
+    assert store.empty_bin("owner1") == 1
+    assert outside.exists()
+
+
+def test_empty_bin_logs_in_the_same_transaction(store, monkeypatch):
+    up = store.add_upload(store.create_account("1.1.1.1"), "1.1.1.1", fresh(), result(1))
+    store.track_action("editor1", "day-" + up["id"], "bin", {})
+
+    def boom(*a, **kw):
+        raise RuntimeError("log failed")
+    monkeypatch.setattr(store, "_insert_log", boom)
+    with pytest.raises(RuntimeError):
+        store.empty_bin("owner1")
+    assert store.track_row("day-" + up["id"])["state"] == "bin"  # nothing was deleted
+    assert originals(store) == [up["id"] + ".gpx.gz"]
+
+
+def test_one_corrupt_upload_does_not_block_the_backfill(tmp_path, clock, capsys):
+    path = str(tmp_path / "data")
+    s = DayStore(path, SECRET, {"owner1"}, clock=clock)
+    a = s.create_account("1.1.1.1")
+    bad = s.add_upload(a, "1.1.1.1", fresh(), result(1))
+    good = s.add_upload(a, "1.1.1.1", fresh(), result(1))
+    s._db.execute("delete from tracks")
+    s._db.execute("update parts set points='not json' where upload=?", (bad["id"],))
+    s._db.commit()
+    s.close()
+    s = DayStore(path, SECRET, {"owner1"}, clock=clock)
+    assert s.track_row("day-" + good["id"])["state"] == "map"
+    with pytest.raises(StoreError):
+        s.track_row("day-" + bad["id"])
+    assert capsys.readouterr().err.count(bad["id"]) == 1

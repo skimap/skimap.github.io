@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {LayerSpecification, SourceSpecification} from 'maplibre-gl'
-import {ATTRIBUTION, buildStyle, selectionPaint, trackFilters, visibleHighlight} from './style'
+import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
@@ -219,6 +219,22 @@ describe('buildStyle, segment surfaces', () => {
         expect(w.minzoom).toBe(14);
         expect(w.paint['raster-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1]);
         expect(w.paint['raster-resampling']).toBe('linear');
+    });
+
+    it('fades the wash and the contours far back while a recorded track is shown, so its lines stand out', () => {
+        const shown = buildStyle(MS, 'piste', 'en', null, null, null, [], [7]);
+        expect((layer(shown, 'surface-wash') as any).paint['raster-opacity'])
+            .toEqual(['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 0.15]);
+        expect(layer(shown, 'surface-contours').paint['line-opacity']).toBe(0.25);
+        // the same values the map sets live when Show is pressed or released
+        expect(surfacePaint(true)).toEqual({
+            'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 0.15]],
+            'surface-contours': ['line-opacity', 0.25],
+        });
+        expect(surfacePaint(false)).toEqual({
+            'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1]],
+            'surface-contours': ['line-opacity', 0.8],
+        });
     });
 
     it('draws the 5 m contours as thin dark lines without a white casing, apart from the white thin-data hatching', () => {

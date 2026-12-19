@@ -1,5 +1,6 @@
 """Write day/resorts.json: one (name, lat, lon) per named ski area."""
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -10,7 +11,7 @@ TARGET = REPO / "day/resorts.json"
 
 def _mean(ring):
     pts = ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else ring
-    return (sum(p[1] for p in pts) / len(pts), sum(p[0] for p in pts) / len(pts))
+    return (math.fsum(p[1] for p in pts) / len(pts), math.fsum(p[0] for p in pts) / len(pts))
 
 
 def _where(geom):

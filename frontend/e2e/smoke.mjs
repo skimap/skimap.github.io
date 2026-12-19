@@ -2850,6 +2850,11 @@ async function dayTrackShowScenario(browser) {
     const shownIds = (await filter())[2][1].slice(0, 1);
     const dimmed = () => page.evaluate(() => JSON.stringify(window.__map.getPaintProperty('pieces-piste', 'line-opacity')).includes('case'));
     check(await dimmed(), 'while a track is shown the other descents are dimmed');
+    // The steepness wash fades far back while a track is shown, so its lines show through a dark wash.
+    const washTop = () => page.evaluate(() => window.__map.getLayer('surface-wash')
+        ? window.__map.getPaintProperty('surface-wash', 'raster-opacity').at(-1) : null);
+    const washed = await washTop();
+    check(washed === null || washed === 0.15, `while a track is shown the steepness wash fades back (got ${washed})`);
     await rows.getByRole('button', {name: 'Report a problem'}).first().click();
     await page.getByTestId('report-sheet').waitFor({timeout: 5000});
     await page.getByTestId('report-reason-gps_error').click();
@@ -2862,6 +2867,7 @@ async function dayTrackShowScenario(browser) {
     check(JSON.stringify(after[1]) === JSON.stringify(none) && JSON.stringify(after[2]).includes(String(shownIds[0])),
         `descent-selected matches nothing, the reported ids are only in the hidden part (got ${JSON.stringify(after)})`);
     check(!(await dimmed()), 'the other descents are not dimmed once the shown track is reported');
+    { const w = await washTop(); check(w === null || w === 1, `the wash is back once nothing is shown (got ${w})`); }
     check(await hideBtn.count() === 0 && await showBtn.count() === nRows - 1, 'the reported row is no longer shown, and offers no Show');
     await page.goBack();
     await seg.waitFor({state: 'detached', timeout: 5000});

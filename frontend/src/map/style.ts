@@ -76,6 +76,15 @@ export function selectionPaint(selected: number | null, highlight: number[] = []
     return out;
 }
 
+/** The steepness wash and contours, faded far back while a recorded track is shown (the segment card's
+ *  Show), so its lines stand out on a dark wash. [paint property, value] per layer, set live by the map. */
+export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours', [string, number | ExpressionSpecification]> {
+    return {
+        'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, showing ? 0.15 : 1]],
+        'surface-contours': ['line-opacity', showing ? 0.25 : 0.8],
+    };
+}
+
 /** A grade property (%) in the legend's piste colours, for the European estimates. */
 export function estimateColor(prop: 'avg' | 'g'): ExpressionSpecification {
     return ['step', ['get', prop], PISTE_COLORS[0], ...PISTE_LIMITS.flatMap((limit, i) => [limit, PISTE_COLORS[i + 1]])] as
@@ -253,10 +262,11 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         },
     ] : [];
     const surface: LayerSpecification[] = [];
+    const fade = surfacePaint(highlight.length > 0);
     if (m.surface) {
         surface.push({
             id: 'surface-wash', type: 'raster', source: 'surface', minzoom: 14, layout: visible(piste),
-            paint: {'raster-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1], 'raster-resampling': 'linear',
+            paint: {'raster-opacity': fade['surface-wash'][1], 'raster-resampling': 'linear',
                 'raster-fade-duration': 0},
         });
     }
@@ -267,7 +277,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
                 // stripes, and white contours ran together with it.
                 id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
-                paint: {'line-color': CONTOUR_COLOR, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'],
+                paint: {'line-color': CONTOUR_COLOR, 'line-opacity': fade['surface-contours'][1], 'line-width': ['interpolate', ['linear'], ['zoom'],
                     14, ['case', ['==', ['get', 'm'], 1], 1.4, 0.9], 17, ['case', ['==', ['get', 'm'], 1], 2.4, 1.4]]},
             },
             {

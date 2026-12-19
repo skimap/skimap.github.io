@@ -407,6 +407,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none sm:grid sm:grid-cols-[300px_minmax(0,1fr)_auto] sm:items-start">
                 <div className="pointer-events-auto w-full sm:col-start-1 sm:row-start-1">
                     <SkiAreaSelector areas={skiAreas}
+                                     euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                      onSelect={([lat, lon], name) => { map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); }}/>
                 </div>
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:

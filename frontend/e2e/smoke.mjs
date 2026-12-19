@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only chips|top|day|polish|route|sequences|offline|routing|follow|sun] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|chips|top|day|polish|route|sequences|offline|routing|follow|sun] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -1073,6 +1073,8 @@ async function viewport(browser, name, size, phone) {
     });
     const page = await context.newPage();
     const errors = [];
+    const areaRequests = [];
+    page.on('request', r => { if (/\/areas\.json/.test(r.url())) areaRequests.push(r.url()); });
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
     page.on('pageerror', e => errors.push(String(e)));
     const shot = step => page.screenshot({path: path.join(out, `${name}-${step}.png`)});
@@ -1299,6 +1301,33 @@ async function viewport(browser, name, size, phone) {
     check(Math.abs(there[0] - lat) < 1e-3 && Math.abs(there[1] - lon) < 1e-3, `search flies to ${kaprunName} (got ${there})`);
     await shot('search');
     await inputsReadable(page, `${name} search`);
+
+    if (manifest.areas) {
+        step('search every area');
+        // The European list loads when the search opens, not before; every area can be found and picked.
+        await page.goto(`${SITE}/#7/47.85000/16.01000`);
+        await mapReady(page);
+        areaRequests.length = 0; // the Kaprun search above opened it already; a reload starts clean
+        await page.reload();
+        await mapReady(page);
+        await page.waitForTimeout(500);
+        check(areaRequests.length === 0, `areas.json is not requested before the search opens (got ${areaRequests.length})`);
+        const box = page.getByRole('combobox');
+        await box.click();
+        await box.pressSequentially('hogfjall');
+        const opt = page.getByRole('option', {name: 'Högfjället'});
+        await opt.waitFor({timeout: 10000});
+        check(areaRequests.length === 1, `areas.json is requested once when the search opens (got ${areaRequests.length})`);
+        check(await page.getByRole('option').count() <= 50, 'the list is capped');
+        const toast = page.getByText('Showing Högfjället').waitFor({timeout: 8000}).then(() => true, () => false);
+        await opt.click();
+        check(await toast, 'the "Showing Högfjället" toast appears');
+        await page.waitForFunction(() => window.__map.isMoving(), null, {timeout: 5000}).catch(() => {});
+        await mapReady(page);
+        const se = await center(page);
+        check(Math.abs(se[0] - 61.2227) < 1e-2 && Math.abs(se[1] - 13.05422) < 1e-2, `picking Högfjället flies there (got ${se})`);
+        await shot('search-eu');
+    }
 
     check(errors.length === 0, `no console errors (got ${JSON.stringify(errors)})`);
     await context.close();
@@ -2769,7 +2798,8 @@ try {
     await new Promise(r => setTimeout(r, 1500));
     await liveScenario(browser);
   } else {
-    if (ONLY === 'top') { await topAreaScenario(browser); }
+    if (ONLY === 'viewport') { await viewport(browser, 'phone', {width: 375, height: 812}, true); }
+    else if (ONLY === 'top') { await topAreaScenario(browser); }
     else if (ONLY === 'polish') { await polishScenario(browser, 'phone', {width: 390, height: 844}, true); await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'offline') { await offlineScenario(browser, 'phone', {width: 375, height: 812}, true); await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'routing') { await routingScenario(browser, 'phone', {width: 375, height: 812}, true); await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false); }

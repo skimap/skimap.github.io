@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {pickArea, selectStyles} from './SkiAreaSelector'
+import {noOptionsText, pickArea, selectStyles} from './SkiAreaSelector'
 
 const call = (key: 'option' | 'control' | 'input' | 'placeholder', state: object = {}) =>
     (selectStyles[key] as (b: object, s: object) => Record<string, any>)({}, state)
@@ -25,5 +25,18 @@ describe('pickArea', () => {
         expect(calls).toEqual([[[47.2, 12.7], 'Kaprun']]);
         pickArea(null, (...a) => calls.push(a));
         expect(calls).toHaveLength(1);
+    });
+    it('passes the id of a European area as a third argument', () => {
+        const calls: unknown[][] = [];
+        pickArea({value: 'eu:x', label: 'Alpe (AT)', coords: [47, 12], id: 'x'}, (...a) => calls.push(a));
+        expect(calls).toEqual([[[47, 12], 'Alpe (AT)', 'x']]);
+    });
+});
+
+describe('noOptions', () => {
+    it('asks for a name when nothing is typed, else says no match', () => {
+        const t = (k: string) => k;
+        expect(noOptionsText('', t)).toBe('search.type');
+        expect(noOptionsText('zzz', t)).toBe('search.none');
     });
 });

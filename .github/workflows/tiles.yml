@@ -90,12 +90,6 @@ jobs:
           pmtiles version
           pytest -q
 
-      - name: Lifts from OpenSkiData
-        run: python tools/fetch_lifts.py
-
-      - name: Runs from OpenSkiData
-        run: python tools/fetch_runs.py
-
       # The last good day export is kept encrypted in the workflow's cache (never in the public bucket:
       # it holds visitors' tracks). A failed restore or decrypt just means there is no cached export.
       - name: Restore the last good day export
@@ -155,6 +149,12 @@ jobs:
         env:
           SKIMAP_GPX_DIR: build/gpx
         run: python merge.py --html-only
+
+      - name: Lifts from OpenSkiData
+        run: python tools/fetch_lifts.py
+
+      - name: Runs from OpenSkiData
+        run: python tools/fetch_runs.py
 
       - name: Build and publish
         env:

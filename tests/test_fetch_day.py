@@ -243,3 +243,15 @@ def test_priority_capped_at_100(tmp_path):
 def test_no_priority_path_writes_no_file(tmp_path):
     fetch_day.fetch("https://x.test/day", "t", tmp_path / "o", opener_for({"priority": ["a"], "parts": []}))
     assert not list(tmp_path.glob("*.json"))
+
+
+def test_a_cut_part_becomes_one_file_with_a_trkseg_per_piece(tmp_path):
+    a = [[46.5, 12.1, 2000.0, 0], [46.49, 12.1, 1990.5, 61]]
+    b = [[46.4, 12.1, None, 120], [46.39, 12.1, 1900.0, 180]]
+    p = part(points=a)
+    p["pieces"] = [a, b]
+    assert fetch_day.fetch("https://x.test", "t", tmp_path, opener_for({"parts": [p]})) == 1
+    text = (tmp_path / "day-abc_1-0.gpx").read_text()
+    assert text.count("<trkseg>") == 2 and text.count("<trkpt") == 4
+    bad = dict(p, pieces=[a, b[:1]])
+    assert fetch_day.fetch("https://x.test", "t", tmp_path, opener_for({"parts": [bad]})) == 0

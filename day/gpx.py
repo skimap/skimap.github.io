@@ -212,3 +212,39 @@ def parse_gpx(data):
     if not segments:
         raise GpxError("no_time" if untimed else "not_gpx")
     return segments
+
+
+def parse_points(data):
+    """The lenient reader for archive files: segments of `(lat, lon, ele or None, time or None)` in document
+    order, nothing sorted or de-duplicated, so a point's index is its place in the file. A point without a
+    usable lat/lon is skipped; a missing or out-of-range `ele` or an unreadable `time` becomes None. Same
+    size, DOCTYPE and element limits as `parse_gpx`. GpxError(not_gpx) when no point can be read."""
+    if len(data) > MAX_BYTES:
+        raise GpxError("too_large")
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise GpxError("not_gpx") from None
+    if data.count(b"<") > MAX_ELEMENTS:
+        raise GpxError("too_many_points")
+    if re.search(rb"<!doctype", data, re.IGNORECASE):
+        raise GpxError("doctype")
+    seg_count, point_count, raw_segs = _read(data)
+    if seg_count > MAX_SEGMENTS:
+        raise GpxError("too_many_segments")
+    if point_count > MAX_POINTS:
+        raise GpxError("too_many_points")
+    segments = []
+    for elems in raw_segs:
+        seg = []
+        for lat, lon, ele, t in elems:
+            if lat is None or lon is None or not -90.0 <= lat <= 90.0 or not -180.0 <= lon <= 180.0:
+                continue
+            if ele is not None and not ELE_MIN <= ele <= ELE_MAX:
+                ele = None
+            seg.append((lat, lon, ele, t))
+        if seg:
+            segments.append(seg)
+    if not segments:
+        raise GpxError("not_gpx")
+    return segments

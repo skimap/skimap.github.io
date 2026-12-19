@@ -474,3 +474,124 @@ def test_one_corrupt_upload_does_not_block_the_backfill(tmp_path, clock, capsys)
     with pytest.raises(StoreError):
         s.track_row("day-" + bad["id"])
     assert capsys.readouterr().err.count(bad["id"]) == 1
+
+
+def _edits(store, t, edits, who="editor1"):
+    return store.track_action(who, t, "edits", {"edits": edits})
+
+
+def test_trim_and_cut_a_visitor_day_stays_one_file_per_part(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))      # two parts of 5 points: indices 0-4, 5-9
+    t = "day-" + up["id"]
+    got = store.track_points(t)
+    assert len(got["pieces"]) == 2 and got["editable"] and len(got["pieces"][0][0]) == 4
+    row = _edits(store, t, {"keep": [1, 9], "cuts": [[7, 7]]})
+    assert row["edits"] == {"keep": [1, 9], "cuts": [[7, 7]]}
+    parts = store.export()
+    assert [p["id"] for p in parts] == [f"{t}-0", f"{t}-1"]       # no -<k> ids: one file per part
+    assert len(parts[0]["points"]) == 4 and "pieces" not in parts[0]
+    assert [len(p) for p in parts[1]["pieces"]] == [2, 2]          # the cut makes two trksegs in part 1
+    assert parts[1]["points"] == parts[1]["pieces"][0]
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    parts = store.export()
+    assert [p["id"] for p in parts] == [f"{t}-0", f"{t}-1"] and all("pieces" not in p for p in parts)
+    assert [len(p["points"]) for p in parts] == [5, 5]
+    assert store.track_row(t)["edits"] is None
+
+
+def test_the_original_is_untouched_and_edits_can_be_cleared(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    t = "day-" + up["id"]
+    before = store.track_points(t)
+    _edits(store, t, {"keep": [1, 3]})
+    assert store.track_points(t) == before
+    assert [len(p["points"]) for p in store.export()] == [3]
+    assert _edits(store, t, None)["edits"] is None
+    assert [len(p["points"]) for p in store.export()] == [5]
+
+
+@pytest.mark.parametrize("raw,code", [({"keep": [0, 99]}, "bad_edits"),
+                                      ({"keep": [0, 1], "cuts": [[0, 0]]}, "nothing_left"),
+                                      ({"keep": [4, 5]}, "nothing_left"),
+                                      ({"keep": [3, 1]}, "bad_edits"),
+                                      ("x", "bad_edits")])
+def test_edits_refused_and_nothing_stored(store, raw, code):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    t = "day-" + up["id"]
+    n = len(store.log_entries()["entries"])
+    with pytest.raises(StoreError) as e:
+        _edits(store, t, raw)
+    assert (e.value.status, e.value.code) == (400, code)
+    assert store.track_row(t)["edits"] is None and len(store.log_entries()["entries"]) == n
+    assert [len(p["points"]) for p in store.export()] == [5, 5]
+
+
+def test_export_never_has_a_one_point_piece(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    t = "day-" + up["id"]
+    _edits(store, t, {"keep": None, "cuts": [[1, 1]]})   # 0 | 2 3 4: the lone first point is dropped
+    (p,) = store.export()
+    assert len(p["points"]) == 3 and "pieces" not in p
+    with pytest.raises(StoreError) as e:
+        _edits(store, t, {"keep": None, "cuts": [[1, 1], [3, 3]]})  # 0 | 2 | 4 -> nothing left
+    assert e.value.code == "nothing_left"
+    assert [len(p["points"]) for p in store.export()] == [3]
+
+
+def test_edits_body_and_state_checks(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    t = "day-" + up["id"]
+    with pytest.raises(StoreError) as e:
+        store.track_action("editor1", t, "edits", {})
+    assert (e.value.status, e.value.code) == (400, "bad_edits")
+    with pytest.raises(StoreError) as e:
+        store.track_action("editor1", "Mátra 5", "edits", {"edits": None})
+    assert e.value.status == 404
+    store.track_action("editor1", t, "bin", {})
+    with pytest.raises(StoreError) as e:
+        _edits(store, t, {"keep": [1, 3]})
+    assert (e.value.status, e.value.code) == (409, "in_bin")
+
+
+def test_an_archive_track_without_readable_points_is_not_editable(store):
+    store._db.execute("insert into tracks(id, source, orig, state, points, added) "
+                      "values('Mátra 5','archive','a-x','map',0,'2026-01-01')")
+    assert store.track_points("Mátra 5") == {"pieces": [], "editable": False}
+    with pytest.raises(StoreError) as e:
+        _edits(store, "Mátra 5", {"keep": [0, 3]})
+    assert (e.value.status, e.value.code) == (409, "not_editable")
+
+
+def test_hidden_part_stays_out_after_a_cut(store):
+    up, _ = hidden_upload(store)            # a report hides both parts
+    t = "day-" + up["id"]
+    store._db.execute("update parts set hidden=0 where id=?", (up["id"] + "-1",))
+    store._db.commit()
+    _edits(store, t, {"keep": [2, 9], "cuts": [[3, 3]]})   # part 0: 2 | 4 -> gone; part 1 whole
+    parts = store.export()
+    assert [p["id"] for p in parts] == [f"{t}-1"] and len(parts[0]["points"]) == 5
+
+
+def test_a_cut_inside_a_hidden_part_leaves_the_other_part_whole(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    t = "day-" + up["id"]
+    store._db.execute("update parts set hidden=1 where id=?", (up["id"] + "-0",))
+    store._db.commit()
+    _edits(store, t, {"keep": None, "cuts": [[2, 2]]})
+    parts = store.export()
+    assert [p["id"] for p in parts] == [f"{t}-1"] and len(parts[0]["points"]) == 5
+
+
+def test_a_binned_edited_day_is_not_exported(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1))
+    t = "day-" + up["id"]
+    _edits(store, t, {"keep": [1, 3]})
+    store.track_action("editor1", t, "bin", {})
+    assert store.export() == []

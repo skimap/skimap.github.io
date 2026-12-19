@@ -745,7 +745,16 @@ def test_studio_resort_names_with_slash_and_accents(tmp_path, ec_k):
         assert api.call("GET", "/day/studio/resort", token=t_ed)[0] == 400
         st, out, _ = api.call("GET", "/day/studio/track?id=" + tid, token=t_ed)
         assert st == 200 and out["row"]["id"] == tid and out["row"]["resort"] == name
+        assert out["editable"] and len(out["pieces"]) >= 1 and all(len(p) >= 2 for p in out["pieces"])
         assert api.call("GET", "/day/studio/track?id=nope", token=t_ed)[0] == 404
+        total = sum(len(p) for p in out["pieces"])
+        assert api.call("POST", "/day/studio/track", {"id": tid, "action": "edits", "edits": {"keep": [0, total + 5]}},
+                        t_ed)[:2] == (400, {"error": "bad_edits"})
+        assert api.call("POST", "/day/studio/track", {"id": tid, "action": "edits", "edits": {"keep": [0, 0]}},
+                        t_ed)[:2] == (400, {"error": "nothing_left"})
+        st, edited, _ = api.call("POST", "/day/studio/track", {"id": tid, "action": "edits", "edits": {"keep": [1, total - 1]}}, t_ed)
+        assert st == 200 and edited["edits"] == {"keep": [1, total - 1], "cuts": []}
+        assert api.call("POST", "/day/studio/track", {"id": tid, "action": "edits", "edits": None}, t_ed)[1]["edits"] is None
         st, out, _ = api.call("POST", "/day/studio/track", {"id": tid, "action": "meta", "resort": "Sölden"}, t_ed)
         assert st == 200 and out["resort"] == "Sölden"
         assert api.call("GET", "/day/studio/resorts", token=t_ed)[1]["resorts"][0]["resort"] == "Sölden"

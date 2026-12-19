@@ -52,23 +52,28 @@ def to_gpx(part):
     if not isinstance(part['season'], str) or not SEASON_RE.match(part['season']):
         raise ValueError('season')
     base = anchor(part['season'])
-    pts = part['points']
-    if not isinstance(pts, list) or len(pts) < 2:
+    pieces = part['pieces'] if 'pieces' in part else [part['points']]  # a cut day: one trkseg per piece
+    if not isinstance(pieces, list) or not pieces:
         raise ValueError('points')
-    rows = []
-    for p in pts:
-        if not isinstance(p, list) or len(p) != 4:
-            raise ValueError('point')
-        lat, lon, t = _num(p[0]), _num(p[1]), _num(p[3])
-        ele = None if p[2] is None else _num(p[2])
-        if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 0 <= t <= MAX_T) or (ele is not None and abs(ele) > 20000):
-            raise ValueError('range')
-        when = (base + timedelta(seconds=int(round(t)))).strftime('%Y-%m-%dT%H:%M:%SZ')
-        e = '' if ele is None else f'<ele>{ele:.1f}</ele>'
-        rows.append(f'<trkpt lat="{lat:.6f}" lon="{lon:.6f}">{e}<time>{when}</time></trkpt>')
+    segs = []
+    for pts in pieces:
+        if not isinstance(pts, list) or len(pts) < 2:
+            raise ValueError('points')
+        rows = []
+        for p in pts:
+            if not isinstance(p, list) or len(p) != 4:
+                raise ValueError('point')
+            lat, lon, t = _num(p[0]), _num(p[1]), _num(p[3])
+            ele = None if p[2] is None else _num(p[2])
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 0 <= t <= MAX_T) or (ele is not None and abs(ele) > 20000):
+                raise ValueError('range')
+            when = (base + timedelta(seconds=int(round(t)))).strftime('%Y-%m-%dT%H:%M:%SZ')
+            e = '' if ele is None else f'<ele>{ele:.1f}</ele>'
+            rows.append(f'<trkpt lat="{lat:.6f}" lon="{lon:.6f}">{e}<time>{when}</time></trkpt>')
+        segs.append('<trkseg>' + ''.join(rows) + '</trkseg>')
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<gpx version="1.1" creator="siterkep" xmlns="http://www.topografix.com/GPX/1/1">'
-            '<trk><trkseg>' + ''.join(rows) + '</trkseg></trk></gpx>\n')
+            '<trk>' + ''.join(segs) + '</trk></gpx>\n')
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

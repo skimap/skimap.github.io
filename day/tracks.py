@@ -12,11 +12,12 @@ import sys
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
+from .edits import EditError, apply_edits, normalize_edits
 from .errors import StoreError
 from .resorts import bbox_of, guess_resort
 
 STATES = ("map", "unsorted", "bin")
-ACTIONS = ("accept", "bin", "restore", "meta")
+ACTIONS = ("accept", "bin", "restore", "meta", "edits")
 META_DAY = ("resort",)
 META_ARCHIVE = ("resort", "skier", "date")
 FIELD_COLS = ("state", "was", "checked", "resort", "skier", "date", "edits")
@@ -150,6 +151,31 @@ class TracksMixin:
             if r is None:
                 raise StoreError(404, "not_found")
             return self._row_of(r)
+
+    def _day_parts(self, upload_id):
+        """The stored parts of an upload in order: [(hidden, points)]."""
+        return [(r[0], json.loads(r[1])) for r in self._db.execute(
+            "select hidden, points from parts where upload=? order by n", (upload_id,))]
+
+    def track_points(self, track_id):
+        """{"pieces": [[ [lat, lon, ele|None, t], ... ], ...], "editable": bool}: the stored pieces an edit's
+        indices count over (hidden parts included). Archive tracks are read by a later task."""
+        with self._lock:
+            core = self._core(track_id)
+            if core is None:
+                raise StoreError(404, "not_found")
+            if core[0] == "day":
+                return {"pieces": [pts for _, pts in self._day_parts(core[1])], "editable": True}
+            return {"pieces": [], "editable": False}
+
+    def edited_parts(self, upload_id, edits):
+        """[(part n, hidden, [piece, ...])] for an edited upload: `apply_edits` over all its parts,
+        grouped by the part each piece came from (a part left with no piece is left out)."""
+        parts = self._day_parts(upload_id)
+        grouped = {}
+        for source, pts in apply_edits([p for _, p in parts], edits):
+            grouped.setdefault(source, []).append(pts)
+        return [(n, parts[n][0], grouped[n]) for n in sorted(grouped)]
 
     def _insert_day_track(self, upload_id, added, parts):
         """The tracks row of a stored upload; `parts` are lists of points (lat, lon, ...)."""
@@ -311,6 +337,26 @@ class TracksMixin:
                                      (track_id,))
                     stamp()
                 keys = ("state", "was")
+            elif action == "edits":
+                if set(body) - {"id", "action", "edits"} or "edits" not in body:
+                    raise StoreError(400, "bad_edits")
+                raw = body["edits"]
+                if raw is None:
+                    value = None
+                else:
+                    pieces = self.track_points(track_id)
+                    if not pieces["editable"]:
+                        raise StoreError(409, "not_editable")
+                    try:
+                        value = normalize_edits(raw, [len(p) for p in pieces["pieces"]])
+                    except EditError as e:
+                        raise StoreError(400, e.code) from None
+                text = None if value is None else json.dumps(value, separators=(",", ":"))
+
+                def apply():
+                    self._db.execute("update tracks set edits=? where id=?", (text, track_id))
+                    stamp()
+                keys = ("edits",)
             else:
                 fields = self._meta_fields(source, body)
 

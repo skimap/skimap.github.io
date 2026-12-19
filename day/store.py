@@ -698,7 +698,7 @@ class DayStore(StudioMixin, TracksMixin):
                 rows = self._db.execute(
                     "select p.rowid, p.id, u.season, p.official, p.points from parts p "
                     "join uploads u on u.id=p.upload left join tracks t on t.id='day-'||u.id "
-                    "where p.hidden=0 and coalesce(t.state,'map')='map' and p.rowid>? "
+                    "where p.hidden=0 and coalesce(t.state,'map')='map' and t.edits is null and p.rowid>? "
                     "order by p.rowid limit ?", (last, self.EXPORT_BATCH)).fetchall()
             if not rows:
                 break
@@ -709,6 +709,33 @@ class DayStore(StudioMixin, TracksMixin):
                     "true" if official else "false", points))
                 first = False
                 last = rowid
+            yield "".join(out).encode("utf-8")
+        # edited days last: their stored parts are replayed through the instructions. Still one entry
+        # (one file) per part; a cut makes extra pieces, which travel as "pieces" and become trksegs.
+        after = ""
+        while True:
+            with self._lock:
+                rows = self._db.execute(
+                    "select t.id, t.orig, t.edits, u.season from tracks t join uploads u on u.id=t.orig "
+                    "where t.source='day' and t.state='map' and t.edits is not null and t.id>? "
+                    "order by t.id limit ?", (after, self.EXPORT_BATCH)).fetchall()
+                batch = []
+                for tid, orig, edits, season in rows:
+                    flags = dict(self._db.execute("select n, official from parts where upload=?", (orig,)))
+                    ids = dict(self._db.execute("select n, id from parts where upload=?", (orig,)))
+                    for n, hidden, pieces in self.edited_parts(orig, json.loads(edits)):
+                        if not hidden:
+                            batch.append((ids[n], season, flags[n], pieces))
+            if not rows:
+                break
+            after = rows[-1][0]
+            out = []
+            for pid, season, official, pieces in batch:
+                entry = {"id": "day-" + pid, "season": season, "official": bool(official), "points": pieces[0]}
+                if len(pieces) > 1:
+                    entry["pieces"] = pieces
+                out.append("%s%s" % ("" if first else ",", json.dumps(entry, separators=(",", ":"))))
+                first = False
             yield "".join(out).encode("utf-8")
         yield b"]}"
 

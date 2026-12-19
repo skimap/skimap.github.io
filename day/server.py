@@ -331,7 +331,17 @@ class Handler(BaseHTTPRequestHandler):
             track_id = parse_qs(urlsplit(self.path).query).get("id", [None])[0]
             if not track_id:
                 raise ApiError(400, "bad_request")
-            return self._json(200, {"row": store.track_row(track_id)})
+            row = store.track_row(track_id)
+            if row["source"] == "archive":
+                if not server.parse_slots.acquire(blocking=False):
+                    raise ApiError(503, "busy", 5)  # an archive file is parsed in memory like an upload
+                try:
+                    got = store.track_points(track_id)
+                finally:
+                    server.parse_slots.release()
+            else:
+                got = store.track_points(track_id)
+            return self._json(200, {"row": row, **got})
         if parts == ["studio", "track"] and method == "POST":
             account, _ = self._staff()
             body = self._read_json()

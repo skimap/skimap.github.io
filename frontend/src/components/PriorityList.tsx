@@ -20,7 +20,7 @@ export interface PriorityRow {
 export function rowsFor(ids: string[], areas: Map<string, EuArea>, status: EuStatus | null): PriorityRow[] {
   return ids.map(id => {
     const a = areas.get(id)
-    return {id, name: a?.name ?? id, country: a?.country ?? null, states: a ? areaStates(status, id) : null}
+    return {id, name: a?.name ?? id, country: a?.country ?? null, states: areaStates(status, id)}
   })
 }
 
@@ -45,6 +45,11 @@ interface ViewProps {
 /** The owner's "Get these first" list: rows with status and buttons, then the area search. */
 export function PriorityListView({rows, saveFailed, loadFailed, onUp, onRemove, onAdd, euAreasUrl}: ViewProps) {
   const {t} = useLang()
+  if (loadFailed) return (
+    <div data-testid="owner-first" className="flex flex-col gap-3">
+      <p role="alert" className="m-0 px-4 text-subhead font-semibold text-danger">{t('reports.loadFailed')}</p>
+    </div>
+  )
   return (
     <div data-testid="owner-first" className="flex flex-col gap-3">
       <ListGroup label={t('owner.first')}>
@@ -63,9 +68,8 @@ export function PriorityListView({rows, saveFailed, loadFailed, onUp, onRemove, 
         ))}
       </ListGroup>
       <p className="m-0 px-4 text-footnote text-ink-2">{t('owner.first.hint')}</p>
-      {loadFailed && <p role="alert" className="m-0 px-4 text-subhead font-semibold text-danger">{t('reports.loadFailed')}</p>}
       {saveFailed && <p role="alert" className="m-0 px-4 text-subhead font-semibold text-danger">{t('owner.first.saveFailed')}</p>}
-      <SkiAreaSelector areas={{}} euAreasUrl={euAreasUrl} placeholder={t('owner.first.add')} onSelect={(_c, _n, id) => { if (id) onAdd(id) }}/>
+      <SkiAreaSelector areas={{}} euAreasUrl={euAreasUrl} placeholder={t('owner.first.add')} menuPlacement="auto" onSelect={(_c, _n, id) => { if (id) onAdd(id) }}/>
     </div>
   )
 }

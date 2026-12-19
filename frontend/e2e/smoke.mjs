@@ -2439,7 +2439,7 @@ const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer:
 /** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
 async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
     const seen = new Set(); // upload bodies already taken: the same day again is a duplicate
-    let priority = ['x1', 'x2']; // the owner's "Get these first" list
+    let priority = ['0074cb1c4f19403be0ee5f830da0015c522e7509', 'x2']; // Högfjället (in the site's areas.json) and an id nothing knows // the owner's "Get these first" list
     await context.route(`${DAY_API}/**`, async route => {
         const req = route.request();
         // "*" does not cover Authorization in a preflight, so the headers are named.
@@ -2506,6 +2506,13 @@ async function dayFlow(browser, scheme) {
     const slow = {ms: 0};
     await fakeDay(context, {log, slow});
     await dayNamedDescents(context);
+    // The manifest names a status file in which Högfjället has its sun done.
+    await context.route('**/latest.json', async route => {
+        const res = await route.fetch();
+        await route.fulfill({response: res, json: {...await res.json(), eustatus: 'v/smoke/europe-status.json'}});
+    });
+    await context.route('**/v/smoke/europe-status.json', route => route.fulfill({status: 200, contentType: 'application/json',
+        headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify({built: '2026-12-19T03:00:00Z', sun: {done: ['0074cb1c4f19403be0ee5f830da0015c522e7509'], failed: []}, shade: []})}));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -2685,20 +2692,39 @@ async function dayFlow(browser, scheme) {
     check(/Waiting to start|Running since/.test(await ownerBuild.innerText()), 'the row says the build is waiting or running');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the owner rows do not scroll the page sideways');
     step(`day ${scheme}: the owner's "Get these first" list`);
+    await page.setViewportSize({width: 375, height: 812});
     const first = page.getByTestId('owner-first');
     await first.getByTestId('owner-first-row').first().waitFor({timeout: 10000});
     const firstRows = first.getByTestId('owner-first-row');
     const lastSaved = () => JSON.stringify(JSON.parse(log.filter(r => r.method === 'POST' && r.path === '/day/admin/priority').at(-1)?.body?.toString('utf8') ?? '{}').areas);
     check(await firstRows.count() === 2, 'the list shows its two rows');
+    const row0 = await firstRows.nth(0).innerText(), row1 = await firstRows.nth(1).innerText();
+    check(row0.includes('Högfjället') && row0.includes('SE'), `the first row has the area's real name and country (${JSON.stringify(row0)})`);
+    check(row0.includes('Sun: done · Terrain shading: waiting'), `the first row says Sun: done (${JSON.stringify(row0)})`);
+    check(row1.includes('x2') && row1.includes('Sun: waiting · Terrain shading: waiting'), `an unknown id shows raw, with its status (${JSON.stringify(row1)})`);
     check(await first.getByRole('button', {name: 'Move up', exact: true}).count() === 1, 'Move up is on the second row only');
     check(await firstRows.first().evaluate(e => e.getBoundingClientRect().height >= 44), 'a row is at least 44 px high');
-    check(/Status appears after the next map update|Sun:/.test(await firstRows.first().innerText()), 'a row has its status line');
     await first.getByRole('button', {name: 'Move up', exact: true}).click();
     await page.waitForFunction(() => document.querySelector('[data-testid="owner-first-row"]')?.textContent?.includes('x2'), null, {timeout: 10000});
-    check(lastSaved() === '["x2","x1"]', `Move up saved the new order (${lastSaved()})`);
+    check(lastSaved() === '["x2","0074cb1c4f19403be0ee5f830da0015c522e7509"]', `Move up saved the new order (${lastSaved()})`);
     await first.getByRole('button', {name: 'Remove', exact: true}).first().click();
     await page.waitForFunction(() => document.querySelectorAll('[data-testid="owner-first-row"]').length === 1, null, {timeout: 10000});
-    check(lastSaved() === '["x1"]', `Remove saved the shorter list (${lastSaved()})`);
+    check(lastSaved() === '["0074cb1c4f19403be0ee5f830da0015c522e7509"]', `Remove saved the shorter list (${lastSaved()})`);
+    // The add-area menu opens inside the window although the search is the last thing in the sheet.
+    const addBox = first.getByRole('combobox');
+    await addBox.scrollIntoViewIfNeeded();
+    await addBox.click();
+    await addBox.pressSequentially('hogfjall');
+    const hogOpt = page.getByRole('option', {name: 'Högfjället'});
+    await hogOpt.waitFor({timeout: 10000});
+    const ob = await hogOpt.boundingBox();
+    const vp = page.viewportSize();
+    check(ob && ob.y >= 0 && ob.y + ob.height <= vp.height && ob.x >= 0 && ob.x + ob.width <= vp.width, `the add menu's option lies inside the 375x812 window (${JSON.stringify(ob)})`);
+    await addBox.fill('');
+    await addBox.pressSequentially('orskog');
+    await page.getByRole('option', {name: /Ørskogfjell/}).click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="owner-first-row"]').length === 2, null, {timeout: 10000});
+    check(lastSaved() === '["0074cb1c4f19403be0ee5f830da0015c522e7509","fd170acb29a116aee6dcda2cab111802c95ebcd8"]', `picking an area saved it at the end (${lastSaved()})`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the list does not scroll the page sideways');
     await shot('owner-tools');
     await acct.getByTestId('account-reports').click();

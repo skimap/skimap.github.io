@@ -30,10 +30,9 @@ describe('PriorityListView', () => {
     expect(statusLine({sun: 'done', shade: 'done'}, hu)).toBe('Nap: kész · Domborzatárnyék: kész')
     expect(statusLine(null, hu)).toBe(STRINGS.hu['owner.first.noStatus'])
   })
-  it('says the status appears later when there is none, or the area is unknown', () => {
+  it('says the status appears later when there is no status file', () => {
     expect(view(['a'], null)).toContain(STRINGS.en['owner.first.noStatus'])
-    expect(view(['zzz'], status)).toContain('zzz')
-    expect(view(['zzz'], status)).toContain(STRINGS.en['owner.first.noStatus'])
+    expect(view(['zzz'], status)).toContain('Sun: waiting · Terrain shading: waiting')
   })
   it('has no Move up on the first row only', () => {
     const h = view(['a', 'b'], status)
@@ -42,6 +41,18 @@ describe('PriorityListView', () => {
     expect(view(['a'], status)).not.toContain(STRINGS.en['owner.first.up'])
   })
   it('shows the empty state', () => expect(view([], status)).toContain(STRINGS.en['owner.first.none']))
+  it('computes the status of an area areas.json does not list, and shows its raw id', () => {
+    const [r] = rowsFor(['zzz'], areas, {built: 'x', sun: {done: ['zzz'], failed: []}, shade: []})
+    expect(r.name).toBe('zzz')
+    expect(r.states).toEqual({sun: 'done', shade: 'waiting'})
+    expect(view(['zzz'], {built: 'x', sun: {done: ['zzz'], failed: []}, shade: []})).toContain('Sun: done · Terrain shading: waiting')
+  })
+  it('after a failed read shows only the alert: no empty state and no search', () => {
+    const h = view([], status, {loadFailed: true})
+    expect(h).toContain(STRINGS.en['reports.loadFailed'])
+    expect(h).not.toContain(STRINGS.en['owner.first.none'])
+    expect(h).not.toContain(STRINGS.en['owner.first.add'])
+  })
   it('shows the alerts only after a failure', () => {
     expect(view(['a'], status)).not.toContain('role="alert"')
     expect(view(['a'], status, {saveFailed: true})).toContain(STRINGS.en['owner.first.saveFailed'])

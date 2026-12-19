@@ -9,6 +9,8 @@ interface SkiAreaSelectorProps {
   /** areas.json of the European ski areas; fetched when the search first opens. */
   euAreasUrl?: string;
   placeholder?: string;
+  /** Where the menu opens; "auto" flips it above when there is no room below (a selector at the end of a sheet). */
+  menuPlacement?: 'auto' | 'bottom' | 'top';
 }
 
 export interface Option {
@@ -87,7 +89,7 @@ export function noOptionsText(input: string, t: (key: 'search.none' | 'search.ty
   return t(input.trim() ? 'search.none' : 'search.type');
 }
 
-const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, placeholder }) => {
+const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, placeholder, menuPlacement = 'bottom' }) => {
   const { t } = useLang();
   const loader = useMemo(() => createEuAreasLoader(euAreasUrl), [euAreasUrl]);
   const [eu, setEu] = useState<EuArea[]>([]);
@@ -117,6 +119,7 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
         className="text-body text-ink"
         menuPortalTarget={typeof document === 'undefined' ? undefined : document.body}
         menuPosition="fixed"
+        menuPlacement={menuPlacement}
         styles={selectStyles}
       />
     </div>

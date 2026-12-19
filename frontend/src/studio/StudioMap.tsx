@@ -21,7 +21,8 @@ export function studioLayers(): LayerSpecification[] {
     {id: 'studio-hidden', type: 'fill', source: 'studio-hidden', paint: {'fill-color': '#8a8f98', 'fill-opacity': 0.6}},
     {id: 'studio-edited', type: 'line', source: 'studio-edited', paint: {'line-color': '#0d4fb0', 'line-width': 2}},
     {id: 'studio-focus', type: 'line', source: 'studio-focus', layout: round,
-      paint: {'line-color': '#ffb000', 'line-width': 6}},
+      // A feature with `removed: true` is a part of the selected track the edits take away.
+      paint: {'line-color': ['case', ['==', ['get', 'removed'], true], '#b3261e', '#ffb000'], 'line-width': 6}},
   ]
 }
 

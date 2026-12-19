@@ -172,6 +172,16 @@ export default function StudioApp() {
   }, [ready])
   const rows = useMemo(() => ready && todo ? resortRows(ready.loaded.resorts, segmentCounts(todo.items)) : [], [ready, todo])
 
+  const resortNames = useMemo(() => ready ? ready.loaded.resorts.flatMap(r => r.resort ? [r.resort] : []) : [], [ready])
+  /** After a change in a resort: the counts and the report list come from the server again. */
+  const refreshCounts = async () => {
+    if (!token) return
+    const [resorts, reports] = await Promise.all([studioResorts(token), studioReports(token)])
+    if (!resorts.ok || !reports.ok) return
+    setSession(s => s.phase === 'ready'
+      ? {...s, loaded: {...s.loaded, resorts: resorts.data.resorts, reports: reports.data.reported}} : s)
+  }
+
   if (session.phase === 'checking') return <div className="p-6 text-subhead text-ink-2" aria-busy="true"/>
   if (session.phase === 'signed_out') {
     return <GateView state="signed_out" accountId="" problem={problem} busy={busy} onSignIn={offerCreate ? create : signIn} onCreate={create}/>
@@ -203,7 +213,8 @@ export default function StudioApp() {
         )}
         {route.view === 'resort' && todo && (
           <ResortView key={route.resort ?? '\u0000unknown'} token={token!} manifest={session.loaded.manifest} data={session.loaded.data} decisions={session.loaded.decisions}
-            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} onBack={() => go({view: 'list'})}/>
+            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} resortNames={resortNames}
+            onChanged={() => void refreshCounts()} onBack={() => go({view: 'list'})}/>
         )}
         {route.view === 'changes' && <h1 className="m-4 text-title">{t('studio.changes')}</h1>}
         {route.view === 'bin' && <h1 className="m-4 text-title">{t('studio.binTitle')}</h1>}

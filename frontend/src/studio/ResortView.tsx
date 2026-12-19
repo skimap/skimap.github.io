@@ -6,12 +6,16 @@ import {format, useLang, type StringKey} from '../i18n'
 import {formatDate, loadDescentStats, type DescentStats} from '../map/descents'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {Button} from '../ui/Button'
-import {studioResort, studioTrack, type DecisionRow, type ResortData, type StudioReport, type TrackRow} from './api'
+import {adminAction, adminTrack} from '../day/client'
+import {studioResort, studioTrack, trackAction, type DecisionRow, type ResortData, type StudioReport, type TrackAction, type TrackRow} from './api'
 import type {StudioData} from './data'
-import {applyEdits} from './edits'
 import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, todoGroups, type TodoGroups} from './preview'
 import type {SegTodoItem} from './segTodo'
 import StudioMap from './StudioMap'
+import {TrackPanelView, type MetaBody} from './TrackPanel'
+import {
+  actionProblem, cutEdits, draftFor, moveHandle, nearestIndex, splitKept, trimEdits, type Draft, type ReportAction, type TrackButton,
+} from './trackTools'
 
 export type TodoItem =
   | {kind: 'track'; row: TrackRow}
@@ -94,10 +98,20 @@ interface Props {
   segItems: SegTodoItem[]
   builtIso: string
   resort: string | null
+  /** every resort name, for the details form */
+  resortNames: string[]
+  /** a track or report changed on the server: reload the counts */
+  onChanged: () => void
   onBack: () => void
 }
 
-export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, onBack}: Props) {
+/** The selected track with its stored points, what the panel works on. */
+interface Selection { row: TrackRow; pieces: (number | null)[][][]; editable: boolean }
+
+// A track button is the server action of the same name; "add to map" is a check of an unsorted file.
+const BUTTON_ACTION = {accept: 'accept', addToMap: 'accept', bin: 'bin', restore: 'restore'} as const satisfies Record<TrackButton, TrackAction>
+
+export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, resortNames, onChanged, onBack}: Props) {
   const {t, lang} = useLang()
   const [loaded, setLoaded] = useState<ResortData | 'failed' | null>(null)
   const [stats, setStats] = useState<DescentStats[] | null>(null)
@@ -106,6 +120,10 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [selected, setSelected] = useState<string | null>(null)
   const [focus, setFocus] = useState<FeatureCollection | null>(null)
   const [fit, setFit] = useState<[number, number, number, number] | null>(null)
+  const [sel, setSel] = useState<Selection | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<StringKey | null>(null)
   const asked = useRef(0)
   const rows = loaded && loaded !== 'failed' ? loaded.tracks : null
 
@@ -128,9 +146,11 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     [loaded, segItems, resort])
   const pending = rows ? rows.filter(r => isPending(r, builtIso)).length : 0
 
-  // The map opens on everything of the resort.
+  // The map opens on everything of the resort; a reload after a change leaves the view where it is.
+  const opened = useRef(false)
   useEffect(() => {
-    if (!rows) return
+    if (!rows || opened.current) return
+    opened.current = true
     setFit(boundsOf(rows, segItems.filter(i => i.resort === resort).flatMap(i => {
       const s = i.seg !== null ? data.segments[i.seg]?.shape : decisions.find(d => d.id === i.decision)?.shape
       return s ? [s] : []
@@ -166,20 +186,25 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
 
   const show = (key: string, shape: Shape | null) => {
     setSelected(key); asked.current++
+    setSel(null); setDraft(null); setProblem(null)
     setFocus(shape ? asCollection([shapeFeature(shape)]) : null)
     setFit(shape ? boundsOf([], [shape]) : null)
   }
-  const showTrack = async (key: string, id: string) => {
-    setSelected(key)
+  const loadSelection = async (id: string, refit: boolean) => {
     const mine = ++asked.current
     const r = await studioTrack(id, token)
     if (mine !== asked.current) return
-    if (!r.ok) { setFocus(null); return }
-    const lines = applyEdits(r.data.pieces as number[][][], r.data.row.edits)
-    setFocus(asCollection(lines.map(([, run]): Feature<LineString> => ({type: 'Feature', properties: {id},
-      geometry: {type: 'LineString', coordinates: run.map(p => [p[1], p[0]])}}))))
+    if (!r.ok) { setSel(null); setDraft(null); setFocus(null); return }
+    const pieces = r.data.pieces as (number | null)[][][]
+    setSel({row: r.data.row, pieces, editable: r.data.editable})
+    setDraft(draftFor(r.data.row.edits, pieces.reduce((n, p) => n + p.length, 0)))
+    setFocus(null)
     // An unsorted file with no points draws nothing and keeps the view.
-    setFit(boundsOf([r.data.row], []))
+    if (refit) setFit(boundsOf([r.data.row], []))
+  }
+  const showTrack = (key: string, id: string) => {
+    setSelected(key); setProblem(null)
+    return loadSelection(id, true)
   }
   const onSelect = (item: TodoItem) => {
     const key = itemKey(item)
@@ -194,6 +219,40 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       show(key, seg !== null ? data.segments[seg]?.shape ?? null : decisions.find(d => d.id === decision)?.shape ?? null)
     }
   }
+
+  // What the panel draws: the kept lines in the focus colour, the parts the draft would take away in red.
+  const total = sel ? sel.pieces.reduce((n, p) => n + p.length, 0) : 0
+  const trackFocus = useMemo((): FeatureCollection | null => {
+    if (!sel || !draft) return null
+    let edits = trimEdits(sel.row.edits, draft.start, draft.end, total)
+    if (draft.cutTo > draft.cutFrom) edits = cutEdits(edits, draft.cutFrom, draft.cutTo, total)
+    const {kept, removed} = splitKept(sel.pieces, edits)
+    const line = (coordinates: [number, number][], gone: boolean): Feature<LineString> => ({type: 'Feature',
+      properties: gone ? {id: sel.row.id, removed: true} : {id: sel.row.id}, geometry: {type: 'LineString', coordinates}})
+    return asCollection([...kept.map(l => line(l, false)), ...removed.map(l => line(l, true))])
+  }, [sel, draft, total])
+
+  /** Run a change on the server, then reload the resort, the counts and the selected track. */
+  const change = async (id: string, run: () => Promise<{ok: true} | {ok: false; code?: string}>) => {
+    setBusy(true); setProblem(null)
+    const r = await run()
+    if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
+    for (const key of [...fetched.current.keys()]) if (key.startsWith(`${id}:`)) fetched.current.delete(key)
+    const [again] = await Promise.all([studioResort(resort, token), loadSelection(id, false)])
+    if (again.ok) setLoaded(again.data)
+    onChanged()
+    setBusy(false)
+  }
+  const selId = sel?.row.id ?? null
+  const send = (action: TrackAction, extra: Record<string, unknown> = {}) => selId !== null
+    ? change(selId, () => trackAction(selId, action, extra, token)) : Promise.resolve()
+  const onReport = (r: StudioReport, action: ReportAction) => selId === null ? Promise.resolve() : change(selId, () =>
+    r.kind === 'descent' ? adminAction(r.target, action as 'restore' | 'official', token) : adminTrack(r.target, action, token))
+  const onPoint = (at: [number, number]) => {
+    if (sel?.editable) { const i = nearestIndex(sel.pieces, at); setDraft(d => d && moveHandle(d, i)) }
+  }
+  const reportsHere = sel && loaded && loaded !== 'failed'
+    ? loaded.reports.filter(r => (r.kind === 'track' || r.kind === 'descent') && r.track === sel.row.id) : []
 
   const builtSecs = Date.parse(builtIso) / 1000
   const hiddenShapes = useMemo(() => [
@@ -213,11 +272,20 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
         </div>
         {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}
         {groups && <TodoListView groups={groups} selected={selected} pending={pending} onSelect={onSelect}/>}
+        {sel && draft && (
+          <TrackPanelView row={sel.row} pieces={sel.pieces} editable={sel.editable} draft={draft} reports={reportsHere}
+            resorts={resortNames} busy={busy} problem={problem}
+            onAction={b => void send(BUTTON_ACTION[b])} onDraft={setDraft}
+            onSaveTrim={() => void send('edits', {edits: trimEdits(sel.row.edits, draft.start, draft.end, total)})}
+            onCut={() => void send('edits', {edits: cutEdits(sel.row.edits, draft.cutFrom, draft.cutTo, total)})}
+            onClearEdits={() => void send('edits', {edits: null})}
+            onMeta={(body: MetaBody) => void send('meta', body)} onReport={(r, a) => void onReport(r, a)}/>
+        )}
       </aside>
       <div className="relative min-h-[50vh] flex-1">
-        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} preview={preview} focus={focus}
+        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} preview={preview} focus={trackFocus ?? focus}
           hiddenShapes={hiddenShapes} editedShapes={editedShapes} fit={fit}
-          onSegment={id => show(`s:${id}`, data.segments[id]?.shape ?? null)} onPoint={() => {}}/>
+          onSegment={id => show(`s:${id}`, data.segments[id]?.shape ?? null)} onPoint={onPoint}/>
       </div>
     </div>
   )

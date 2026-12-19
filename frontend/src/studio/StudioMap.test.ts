@@ -13,3 +13,8 @@ it('puts the studio layers above every map layer, the focus last', () => {
   expect(ids.indexOf('studio-preview')).toBeGreaterThan(ids.indexOf('highlight-piste'))
   for (const id of ['studio-preview', 'studio-hidden', 'studio-edited', 'studio-focus']) expect(style.sources[id]).toBeTruthy()
 })
+it('paints the removed parts of the focus red and the kept part in the focus colour', () => {
+  const focus = studioStyle(manifest, 'en', []).layers.find(l => l.id === 'studio-focus') as {paint: {'line-color': unknown}}
+  const colour = JSON.stringify(focus.paint['line-color'])
+  expect(colour).toContain('removed'); expect(colour).toContain('#b3261e'); expect(colour).toContain('#ffb000')
+})

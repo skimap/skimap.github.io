@@ -58,22 +58,40 @@ describe('SegmentTracks', () => {
         (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={onReport}/></LangProvider>))
     it('lists each track with its date or as a visitor day, and how many descents it adds', () => {
         const h = tracks(() => {})
-        expect(h).toContain('Tracks in this segment')
+        expect(h).toContain('Ski days on this slope section')
         expect(h).toContain('2024-03-03')
         expect(h).toContain('2 descents')
-        expect(h).toContain('A visitor&#x27;s day')
-        expect(h.match(/>Report</g)?.length).toBe(2)
+        expect(h).toContain('A visitor&#x27;s ski day')
+        expect(h.match(/>Report a problem</g)?.length).toBe(2)
     })
     it('has no report buttons while the day server is off', () => {
-        expect(tracks()).not.toContain('>Report<')
+        expect(tracks()).not.toContain('>Report a problem<')
     })
     it('shows the first 20 and counts the rest', () => {
         const many = Array.from({length: 23}, (_, i) => ({track: `t${i}`, date: null, descents: 1}))
         const h = tracks(() => {}, many)
-        expect(h.match(/>Report</g)?.length).toBe(20)
+        expect(h.match(/>Report a problem</g)?.length).toBe(20)
         expect(h).toContain('and 3 more')
     })
     it('renders nothing for no tracks', () => {
         expect(tracks(() => {}, [])).toBe('')
+    })
+})
+
+describe('SegmentTracks labels', () => {
+    const render = (list: {track: string; date: string | null; descents: number}[]) =>
+        (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={() => {}}/></LangProvider>))
+    it('tells visitor rows with the same label apart by a short id', () => {
+        const h = render([{track: 'day-aaaaaa111', date: null, descents: 1}, {track: 'day-bbbbbb222', date: null, descents: 3}])
+        expect(h).toContain('A visitor&#x27;s ski day · aaaaaa')
+        expect(h).toContain('A visitor&#x27;s ski day · bbbbbb')
+    })
+    it('leaves a unique label alone', () => {
+        const h = render([{track: 'a', date: '2024-03-03', descents: 2}, {track: 'day-u1', date: null, descents: 1}])
+        expect(h).not.toContain(' · ')
+    })
+    it('says 1 descent, not 1 descents', () => {
+        const h = render([{track: 'a', date: '2024-03-03', descents: 1}])
+        expect(h).toContain('>1 descent<')
     })
 })

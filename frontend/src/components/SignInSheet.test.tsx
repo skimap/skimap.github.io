@@ -17,7 +17,7 @@ async function html(clientId: string, lang = 'en') {
 describe('SignInSheet', () => {
   it('shows the title, the passkey button and the kept line', async () => {
     const h = await html('')
-    expect(h).toContain('Sign in to add tracks')
+    expect(h).toContain('Sign in to add your ski day')
     expect(h).toContain('Continue with a passkey')
     expect(h).toContain('We keep a random account number and the files you add. No name, no email.')
     expect(h).not.toContain('no dates')
@@ -41,8 +41,8 @@ describe('SignInSheet', () => {
   })
   it('speaks Hungarian', async () => {
     const h = await html('', 'hu')
-    expect(h).toContain('Jelentkezz be a nyomvonalaid hozzáadásához')
+    expect(h).toContain('Jelentkezz be a síelős napod hozzáadásához')
     expect(h).toContain('Csak egy véletlen fiókszámot és a feltöltött fájljaidat tároljuk. Nevet és e-mail-címet nem.')
-    expect(h).toContain('Folytatás azonosítókulccsal')
+    expect(h).toContain('Folytatás hozzáférési kulccsal')
   })
 })

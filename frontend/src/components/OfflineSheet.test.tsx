@@ -16,13 +16,13 @@ describe('OfflineBody', () => {
     it('offers to save an area that is not saved', () => {
         const h = html({});
         expect(h).toContain('Hochkönig');
-        expect(h).toContain('Save offline · 23 MB');
+        expect(h).toContain('Save for offline use · 23 MB');
     });
     it('shows the progress and Cancel while saving', () => {
         const h = html({running: {name: 'Hochkönig', value: 0.41}});
         expect(h).toContain('Saving… 41%');
         expect(h).toContain('Cancel');
-        expect(h).not.toContain('Save offline');
+        expect(h).not.toContain('Save for offline use');
     });
     it('offers the update of an outdated area', () => {
         const h = html({area: {name: 'Hochkönig', bytes: 23e6, state: 'outdated', updateBytes: 4e6}});
@@ -31,7 +31,7 @@ describe('OfflineBody', () => {
     it('says an up to date area is saved', () => {
         const h = html({area: {name: 'Hochkönig', bytes: 23e6, state: 'current', updateBytes: 0}});
         expect(h).toContain('Saved ✓');
-        expect(h).not.toContain('Save offline');
+        expect(h).not.toContain('Save for offline use');
     });
     it('offers to resume a partial download', () => {
         expect(html({area: {name: 'Hochkönig', bytes: 23e6, state: 'partial', updateBytes: 0}})).toContain('Resume download');
@@ -39,7 +39,7 @@ describe('OfflineBody', () => {
     it('disables saving offline and says why', () => {
         const h = html({offline: true});
         expect(h).toContain('Connect to the internet to save');
-        expect(h).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Save offline/);
+        expect(h).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Save for offline use/);
     });
     it('shows only the unavailable text and the install section without a store', () => {
         const h = html({available: false, iosHint: true, usage: 5e6});
@@ -77,7 +77,7 @@ describe('OfflineBody', () => {
         expect(h).toContain('Install app');
     });
     it('renders Hungarian', () => {
-        expect(html({}, true)).toContain('Mentés offline · 23 MB');
+        expect(html({}, true)).toContain('Mentés offline használatra · 23 MB');
     });
 });
 
@@ -91,7 +91,7 @@ describe('saves of other areas', () => {
     });
     it('disables the other save buttons while one runs', () => {
         const h = html({saved, running: {name: 'Hintertux', value: 0.5}});
-        expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Save offline/);
+        expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Save for offline use/);
     });
     it('shows the failure on the saved row it belongs to', () => {
         const h = html({saved, failure: {name: 'Hintertux', failure: {status: 'full'}}});

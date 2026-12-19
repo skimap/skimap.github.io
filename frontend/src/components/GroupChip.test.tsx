@@ -30,6 +30,6 @@ describe('GroupChip', () => {
         const h = html({meet: {min: 9}, noPosition: true});
         expect(h).toContain('A helyzeted nem kerül megosztásra');
         expect(h).not.toContain('Találkozó');
-        expect(html({meet: {min: 9}, status: 'offline'})).toContain('Csoport offline');
+        expect(html({meet: {min: 9}, status: 'offline'})).toContain('Nincs kapcsolat a csoporttal');
     });
 });

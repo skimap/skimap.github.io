@@ -53,7 +53,7 @@ describe('PinBody (a dropped pin)', () => {
         expect(h).toContain('maxLength="60"');
         expect(h).toContain('type="time"');
         expect(actions({editable: true})).toContain('Share pin');
-        expect(h).toContain('Label');
+        expect(h).toContain('Name');
         expect(h).toContain('Time');
     });
     it('keeps a typed label in the input, escaped', () => {

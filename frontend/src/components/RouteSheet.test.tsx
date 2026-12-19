@@ -121,14 +121,14 @@ describe('RouteBody', () => {
         }
     });
     it('shows No lifts as a switch that follows the flag', () => {
-        expect(html({noLifts: true})).toMatch(/role="switch" aria-checked="true"[^>]*>.*No lifts/);
-        expect(html()).toMatch(/role="switch" aria-checked="false"[^>]*>.*No lifts/);
+        expect(html({noLifts: true})).toMatch(/role="switch" aria-checked="true"[^>]*>.*Avoid lifts/);
+        expect(html()).toMatch(/role="switch" aria-checked="false"[^>]*>.*Avoid lifts/);
     });
     it('shows the three modes with the chosen one checked', () => {
         const h = html({mode: 'red'});
         for (const k of ['route.fastest', 'route.blue', 'route.red', 'route.nolifts'] as const) expect(h).toContain(STRINGS.en[k]);
-        expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>Red</);
-        expect(h).not.toMatch(/role="radio" aria-checked="true"[^>]*>(Fastest|Blue)</);
+        expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>Up to red</);
+        expect(h).not.toMatch(/role="radio" aria-checked="true"[^>]*>(Fastest|Up to blue)</);
     });
     it('shows the lifts-close time and the From and To values', () => {
         const h = html({from: {kind: 'map', at: null}, to: null});

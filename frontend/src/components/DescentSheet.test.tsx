@@ -29,13 +29,13 @@ describe('DescentBody Report button', () => {
     const archive = {...STATS, file: 'kaprun-2024.gpx'} as DescentStats
     it('reports the whole track of a visitor day', () => {
         let got = ''
-        expect(wrap(day, t => { got = t })).toContain('>Report this track<')
+        expect(wrap(day, t => { got = t })).toContain('>Report this ski day<')
         void got
     })
     it('reports archive tracks too', () => {
-        expect(wrap(archive, () => {})).toContain('>Report this track<')
+        expect(wrap(archive, () => {})).toContain('>Report this ski day<')
     })
     it('is absent when the day server is off (no handler)', () => {
-        expect(wrap(day)).not.toContain('>Report this track<')
+        expect(wrap(day)).not.toContain('>Report this ski day<')
     })
 })

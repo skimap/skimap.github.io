@@ -54,7 +54,7 @@ describe('MoreSheet', () => {
         const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: true, live: true})} onRow={() => {}}/>);
         expect(h).toContain('data-testid="more-route"');
         expect(h).toContain('data-testid="more-group"');
-        expect(h).toContain('Továbbiak');
+        expect(h).toContain('Menü');
     });
     it('has no group row without one', () => {
         const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: true, live: false})} onRow={() => {}}/>);

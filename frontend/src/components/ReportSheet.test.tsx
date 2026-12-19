@@ -46,8 +46,8 @@ describe('ReportBody', () => {
     expect(body('descent', {done: true})).not.toContain('radiogroup')
     const track = (target: string) =>
       wrap(<ReportBody kind="track" target={target} reason={null} onPick={() => {}} done={true} problem={null}/>)
-    expect(track('day-abc')).toContain('The whole track is hidden from the map now.')
-    expect(track('Mátra 5')).toContain('The site owner will check this track.')
+    expect(track('day-abc')).toContain('The whole ski day is hidden from the map now.')
+    expect(track('Mátra 5')).toContain('The site owner will check this ski day.')
   })
   it('says each problem plainly, in Hungarian too', () => {
     for (const p of ['already_reported', 'report_limit', 'not_reportable', 'sign_in', 'offline', 'failed'] as const) {

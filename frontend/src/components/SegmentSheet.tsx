@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react'
 import type {SegmentTrack} from '../day/reportState'
-import {format, useLang} from '../i18n'
+import {countKey, format, useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, tiltText, verdictKey} from '../map/segments'
 import {Button} from '../ui/Button'
@@ -21,6 +21,8 @@ interface SegmentSheetProps {
 }
 
 const MAX_TRACKS = 20
+/** A short, stable tag from a track name ("day-3f9a2c..." gives "3f9a2c"). */
+const shortId = (track: string) => track.replace(/^day-/, '').slice(0, 6)
 
 /** The swatch of a number that is not known: the neutral field border. */
 const UNKNOWN_SWATCH = 'var(--field-border)'
@@ -77,7 +79,7 @@ export function SegmentBody({s}: { s: SegmentStats }) {
                     </>}
                     <Grade label={t('seg.measured')} grade={s.measured!}/>
                 </div>
-                <p className="m-0 text-callout font-semibold leading-snug">{t(verdictKey(s))}</p>
+                <p className="m-0 text-callout font-semibold leading-snug">{format(t(verdictKey(s)), {n: s.steps})}</p>
             </div>
         )}
         {tilt?.key === 'seg.tilt' && (
@@ -103,14 +105,17 @@ export function SegmentTracks({tracks, onReport}: { tracks: SegmentTrack[]; onRe
     const {t} = useLang();
     if (tracks.length === 0) return null;
     const shown = tracks.slice(0, MAX_TRACKS);
+    const label = (r: SegmentTrack) => r.date ?? t('seg.trackUndated');
+    // Rows that would read the same get a short id from their track name, so the owner can tell them apart.
+    const same = (r: SegmentTrack) => tracks.filter(o => label(o) === label(r)).length > 1;
     return (
         <div data-testid="seg-tracks" className="flex flex-col gap-1">
             <ListGroup label={t('seg.tracks')}>
                 {shown.map(r => (
                     <div key={r.track} className="min-h-[44px] flex items-center gap-3 px-4 py-1.5">
                         <span className="flex-1 min-w-0">
-                            <span className="block text-body font-semibold truncate">{r.date ?? t('seg.trackUndated')}</span>
-                            <span className="block text-footnote text-ink-2">{format(t('seg.trackDescents'), {n: r.descents})}</span>
+                            <span className="block text-body font-semibold truncate">{same(r) ? `${label(r)} · ${shortId(r.track)}` : label(r)}</span>
+                            <span className="block text-footnote text-ink-2">{format(t(countKey(r.descents, 'seg.trackDescentsOne', 'seg.trackDescents')), {n: r.descents})}</span>
                         </span>
                         {onReport && <Button variant="secondary" onClick={() => onReport(r.track)}>{t('report.button')}</Button>}
                     </div>

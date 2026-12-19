@@ -22,7 +22,7 @@ describe('MeetSetBody', () => {
         expect(h).toContain('placeholder="Where? (e.g. Gipfelbahn top)"');
         expect(h).toContain('max(16px,calc(var(--ts)*16px))');
         const c = card();
-        expect(c).toContain('>Set<');
+        expect(c).toContain('>Set meeting point<');
         expect(c.match(/>Cancel</g)).toHaveLength(1);
     });
     it('shows the label it is given', () => {
@@ -37,14 +37,14 @@ describe('MeetSetBody', () => {
         expect(html({lang: 'hu'})).toContain('placeholder="Hol? (pl. Gipfelbahn teteje)"');
         const h = action({lang: 'hu'});
         expect(h).toContain(`>${STRINGS.hu['meet.set']}<`);
-        expect(h).toContain('>Beállítás<');
+        expect(h).toContain('>Találkozó kijelölése<');
     });
     it('shows a disabled working button while busy', () => {
         const h = action({busy: true});
         expect(h).toContain('Setting…');
-        expect(h).not.toContain('>Set<');
+        expect(h).not.toContain('>Set meeting point<');
         expect(h).toMatch(/<button[^>]*disabled[^>]*>Setting…/);
-        expect(action({busy: true, lang: 'hu'})).toContain('Beállítás…');
+        expect(action({busy: true, lang: 'hu'})).toContain('Kijelölés…');
         expect(action()).not.toContain('disabled=""');
     });
 });

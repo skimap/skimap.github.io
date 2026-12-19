@@ -20,8 +20,8 @@ describe('EstimateBody', () => {
         expect(h).toContain('≈310 m');
     });
     it('says where the numbers come from', () => {
-        expect(en(E)).toContain('Estimated from the terrain model. No tracks here yet.');
-        expect(STRINGS.hu['est.note']).toBe('Becslés a domborzatmodellből. Itt még nincs nyomvonal.');
+        expect(en(E)).toContain('Rough estimate from the terrain. No recorded runs here yet.');
+        expect(STRINGS.hu['est.note']).toBe('Becslés a domborzatból. Itt még nincs rögzített lesiklás.');
     });
     it('names the official difficulty with the legend names', () => {
         expect(en(E)).toContain(STRINGS.en['group.black']);

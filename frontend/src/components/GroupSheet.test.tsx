@@ -16,7 +16,7 @@ const html = (over: Partial<GroupBodyProps> = {}) => renderToStaticMarkup(<Group
 describe('GroupBody idle', () => {
     it('offers to start and says sharing pauses', () => {
         const h = html();
-        expect(h).toContain('Start a group');
+        expect(h).toContain('Share my location');
         expect(h).toContain('Sharing pauses when the screen is off.');
         expect(h).toContain('See your friends on the map while the app is open.');
         expect(h).toContain('maxLength="24"');
@@ -29,7 +29,7 @@ describe('GroupBody idle', () => {
     });
     it('ties the reason to the disabled Start button', () => {
         const h = html({name: ''});
-        expect(h).toMatch(/<button[^>]*aria-describedby="live-need-name"[^>]*>Start a group</);
+        expect(h).toMatch(/<button[^>]*aria-describedby="live-need-name"[^>]*>Share my location</);
         expect(h).toMatch(/<p[^>]*id="live-need-name"[^>]*>Enter a name first/);
         expect(html({name: 'Ann'})).not.toContain('aria-describedby');
     });
@@ -40,7 +40,7 @@ describe('GroupBody idle', () => {
     });
     it('is in Hungarian', () => {
         const h = html({lang: 'hu'});
-        expect(h).toContain('Csoport indítása');
+        expect(h).toContain('Helyzetem megosztása');
         expect(h).toContain('A megosztás szünetel, amikor a képernyő ki van kapcsolva.');
     });
 });

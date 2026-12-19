@@ -41,6 +41,10 @@ Single-key shortcuts drive both the rail and the bar.
   - One track under the cursor: it is selected.
   - Several: a small pick list (date, file) appears; hovering an entry highlights it on the map; clicking again at the same spot cycles to the next.
   - This is how he finds a GPS jump by eye.
+- **The selected track is outlined, not recoloured.** Today `studio-focus` (`frontend/src/studio/StudioMap.tsx:23-25`) paints the whole track solid amber. Instead:
+  - a wide amber outline (#ffb000) underneath
+  - the track itself on top in its own colours: steepness shades from the legend for descents, the dashed grey lift style for lifts and climbs, the same colours as the public map
+  - a part the edits remove keeps a red outline (#b3261e) with its inner line greyed, so he still sees what goes
 - **Timeline (video-editor style):** a strip under the map showing the selected track over time, coloured by speed, with GPS jumps marked red.
   - Drag the in/out handles to trim; drag-select a range and press Delete to cut.
   - Scrubbing moves a dot on the map.
@@ -243,6 +247,30 @@ Single-key shortcuts drive both the rail and the bar.
 - `StudioMap` queries the rendered track layers in a 6 px box, calls `onPick(ids, index)`, and ResortView selects `ids[index]`. When `ids.length > 1`, a small pick list shows date and file; hovering an entry highlights it.
 
 - [ ] **Step 1: Failing tests.** Distinct ids in order; cycling on a repeated click; a lone id gives no list.
+- [ ] **Step 2: Implement** and run vitest and tsc.
+- [ ] **Step 3: Commit.**
+
+### Task 5b: Selected track outlined in its own colours
+
+**Files:**
+- Modify: `frontend/src/studio/StudioMap.tsx` (split `studio-focus` into `studio-focus-outline` below and `studio-focus-line` above)
+- Modify: `frontend/src/studio/timelineModel.ts` (shared with Task 6)
+- Tests: `StudioMap.test.ts`, `timelineModel.test.ts`
+
+**Interfaces:**
+- `classes(points): number[]` gives a class per point, the same as the renderer (`ski_renderer/src/main.rs` `classify` without the lift database):
+  - 0..7 from the 30 m window gradient against the legend's limits
+  - 8 for climbing (gradient above the renderer's `UPHILL_GRADIENT`)
+  - Implausible points keep the previous class.
+- `focusFeatures(points, removed: [number, number][]): FeatureCollection`. It returns one LineString per run of equal class, with `c` and `removed` properties.
+- Paint:
+  - `studio-focus-line`: colour = `['match', c, 0..7 → PISTE_COLORS, LIFT_COLOR]`, dashed where `c == 8`, width 4; a removed run is grey
+  - `studio-focus-outline`: width 10, colour #ffb000, or #b3261e where removed
+
+- [ ] **Step 1: Failing tests.**
+  - a synthetic steep then flat then climbing track gives the right classes
+  - the focus layers are outline then line, both above every map layer
+  - no paint property makes the line one solid colour
 - [ ] **Step 2: Implement** and run vitest and tsc.
 - [ ] **Step 3: Commit.**
 

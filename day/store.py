@@ -4,7 +4,8 @@ Everything here is fed by untrusted input: all SQL is parameterised, and the onl
 reach a file path are this store's own random upload ids. Nothing identifying is stored in
 clear: a Google `sub`, a client IP and the fingerprints of an upload (its file hash and its
 time-place keys, for the duplicate check) are kept only as HMACs with the server secret, a session
-token only as its sha256. Staff actions on reports are logged with an integer time (the action log). The one exception is an owner's web push endpoint, which must be kept
+token only as its sha256. Staff actions on reports are logged with an integer time (the action log); the
+log also holds account link and merge rows (visitors' too), likewise with an integer time. The one exception is an owner's web push endpoint, which must be kept
 as it is to be used; it is stored for owners only and dropped with their account. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
 integer expiry of sessions and challenges.
 """
@@ -503,7 +504,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         rows = self._db.execute(
             "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
             "(select resort from tracks t where t.id='day-'||u.id) "
-            "from uploads u where u.account=? order by u.rowid", (account,)).fetchall()
+            "from uploads u where u.account=? "
+            "and not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin') "
+            "order by u.rowid", (account,)).fetchall()
         return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": r[4]} for r in rows]
 
     @locked
@@ -763,7 +766,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     EXPORT_BATCH = 25
 
     def export_stream(self):
-        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],"imported":bool}`, built from the stored JSON text without
+        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],"imported":bool,"missing":[ids],"off_map":int}`, built from the stored JSON text without
         parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
         taken per batch only."""
         yield b'{"priority":' + json.dumps(self.priority()).encode("utf-8") + b',"parts":['
@@ -813,21 +816,27 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 first = False
             yield "".join(out).encode("utf-8")
         yield b'],"archive":['
-        yield from self._export_archive()
+        missing = []
+        yield from self._export_archive(missing)
         yield b'],"decisions":' + json.dumps(self._export_decisions(), separators=(",", ":")).encode("utf-8")
         with self._lock:
             row = self._db.execute("select value from meta where key='archive_imported'").fetchone()
-        yield b',"imported":' + (b"true" if row and row[0] == "1" else b"false") + b"}"
+            off_map = self._db.execute(
+                "select count(*) from tracks t where t.source='archive' and (t.state!='map' "
+                "or exists(select 1 from hidden_tracks h where h.name=t.id))").fetchone()[0]
+        yield b',"imported":' + (b"true" if row and row[0] == "1" else b"false")
+        yield b',"missing":' + json.dumps(missing).encode("utf-8") + b',"off_map":%d}' % off_map
 
     def _export_decisions(self):
         """Active slope section decisions as the build reads them."""
         return [{k: d[k] for k in ("id", "shape", "accept", "hide", "run", "signed", "grade")}
                 for d in self.decisions_list()]
 
-    def _export_archive(self):
+    def _export_archive(self, missing):
         """Archive tracks on the map and not hidden: `{"name": id, "gpx_gz": base64}`. An unedited one is
         its stored gzip as it is; an edited one is the pieces left by its edits, one <trkseg> each. Rows are
-        read per batch under the lock, files outside it."""
+        read per batch under the lock, files outside it. The ids of the tracks whose original cannot be read
+        (they drop off the map) are added to `missing`."""
         after, first = None, True
         while True:
             with self._lock:
@@ -844,6 +853,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                     gz = self._archive_gz(orig, json.loads(edits) if edits else None)
                 except (OSError, EOFError, zlib.error, GpxError) as e:
                     log.warning("export: archive track %r skipped (%s)", tid, type(e).__name__)
+                    missing.append(tid)
                     continue
                 out.append("%s%s" % ("" if first else ",", json.dumps(
                     {"name": tid, "gpx_gz": base64.b64encode(gz).decode("ascii")}, separators=(",", ":"))))

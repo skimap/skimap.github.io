@@ -253,13 +253,13 @@ def test_delete_upload_permissions(store):
         store.delete_upload(up["id"], b)
     assert code(e) == (403, "forbidden")
     store.delete_upload(up["id"], "owner1")  # an owner's delete goes to the bin
-    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]
+    assert store.uploads_of(a) == []  # a binned day is no longer listed under its uploader's days
     assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     assert store.export() == []
     assert store.track_row("day-" + up["id"])["state"] == "bin"
     own = store.add_upload(a, "1.1.1.1", fresh(), result())  # the uploader's own delete is for real
     store.delete_upload(own["id"], a)
-    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]
+    assert store.uploads_of(a) == []
     assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     with pytest.raises(StoreError) as e:
         store.track_row("day-" + own["id"])
@@ -486,13 +486,25 @@ def test_export_stream_is_the_stored_text_and_valid_json(store):
     store.report(store.create_account("1.1.1.1"), "descent", up["id"] + "-1", "gps_error")
     body = b"".join(store.export_stream())
     out = json.loads(body)
-    assert out == {"priority": [], "parts": store.export(), "archive": [], "decisions": [], "imported": False}
+    assert out == {"priority": [], "parts": store.export(), "archive": [], "decisions": [], "imported": False,
+                   "missing": [], "off_map": 0}
     assert [p["id"] for p in out["parts"]] == ["day-" + up["id"] + "-0"]
     assert b"".join(store.export_stream()) == body
 
 
 def test_export_stream_empty(store):
-    assert json.loads(b"".join(store.export_stream())) == {"priority": [], "parts": [], "archive": [], "decisions": [], "imported": False}
+    assert json.loads(b"".join(store.export_stream())) == {
+        "priority": [], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0}
+
+
+def test_a_staff_members_own_binned_upload_leaves_their_days(tmp_path):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=Clock(), editors={"editor1"})
+    kept = s.add_upload("editor1", "1.1.1.1", fresh(), result())
+    gone = s.add_upload("editor1", "1.1.1.1", b"other", result())
+    s.track_action("editor1", "day-" + gone["id"], "bin", {})
+    assert [u["id"] for u in s.uploads_of("editor1")] == [kept["id"]]
+    s.track_action("editor1", "day-" + gone["id"], "restore", {})
+    assert [u["id"] for u in s.uploads_of("editor1")] == [kept["id"], gone["id"]]
 
 
 def test_export_memory_stays_flat_as_uploads_grow(store):

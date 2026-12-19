@@ -127,18 +127,23 @@ def _checked(export):
         raise ValueError('bad export')
     out = {'priority': export.get('priority', []), 'parts': export.get('parts', []),
            'archive': export.get('archive', []), 'decisions': export.get('decisions', []),
-           'imported': export.get('imported', False)}
+           'imported': export.get('imported', False), 'missing': export.get('missing', []),
+           'off_map': export.get('off_map', 0)}
     for k in ('parts', 'archive', 'decisions'):
         if not isinstance(out[k], list):
             raise ValueError('bad export')
     if not isinstance(out['imported'], bool):
         raise ValueError('bad export')
+    if not isinstance(out['missing'], list) or not all(isinstance(m, str) for m in out['missing']):
+        raise ValueError('bad export')
+    if type(out['off_map']) is not int or out['off_map'] < 0:
+        raise ValueError('bad export')
     return out
 
 
 def parse_export(raw):
-    """The export as a dict {"priority", "parts", "archive", "decisions", "imported"} (missing keys
-    default to []/False). ValueError when it is not valid; a truncated stream is invalid JSON."""
+    """The export as a dict {"priority", "parts", "archive", "decisions", "imported", "missing",
+    "off_map"} (missing keys default to []/False/0). ValueError when it is not valid; a truncated stream is invalid JSON."""
     try:
         return _checked(json.loads(raw))
     except RecursionError:
@@ -310,7 +315,8 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
                 usable = sum(1 for item in export['archive'] if _usable(item))
                 if usable == 0:
                     raise RefusedExport('imported but no usable archive file')
-                if cached and usable < len(cached[0]['archive']) / 2:
+                # tracks staff took off the map on purpose count as kept: only unreadable ones are a shrink
+                if cached and usable + export['off_map'] < len(cached[0]['archive']) / 2:
                     raise RefusedExport(f"archive shrank from {len(cached[0]['archive'])} to {usable} files")
             exported, mode = int(time.time()), 'live'
         except Exception as e:  # network, HTTP, size, JSON, a truncated stream or a degraded export: use the cache
@@ -333,6 +339,9 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
     if export is None and refused:  # the server says the archive was imported: the repository's copy is not it
         raise NoArchive(f'the live export was refused ({refused}) and no export is cached')
     stats = write_tracks(export, out_dir, legacy_dir, hidden)
+    if export and export['missing']:
+        print(f"::warning::day export: {len(export['missing'])} archive tracks have no readable original: "
+              + ', '.join(export['missing'][:5]))
     if stats['skipped']:
         print(f"day export: {stats['skipped']} archive items skipped (unsafe name or unreadable file)")
     _write_json(priority_path, clean_priority(export['priority']) if export else [])

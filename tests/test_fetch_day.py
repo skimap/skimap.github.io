@@ -472,7 +472,8 @@ def test_cache_dir_is_created_and_the_token_is_never_printed(rig, capsys):
     assert rig.cache.exists() and "tok" not in capsys.readouterr().out.replace("token", "")
 
 
-@pytest.mark.parametrize("body", [{"parts": "x"}, {"archive": {}}, {"imported": "yes"}, {"decisions": 3}, [1]])
+@pytest.mark.parametrize("body", [{"parts": "x"}, {"archive": {}}, {"imported": "yes"}, {"decisions": 3}, [1],
+                                  {"missing": "a"}, {"missing": [1]}, {"off_map": -1}, {"off_map": True}, {"off_map": 1.5}, {"off_map": "2"}])
 def test_parse_export_rejects_wrong_types(body):
     with pytest.raises(ValueError):
         fetch_day.parse_export(json.dumps(body).encode())
@@ -480,7 +481,7 @@ def test_parse_export_rejects_wrong_types(body):
 
 def test_parse_export_defaults_and_priority():
     assert fetch_day.parse_export(b'{"priority":["a"]}') == {
-        "priority": ["a"], "parts": [], "archive": [], "decisions": [], "imported": False}
+        "priority": ["a"], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0}
     with pytest.raises(ValueError):
         fetch_day.parse_export(b'{"parts":[')
 
@@ -573,3 +574,32 @@ def test_an_unrelated_value_error_mentioning_archive_is_not_a_refusal(rig, monke
     monkeypatch.setattr(fetch_day, "parse_export", boom)
     assert rig.run(export()) == "none"  # falls back like any failed fetch, no NoArchive
     assert rig.names() == ["a.gpx"]
+
+
+def test_a_deliberate_clean_out_is_accepted_and_cached(rig):
+    rig.run(export(archive=archive_of(10)))
+    assert rig.run(export(archive=archive_of(2), off_map=8)) == "live"
+    assert "t5.gpx" not in rig.names() and "t1.gpx" in rig.names()
+
+
+def test_a_degraded_export_with_few_off_the_map_is_still_refused(rig):
+    rig.run(export(archive=archive_of(10)))
+    before = rig.cache.read_bytes()
+    assert rig.run(export(archive=archive_of(2), off_map=1)) == "cached"
+    assert rig.cache.read_bytes() == before and "t9.gpx" in rig.names()
+
+
+def test_the_cached_export_of_the_old_shape_still_loads(rig):
+    rig.run(export())
+    cached = fetch_day.load_cache(rig.cache)
+    assert cached[0]["off_map"] == 0 and cached[0]["missing"] == []
+
+
+def test_a_missing_list_prints_a_workflow_warning(rig, capsys):
+    rig.run(export(missing=["a", "b", "c", "d", "e", "f"]))
+    assert "::warning::day export: 6 archive tracks have no readable original: a, b, c, d, e" in capsys.readouterr().out
+
+
+def test_an_empty_missing_list_prints_no_warning(rig, capsys):
+    rig.run(export(missing=[]))
+    assert "::warning" not in capsys.readouterr().out

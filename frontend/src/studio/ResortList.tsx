@@ -1,0 +1,65 @@
+import {useLang} from '../i18n'
+import type {ResortCount} from './api'
+
+export interface ResortRow { resort: string | null; new: number; reports: number; unsorted: number; segments: number }
+
+const total = (r: ResortRow) => r.new + r.reports + r.unsorted + r.segments
+
+/** Server counts and slope-section counts joined by resort: most waiting first, then by name, Unknown last. */
+export function resortRows(server: ResortCount[], seg: Map<string | null, number>): ResortRow[] {
+  const rows = new Map<string | null, ResortRow>()
+  for (const c of server) rows.set(c.resort, {...c, segments: seg.get(c.resort) ?? 0})
+  for (const [resort, n] of seg) if (!rows.has(resort)) rows.set(resort, {resort, new: 0, reports: 0, unsorted: 0, segments: n})
+  return [...rows.values()].sort((a, b) => {
+    if ((a.resort === null) !== (b.resort === null)) return a.resort === null ? 1 : -1
+    return total(b) - total(a) || String(a.resort).localeCompare(String(b.resort), 'hu')
+  })
+}
+
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+interface Props { rows: ResortRow[]; query: string; onQuery: (q: string) => void; onOpen: (resort: string | null) => void }
+
+export function ResortListView({rows, query, onQuery, onOpen}: Props) {
+  const {t} = useLang()
+  const q = plain(query.trim())
+  const shown = rows.filter(r => q === '' || (r.resort !== null && plain(r.resort).includes(q)))
+  return (
+    <div className="mx-auto w-full max-w-3xl p-4">
+      <input type="search" value={query} onChange={e => onQuery(e.target.value)} placeholder={t('studio.search')}
+        aria-label={t('studio.search')}
+        className="w-full min-h-[44px] rounded-btn border border-field-border bg-surface px-3 text-body text-ink"/>
+      {shown.length === 0
+        ? <p className="mt-4 text-subhead text-ink-2">{t('studio.nothing')}</p>
+        : (
+          <table className="mt-4 w-full text-left text-body">
+            <thead>
+              <tr className="text-footnote text-ink-2">
+                <th className="py-2 pr-2 font-normal"/>
+                <th className="px-2 font-normal">{t('studio.col.new')}</th>
+                <th className="px-2 font-normal">{t('studio.col.reports')}</th>
+                <th className="px-2 font-normal">{t('studio.col.unsorted')}</th>
+                <th className="px-2 font-normal">{t('studio.col.segments')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map(r => (
+                <tr key={r.resort ?? '\0unknown'} className="border-t border-separator">
+                  <td className="py-1 pr-2">
+                    <button type="button" onClick={() => onOpen(r.resort)}
+                      className="min-h-[44px] w-full text-left font-semibold text-accent-text">
+                      {r.resort ?? t('studio.unknownResort')}
+                    </button>
+                  </td>
+                  <td className="px-2 tabular-nums">{r.new}</td>
+                  <td className="px-2 tabular-nums">{r.reports}</td>
+                  <td className="px-2 tabular-nums">{r.unsorted}</td>
+                  <td className="px-2 tabular-nums">{r.segments}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+    </div>
+  )
+}

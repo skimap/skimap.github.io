@@ -2813,6 +2813,8 @@ async function dayTrackShowScenario(browser) {
     const open = async () => { await tap(page, true, spot.x, spot.y); await seg.getByText('Average').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
     const filter = () => page.evaluate(() => window.__map.getFilter('descent-selected'));
     const none = ['==', ['get', 'd'], -1];
+    // With reported descents the filter is wrapped as ['all', test, notHidden]; the test itself must be the empty one.
+    const isNone = f => JSON.stringify(f[0] === 'all' ? f[1] : f) === JSON.stringify(none);
     const hideBtn = rows.getByRole('button', {name: 'Hide', exact: true});
     const showBtn = rows.getByRole('button', {name: 'Show', exact: true});
     await open();
@@ -2860,17 +2862,25 @@ async function dayTrackShowScenario(browser) {
     check(JSON.stringify(after[1]) === JSON.stringify(none) && JSON.stringify(after[2]).includes(String(shownIds[0])),
         `descent-selected matches nothing, the reported ids are only in the hidden part (got ${JSON.stringify(after)})`);
     check(!(await dimmed()), 'the other descents are not dimmed once the shown track is reported');
+    check(await hideBtn.count() === 0 && await showBtn.count() === nRows - 1, 'the reported row is no longer shown, and offers no Show');
     await page.goBack();
     await seg.waitFor({state: 'detached', timeout: 5000});
-    check(JSON.stringify(await filter()) === JSON.stringify(none) || !(await dimmed()), 'closing the card leaves nothing dimmed');
-    await open();
-    await showBtn.first().click();
-    await hideBtn.first().waitFor({timeout: 5000});
-    await page.goBack();
-    await seg.waitFor({state: 'detached', timeout: 5000});
-    check(JSON.stringify(await filter()) === JSON.stringify(none) || !(await dimmed()), 'closing the card clears the highlight');
+    check(isNone(await filter()), 'closing the card after a report: no highlight');
+    check(!(await dimmed()), 'closing the card after a report: nothing dimmed');
     await open();
     check(await hideBtn.count() === 0, 'reopened, no row is shown');
+    check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'the reported row still lists Report');
+    check(await showBtn.count() === nRows - 1, 'the reported row (all descents hidden) has no Show button');
+    check(!(await dimmed()), 'nothing is dimmed with the card reopened');
+    if (nRows > 1) {
+        await showBtn.first().click();
+        await hideBtn.first().waitFor({timeout: 5000});
+        { const f2 = await filter(); check((f2[0] === 'all' ? f2[1] : f2)[0] === 'in', `another row still shows (got ${JSON.stringify(f2)})`); };
+        await page.goBack();
+        await seg.waitFor({state: 'detached', timeout: 5000});
+        check(isNone(await filter()), 'closing the card clears the highlight');
+        check(!(await dimmed()), 'closing the card leaves nothing dimmed');
+    }
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
 }

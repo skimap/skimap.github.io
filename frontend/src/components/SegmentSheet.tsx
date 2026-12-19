@@ -22,7 +22,12 @@ interface SegmentSheetProps {
     onShowTrack?: (ids: number[]) => void;
     /** True while the card is only covered (by the report sheet): the shown track stays on the map. */
     kept?: boolean;
+    /** Descent ids already reported (hidden): a row with only those has nothing to show. */
+    hidden?: number[];
 }
+
+/** True when a row has descents and every one is hidden (reported). A row without ids is not. */
+export const fullyHidden = (ids: number[], hidden: number[]) => ids.length > 0 && ids.every(id => hidden.includes(id));
 
 /** Which track row is shown on the map, and the descent ids that puts on it. */
 export interface ShowState { showing: string | null; ids: number[] }
@@ -117,9 +122,10 @@ export function SegmentBody({s}: { s: SegmentStats }) {
 
 /** The tracks a segment is made of, each with its own Report button: a bad track is reported
  * whole, which takes it out of every segment it crosses. */
-export function SegmentTracks({tracks, onReport, showing = null, onShow}: {
+export function SegmentTracks({tracks, onReport, showing = null, onShow, hidden = []}: {
     tracks: SegmentTrack[]; onReport?: (track: string) => void;
     showing?: string | null; onShow?: (track: string | null) => void;
+    hidden?: number[];
 }) {
     const {t} = useLang();
     if (tracks.length === 0) return null;
@@ -136,7 +142,7 @@ export function SegmentTracks({tracks, onReport, showing = null, onShow}: {
                             <span className="block text-body font-semibold truncate">{same(r) ? `${label(r)} · ${shortId(r.track)}` : label(r)}</span>
                             <span className="block text-footnote text-ink-2">{format(t(countKey(r.descents, 'seg.trackDescentsOne', 'seg.trackDescents')), {n: r.descents})}</span>
                         </span>
-                        {onShow && <Button variant="secondary" aria-pressed={showing === r.track} onClick={() => onShow(showing === r.track ? null : r.track)}>
+                        {onShow && !fullyHidden(r.ids, hidden) && <Button variant="secondary" aria-pressed={showing === r.track} onClick={() => onShow(showing === r.track ? null : r.track)}>
                             {t(showing === r.track ? 'seg.trackHide' : 'seg.trackShow')}
                         </Button>}
                         {onReport && <Button variant="secondary" onClick={() => onReport(r.track)}>{t('report.button')}</Button>}
@@ -149,7 +155,7 @@ export function SegmentTracks({tracks, onReport, showing = null, onShow}: {
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = []}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
@@ -188,6 +194,17 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
     }, [statsUrl, id]);
 
     const s = state.status === 'ready' ? state.stats : null;
+    const list = s && s.d && tracksFor ? tracksFor(s.d) : null;
+    // The shown track was just reported (all its descents hidden): nothing is left to show.
+    const shownGone = list !== null && shown.showing !== null
+        && fullyHidden(list.find(r => r.track === shown.showing)?.ids ?? [], hidden);
+    useEffect(() => {
+        if (!shownGone) return;
+        const next = showStep(shownRef.current, {kind: 'reset'});
+        setShown(next);
+        onShowTrack?.(next.ids);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [shownGone]);
     const len = s ? format(t('seg.long'), {len: `${Math.round(s.len)} m`}) : null;
     const sub = s && (s.k !== null && s.n !== null ? `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}` : len);
     return (
@@ -196,11 +213,8 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
                 {s && <SegmentBody s={s}/>}
-                {s && s.d && tracksFor && (() => {
-                    const list = tracksFor(s.d);
-                    return <SegmentTracks tracks={list} onReport={onReport} showing={shown.showing}
-                                          onShow={onShowTrack ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>;
-                })()}
+                {list && <SegmentTracks tracks={list} onReport={onReport} showing={shown.showing} hidden={hidden}
+                                        onShow={onShowTrack ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>}
             </div>
         </BottomSheet>
     );

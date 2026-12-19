@@ -498,7 +498,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide)}/>}
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack}/>
             <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')}/>
-            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')}/>}
+            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden}/>}
         </div>
     )
 }

@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {SegmentBody, SegmentTracks, showStep} from './SegmentSheet'
+import {fullyHidden, SegmentBody, SegmentTracks, showStep} from './SegmentSheet'
 import {readProjectFile} from '../testSupport'
 import {LangProvider, STRINGS} from '../i18n'
 import type {SegmentStats} from '../map/segments'
@@ -158,5 +158,26 @@ describe('segment card wiring', () => {
         expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/kept=\{held\(sheets, 'segment'\)\}/)
         expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/onShowTrack=\{setHighlight\}/)
         expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/!held\(sheets, 'segment'\)\) \{ setSegment\(null\); setHighlight/)
+    })
+})
+
+describe('rows whose descents are all reported', () => {
+    afterEach(() => { vi.unstubAllGlobals() })
+    const rows = [{track: 'a', date: '2024-03-03', descents: 2, ids: [1, 2]}, {track: 'b', date: '2024-03-02', descents: 2, ids: [3, 4]},
+                  {track: 'e', date: null, descents: 0, ids: []}]
+    const render = (hidden: number[]) =>
+        (vi.stubGlobal('navigator', {language: 'en'}),
+         renderToStaticMarkup(<LangProvider><SegmentTracks tracks={rows} onReport={() => {}} onShow={() => {}} hidden={hidden}/></LangProvider>))
+    it('knows when every id is hidden (never for a row without ids)', () => {
+        expect(fullyHidden([1, 2], [1, 2, 9])).toBe(true)
+        expect(fullyHidden([1, 2], [1])).toBe(false)
+        expect(fullyHidden([], [1])).toBe(false)
+        expect(fullyHidden([1], [])).toBe(false)
+    })
+    it('offers no Show on a fully hidden row, and Show on the others', () => {
+        expect(render([]).match(/>Show</g)?.length).toBe(3)
+        const h = render([1, 2])
+        expect(h.match(/>Show</g)?.length).toBe(2)
+        expect(h.match(/>Report a problem</g)?.length).toBe(3)
     })
 })

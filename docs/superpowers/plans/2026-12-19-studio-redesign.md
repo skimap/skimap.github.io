@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Let the editor clear 300+ unsorted GPX files per resort without scrolling, with every tool and action always on screen (as in Photoshop) and a video-editor timeline for removing GPS jumps. Also: fix the upload privacy trim that erased half the skiing at small resorts, and remove upload limits for staff.
+**Goal:** Let the editor clear 300+ unsorted GPX files per resort without scrolling, with every tool and action always on screen (as in Photoshop) and a video-editor timeline for removing GPS jumps. Also: fix the upload privacy trim that erased half the skiing at small resorts; keep OpenSkiMap slopes that no track covers, even inside tracked resorts; remove upload limits for staff.
 
 **Architecture:** The server gains one batch action route (one log row, one Undo for the whole batch) and a per-track `warnings` list. The studio's resort page becomes a fixed four-zone layout:
 - a left tool rail
@@ -45,6 +45,9 @@ Single-key shortcuts drive both the rail and the bar.
   - a wide amber outline (#ffb000) underneath
   - the track itself on top in its own colours: steepness shades from the legend for descents, the dashed grey lift style for lifts and climbs, the same colours as the public map
   - a part the edits remove keeps a red outline (#b3261e) with its inner line greyed, so he still sees what goes
+- **OpenSkiMap slopes stay where no one has tracks.** Today `tools/europe.py` `outside_tracks` drops every OpenSkiMap run whose middle vertex lies in a zoom-12 tile (about 10 × 6 km) holding any track. One uploaded day therefore wipes the estimated slopes of the whole resort around it. New rule, per run:
+  - A run is left out only when measured descent points cover it: at least 60% of its length, sampled every 20 m, lies within 25 m of a point in the build's `points.csv`.
+  - Every other run keeps its dashed estimate line, even inside a resort with tracks.
 - **Timeline (video-editor style):** a strip under the map showing the selected track over time, coloured by speed, with GPS jumps marked red.
   - Drag the in/out handles to trim; drag-select a range and press Delete to cut.
   - Scrubbing moves a dot on the map.
@@ -296,6 +299,29 @@ Single-key shortcuts drive both the rail and the bar.
   - "Cut this jump" sets `cutFrom` and `cutTo` to the jump's points
 - [ ] **Step 2: Implement** and run vitest and tsc.
 - [ ] **Step 3: Commit.**
+
+### Task 6b: Keep OpenSkiMap runs that no track covers
+
+**Files:**
+- Modify: `tools/europe.py` (`outside_tracks` → `uncovered_runs`)
+- Modify: `tools/build_tiles.py`. It passes the built `points.csv` (already written by `build_vectors`) instead of the heat footprint. The hillshade `skip=detail` stays as it is.
+- Tests: `tests/test_europe.py`
+
+**Interfaces:**
+- `uncovered_runs(runs, points_csv: Path | None, cover: float = 0.6, radius_m: float = 25.0, step_m: float = 20.0) -> list`.
+  - It reads the descent points into a grid index with ~25 m cells, samples each run every `step_m`, and drops the run only when at least `cover` of its samples have a point within `radius_m`.
+  - With no `points_csv`, it keeps every run.
+- Values go in `tiles.toml` (`[europe] cover = 0.6`, `cover_radius_m = 25`) if the config already has a `[europe]` table; otherwise they are constants in `tools/europe.py`.
+
+- [ ] **Step 1: Failing tests.**
+  - `test_a_run_with_no_track_near_it_is_kept_inside_a_tracked_resort`: two runs in one zoom-12 tile, tracks along one only; the other is kept.
+  - `test_a_run_mostly_covered_by_tracks_is_left_out`.
+  - `test_a_run_touched_by_a_track_at_one_end_is_kept`: 20% coverage.
+  - `test_without_points_every_run_is_kept`.
+- [ ] **Step 2: Run them.** Command: `python -m pytest -q tests/test_europe.py`. Expected: FAIL.
+- [ ] **Step 3: Implement.** Pure Python, no new dependency; one pass over the points builds the grid.
+- [ ] **Step 4: Run the whole pytest suite.** Real-data check: with `points.csv` from the 30 Mátra archive tracks, the Mátraszentistván runs that have tracks are left out, and any run with no track nearby (if OpenSkiMap has one) is kept.
+- [ ] **Step 5: Commit.**
 
 ### Task 7: Docs and copy pass
 

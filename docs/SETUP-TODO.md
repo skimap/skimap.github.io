@@ -10,13 +10,9 @@ Plain checklist. Longer explanations are in `docs/setup-day.md` and `docs/setup-
   - The Studio server side: editor role, log and undo, bin, archive import, trims and cuts, slope-section decisions.
   - The nightly build reading tracks from the day server.
   - The Studio pages: sign-in, resort list, resort view with map and to-do list.
-  - Studio track tools (Task 12, reviewed).
-  - Account linking: More → Account → Sign-in methods. It appears only after the day server on the VM is updated (step 3). Every link and merge is written to the log.
-- Not done yet:
-  - Slope-section tools (13).
-  - Recent changes and Bin views (14).
-  - Docs (15).
-  - The final review.
+  - Studio tools: tracks, slope sections, Recent changes and the Bin, with their docs. All reviewed, and the final review's fixes are in.
+  - Account linking: More → Account → Sign-in methods. It appears only after the day server on the VM is updated (step 3). Linking asks for a sign-in from the last 10 minutes. Every link and merge is written to the log.
+  - A map fix: lift rides were drawn as light-blue runs on top of everything. They are grey dashed lines again.
 - Until you run the archive import (step 5), the nightly map draws exactly what it draws today.
 
 ## 1. Merge the branch

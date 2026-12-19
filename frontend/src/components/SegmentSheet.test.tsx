@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {SegmentBody, SegmentTracks} from './SegmentSheet'
+import {SegmentBody, SegmentTracks, showStep} from './SegmentSheet'
 import {readProjectFile} from '../testSupport'
 import {LangProvider, STRINGS} from '../i18n'
 import type {SegmentStats} from '../map/segments'
@@ -53,7 +53,7 @@ describe('segment card', () => {
 
 describe('SegmentTracks', () => {
     afterEach(() => { vi.unstubAllGlobals() })
-    const rows = [{track: 'a', date: '2024-03-03', descents: 2}, {track: 'day-u1', date: null, descents: 1}]
+    const rows = [{track: 'a', date: '2024-03-03', descents: 2, ids: [1, 2]}, {track: 'day-u1', date: null, descents: 1, ids: [3]}]
     const tracks = (onReport?: (t: string) => void, list = rows) =>
         (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={onReport}/></LangProvider>))
     it('lists each track with its date or as a visitor day, and how many descents it adds', () => {
@@ -68,7 +68,7 @@ describe('SegmentTracks', () => {
         expect(tracks()).not.toContain('>Report a problem<')
     })
     it('shows the first 20 and counts the rest', () => {
-        const many = Array.from({length: 23}, (_, i) => ({track: `t${i}`, date: null, descents: 1}))
+        const many = Array.from({length: 23}, (_, i) => ({track: `t${i}`, date: null, descents: 1, ids: [i]}))
         const h = tracks(() => {}, many)
         expect(h.match(/>Report a problem</g)?.length).toBe(20)
         expect(h).toContain('and 3 more')
@@ -79,19 +79,19 @@ describe('SegmentTracks', () => {
 })
 
 describe('SegmentTracks labels', () => {
-    const render = (list: {track: string; date: string | null; descents: number}[]) =>
+    const render = (list: {track: string; date: string | null; descents: number; ids: number[]}[]) =>
         (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={() => {}}/></LangProvider>))
     it('tells visitor rows with the same label apart by a short id', () => {
-        const h = render([{track: 'day-aaaaaa111', date: null, descents: 1}, {track: 'day-bbbbbb222', date: null, descents: 3}])
+        const h = render([{track: 'day-aaaaaa111', date: null, descents: 1, ids: [1]}, {track: 'day-bbbbbb222', date: null, descents: 3, ids: [2, 3, 4]}])
         expect(h).toContain('A visitor&#x27;s ski day · aaaaaa')
         expect(h).toContain('A visitor&#x27;s ski day · bbbbbb')
     })
     it('leaves a unique label alone', () => {
-        const h = render([{track: 'a', date: '2024-03-03', descents: 2}, {track: 'day-u1', date: null, descents: 1}])
+        const h = render([{track: 'a', date: '2024-03-03', descents: 2, ids: [1, 2]}, {track: 'day-u1', date: null, descents: 1, ids: [3]}])
         expect(h).not.toContain(' · ')
     })
     it('says 1 descent, not 1 descents', () => {
-        const h = render([{track: 'a', date: '2024-03-03', descents: 1}])
+        const h = render([{track: 'a', date: '2024-03-03', descents: 1, ids: [1]}])
         expect(h).toContain('>1 descent<')
     })
 })
@@ -104,3 +104,58 @@ describe('passes line plural', () => {
         expect(STRINGS.hu['seg.passesOne']).toBe('1 rögzített lesiklás alapján');
     });
 });
+
+describe('SegmentTracks show toggle', () => {
+    afterEach(() => { vi.unstubAllGlobals() })
+    const rows = [{track: 'a', date: '2024-03-03', descents: 2, ids: [1, 2]}, {track: 'b', date: '2024-03-02', descents: 1, ids: []}]
+    const render = (props: Record<string, unknown>) =>
+        (vi.stubGlobal('navigator', {language: 'en'}),
+         renderToStaticMarkup(<LangProvider><SegmentTracks tracks={rows} onReport={() => {}} {...props}/></LangProvider>))
+    it('has Show only when onShow is given', () => {
+        expect(render({})).not.toContain('>Show<')
+        expect(render({onShow: () => {}}).match(/>Show</g)?.length).toBe(2)
+    })
+    it('reads Hide, pressed, on the shown track only, and keeps Report', () => {
+        const h = render({onShow: () => {}, showing: 'a'})
+        expect(h.match(/>Show</g)?.length).toBe(1)
+        expect(h.match(/>Hide</g)?.length).toBe(1)
+        expect(h.match(/aria-pressed="true"/g)?.length).toBe(1)
+        expect(h.match(/>Report a problem</g)?.length).toBe(2)
+    })
+    it('has an HU text for both words', () => {
+        expect(STRINGS.hu['seg.trackShow']).toBe('Mutat')
+        expect(STRINGS.hu['seg.trackHide']).toBe('Elrejt')
+        expect(STRINGS.en['seg.trackShow']).toBe('Show')
+        expect(STRINGS.en['seg.trackHide']).toBe('Hide')
+    })
+})
+
+describe('showStep', () => {
+    const tracks = [{track: 'a', date: null, descents: 2, ids: [1, 2]}, {track: 'b', date: null, descents: 1, ids: [5]}, {track: 'e', date: null, descents: 0, ids: []}]
+    it('shows A, then B, then hides', () => {
+        const a = showStep({showing: null, ids: []}, {kind: 'toggle', track: 'a', tracks})
+        expect(a).toEqual({showing: 'a', ids: [1, 2]})
+        const b = showStep(a, {kind: 'toggle', track: 'b', tracks})
+        expect(b).toEqual({showing: 'b', ids: [5]})
+        expect(showStep(b, {kind: 'toggle', track: null, tracks})).toEqual({showing: null, ids: []})
+        expect(showStep(b, {kind: 'toggle', track: 'b', tracks})).toEqual({showing: null, ids: []})
+    })
+    it('clears on reset', () => {
+        expect(showStep({showing: 'a', ids: [1, 2]}, {kind: 'reset'})).toEqual({showing: null, ids: []})
+    })
+    it('toggles a track with no ids, or an unknown one, without error', () => {
+        expect(showStep({showing: null, ids: []}, {kind: 'toggle', track: 'e', tracks})).toEqual({showing: 'e', ids: []})
+        expect(showStep({showing: null, ids: []}, {kind: 'toggle', track: 'zz', tracks})).toEqual({showing: 'zz', ids: []})
+    })
+})
+
+describe('segment card wiring', () => {
+    it('passes the shown ids up and clears them when the segment changes', () => {
+        const sheet = readProjectFile('src/components/SegmentSheet.tsx')
+        expect(sheet).toMatch(/onShowTrack\??\.\(/)
+        expect(sheet).toMatch(/kind: 'reset'/)
+        expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/kept=\{held\(sheets, 'segment'\)\}/)
+        expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/onShowTrack=\{setHighlight\}/)
+        expect(readProjectFile('src/components/SkiMap.tsx')).toMatch(/!held\(sheets, 'segment'\)\) \{ setSegment\(null\); setHighlight/)
+    })
+})

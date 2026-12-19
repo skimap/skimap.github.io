@@ -234,6 +234,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         setPicking(null);
     }, [picking]);
     const [segment, setSegment] = useState<string | null>(null);
+    // The descents of the track shown from the segment card; kept while a report sheet covers the card.
+    const [highlight, setHighlight] = useState<number[]>([]);
     const [estimate, setEstimate] = useState<Estimate | null>(null);
     const [fall, setFall] = useState<{ c: [number, number]; fall: number } | null>(null);
     const closeDescent = useCallback(() => hide('descent'), [hide]);
@@ -251,7 +253,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const selectEstimate = useCallback((e: Estimate | null) => { setEstimate(e); if (e !== null) show('estimate'); else hide('estimate'); }, [show, hide]);
     useEffect(() => {
         if (!held(sheets, 'descent')) setSelected(null);
-        if (!held(sheets, 'segment')) setSegment(null);
+        if (!held(sheets, 'segment')) { setSegment(null); setHighlight(h => h.length ? [] : h); }
         if (!held(sheets, 'estimate')) setEstimate(null);
         if (!held(sheets, 'pin') && !sheets.route) setPin(null);
         if (sheets.top !== 'route') setPicking(null);
@@ -396,7 +398,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} highlight={highlight} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                     onOpenLayers={openLayers} lift={legendLift({barShown, barHeight, panelHeight: sunPanelShown ? panelHeight : 0, wide})}/>
@@ -494,7 +496,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide)}/>}
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack}/>
             <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')}/>
-            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor}/>}
+            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')}/>}
         </div>
     )
 }

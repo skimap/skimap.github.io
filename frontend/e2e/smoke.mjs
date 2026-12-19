@@ -2787,6 +2787,66 @@ async function dayHiddenScenario(browser) {
     await context.close();
 }
 
+/** A track row of the segment card: Show puts that track's descents on the map like a selected one. */
+async function dayTrackShowScenario(browser) {
+    if (!segTarget) { console.log('  no segment in this site: the track Show scenario is skipped'); return; }
+    step('day track show: a segment card row highlights its track');
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+    await fakeDay(context);
+    await context.addInitScript(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const [slon, slat] = segTarget.c;
+    await page.goto(`${DAY_SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
+    await mapReady(page);
+    const spot = await segmentSpot(page, segTarget);
+    check(spot, `segment ${segTarget.id} is tappable`);
+    const seg = page.getByTestId('segment-sheet');
+    const rows = seg.getByTestId('seg-tracks');
+    const open = async () => { await tap(page, true, spot.x, spot.y); await seg.getByText('Average').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
+    const filter = () => page.evaluate(() => window.__map.getFilter('descent-selected'));
+    const none = ['==', ['get', 'd'], -1];
+    const hideBtn = rows.getByRole('button', {name: 'Hide', exact: true});
+    const showBtn = rows.getByRole('button', {name: 'Show', exact: true});
+    await open();
+    check(JSON.stringify(await filter()) === JSON.stringify(none), 'nothing is highlighted before Show');
+    const nRows = await showBtn.count();
+    check(nRows >= 1, 'every track row has a Show button');
+    check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'every track row still has Report');
+    await showBtn.first().click();
+    await hideBtn.first().waitFor({timeout: 5000});
+    const f = await filter();
+    check(f[0] === 'in' && f[2][0] === 'literal' && f[2][1].length >= 1, `Show highlights that track's descents (got ${JSON.stringify(f)})`);
+    check(await hideBtn.count() === 1 && await hideBtn.first().getAttribute('aria-pressed') === 'true', 'the shown row reads Hide (pressed), and only it');
+    if (nRows > 1) {
+        await showBtn.first().click();
+        await hideBtn.first().waitFor({timeout: 5000});
+        const g = await filter();
+        check(g[0] === 'in' && JSON.stringify(g) !== JSON.stringify(f) && await hideBtn.count() === 1, 'tapping another row switches the highlight');
+    }
+    // Report opens over the card; the highlight stays while it is open and is gone with the card.
+    await rows.getByRole('button', {name: 'Report a problem'}).first().click();
+    await page.getByTestId('report-sheet').waitFor({timeout: 5000});
+    check((await filter())[0] === 'in', 'the highlight stays while the report sheet is open');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('report-sheet').waitFor({state: 'detached', timeout: 5000});
+    await hideBtn.first().waitFor({timeout: 5000});
+    check((await filter())[0] === 'in', 'back on the card the track is still shown');
+    await hideBtn.first().click();
+    await showBtn.first().waitFor({timeout: 5000});
+    check(JSON.stringify(await filter()) === JSON.stringify(none), 'Hide clears the highlight');
+    await showBtn.first().click();
+    await hideBtn.first().waitFor({timeout: 5000});
+    await page.goBack();
+    await seg.waitFor({state: 'detached', timeout: 5000});
+    check(JSON.stringify(await filter()) === JSON.stringify(none), 'closing the card clears the highlight');
+    await open();
+    check(await hideBtn.count() === 0, 'reopened, no row is shown');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
 /** Without a day address the app has no day row, no Report button and never touches the day server. */
 async function dayOffScenario(browser) {
     step('day off: no day feature, no request');
@@ -2829,6 +2889,7 @@ async function dayScenario(browser) {
     await dayFlow(browser, 'light');
     await dayFlow(browser, 'dark');
     await dayHiddenScenario(browser);
+    await dayTrackShowScenario(browser);
     await dayOffScenario(browser);
     console.log(`OK add your day (screenshots in ${DAY_SHOTS})`);
 }

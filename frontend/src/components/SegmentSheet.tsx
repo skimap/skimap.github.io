@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import type {SegmentTrack} from '../day/reportState'
 import {countKey, format, useLang} from '../i18n'
 import {pisteColor} from '../legend'
@@ -18,6 +18,22 @@ interface SegmentSheetProps {
     tracksFor?: (ids: number[]) => SegmentTrack[];
     /** Given only while the day server is on: opens the report sheet for one of those tracks. */
     onReport?: (track: string) => void;
+    /** The descent ids of the track the owner is looking at; an empty array clears the highlight. */
+    onShowTrack?: (ids: number[]) => void;
+    /** True while the card is only covered (by the report sheet): the shown track stays on the map. */
+    kept?: boolean;
+}
+
+/** Which track row is shown on the map, and the descent ids that puts on it. */
+export interface ShowState { showing: string | null; ids: number[] }
+export type ShowEvent = { kind: 'toggle'; track: string | null; tracks: SegmentTrack[] } | { kind: 'reset' };
+const NOTHING: ShowState = {showing: null, ids: []};
+
+/** One step of the show/hide toggle: one track at a time, tapping the shown one (or null) hides it, and
+ *  a reset (another segment, or the card closed) hides everything. A track with no ids still toggles. */
+export function showStep(state: ShowState, e: ShowEvent): ShowState {
+    if (e.kind === 'reset' || e.track === null || e.track === state.showing) return NOTHING;
+    return {showing: e.track, ids: e.tracks.find(r => r.track === e.track)?.ids ?? []};
 }
 
 const MAX_TRACKS = 20
@@ -101,7 +117,10 @@ export function SegmentBody({s}: { s: SegmentStats }) {
 
 /** The tracks a segment is made of, each with its own Report button: a bad track is reported
  * whole, which takes it out of every segment it crosses. */
-export function SegmentTracks({tracks, onReport}: { tracks: SegmentTrack[]; onReport?: (track: string) => void }) {
+export function SegmentTracks({tracks, onReport, showing = null, onShow}: {
+    tracks: SegmentTrack[]; onReport?: (track: string) => void;
+    showing?: string | null; onShow?: (track: string | null) => void;
+}) {
     const {t} = useLang();
     if (tracks.length === 0) return null;
     const shown = tracks.slice(0, MAX_TRACKS);
@@ -112,11 +131,14 @@ export function SegmentTracks({tracks, onReport}: { tracks: SegmentTrack[]; onRe
         <div data-testid="seg-tracks" className="flex flex-col gap-1">
             <ListGroup label={t('seg.tracks')}>
                 {shown.map(r => (
-                    <div key={r.track} className="min-h-[44px] flex items-center gap-3 px-4 py-1.5">
-                        <span className="flex-1 min-w-0">
+                    <div key={r.track} className="min-h-[44px] flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-1.5">
+                        <span className="flex-1 min-w-[8rem]">
                             <span className="block text-body font-semibold truncate">{same(r) ? `${label(r)} · ${shortId(r.track)}` : label(r)}</span>
                             <span className="block text-footnote text-ink-2">{format(t(countKey(r.descents, 'seg.trackDescentsOne', 'seg.trackDescents')), {n: r.descents})}</span>
                         </span>
+                        {onShow && <Button variant="secondary" aria-pressed={showing === r.track} onClick={() => onShow(showing === r.track ? null : r.track)}>
+                            {t(showing === r.track ? 'seg.trackHide' : 'seg.trackShow')}
+                        </Button>}
                         {onReport && <Button variant="secondary" onClick={() => onReport(r.track)}>{t('report.button')}</Button>}
                     </div>
                 ))}
@@ -127,9 +149,29 @@ export function SegmentTracks({tracks, onReport}: { tracks: SegmentTrack[]; onRe
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
+    const [shown, setShown] = useState<ShowState>(NOTHING);
+    const shownRef = useRef(shown);
+    shownRef.current = shown;
+    const step = (e: ShowEvent) => {
+        const next = showStep(shown, e);
+        setShown(next);
+        onShowTrack?.(next.ids);
+    };
+    // Another segment, or the card closed: nothing stays highlighted. Covered by the report sheet it stays.
+    const lastId = useRef<string | null>(null);
+    useEffect(() => {
+        if (id === null && kept) return;
+        const same = id !== null && id === lastId.current;
+        lastId.current = id;
+        if (same || shownRef.current.showing === null) return;
+        const next = showStep(shownRef.current, {kind: 'reset'});
+        setShown(next);
+        onShowTrack?.(next.ids);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [id, kept]);
     useBackClose(id !== null, onClose);
     useEffect(() => {
         if (id === null) return;
@@ -153,7 +195,11 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
                 {s && <SegmentBody s={s}/>}
-                {s && s.d && tracksFor && <SegmentTracks tracks={tracksFor(s.d)} onReport={onReport}/>}
+                {s && s.d && tracksFor && (() => {
+                    const list = tracksFor(s.d);
+                    return <SegmentTracks tracks={list} onReport={onReport} showing={shown.showing}
+                                          onShow={onShowTrack ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>;
+                })()}
             </div>
         </BottomSheet>
     );

@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {LayerSpecification, SourceSpecification} from 'maplibre-gl'
-import {ATTRIBUTION, buildStyle, selectionPaint} from './style'
+import {ATTRIBUTION, buildStyle, selectionPaint, trackFilters} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
@@ -380,5 +380,48 @@ describe('buildStyle, European estimates', () => {
         expect(index('eu-hillshade')).toBeLessThan(index('hillshade'));
         const alone = buildStyle({...EU, hillshade: undefined}, 'piste', 'en');
         expect(alone.layers.some(l => l.id === 'eu-hillshade')).toBe(true);
+    });
+});
+
+describe('highlighted descents (a reported track shown on the map)', () => {
+    const sha = (x: unknown) => {   // FNV-1a over the JSON, enough to tell a changed style
+        let h = 0x811c9dc5;
+        for (const c of JSON.stringify(x)) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193) >>> 0;
+        return h.toString(16);
+    };
+    const IN = ['in', ['get', 'd'], ['literal', [3, 4]]];
+
+    it('changes nothing without a highlight (values taken before the feature)', () => {
+        expect(trackFilters(null)).toEqual({
+            'descent-selected': ['==', ['get', 'd'], -1], 'pieces-casing': undefined, 'pieces-lifts': ['==', ['get', 'c'], 8],
+            'pieces-piste': ['<', ['get', 'c'], 8], 'descents-hit': undefined, 'pieces-neutral': undefined,
+        });
+        expect(trackFilters(7)['descent-selected']).toEqual(['==', ['get', 'd'], 7]);
+        expect(trackFilters(7, [], [])).toEqual(trackFilters(7));
+        expect(selectionPaint(null)).toEqual({'pieces-casing': 0.92, 'pieces-lifts': 1, 'pieces-piste': 1});
+        expect(selectionPaint(7, [])).toEqual(selectionPaint(7));
+        expect(sha(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9]).layers)).toBe('3b2744c5');
+        expect(sha(buildStyle(M, 'piste', 'hu').layers)).toBe('4b3b69c1');
+        expect(sha(buildStyle(M, 'piste', 'hu', null, null, null, [4]).layers)).toBe('417c479a');
+        expect(sha(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9], []).layers)).toBe('3b2744c5');
+    });
+    it('draws highlighted descents like a selected one', () => {
+        expect(trackFilters(null, [], [3, 4])['descent-selected']).toEqual(IN);
+        expect(trackFilters(7, [], [3, 4])['descent-selected']).toEqual(['any', ['==', ['get', 'd'], 7], IN]);
+    });
+    it('still takes hidden descents out', () => {
+        const f = trackFilters(null, [4], [3, 4]);
+        const notHidden = ['!', ['in', ['get', 'd'], ['literal', [4]]]];
+        expect(f['descent-selected']).toEqual(['all', IN, notHidden]);
+        expect(f['pieces-piste']).toEqual(['all', ['<', ['get', 'c'], 8], notHidden]);
+    });
+    it('dims every other descent with the same test', () => {
+        expect(selectionPaint(null, [3, 4])['pieces-piste']).toEqual(['case', IN, 1, 0.3]);
+        expect(selectionPaint(7, [3, 4])['pieces-casing']).toEqual(['case', ['any', ['==', ['get', 'd'], 7], IN], 0.92, 0.3]);
+    });
+    it('reaches the style', () => {
+        const s = buildStyle(M, 'piste', 'hu', null, null, null, [], [3, 4]);
+        expect(layer(s, 'descent-selected').filter).toEqual(IN);
+        expect(layer(s, 'pieces-piste').paint['line-opacity']).toEqual(['case', IN, 1, 0.3]);
     });
 });

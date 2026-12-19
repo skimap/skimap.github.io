@@ -51,11 +51,21 @@ const LOW_LABELS = new Set(['places_subplace', 'places_region', 'places_locality
 const BASE_OPACITY = {'pieces-casing': 0.92, 'pieces-lifts': 1, 'pieces-piste': 1} as const;
 type PieceLayer = keyof typeof BASE_OPACITY;
 
-/** line-opacity per track layer: with a descent selected, every other one fades back. */
-export function selectionPaint(selected: number | null): Record<PieceLayer, number | ExpressionSpecification> {
+/** The test "this descent is the selected one or one of the highlighted ones" (a reported track shown from
+ *  the segment card looks like a selected descent); null when there is neither. */
+function pickedTest(selected: number | null, highlight: number[]): ExpressionSpecification | null {
+    const one: ExpressionSpecification | null = selected === null ? null : ['==', ['get', 'd'], selected];
+    if (!highlight.length) return one;
+    const many: ExpressionSpecification = ['in', ['get', 'd'], ['literal', highlight]];
+    return one ? ['any', one, many] : many;
+}
+
+/** line-opacity per track layer: with a descent selected (or some highlighted), every other one fades back. */
+export function selectionPaint(selected: number | null, highlight: number[] = []): Record<PieceLayer, number | ExpressionSpecification> {
     const out = {} as Record<PieceLayer, number | ExpressionSpecification>;
+    const test = pickedTest(selected, highlight);
     for (const [id, base] of Object.entries(BASE_OPACITY) as [PieceLayer, number][]) {
-        out[id] = selected === null ? base : ['case', ['==', ['get', 'd'], selected], base, 0.3];
+        out[id] = test === null ? base : ['case', test, base, 0.3];
     }
     return out;
 }
@@ -73,9 +83,9 @@ const sunWidth = (px: number) => lineWidth(px / 7);
 
 /** The filters of the layers that draw descents, with the hidden descents (reported ones, see day/hidden.ts)
  *  taken out. Without any hidden descent they are exactly the layers' own filters. */
-export function trackFilters(selected: number | null, hidden: number[] = []): Record<string, FilterSpecification | undefined> {
+export function trackFilters(selected: number | null, hidden: number[] = [], highlight: number[] = []): Record<string, FilterSpecification | undefined> {
     const base: Record<string, FilterSpecification | undefined> = {
-        'descent-selected': ['==', ['get', 'd'], selected ?? -1],
+        'descent-selected': (pickedTest(selected, highlight) ?? ['==', ['get', 'd'], -1]) as FilterSpecification,
         'pieces-casing': undefined,
         'pieces-lifts': ['==', ['get', 'c'], 8],
         'pieces-piste': ['<', ['get', 'c'], 8],
@@ -89,7 +99,7 @@ export function trackFilters(selected: number | null, hidden: number[] = []): Re
 
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
-                          hidden: number[] = []): StyleSpecification {
+                          hidden: number[] = [], highlight: number[] = []): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -171,8 +181,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const groundLayers = firstRoad < 0 ? [...ground, ...relief]
         : [...ground.slice(0, firstRoad), ...relief, ...ground.slice(firstRoad)];
 
-    const dim = selectionPaint(selected);
-    const filters = trackFilters(selected, hidden);
+    const dim = selectionPaint(selected, highlight);
+    const filters = trackFilters(selected, hidden, highlight);
     // no `filter` key at all where a layer has none
     const flt = (id: string) => filters[id] ? {filter: filters[id]} : {};
     const tracks: LayerSpecification[] = [

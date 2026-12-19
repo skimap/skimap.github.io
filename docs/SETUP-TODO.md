@@ -11,7 +11,8 @@ Plain checklist. Longer explanations are in `docs/setup-day.md` and `docs/setup-
   - The nightly build reading tracks from the day server.
   - The Studio pages: sign-in, resort list, resort view with map and to-do list.
 - Not done yet:
-  - Studio track tools (Task 12 was being built, check `git log`).
+  - Studio track tools (Task 12): committed but NOT reviewed. Review it first in the next session.
+  - Account linking (passkey + Google, with merging): approved design in `docs/superpowers/specs/2026-12-19-account-linking-design.md`, not built.
   - Slope-section tools (13).
   - Recent changes and Bin views (14).
   - Docs (15).

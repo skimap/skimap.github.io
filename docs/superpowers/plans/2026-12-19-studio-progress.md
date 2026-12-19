@@ -140,3 +140,4 @@ Task 11: complete (commits d70fd00..1214669, 1 fix round, review clean)
 Task 12: BASE 1214669
 Ruling (T12, R10): report actions per kind — visitor day: hide | restore | official | dismiss; archive track: hide | restore | dismiss; recorded run (descent): restore | official; slope section handled in T13. Labels reuse the owner sheet's existing keys (ReportsSheet.tsx) for the same actions; one test per kind; no button the server would refuse
 Ruling (T12, R15): cutEdits/trimEdits clamp cuts to keep, merge overlapping/adjacent cuts, drop cuts outside a new keep, so every body passes day/edits.py normalize_edits; StudioMap.tsx joins T12's files: focus features carry `removed: true` for removed points/stretches, painted red
+Task 12: pushed unreviewed at the owner's go-ahead (4% usage left) — review it FIRST next session (BASE 1214669..74eaccc). Account linking spec: docs/superpowers/specs/2026-12-19-account-linking-design.md

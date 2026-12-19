@@ -22,7 +22,7 @@ TIMEOUT = 60
 ID_RE = re.compile(r'^day-[A-Za-z0-9_-]{1,64}$')
 PRIORITY_FILE = REPO / 'build' / 'priority.json'
 PRIORITY_MAX = 100
-AREA_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+AREA_RE = re.compile(r'[A-Za-z0-9_-]{1,64}')
 SEASON_RE = re.compile(r'^\d{4}-\d{2}$')
 
 
@@ -88,7 +88,7 @@ def clean_priority(raw):
         return []
     out = []
     for v in raw:
-        if isinstance(v, str) and AREA_RE.match(v) and v not in out:
+        if isinstance(v, str) and AREA_RE.fullmatch(v) and v not in out:
             out.append(v)
             if len(out) == PRIORITY_MAX:
                 break

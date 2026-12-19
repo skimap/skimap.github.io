@@ -18,6 +18,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from tools.europe_rollout import prioritised
 from tools.build_sun import M_PER_DEG, SkiEdge, build_resort, resort_timezone  # noqa: F401  (build_resort patched in tests)
 from tools.sun_format import ResortSun, encode_block, write_sun_blocks  # noqa: F401
 
@@ -112,7 +113,10 @@ def _info(r: ResortSun) -> dict:
 
 def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, bucket: str, dem, canopy,
                  budget_s: float, tz_of=None, clock=time.monotonic,
-                 today: date | None = None) -> Path:
+                 today: date | None = None, priority=(), progress: dict | None = None) -> Path:
+    """Compute the missing blocks within the budget, the owner's `priority` areas first, then the largest.
+    When `progress` is a dict, progress["sun"] gets each area with runs that has a block ("done") or an
+    empty failure marker ("failed"); areas not yet built are left out."""
     today = today or datetime.now(timezone.utc).date()
     tz_of = tz_of or _default_tz()
     edges = edges_by_area(runs_geojsonl)
@@ -120,7 +124,8 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
     start = clock()
     found: dict[str, tuple[dict, bytes]] = {}
     new = 0
-    order = sorted(areas, key=lambda a: -len(edges.get(a["id"], [])))  # stable: areas.json order within a size
+    # stable: areas.json order within a size; the owner's listed areas go first
+    order = prioritised(sorted(areas, key=lambda a: -len(edges.get(a["id"], []))), lambda a: a["id"], priority)
     for a in order:
         aid, key = a["id"], CACHE_PREFIX + f"{a['id']}.bin"
         if not edges.get(aid):
@@ -149,6 +154,8 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
         client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*found[aid]))
         new += 1
 
+    if isinstance(progress, dict):
+        progress["sun"] = {aid: "done" if block else "failed" for aid, (_, block) in found.items()}
     entries = []
     for a in areas:
         info, block = found.get(a["id"], ({}, b""))

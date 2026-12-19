@@ -219,6 +219,12 @@ def test_hostile_priority_values_are_dropped(tmp_path):
     assert json.loads(p.read_text()) == ["a1"]
 
 
+def test_trailing_newline_id_is_dropped(tmp_path):
+    p = tmp_path / "priority.json"
+    fetch_day.fetch("https://x.test/day", "t", tmp_path / "o", opener_for({"priority": ["a1\n", "b2"], "parts": []}), priority_path=p)
+    assert json.loads(p.read_text()) == ["b2"]
+
+
 @pytest.mark.parametrize("pri", [None, "abc", {"a": 1}, 5])
 def test_missing_or_malformed_priority_writes_an_empty_list(tmp_path, pri):
     p = tmp_path / "priority.json"

@@ -36,6 +36,7 @@ class Manifest(TypedDict):
     offline: NotRequired[str]
     basemap: NotRequired[str]
     hillshade: NotRequired[str]
+    eustatus: NotRequired[str]
     glyphs: str
     sprite: str
     built: str

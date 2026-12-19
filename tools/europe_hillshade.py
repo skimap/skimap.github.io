@@ -18,22 +18,31 @@ TEMPLATE = PREFIX + "{z}/{x}/{y}.png"
 ZOOM, LOW = 10, 8
 
 
-def eu_tiles(runs_geojsonl: Path, zoom: int = ZOOM, skip=frozenset(), skip_zoom: int = 12) -> set[tuple[int, int]]:
-    """The tiles at `zoom` covering the bounds of every run in eu_runs.geojsonl, less any tile holding one of
-    the `skip` tiles (at skip_zoom): there the track resorts' finer hillshade draws, and two would add up."""
-    out = set()
+def eu_tiles_by_area(runs_geojsonl: Path, zoom: int = ZOOM, skip=frozenset(),
+                     skip_zoom: int = 12) -> dict[str | None, set[tuple[int, int]]]:
+    """The tiles at `zoom` covering the bounds of each ski area's runs in eu_runs.geojsonl (None for runs
+    without an area), less any tile holding one of the `skip` tiles (at skip_zoom): there the track resorts'
+    finer hillshade draws, and two would add up."""
+    out: dict[str | None, set[tuple[int, int]]] = {}
     with open(runs_geojsonl, encoding="utf-8") as f:
         for line in f:
             if not line.strip():
                 continue
-            c = json.loads(line)["geometry"]["coordinates"]
+            feat = json.loads(line)
+            c = feat["geometry"]["coordinates"]
             lons, lats = [p[0] for p in c], [p[1] for p in c]
             x0, y0 = _tile(min(lons), max(lats), zoom)
             x1, y1 = _tile(max(lons), min(lats), zoom)
-            out |= {(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)}
+            out.setdefault(feat["properties"].get("area") or None, set()).update(
+                (x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1))
     s = skip_zoom - zoom
     covered = {(x >> s, y >> s) for x, y in skip}
-    return out - covered
+    return {a: t - covered for a, t in out.items()}
+
+
+def eu_tiles(runs_geojsonl: Path, zoom: int = ZOOM, skip=frozenset(), skip_zoom: int = 12) -> set[tuple[int, int]]:
+    """The tiles at `zoom` covering the bounds of every run in eu_runs.geojsonl (see eu_tiles_by_area)."""
+    return set().union(*eu_tiles_by_area(runs_geojsonl, zoom, skip, skip_zoom).values())
 
 
 def pyramid(tiles: set[tuple[int, int]], zoom: int = ZOOM, low: int = LOW) -> list[tuple[int, int, int]]:
@@ -53,9 +62,18 @@ def _render(z: int, x: int, y: int) -> bytes:
 
 
 def build_eu_hillshade(runs_geojsonl: Path, client, bucket: str, budget_s: float, clock=time.monotonic,
-                       render=_render, skip=frozenset(), skip_zoom: int = 12) -> str | None:
-    """Render and store the missing tiles within the budget; the tile template once any tile exists."""
-    wanted = pyramid(eu_tiles(runs_geojsonl, skip=skip, skip_zoom=skip_zoom))
+                       render=_render, skip=frozenset(), skip_zoom: int = 12, priority=(),
+                       progress: dict | None = None) -> str | None:
+    """Render and store the missing tiles within the budget, the owner's `priority` areas first (each one's
+    pyramid, lowest zoom first), then everything else lowest zoom first; the tile template once any tile
+    exists. When `progress` is a dict, progress["shade"] gets the areas whose whole pyramid is present."""
+    by_area = eu_tiles_by_area(runs_geojsonl, skip=skip, skip_zoom=skip_zoom)
+    everything = set().union(*by_area.values())
+    wanted = []
+    for aid in dict.fromkeys(priority):
+        if aid in by_area:
+            wanted += pyramid(by_area[aid])
+    wanted = list(dict.fromkeys(wanted + pyramid(everything)))
     have = set(_list(client, bucket, PREFIX))
     start, drawn = clock(), 0
     for z, x, y in wanted:
@@ -69,5 +87,8 @@ def build_eu_hillshade(runs_geojsonl: Path, client, bucket: str, budget_s: float
         have.add(key)
         drawn += 1
     done = sum(1 for z, x, y in wanted if f"{PREFIX}{z}/{x}/{y}.png" in have)
+    if isinstance(progress, dict):
+        progress["shade"] = [a for a, t in by_area.items() if a is not None
+                             and all(f"{PREFIX}{z}/{x}/{y}.png" in have for z, x, y in pyramid(t))]
     print(f"europe hillshade: {done}/{len(wanted)} tiles ({drawn} rendered this build)")
     return TEMPLATE if done else None

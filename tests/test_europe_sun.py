@@ -279,3 +279,48 @@ def test_retry_counts_against_the_budget(tmp_path, monkeypatch):
     build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=10, tz_of=tz,
                  clock=lambda: next(ticks), today=TODAY)
     assert [c[0] for c in calls] == ["Berg"]
+
+
+def _order(tmp_path, monkeypatch, priority, budget_s=1e9, failing=(), progress=None):
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _none_for(calls, set(failing)))
+    build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=budget_s, tz_of=tz,
+                 today=TODAY, priority=priority, progress=progress)
+    return [c[0] for c in calls]
+
+
+def test_default_order_is_largest_area_first(tmp_path, monkeypatch):
+    assert _order(tmp_path, monkeypatch, ()) == ["Berg", "Alm", "Col"]
+
+
+def test_priority_areas_are_built_first_in_list_order(tmp_path, monkeypatch):
+    assert _order(tmp_path, monkeypatch, ["C", "A"]) == ["Col", "Alm", "Berg"]
+
+
+def test_unknown_or_runless_priority_ids_change_nothing(tmp_path, monkeypatch):
+    assert _order(tmp_path, monkeypatch, ["ZZZ"]) == ["Berg", "Alm", "Col"]
+    (tmp_path / "again").mkdir()
+    assert _order(tmp_path / "again", monkeypatch, ["ZZZ", "ZZZ", "B", "B"]) == ["Berg", "Alm", "Col"]
+
+
+def test_progress_records_done_and_failed(tmp_path, monkeypatch):
+    progress = {}
+    _order(tmp_path, monkeypatch, [], failing={"Col"}, progress=progress)
+    assert progress["sun"] == {"A": "done", "B": "done", "C": "failed"}
+
+
+def test_progress_leaves_out_areas_not_yet_built(tmp_path, monkeypatch):
+    progress = {}
+    assert _order(tmp_path, monkeypatch, ["C"], budget_s=0, progress=progress) == []
+    assert progress["sun"] == {}
+
+
+def test_progress_counts_cached_blocks_and_fresh_failures(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    client.put_object(Bucket="b", Key="europe/sun/v1/A.bin", Body=pack_cached({"failed": "2026-12-18"}, b""))
+    monkeypatch.setattr(eu, "build_resort", _fake_builder([]))
+    progress = {}
+    build_eu_sun(AREAS, runs, tmp_path / "s.bin", client, "b", None, None, budget_s=1e9, tz_of=tz, today=TODAY,
+                 progress=progress)
+    assert progress["sun"] == {"A": "failed", "B": "done", "C": "done"}

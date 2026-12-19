@@ -78,7 +78,15 @@ create table if not exists priority(
 create table if not exists log(
   id integer primary key autoincrement, at integer not null, account text not null, role text not null,
   action text not null, kind text not null, target text not null,
-  before text, after text, undone integer not null default 0);
+  before text, after text, undone integer not null default 0, note integer not null default 0);
+create table if not exists tracks(
+  id text primary key, source text not null, orig text not null, path text, sha text,
+  resort text, skier text, date text, state text not null, was text,
+  checked integer not null default 0, edits text, points integer, bbox text,
+  added text not null, changed integer);
+create index if not exists tracks_resort on tracks(resort, state);
+create unique index if not exists tracks_sha on tracks(sha) where sha is not null;
+create table if not exists meta(key text primary key, value text not null);
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
   primary key(kind, key, day));
@@ -101,7 +109,7 @@ class DayStore(StudioMixin, TracksMixin):
         self._secret = secret
         self._owners = set(owners)
         self._editors = set(editors)
-        self._resorts = resorts
+        self._resorts = list(resorts) if resorts else []
         self._clock = clock
         self._max_uploads = max_uploads
         self._lock = threading.RLock()
@@ -110,12 +118,16 @@ class DayStore(StudioMixin, TracksMixin):
         self._db = sqlite3.connect(os.path.join(path, "day.db"), check_same_thread=False)
         self._db.execute("pragma journal_mode=wal")
         self._db.executescript(SCHEMA)
+        if not any(r[1] == "note" for r in self._db.execute("pragma table_info(log)")):
+            with self._db:  # a database made before log_note rows were marked
+                self._db.execute("alter table log add column note integer not null default 0")
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
         if prune_push:
             with self._db:  # a former owner's devices are not pushed to (and not kept)
                 marks = ",".join("?" * len(self._owners))
                 self._db.execute("delete from push_subs where account not in (%s)" % marks, tuple(self._owners))
+        self.backfill_tracks()
 
     # helpers (call with the lock held)
     def _now(self):
@@ -198,10 +210,17 @@ class DayStore(StudioMixin, TracksMixin):
     @locked
     def delete_account(self, account):
         ids = [r[0] for r in self._db.execute("select id from uploads where account=?", (account,))]
+        if self.role_of(account):  # staff leaving: their days go to the bin, not away
+            for uid in ids:
+                try:
+                    self.track_action(account, "day-" + uid, "bin", {})
+                except StoreError:  # already binned
+                    pass
+            ids = []
         with self._db:
             for uid in ids:
                 self._drop_upload_rows(uid)
-            self._db.execute("delete from uploads where account=?", (account,))
+                self._db.execute("delete from uploads where id=?", (uid,))
             # a descent the account's report hid stays hidden and in the owner's list: keep the report
             # under a fixed id (a clash with another deleted account's report just drops the copy)
             self._db.execute("update or ignore reports set account=? where account=? and kind in ('descent','track')",
@@ -263,6 +282,7 @@ class DayStore(StudioMixin, TracksMixin):
                          "(select id from parts where upload=?)", (upload_id,))
         self._db.execute("delete from reports where kind='track' and target=?", ("day-" + upload_id,))
         self._db.execute("delete from parts where upload=?", (upload_id,))
+        self._db.execute("delete from tracks where id=?", ("day-" + upload_id,))
         self._db.execute("delete from fingerprints where upload=?", (upload_id,))
 
     def _fp_value(self, kind, value):
@@ -378,6 +398,7 @@ class DayStore(StudioMixin, TracksMixin):
             f.write(gzip.compress(original, mtime=0))
         os.replace(tmp, final)
         parts = result["parts"]
+        pieces = [[list(p) for p in part["points"]] for part in parts]
         try:
             with self._db:
                 self._purge_old_limits()
@@ -387,6 +408,7 @@ class DayStore(StudioMixin, TracksMixin):
                     points = [list(p) for p in part["points"]]
                     self._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",
                                      (f"{upload_id}-{n}", upload_id, n, json.dumps(points, separators=(",", ":"))))
+                self._insert_day_track(upload_id, self._today(), pieces)
                 self._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
                                      self._fp_rows(upload_id, fp))
                 if not counted:
@@ -400,9 +422,10 @@ class DayStore(StudioMixin, TracksMixin):
     @locked
     def uploads_of(self, account):
         rows = self._db.execute(
-            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id) "
+            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
+            "(select resort from tracks t where t.id='day-'||u.id) "
             "from uploads u where u.account=? order by u.rowid", (account,)).fetchall()
-        return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": None} for r in rows]
+        return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": r[4]} for r in rows]
 
     @locked
     def upload_track(self, upload_id, account):
@@ -426,7 +449,10 @@ class DayStore(StudioMixin, TracksMixin):
         row = self._db.execute("select account from uploads where id=?", (upload_id,)).fetchone()
         if not row:
             raise StoreError(404, "not_found")
-        if row[0] != account and account not in self._owners:
+        if self.role_of(account):  # an owner or editor never deletes for real: the ski day goes to the bin
+            self.track_action(account, "day-" + upload_id, "bin", {})
+            return
+        if row[0] != account:
             raise StoreError(403, "forbidden")
         with self._db:
             self._drop_upload_rows(upload_id)
@@ -659,7 +685,8 @@ class DayStore(StudioMixin, TracksMixin):
             with self._lock:
                 rows = self._db.execute(
                     "select p.rowid, p.id, u.season, p.official, p.points from parts p "
-                    "join uploads u on u.id=p.upload where p.hidden=0 and p.rowid>? "
+                    "join uploads u on u.id=p.upload left join tracks t on t.id='day-'||u.id "
+                    "where p.hidden=0 and coalesce(t.state,'map')='map' and p.rowid>? "
                     "order by p.rowid limit ?", (last, self.EXPORT_BATCH)).fetchall()
             if not rows:
                 break

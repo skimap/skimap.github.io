@@ -25,6 +25,7 @@ from .clean import CleanError, clean_day
 from .google import GoogleError, KeyCache, verify_id_token
 from .gpx import GpxError, parse_gpx
 from .passkey import PasskeyError
+from .resorts import load_resorts
 from .store import DayStore, StoreError
 
 MAX_UPLOAD = 5 * 1024 * 1024
@@ -313,6 +314,36 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["studio", "reports"] and method == "GET":
             self._staff()
             return self._json(200, {"reported": store.staff_reports()})
+        if parts == ["studio", "resorts"] and method == "GET":
+            _, role = self._staff()
+            return self._json(200, {"resorts": store.studio_resorts(), "role": role})
+        if parts == ["studio", "resort"] and method == "GET":
+            self._staff()
+            query = parse_qs(urlsplit(self.path).query)
+            if query.get("unknown") == ["1"]:
+                return self._json(200, store.studio_resort(None))
+            name = query.get("name", [None])[0]
+            if not name:
+                raise ApiError(400, "bad_request")
+            return self._json(200, store.studio_resort(name))
+        if parts == ["studio", "track"] and method == "GET":
+            self._staff()
+            track_id = parse_qs(urlsplit(self.path).query).get("id", [None])[0]
+            if not track_id:
+                raise ApiError(400, "bad_request")
+            return self._json(200, {"row": store.track_row(track_id)})
+        if parts == ["studio", "track"] and method == "POST":
+            account, _ = self._staff()
+            body = self._read_json()
+            if not isinstance(body.get("id"), str) or not isinstance(body.get("action"), str):
+                raise ApiError(400, "bad_request")
+            return self._json(200, store.track_action(account, body["id"], body["action"], body))
+        if parts == ["studio", "bin"] and method == "GET":
+            self._staff()
+            return self._json(200, {"tracks": store.bin_list()})
+        if parts == ["studio", "bin", "empty"] and method == "POST":
+            account = self._owner()
+            return self._json(200, {"removed": store.empty_bin(account)})
         if parts == ["studio", "log"] and method == "GET":
             self._owner()
             query = parse_qs(urlsplit(self.path).query)
@@ -542,7 +573,7 @@ def main() -> None:
     origins = _split(DEFAULT_ORIGINS) + _split(env.get("DAY_ORIGINS", ""))
     store = DayStore(env.get("DAY_DATA", "/var/lib/skimap-day"), secret.encode("utf-8"),
                      _split(env.get("DAY_OWNERS", "")), editors=_split(env.get("DAY_EDITORS", "")),
-                     max_uploads=int(env.get("DAY_MAX_UPLOADS", "20000")))
+                     max_uploads=int(env.get("DAY_MAX_UPLOADS", "20000")), resorts=load_resorts())
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
                          env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token,
                          pusher=make_pusher(os.path.join(store.path, "vapid.pem")),

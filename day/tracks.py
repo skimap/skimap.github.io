@@ -1,20 +1,90 @@
-"""Track state as the studio reads and writes it (for the action log and Undo).
+"""The one track model: a row in `tracks` per visitor day ("day-<upload id>") or archive file,
+the bin, and what the studio reads and writes of them (for the action log and Undo).
 
-A mixin of DayStore. Targets: "day-<upload id>" (a visitor's track, with its parts) or an archive
-track's name. A reader returns None when the target no longer exists.
+A mixin of DayStore. A reader returns None when the target no longer exists. Archive reports
+name the file (`orig`), a track's id is what the studio uses; `_report_name` maps one to the other.
 """
+import json
+import os
+import re
+import unicodedata
+from datetime import datetime, timedelta, timezone
+
+from .errors import StoreError
+from .resorts import bbox_of, guess_resort
+
+STATES = ("map", "unsorted", "bin")
+ACTIONS = ("accept", "bin", "restore", "meta")
+META_DAY = ("resort",)
+META_ARCHIVE = ("resort", "skier", "date")
+FIELD_COLS = ("state", "was", "checked", "resort", "skier", "date", "edits")
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+DATE_MIN = datetime(1990, 1, 1, tzinfo=timezone.utc)
+ROW_SQL = (
+    "select t.id, t.source, t.path, t.resort, t.skier, t.date, t.state, t.checked, t.edits, t.points, "
+    "t.bbox, t.added, t.changed, "
+    "case when t.source='day' then (select count(*) from parts p where p.upload=t.orig) else 0 end, "
+    "case when t.source='day' then coalesce((select max(p.official) from parts p where p.upload=t.orig), 0) "
+    "else t.checked end, "
+    "case when t.source='day' then coalesce((select min(p.hidden) from parts p where p.upload=t.orig), 0) "
+    "else exists(select 1 from hidden_tracks h where h.name=t.orig) end "
+    "from tracks t ")
+
+
+def _text(value):
+    """A resort or skier: 1-120 characters without control characters once stripped, or None."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise StoreError(400, "bad_meta")
+    s = value.strip()
+    if not 1 <= len(s) <= 120 or any(unicodedata.category(c) == "Cc" for c in s):
+        raise StoreError(400, "bad_meta")
+    return s
 
 
 class TracksMixin:
+    # -- the track row --
+
+    def _core(self, track_id):
+        """(source, orig, state, was) of a track, or None."""
+        return self._db.execute("select source, orig, state, was from tracks where id=?",
+                                (track_id,)).fetchone() if isinstance(track_id, str) else None
+
+    def _report_name(self, target):
+        """The target that reports use for this track: its id for a visitor day, the file name for an archive file."""
+        if not target.startswith("day-"):
+            row = self._db.execute("select orig from tracks where id=? and source='archive'", (target,)).fetchone()
+            if row:
+                return row[0]
+        return target
+
+    def _track_id_of(self, kind, target):
+        """The id of the track a track/descent report is about, or None when it has no row."""
+        if kind == "descent":
+            row = self._db.execute("select upload from parts where id=?", (target,)).fetchone()
+            target = "day-" + row[0] if row else None
+        elif kind == "track" and not target.startswith("day-"):
+            row = self._db.execute("select id from tracks where source='archive' and orig=?", (target,)).fetchone()
+            return row[0] if row else None
+        if target is None:
+            return None
+        return target if self._core(target) else None
+
+    # -- reading and writing fields (for _act and Undo) --
+
     def _read_track(self, target, keys):
         db = self._db
         visitor = target.startswith("day-")
+        core = self._core(target)
         if visitor:
             upload = target[4:]
             if not db.execute("select 1 from uploads where id=?", (upload,)).fetchone():
                 return None
-        elif not (db.execute("select 1 from reports where kind='track' and target=?", (target,)).fetchone()
-                  or db.execute("select 1 from hidden_tracks where name=?", (target,)).fetchone()):
+        name = self._report_name(target)
+        if core is None and not visitor and not (
+                db.execute("select 1 from reports where kind='track' and target=?", (target,)).fetchone()
+                or db.execute("select 1 from hidden_tracks where name=?", (target,)).fetchone()):
             return None
         out = {}
         for k in keys:
@@ -22,9 +92,12 @@ class TracksMixin:
                 out[k] = [[r[0], r[1]] for r in db.execute(
                     "select hidden, official from parts where upload=? order by n", (upload,))]
             elif k == "hidden" and not visitor:
-                out[k] = bool(db.execute("select 1 from hidden_tracks where name=?", (target,)).fetchone())
+                out[k] = bool(db.execute("select 1 from hidden_tracks where name=?", (name,)).fetchone())
             elif k == "open":
-                out[k] = self._open_targets(target)
+                out[k] = self._open_targets(name)
+            elif k in FIELD_COLS and core is not None:
+                (v,) = db.execute(f"select {k} from tracks where id=?", (target,)).fetchone()
+                out[k] = bool(v) if k == "checked" else v
         return out
 
     def _open_targets(self, target):
@@ -43,20 +116,234 @@ class TracksMixin:
     def _write_track(self, target, fields):
         db = self._db
         visitor = target.startswith("day-")
+        name = self._report_name(target)
         if "parts" in fields and visitor:
             for n, (hidden, official) in enumerate(fields["parts"]):
                 db.execute("update parts set hidden=?, official=? where upload=? and n=?",
                            (hidden, official, target[4:], n))
         if "hidden" in fields and not visitor:
             if fields["hidden"]:
-                db.execute("insert or ignore into hidden_tracks(name) values(?)", (target,))
+                db.execute("insert or ignore into hidden_tracks(name) values(?)", (name,))
             else:
-                db.execute("delete from hidden_tracks where name=?", (target,))
+                db.execute("delete from hidden_tracks where name=?", (name,))
+        cols = [k for k in FIELD_COLS if k in fields]
+        if cols:
+            db.execute("update tracks set " + ", ".join(f"{k}=?" for k in cols) + " where id=?",
+                       [int(fields[k]) if k == "checked" else fields[k] for k in cols] + [target])
         if "open" in fields:
             listed = set(fields["open"])
             db.execute("update reports set resolved=? where kind='track' and target=?",
-                       (0 if "track:" + target in listed else 1, target))
+                       (0 if "track:" + name in listed else 1, name))
             if visitor:
                 for (pid,) in db.execute("select id from parts where upload=?", (target[4:],)).fetchall():
                     db.execute("update reports set resolved=? where kind='descent' and target=?",
                                (0 if "descent:" + pid in listed else 1, pid))
+        if (cols or "parts" in fields) and self._core(target):
+            db.execute("update tracks set changed=? where id=?", (self._now(), target))
+
+    # -- rows --
+
+    def _row_of(self, r):
+        (tid, source, path, resort, skier, date, state, _checked, edits, points, bbox, added, changed,
+         parts, checked, hidden) = r
+        return {"id": tid, "source": source, "label": path if source == "archive" else None,
+                "resort": resort, "skier": skier, "date": date, "state": state, "checked": bool(checked),
+                "edits": json.loads(edits) if edits else None, "points": points, "parts": parts,
+                "hidden": bool(hidden), "added": added, "changed": changed,
+                "bbox": json.loads(bbox) if bbox else None}
+
+    def track_row(self, track_id):
+        with self._lock:
+            r = self._db.execute(ROW_SQL + "where t.id=?", (track_id,)).fetchone() \
+                if isinstance(track_id, str) else None
+            if r is None:
+                raise StoreError(404, "not_found")
+            return self._row_of(r)
+
+    def _insert_day_track(self, upload_id, added, parts):
+        """The tracks row of a stored upload; `parts` are lists of points (lat, lon, ...)."""
+        flat = [p for part in parts for p in part]
+        resort = guess_resort(flat, self._resorts or [])
+        bbox = bbox_of(parts)
+        self._db.execute(
+            "insert or ignore into tracks(id, source, orig, resort, state, points, bbox, added) "
+            "values(?,?,?,?,?,?,?,?)",
+            ("day-" + upload_id, "day", upload_id, resort, "map", len(flat),
+             json.dumps(bbox, separators=(",", ":")) if bbox else None, added))
+
+    def backfill_tracks(self):
+        """A tracks row for every upload without one (stored before the track model), one upload at a time."""
+        with self._lock:
+            ids = self._db.execute("select u.id, u.added from uploads u where not exists "
+                                   "(select 1 from tracks t where t.id='day-'||u.id)").fetchall()
+        for upload_id, added in ids:
+            with self._lock, self._db:
+                parts = [json.loads(r[0]) for r in self._db.execute(
+                    "select points from parts where upload=? order by n", (upload_id,))]
+                if self._db.execute("select 1 from uploads where id=?", (upload_id,)).fetchone():
+                    self._insert_day_track(upload_id, added, parts)
+
+    # -- the studio's lists --
+
+    def _open_report_items(self):
+        """Open track/descent report items (as `_report_items` gives them) with the id of their track."""
+        out = []
+        for item in self._report_items():
+            if item["kind"] in ("track", "descent"):
+                out.append((item, self._track_id_of(item["kind"], item["target"])))
+        return out
+
+    def studio_resorts(self):
+        with self._lock:
+            counts = {}
+
+            def slot(resort):
+                return counts.setdefault(resort, {"resort": resort, "new": 0, "reports": 0, "unsorted": 0})
+            for resort, state, checked in self._db.execute(
+                    "select t.resort, t.state, case when t.source='day' then "
+                    "coalesce((select max(p.official) from parts p where p.upload=t.orig), 0) else t.checked end "
+                    "from tracks t where t.state != 'bin'"):
+                c = slot(resort)
+                if state == "unsorted":
+                    c["unsorted"] += 1
+                elif not checked:
+                    c["new"] += 1
+            for item, tid in self._open_report_items():
+                if tid is None:
+                    slot(None)["reports"] += 1
+                    continue
+                r = self._db.execute("select resort, state from tracks where id=?", (tid,)).fetchone()
+                if r[1] != "bin":
+                    slot(r[0])["reports"] += 1
+            named = sorted((c for k, c in counts.items() if k is not None), key=lambda c: c["resort"])
+            return named + ([counts[None]] if None in counts else [])
+
+    def studio_resort(self, resort):
+        with self._lock:
+            where, args = ("t.resort is null", ()) if resort is None else ("t.resort=?", (resort,))
+            rows = self._db.execute(ROW_SQL + f"where t.state != 'bin' and {where} order by t.added desc, t.id",
+                                    args).fetchall()
+            tracks = [self._row_of(r) for r in rows]
+            ids = {t["id"] for t in tracks}
+            reports = []
+            for item, tid in self._open_report_items():
+                if tid is None:
+                    if resort is None:
+                        reports.append({**item, "track": item["target"]})
+                elif tid in ids:
+                    reports.append({**item, "track": tid})
+            return {"tracks": tracks, "reports": reports}
+
+    def bin_list(self):
+        with self._lock:
+            return [self._row_of(r) for r in self._db.execute(
+                ROW_SQL + "where t.state='bin' order by t.changed desc, t.id")]
+
+    # -- actions --
+
+    def _resolve_reports(self, track_id, source, orig):
+        self._db.execute("update reports set resolved=1 where kind='track' and target=?",
+                         (track_id if source == "day" else orig,))
+        if source == "day":
+            self._db.execute("update reports set resolved=1 where kind='descent' and target in "
+                             "(select id from parts where upload=?)", (orig,))
+
+    def _meta_fields(self, source, body):
+        allowed = META_DAY if source == "day" else META_ARCHIVE
+        fields = {}
+        for k in ("resort", "skier", "date"):
+            if k in body:
+                if k not in allowed:
+                    raise StoreError(400, "bad_meta")
+                fields[k] = self._date(body[k]) if k == "date" else _text(body[k])
+        if not fields or any(k not in ("id", "action") + META_ARCHIVE for k in body):
+            raise StoreError(400, "bad_meta")
+        return fields
+
+    def _date(self, value):
+        if value is None:
+            return None
+        try:
+            if not isinstance(value, str) or not DATE_RE.fullmatch(value):
+                raise ValueError
+            d = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            raise StoreError(400, "bad_meta") from None
+        if not DATE_MIN <= d <= datetime.fromtimestamp(self._now(), timezone.utc) + timedelta(days=1):
+            raise StoreError(400, "bad_meta")
+        return value
+
+    def track_action(self, account, track_id, action, body):
+        if action not in ACTIONS:
+            raise StoreError(400, "bad_action")
+        with self._lock:
+            core = self._core(track_id)
+            if core is None:
+                raise StoreError(404, "not_found")
+            source, orig, state, was = core
+            body = body if isinstance(body, dict) else {}
+            if action == "restore":
+                if state != "bin":
+                    raise StoreError(409, "not_in_bin")
+            elif state == "bin":
+                raise StoreError(409, "in_bin")
+            now = self._now()
+
+            def stamp():
+                self._db.execute("update tracks set changed=? where id=?", (now, track_id))
+
+            if action == "accept":
+                if source == "day":
+                    def apply():
+                        self._db.execute("update parts set official=1, hidden=0 where upload=?", (orig,))
+                        self._resolve_reports(track_id, source, orig)
+                        stamp()
+                    keys = ("parts", "open")
+                else:
+                    def apply():
+                        self._db.execute("update tracks set checked=1, "
+                                         "state=case when state='unsorted' then 'map' else state end where id=?",
+                                         (track_id,))
+                        stamp()
+                    keys = ("state", "checked")
+            elif action == "bin":
+                def apply():
+                    self._db.execute("update tracks set was=state, state='bin' where id=?", (track_id,))
+                    self._resolve_reports(track_id, source, orig)
+                    stamp()
+                keys = ("state", "was", "open")
+            elif action == "restore":
+                def apply():
+                    self._db.execute("update tracks set state=coalesce(was,'map'), was=null where id=?",
+                                     (track_id,))
+                    stamp()
+                keys = ("state", "was")
+            else:
+                fields = self._meta_fields(source, body)
+
+                def apply():
+                    cols = list(fields)
+                    self._db.execute("update tracks set " + ", ".join(f"{k}=?" for k in cols) + " where id=?",
+                                     [fields[k] for k in cols] + [track_id])
+                    stamp()
+                keys = tuple(fields)
+            self._act(account, action, "track", track_id, keys, apply)
+            return self.track_row(track_id)
+
+    def empty_bin(self, account):
+        """Delete the binned tracks for good: rows, reports, originals. The one way an original goes."""
+        with self._lock:
+            rows = self._db.execute("select id, source, orig from tracks where state='bin' order by id").fetchall()
+            with self._db:
+                for tid, source, orig in rows:
+                    if source == "day":
+                        self._drop_upload_rows(orig)
+                        self._db.execute("delete from uploads where id=?", (orig,))
+                    else:
+                        self._db.execute("delete from reports where kind='track' and target=?", (orig,))
+                        self._db.execute("delete from hidden_tracks where name=?", (orig,))
+                    self._db.execute("delete from tracks where id=?", (tid,))
+            for _, _, orig in rows:
+                self._remove_original(orig)
+            self.log_note(account, "empty_bin", "bin", "", before=[r[0] for r in rows])
+            return len(rows)

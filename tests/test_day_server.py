@@ -148,6 +148,7 @@ def test_full_flow(env, ec_k):
     assert set(ex["parts"][0]) == {"id", "season", "official", "points"}
 
     assert api.call("DELETE", "/day/uploads/" + up["id"], token=t2)[0] == 403
+    store._owners.discard(store.account_for_token(t1))  # an owner's delete would go to the bin; this is a visitor's
     assert api.call("DELETE", "/day/uploads/" + up["id"], token=t1)[0] == 204
     assert api.call("GET", "/day/uploads", token=t1)[1] == {"uploads": []}
     assert api.call("DELETE", "/day/uploads/" + up["id"], token=t1)[0] == 404
@@ -712,3 +713,54 @@ def test_editor_resolves_reports_but_is_not_the_owner(env, ec_k):
     assert api.call("GET", "/day/studio/reports", token=t_vis)[0] == 403
     assert api.call("GET", "/day/studio/log?before=abc", token=t_own)[0] == 400
     assert api.call("POST", "/day/studio/undo", {"id": 9999}, t_own)[:2] == (404, {"error": "not_found"})
+
+
+def test_studio_resort_names_with_slash_and_accents(tmp_path, ec_k):
+    name = "Kaprun - Kitzsteinhorn/Maiskogel"
+    store = DayStore(str(tmp_path / "data"), b"s" * 32, set(), resorts=[(name, 47.2, 12.7), ("Sölden", 46.9, 11.0)])
+    server = make_server(0, [ORIGIN], store, CLIENT_ID, KeyCache(fetch=lambda: (b"{}", "max-age=3600")), EXPORT)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    api = Api(server.server_address[1])
+    try:
+        t_vis, t_ed, t_own = (signed_in(api, ec_k, c) for c in (b"vis", b"ed", b"own"))
+        store._editors.add(store.account_for_token(t_ed))
+        store._owners.add(store.account_for_token(t_own))
+        st, up, _ = api.call("POST", "/day/uploads", token=t_vis, raw=GPX, headers={"Content-Type": "application/gpx+xml"})
+        assert st == 201
+        tid = "day-" + up["id"]
+        routes = [("GET", "/day/studio/resorts"), ("GET", "/day/studio/resort?unknown=1"),
+                  ("GET", "/day/studio/track?id=" + tid), ("GET", "/day/studio/bin"),
+                  ("POST", "/day/studio/track"), ("POST", "/day/studio/bin/empty")]
+        for method, path in routes:
+            assert api.call(method, path, {} if method == "POST" else None)[0] == 401, path
+            assert api.call(method, path, {} if method == "POST" else None, t_vis)[0] == 403, path
+        st, out, h = api.call("GET", "/day/studio/resorts", token=t_ed)
+        assert st == 200 and out["role"] == "editor" and h["Cache-Control"] == "no-store"
+        assert out["resorts"] == [{"resort": name, "new": 1, "reports": 0, "unsorted": 0}]
+        from urllib.parse import quote
+        st, out, _ = api.call("GET", "/day/studio/resort?name=" + quote(name, safe=""), token=t_ed)
+        assert st == 200 and [t["id"] for t in out["tracks"]] == [tid] and out["reports"] == []
+        assert api.call("GET", "/day/studio/resort?name=" + quote("Sölden"), token=t_ed)[1]["tracks"] == []
+        assert api.call("GET", "/day/studio/resort?unknown=1", token=t_ed)[1] == {"tracks": [], "reports": []}
+        assert api.call("GET", "/day/studio/resort", token=t_ed)[0] == 400
+        st, out, _ = api.call("GET", "/day/studio/track?id=" + tid, token=t_ed)
+        assert st == 200 and out["row"]["id"] == tid and out["row"]["resort"] == name
+        assert api.call("GET", "/day/studio/track?id=nope", token=t_ed)[0] == 404
+        st, out, _ = api.call("POST", "/day/studio/track", {"id": tid, "action": "meta", "resort": "Sölden"}, t_ed)
+        assert st == 200 and out["resort"] == "Sölden"
+        assert api.call("GET", "/day/studio/resorts", token=t_ed)[1]["resorts"][0]["resort"] == "Sölden"
+        assert api.call("POST", "/day/studio/track", {"id": tid, "action": "meta", "resort": name}, t_ed)[0] == 200
+        assert api.call("POST", "/day/studio/track", {"id": tid, "action": "nope"}, t_ed)[:2] == (400, {"error": "bad_action"})
+        assert api.call("POST", "/day/studio/track", {"id": 5, "action": "bin"}, t_ed)[0] == 400
+        st, out, _ = api.call("POST", "/day/studio/track", {"id": tid, "action": "bin"}, t_ed)
+        assert st == 200 and out["state"] == "bin"
+        assert api.call("POST", "/day/studio/track", {"id": tid, "action": "accept"}, t_ed)[:2] == (409, {"error": "in_bin"})
+        st, out, _ = api.call("GET", "/day/studio/bin", token=t_ed)
+        assert st == 200 and [t["id"] for t in out["tracks"]] == [tid]
+        assert api.call("POST", "/day/studio/bin/empty", {}, t_ed)[0] == 403
+        assert api.call("POST", "/day/studio/bin/empty", {}, t_own)[:2] == (200, {"removed": 1})
+        assert api.call("GET", "/day/studio/bin", token=t_ed)[1] == {"tracks": []}
+    finally:
+        server.shutdown()
+        server.server_close()
+        store.close()

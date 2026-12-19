@@ -252,13 +252,18 @@ def test_delete_upload_permissions(store):
     with pytest.raises(StoreError) as e:
         store.delete_upload(up["id"], b)
     assert code(e) == (403, "forbidden")
-    store.delete_upload(up["id"], "owner1")
-    assert store.uploads_of(a) == []
-    assert os.listdir(os.path.join(store.path, "originals")) == []
+    store.delete_upload(up["id"], "owner1")  # an owner's delete goes to the bin
+    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]
+    assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     assert store.export() == []
+    assert store.track_row("day-" + up["id"])["state"] == "bin"
+    own = store.add_upload(a, "1.1.1.1", fresh(), result())  # the uploader's own delete is for real
+    store.delete_upload(own["id"], a)
+    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]
+    assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     with pytest.raises(StoreError) as e:
-        store.delete_upload(up["id"], a)
-    assert e.value.status == 404
+        store.track_row("day-" + own["id"])
+    assert code(e) == (404, "not_found")
 
 
 def test_delete_account_removes_everything(store):

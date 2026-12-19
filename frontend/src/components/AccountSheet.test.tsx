@@ -96,6 +96,8 @@ describe('finishLink', () => {
         expect(linkError('staff_account')).toBe('staff')
         expect(linkError('google_already_linked')).toBe('google_taken')
         expect(linkError('offline')).toBe('link')
+        expect(linkError('unsupported')).toBe('unsupported')
+        expect(linkError('sign_in')).toBe('sign_in')
         expect(linkError('credential_exists')).toBe('link')
     })
 })

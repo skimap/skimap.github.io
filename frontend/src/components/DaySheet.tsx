@@ -199,7 +199,7 @@ export function YourDays({mine, confirmId, onAsk, onDelete, onCancel, showingId 
 }
 
 const ACTION_KEY = {delete: 'day.deleteFailed', account: 'day.accountFailed', sign_in: 'day.reject.sign_in',
-    link: 'account.linkFailed', staff: 'account.staffAccount', google_taken: 'account.googleTaken'} as const;
+    link: 'account.linkFailed', staff: 'account.staffAccount', google_taken: 'account.googleTaken', unsupported: 'day.signIn.unsupported'} as const;
 
 /** Says that a delete did not happen (or that the session ended); nothing when all is well. */
 export function ActionNote({error}: {error: ActionError}) {

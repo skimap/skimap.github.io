@@ -256,3 +256,31 @@ def test_link_is_rate_limited(env, rsa_k, ec_k):
     cred = google_token(rsa_k, "S")
     assert api.call("POST", "/day/link/google", {"credential": cred}, p)[0] == 200
     assert api.call("POST", "/day/link/google", {"credential": cred}, p)[0] == 429
+
+
+def link_rows(store):
+    return store._db.execute("select account, action, kind, target, role from log where action='link'").fetchall()
+
+
+def test_link_new_passkey_is_logged(env, rsa_k, ec_k):
+    api, store, _ = env
+    g = google_in(api, rsa_k, "gl1")
+    gid = me(api, g)["id"]
+    assert link_register(api, g, ec_k, b"phone")[0] == 200
+    assert link_rows(store) == [(gid, "link", "passkey", "", "visitor")]
+
+
+def test_link_new_google_is_logged(env, ec_k, rsa_k):
+    api, store, _ = env
+    p = signed_in(api, ec_k, b"cred-pl")
+    pid = me(api, p)["id"]
+    store._owners.add(pid)
+    assert api.call("POST", "/day/link/google", {"credential": google_token(rsa_k, "GL")}, p)[0] == 200
+    assert link_rows(store) == [(pid, "link", "google", "", "owner")]
+
+
+def test_link_no_op_is_not_logged(env, ec_k):
+    api, store, _ = env
+    p = signed_in(api, ec_k, b"cred-p")
+    assert link_login(api, p, ec_k, b"cred-p")[0] == 200
+    assert link_rows(store) == []

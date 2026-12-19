@@ -226,4 +226,9 @@ describe('linking a login to the signed-in account', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(409, {error: 'staff_account'})))
     expect(await linkGoogle('old', 'cred')).toEqual({ok: false, code: 'staff_account'})
   })
+  it('a 401 from linkGoogle keeps its sign_in code', async () => {
+    const {linkGoogle} = await load()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(401, {error: 'sign_in'})))
+    expect(await linkGoogle('old', 'cred')).toEqual({ok: false, code: 'sign_in'})
+  })
 })

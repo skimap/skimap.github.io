@@ -397,14 +397,17 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "bad_challenge")
         return challenge
 
-    def _linked(self, link: str, other: str | None) -> None:
-        """Answer a link route: attach/merge, then a new session of the account that survives."""
+    def _linked(self, link: str, other: str | None, added: str | None = None) -> None:
+        """Answer a link route: attach/merge, then a new session of the account that survives.
+        `added` names a login this request attached to `link` ("passkey" | "google"); it is logged."""
         store = self.server.store
         keep, merged = link, False
         if other is not None and other != link:
             keep, gone = store.survivor(link, other)
             store.merge_accounts(keep, gone)
             merged = True
+        if added:
+            store.log_note(keep, "link", added, "", role=store.role_of(keep) or "visitor")
         self._json(200, {"token": store.new_session(keep), "merged": merged})
 
     def _passkey(self, flow: str, step: str, link: str | None = None) -> None:
@@ -437,7 +440,7 @@ class Handler(BaseHTTPRequestHandler):
                     store.add_credential(link, cred_id, cose, count)
                 except sqlite3.IntegrityError:
                     raise ApiError(409, "credential_exists") from None
-                return self._linked(link, None)
+                return self._linked(link, None, "passkey")
             account = store.create_account(ip)
             try:
                 store.add_credential(account, cred_id, cose, count)
@@ -477,7 +480,7 @@ class Handler(BaseHTTPRequestHandler):
             other = server.store.account_by_google(sub)
             if other is None:
                 server.store.set_google(link, sub)
-            return self._linked(link, other)
+            return self._linked(link, other, "google" if other is None else None)
         self._session(server.store.account_for_google(sub, ip))
 
     # -- upload --

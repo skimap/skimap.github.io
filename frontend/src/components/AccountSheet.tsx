@@ -26,6 +26,8 @@ export function linkError(code: string): ActionError | 'none' {
     if (code === 'cancelled') return 'none';
     if (code === 'staff_account') return 'staff';
     if (code === 'google_already_linked') return 'google_taken';
+    if (code === 'unsupported') return 'unsupported';
+    if (code === 'sign_in') return 'sign_in';
     return 'link';
 }
 
@@ -174,10 +176,14 @@ export default function AccountSheet({open, onClose, token, owner, areasUrl, sta
         if (!tk) return;
         void guard.current.run(async () => {
             setLinking(true); setError(null); setMerged(false);
-            const o = finishLink(await start(tk), {setToken, reload: () => setReloads(n => n + 1)});
-            setError(o.error === 'none' ? null : o.error);
-            setMerged(o.merged);
-            setLinking(false);
+            try {
+                const o = finishLink(await start(tk), {setToken, reload: () => setReloads(n => n + 1)});
+                if (o.error === 'sign_in') { setToken(null); onClose(); return; }
+                setError(o.error === 'none' ? null : o.error);
+                setMerged(o.merged);
+            } finally {
+                setLinking(false);
+            }
         });
     };
     const showGoogle = !!methods && !methods.google && !!clientId;

@@ -69,8 +69,10 @@ const post = (path: string, body: unknown, bearer?: string) => dayRequest<{token
 
 const webauthn = () => typeof navigator !== 'undefined' && !!navigator.credentials && typeof PublicKeyCredential !== 'undefined'
 
-const failure = (r: {status: number | 'offline'; code?: string}): AuthResult =>
-  ({ok: false, code: r.status === 'offline' ? 'offline' : r.code ?? `http_${r.status}`})
+const failureCode = (r: {status: number | 'offline'; code?: string}): string =>
+  r.status === 'offline' ? 'offline' : r.code ?? `http_${r.status}`
+
+const failure = (r: {status: number | 'offline'; code?: string}): AuthResult => ({ok: false, code: failureCode(r)})
 
 const dismissed = (e: unknown) =>
   e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'AbortError')
@@ -140,7 +142,7 @@ export async function googleSignIn(credential: string): Promise<AuthResult> {
 
 export async function linkGoogle(token: string, credential: string): Promise<LinkResult> {
   const r = await post('/day/link/google', {credential}, token)
-  if (!r.ok) return {ok: false, code: r.status === 'offline' ? 'offline' : r.code ?? `http_${r.status}`}
+  if (!r.ok) return {ok: false, code: failureCode(r)}
   return typeof r.data.token === 'string' ? {ok: true, token: r.data.token, merged: r.data.merged === true} : {ok: false, code: 'failed'}
 }
 

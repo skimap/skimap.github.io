@@ -32,7 +32,7 @@ export type DayView =
   | {kind: 'error'}
 
 /** What a failed delete or link shows: it did not happen, or the session is gone. */
-export type ActionError = 'delete' | 'account' | 'sign_in' | 'link' | 'staff' | 'google_taken' | null
+export type ActionError = 'delete' | 'account' | 'sign_in' | 'link' | 'staff' | 'google_taken' | 'unsupported' | null
 
 /** After reading and cleaning a file went wrong. */
 export function afterRead({err}: {err: unknown}): DayView {

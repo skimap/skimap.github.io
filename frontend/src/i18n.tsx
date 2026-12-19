@@ -329,7 +329,7 @@ export const STRINGS = {
         'account.methodsHint': 'Add hozzá a másik bejelentkezési módodat, hogy a telefonod és a laptopod ugyanazt a fiókot nyissa meg. Ha ahhoz már tartozik fiók, a kettő összeolvad.',
         'account.merged': 'Fiókok összevonva. Mindkettő napjai itt vannak.',
         'account.linkFailed': 'Nem sikerült összekapcsolni. Próbáld újra.',
-        'account.staffAccount': 'Mindkét fiókhoz tartozik szerkesztői szerep, ezért nem vonhatók össze.',
+        'account.staffAccount': 'Mindkét fiók tulajdonosi vagy szerkesztői fiók, ezért nem vonhatók össze.',
         'account.googleTaken': 'Ehhez a fiókhoz már másik Google-fiók tartozik.',
         'owner.build': 'Térképfrissítés',
         'owner.rebuild': 'Térkép frissítése most',

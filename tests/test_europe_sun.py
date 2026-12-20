@@ -426,3 +426,28 @@ def test_stale_terrain_only_block_is_kept_when_the_budget_is_out(tmp_path, monke
     out = _eu(tmp_path, "2.bin", runs, client, gone, date(2026, 12, 20), budget_s=0)
     assert calls == []
     assert all(r["length"] > 0 for r in _dir(out)[1]["resorts"])
+    assert b"terrain_only" not in out.read_bytes()
+
+
+def _always_raising(calls):
+    def build(name, point, edges, dem, canopy, tz, spacing_m=20.0):
+        calls.append(name)
+        raise OSError("terrain model unreachable")
+    return build
+
+
+def test_a_failed_retry_keeps_the_terrain_only_block(tmp_path, monkeypatch):
+    # the week is up but the retry fails: the old block still serves, and is not overwritten by a failed marker
+    runs, client = _setup(tmp_path)
+    gone = lambda lon, lat: None  # noqa: E731
+    monkeypatch.setattr(eu, "build_resort", _fake_builder([]))
+    _eu(tmp_path, "1.bin", runs, client, gone, date(2026, 12, 1))
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _always_raising(calls))
+    out = _eu(tmp_path, "2.bin", runs, client, gone, date(2026, 12, 20))
+    assert calls  # retried
+    assert all(r["length"] > 0 for r in _dir(out)[1]["resorts"])  # every area kept its block, also after the stop
+    assert b"terrain_only" not in out.read_bytes()
+    for aid in ("A", "B", "C"):
+        info, block = unpack_cached(client.get_object(Bucket="b", Key=f"{eu.CACHE_PREFIX}{aid}.bin")["Body"].read())
+        assert block and info["terrain_only"] == "2026-12-01" and "failed" not in info

@@ -154,10 +154,15 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
                 print(f"terrain model looks unreachable ({raised} builds in a row raised): "
                       f"sun stage stopped early after {new} computed")
                 stopped = True  # cached areas still join the directory; nothing more is built
+                if stale is not None:
+                    found[aid] = stale
                 continue
             r = None
         else:
             raised = 0
+        if r is None and stale is not None:
+            found[aid] = stale  # the retry failed: the terrain-only block keeps serving and is tried again next build
+            continue
         found[aid] = ({"failed": today.isoformat()}, b"") if r is None \
             else (_info(r), gzip.compress(encode_block(r), 9, mtime=0))
         if r is not None and canopy is not None and not r.trees:

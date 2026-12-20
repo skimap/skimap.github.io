@@ -2,10 +2,11 @@ import {useCallback, useEffect, useMemo, useRef, useState, type Ref} from 'react
 import maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
-import {tileUrl, type Manifest} from '../map/manifest'
+import type {Manifest} from '../map/manifest';
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
-import {liftsCloseFlag, loadRoutes, route, nearestName, type LatLon, type Mode, type RouteGraph, type RouteResult, type Step} from '../route/graph'
+import {useRouteGraph} from '../route/useRouteGraph'
+import {liftsCloseFlag, route, nearestName, type LatLon, type Mode, type RouteResult, type Step} from '../route/graph'
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
 import {fieldClass} from '../ui/field'
@@ -370,8 +371,6 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     // side panel holds the back-button entry itself (same handler), so this one is off.
     const leave = () => leaveRouteWindow(picking, onPicking, onClose);
     useBackClose(open && !covered && !wide, leave);
-    const [graph, setGraph] = useState<RouteGraph | null>(null);
-    const [loadFailed, setLoadFailed] = useState(false);
     const [from, setFrom] = useState<FromPoint>(() => initial?.from ? {kind: 'map', at: initial.from} : {kind: 'location', at: null});
     const [to, setTo] = useState<LatLon | null>(initial?.to ?? null);
     const [mode, setMode] = useState<Mode>(initial?.mode ?? 'fastest');
@@ -385,14 +384,8 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         try { localStorage.setItem(CLOSE_KEY, v); } catch { /* private mode */ }
     };
 
-    // The router's data loads when the sheet first opens.
-    useEffect(() => {
-        if (!open || graph || !manifest.routes) return;
-        let stale = false;
-        setLoadFailed(false);
-        loadRoutes(tileUrl(manifest, 'routes')).then(g => { if (!stale) setGraph(g); }, () => { if (!stale) setLoadFailed(true); });
-        return () => { stale = true; };
-    }, [open, graph, manifest]);
+    // The router's data loads when the sheet first opens: routes.json and the area files of the From and To points.
+    const {graph, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to);
 
     // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
     // start the person tapped meanwhile alone.

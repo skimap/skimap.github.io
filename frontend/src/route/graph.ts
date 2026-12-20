@@ -47,6 +47,17 @@ function metres(a: LonLat, b: LonLat): number {
     return Math.hypot((b[0] - a[0]) * k, b[1] - a[1]) * M_PER_DEG
 }
 
+/** The outgoing-edge index of a graph: edges of node i are out[outStart[i] .. outStart[i + 1]). */
+export function outEdges(nodeCount: number, edges: {from: number}[]): {outStart: Int32Array; out: Int32Array} {
+    const outStart = new Int32Array(nodeCount + 1)
+    for (const e of edges) outStart[e.from + 1]++
+    for (let i = 0; i < nodeCount; i++) outStart[i + 1] += outStart[i]
+    const fill = outStart.slice(0, nodeCount)
+    const out = new Int32Array(edges.length)
+    edges.forEach((e, i) => { out[fill[e.from]++] = i })
+    return {outStart, out}
+}
+
 export function parseRoutes(json: unknown): RouteGraph {
     const j = json as {format?: unknown; nodes?: unknown; ids?: unknown; runs?: unknown; edges?: unknown; geoms?: unknown} | null
     if (!j || typeof j !== 'object' || (j.format !== 1 && j.format !== 2)) throw new Error('routes.json: unsupported format')
@@ -81,12 +92,7 @@ export function parseRoutes(json: unknown): RouteGraph {
             grade: (e[9] ?? e[4]) as number | null, est: false, run: -1, len: lenOf(e[8] as number),
         }))
     }
-    const outStart = new Int32Array(nodes.length + 1)
-    for (const e of edges) outStart[e.from + 1]++
-    for (let i = 0; i < nodes.length; i++) outStart[i + 1] += outStart[i]
-    const fill = outStart.slice(0, nodes.length)
-    const out = new Int32Array(edges.length)
-    edges.forEach((e, i) => { out[fill[e.from]++] = i })
+    const {outStart, out} = outEdges(nodes.length, edges)
     return {nodes, ids: (j.ids as string[]) ?? [], edges, runs, geoms, cum, outStart, out}
 }
 

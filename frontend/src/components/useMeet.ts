@@ -1,8 +1,8 @@
-import {useCallback, useEffect, useRef, useState, type MutableRefObject} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject} from 'react'
 import type {useLive} from './useLive'
 import type {Manifest} from '../map/manifest'
-import {tileUrl} from '../map/manifest'
-import {loadRoutes, type LatLon, type RouteGraph} from '../route/graph'
+import type {LatLon} from '../route/graph'
+import {useRouteGraph} from '../route/useRouteGraph'
 import {computeEta, planner} from '../live/eta'
 import {nextBanner, type Banner, type BannerMemory} from '../live/meetLogic'
 
@@ -16,19 +16,15 @@ export function useMeet(a: {
 }): {banner: Banner | null; dismissBanner: () => void} {
   const {live, manifest, following, followTo, progress} = a
   const {meet, members, me, status, setEtaSource} = live
-  const [graph, setGraph] = useState<RouteGraph | null>(null)
   const [banner, setBanner] = useState<Banner | null>(null)
   const memory = useRef<BannerMemory>(FRESH)
 
-  // The routes data is only needed for ETAs, so it is loaded only while a meeting point exists.
-  const hasMeet = !!meet
-  const hasRoutes = !!manifest.routes
-  useEffect(() => {
-    if (!hasMeet || !hasRoutes) { setGraph(null); return }
-    let stale = false
-    loadRoutes(tileUrl(manifest, 'routes')).then(g => { if (!stale) setGraph(g) }, () => { if (!stale) setGraph(null) })
-    return () => { stale = true }
-  }, [hasMeet, hasRoutes, manifest])
+  // The routes data is only needed for ETAs, so it is loaded only while a meeting point exists:
+  // routes.json and the area files at this phone and at the meeting point.
+  const mine = members.find(m => m.id === me)
+  const person = useMemo<LatLon | null>(() => mine && mine.lat !== null && mine.lon !== null ? [mine.lat, mine.lon] : null, [mine?.lat, mine?.lon]) // eslint-disable-line react-hooks/exhaustive-deps
+  const place = useMemo<LatLon | null>(() => meet ? [meet.lat, meet.lon] : null, [meet?.lat, meet?.lon]) // eslint-disable-line react-hooks/exhaustive-deps
+  const {graph} = useRouteGraph(manifest, !!meet, person, place)
 
   useEffect(() => {
     setEtaSource((m, fix, now) => computeEta({

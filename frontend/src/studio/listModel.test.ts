@@ -1,34 +1,36 @@
 import {describe, expect, it} from 'vitest'
 import {
-  clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, seasonOf, selectRange, visibleOrder, windowRows, flatten,
+  clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, selectAllFiltered, seasonOf, selectRange, visibleOrder, windowRows, flatten,
   type Row,
 } from './listModel'
 
 const mk = (id: string, o: Partial<Row> = {}): Row => ({
-  id, source: 'archive', label: `${id}.gpx`, resort: 'R', skier: null, date: '2026-01-05', state: 'unsorted', checked: false,
+  id, source: 'day', label: `${id}.gpx`, resort: 'R', skier: null, date: '2026-01-05', state: 'unsorted', checked: false,
   edits: null, points: 10, parts: 1, hidden: false, added: null, changed: null, bbox: null, ...o,
 })
 const rows: Row[] = [
   mk('a'),
   mk('b', {warnings: ['jump']}),
   mk('c', {reported: true}),
-  mk('d', {state: 'map', checked: true}),
+  mk('d', {state: 'map', checked: true, source: 'archive'}),
   mk('e', {state: 'map', checked: false, date: '2025-02-01'}),
   mk('f', {state: 'bin'}),
   mk('g', {state: 'map', checked: true, hidden: true, date: null}),
+  mk('h', {source: 'archive', checked: false, state: 'unsorted'}),
+  mk('i', {source: 'archive', state: 'bin'}),
 ]
 
 describe('filters', () => {
   it('counts every chip over the same rows and leaves out the bin', () => {
-    expect(filterCounts(rows)).toEqual({new: 4, reported: 1, warnings: 1, approved: 2, official: 1, all: 6})
+    expect(filterCounts(rows)).toEqual({new: 5, reported: 1, warnings: 1, approved: 2, official: 2, all: 7})
   })
   it('filters rows by chip', () => {
-    expect(filterRows(rows, 'new', '').map(r => r.id)).toEqual(['a', 'b', 'c', 'e'])
+    expect(filterRows(rows, 'new', '').map(r => r.id)).toEqual(['a', 'b', 'c', 'e', 'h'])
     expect(filterRows(rows, 'reported', '').map(r => r.id)).toEqual(['c'])
     expect(filterRows(rows, 'warnings', '').map(r => r.id)).toEqual(['b'])
     expect(filterRows(rows, 'approved', '').map(r => r.id)).toEqual(['d', 'g'])
-    expect(filterRows(rows, 'official', '').map(r => r.id)).toEqual(['d'])
-    expect(filterRows(rows, 'all', '')).toHaveLength(6)
+    expect(filterRows(rows, 'official', '').map(r => r.id)).toEqual(['d', 'h'])
+    expect(filterRows(rows, 'all', '')).toHaveLength(7)
   })
   it('searches the file name and the date, ignoring case and accents', () => {
     const r = [mk('x', {label: 'Sölden/Tag 1.gpx', date: '2026-03-04'}), mk('y', {label: 'other.gpx', date: '2025-12-24'})]
@@ -95,11 +97,41 @@ describe('selection', () => {
   })
 })
 
+describe('keyboard selection', () => {
+  const order = ['a', 'b', 'c', 'd']
+  it('grows the range from a fixed anchor with repeated shift+down', () => {
+    const one = moveSelection(order, 'a', 'a', 1, true)!
+    expect([...one.ids]).toEqual(['a', 'b'])
+    const two = moveSelection(order, one.anchor, one.current, 1, true)!
+    expect([...two.ids]).toEqual(['a', 'b', 'c'])
+    expect(two).toMatchObject({anchor: 'a', current: 'c'})
+    const back = moveSelection(order, two.anchor, two.current, -1, true)!
+    expect([...back.ids]).toEqual(['a', 'b'])
+  })
+  it('moves a single selection without shift and clamps at the ends', () => {
+    expect(moveSelection(order, 'b', 'b', 1, false)).toEqual({ids: new Set(['c']), anchor: 'c', current: 'c'})
+    expect(moveSelection(order, 'd', 'd', 1, false)!.current).toBe('d')
+    expect(moveSelection(order, null, null, 1, false)!.current).toBe('a')
+    expect(moveSelection(order, null, null, -1, false)!.current).toBe('d')
+    expect(moveSelection([], null, null, 1, false)).toBeNull()
+  })
+})
+describe('select all filtered', () => {
+  it('selects exactly the filtered rows and keeps the current one only if it is among them', () => {
+    const f = [mk('a'), mk('b')]
+    expect(selectAllFiltered(f, 'b')).toEqual({ids: new Set(['a', 'b']), current: 'b'})
+    expect(selectAllFiltered(f, 'z')).toEqual({ids: new Set(['a', 'b']), current: null})
+  })
+})
 describe('typing targets', () => {
   it('knows when a key was typed into a field', () => {
     expect(isTypingTarget({tagName: 'INPUT'})).toBe(true)
     expect(isTypingTarget({tagName: 'TEXTAREA'})).toBe(true)
     expect(isTypingTarget({tagName: 'DIV', isContentEditable: true})).toBe(true)
+    expect(isTypingTarget({tagName: 'INPUT', type: 'search'})).toBe(true)
+    expect(isTypingTarget({tagName: 'INPUT', type: 'checkbox'})).toBe(false)
+    expect(isTypingTarget({tagName: 'INPUT', type: 'radio'})).toBe(false)
+    expect(isTypingTarget({tagName: 'SELECT'})).toBe(true)
     expect(isTypingTarget({tagName: 'BUTTON'})).toBe(false)
     expect(isTypingTarget(null)).toBe(false)
   })

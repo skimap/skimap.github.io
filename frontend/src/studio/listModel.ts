@@ -9,13 +9,12 @@ export const FILTERS: Filter[] = ['new', 'reported', 'warnings', 'approved', 'of
 
 /** The bin has its own view: no chip lists it. */
 const live = (r: Row) => r.state !== 'bin'
-const onMap = (r: Row) => r.state === 'map' && r.checked
 const MATCH: Record<Filter, (r: Row) => boolean> = {
   new: r => live(r) && !r.checked,
   reported: r => live(r) && !!r.reported,
   warnings: r => live(r) && (r.warnings?.length ?? 0) > 0,
-  approved: onMap,
-  official: r => onMap(r) && !r.hidden,
+  approved: r => live(r) && r.checked,
+  official: r => live(r) && r.source === 'archive',
   all: live,
 }
 
@@ -123,11 +122,31 @@ export function clickSelect(order: string[], current: string | null, target: str
   return {ids: new Set([target]), current: target}
 }
 
-/** True when a key was typed into a field: list shortcuts must leave it alone. */
-export function isTypingTarget(el: {tagName?: string; isContentEditable?: boolean} | null): boolean {
+/** Replace the selection with every filtered row (what "Select all N" does); the current row stays only if it is among them. */
+export function selectAllFiltered(filtered: Row[], current: string | null): {ids: Set<string>; current: string | null} {
+  const ids = new Set(filtered.map(r => r.id))
+  return {ids, current: current !== null && ids.has(current) ? current : null}
+}
+
+/** An arrow key: the focus moves `step` rows in visible order. With `extend` the selection becomes the range from the
+ *  fixed `anchor` to the new focus, so repeated Shift+Arrow keeps growing it; without, the new row alone is selected. */
+export function moveSelection(order: string[], anchor: string | null, focus: string | null, step: number, extend: boolean):
+  {ids: Set<string>; anchor: string; current: string} | null {
+  if (order.length === 0) return null
+  const at = focus === null ? -1 : order.indexOf(focus)
+  const to = at < 0 ? order[step > 0 ? 0 : order.length - 1] : order[Math.min(order.length - 1, Math.max(0, at + step))]
+  if (!extend) return {ids: new Set([to]), anchor: to, current: to}
+  const from = anchor !== null && order.includes(anchor) ? anchor : at < 0 ? to : order[at]
+  return {ids: selectRange(order, from, to, new Set(), 'replace'), anchor: from, current: to}
+}
+
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'])
+/** True when a key was typed into a field that takes text: list shortcuts must leave it alone. A checkbox or button is not one. */
+export function isTypingTarget(el: {tagName?: string; type?: string; isContentEditable?: boolean} | null): boolean {
   if (!el) return false
   const tag = (el.tagName ?? '').toUpperCase()
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!el.isContentEditable
+  if (tag === 'INPUT') return !NON_TEXT_INPUTS.has((el.type ?? 'text').toLowerCase())
+  return tag === 'TEXTAREA' || tag === 'SELECT' || !!el.isContentEditable
 }
 
 // --- windowing ---

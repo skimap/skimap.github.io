@@ -4,7 +4,7 @@ import {useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEven
 import {format, useLang, type StringKey} from '../i18n'
 import {formatDate} from '../map/descents'
 import {
-  clickSelect, filterCounts, filterRows, flatten, groupRows, isTypingTarget, FILTERS, ROW_H, timeOf, visibleOrder, windowRows,
+  clickSelect, filterCounts, filterRows, flatten, groupRows, isTypingTarget, moveSelection, selectAllFiltered, FILTERS, ROW_H, timeOf, visibleOrder, windowRows,
   type Filter, type Item, type Row,
 } from './listModel'
 
@@ -67,7 +67,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
     if (!next.delete(key)) next.add(key)
     return next
   })
-  const selectAll = () => onSelect(new Set(filtered.map(r => r.id)), current)
+  const selectAll = () => { const r = selectAllFiltered(filtered, current); onSelect(r.ids, r.current) }
   const clear = () => onSelect(new Set(), null)
   const pick = (id: string, mod: {shift: boolean; toggle: boolean}) => {
     const r = clickSelect(order, current, id, selected, mod)
@@ -75,19 +75,22 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
   }
   const onRowClick = (id: string) => (e: MouseEvent) => pick(id, {shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey})
 
+  // Shift+Arrow ranges from a fixed anchor while the focus (`current`) moves; any other change of `current` resets it.
+  const anchorRef = useRef<{anchor: string; focus: string} | null>(null)
   const move = (step: number, extend: boolean) => {
-    if (order.length === 0) return
-    const at = current === null ? -1 : order.indexOf(current)
-    const to = order[Math.min(order.length - 1, Math.max(0, at + step))]
-    pick(to, {shift: extend, toggle: false})
+    const a = anchorRef.current
+    const r = moveSelection(order, a && a.focus === current ? a.anchor : current, current, step, extend)
+    if (!r) return
+    anchorRef.current = {anchor: r.anchor, focus: r.current}
+    onSelect(r.ids, r.current)
     const el = scroller.current
-    const y = flat.findIndex(i => i.kind === 'row' && i.row.id === to) * ROW_H
+    const y = flat.findIndex(i => i.kind === 'row' && i.row.id === r.current) * ROW_H
     if (el && y < el.scrollTop) el.scrollTop = y
     else if (el && y + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW_H - el.clientHeight
   }
   // Keys typed into the search box (or any field) belong to it, not to the list.
   const onKeyDown = (e: KeyboardEvent) => {
-    if (isTypingTarget(e.target as HTMLElement)) return
+    if (isTypingTarget(e.target as HTMLInputElement)) return
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll() }
     else if (e.key === 'Escape') clear()
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1, e.shiftKey) }

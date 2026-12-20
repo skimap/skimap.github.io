@@ -29,15 +29,15 @@ export function DayFilters({filter, counts, seasons, resorts, onChange}: {
                 <input type="search" value={filter.query} onChange={e => set({query: e.target.value})} placeholder={t('day.search')} aria-label={t('day.search')}
                        className={`${FIELD} flex-1 basis-[200px]`}/>
                 <div className="flex flex-wrap gap-2 min-w-0 flex-1 basis-[240px]">
-                    <select aria-label={t('day.season')} value={filter.season} onChange={e => set({season: e.target.value})} className={`${FIELD} min-w-0 flex-1`}>
+                    <select aria-label={t('day.season')} value={filter.season} onChange={e => set({season: e.target.value})} className={`${FIELD} min-w-[120px] flex-1`}>
                         <option value="">{t('day.seasonAll')}</option>
                         {seasons.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
-                    <select aria-label={t('day.resort')} value={filter.resort} onChange={e => set({resort: e.target.value})} className={`${FIELD} min-w-0 flex-1`}>
+                    <select aria-label={t('day.resort')} value={filter.resort} onChange={e => set({resort: e.target.value})} className={`${FIELD} min-w-[120px] flex-1`}>
                         <option value="">{t('day.resortAll')}</option>
                         {resorts.map(r => <option key={r} value={r}>{r}</option>)}
                     </select>
-                    <select aria-label={t('day.sort')} value={filter.sort} onChange={e => set({sort: e.target.value as DayFilter['sort']})} className={`${FIELD} min-w-0 flex-1`}>
+                    <select aria-label={t('day.sort')} value={filter.sort} onChange={e => set({sort: e.target.value as DayFilter['sort']})} className={`${FIELD} min-w-[120px] flex-1`}>
                         <option value="new">{t('day.sort.new')}</option>
                         <option value="old">{t('day.sort.old')}</option>
                     </select>

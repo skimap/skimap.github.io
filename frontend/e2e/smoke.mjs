@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|chips|top|day|dayshow|polish|route|sequences|offline|routing|follow|sun] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|chips|top|day|dayshow|polish|route|sequences|layout|offline|routing|follow|sun] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -176,10 +176,46 @@ async function dropdownOnTop(page) {
     await page.keyboard.press('Escape');
 }
 
-/** Opens More and taps one of its rows (more-route, more-group, more-offline, more-link, more-about). */
+/** Opens More and taps one of its rows (more-offline, more-link, more-about). */
 async function openFromMore(page, rowTestId) {
     await page.getByRole('button', {name: 'More', exact: true}).click();
     await page.getByTestId(rowTestId).click();
+}
+
+/** Under 640 px the chrome is a phone's: the bottom bar and the search row. */
+const isPhone = page => page.evaluate(() => innerWidth < 640);
+
+/** The Route window: the bottom bar's Route on phones, the route button inside the search from 640 px. */
+async function openRoute(page) {
+    await page.getByTestId(await isPhone(page) ? 'bottom-route' : 'search-route').click();
+}
+
+/** Ski with friends: the bottom bar's Friends on phones, the toolbar's from 640 px. */
+async function openFriends(page) {
+    await page.getByTestId(await isPhone(page) ? 'bottom-group' : 'toolbar-group').click();
+}
+
+/** Your ski days: the bottom bar's Add day on phones, the toolbar's Add your ski day from 640 px. */
+async function openDay(page) {
+    await page.getByTestId(await isPhone(page) ? 'bottom-day' : 'toolbar-day').click();
+}
+
+/** The layer switch ("Map view"): on phones the key bar opens a sheet of that name, from 640 px the key panel holds it. */
+async function openLayers(page) {
+    if (!await isPhone(page)) return page.getByTestId('legend');
+    await page.getByTestId('legend').click();
+    const sheet = page.getByRole('dialog', {name: 'Map view'});
+    await sheet.waitFor({timeout: 5000});
+    return sheet;
+}
+
+/** The From or To button of the route window: in the phone's top card, or in the laptop's left panel. */
+const routeField = (page, which) => page.locator('[data-testid=route-card], aside[role=dialog]')
+    .getByText(which, {exact: true}).locator('xpath=following-sibling::button[1]');
+
+/** Account: the round button at the top right (beside the search on phones, in the toolbar from 640 px). */
+async function openAccount(page) {
+    await page.getByTestId('account-button').click();
 }
 
 async function tap(page, phone, x, y) {
@@ -493,12 +529,12 @@ async function clearRouteBar(page) {
 
 /** Opens the route sheet, taps From and To on the map, and returns the summary text. */
 async function planRoute(page, phone, pair) {
-    await openFromMore(page, 'more-route');
+    await openRoute(page);
     const sheet = page.getByRole('dialog', {name: 'Plan a route'});
     await sheet.waitFor();
     for (const [which, spot] of [['From', pair.from], ['To', pair.to]]) {
         // the sheet hides while picking, so the points are projected on the visible map each time
-        await sheet.getByText(which, {exact: true}).locator('xpath=following-sibling::button[1]').click();
+        await routeField(page, which).click();
         await page.getByText(`${which}: Tap the map`).waitFor();
         const [a, b] = await screenPair(page, pair.from, pair.to);
         const at = which === 'From' ? a : b;
@@ -528,12 +564,7 @@ async function routeViewScenario(browser) {
     await page.evaluate(() => window.__map.jumpTo({center: [12.60, 47.16], zoom: 13}));
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});
-    // The sheet was opened from More, so it returns there (the route stays drawn); closing More minimises the route
-    // to a bar that opens it again.
-    await page.getByRole('dialog', {name: 'More', exact: true}).waitFor({timeout: 5000});
-    check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) > 0,
-        'the route line stays drawn while More is on top');
-    await page.keyboard.press('Escape');
+    // Closing the route window minimises the route to a bar that opens it again; the line stays drawn.
     const bar = page.getByTestId('route-bar');
     await bar.waitFor({timeout: 5000});
     check(await bar.getByText(BAR_SUMMARY).count() === 1, 'the route bar shows the route summary');
@@ -546,7 +577,7 @@ async function routeViewScenario(browser) {
     check(Math.abs(v.c.lng - 12.60) < 1e-4 && Math.abs(v.c.lat - 47.16) < 1e-4 && Math.abs(v.z - 13) < 1e-3,
         `reopening the route sheet leaves the map where it was (${v.c.lng.toFixed(4)}, ${v.c.lat.toFixed(4)} z${v.z.toFixed(2)})`);
     step('route view: Back while picking, and Clear');
-    await sheet.getByText('To', {exact: true}).locator('xpath=following-sibling::button[1]').click();
+    await routeField(page, 'To').click();
     await page.getByText('Tap the map', {exact: false}).waitFor({timeout: 5000});
     await page.goBack();
     await page.getByText('Tap the map', {exact: false}).waitFor({state: 'detached', timeout: 5000});
@@ -572,7 +603,7 @@ async function sequencesScenario(browser) {
         await page.reload();
         await mapReady(page);
     };
-    const moreButton = page.locator('button[aria-label="More"], button[aria-label="Menü"]');
+    const moreButton = page.getByRole('button', {name: /^(More|Menü)$/});
     const routeLine = () => page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length);
     const onSite = () => page.url().startsWith(SITE) && page.locator('canvas.maplibregl-canvas').isVisible();
     await open();
@@ -626,18 +657,14 @@ async function sequencesScenario(browser) {
         await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
         await page.keyboard.press('Escape');
         await sheet.waitFor({state: 'detached', timeout: 5000});
-        // The route sheet was opened from More, so closing it returns to More (the sheet stack); closing that leaves the bar.
-        await more.waitFor({timeout: 5000});
-        check(await routeLine() > 0, 'the route line stays drawn while More is on top');
-        await page.keyboard.press('Escape');
-        await more.waitFor({state: 'detached', timeout: 5000});
+        // Closing the route window leaves the bar.
         const bar = page.getByTestId('route-bar');
         await bar.waitFor({timeout: 5000});
         check(await bar.getByText(BAR_SUMMARY).count() === 1, 'the route bar shows the summary');
         check(await routeLine() > 0, 'the route line stays drawn');
         await page.getByTestId('route-bar-open').click();
         await sheet.waitFor({timeout: 5000});
-        check(await sheet.getByText('From', {exact: true}).count() === 1 && await sheet.getByText('To', {exact: true}).count() === 1,
+        check(await routeField(page, 'From').count() === 1 && await routeField(page, 'To').count() === 1,
             'the bar opens the sheet with its inputs');
         await page.keyboard.press('Escape');
         await bar.waitFor({timeout: 5000});
@@ -649,10 +676,10 @@ async function sequencesScenario(browser) {
     if (manifest.routes) {
         await open();
         step('sequences: Back while picking keeps the sheet');
-        await openFromMore(page, 'more-route');
+        await openRoute(page);
         const sheet = page.getByRole('dialog', {name: 'Plan a route'});
         await sheet.waitFor({timeout: 5000});
-        await sheet.getByText('From', {exact: true}).locator('xpath=following-sibling::button[1]').click();
+        await routeField(page, 'From').click();
         const banner = page.getByText('From: Tap the map');
         await banner.waitFor({timeout: 5000});
         await page.goBack();
@@ -672,7 +699,7 @@ async function sequencesScenario(browser) {
     check(await page.evaluate(() => document.activeElement.textContent) === 'More', 'focus is on the sheet title when More opens');
     await page.keyboard.press('Escape');
     await more.waitFor({state: 'detached', timeout: 5000});
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More', null, {timeout: 5000});
+    await page.waitForFunction(() => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim()) === 'More', null, {timeout: 5000});
     check(true, 'focus returns to the More button');
 
     step('sequences: labels fit at 375 px');
@@ -693,7 +720,9 @@ async function sequencesScenario(browser) {
         await page.getByTestId('more-offline').waitFor({timeout: 5000});
         await fit('More');
         if (manifest.routes) {
-            await page.getByTestId('more-route').click();
+            await page.keyboard.press('Escape');
+            await page.getByTestId('more-offline').waitFor({state: 'detached', timeout: 5000});
+            await openRoute(page);
             await page.getByRole('dialog').first().waitFor({timeout: 5000});
             await fit('Plan a route');
         }
@@ -758,8 +787,8 @@ async function routingScenario(browser, name, size, phone) {
             return src ? (await src.getData()).features.length : -1;
         });
         const endpoints = async () => [
-            await sheet.getByText('From', {exact: true}).locator('xpath=following-sibling::button[1]').first().innerText(),
-            await sheet.getByText('To', {exact: true}).locator('xpath=following-sibling::button[1]').innerText(),
+            await routeField(page, 'From').first().innerText(),
+            await routeField(page, 'To').innerText(),
         ];
         const before = await endpoints();
         check(await dialogs() === 1, `one sheet shows while the route is planned (got ${await dialogs()})`);
@@ -794,15 +823,19 @@ async function routingScenario(browser, name, size, phone) {
     {
         step('info over a route');
         // The info sheet takes part in the back button: back closes it and the route sheet returns, the page stays.
+        // The route window closes to its bar first: the phone's bottom bar (with More) is only there for a minimised route.
         const routeDialog = page.getByRole('dialog', {name: 'Plan a route'});
-        if (await routeDialog.count() === 0) await openFromMore(page, 'more-route');
+        if (await routeDialog.count() === 0) await openRoute(page);
         await routeDialog.waitFor({timeout: 5000});
+        await page.keyboard.press('Escape');
+        await routeDialog.waitFor({state: 'detached', timeout: 5000});
+        await page.getByTestId('route-bar').waitFor({timeout: 5000});
         await openFromMore(page, 'more-about');
         const infoDialog = page.getByRole('dialog', {name: 'About siterkep.hu'});
         await infoDialog.waitFor({timeout: 5000});
         await page.goBack();
         await infoDialog.waitFor({state: 'detached', timeout: 5000});
-        // About was opened from More (which the route sheet gave way to), so Back returns to More; the route stays drawn.
+        // About was opened from More, so Back returns to More; the route stays drawn as its bar.
         const moreDialog = page.getByRole('dialog', {name: 'More', exact: true});
         await moreDialog.waitFor({timeout: 5000});
         await page.keyboard.press('Escape');
@@ -1150,9 +1183,7 @@ async function viewport(browser, name, size, phone) {
     if (phone) {
         step('layers back');
         // The layers sheet closes with the back button too.
-        await page.getByRole('button', {name: 'Map view', exact: true}).click();
-        const legend = page.getByRole('dialog', {name: 'Map view'});
-        await legend.waitFor({timeout: 5000});
+        const legend = await openLayers(page);
         await page.goBack();
         await legend.waitFor({state: 'detached', timeout: 5000});
         check(page.url().startsWith(SITE) && await page.locator('canvas.maplibregl-canvas').isVisible(), `back closes the layers sheet and stays on the map (got ${page.url()})`);
@@ -1399,8 +1430,9 @@ async function liveScenario(browser) {
     // a point on a tile edge is returned once per tile: count names
     const dots = page => page.evaluate(() => new Set(window.__map.querySourceFeatures('live').map(f => f.properties.name)).size);
     const open = async page => {
-        await openFromMore(page, 'more-group');
-        await page.getByRole('dialog', {name: 'Ski with friends'}).waitFor();
+        const dlg = page.getByRole('dialog', {name: 'Ski with friends'});
+        if (await dlg.count() === 0) await openFriends(page); // the Friends tab is under the sheet when it is already open
+        await dlg.waitFor();
     };
     const A = await phone(spots.anna), B = await phone(spots.bence);
     try {
@@ -1433,7 +1465,7 @@ async function liveScenario(browser) {
         await paste();
         await card.waitFor();
         // a sheet opened over the card does not cancel the invite: the status line keeps it, and a tap brings the card back
-        await openFromMore(B.page, 'more-group');
+        await B.page.getByTestId('bottom-group').dispatchEvent('click'); // the join card is over the bar: the tap is made on the tab itself
         await B.page.getByRole('dialog', {name: 'Ski with friends'}).waitFor();
         check(await card.count() === 0, 'the group sheet covers the join card');
         await B.page.keyboard.press('Escape');
@@ -1618,7 +1650,7 @@ async function topAreaScenario(browser) {
         check(rows.length >= 4, `More lists its rows (ts ${ts}): ${JSON.stringify(rows)}`);
         check(rows.every(r => r.inside && !r.clip && r.h >= 43.5), `the More rows fit the sheet and are 44 px tall (ts ${ts}): ${JSON.stringify(rows)}`);
         check(rows.every(r => r.longest <= 1), `no More row text is wider than its box (ts ${ts}): ${JSON.stringify(rows)}`);
-        check(await page.getByTestId('more-group').count() === 0, 'no Group row without a live server');
+        check(await page.getByTestId('more-group').count() === 0 && await page.getByTestId('bottom-group').count() === 0, 'no Group row or tab without a live server');
         const wrapped = await dlg.evaluate(el => [...el.querySelectorAll('[data-testid^=more-] span')].filter(t => {
             const cs = getComputedStyle(t);
             const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3;
@@ -1626,11 +1658,11 @@ async function topAreaScenario(browser) {
         }).map(t => t.textContent));
         check(wrapped.length === 0, `no More row text wraps past two lines (ts ${ts}): ${wrapped}`);
         // Each sheet with a segmented control: every option's label fits its segment (nothing is cut with an ellipsis).
-        const segmentsFit = async (name, what) => {
+        const segmentsFit = async (name, what, within) => {
             const sheet = page.getByRole('dialog', {name});
             await sheet.waitFor({timeout: 5000});
             await page.waitForTimeout(300);
-            const opts = await sheet.evaluate(el => [...el.querySelectorAll('[role=radiogroup] [role=radio]')].map(o => ({text: o.textContent, over: o.scrollWidth - o.clientWidth})));
+            const opts = await (within ?? sheet).evaluate(el => [...el.querySelectorAll('[role=radiogroup] [role=radio]')].map(o => ({text: o.textContent, over: o.scrollWidth - o.clientWidth})));
             check(opts.length >= 2, `${what} shows a segmented control (ts ${ts}): ${JSON.stringify(opts)}`);
             check(opts.every(o => o.over <= 1), `every ${what} option fits its segment (ts ${ts}): ${JSON.stringify(opts)}`);
             const tall = await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1);
@@ -1638,14 +1670,13 @@ async function topAreaScenario(browser) {
             await page.keyboard.press('Escape');
             await sheet.waitFor({state: 'detached', timeout: 5000});
         };
-        if (await page.getByTestId('more-route').count() > 0) {
-            await page.getByTestId('more-route').click();
-            await segmentsFit('Útvonaltervezés', 'Route');
-        } else {
-            await page.keyboard.press('Escape');
-            await dlg.waitFor({state: 'detached', timeout: 5000});
+        await page.keyboard.press('Escape');
+        await dlg.waitFor({state: 'detached', timeout: 5000});
+        if (await page.getByTestId('bottom-route').count() > 0) {
+            await page.getByTestId('bottom-route').click();
+            await segmentsFit('Útvonaltervezés', 'Route', page.getByTestId('route-card')); // the mode chips are in the top card
         }
-        await page.getByTestId('layers').click();
+        await page.getByTestId('legend').click();
         await segmentsFit('Térképnézet', 'Layers');
     }
     // Links that cannot do what they say tell the visitor so (English, signed out).
@@ -1709,7 +1740,7 @@ async function liveChipsScenario(browser) {
         check(pinned, `Join sits in the sheet's pinned footer, outside the scrolling body (${lang})`);
         // 2. The invite chip: a second sheet on top of the join card leaves the invite waiting.
         await page.evaluate(() => document.documentElement.style.setProperty('--ts', '1'));
-        await page.getByRole('button', {name: T.more, exact: true}).click({force: true});
+        await page.getByTestId('bottom-more').dispatchEvent('click'); // the join card covers the bar: a tap goes to the card
         const chip = page.getByTestId('invite-chip');
         await chip.waitFor({timeout: 5000});
         for (const ts of ['1', '1.5']) {
@@ -1881,9 +1912,7 @@ async function lookScenario(browser) {
             await page.keyboard.press('Escape');
         }
         await dlg.waitFor({state: 'detached', timeout: 5000});
-        await page.getByTestId('layers').click();
-        dlg = page.getByRole('dialog', {name: 'Map view'});
-        await dlg.waitFor({timeout: 5000});
+        dlg = await openLayers(page);
         await page.waitForTimeout(500);
         c = await colours(dlg);
         check(c.bg === surface && c.ink === ink, `the Layers sheet uses the ${scheme} surface and ink (${JSON.stringify(c)})`);
@@ -2038,12 +2067,12 @@ async function polishScenario(browser, name, size, phone) {
     check(bar.top >= 8, `the top bar keeps its 8 px margin (top ${bar.top})`);
 
     step(`polish ${name}: map controls beside the search field`);
-    // A column under the search field on phones; from 640 px a row on the search field's line, at the right.
+    // A column under the search field on phones; from 640 px the toolbar is a row on the search field's line, at the right.
     const place = await page.evaluate(() => {
         const box = el => el.getBoundingClientRect();
         const search = box(document.querySelector('[data-testid="top-bar"] input'));
         const field = document.querySelector('[data-testid="top-bar"] input').closest('.pointer-events-auto');
-        return {search: box(field), controls: box(document.querySelector('[data-testid="map-controls"]')), width: window.innerWidth, inputTop: search.top};
+        return {search: box(field), controls: box(document.querySelector('[data-testid="map-controls"]') ?? document.querySelector('[data-testid="toolbar"]')), width: window.innerWidth, inputTop: search.top};
     });
     if (phone) {
         check(place.controls.top >= place.search.bottom, `on a phone the map controls sit below the search field (${JSON.stringify(place)})`);
@@ -2085,21 +2114,22 @@ async function polishScenario(browser, name, size, phone) {
 
     if (manifest.routes) {
         step(`polish ${name}: route planner alignment`);
-        await openFromMore(page, 'more-route');
+        await openRoute(page);
         const sheet = page.getByRole('dialog', {name: 'Plan a route'});
         await sheet.waitFor();
         await page.waitForTimeout(400);
+        // The phone's top card or the laptop's left panel: the locate and swap buttons match, and From and To end at one edge.
         const boxes = await page.evaluate(() => {
             const r = el => { const b = el.getBoundingClientRect(); return {cx: b.x + b.width / 2, cy: b.y + b.height / 2, w: b.width, h: b.height, right: b.right}; };
-            const sheetEl = document.querySelector('[role=dialog]');
-            const close = sheetEl.querySelector('button[aria-label="Close"]');
-            const locate = sheetEl.querySelector('button[aria-label="My location"]');
-            const fields = [...sheetEl.querySelectorAll('button.truncate')].map(r);
-            return {close: r(close), locate: r(locate), fields};
+            const where = document.querySelector('[data-testid=route-card]') ?? document.querySelector('aside[role=dialog]');
+            const locate = where.querySelector('button[aria-label="My location"]');
+            const swap = where.querySelector('button[aria-label="Swap start and destination"]');
+            const fields = [...where.querySelectorAll('button.truncate')].map(r);
+            return {locate: r(locate), swap: r(swap), fields};
         });
-        check(Math.abs(boxes.close.cx - boxes.locate.cx) <= 1, `the close and locate buttons share a centre line (${boxes.close.cx} vs ${boxes.locate.cx})`);
-        check(Math.abs(boxes.close.w - boxes.locate.w) <= 0.5 && Math.abs(boxes.close.h - boxes.locate.h) <= 0.5,
-            `the close and locate buttons are the same size (${boxes.close.w}x${boxes.close.h} vs ${boxes.locate.w}x${boxes.locate.h})`);
+        check(Math.abs(boxes.swap.cx - boxes.locate.cx) <= 1, `the locate and swap buttons share a centre line (${boxes.locate.cx} vs ${boxes.swap.cx})`);
+        check(Math.abs(boxes.swap.w - boxes.locate.w) <= 0.5 && Math.abs(boxes.swap.h - boxes.locate.h) <= 0.5,
+            `the locate and swap buttons are the same size (${boxes.locate.w}x${boxes.locate.h} vs ${boxes.swap.w}x${boxes.swap.h})`);
         check(boxes.fields.length === 2 && Math.abs(boxes.fields[0].right - boxes.fields[1].right) <= 1,
             `From and To end at the same edge (${JSON.stringify(boxes.fields.map(f => f.right))})`);
         await shot('route');
@@ -2228,14 +2258,14 @@ async function sunScenario(browser, name, size, phone) {
     check(layers.sun === 'visible', `sun-pieces is visible (got ${layers.sun})`);
     check(layers.piste === 'none', `pieces-piste is hidden in Sun mode (got ${layers.piste})`);
     check(page.url().endsWith('/sun'), `the address ends in /sun (got ${page.url()})`);
-    await page.getByRole('button', {name: 'Map view', exact: true}).click();
-    const layersDialog = page.getByRole('dialog', {name: 'Map view'});
-    await layersDialog.waitFor({timeout: 5000});
+    const layersDialog = await openLayers(page);
     const button = layersDialog.getByRole('radio', {name: 'Sun and shade', exact: true});
     check(await button.count() > 0, 'the layers sheet has a Sun option');
     check(await button.first().getAttribute('aria-checked') === 'true', 'the Sun option is selected');
-    await page.keyboard.press('Escape');
-    await layersDialog.waitFor({state: 'detached', timeout: 5000});
+    if (phone) {
+        await page.keyboard.press('Escape');
+        await layersDialog.waitFor({state: 'detached', timeout: 5000});
+    }
 
     step(`sun ${name}: light states`);
     await sunNoon(page);
@@ -2265,12 +2295,12 @@ async function sunScenario(browser, name, size, phone) {
     await page.keyboard.press('Home');
     check(await sunLabel(page) === '8:00', `Home gives 8:00 before the layer switch (got ${await sunLabel(page)})`);
     for (const layer of ['Steepness', 'Sun and shade']) {
-        await page.getByRole('button', {name: 'Map view', exact: true}).click();
-        const switchDialog = page.getByRole('dialog', {name: 'Map view'});
-        await switchDialog.waitFor({timeout: 5000});
+        const switchDialog = await openLayers(page);
         await switchDialog.getByRole('radio', {name: layer, exact: true}).click();
-        await page.keyboard.press('Escape');
-        await switchDialog.waitFor({state: 'detached', timeout: 5000});
+        if (phone) {
+            await page.keyboard.press('Escape');
+            await switchDialog.waitFor({state: 'detached', timeout: 5000});
+        }
     }
     await page.getByTestId('sun-slider').waitFor({timeout: 10000});
     check(await sunLabel(page) === '8:00', `Sun keeps 8:00 across Layers > Steepness > Sun (got ${await sunLabel(page)})`);
@@ -2521,23 +2551,24 @@ async function dayFlow(browser, scheme) {
     const posts = () => log.filter(r => r.method === 'POST' && r.path === '/day/uploads');
     const sendFile = file => page.getByTestId('day-file').setInputFiles(file);
 
-    step(`day ${scheme}: More shows Add your ski day`);
+    step(`day ${scheme}: the bottom bar offers Add day, the account button asks to sign in`);
     await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
     await mapReady(page);
-    await page.getByRole('button', {name: 'More', exact: true}).click();
-    const row = page.getByTestId('more-day');
+    const row = page.getByTestId('bottom-day');
     await row.waitFor({timeout: 5000});
-    check((await row.innerText()).includes('Add your ski day'), 'More shows the "Add your ski day" row');
-    check(await page.getByTestId('more-reports').count() === 0, 'no Reports row without a token');
-    check((await page.getByTestId('more-account').innerText()).includes('Sign in'), 'More offers Account, saying Sign in');
-    await page.getByTestId('more-account').click();
+    check((await row.innerText()).includes('Add day'), 'the bottom bar shows the Add day tab');
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByTestId('more-offline').waitFor({timeout: 5000});
+    check(await page.getByTestId('more-day').count() === 0 && await page.getByTestId('more-account').count() === 0 && await page.getByTestId('more-reports').count() === 0,
+        'More no longer holds the day, account or reports rows');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('more-offline').waitFor({state: 'detached', timeout: 5000});
+    await openAccount(page);
     await page.getByRole('dialog', {name: 'Sign in', exact: true}).waitFor({timeout: 5000});
-    check(true, 'signed out, Account opens a plain Sign in sheet');
+    check(true, 'signed out, the account button opens a plain Sign in sheet');
     await page.keyboard.press('Escape');
     await page.getByRole('dialog', {name: 'Sign in', exact: true}).waitFor({state: 'detached', timeout: 5000});
-    await page.getByRole('button', {name: 'More', exact: true}).click();
-    await row.waitFor({timeout: 5000});
-    await row.click();
+    await openDay(page);
     await sheet.waitFor({timeout: 5000});
     await shot('pick');
 
@@ -2585,9 +2616,7 @@ async function dayFlow(browser, scheme) {
     await page.evaluate(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
     await page.reload();
     await mapReady(page);
-    await page.getByRole('button', {name: 'More', exact: true}).click();
-    await page.getByTestId('more-reports').waitFor({timeout: 10000});
-    await page.getByTestId('more-day').click();
+    await openDay(page);
     await sheet.waitFor({timeout: 5000});
     await sendFile(GPX_ONE_RUN);
     await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
@@ -2607,8 +2636,7 @@ async function dayFlow(browser, scheme) {
         const one = fs.readFileSync(GPX_ONE_RUN, 'utf8');
         const before = posts().length;
         slow.ms = 1500; // slow enough to close the sheet while the batch runs
-        await page.getByRole('button', {name: 'More', exact: true}).click();
-        await page.getByTestId('more-day').click();
+        await openDay(page);
         await sheet.waitFor({timeout: 5000});
         check(await page.getByTestId('day-file').getAttribute('multiple') !== null, 'the file input takes several files');
         await sendFile([gpxFile('d1.gpx', one.replace('</gpx>', '<!-- first --></gpx>')), gpxFile('d2.gpx', one.replace('</gpx>', '<!-- first --></gpx>')), gpxFile('d3.gpx', 'this is not xml <<<')]);
@@ -2624,8 +2652,7 @@ async function dayFlow(browser, scheme) {
         await shot('batch-running');
         await page.keyboard.press('Escape');
         await sheet.waitFor({state: 'detached', timeout: 5000});
-        await page.getByRole('button', {name: 'More', exact: true}).click();
-        await page.getByTestId('more-day').click();
+        await openDay(page);
         await sheet.waitFor({timeout: 5000});
         check(await page.getByTestId('batch-row').count() === 3, 'closing the sheet did not stop or forget the batch: the rows are still there');
         await sheet.getByTestId('batch-summary').waitFor({timeout: 20000});
@@ -2665,8 +2692,8 @@ async function dayFlow(browser, scheme) {
     await page.getByTestId('report-done').waitFor({state: 'detached', timeout: 5000});
 
     step(`day ${scheme}: the owner's reports sheet`);
-    await page.getByRole('button', {name: 'More', exact: true}).click();
-    await page.getByTestId('more-reports').click();
+    await openAccount(page);
+    await page.getByTestId('account-sheet').getByTestId('account-reports').click();
     await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
     await shot('reports');
     check(await page.getByTestId('reports-reported-row').count() === 2 && await page.getByTestId('reports-recent-row').count() === 1, 'the reports sheet lists both reported items and the recent upload');
@@ -2674,9 +2701,7 @@ async function dayFlow(browser, scheme) {
     await page.getByTestId('reports-sheet').waitFor({state: 'detached', timeout: 5000});
 
     step(`day ${scheme}: the owner reaches the reports from Account`);
-    await page.getByRole('button', {name: 'More', exact: true}).click();
-    check((await page.getByTestId('more-account').innerText()).includes('Owner'), 'More says Owner beside Account');
-    await page.getByTestId('more-account').click();
+    await openAccount(page);
     const acct = page.getByTestId('account-sheet');
     await acct.getByText('SmokeOwnerId0123456789').waitFor({timeout: 10000});
     check(await acct.getByTestId('account-copy').count() === 1, 'Account shows the whole id with Copy');
@@ -2925,6 +2950,7 @@ async function dayOffScenario(browser) {
     await page.getByRole('button', {name: 'More', exact: true}).click();
     await page.getByTestId('more-link').waitFor({timeout: 5000});
     check(await page.getByTestId('more-day').count() === 0 && await page.getByTestId('more-reports').count() === 0, 'no day or reports row in More');
+    check(await page.getByTestId('bottom-day').count() === 0 && await page.getByTestId('account-button').count() === 0, 'no Add day tab or account button without a day server');
     check(!(await page.locator('body').innerText()).includes('Add your ski day'), 'the words "Add your ski day" are not on the page');
     await page.keyboard.press('Escape');
     const hit = await waitDescentPoint(page);
@@ -2949,6 +2975,207 @@ async function dayScenario(browser) {
     console.log(`OK add your day (screenshots in ${DAY_SHOTS})`);
 }
 
+
+// ---- Layout at real sizes ----------------------------------------------------------------------------------------
+// Every window of the main-map chrome at 390, 640, 1024 and 1440 px: the page never scrolls, the key controls stay on
+// the screen and clear of each other, and Esc and Back close the top window. Screenshots go to --out as layout-*.png.
+const LAYOUT_SIZES = [{width: 390, height: 844}, {width: 640, height: 800}, {width: 1024, height: 768}, {width: 1440, height: 900}];
+
+/** What the page looks like to the layout checks: page overflow and the rectangles of the key controls on screen. */
+const layoutProbe = page => page.evaluate(() => {
+    const se = document.scrollingElement;
+    const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const box = el => { const b = el.getBoundingClientRect(); return {l: b.left, r: b.right, t: b.top, b: b.bottom}; };
+    const KEY = [
+        ['top-bar', '[data-testid=top-bar] > *'],
+        ['toolbar', '[data-testid=toolbar]'],
+        ['legend', '[data-testid=legend]'],
+        ['bottom-bar', '[data-testid=bottom-bar]'],
+        ['route-card', '[data-testid=route-card]'],
+        ['route-bar', '[data-testid=route-bar]'],
+        ['panel', 'aside[role=dialog]'],
+        ['popover', 'div[role=dialog]:not([aria-modal])'],
+        ['sheet', 'section[role=dialog]'],
+        ['credits', '.maplibregl-ctrl-attrib'],
+    ];
+    const keys = [];
+    for (const [name, sel] of KEY) {
+        [...document.querySelectorAll(sel)].filter(visible).forEach((el, i) => {
+            const b = box(el);
+            // A sheet as tall as the window (account, ski days) covers everything on purpose, with a scrim.
+            keys.push({name: name === 'sheet' && b.b - b.t >= innerHeight * 0.9 ? `full${i ? i : ''}` : `${name}${i ? i : ''}`, ...b});
+        });
+    }
+    // A modal window or a bottom sheet covers the map with a scrim: only the window itself must fit.
+    const modal = [...document.querySelectorAll('[role=dialog][aria-modal=true]')].filter(visible).map(box);
+    return {scrollW: se.scrollWidth, scrollH: se.scrollHeight, w: innerWidth, h: innerHeight, keys, modal};
+});
+
+/** No page scroll, every key control inside the window, none on top of another. `ignore` names the pairs that overlap by design:
+ * a bottom sheet or a popover floats above the map's key and credits, and a full-height sheet covers everything. */
+// LAYOUT_SURVEY=1 collects every failure of a run instead of stopping at the first, to see them all at once.
+const surveyFails = [];
+function softCheck(cond, what) {
+    if (cond) return;
+    if (!process.env.LAYOUT_SURVEY) throw new Error(`FAILED: ${what}`);
+    surveyFails.push(what);
+    console.log(`  FAIL ${what}`);
+}
+
+async function layoutCheck(page, what, ignore = [['sheet', 'legend'], ['sheet', 'credits'], ['sheet', 'bottom-bar'], ['full', ''], ['popover', 'legend'], ['popover', 'credits']]) {
+    const p = await layoutProbe(page);
+    softCheck(p.scrollW <= p.w && p.scrollH <= p.h, `${what}: the page does not scroll (${p.scrollW}x${p.scrollH} in ${p.w}x${p.h})`);
+    for (const k of [...p.keys, ...p.modal.map((m, i) => ({name: `modal${i}`, ...m}))]) {
+        softCheck(k.l >= -1 && k.t >= -1 && k.r <= p.w + 1 && k.b <= p.h + 1, `${what}: ${k.name} lies inside the window (${JSON.stringify(k)} in ${p.w}x${p.h})`);
+    }
+    const hit = (a, b) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
+    for (let i = 0; i < p.keys.length; i++) {
+        for (let j = i + 1; j < p.keys.length; j++) {
+            const a = p.keys[i], b = p.keys[j];
+            if (ignore.some(([x, y]) => (a.name.startsWith(x) && b.name.startsWith(y)) || (a.name.startsWith(y) && b.name.startsWith(x)))) continue;
+            softCheck(!hit(a, b), `${what}: ${a.name} and ${b.name} do not overlap (${JSON.stringify(a)} vs ${JSON.stringify(b)})`);
+        }
+    }
+}
+
+async function layoutScenario(browser) {
+    const notOnSite = page => !page.url().startsWith(SITE.slice(0, 16));
+    for (const size of LAYOUT_SIZES) {
+      try {
+        const phone = size.width < 640;
+        const tag = `${size.width}x${size.height}`;
+        const mk = async (extra = {}) => {
+            const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US', serviceWorkers: 'block', ...extra});
+            const page = await context.newPage();
+            const errors = [];
+            page.on('pageerror', e => errors.push(String(e)));
+            return {context, page, errors};
+        };
+        const shot = (page, what) => page.screenshot({path: path.join(out, `layout-${tag}-${what}.png`)});
+        const hash = `#14/${KAPRUN[0]}/${KAPRUN[1]}`;
+        const FRIENDS = /^(Ski with friends|Sharing with \d+)$/; // the window's title says how many are sharing once you share
+        const closed = (page, name) => page.getByRole('dialog', {name, exact: typeof name === 'string'}).waitFor({state: 'detached', timeout: 5000});
+        /** Closes the top window with Esc, or with the browser's Back, and checks the map is still there. */
+        const close = async (page, name, how) => {
+            await page.getByRole('dialog', {name, exact: typeof name === 'string'}).waitFor({timeout: 5000}); // it is really there first
+            if (how === 'back') await page.goBack(); else await page.keyboard.press('Escape');
+            await closed(page, name);
+            check(!notOnSite(page) && await page.locator('canvas.maplibregl-canvas').isVisible(), `${tag}: ${how} closes "${name}" and stays on the map (${page.url()})`);
+        };
+
+        // The map alone, and Route (a card and sheet on a phone, a left panel from 640 px).
+        step(`layout ${tag}: map and route`);
+        {
+            const {context, page, errors} = await mk();
+            await page.goto(`${SITE}/${hash}`);
+            await mapReady(page);
+            await shot(page, 'map');
+            await layoutCheck(page, `${tag} map`);
+            if (manifest.routes) {
+                await openRoute(page);
+                await page.getByRole('dialog', {name: 'Plan a route'}).waitFor({timeout: 5000});
+                await page.waitForTimeout(500);
+                await shot(page, 'route');
+                await layoutCheck(page, `${tag} route`);
+                await close(page, 'Plan a route', 'esc');
+                await openRoute(page);
+                await page.getByRole('dialog', {name: 'Plan a route'}).waitFor({timeout: 5000});
+                await close(page, 'Plan a route', 'back');
+            }
+            check(errors.length === 0, `${tag}: no page errors (${errors.join(' | ')})`);
+            await context.close();
+        }
+
+        // Account (signed out, then in) and Your ski days, on the build with the day server.
+        step(`layout ${tag}: account and ski days`);
+        {
+            const {context, page, errors} = await mk();
+            await fakeDay(context);
+            await page.goto(`${DAY_SITE}/${hash}`);
+            await mapReady(page);
+            await layoutCheck(page, `${tag} signed out`);
+            await openAccount(page);
+            await page.getByRole('dialog', {name: 'Sign in', exact: true}).waitFor({timeout: 5000});
+            await page.waitForTimeout(500);
+            await shot(page, 'account-signed-out');
+            await layoutCheck(page, `${tag} account signed out`);
+            await close(page, 'Sign in', 'esc');
+            await page.evaluate(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
+            await page.reload();
+            await mapReady(page);
+            await openAccount(page);
+            const account = page.getByTestId(phone ? 'account-sheet' : 'account-window');
+            await account.waitFor({timeout: 10000});
+            await account.getByText('SmokeOwnerId0123456789').waitFor({timeout: 10000});
+            await page.waitForTimeout(600);
+            await shot(page, 'account-signed-in');
+            await layoutCheck(page, `${tag} account signed in`);
+            await close(page, 'Account', 'back');
+            await openDay(page);
+            await page.getByTestId(phone ? 'day-sheet' : 'day-window').waitFor({timeout: 5000});
+            await page.waitForTimeout(600);
+            await shot(page, 'days');
+            await layoutCheck(page, `${tag} ski days`);
+            await close(page, /^(Add your ski day|Your ski days)$/, 'esc');
+            check(errors.length === 0, `${tag}: no page errors (${errors.join(' | ')})`);
+            await context.close();
+        }
+
+        // Friends: the popover (a sheet on a phone), the panel while sharing, and both with Route.
+        step(`layout ${tag}: friends`);
+        {
+            const {context, page, errors} = await mk({geolocation: {latitude: KAPRUN[0], longitude: KAPRUN[1]}, permissions: ['geolocation']});
+            await fakeLive(context, 'AAAAAAAAAAAAAAAAAAAAAA', null);
+            await page.goto(`${FAKE_LIVE_SITE}/${hash}`);
+            await mapReady(page);
+            await openFriends(page);
+            const friends = page.getByRole('dialog', {name: FRIENDS});
+            await friends.waitFor({timeout: 5000});
+            await page.waitForTimeout(500);
+            await shot(page, phone ? 'friends-sheet' : 'friends-popover');
+            await layoutCheck(page, `${tag} friends, not sharing`);
+            await close(page, FRIENDS, 'esc');
+            await openFriends(page);
+            await friends.waitFor({timeout: 5000});
+            await close(page, FRIENDS, 'back');
+            await openFriends(page);
+            await friends.waitFor({timeout: 5000});
+            await friends.getByLabel('Your name').fill('Bela');
+            await friends.getByRole('button', {name: 'Share my location'}).click();
+            await page.getByTestId(phone ? 'bottom-sharing-dot' : 'toolbar-sharing-dot').waitFor({timeout: 15000});
+            await page.waitForTimeout(600);
+            await shot(page, phone ? 'friends-sheet-sharing' : 'friends-panel');
+            await layoutCheck(page, `${tag} friends, sharing`);
+            await close(page, FRIENDS, 'esc');
+            if (manifest.routes) {
+                await openRoute(page);
+                await page.getByRole('dialog', {name: 'Plan a route'}).waitFor({timeout: 5000});
+                // The phone's bottom bar is gone while Route is open: its status line's group chip opens Friends.
+                if (phone) await page.getByTestId('group-chip').click(); else await openFriends(page);
+                await friends.waitFor({timeout: 5000});
+                await page.waitForTimeout(600);
+                await shot(page, 'route-and-friends');
+                await layoutCheck(page, `${tag} route and friends`);
+                // Esc closes the top window only: the friends window first.
+                await page.keyboard.press('Escape');
+                await closed(page, FRIENDS);
+                await page.keyboard.press('Escape');
+                await page.waitForTimeout(300);
+                check(await page.getByRole('dialog').count() === 0, `${tag}: a second Esc closes the route window too`);
+            }
+            check(errors.length === 0, `${tag}: no page errors (${errors.join(' | ')})`);
+            await context.close();
+        }
+        console.log(`OK layout ${tag}`);
+      } catch (e) { // leave a picture of whatever was on screen
+        let i = 0;
+        for (const c of browser.contexts()) for (const pg of c.pages()) await pg.screenshot({path: path.join(out, `layout-${size.width}x${size.height}-FAIL${i++}.png`)}).catch(() => {});
+        throw e;
+      }
+    }
+    check(surveyFails.length === 0, `${surveyFails.length} layout checks failed`);
+}
+
 const browser = await chromium.launch();
 let liveServer = null;
 let code = 0;
@@ -2968,6 +3195,7 @@ try {
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
+    else if (ONLY === 'layout') { await layoutScenario(browser); }
     else if (ONLY === 'route') { await routeViewScenario(browser); }
     else if (ONLY === 'sequences') { await sequencesScenario(browser); }
     else if (ONLY === 'chips') { await liveChipsScenario(browser); console.log(`screenshots: ${out}`); process.exitCode = 0; }
@@ -2995,6 +3223,7 @@ try {
         console.log('skipped routing: the site has no routes');
     }
     await sequencesScenario(browser);
+    await layoutScenario(browser);
     if (manifest.routes) {
         await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png'));
         await followScenario(browser, 'desktop', {width: 1280, height: 800}, false);

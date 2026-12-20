@@ -20,18 +20,22 @@ interface ToolbarProps {
     sharing: {count: number} | null;
     /** Push the toolbar left by this many px (a right-hand panel is there). */
     offset?: number;
+    /** Icons only, whatever the width (a right-hand panel leaves little room). */
+    compact?: boolean;
+    /** The search is not there: the toolbar may take the room it would have kept for it. */
+    searchHidden?: boolean;
 }
 
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
 
 /** From 640 px: the row at the top right. Below 1024 px its buttons are icons only, so it fits beside the search. */
-export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, signedIn, initial, sharing, offset = 0, groupRef}: ToolbarProps) {
+export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, signedIn, initial, sharing, offset = 0, groupRef, compact = false, searchHidden = false}: ToolbarProps) {
     const {t} = useLang();
     const label = (text: string, icon: ReactNode, onClick: () => void, testId: string, extra?: ReactNode, aria = text, ref?: RefObject<HTMLButtonElement>) => (
         <button type="button" aria-label={aria} title={aria} data-testid={testId} onClick={onClick} ref={ref} data-popover-anchor={ref ? '' : undefined}
                 className={`relative h-9 min-w-9 shrink-0 px-2 rounded-btn flex items-center justify-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 ${FOCUS}`}>
             {icon}
-            <span className="hidden lg:inline whitespace-nowrap">{text}</span>
+            <span className={`hidden ${compact ? '' : 'lg:inline '}whitespace-nowrap`}>{text}</span>
             {extra}
         </button>
     );
@@ -42,8 +46,8 @@ export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, sign
         </span>
     );
     return (
-        <div data-testid="toolbar" style={offset > 0 ? {right: offset} : undefined}
-             className="pointer-events-auto absolute z-[1000] top-[calc(0.5rem+env(safe-area-inset-top))] right-2 glass rounded-btn shadow-control flex items-center gap-1 p-1 max-w-[calc(100%-316px)]">
+        <div data-testid="toolbar" data-popover-bar="" style={{...(offset > 0 ? {right: offset} : {}), maxWidth: `calc(100% - ${offset + (searchHidden ? 16 : 316)}px)`}}
+             className="pointer-events-auto absolute z-[1000] top-[calc(0.5rem+env(safe-area-inset-top))] right-2 glass rounded-btn shadow-control flex items-center gap-1 p-1">
             {onDay && label(t('more.day'), <UploadIcon size={20}/>, () => onDay(), 'toolbar-day')}
             {onGroup && label(t('live.title'), <GroupIcon size={20}/>, onGroup, 'toolbar-group', dot,
                 sharing ? `${t('live.title')} · ${format(t('live.sharingWith'), {n: sharing.count})}` : t('live.title'), groupRef)}

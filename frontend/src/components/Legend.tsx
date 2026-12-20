@@ -2,6 +2,8 @@ import {useEffect, useState} from 'react'
 import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {useBackClose} from './useBackClose'
+import {legendForm} from './barLayout'
+import {useViewportWidth} from './useViewportWidth'
 import BottomSheet from './BottomSheet'
 import {IconButton} from '../ui/Button'
 import {Segmented} from '../ui/Segmented'
@@ -26,6 +28,8 @@ interface LegendProps extends LayerProps {
     bottomBar?: boolean;
     /** Push the key right by this many px (a left panel is there). */
     layersOffset?: number;
+    /** Room a right panel takes: the key turns into the compact bar when the card no longer fits. */
+    rightOffset?: number;
 }
 
 const WIDE = '(min-width: 640px)';
@@ -163,17 +167,18 @@ export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSu
 }
 
 /** Phones: a compact key bar bottom-left that opens the layers sheet. From 640 px: the panel bottom-left. */
-export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0}: LegendProps) {
+export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
     const wide = useWide();
+    const viewportWidth = useViewportWidth();
     const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches);
     const {t} = useLang();
     const layers = availableLayers(hasHeat, hasSun);
 
-    if (!wide) {
+    if (legendForm(wide, viewportWidth, layersOffset, rightOffset) === 'bar') {
         return (
             <button type="button" onClick={onOpenLayers} data-testid="legend"
                     className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100%-1rem)] glass rounded-btn shadow-control h-11 px-3 flex items-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
-                    style={bottomBar ? {bottom: `calc(${lift}px + env(safe-area-inset-bottom))`} : lift > 32 ? {bottom: lift} : undefined}>
+                    style={{...(bottomBar ? {bottom: `calc(${lift}px + env(safe-area-inset-bottom))`} : lift > 32 ? {bottom: lift} : {}), ...(layersOffset > 0 ? {left: 8 + layersOffset} : {})}}>
                 <span className="min-w-0 truncate">{t(LAYER_LABELS[layer])}</span>
                 <MiniStrip layer={layer}/>
             </button>

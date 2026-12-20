@@ -6,6 +6,12 @@ export const PANEL_GAP = 16
 
 /** The route panel and the friends panel share the screen only from this width (two 420 px panels leave 228 px). */
 export const SIDE_BY_SIDE_FROM = 1100
+/** The row the toolbar takes at the top right (its buttons are 44 px, plus padding) and the gap under it. */
+export const TOOLBAR_ROW = 52
+const ROW_GAP = 8
+/** The room the search (300 px) and a toolbar of icons (up to 230 px with the account button) need side by side, with margins. */
+export const SEARCH_AND_TOOLBAR = 546
+
 export const sideBySide = (wide: boolean, viewportWidth: number): boolean => wide && viewportWidth >= SIDE_BY_SIDE_FROM
 
 export interface ChromeInput {
@@ -31,6 +37,8 @@ export interface ChromeLayout {
   layersOffset: number
   /** Push the right-hand toolbar left by this many px (the right panel is there). */
   toolbarOffset: number
+  /** The toolbar shows icons only (a right panel leaves it little room). */
+  toolbarCompact: boolean
   /** Widths of the panels, 0 when closed: 420, or less when the screen is narrow or both are open. */
   leftWidth: number
   rightWidth: number
@@ -41,7 +49,7 @@ export interface ChromeLayout {
 // day views are modal windows.
 export function chromeLayout({ wide, top, route, sharing, signInFor = null, viewportWidth = 1280 }: ChromeInput): ChromeLayout {
   if (!wide) {
-    return { leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: route === 'open', bottomBar: route !== 'open', layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0 }
+    return { leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: route === 'open', bottomBar: route !== 'open', layersOffset: 0, toolbarOffset: 0, toolbarCompact: false, leftWidth: 0, rightWidth: 0 }
   }
   const rightPanel = top === 'group' && sharing ? 'group' : null
   // Under 1100 px the friends panel minimises the route to its bar instead of sharing the screen.
@@ -57,10 +65,12 @@ export function chromeLayout({ wide, top, route, sharing, signInFor = null, view
     rightPanel,
     modal,
     popover,
-    searchHidden: leftPanel !== null,
+    // A right panel leaves the search and the toolbar one row's width: too little under about 950 px, so the search goes.
+    searchHidden: leftPanel !== null || (rightPanel !== null && viewportWidth - rightWidth - PANEL_GAP < SEARCH_AND_TOOLBAR),
     bottomBar: false,
     layersOffset: leftPanel ? leftWidth + PANEL_GAP : 0,
     toolbarOffset: rightPanel ? rightWidth + PANEL_GAP : 0,
+    toolbarCompact: rightPanel !== null,
     leftWidth,
     rightWidth,
   }
@@ -70,11 +80,12 @@ const BAR_GAP = 12
 
 /** Where the top bar (status line, map controls) sits: clear of the side panels by 12 px on a laptop, below
  * the route card on a phone. Nothing open: undefined, the default place. */
-export function topBarStyle({ leftWidth, rightWidth, cardHeight }: { leftWidth: number; rightWidth: number; cardHeight: number }): { left?: string; right?: string; top?: string } | undefined {
+export function topBarStyle({ leftWidth, rightWidth, cardHeight, belowToolbar = false }: { leftWidth: number; rightWidth: number; cardHeight: number; /** The search is hidden: the toolbar has the first row to itself. */ belowToolbar?: boolean }): { left?: string; right?: string; top?: string } | undefined {
   const style: { left?: string; right?: string; top?: string } = {}
   if (leftWidth > 0) style.left = `${leftWidth + BAR_GAP}px`
   if (rightWidth > 0) style.right = `${rightWidth + BAR_GAP}px`
   if (cardHeight > 0) style.top = `calc(0.5rem + env(safe-area-inset-top) + ${cardHeight + 8}px)`
+  else if (belowToolbar) style.top = `calc(0.5rem + env(safe-area-inset-top) + ${TOOLBAR_ROW + ROW_GAP}px)`
   return Object.keys(style).length ? style : undefined
 }
 

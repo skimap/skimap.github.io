@@ -17,6 +17,8 @@ import OfflineSheet from './OfflineSheet'
 import {useLive} from './useLive'
 import MapControls from './MapControls'
 import Toolbar from './Toolbar'
+import SearchRow from './SearchRow'
+import AccountButton from './AccountButton'
 import BottomBar from './BottomBar'
 import {chromeLayout} from './chromeLayout'
 import {useViewportWidth} from './useViewportWidth'
@@ -432,12 +434,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
 
             <div data-testid="top-bar" className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none sm:grid sm:grid-cols-[300px_minmax(0,1fr)_auto] sm:items-start">
-                <div className="pointer-events-auto w-full sm:col-start-1 sm:row-start-1">
+                <SearchRow account={!wide && dayEnabled() ? <AccountButton signedIn={daySession.signedIn} initial={null} size="phone" onClick={openAccount}/> : undefined}>
                     <SkiAreaSelector areas={skiAreas}
                                      euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                      onRoute={manifest.routes ? openRoute : undefined}
                                      onSelect={([lat, lon], name) => { map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); }}/>
-                </div>
+                </SearchRow>
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:
                     the search field and the map controls (a row, centred on the field) share the first line, the
                     status line goes under the field. */}

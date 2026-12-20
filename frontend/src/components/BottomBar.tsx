@@ -34,7 +34,7 @@ export default function BottomBar({visible, onRoute, onDay, onGroup, onMore, sha
         </span>
     );
     return (
-        <nav data-testid="bottom-bar" aria-label={t('more.title')}
+        <nav data-testid="bottom-bar"
              className="absolute z-[1000] left-0 right-0 bottom-0 glass border-t border-separator pb-[env(safe-area-inset-bottom)]">
             <div className="flex h-14">
                 {onRoute && tab('bar.route', <RouteIcon/>, onRoute, 'bottom-route')}

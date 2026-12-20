@@ -1,9 +1,10 @@
 import {describe, expect, it} from 'vitest'
-import {afterBatchUpload, batchCounts, checkFile, firstDate, MAX_BATCH, nextToSend, retryItem, type BatchItem} from './batch'
+import {afterBatchUpload, batchCounts, checkFile, firstDate, readDay, MAX_BATCH, nextToSend, retryItem, type BatchItem} from './batch'
 import type {Seg} from './clean'
 import type {DayResult, UploadOk} from './client'
 import {MAX_BYTES, type XmlNode} from './gpx'
 import fixture from '../../../tests/fixtures/day/one_run.json'
+import baseFixture from '../../../tests/fixtures/day/resort_base.json'
 
 const item = (key: string, status: BatchItem['status'], extra: Partial<BatchItem> = {}): BatchItem =>
   ({key, name: key + '.gpx', file: status === 'ready' ? new File(['x'], key + '.gpx') : null, status, code: null, summary: null, parts: null, tries: 0, ...extra})
@@ -163,5 +164,23 @@ describe('batchCounts', () => {
     // a sending item still counts as work to do, so ready
     expect(c).toEqual({added: 2, duplicate: 1, leftOut: 1, failed: 1, limit: 1, ready: 2})
     expect(Object.values(c).reduce((a, b) => a + b, 0)).toBe(items.length)
+  })
+})
+
+describe('readDay: the resort centres of the server', () => {
+  const fx = baseFixture as unknown as {segments: Seg[]; resorts: [string, number, number][]}
+  const doc = fakeDoc(fx.segments)
+  const parse = (text: string) => text.startsWith('<gpx') ? doc : null
+  const start = fx.segments[0][0]
+  const nearStart = (r: {ok: boolean; result?: {parts: {points: number[][]}[]}}) =>
+    r.result!.parts.reduce((n, part) => n + part.points.filter(p => Math.abs(p[0] - start[0]) < 0.0015 && Math.abs(p[1] - start[1]) < 0.0015).length, 0)
+
+  it('keeps the end of a day inside a resort that only the server list has', async () => {
+    const f = new File(['<gpx/>'], 'a.gpx')
+    // map_data.json knows one far-away area only; the server list has the resort the day ends in.
+    const withServerList = await readDay(f, {Elsewhere: [46, 10]}, parse, fx.resorts)
+    const withoutResort = await readDay(f, {Elsewhere: [46, 10]}, parse, [])
+    expect(nearStart(withServerList as never)).toBeGreaterThan(0)
+    expect(nearStart(withoutResort as never)).toBe(0)
   })
 })

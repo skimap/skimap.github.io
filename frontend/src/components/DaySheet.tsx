@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState, useSyncExternalStore, type Cha
 import type maplibregl from 'maplibre-gl'
 import {setToken} from '../day/auth'
 import {batchCounts, readDay} from '../day/batch'
+import {loadResortCentres} from '../day/resortCentres'
 import {rememberSent} from '../day/sentMemory'
 import {batchRun, refreshAfter, shouldAutoResume, type BatchSnapshot} from '../day/batchRun'
 import {deleteAccount, deleteUpload, logout, me, myUploads, upload, type MyUpload} from '../day/client'
@@ -310,7 +311,7 @@ export default function DaySheet({open, kept = false, onClose, token, onNeedSign
         if (files.length > 1) {
             // The batch replaces any day being previewed: its map layer goes with it.
             life.current.invalidate(); setView(PICK); setActionError(null); setAsking(false);
-            void batchRun.start(files, resorts, account);
+            void loadResortCentres().then(centres => batchRun.start(files, resorts, account, centres));
             return;
         }
         const file = files[0];
@@ -319,7 +320,7 @@ export default function DaySheet({open, kept = false, onClose, token, onNeedSign
         setActionError(null);
         if (file.size > MAX_BYTES) { setView({kind: 'rejected', code: 'too_large'}); return; }
         setView({kind: 'checking'});
-        const read = await readDay(file, resorts);
+        const read = await readDay(file, resorts, undefined, await loadResortCentres());
         if (!fresh()) return;
         if (!read.ok) { setView({kind: 'rejected', code: read.code}); return; }
         setView({kind: 'preview', file, result: read.result, summary: read.summary, sending: false, unconfirmed: false, serverError: false});

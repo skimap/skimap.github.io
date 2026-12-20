@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {areaFileUrl, areasAt, hasRoutes, mergeGraphs, parseIndex} from './areaRoutes'
+import {areaFileUrl, areasAt, areasMeeting, hasRoutes, mergeGraphs, parseIndex} from './areaRoutes'
 import {parseRoutes, route} from './graph'
 import type {LatLon} from './graph'
 import {TILES_BASE, type Manifest} from '../map/manifest'
@@ -114,5 +114,17 @@ describe('mergeGraphs', () => {
     it('returns a single graph unchanged and an empty one for none', () => {
         expect(mergeGraphs([a])).toBe(a)
         expect(mergeGraphs([]).nodes).toEqual([])
+    })
+})
+
+describe('areasMeeting', () => {
+    const idx = parseIndex(INDEX_JSON)
+    it('lists the areas whose boxes meet an extent [west, south, east, north]', () => {
+        expect(areasMeeting(idx, [10.6, 46.6, 10.9, 46.9]).map(a => a.id).sort()).toEqual(['big', 'small'])
+        expect(areasMeeting(idx, [4.9, 43.9, 5.05, 44.05]).map(a => a.id)).toEqual(['far'])
+        expect(areasMeeting(idx, [20, 40, 21, 41])).toEqual([])
+    })
+    it('counts boxes that only touch the extent', () => {
+        expect(areasMeeting(idx, [12, 47, 13, 49]).map(a => a.id)).toEqual(['big'])
     })
 })

@@ -4,7 +4,7 @@ import {FULL} from '../map/manifest.test'
 import {Manifest, TILES_BASE} from '../map/manifest'
 import type {OfflineArea, OfflineIndex} from './extents'
 import {
-    alternativeUrls, archiveUrls, offlineManifest, assetUrls, jsonUrls, pruneAssetCache, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
+    alternativeUrls, archiveUrls, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
 } from './areas'
 import {type AreaRecord, openTileStore, tileKey, type TileStore} from './store'
 
@@ -414,5 +414,60 @@ describe('jsonUrls', () => {
     it('lists the descents and segments json of a manifest', () => {
         expect(jsonUrls(M1)).toEqual([`${TILES_BASE}/${M1.descents}`, `${TILES_BASE}/${M1.segstats}`, `${TILES_BASE}/${M1.routes}`]);
         expect(jsonUrls({...M1, segstats: undefined, routes: undefined})).toEqual([`${TILES_BASE}/${M1.descents}`]);
+    });
+});
+
+describe('area routes offline', () => {
+    const IDX = `${TILES_BASE}/v-eu/routes-eu.json`;
+    const F = (h: string) => `${TILES_BASE}/routes/eu/${h}.json`;
+    const ME: Manifest = {...M1, routeseu: 'v-eu/routes-eu.json'};
+    const mk = (name: string, m: Manifest): AreaRecord => ({name, version: m.version, manifest: m, archives: {}, total: 0, stored: 0, bytes: 0, savedAt: 1, complete: true});
+    // Alpha's extent is [18.9, 46.9, 19.1, 47.1]: 'in' and 'edge' meet it, 'out' does not
+    const index = {format: 1, areas: [['in', 18.95, 46.95, 19.0, 47.0, 'aa11'], ['edge', 19.1, 47.0, 19.3, 47.3, 'bb22'], ['out', 5, 44, 5.1, 44.1, 'cc33']]};
+    const fetchJson = async (u: string) => { if (u !== IDX) throw new Error('unexpected ' + u); return index; };
+
+    it('jsonUrls lists the index so the prune keeps it', () => {
+        expect(jsonUrls(ME)).toContain(IDX);
+        expect(jsonUrls(M1)).not.toContain(IDX);
+    });
+    it('saving caches the index and the area files that meet the extent, and records them', async () => {
+        const store = await fresh();
+        const {deps} = makeDeps(store, {fetchJson});
+        await saveArea('Alpha', AREA, INDEX, ME, deps, {signal: sig(), onProgress: noop});
+        const urls = (deps.cacheAssets as ReturnType<typeof vi.fn>).mock.calls.flatMap(c => c[0] as string[]);
+        expect(urls).toContain(IDX);
+        expect(urls).toContain(F('aa11'));
+        expect(urls).toContain(F('bb22'));
+        expect(urls).not.toContain(F('cc33'));
+        expect((await store.getArea('Alpha'))?.routeFiles?.sort()).toEqual([F('aa11'), F('bb22')]);
+    });
+    it('an area file that fails to load does not fail the save', async () => {
+        const store = await fresh();
+        const cacheAssets = vi.fn(async (urls: string[]) => { if (urls.some(u => u.includes('/routes/eu/'))) throw new Error('boom'); });
+        const {deps} = makeDeps(store, {fetchJson, cacheAssets});
+        const r = await saveArea('Alpha', AREA, INDEX, ME, deps, {signal: sig(), onProgress: noop});
+        expect(r.status).toBe('done');
+        expect((await store.getArea('Alpha'))?.routeFiles ?? []).toEqual([]);
+    });
+    it('does nothing about areas when the manifest has no index', async () => {
+        const store = await fresh();
+        const {deps} = makeDeps(store, {fetchJson});
+        await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: noop});
+        expect((await store.getArea('Alpha'))?.routeFiles).toBeUndefined();
+    });
+    it('the prune keeps area files a saved area names and drops the rest', async () => {
+        const entries = new Set([F('aa11'), F('dd44'), IDX, `${TILES_BASE}/v-eu/old/routes-eu.json`]);
+        const cache = {keys: async () => [...entries].map(u => ({url: u})), delete: async (r: {url: string}) => entries.delete(r.url)};
+        const storage = {open: async () => cache} as unknown as CacheStorage;
+        const rec: AreaRecord = {...mk('Alpha', ME), routeFiles: [F('aa11')]};
+        await pruneAssetCache(keepList(ME, [rec]), storage);
+        expect([...entries].sort()).toEqual([F('aa11'), IDX].sort());
+    });
+    it('keepList names the json of every manifest and the area files of every record', () => {
+        const rec: AreaRecord = {...mk('Alpha', M1), routeFiles: [F('aa11')]};
+        const list = keepList(ME, [rec]);
+        expect(list).toContain(F('aa11'));
+        expect(list).toContain(IDX);
+        expect(list).toContain(`${TILES_BASE}/${M1.routes}`);
     });
 });

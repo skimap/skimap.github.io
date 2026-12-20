@@ -27,6 +27,11 @@ export function areasAt(index: AreaIndex, [lat, lon]: LatLon): AreaEntry[] {
         .sort((a, b) => size(a) - size(b))
 }
 
+/** The areas whose box meets the extent [west, south, east, north] (touching counts). */
+export function areasMeeting(index: AreaIndex, [west, south, east, north]: [number, number, number, number]): AreaEntry[] {
+    return index.areas.filter(a => a.west <= east && a.east >= west && a.south <= north && a.north >= south)
+}
+
 /** Where an area's route file is, relative to the tiles base (like tileUrl). */
 export function areaFileUrl(_m: Manifest, hash: string): string {
     return `${TILES_BASE}/routes/eu/${hash}.json`

@@ -17,6 +17,8 @@ import os
 import shutil
 import subprocess
 import sys
+import time
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -98,6 +100,16 @@ def read_exported(path: Path) -> int | None:
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+@contextmanager
+def stage(name: str):
+    """Print how long a stage took, also when it raises."""
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        print(f'stage {name}: {time.monotonic() - start:.1f}s')
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--skip-basemap', action='store_true', help='never build the basemap or hillshade')
@@ -108,9 +120,14 @@ def main(argv=None):
     ap.add_argument('--no-dem', action='store_true', help='do not fetch terrain-model heights (offline runs)')
     ap.add_argument('--input', type=Path, help='GPX folder (default: the renderer default)')
     ap.add_argument('--decisions', type=Path, help='slope section decisions from the day server (decisions.json)')
+    ap.add_argument('--eu-minutes', type=float, metavar='N',
+                    help='budget in minutes for the European sun and terrain shading, instead of the config '
+                         '(0: build nothing new, publish what is cached)')
     args = ap.parse_args(argv)
 
     cfg = load_config()
+    if args.eu_minutes is not None:
+        cfg = {**cfg, 'eu_sun_minutes': args.eu_minutes, 'eu_hillshade_minutes': args.eu_minutes}
     if args.local:
         client, bucket = LocalClient(args.local), 'local'
     elif args.dry_run:
@@ -119,13 +136,15 @@ def main(argv=None):
         client, bucket = r2_client(), os.environ['R2_BUCKET']
 
     work = args.work
-    files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
-    region, detail = track_areas(files['heat'], cfg)
+    with stage('tracks'):
+        files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
+        region, detail = track_areas(files['heat'], cfg)
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
         # left out where tracks cover them: there they are the measure
-        with gdal_env():
-            files.update(build_europe(work / 'europe', points_csv=work / 'tracks' / POINTS_NAME,
-                                      dem=None if args.no_dem else dem_heights))
+        with stage('europe'):
+            with gdal_env():
+                files.update(build_europe(work / 'europe', points_csv=work / 'tracks' / POINTS_NAME,
+                                          dem=None if args.no_dem else dem_heights))
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)
@@ -133,22 +152,24 @@ def main(argv=None):
     progress: dict = {}
     if 'areas' in files and client is not None and not args.no_dem:
         try:  # sun for every European area, cached in the bucket and filled in a batch per build: optional
-            areas = json.loads(files['areas'].read_text())['areas']
-            with gdal_env():
-                files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
-                                              client, bucket, dem_heights, eth_canopy_heights,
-                                              cfg['eu_sun_minutes'] * 60, priority=priority, progress=progress)
+            with stage('eu sun'):
+                areas = json.loads(files['areas'].read_text())['areas']
+                with gdal_env():
+                    files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
+                                                  client, bucket, dem_heights, eth_canopy_heights,
+                                                  cfg['eu_sun_minutes'] * 60, priority=priority, progress=progress)
         except Exception as e:
             print(f'warning: europe sun stage failed, publishing without suneu: {type(e).__name__}: {e}',
                   file=sys.stderr)
     links = {}
     if 'areas' in files and client is not None and not args.no_dem and not args.skip_basemap:
         try:  # terrain shading under every European run, tiles cached in the bucket: optional
-            template = build_eu_hillshade(files['areas'].parent / 'eu_runs.geojsonl', client, bucket,
-                                          cfg['eu_hillshade_minutes'] * 60, skip=detail, skip_zoom=cfg['detail_zoom'],
-                                          priority=priority, progress=progress)
-            if template:
-                links['euhillshade'] = template
+            with stage('eu hillshade'):
+                template = build_eu_hillshade(files['areas'].parent / 'eu_runs.geojsonl', client, bucket,
+                                              cfg['eu_hillshade_minutes'] * 60, skip=detail, skip_zoom=cfg['detail_zoom'],
+                                              priority=priority, progress=progress)
+                if template:
+                    links['euhillshade'] = template
         except Exception as e:
             print(f'warning: europe hillshade stage failed, publishing without euhillshade: '
                   f'{type(e).__name__}: {e}', file=sys.stderr)
@@ -160,10 +181,11 @@ def main(argv=None):
                   file=sys.stderr)
     runs = RUNS
     try:
-        files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
-                                   work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
-                                   lifts=LIFTS if LIFTS.exists() else None,
-                                   decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE)))
+        with stage('surface'):
+            files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
+                                       work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
+                                       lifts=LIFTS if LIFTS.exists() else None,
+                                       decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE)))
     except Exception as e:  # the surface keys are optional: the tracks still go out without them
         print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
               f'{type(e).__name__}: {e}', file=sys.stderr)
@@ -173,12 +195,13 @@ def main(argv=None):
         print('warning: routes stage skipped: no runs.geojson', file=sys.stderr)
     else:
         try:
-            profiles = work / 'surface' / 'run_profiles.json'
-            files['routes'] = build_routes(work / 'tracks' / POINTS_NAME, files['descents'], LIFTS, runs,
-                                           profiles if profiles.exists() else None, work / 'routes.json',
-                                           None if args.no_dem else dem_heights)
-            raw = files['routes'].read_bytes()
-            print(f'routes.json: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')
+            with stage('routes'):
+                profiles = work / 'surface' / 'run_profiles.json'
+                files['routes'] = build_routes(work / 'tracks' / POINTS_NAME, files['descents'], LIFTS, runs,
+                                               profiles if profiles.exists() else None, work / 'routes.json',
+                                               None if args.no_dem else dem_heights)
+                raw = files['routes'].read_bytes()
+                print(f'routes.json: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')
         except Exception as e:  # the router is optional: the map still goes out without it
             print(f'warning: routes stage failed, publishing without routes: {type(e).__name__}: {e}',
                   file=sys.stderr)
@@ -187,10 +210,11 @@ def main(argv=None):
                 print('sun stage skipped: --no-dem')
             else:
                 try:
-                    files['sun'] = build_sun(files['routes'], load_resorts(), work / 'sun.bin', dem_heights,
-                                             eth_canopy_heights)
-                    raw = files['sun'].read_bytes()
-                    print(f'sun.bin: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')
+                    with stage('sun'):
+                        files['sun'] = build_sun(files['routes'], load_resorts(), work / 'sun.bin', dem_heights,
+                                                 eth_canopy_heights)
+                        raw = files['sun'].read_bytes()
+                        print(f'sun.bin: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')
                 except Exception as e:  # sun data is optional: the map still goes out without it
                     print(f'warning: sun stage failed, publishing without sun: {type(e).__name__}: {e}',
                           file=sys.stderr)
@@ -199,12 +223,13 @@ def main(argv=None):
     eu_dir = files['areas'].parent if 'areas' in files else None
     if eu_dir is not None and (eu_dir / 'eu_route_runs.jsonl').exists() and (eu_dir / 'eu_lifts.jsonl').exists():
         try:  # a route file per European ski area, for planning where there are no tracks: optional
-            shutil.rmtree(work / 'routes-eu', ignore_errors=True)
-            speed = speed_model(_read_descents(work / 'tracks' / POINTS_NAME, files['descents']))
-            files['routeseu'], eu_files = build_eu_routes(eu_dir / 'eu_route_runs.jsonl', eu_dir / 'eu_lifts.jsonl',
-                                                          speed, tracked_areas(runs) if runs.exists() else set(),
-                                                          work / 'routes-eu')
-            print(f'routes-eu.json: {len(eu_files)} area files, {files["routeseu"].stat().st_size} bytes index')
+            with stage('eu routes'):
+                shutil.rmtree(work / 'routes-eu', ignore_errors=True)
+                speed = speed_model(_read_descents(work / 'tracks' / POINTS_NAME, files['descents']))
+                files['routeseu'], eu_files = build_eu_routes(eu_dir / 'eu_route_runs.jsonl', eu_dir / 'eu_lifts.jsonl',
+                                                              speed, tracked_areas(runs) if runs.exists() else set(),
+                                                              work / 'routes-eu')
+                print(f'routes-eu.json: {len(eu_files)} area files, {files["routeseu"].stat().st_size} bytes index')
         except Exception as e:
             files.pop('routeseu', None)
             eu_files = {}
@@ -217,19 +242,20 @@ def main(argv=None):
     key = prev_key or ''
     if not args.skip_basemap:
         try:
-            build_cfg = {**cfg, 'protomaps_build': choose_build(cfg, region, detail, prev_key, _today())}
-            key = basemap_key(region, detail, build_cfg)
-            have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in base_files)
-            if not have_base:
-                base_dir = work / 'base' / key
-                base_dir.mkdir(parents=True, exist_ok=True)
-                basemap = build_basemap(region, detail, build_cfg, base_dir / 'basemap.pmtiles')
-                size = basemap.stat().st_size
-                if size > MAX_BASEMAP_BYTES:
-                    sys.exit(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
-                             f'lower resort_max_zoom in tools/tiles_config.json. Nothing was published.')
-                base_files = {'basemap': basemap,
-                              'hillshade': build_hillshade(detail, build_cfg, base_dir / 'hillshade.pmtiles')}
+            with stage('basemap'):
+                build_cfg = {**cfg, 'protomaps_build': choose_build(cfg, region, detail, prev_key, _today())}
+                key = basemap_key(region, detail, build_cfg)
+                have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in base_files)
+                if not have_base:
+                    base_dir = work / 'base' / key
+                    base_dir.mkdir(parents=True, exist_ok=True)
+                    basemap = build_basemap(region, detail, build_cfg, base_dir / 'basemap.pmtiles')
+                    size = basemap.stat().st_size
+                    if size > MAX_BASEMAP_BYTES:
+                        sys.exit(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
+                                 f'lower resort_max_zoom in tools/tiles_config.json. Nothing was published.')
+                    base_files = {'basemap': basemap,
+                                  'hillshade': build_hillshade(detail, build_cfg, base_dir / 'hillshade.pmtiles')}
         except BasemapUnavailable as e:
             print(f'warning: basemap not rebuilt, keeping the previous one ({prev_key or "none"}).\n{e}',
                   file=sys.stderr)
@@ -244,34 +270,35 @@ def main(argv=None):
         print('dry run: nothing uploaded')
         return None
 
-    if client is not None:
-        try:
-            files['offline'] = offline_index(work, files, base_files, key, client, bucket)
-        except Exception as e:  # the app can still be used online without the offline list
-            print(f'warning: offline stage failed, publishing without offline: {type(e).__name__}: {e}',
-                  file=sys.stderr)
+    with stage('publish'):
+        if client is not None:
+            try:
+                files['offline'] = offline_index(work, files, base_files, key, client, bucket)
+            except Exception as e:  # the app can still be used online without the offline list
+                print(f'warning: offline stage failed, publishing without offline: {type(e).__name__}: {e}',
+                      file=sys.stderr)
 
-    keep_eu: set[str] | None = None
-    if 'routeseu' in files:
-        try:  # the area files first: the index must never name a file the bucket lacks
-            keep_eu = index_hashes(json.loads(files['routeseu'].read_text()))
-            if previous and previous.get('routeseu'):  # pages still open on the previous build use its files
-                body = client.get_object(Bucket=bucket, Key=previous['routeseu'])['Body'].read()
-                keep_eu |= index_hashes(json.loads(body))
-            print(f'uploaded {upload_area_routes(client, bucket, eu_files)} of {len(eu_files)} area route files')
-        except Exception as e:
-            files.pop('routeseu')
-            keep_eu = None
-            print(f'warning: europe routes upload failed, publishing without routeseu: {type(e).__name__}: {e}',
-                  file=sys.stderr)
+        keep_eu: set[str] | None = None
+        if 'routeseu' in files:
+            try:  # the area files first: the index must never name a file the bucket lacks
+                keep_eu = index_hashes(json.loads(files['routeseu'].read_text()))
+                if previous and previous.get('routeseu'):  # pages still open on the previous build use its files
+                    body = client.get_object(Bucket=bucket, Key=previous['routeseu'])['Body'].read()
+                    keep_eu |= index_hashes(json.loads(body))
+                print(f'uploaded {upload_area_routes(client, bucket, eu_files)} of {len(eu_files)} area route files')
+            except Exception as e:
+                files.pop('routeseu')
+                keep_eu = None
+                print(f'warning: europe routes upload failed, publishing without routeseu: {type(e).__name__}: {e}',
+                      file=sys.stderr)
 
-    version = make_version(git_sha())
-    manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
-                       assets_id=ASSETS_COMMIT[:12], links=links)
-    # The previous base stays one more build, for pages still open on the previous manifest.
-    keep_base = {k for k in (key, prev_key) if k} if 'basemap' in manifest else None
-    deleted = prune(client, bucket, cfg['keep_track_builds'], keep_base=keep_base)
-    print(f'published {version}; removed {deleted or "nothing"}')
+        version = make_version(git_sha())
+        manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
+                           assets_id=ASSETS_COMMIT[:12], links=links)
+        # The previous base stays one more build, for pages still open on the previous manifest.
+        keep_base = {k for k in (key, prev_key) if k} if 'basemap' in manifest else None
+        deleted = prune(client, bucket, cfg['keep_track_builds'], keep_base=keep_base)
+        print(f'published {version}; removed {deleted or "nothing"}')
     if keep_eu is not None and 'routeseu' in manifest:
         try:
             print(f'removed {len(prune_area_routes(client, bucket, keep_eu))} stale area route files')

@@ -172,6 +172,16 @@ def test_no_block_is_cached_as_empty_marker(tmp_path, monkeypatch):
     assert all(r["length"] == 0 for r in d["resorts"])
 
 
+def test_budget_zero_still_includes_cached_blocks(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    monkeypatch.setattr(eu, "build_resort", _fake_builder([]))
+    first = build_eu_sun(AREAS, runs, tmp_path / "1.bin", client, "b", None, None, budget_s=1e9, tz_of=tz)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    second = build_eu_sun(AREAS, runs, tmp_path / "2.bin", client, "b", None, None, budget_s=0, tz_of=tz)
+    assert calls == [] and first.read_bytes() == second.read_bytes()
+
+
 def test_names_are_unique_in_the_directory(tmp_path, monkeypatch):
     runs, client = _setup(tmp_path)
     areas = [dict(a, name="Same", country="AT") for a in AREAS]

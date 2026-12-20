@@ -691,3 +691,36 @@ def test_dry_run_builds_area_files_but_uploads_nothing(fake_builders, tmp_path, 
     _eu_inputs(monkeypatch)
     assert build_tiles.main(['--dry-run', '--skip-basemap', '--work', str(tmp_path / 'work')]) is None
     assert (tmp_path / 'work' / 'routes-eu' / 'routes-eu.json').exists()
+
+
+def test_stage_times_are_printed(fake_builders, tmp_path, capsys):
+    build_tiles.main(['--local', str(tmp_path / 'site'), '--work', str(tmp_path / 'work')])
+    out = capsys.readouterr().out
+    for name in ('tracks', 'europe', 'eu sun', 'eu hillshade', 'surface', 'basemap', 'publish'):
+        assert re.search(rf'^stage {name}: \d+\.\ds$', out, re.M), name
+
+
+def test_stage_time_is_printed_when_the_stage_raises(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise RuntimeError('nope')
+    monkeypatch.setattr(build_tiles, 'build_surface', boom)
+    build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    cap = capsys.readouterr()
+    assert re.search(r'^stage surface: \d+\.\ds$', cap.out, re.M)
+    assert 'warning: surface stage failed' in cap.err
+
+
+def test_eu_minutes_overrides_both_budgets(fake_builders, tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(build_tiles, 'build_eu_sun',
+                        lambda areas, runs, out, client, bucket, dem, canopy, budget_s, **kw:
+                        (seen.__setitem__('sun', budget_s), out.write_bytes(b'SKSN-eu'), out)[2])
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade',
+                        lambda runs, client, bucket, budget_s, **kw: seen.__setitem__('shade', budget_s))
+    build_tiles.main(['--local', str(tmp_path / 's1'), '--work', str(tmp_path / 'w1')])
+    cfg = build_tiles.load_config()
+    assert seen == {'sun': cfg['eu_sun_minutes'] * 60, 'shade': cfg['eu_hillshade_minutes'] * 60}
+    build_tiles.main(['--local', str(tmp_path / 's2'), '--work', str(tmp_path / 'w2'), '--eu-minutes', '0.5'])
+    assert seen == {'sun': 30.0, 'shade': 30.0}
+    build_tiles.main(['--local', str(tmp_path / 's3'), '--work', str(tmp_path / 'w3'), '--eu-minutes', '0'])
+    assert seen == {'sun': 0.0, 'shade': 0.0}

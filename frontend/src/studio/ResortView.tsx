@@ -188,6 +188,8 @@ export function jumpCutBody(stored: Edits | null, j: {from: number; to: number},
   return {edits: cutDraftEdits(stored, d, total)}
 }
 /** The log row a change answered with, when it did. */
+/** Undo is offered after a change only when the server logged it (else it would revert an older change). */
+export const cutUndoable = (r: {log: number | undefined}): boolean => r.log !== undefined
 const logOf = (data: unknown): number | undefined => (data as {log?: number} | null | undefined)?.log
 
 export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, resortNames, reports, onDecisions, onChanged, onBack}: Props) {
@@ -325,16 +327,17 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     onChanged()
   }
   /** Run a change on the server, then reload the resort, the counts and the selected track. */
-  const change = async (id: string, run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>): Promise<boolean> => {
+  const change = async (id: string, run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>): Promise<false | {log: number | undefined}> => {
     setBusy(true); setProblem(null); setNotice(null)
     const r = await run()
     if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return false }
     for (const key of [...fetched.current.keys()]) if (key.startsWith(`${id}:`)) fetched.current.delete(key)
-    setUndoStack(st => pushUndo(st, logOf(r.data)))
+    const log = logOf(r.data)
+    setUndoStack(st => pushUndo(st, log))
     setJumpFrom(null)
     await reload(id)
     setBusy(false)
-    return true
+    return {log}
   }
   const selId = sel?.row.id ?? null
   useEffect(() => { setScrub(null); setJumpFrom(null) }, [selId])
@@ -359,7 +362,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const cutRange = () => { if (sel && draft) void cutWith({edits: cutDraftEdits(sel.row.edits, draft, total)}) }
   /** Save a cut, then say so; the Undo of the notice takes it back. */
   const cutWith = async (body: {edits: Edits | null}) => {
-    if (await send('edits', body) === true) { setNotice(t('studio.cutDone')); setUndoable(true) }
+    const r = await send('edits', body)
+    if (r) { setNotice(t('studio.cutDone')); setUndoable(cutUndoable(r)) }
   }
   /** "Cut this jump" on the timeline: the jump is cut out at once, no second press. */
   const cutJump = (j: {from: number; to: number}, d: Draft) => {

@@ -1,8 +1,8 @@
 import {expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider} from '../i18n'
-import type {TrackRow} from './api'
-import {itemKey, TodoListView} from './ResortView'
+import type {Edits, TrackRow} from './api'
+import {cutUndoable, itemKey, jumpCutBody, TodoListView} from './ResortView'
 import type {TodoGroups} from './preview'
 
 const row = (id: string, p: Partial<TrackRow> = {}) => ({id, source: 'day', state: 'map', added: '2026-12-01', label: null, ...p}) as unknown as TrackRow
@@ -62,18 +62,19 @@ it('shows nothing when no section is waiting', () => {
   expect(sections([])).toBe('')
 })
 
-import {jumpCutBody} from './ResortView'
-import type {Edits} from './api'
 const stored = null as Edits | null
 const jumpDraft = (cutFrom: number, cutTo: number) => ({start: 0, end: 99, cutFrom, cutTo})
 it('"Cut this jump" turns the jump into an edits request that cuts exactly it', () => {
   const body = jumpCutBody(stored, {from: 20, to: 30}, jumpDraft(20, 30), 100)
-  expect(body).not.toBeNull()
-  expect(JSON.stringify(body)).toContain('20'); expect(JSON.stringify(body)).toContain('30')
-  expect((body as {edits: Edits}).edits.cuts.length).toBe(1)
+  expect(body?.edits?.cuts).toEqual([[20, 30]])
 })
 it('sends nothing when the draft does not cover the jump', () => {
   expect(jumpCutBody(stored, {from: 20, to: 30}, jumpDraft(0, 0), 100)).toBeNull()      // empty cut
   expect(jumpCutBody(stored, {from: 20, to: 30}, jumpDraft(10, 30), 100)).toBeNull()    // reaches before the jump
   expect(jumpCutBody(stored, {from: 20, to: 30}, jumpDraft(20, 40), 100)).toBeNull()    // reaches past the jump
+})
+it('offers Undo after a change only when the server logged it', () => {
+  expect(cutUndoable({log: 7})).toBe(true)
+  expect(cutUndoable({log: 0})).toBe(true)
+  expect(cutUndoable({log: undefined})).toBe(false)
 })

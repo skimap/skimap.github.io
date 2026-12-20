@@ -377,17 +377,52 @@ def test_a_success_resets_the_consecutive_raise_count(tmp_path, monkeypatch):
         assert (block == b"") == failed
 
 
-def test_terrain_only_block_with_canopy_supplied_is_listed_but_not_cached(tmp_path, monkeypatch, capsys):
+def _objects(tmp_path):
+    return {k.stem: unpack_cached(k.read_bytes()) for k in (tmp_path / "bucket" / "europe/sun/v1").glob("*.bin")}
+
+
+def _eu(tmp_path, name, runs, client, canopy, today, **kw):
+    return build_eu_sun(AREAS, runs, tmp_path / name, client, "b", None, canopy, budget_s=kw.pop("budget_s", 1e9),
+                        tz_of=tz, today=today, **kw)
+
+
+def test_terrain_only_block_is_dated_hidden_from_the_directory_and_reused_for_a_week(tmp_path, monkeypatch):
     runs, client = _setup(tmp_path)
     calls = []
     monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))  # builds trees=False
-    out = build_eu_sun(AREAS, runs, tmp_path / "1.bin", client, "b", None, lambda lon, lat: None,
-                       budget_s=1e9, tz_of=tz)
-    assert not list((tmp_path / "bucket").rglob("*.bin")) or not any(
-        "europe/sun" in k.as_posix() for k in (tmp_path / "bucket").rglob("*.bin"))
+    gone = lambda lon, lat: None  # noqa: E731
+    out = _eu(tmp_path, "1.bin", runs, client, gone, date(2026, 12, 1))
+    assert all(i["terrain_only"] == "2026-12-01" for i, _ in _objects(tmp_path).values())
+    assert b"terrain_only" not in out.read_bytes()
     _, d = _dir(out)
     assert all(r["length"] > 0 for r in d["resorts"])
-    assert "not cached" in capsys.readouterr().err
     calls.clear()
-    build_eu_sun(AREAS, runs, tmp_path / "2.bin", client, "b", None, lambda lon, lat: None, budget_s=1e9, tz_of=tz)
+    again = _eu(tmp_path, "2.bin", runs, client, gone, date(2026, 12, 7))
+    assert calls == [] and again.read_bytes() == out.read_bytes()
+    plain = build_eu_sun(AREAS, runs, tmp_path / "p.bin", LocalClient(tmp_path / "other"), "b", None, gone,
+                         budget_s=1e9, tz_of=tz, today=date(2026, 12, 1))
+    assert plain.read_bytes() == out.read_bytes()
+
+
+def test_terrain_only_block_is_retried_after_a_week(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    gone = lambda lon, lat: None  # noqa: E731
+    _eu(tmp_path, "1.bin", runs, client, gone, date(2026, 12, 1))
+    calls.clear()
+    _eu(tmp_path, "2.bin", runs, client, gone, date(2026, 12, 8))
     assert len(calls) == 3
+    assert all(i["terrain_only"] == "2026-12-08" for i, _ in _objects(tmp_path).values())
+
+
+def test_stale_terrain_only_block_is_kept_when_the_budget_is_out(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    gone = lambda lon, lat: None  # noqa: E731
+    _eu(tmp_path, "1.bin", runs, client, gone, date(2026, 12, 1))
+    calls.clear()
+    out = _eu(tmp_path, "2.bin", runs, client, gone, date(2026, 12, 20), budget_s=0)
+    assert calls == []
+    assert all(r["length"] > 0 for r in _dir(out)[1]["resorts"])

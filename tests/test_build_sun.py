@@ -334,17 +334,51 @@ def _sun_objects(tmp_path):
     return [k for k in (tmp_path / "bucket").rglob("*.bin") if "sun" in k.parts]
 
 
-def test_block_built_without_its_canopy_is_not_cached(tmp_path, monkeypatch):
+from datetime import date  # noqa: E402
+
+D0 = date(2026, 12, 1)
+NO_CANOPY = lambda lon, lat: None  # noqa: E731
+GOOD_CANOPY = lambda lon, lat: np.zeros(np.shape(lon))  # noqa: E731
+
+
+def _stored(tmp_path):
+    return [build_sun.unpack_cached(k.read_bytes()) for k in sorted(_sun_objects(tmp_path))]
+
+
+def test_terrain_only_block_is_stored_with_the_date_and_reused_within_a_week(tmp_path, monkeypatch):
     client = LocalClient(tmp_path / "bucket")
     calls = _counting(monkeypatch)
-    first = _build(tmp_path, "1.bin", client, canopy=lambda lon, lat: None)
-    assert not any(r["trees"] for r in read_directory(first.read_bytes())["resorts"])
-    assert _sun_objects(tmp_path) == []
+    first = _build(tmp_path, "1.bin", client, canopy=NO_CANOPY, today=D0)
+    assert [i["terrain_only"] for i, _ in _stored(tmp_path)] == ["2026-12-01"] * 2
     calls.clear()
-    second = _build(tmp_path, "2.bin", client, canopy=lambda lon, lat: np.zeros(np.shape(lon)))
+    second = _build(tmp_path, "2.bin", client, canopy=NO_CANOPY, today=date(2026, 12, 7))
+    assert calls == [] and second.read_bytes() == first.read_bytes()
+    assert b"terrain_only" not in first.read_bytes()
+
+
+def test_terrain_only_bytes_equal_the_uncached_output(tmp_path):
+    client = LocalClient(tmp_path / "bucket")
+    cached = _build(tmp_path, "1.bin", client, canopy=NO_CANOPY, today=D0)
+    plain = build(_two_resort_routes(tmp_path), RESORTS, tmp_path / "p.bin", flat, NO_CANOPY,
+                  tz_of=lambda la, lo: "UTC")
+    assert cached.read_bytes() == plain.read_bytes()
+
+
+def test_terrain_only_block_is_rebuilt_after_a_week_and_becomes_a_trees_block(tmp_path, monkeypatch):
+    client = LocalClient(tmp_path / "bucket")
+    _build(tmp_path, "1.bin", client, canopy=NO_CANOPY, today=D0)
+    calls = _counting(monkeypatch)
+    out = _build(tmp_path, "2.bin", client, canopy=GOOD_CANOPY, today=date(2026, 12, 8))
     assert sorted(calls) == ["Here", "There"]
-    assert all(r["trees"] for r in read_directory(second.read_bytes())["resorts"])
-    assert len(_sun_objects(tmp_path)) == 2
+    assert all(r["trees"] for r in read_directory(out.read_bytes())["resorts"])
+    assert all("terrain_only" not in i and i["trees"] for i, _ in _stored(tmp_path))
+
+
+def test_still_terrain_only_after_a_week_gets_a_new_date(tmp_path):
+    client = LocalClient(tmp_path / "bucket")
+    _build(tmp_path, "1.bin", client, canopy=NO_CANOPY, today=D0)
+    _build(tmp_path, "2.bin", client, canopy=NO_CANOPY, today=date(2026, 12, 9))
+    assert [i["terrain_only"] for i, _ in _stored(tmp_path)] == ["2026-12-09"] * 2
 
 
 def test_no_canopy_block_never_satisfies_a_canopy_build(tmp_path, monkeypatch):

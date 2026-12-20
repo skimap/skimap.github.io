@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import sys
+from datetime import date, datetime, timedelta, timezone
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -39,6 +40,7 @@ FALLBACK_SPACING_M = 30.0
 # key and of CACHE_PREFIX, so older objects are then ignored.
 SUN_VERSION = 1
 CACHE_PREFIX = f"sun/v{SUN_VERSION}/"
+RETRY_DAYS = 7  # a block built terrain-only (canopy asked for, not served) is kept this long, then retried
 INFO_KEYS = {"name", "lat", "lon", "elev", "tz", "trees", "bbox", "spacing", "samples"}
 SPACING_M = 20.0
 M_PER_DEG = math.radians(1) * 6371008.8
@@ -216,6 +218,14 @@ def _get(client, bucket: str, key: str) -> bytes | None:
         raise
 
 
+def terrain_only_on(info: dict) -> date | None:
+    """The date a cached block was built terrain-only (info["terrain_only"], YYYY-MM-DD), or None."""
+    try:
+        return date.fromisoformat(info["terrain_only"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _construct(name, point, edges, dem, canopy, tz, hard_cap_bytes) -> ResortSun | None:
     r = build_resort(name, point, edges, dem, canopy, tz, SPACING_M) if edges else None
     if r is None:
@@ -233,10 +243,12 @@ def _construct(name, point, edges, dem, canopy, tz, hard_cap_bytes) -> ResortSun
 
 def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem: Heights,
               canopy: CanopyFetch | None = None, tz_of: Callable[[float, float], str] = resort_timezone,
-              hard_cap_bytes: int = 500_000, client=None, bucket: str | None = None) -> Path:
+              hard_cap_bytes: int = 500_000, client=None, bucket: str | None = None,
+              today: date | None = None) -> Path:
     """With client and bucket each resort's final block (after the hard-cap fallback) is cached under
     sun/v1/<key>.bin; a hit skips build_resort. A resort with no edges or no samples is not cached (None is
     cheap to rebuild only when it has no edges; kept as today). Without them nothing is cached."""
+    today = today or datetime.now(timezone.utc).date()
     routes = json.loads(Path(routes_json).read_text())
     entries, hits = [], 0
     for name, edges in assign_resorts(ski_edges(routes), resorts).items():
@@ -256,18 +268,22 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
                     if not isinstance(info, dict) or not block or not INFO_KEYS <= info.keys():
                         raise ValueError("empty or malformed entry")
                     gzip.decompress(block)
-                    entries.append((info, block))
-                    hits += 1
-                    continue
+                    made = terrain_only_on(info) if "terrain_only" in info else None
+                    if "terrain_only" not in info or (made is not None and today - made < timedelta(days=RETRY_DAYS)):
+                        entries.append(({k: v for k, v in info.items() if k != "terrain_only"}, block))
+                        hits += 1
+                        continue
                 except Exception as e:
                     print(f"warning: {key} unreadable, rebuilding: {e}", file=sys.stderr)
         r = _construct(name, point, edges, dem, canopy, tz, hard_cap_bytes) if edges else None
         if r is None:
             continue
         entry = sun_entry(r)
-        if key is not None and (r.trees or canopy is None):  # never keep a block built without the canopy asked for
+        if key is not None:
+            # a block built without the canopy it asked for is kept dated, and retried after RETRY_DAYS
+            cached_info = entry[0] if r.trees or canopy is None else {**entry[0], "terrain_only": today.isoformat()}
             try:
-                client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*entry))
+                client.put_object(Bucket=bucket, Key=key, Body=pack_cached(cached_info, entry[1]))
             except Exception as e:
                 print(f"warning: {key} not stored: {e}", file=sys.stderr)
         entries.append(entry)

@@ -19,12 +19,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from tools.europe_rollout import prioritised
-from tools.build_sun import M_PER_DEG, SkiEdge, build_resort, resort_timezone  # noqa: F401  (build_resort patched in tests)
+from tools.build_sun import RETRY_DAYS, M_PER_DEG, terrain_only_on, SkiEdge, build_resort, resort_timezone  # noqa: F401  (build_resort patched in tests)
 from tools.sun_format import ResortSun, encode_block, pack_cached, unpack_cached, write_sun_blocks  # noqa: F401
 
 CACHE_PREFIX = "europe/sun/v1/"
 MAX_CONSECUTIVE_RAISES = 3  # this many builds raising in a row: the terrain model is unreachable
-RETRY_DAYS = 7
 NO_NAME = "Ski area"
 SPACING_M = 20.0
 MAX_SAMPLES = 16000  # about 31 gzip bytes a sample: keeps a block near the 500 kB the track resorts are held to
@@ -123,16 +122,26 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
         if not edges.get(aid):
             continue
         cached = _get(client, bucket, key)
+        stale = None
         if cached is not None:
             try:
                 info, block = unpack_cached(cached)
                 failed = failed_on(info)
-                if block or (failed is not None and today - failed < timedelta(days=RETRY_DAYS)):
+                if block and "terrain_only" in info and canopy is not None:
+                    made = terrain_only_on(info)
+                    if made is None or today - made >= timedelta(days=RETRY_DAYS):
+                        stale = (info, block)  # retry the canopy; this one stays if the budget runs out first
+                elif block or (failed is not None and today - failed < timedelta(days=RETRY_DAYS)):
                     found[aid] = (info, block)
+                    continue
+                if block and "terrain_only" in info and canopy is not None and stale is None:
+                    found[aid] = (info, block)  # a young terrain-only block, used as is
                     continue
             except (struct.error, ValueError) as e:
                 print(f"warning: {key} unreadable, rebuilding: {e}", file=sys.stderr)
         if stopped or clock() - start >= budget_s:
+            if stale is not None:
+                found[aid] = stale
             continue
         tz = tz_of(a["lat"], a["lon"])
         spacing = max(SPACING_M, run_metres(edges[aid]) / MAX_SAMPLES)
@@ -152,8 +161,10 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
         found[aid] = ({"failed": today.isoformat()}, b"") if r is None \
             else (_info(r), gzip.compress(encode_block(r), 9, mtime=0))
         if r is not None and canopy is not None and not r.trees:
-            # built terrain-only because the canopy was unreachable: used in this build, not cached, retried next
-            print(f"warning: {names[aid]} built without canopy, not cached", file=sys.stderr)
+            # built without the canopy it asked for: kept dated, retried after RETRY_DAYS
+            print(f"warning: {names[aid]} built without canopy, retried in {RETRY_DAYS} days", file=sys.stderr)
+            client.put_object(Bucket=bucket, Key=key,
+                              Body=pack_cached({**found[aid][0], "terrain_only": today.isoformat()}, found[aid][1]))
         else:
             client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*found[aid]))
         new += 1
@@ -167,7 +178,7 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
             lat, lon = round(float(a["lat"]), 5), round(float(a["lon"]), 5)
             info = {"lat": lat, "lon": lon, "elev": int(a.get("elev") or 0), "tz": tz_of(a["lat"], a["lon"]),
                     "trees": False, "bbox": [lon, lat, lon, lat], "spacing": 0, "samples": 0}
-        entries.append(({"name": names[a["id"]], **info}, block))
+        entries.append(({"name": names[a["id"]], **{k: v for k, v in info.items() if k != "terrain_only"}}, block))
     with_sun = sum(1 for _, b in entries if b)
     print(f"sun-eu.bin: {len(entries)} areas, {with_sun} with sun data ({new} computed this build)")
     return write_sun_blocks(Path(out), entries)

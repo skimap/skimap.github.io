@@ -33,6 +33,15 @@ Pick up from here. Trust `git log` and this file over memory.
   - friends Popover → right panel
 - **Server:** `uploads_of` returns km, status and sketch. `POST /day/uploads/<id>/hide` hides an upload, and hidden uploads are left out of the export.
 
+## HIGH PRIORITY bug: route planning works only in resorts with uploaded tracks
+- **Cause (confirmed):** `tools/fetch_lifts.py` and `tools/fetch_runs.py` keep only the lifts and runs near the ski areas in `frontend/public/map_data.json`. That is 35 areas, all with tracks. `tools/build_tiles.py` builds one `routes.json` from those two files (`tools/routes.py` `build_routes`). The ~Europe-wide OpenSkiMap areas, which the europe stage writes to `eu_runs.geojsonl`, never reach the router, so no route can be found there.
+- **Fix direction (not started):**
+  - Build routes per ski area for every European area: `routes/<areaId>.json` from the OpenSkiMap runs + lifts of that area. A single file for all of Europe would be far too large for a phone.
+  - Without phone tracks, ski times come from the DEM/estimate speed model (`est = 1`).
+  - List the files in the manifest. The app loads the file of the area the From/To points are in (`frontend/src/route/graph.ts`).
+  - Keep the tracked-area build as is.
+  - Needs a short plan first: lifts for all of Europe (fetch_lifts radius), file size per area, how the app picks the area, and offline saving of route files.
+
 ## Next steps (in order)
 1. Finish Task 8. Brief: `.superpowers/sdd/2026-12-20-map-ui-overhaul/task-8-brief.md`. The report so far is `task-8-report.md` in the same folder, if present. Check `git status` and `git log` for its uncommitted or new work.
    - Update `frontend/e2e/smoke.mjs`: it still drives the removed ⋯ rows `more-route`, `more-group` and friends.

@@ -724,3 +724,11 @@ def test_eu_minutes_overrides_both_budgets(fake_builders, tmp_path, monkeypatch)
     assert seen == {'sun': 30.0, 'shade': 30.0}
     build_tiles.main(['--local', str(tmp_path / 's3'), '--work', str(tmp_path / 'w3'), '--eu-minutes', '0'])
     assert seen == {'sun': 0.0, 'shade': 0.0}
+
+
+@pytest.mark.parametrize('bad', ['-1', 'nan', 'inf'])
+def test_eu_minutes_must_be_a_finite_budget(bad, tmp_path, capsys):
+    # nan would never reach the budget and build without one; a negative value is a typo
+    with pytest.raises(SystemExit):
+        build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w'), '--eu-minutes', bad])
+    assert '--eu-minutes' in capsys.readouterr().err

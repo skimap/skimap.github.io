@@ -13,6 +13,7 @@ the tracks are still published over the previous basemap.
 import argparse
 import gzip
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -124,6 +125,8 @@ def main(argv=None):
                     help='budget in minutes for the European sun and terrain shading, instead of the config '
                          '(0: build nothing new, publish what is cached)')
     args = ap.parse_args(argv)
+    if args.eu_minutes is not None and not (math.isfinite(args.eu_minutes) and args.eu_minutes >= 0):
+        ap.error('--eu-minutes must be a number of minutes, 0 or more')
 
     cfg = load_config()
     if args.eu_minutes is not None:

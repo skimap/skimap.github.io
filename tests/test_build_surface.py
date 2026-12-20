@@ -287,7 +287,8 @@ def _spawn_stub(a, folder):
     return {'key': a, 'marker': bs._CTX['marker']}
 
 
-def test_shared_inputs_reach_spawned_workers_through_the_initializer():
+def test_shared_inputs_reach_spawned_workers_through_the_initializer(monkeypatch):
+    monkeypatch.setattr(bs, '_CTX', dict(bs._CTX))  # the parent's shared inputs are restored after the test
     bs._init_worker({'marker': 'hello'})
     got = list(bs._results(['x', 'y'], [None, None], 2, multiprocessing.get_context('spawn'), _spawn_stub))
     assert got == [{'key': 'x', 'marker': 'hello'}, {'key': 'y', 'marker': 'hello'}]

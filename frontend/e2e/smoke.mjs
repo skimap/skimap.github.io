@@ -510,8 +510,12 @@ const BAR_SUMMARY = /^\d+ min · \d+ lifts?$/;
 async function screenPair(page, a, b) {
     await page.evaluate(([a, b]) => {
         const m = window.__map;
+        // From 640 px the route window is a panel on the left that stays open while picking: keep the points beside it.
+        const panel = document.querySelector('[role=dialog][aria-label="Plan a route"]');
+        const r = panel && window.innerWidth >= 640 ? panel.getBoundingClientRect() : null;
+        const left = r && r.left < 50 ? Math.round(r.right) + 50 : 50;
         m.fitBounds([[Math.min(a[1], b[1]), Math.min(a[0], b[0])], [Math.max(a[1], b[1]), Math.max(a[0], b[0])]],
-            {padding: {top: 160, bottom: 160, left: 50, right: 50}, maxZoom: 15, duration: 0});
+            {padding: {top: 160, bottom: 160, left, right: 50}, maxZoom: 15, duration: 0});
     }, [a, b]);
     await mapReady(page);
     return page.evaluate(([a, b]) => {

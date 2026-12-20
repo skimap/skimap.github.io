@@ -213,7 +213,7 @@ export function ReportsPanel({open, token, track}: ReportsPanelProps) {
         const r = await admin(token);
         if (!life.current.alive()) return;
         if (r.ok) { lastView = {token, view: r.data}; setData({status: 'ready', view: r.data}); setProblem(null); noteReported(token, r.data.reported.length); }
-        else if (r.status === 401) { setToken(null); setProblem('sign_in'); }
+        else if (r.status === 401) { lastView = null; setToken(null); setProblem('sign_in'); }
         else setData(d => d.status === 'ready' ? d : {status: 'error'}); // a failed refresh keeps the list
     }, [token]);
     useEffect(() => { if (open && token) { setConfirmId(null); void load(); } }, [open, token, load]);
@@ -225,7 +225,7 @@ export function ReportsPanel({open, token, track}: ReportsPanelProps) {
                 const o = await fn();
                 if (!life.current.alive()) return;
                 setProblem(o.problem);
-                if (o.clearToken) setToken(null);
+                if (o.clearToken) { lastView = null; setToken(null); }
                 if (o.refresh) await load();
             } finally { if (life.current.alive()) setBusy(false); }
         });

@@ -1,5 +1,7 @@
 import {expect, it} from 'vitest'
-import {classes, focusFeatures, removedRanges, trackFocusCollection} from './timelineModel'
+import {
+  classes, cutJumpDraft, dragHandle, focusFeatures, hasTimes, indexToX, jumps, nextJump, scrubLabel, removedRanges, speeds, trackFocusCollection, xToIndex,
+} from './timelineModel'
 
 // [lat, lon, ele]: points 10 m apart going north; `rise` metres of elevation per step.
 const M = 1 / 111195
@@ -55,4 +57,69 @@ it('trackFocusCollection: pieces stay apart, removed parts are marked, every fea
   expect(fc.features.every(f => typeof f.properties?.c === 'number' && f.properties.id === 'T')).toBe(true)
   expect(fc.features.some(f => f.properties?.removed === true)).toBe(true)
   expect(fc.features.some(f => f.properties?.removed === false)).toBe(true)
+})
+
+// [lat, lon, ele, t]: one step per second, `step` metres north each.
+const timed = (steps: number[]) => {
+  let lat = 47, t = 1000
+  return [[lat, 16, 1000, t], ...steps.map(m => [lat += m * M, 16, 1000, t += 1])]
+}
+it('speeds: m/s per point, the first one takes the second step', () => {
+  const v = speeds(timed([10, 20, 5]))
+  expect(v).toHaveLength(4)
+  expect(v.map(x => Math.round(x))).toEqual([10, 10, 20, 5])
+})
+it('speeds: with no times, metres per index step, and hasTimes says so', () => {
+  const pts = track([0, 0, 0])
+  expect(hasTimes(pts)).toBe(false)
+  expect(speeds(pts).map(x => Math.round(x))).toEqual([10, 10, 10, 10])
+  expect(hasTimes(timed([5, 5]))).toBe(true)
+})
+it('jumps: a 300 m hop in one second is found, 55 m/s is not', () => {
+  expect(jumps(timed([10, 10, 300, 10]))).toEqual([{from: 2, to: 3}])
+  expect(jumps(timed([10, 54, 10]))).toEqual([])
+  expect(jumps(timed([56, 10]))).toEqual([{from: 0, to: 1}])
+})
+it('jumps: a step with no time step never counts, and neither do untimed tracks', () => {
+  const pts = timed([10, 300, 10]); pts[2][3] = pts[1][3]
+  expect(jumps(pts)).toEqual([])
+  expect(jumps(track([0, 0, 500]))).toEqual([])
+})
+it('jumps: the joint between two pieces is not a jump', () => {
+  expect(jumps(timed([10, 300, 10]), [2])).toEqual([])
+  expect(jumps(timed([10, 10, 300, 10]), [2])).toEqual([{from: 2, to: 3}])
+})
+it('xToIndex and indexToX round-trip and clamp', () => {
+  for (const i of [0, 1, 17, 99]) expect(xToIndex(indexToX(i, 500, 100), 500, 100)).toBe(i)
+  expect(indexToX(0, 500, 100)).toBe(0); expect(indexToX(99, 500, 100)).toBe(500)
+  expect(xToIndex(-30, 500, 100)).toBe(0); expect(xToIndex(900, 500, 100)).toBe(99)
+  expect(indexToX(0, 500, 1)).toBe(0); expect(xToIndex(10, 500, 1)).toBe(0)
+})
+it('dragHandle: stays inside the track and the handles keep their order', () => {
+  const d = {start: 5, end: 50, cutFrom: 20, cutTo: 30}
+  expect(dragHandle(d, 'start', -9, 100).start).toBe(0)
+  expect(dragHandle(d, 'start', 80, 100).start).toBe(50)
+  expect(dragHandle(d, 'end', 500, 100).end).toBe(99)
+  expect(dragHandle(d, 'end', 2, 100).end).toBe(5)
+  expect(dragHandle(d, 'cutFrom', 2, 100).cutFrom).toBe(5)
+  expect(dragHandle(d, 'cutFrom', 45, 100).cutFrom).toBe(30)
+  expect(dragHandle(d, 'cutTo', 70, 100).cutTo).toBe(50)
+  expect(dragHandle(d, 'cutTo', 10, 100).cutTo).toBe(20)
+})
+it('cutJumpDraft: the cut runs over the points of the jump', () => {
+  const d = {start: 0, end: 99, cutFrom: 3, cutTo: 3}
+  expect(cutJumpDraft(d, {from: 40, to: 41})).toEqual({start: 0, end: 99, cutFrom: 40, cutTo: 41})
+})
+it('nextJump: the first one after the point, then round to the first', () => {
+  const j = [{from: 10, to: 11}, {from: 50, to: 51}]
+  expect(nextJump(j, null)).toBe(0)
+  expect(nextJump(j, 0)).toBe(1)
+  expect(nextJump(j, 1)).toBe(0)
+  expect(nextJump([], null)).toBeNull()
+})
+it('scrubLabel: time from the start and speed when timed, metres from the start when not', () => {
+  expect(scrubLabel(timed([10, 10, 10, 10]), 3)).toBe('0:03 · 36 km/h')
+  const pts = timed(Array(75).fill(10))
+  expect(scrubLabel(pts, 75)).toBe('1:15 · 36 km/h')
+  expect(scrubLabel(track([0, 0, 0]), 2)).toBe('20 m')
 })

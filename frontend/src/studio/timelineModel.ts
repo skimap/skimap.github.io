@@ -4,6 +4,7 @@ import type {Feature, FeatureCollection, LineString} from 'geojson'
 import {PISTE_LIMITS} from '../legend'
 import type {Edits} from './api'
 import {applyEdits} from './edits'
+import type {Draft} from './trackTools'
 
 /** [lat, lon, ele | null, t | null], as the stored pieces. */
 export type TrackPoint = (number | null)[]
@@ -114,4 +115,96 @@ export function trackFocusCollection(pieces: TrackPoint[][], edits: Edits | null
   const ranges = removedRanges(pieces, edits)
   const features = pieces.flatMap((piece, k) => focusFeatures(piece, ranges[k]).features)
   return {type: 'FeatureCollection', features: features.map(f => ({...f, properties: {...f.properties, id}}))}
+}
+
+/** As day/tracks.py JUMP_MS and M_DEG: a step faster than this many m/s is a jump (nobody skis it). */
+export const JUMP_MS = 55
+const M_DEG = 111_195
+
+/** The length of the step from a to b in metres, as the server measures it (flat, longitude scaled by cos(lat)). */
+function stepMetres(a: TrackPoint, b: TrackPoint): number {
+  const dy = ((b[0] as number) - (a[0] as number)) * M_DEG
+  const dx = ((b[1] as number) - (a[1] as number)) * M_DEG * Math.cos(rad(((a[0] as number) + (b[0] as number)) / 2))
+  return Math.hypot(dx, dy)
+}
+const seconds = (a: TrackPoint, b: TrackPoint) => a[3] !== null && a[3] !== undefined && b[3] !== null && b[3] !== undefined ? b[3] - a[3] : 0
+
+/** Some point carries a time; an archive file has none. */
+export const hasTimes = (points: TrackPoint[]): boolean => points.some(p => p[3] !== null && p[3] !== undefined)
+
+/** The speed at every point: the step that ends there, in m/s (the first point takes the second's). A step with
+ *  no time step counts 0. With no times at all it is the metres per index step, and the lane says "no times". */
+export function speeds(points: TrackPoint[]): number[] {
+  if (points.length < 2) return points.map(() => 0)
+  const timed = hasTimes(points)
+  const out = [0]
+  for (let i = 1; i < points.length; i++) {
+    const m = stepMetres(points[i - 1], points[i])
+    const dt = seconds(points[i - 1], points[i])
+    out.push(!timed ? m : dt > 0 ? m / dt : 0)
+  }
+  out[0] = out[1]
+  return out
+}
+
+/** The steps faster than 55 m/s, the server's "jump" warning: from point `from` to point `to`. `pieceStarts` are
+ *  the flat indices where a stored piece begins; the join to the piece before is not a step. */
+export function jumps(points: TrackPoint[], pieceStarts: number[] = []): {from: number; to: number}[] {
+  const out: {from: number; to: number}[] = []
+  for (let i = 1; i < points.length; i++) {
+    if (pieceStarts.includes(i)) continue
+    const dt = seconds(points[i - 1], points[i])
+    if (dt > 0 && stepMetres(points[i - 1], points[i]) / dt > JUMP_MS) out.push({from: i - 1, to: i})
+  }
+  return out
+}
+
+/** The point index under pixel `x` of a lane `width` wide with `n` points, clamped to the track. */
+export function xToIndex(x: number, width: number, n: number): number {
+  if (n <= 1 || width <= 0) return 0
+  return Math.min(n - 1, Math.max(0, Math.round(x / width * (n - 1))))
+}
+export function indexToX(i: number, width: number, n: number): number {
+  return n <= 1 ? 0 : i / (n - 1) * width
+}
+
+export type HandleKey = keyof Draft
+
+/** Move one handle of the draft to point `index`: it stays inside the track, the trim handles keep their order,
+ *  and the selected range stays between them. */
+export function dragHandle(d: Draft, key: HandleKey, index: number, n: number): Draft {
+  const i = Math.round(index)
+  const clamp = (lo: number, hi: number) => Math.min(hi, Math.max(lo, i))
+  switch (key) {
+    case 'start': return {...d, start: clamp(0, d.end)}
+    case 'end': return {...d, end: clamp(d.start, n - 1)}
+    case 'cutFrom': return {...d, cutFrom: clamp(d.start, d.cutTo)}
+    default: return {...d, cutTo: clamp(d.cutFrom, d.end)}
+  }
+}
+
+/** "Cut this jump": the selected range becomes the two points of the jump. */
+export const cutJumpDraft = (d: Draft, j: {from: number; to: number}): Draft => ({...d, cutFrom: j.from, cutTo: j.to})
+
+/** N: the jump after `current` (an index into the list), the first when none is current, round to the first at the end. */
+export function nextJump(list: {from: number; to: number}[], current: number | null): number | null {
+  if (list.length === 0) return null
+  return current === null ? 0 : (current + 1) % list.length
+}
+
+/** What the scrub line says at point `i`: time since the first point and the speed, or, with no times, the
+ *  distance since the first point. */
+export function scrubLabel(points: TrackPoint[], i: number): string {
+  if (points.length === 0) return ''
+  const at = Math.min(points.length - 1, Math.max(0, i))
+  if (!hasTimes(points)) {
+    let m = 0
+    for (let k = 1; k <= at; k++) m += stepMetres(points[k - 1], points[k])
+    return `${Math.round(m)} m`
+  }
+  const first = points.find(p => p[3] !== null && p[3] !== undefined)![3] as number
+  const t = points[at][3]
+  const sec = t !== null && t !== undefined ? Math.max(0, Math.round(t - first)) : 0
+  const kmh = Math.round(speeds(points)[at] * 3.6)
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} · ${kmh} km/h`
 }

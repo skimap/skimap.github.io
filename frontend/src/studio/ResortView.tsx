@@ -30,7 +30,8 @@ import {TrackPanelView, type MetaBody} from './TrackPanel'
 import {
   actionProblem, cutDraftEdits, draftFor, moveHandle, nearestIndex, trimEdits, type Draft, type ReportAction,
 } from './trackTools'
-import {trackFocusCollection} from './timelineModel'
+import {Timeline} from './Timeline'
+import {jumps, nextJump, trackFocusCollection} from './timelineModel'
 
 export type TodoItem =
   | {kind: 'track'; row: TrackRow}
@@ -210,6 +211,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [sel, setSel] = useState<Selection | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [busy, setBusy] = useState(false)
+  /** the point the timeline's scrub line stands on, and the jump N is on (an index into the track's jumps) */
+  const [scrub, setScrub] = useState<number | null>(null)
+  const [jumpNo, setJumpNo] = useState<number | null>(null)
   /** the tracks under the last map click, when more than one, and the pick list entry under the pointer */
   const [overlap, setOverlap] = useState<string[]>([])
   const [hoverId, setHoverId] = useState<string | null>(null)
@@ -327,6 +331,15 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     return true
   }
   const selId = sel?.row.id ?? null
+  useEffect(() => { setScrub(null); setJumpNo(null) }, [selId])
+  // The timeline works on every point of the track, the stored pieces one after the other (the draft's indices).
+  const flat = useMemo(() => sel ? sel.pieces.flat() : [], [sel])
+  const pieceStarts = useMemo(() => sel ? sel.pieces.map((_, k) => sel.pieces.slice(0, k).reduce((n, p) => n + p.length, 0)).slice(1) : [], [sel])
+  const jumpList = useMemo(() => jumps(flat, pieceStarts), [flat, pieceStarts])
+  const scrubAt = useMemo((): [number, number] | null => {
+    const p = scrub !== null ? flat[scrub] : undefined
+    return p ? [p[1] as number, p[0] as number] : null
+  }, [flat, scrub])
   const send = (action: 'edits' | 'meta', extra: Record<string, unknown> = {}) => selId !== null
     ? change(selId, () => trackAction(selId, action, extra, token)) : Promise.resolve()
   const onReport = (r: StudioReport, action: ReportAction) => selId === null ? Promise.resolve() : change(selId, () =>
@@ -334,6 +347,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const onPoint = (at: [number, number]) => {
     if (sel?.editable && (tool === 'trim' || tool === 'cut')) { const i = nearestIndex(sel.pieces, at); setDraft(d => d && moveHandle(d, i)) }
   }
+  /** The selected range (Delete, or the Cut strip's button): cut out for good, as the draft shows it. */
+  const cutRange = () => { if (sel && draft) void send('edits', {edits: cutDraftEdits(sel.row.edits, draft, total)}) }
   const reportsHere = sel && loaded && loaded !== 'failed'
     ? loaded.reports.filter(r => (r.kind === 'track' || r.kind === 'descent') && r.track === sel.row.id) : []
 
@@ -453,6 +468,12 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
         break
       case 'next': case 'prev': if (!sectionOpen) step(a === 'next' ? 1 : -1); break
       case 'undo': void doUndo(); break
+      case 'nextJump': {
+        const i = nextJump(jumpList, jumpNo)
+        if (i !== null) { setJumpNo(i); setScrub(jumpList[i].from) }
+        break
+      }
+      case 'cutRange': if (sel?.editable && draft && draft.cutTo > draft.cutFrom) cutRange(); break
       case 'approve': case 'hide':
         if (sectionOpen && selSeg !== null && segEntry) void onDecide(selSeg, segEntry, a === 'approve' ? {accept: true} : {hide: !sectionHidden})
         else void runBar(a)
@@ -472,23 +493,23 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const hasEdits = (sel?.row.edits?.keep ?? null) !== null || (sel?.row.edits?.cuts.length ?? 0) > 0
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col md:grid md:h-full md:grid-cols-[56px_minmax(0,1fr)_380px] md:grid-rows-[auto_36px_minmax(0,1fr)]">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col md:grid md:h-full md:grid-cols-[56px_minmax(0,1fr)_380px] md:grid-rows-[auto_36px_minmax(0,1fr)_170px]">
       <div className="md:col-span-3">
         <ActionBar selection={[...ids]} rows={listRows} current={currentRow} busy={busy} title={resort ?? t('studio.unknownResort')}
           count={listRows.length} canUndo={undoStack.length > 0} cleanCount={cleanList.length} section={sectionOpen ? {hidden: sectionHidden} : null}
           onBack={onBack} onClean={() => setCleanOpen(true)} onAction={onAction}/>
       </div>
-      <div className="md:row-span-2 md:row-start-2"><ToolRail tool={tool} onTool={setTool}/></div>
+      <div className="md:row-span-3 md:row-start-2"><ToolRail tool={tool} onTool={setTool}/></div>
       <div className="md:col-start-2 md:row-start-2">
         <ToolOptions tool={tool} editable={!!sel?.editable && sel.pieces.length > 0} draft={draft} hasEdits={hasEdits} busy={busy}
           notice={notice ?? (pending > 0 ? t('studio.pending') : null)} onUndo={notice && undoable ? () => void doUndo() : undefined} problem={problem ? t(problem) : null}
           onSaveTrim={() => sel && draft && void send('edits', {edits: trimEdits(sel.row.edits, draft.start, draft.end, total)})}
-          onCut={() => sel && draft && void send('edits', {edits: cutDraftEdits(sel.row.edits, draft, total)})}
+          onCut={cutRange}
           onClearEdits={() => void send('edits', {edits: null})}
           onCancel={() => sel && setDraft(draftFor(sel.row.edits, total))}/>
       </div>
       <div className="relative min-h-[50vh] md:col-start-2 md:row-start-3 md:min-h-0">
-        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} preview={preview} focus={trackFocus ?? focus}
+        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} preview={preview} focus={trackFocus ?? focus} scrub={scrubAt}
           hiddenShapes={shapes.hidden} editedShapes={shapes.edited} fit={fit}
           pick={tool === 'select'} trackOf={trackOf} hoverId={hoverId} onPick={onPick}
           onSegment={id => show(data.segments[id]?.shape ?? null, id)} onPoint={onPoint}/>
@@ -496,7 +517,13 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
           <PickCard rows={pickRows} current={currentId} onHover={setHoverId} onChoose={id => onList(new Set([id]), id)}/>
         )}
       </div>
-      <aside className="flex min-h-0 flex-col border-separator md:col-start-3 md:row-span-2 md:row-start-2 md:border-l">
+      <div className="h-[170px] shrink-0 md:col-start-2 md:row-start-4 md:h-auto">
+        <Timeline points={flat} pieceStarts={pieceStarts} draft={draft ?? {start: 0, end: 0, cutFrom: 0, cutTo: 0}}
+          editable={!!sel?.editable && !!draft && !busy} rangeDrag={tool === 'cut'} scrub={scrub} jump={jumpNo}
+          onDraft={setDraft} onScrub={setScrub}
+          onCutJump={(j, d) => { setDraft(d); setTool('cut'); setJumpNo(jumpList.findIndex(x => x.from === j.from)) }}/>
+      </div>
+      <aside className="flex min-h-0 flex-col border-separator md:col-start-3 md:row-span-3 md:row-start-2 md:border-l">
         {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}
         <SectionsList items={sectionItems} onOpen={openSection}/>
         {queueEnd && (

@@ -4,11 +4,12 @@ import {isTypingTarget} from './listModel'
 
 export type Action =
   | 'tool:select' | 'tool:trim' | 'tool:cut' | 'tool:section'
-  | 'approve' | 'bin' | 'hide' | 'official' | 'undo' | 'next' | 'prev' | 'clear'
+  | 'approve' | 'bin' | 'hide' | 'official' | 'undo' | 'next' | 'prev' | 'clear' | 'nextJump' | 'cutRange'
 
 const KEYS: Record<string, Action> = {
   v: 'tool:select', t: 'tool:trim', x: 'tool:cut', s: 'tool:section',
   a: 'approve', b: 'bin', h: 'hide', o: 'official', z: 'undo', j: 'next', k: 'prev', escape: 'clear',
+  n: 'nextJump', delete: 'cutRange', backspace: 'cutRange',
 }
 
 export interface KeyInput {
@@ -29,7 +30,7 @@ export function keyAction(e: KeyInput): Action | null {
 /** The key chip each action shows. */
 export const KEY_CHIP: Partial<Record<Action, string>> = {
   'tool:select': 'V', 'tool:trim': 'T', 'tool:cut': 'X', 'tool:section': 'S',
-  approve: 'A', bin: 'B', hide: 'H', official: 'O', undo: 'Z', next: 'J', prev: 'K',
+  approve: 'A', bin: 'B', hide: 'H', official: 'O', undo: 'Z', next: 'J', prev: 'K', nextJump: 'N', cutRange: 'Del',
 }
 
 export interface KeyEventLike extends KeyInput { defaultPrevented?: boolean; repeat?: boolean; preventDefault: () => void }

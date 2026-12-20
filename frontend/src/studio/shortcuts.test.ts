@@ -6,7 +6,7 @@ const press = (key: string, extra: Record<string, unknown> = {}) => keyAction({k
 it('maps every key as in the design', () => {
   const map: Record<string, Action> = {
     v: 'tool:select', t: 'tool:trim', x: 'tool:cut', s: 'tool:section',
-    a: 'approve', b: 'bin', h: 'hide', o: 'official', z: 'undo', j: 'next', k: 'prev', Escape: 'clear',
+    a: 'approve', b: 'bin', h: 'hide', o: 'official', z: 'undo', j: 'next', k: 'prev', Escape: 'clear', n: 'nextJump', Delete: 'cutRange', Backspace: 'cutRange',
   }
   for (const [key, action] of Object.entries(map)) expect(press(key)).toBe(action)
 })

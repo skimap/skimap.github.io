@@ -6,14 +6,14 @@ import {studioStyle} from './StudioMap'
 
 const manifest = {version: 'v', tracks: 't', descents: 'd', glyphs: 'g', sprite: 's', built: 'b', segments: 'seg', basemap: 'b'} as Manifest
 const FOCUS = ['studio-focus-outline', 'studio-focus-line']
-it('puts the studio layers above every map layer, the focus outline then its line last', () => {
+it('puts the studio layers above every map layer, the focus outline then its line, then the scrub dot last', () => {
   const base = buildStyle(manifest, 'piste', 'en', null, null, null, [])
   const style = studioStyle(manifest, 'en', [])
   const ids = style.layers.map(l => l.id)
-  expect(ids.slice(-5)).toEqual(['studio-preview', 'studio-hidden', 'studio-edited', ...FOCUS])
-  expect(ids.slice(0, -5)).toEqual(base.layers.map(l => l.id))
+  expect(ids.slice(-6)).toEqual(['studio-preview', 'studio-hidden', 'studio-edited', ...FOCUS, 'studio-scrub'])
+  expect(ids.slice(0, -6)).toEqual(base.layers.map(l => l.id))
   expect(ids.indexOf('studio-preview')).toBeGreaterThan(ids.indexOf('highlight-piste'))
-  for (const id of ['studio-preview', 'studio-hidden', 'studio-edited', 'studio-focus']) expect(style.sources[id]).toBeTruthy()
+  for (const id of ['studio-preview', 'studio-hidden', 'studio-edited', 'studio-focus', 'studio-scrub']) expect(style.sources[id]).toBeTruthy()
   for (const l of style.layers.filter(l => FOCUS.includes(l.id))) expect((l as {source: string}).source).toBe('studio-focus')
 })
 type Line = {paint: Record<string, unknown>}

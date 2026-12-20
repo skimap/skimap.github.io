@@ -16,7 +16,7 @@ const REMOVED: ExpressionSpecification = ['==', ['get', 'removed'], true]
 const REMOVED_GREY = '#8a8f98'
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color))
 const EMPTY: FeatureCollection = {type: 'FeatureCollection', features: []}
-export const STUDIO_LAYERS = ['studio-preview', 'studio-hidden', 'studio-edited', 'studio-focus'] as const
+export const STUDIO_LAYERS = ['studio-preview', 'studio-hidden', 'studio-edited', 'studio-focus', 'studio-scrub'] as const
 
 /** The studio layers, bottom to top. Added after buildStyle's layers with no beforeId; the focus outline and its line are last. */
 export function studioLayers(): LayerSpecification[] {
@@ -35,8 +35,14 @@ export function studioLayers(): LayerSpecification[] {
         ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), LIFT_COLOR] as unknown as ExpressionSpecification],
       'line-dasharray': ['case', ['==', ['get', 'c'], CLIMB_CLASS], ['literal', [2, 1.2]], ['literal', [1, 0]]],
       'line-width': 4}},
+    // The point the timeline's scrub line stands on.
+    {id: 'studio-scrub', type: 'circle', source: 'studio-scrub',
+      paint: {'circle-radius': 7, 'circle-color': '#ffffff', 'circle-stroke-color': '#1d73d8', 'circle-stroke-width': 3}},
   ]
 }
+
+const scrubPoint = (at: [number, number] | null | undefined): FeatureCollection => at
+  ? {type: 'FeatureCollection', features: [{type: 'Feature', properties: {}, geometry: {type: 'Point', coordinates: at}}]} : EMPTY
 
 const shapes = (list: (Polygon | MultiPolygon)[]): FeatureCollection => ({
   type: 'FeatureCollection',
@@ -59,6 +65,8 @@ interface Props {
   preview: FeatureCollection
   /** the selected track or section: LineString and/or Polygon features */
   focus: FeatureCollection | null
+  /** the point under the timeline's scrub line, as [lon, lat] */
+  scrub?: [number, number] | null
   hiddenShapes: (Polygon | MultiPolygon)[]
   editedShapes: (Polygon | MultiPolygon)[]
   /** [west, south, east, north]; null leaves the view where it is */
@@ -86,7 +94,7 @@ export default function StudioMap(props: Props) {
 
   const dataOf = (p: Props) => ({
     'studio-preview': p.preview, 'studio-hidden': shapes(p.hiddenShapes),
-    'studio-edited': shapes(p.editedShapes), 'studio-focus': p.focus ?? EMPTY,
+    'studio-edited': shapes(p.editedShapes), 'studio-focus': p.focus ?? EMPTY, 'studio-scrub': scrubPoint(p.scrub),
   })
 
   useEffect(() => {
@@ -157,12 +165,12 @@ export default function StudioMap(props: Props) {
 
   const sources: [typeof STUDIO_LAYERS[number], FeatureCollection][] = [
     ['studio-preview', props.preview], ['studio-hidden', shapes(props.hiddenShapes)],
-    ['studio-edited', shapes(props.editedShapes)], ['studio-focus', props.focus ?? EMPTY]]
+    ['studio-edited', shapes(props.editedShapes)], ['studio-focus', props.focus ?? EMPTY], ['studio-scrub', scrubPoint(props.scrub)]]
   useEffect(() => {
     const map = mapRef.current
     for (const [id, data] of sources) (map?.getSource(id) as GeoJSONSource | undefined)?.setData(data)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.preview, props.focus, props.hiddenShapes, props.editedShapes])
+  }, [props.preview, props.focus, props.hiddenShapes, props.editedShapes, props.scrub])
 
   useEffect(() => {
     if (props.fit) mapRef.current?.fitBounds(props.fit, {padding: 40, maxZoom: 16, duration: 0})

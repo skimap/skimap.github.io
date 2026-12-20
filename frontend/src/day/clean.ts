@@ -180,7 +180,27 @@ function pieceParts(pts: Seg): {parts: Part[]; road: boolean; liftM: number; fla
 /** Exposed for the tests that pin the road rule on a single piece. */
 export const _pieceParts = pieceParts
 
-export function cleanDay(segments: Seg[]): CleanResult {
+/** Resorts as [name, lat, lon], in the order day/resorts.py load_resorts() gives them. */
+export type ResortList = [string, number, number][]
+
+const RESORT_KM = 5.0
+const RESORT_BOX_DEG = 0.1
+
+/** day/resorts.py guess_resort for one point: is it within RESORT_KM of a resort (its own haversine, R = 6371.0088 km)? */
+export function inResort(p: Pt, resorts: ResortList): boolean {
+  for (const [, rlat, rlon] of resorts) {
+    if (Math.abs(rlat - p[0]) > RESORT_BOX_DEG || Math.abs(rlon - p[1]) > RESORT_BOX_DEG) continue
+    const p1 = p[0] * DEG
+    const p2 = rlat * DEG
+    const s1 = Math.sin((p2 - p1) / 2)
+    const s2 = Math.sin((rlon - p[1]) * DEG / 2)
+    const h = s1 * s1 + Math.cos(p1) * Math.cos(p2) * s2 * s2
+    if (6371.0088 * 2 * Math.asin(Math.min(1.0, Math.sqrt(h))) <= RESORT_KM) return true
+  }
+  return false
+}
+
+export function cleanDay(segments: Seg[], resorts?: ResortList | null): CleanResult {
   let dropped = 0
   let pieces: Seg[] = []
   let dayFirst: Pt | null = null
@@ -217,6 +237,8 @@ export function cleanDay(segments: Seg[]): CleanResult {
     }
   }
   ends.push(survFirst!, survLast!)
+  // an end inside a resort is the lift station, not a private place: only the others are erased by radius
+  const counted = resorts && resorts.length ? ends.filter(e => !inResort(e, resorts)) : ends
   pieces.sort((a, b) => a[0][3] - b[0][3]) // stable
 
   // privacy trim: along-track distance over the whole day, nothing added across pieces
@@ -246,7 +268,7 @@ export function cleanDay(segments: Seg[]): CleanResult {
     let curPi = -1
     for (const [pi, i] of seq.slice(start, end + 1)) {
       const p = pieces[pi][i]
-      if (ends.some(e => dist(p, e) < TRIM_M)) {
+      if (counted.some(e => dist(p, e) < TRIM_M)) {
         cur = null
         continue
       }

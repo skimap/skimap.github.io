@@ -142,6 +142,11 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 self._db.execute("delete from push_subs where account not in (%s)" % marks, tuple(self._owners))
         self.backfill_tracks()
 
+    @property
+    def resorts(self):
+        """The resort list (as day/resorts.py load_resorts gives it) the store names resorts from."""
+        return self._resorts
+
     # helpers (call with the lock held)
     def _now(self):
         return int(self._clock())

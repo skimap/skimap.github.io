@@ -217,6 +217,18 @@ Both lines must print `ok`. Accounts and uploads are on disk and are kept; runni
 
 The first two lines always take the newest `main`, whichever branch the checkout was first made from (a checkout cloned from the old feature branch would keep following it with a plain `git pull`). Never edit files in `/opt/skimap-src`: the reset replaces them.
 
+## Re-cleaning the stored days
+
+The cleaning rules decide which points of an upload become ski runs. The privacy trim erases only the ends of a day that lie outside every resort (a day that starts and ends at a lift station keeps its runs near the base), so days stored under the older, stricter rule are missing the runs near their base. After updating the code (see Updating), run this once on the VM. It reads the local store only and uploads nothing; the service need not be stopped.
+
+```
+RUN='set -a; . /etc/skimap-day.env; set +a; cd /opt/skimap-live && sudo -E -u skimap python3 -m day.reclean'
+sudo bash -c "$RUN --dry-run"    # prints the numbers, changes nothing
+sudo bash -c "$RUN"              # does it, prints "run N" and what it could not carry over
+```
+
+(The settings file is readable by root only, so the first part loads it as root and passes it on with `-E`; it gives the program `DAY_SECRET` and `DAY_DATA`. Without `DAY_SECRET` the days are still re-cleaned, only the duplicate-check keys are not refreshed.) Every upload that still has its original is cleaned again, the bin included, and its runs are replaced. What the editor did stays: checked, bin and map state, date and resort; hidden and official flags and reports on a run move to the new run that overlaps it most in time; trims and cuts move to the same moments of the track. Anything that cannot move (a trim whose moment is no longer in the track, a report on a run nothing overlaps) is printed. A second run changes nothing. To undo a run: `sudo bash -c "$RUN --revert N"`, with the run number it printed; this puts back the old runs, flags, trims, cuts and reports, and drops anything done to those days since.
+
 ## Backups
 
 Everything the day server keeps is in `/var/lib/skimap-day`. For automatic nightly copies pulled by your homeserver, follow `docs/setup-backups.md`. A one-off safe copy while it runs:

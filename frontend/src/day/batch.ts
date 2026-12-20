@@ -49,7 +49,7 @@ export async function readDay(file: File, resorts: Record<string, [number, numbe
     let text: string
     try { text = new TextDecoder('utf-8', {fatal: true}).decode(buf) } catch { return {ok: false, code: 'not_gpx'} }
     const segments = parseGpx(text, parse)
-    const result = cleanDay(segments)
+    const result = cleanDay(segments, Object.entries(resorts).map(([name, [lat, lon]]) => [name, lat, lon]))
     return {ok: true, result, summary: summarize(result, nearestResort(result, resorts)), date: firstDate(segments)}
   } catch (err) {
     const v = afterRead({err})

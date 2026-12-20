@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
-import {CleanError, cleanDay, dist, seasonOf, _pieceParts, type Pt, type Seg} from './clean'
+import {CleanError, cleanDay, dist, seasonOf, _pieceParts, type Pt, type ResortList, type Seg} from './clean'
 
-interface Fixture { segments: Seg[]; expect: {error: string | null; parts?: number; drops?: number[]; dropped_jumps?: number} }
+interface Fixture { segments: Seg[]; resorts?: ResortList; expect: {error: string | null; parts?: number; drops?: number[]; dropped_jumps?: number; plain?: {parts: number; drops: number[]}} }
 
 // The same files tests/test_day_clean.py runs: both languages must agree on them.
 const modules = import.meta.glob('../../../tests/fixtures/day/*.json', {eager: true, import: 'default'}) as Record<string, Fixture>
@@ -18,14 +18,14 @@ function codeOf(fn: () => unknown): string | null {
 
 it('has the whole fixture set', () => {
   for (const n of ['one_run', 'lift_and_runs', 'car_road', 'gps_jump', 'gap_split', 'flat_walk', 'two_days',
-    'loop_to_base', 'loop_glitch_start', 'loop_glitch_end']) expect(NAMES).toContain(n)
+    'loop_to_base', 'loop_glitch_start', 'loop_glitch_end', 'resort_base']) expect(NAMES).toContain(n)
 })
 
 describe.each(NAMES)('fixture %s', name => {
   it('gives the expected parts', () => {
     const want = load(name).expect
     let result
-    try { result = cleanDay(segs(name)) } catch (e) {
+    try { result = cleanDay(segs(name), load(name).resorts) } catch (e) {
       expect((e as CleanError).code).toBe(want.error)
       return
     }
@@ -37,11 +37,11 @@ describe.each(NAMES)('fixture %s', name => {
   })
 
   it('keeps nothing within 300 m of the day ends and times are whole seconds from 0', () => {
-    if (load(name).expect.error) return
+    if (load(name).expect.error || load(name).resorts) return
     const flat = segs(name).flat().sort((a, b) => a[3] - b[3])
     const first = flat[0]
     const last = flat[flat.length - 1]
-    for (const part of cleanDay(segs(name)).parts) {
+    for (const part of cleanDay(segs(name), load(name).resorts).parts) {
       const ts = part.points.map(p => p[3])
       expect(ts[0]).toBe(0)
       expect(ts.every(Number.isInteger)).toBe(true)
@@ -155,4 +155,28 @@ it('counts every piece for the day span, one-point ones too', () => {
   const far: Pt = [e[0], e[1], e[2], e[3] + 21 * 3600]
   expect(codeOf(() => cleanDay([seg, [far]]))).toBe('too_long')
   expect(seasonOf(seg[0][3])).toBe('2025-26')
+})
+
+describe('resort_base', () => {
+  const base = () => segs('resort_base')[0][0]
+  const near = (r: ReturnType<typeof cleanDay>) =>
+    r.parts.reduce((n, part) => n + part.points.filter(p => dist(p, base()) < 300).length, 0)
+  const length = (r: ReturnType<typeof cleanDay>) => r.parts.reduce((n, part) => n + part.length, 0)
+
+  it('keeps the runs that pass the base of a day that starts and ends at a resort', () => {
+    const resorts = load('resort_base').resorts!
+    const plain = cleanDay(segs('resort_base'))
+    const kept = cleanDay(segs('resort_base'), resorts)
+    expect(near(plain)).toBe(0)
+    expect(near(kept)).toBeGreaterThan(0)
+    expect(plain.parts.map(p => Math.round(p.drop))).toEqual(load('resort_base').expect.plain!.drops)
+    expect(length(kept)).toBeGreaterThan(length(plain) + 350)
+    expect(cleanDay(segs('resort_base'), []).parts).toEqual(plain.parts)
+  })
+
+  it('still erases by radius an end that is outside every resort', () => {
+    const got = cleanDay(segs('resort_base'), [['Elsewhere', 46.0, 10.0]])
+    expect(got.parts).toEqual(cleanDay(segs('resort_base')).parts)
+    expect(near(got)).toBe(0)
+  })
 })

@@ -1,0 +1,241 @@
+"""day.reclean: re-clean stored days with the current rules, carrying the editor's work over by time."""
+import gzip
+import json
+import os
+
+import pytest
+
+from day.clean import clean_day
+from day.edits import apply_edits
+from day.gpx import parse_gpx
+from day.reclean import main as reclean_main, reclean, revert
+from day.store import DayStore
+
+FIXDIR = os.path.join(os.path.dirname(__file__), "fixtures", "day")
+SECRET = b"s" * 32
+
+
+def fixture():
+    with open(os.path.join(FIXDIR, "resort_base.json")) as f:
+        fx = json.load(f)
+    with open(os.path.join(FIXDIR, "resort_base.gpx"), "rb") as f:
+        return fx["resorts"], f.read()
+
+
+@pytest.fixture
+def resorts():
+    return fixture()[0]
+
+
+@pytest.fixture
+def store(tmp_path):
+    return DayStore(str(tmp_path / "data"), SECRET, {"owner1"}, prune_push=False)
+
+
+def add(store, original=None, resorts=None):
+    """An upload stored the way the server did before the rule changed: cleaned without resorts."""
+    original = original or fixture()[1]
+    account = store.create_account("1.1.1.1")
+    out = store.add_upload(account, "1.1.1.1", original, clean_day(parse_gpx(original), resorts))
+    return account, out["id"]
+
+
+def parts_of(store, upload):
+    return [(r[0], json.loads(r[1]), r[2], r[3]) for r in store._db.execute(
+        "select id, points, official, hidden from parts where upload=? order by n", (upload,))]
+
+
+def dump(store):
+    return "\n".join(store._db.iterdump())
+
+
+def out_lines():
+    lines = []
+    return lines, lines.append
+
+
+def test_reclean_restores_runs_on_an_untouched_upload(store, resorts):
+    _, up = add(store)
+    before = parts_of(store, up)
+    lines, out = out_lines()
+    got = reclean(store, resorts, out=out)
+    after = parts_of(store, up)
+    assert got["reclean"] == 1 and got["run"] == 1
+    assert len(after) == len(before) == 2
+    assert sum(len(p[1]) for p in after) > sum(len(p[1]) for p in before)
+    kept = clean_day(parse_gpx(fixture()[1]), resorts)
+    assert [p[1] for p in after] == [[list(q) for q in part["points"]] for part in kept["parts"]]
+    (n,) = store._db.execute("select points from tracks where id=?", ("day-" + up,)).fetchone()
+    assert n == sum(len(p[1]) for p in after)
+    log = store._db.execute("select action, target, after from log order by id desc limit 1").fetchone()
+    assert log[0] == "reclean" and log[1] == "1" and json.loads(log[2])["reclean"] == 1
+    assert "1 re-cleaned" in lines[-1]
+
+
+def test_reclean_carries_hidden_and_official_flags_by_time_overlap(store, resorts):
+    _, up = add(store)
+    with store._db:
+        store._db.execute("update parts set official=1 where id=?", (up + "-0",))
+        store._db.execute("update parts set hidden=1 where id=?", (up + "-1",))
+    got = reclean(store, resorts, out=lambda s: None)
+    after = parts_of(store, up)
+    assert [(p[2], p[3]) for p in after] == [(1, 0), (0, 1)]
+    assert got["flags"] == 2
+
+
+def test_a_new_part_that_overlaps_no_old_part_gets_the_defaults(store, resorts):
+    _, up = add(store)
+    with store._db:
+        store._db.execute("update parts set official=1, hidden=1 where id=?", (up + "-0",))
+        store._db.execute("delete from parts where id=?", (up + "-1",))
+    reclean(store, resorts, out=lambda s: None)
+    after = parts_of(store, up)
+    assert [(p[2], p[3]) for p in after] == [(1, 1), (0, 0)]
+
+
+def abs_times(store, up):
+    """The absolute time of every stored point of an upload, parts concatenated: a part's start is found in
+    the original by its first point."""
+    by_place = {(p[0], p[1]): p[3] for seg in parse_gpx(fixture()[1]) for p in seg}
+    return [by_place[(pts[0][0], pts[0][1])] + p[3] for _, pts, _o, _h in parts_of(store, up) for p in pts]
+
+
+def test_reclean_carries_trims_and_cuts_by_time_and_lists_what_it_drops(store, resorts):
+    _, up = add(store)
+    old = abs_times(store, up)
+    keep, cut = [4, len(old) - 5], [10, 12]
+    with store._db:
+        store._db.execute("update tracks set edits=? where id=?",
+                          (json.dumps({"keep": keep, "cuts": [cut]}, separators=(",", ":")), "day-" + up))
+    got = reclean(store, resorts, out=lambda s: None)
+    edits = json.loads(store._db.execute("select edits from tracks where id=?", ("day-" + up,)).fetchone()[0])
+    new = abs_times(store, up)
+    assert len(new) > len(old)
+    assert [new[i] for i in edits["keep"]] == [old[i] for i in keep]
+    assert [new[i] for i in edits["cuts"][0]] == [old[i] for i in cut]
+    assert got["edits"] == 2 and got["listed"] == 0
+    assert apply_edits([[0] * len(p[1]) for p in parts_of(store, up)], edits)
+
+    # an edit in a stored part that cannot be found in the original is dropped and listed
+    other = DayStore(str(store.path) + "-2", SECRET, {"owner1"}, prune_push=False)
+    _, up2 = add(other)
+    with other._db:
+        pts = json.loads(other._db.execute("select points from parts where id=?", (up2 + "-1",)).fetchone()[0])
+        pts[0][0] += 0.5  # a first point the original does not have
+        other._db.execute("update parts set points=? where id=?", (json.dumps(pts), up2 + "-1"))
+        n0 = len(parts_of(other, up2)[0][1])
+        other._db.execute("update tracks set edits=? where id=?",
+                          (json.dumps({"keep": None, "cuts": [[n0 + 3, n0 + 5]]}), "day-" + up2))
+    lines, out = out_lines()
+    got = reclean(other, resorts, out=out)
+    assert got["edits"] == 0 and got["listed"] >= 1
+    assert any("no longer lands inside the track" in line for line in lines)
+    assert other._db.execute("select edits from tracks where id=?", ("day-" + up2,)).fetchone()[0] is None
+
+
+def test_reclean_moves_a_run_report_to_the_overlapping_new_part(store, resorts):
+    account, up = add(store)
+    other = store.create_account("2.2.2.2")
+    store.report(other, "descent", up + "-1", "gps_error")
+    store.report(account, "track", "day-" + up, "wrong_place")
+    got = reclean(store, resorts, out=lambda s: None)
+    rows = store._db.execute("select account, kind, target, reason from reports order by kind, target").fetchall()
+    assert (other, "descent", up + "-1", "gps_error") in rows
+    assert (account, "track", "day-" + up, "wrong_place") in rows
+    assert got["listed"] == 0
+
+    # a report whose run overlaps no new part stays on the day and is listed
+    third = store.create_account("3.3.3.3")
+    with store._db:
+        pts = json.loads(store._db.execute("select points from parts where id=?", (up + "-1",)).fetchone()[0])
+        pts[0][0] += 0.5
+        store._db.execute("update parts set points=? where id=?", (json.dumps(pts), up + "-1"))
+    store.report(third, "descent", up + "-1", "not_skiing")
+    lines, out = out_lines()
+    reclean(store, resorts, out=out)
+    rows = store._db.execute("select account, kind, target from reports").fetchall()
+    assert (third, "track", "day-" + up) in rows
+    assert not any(r[1] == "descent" and r[0] == third for r in rows)
+    assert any("stays on the whole day" in line for line in lines)
+
+
+def test_reclean_keeps_checked_state_bin_date_and_resort(store, resorts):
+    account, up = add(store)
+    with store._db:
+        store._db.execute("update tracks set checked=1, state='bin', was='map', date='2026-02-01', resort='Somewhere' "
+                          "where id=?", ("day-" + up,))
+    before = store._db.execute("select * from uploads").fetchall()
+    reclean(store, resorts, out=lambda s: None)
+    row = store._db.execute("select checked, state, was, date, resort, source, orig from tracks where id=?",
+                            ("day-" + up,)).fetchone()
+    assert row == (1, "bin", "map", "2026-02-01", "Somewhere", "day", up)
+    assert store._db.execute("select * from uploads").fetchall() == before
+
+
+def tables(store):
+    return {t: store._db.execute(f"select * from {t} order by rowid").fetchall()
+            for (t,) in store._db.execute("select name from sqlite_master where type='table' and name != 'log'")}
+
+
+def test_reclean_revert_restores_the_old_parts_and_edits_exactly(store, resorts):
+    account, up = add(store)
+    other = store.create_account("2.2.2.2")
+    store.report(other, "descent", up + "-1", "gps_error")
+    with store._db:
+        store._db.execute("update parts set official=1 where id=?", (up + "-0",))
+        store._db.execute("update tracks set edits=? where id=?",
+                          ('{"keep":[2,40],"cuts":[[10,12]]}', "day-" + up))
+    before = tables(store)
+    got = reclean(store, resorts, out=lambda s: None)
+    assert tables(store)["parts"] != before["parts"]
+    assert revert(store, got["run"], out=lambda s: None) == 1
+    after = tables(store)
+    for name in ("parts", "reports", "fingerprints", "uploads"):
+        assert after[name] == before[name], name
+    t_before, t_after = before["tracks"][0], after["tracks"][0]
+    cols = [c[1] for c in store._db.execute("pragma table_info(tracks)")]
+    differs = {c for c, a, b in zip(cols, t_before, t_after) if a != b}
+    assert differs <= {"changed"}
+    assert store._db.execute("select count(*) from reclean_backup").fetchone()[0] == 0
+    assert revert(store, got["run"], out=lambda s: None) == 0
+
+
+def test_reclean_dry_run_changes_nothing(store, resorts):
+    _, up = add(store)
+    before = dump(store)
+    lines, out = out_lines()
+    got = reclean(store, resorts, dry_run=True, out=out)
+    assert got["reclean"] == 1 and got["run"] is None
+    assert dump(store) == before
+    assert "(dry run)" in lines[-1] and "1 re-cleaned" in lines[-1]
+    assert not os.path.exists(os.path.join(store.path, "reclean.tmp"))
+
+
+def test_reclean_twice_is_a_no_op(store, resorts):
+    _, up = add(store)
+    reclean(store, resorts, out=lambda s: None)
+    before = dump(store)
+    got = reclean(store, resorts, out=lambda s: None)
+    assert got["reclean"] == 0 and got["unchanged"] == 1 and got["run"] is None
+    assert dump(store) == before
+
+
+def test_reclean_skips_an_upload_without_its_original(store, resorts):
+    _, up = add(store)
+    os.remove(store._original_path(up))
+    before = dump(store)
+    got = reclean(store, resorts, out=lambda s: None)
+    assert got["reclean"] == 0 and got["skipped"] == 1
+    assert dump(store) == before
+
+
+def test_command_line_dry_run_and_revert(tmp_path, monkeypatch, capsys):
+    data = str(tmp_path / "data")
+    monkeypatch.setenv("DAY_SECRET", SECRET.decode())
+    s = DayStore(data, SECRET, set(), prune_push=False)
+    add(s)
+    s.close()
+    reclean_main(["--data", data, "--dry-run"])
+    assert "(dry run)" in capsys.readouterr().out
+    reclean_main(["--data", data, "--revert", "7"])
+    assert "no run 7" in capsys.readouterr().out

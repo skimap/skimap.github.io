@@ -505,7 +505,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "not_gpx")
             store.count_upload_attempt(account, ip)  # failed attempts count too
             try:
-                result = clean_day(parse_gpx(data))
+                result = clean_day(parse_gpx(data), store.resorts)
             except GpxError as e:
                 raise ApiError(413 if e.code == "too_large" else 400, e.code) from None
             except CleanError as e:
@@ -637,7 +637,7 @@ def main() -> None:
                                        or "skimap/skimap.github.io"))
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
     threading.Thread(target=store.backfill_fingerprints,
-                     args=(lambda b: clean_day(parse_gpx(b)),), daemon=True).start()
+                     args=(lambda b: clean_day(parse_gpx(b), store.resorts),), daemon=True).start()
     server.serve_forever()
 
 

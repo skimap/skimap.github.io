@@ -31,10 +31,14 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
       the distance between consecutive points inside a piece and nothing across a piece boundary.
       total = D(last). Keep the points from the first index with D >= TRIM_M to the last index
       with D <= total - TRIM_M (none if there is no such pair).
-   b. Radius cut. Of the points kept, remove every one whose straight-line distance to any of the
-      day ends is < TRIM_M, wherever it is on the track (a track that returns to the base
-      must not show it). A removed point splits its piece: the points before and after it go to
-      different pieces. Pieces that become empty vanish.
+   b. Radius cut. An end counts only when it lies outside every resort: guess_resort([end], resorts)
+      is None (the same 5 km rule the server uses to name a resort); with resorts=None every end
+      counts. A day that starts and ends in a resort keeps its runs near the base, where it is
+      the lift station and the road, not a home. Of the points kept, remove every one whose
+      straight-line distance to any counted end is < TRIM_M, wherever it is on the track (a
+      track that returns to a home or hotel outside every resort must not show it). A removed
+      point splits its piece: the points before and after it go to different pieces. Pieces that
+      become empty vanish.
 4. Downhill. Per remaining piece, cum[i] = along-track distance. Window gradient (as the Rust
    renderer): j = lowest index with cum[i] - cum[j] <= GRAD_HALF_WINDOW_M; k = lowest index >= i
    with cum[k] - cum[i] >= GRAD_HALF_WINDOW_M (or the last index); span = cum[k] - cum[j];
@@ -60,6 +64,8 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
 import math
 from datetime import datetime, timezone
 from typing import TypedDict
+
+from .resorts import guess_resort
 
 MAX_SPEED_JUMP = 55.0  # m/s
 MAX_VRATE = 15.0  # m/s
@@ -243,7 +249,7 @@ def _piece_parts(pts):
     return parts, road, lift_m, flat_m
 
 
-def clean_day(segments):
+def clean_day(segments, resorts=None):
     dropped = 0
     pieces = []
     day_first = day_last = None
@@ -276,6 +282,8 @@ def clean_day(segments):
             if surv_last is None or p[3] > surv_last[3]:
                 surv_last = p
     ends += [surv_first, surv_last]
+    if resorts:  # an end inside a resort is the lift station, not a private place
+        ends = [e for e in ends if guess_resort([e], resorts) is None]
     pieces.sort(key=lambda p: p[0][3])
 
     # privacy trim: along-track distance over the whole day, nothing added across pieces

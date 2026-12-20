@@ -115,6 +115,20 @@ def build():
     last = [round(base[-1][0] + 0.018, 6), base[-1][1], base[-1][2], base[-1][3] + 3]
     out["loop_glitch_start"] = ([[first] + base], {"parts": 2, "drops": [235, 235], "error": None, "dropped_jumps": 1})
     out["loop_glitch_end"] = ([base + [last]], {"parts": 2, "drops": [235, 235], "error": None, "dropped_jumps": 1})
+
+    # a day at a resort: it starts and ends at the base (the resort's centre), two lifts up, two runs back
+    # down to it. Both runs end within 300 m of the base, so the radius cut erases their last stretch
+    # unless the base is a resort. `resorts` is what clean_day gets; `expect_plain` is the result without it.
+    up1 = track([(1800.0, -300.0, 5.0)], wiggle=0.0)
+    down1 = track([(1800.0, 300.0, 12.0)], t0=up1[-1][3] + 3, heading=215.0, start=(up1[-1][0], up1[-1][1]),
+                  ele0=up1[-1][2], wiggle=0.0)
+    up2 = track([(1800.0, -300.0, 5.0)], t0=down1[-1][3] + 3, start=(down1[-1][0], down1[-1][1]),
+                ele0=down1[-1][2], wiggle=0.0)
+    down2 = track([(1800.0, 300.0, 12.0)], t0=up2[-1][3] + 3, heading=215.0,
+                  start=(up2[-1][0], up2[-1][1]), ele0=up2[-1][2], wiggle=0.0)
+    out["resort_base"] = ([up1 + down1 + up2 + down2],
+                          {"parts": 2, "drops": [298, 245], "error": None, "plain": {"parts": 2, "drops": [242, 236]}},
+                          {"resorts": [["Base", up1[0][0], up1[0][1]]]})
     return out
 
 
@@ -133,9 +147,9 @@ def gpx_text(segments):
 
 
 def main():
-    for name, (segments, expect) in build().items():
+    for name, (segments, expect, *extra) in build().items():
         with open(os.path.join(HERE, name + ".json"), "w") as f:
-            json.dump({"segments": segments, "expect": expect}, f, separators=(",", ":"))
+            json.dump({"segments": segments, "expect": expect, **(extra[0] if extra else {})}, f, separators=(",", ":"))
             f.write("\n")
         with open(os.path.join(HERE, name + ".gpx"), "w") as f:
             f.write(gpx_text(segments))

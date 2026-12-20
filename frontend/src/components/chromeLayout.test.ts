@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {chromeLayout, topBarStyle, topBarWidth, topBarGrid, sideBySide, type ChromeInput} from './chromeLayout'
+import {chromeLayout, friendsPress, topBarStyle, topBarWidth, topBarGrid, sideBySide, type ChromeInput} from './chromeLayout'
 
 const base: ChromeInput = {wide: true, top: null, route: 'none', sharing: false};
 const L = (o: Partial<ChromeInput>) => chromeLayout({...base, ...o});
@@ -116,3 +116,11 @@ describe('top bar frame', () => {
         expect(L({route: 'none'}).searchHidden).toBe(false);
     });
 });
+
+describe('friendsPress', () => {
+  it('closes an open window and opens a closed one, so the button never closes then reopens', () => {
+    expect(friendsPress('group')).toBe('close')
+    expect(friendsPress(null)).toBe('open')
+    expect(friendsPress('route')).toBe('open')
+  })
+})

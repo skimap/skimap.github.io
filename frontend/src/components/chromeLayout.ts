@@ -90,3 +90,8 @@ export function topBarWidth({ leftWidth, rightWidth, viewportWidth }: { leftWidt
 export function topBarGrid(searchHidden: boolean): string {
   return searchHidden ? 'sm:flex sm:flex-col sm:items-start' : 'sm:grid sm:grid-cols-[300px_minmax(0,1fr)_auto] sm:items-start'
 }
+
+/** What pressing the Friends button does: close the window when it is the top one, else open it. */
+export function friendsPress(top: SheetId | null): 'open' | 'close' {
+  return top === 'group' ? 'close' : 'open'
+}

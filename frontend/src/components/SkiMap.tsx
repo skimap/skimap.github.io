@@ -20,7 +20,8 @@ import Toolbar from './Toolbar'
 import SearchRow from './SearchRow'
 import AccountButton from './AccountButton'
 import BottomBar from './BottomBar'
-import {chromeLayout, sideBySide, topBarGrid, topBarStyle} from './chromeLayout'
+import {useAnchorRect} from '../ui/useAnchorRect'
+import {chromeLayout, friendsPress, sideBySide, topBarGrid, topBarStyle} from './chromeLayout'
 import {useViewportWidth} from './useViewportWidth'
 import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
 import StatusLine, {InviteChip, pickStatus, ToastText, type Toast} from './StatusLine'
@@ -209,14 +210,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeMore = useCallback(() => hide('more'), [hide]);
     const closeOffline = useCallback(() => hide('offline'), [hide]);
     const closeInfo = useCallback(() => hide('info'), [hide]);
-    const [groupAnchor, setGroupAnchor] = useState<DOMRect | null>(null);
+    const groupButton = useRef<HTMLButtonElement>(null);
     const openLinks = useCallback(() => show('link'), [show]);
     const closeLinks = useCallback(() => hide('link'), [hide]);
-    // Wherever Friends is opened from (the chip, the menu, a meeting marker), the popover sits under the toolbar button.
-    const openGroup = useCallback(() => {
-        setGroupAnchor(document.querySelector('[data-testid="toolbar-group"]')?.getBoundingClientRect() ?? null);
-        show('group');
-    }, [show]);
+    const openGroup = useCallback(() => show('group'), [show]);
     const closeGroup = useCallback(() => hide('group'), [hide]);
     const [picking, setPicking] = useState<Which | null>(null);
     // Phone: how tall the route's top card is while it shows; the top bar sits below it.
@@ -328,7 +325,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const live = useLive(map, opening.invite, currentHash, showToast, closeGroup);
     useMeetMarker(map, live.meet, openGroup);
     // The Friends button toggles its window: pressed while open, it closes (once) instead of reopening.
-    const toggleGroup = () => { if (isOpen(sheets, 'group')) closeGroup(); else openGroup(); };
+    const toggleGroup = () => { if (friendsPress(sheets.top) === 'close') closeGroup(); else openGroup(); };
+    const groupAnchor = useAnchorRect(groupButton, wide && sheets.top === 'group' && !live.sharing, wide);
     const mine = live.members.find(m => m.id === live.me);
     const meetHere = live.canMeet && mine && mine.lat !== null && mine.lon !== null
         ? () => openMeetSet([mine.lat!, mine.lon!], '', 'fastest', false) : undefined;
@@ -503,7 +501,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 </div>
             </div>
 
-            {wide && <Toolbar onDay={dayEnabled() ? openDay : undefined} onGroup={live.enabled ? toggleGroup : undefined} onAccount={dayEnabled() ? openAccount : undefined}
+            {wide && <Toolbar onDay={dayEnabled() ? openDay : undefined} onGroup={live.enabled ? toggleGroup : undefined} groupRef={groupButton} onAccount={dayEnabled() ? openAccount : undefined}
                               onMore={openMore} locate={locate} signedIn={daySession.signedIn} initial={null}
                               sharing={live.sharing ? {count: live.count} : null} offset={chrome.toolbarOffset}/>}
             <BottomBar visible={chrome.bottomBar} onRoute={manifest.routes ? openRoute : undefined} onDay={dayEnabled() ? openDay : undefined}

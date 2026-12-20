@@ -46,13 +46,17 @@ interface Props {
   /** how many files the resort has */
   count: number
   canUndo: boolean
+  /** how many files "Approve clean files" would take */
+  cleanCount?: number
   /** a slope section is open: only Approve and Hide apply, and they act on it */
   section?: {hidden: boolean} | null
   onBack: () => void
+  /** open the "Approve clean files" dialog */
+  onClean: () => void
   onAction: (a: Action) => void
 }
 
-export function ActionBar({selection, rows, current, busy, title, count, canUndo, section, onBack, onAction}: Props) {
+export function ActionBar({selection, rows, current, busy, title, count, canUndo, cleanCount = 0, section, onBack, onClean, onAction}: Props) {
   const {t} = useLang()
   const targets = targetsOf(rows, selection, current)
   const enabled = (a: Batch) => section ? a === 'approve' || a === 'hide' : targets.some(r => applies(a, r))
@@ -74,6 +78,8 @@ export function ActionBar({selection, rows, current, busy, title, count, canUndo
         {btn('undo', canUndo)}
         {btn('prev', !section && rows.length > 0)}
         {btn('next', !section && rows.length > 0)}
+        <button type="button" disabled={busy || !!section || cleanCount === 0} onClick={onClean}
+          className="min-h-[36px] rounded-btn border-0 bg-ok px-3 text-subhead font-semibold text-white disabled:opacity-40">{t('studio.do.clean')}</button>
       </div>
     </header>
   )

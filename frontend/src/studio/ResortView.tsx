@@ -19,8 +19,9 @@ import {decisionFor, type SegTodoItem} from './segTodo'
 import {afterUndo, pushUndo} from './undoStack'
 import {decideBody, mapShapes, segState, statsFor} from './segTools'
 import {handleKey, type Action} from './shortcuts'
-import {filterRows, flatten, groupRows, moveSelection, visibleOrder, type Filter, type Row} from './listModel'
+import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, visibleOrder, type Filter, type Row} from './listModel'
 import {ToolOptions, ToolRail, toolOf, type Tool} from './ToolRail'
+import {CleanDialog} from './CleanDialog'
 import {TrackList} from './TrackList'
 import StudioMap from './StudioMap'
 import {TrackPanelView, type MetaBody} from './TrackPanel'
@@ -193,6 +194,11 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set())
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** the notice is about a batch, so it offers Undo */
+  const [undoable, setUndoable] = useState(false)
+  const [cleanOpen, setCleanOpen] = useState(false)
+  /** the queue ran past the last file of the list */
+  const [queueEnd, setQueueEnd] = useState(false)
   /** the log rows of this editor's own changes, newest last: Undo takes the top one */
   const [undoStack, setUndoStack] = useState<number[]>([])
   const [selSeg, setSelSeg] = useState<string | null>(null)
@@ -307,14 +313,15 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     onChanged()
   }
   /** Run a change on the server, then reload the resort, the counts and the selected track. */
-  const change = async (id: string, run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>) => {
+  const change = async (id: string, run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>): Promise<boolean> => {
     setBusy(true); setProblem(null); setNotice(null)
     const r = await run()
-    if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
+    if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return false }
     for (const key of [...fetched.current.keys()]) if (key.startsWith(`${id}:`)) fetched.current.delete(key)
     setUndoStack(st => pushUndo(st, logOf(r.data)))
     await reload(id)
     setBusy(false)
+    return true
   }
   const selId = sel?.row.id ?? null
   const send = (action: 'edits' | 'meta', extra: Record<string, unknown> = {}) => selId !== null
@@ -338,7 +345,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const sectionItems = useMemo(() => loaded && loaded !== 'failed' ? todoGroups(loaded, segItems, resort).segments : [],
     [loaded, segItems, resort])
   const onList = (next: Set<string>, current: string | null) => {
-    setIds(next); setCurrentId(current)
+    setIds(next); setCurrentId(current); setQueueEnd(false)
     if (current === currentId) return
     if (current === null) { asked.current++; setSelSeg(null); setSel(null); setDraft(null); setFocus(null); setProblem(null); return }
     void showTrack(current)
@@ -363,19 +370,32 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     if (targets.length > BATCH_MAX) { setProblem(actionProblem('too_many')); return }
     if (callFor(a, targets.length) === 'track') {
       const id = targets[0].id
-      await change(id, () => trackAction(id, action as 'accept' | 'bin', {}, token))
+      // The queue: the file after this one in the list as it is now; at the end nothing opens and the list says so.
+      const order = visibleOrder(flatten(groupRows(filterRows(listRows, filter, query))))
+      const next = nextAfter(order, id)
+      if (await change(id, () => trackAction(id, action as 'accept' | 'bin', {}, token))) {
+        onList(next === null ? new Set() : new Set([next]), next)
+        if (next === null) setQueueEnd(true)
+      }
       return
     }
+    await runBatch(targets.map(x => x.id), action)
+  }
+  /** One batch on these files: one call, one log row, a notice with how many went through and how many were skipped. */
+  const runBatch = async (batchIds: string[], action: BatchAction) => {
     setBusy(true); setProblem(null); setNotice(null)
-    const r = await studioBatch(token, targets.map(x => x.id), action)
+    const r = await studioBatch(token, batchIds, action)
     if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
     const done = r.data.results.filter(x => x.ok).length
     setNotice(format(t(BATCH_TEXT[action]), {n: done, m: r.data.results.length - done}))
+    setUndoable(r.data.log !== null)
     setUndoStack(st => pushUndo(st, r.data.log))
-    for (const key of [...fetched.current.keys()]) if (targets.some(x => key.startsWith(`${x.id}:`))) fetched.current.delete(key)
+    for (const key of [...fetched.current.keys()]) if (batchIds.some(x => key.startsWith(`${x}:`))) fetched.current.delete(key)
     await reload(currentId)
     setBusy(false)
   }
+  const cleanList = useMemo(() => cleanRows(listRows), [listRows])
+  const approveClean = (batchIds: string[]) => { setCleanOpen(false); void runBatch(batchIds, 'accept') }
   const doUndo = async () => {
     const top = undoStack[undoStack.length - 1]
     if (top === undefined) return
@@ -384,6 +404,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     setUndoStack(st => afterUndo(st, r.ok ? 'ok' : r.code ?? String(r.status)))
     if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
     fetched.current.clear()
+    setUndoable(false)
     setNotice(t('studio.undone'))
     const [list] = await Promise.all([studioDecisions(token), reload(currentId)])
     if (list.ok) onDecisions(list.data.decisions)
@@ -413,6 +434,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
 
   const onAction = (a: Action) => {
     if (busy) return
+    if (cleanOpen) { if (a === 'clear') setCleanOpen(false); return }
     const picked = toolOf(a)
     if (picked) { setTool(picked); return }
     switch (a) {
@@ -441,13 +463,13 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     <div className="flex min-h-0 min-w-0 flex-1 flex-col md:grid md:h-full md:grid-cols-[56px_minmax(0,1fr)_380px] md:grid-rows-[auto_36px_minmax(0,1fr)]">
       <div className="md:col-span-3">
         <ActionBar selection={[...ids]} rows={listRows} current={currentRow} busy={busy} title={resort ?? t('studio.unknownResort')}
-          count={listRows.length} canUndo={undoStack.length > 0} section={sectionOpen ? {hidden: sectionHidden} : null}
-          onBack={onBack} onAction={onAction}/>
+          count={listRows.length} canUndo={undoStack.length > 0} cleanCount={cleanList.length} section={sectionOpen ? {hidden: sectionHidden} : null}
+          onBack={onBack} onClean={() => setCleanOpen(true)} onAction={onAction}/>
       </div>
       <div className="md:row-span-2 md:row-start-2"><ToolRail tool={tool} onTool={setTool}/></div>
       <div className="md:col-start-2 md:row-start-2">
         <ToolOptions tool={tool} editable={!!sel?.editable && sel.pieces.length > 0} draft={draft} hasEdits={hasEdits} busy={busy}
-          notice={notice ?? (pending > 0 ? t('studio.pending') : null)} problem={problem ? t(problem) : null}
+          notice={notice ?? (pending > 0 ? t('studio.pending') : null)} onUndo={notice && undoable ? () => void doUndo() : undefined} problem={problem ? t(problem) : null}
           onSaveTrim={() => sel && draft && void send('edits', {edits: trimEdits(sel.row.edits, draft.start, draft.end, total)})}
           onCut={() => sel && draft && void send('edits', {edits: cutDraftEdits(sel.row.edits, draft, total)})}
           onClearEdits={() => void send('edits', {edits: null})}
@@ -461,9 +483,16 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       <aside className="flex min-h-0 flex-col border-separator md:col-start-3 md:row-span-2 md:row-start-2 md:border-l">
         {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}
         <SectionsList items={sectionItems} onOpen={openSection}/>
+        {queueEnd && (
+          <p role="status" className="m-0 flex shrink-0 items-center gap-2 border-b border-separator bg-accent-soft px-3 py-2 text-subhead text-ink">
+            <span className="min-w-0 flex-1">{t('studio.queue.end')}</span>
+            <button type="button" onClick={() => { setFilter('all'); setQueueEnd(false) }}
+              className="min-h-[28px] border-0 bg-transparent px-1 text-subhead font-semibold text-accent-text">{t('studio.queue.all')}</button>
+          </p>
+        )}
         <div className="min-h-[50vh] flex-1 md:min-h-0">
           <TrackList rows={listRows} filter={filter} query={query} selected={ids} current={currentId}
-            onFilter={setFilter} onQuery={setQuery} onSelect={onList}/>
+            onFilter={f => { setFilter(f); setQueueEnd(false) }} onQuery={setQuery} onSelect={onList}/>
         </div>
         {(sel && draft || sectionOpen) && (
           <div className="max-h-[40%] shrink-0 overflow-y-auto border-t border-separator">
@@ -481,6 +510,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
           </div>
         )}
       </aside>
+      {cleanOpen && <CleanDialog rows={cleanList} busy={busy} onConfirm={approveClean} onCancel={() => setCleanOpen(false)}/>}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {
-  clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, selectAllFiltered, seasonOf, selectRange, visibleOrder, windowRows, flatten,
+  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, selectAllFiltered, seasonOf, selectRange, visibleOrder, windowRows, flatten,
   type Row,
 } from './listModel'
 
@@ -163,5 +163,22 @@ describe('windowRows', () => {
     const w = windowRows(flat, 1001, 650)
     expect(w.start * 32).toBeLessThanOrEqual(1001)
     expect(w.end * 32).toBeGreaterThanOrEqual(1651)
+  })
+})
+
+describe('cleanRows', () => {
+  const r = (id: string, p: Partial<Row> = {}) => ({id, source: 'day', state: 'map', checked: false, hidden: false, warnings: [], edits: null, ...p}) as unknown as Row
+  it('keeps a new file with no warnings, report or edits', () => {
+    expect(cleanRows([r('a')]).map(x => x.id)).toEqual(['a'])
+  })
+  it('leaves out each disqualifier', () => {
+    const rows = [
+      r('warn', {warnings: ['jump']}), r('rep', {reported: true}), r('ed', {edits: {keep: [1, 5], cuts: []}}),
+      r('cut', {edits: {keep: null, cuts: [[1, 2]]}}), r('ok', {checked: true}), r('bin', {state: 'bin'}),
+    ]
+    expect(cleanRows(rows)).toEqual([])
+  })
+  it('treats missing warnings and empty edits as clean', () => {
+    expect(cleanRows([r('a', {warnings: undefined, edits: {keep: null, cuts: []}})]).map(x => x.id)).toEqual(['a'])
   })
 })

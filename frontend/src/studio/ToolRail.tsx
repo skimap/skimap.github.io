@@ -45,6 +45,8 @@ interface OptionsProps {
   busy: boolean
   /** a line to show at the right: what the last batch did, or what went wrong */
   notice: string | null
+  /** the notice is about a change that can be taken back */
+  onUndo?: () => void
   problem: string | null
   onSaveTrim: () => void
   onCut: () => void
@@ -79,7 +81,12 @@ export function ToolOptions(p: OptionsProps) {
       )}
       {p.problem
         ? <span role="alert" className="ml-auto font-semibold text-danger">{p.problem}</span>
-        : p.notice && <span role="status" className="ml-auto font-semibold text-ink">{p.notice}</span>}
+        : p.notice && (
+          <span role="status" className="ml-auto flex items-center gap-2 font-semibold text-ink">
+            {p.notice}
+            {p.onUndo && <><span aria-hidden="true">·</span><button type="button" disabled={p.busy} onClick={p.onUndo} className={`${SMALL} bg-transparent text-accent-text`}>{t('studio.act.undo')}</button></>}
+          </span>
+        )}
     </div>
   )
 }

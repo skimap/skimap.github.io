@@ -7,7 +7,7 @@ import type {Row} from './listModel'
 const row = (id: string, p: Partial<Row> = {}) => ({id, source: 'day', state: 'map', checked: false, hidden: false, ...p}) as unknown as Row
 const render = (selection: string[], rows: Row[], extra: Record<string, unknown> = {}) => renderToStaticMarkup(
   <LangProvider><ActionBar selection={selection} rows={rows} current={null} busy={false} title="Mátra" count={rows.length} canUndo
-    onBack={() => {}} onAction={() => {}} {...extra}/></LangProvider>)
+    onBack={() => {}} onClean={() => {}} onAction={() => {}} {...extra}/></LangProvider>)
 const button = (h: string, label: string) => h.match(new RegExp(`<button[^>]*>(?:(?!</button>).)*<span>${label}</span>.*?</button>`))?.[0] ?? ''
 const off = (b: string) => /<button[^>]* disabled(="")?[ >]/.test(b)
 
@@ -59,4 +59,14 @@ it('routes one file to its own call for Approve and Bin, and everything else to 
   expect(callFor('approve', 1)).toBe('track'); expect(callFor('bin', 1)).toBe('track')
   expect(callFor('hide', 1)).toBe('batch'); expect(callFor('official', 1)).toBe('batch')
   expect(callFor('approve', 2)).toBe('batch'); expect(callFor('bin', 40)).toBe('batch')
+})
+
+it('has a green "Approve clean files…" button at the end that opens the dialog', () => {
+  const h = render([], [row('a')], {cleanCount: 2})
+  const plainBtn = (html: string) => html.match(/<button[^>]*>Approve clean files…<\/button>/)?.[0] ?? ''
+  const b = plainBtn(h)
+  expect(b).toContain('bg-ok')
+  expect(h.lastIndexOf('Approve clean files…')).toBeGreaterThan(h.lastIndexOf('Next ›'))
+  expect(off(b)).toBe(false)
+  expect(off(plainBtn(render([], [row('a')], {cleanCount: 0})))).toBe(true)
 })

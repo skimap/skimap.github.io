@@ -41,3 +41,8 @@ it('shows the latest result or problem at the right', () => {
   const h = options('select', {notice: 'x', problem: 'It changed again'})
   expect(h).toContain('role="alert"'); expect(h).not.toContain('>x<')
 })
+it('a notice with an undo shows an Undo button that calls it', () => {
+  const h = options('select', {notice: '3 approved, 1 skipped', onUndo: () => {}})
+  expect(h).toContain('3 approved, 1 skipped'); expect(h).toMatch(/<button[^>]*>Undo<\/button>/)
+  expect(options('select', {notice: 'x'})).not.toContain('Undo')
+})

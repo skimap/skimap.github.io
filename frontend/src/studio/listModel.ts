@@ -33,6 +33,18 @@ export function filterCounts(rows: Row[]): Record<Filter, number> {
   return counts
 }
 
+/** The files "Approve clean files" takes: still waiting (not binned, not approved), no warnings, no open report, not edited. */
+export function cleanRows(rows: Row[]): Row[] {
+  return rows.filter(r => live(r) && !r.checked && !r.reported && (r.warnings?.length ?? 0) === 0
+    && (r.edits === null || r.edits === undefined || (r.edits.keep === null && r.edits.cuts.length === 0)))
+}
+
+/** The row after `current` in the visible order, or null at the end (or when `current` is not listed): the queue never wraps. */
+export function nextAfter(order: string[], current: string | null): string | null {
+  const at = current === null ? -1 : order.indexOf(current)
+  return at < 0 ? null : order[at + 1] ?? null
+}
+
 // --- groups: season, then day ---
 
 /** The winter a date belongs to, e.g. "2025/26" for 2026-01-05; July starts a new season. */

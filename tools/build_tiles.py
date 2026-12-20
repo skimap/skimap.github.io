@@ -20,7 +20,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, choose_build, copy_fonts,
-                                 footprint, track_areas)
+                                 track_areas)
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
@@ -118,10 +118,10 @@ def main(argv=None):
     files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
     region, detail = track_areas(files['heat'], cfg)
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
-        # left out where tracks are: there they are the measure
+        # left out where tracks cover them: there they are the measure
         with gdal_env():
-            files.update(build_europe(work / 'europe', tracks=footprint(files['heat'], cfg['detail_zoom'], 0),
-                                      zoom=cfg['detail_zoom'], dem=None if args.no_dem else dem_heights))
+            files.update(build_europe(work / 'europe', points_csv=work / 'tracks' / POINTS_NAME,
+                                      dem=None if args.no_dem else dem_heights))
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)

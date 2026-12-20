@@ -72,7 +72,7 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('surface')
         return out
 
-    def build_europe(out_dir, tracks=frozenset(), zoom=12, dem=None):
+    def build_europe(out_dir, points_csv=None, dem=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text('{"areas":[]}')
@@ -86,7 +86,6 @@ def fake_builders(monkeypatch, tmp_path):
 
     monkeypatch.setattr(build_tiles, 'PRIORITY_FILE', tmp_path / 'no-priority.json')
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
-    monkeypatch.setattr(build_tiles, 'footprint', lambda heat, z, pad: {('track', z, pad)})
     monkeypatch.setattr(build_tiles, 'build_eu_sun', build_eu_sun)
     monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s, **kw: None)
     monkeypatch.setattr(build_tiles, 'build_vectors', build_vectors)
@@ -501,13 +500,12 @@ def test_europe_hillshade_template_in_manifest(fake_builders, tmp_path, monkeypa
     assert seen == [('eu_runs.geojsonl', cfg['eu_hillshade_minutes'] * 60, areas['detail'], cfg['detail_zoom'])]
 
 
-def test_europe_leaves_out_runs_where_tracks_are(fake_builders, tmp_path, monkeypatch):
+def test_europe_leaves_out_runs_the_tracks_cover(fake_builders, tmp_path, monkeypatch):
     seen = []
     inner = build_tiles.build_europe
     monkeypatch.setattr(build_tiles, 'build_europe', lambda out, **kw: (seen.append(kw), inner(out, **kw))[1])
     build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
-    z = build_tiles.load_config()['detail_zoom']
-    assert seen == [{'tracks': {('track', z, 0)}, 'zoom': z, 'dem': build_tiles.dem_heights}]
+    assert seen == [{'points_csv': tmp_path / 'w' / 'tracks' / 'points.csv', 'dem': build_tiles.dem_heights}]
 
 
 def test_europe_gets_the_dem_unless_no_dem(fake_builders, tmp_path, monkeypatch):

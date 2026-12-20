@@ -137,6 +137,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not any(r[1] == "warn" for r in self._db.execute("pragma table_info(tracks)")):
             with self._db:  # a database made before the studio's per-track warnings
                 self._db.execute("alter table tracks add column warn text")
+        if not any(r[1] == "km" for r in self._db.execute("pragma table_info(tracks)")):
+            with self._db:  # a database made before the studio listed each track's length
+                self._db.execute("alter table tracks add column km real")
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
         if prune_push:

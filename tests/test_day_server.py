@@ -809,7 +809,7 @@ def test_decision_endpoints_are_for_staff(env, ec_k):
     st, d, _ = api.call("POST", "/day/studio/decision", {"shape": sq, "accept": True}, t_ed)
     assert st == 200 and d["id"].startswith("d-") and d["accept"] is True
     st, out, _ = api.call("GET", "/day/studio/decisions", token=t_ed)
-    assert (st, out) == (200, {"decisions": [d]})
+    assert (st, out) == (200, {"decisions": [{k: v for k, v in d.items() if k != "log"}]})  # the log row is only in the answer to the change
     assert api.call("POST", "/day/studio/decision", {"id": "d-nope", "shape": sq, "accept": True}, t_ed)[:2] == (
         404, {"error": "not_found"})
     assert api.call("POST", "/day/studio/decision", {"shape": sq, "grade": 7}, t_ed)[:2] == (

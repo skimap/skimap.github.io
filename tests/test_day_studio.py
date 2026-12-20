@@ -723,3 +723,30 @@ def test_warnings_follow_the_edited_points_and_edit_undo_clears_the_cache(store)
     store.undo("owner1", store.log_entries()["entries"][0]["id"])
     assert store._db.execute("select warn from tracks where id=?", (t,)).fetchone() == (None,)
     assert warnings() == ["jump"]
+
+
+def test_track_rows_carry_km_after_edits_cached_with_the_warnings(store):
+    walk = [(47.0 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(10)]  # 9 steps of 55.6 m
+    t = _day_with(store, walk)
+
+    def km():
+        return {r["id"]: r["km"] for r in store.studio_resort(None)["tracks"]}[t]
+    assert km() == pytest.approx(0.5, abs=0.01)
+    assert store._db.execute("select km from tracks where id=?", (t,)).fetchone()[0] == pytest.approx(0.5, abs=0.01)
+    store._db.execute("update tracks set km=9 where id=?", (t,))  # served from the cache
+    assert km() == 9
+    store._db.execute("update tracks set km=null where id=?", (t,))  # an old cache with no length is filled in
+    assert km() == pytest.approx(0.5, abs=0.01)
+    store.track_action("editor1", t, "edits", {"edits": {"keep": [0, 4]}})
+    assert store._db.execute("select warn from tracks where id=?", (t,)).fetchone() == (None,)
+    assert km() == pytest.approx(0.22, abs=0.01)  # the points the map gets
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert km() == pytest.approx(0.5, abs=0.01)
+
+
+def test_a_single_track_action_and_a_decision_return_their_log_row(store):
+    t = _day_with(store, [(47.0 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(3)])
+    row = store.track_action("editor1", t, "accept", {})
+    assert row["id"] == t and row["log"] == store.log_entries()["entries"][0]["id"]
+    d = store.decide("editor1", {"shape": {"type": "Polygon", "coordinates": [[[12, 47], [12.001, 47], [12.001, 47.001], [12, 47]]]}, "accept": True})
+    assert d["log"] == store.log_entries()["entries"][0]["id"]

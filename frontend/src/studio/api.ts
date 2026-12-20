@@ -29,6 +29,10 @@ export interface TrackRow {
   bbox: [number, number, number, number] | null
   /** what looks wrong about the points: 'jump', 'fast' or 'outside' (listing rows only) */
   warnings?: string[]
+  /** length after edits (listing rows only) */
+  km?: number | null
+  /** the log row of the change just made (the answer to a track action only) */
+  log?: number
 }
 export interface ResortCount { resort: string | null; new: number; reports: number; unsorted: number }
 export type StudioReport = ReportedItem & {track?: string}
@@ -48,6 +52,8 @@ export interface DecisionRow {
   active: boolean
   /** epoch seconds */
   changed: number
+  /** the log row of the change just made (the answer to a decision only) */
+  log?: number
 }
 /** A decision to create (no id, with shape) or replace (id); the verdict is taken as sent, omitted meaning off. */
 export interface DecideBody {

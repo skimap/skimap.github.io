@@ -23,6 +23,12 @@ export function applies(action: Batch, r: Row): boolean {
   }
 }
 
+/** Which call an action makes: one file's Approve or Bin has its own route; Hide and Official (which have no
+ *  single-file route for an unreported file) and anything on several files are one batch. */
+export function callFor(action: Batch, count: number): 'track' | 'batch' {
+  return count === 1 && (action === 'approve' || action === 'bin') ? 'track' : 'batch'
+}
+
 /** The files an action acts on: the selection, or the open file when nothing is ticked. */
 export function targetsOf(rows: Row[], selection: string[], current: Row | null): Row[] {
   if (selection.length === 0) return current ? [current] : []

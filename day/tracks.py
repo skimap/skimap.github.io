@@ -72,6 +72,17 @@ def unique_name(stem, taken):
     return out
 
 
+def track_km(pieces):
+    """The length of a track's pieces in km, straight lines between points (no jump to the next piece)."""
+    metres = 0.0
+    for piece in pieces:
+        for a, b in zip(piece, piece[1:]):
+            dy = (b[0] - a[0]) * M_DEG
+            dx = (b[1] - a[1]) * M_DEG * math.cos(math.radians((a[0] + b[0]) / 2))
+            metres += math.hypot(dx, dy)
+    return round(metres / 1000, 3)
+
+
 def track_warnings(pieces, centre=None):
     """["jump", "fast", "outside"] (those that hold) for a track's pieces of (lat, lon, ele, t).
     jump: a step faster than JUMP_MS. fast: the 95th-percentile step speed (jumps left out) over FAST_MS.
@@ -387,10 +398,11 @@ class TracksMixin:
             return named + ([counts[None]] if None in counts else [])
 
     def _warnings(self, track_id, source, orig, resort):
-        """The track's warnings: read from `tracks.warn`, worked out from its points on first use."""
-        cached, edits = self._db.execute("select warn, edits from tracks where id=?", (track_id,)).fetchone()
-        if cached is not None:
-            return json.loads(cached)
+        """The track's (warnings, km): read from `tracks.warn` and `tracks.km`, worked out from its points
+        (after edits) on first use, and again whenever the warnings were cleared."""
+        cached, edits, km = self._db.execute("select warn, edits, km from tracks where id=?", (track_id,)).fetchone()
+        if cached is not None and km is not None:
+            return json.loads(cached), km
         if source == "day":
             pieces = [pts for _, pts in self._day_parts(orig)]
         else:
@@ -401,9 +413,9 @@ class TracksMixin:
         if edits:  # the warnings are about the points the map gets
             pieces = [pts for _, pts in apply_edits(pieces, json.loads(edits))]
         centre = next(((lat, lon) for name, lat, lon in self._resorts if name == resort), None)
-        found = track_warnings(pieces, centre)
-        self._db.execute("update tracks set warn=? where id=?", (json.dumps(found), track_id))
-        return found
+        found, km = track_warnings(pieces, centre), track_km(pieces)
+        self._db.execute("update tracks set warn=?, km=? where id=?", (json.dumps(found), km, track_id))
+        return found, km
 
     def studio_resort(self, resort):
         with self._lock:
@@ -413,7 +425,7 @@ class TracksMixin:
             tracks = [self._row_of(r) for r in rows]
             with self._db:
                 for t in tracks:
-                    t["warnings"] = self._warnings(t["id"], t["source"], self._core(t["id"])[1], t["resort"])
+                    t["warnings"], t["km"] = self._warnings(t["id"], t["source"], self._core(t["id"])[1], t["resort"])
             ids = {t["id"] for t in tracks}
             reports = []
             for item, tid in self._open_report_items():
@@ -563,8 +575,8 @@ class TracksMixin:
             raise StoreError(400, "bad_action")
         with self._lock:
             keys, apply = self._plan_action(track_id, action, body)
-            self._act(account, action, "track", track_id, keys, apply)
-            return self.track_row(track_id)
+            log = self._act(account, action, "track", track_id, keys, apply)
+            return {**self.track_row(track_id), "log": log}
 
     def track_actions(self, account, ids, action, body):
         """`track_action` on many tracks: one transaction, one log row `batch:<action>` holding what each

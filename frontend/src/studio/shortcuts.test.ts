@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {keyAction, type Action} from './shortcuts'
+import {handleKey, keyAction, type Action} from './shortcuts'
 
 const press = (key: string, extra: Record<string, unknown> = {}) => keyAction({key, target: {tagName: 'DIV'}, ...extra})
 
@@ -26,4 +26,18 @@ it('still works on a checkbox or a button', () => {
 })
 it('ignores a key held with Ctrl, Cmd or Alt', () => {
   expect(press('a', {ctrlKey: true})).toBeNull(); expect(press('z', {metaKey: true})).toBeNull(); expect(press('s', {altKey: true})).toBeNull()
+})
+
+const fake = (key: string, p: Record<string, unknown> = {}) => ({key, target: {tagName: 'DIV'}, preventDefault() { this.prevented = true }, prevented: false, ...p})
+it('the window handler runs the action and takes the key', () => {
+  const ran: Action[] = []; const e = fake('b')
+  handleKey(e, a => ran.push(a))
+  expect(ran).toEqual(['bin']); expect(e.prevented).toBe(true)
+})
+it('the window handler leaves typed, repeated, handled and unmapped keys alone', () => {
+  const ran: Action[] = []
+  for (const e of [fake('b', {target: {tagName: 'INPUT', type: 'search'}}), fake('b', {repeat: true}), fake('b', {defaultPrevented: true}), fake('q'), fake('b', {ctrlKey: true})]) {
+    handleKey(e, a => ran.push(a)); expect(e.prevented).toBe(false)
+  }
+  expect(ran).toEqual([])
 })

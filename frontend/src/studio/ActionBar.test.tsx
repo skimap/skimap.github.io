@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider} from '../i18n'
-import {ActionBar, applies} from './ActionBar'
+import {ActionBar, applies, callFor} from './ActionBar'
 import type {Row} from './listModel'
 
 const row = (id: string, p: Partial<Row> = {}) => ({id, source: 'day', state: 'map', checked: false, hidden: false, ...p}) as unknown as Row
@@ -53,4 +53,10 @@ it('Official applies to a ski day or a hidden file, not an archive file already 
   expect(applies('official', row('a'))).toBe(true)
   expect(applies('official', row('a', {source: 'archive'}))).toBe(false)
   expect(applies('official', row('a', {source: 'archive', hidden: true}))).toBe(true)
+})
+
+it('routes one file to its own call for Approve and Bin, and everything else to a batch', () => {
+  expect(callFor('approve', 1)).toBe('track'); expect(callFor('bin', 1)).toBe('track')
+  expect(callFor('hide', 1)).toBe('batch'); expect(callFor('official', 1)).toBe('batch')
+  expect(callFor('approve', 2)).toBe('batch'); expect(callFor('bin', 40)).toBe('batch')
 })

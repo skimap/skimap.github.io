@@ -7,18 +7,19 @@ import {formatDate, loadDescentStats, type DescentStats} from '../map/descents'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {adminAction, adminTrack} from '../day/client'
 import {
-  decide, studioBatch, studioDecisions, studioLog, studioResort, studioTrack, trackAction, undo,
+  decide, studioBatch, studioDecisions, studioResort, studioTrack, trackAction, undo,
   type BatchAction, type DecisionRow, type ResortData, type StudioReport, type TrackRow,
 } from './api'
-import {ActionBar, applies, targetsOf} from './ActionBar'
+import {ActionBar, applies, callFor, targetsOf} from './ActionBar'
 import {loadPublishedStats, type StudioData, type StudioSegment} from './data'
 import type {SegmentStats} from '../map/segments'
-import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, type TodoGroups} from './preview'
+import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, todoGroups, type TodoGroups} from './preview'
 import {SegmentPanelView, type SegChange} from './SegmentPanel'
 import {decisionFor, type SegTodoItem} from './segTodo'
+import {afterUndo, pushUndo} from './undoStack'
 import {decideBody, mapShapes, segState, statsFor} from './segTools'
-import {keyAction, type Action} from './shortcuts'
-import {filterRows, flatten, groupRows, isTypingTarget, moveSelection, visibleOrder, type Filter, type Row} from './listModel'
+import {handleKey, type Action} from './shortcuts'
+import {filterRows, flatten, groupRows, moveSelection, visibleOrder, type Filter, type Row} from './listModel'
 import {ToolOptions, ToolRail, toolOf, type Tool} from './ToolRail'
 import {TrackList} from './TrackList'
 import StudioMap from './StudioMap'
@@ -111,6 +112,37 @@ export function TodoListView({groups, selected, pending, tracks, onSelect, t: tP
   )
 }
 
+/** The slope sections waiting for review (changed, low on data or reported): a collapsible group above the files. */
+export function SectionsList({items, onOpen, t: tProp}: {items: SegTodoItem[]; onOpen: (item: SegTodoItem) => void; t?: (key: StringKey) => string}) {
+  const lang = useLang()
+  const t = tProp ?? lang.t
+  const [open, setOpen] = useState(false)
+  if (items.length === 0) return null
+  return (
+    <section className="shrink-0 border-b border-separator">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
+        className="flex min-h-[32px] w-full items-center gap-2 border-0 bg-surface-2 px-2 text-left text-footnote font-semibold text-ink">
+        <span aria-hidden="true" className="w-3 text-ink-2">{open ? '▾' : '▸'}</span>
+        <span className="min-w-0 flex-1 truncate">{t('studio.sections.title')}</span>
+        <span className="tabular-nums text-ink-2">{items.length}</span>
+      </button>
+      {open && (
+        <ul className="m-0 max-h-40 list-none overflow-y-auto p-0">
+          {items.map(item => (
+            <li key={item.seg ?? `decision:${item.decision}`}>
+              <button type="button" onClick={() => onOpen(item)}
+                className="flex min-h-[32px] w-full items-center gap-2 border-0 bg-transparent px-4 text-left text-footnote text-ink">
+                <span className="min-w-0 flex-1 truncate">{item.seg ?? item.decision ?? '—'}</span>
+                <span className="shrink-0 text-ink-2">{t(REASON_TEXT[item.reason])}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 type Shape = Polygon | MultiPolygon
 const asCollection = (features: Feature[]): FeatureCollection => ({type: 'FeatureCollection', features})
 const shapeFeature = (geometry: Shape): Feature => ({type: 'Feature', properties: {}, geometry})
@@ -145,6 +177,8 @@ const BATCH_TEXT = {
   accept: 'studio.batch.accept', bin: 'studio.batch.bin', hide: 'studio.batch.hide', official: 'studio.batch.official',
 } as const satisfies Record<BatchAction, StringKey>
 const BATCH_MAX = 500
+/** The log row a change answered with, when it did. */
+const logOf = (data: unknown): number | undefined => (data as {log?: number} | null | undefined)?.log
 
 export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, resortNames, reports, onDecisions, onChanged, onBack}: Props) {
   const {t, lang} = useLang()
@@ -159,8 +193,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set())
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  /** the newest change in the log, the one Undo reverts */
-  const [undoId, setUndoId] = useState<number | null>(null)
+  /** the log rows of this editor's own changes, newest last: Undo takes the top one */
+  const [undoStack, setUndoStack] = useState<number[]>([])
   const [selSeg, setSelSeg] = useState<string | null>(null)
   const [focus, setFocus] = useState<FeatureCollection | null>(null)
   const [fit, setFit] = useState<[number, number, number, number] | null>(null)
@@ -266,12 +300,6 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     return asCollection([...kept.map(l => line(l, false)), ...removed.map(l => line(l, true))])
   }, [sel, draft, total])
 
-  /** The newest log row is the change that was just made: remember it for Undo. */
-  const rememberUndo = async () => {
-    const r = await studioLog(null, token)
-    const last = r.ok ? r.data.entries.find(e => e.undoable && !e.undone) : undefined
-    setUndoId(last?.id ?? null)
-  }
   /** Read the resort, the counts and the open track again after a change. */
   const reload = async (id: string | null) => {
     const [again] = await Promise.all([studioResort(resort, token), id !== null ? loadSelection(id, false) : Promise.resolve()])
@@ -279,12 +307,13 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     onChanged()
   }
   /** Run a change on the server, then reload the resort, the counts and the selected track. */
-  const change = async (id: string, run: () => Promise<{ok: true} | {ok: false; code?: string}>) => {
+  const change = async (id: string, run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>) => {
     setBusy(true); setProblem(null); setNotice(null)
     const r = await run()
     if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
     for (const key of [...fetched.current.keys()]) if (key.startsWith(`${id}:`)) fetched.current.delete(key)
-    await Promise.all([reload(id), rememberUndo()])
+    setUndoStack(st => pushUndo(st, logOf(r.data)))
+    await reload(id)
     setBusy(false)
   }
   const selId = sel?.row.id ?? null
@@ -302,15 +331,22 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const listRows = useMemo((): Row[] => {
     if (!loaded || loaded === 'failed') return []
     const reported = new Set(loaded.reports.flatMap(r => (r.kind === 'track' || r.kind === 'descent') && r.track ? [r.track] : []))
-    return loaded.tracks.map(r => ({...r, reported: reported.has(r.id), km: null}))
+    return loaded.tracks.map(r => ({...r, reported: reported.has(r.id), km: r.km ?? null}))
   }, [loaded])
   const currentRow = listRows.find(r => r.id === currentId) ?? null
 
+  const sectionItems = useMemo(() => loaded && loaded !== 'failed' ? todoGroups(loaded, segItems, resort).segments : [],
+    [loaded, segItems, resort])
   const onList = (next: Set<string>, current: string | null) => {
     setIds(next); setCurrentId(current)
     if (current === currentId) return
     if (current === null) { asked.current++; setSelSeg(null); setSel(null); setDraft(null); setFocus(null); setProblem(null); return }
     void showTrack(current)
+  }
+  const openSection = (item: SegTodoItem) => {
+    onList(new Set(), null)
+    setTool('section')
+    show(item.seg !== null ? data.segments[item.seg]?.shape ?? null : decisions.find(d => d.id === item.decision)?.shape ?? null, item.seg)
   }
   /** J and K: the next or previous file in the order of the list. */
   const step = (by: 1 | -1) => {
@@ -325,9 +361,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     const targets = targetsOf(listRows, [...ids], currentRow).filter(r => applies(a, r))
     if (targets.length === 0) return
     if (targets.length > BATCH_MAX) { setProblem(actionProblem('too_many')); return }
-    if (targets.length === 1) {
+    if (callFor(a, targets.length) === 'track') {
       const id = targets[0].id
-      await change(id, () => action === 'accept' || action === 'bin' ? trackAction(id, action, {}, token) : adminTrack(id, action, token))
+      await change(id, () => trackAction(id, action as 'accept' | 'bin', {}, token))
       return
     }
     setBusy(true); setProblem(null); setNotice(null)
@@ -335,18 +371,20 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
     const done = r.data.results.filter(x => x.ok).length
     setNotice(format(t(BATCH_TEXT[action]), {n: done, m: r.data.results.length - done}))
-    setUndoId(r.data.log)
+    setUndoStack(st => pushUndo(st, r.data.log))
     for (const key of [...fetched.current.keys()]) if (targets.some(x => key.startsWith(`${x.id}:`))) fetched.current.delete(key)
     await reload(currentId)
     setBusy(false)
   }
   const doUndo = async () => {
-    if (undoId === null) return
+    const top = undoStack[undoStack.length - 1]
+    if (top === undefined) return
     setBusy(true); setProblem(null); setNotice(null)
-    const r = await undo(undoId, token)
+    const r = await undo(top, token)
+    setUndoStack(st => afterUndo(st, r.ok ? 'ok' : r.code ?? String(r.status)))
     if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
     fetched.current.clear()
-    setNotice(t('studio.undone')); setUndoId(null)
+    setNotice(t('studio.undone'))
     const [list] = await Promise.all([studioDecisions(token), reload(currentId)])
     if (list.ok) onDecisions(list.data.decisions)
     setBusy(false)
@@ -358,14 +396,14 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const segEntry = selSeg !== null ? data.segments[selSeg] ?? null : null
   const segReport = selSeg !== null ? reports.find(r => r.kind === 'segment' && r.target === selSeg) ?? null : null
   const segDecision = selSeg !== null ? decisionFor(selSeg, data, decisions, manifest.version) : null
-  const segChange = async (run: () => Promise<{ok: true} | {ok: false; code?: string}>) => {
+  const segChange = async (run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>) => {
     setBusy(true); setProblem(null); setNotice(null)
     const r = await run()
     if (!r.ok) { setProblem('studio.failed'); setBusy(false); return }
     const list = await studioDecisions(token)
     if (list.ok) onDecisions(list.data.decisions)
     onChanged()
-    await rememberUndo()
+    setUndoStack(st => pushUndo(st, logOf(r.data)))
     setBusy(false)
   }
   const onDecide = (seg: string, entry: StudioSegment, change: SegChange) =>
@@ -392,13 +430,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const latest = useRef(onAction)
   latest.current = onAction
   useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || isTypingTarget(e.target as HTMLElement | null)) return
-      const a = keyAction(e)
-      if (a === null) return
-      e.preventDefault()
-      latest.current(a)
-    }
+    const on = (e: KeyboardEvent) => handleKey(e, a => latest.current(a))
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
   }, [])
@@ -409,7 +441,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     <div className="flex min-h-0 min-w-0 flex-1 flex-col md:grid md:h-full md:grid-cols-[56px_minmax(0,1fr)_380px] md:grid-rows-[auto_36px_minmax(0,1fr)]">
       <div className="md:col-span-3">
         <ActionBar selection={[...ids]} rows={listRows} current={currentRow} busy={busy} title={resort ?? t('studio.unknownResort')}
-          count={listRows.length} canUndo={undoId !== null} section={sectionOpen ? {hidden: sectionHidden} : null}
+          count={listRows.length} canUndo={undoStack.length > 0} section={sectionOpen ? {hidden: sectionHidden} : null}
           onBack={onBack} onAction={onAction}/>
       </div>
       <div className="md:row-span-2 md:row-start-2"><ToolRail tool={tool} onTool={setTool}/></div>
@@ -428,6 +460,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       </div>
       <aside className="flex min-h-0 flex-col border-separator md:col-start-3 md:row-span-2 md:row-start-2 md:border-l">
         {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}
+        <SectionsList items={sectionItems} onOpen={openSection}/>
         <div className="min-h-[50vh] flex-1 md:min-h-0">
           <TrackList rows={listRows} filter={filter} query={query} selected={ids} current={currentId}
             onFilter={setFilter} onQuery={setQuery} onSelect={onList}/>

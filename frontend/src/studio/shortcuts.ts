@@ -31,3 +31,15 @@ export const KEY_CHIP: Partial<Record<Action, string>> = {
   'tool:select': 'V', 'tool:trim': 'T', 'tool:cut': 'X', 'tool:section': 'S',
   approve: 'A', bin: 'B', hide: 'H', official: 'O', undo: 'Z', next: 'J', prev: 'K',
 }
+
+export interface KeyEventLike extends KeyInput { defaultPrevented?: boolean; repeat?: boolean; preventDefault: () => void }
+
+/** A window keydown: runs the action of a shortcut key and takes the key; leaves repeats, handled keys and
+ *  keys typed into fields alone. */
+export function handleKey(e: KeyEventLike, run: (a: Action) => void): void {
+  if (e.defaultPrevented || e.repeat) return
+  const a = keyAction(e)
+  if (a === null) return
+  e.preventDefault()
+  run(a)
+}

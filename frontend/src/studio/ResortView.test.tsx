@@ -49,3 +49,15 @@ it('labels a report by its track row, or generically, never by the raw id', () =
   expect(unknown).toContain('Recorded run'); expect(unknown).toContain('Ski day'); expect(unknown).not.toContain('day-ZzZz'); expect(unknown).not.toContain('day-QqQq')
   expect(renderWith([rep({kind: 'segment', target: 'seg-1', track: undefined as never})], [])).toContain('seg-1')
 })
+
+import {SectionsList} from './ResortView'
+const sections = (items: {seg: string | null; decision: string | null; reason: 'reported' | 'drift' | 'low'; resort: string}[]) =>
+  renderToStaticMarkup(<LangProvider><SectionsList items={items} onOpen={() => {}}/></LangProvider>)
+it('offers the slope sections waiting for review as a collapsed group with their count', () => {
+  const h = sections([{seg: 's-1', decision: null, reason: 'drift', resort: 'R'}, {seg: 's-2', decision: null, reason: 'reported', resort: 'R'}])
+  expect(h).toContain('Slope sections to review'); expect(h).toContain('>2<'); expect(h).toContain('aria-expanded="false"')
+  expect(h).not.toContain('s-1')
+})
+it('shows nothing when no section is waiting', () => {
+  expect(sections([])).toBe('')
+})

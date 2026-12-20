@@ -1,7 +1,7 @@
 // One resort, as a fixed four-zone layout that never scrolls: the action bar on top, the tool rail on the
 // left, the map in the centre with the changes the build has not drawn yet, the file list on the right.
 import {useEffect, useMemo, useRef, useState} from 'react'
-import type {Feature, FeatureCollection, LineString, MultiPolygon, Polygon} from 'geojson'
+import type {Feature, FeatureCollection, MultiPolygon, Polygon} from 'geojson'
 import {format, useLang, type StringKey} from '../i18n'
 import {formatDate, loadDescentStats, type DescentStats} from '../map/descents'
 import {tileUrl, type Manifest} from '../map/manifest'
@@ -28,8 +28,9 @@ import {descentTrackIds} from './pickTracks'
 import StudioMap from './StudioMap'
 import {TrackPanelView, type MetaBody} from './TrackPanel'
 import {
-  actionProblem, cutDraftEdits, draftFor, moveHandle, nearestIndex, splitKept, trimEdits, type Draft, type ReportAction,
+  actionProblem, cutDraftEdits, draftFor, moveHandle, nearestIndex, trimEdits, type Draft, type ReportAction,
 } from './trackTools'
+import {trackFocusCollection} from './timelineModel'
 
 export type TodoItem =
   | {kind: 'track'; row: TrackRow}
@@ -300,15 +301,12 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     setSel(null); setDraft(null); setFocus(null)
     return loadSelection(id, true)
   }
-  // What the panel draws: the kept lines in the focus colour, the parts the draft would take away in red.
+  // What the panel draws: the track in its steepness colours, outlined amber; the parts the draft would take away grey, outlined red.
   const total = sel ? sel.pieces.reduce((n, p) => n + p.length, 0) : 0
   const trackFocus = useMemo((): FeatureCollection | null => {
     if (!sel || !draft) return null
     const edits = cutDraftEdits(sel.row.edits, draft, total)
-    const {kept, removed} = splitKept(sel.pieces, edits)
-    const line = (coordinates: [number, number][], gone: boolean): Feature<LineString> => ({type: 'Feature',
-      properties: gone ? {id: sel.row.id, removed: true} : {id: sel.row.id}, geometry: {type: 'LineString', coordinates}})
-    return asCollection([...kept.map(l => line(l, false)), ...removed.map(l => line(l, true))])
+    return trackFocusCollection(sel.pieces, edits, sel.row.id)
   }, [sel, draft, total])
 
   /** Read the resort, the counts and the open track again after a change. */

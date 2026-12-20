@@ -2,6 +2,8 @@
 // renderer gives it (ski_renderer/src/main.rs `classify`, without the lift database), and the focus lines drawn from them.
 import type {Feature, FeatureCollection, LineString} from 'geojson'
 import {PISTE_LIMITS} from '../legend'
+import type {Edits} from './api'
+import {applyEdits} from './edits'
 
 /** [lat, lon, ele | null, t | null], as the stored pieces. */
 export type TrackPoint = (number | null)[]
@@ -11,6 +13,8 @@ export const CLIMB_CLASS = 8
 const EARTH_RADIUS = 6371000
 /** As the renderer's GRADIENT_HALF_WINDOW_M, UPHILL_GRADIENT and MAX_PLAUSIBLE_GRADIENT. */
 const HALF_WINDOW_M = 30
+/** Runs shorter than this are merged into their neighbour, as the renderer's MIN_RUN_M. */
+const MIN_RUN_M = 40
 const UPHILL_GRADIENT = 0.03
 const MAX_PLAUSIBLE_GRADIENT = 1
 
@@ -45,6 +49,23 @@ export function classes(points: TrackPoint[]): number[] {
     if (Math.abs(raw) > MAX_PLAUSIBLE_GRADIENT) out.push(out.length ? out[out.length - 1] : 0)
     else out.push(raw > UPHILL_GRADIENT ? CLIMB_CLASS : pisteClass(-raw))
   }
+  return mergeShortRuns(out, cum)
+}
+
+/** The renderer's run_ranges merge: a run under 40 m takes the class of the run before it (the one after, at the
+ *  start), three passes. */
+function mergeShortRuns(cls: number[], cum: number[]): number[] {
+  const out = [...cls]
+  for (let pass = 0; pass < 3; pass++) {
+    let i = 0
+    while (i < out.length) {
+      let e = i
+      while (e + 1 < out.length && out[e + 1] === out[i]) e++
+      const repl = i > 0 ? out[i - 1] : e + 1 < out.length ? out[e + 1] : null
+      if (cum[e] - cum[i] < MIN_RUN_M && repl !== null) out.fill(repl, i, e + 1)
+      i = e + 1
+    }
+  }
   return out
 }
 
@@ -65,4 +86,32 @@ export function focusFeatures(points: TrackPoint[], removed: [number, number][])
     s = i
   }
   return {type: 'FeatureCollection', features}
+}
+
+/** Per piece, the inclusive point index ranges the edits take away. */
+export function removedRanges(pieces: TrackPoint[][], edits: Edits | null): [number, number][][] {
+  const kept = pieces.map(p => p.map(() => false))
+  let base = 0
+  const flat = pieces.map(p => { const r = p.map((_, j) => base + j); base += p.length; return r })
+  const at = new Map<number, [number, number]>()
+  flat.forEach((r, k) => r.forEach((i, j) => at.set(i, [k, j])))
+  for (const [, run] of applyEdits(flat, edits)) for (const i of run) { const [k, j] = at.get(i)!; kept[k][j] = true }
+  return kept.map(flags => {
+    const out: [number, number][] = []
+    flags.forEach((keep, j) => {
+      if (keep) return
+      const last = out[out.length - 1]
+      if (last && last[1] === j - 1) last[1] = j
+      else out.push([j, j])
+    })
+    return out
+  })
+}
+
+/** The selected track on the map: each stored piece its own lines (pieces are never joined), classed and marked
+ *  removed where the edits take points away. */
+export function trackFocusCollection(pieces: TrackPoint[][], edits: Edits | null, id: string): FeatureCollection<LineString> {
+  const ranges = removedRanges(pieces, edits)
+  const features = pieces.flatMap((piece, k) => focusFeatures(piece, ranges[k]).features)
+  return {type: 'FeatureCollection', features: features.map(f => ({...f, properties: {...f.properties, id}}))}
 }

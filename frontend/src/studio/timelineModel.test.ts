@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {classes, focusFeatures} from './timelineModel'
+import {classes, focusFeatures, removedRanges, trackFocusCollection} from './timelineModel'
 
 // [lat, lon, ele]: points 10 m apart going north; `rise` metres of elevation per step.
 const M = 1 / 111195
@@ -35,4 +35,24 @@ it('focusFeatures: one line per run of equal class, joined at the boundary, with
   const lines = fc.features.map(f => (f.geometry as {coordinates: number[][]}).coordinates)
   expect(lines[0][lines[0].length - 1]).toEqual(lines[1][0])
   expect(lines[0][0]).toEqual([16, 47])
+})
+it('classes: a run under 40 m is merged into its neighbour', () => {
+  // a first step down of 30 % makes the first 30 m class 1 (10-18 %); the slope after it is 8 % (class 0)
+  const c = classes(track([-3, ...Array(25).fill(-0.8)]))
+  expect(c.every(x => x === 0)).toBe(true)
+  // a 60 m run is kept
+  const d = classes(track([-0.8, ...Array(15).fill(-0.8), -2.2, ...Array(15).fill(-0.8)]))
+  expect(d.some(x => x === 1)).toBe(true)
+})
+it('removedRanges: a trimmed start and a cut in the middle, per piece', () => {
+  const a = track(Array(9).fill(-1)), b = track(Array(4).fill(-1))   // 10 and 5 points, flat indices 0..9 and 10..14
+  expect(removedRanges([a, b], {keep: [2, 13], cuts: [[5, 6]]})).toEqual([[[0, 1], [5, 6]], [[4, 4]]])
+  expect(removedRanges([a], null)).toEqual([[]])
+})
+it('trackFocusCollection: pieces stay apart, removed parts are marked, every feature has a class', () => {
+  const a = track(Array(9).fill(-0.9))
+  const fc = trackFocusCollection([a, a], {keep: [0, 18], cuts: [[3, 5]]}, 'T')
+  expect(fc.features.every(f => typeof f.properties?.c === 'number' && f.properties.id === 'T')).toBe(true)
+  expect(fc.features.some(f => f.properties?.removed === true)).toBe(true)
+  expect(fc.features.some(f => f.properties?.removed === false)).toBe(true)
 })

@@ -200,6 +200,38 @@ The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks 
 
 6. **Good to know.** The resort list behind the offline downloads and the sun data comes from the tracks the build received (`build/gpx`). A resort whose only tracks are hidden gets no offline or sun data until one of them is restored.
 
+### Working through a big pile
+
+This part is for the person doing the sorting, not for whoever runs the server. Open the studio, pick a resort, and the tracks are on the right. Start with **Unsorted**.
+
+1. Click a file in the list (or a track on the map). It opens, and its track is outlined in amber on the map.
+2. Look at it. Press **Approve** if it is good, or **Bin** if it is not. The next file opens by itself, so you can keep going.
+3. Made a mistake? **Undo** takes back only your own changes, one at a time.
+
+Keys you can use instead of the buttons:
+
+| Key | What it does |
+| --- | --- |
+| A | Approve |
+| B | Bin |
+| H | Hide this run |
+| O | Mark as official |
+| Z | Undo |
+| K / J | Previous / next file |
+| V, T, X, S | Select, Trim, Cut, Section tools (left side) |
+| N | Jump to the next GPS jump on the timeline |
+| Delete | Cut out the part of the timeline you have selected |
+| Esc | Clear the selection |
+
+- **Filters.** The chips above the list (Unsorted, Reported, Warnings, Approved, Official, All) narrow the list; the search box finds a file by name. Files are grouped by season and day. Click one to select it, Shift-click to select a range, Ctrl-click to add or remove single files. "Slope sections to review" is its own group at the end.
+- **The map.** Click a track to select it. Where several tracks lie on top of each other a small card lets you choose.
+- **The timeline under the map.** It shows the speed. A red mark is a GPS jump (the position suddenly leaps). Drag the handles to trim the start or end, drag along the line to look at a spot, press N to go to the next jump, and use "Cut this jump" to remove one.
+- **Approve clean files.** The button "Approve clean files…" shows you which files it would approve (the ones with no warnings), up to 500 at a time. Check the preview, confirm once, and if you change your mind a single Undo reverses the whole batch.
+
+Editors and owners can upload without the daily limits that visitors have.
+
+**One-time step for the server owner.** The privacy trim used to erase too much at the start and end of a day, and now it only erases what lies outside every resort. After updating the server (see Updating), run `python -m day.reclean` once to fix the days already stored. The exact commands, `--dry-run` and `--revert` are under "Re-cleaning the stored days" below.
+
 ## Updating
 
 When new server code is pushed (this also updates the live group server, which shares the checkout):

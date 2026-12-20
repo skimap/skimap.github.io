@@ -1,4 +1,4 @@
-import type {ReactNode} from 'react'
+import type {MouseEvent, ReactNode} from 'react'
 import {format, useLang} from '../i18n'
 import {IconButton} from '../ui/Button'
 import {GroupIcon, MoreIcon, UploadIcon} from '../ui/icons'
@@ -7,7 +7,8 @@ import AccountButton from './AccountButton'
 interface ToolbarProps {
     /** Left out when the site has no day server, no live group or no account. */
     onDay?: () => void;
-    onGroup?: () => void;
+    /** Gets the button's rect, where the friends popover is anchored. */
+    onGroup?: (anchor: DOMRect) => void;
     onAccount?: () => void;
     onMore: () => void;
     /** The location control. */
@@ -25,8 +26,8 @@ const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outli
 /** From 640 px: the row at the top right. Below 1024 px its buttons are icons only, so it fits beside the search. */
 export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, signedIn, initial, sharing, offset = 0}: ToolbarProps) {
     const {t} = useLang();
-    const label = (text: string, icon: ReactNode, onClick: () => void, testId: string, extra?: ReactNode, aria = text) => (
-        <button type="button" aria-label={aria} title={aria} data-testid={testId} onClick={onClick}
+    const label = (text: string, icon: ReactNode, onClick: (e: MouseEvent<HTMLButtonElement>) => void, testId: string, extra?: ReactNode, aria = text, anchor = false) => (
+        <button type="button" aria-label={aria} title={aria} data-testid={testId} onClick={onClick} data-popover-anchor={anchor ? '' : undefined}
                 className={`relative h-9 min-w-9 shrink-0 px-2 rounded-btn flex items-center justify-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 ${FOCUS}`}>
             {icon}
             <span className="hidden lg:inline whitespace-nowrap">{text}</span>
@@ -42,9 +43,9 @@ export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, sign
     return (
         <div data-testid="toolbar" style={offset > 0 ? {right: offset} : undefined}
              className="pointer-events-auto absolute z-[1000] top-[calc(0.5rem+env(safe-area-inset-top))] right-2 glass rounded-btn shadow-control flex items-center gap-1 p-1 max-w-[calc(100%-316px)]">
-            {onDay && label(t('more.day'), <UploadIcon size={20}/>, onDay, 'toolbar-day')}
-            {onGroup && label(t('live.title'), <GroupIcon size={20}/>, onGroup, 'toolbar-group', dot,
-                sharing ? `${t('live.title')} · ${format(t('live.sharingWith'), {n: sharing.count})}` : t('live.title'))}
+            {onDay && label(t('more.day'), <UploadIcon size={20}/>, () => onDay(), 'toolbar-day')}
+            {onGroup && label(t('live.title'), <GroupIcon size={20}/>, e => onGroup(e.currentTarget.getBoundingClientRect()), 'toolbar-group', dot,
+                sharing ? `${t('live.title')} · ${format(t('live.sharingWith'), {n: sharing.count})}` : t('live.title'), true)}
             {locate}
             <IconButton variant="map" label={t('more.title')} onClick={onMore} testId="more"><MoreIcon/></IconButton>
             {onAccount && <AccountButton signedIn={signedIn} initial={initial} onClick={onAccount}/>}

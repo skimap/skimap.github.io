@@ -19,6 +19,14 @@ export function popoverPosition(anchor: Box, viewport: {width: number; height: n
     return {left, top};
 }
 
+/** A press outside the card closes it, except on the button that opened it (marked data-popover-anchor):
+ * that button's own click toggles, so the popover does not close on press and reopen on click. */
+export function pressIsOutside(target: Node | null, card: {contains(n: Node | null): boolean}): boolean {
+    if (card.contains(target)) return false;
+    const el = target as Element | null;
+    return !(el && typeof el.closest === 'function' && el.closest('[data-popover-anchor]'));
+}
+
 interface PopoverProps {
     open: boolean;
     anchor: DOMRect | null;
@@ -36,7 +44,7 @@ export default function Popover({open, anchor, onClose, title, children}: Popove
     useWindowFocus(shown, card, onClose);
     useEffect(() => {
         if (!shown) return;
-        const down = (e: PointerEvent) => { if (card.current && !card.current.contains(e.target as Node)) onClose(); };
+        const down = (e: PointerEvent) => { if (card.current && pressIsOutside(e.target as Node, card.current)) onClose(); };
         document.addEventListener('pointerdown', down);
         return () => document.removeEventListener('pointerdown', down);
     }, [shown, onClose]);

@@ -6,7 +6,11 @@ import {everyoneMin, memberEta, sortByEta} from '../live/meetLogic'
 import type {LiveState} from '../live/session'
 import {Button} from '../ui/Button'
 import {fieldClass} from '../ui/field'
+import type {PastedLink} from '../route/links'
+import Popover from '../ui/Popover'
+import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
+import {openPasted} from './LinkSheet'
 import {ConfirmingMeetCard, etaText} from './MeetCard'
 import {useBackClose} from './useBackClose'
 
@@ -52,10 +56,41 @@ export interface GroupBodyProps {
     onFly: (m: Member) => void;
     /** Opens the links sheet, where an invite can be pasted. Shown only when starting a group. */
     onPasteInvite?: () => void;
+    /** Laptop: the invite is pasted right here and joined; takes the place of the button above. */
+    onOpenLink?: (l: PastedLink) => void;
+    /** Sets the meeting point where I am. Shown only while sharing. */
+    onMeetHere?: () => void;
     /** The shared meeting point; null or undefined when there is none. */
     meet?: Meet | null;
     onRouteMeetMe?: () => void;
     onClearMeet?: () => void;
+}
+
+/** "Or" and then a field for a pasted invite with Join. */
+function InviteForm({lang, onOpenLink}: {lang: Lang; onOpenLink: (l: PastedLink) => void}) {
+    const t: T = k => STRINGS[lang][k];
+    const [text, setText] = useState('');
+    const [invalid, setInvalid] = useState(false);
+    const go = () => { if (!openPasted(text, onOpenLink)) setInvalid(true); };
+    return (
+        <>
+            <div role="separator" className="flex items-center gap-3 mt-4 text-footnote text-ink-3">
+                <span className="flex-1 border-t border-separator"/>
+                <span>{t('live.or')}</span>
+                <span className="flex-1 border-t border-separator"/>
+            </div>
+            <form className="mt-3" onSubmit={e => { e.preventDefault(); go(); }}>
+                <label htmlFor="invite-input" className="block text-footnote font-semibold uppercase text-ink-2">{t('live.pasteInvite')}</label>
+                <span className="mt-1 flex gap-2">
+                    <input id="invite-input" type="text" value={text} onChange={e => { setText(e.target.value); setInvalid(false); }}
+                           placeholder={t('link.placeholder')} inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
+                           className={`${fieldClass} min-w-0 flex-1`}/>
+                    <Button type="submit" variant="secondary" disabled={text.trim() === ''}>{t('live.join')}</Button>
+                </span>
+                {invalid && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('link.invalid')}</p>}
+            </form>
+        </>
+    );
 }
 
 /** The contents of the group sheet, below its title. Names are always text nodes, never HTML. */
@@ -79,7 +114,9 @@ export function GroupBody(p: GroupBodyProps) {
                     {t('live.start')}
                 </Button>
                 {p.name.trim() === '' && <p id="live-need-name" className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
-                {p.onPasteInvite && <Button variant="secondary" full className="mt-2" onClick={p.onPasteInvite}>{t('live.pasteInvite')}</Button>}
+                {p.onOpenLink
+                    ? <InviteForm lang={p.lang} onOpenLink={p.onOpenLink}/>
+                    : p.onPasteInvite && <Button variant="secondary" full className="mt-2" onClick={p.onPasteInvite}>{t('live.pasteInvite')}</Button>}
             </>
         );
     }
@@ -120,11 +157,12 @@ export function GroupBody(p: GroupBodyProps) {
                           ago={ageText(meet.age + elapsed, t)} everyoneMin={everyoneMin(p.members, meet, elapsed)}
                           onRouteMe={p.onRouteMeetMe} onClear={p.onClearMeet ?? (() => {})}/>
             )}
-            <Button variant="secondary" full className="mt-3" onClick={p.onInvite}>{t('live.invite')}</Button>
             <ul className="list-none m-0 mt-2 p-0 flex flex-col">
                 {row(mine, true)}
                 {others.map(m => row(m, false))}
             </ul>
+            {p.onMeetHere && <Button variant="secondary" full className="mt-3" onClick={p.onMeetHere}>{t('meet.here')}</Button>}
+            <Button variant="secondary" full className="mt-2" onClick={p.onInvite}>{t('live.invite')}</Button>
             <p className="m-0 mt-2 text-subhead text-ink-2">{t('live.pauses')}</p>
             <Button variant="destructive" full className="mt-3" onClick={p.onStop}>{t('live.stop')}</Button>
         </>
@@ -175,11 +213,31 @@ export interface GroupSheetProps {
     onStop: () => void;
     onFly: (m: Member) => void;
     onPasteInvite?: () => void;
+    onOpenLink?: (l: PastedLink) => void;
+    onMeetHere?: () => void;
     /** The shared meeting point; null or undefined when there is none. */
     meet?: Meet | null;
     onRouteMeetMe?: () => void;
     onClearMeet?: () => void;
+    /** From 640 px: a popover under the Friends button, a right panel while sharing. */
+    wide?: boolean;
+    /** The Friends button's rect, for the popover. */
+    anchor?: DOMRect | null;
+    /** The right panel's width (chromeLayout's rightWidth). */
+    rightWidth?: number;
+    /** Friends on the map, for the panel's title. */
+    count?: number;
 }
+
+export type GroupShell = 'popover' | 'panel' | 'sheet'
+
+/** Where the group window shows. Starting to share flips popover to panel; the window stays open. */
+export function groupShell(wide: boolean, sharing: boolean): GroupShell {
+    return !wide ? 'sheet' : sharing ? 'panel' : 'popover';
+}
+
+/** Phone: a half-height card to start, a tall resizable sheet (down to its smallest stop) while sharing. */
+export const groupSheetSize = (sharing: boolean): 'card' | 'resizable' => sharing ? 'resizable' : 'card';
 
 /** The group sheet: start a group, or invite, see and stop while sharing. */
 export default function GroupSheet(p: GroupSheetProps) {
@@ -197,12 +255,24 @@ export default function GroupSheet(p: GroupSheetProps) {
         setError(failed);
     };
     const sharing = p.status === 'sharing' || p.status === 'offline';
+    const shell = groupShell(!!p.wide, sharing);
+    const close = () => p.onClose();
+    const openLink = p.onOpenLink && ((l: PastedLink) => { p.onClose(); p.onOpenLink!(l); });
+    const body = (
+        <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} noPosition={p.noPosition} elapsed={p.elapsed}
+                   starting={starting} error={error} onName={setName} onStart={() => void start()}
+                   onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}
+                   onOpenLink={shell === 'popover' ? openLink : undefined} onMeetHere={p.onMeetHere}
+                   meet={p.meet} onRouteMeetMe={p.onRouteMeetMe} onClearMeet={p.onClearMeet}/>
+    );
+    if (shell === 'popover') return <Popover open={p.open} anchor={p.anchor ?? null} onClose={close} title={t('live.title')}>{body}</Popover>;
+    if (shell === 'panel') {
+        return <SidePanel open={p.open} side="right" onClose={close} width={p.rightWidth || 420}
+                          title={format(t('live.sharingWith'), {n: p.count ?? p.members.length})}>{body}</SidePanel>;
+    }
     return (
-        <BottomSheet open={p.open} onClose={p.onClose} title={t('live.title')} size="resizable" memory="group">
-            <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} noPosition={p.noPosition} elapsed={p.elapsed}
-                       starting={starting} error={error} onName={setName} onStart={() => void start()}
-                       onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}
-                       meet={p.meet} onRouteMeetMe={p.onRouteMeetMe} onClearMeet={p.onClearMeet}/>
+        <BottomSheet open={p.open} onClose={p.onClose} title={t('live.title')} size={groupSheetSize(sharing)} memory="group">
+            {body}
         </BottomSheet>
     );
 }

@@ -209,9 +209,14 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const closeMore = useCallback(() => hide('more'), [hide]);
     const closeOffline = useCallback(() => hide('offline'), [hide]);
     const closeInfo = useCallback(() => hide('info'), [hide]);
+    const [groupAnchor, setGroupAnchor] = useState<DOMRect | null>(null);
     const openLinks = useCallback(() => show('link'), [show]);
     const closeLinks = useCallback(() => hide('link'), [hide]);
-    const openGroup = useCallback(() => show('group'), [show]);
+    // Wherever Friends is opened from (the chip, the menu, a meeting marker), the popover sits under the toolbar button.
+    const openGroup = useCallback(() => {
+        setGroupAnchor(document.querySelector('[data-testid="toolbar-group"]')?.getBoundingClientRect() ?? null);
+        show('group');
+    }, [show]);
     const closeGroup = useCallback(() => hide('group'), [hide]);
     const [picking, setPicking] = useState<Which | null>(null);
     // Phone: how tall the route's top card is while it shows; the top bar sits below it.
@@ -322,6 +327,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [map, activeLayer]);
     const live = useLive(map, opening.invite, currentHash, showToast, closeGroup);
     useMeetMarker(map, live.meet, openGroup);
+    // The Friends button toggles its window: pressed while open, it closes (once) instead of reopening.
+    const toggleGroup = () => { if (isOpen(sheets, 'group')) closeGroup(); else openGroup(); };
+    const mine = live.members.find(m => m.id === live.me);
+    const meetHere = live.canMeet && mine && mine.lat !== null && mine.lon !== null
+        ? () => openMeetSet([mine.lat!, mine.lon!], '', 'fastest', false) : undefined;
     // Where the windows live: the bottom bar shows on phones unless the route window is open.
     const chrome = chromeLayout({
         wide, top: sheets.top,
@@ -493,7 +503,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 </div>
             </div>
 
-            {wide && <Toolbar onDay={dayEnabled() ? openDay : undefined} onGroup={live.enabled ? openGroup : undefined} onAccount={dayEnabled() ? openAccount : undefined}
+            {wide && <Toolbar onDay={dayEnabled() ? openDay : undefined} onGroup={live.enabled ? toggleGroup : undefined} onAccount={dayEnabled() ? openAccount : undefined}
                               onMore={openMore} locate={locate} signedIn={daySession.signedIn} initial={null}
                               sharing={live.sharing ? {count: live.count} : null} offset={chrome.toolbarOffset}/>}
             <BottomBar visible={chrome.bottomBar} onRoute={manifest.routes ? openRoute : undefined} onDay={dayEnabled() ? openDay : undefined}
@@ -504,7 +514,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
                                          sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
                                          onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}
-                                         meet={live.meet} onRouteMeetMe={manifest.routes && live.meet ? () => routeToMeet(live.meet!) : undefined}
+                                         meet={live.meet} wide={wide} anchor={groupAnchor} rightWidth={chrome.rightWidth} count={live.count}
+                                         onOpenLink={applyPastedLink} onMeetHere={meetHere}
+                                         onRouteMeetMe={manifest.routes && live.meet ? () => routeToMeet(live.meet!) : undefined}
                                          onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
             <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}
                          hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}/>

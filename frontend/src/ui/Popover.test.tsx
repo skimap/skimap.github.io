@@ -1,7 +1,7 @@
 import type {ReactNode} from 'react'
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import Popover, {popoverPosition} from './Popover'
+import Popover, {popoverPosition, pressIsOutside} from './Popover'
 import {LangProvider} from '../i18n'
 import {useBackClose} from '../components/useBackClose'
 
@@ -49,5 +49,19 @@ describe('Popover', () => {
         vi.mocked(useBackClose).mockClear();
         en(<Popover open anchor={rect(100, 50, 40, 40) as DOMRect} onClose={noop} title="Group">x</Popover>);
         expect(vi.mocked(useBackClose)).toHaveBeenCalledWith(true, noop);
+    });
+});
+
+describe('pressIsOutside', () => {
+    const inside = {contains: (n: unknown) => n === 'in'};
+    const node = (id: string, onAnchor = false) => ({id, closest: (sel: string) => (onAnchor && sel === '[data-popover-anchor]' ? {} : null)}) as unknown as Node;
+    it('is true for a press elsewhere', () => {
+        expect(pressIsOutside(node('x'), {contains: () => false})).toBe(true);
+    });
+    it('is false inside the card', () => {
+        expect(pressIsOutside('in' as unknown as Node, inside)).toBe(false);
+    });
+    it('is false on the anchor button, so its own click toggles instead of close-then-reopen', () => {
+        expect(pressIsOutside(node('btn', true), {contains: () => false})).toBe(false);
     });
 });

@@ -89,12 +89,27 @@ def decode_block(payload: bytes, info: dict) -> ResortSun:
         lons=_dequant_pos(x, w, e), lats=_dequant_pos(y, s, n_), aspect=aspect, horizon=horizon)
 
 
+def sun_entry(r: ResortSun) -> tuple[dict, bytes]:
+    """The directory fields (without offset/length) and the gzip block of one resort."""
+    return ({"name": r.name, "lat": float(r.lat), "lon": float(r.lon), "elev": int(r.elev), "tz": r.tz,
+             "trees": bool(r.trees), "bbox": [float(v) for v in r.bbox], "spacing": int(r.spacing),
+             "samples": len(r.lons)},
+            gzip.compress(encode_block(r), 9, mtime=0))
+
+
 def write_sun(path: Path, resorts: list) -> Path:
-    return write_sun_blocks(path, [(
-        {"name": r.name, "lat": float(r.lat), "lon": float(r.lon), "elev": int(r.elev), "tz": r.tz,
-         "trees": bool(r.trees), "bbox": [float(v) for v in r.bbox], "spacing": int(r.spacing),
-         "samples": len(r.lons)},
-        gzip.compress(encode_block(r), 9, mtime=0)) for r in resorts])
+    return write_sun_blocks(path, [sun_entry(r) for r in resorts])
+
+
+def pack_cached(info: dict, block: bytes) -> bytes:
+    """u32 info length | info JSON | gzip block (the bucket's cached form of one sun block)."""
+    raw = json.dumps(info, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return struct.pack("<I", len(raw)) + raw + block
+
+
+def unpack_cached(data: bytes) -> tuple[dict, bytes]:
+    (n,) = struct.unpack_from("<I", data, 0)
+    return json.loads(data[4:4 + n].decode("utf-8")), data[4 + n:]
 
 
 def write_sun_blocks(path: Path, entries: list) -> Path:

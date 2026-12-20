@@ -360,8 +360,8 @@ def test_routes_stage_without_lifts_is_skipped(fake_builders, tmp_path, capsys):
 
 
 def fake_sun(monkeypatch, calls):
-    def build_sun(routes, resorts, out, dem, canopy=None):
-        calls.append({'routes': routes, 'dem': dem, 'canopy': canopy})
+    def build_sun(routes, resorts, out, dem, canopy=None, client=None, bucket=None):
+        calls.append({'routes': routes, 'dem': dem, 'canopy': canopy, 'client': client, 'bucket': bucket})
         out.write_bytes(b'SKSN-stub')
         return out
     monkeypatch.setattr(build_tiles, 'build_sun', build_sun)

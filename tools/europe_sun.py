@@ -20,7 +20,7 @@ from pathlib import Path
 
 from tools.europe_rollout import prioritised
 from tools.build_sun import M_PER_DEG, SkiEdge, build_resort, resort_timezone  # noqa: F401  (build_resort patched in tests)
-from tools.sun_format import ResortSun, encode_block, write_sun_blocks  # noqa: F401
+from tools.sun_format import ResortSun, encode_block, pack_cached, unpack_cached, write_sun_blocks  # noqa: F401
 
 CACHE_PREFIX = "europe/sun/v1/"
 MAX_CONSECUTIVE_RAISES = 3  # this many builds raising in a row: the terrain model is unreachable
@@ -28,17 +28,6 @@ RETRY_DAYS = 7
 NO_NAME = "Ski area"
 SPACING_M = 20.0
 MAX_SAMPLES = 16000  # about 31 gzip bytes a sample: keeps a block near the 500 kB the track resorts are held to
-
-
-def pack_cached(info: dict, block: bytes) -> bytes:
-    """u32 info length | info JSON | gzip block. An empty block marks an area with no sun data."""
-    raw = json.dumps(info, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    return struct.pack("<I", len(raw)) + raw + block
-
-
-def unpack_cached(data: bytes) -> tuple[dict, bytes]:
-    (n,) = struct.unpack_from("<I", data, 0)
-    return json.loads(data[4:4 + n].decode("utf-8")), data[4 + n:]
 
 
 def failed_on(info: dict) -> date | None:

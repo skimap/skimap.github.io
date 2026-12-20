@@ -215,7 +215,7 @@ def main(argv=None):
                 try:
                     with stage('sun'):
                         files['sun'] = build_sun(files['routes'], load_resorts(), work / 'sun.bin', dem_heights,
-                                                 eth_canopy_heights)
+                                                 eth_canopy_heights, client=client, bucket=bucket)
                         raw = files['sun'].read_bytes()
                         print(f'sun.bin: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')
                 except Exception as e:  # sun data is optional: the map still goes out without it

@@ -6,6 +6,7 @@ builds SITE_DIR/v/<version>/sun.bin from the site's routes.json and lists it as 
 """
 import argparse
 import gzip
+import hashlib
 import json
 import math
 import sys
@@ -20,7 +21,8 @@ from tools.canopy import CanopyUnavailable
 from tools.build_hillshade import dem_heights
 from tools.canopy import eth_canopy_heights
 from tools.offline_index import ASSIGN_KM, _km_between, load_resorts
-from tools.sun_format import ResortSun, encode_block, quant_aspect, quant_horizon, sun_area_bytes, write_sun  # noqa: F401
+from tools.sun_format import (ResortSun, encode_block, pack_cached, quant_aspect, quant_horizon, sun_area_bytes,  # noqa: F401
+                              sun_entry, unpack_cached, write_sun, write_sun_blocks)
 from tools.sun_horizon import DIRS, FAR_M, Grid, LocalFrame, aspect_deg, horizon_angles, near_ground
 
 Heights = Callable[[np.ndarray, np.ndarray], np.ndarray]
@@ -31,6 +33,11 @@ PISTE_CLEAR_M = 12.0   # the ETH model is smooth and puts 20-30 m trees over ope
 CHUNK_ROWS = 256
 WARN_BYTES = 300_000
 FALLBACK_SPACING_M = 30.0
+# Bump SUN_VERSION whenever build_resort, encode_block or the hard-cap fallback rule change: it is part of the
+# key of every cached block under CACHE_PREFIX, so older objects are then ignored.
+SUN_VERSION = 1
+CACHE_PREFIX = "sun/v1/"
+SPACING_M = 20.0
 M_PER_DEG = math.radians(1) * 6371008.8
 
 
@@ -188,27 +195,73 @@ def _gz_size(r: ResortSun) -> int:
     return len(gzip.compress(encode_block(r), 9, mtime=0))
 
 
+def cache_key(name: str, point: list[float], tz: str, edges: list[SkiEdge], hard_cap_bytes: int) -> str:
+    """sha1 over everything a resort's final block depends on (the DEM and canopy data themselves excepted)."""
+    spec = [SUN_VERSION, name, [float(point[0]), float(point[1])], tz, int(hard_cap_bytes), SPACING_M,
+            FALLBACK_SPACING_M, [[e.index, e.name, [[float(c[0]), float(c[1])] for c in e.coords]] for e in edges]]
+    return hashlib.sha1(json.dumps(spec, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _get(client, bucket: str, key: str) -> bytes | None:
+    try:
+        return client.get_object(Bucket=bucket, Key=key)["Body"].read()
+    except Exception as e:  # botocore ClientError, or LocalClient's NotFound
+        code = getattr(e, "response", {}).get("Error", {}).get("Code")
+        if code in ("404", "NoSuchKey", "NotFound"):
+            return None
+        raise
+
+
+def _construct(name, point, edges, dem, canopy, tz, hard_cap_bytes) -> ResortSun | None:
+    r = build_resort(name, point, edges, dem, canopy, tz) if edges else None
+    if r is None:
+        return None
+    size = _gz_size(r)
+    print(f"{name}: {len(r.lons)} samples, {size} bytes gzipped")
+    if size > WARN_BYTES:
+        print(f"warning: {name} block is {size} bytes (above {WARN_BYTES})")
+    if size > hard_cap_bytes:
+        print(f"warning: {name} block exceeds {hard_cap_bytes} bytes, rebuilding at {FALLBACK_SPACING_M:.0f} m")
+        r = build_resort(name, point, edges, dem, canopy, tz, FALLBACK_SPACING_M)
+        print(f"{name}: {len(r.lons)} samples, {_gz_size(r)} bytes gzipped at {FALLBACK_SPACING_M:.0f} m")
+    return r
+
+
 def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem: Heights,
               canopy: CanopyFetch | None = None, tz_of: Callable[[float, float], str] = resort_timezone,
-              hard_cap_bytes: int = 500_000) -> Path:
+              hard_cap_bytes: int = 500_000, client=None, bucket: str | None = None) -> Path:
+    """With client and bucket each resort's final block (after the hard-cap fallback) is cached under
+    sun/v1/<key>.bin; a hit skips build_resort. A resort with no edges or no samples is not cached (None is
+    cheap to rebuild only when it has no edges; kept as today). Without them nothing is cached."""
     routes = json.loads(Path(routes_json).read_text())
-    built = []
+    entries, hits = [], 0
     for name, edges in assign_resorts(ski_edges(routes), resorts).items():
         point = resorts[name]
         tz = tz_of(point[0], point[1])
-        r = build_resort(name, point, edges, dem, canopy, tz) if edges else None
+        key = CACHE_PREFIX + cache_key(name, point, tz, edges, hard_cap_bytes) + ".bin" \
+            if client is not None and edges else None
+        if key is not None:
+            cached = _get(client, bucket, key)
+            if cached is not None:
+                try:
+                    info, block = unpack_cached(cached)
+                    if not isinstance(info, dict) or not block:
+                        raise ValueError("empty or malformed entry")
+                    gzip.decompress(block)
+                    entries.append((info, block))
+                    hits += 1
+                    continue
+                except Exception as e:
+                    print(f"warning: {key} unreadable, rebuilding: {e}", file=sys.stderr)
+        r = _construct(name, point, edges, dem, canopy, tz, hard_cap_bytes) if edges else None
         if r is None:
             continue
-        size = _gz_size(r)
-        print(f"{name}: {len(r.lons)} samples, {size} bytes gzipped")
-        if size > WARN_BYTES:
-            print(f"warning: {name} block is {size} bytes (above {WARN_BYTES})")
-        if size > hard_cap_bytes:
-            print(f"warning: {name} block exceeds {hard_cap_bytes} bytes, rebuilding at {FALLBACK_SPACING_M:.0f} m")
-            r = build_resort(name, point, edges, dem, canopy, tz, FALLBACK_SPACING_M)
-            print(f"{name}: {len(r.lons)} samples, {_gz_size(r)} bytes gzipped at {FALLBACK_SPACING_M:.0f} m")
-        built.append(r)
-    return write_sun(Path(out), built)
+        entry = sun_entry(r)
+        if key is not None:
+            client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*entry))
+        entries.append(entry)
+    print(f"sun.bin: {len(entries)} resorts, {hits} from cache")
+    return write_sun_blocks(Path(out), entries)
 
 
 def synthetic_dem(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:

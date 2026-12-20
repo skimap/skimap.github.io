@@ -12,6 +12,8 @@ export interface ChromeInput {
   sharing: boolean
   /** What a sign-in on top is for: from 640 px it shows inside that window instead of a sheet. */
   signInFor?: 'account' | 'day' | null
+  /** Window width in px; missing means 1280. */
+  viewportWidth?: number
 }
 
 export interface ChromeLayout {
@@ -25,19 +27,26 @@ export interface ChromeLayout {
   layersOffset: number
   /** Push the right-hand toolbar left by this many px (the right panel is there). */
   toolbarOffset: number
+  /** Widths of the panels, 0 when closed: 420, or less when the screen is narrow or both are open. */
+  leftWidth: number
+  rightWidth: number
 }
 
 // Where each window lives. Phones keep bottom sheets and a bottom bar; from 640 px the route is a
 // left panel, a shared group a right panel (or a popover while not sharing), and the account and
 // day views are modal windows.
-export function chromeLayout({ wide, top, route, sharing, signInFor = null }: ChromeInput): ChromeLayout {
+export function chromeLayout({ wide, top, route, sharing, signInFor = null, viewportWidth = 1280 }: ChromeInput): ChromeLayout {
   if (!wide) {
-    return { leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: route !== 'open', layersOffset: 0, toolbarOffset: 0 }
+    return { leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: route !== 'open', layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0 }
   }
   const leftPanel = route === 'open' ? 'route' : null
   const rightPanel = top === 'group' && sharing ? 'group' : null
   const popover = top === 'group' && !sharing ? 'group' : null
   const modal = top === 'account' || top === 'day' ? top : top === 'signIn' && signInFor ? signInFor : null
+  const both = leftPanel !== null && rightPanel !== null
+  const width = Math.max(0, both ? Math.min(PANEL_WIDTH, Math.floor(viewportWidth / 2) - 8) : Math.min(PANEL_WIDTH, viewportWidth - 16))
+  const leftWidth = leftPanel ? width : 0
+  const rightWidth = rightPanel ? width : 0
   return {
     leftPanel,
     rightPanel,
@@ -45,7 +54,9 @@ export function chromeLayout({ wide, top, route, sharing, signInFor = null }: Ch
     popover,
     searchHidden: leftPanel !== null,
     bottomBar: false,
-    layersOffset: leftPanel ? PANEL_WIDTH + PANEL_GAP : 0,
-    toolbarOffset: rightPanel ? PANEL_WIDTH + PANEL_GAP : 0,
+    layersOffset: leftPanel ? leftWidth + PANEL_GAP : 0,
+    toolbarOffset: rightPanel ? rightWidth + PANEL_GAP : 0,
+    leftWidth,
+    rightWidth,
   }
 }

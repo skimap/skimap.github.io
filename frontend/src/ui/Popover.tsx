@@ -1,5 +1,6 @@
 import {ReactNode, useEffect, useRef} from 'react'
 import {useLang} from '../i18n'
+import {useBackClose} from '../components/useBackClose'
 import {IconButton} from './Button'
 import {CloseIcon} from './icons'
 import {useWindowFocus} from './useWindowFocus'
@@ -31,6 +32,7 @@ export default function Popover({open, anchor, onClose, title, children}: Popove
     const {t} = useLang();
     const card = useRef<HTMLDivElement>(null);
     const shown = open && anchor !== null;
+    useBackClose(shown, onClose);
     useWindowFocus(shown, card, onClose);
     useEffect(() => {
         if (!shown) return;

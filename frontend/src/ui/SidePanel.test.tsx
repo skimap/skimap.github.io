@@ -17,7 +17,7 @@ describe('SidePanel', () => {
         const h = en(<SidePanel open side="left" title="Route" onClose={noop}>body</SidePanel>);
         expect(h).toContain('role="dialog"');
         expect(h).toContain('aria-label="Route"');
-        expect(h).toContain('w-[420px]');
+        expect(h).toContain('width:420px');
         expect(h).toContain('top-[env(safe-area-inset-top)]');
         expect(h).toContain('bottom-0');
         expect(h).toContain('overflow-y-auto');
@@ -33,5 +33,11 @@ describe('SidePanel', () => {
     it('pins the footer outside the scrolling body', () => {
         const h = en(<SidePanel open side="left" title="R" onClose={noop} footer={<b>foot</b>}>body</SidePanel>);
         expect(h.indexOf('body')).toBeLessThan(h.indexOf('foot'));
+    });
+    it('takes a narrower width', () => {
+        expect(en(<SidePanel open side="left" title="R" onClose={noop} width={312}>x</SidePanel>)).toContain('width:312px');
+    });
+    it('keeps the footer clear of the bottom safe area', () => {
+        expect(en(<SidePanel open side="left" title="R" onClose={noop} footer={<b>f</b>}>x</SidePanel>)).toContain('env(safe-area-inset-bottom)');
     });
 });

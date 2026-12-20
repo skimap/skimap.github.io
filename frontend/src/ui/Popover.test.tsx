@@ -3,6 +3,9 @@ import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import Popover, {popoverPosition} from './Popover'
 import {LangProvider} from '../i18n'
+import {useBackClose} from '../components/useBackClose'
+
+vi.mock('../components/useBackClose', () => ({useBackClose: vi.fn()}));
 
 const noop = () => {};
 const en = (node: ReactNode) => { vi.stubGlobal('navigator', {language: 'en'}); try { return renderToStaticMarkup(<LangProvider>{node}</LangProvider>); } finally { vi.unstubAllGlobals(); } };
@@ -41,5 +44,10 @@ describe('Popover', () => {
         expect(h).toContain('top:98px');
         expect(h).toContain('body');
         expect(h).toContain('aria-label="Close"');
+    });
+    it('closes with the Back button while shown', () => {
+        vi.mocked(useBackClose).mockClear();
+        en(<Popover open anchor={rect(100, 50, 40, 40) as DOMRect} onClose={noop} title="Group">x</Popover>);
+        expect(vi.mocked(useBackClose)).toHaveBeenCalledWith(true, noop);
     });
 });

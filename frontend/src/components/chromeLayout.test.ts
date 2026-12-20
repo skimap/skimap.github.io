@@ -6,7 +6,7 @@ const L = (o: Partial<ChromeInput>) => chromeLayout({...base, ...o});
 
 describe('chromeLayout', () => {
     it('is empty on a wide screen with nothing open', () => {
-        expect(L({})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: false, layersOffset: 0, toolbarOffset: 0});
+        expect(L({})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: false, layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0});
     });
     it('wide + route open: left panel, search hidden, layers pushed 436', () => {
         const l = L({route: 'open'});
@@ -46,10 +46,31 @@ describe('chromeLayout', () => {
     });
     it('phone: no panels, modal or popover; bottom bar unless the route is open', () => {
         for (const top of ['group', 'account', 'day'] as const) {
-            expect(chromeLayout({wide: false, top, route: 'open', sharing: true})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: false, layersOffset: 0, toolbarOffset: 0});
+            expect(chromeLayout({wide: false, top, route: 'open', sharing: true})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: false, layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0});
         }
         expect(chromeLayout({wide: false, top: null, route: 'none', sharing: false}).bottomBar).toBe(true);
         expect(chromeLayout({wide: false, top: null, route: 'min', sharing: false}).bottomBar).toBe(true);
         expect(chromeLayout({wide: false, top: 'account', route: 'none', sharing: false}).bottomBar).toBe(true);
+    });
+    it('a single panel is 420 wide, or the screen less 16 when narrower', () => {
+        expect(L({route: 'open'})).toMatchObject({leftWidth: 420, rightWidth: 0});
+        expect(L({route: 'open', viewportWidth: 640})).toMatchObject({leftWidth: 420, layersOffset: 436});
+        expect(L({route: 'open', viewportWidth: 400})).toMatchObject({leftWidth: 384, layersOffset: 400});
+        expect(L({top: 'group', sharing: true, viewportWidth: 1280})).toMatchObject({rightWidth: 420, toolbarOffset: 436});
+    });
+    it('both panels at 640 px share the width without overlapping', () => {
+        const l = L({route: 'open', top: 'group', sharing: true, viewportWidth: 640});
+        expect(l.leftWidth).toBe(312);
+        expect(l.rightWidth).toBe(312);
+        expect(l.leftWidth + l.rightWidth + 16).toBeLessThanOrEqual(640);
+        expect(l.layersOffset).toBe(328);
+        expect(l.toolbarOffset).toBe(328);
+    });
+    it('both panels never overlap at any laptop width', () => {
+        for (let w = 640; w <= 1400; w += 8) {
+            const l = L({route: 'open', top: 'group', sharing: true, viewportWidth: w});
+            expect(l.leftWidth + l.rightWidth + 16).toBeLessThanOrEqual(w);
+            expect(l.leftWidth).toBeLessThanOrEqual(420);
+        }
     });
 });

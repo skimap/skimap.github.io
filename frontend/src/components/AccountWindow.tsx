@@ -4,6 +4,7 @@ import {Button} from '../ui/Button'
 import {ListGroup, ListRow} from '../ui/List'
 import {UploadIcon} from '../ui/icons'
 import Modal, {type ModalTab} from '../ui/Modal'
+import type {AccountState} from './AccountSheet'
 import {ProfileTab as ProfileCards, signOutAndClose, useAccountState} from './AccountSheet'
 import {ReportsPanel} from './ReportsSheet'
 import {SignInBody} from './SignInSheet'
@@ -17,17 +18,21 @@ export interface WindowSession {
     token: string | null;
     signedIn: boolean;
     owner: boolean;
-    editor: boolean;
     reportCount: number;
     signOut: () => Promise<void>;
 }
 
 /** The tabs this person gets: Reports to check for the owner, Studio for editors and the owner. Sign out is not a tab. */
-export function accountTabs(s: Pick<WindowSession, 'owner' | 'editor' | 'reportCount'>, t: (k: StringKey) => string): ModalTab[] {
+export function accountTabs(s: Pick<WindowSession, 'owner' | 'reportCount'> & {editor: boolean}, t: (k: StringKey) => string): ModalTab[] {
     const tabs: ModalTab[] = [{id: 'profile', label: t('account.tab.profile')}, {id: 'days', label: t('day.mine')}];
     if (s.owner) tabs.push({id: 'reports', label: t('account.tab.reports'), count: s.reportCount});
     if (s.owner || s.editor) tabs.push({id: 'studio', label: t('account.tab.studio'), href: '/studio/'});
     return tabs;
+}
+
+/** The window's tabs: the studio shows once the account's own answer says this is an editor. */
+export function windowTabs(s: Pick<WindowSession, 'owner' | 'reportCount'>, a: Pick<AccountState, 'editor'>, t: (k: StringKey) => string): ModalTab[] {
+    return accountTabs({owner: s.owner, editor: a.editor, reportCount: s.reportCount}, t);
 }
 
 /** The wanted tab if this person has it (and it opens in the window), otherwise Profile. */
@@ -67,7 +72,7 @@ export default function AccountWindow({open, onClose, session, tab, onTab, onSig
             </Modal>
         );
     }
-    const tabs = accountTabs(session, t);
+    const tabs = windowTabs(session, account, t);
     const active = resolveTab(tab, tabs);
     const label = tabs.find(x => x.id === active)?.label ?? '';
     return (

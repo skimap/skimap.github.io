@@ -112,6 +112,8 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
     const {lang} = useLang();
     const [id, setId] = useState<string | null>(null);
     const [methods, setMethods] = useState<Methods | null>(null);
+    // Whether the studio opens for this account, from the same /day/me answer; false until it comes.
+    const [editor, setEditor] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [error, setError] = useState<ActionError>(null);
     const [merged, setMerged] = useState(false);
@@ -130,6 +132,7 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
             if (!live) return;
             if (r.ok) {
                 setId(r.data.id);
+                setEditor(r.data.editor === true);
                 setMethods(typeof r.data.passkeys === 'number' ? {passkeys: r.data.passkeys, google: r.data.google === true} : null);
             } else if (r.status === 401) { setToken(null); onClose(); }
             else setId(cur => cur ?? '');
@@ -137,7 +140,7 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
         return () => { live = false; };
     }, [open, token, reloads]); // eslint-disable-line react-hooks/exhaustive-deps
     // Not the previous account's id while a different session loads.
-    useEffect(() => { setId(null); setMethods(null); }, [open, token]);
+    useEffect(() => { setId(null); setMethods(null); setEditor(false); }, [open, token]);
 
     const link = (start: (tk: string) => Promise<LinkResult>) => {
         const tk = tokenRef.current;
@@ -173,7 +176,7 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
         });
     };
     return {
-        id, methods, confirming, setConfirming, error, merged, linking, slot, showGoogle, erase,
+        id, methods, editor, confirming, setConfirming, error, merged, linking, slot, showGoogle, erase,
         addPasskey: () => link(tk => linkPasskey(tk, 'register')),
         usePasskey: () => link(tk => linkPasskey(tk, 'login')),
     };

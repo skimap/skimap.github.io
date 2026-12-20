@@ -6,14 +6,14 @@ import {LangProvider, STRINGS} from '../i18n'
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
-import AccountWindow, {accountTabs, reportsTarget, resolveTab, signOutAndClose, ProfileTab, type WindowSession} from './AccountWindow'
+import AccountWindow, {accountTabs, windowTabs, reportsTarget, resolveTab, signOutAndClose, ProfileTab, type WindowSession} from './AccountWindow'
 import type {AccountState} from './AccountSheet'
 
 const en = STRINGS.en
 const noop = () => {}
 const render = (node: ReactNode) => { vi.stubGlobal('navigator', {language: 'en'}); try { return renderToStaticMarkup(<LangProvider>{node}</LangProvider>) } finally { vi.unstubAllGlobals() } }
 
-const session = (o: Partial<WindowSession> = {}): WindowSession => ({token: 't', signedIn: true, owner: false, editor: false, reportCount: 0, signOut: async () => {}, ...o})
+const session = (o: Partial<WindowSession> = {}): WindowSession => ({token: 't', signedIn: true, owner: false, reportCount: 0, signOut: async () => {}, ...o})
 const win = (o: Partial<WindowSession> = {}, tab = 'profile') => render(
     <AccountWindow open onClose={noop} session={session(o)} tab={tab} onTab={noop} onSignedIn={noop} onAddDay={noop} onOpenDays={noop}/>)
 
@@ -39,10 +39,11 @@ describe('AccountWindow tabs', () => {
         expect(h).toContain(en['account.tab.profile'])
         expect(h).toContain(en['day.mine'])
     })
-    it('gives an editor Studio, as a link that opens in a new tab', () => {
-        const h = win({editor: true})
-        expect(h).toMatch(/<a href="\/studio\/" target="_blank" rel="noopener"[^>]*>Studio ↗/)
-        expect(h).not.toContain(en['account.tab.reports'])
+    it('gives an editor Studio, as a link that opens in a new tab, once the account answers', () => {
+        const tabs = windowTabs(session(), {editor: true} as AccountState, k => en[k])
+        expect(tabs.find(x => x.id === 'studio')).toMatchObject({href: '/studio/'})
+        expect(windowTabs(session(), {editor: false} as AccountState, k => en[k]).map(x => x.id)).not.toContain('studio')
+        expect(win()).not.toContain('/studio/') // before /day/me answers
     })
     it('gives an owner Studio too', () => {
         expect(accountTabs({owner: true, editor: false, reportCount: 0}, k => en[k]).map(t => t.id)).toEqual(['profile', 'days', 'reports', 'studio'])
@@ -83,7 +84,7 @@ describe('tab bodies', () => {
 describe('ProfileTab', () => {
     const state = (o: Partial<AccountState> = {}): AccountState => ({
         id: 'AbCdEfGhIjKlMnOpQrStUv', methods: {passkeys: 2, google: true}, confirming: false, setConfirming: noop, error: null, merged: false,
-        linking: false, slot: {current: null}, showGoogle: false, addPasskey: noop, usePasskey: noop, erase: noop, ...o})
+        linking: false, editor: false, slot: {current: null}, showGoogle: false, addPasskey: noop, usePasskey: noop, erase: noop, ...o})
     const profile = (a: AccountState) => render(<ProfileTab a={a} onAddDay={noop} onSeeAll={noop}/>)
     it('shows the sign-in methods, the id with Copy and the danger zone', () => {
         const h = profile(state())

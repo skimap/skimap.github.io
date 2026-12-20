@@ -213,8 +213,14 @@ def _fake_europe(monkeypatch, with_heights_run=True):
         return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [11.0, 47.0]},
                 "properties": {"id": i, "name": i, "activities": ["downhill"]}}
 
+    lift = {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[11.0, 46.99, 1900.0], [11.0, 47.0, 2000.0]]},
+            "properties": {"id": "l1", "name": "Lift", "liftType": "chair_lift", "status": "operating",
+                           "skiAreas": [{"properties": {"id": "A"}}]}}
+    far = {**lift, "geometry": {"type": "LineString", "coordinates": [[-100.0, 40.0], [-100.0, 40.1]]},
+           "properties": {**lift["properties"], "id": "far"}}
+    closed = {**lift, "properties": {**lift["properties"], "id": "closed", "status": "abandoned"}}
     feeds = {europe.RUNS_URL: [feat("r1", "A", True), feat("r2", "B", False)],
-             europe.AREAS_URL: [area("A"), area("B")]}
+             europe.AREAS_URL: [area("A"), area("B")], europe.LIFTS_URL: [lift, far, closed]}
     monkeypatch.setattr(europe, "_stream", lambda url: iter(feeds[url]))
     monkeypatch.setattr(europe.subprocess, "run", lambda *a, **k: None)
 
@@ -256,3 +262,17 @@ def test_fill_heights_keeps_other_cells_when_one_cell_fails(capsys):
     assert has_heights(runs[0]) and has_heights(runs[2]) and not has_heights(runs[1])
     out = capsys.readouterr()
     assert "3 cells" in out.out + out.err and "1 failed" in out.out + out.err
+
+
+def test_build_europe_writes_route_inputs_for_every_run_and_the_european_lifts(monkeypatch, tmp_path):
+    _fake_europe(monkeypatch)
+    pts = tmp_path / "points.csv"
+    pts.write_text("d,lon,lat,ele,t\n" + "".join(f"1,11.0,{46.99 + i * 0.0005},1900,{i}\n" for i in range(21)))
+    europe.build_europe(tmp_path / "a", points_csv=pts)
+    runs = [json.loads(line) for line in (tmp_path / "a" / "eu_route_runs.jsonl").read_text().splitlines()]
+    # r1 is covered by the tracks and so left out of the map layers, but its route file input is kept
+    assert [r["id"] for r in runs] == ["r1", "r2"]
+    assert runs[0]["c"][0] == [11.0, 47.0, 2000.0] and runs[0]["area"] == "A"
+    lifts = [json.loads(line) for line in (tmp_path / "a" / "eu_lifts.jsonl").read_text().splitlines()]
+    assert [(lf["id"], lf["areas"], lf["type"]) for lf in lifts] == [("l1", ["A"], "chair_lift")]
+    assert lifts[0]["c"] == [[11.0, 46.99], [11.0, 47.0]]

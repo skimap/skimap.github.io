@@ -13,6 +13,7 @@ import json
 import math
 import statistics
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -213,15 +214,14 @@ def _walk_edges(nodes: list[list[float]], ski_pairs: set[tuple[int, int]],
     return out
 
 
-def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, runs_geojson: Path,
-                 profiles_json: Path | None, out: Path, heights: Heights | None = None) -> Path:
+def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
+               profiles: dict[str, list[float | None]], heights: Heights | None, estimated: bool = False,
+               speed: Callable[[float | None], float] | None = None) -> dict:
+    """The routes.json document for these runs and lifts. `estimated` marks every ski edge as not
+    measured by phones; `speed` (grade % -> m/s) replaces the model fitted to `descents`."""
     # imported here: edge_grades imports typical_grade from this module
     from tools.edge_grades import grade_edge, speed_model
 
-    lifts = _read_lifts(lifts_geojson)
-    features = _read_runs(runs_geojson)
-    descents = _read_descents(points_csv, descents_json)
-    profiles = json.loads(profiles_json.read_text()) if profiles_json and profiles_json.exists() else {}
     difficulty = {(f.get('properties') or {}).get('id') or f'_{n}': (f.get('properties') or {}).get('difficulty')
                   for n, f in enumerate(features)}
     safe = _SafeHeights(heights) if heights is not None else None
@@ -230,7 +230,7 @@ def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, run
     for g, n in zip(groups, count_passes(features, piece_groups, len(groups), descents)):
         g.passes = n
     network = build_network(features, groups, piece_groups, lifts, safe)
-    speed = speed_model(descents)
+    speed = speed or speed_model(descents)
 
     runs = [[g.label, g.grade] for g in groups] + [[lf['name'], None] for lf in lifts]
     edges: list[list] = []
@@ -246,7 +246,7 @@ def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, run
         else:
             typ, est = grade_edge(e, profiles, difficulty, safe)
             t = length / (FLAT_SKI_SPEED if e.flat else speed(typ))
-            est, run = int(est), e.run
+            est, run = int(est or estimated), e.run
             ski_pairs.add((e.a, e.b))
             node_runs.setdefault(e.a, set()).add(e.run)
             node_runs.setdefault(e.b, set()).add(e.run)
@@ -257,6 +257,13 @@ def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, run
     if safe is not None and safe.failed_batches:
         print(f'warning: terrain model failed for {safe.failed_batches} batches ({safe.failed_samples} samples); '
               f'steepness there falls back to the run signs', file=sys.stderr)
-    out.write_text(json.dumps({'format': 2, 'nodes': _round(network.nodes), 'runs': runs, 'edges': edges,
-                               'geoms': geoms}, separators=(',', ':')))
+    return {'format': 2, 'nodes': _round(network.nodes), 'runs': runs, 'edges': edges, 'geoms': geoms}
+
+
+def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, runs_geojson: Path,
+                 profiles_json: Path | None, out: Path, heights: Heights | None = None) -> Path:
+    profiles = json.loads(profiles_json.read_text()) if profiles_json and profiles_json.exists() else {}
+    doc = routes_doc(_read_runs(runs_geojson), _read_lifts(lifts_geojson), _read_descents(points_csv, descents_json),
+                     profiles, heights)
+    out.write_text(json.dumps(doc, separators=(',', ':')))
     return out

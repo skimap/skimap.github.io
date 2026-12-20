@@ -14,6 +14,7 @@ import argparse
 import gzip
 import json
 import os
+import shutil
 import subprocess
 import sys
 from datetime import date, datetime, timezone
@@ -31,7 +32,10 @@ from tools.europe_hillshade import build_eu_hillshade
 from tools.europe_rollout import load_priority, write_status
 from tools.europe_sun import build_eu_sun
 from tools.fetch_day import EXPORTED_FILE
-from tools.routes import build_routes
+from tools.edge_grades import speed_model
+from tools.europe_routes import (build_eu_routes, index_hashes, prune_area_routes, tracked_areas,
+                                 upload_area_routes)
+from tools.routes import _read_descents, build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
 from tools.surface.decisions import load_decisions
 from tools.sun_format import sun_area_bytes
@@ -191,6 +195,22 @@ def main(argv=None):
                     print(f'warning: sun stage failed, publishing without sun: {type(e).__name__}: {e}',
                           file=sys.stderr)
 
+    eu_files: dict[str, Path] = {}
+    eu_dir = files['areas'].parent if 'areas' in files else None
+    if eu_dir is not None and (eu_dir / 'eu_route_runs.jsonl').exists() and (eu_dir / 'eu_lifts.jsonl').exists():
+        try:  # a route file per European ski area, for planning where there are no tracks: optional
+            shutil.rmtree(work / 'routes-eu', ignore_errors=True)
+            speed = speed_model(_read_descents(work / 'tracks' / POINTS_NAME, files['descents']))
+            files['routeseu'], eu_files = build_eu_routes(eu_dir / 'eu_route_runs.jsonl', eu_dir / 'eu_lifts.jsonl',
+                                                          speed, tracked_areas(runs) if runs.exists() else set(),
+                                                          work / 'routes-eu')
+            print(f'routes-eu.json: {len(eu_files)} area files, {files["routeseu"].stat().st_size} bytes index')
+        except Exception as e:
+            files.pop('routeseu', None)
+            eu_files = {}
+            print(f'warning: europe routes stage failed, publishing without routeseu: {type(e).__name__}: {e}',
+                  file=sys.stderr)
+
     previous = read_manifest(client, bucket) if client is not None else None
     prev_key = previous['basemap'].split('/')[1] if previous and 'basemap' in previous else None
     base_files: dict[str, Path | None] = {'basemap': None, 'hillshade': None}
@@ -231,6 +251,20 @@ def main(argv=None):
             print(f'warning: offline stage failed, publishing without offline: {type(e).__name__}: {e}',
                   file=sys.stderr)
 
+    keep_eu: set[str] | None = None
+    if 'routeseu' in files:
+        try:  # the area files first: the index must never name a file the bucket lacks
+            keep_eu = index_hashes(json.loads(files['routeseu'].read_text()))
+            if previous and previous.get('routeseu'):  # pages still open on the previous build use its files
+                body = client.get_object(Bucket=bucket, Key=previous['routeseu'])['Body'].read()
+                keep_eu |= index_hashes(json.loads(body))
+            print(f'uploaded {upload_area_routes(client, bucket, eu_files)} of {len(eu_files)} area route files')
+        except Exception as e:
+            files.pop('routeseu')
+            keep_eu = None
+            print(f'warning: europe routes upload failed, publishing without routeseu: {type(e).__name__}: {e}',
+                  file=sys.stderr)
+
     version = make_version(git_sha())
     manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
                        assets_id=ASSETS_COMMIT[:12], links=links)
@@ -238,6 +272,12 @@ def main(argv=None):
     keep_base = {k for k in (key, prev_key) if k} if 'basemap' in manifest else None
     deleted = prune(client, bucket, cfg['keep_track_builds'], keep_base=keep_base)
     print(f'published {version}; removed {deleted or "nothing"}')
+    if keep_eu is not None and 'routeseu' in manifest:
+        try:
+            print(f'removed {len(prune_area_routes(client, bucket, keep_eu))} stale area route files')
+        except Exception as e:  # stale files are harmless: the next build removes them
+            print(f'warning: area route files not pruned: {type(e).__name__}: {e}', file=sys.stderr)
+
     return manifest
 
 

@@ -199,3 +199,21 @@ def test_measured_edge_typ_is_in_percent(tmp_path):
                        tmp_path / 'runs.geojson', tmp_path / 'run_profiles.json', tmp_path / 'routes.json')
     (e,) = of_kind(json.loads(out.read_text()), SKI)
     assert e[4] == 20.0 and e[5] == 0
+
+
+GOLDEN_ROUTES = (
+    '{"format":2,"nodes":[[12.7,47.2027],[12.70066,47.2],[12.70265,47.2045],[12.69603,47.2]],'
+    '"runs":[["1 \\u00b7 Hang",1],["2",0],["A",null],["B",null]],'
+    '"edges":[[0,1,1,56,25.1,1,0,0],[2,0,1,49,0.0,1,1,1],[3,0,0,145,null,0,2,2],[0,2,0,183,null,0,3,3]],'
+    '"geoms":[[[12.7,47.2027],[12.70132,47.20135],[12.70066,47.2]],'
+    '[[12.70265,47.2045],[12.70132,47.20315],[12.7,47.2027]],'
+    '[[12.69603,47.2],[12.7,47.2027]],[[12.7,47.2027],[12.70265,47.2045]]]}')
+
+
+def test_routes_json_bytes_are_unchanged_by_the_routes_doc_split(tmp_path):
+    """Recorded from build_routes before routes_doc was split out: the tracked routes.json must not change."""
+    make(tmp_path, [lift('A', 'gondola', (-300, 0), (0, 300)), lift('B', 'chair_lift', (0, 300), (200, 500))],
+         [run('r1', [(0, 300), (100, 150), (50, 0)], ref='1', name='Hang', difficulty='intermediate'),
+          run('r2', [(200, 500), (100, 350), (0, 300)], ref='2', difficulty='easy')],
+         descents=[('d1', 60, [(0, 300), (100, 150), (50, 0)])])
+    assert (tmp_path / 'routes.json').read_text() == GOLDEN_ROUTES

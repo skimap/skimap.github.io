@@ -36,6 +36,8 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportH, setViewportH] = useState(FIRST_VIEWPORT)
   const scroller = useRef<HTMLDivElement>(null)
+  // Where Shift+Arrow ranges start while the focus (`current`) moves; every selection change not made by an arrow key resets it.
+  const anchorRef = useRef<{anchor: string; focus: string} | null>(null)
 
   const counts = useMemo(() => filterCounts(rows), [rows])
   const filtered = useMemo(() => filterRows(rows, filter, query), [rows, filter, query])
@@ -67,16 +69,15 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
     if (!next.delete(key)) next.add(key)
     return next
   })
-  const selectAll = () => { const r = selectAllFiltered(filtered, current); onSelect(r.ids, r.current) }
-  const clear = () => onSelect(new Set(), null)
+  const selectAll = () => { const r = selectAllFiltered(filtered, current); anchorRef.current = null; onSelect(r.ids, r.current) }
+  const clear = () => { anchorRef.current = null; onSelect(new Set(), null) }
   const pick = (id: string, mod: {shift: boolean; toggle: boolean}) => {
     const r = clickSelect(order, current, id, selected, mod)
+    anchorRef.current = r.anchor !== null && r.current !== null ? {anchor: r.anchor, focus: r.current} : null
     onSelect(r.ids, r.current)
   }
   const onRowClick = (id: string) => (e: MouseEvent) => pick(id, {shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey})
 
-  // Shift+Arrow ranges from a fixed anchor while the focus (`current`) moves; any other change of `current` resets it.
-  const anchorRef = useRef<{anchor: string; focus: string} | null>(null)
   const move = (step: number, extend: boolean) => {
     const a = anchorRef.current
     const r = moveSelection(order, a && a.focus === current ? a.anchor : current, current, step, extend)

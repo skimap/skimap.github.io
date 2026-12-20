@@ -89,11 +89,11 @@ describe('selection', () => {
   })
   it('maps a click to the selection and the new current row', () => {
     const none = {shift: false, toggle: false}
-    expect(clickSelect(order, 'a', 'c', new Set(['a']), none)).toEqual({ids: new Set(['c']), current: 'c'})
-    expect(clickSelect(order, 'a', 'c', new Set(['a']), {shift: true, toggle: false})).toEqual({ids: new Set(['a', 'b', 'c']), current: 'a'})
+    expect(clickSelect(order, 'a', 'c', new Set(['a']), none)).toEqual({ids: new Set(['c']), current: 'c', anchor: 'c'})
+    expect(clickSelect(order, 'a', 'c', new Set(['a']), {shift: true, toggle: false})).toEqual({ids: new Set(['a', 'b', 'c']), current: 'a', anchor: 'a'})
     expect(clickSelect(order, 'a', 'c', new Set(['a', 'e']), {shift: true, toggle: true}).ids).toEqual(new Set(['a', 'b', 'c', 'e']))
-    expect(clickSelect(order, 'a', 'c', new Set(['a']), {shift: false, toggle: true})).toEqual({ids: new Set(['a', 'c']), current: 'c'})
-    expect(clickSelect(order, 'a', 'a', new Set(['a']), {shift: false, toggle: true})).toEqual({ids: new Set(), current: null})
+    expect(clickSelect(order, 'a', 'c', new Set(['a']), {shift: false, toggle: true})).toEqual({ids: new Set(['a', 'c']), current: 'c', anchor: 'c'})
+    expect(clickSelect(order, 'a', 'a', new Set(['a']), {shift: false, toggle: true})).toEqual({ids: new Set(), current: null, anchor: null})
   })
 })
 
@@ -107,6 +107,14 @@ describe('keyboard selection', () => {
     expect(two).toMatchObject({anchor: 'a', current: 'c'})
     const back = moveSelection(order, two.anchor, two.current, -1, true)!
     expect([...back.ids]).toEqual(['a', 'b'])
+  })
+  it('starts the next shift+arrow range from a row clicked after a keyboard range', () => {
+    const one = moveSelection(order, 'a', 'a', 1, true)!
+    const two = moveSelection(order, one.anchor, one.current, 1, true)!
+    expect([...two.ids]).toEqual(['a', 'b', 'c'])
+    const click = clickSelect(order, two.current, 'c', two.ids, {shift: false, toggle: false})
+    const next = moveSelection(order, click.anchor, click.current, 1, true)!
+    expect([...next.ids]).toEqual(['c', 'd'])
   })
   it('moves a single selection without shift and clamps at the ends', () => {
     expect(moveSelection(order, 'b', 'b', 1, false)).toEqual({ids: new Set(['c']), anchor: 'c', current: 'c'})

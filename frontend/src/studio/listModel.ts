@@ -109,17 +109,19 @@ export function selectRange(order: string[], anchor: string | null, target: stri
   return new Set(mode === 'add' ? [...prev, ...range] : range)
 }
 
-/** What a click on a row does: plain replaces, shift ranges from the current row (with ctrl/cmd it adds), ctrl/cmd toggles. */
+/** What a click on a row does: plain replaces, shift ranges from the current row (with ctrl/cmd it adds), ctrl/cmd toggles.
+ *  `anchor` is where the next Shift+Arrow range starts: the clicked row, or the unchanged start of a shift-click's range. */
 export function clickSelect(order: string[], current: string | null, target: string, prev: ReadonlySet<string>,
-  mod: {shift: boolean; toggle: boolean}): {ids: Set<string>; current: string | null} {
+  mod: {shift: boolean; toggle: boolean}): {ids: Set<string>; current: string | null; anchor: string | null} {
   if (mod.shift && current !== null) {
-    return {ids: selectRange(order, current, target, prev, mod.toggle ? 'add' : 'replace'), current}
+    return {ids: selectRange(order, current, target, prev, mod.toggle ? 'add' : 'replace'), current, anchor: current}
   }
   if (mod.toggle || mod.shift) {
     const ids = selectRange(order, current, target, prev, 'toggle')
-    return {ids, current: ids.has(target) ? target : target === current ? null : current}
+    const next = ids.has(target) ? target : target === current ? null : current
+    return {ids, current: next, anchor: next}
   }
-  return {ids: new Set([target]), current: target}
+  return {ids: new Set([target]), current: target, anchor: target}
 }
 
 /** Replace the selection with every filtered row (what "Select all N" does); the current row stays only if it is among them. */

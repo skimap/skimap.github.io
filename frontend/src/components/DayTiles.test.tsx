@@ -97,10 +97,10 @@ describe('sizing to the window, not the screen', () => {
     expect(DAY_GRID).not.toContain('min-[1100px]')
     expect(tiles([day()])).toContain(DAY_GRID)
   })
-  it('the filter row wraps and its selects can shrink', () => {
+  it('the filter row wraps and its selects keep 120 px, so a label is not cut', () => {
     const h = wrap(<DayFilters filter={{query: '', season: '', resort: '', status: 'all', sort: 'new'}} counts={{all: 0, map: 0, tonight: 0, hidden: 0}} seasons={[]} resorts={[]} onChange={() => {}}/>)
     expect(h).toContain('flex-wrap')
-    expect(h.match(/<select[^>]*min-w-0 flex-1/g)?.length).toBe(3)
+    expect(h.match(/<select[^>]*min-w-\[120px\] flex-1/g)?.length).toBe(3)
     expect(h).not.toContain('sm:flex-row')
   })
   it('the menu opens with its first item ready for focus, and a tile menu button says it is expanded', () => {

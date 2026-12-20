@@ -33,3 +33,19 @@ export function attributionBottom(o: {panelHeight: number; wide: boolean; bottom
   if (o.bottomBar) return `calc(${BOTTOM_BAR + o.panelHeight}px + env(safe-area-inset-bottom))`
   return o.panelHeight > 0 ? `${o.panelHeight}px` : undefined
 }
+
+/** The key card's width: the layer switch (200 px), the key button and padding, and 8 px of margin each side. */
+const LEGEND_CARD = 272
+
+/** The map key as a card (from 640 px) or as the compact bar that opens the layers sheet. A left panel pushes the
+ * card right by `layersOffset` and a right panel takes `rightOffset` off the other side; when the card no longer
+ * fits between them, the compact bar takes its place. */
+export function legendForm(wide: boolean, viewportWidth: number, layersOffset: number, rightOffset = 0): 'card' | 'bar' {
+  if (!wide) return 'bar'
+  return Number.isFinite(viewportWidth) && viewportWidth - layersOffset - rightOffset < LEGEND_CARD ? 'bar' : 'card'
+}
+
+/** CSS `right` of the map's credits button: clear of a right panel; undefined keeps its own place. */
+export function attributionRight(rightWidth: number): string | undefined {
+  return rightWidth > 0 ? `${rightWidth}px` : undefined
+}

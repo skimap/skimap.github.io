@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { attributionBottom, barBottom, legendLift, locatePadding } from './barLayout'
+import { attributionBottom, barBottom, legendForm, legendLift, locatePadding, attributionRight } from './barLayout'
 
 describe('barLayout', () => {
   it('leaves the bar in place without a panel', () => {
@@ -41,5 +41,22 @@ describe('barLayout', () => {
     expect(attributionBottom({panelHeight: 180, wide: true, bottomBar: false})).toBe('212px')
     expect(attributionBottom({panelHeight: 0, wide: false, bottomBar: true})).toBe('calc(56px + env(safe-area-inset-bottom))')
     expect(attributionBottom({panelHeight: 180, wide: false, bottomBar: true})).toBe('calc(236px + env(safe-area-inset-bottom))')
+  })
+  it('shows the key as a card only where it fits beside a left panel, else as the compact bar', () => {
+    expect(legendForm(false, 390, 0)).toBe('bar')
+    expect(legendForm(true, 1440, 0)).toBe('card')
+    expect(legendForm(true, 640, 0)).toBe('card')
+    expect(legendForm(true, 1024, 436)).toBe('card')
+    // a 420 px route panel at 640 px leaves 204 px: the 256 px card would run off the screen
+    expect(legendForm(true, 640, 436)).toBe('bar')
+    expect(legendForm(true, 700, 436)).toBe('bar')
+    expect(legendForm(true, 720, 436)).toBe('card')
+    // a right panel takes room the same way
+    expect(legendForm(true, 640, 0, 436)).toBe('bar')
+    expect(legendForm(true, 1024, 0, 436)).toBe('card')
+  })
+  it('moves the credits button clear of a right panel', () => {
+    expect(attributionRight(0)).toBeUndefined()
+    expect(attributionRight(420)).toBe('420px')
   })
 })

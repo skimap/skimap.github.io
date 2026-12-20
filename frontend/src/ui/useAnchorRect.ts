@@ -13,9 +13,14 @@ export function fallbackAnchor(viewportWidth: number, inset = 0): Rect {
   return { left: right - FALLBACK_SIZE, right, top, bottom: top + FALLBACK_SIZE, width: FALLBACK_SIZE, height: FALLBACK_SIZE }
 }
 
-/** The element's rect, else the fallback. */
-export function resolveAnchor(el: { getBoundingClientRect(): Rect } | null, viewportWidth: number, inset = 0): Rect {
-  return el ? el.getBoundingClientRect() : fallbackAnchor(viewportWidth, inset)
+/** The element's rect, else the fallback. A button inside a bar marked `data-popover-bar` anchors to the bottom of
+ * that bar, so the card hangs clear of the whole bar. */
+export function resolveAnchor(el: { getBoundingClientRect(): Rect; closest?(selector: string): { getBoundingClientRect(): Rect } | null } | null, viewportWidth: number, inset = 0): Rect {
+  if (!el) return fallbackAnchor(viewportWidth, inset)
+  const own = el.getBoundingClientRect()
+  const bar = el.closest?.('[data-popover-bar]')?.getBoundingClientRect()
+  // a DOMRect has no own properties to spread: name the fields
+  return bar && bar.bottom > own.bottom ? { left: own.left, top: own.top, right: own.right, bottom: bar.bottom, width: own.width, height: bar.bottom - own.top } : own
 }
 
 /** The anchor's rect while `active`, read again on window resize and when `wide` flips, so it never

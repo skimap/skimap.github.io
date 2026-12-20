@@ -6,7 +6,7 @@ const L = (o: Partial<ChromeInput>) => chromeLayout({...base, ...o});
 
 describe('chromeLayout', () => {
     it('is empty on a wide screen with nothing open', () => {
-        expect(L({})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: false, layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0});
+        expect(L({})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: false, layersOffset: 0, toolbarOffset: 0, toolbarCompact: false, leftWidth: 0, rightWidth: 0});
     });
     it('wide + route open: left panel, search hidden, layers pushed 436', () => {
         const l = L({route: 'open'});
@@ -34,6 +34,14 @@ describe('chromeLayout', () => {
         const l = L({route: 'open', top: 'group', sharing: true});
         expect(l).toMatchObject({leftPanel: 'route', rightPanel: 'group', layersOffset: 436, toolbarOffset: 436, searchHidden: true});
     });
+    it('a right panel makes the toolbar icons only, and takes the search away when the room beside it is short', () => {
+        expect(L({top: 'group', sharing: true, viewportWidth: 1440})).toMatchObject({toolbarCompact: true, searchHidden: false});
+        expect(L({top: 'group', sharing: true, viewportWidth: 1024})).toMatchObject({toolbarCompact: true, searchHidden: false});
+        // 640 px: the 420 px panel leaves 204 px, where neither the 300 px search nor the toolbar beside it fit
+        expect(L({top: 'group', sharing: true, viewportWidth: 640})).toMatchObject({toolbarCompact: true, searchHidden: true});
+        expect(L({top: 'group', sharing: true, viewportWidth: 960})).toMatchObject({searchHidden: true});
+        expect(L({route: 'open'}).toolbarCompact).toBe(false);
+    });
     it('wide + account or day: modal', () => {
         expect(L({top: 'account'}).modal).toBe('account');
         expect(L({top: 'day'}).modal).toBe('day');
@@ -46,7 +54,7 @@ describe('chromeLayout', () => {
     });
     it('phone: no panels, modal or popover; bottom bar unless the route is open', () => {
         for (const top of ['group', 'account', 'day'] as const) {
-            expect(chromeLayout({wide: false, top, route: 'open', sharing: true})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: true, bottomBar: false, layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0});
+            expect(chromeLayout({wide: false, top, route: 'open', sharing: true})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: true, bottomBar: false, layersOffset: 0, toolbarOffset: 0, toolbarCompact: false, leftWidth: 0, rightWidth: 0});
         }
         expect(chromeLayout({wide: false, top: null, route: 'none', sharing: false}).bottomBar).toBe(true);
         expect(chromeLayout({wide: false, top: null, route: 'min', sharing: false}).bottomBar).toBe(true);
@@ -81,6 +89,10 @@ describe('chromeLayout', () => {
 });
 
 describe('top bar frame', () => {
+    it('goes under the toolbar row when the search is hidden', () => {
+        expect(topBarStyle({leftWidth: 420, rightWidth: 0, cardHeight: 0, belowToolbar: true})).toEqual({left: '432px', top: 'calc(0.5rem + env(safe-area-inset-top) + 60px)'});
+        expect(topBarStyle({leftWidth: 0, rightWidth: 0, cardHeight: 0, belowToolbar: false})).toBeUndefined();
+    });
     it('stays put with no panel or card', () => expect(topBarStyle({leftWidth: 0, rightWidth: 0, cardHeight: 0})).toBeUndefined());
     it('keeps clear of the left and right panels by 12 px', () => {
         expect(topBarStyle({leftWidth: 420, rightWidth: 0, cardHeight: 0})).toEqual({left: '432px'});
@@ -105,7 +117,7 @@ describe('top bar frame', () => {
     it.each([1024, 640])('at %i px route + group: the route is minimised, only the group panel remains, the bar keeps 200 px', (w) => {
         expect(sideBySide(true, w)).toBe(false);
         const l = L({route: 'open', top: 'group', sharing: true, viewportWidth: w});
-        expect(l).toMatchObject({leftPanel: null, rightPanel: 'group', leftWidth: 0, searchHidden: false, layersOffset: 0});
+        expect(l).toMatchObject({leftPanel: null, rightPanel: 'group', leftWidth: 0, searchHidden: w === 640, layersOffset: 0});
         expect(topBarWidth({leftWidth: l.leftWidth, rightWidth: l.rightWidth, viewportWidth: w})).toBeGreaterThanOrEqual(200);
     });
     it('drops the search column while the search is hidden, so the status line gets the width', () => {

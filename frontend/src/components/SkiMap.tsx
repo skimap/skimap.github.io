@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoSheet from './InfoSheet'
-import {attributionBottom, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
+import {attributionBottom, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
 import Legend, {LayersSheet, useWide} from './Legend'
 import SunPanel from './SunPanel'
 import SunSheet from './SunSheet'
@@ -342,10 +342,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     useEffect(() => {
         const el = map?.getContainer().querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');
         const bottom = attributionBottom({panelHeight: sunPanelShown ? panelHeight : 0, wide, bottomBar: chrome.bottomBar});
-        if (!el || bottom === undefined) return;
-        el.style.bottom = bottom;
-        return () => { el.style.bottom = ''; };
-    }, [map, sunPanelShown, panelHeight, wide, chrome.bottomBar]);
+        const right = attributionRight(chrome.rightWidth);
+        if (!el || (bottom === undefined && right === undefined)) return;
+        if (bottom !== undefined) el.style.bottom = bottom;
+        if (right !== undefined) el.style.right = right;
+        return () => { el.style.bottom = ''; el.style.right = ''; };
+    }, [map, sunPanelShown, panelHeight, wide, chrome.bottomBar, chrome.rightWidth]);
     // "Route me there": plan to the meeting point; Go starts by itself once that plan is ready, unless a follow is
     // already running (it is then re-planned in place, and never started or stopped here).
     const progress = useRef<{timeLeft: number; at: number} | null>(null);
@@ -468,12 +470,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                     onOpenLayers={openLayers} lift={legendLift({barShown, barHeight, panelHeight: sunPanelShown ? panelHeight : 0, wide, bottomBar: chrome.bottomBar})}
-                    bottomBar={chrome.bottomBar} layersOffset={chrome.layersOffset}/>
+                    bottomBar={chrome.bottomBar} layersOffset={chrome.layersOffset} rightOffset={chrome.rightWidth}/>
 
             {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight} raised={chrome.bottomBar}/>}
             <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
 
-            <div data-testid="top-bar" style={topBarStyle({leftWidth: chrome.leftWidth, rightWidth: chrome.rightWidth, cardHeight: wide ? 0 : routeCardHeight})} className={`absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none ${topBarGrid(chrome.searchHidden && wide)}`}>
+            <div data-testid="top-bar" style={topBarStyle({leftWidth: chrome.leftWidth, rightWidth: chrome.rightWidth, cardHeight: wide ? 0 : routeCardHeight, belowToolbar: wide && chrome.searchHidden})} className={`absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none ${topBarGrid(chrome.searchHidden && wide)}`}>
                 {!chrome.searchHidden && <SearchRow account={!wide && dayEnabled() ? <AccountButton signedIn={daySession.signedIn} initial={null} size="phone" onClick={openAccount}/> : undefined}>
                     <SkiAreaSelector areas={skiAreas}
                                      euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
@@ -503,7 +505,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
             {wide && <Toolbar onDay={dayEnabled() ? openDay : undefined} onGroup={live.enabled ? toggleGroup : undefined} groupRef={groupButton} onAccount={dayEnabled() ? openAccount : undefined}
                               onMore={openMore} locate={locate} signedIn={daySession.signedIn} initial={null}
-                              sharing={live.sharing ? {count: live.count} : null} offset={chrome.toolbarOffset}/>}
+                              sharing={live.sharing ? {count: live.count} : null} offset={chrome.toolbarOffset} compact={chrome.toolbarCompact} searchHidden={chrome.searchHidden}/>}
             <BottomBar visible={chrome.bottomBar} onRoute={manifest.routes ? openRoute : undefined} onDay={dayEnabled() ? openDay : undefined}
                        onGroup={live.enabled ? openGroup : undefined} onMore={openMore} sharingCount={live.sharing ? live.count : null}/>
 

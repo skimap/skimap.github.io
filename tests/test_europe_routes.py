@@ -76,6 +76,14 @@ def test_area_docs_grades_come_from_the_run_heights():
     assert 45 <= e[4] <= 55
 
 
+def test_a_run_drawn_uphill_is_routed_downhill_with_a_positive_grade():
+    up = kr('r1', [(0, 0, 1900), (0, 200, 2000)])   # drawn bottom to top
+    (doc,) = area_docs([up], [], speed, skip=set()).values()
+    (e,) = [e for e in doc['edges'] if e[2] == SKI]
+    top, bottom = doc['nodes'][e[0]], doc['nodes'][e[1]]
+    assert top[1] > bottom[1] and 45 <= e[4] <= 55
+
+
 def test_area_docs_runs_without_heights_still_route():
     run = {**kr('r1', [(0, 200, 0), (0, 0, 0)]), 'c': [pt(0, 200), pt(0, 0)]}
     (doc,) = area_docs([run], [], speed, skip=set()).values()

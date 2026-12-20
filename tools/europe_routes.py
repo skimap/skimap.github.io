@@ -28,6 +28,7 @@ from tools.upload_r2 import _list, _upload
 
 PREFIX = 'routes/eu/'
 HASH_HEX = 16
+UPHILL_DRAWN_M = 3.0  # a run whose last height is this much above its first is drawn uphill
 MIN_STEP_M = 1.0  # a last sample shorter than this repeats the one before
 
 
@@ -57,6 +58,15 @@ def height_profile(coords: list[list[float]]) -> list[float | None]:
     return out
 
 
+def _downhill(r: dict) -> dict:
+    """The run drawn downhill: without terrain heights the router keeps the drawn direction, so a run
+    whose end heights show it drawn uphill is reversed."""
+    z0, z1 = r['c'][0][2:3], r['c'][-1][2:3]
+    if z0 and z1 and z0[0] is not None and z1[0] is not None and z1[0] - z0[0] > UPHILL_DRAWN_M:
+        return {**r, 'c': r['c'][::-1]}
+    return r
+
+
 def _feature(r: dict) -> dict:
     return {'type': 'Feature', 'properties': {'id': r['id'], 'name': r.get('name'), 'ref': r.get('ref'),
                                               'difficulty': r.get('diff'), 'area': r['area']},
@@ -66,7 +76,7 @@ def _feature(r: dict) -> dict:
 def _iter_area_docs(runs: list[dict], lifts: list[dict], speed: Callable, skip: set[str]
                     ) -> Iterator[tuple[str, dict]]:
     by_area: dict[str, list[dict]] = defaultdict(list)
-    for r in runs:
+    for r in runs:  # a run belongs to one area file: europe.keep_run keeps only its first ski area
         if r.get('area') and r['area'] not in skip and len(r['c']) >= 2:
             by_area[r['area']].append(r)
     lifts_by_area: dict[str, list[dict]] = defaultdict(list)
@@ -76,7 +86,7 @@ def _iter_area_docs(runs: list[dict], lifts: list[dict], speed: Callable, skip: 
         for a in lf.get('areas') or []:
             lifts_by_area[a].append({'name': lf.get('name'), 'type': lf.get('type'), 'coords': lf['c']})
     for aid in sorted(by_area):
-        area_runs = by_area[aid]
+        area_runs = [_downhill(r) for r in by_area[aid]]
         profiles = {str(r['id']): height_profile(r['c']) for r in area_runs if r.get('id') is not None}
         try:
             doc = routes_doc([_feature(r) for r in area_runs], lifts_by_area.get(aid, []), [], profiles, None,

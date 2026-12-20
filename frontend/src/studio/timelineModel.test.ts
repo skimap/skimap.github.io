@@ -1,6 +1,6 @@
 import {expect, it} from 'vitest'
 import {
-  classes, cutJumpDraft, dragHandle, focusFeatures, hasTimes, indexToX, jumps, nextJump, scrubLabel, removedRanges, speeds, trackFocusCollection, xToIndex,
+  classes, cutJumpDraft, dragHandle, focusFeatures, hasTimes, indexToX, jumps, liveJumps, nearJump, removedFlat, nextJump, scrubLabel, removedRanges, speeds, trackFocusCollection, xToIndex,
 } from './timelineModel'
 
 // [lat, lon, ele]: points 10 m apart going north; `rise` metres of elevation per step.
@@ -109,6 +109,42 @@ it('dragHandle: stays inside the track and the handles keep their order', () => 
 it('cutJumpDraft: the cut runs over the points of the jump', () => {
   const d = {start: 0, end: 99, cutFrom: 3, cutTo: 3}
   expect(cutJumpDraft(d, {from: 40, to: 41})).toEqual({start: 0, end: 99, cutFrom: 40, cutTo: 41})
+})
+it('cutJumpDraft: clamps to the trim, and leaves the draft alone for a jump outside it', () => {
+  const d = {start: 41, end: 60, cutFrom: 45, cutTo: 50}
+  expect(cutJumpDraft(d, {from: 40, to: 41})).toEqual({...d, cutFrom: 41, cutTo: 41})
+  expect(cutJumpDraft({...d, end: 40, start: 0}, {from: 40, to: 41})).toEqual({...d, start: 0, end: 40, cutFrom: 40, cutTo: 40})
+  expect(cutJumpDraft(d, {from: 10, to: 11})).toEqual(d)
+})
+it('nextJump: steps on from the scrub position when there is one', () => {
+  const j = [{from: 10, to: 11}, {from: 50, to: 51}, {from: 80, to: 81}]
+  expect(nextJump(j, 0, 60)).toBe(2)
+  expect(nextJump(j, 0, 5)).toBe(0)
+  expect(nextJump(j, 2, 90)).toBe(0)
+  expect(nextJump(j, 1, null)).toBe(2)
+})
+it('removedFlat: the saved trim and cuts of every piece as flat index ranges', () => {
+  const a = track(Array(9).fill(-1)), b = track(Array(4).fill(-1))
+  expect(removedFlat([a, b], {keep: [2, 13], cuts: [[5, 6]]})).toEqual([[0, 1], [5, 6], [14, 14]])
+  expect(removedFlat([a, b], null)).toEqual([])
+})
+it('liveJumps: a jump inside a saved cut or the saved trim is left out, and N skips it', () => {
+  const pts = timed([10, 300, 10, 300, 10, 300, 10])   // jumps from 1, 3 and 5
+  expect(liveJumps(pts, [], [])).toHaveLength(3)
+  const live = liveJumps(pts, [], [[3, 4], [0, 0]])
+  expect(live).toEqual([{from: 1, to: 2}, {from: 5, to: 6}])
+  expect(nextJump(live, 0, null)).toBe(1)
+  expect(liveJumps(pts, [], [[6, 7]]).map(j => j.from)).toEqual([1, 3])
+})
+it('nearJump: the jump the button acts on, from N first, else the nearest one within reach of the last scrub', () => {
+  const j = [{from: 10, to: 11}, {from: 50, to: 51}]
+  expect(nearJump(j, 1, null, 3)).toBe(1)
+  expect(nearJump(j, 1, 10, 3)).toBe(1)
+  expect(nearJump(j, null, 12, 3)).toBe(0)
+  expect(nearJump(j, null, 48, 3)).toBe(1)
+  expect(nearJump(j, null, 30, 3)).toBeNull()
+  expect(nearJump(j, null, null, 3)).toBeNull()
+  expect(nearJump(j, 7, null, 3)).toBeNull()
 })
 it('nextJump: the first one after the point, then round to the first', () => {
   const j = [{from: 10, to: 11}, {from: 50, to: 51}]

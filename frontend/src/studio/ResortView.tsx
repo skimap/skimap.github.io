@@ -31,7 +31,7 @@ import {
   actionProblem, cutDraftEdits, draftFor, moveHandle, nearestIndex, trimEdits, type Draft, type ReportAction,
 } from './trackTools'
 import {Timeline} from './Timeline'
-import {jumps, nextJump, trackFocusCollection} from './timelineModel'
+import {liveJumps, nextJump, removedFlat, trackFocusCollection} from './timelineModel'
 
 export type TodoItem =
   | {kind: 'track'; row: TrackRow}
@@ -335,7 +335,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   // The timeline works on every point of the track, the stored pieces one after the other (the draft's indices).
   const flat = useMemo(() => sel ? sel.pieces.flat() : [], [sel])
   const pieceStarts = useMemo(() => sel ? sel.pieces.map((_, k) => sel.pieces.slice(0, k).reduce((n, p) => n + p.length, 0)).slice(1) : [], [sel])
-  const jumpList = useMemo(() => jumps(flat, pieceStarts), [flat, pieceStarts])
+  // What the saved trim and cuts take away is greyed on the lane, and the jumps inside it are not offered.
+  const savedRemoved = useMemo(() => sel ? removedFlat(sel.pieces, sel.row.edits) : [], [sel])
+  const jumpList = useMemo(() => liveJumps(flat, pieceStarts, savedRemoved), [flat, pieceStarts, savedRemoved])
   const scrubAt = useMemo((): [number, number] | null => {
     const p = scrub !== null ? flat[scrub] : undefined
     return p ? [p[1] as number, p[0] as number] : null
@@ -469,7 +471,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       case 'next': case 'prev': if (!sectionOpen) step(a === 'next' ? 1 : -1); break
       case 'undo': void doUndo(); break
       case 'nextJump': {
-        const i = nextJump(jumpList, jumpNo)
+        const i = nextJump(jumpList, jumpNo, scrub)
         if (i !== null) { setJumpNo(i); setScrub(jumpList[i].from) }
         break
       }
@@ -518,7 +520,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
         )}
       </div>
       <div className="h-[170px] shrink-0 md:col-start-2 md:row-start-4 md:h-auto">
-        <Timeline points={flat} pieceStarts={pieceStarts} draft={draft ?? {start: 0, end: 0, cutFrom: 0, cutTo: 0}}
+        <Timeline points={flat} jumpList={jumpList} removed={savedRemoved} draft={draft ?? {start: 0, end: 0, cutFrom: 0, cutTo: 0}}
           editable={!!sel?.editable && !!draft && !busy} rangeDrag={tool === 'cut'} scrub={scrub} jump={jumpNo}
           onDraft={setDraft} onScrub={setScrub}
           onCutJump={(j, d) => { setDraft(d); setTool('cut'); setJumpNo(jumpList.findIndex(x => x.from === j.from)) }}/>

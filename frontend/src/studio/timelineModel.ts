@@ -183,13 +183,51 @@ export function dragHandle(d: Draft, key: HandleKey, index: number, n: number): 
   }
 }
 
-/** "Cut this jump": the selected range becomes the two points of the jump. */
-export const cutJumpDraft = (d: Draft, j: {from: number; to: number}): Draft => ({...d, cutFrom: j.from, cutTo: j.to})
+/** "Cut this jump": the selected range becomes the two points of the jump, kept inside the trim. A jump outside
+ *  the trim leaves the draft as it is. */
+export function cutJumpDraft(d: Draft, j: {from: number; to: number}): Draft {
+  const cutFrom = Math.max(j.from, d.start), cutTo = Math.min(j.to, d.end)
+  return cutFrom > cutTo ? d : {...d, cutFrom, cutTo}
+}
 
-/** N: the jump after `current` (an index into the list), the first when none is current, round to the first at the end. */
-export function nextJump(list: {from: number; to: number}[], current: number | null): number | null {
+/** N: the jump after the scrub position when there is one, else after `current` (an index into the list); the
+ *  first when none is current, round to the first at the end. */
+export function nextJump(list: {from: number; to: number}[], current: number | null, scrub: number | null = null): number | null {
   if (list.length === 0) return null
+  if (scrub !== null) {
+    const i = list.findIndex(j => j.from > scrub)
+    return i < 0 ? 0 : i
+  }
   return current === null ? 0 : (current + 1) % list.length
+}
+
+/** What the saved edits take away of the whole track, as inclusive flat index ranges. */
+export function removedFlat(pieces: TrackPoint[][], edits: Edits | null): [number, number][] {
+  let base = 0
+  return removedRanges(pieces, edits).flatMap((ranges, k) => {
+    const at = base
+    base += pieces[k].length
+    return ranges.map(([a, b]): [number, number] => [a + at, b + at])
+  })
+}
+
+/** The jumps still in the track: one with a point the saved edits take away is gone. `removed` are sorted flat ranges. */
+export function liveJumps(points: TrackPoint[], pieceStarts: number[], removed: [number, number][]): {from: number; to: number}[] {
+  const gone = (i: number) => removed.some(([a, b]) => a <= i && i <= b)
+  return jumps(points, pieceStarts).filter(j => !gone(j.from) && !gone(j.to))
+}
+
+/** The jump "Cut this jump" acts on: the one N is on, else the one nearest the last scrub position within `reach`
+ *  points. Null when there is none. */
+export function nearJump(list: {from: number; to: number}[], current: number | null, scrub: number | null, reach: number): number | null {
+  if (current !== null && list[current]) return current
+  if (scrub === null) return null
+  let best: number | null = null, bestD = reach + 1
+  list.forEach((j, k) => {
+    const d = scrub < j.from ? j.from - scrub : scrub > j.to ? scrub - j.to : 0
+    if (d < bestD) { bestD = d; best = k }
+  })
+  return best
 }
 
 /** What the scrub line says at point `i`: time since the first point and the speed, or, with no times, the

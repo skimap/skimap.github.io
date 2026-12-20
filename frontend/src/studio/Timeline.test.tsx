@@ -2,7 +2,7 @@ import {expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider} from '../i18n'
 import {Timeline} from './Timeline'
-import type {TrackPoint} from './timelineModel'
+import {jumps, type TrackPoint} from './timelineModel'
 
 const M = 1 / 111195
 const timed = (steps: number[]): TrackPoint[] => {
@@ -12,7 +12,7 @@ const timed = (steps: number[]): TrackPoint[] => {
 const untimed = timed([10, 10, 10, 10]).map(p => [p[0], p[1], p[2], null])
 const draft = {start: 0, end: 4, cutFrom: 2, cutTo: 2}
 const render = (p: Partial<Parameters<typeof Timeline>[0]> = {}) => renderToStaticMarkup(
-  <LangProvider><Timeline points={timed([10, 10, 300, 10])} draft={draft} editable onDraft={() => {}} onScrub={() => {}} onCutJump={() => {}} {...p}/></LangProvider>)
+  <LangProvider><Timeline points={timed([10, 10, 300, 10])} jumpList={jumps(p.points ?? timed([10, 10, 300, 10]))} draft={draft} editable onDraft={() => {}} onScrub={() => {}} onCutJump={() => {}} {...p}/></LangProvider>)
 
 it('shows a quiet placeholder and no lane when nothing is selected', () => {
   const h = render({points: []})
@@ -28,7 +28,14 @@ it('draws one red marker per jump and no cut button until a jump is current', ()
 it('offers "Cut this jump" for the current jump', () => {
   expect(render({jump: 0})).toContain('Cut this jump')
   expect(render({scrub: 3})).toContain('Cut this jump')   // the scrub line is on the jump's points
-  expect(render({scrub: 1})).not.toContain('Cut this jump')
+  const long = timed([...Array(40).fill(10), 300, 10])
+  expect(render({points: long, scrub: 41})).toContain('Cut this jump')
+  expect(render({points: long, scrub: 3})).not.toContain('Cut this jump')
+})
+it('draws what the saved edits take away, grey, and no marker for a jump that is gone', () => {
+  const h = render({removed: [[0, 1], [3, 4]], jumpList: []})
+  expect(h.match(/data-removed/g)).toHaveLength(2)
+  expect(h).not.toContain('data-jump')
 })
 it('has trim handles at both ends, and the selected range only when there is one', () => {
   const h = render()

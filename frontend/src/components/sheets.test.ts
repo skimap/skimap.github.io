@@ -342,3 +342,20 @@ describe('route beside other windows (wide)', () => {
     expect(leaveRoute(group, false)).toEqual({ top: 'group', previous: null, route: false, follow: false })
   })
 })
+
+describe('route and friends on a laptop under 1100 px', () => {
+  it('opening friends minimises the route and closing friends does not bring it back', () => {
+    const routeTop = openSheet(NO_SHEETS, 'route')
+    const s = openSheet(routeTop, 'group', { wideNarrow: true })
+    expect(s).toEqual({ top: 'group', previous: null, route: true, follow: false })
+    expect(routeOpen(s, false)).toBe(false)
+    const back = closeSheet(s, 'group')
+    expect(back).toEqual({ top: null, previous: null, route: true, follow: false })
+    expect(routeMinimised(back)).toBe(true)
+  })
+  it('other windows and the side-by-side width keep the usual stacking', () => {
+    const routeTop = openSheet(NO_SHEETS, 'route')
+    expect(openSheet(routeTop, 'group')).toEqual({ top: 'group', previous: 'route', route: true, follow: false })
+    expect(openSheet(routeTop, 'pin', { wideNarrow: true }).previous).toBe('route')
+  })
+})

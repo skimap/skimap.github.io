@@ -4,6 +4,10 @@ import type {SheetId} from './sheets'
 export const PANEL_WIDTH = 420
 export const PANEL_GAP = 16
 
+/** The route panel and the friends panel share the screen only from this width (two 420 px panels leave 228 px). */
+export const SIDE_BY_SIDE_FROM = 1100
+export const sideBySide = (wide: boolean, viewportWidth: number): boolean => wide && viewportWidth >= SIDE_BY_SIDE_FROM
+
 export interface ChromeInput {
   wide: boolean
   /** The top sheet of the sheets state. */
@@ -39,8 +43,9 @@ export function chromeLayout({ wide, top, route, sharing, signInFor = null, view
   if (!wide) {
     return { leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: route === 'open', bottomBar: route !== 'open', layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0 }
   }
-  const leftPanel = route === 'open' ? 'route' : null
   const rightPanel = top === 'group' && sharing ? 'group' : null
+  // Under 1100 px the friends panel minimises the route to its bar instead of sharing the screen.
+  const leftPanel = route === 'open' && (rightPanel === null || sideBySide(wide, viewportWidth)) ? 'route' : null
   const popover = top === 'group' && !sharing ? 'group' : null
   const modal = top === 'account' || top === 'day' ? top : top === 'signIn' && signInFor ? signInFor : null
   const both = leftPanel !== null && rightPanel !== null
@@ -61,9 +66,9 @@ export function chromeLayout({ wide, top, route, sharing, signInFor = null, view
   }
 }
 
-const BAR_GAP = 16
+const BAR_GAP = 12
 
-/** Where the top bar (status line, map controls) sits: clear of the side panels by 16 px on a laptop, below
+/** Where the top bar (status line, map controls) sits: clear of the side panels by 12 px on a laptop, below
  * the route card on a phone. Nothing open: undefined, the default place. */
 export function topBarStyle({ leftWidth, rightWidth, cardHeight }: { leftWidth: number; rightWidth: number; cardHeight: number }): { left?: string; right?: string; top?: string } | undefined {
   const style: { left?: string; right?: string; top?: string } = {}

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {chromeLayout, topBarStyle, topBarWidth, topBarGrid, type ChromeInput} from './chromeLayout'
+import {chromeLayout, topBarStyle, topBarWidth, topBarGrid, sideBySide, type ChromeInput} from './chromeLayout'
 
 const base: ChromeInput = {wide: true, top: null, route: 'none', sharing: false};
 const L = (o: Partial<ChromeInput>) => chromeLayout({...base, ...o});
@@ -63,13 +63,13 @@ describe('chromeLayout', () => {
         expect(L({route: 'open', viewportWidth: 400})).toMatchObject({leftWidth: 384, layersOffset: 400});
         expect(L({top: 'group', sharing: true, viewportWidth: 1280})).toMatchObject({rightWidth: 420, toolbarOffset: 436});
     });
-    it('both panels at 640 px share the width without overlapping', () => {
-        const l = L({route: 'open', top: 'group', sharing: true, viewportWidth: 640});
-        expect(l.leftWidth).toBe(312);
-        expect(l.rightWidth).toBe(312);
-        expect(l.leftWidth + l.rightWidth + 16).toBeLessThanOrEqual(640);
-        expect(l.layersOffset).toBe(328);
-        expect(l.toolbarOffset).toBe(328);
+    it('both panels at 1100 px share the width without overlapping', () => {
+        const l = L({route: 'open', top: 'group', sharing: true, viewportWidth: 1100});
+        expect(l.leftWidth).toBe(420);
+        expect(l.rightWidth).toBe(420);
+        expect(l.leftWidth + l.rightWidth + 16).toBeLessThanOrEqual(1100);
+        expect(l.layersOffset).toBe(436);
+        expect(l.toolbarOffset).toBe(436);
     });
     it('both panels never overlap at any laptop width', () => {
         for (let w = 640; w <= 1400; w += 8) {
@@ -82,23 +82,31 @@ describe('chromeLayout', () => {
 
 describe('top bar frame', () => {
     it('stays put with no panel or card', () => expect(topBarStyle({leftWidth: 0, rightWidth: 0, cardHeight: 0})).toBeUndefined());
-    it('keeps clear of the left and right panels by 16 px', () => {
-        expect(topBarStyle({leftWidth: 420, rightWidth: 0, cardHeight: 0})).toEqual({left: '436px'});
-        expect(topBarStyle({leftWidth: 420, rightWidth: 420, cardHeight: 0})).toEqual({left: '436px', right: '436px'});
-        expect(topBarStyle({leftWidth: 0, rightWidth: 300, cardHeight: 0})).toEqual({right: '316px'});
+    it('keeps clear of the left and right panels by 12 px', () => {
+        expect(topBarStyle({leftWidth: 420, rightWidth: 0, cardHeight: 0})).toEqual({left: '432px'});
+        expect(topBarStyle({leftWidth: 420, rightWidth: 420, cardHeight: 0})).toEqual({left: '432px', right: '432px'});
+        expect(topBarStyle({leftWidth: 0, rightWidth: 300, cardHeight: 0})).toEqual({right: '312px'});
     });
     it('moves below the route card on a phone, under the safe area', () => {
         expect(topBarStyle({leftWidth: 0, rightWidth: 0, cardHeight: 150})?.top).toBe('calc(0.5rem + env(safe-area-inset-top) + 158px)');
     });
-    it('at 640 px with the route open the bar has room, and never more than the space between the panels', () => {
+    it('at 640 px with the route open the bar has room', () => {
         const l = L({route: 'open', viewportWidth: 640});
         const w = topBarWidth({leftWidth: l.leftWidth, rightWidth: l.rightWidth, viewportWidth: 640});
-        expect(w).toBeGreaterThan(0);
+        expect(w).toBeGreaterThanOrEqual(190);
         expect(w).toBeLessThanOrEqual(640 - l.leftWidth);
-        const both = L({route: 'open', top: 'group', sharing: true, viewportWidth: 640});
-        const wb = topBarWidth({leftWidth: both.leftWidth, rightWidth: both.rightWidth, viewportWidth: 640});
-        expect(wb).toBeGreaterThanOrEqual(0);
-        expect(wb).toBeLessThanOrEqual(640 - both.leftWidth - both.rightWidth);
+    });
+    it('route and group side by side only from 1100 px; both panels show and the bar keeps 200 px', () => {
+        const l = L({route: 'open', top: 'group', sharing: true, viewportWidth: 1100});
+        expect(l).toMatchObject({leftPanel: 'route', rightPanel: 'group'});
+        expect(topBarWidth({leftWidth: l.leftWidth, rightWidth: l.rightWidth, viewportWidth: 1100})).toBeGreaterThanOrEqual(200);
+        expect(sideBySide(true, 1100)).toBe(true);
+    });
+    it.each([1024, 640])('at %i px route + group: the route is minimised, only the group panel remains, the bar keeps 200 px', (w) => {
+        expect(sideBySide(true, w)).toBe(false);
+        const l = L({route: 'open', top: 'group', sharing: true, viewportWidth: w});
+        expect(l).toMatchObject({leftPanel: null, rightPanel: 'group', leftWidth: 0, searchHidden: false, layersOffset: 0});
+        expect(topBarWidth({leftWidth: l.leftWidth, rightWidth: l.rightWidth, viewportWidth: w})).toBeGreaterThanOrEqual(200);
     });
     it('drops the search column while the search is hidden, so the status line gets the width', () => {
         expect(topBarGrid(true)).not.toContain('grid-cols');

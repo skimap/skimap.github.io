@@ -20,7 +20,7 @@ import Toolbar from './Toolbar'
 import SearchRow from './SearchRow'
 import AccountButton from './AccountButton'
 import BottomBar from './BottomBar'
-import {chromeLayout, topBarGrid, topBarStyle} from './chromeLayout'
+import {chromeLayout, sideBySide, topBarGrid, topBarStyle} from './chromeLayout'
 import {useViewportWidth} from './useViewportWidth'
 import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
 import StatusLine, {InviteChip, pickStatus, ToastText, type Toast} from './StatusLine'
@@ -136,6 +136,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [map, setMap] = useState<maplibregl.Map | null>(null);
     const sun = useSun({manifest, map, active: activeLayer === 'sun'});
     const wide = useWide();
+    const viewportWidth = useViewportWidth();
+    const together = sideBySide(wide, viewportWidth);
+    const narrowLaptop = wide && !together;
+    const narrowRef = useRef(narrowLaptop);
+    narrowRef.current = narrowLaptop;
     const [panelHeight, setPanelHeight] = useState(0);
     const [selected, setSelected] = useState<number | null>(null);
     // Reported descents the owner hid; nothing is fetched while the day server is off.
@@ -163,7 +168,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (opening.invite) s = openSheet(s, 'join');
         return s;
     });
-    const show = useCallback((id: SheetId) => setSheets(s => openSheet(s, id)), []);
+    const show = useCallback((id: SheetId) => setSheets(s => openSheet(s, id, {wideNarrow: narrowRef.current})), []);
     const hide = useCallback((id: SheetId) => setSheets(s => closeSheet(s, id)), []);
     // A sheet that cannot be shown any more (the account sheet after sign-out) gives way to the one under it.
     useEffect(() => {
@@ -268,9 +273,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (!held(sheets, 'segment')) { setSegment(null); setHighlight(h => h.length ? [] : h); }
         if (!held(sheets, 'estimate')) setEstimate(null);
         if (!held(sheets, 'pin') && !sheets.route) setPin(null);
-        if (!routeOpen(sheets, wide)) setPicking(null);
+        if (!routeOpen(sheets, together)) setPicking(null);
         if (sheets.top !== 'meetSet') setMeetDraft(null);
-    }, [sheets, wide]);
+    }, [sheets, together]);
     const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
 
     // A shared pin: fly to it once the map exists.
@@ -318,10 +323,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const live = useLive(map, opening.invite, currentHash, showToast, closeGroup);
     useMeetMarker(map, live.meet, openGroup);
     // Where the windows live: the bottom bar shows on phones unless the route window is open.
-    const viewportWidth = useViewportWidth();
     const chrome = chromeLayout({
         wide, top: sheets.top,
-        route: routeOpen(sheets, wide) ? 'open' : minimised ? 'min' : 'none',
+        route: routeOpen(sheets, together) ? 'open' : minimised ? 'min' : 'none',
         sharing: live.sharing,
         signInFor: signInFor.current === 'report' ? null : signInFor.current,
         viewportWidth,
@@ -549,7 +553,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                   .then(r => r === 'ok' ? hide('meetSet') : showToast(r === 'busy' ? 'live.busy' : 'live.offline'))
                                                   .finally(() => { settingRef.current = false; setSetting(false); });
                                           }}/>}
-            {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets, wide)} onClose={closeRoute}
+            {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets, together)} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
                                            following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}

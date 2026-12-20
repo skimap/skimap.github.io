@@ -40,8 +40,11 @@ export type BackTarget = 'close-top' | 'stop-follow' | 'none'
 
 export const NO_SHEETS: Readonly<Sheets> = Object.freeze({ top: null, previous: null, route: false, follow: false })
 
-export function openSheet(s: Sheets, id: SheetId): Sheets {
+// `wideNarrow`: a laptop under 1100 px, where the friends panel cannot sit beside the route panel. It
+// minimises the route and closing it does not bring the route back (the bar's Open does).
+export function openSheet(s: Sheets, id: SheetId, opts: { wideNarrow?: boolean } = {}): Sheets {
   if (id === s.top) return s
+  if (opts.wideNarrow && id === 'group' && s.top === 'route') return { top: 'group', previous: null, route: true, follow: s.follow }
   return { top: id, previous: s.top, route: id === 'route' ? true : s.route, follow: s.follow }
 }
 

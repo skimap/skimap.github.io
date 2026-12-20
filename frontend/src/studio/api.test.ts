@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {decide, emptyBin, studioBin, studioDecisions, studioLog, studioReports, studioResort, studioResorts, studioTrack, trackAction, undo} from './api'
+import {decide, emptyBin, studioBin, studioDecisions, studioLog, studioReports, studioResort, studioBatch, studioResorts, studioTrack, trackAction, undo} from './api'
 
 let calls: {url: string; init?: RequestInit}[] = []
 beforeEach(() => {
@@ -34,4 +34,11 @@ it('posts actions as JSON bodies', async () => {
     ['POST', '/day/studio/track'], ['POST', '/day/studio/bin/empty'], ['POST', '/day/studio/undo'], ['POST', '/day/studio/decision']])
   expect(body(0)).toEqual({id: 'x', action: 'meta', resort: 'R'})
   expect(body(2)).toEqual({id: 5})
+})
+
+it('sends many tracks as one batch call', async () => {
+  await studioBatch('t', ['a', 'b'], 'hide')
+  expect(calls).toHaveLength(1)
+  expect(calls[0].init?.method).toBe('POST'); expect(calls[0].url).toMatch(/\/day\/studio\/tracks$/)
+  expect(JSON.parse(String(calls[0].init?.body))).toEqual({ids: ['a', 'b'], action: 'hide', body: {}})
 })

@@ -218,7 +218,7 @@ export default function StudioApp() {
         </nav>
       </header>
       {/* Panes sit side by side from 768 px and stack in one column below it. */}
-      <main className="flex min-h-0 flex-1 flex-col overflow-auto md:flex-row">
+      <main className={`flex min-h-0 flex-1 flex-col md:flex-row ${route.view === 'resort' ? 'overflow-auto md:overflow-hidden' : 'overflow-auto'}`}>
         {route.view === 'list' && (
           <div className="min-w-0 flex-1">
             <ResortListView rows={rows} query={query} onQuery={setQuery} onOpen={resort => go({view: 'resort', resort})}/>

@@ -92,6 +92,11 @@ export const studioTrack = (id: string, token: string) =>
   dayRequest<TrackPoints>(`/day/studio/track?id=${encodeURIComponent(id)}`, {}, token)
 export const trackAction = (id: string, action: TrackAction, extra: Record<string, unknown>, token: string): Promise<DayResult<TrackRow>> =>
   post('/day/studio/track', {...extra, id, action}, token)
+export type BatchAction = 'accept' | 'bin' | 'hide' | 'official'
+export interface BatchResult { results: {id: string; ok: boolean; error: string | null}[]; log: number | null }
+/** One action on many tracks: one server call and one log row (at most 500 ids). */
+export const studioBatch = (token: string, ids: string[], action: BatchAction): Promise<DayResult<BatchResult>> =>
+  post('/day/studio/tracks', {ids, action, body: {}}, token)
 export const studioBin = (token: string) => dayRequest<{tracks: TrackRow[]}>('/day/studio/bin', {}, token)
 export const emptyBin = (token: string): Promise<DayResult<{removed: number}>> => post('/day/studio/bin/empty', {}, token)
 export const studioDecisions = (token: string) => dayRequest<{decisions: DecisionRow[]}>('/day/studio/decisions', {}, token)

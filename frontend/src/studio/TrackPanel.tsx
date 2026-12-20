@@ -4,10 +4,9 @@ import {useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
 import {reasonCounts} from '../components/ReportsSheet'
 import {Button} from '../ui/Button'
+import type {Tool} from './ToolRail'
 import type {StudioReport, TrackRow} from './api'
-import {
-  BUTTON_TEXT, metaFields, REPORT_TEXT, reportActions, stateText, trackButtons, type Draft, type ReportAction, type TrackButton,
-} from './trackTools'
+import {metaFields, REPORT_TEXT, reportActions, stateText, type Draft, type ReportAction} from './trackTools'
 
 export type MetaBody = {resort?: string | null; skier?: string | null; date?: string | null}
 
@@ -23,12 +22,10 @@ export interface PanelProps {
   resorts: string[]
   busy: boolean
   problem: StringKey | null
+  /** the rail's tool: Trim and Cut show their sliders, the buttons that apply them are in the options strip */
+  tool: Tool
   t?: (key: StringKey) => string
-  onAction: (button: TrackButton) => void
   onDraft: (draft: Draft) => void
-  onSaveTrim: () => void
-  onCut: () => void
-  onClearEdits: () => void
   onMeta: (body: MetaBody) => void
   onReport: (report: StudioReport, action: ReportAction) => void
 }
@@ -73,35 +70,26 @@ export function TrackPanelView(p: PanelProps) {
   const {row, draft, busy} = p
   const n = p.pieces.reduce((s, piece) => s + piece.length, 0)
   const last = Math.max(0, n - 1)
-  const has = (row.edits?.keep ?? null) !== null || (row.edits?.cuts.length ?? 0) > 0
   const set = (patch: Partial<Draft>) => p.onDraft({...draft, ...patch})
   return (
     <section className="border-t border-separator p-3" data-testid="track-panel">
       <h2 className="m-0 break-words text-headline font-semibold text-ink">{row.label ?? row.id}</h2>
       <p className="m-0 mt-1 text-subhead text-ink-2">{t(stateText(row))}</p>
       {p.problem && <p role="alert" className="m-0 mt-2 text-subhead font-semibold text-danger">{t(p.problem)}</p>}
-      <div className="mt-2 flex flex-wrap gap-2">
-        {trackButtons(row).map(b => (
-          <Button key={b} variant={b === 'bin' ? 'destructive' : 'secondary'} small disabled={busy} onClick={() => p.onAction(b)}>
-            {t(BUTTON_TEXT[b])}
-          </Button>
-        ))}
-      </div>
-
-      {!p.editable ? <p className="m-0 mt-4 text-subhead text-ink-2">{t('studio.notEditable')}</p> : n > 1 && (
+      {!p.editable ? <p className="m-0 mt-4 text-subhead text-ink-2">{t('studio.notEditable')}</p> : n > 1 && p.tool === 'trim' && (
         <>
           <h3 className="m-0 mt-4 text-body font-semibold text-ink">{t('studio.trim')}</h3>
           <Range label={t('studio.trimStart')} value={draft.start} max={last} onChange={v => set({start: Math.min(v, draft.end)})}/>
           <Range label={t('studio.trimEnd')} value={draft.end} max={last} onChange={v => set({end: Math.max(v, draft.start)})}/>
           <p className="m-0 text-footnote text-ink-2">{format(t('studio.points'), {n: draft.end - draft.start + 1})}</p>
-          <Button variant="secondary" small className="mt-1" disabled={busy} onClick={p.onSaveTrim}>{t('studio.saveTrim')}</Button>
-
+        </>
+      )}
+      {p.editable && n > 1 && p.tool === 'cut' && (
+        <>
           <h3 className="m-0 mt-4 text-body font-semibold text-ink">{t('studio.cut')}</h3>
           <Range label={t('studio.trimStart')} value={draft.cutFrom} max={last} onChange={v => set({cutFrom: Math.min(v, draft.cutTo)})}/>
           <Range label={t('studio.trimEnd')} value={draft.cutTo} max={last} onChange={v => set({cutTo: Math.max(v, draft.cutFrom)})}/>
           <p className="m-0 text-footnote text-ink-2">{format(t('studio.points'), {n: draft.cutTo - draft.cutFrom + 1})}</p>
-          <Button variant="secondary" small className="mt-1" disabled={busy || draft.cutFrom === draft.cutTo} onClick={p.onCut}>{t('studio.cutApply')}</Button>
-          {has && <Button variant="plain" small className="mt-2 block" disabled={busy} onClick={p.onClearEdits}>{t('studio.clearEdits')}</Button>}
         </>
       )}
 

@@ -131,6 +131,7 @@ export function metaFields(row: TrackRow): ('resort' | 'skier' | 'date')[] {
 const PROBLEM_TEXT = {
   in_bin: 'studio.err.in_bin', nothing_left: 'studio.err.nothing_left', bad_meta: 'studio.err.bad_meta',
   not_editable: 'studio.notEditable', not_in_bin: 'studio.failed', bad_edits: 'studio.failed',
+  too_many: 'studio.err.too_many', changed_since: 'studio.err.changed_since', gone: 'studio.err.gone', already_undone: 'studio.err.already_undone',
 } as const satisfies Record<string, StringKey>
 
 export function actionProblem(code: string | undefined): StringKey {

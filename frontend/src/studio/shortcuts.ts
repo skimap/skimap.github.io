@@ -1,0 +1,33 @@
+// Single-key shortcuts of the studio: one letter picks a tool or runs an action. Keys typed into a text
+// field, and any key held with Ctrl, Cmd or Alt, belong to somebody else and map to nothing.
+import {isTypingTarget} from './listModel'
+
+export type Action =
+  | 'tool:select' | 'tool:trim' | 'tool:cut' | 'tool:section'
+  | 'approve' | 'bin' | 'hide' | 'official' | 'undo' | 'next' | 'prev' | 'clear'
+
+const KEYS: Record<string, Action> = {
+  v: 'tool:select', t: 'tool:trim', x: 'tool:cut', s: 'tool:section',
+  a: 'approve', b: 'bin', h: 'hide', o: 'official', z: 'undo', j: 'next', k: 'prev', escape: 'clear',
+}
+
+export interface KeyInput {
+  key: string
+  /** the element the key was typed into (a DOM event's `target`) */
+  target: EventTarget | {tagName?: string; type?: string; isContentEditable?: boolean} | null
+  metaKey?: boolean
+  ctrlKey?: boolean
+  altKey?: boolean
+}
+
+export function keyAction(e: KeyInput): Action | null {
+  if (e.metaKey || e.ctrlKey || e.altKey) return null
+  if (isTypingTarget(e.target as Parameters<typeof isTypingTarget>[0])) return null
+  return KEYS[e.key.toLowerCase()] ?? null
+}
+
+/** The key chip each action shows. */
+export const KEY_CHIP: Partial<Record<Action, string>> = {
+  'tool:select': 'V', 'tool:trim': 'T', 'tool:cut': 'X', 'tool:section': 'S',
+  approve: 'A', bin: 'B', hide: 'H', official: 'O', undo: 'Z', next: 'J', prev: 'K',
+}

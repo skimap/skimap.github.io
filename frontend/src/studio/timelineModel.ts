@@ -217,17 +217,19 @@ export function liveJumps(points: TrackPoint[], pieceStarts: number[], removed: 
   return jumps(points, pieceStarts).filter(j => !gone(j.from) && !gone(j.to))
 }
 
-/** The jump "Cut this jump" acts on: the one N is on, else the one nearest the last scrub position within `reach`
- *  points. Null when there is none. */
-export function nearJump(list: {from: number; to: number}[], current: number | null, scrub: number | null, reach: number): number | null {
-  if (current !== null && list[current]) return current
-  if (scrub === null) return null
+/** The jump "Cut this jump" acts on. `pinned` is the first point of the jump N went to; it holds while that jump is
+ *  still in the list, unless the last scrub position is near a different jump, which then takes over. With nothing
+ *  pinned (or the pinned jump gone) it is the jump nearest the last scrub position within `reach` points, or none. */
+export function nearJump(list: {from: number; to: number}[], pinned: number | null, scrub: number | null, reach: number): number | null {
   let best: number | null = null, bestD = reach + 1
-  list.forEach((j, k) => {
-    const d = scrub < j.from ? j.from - scrub : scrub > j.to ? scrub - j.to : 0
-    if (d < bestD) { bestD = d; best = k }
-  })
-  return best
+  if (scrub !== null) {
+    list.forEach((j, k) => {
+      const d = scrub < j.from ? j.from - scrub : scrub > j.to ? scrub - j.to : 0
+      if (d < bestD) { bestD = d; best = k }
+    })
+  }
+  const held = pinned === null ? -1 : list.findIndex(j => j.from === pinned)
+  return best !== null ? best : held >= 0 ? held : null
 }
 
 /** What the scrub line says at point `i`: time since the first point and the speed, or, with no times, the

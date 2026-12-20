@@ -136,15 +136,19 @@ it('liveJumps: a jump inside a saved cut or the saved trim is left out, and N sk
   expect(nextJump(live, 0, null)).toBe(1)
   expect(liveJumps(pts, [], [[6, 7]]).map(j => j.from)).toEqual([1, 3])
 })
-it('nearJump: the jump the button acts on, from N first, else the nearest one within reach of the last scrub', () => {
+it('nearJump: N pins a jump by its point, hovering another jump takes over, a removed jump pins nothing', () => {
   const j = [{from: 10, to: 11}, {from: 50, to: 51}]
-  expect(nearJump(j, 1, null, 3)).toBe(1)
-  expect(nearJump(j, 1, 10, 3)).toBe(1)
+  expect(nearJump(j, 50, null, 3)).toBe(1)
+  expect(nearJump(j, 50, 30, 3)).toBe(1)            // the pointer is on no jump: N's stays
+  expect(nearJump(j, 50, 12, 3)).toBe(0)            // hovering the other jump wins over N
   expect(nearJump(j, null, 12, 3)).toBe(0)
   expect(nearJump(j, null, 48, 3)).toBe(1)
   expect(nearJump(j, null, 30, 3)).toBeNull()
   expect(nearJump(j, null, null, 3)).toBeNull()
-  expect(nearJump(j, 7, null, 3)).toBeNull()
+  // the jump N was on has been cut: the list shifted, and nothing else is picked on its own
+  expect(nearJump([{from: 50, to: 51}], 10, null, 3)).toBeNull()
+  expect(nearJump([{from: 50, to: 51}], 10, 30, 3)).toBeNull()
+  expect(nearJump([{from: 50, to: 51}], 10, 49, 3)).toBe(0)
 })
 it('nextJump: the first one after the point, then round to the first', () => {
   const j = [{from: 10, to: 11}, {from: 50, to: 51}]

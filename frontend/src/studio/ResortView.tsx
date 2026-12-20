@@ -213,7 +213,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [busy, setBusy] = useState(false)
   /** the point the timeline's scrub line stands on, and the jump N is on (an index into the track's jumps) */
   const [scrub, setScrub] = useState<number | null>(null)
-  const [jumpNo, setJumpNo] = useState<number | null>(null)
+  const [jumpFrom, setJumpFrom] = useState<number | null>(null)
   /** the tracks under the last map click, when more than one, and the pick list entry under the pointer */
   const [overlap, setOverlap] = useState<string[]>([])
   const [hoverId, setHoverId] = useState<string | null>(null)
@@ -326,12 +326,13 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return false }
     for (const key of [...fetched.current.keys()]) if (key.startsWith(`${id}:`)) fetched.current.delete(key)
     setUndoStack(st => pushUndo(st, logOf(r.data)))
+    setJumpFrom(null)
     await reload(id)
     setBusy(false)
     return true
   }
   const selId = sel?.row.id ?? null
-  useEffect(() => { setScrub(null); setJumpNo(null) }, [selId])
+  useEffect(() => { setScrub(null); setJumpFrom(null) }, [selId])
   // The timeline works on every point of the track, the stored pieces one after the other (the draft's indices).
   const flat = useMemo(() => sel ? sel.pieces.flat() : [], [sel])
   const pieceStarts = useMemo(() => sel ? sel.pieces.map((_, k) => sel.pieces.slice(0, k).reduce((n, p) => n + p.length, 0)).slice(1) : [], [sel])
@@ -471,8 +472,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       case 'next': case 'prev': if (!sectionOpen) step(a === 'next' ? 1 : -1); break
       case 'undo': void doUndo(); break
       case 'nextJump': {
-        const i = nextJump(jumpList, jumpNo, scrub)
-        if (i !== null) { setJumpNo(i); setScrub(jumpList[i].from) }
+        const here = jumpList.findIndex(j => j.from === jumpFrom)
+        const i = nextJump(jumpList, here < 0 ? null : here, scrub)
+        if (i !== null) { setJumpFrom(jumpList[i].from); setScrub(jumpList[i].from) }
         break
       }
       case 'cutRange': if (sel?.editable && draft && draft.cutTo > draft.cutFrom) cutRange(); break
@@ -521,9 +523,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       </div>
       <div className="h-[170px] shrink-0 md:col-start-2 md:row-start-4 md:h-auto">
         <Timeline points={flat} jumpList={jumpList} removed={savedRemoved} draft={draft ?? {start: 0, end: 0, cutFrom: 0, cutTo: 0}}
-          editable={!!sel?.editable && !!draft && !busy} rangeDrag={tool === 'cut'} scrub={scrub} jump={jumpNo}
+          editable={!!sel?.editable && !!draft && !busy} rangeDrag={tool === 'cut'} scrub={scrub} jump={jumpFrom}
           onDraft={setDraft} onScrub={setScrub}
-          onCutJump={(j, d) => { setDraft(d); setTool('cut'); setJumpNo(jumpList.findIndex(x => x.from === j.from)) }}/>
+          onCutJump={(j, d) => { setDraft(d); setTool('cut'); setJumpFrom(j.from) }}/>
       </div>
       <aside className="flex min-h-0 flex-col border-separator md:col-start-3 md:row-span-3 md:row-start-2 md:border-l">
         {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}

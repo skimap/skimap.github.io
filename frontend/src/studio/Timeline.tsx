@@ -25,7 +25,7 @@ interface Props {
   rangeDrag?: boolean
   /** a point to put the scrub line on from outside (N); the pointer moves it from there */
   scrub?: number | null
-  /** the jump (an index into jumpList) the view is on, set by N */
+  /** the first point of the jump N went to */
   jump?: number | null
   onDraft: (d: Draft) => void
   onScrub: (index: number | null) => void
@@ -52,7 +52,13 @@ export function Timeline({points, jumpList, removed = [], draft, editable, range
   const [at, setAt] = useState<number | null>(scrub)
   /** where the pointer last was on the lane: the jump button stays on its jump while the pointer goes to it */
   const lastAt = useRef<number | null>(scrub)
-  useEffect(() => { setAt(scrub); if (scrub !== null) lastAt.current = scrub }, [scrub])
+  /** the last position told to the parent: its echo through `scrub` is not news */
+  const told = useRef<number | null>(scrub)
+  useEffect(() => {
+    if (scrub === told.current) return
+    told.current = scrub
+    setAt(scrub); if (scrub !== null) lastAt.current = scrub
+  }, [scrub])
   useEffect(() => () => { if (frame.current !== null) cancelAnimationFrame(frame.current) }, [])
   const n = points.length
   const v = useMemo(() => speeds(points), [points])
@@ -78,8 +84,8 @@ export function Timeline({points, jumpList, removed = [], draft, editable, range
   const scrubTo = (i: number | null) => {
     setAt(i)
     if (i !== null) lastAt.current = i
-    if (i === null) { if (frame.current !== null) cancelAnimationFrame(frame.current); frame.current = null; onScrub(null); return }
-    if (frame.current === null) frame.current = requestAnimationFrame(() => { frame.current = null; onScrub(lastAt.current) })
+    if (i === null) { if (frame.current !== null) cancelAnimationFrame(frame.current); frame.current = null; told.current = null; onScrub(null); return }
+    if (frame.current === null) frame.current = requestAnimationFrame(() => { frame.current = null; told.current = lastAt.current; onScrub(lastAt.current) })
   }
 
   const indexAt = (e: {clientX: number}) => {

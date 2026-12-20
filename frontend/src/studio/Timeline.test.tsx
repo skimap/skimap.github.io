@@ -26,7 +26,7 @@ it('draws one red marker per jump and no cut button until a jump is current', ()
   expect(h).not.toContain('Cut this jump')
 })
 it('offers "Cut this jump" for the current jump', () => {
-  expect(render({jump: 0})).toContain('Cut this jump')
+  expect(render({jump: 2})).toContain('Cut this jump')
   expect(render({scrub: 3})).toContain('Cut this jump')   // the scrub line is on the jump's points
   const long = timed([...Array(40).fill(10), 300, 10])
   expect(render({points: long, scrub: 41})).toContain('Cut this jump')

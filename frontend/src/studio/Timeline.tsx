@@ -29,7 +29,7 @@ interface Props {
   jump?: number | null
   onDraft: (d: Draft) => void
   onScrub: (index: number | null) => void
-  /** "Cut this jump": the draft now holds the jump's points; the caller decides what to do with it */
+  /** "Cut this jump": cuts the jump out for good; the caller saves it (d is the draft holding the jump's points) */
   onCutJump: (jump: {from: number; to: number}, d: Draft) => void
 }
 

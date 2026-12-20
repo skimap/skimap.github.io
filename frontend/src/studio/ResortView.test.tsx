@@ -61,3 +61,19 @@ it('offers the slope sections waiting for review as a collapsed group with their
 it('shows nothing when no section is waiting', () => {
   expect(sections([])).toBe('')
 })
+
+import {jumpCutBody} from './ResortView'
+import type {Edits} from './api'
+const stored = null as Edits | null
+const jumpDraft = (cutFrom: number, cutTo: number) => ({start: 0, end: 99, cutFrom, cutTo})
+it('"Cut this jump" turns the jump into an edits request that cuts exactly it', () => {
+  const body = jumpCutBody(stored, {from: 20, to: 30}, jumpDraft(20, 30), 100)
+  expect(body).not.toBeNull()
+  expect(JSON.stringify(body)).toContain('20'); expect(JSON.stringify(body)).toContain('30')
+  expect((body as {edits: Edits}).edits.cuts.length).toBe(1)
+})
+it('sends nothing when the draft does not cover the jump', () => {
+  expect(jumpCutBody(stored, {from: 20, to: 30}, jumpDraft(0, 0), 100)).toBeNull()      // empty cut
+  expect(jumpCutBody(stored, {from: 20, to: 30}, jumpDraft(10, 30), 100)).toBeNull()    // reaches before the jump
+  expect(jumpCutBody(stored, {from: 20, to: 30}, jumpDraft(20, 40), 100)).toBeNull()    // reaches past the jump
+})

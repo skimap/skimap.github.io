@@ -8,7 +8,7 @@ import {tileUrl, type Manifest} from '../map/manifest'
 import {adminAction, adminTrack} from '../day/client'
 import {
   decide, studioBatch, studioDecisions, studioResort, studioTrack, trackAction, undo,
-  type BatchAction, type DecisionRow, type ResortData, type StudioReport, type TrackRow,
+  type BatchAction, type DecisionRow, type Edits, type ResortData, type StudioReport, type TrackRow,
 } from './api'
 import {ActionBar, applies, callFor, targetsOf} from './ActionBar'
 import {loadPublishedStats, type StudioData, type StudioSegment} from './data'
@@ -182,6 +182,11 @@ const BATCH_TEXT = {
   accept: 'studio.batch.accept', bin: 'studio.batch.bin', hide: 'studio.batch.hide', official: 'studio.batch.official',
 } as const satisfies Record<BatchAction, StringKey>
 const BATCH_MAX = 500
+/** The body of the edits request for "Cut this jump", or null when the draft does not cover exactly that jump's stretch. */
+export function jumpCutBody(stored: Edits | null, j: {from: number; to: number}, d: Draft, total: number): {edits: Edits | null} | null {
+  if (!(d.cutTo > d.cutFrom && d.cutFrom >= j.from && d.cutTo <= j.to)) return null
+  return {edits: cutDraftEdits(stored, d, total)}
+}
 /** The log row a change answered with, when it did. */
 const logOf = (data: unknown): number | undefined => (data as {log?: number} | null | undefined)?.log
 
@@ -351,7 +356,16 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     if (sel?.editable && (tool === 'trim' || tool === 'cut')) { const i = nearestIndex(sel.pieces, at); setDraft(d => d && moveHandle(d, i)) }
   }
   /** The selected range (Delete, or the Cut strip's button): cut out for good, as the draft shows it. */
-  const cutRange = () => { if (sel && draft) void send('edits', {edits: cutDraftEdits(sel.row.edits, draft, total)}) }
+  const cutRange = () => { if (sel && draft) void cutWith({edits: cutDraftEdits(sel.row.edits, draft, total)}) }
+  /** Save a cut, then say so; the Undo of the notice takes it back. */
+  const cutWith = async (body: {edits: Edits | null}) => {
+    if (await send('edits', body) === true) { setNotice(t('studio.cutDone')); setUndoable(true) }
+  }
+  /** "Cut this jump" on the timeline: the jump is cut out at once, no second press. */
+  const cutJump = (j: {from: number; to: number}, d: Draft) => {
+    const body = sel?.editable && !busy ? jumpCutBody(sel.row.edits, j, d, total) : null
+    if (body) void cutWith(body)
+  }
   const reportsHere = sel && loaded && loaded !== 'failed'
     ? loaded.reports.filter(r => (r.kind === 'track' || r.kind === 'descent') && r.track === sel.row.id) : []
 
@@ -527,7 +541,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
         <Timeline points={flat} jumpList={jumpList} removed={savedRemoved} draft={draft ?? {start: 0, end: 0, cutFrom: 0, cutTo: 0}}
           editable={!!sel?.editable && !!draft && !busy} rangeDrag={tool === 'cut'} scrub={scrub} jump={jumpFrom}
           onDraft={setDraft} onScrub={setScrub}
-          onCutJump={(j, d) => { setDraft(d); setTool('cut'); setJumpFrom(j.from) }}/>
+          onCutJump={cutJump}/>
       </div>
       <aside className="flex min-h-0 flex-col border-separator md:col-start-3 md:row-span-3 md:row-start-2 md:border-l">
         {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}

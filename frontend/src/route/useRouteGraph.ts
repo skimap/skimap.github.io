@@ -50,11 +50,10 @@ export function useRouteGraph(manifest: Manifest, enabled: boolean, a: LatLon | 
         return () => { stale = true }
     }, [enabled, manifest])
 
-    const hashes = useMemo(() => {
-        const h = [hashAt(base?.index ?? null, a), hashAt(base?.index ?? null, b)].filter((x): x is string => !!x)
-        return [...new Set(h)]
-    }, [base, a, b])
-    const key = hashes.join(',')
+    // Keyed on the joined hashes, so a point moving inside its area (each GPS fix) neither reloads nor re-merges.
+    const index = base?.index ?? null
+    const key = [...new Set([hashAt(index, a), hashAt(index, b)].filter((x): x is string => !!x))].join(',')
+    const hashes = useMemo(() => key ? key.split(',') : [], [key])
 
     useEffect(() => {
         if (!base || base.failed || !hashes.length) return

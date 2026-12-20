@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, type Ref} from 'react
 import maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
-import type {Manifest} from '../map/manifest';
+import type {Manifest} from '../map/manifest'
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'

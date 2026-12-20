@@ -20,7 +20,7 @@ import Toolbar from './Toolbar'
 import SearchRow from './SearchRow'
 import AccountButton from './AccountButton'
 import BottomBar from './BottomBar'
-import {chromeLayout, topBarStyle} from './chromeLayout'
+import {chromeLayout, topBarGrid, topBarStyle} from './chromeLayout'
 import {useViewportWidth} from './useViewportWidth'
 import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
 import StatusLine, {InviteChip, pickStatus, ToastText, type Toast} from './StatusLine'
@@ -66,7 +66,7 @@ import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {loadSegmentStats, tiltArrow} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
-import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, openSheet, replaceTop, routeCovered, routeMinimised, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
+import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, openSheet, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice} from '../offline/update'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
@@ -268,9 +268,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (!held(sheets, 'segment')) { setSegment(null); setHighlight(h => h.length ? [] : h); }
         if (!held(sheets, 'estimate')) setEstimate(null);
         if (!held(sheets, 'pin') && !sheets.route) setPin(null);
-        if (sheets.top !== 'route') setPicking(null);
+        if (!routeOpen(sheets, wide)) setPicking(null);
         if (sheets.top !== 'meetSet') setMeetDraft(null);
-    }, [sheets]);
+    }, [sheets, wide]);
     const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
 
     // A shared pin: fly to it once the map exists.
@@ -321,7 +321,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const viewportWidth = useViewportWidth();
     const chrome = chromeLayout({
         wide, top: sheets.top,
-        route: sheets.route && sheets.top === 'route' ? 'open' : minimised ? 'min' : 'none',
+        route: routeOpen(sheets, wide) ? 'open' : minimised ? 'min' : 'none',
         sharing: live.sharing,
         signInFor: signInFor.current === 'report' ? null : signInFor.current,
         viewportWidth,
@@ -461,7 +461,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight} raised={chrome.bottomBar}/>}
             <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
 
-            <div data-testid="top-bar" style={topBarStyle(wide ? chrome.leftWidth : 0, wide ? 0 : routeCardHeight)} className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none sm:grid sm:grid-cols-[300px_minmax(0,1fr)_auto] sm:items-start">
+            <div data-testid="top-bar" style={topBarStyle({leftWidth: chrome.leftWidth, rightWidth: chrome.rightWidth, cardHeight: wide ? 0 : routeCardHeight})} className={`absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none ${topBarGrid(chrome.searchHidden && wide)}`}>
                 {!chrome.searchHidden && <SearchRow account={!wide && dayEnabled() ? <AccountButton signedIn={daySession.signedIn} initial={null} size="phone" onClick={openAccount}/> : undefined}>
                     <SkiAreaSelector areas={skiAreas}
                                      euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
@@ -549,7 +549,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                   .then(r => r === 'ok' ? hide('meetSet') : showToast(r === 'busy' ? 'live.busy' : 'live.offline'))
                                                   .finally(() => { settingRef.current = false; setSetting(false); });
                                           }}/>}
-            {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets)} onClose={closeRoute}
+            {manifest.routes && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets, wide)} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
                                            following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}

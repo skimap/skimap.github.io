@@ -61,10 +61,27 @@ export function chromeLayout({ wide, top, route, sharing, signInFor = null, view
   }
 }
 
-/** Where the top bar (status line, map controls) sits: right of the left panel on a laptop, below the route
- * card on a phone. Both 0: the default place. */
-export function topBarStyle(leftPanelWidth: number, cardHeight: number): { left?: string; top?: string } | undefined {
-  if (leftPanelWidth > 0) return { left: `${leftPanelWidth + 8}px` }
-  if (cardHeight > 0) return { top: `calc(0.5rem + env(safe-area-inset-top) + ${cardHeight + 8}px)` }
-  return undefined
+const BAR_GAP = 16
+
+/** Where the top bar (status line, map controls) sits: clear of the side panels by 16 px on a laptop, below
+ * the route card on a phone. Nothing open: undefined, the default place. */
+export function topBarStyle({ leftWidth, rightWidth, cardHeight }: { leftWidth: number; rightWidth: number; cardHeight: number }): { left?: string; right?: string; top?: string } | undefined {
+  const style: { left?: string; right?: string; top?: string } = {}
+  if (leftWidth > 0) style.left = `${leftWidth + BAR_GAP}px`
+  if (rightWidth > 0) style.right = `${rightWidth + BAR_GAP}px`
+  if (cardHeight > 0) style.top = `calc(0.5rem + env(safe-area-inset-top) + ${cardHeight + 8}px)`
+  return Object.keys(style).length ? style : undefined
+}
+
+/** The width the top bar has between the panels (its sides default to 8 px). */
+export function topBarWidth({ leftWidth, rightWidth, viewportWidth }: { leftWidth: number; rightWidth: number; viewportWidth: number }): number {
+  const left = leftWidth > 0 ? leftWidth + BAR_GAP : 8
+  const right = rightWidth > 0 ? rightWidth + BAR_GAP : 8
+  return Math.max(0, viewportWidth - left - right)
+}
+
+/** The top bar's layout from 640 px: three columns with the search in the first, or, with the search hidden,
+ * a plain column so the status line takes the whole width. */
+export function topBarGrid(searchHidden: boolean): string {
+  return searchHidden ? 'sm:flex sm:flex-col sm:items-start' : 'sm:grid sm:grid-cols-[300px_minmax(0,1fr)_auto] sm:items-start'
 }

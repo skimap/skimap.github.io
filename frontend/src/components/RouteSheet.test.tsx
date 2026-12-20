@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, RouteCard, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, RouteCard, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -26,11 +26,12 @@ const base: RouteBodyProps = {
 const html = (over: Partial<RouteBodyProps> & {onSwap?: () => void} = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
 
 describe('RouteBody parts', () => {
-    it('picks the mode in a radiogroup and No lifts in a switch', () => {
+    it('picks the mode in a radiogroup and No lifts as a pressed toggle chip', () => {
         const h = html();
         expect(h).toContain('role="radiogroup"');
         expect(h.match(/role="radio"/g)).toHaveLength(3);
-        expect(h).toContain('role="switch"');
+        expect(h).not.toContain('role="switch"');
+        expect(h).toMatch(/aria-pressed="false"[^>]*>Avoid lifts</);
     });
     it('leaves Go to the sheet footer', () => {
         expect(html()).not.toContain('data-testid="go"');
@@ -120,9 +121,17 @@ describe('RouteBody', () => {
             expect(html({result: none, mode})).not.toContain('No blue route');
         }
     });
-    it('shows No lifts as a switch that follows the flag', () => {
-        expect(html({noLifts: true})).toMatch(/role="switch" aria-checked="true"[^>]*>.*Avoid lifts/);
-        expect(html()).toMatch(/role="switch" aria-checked="false"[^>]*>.*Avoid lifts/);
+    it('shows No lifts as a toggle chip that follows the flag', () => {
+        expect(html({noLifts: true})).toMatch(/aria-pressed="true"[^>]*>Avoid lifts</);
+        expect(html()).toMatch(/aria-pressed="false"[^>]*>Avoid lifts</);
+    });
+    it('puts the four chips in one row that may scroll sideways, each at least 44 px high', () => {
+        const h = html();
+        expect(h).toContain('data-testid="route-chips"');
+        expect(h).toMatch(/data-testid="route-chips"[^>]*class="[^"]*flex[^"]*overflow-x-auto/);
+        expect(h.match(/min-h-\[44px\][^"]*whitespace-nowrap|whitespace-nowrap[^"]*min-h-\[44px\]/g)!.length).toBeGreaterThanOrEqual(4);
+        expect(h.match(/role="radio"/g)).toHaveLength(3);
+        expect(h.match(/aria-pressed=/g)).toHaveLength(2); // the toggle chip, and the My location button
     });
     it('shows the three modes with the chosen one checked', () => {
         const h = html({mode: 'red'});
@@ -361,7 +370,7 @@ describe('RouteSheet on a laptop: the left panel', () => {
             expect(h).toContain('>To<');
             expect(h).toContain('aria-label="Swap start and destination"');
             expect(h.match(/role="radio"/g)).toHaveLength(3);
-            expect(h).toContain('role="switch"');
+            expect(h).toContain('data-testid="route-chips"');
             expect(h).not.toContain('sheet-enter');
             expect(h).not.toContain('data-testid="route-card"');
         } finally { vi.unstubAllGlobals(); }
@@ -415,7 +424,8 @@ describe('RouteSheet on a phone: top card and steps sheet', () => {
     it('keeps the From and To fields, chips and swap out of the sheet, and the card clear of the steps', () => {
         const props = {...base, onBack: noop, onSwap: noop};
         const card = renderToStaticMarkup(<RouteCard {...props}/>);
-        expect(card).toContain('role="switch"');
+        expect(card).toContain('data-testid="route-chips"');
+        expect(card).not.toContain('role="switch"');
         expect(card).not.toContain('18 min');
         expect(card).not.toContain('Share route');
         const sheet = phone();
@@ -465,5 +475,27 @@ describe('RouteBody swap', () => {
         expect(html({lang: 'hu', onSwap: noop})).toContain(`aria-label="${STRINGS.hu['route.swap']}"`);
         expect(html()).toMatch(/aria-label="Swap start and destination"[^>]*disabled=""/);
         expect(html({onSwap: noop})).not.toMatch(/aria-label="Swap start and destination"[^>]*disabled=""/);
+    });
+});
+
+describe('routeFitPadding', () => {
+    const room = (p: {top: number; bottom: number}, h: number) => h - p.top - p.bottom;
+    it('phone 375x667: card on top, sheet below, and at least 120 px of map stays', () => {
+        const p = routeFitPadding({wide: false, height: 667, cardHeight: 250, sheetHeight: 334, leftWidth: 0});
+        expect(room(p, 667)).toBeGreaterThanOrEqual(120);
+        expect(p.top).toBeGreaterThan(0);
+        expect(p.bottom).toBeGreaterThan(0);
+        expect(p).toMatchObject({left: 40, right: 40});
+    });
+    it('phone with room to spare keeps the card and sheet clear (card + 16, sheet + 20)', () => {
+        expect(routeFitPadding({wide: false, height: 900, cardHeight: 150, sheetHeight: 300, leftWidth: 0})).toMatchObject({top: 166, bottom: 320});
+    });
+    it('laptop: clear of the left panel by its width + 16, little above and below', () => {
+        const p = routeFitPadding({wide: true, height: 800, cardHeight: 0, sheetHeight: 0, leftWidth: 420});
+        expect(p).toMatchObject({left: 436, top: 90, bottom: 60});
+        expect(room(p, 800)).toBeGreaterThanOrEqual(120);
+    });
+    it('a very short window still keeps 120 px', () => {
+        expect(room(routeFitPadding({wide: true, height: 200, cardHeight: 0, sheetHeight: 0, leftWidth: 420}), 200)).toBeGreaterThanOrEqual(120);
     });
 });

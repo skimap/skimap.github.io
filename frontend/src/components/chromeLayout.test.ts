@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {chromeLayout, topBarStyle, type ChromeInput} from './chromeLayout'
+import {chromeLayout, topBarStyle, topBarWidth, topBarGrid, type ChromeInput} from './chromeLayout'
 
 const base: ChromeInput = {wide: true, top: null, route: 'none', sharing: false};
 const L = (o: Partial<ChromeInput>) => chromeLayout({...base, ...o});
@@ -80,10 +80,31 @@ describe('chromeLayout', () => {
     });
 });
 
-describe('topBarStyle', () => {
-    it('stays put with no panel or card', () => expect(topBarStyle(0, 0)).toBeUndefined());
-    it('moves right of the left panel on a laptop', () => expect(topBarStyle(420, 0)).toEqual({left: '428px'}));
+describe('top bar frame', () => {
+    it('stays put with no panel or card', () => expect(topBarStyle({leftWidth: 0, rightWidth: 0, cardHeight: 0})).toBeUndefined());
+    it('keeps clear of the left and right panels by 16 px', () => {
+        expect(topBarStyle({leftWidth: 420, rightWidth: 0, cardHeight: 0})).toEqual({left: '436px'});
+        expect(topBarStyle({leftWidth: 420, rightWidth: 420, cardHeight: 0})).toEqual({left: '436px', right: '436px'});
+        expect(topBarStyle({leftWidth: 0, rightWidth: 300, cardHeight: 0})).toEqual({right: '316px'});
+    });
     it('moves below the route card on a phone, under the safe area', () => {
-        expect(topBarStyle(0, 200)?.top).toBe('calc(0.5rem + env(safe-area-inset-top) + 208px)');
+        expect(topBarStyle({leftWidth: 0, rightWidth: 0, cardHeight: 150})?.top).toBe('calc(0.5rem + env(safe-area-inset-top) + 158px)');
+    });
+    it('at 640 px with the route open the bar has room, and never more than the space between the panels', () => {
+        const l = L({route: 'open', viewportWidth: 640});
+        const w = topBarWidth({leftWidth: l.leftWidth, rightWidth: l.rightWidth, viewportWidth: 640});
+        expect(w).toBeGreaterThan(0);
+        expect(w).toBeLessThanOrEqual(640 - l.leftWidth);
+        const both = L({route: 'open', top: 'group', sharing: true, viewportWidth: 640});
+        const wb = topBarWidth({leftWidth: both.leftWidth, rightWidth: both.rightWidth, viewportWidth: 640});
+        expect(wb).toBeGreaterThanOrEqual(0);
+        expect(wb).toBeLessThanOrEqual(640 - both.leftWidth - both.rightWidth);
+    });
+    it('drops the search column while the search is hidden, so the status line gets the width', () => {
+        expect(topBarGrid(true)).not.toContain('grid-cols');
+        expect(topBarGrid(false)).toContain('300px');
+    });
+    it('keeps the search column while the search shows', () => {
+        expect(L({route: 'none'}).searchHidden).toBe(false);
     });
 });

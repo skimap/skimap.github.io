@@ -59,7 +59,8 @@ export function closeSheet(s: Sheets, id: SheetId): Sheets {
 // Leaving the route sheet: minimise a plan, but with nothing planned (and not
 // following) there is nothing to keep, so the route ends too.
 export function leaveRoute(s: Sheets, planned: boolean): Sheets {
-  if (s.top !== 'route') return s
+  // `previous === 'route'` with another window on top: the laptop panel shown beside it (see routeOpen).
+  if (s.top !== 'route' && s.previous !== 'route') return s
   if (!planned && !s.follow) return clearRoute(s)
   return closeSheet(s, 'route')
 }
@@ -129,6 +130,17 @@ export function isOpen(s: Sheets, id: SheetId): boolean {
   return s.top === id
 }
 
-export function routeCovered(s: Sheets): boolean {
-  return s.route && s.top !== 'route'
+// Windows that sit beside the route panel on a laptop; the rest (account, day, sign-in, menus) cover it.
+const BESIDE_ROUTE: readonly SheetId[] = ['group', 'pin', 'segment', 'descent', 'estimate', 'meetSet']
+
+// The route window (panel or card) is showing: on top, or, from 640 px, with a friends panel or a small
+// card on top of it. On phones one window shows at a time, so opening anything else minimises the route.
+export function routeOpen(s: Sheets, wide = false): boolean {
+  if (!s.route) return false
+  if (s.top === 'route') return true
+  return wide && s.previous === 'route' && s.top !== null && BESIDE_ROUTE.includes(s.top)
+}
+
+export function routeCovered(s: Sheets, wide = false): boolean {
+  return s.route && !routeOpen(s, wide)
 }

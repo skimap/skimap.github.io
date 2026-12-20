@@ -10,9 +10,7 @@ import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
 import {fieldClass} from '../ui/field'
 import {BackIcon, LocateIcon, SwapIcon} from '../ui/icons'
-import {Segmented} from '../ui/Segmented'
 import SidePanel from '../ui/SidePanel'
-import {SwitchRow} from '../ui/SwitchRow'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
@@ -124,6 +122,8 @@ const SELECT = `${fieldClass} flex-1 min-w-0 text-left truncate active:opacity-7
 const LABEL = 'block text-footnote font-semibold uppercase text-ink-2';
 
 type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 'nameOf' | 'onPick' | 'onLocation'> & {
+    /** The phone card: the labels sit beside the fields, not above them. */
+    compact?: boolean;
     /** Swap From and To (absent: the button is off, e.g. while following). */
     onSwap?: () => void;
 };
@@ -138,16 +138,16 @@ export function RoutePoints(p: PointsProps) {
     const fromText = p.from.kind === 'location' ? t('route.myLocation') : point(p.from.at);
     return (
         <>
-            <div className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className={LABEL + ' basis-full'}>{t('route.from')}</span>
+            <div className={`flex flex-col ${p.compact ? 'gap-1' : 'gap-3'}`}>
+                <div className={`flex ${p.compact ? '' : 'flex-wrap '}items-center gap-x-2 gap-y-1`}>
+                    <span className={LABEL + (p.compact ? ' w-14 shrink-0 truncate' : ' basis-full')}>{t('route.from')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('from')}>{fromText}</button>
                     <IconButton label={t('route.myLocation')} pressed={p.from.kind === 'location'} onClick={p.onLocation}>
                         <LocateIcon size={20}/>
                     </IconButton>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className={LABEL + ' basis-full'}>{t('route.to')}</span>
+                <div className={`flex ${p.compact ? '' : 'flex-wrap '}items-center gap-x-2 gap-y-1`}>
+                    <span className={LABEL + (p.compact ? ' w-14 shrink-0 truncate' : ' basis-full')}>{t('route.to')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('to')}>{point(p.to)}</button>
                     <IconButton label={t('route.swap')} onClick={p.onSwap} disabled={!p.onSwap || !canSwap(p.from, p.to)}>
                         <SwapIcon size={20}/>
@@ -160,17 +160,24 @@ export function RoutePoints(p: PointsProps) {
     );
 }
 
-/** The mode chips: Fastest, Up to blue, Up to red, and Avoid lifts. */
+const CHIP = 'min-h-[44px] px-4 rounded-full whitespace-nowrap shrink-0 text-callout font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text active:opacity-70';
+const chipTone = (on: boolean) => on ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink';
+
+/** One row of chips: Fastest, Up to blue and Up to red (pick one), and Avoid lifts (on or off). The row scrolls
+ * sideways when it does not fit. */
 export function RouteModes(p: ModesProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
-        <>
-            <Segmented label={t('route.title')} value={p.mode} onChange={p.onMode}
-                       options={MODES.map(({mode, key}) => ({value: mode, label: t(key)}))}/>
-            <div className="mt-1">
-                <SwitchRow label={t('route.nolifts')} checked={p.noLifts} onChange={p.onNoLifts}/>
+        <div data-testid="route-chips" className="flex items-center gap-2 overflow-x-auto overscroll-x-contain">
+            <div role="radiogroup" aria-label={t('route.title')} className="flex items-center gap-2 shrink-0">
+                {MODES.map(({mode, key}) => (
+                    <button key={mode} type="button" role="radio" aria-checked={p.mode === mode} onClick={() => p.onMode(mode)}
+                            className={`${CHIP} ${chipTone(p.mode === mode)}`}>{t(key)}</button>
+                ))}
             </div>
-        </>
+            <button type="button" aria-pressed={p.noLifts} onClick={() => p.onNoLifts(!p.noLifts)}
+                    className={`${CHIP} ${chipTone(p.noLifts)}`}>{t('route.nolifts')}</button>
+        </div>
     );
 }
 
@@ -274,11 +281,11 @@ export function RouteCard(p: RouteBodyProps & {onBack: () => void; onSwap?: () =
     const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
         <section ref={p.cardRef} aria-label={t('route.title')} data-testid="route-card"
-                 className="absolute z-[1100] left-2 right-2 top-[calc(0.5rem+env(safe-area-inset-top))] flex items-start gap-1 p-2 rounded-sheet bg-surface text-ink shadow-sheet border border-separator">
+                 className="absolute z-[1100] left-2 right-2 top-[calc(0.5rem+env(safe-area-inset-top))] flex items-start gap-1 p-1.5 rounded-sheet bg-surface text-ink shadow-sheet border border-separator">
             <IconButton label={t('route.back')} onClick={p.onBack}><BackIcon size={20}/></IconButton>
             <div className="flex-1 min-w-0">
-                <RoutePoints {...p}/>
-                <div className="mt-2"><RouteModes {...p}/></div>
+                <RoutePoints {...p} compact/>
+                <div className="mt-1"><RouteModes {...p}/></div>
             </div>
         </section>
     );
@@ -292,6 +299,20 @@ export function swapPoints(from: FromPoint, to: LatLon | null): {from: FromPoint
 export const canSwap = (from: FromPoint, to: LatLon | null) => from.at !== null || to !== null;
 
 /** What Back, Esc and the close button do: while choosing a point they cancel the choice and stay. */
+/** Space the map keeps free around a fitted route, in px. The phone's card (top) and steps sheet (bottom), or a
+ *  laptop's left panel, take room; at least 120 px of map stays between top and bottom, so the route can be framed. */
+export function routeFitPadding(o: {wide: boolean; height: number; cardHeight: number; sheetHeight: number; leftWidth: number}): {top: number; bottom: number; left: number; right: number} {
+    let top = o.wide ? 90 : o.cardHeight + 16;
+    let bottom = o.wide ? 60 : o.sheetHeight + 20;
+    const room = Math.max(0, o.height - 120);
+    if (top + bottom > room) {
+        const k = room / (top + bottom);
+        top = Math.floor(top * k);
+        bottom = Math.floor(bottom * k);
+    }
+    return {top, bottom, left: o.wide ? o.leftWidth + 16 : 40, right: o.wide ? 40 : 40};
+}
+
 export function leaveRouteWindow(picking: Which | null, onPicking: (w: Which | null) => void, onClose: () => void): 'stay' | void {
     if (picking) { onPicking(null); return 'stay'; }
     onClose();
@@ -472,8 +493,9 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         const b = new maplibregl.LngLatBounds();
         for (const s of computed.result.steps) for (const c of s.coords) b.extend(c);
         const phone = window.innerWidth < 640;
+        const pad = routeFitPadding({wide: !phone, height: window.innerHeight - safeAreaTop(), cardHeight: cardHeight.current || 150, sheetHeight: Math.round(window.innerHeight * 0.5), leftWidth});
         map.fitBounds(b, {
-            padding: {top: padTop(phone ? (cardHeight.current || 160) + 16 : 90, safeAreaTop()), left: phone ? 40 : leftWidth + 40, right: 40, bottom: phone ? Math.round(window.innerHeight * 0.6) + 20 : 60},
+            padding: {...pad, top: padTop(pad.top, safeAreaTop())},
             maxZoom: 16, duration: 600,
         });
     }, [map, open, computed]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -40,10 +40,22 @@ Pick up from here. Trust `git log` and this file over memory.
   - Without phone tracks, ski times come from the DEM/estimate speed model (`est = 1`).
   - List the files in the manifest. The app loads the file of the area the From/To points are in (`frontend/src/route/graph.ts`).
   - Keep the tracked-area build as is.
+  - Cheaper partial step: also keep the runs and lifts of the owner's priority areas. Both fetch scripts can match OpenSkiMap's `skiAreas` id against `build/priority.json` (written by `tools/fetch_day.py`, so the workflow must run it before the fetch steps). The router must then be checked on an area with no tracks.
   - Needs a short plan first: lifts for all of Europe (fetch_lifts radius), file size per area, how the app picks the area, and offline saving of route files.
 
 ## Next steps (in order)
-1. Finish Task 8. Brief: `.superpowers/sdd/2026-12-20-map-ui-overhaul/task-8-brief.md`. The report so far is `task-8-report.md` in the same folder, if present. Check `git status` and `git log` for its uncommitted or new work.
+1. Finish Task 8. **Done so far:**
+   - 15773ff and 7562440 move the smoke test to the new chrome and add a `--only layout` real-size scenario, which passes at 390, 640, 1024 and 1440 px.
+   - `follow` passes. `routing` passes on phones.
+   - The docs are updated (e614b48).
+
+   **Left:**
+   - `dayshow` fails: `seg-tracks` never shows on the old tile set.
+   - Desktop `routing` fails at "segment over a route": the route panel now stays beside the segment card on laptops.
+   - Investigate both: is it the UI or the old tiles?
+   - Not run: `sun`, `offline` and the full smoke run, which needs fresh tiles.
+
+   Original brief, for reference: Brief: `.superpowers/sdd/2026-12-20-map-ui-overhaul/task-8-brief.md`. The report so far is `task-8-report.md` in the same folder, if present. Check `git status` and `git log` for its uncommitted or new work.
    - Update `frontend/e2e/smoke.mjs`: it still drives the removed ⋯ rows `more-route`, `more-group` and friends.
    - Screenshot and check 390×844, 640×800, 1024×768 and 1440×900 with no page scroll and no overlaps.
    - Update the docs that mention the old menu or the "Map view" button.

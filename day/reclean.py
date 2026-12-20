@@ -162,6 +162,7 @@ class Plan:
         self.listed = []
         self.flags = 0
         self.edits = 0
+        self.unsafe = False
 
     def say(self, text):
         self.listed.append(f"{self.upload}: {text}")
@@ -239,8 +240,10 @@ def plan_upload(store, upload_id, resorts, secret=None):
     if plan.edits_text:
         plan.new_edits, plan.edits, unsafe = _carry_edits(json.loads(plan.edits_text), old_parts, old_starts,
                                                           new_parts, new_starts, plan.say)
+        plan.unsafe = unsafe
         if unsafe:  # fail closed: the editor's trim is lost, so the new runs stay off the map
             plan.flags_of = [(o, 1) for o, _h in plan.flags_of]
+            plan.say("the old trims and cuts are kept as stored but may not fit the new runs: redo them in the studio before unhiding")
 
     plan.refresh_fp = False
     if secret:
@@ -268,7 +271,8 @@ def _apply(store, run, plan):
                        (f"{upload}-{n}", upload, n, _dump(points), official, hidden))
         db.executemany("insert or ignore into reports(account, kind, target, reason, resolved) values(?,?,?,?,?)",
                        plan.moved + plan.converted)
-        _refresh_track(store, upload, plan.new_parts, _dump(plan.new_edits) if plan.new_edits else None)
+        _refresh_track(store, upload, plan.new_parts,
+                       plan.edits_text if plan.unsafe else (_dump(plan.new_edits) if plan.new_edits else None))
         if plan.refresh_fp:
             db.execute("delete from fingerprints where upload=?", (upload,))
             db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",

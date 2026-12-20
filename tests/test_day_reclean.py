@@ -149,7 +149,7 @@ def test_reclean_carries_trims_and_cuts_by_time_and_lists_what_it_drops(store, r
     got = reclean(other, resorts, out=out)
     assert got["edits"] == 0 and got["listed"] >= 1
     assert any("cannot be placed" in line for line in lines)
-    assert other._db.execute("select edits from tracks where id=?", ("day-" + up2,)).fetchone()[0] is None
+    assert json.loads(other._db.execute("select edits from tracks where id=?", ("day-" + up2,)).fetchone()[0])["cuts"] == [[n0 + 3, n0 + 5]]
     assert all(p[3] == 1 for p in parts_of(other, up2))  # fail closed: the unplaceable edit keeps the upload hidden
 
 
@@ -322,13 +322,19 @@ def test_an_upload_whose_trim_cannot_be_carried_over_is_kept_hidden_and_listed(s
         stored[0][0] += 0.5
         store._db.execute("update parts set points=? where id=?", (json.dumps(stored), up + "-1"))
         n0 = len(parts_of(store, up)[0][1])
-        store._db.execute("update tracks set edits=? where id=?",
-                          (json.dumps({"keep": [n0 + 2, n0 + 8], "cuts": []}), "day-" + up))
+        old_edits = json.dumps({"keep": [n0 + 2, n0 + 8], "cuts": []})
+        store._db.execute("update tracks set edits=? where id=?", (old_edits, "day-" + up))
+    before = (parts_of(store, up), tables(store))
     lines, out = out_lines()
     got = reclean(store, resorts, out=out)
     assert got["reclean"] == 1
     assert all(p[3] == 1 for p in parts_of(store, up))
     assert any("kept hidden" in line for line in lines)
+    assert any("redo them in the studio" in line for line in lines)
+    edits_now = lambda: store._db.execute("select edits from tracks where id=?", ("day-" + up,)).fetchone()[0]
+    assert edits_now() == old_edits  # the trim is not overwritten with null
+    revert(store, got["run"], out=lambda s: None)
+    assert edits_now() == old_edits and parts_of(store, up) == before[0]
 
 
 def test_two_reports_of_one_account_that_land_on_one_new_run_are_listed(store, resorts):

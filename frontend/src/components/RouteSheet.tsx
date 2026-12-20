@@ -324,6 +324,8 @@ export interface RouteSheetProps {
     open: boolean;
     /** Another sheet is on top: the route stays planned and drawn, but no panel shows and the back button is not held. */
     covered: boolean;
+    /** The route is the top sheet. On a laptop it stays beside the friends panel, a pin or a segment card, which then hold the back-button entry instead. */
+    onTop?: boolean;
     onClose: () => void;
     initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean};
     /** Which point the next map tap sets (held by SkiMap, which gives it to the map). */
@@ -362,7 +364,7 @@ function locate(): Promise<LatLon> {
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, wide = false, leftWidth = 420, onCardHeight}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, wide = false, leftWidth = 420, onCardHeight, onTop = true}: RouteSheetProps) {
     const {t, lang} = useLang();
     // Back while choosing a point on the map cancels the choice and keeps the window. On a laptop the
     // side panel holds the back-button entry itself (same handler), so this one is off.
@@ -557,7 +559,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
             )}
             {wide ? (
                 // The panel stays while a point is picked: it sits at the edge and does not cover the map centre.
-                <SidePanel open={open && !covered} side="left" title={t('route.title')} width={leftWidth} onClose={leave} footer={go}>
+                <SidePanel open={open && !covered} back={onTop} side="left" title={t('route.title')} width={leftWidth} onClose={leave} footer={go}>
                     <RouteBody {...body}/>
                 </SidePanel>
             ) : (

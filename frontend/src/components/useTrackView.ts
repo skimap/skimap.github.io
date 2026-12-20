@@ -6,14 +6,17 @@ import type {Part} from '../day/clean'
 import {uploadTrack} from '../day/client'
 import {showPreview} from '../day/preview'
 
-export function useTrackView(open: boolean, map: maplibregl.Map | null, token: string | null) {
+export function useTrackView(open: boolean, map: maplibregl.Map | null, token: string | null, rightPad = 0) {
     const [showing, setShowing] = useState<{id: string; parts: Part[]} | null>(null)
     const [failedId, setFailedId] = useState<string | null>(null)
     const asked = useRef<string | null>(null)
+    // The width of a docked panel on the right, read when the track arrives so the fit leaves it clear.
+    const pad = useRef(rightPad)
+    pad.current = rightPad
     useEffect(() => { if (!open || !token) { setShowing(null); setFailedId(null); asked.current = null } }, [open, token])
     useEffect(() => {
         if (!open || !map || !showing) return
-        return showPreview(map, showing.parts)
+        return showPreview(map, showing.parts, pad.current)
     }, [open, map, showing])
     const toggle = useCallback(async (id: string) => {
         if (showing?.id === id) { setShowing(null); asked.current = null; return }

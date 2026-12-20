@@ -2488,6 +2488,8 @@ async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = 
             return json(200, {id: 'u1', parts: 1, season: '2026-27'});
         }
         if (p === '/day/uploads') return json(200, {uploads: []});
+        // The owner's Show on a reports row fetches the upload's cleaned parts.
+        if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.2, 12.68], [47.21, 12.69], [47.22, 12.7]]}]});
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/admin/build' && req.method() === 'POST') { build = {state: 'running', started: '2026-12-11T15:02:00Z', finished: null}; return json(202, {}); }
         if (p === '/day/admin/build') return json(200, build);
@@ -2698,6 +2700,16 @@ async function dayFlow(browser, scheme) {
     await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
     await shot('reports');
     check(await page.getByTestId('reports-reported-row').count() === 2 && await page.getByTestId('reports-recent-row').count() === 1, 'the reports sheet lists both reported items and the recent upload');
+    // Show draws the track on the map's shared track view (it outlives the sheet; see the dock check in repro_reports),
+    // and the pressed button reads "Stop showing", not "Hide".
+    const drawnTrack = () => page.evaluate(() => !!window.__map.getLayer('day-preview-line') && window.__map.queryRenderedFeatures({layers: ['day-preview-line']}).length > 0);
+    await page.getByTestId('reports-recent-row').first().getByRole('button', {name: 'Show on map', exact: true}).click();
+    await page.waitForFunction(() => !!window.__map.getLayer('day-preview-line'), null, {timeout: 10000});
+    check(await page.getByTestId('reports-recent-row').first().getByRole('button', {name: 'Stop showing', exact: true}).count() === 1, 'the shown report row reads Stop showing');
+    check(await page.getByTestId('shown-day-chip').count() === 1, 'the status line shows the track chip');
+    await page.getByTestId('reports-recent-row').first().getByRole('button', {name: 'Stop showing', exact: true}).click();
+    await page.waitForFunction(() => !window.__map.getLayer('day-preview-line'), null, {timeout: 10000});
+    check(!(await drawnTrack()), 'Stop showing takes the track off the map');
     await page.keyboard.press('Escape');
     await page.getByTestId('reports-sheet').waitFor({state: 'detached', timeout: 5000});
 

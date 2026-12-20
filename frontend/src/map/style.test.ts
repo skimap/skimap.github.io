@@ -520,4 +520,21 @@ describe('visibleHighlight', () => {
         expect(visibleHighlight([3, 4], [])).toEqual([3, 4]);
         expect(visibleHighlight([], [4])).toEqual([]);
     });
+
+describe('dimming while a track is shown', () => {
+    it('fades every track layer back when asked, and changes nothing otherwise', () => {
+        expect(selectionPaint(null, [], false)).toEqual({'pieces-casing': 0.92, 'pieces-lifts': 1, 'pieces-piste': 1});
+        expect(selectionPaint(null, [], true)).toEqual({'pieces-casing': 0.3, 'pieces-lifts': 0.3, 'pieces-piste': 0.3});
+        // a selected or highlighted descent keeps its own test: only the others fade
+        expect(selectionPaint(7, [], true)).toEqual(selectionPaint(7, []));
+        expect(selectionPaint(null, [3], true)).toEqual(selectionPaint(null, [3]));
+    });
+    it('the style starts dimmed (and with the steepness wash faded) when it is built dim', () => {
+        const off = buildStyle(M, 'piste', 'hu');
+        expect(buildStyle(M, 'piste', 'hu', null, null, null, [], [], false).layers).toEqual(off.layers);
+        const on = buildStyle(M, 'piste', 'hu', null, null, null, [], [], true);
+        expect(layer(on, 'pieces-piste').paint['line-opacity']).toBe(0.3);
+        expect(layer(on, 'pieces-lifts').paint['line-opacity']).toBe(0.3);
+    });
+});
 });

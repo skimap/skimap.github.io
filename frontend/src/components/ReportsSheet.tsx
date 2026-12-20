@@ -7,9 +7,7 @@ import {afterAdminAction, type AdminProblem} from '../day/reportState';
 import {countKey, format, StringKey, useLang} from '../i18n';
 import {Button} from '../ui/Button';
 import {ListGroup} from '../ui/List';
-import type maplibregl from 'maplibre-gl';
 import BottomSheet from './BottomSheet';
-import {useTrackView} from './useTrackView';
 import {useBackClose} from './useBackClose';
 
 const REASON_KEY: Record<string, StringKey> = {
@@ -45,15 +43,17 @@ function ConfirmDelete({onDelete, onCancel}: {onDelete: () => void; onCancel: ()
     );
 }
 
-function ShowButton({id, showingId, onShow}: {id: string; showingId: string | null; onShow?: (id: string) => void}) {
+/** Shows the track on the map. The pressed button says "Stop showing", not "Hide", which would be taken for the
+ * moderation actions that hide a track from everyone's map. */
+function ShowButton({id, label, showingId, onShow}: {id: string; label: string; showingId: string | null; onShow?: (id: string, label: string) => void}) {
     const {t} = useLang();
     if (!onShow) return null;
-    return <Button variant="secondary" small aria-pressed={showingId === id} onClick={() => onShow(id)}>{t(showingId === id ? 'day.hide' : 'day.show')}</Button>;
+    return <Button variant="secondary" small aria-pressed={showingId === id} onClick={() => onShow(id, label)}>{t(showingId === id ? 'day.stopShowing' : 'day.show')}</Button>;
 }
 
 function ReportedRow({item, busy, confirming, onAct, onAsk, onDelete, onCancel, showingId, onShow}: {
     item: ReportedItem; busy: boolean; confirming: boolean; onAct: (id: string, a: AdminAction) => void;
-    onAsk: () => void; onDelete: () => void; onCancel: () => void; showingId: string | null; onShow?: (id: string) => void;
+    onAsk: () => void; onDelete: () => void; onCancel: () => void; showingId: string | null; onShow?: (id: string, label: string) => void;
 }) {
     const {t} = useLang();
     const flags = [item.hidden ? t('reports.hidden') : null, item.official ? t('reports.official') : null].filter(Boolean).join(', ');
@@ -67,7 +67,7 @@ function ReportedRow({item, busy, confirming, onAct, onAsk, onDelete, onCancel, 
             {!confirming && (
                 <div className="flex flex-wrap gap-2">
                     {descent ? <>
-                        <ShowButton id={item.target} showingId={showingId} onShow={onShow}/>
+                        <ShowButton id={item.target} label={item.target} showingId={showingId} onShow={onShow}/>
                         <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'restore')}>{t('reports.restore')}</Button>
                         <Button variant="secondary" small disabled={busy} onClick={() => onAct(item.target, 'official')}>{t('reports.makeOfficial')}</Button>
                         <Button variant="destructive" small disabled={busy} onClick={onAsk}>{t('reports.delete')}</Button>
@@ -83,7 +83,7 @@ function ReportedRow({item, busy, confirming, onAct, onAsk, onDelete, onCancel, 
 
 function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct, showingId, onShow}: {
     u: RecentUpload; busy: boolean; confirming: boolean; onAsk: () => void; onDelete: () => void; onCancel: () => void;
-    onAct: (id: string, a: AdminAction) => void; showingId: string | null; onShow?: (id: string) => void;
+    onAct: (id: string, a: AdminAction) => void; showingId: string | null; onShow?: (id: string, label: string) => void;
 }) {
     const {t} = useLang();
     return (
@@ -94,7 +94,7 @@ function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct, showi
             </div>
             {!confirming && (
                 <div className="flex flex-wrap gap-2">
-                    <ShowButton id={u.id} showingId={showingId} onShow={onShow}/>
+                    <ShowButton id={u.id} label={u.added} showingId={showingId} onShow={onShow}/>
                     <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'restore')}>{t('reports.restore')}</Button>
                     <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'official')}>{t('reports.makeOfficial')}</Button>
                     <Button variant="destructive" small disabled={busy} onClick={onAsk}>{t('reports.delete')}</Button>
@@ -109,7 +109,7 @@ function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct, showi
 /** A reported track: a visitor's upload ("day-<id>") or an archive file, with the owner's four decisions. */
 function TrackRow({item, busy, confirming, onTrack, onAsk, onDelete, onCancel, showingId, onShow}: {
     item: ReportedItem; busy: boolean; confirming: boolean; onTrack: (target: string, a: TrackAction) => void;
-    onAsk: () => void; onDelete: () => void; onCancel: () => void; showingId: string | null; onShow?: (id: string) => void;
+    onAsk: () => void; onDelete: () => void; onCancel: () => void; showingId: string | null; onShow?: (id: string, label: string) => void;
 }) {
     const {t} = useLang();
     const archive = item.archive ?? !item.target.startsWith('day-');
@@ -123,7 +123,7 @@ function TrackRow({item, busy, confirming, onTrack, onAsk, onDelete, onCancel, s
             </div>
             {!confirming && (
                 <div className="flex flex-wrap gap-2">
-                    {!archive && <ShowButton id={item.target.slice(4)} showingId={showingId} onShow={onShow}/>}
+                    {!archive && <ShowButton id={item.target.slice(4)} label={item.target} showingId={showingId} onShow={onShow}/>}
                     {item.hidden
                         ? <Button variant="secondary" small disabled={busy} onClick={act('restore')}>{t('reports.restore')}</Button>
                         : <Button variant="secondary" small disabled={busy} onClick={act('hide')}>{t('reports.hide')}</Button>}
@@ -138,7 +138,7 @@ function TrackRow({item, busy, confirming, onTrack, onAsk, onDelete, onCancel, s
 }
 
 export function ReportsBody({data, problem, busy, confirmId, onAct, onTrack = () => {}, onAsk, onDelete, onCancel, showingId = null, onShow}: {
-    data: Loaded; problem: AdminProblem | null; busy: boolean; confirmId: string | null; showingId?: string | null; onShow?: (id: string) => void;
+    data: Loaded; problem: AdminProblem | null; busy: boolean; confirmId: string | null; showingId?: string | null; onShow?: (id: string, label: string) => void;
     onAct: (id: string, a: AdminAction) => void; onTrack?: (target: string, a: TrackAction) => void;
     onAsk: (id: string) => void; onDelete: (id: string) => void; onCancel: () => void;
 }) {
@@ -176,30 +176,43 @@ export function ReportsBody({data, problem, busy, confirmId, onAct, onTrack = ()
     );
 }
 
+/** The map's shared track view (SkiMap's `useTrackView`), so a track shown from the reports outlives this panel: the
+ * window docks, closes or becomes a sheet and the track stays drawn, with its chip in the status line. */
+export interface ReportsTrack {
+    showingId: string | null;
+    failedId: string | null;
+    /** Show this upload (or hide it again when it is the one shown); `label` names it in the status line. */
+    onShow: (id: string, label: string) => void;
+    /** A deleted upload leaves the map too. */
+    onStop: () => void;
+}
+
 interface ReportsPanelProps {
     /** Loads the lists while true. */
     open: boolean;
     token: string | null;
-    map?: maplibregl.Map | null;
+    track: ReportsTrack;
 }
 
+/** The last list, kept so the panel does not flash "Loading" when the window docks or comes back (a refresh follows). */
+let lastView: {token: string; view: AdminView} | null = null;
+
 /** The owner's lists with their actions, for a sheet or a window to hold. */
-export function ReportsPanel({open, token, map = null}: ReportsPanelProps) {
+export function ReportsPanel({open, token, track}: ReportsPanelProps) {
     const {t} = useLang();
-    const [data, setData] = useState<Loaded>({status: 'loading'});
+    const [data, setData] = useState<Loaded>(() => lastView && lastView.token === token ? {status: 'ready', view: lastView.view} : {status: 'loading'});
     const [problem, setProblem] = useState<AdminProblem | null>(null);
     const [busy, setBusy] = useState(false);
     const [confirmId, setConfirmId] = useState<string | null>(null);
     const life = useRef(createLife());
     const guard = useRef(createGuard());
     useEffect(() => { const l = life.current; l.mount(); return () => l.unmount(); }, []);
-    const track = useTrackView(open, map, token);
 
     const load = useCallback(async () => {
         if (!token) return;
         const r = await admin(token);
         if (!life.current.alive()) return;
-        if (r.ok) { setData({status: 'ready', view: r.data}); setProblem(null); noteReported(token, r.data.reported.length); }
+        if (r.ok) { lastView = {token, view: r.data}; setData({status: 'ready', view: r.data}); setProblem(null); noteReported(token, r.data.reported.length); }
         else if (r.status === 401) { setToken(null); setProblem('sign_in'); }
         else setData(d => d.status === 'ready' ? d : {status: 'error'}); // a failed refresh keeps the list
     }, [token]);
@@ -220,13 +233,13 @@ export function ReportsPanel({open, token, map = null}: ReportsPanelProps) {
     const act = (id: string, a: AdminAction) => { if (token) run(async () => afterAdminAction(await adminAction(id, a, token))); };
     const decide = (target: string, a: TrackAction) => { if (token) run(async () => afterAdminAction(await adminTrack(target, a, token))); };
     const remove = (id: string) => {
-        if (track.showingId === id || track.showingId?.startsWith(id + '-')) track.hide(); // a deleted day leaves the map too
+        if (track.showingId === id || track.showingId?.startsWith(id + '-')) track.onStop(); // a deleted day leaves the map too
         if (token) run(async () => afterAdminAction(await deleteUpload(id, token))); };
 
     return (
         <>
             <ReportsBody data={data} problem={problem} busy={busy} confirmId={confirmId} onAct={act} onTrack={decide} onAsk={setConfirmId}
-                         onDelete={remove} onCancel={() => setConfirmId(null)} showingId={track.showingId} onShow={id => void track.toggle(id)}/>
+                         onDelete={remove} onCancel={() => setConfirmId(null)} showingId={track.showingId} onShow={track.onShow}/>
             {track.failedId && <p role="alert" className="m-0 px-4 text-subhead text-danger">{t('day.showFailed')}</p>}
         </>
     );
@@ -236,16 +249,16 @@ interface ReportsSheetProps {
     open: boolean;
     onClose: () => void;
     token: string | null;
-    map?: maplibregl.Map | null;
+    track: ReportsTrack;
 }
 
 /** What visitors reported and the latest uploads, with Restore, Mark official and Delete upload. */
-export default function ReportsSheet({open, onClose, token, map = null}: ReportsSheetProps) {
+export default function ReportsSheet({open, onClose, token, track}: ReportsSheetProps) {
     const {t} = useLang();
     useBackClose(open, onClose);
     return (
         <BottomSheet open={open} onClose={onClose} kind="info" size="resizable" memory="reports" title={t('reports.title')}>
-            <ReportsPanel open={open} token={token} map={map}/>
+            <ReportsPanel open={open} token={token} track={track}/>
         </BottomSheet>
     );
 }

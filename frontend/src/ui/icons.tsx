@@ -139,3 +139,8 @@ export const SwapIcon = ({ size = 22 }: P) => (
         <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" />
     </Svg>
 );
+export const ExpandIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
+    </Svg>
+);

@@ -5,7 +5,10 @@ import Modal, {type ModalTab} from '../ui/Modal'
 import type {AccountState} from './AccountSheet'
 import {ProfileTab as ProfileCards, signOutAndClose, useAccountState} from './AccountSheet'
 import {DaysPanel} from './DaySheet'
-import {ReportsPanel} from './ReportsSheet'
+import {ReportsPanel, type ReportsTrack} from './ReportsSheet'
+import SidePanel from '../ui/SidePanel'
+import {IconButton} from '../ui/Button'
+import {ExpandIcon} from '../ui/icons'
 import {SignInBody} from './SignInSheet'
 
 export {ProfileTab, signOutAndClose} from './AccountSheet'
@@ -62,10 +65,12 @@ interface Props {
     areasUrl?: string;
     statusUrl?: string;
     map?: maplibregl.Map | null;
+    /** The map's shared track view, for Show on the Reports tab. */
+    reportsTrack: ReportsTrack;
 }
 
 /** The account as a window from 640 px. Signed out it holds the sign-in; signed in, the tabs. */
-export default function AccountWindow({open, onClose, session, tab, onTab, onSignedIn, onAddDay, onNeedSignIn, onShowDay, resorts, areasUrl, statusUrl, map = null}: Props) {
+export default function AccountWindow({open, onClose, session, tab, onTab, onSignedIn, onAddDay, onNeedSignIn, onShowDay, resorts, areasUrl, statusUrl, map = null, reportsTrack}: Props) {
     const {t} = useLang();
     const account = useAccountState({open: open && session.signedIn, token: session.token, onClose});
     if (!session.signedIn) {
@@ -85,7 +90,7 @@ export default function AccountWindow({open, onClose, session, tab, onTab, onSig
                 {active === 'profile' && <ProfileCards a={account} onAddDay={onAddDay} onSeeAll={() => onTab('days')}
                                                        owner={session.owner && session.token ? {token: session.token, areasUrl, statusUrl} : undefined}/>}
                 {active === 'days' && <DaysTab session={session} map={map} resorts={resorts} onNeedSignIn={onNeedSignIn} onShowDay={onShowDay}/>}
-                {active === 'reports' && session.owner && <ReportsTab token={session.token} map={map}/>}
+                {active === 'reports' && session.owner && <ReportsTab token={session.token} track={reportsTrack}/>}
             </div>
         </Modal>
     );
@@ -102,6 +107,29 @@ function DaysTab({session, map, resorts, onNeedSignIn, onShowDay}: {
     );
 }
 
-function ReportsTab({token, map}: {token: string | null; map: maplibregl.Map | null}) {
-    return <div className="max-w-[720px]"><ReportsPanel open token={token} map={map}/></div>;
+function ReportsTab({token, track}: {token: string | null; track: ReportsTrack}) {
+    return <div className="max-w-[720px]"><ReportsPanel open token={token} track={track}/></div>;
+}
+
+interface DockProps {
+    open: boolean;
+    width: number;
+    token: string | null;
+    track: ReportsTrack;
+    /** The expand button, Esc and Back: back to the full window. */
+    onUndock: () => void;
+    /** The close button: the window closes and the track stays drawn. */
+    onClose: () => void;
+}
+
+/** The Reports tab docked beside the map (from 640 px), with no scrim, so a track shown from it can be seen. Back and
+ * Esc first return to the full window; the next one closes it. */
+export function ReportsDock({open, width, token, track, onUndock, onClose}: DockProps) {
+    const {t} = useLang();
+    return (
+        <SidePanel open={open} side="right" title={t('account.tab.reports')} width={width} onClose={onClose} onBack={onUndock}
+                   actions={<IconButton label={t('reports.undock')} testId="reports-undock" onClick={onUndock}><ExpandIcon/></IconButton>}>
+            <ReportsPanel open={open} token={token} track={track}/>
+        </SidePanel>
+    );
 }

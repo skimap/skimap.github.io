@@ -24,11 +24,13 @@ export interface ChromeInput {
   signInFor?: 'account' | 'day' | null
   /** Window width in px; missing means 1280. */
   viewportWidth?: number
+  /** The account window is docked beside the map (the Reports tab with a track shown): a right panel, no modal. */
+  dock?: boolean
 }
 
 export interface ChromeLayout {
   leftPanel: 'route' | null
-  rightPanel: 'group' | null
+  rightPanel: 'group' | 'reports' | null
   modal: 'account' | 'day' | null
   popover: 'group' | null
   searchHidden: boolean
@@ -47,15 +49,16 @@ export interface ChromeLayout {
 // Where each window lives. Phones keep bottom sheets and a bottom bar; from 640 px the route is a
 // left panel, a shared group a right panel (or a popover while not sharing), and the account and
 // day views are modal windows.
-export function chromeLayout({ wide, top, route, sharing, signInFor = null, viewportWidth = 1280 }: ChromeInput): ChromeLayout {
+export function chromeLayout({ wide, top, route, sharing, signInFor = null, viewportWidth = 1280, dock = false }: ChromeInput): ChromeLayout {
   if (!wide) {
     return { leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: route === 'open', bottomBar: route !== 'open', layersOffset: 0, toolbarOffset: 0, toolbarCompact: false, leftWidth: 0, rightWidth: 0 }
   }
-  const rightPanel = top === 'group' && sharing ? 'group' : null
+  const docked = dock && top === 'account'
+  const rightPanel = top === 'group' && sharing ? 'group' : docked ? 'reports' : null
   // Under 1100 px the friends panel minimises the route to its bar instead of sharing the screen.
   const leftPanel = route === 'open' && (rightPanel === null || sideBySide(wide, viewportWidth)) ? 'route' : null
   const popover = top === 'group' && !sharing ? 'group' : null
-  const modal = top === 'account' || top === 'day' ? top : top === 'signIn' && signInFor ? signInFor : null
+  const modal = docked ? null : top === 'account' || top === 'day' ? top : top === 'signIn' && signInFor ? signInFor : null
   const both = leftPanel !== null && rightPanel !== null
   const width = Math.max(0, both ? Math.min(PANEL_WIDTH, Math.floor(viewportWidth / 2) - 8) : Math.min(PANEL_WIDTH, viewportWidth - 16))
   const leftWidth = leftPanel ? width : 0

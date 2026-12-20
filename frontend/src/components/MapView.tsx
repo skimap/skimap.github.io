@@ -39,6 +39,8 @@ interface MapViewProps {
     hidden: number[];
     /** Descents drawn like the selected one (a reported track shown from the segment card). */
     highlight: number[];
+    /** A day or track from the account is drawn on the map: every other track fades like behind a highlight. */
+    dim?: boolean;
     onSunEdge: (e: number | null) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
@@ -63,7 +65,7 @@ function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollec
 }
 
 function styleFor(p: MapViewProps): StyleSpecification {
-    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight);
+    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
     const arrow = style.sources['segment-arrow'] as { data: unknown } | undefined;
@@ -224,11 +226,11 @@ export default function MapView(props: MapViewProps) {
         for (const [id, filter] of Object.entries(trackFilters(props.selected, props.hidden, props.highlight))) {
             if (map.getLayer(id)) map.setFilter(id, filter ?? null);
         }
-        for (const [id, opacity] of Object.entries(selectionPaint(props.selected, props.highlight))) map.setPaintProperty(id, 'line-opacity', opacity);
-        for (const [id, [prop, value]] of Object.entries(surfacePaint(props.highlight.length > 0))) {
+        for (const [id, opacity] of Object.entries(selectionPaint(props.selected, props.highlight, props.dim))) map.setPaintProperty(id, 'line-opacity', opacity);
+        for (const [id, [prop, value]] of Object.entries(surfacePaint(props.highlight.length > 0 || !!props.dim))) {
             if (map.getLayer(id)) map.setPaintProperty(id, prop, value);
         }
-    }, [props.selected, props.hidden, props.highlight]);
+    }, [props.selected, props.hidden, props.highlight, props.dim]);
 
     useEffect(() => {
         const map = mapRef.current;

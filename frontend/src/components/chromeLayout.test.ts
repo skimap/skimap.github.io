@@ -136,3 +136,26 @@ describe('friendsPress', () => {
     expect(friendsPress('route')).toBe('open')
   })
 })
+
+describe('the docked reports panel', () => {
+    it('is a right panel with no modal: the toolbar moves out of it, like for the friends panel', () => {
+        const l = L({top: 'account', dock: true});
+        expect(l.rightPanel).toBe('reports');
+        expect(l.modal).toBeNull();
+        expect(l.rightWidth).toBe(420);
+        expect(l.toolbarOffset).toBe(436);
+        expect(l.toolbarCompact).toBe(true);
+    });
+    it('is only for the account window: any other top, or no dock, changes nothing', () => {
+        expect(L({top: 'account'}).modal).toBe('account');
+        expect(L({top: 'account'}).rightPanel).toBeNull();
+        expect(L({top: 'day', dock: true}).rightPanel).toBeNull();
+    });
+    it('does not exist on a phone', () => {
+        expect(chromeLayout({wide: false, top: 'account', route: 'none', sharing: false, dock: true}).rightWidth).toBe(0);
+    });
+    it('shrinks on a small laptop like the friends panel', () => {
+        expect(L({top: 'account', dock: true, viewportWidth: 640}).rightWidth).toBe(420);
+        expect(L({top: 'account', dock: true, viewportWidth: 400}).rightWidth).toBe(384);
+    });
+});

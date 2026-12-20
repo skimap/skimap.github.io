@@ -184,3 +184,17 @@ describe('the priority list', () => {
     expect(await c.setPriority(['x'], 't')).toEqual({ok: false, status: 400, code: 'bad_priority'})
   })
 })
+
+describe('hideUpload', () => {
+  it('posts {hidden} to the upload with the bearer token', async () => {
+    const calls: [string, RequestInit][] = []
+    stub(async (u, init) => { calls.push([u, init]); return reply(200, {ok: true}) })
+    const {hideUpload} = await load()
+    const r = await hideUpload('tok', 'a/b', true)
+    expect(r.ok).toBe(true)
+    expect(calls[0][0]).toBe('https://day.example/day/uploads/a%2Fb/hide')
+    expect(calls[0][1].method).toBe('POST')
+    expect(calls[0][1].body).toBe('{"hidden":true}')
+    expect(new Headers(calls[0][1].headers).get('Authorization')).toBe('Bearer tok')
+  })
+})

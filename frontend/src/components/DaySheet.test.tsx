@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import type {CleanResult} from '../day/clean'
 import {summarize} from '../day/summary'
 import {STRINGS, LangProvider, countKey, format} from '../i18n'
-import {AccountActions, ActionNote, DayBody, DayFooter, REJECT_CODES, rejectCode, YourDays, type DayView} from './DaySheet'
+import {ActionNote, DayBody, DayFooter, DropZone, REJECT_CODES, rejectCode, type DayView} from './DaySheet'
 import {moreRows} from './MoreSheet'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
@@ -23,7 +23,9 @@ const preview = (o: Partial<Extract<DayView, {kind: 'preview'}>> = {}): DayView 
 describe('DayBody', () => {
   it('pick: a primary button and the checked-on-the-phone line', () => {
     const h = wrap(<DayBody view={{kind: 'pick'}} onChoose={() => {}}/>)
-    expect(h).toContain('Choose your recording (GPX)')
+    expect(h).toContain('Drop GPX files here, up to 100 at once, or')
+    expect(h).toContain('>Choose files<')
+    expect(h).toContain('>Choose GPX files<')
     expect(h).toContain('checked on this phone first')
   })
   it('preview: title with the resort, four stat tiles, the left-out line', () => {
@@ -133,12 +135,6 @@ describe('discarding, and the end state', () => {
     for (const [one, many] of [['day.addedOne', 'day.addedN'], ['day.descentsOne', 'day.descentsN'], ['day.batch.addOne', 'day.batch.addN']] as const)
       expect(STRINGS.hu[one]).toBe(format(STRINGS.hu[many], {n: 1}))
   })
-  it('YourDays says 1 descent for one', () => {
-    const mine = {status: 'ready' as const, uploads: [{id: 'a', added: '2026-12-01', season: '2025-26', parts: 1, resort: null}]}
-    const h = wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}}/>)
-    expect(h).toContain('1 descent<')
-    expect(h).not.toContain('1 descents')
-  })
   it('the batch Add button reads Add 1 day for one', () => {
     const it1 = {key: 'a', name: 'a', file: null, status: 'ready' as const, code: null, summary: null, parts: null, tries: 0}
     const h = wrap(<DayFooter view={{kind: 'pick'}} offline={false} onAdd={() => {}} onChoose={() => {}} batch={{items: [it1], cut: false, checking: false, running: false, stop: null, asked: false}}/>)
@@ -152,43 +148,61 @@ describe('discarding, and the end state', () => {
   })
 })
 
-describe('YourDays and AccountActions', () => {
-  it('lists days with Delete and an inline confirm', () => {
-    const mine = {status: 'ready' as const, uploads: [{id: 'a', added: '2026-12-01', season: '2025-26', parts: 7, resort: null}]}
-    const h = wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}}/>)
-    expect(h).toContain('Your ski days')
-    expect(h).toContain('7 descents')
-    expect(h).toContain('Delete')
-    const c = wrap(<YourDays mine={mine} confirmId="a" onAsk={() => {}} onDelete={() => {}} onCancel={() => {}}/>)
-    expect(c).toContain('Yes, delete')
-  })
-  it('delete account explains that uploads and originals go too', () => {
-    const base = {onSignOut: () => {}, onAsk: () => {}, onConfirm: () => {}, onCancel: () => {}}
-    expect(wrap(<AccountActions confirming={false} {...base}/>)).toContain('Delete my account')
-    const c = wrap(<AccountActions confirming {...base}/>)
-    expect(c).toContain('original files')
-    expect(c).toContain('Sign out')
-  })
-})
-
 describe('the day sheet and the More row', () => {
   it('moreRows no longer carries the day row: the toolbar and bottom bar have it', () => {
     expect(moreRows({routes: true, live: true, day: true})).toEqual(['link', 'offline', 'language', 'about'])
     expect(moreRows({routes: true, live: true})).not.toContain('day')
   })
-  async function sheet(url: string) {
+  async function sheet(url: string, props: Record<string, unknown> = {}) {
     vi.stubEnv('VITE_DAY_URL', url)
     vi.stubGlobal('navigator', {language: 'en', onLine: true})
     vi.resetModules()
     const {default: DaySheet} = await import('./DaySheet')
     const {LangProvider: LP} = await import('../i18n')
-    return renderToStaticMarkup(<LP><DaySheet open onClose={() => {}} token={null} onNeedSignIn={() => {}} map={null} resorts={{}}/></LP>)
+    return renderToStaticMarkup(<LP><DaySheet open onClose={() => {}} token={null} onNeedSignIn={() => {}} map={null} resorts={{}} {...props}/></LP>)
   }
-  it('renders the titled task sheet with the file input in the pick state', async () => {
+  it('phone: a full-screen sheet with Done, Choose GPX files and the drop text', async () => {
     const h = await sheet('https://day.example')
     expect(h).toContain('Add your ski day')
+    expect(h).toContain('inset-0')
+    expect(h).toContain('>Done<')
+    expect(h).toContain('>Choose GPX files<')
     expect(h).toContain('accept=".gpx,application/gpx+xml"')
-    expect(h).not.toContain('day-mine')
+    expect(h).not.toContain('day-window')
+  })
+  it('wide: a window titled Your ski days with the drop zone and its text', async () => {
+    const h = await sheet('https://day.example', {wide: true})
+    expect(h).toContain('data-testid="day-window"')
+    expect(h).toContain('aria-label="Your ski days"')
+    expect(h).toContain('data-testid="day-drop"')
+    expect(h).toContain('Drop GPX files here, up to 100 at once, or')
+    expect(h).toContain('>Choose files<')
+    expect(h).not.toContain('role="tablist"')
+  })
+  it('signed out with no day to add: a sign-in prompt instead of the tiles, on both layouts', async () => {
+    for (const wide of [false, true]) {
+      const h = await sheet('https://day.example', {wide})
+      expect(h).toContain('Sign in to see your ski days.')
+      expect(h).toContain('data-testid="day-signin-prompt"')
+      expect(h).not.toContain('data-testid="day-tiles"')
+    }
+  })
+  it('wide: the sign-in for the day shows inside the window, in place of the body', async () => {
+    const h = await sheet('https://day.example', {wide: true, open: false, kept: true, signingIn: true})
+    expect(h).toContain('data-testid="day-window"')
+    expect(h).toContain('Sign in to add your ski day')
+    expect(h).not.toContain('data-testid="day-drop"')
+  })
+  it('signed in: the days load below the drop zone', async () => {
+    const h = await sheet('https://day.example', {wide: true, token: 'tok'})
+    expect(h).toContain('data-testid="day-drop"')
+    expect(h).not.toContain('data-testid="day-signin-prompt"')
+    expect(h).toContain('Loading')
+  })
+  it('the drop zone shows what is inside it', () => {
+    const h = wrap(<DropZone onFiles={() => {}} locked={false}><p>inside</p></DropZone>)
+    expect(h).toContain('inside')
+    expect(h).toContain('border-dashed')
   })
   it('with VITE_DAY_URL empty, dayEnabled is false so SkiMap renders no day row or sheet', async () => {
     vi.stubEnv('VITE_DAY_URL', '')
@@ -205,16 +219,5 @@ describe('adding a batch while signed out', () => {
         const add = src.match(/const addBatch = [^\n]*/)?.[0] ?? ''
         expect(add).toContain('batchRun.resume(token')
         expect(add).not.toContain('onNeedSignIn')
-    })
-})
-
-describe('showing a day on the map', () => {
-    const mine = {status: 'ready' as const, uploads: [{id: 'a', added: '2026-12-01', season: '2025-26', parts: 7, resort: null}]}
-    it('offers Show on map, and Hide for the day on the map', () => {
-        const h = wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}} showingId={null} onShow={() => {}}/>)
-        expect(h).toContain('Show on map')
-        const s = wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}} showingId="a" onShow={() => {}}/>)
-        expect(s).toContain('Hide from map')
-        expect(wrap(<YourDays mine={mine} confirmId={null} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}} showingId={null} onShow={() => {}}/>, 'hu')).toContain(STRINGS.hu['day.show'])
     })
 })

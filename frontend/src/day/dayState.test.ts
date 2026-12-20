@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest'
 import type {CleanResult} from './clean'
 import {CleanError} from './clean'
 import {GpxError} from './gpx'
-import {REJECT_CODES, afterAccountDelete, afterDelete, afterUpload, afterRead, closeAction, createGuard, createLife, rejectCode, type DayView} from './dayState'
+import {REJECT_CODES, afterAccountDelete, afterDelete, afterHide, afterUpload, afterRead, closeAction, createGuard, createLife, rejectCode, type DayView} from './dayState'
 import {summarize} from './summary'
 import {STRINGS} from '../i18n'
 
@@ -136,5 +136,16 @@ describe('closeAction', () => {
   it('keeps the day whenever the question is already asked', () => {
     expect(closeAction(prev(), {batch: false, asking: true})).toBe('keep')
     expect(closeAction({kind: 'pick'}, {batch: false, asking: true})).toBe('keep')
+  })
+})
+
+describe('afterHide', () => {
+  it('refreshes the list when it went through', () => {
+    expect(afterHide({ok: true, data: {ok: true}})).toEqual({actionError: null, clearToken: false, refresh: true})
+  })
+  it('a lost session asks to sign in; anything else says it did not happen', () => {
+    expect(afterHide({ok: false, status: 401})).toEqual({actionError: 'sign_in', clearToken: true, refresh: false})
+    expect(afterHide({ok: false, status: 'offline'})).toEqual({actionError: 'hide', clearToken: false, refresh: false})
+    expect(afterHide({ok: false, status: 404})).toMatchObject({actionError: 'hide'})
   })
 })

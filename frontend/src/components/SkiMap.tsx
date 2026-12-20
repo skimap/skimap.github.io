@@ -51,6 +51,7 @@ import {dayEnabled} from '../day/client'
 import {useDaySession} from '../day/auth'
 import {reviewStep} from '../day/owner';
 import DaySheet from './DaySheet'
+import {useTrackView} from './useTrackView'
 import SignInSheet from './SignInSheet'
 import {useHiddenSet} from '../day/hidden'
 import {visibleHighlight} from '../map/style'
@@ -407,7 +408,20 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [show]);
     // The top-chrome buttons use the same sheets as the old More rows until the new windows take over.
     const openRoute = useCallback(() => show('route'), [show]);
+    const needDaySignIn = useCallback(() => { signInFor.current = 'day'; show('signIn'); }, [show]);
     const openDay = useCallback(() => show('day'), [show]);
+    // A day chosen from the tiles stays drawn on the map after its window closes; opening the days again clears it,
+    // because a day being added is drawn on the same layer.
+    const [trackOn, setTrackOn] = useState(false);
+    const track = useTrackView(trackOn, map, daySession.token);
+    const daysOpen = isOpen(sheets, 'day') || (isOpen(sheets, 'account') && accountTab === 'days');
+    useEffect(() => { if (daysOpen) setTrackOn(false); }, [daysOpen]);
+    useEffect(() => { if (track.failedId) showToast('day.showFailed'); }, [track.failedId, showToast]);
+    const showDay = useCallback((id: string) => {
+        setTrackOn(true);
+        void track.toggle(id);
+        setSheets(s => closeSheet(closeSheet(s, 'day'), 'account'));
+    }, [track]);
     const openAccount = useCallback(() => {
         setAccountTab('profile');
         if (!daySession.signedIn) { signInFor.current = 'account'; show('signIn'); return; }
@@ -488,8 +502,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             {dayEnabled() && <>
                 <DaySheet open={isOpen(sheets, 'day')} kept={held(sheets, 'day')} onClose={() => hide('day')} token={daySession.token} map={map} resorts={skiAreas}
-                          onNeedSignIn={() => { signInFor.current = 'day'; show('signIn'); }}/>
-                <SignInSheet open={isOpen(sheets, 'signIn') && chrome.modal !== 'account'} onClose={() => hide('signIn')} plain={signInFor.current === 'account'}
+                          onNeedSignIn={needDaySignIn} wide={wide} onShowDay={showDay}
+                          signingIn={wide && isOpen(sheets, 'signIn') && signInFor.current === 'day'}
+                          onSignedIn={() => setSheets(s => closeSheet(s, 'signIn'))} onCloseSignIn={() => hide('signIn')}/>
+                <SignInSheet open={isOpen(sheets, 'signIn') && chrome.modal === null} onClose={() => hide('signIn')} plain={signInFor.current === 'account'}
                              onSignedIn={() => setSheets(s => signInFor.current === 'account' ? replaceTop(s, 'account') : closeSheet(s, 'signIn'))}/>
                 {reporting && <ReportSheet key={`${reporting.kind}:${reporting.target}`} open={isOpen(sheets, 'report')} onClose={() => hide('report')}
                                            kind={reporting.kind} target={reporting.target} token={daySession.token}
@@ -501,7 +517,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 <AccountWindow open={chrome.modal === 'account' && (isOpen(sheets, 'account') && daySession.signedIn || isOpen(sheets, 'signIn'))}
                                onClose={() => hide(isOpen(sheets, 'signIn') ? 'signIn' : 'account')} session={daySession} tab={accountTab} onTab={setAccountTab}
                                onSignedIn={() => setSheets(s => replaceTop(s, 'account'))}
-                               onAddDay={() => show('day')} onOpenDays={() => show('day')} map={map}
+                               onAddDay={() => show('day')} onNeedSignIn={needDaySignIn} onShowDay={showDay} resorts={skiAreas} map={map}
                                areasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                statusUrl={manifest.eustatus ? tileUrl(manifest, 'eustatus') : undefined}/>
                 <AccountSheet open={!wide && isOpen(sheets, 'account') && daySession.signedIn} onClose={() => hide('account')} token={daySession.token}

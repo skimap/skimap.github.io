@@ -11,7 +11,16 @@ export function dayEnabled(): boolean {
 export type DayResult<T> = {ok: true; data: T} | {ok: false; status: number | 'offline'; code?: string}
 
 export interface UploadOk { id: string; parts: number; season: string }
-export interface MyUpload { id: string; added: string; season: string; parts: number; resort: string | null }
+export type DayStatus = 'map' | 'tonight' | 'hidden'
+export interface MyUpload {
+  id: string; added: string; season: string; parts: number; resort: string | null
+  /** Distance skied, km. */
+  km: number
+  /** On the public map, going there at tonight's build, or hidden (by the person or an editor). */
+  status: DayStatus
+  /** At most 48 [lon, lat] points of the day, for a small picture. */
+  sketch: number[][]
+}
 export interface ReportedItem {
   kind: 'descent' | 'segment' | 'track'
   target: string
@@ -70,6 +79,10 @@ export const uploadTrack = (id: string, token: string) => dayRequest<UploadTrack
 
 export const deleteUpload = (id: string, token: string) =>
   dayRequest<void>(`/day/uploads/${encodeURIComponent(id)}`, {method: 'DELETE'}, token)
+
+/** Hides one of the person's own days from the public map, or shows it again. */
+export const hideUpload = (token: string, id: string, hidden: boolean) =>
+  dayRequest<{ok: true}>(`/day/uploads/${encodeURIComponent(id)}/hide`, json('POST', {hidden}), token)
 
 export const report = (kind: 'descent' | 'segment' | 'track', target: string, reason: string, token: string) =>
   dayRequest<void>('/day/reports', json('POST', {kind, target, reason}), token)

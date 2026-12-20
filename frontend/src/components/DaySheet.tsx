@@ -1,24 +1,24 @@
-import {useCallback, useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent} from 'react'
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {setToken} from '../day/auth'
 import {batchCounts, readDay} from '../day/batch'
 import {loadResortCentres} from '../day/resortCentres'
 import {rememberSent} from '../day/sentMemory'
 import {batchRun, refreshAfter, shouldAutoResume, type BatchSnapshot} from '../day/batchRun'
-import {deleteAccount, deleteUpload, logout, me, myUploads, upload, type MyUpload} from '../day/client'
-import {afterAccountDelete, afterDelete, afterUpload, closeAction, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
+import {deleteUpload, hideUpload, me, myUploads, upload, type MyUpload} from '../day/client'
+import {afterDelete, afterHide, afterUpload, closeAction, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
 import {MAX_BYTES} from '../day/gpx'
-import {pushOffOnSignOut} from '../day/push'
 import {showPreview} from '../day/preview'
-import {useTrackView} from './useTrackView'
 import {countKey, format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
-import {ListGroup} from '../ui/List'
+import Modal from '../ui/Modal'
 import {StatTile} from '../ui/StatTile'
 import BatchList from './BatchList'
 import BottomSheet from './BottomSheet'
 import {useOffline} from './OfflineChip'
 import {REJECT_KEY} from './rejectKey'
+import {DaysList} from './DayTiles'
+import {SignInBody} from './SignInSheet'
 import {useBackClose} from './useBackClose'
 
 export {REJECT_CODES, rejectCode};
@@ -38,9 +38,12 @@ export function DayBody({view, onChoose}: {view: DayView; onChoose: () => void})
     switch (view.kind) {
         case 'pick':
             return (
-                <div className="flex flex-col gap-3">
-                    <p className="m-0 text-body text-ink-2">{t('day.pickHint')}</p>
-                    <Button full onClick={onChoose}>{t('day.pick')}</Button>
+                <div className="flex flex-col items-center gap-3 text-center">
+                    <p className="hidden sm:block m-0 text-body text-ink-2">
+                        {t('day.drop')}{' '}
+                        <button type="button" onClick={onChoose} className="p-0 min-h-[28px] bg-transparent border-none cursor-pointer text-body font-semibold text-accent-text underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">{t('day.chooseFiles')}</button>
+                    </p>
+                    <Button full onClick={onChoose} className="sm:hidden">{t('day.chooseGpx')}</Button>
                     <p className="m-0 text-subhead text-ink-2">{t('day.checkedHere')}</p>
                 </div>
             );
@@ -151,55 +154,10 @@ export function DayFooter({view, batch, offline, asking = false, onAdd, onChoose
     );
 }
 
+
 export type Mine = {status: 'loading'} | {status: 'error'} | {status: 'ready'; uploads: MyUpload[]};
 
-/** The signed-in person's days, each with a Delete that asks first. */
-export function YourDays({mine, confirmId, onAsk, onDelete, onCancel, showingId = null, failedId = null, onShow}: {
-    mine: Mine; confirmId: string | null; onAsk: (id: string) => void; onDelete: (id: string) => void; onCancel: () => void;
-    showingId?: string | null; failedId?: string | null; onShow?: (id: string) => void;
-}) {
-    const {t} = useLang();
-    return (
-        <section data-testid="day-mine" className="flex flex-col gap-2">
-            <h3 className="m-0 px-4 text-footnote font-semibold uppercase text-ink-2">{t('day.mine')}</h3>
-            {mine.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
-            {mine.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('day.mineError')}</p>}
-            {mine.status === 'ready' && mine.uploads.length === 0 && <p className="m-0 text-subhead text-ink-2">{t('day.mineEmpty')}</p>}
-            {mine.status === 'ready' && mine.uploads.length > 0 && (
-                <ListGroup>
-                    {mine.uploads.map(u => (
-                        <div key={u.id} data-testid="day-mine-row" className="px-4 py-2 flex flex-col gap-2">
-                            <div className="flex items-center gap-3 min-h-[44px]">
-                                <div className="flex-1 min-w-0">
-                                    <p className="m-0 text-body font-semibold break-words">{u.resort ?? t('day.preview')}</p>
-                                    <p className="m-0 text-subhead text-ink-2">{u.added} · {format(t(countKey(u.parts, 'day.descentsOne', 'day.descentsN')), {n: u.parts})}</p>
-                                </div>
-                                {confirmId !== u.id && <Button variant="destructive" small onClick={() => onAsk(u.id)}>{t('day.delete')}</Button>}
-                            </div>
-                            {onShow && confirmId !== u.id && (
-                                <div className="flex">
-                                    <Button variant="secondary" small aria-pressed={showingId === u.id} onClick={() => onShow(u.id)}>{t(showingId === u.id ? 'day.hide' : 'day.show')}</Button>
-                                </div>
-                            )}
-                            {failedId === u.id && <p role="alert" className="m-0 text-subhead text-danger">{t('day.showFailed')}</p>}
-                            {confirmId === u.id && (
-                                <div role="alert" className="flex flex-col gap-2">
-                                    <p className="m-0 text-subhead text-ink-2">{t('day.deleteConfirm')}</p>
-                                    <div className="flex gap-2">
-                                        <Button variant="destructive-confirm" small onClick={() => onDelete(u.id)}>{t('day.deleteYes')}</Button>
-                                        <Button variant="plain" small onClick={onCancel}>{t('day.keep')}</Button>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    ))}
-                </ListGroup>
-            )}
-        </section>
-    );
-}
-
-const ACTION_KEY = {delete: 'day.deleteFailed', account: 'day.accountFailed', sign_in: 'day.reject.sign_in',
+const ACTION_KEY = {delete: 'day.deleteFailed', hide: 'day.hideFailed', account: 'day.accountFailed', sign_in: 'day.reject.sign_in',
     link: 'account.linkFailed', staff: 'account.staffAccount', google_taken: 'account.googleTaken', unsupported: 'day.signIn.unsupported', fresh: 'account.freshSignIn'} as const;
 
 /** Says that a delete did not happen (or that the session ended); nothing when all is well. */
@@ -208,49 +166,29 @@ export function ActionNote({error}: {error: ActionError}) {
     return error ? <p role="alert" data-testid="day-action-error" className="m-0 text-subhead font-semibold text-danger">{t(ACTION_KEY[error])}</p> : null;
 }
 
-/** Sign out, and delete the whole account (which asks first and says what goes with it). */
-export function AccountActions({confirming, onSignOut, onAsk, onConfirm, onCancel}: {
-    confirming: boolean; onSignOut: () => void; onAsk: () => void; onConfirm: () => void; onCancel: () => void;
-}) {
-    const {t} = useLang();
-    return (
-        <div data-testid="day-account" className="flex flex-col gap-2">
-            <Button variant="plain" full onClick={onSignOut}>{t('day.signOut')}</Button>
-            {!confirming && <Button variant="destructive" full onClick={onAsk}>{t('day.deleteAccount')}</Button>}
-            {confirming && (
-                <div role="alert" className="flex flex-col gap-2">
-                    <p className="m-0 text-subhead text-ink-2">{t('day.deleteAccountConfirm')}</p>
-                    <Button variant="destructive-confirm" full onClick={onConfirm}>{t('day.deleteAccountYes')}</Button>
-                    <Button variant="plain" full onClick={onCancel}>{t('day.keep')}</Button>
-                </div>
-            )}
-        </div>
-    );
-}
-
-interface DaySheetProps {
+interface FlowProps {
+    /** The days are on screen: the list is read and a batch may carry on. */
     open: boolean;
-    onClose: () => void;
-    /** Day is on the sheet stack (maybe under the sign-in sheet): the day stays drawn on the map. */
+    /** Day is on the sheet stack (maybe under the sign-in): the day being added stays drawn on the map. */
     kept?: boolean;
     token: string | null;
-    /** The person must sign in before the day can be added; the preview is kept meanwhile. */
     onNeedSignIn: () => void;
+    /** The person's own close (X, Done, Esc): forgets the day being added. */
+    onClose: () => void;
     map: maplibregl.Map | null;
     /** Ski areas by name, as [lat, lon]. */
     resorts: Record<string, [number, number]>;
 }
 
-/** Add your day: pick a GPX, see it on the map from this phone alone, then add it to the map. */
-export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts}: DaySheetProps) {
-    const {t} = useLang();
+/** Everything the pick, check, preview and add flow and the list of days hold, for a sheet, a window or a tab to show. */
+export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, map, resorts}: FlowProps) {
     const offline = useOffline();
     const [view, setView] = useState<DayView>(PICK);
     const batch = useSyncExternalStore(batchRun.subscribe, batchRun.getSnapshot, () => null);
     const [mine, setMine] = useState<Mine>({status: 'loading'});
     const [actionError, setActionError] = useState<ActionError>(null);
     const [confirmId, setConfirmId] = useState<string | null>(null);
-    const [confirmAccount, setConfirmAccount] = useState(false);
+    const [menuId, setMenuId] = useState<string | null>(null);
     const input = useRef<HTMLInputElement>(null);
     const life = useRef(createLife());
     const guard = useRef(createGuard());
@@ -259,10 +197,10 @@ export default function DaySheet({open, kept = false, onClose, token, onNeedSign
 
     const [askingRaw, setAsking] = useState(false);
     const asking = askingRaw && hasPreview(view) && !view.sending;
-    // Closing by the person (X, back, Cancel) forgets the day; moving to the sign-in sheet does not.
+    // Closing by the person (X, back, Cancel) forgets the day; moving to the sign-in does not.
     const discard = useCallback(() => {
         life.current.invalidate();
-        setView(PICK); setConfirmId(null); setConfirmAccount(false); setActionError(null); setAsking(false);
+        setView(PICK); setConfirmId(null); setMenuId(null); setActionError(null); setAsking(false);
         onClose();
     }, [onClose]);
     // A previewed day is not thrown away by one stray tap: the first close asks, Keep goes back to the day.
@@ -272,17 +210,14 @@ export default function DaySheet({open, kept = false, onClose, token, onNeedSign
         if (a === 'keep') { setAsking(false); return 'stay'; }
         discard();
     }, [view, batch, asking, discard]);
-    useBackClose(open, close);
 
-    // The map shows the day while the sheet is open or under the sign-in sheet; the layer goes when it closes or unmounts.
+    // The map shows the day while it is open or under the sign-in; the layer goes when it closes or unmounts.
     const shown = hasPreview(view) ? view.result.parts : null;
     const visible = open || kept;
     useEffect(() => {
         if (!visible || !map || !shown) return;
         return showPreview(map, shown);
     }, [visible, map, shown]);
-    // A day already added, shown from the server; never while a new day is previewed (they share the layer).
-    const track = useTrackView(open && !shown, map, token);
 
     // Who the files are added for, so this phone can remember which of them are already on the map.
     const [account, setAccount] = useState<string | null>(null);
@@ -303,11 +238,10 @@ export default function DaySheet({open, kept = false, onClose, token, onNeedSign
         else setMine({status: 'error'});
     }, [token]);
     useEffect(() => { if (open && token) void refresh(); }, [open, token, refresh]);
+    useEffect(() => { if (!token) setMine({status: 'loading'}); }, [token]);
 
-    const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
-        const files = Array.from(e.target.files ?? []);
-        e.target.value = ''; // the same file can be picked again
-        if (files.length === 0 || batchRun.getSnapshot()) return; // a batch is on the sheet: no new pick
+    const takeFiles = async (files: File[]) => {
+        if (files.length === 0 || batchRun.getSnapshot()) return; // a batch is on the screen: no new pick
         if (files.length > 1) {
             // The batch replaces any day being previewed: its map layer goes with it.
             life.current.invalidate(); setView(PICK); setActionError(null); setAsking(false);
@@ -326,8 +260,8 @@ export default function DaySheet({open, kept = false, onClose, token, onNeedSign
         setView({kind: 'preview', file, result: read.result, summary: read.summary, sending: false, unconfirmed: false, serverError: false});
     };
 
-    // The sign-in sheet opens when the batch itself asks for it (a 401, or Add while signed out); the batch carries on
-    // by itself only after that, and only while this sheet is open. A sign-out the person chose just stops it.
+    // The sign-in opens when the batch itself asks for it (a 401, or Add while signed out); the batch carries on
+    // by itself only after that, and only while this is open. A sign-out the person chose just stops it.
     const lastStop = useRef<BatchSnapshot['stop']>(null);
     const stop = batch?.stop ?? null;
     const asked = batch?.asked ?? false;
@@ -336,13 +270,14 @@ export default function DaySheet({open, kept = false, onClose, token, onNeedSign
         lastStop.current = stop;
     }, [stop, asked, open, token, onNeedSignIn]);
     useEffect(() => { if (shouldAutoResume(batch, token, open)) void batchRun.resume(token, account); }, [batch, token, open, account]);
-    // When a batch ends, "Your days" is out of date.
+    // When a batch ends, the list of days is out of date.
     const prevBatch = useRef(batch);
     useEffect(() => { if (refreshAfter(prevBatch.current, batch)) void refresh(); prevBatch.current = batch; }, [batch, refresh]);
 
+    const choose = () => input.current?.click();
     const addBatch = () => { void batchRun.resume(token, account); };
     const signInForBatch = () => { batchRun.askSignIn(); onNeedSignIn(); };
-    const another = () => { if (batchRun.clear()) input.current?.click(); };
+    const another = () => { if (batchRun.clear()) choose(); };
 
     const add = () => {
         if (!hasPreview(view) || view.sending) return;
@@ -364,55 +299,136 @@ export default function DaySheet({open, kept = false, onClose, token, onNeedSign
 
     const settle = (o: {actionError: ActionError; clearToken: boolean; refresh: boolean}) => {
         setActionError(o.actionError);
-        if (o.clearToken) { setToken(null); setMine({status: 'loading'}); setConfirmAccount(false); }
+        if (o.clearToken) { setToken(null); setMine({status: 'loading'}); }
         if (o.refresh) void refresh();
     };
     const remove = (id: string) => {
         if (!token) return;
-        if (track.showingId === id) track.hide(); // a deleted day leaves the map too
         void guard.current.run(async () => {
             setConfirmId(null); setActionError(null);
             const r = await deleteUpload(id, token);
             if (life.current.alive()) settle(afterDelete(r));
         });
     };
-    const signOut = async () => {
-        const t0 = token;
-        const off = t0 ? pushOffOnSignOut(t0) : Promise.resolve(); // needs the token: finish before logging out
-        setToken(null); // gone at once, whatever the server answers
-        setMine({status: 'loading'}); setActionError(null);
-        if (t0) { await off; await logout(t0); }
-    };
-    const eraseAccount = () => {
+    /** Takes a day off the public map, or puts it back; the list is read again after. */
+    const hide = (id: string, hidden: boolean) => {
         if (!token) return;
         void guard.current.run(async () => {
             setActionError(null);
-            const r = await deleteAccount(token);
-            if (!life.current.alive()) return;
-            const o = afterAccountDelete(r);
-            if (o.actionError === null) setConfirmAccount(false);
-            settle(o);
+            const r = await hideUpload(token, id, hidden);
+            if (life.current.alive()) settle(afterHide(r));
         });
     };
 
-    const choose = () => input.current?.click();
-    const addAnother = () => { life.current.invalidate(); setView(PICK); input.current?.click(); };
+    const addAnother = () => { life.current.invalidate(); setView(PICK); choose(); };
     const finished = view.kind === 'done' || batchFinished(batch);
+    const footer = batch || hasPreview(view) || view.kind === 'done'
+        ? <DayFooter view={view} batch={batch} offline={offline} asking={asking} onAdd={batch ? addBatch : add} onChoose={choose} onMore={another} onSignIn={signInForBatch}
+                     onDiscard={discard} onKeep={() => setAsking(false)} onDone={close} onAddAnother={addAnother}/>
+        : undefined;
+    return {view, batch, mine, actionError, confirmId, setConfirmId, menuId, setMenuId, input, close, takeFiles, choose, footer, finished,
+        remove, hide, retry: (i: number) => void batchRun.retry(i, token)};
+}
+export type DayFlow = ReturnType<typeof useDayFlow>;
+
+/** The box at the top: files can be dropped on it or chosen, and the day being added shows inside it. */
+export function DropZone({onFiles, locked, children}: {onFiles: (files: File[]) => void; locked: boolean; children: ReactNode}) {
+    const [over, setOver] = useState(false);
+    const accepts = (e: DragEvent) => !locked && Array.from(e.dataTransfer.types).includes('Files');
     return (
-        <BottomSheet open={open} onClose={close} kind="task" size="resizable" memory="day" title={t('day.title')} cancelLabel={finished ? t('sheet.close') : undefined}
-                     footer={batch || hasPreview(view) || view.kind === 'done'
-                         ? <DayFooter view={view} batch={batch} offline={offline} asking={asking} onAdd={batch ? addBatch : add} onChoose={choose} onMore={another} onSignIn={signInForBatch}
-                                      onDiscard={discard} onKeep={() => setAsking(false)} onDone={close} onAddAnother={addAnother}/>
-                         : undefined}>
-            <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
-                <input ref={input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file" onChange={e => void onFile(e)}/>
-                {batch ? <BatchList snapshot={batch} onRetry={i => void batchRun.retry(i, token)}/> : <DayBody view={view} onChoose={choose}/>}
-                <ActionNote error={actionError}/>
-                {token && <YourDays mine={mine} confirmId={confirmId} onAsk={setConfirmId} onDelete={remove} onCancel={() => setConfirmId(null)}
-                    showingId={track.showingId} failedId={track.failedId} onShow={id => void track.toggle(id)}/>}
-                {token && <AccountActions confirming={confirmAccount} onSignOut={() => void signOut()} onAsk={() => setConfirmAccount(true)}
-                                          onConfirm={eraseAccount} onCancel={() => setConfirmAccount(false)}/>}
-            </div>
+        <div data-testid="day-drop" onDragOver={e => { if (accepts(e)) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)}
+             onDrop={e => { setOver(false); if (accepts(e)) { e.preventDefault(); onFiles(Array.from(e.dataTransfer.files)); } }}
+             className={`flex flex-col gap-3 p-4 rounded-tile border-2 border-dashed ${over ? 'border-accent bg-accent-tint' : 'border-separator bg-surface'}`}>
+            {children}
+        </div>
+    );
+}
+
+/** The window's, tab's and phone sheet's body: the drop zone with the add flow in it, then the filters and the day tiles. */
+export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter}: {
+    flow: DayFlow; token: string | null; onShowDay: (id: string) => void; onNeedSignIn: () => void;
+    /** The add and discard buttons sit in the drop zone (a window); otherwise the sheet pins them. */
+    inlineFooter: boolean;
+}) {
+    const {t} = useLang();
+    const {view, batch, mine} = flow;
+    const busy = !!batch || hasPreview(view) || view.kind === 'done';
+    return (
+        <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
+            <input ref={flow.input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file"
+                   onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void flow.takeFiles(files); }}/>
+            <DropZone onFiles={files => void flow.takeFiles(files)} locked={!!batch}>
+                {batch ? <BatchList snapshot={batch} onRetry={flow.retry}/> : <DayBody view={view} onChoose={flow.choose}/>}
+                <ActionNote error={flow.actionError}/>
+                {inlineFooter && flow.footer}
+            </DropZone>
+            {token ? (
+                <>
+                    {mine.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
+                    {mine.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('day.mineError')}</p>}
+                    {mine.status === 'ready' && (
+                        <DaysList days={mine.uploads} confirmId={flow.confirmId} menuId={flow.menuId} onShow={onShowDay} onMenu={flow.setMenuId}
+                                  onHide={flow.hide} onAsk={flow.setConfirmId} onDelete={flow.remove} onCancel={() => flow.setConfirmId(null)}/>
+                    )}
+                </>
+            ) : !busy && (
+                <div data-testid="day-signin-prompt" className="flex flex-col items-start gap-2">
+                    <p className="m-0 text-subhead text-ink-2">{t('day.signInPrompt')}</p>
+                    <Button variant="secondary" onClick={onNeedSignIn}>{t('account.signIn')}</Button>
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** The ski days as a tab of the account window: the same body, with its own flow. */
+export function DaysPanel({active, token, map, resorts, onNeedSignIn, onShowDay}: {
+    active: boolean; token: string | null; map: maplibregl.Map | null; resorts: Record<string, [number, number]>;
+    onNeedSignIn: () => void; onShowDay: (id: string) => void;
+}) {
+    const flow = useDayFlow({open: active, token, onNeedSignIn, onClose: noop, map, resorts});
+    return <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onNeedSignIn={onNeedSignIn} inlineFooter/>;
+}
+const noop = () => {};
+
+interface DaySheetProps {
+    open: boolean;
+    onClose: () => void;
+    /** Day is on the sheet stack (maybe under the sign-in): the day being added stays drawn on the map. */
+    kept?: boolean;
+    token: string | null;
+    /** The person must sign in before the day can be added; the preview is kept meanwhile. */
+    onNeedSignIn: () => void;
+    map: maplibregl.Map | null;
+    /** Ski areas by name, as [lat, lon]. */
+    resorts: Record<string, [number, number]>;
+    /** From 640 px: a window. Otherwise a full-screen sheet. */
+    wide?: boolean;
+    /** Wide only: the sign-in for the day shows inside the window, over the kept preview. */
+    signingIn?: boolean;
+    onSignedIn?: () => void;
+    onCloseSignIn?: () => void;
+    /** A tile was chosen: the window closes and the day is drawn on the map. */
+    onShowDay?: (id: string) => void;
+}
+
+/** Your ski days: add a day (pick a GPX, see it on the map from this phone alone, then add it) and see the days added. */
+export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts, wide = false, signingIn = false, onSignedIn = noop, onCloseSignIn = noop, onShowDay = noop}: DaySheetProps) {
+    const {t} = useLang();
+    const flow = useDayFlow({open, kept, token, onNeedSignIn, onClose, map, resorts});
+    // The window and the sheet each own their Back entry.
+    useBackClose(open && !wide, flow.close);
+    const body = <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onNeedSignIn={onNeedSignIn} inlineFooter={wide}/>;
+    if (wide) {
+        return (
+            <Modal open={open || signingIn} onClose={signingIn ? onCloseSignIn : flow.close} title={signingIn ? t('day.signIn.title') : t('day.mine')} testId="day-window">
+                {signingIn ? <div className="max-w-[420px] mx-auto"><SignInBody onSignedIn={onSignedIn}/></div> : body}
+            </Modal>
+        );
+    }
+    return (
+        <BottomSheet open={open} onClose={flow.close} size="full" memory="day" title={t('day.title')} footer={flow.footer}>
+            {body}
         </BottomSheet>
     );
 }

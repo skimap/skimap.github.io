@@ -15,7 +15,7 @@ const render = (node: ReactNode) => { vi.stubGlobal('navigator', {language: 'en'
 
 const session = (o: Partial<WindowSession> = {}): WindowSession => ({token: 't', signedIn: true, owner: false, reportCount: 0, signOut: async () => {}, ...o})
 const win = (o: Partial<WindowSession> = {}, tab = 'profile') => render(
-    <AccountWindow open onClose={noop} session={session(o)} tab={tab} onTab={noop} onSignedIn={noop} onAddDay={noop} onOpenDays={noop}/>)
+    <AccountWindow open onClose={noop} session={session(o)} tab={tab} onTab={noop} onSignedIn={noop} onAddDay={noop} onNeedSignIn={noop} onShowDay={noop} resorts={{}}/>)
 
 describe('AccountWindow signed out', () => {
     const h = win({token: null, signedIn: false})
@@ -66,10 +66,12 @@ describe('tab bodies', () => {
     it('shows the reports list on the reports tab', () => {
         expect(win({owner: true, reportCount: 2}, 'reports')).toContain('data-testid="reports-sheet"')
     })
-    it('shows a way to your ski days on the days tab', () => {
+    it('shows the ski days body on the days tab: the drop zone, then the days', () => {
         const h = win({}, 'days')
-        expect(h).toContain('data-testid="account-days-open"')
-        expect(h).toContain(en['account.seeAll'])
+        expect(h).toContain('data-testid="account-days-tab"')
+        expect(h).toContain('data-testid="day-drop"')
+        expect(h).toContain(en['day.drop'])
+        expect(h).not.toContain('data-testid="account-days-open"')
     })
     it('shows the profile cards on the profile tab', () => {
         const h = win()

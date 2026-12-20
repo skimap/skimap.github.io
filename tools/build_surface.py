@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import replace
 from pathlib import Path
 
@@ -132,7 +133,7 @@ def _area_work(a, folder: Path) -> dict:
            'breaks': break_features(a, segs, drawn, sh, hidden=outcome.hidden if outcome else frozenset()),
            'contours': contour_features(a, sh, cfg), 'shape': s.shape, 'n_segs': len(segs), 'key': a.key}
     t1 = time.time()
-    res['n_wash'] = _add_wash(folder, a, sh, *c['wash_zooms'])
+    _add_wash(folder, a, sh, *c['wash_zooms'])
     res['t_area'], res['t_wash'] = time.time() - t0, time.time() - t1
     return res
 
@@ -141,30 +142,33 @@ def default_jobs() -> int:
     return min(3, os.cpu_count() or 1)  # 4 peaked at 12.5 GB (summed RSS) on the real 35 areas
 
 
-def _results(areas, folders, jobs: int):
+def _results(areas, folders, jobs: int, mp_context=None, work=_area_work):
     """Yield each area's result in area order. At most 2*jobs areas are submitted ahead of the one being
     consumed, so finished results do not pile up; a worker's exception is raised here."""
     if jobs <= 1 or len(areas) <= 1:
         for a, f in zip(areas, folders):
-            yield _area_work(a, f)
+            yield work(a, f)
         return
     with ProcessPoolExecutor(max_workers=min(jobs, len(areas)), initializer=_init_worker,
-                             initargs=(dict(_CTX),)) as pool:
+                             initargs=(dict(_CTX),), mp_context=mp_context) as pool:
         try:
             futures: dict[int, object] = {}
             nxt = 0
             for i in range(len(areas)):
                 while nxt < len(areas) and nxt < i + 2 * jobs:
-                    futures[nxt] = pool.submit(_area_work, areas[nxt], folders[nxt])
+                    futures[nxt] = pool.submit(work, areas[nxt], folders[nxt])
                     nxt += 1
-                yield futures.pop(i).result()
+                try:
+                    yield futures.pop(i).result()
+                except BrokenProcessPool as e:
+                    raise BrokenProcessPool(f'{e} (a worker died, out of memory? try --jobs 1 or 2)') from e
         finally:
             pool.shutdown(wait=True, cancel_futures=True)
 
 
 def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict, dem=None,
                   lifts: Path | None = None, decisions: list[Decision] | None = None,
-                  exported: int | None = None, jobs: int | None = None) -> dict[str, Path]:
+                  exported: int | None = None, jobs: int | None = None, mp_context=None) -> dict[str, Path]:
     jobs = default_jobs() if jobs is None else jobs
     out_dir.mkdir(parents=True, exist_ok=True)
     out = {'surface': out_dir / 'surface.pmtiles', 'segments': out_dir / 'segments.pmtiles',
@@ -188,21 +192,25 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
         tiles = tmp / 'wash'
         sink = FeatureSink(tmp)
         folders = [tmp / f'wash-{n}' for n in range(1, len(areas) + 1)]
-        for n, (a, r) in enumerate(zip(areas, _results(areas, folders, jobs)), 1):
-            if r['profiles'] is not None:
-                merge_profiles(profiles, r['profiles'])
-            studio.update(r['studio'])
-            if r['status']:
-                merge_status(status, r['status'])
-            stats.update(r['stats'])
-            sink.write('segments', r['segments'])
-            sink.write('breaks', r['breaks'])
-            sink.write('contours', r['contours'])
-            t1 = time.time()
-            n_tiles += _merge_wash(tiles, folders[n - 1])
-            print(f'surface: area {n}/{len(areas)} {r["key"]} grid={r["shape"]} segments={r["n_segs"]} '
-                  f'{r["t_area"]:.1f}s (wash {r["t_wash"] + time.time() - t1:.1f}s)', flush=True)
-            del r
+        results = _results(areas, folders, jobs, mp_context)
+        try:
+            for n, (a, r) in enumerate(zip(areas, results), 1):
+                if r['profiles'] is not None:
+                    merge_profiles(profiles, r['profiles'])
+                studio.update(r['studio'])
+                if r['status']:
+                    merge_status(status, r['status'])
+                stats.update(r['stats'])
+                sink.write('segments', r['segments'])
+                sink.write('breaks', r['breaks'])
+                sink.write('contours', r['contours'])
+                t1 = time.time()
+                n_tiles += _merge_wash(tiles, folders[n - 1])
+                print(f'surface: area {n}/{len(areas)} {r["key"]} grid={r["shape"]} segments={r["n_segs"]} '
+                      f'{r["t_area"]:.1f}s (wash {r["t_wash"] + time.time() - t1:.1f}s)', flush=True)
+                del r
+        finally:
+            results.close()  # shuts the pool down before the temp folder goes, also when this loop failed
         sink.close()
         print(f'surface: {n_tiles} wash tiles', flush=True)
         if n_tiles == 0:

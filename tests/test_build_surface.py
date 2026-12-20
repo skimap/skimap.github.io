@@ -1,5 +1,7 @@
 import json
+import multiprocessing
 import shutil
+import time
 import subprocess
 from pathlib import Path
 
@@ -184,7 +186,7 @@ def test_without_decisions_the_published_files_are_unchanged_and_exported_is_nul
     assert studio['exported'] is None and studio['decisions'] == {} and set(studio['segments']) == {'s1', 's2'}
 
 
-def _three_area_build(monkeypatch, fail_on=None):
+def _three_area_build(monkeypatch, fail_on=None, slow_first=0.0):
     """Three synthetic areas that share one wash tile; real tile merge, real pmtiles packing, no tippecanoe."""
     import io
     import numpy as np
@@ -206,6 +208,8 @@ def _three_area_build(monkeypatch, fail_on=None):
 
     def wash(folder, a, sh, z0, z1):  # every area writes tile 14/1/1; area i also its own tile
         i = int(a.key[1:])
+        if i == 0:
+            time.sleep(slow_first)
         for xy in (1, 10 + i):
             f = folder / '14' / str(xy) / f'{xy}.png'
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -245,19 +249,24 @@ def _three_area_build(monkeypatch, fail_on=None):
     return captured
 
 
-def _run_jobs(tmp_path, monkeypatch, jobs, name):
+def _run_jobs(tmp_path, monkeypatch, jobs, name, ctx=None):
     captured = _three_area_build(monkeypatch)
     runs = tmp_path / 'runs.geojson'
     runs.write_text('{"type":"FeatureCollection","features":[]}')
-    out = build_surface(tmp_path / 'p.csv', runs, tmp_path / name, load_config()['surface'], jobs=jobs)
+    out = build_surface(tmp_path / 'p.csv', runs, tmp_path / name, load_config()['surface'], jobs=jobs, mp_context=ctx)
     files = {k: v.read_bytes() for k, v in out.items() if v.exists()}
     files['profiles'] = (tmp_path / name / 'run_profiles.json').read_bytes()
     return files, captured
 
 
+FORK = multiprocessing.get_context('fork') if 'fork' in multiprocessing.get_all_start_methods() else None
+needs_fork = pytest.mark.skipif(FORK is None, reason='the monkeypatched workers need fork')
+
+
+@needs_fork
 def test_parallel_surface_is_byte_identical_to_serial(tmp_path, monkeypatch):
     serial, cap1 = _run_jobs(tmp_path, monkeypatch, 1, 'a')
-    parallel, cap2 = _run_jobs(tmp_path, monkeypatch, 2, 'b')
+    parallel, cap2 = _run_jobs(tmp_path, monkeypatch, 2, 'b', FORK)
     assert parallel == serial
     assert cap1 == cap2 and cap1['segments'].count('\n') == 3
     assert [json.loads(l)['properties']['id'] for l in cap2['segments'].splitlines()] == ['k0-s', 'k1-s', 'k2-s']
@@ -266,7 +275,61 @@ def test_parallel_surface_is_byte_identical_to_serial(tmp_path, monkeypatch):
     assert reader.get(14, 1, 1) is not None  # the shared tile exists once, merged from all three areas
 
 
+@needs_fork
 def test_a_worker_exception_propagates_out_of_build_surface(tmp_path, monkeypatch):
     _three_area_build(monkeypatch, fail_on='k1')
     with pytest.raises(ValueError, match='boom'):
-        build_surface(tmp_path / 'p.csv', None, tmp_path / 'o', load_config()['surface'], jobs=2)
+        build_surface(tmp_path / 'p.csv', None, tmp_path / 'o', load_config()['surface'], jobs=2, mp_context=FORK)
+
+
+def _spawn_stub(a, folder):
+    """A worker that only proves the shared inputs arrived through the initializer."""
+    return {'key': a, 'marker': bs._CTX['marker']}
+
+
+def test_shared_inputs_reach_spawned_workers_through_the_initializer():
+    bs._init_worker({'marker': 'hello'})
+    got = list(bs._results(['x', 'y'], [None, None], 2, multiprocessing.get_context('spawn'), _spawn_stub))
+    assert got == [{'key': 'x', 'marker': 'hello'}, {'key': 'y', 'marker': 'hello'}]
+
+
+@needs_fork
+def test_a_failure_while_consuming_propagates_and_the_pool_is_shut_down_first(tmp_path, monkeypatch):
+    _three_area_build(monkeypatch)
+    pools = []
+
+    class Pool(bs.ProcessPoolExecutor):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            pools.append(self)
+
+    calls = []
+
+    def merge(tiles, folder):
+        calls.append(folder)
+        if len(calls) == 2:
+            raise RuntimeError('merge boom')
+        return 1
+
+    monkeypatch.setattr(bs, 'ProcessPoolExecutor', Pool)
+    monkeypatch.setattr(bs, '_merge_wash', merge)
+    with pytest.raises(RuntimeError, match='merge boom'):
+        build_surface(tmp_path / 'p.csv', None, tmp_path / 'o', load_config()['surface'], jobs=2, mp_context=FORK)
+    assert len(pools) == 1 and pools[0]._processes is None  # shut down, workers joined, before it returned
+
+
+@needs_fork
+def test_the_first_area_finishing_last_is_still_merged_first(tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    _three_area_build(monkeypatch, slow_first=1.0)
+    seen = []
+    real = bs.merge_tiles
+
+    def merge(old, new):
+        seen.append(Image.open(io.BytesIO(new)).getpixel((0, 0))[0])
+        return real(old, new)
+
+    monkeypatch.setattr(bs, 'merge_tiles', merge)
+    build_surface(tmp_path / 'p.csv', None, tmp_path / 'o', load_config()['surface'], jobs=2, mp_context=FORK)
+    assert seen == [80, 120]  # area 1 then area 2 merged into area 0's tile

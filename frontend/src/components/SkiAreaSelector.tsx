@@ -1,6 +1,8 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import Select, { SingleValue, StylesConfig } from 'react-select';
 import { useLang } from '../i18n';
+import {IconButton} from '../ui/Button';
+import {RouteIcon} from '../ui/icons';
 import {createEuAreasLoader, EuArea, matchOptions, searchOptions} from '../map/euAreas';
 
 interface SkiAreaSelectorProps {
@@ -11,6 +13,8 @@ interface SkiAreaSelectorProps {
   placeholder?: string;
   /** Where the menu opens; "auto" flips it above when there is no room below (a selector at the end of a sheet). */
   menuPlacement?: 'auto' | 'bottom' | 'top';
+  /** Shows a route button inside the field (the map has routing); it plans a route. */
+  onRoute?: () => void;
 }
 
 export interface Option {
@@ -89,7 +93,7 @@ export function noOptionsText(input: string, t: (key: 'search.none' | 'search.ty
   return t(input.trim() ? 'search.none' : 'search.type');
 }
 
-const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, placeholder, menuPlacement = 'bottom' }) => {
+const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, placeholder, menuPlacement = 'bottom', onRoute }) => {
   const { t } = useLang();
   const loader = useMemo(() => createEuAreasLoader(euAreasUrl), [euAreasUrl]);
   const [eu, setEu] = useState<EuArea[]>([]);
@@ -104,7 +108,8 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
   const options = useMemo(() => matchOptions(all, input), [all, input]);
 
   return (
-    <div className="bg-surface rounded-btn shadow-control p-1 border border-field-border">
+    <div className="bg-surface rounded-btn shadow-control p-1 border border-field-border flex items-center">
+      <div className="flex-1 min-w-0">
       <Select
         options={options}
         onChange={(o: SingleValue<Option>) => pickArea(o, onSelect)}
@@ -122,6 +127,8 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
         menuPlacement={menuPlacement}
         styles={selectStyles}
       />
+      </div>
+      {onRoute && <IconButton variant="map" label={t('route.title')} onClick={onRoute} testId="search-route"><RouteIcon/></IconButton>}
     </div>
   );
 };

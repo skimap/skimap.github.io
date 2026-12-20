@@ -111,9 +111,11 @@ describe('names (UX sequences naming pass)', () => {
     ['layer.sun', 'Sun and shade', 'Napsütés'],
     ['layers.title', 'Map view', 'Térképnézet'],
     ['more.title', 'More', 'Menü'],
-    ['more.route', 'Plan a route', 'Útvonaltervezés'],
+    ['account.open', 'Account', 'Fiók'],
+    ['bar.route', 'Route', 'Útvonal'],
+    ['bar.day', 'Add day', 'Új nap'],
+    ['bar.friends', 'Friends', 'Barátok'],
     ['route.title', 'Plan a route', 'Útvonaltervezés'],
-    ['more.group', 'Ski with friends', 'Síelés barátokkal'],
     ['live.title', 'Ski with friends', 'Síelés barátokkal'],
     ['live.start', 'Share my location', 'Helyzetem megosztása'],
     ['live.offline', 'No connection to group', 'Nincs kapcsolat a csoporttal'],
@@ -207,8 +209,6 @@ describe('names (UX sequences naming pass)', () => {
   it('more rows and their sheets share a title', () => {
     for (const l of ['en', 'hu'] as const) {
       const S = STRINGS[l]
-      expect(S['more.route']).toBe(S['route.title'])
-      expect(S['more.group']).toBe(S['live.title'])
       expect(S['more.link']).toBe(S['link.title'])
       expect(S['more.day']).toBe(S['day.title'])
       expect(S['more.offline']).toBe(S['offline.title'])

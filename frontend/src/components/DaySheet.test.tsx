@@ -172,8 +172,8 @@ describe('YourDays and AccountActions', () => {
 })
 
 describe('the day sheet and the More row', () => {
-  it('moreRows gets a day flag, after route', () => {
-    expect(moreRows({routes: true, live: true, day: true})).toEqual(['route', 'day', 'account', 'group', 'offline', 'link', 'language', 'about'])
+  it('moreRows no longer carries the day row: the toolbar and bottom bar have it', () => {
+    expect(moreRows({routes: true, live: true, day: true})).toEqual(['link', 'offline', 'language', 'about'])
     expect(moreRows({routes: true, live: true})).not.toContain('day')
   })
   async function sheet(url: string) {

@@ -37,10 +37,10 @@ export function WeatherIcon({cloudy}: { cloudy: boolean }) {
         : <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-warn"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>;
 }
 
-interface SunPanelProps { model: SunModel; covered: boolean; lang: Lang; onHeight: (px: number) => void }
+interface SunPanelProps { model: SunModel; covered: boolean; lang: Lang; onHeight: (px: number) => void; /** Phones: sit above the bottom bar instead of flush with the edge. */ raised?: boolean }
 
 /** The time slider of Sun mode: a panel at the bottom on phones, bottom-right from 640 px. */
-export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps) {
+export default function SunPanel({model, covered, lang, onHeight, raised = false}: SunPanelProps) {
     const {t} = useLang();
     const shown = model.available && !covered;
     const root = useRef<HTMLDivElement>(null);
@@ -70,9 +70,9 @@ export default function SunPanel({model, covered, lang, onHeight}: SunPanelProps
 
     return (
         <div ref={root} data-testid="sun-panel"
-             className="absolute z-[1000] left-0 right-0 bottom-0 bg-surface text-ink rounded-t-sheet shadow-sheet
-                        px-4 pt-3 pb-[calc(10px+env(safe-area-inset-bottom))] flex flex-col gap-1.5
-                        sm:left-auto sm:right-2 sm:bottom-8 sm:w-[360px] sm:rounded-sheet sm:pb-3 sm:shadow-control">
+             className={`absolute z-[1000] left-0 right-0 ${raised ? 'bottom-[calc(56px+env(safe-area-inset-bottom))] pb-[10px]' : 'bottom-0 pb-[calc(10px+env(safe-area-inset-bottom))]'} bg-surface text-ink rounded-t-sheet shadow-sheet
+                        px-4 pt-3 flex flex-col gap-1.5
+                        sm:left-auto sm:right-2 sm:bottom-8 sm:w-[360px] sm:rounded-sheet sm:pb-3 sm:shadow-control`}>
             {ready ? <>
                 <div data-testid="sun-weather" className="flex items-center gap-2 text-footnote text-ink-2 min-h-5">
                     <WeatherIcon cloudy={cloudy}/>

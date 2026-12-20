@@ -4,20 +4,32 @@
 
 const GAP = 8
 const WIDE_BOTTOM = 32
+/** Height of the phone bottom bar, without the home-indicator padding (the bar adds that itself). */
+export const BOTTOM_BAR = 56
 
 /** CSS `bottom` for a bar above the sun panel, or undefined to keep the bar's own place. */
-export function barBottom(panelHeight: number, wide: boolean): string | undefined {
+export function barBottom(panelHeight: number, wide: boolean, bottomBar = false): string | undefined {
+  if (bottomBar && !wide) return `calc(${BOTTOM_BAR + GAP + panelHeight}px + env(safe-area-inset-bottom))`
   return panelHeight > 0 ? `${panelHeight + GAP + (wide ? WIDE_BOTTOM : 0)}px` : undefined
 }
 
 /** How far the map key lifts: above the bar (its measured height, gap included) and, on phones, the panel. */
-export function legendLift(o: {barShown: boolean; barHeight: number; panelHeight: number; wide: boolean}): number {
+export function legendLift(o: {barShown: boolean; barHeight: number; panelHeight: number; wide: boolean; bottomBar?: boolean}): number {
   const panel = o.wide ? 0 : o.panelHeight
-  if (o.barShown) return o.barHeight + panel
+  const below = o.bottomBar && !o.wide ? BOTTOM_BAR : 0
+  if (o.barShown) return below + o.barHeight + panel
+  if (below > 0) return below + GAP + panel
   return panel > 0 ? panel + GAP : 0
 }
 
 /** Bottom padding that keeps the you-are-here dot clear of the bar and the panel under it. */
-export function locatePadding(o: {barShown: boolean; barHeight: number; panelHeight: number}): number {
-  return o.barShown ? o.barHeight + o.panelHeight : 0
+export function locatePadding(o: {barShown: boolean; barHeight: number; panelHeight: number; bottomBar?: boolean}): number {
+  return o.barShown ? o.barHeight + o.panelHeight + (o.bottomBar ? BOTTOM_BAR : 0) : 0
+}
+
+/** CSS `bottom` of the map's credits button: above the sun panel and, on phones, the bottom bar; undefined keeps its own place. */
+export function attributionBottom(o: {panelHeight: number; wide: boolean; bottomBar: boolean}): string | undefined {
+  if (o.wide) return o.panelHeight > 0 ? `${o.panelHeight + WIDE_BOTTOM}px` : undefined
+  if (o.bottomBar) return `calc(${BOTTOM_BAR + o.panelHeight}px + env(safe-area-inset-bottom))`
+  return o.panelHeight > 0 ? `${o.panelHeight}px` : undefined
 }

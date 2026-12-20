@@ -22,6 +22,10 @@ interface LegendProps extends LayerProps {
     lift?: number;
     /** Phones: the key bar opens the layers sheet. */
     onOpenLayers: () => void;
+    /** Phones: the bottom bar is showing, so `lift` is measured from above it and the home-indicator padding. */
+    bottomBar?: boolean;
+    /** Push the key right by this many px (a left panel is there). */
+    layersOffset?: number;
 }
 
 const WIDE = '(min-width: 640px)';
@@ -159,7 +163,7 @@ export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSu
 }
 
 /** Phones: a compact key bar bottom-left that opens the layers sheet. From 640 px: the panel bottom-left. */
-export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, lift = 0, onOpenLayers}: LegendProps) {
+export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0}: LegendProps) {
     const wide = useWide();
     const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches);
     const {t} = useLang();
@@ -169,7 +173,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
         return (
             <button type="button" onClick={onOpenLayers} data-testid="legend"
                     className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100%-1rem)] glass rounded-btn shadow-control h-11 px-3 flex items-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
-                    style={lift > 32 ? {bottom: lift} : undefined}>
+                    style={bottomBar ? {bottom: `calc(${lift}px + env(safe-area-inset-bottom))`} : lift > 32 ? {bottom: lift} : undefined}>
                 <span className="min-w-0 truncate">{t(LAYER_LABELS[layer])}</span>
                 <MiniStrip layer={layer}/>
             </button>
@@ -177,7 +181,8 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
     }
 
     return (
-        <div data-testid="legend" className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100vw-1rem)] glass rounded-btn shadow-control text-subhead text-ink">
+        <div data-testid="legend" style={layersOffset > 0 ? {left: 8 + layersOffset} : undefined}
+             className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100vw-1rem)] glass rounded-btn shadow-control text-subhead text-ink">
             <div className="flex items-center gap-1 p-1">
                 {layers.length > 1 && <div className="min-w-[200px]"><LayerSwitch layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
                 <IconButton variant="map" label={open ? t('legend.hide') : t('legend.show')} onClick={() => setOpen(o => !o)}>

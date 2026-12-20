@@ -590,3 +590,104 @@ def test_no_status_without_dem_or_when_nothing_was_recorded(fake_builders, tmp_p
 def test_dry_run_writes_no_status(fake_builders, tmp_path):
     assert build_tiles.main(['--dry-run', '--skip-basemap', '--work', str(tmp_path / 'w')]) is None
     assert not (tmp_path / 'w' / 'europe' / 'europe-status.json').exists()
+
+
+def _eu_inputs(monkeypatch, run_x=300):
+    """The fake europe stage also writes the route inputs: runs in areas A and T, one lift in A."""
+    inner = build_tiles.build_europe
+
+    def build_europe(out_dir, points_csv=None, dem=None):
+        out = inner(out_dir, points_csv, dem)
+        (out_dir / 'eu_route_runs.jsonl').write_text('\n'.join(json.dumps(
+            {'id': i, 'name': None, 'ref': None, 'diff': 'easy', 'area': a,
+             'c': [[12.69, 47.2 + x / 1000, 2000], [12.70, 47.19 + x / 1000, 1900]]})
+            for i, a, x in (('r1', 'A', 0), ('r2', 'T', run_x))) + '\n')
+        (out_dir / 'eu_lifts.jsonl').write_text(json.dumps(
+            {'id': 'l1', 'name': 'Lift', 'type': 'chair_lift', 'areas': ['A'],
+             'c': [[12.69, 47.19], [12.70, 47.2]]}) + '\n')
+        return out
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+
+
+def _eu_keys(site):
+    return sorted(p.stem for p in (site / 'routes' / 'eu').glob('*.json'))
+
+
+def test_area_route_files_are_built_uploaded_and_listed(fake_builders, tmp_path, monkeypatch):
+    _eu_inputs(monkeypatch)
+    write_runs(build_tiles.RUNS)  # its run has no area: no area is tracked
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert m['routeseu'] == f'v/{m["version"]}/routes-eu.json'
+    index = json.loads((site / m['routeseu']).read_text())
+    assert [r[0] for r in index['areas']] == ['A', 'T'] and _eu_keys(site) == sorted(r[5] for r in index['areas'])
+    assert json.loads((site / f'routes/eu/{index["areas"][0][5]}.json').read_text())['format'] == 2
+
+
+def test_tracked_areas_get_no_area_file(fake_builders, tmp_path, monkeypatch):
+    _eu_inputs(monkeypatch)
+    build_tiles.RUNS.parent.mkdir(parents=True)
+    build_tiles.RUNS.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {'id': 'x', 'area': 'T'},
+         'geometry': {'type': 'LineString', 'coordinates': [[12.69, 47.2], [12.70, 47.21]]}}]}))
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert [r[0] for r in json.loads((tmp_path / 'site' / m['routeseu']).read_text())['areas']] == ['A']
+
+
+def test_prune_keeps_the_previous_index_files_for_one_more_build(fake_builders, tmp_path, monkeypatch):
+    site = tmp_path / 'site'
+    argv = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    _eu_inputs(monkeypatch, run_x=300)
+    first = json.loads((site / build_tiles.main(argv)['routeseu']).read_text())
+    client = LocalClient(site)
+    client.put_object(Bucket='local', Key='routes/eu/0000000000000000.json', Body=b'{}')
+    _eu_inputs(monkeypatch, run_x=500)  # area T changes: a new file for it
+    second = json.loads((site / build_tiles.main(argv)['routeseu']).read_text())
+    old_t, new_t = first['areas'][1][5], second['areas'][1][5]
+    assert old_t != new_t and first['areas'][0][5] == second['areas'][0][5]
+    keys = _eu_keys(site)
+    assert old_t in keys and new_t in keys and '0000000000000000' not in keys
+    _eu_inputs(monkeypatch, run_x=500)
+    build_tiles.main(argv)   # a third build no longer names the first one's file
+    assert old_t not in _eu_keys(site) and new_t in _eu_keys(site)
+
+
+def test_only_missing_area_files_are_uploaded(fake_builders, tmp_path, monkeypatch):
+    site = tmp_path / 'site'
+    argv = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    _eu_inputs(monkeypatch)
+    build_tiles.main(argv)
+    uploads = []
+    orig = LocalClient.upload_file
+    monkeypatch.setattr(LocalClient, 'upload_file', lambda self, Filename, Bucket, Key, ExtraArgs=None:
+                        (uploads.append(Key), orig(self, Filename, Bucket, Key, ExtraArgs))[1])
+    build_tiles.main(argv)
+    assert not [k for k in uploads if k.startswith('routes/eu/')]
+
+
+def test_europe_routes_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
+    _eu_inputs(monkeypatch)
+    monkeypatch.setattr(build_tiles, 'build_eu_routes', lambda *a, **k: (_ for _ in ()).throw(MemoryError('oom')))
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert 'routeseu' not in m and 'europe' in m
+    err = capsys.readouterr().err
+    assert 'europe routes stage failed, publishing without routeseu' in err and 'oom' in err
+
+
+def test_europe_routes_upload_failure_publishes_without_the_index(fake_builders, tmp_path, monkeypatch, capsys):
+    _eu_inputs(monkeypatch)
+    monkeypatch.setattr(build_tiles, 'upload_area_routes', lambda *a, **k: (_ for _ in ()).throw(OSError('down')))
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert 'routeseu' not in m and 'tracks' in m
+    assert 'europe routes upload failed' in capsys.readouterr().err
+
+
+def test_no_route_inputs_no_europe_routes(fake_builders, tmp_path):
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert 'routeseu' not in m and not (tmp_path / 'site' / 'routes').exists()
+
+
+def test_dry_run_builds_area_files_but_uploads_nothing(fake_builders, tmp_path, monkeypatch):
+    _eu_inputs(monkeypatch)
+    assert build_tiles.main(['--dry-run', '--skip-basemap', '--work', str(tmp_path / 'work')]) is None
+    assert (tmp_path / 'work' / 'routes-eu' / 'routes-eu.json').exists()

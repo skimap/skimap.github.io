@@ -2,6 +2,7 @@
 
 Layout in the bucket:
     v/<version>/tracks.pmtiles, descents.json, heat.pmtiles   one folder per track build
+    routes/eu/<hash>.json                                     per-area route files, content-addressed, pruned by build_tiles
     base/<area>-<build>/basemap.pmtiles, hillshade.pmtiles    reused until the areas or zooms change or it ages out
     assets/fonts/..., assets/sprites/v4/light*                glyphs and icons for the style
     latest.json                                               the manifest, written last
@@ -32,6 +33,7 @@ class Manifest(TypedDict):
     segments: NotRequired[str]
     segstats: NotRequired[str]
     routes: NotRequired[str]
+    routeseu: NotRequired[str]
     sun: NotRequired[str]
     offline: NotRequired[str]
     basemap: NotRequired[str]

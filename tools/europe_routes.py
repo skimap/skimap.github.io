@@ -1,0 +1,154 @@
+"""One route file per European ski area, so "plan a route" works where there are no tracks.
+
+    routes/eu/<sha1-16>.json    one area's routes, format 2 (see tools.routes), content-addressed
+    routes-eu.json              {"format": 1, "areas": [[areaId, west, south, east, north, hash], ...]}
+
+The runs and lifts come from OpenSkiMap (tools.europe writes them as eu_route_runs.jsonl and
+eu_lifts.jsonl). Steepness comes from the heights in OpenSkiMap's own coordinates, along each run
+every SAMPLE_M metres; no terrain-model call is made, and every ski edge is marked estimated. Times use
+the speed model fitted to the recorded descents, as routes.json does. Areas whose runs the tracked
+runs.geojson already holds are skipped: routes.json covers them with measured data.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from collections import defaultdict
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+from tools.routes import routes_doc
+from tools.rungroups import _length_m
+from tools.surface.profiles import SAMPLE_M
+from tools.upload_r2 import _list, _upload
+
+PREFIX = 'routes/eu/'
+HASH_HEX = 16
+MIN_STEP_M = 1.0  # a last sample shorter than this repeats the one before
+
+
+def height_profile(coords: list[list[float]]) -> list[float | None]:
+    """Grade in % over each SAMPLE_M stretch of the line (climbs 0), from the heights in the third
+    coordinate; None for a stretch where either end has no height. Entry i covers [i*10, i*10+10] m
+    from the start, the indexing tools.edge_grades.grade_edge reads."""
+    dist = [0.0]
+    for a, b in zip(coords, coords[1:]):
+        dist.append(dist[-1] + _length_m([a[:2], b[:2]]))
+    total = dist[-1]
+    n = int(total // SAMPLE_M) + 1
+    known = [(d, c[2]) for d, c in zip(dist, coords) if len(c) > 2 and c[2] is not None]
+    if len(known) < 2 or total <= 0:
+        return [None] * n
+    kd, kz = np.array([k[0] for k in known]), np.array([k[1] for k in known], float)
+    out: list[float | None] = []
+    for i in range(n):
+        a, b = i * SAMPLE_M, min((i + 1) * SAMPLE_M, total)
+        if b - a < MIN_STEP_M:
+            out.append(out[-1] if out else None)
+        elif a < kd[0] - 1e-6 or b > kd[-1] + 1e-6:
+            out.append(None)
+        else:
+            za, zb = np.interp([a, b], kd, kz)
+            out.append(round(max(0.0, float((za - zb) / (b - a) * 100)), 1))
+    return out
+
+
+def _feature(r: dict) -> dict:
+    return {'type': 'Feature', 'properties': {'id': r['id'], 'name': r.get('name'), 'ref': r.get('ref'),
+                                              'difficulty': r.get('diff'), 'area': r['area']},
+            'geometry': {'type': 'LineString', 'coordinates': [[p[0], p[1]] for p in r['c']]}}
+
+
+def _iter_area_docs(runs: list[dict], lifts: list[dict], speed: Callable, skip: set[str]
+                    ) -> Iterator[tuple[str, dict]]:
+    by_area: dict[str, list[dict]] = defaultdict(list)
+    for r in runs:
+        if r.get('area') and r['area'] not in skip and len(r['c']) >= 2:
+            by_area[r['area']].append(r)
+    lifts_by_area: dict[str, list[dict]] = defaultdict(list)
+    for lf in lifts:
+        if len(lf['c']) < 2:
+            continue
+        for a in lf.get('areas') or []:
+            lifts_by_area[a].append({'name': lf.get('name'), 'type': lf.get('type'), 'coords': lf['c']})
+    for aid in sorted(by_area):
+        area_runs = by_area[aid]
+        profiles = {str(r['id']): height_profile(r['c']) for r in area_runs if r.get('id') is not None}
+        try:
+            doc = routes_doc([_feature(r) for r in area_runs], lifts_by_area.get(aid, []), [], profiles, None,
+                             estimated=True, speed=speed)
+        except Exception as e:  # one bad area must not lose the others
+            print(f'warning: no route file for area {aid}: {type(e).__name__}: {e}', file=sys.stderr)
+            continue
+        if doc['edges']:
+            yield aid, doc
+
+
+def area_docs(runs: list[dict], lifts: list[dict], speed: Callable[[float | None], float],
+              skip: set[str]) -> dict[str, dict]:
+    """{area id: routes document} for every area with runs that is not in `skip`. runs and lifts are
+    as tools.europe writes them: runs {id, name, ref, diff, area, c}, lifts {id, name, type, areas, c}."""
+    return dict(_iter_area_docs(runs, lifts, speed, skip))
+
+
+def _bbox(doc: dict) -> list[float]:
+    pts = np.array([p for g in doc['geoms'] for p in g] + doc['nodes'], float)
+    (w, s), (e, n) = pts.min(axis=0), pts.max(axis=0)
+    return [round(float(v), 5) for v in (w, s, e, n)]
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    with open(path, encoding='utf-8') as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def build_eu_routes(runs_jsonl: Path, lifts_jsonl: Path, speed: Callable[[float | None], float], skip: set[str],
+                    out_dir: Path) -> tuple[Path, dict[str, Path]]:
+    """Writes the area files (out_dir/areas/<hash>.json) and out_dir/routes-eu.json. Returns the index
+    path and {hash: file}. The same input gives the same bytes."""
+    out_dir = Path(out_dir)
+    areas_dir = out_dir / 'areas'
+    areas_dir.mkdir(parents=True, exist_ok=True)
+    rows, files = [], {}
+    for aid, doc in _iter_area_docs(_read_jsonl(runs_jsonl), _read_jsonl(lifts_jsonl), speed, skip):
+        data = json.dumps(doc, separators=(',', ':')).encode()
+        h = hashlib.sha1(data).hexdigest()[:HASH_HEX]
+        if h not in files:
+            files[h] = areas_dir / f'{h}.json'
+            files[h].write_bytes(data)
+        rows.append([aid, *_bbox(doc), h])
+    index = out_dir / 'routes-eu.json'
+    index.write_text(json.dumps({'format': 1, 'areas': rows}, separators=(',', ':')))
+    return index, files
+
+
+def tracked_areas(runs_geojson: Path) -> set[str]:
+    """OpenSkiMap area ids in the tracked runs.geojson (properties.area): routes.json covers them."""
+    feats = json.loads(Path(runs_geojson).read_text()).get('features', [])
+    return {a for f in feats if (a := (f.get('properties') or {}).get('area'))}
+
+
+def index_hashes(index: dict) -> set[str]:
+    return {row[5] for row in index.get('areas', [])}
+
+
+def upload_area_routes(client, bucket: str, files: dict[str, Path], workers: int = 8) -> int:
+    """Upload the area files the bucket does not have yet (one listing of the prefix); returns how many."""
+    have = set(_list(client, bucket, PREFIX))
+    todo = [(h, p) for h, p in sorted(files.items()) if f'{PREFIX}{h}.json' not in have]
+    with ThreadPoolExecutor(workers) as pool:
+        list(pool.map(lambda hp: _upload(client, bucket, hp[1], f'{PREFIX}{hp[0]}.json', quiet=True), todo))
+    return len(todo)
+
+
+def prune_area_routes(client, bucket: str, keep_hashes: set[str]) -> list[str]:
+    """Delete every key under routes/eu/ whose hash is not in keep_hashes; returns the deleted keys."""
+    keep = {f'{PREFIX}{h}.json' for h in keep_hashes}
+    doomed = [k for k in _list(client, bucket, PREFIX) if k not in keep]
+    for i in range(0, len(doomed), 1000):
+        client.delete_objects(Bucket=bucket, Delete={'Objects': [{'Key': k} for k in doomed[i:i + 1000]]})
+    return doomed

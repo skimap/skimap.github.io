@@ -31,6 +31,7 @@ except ImportError:
     from tools.geojson_stream import iter_features
 
 RUNS_URL = "https://tiles.openskimap.org/geojson/runs.geojson"
+LIFTS_URL = "https://tiles.openskimap.org/geojson/lifts.geojson"
 AREAS_URL = "https://tiles.openskimap.org/geojson/ski_areas.geojson"
 AGENT = {"User-Agent": "skimap-fetch-runs/1.0"}
 EUROPE = (-25.0, 34.0, 45.0, 72.0)  # west, south, east, north
@@ -63,6 +64,39 @@ def keep_run(f):
            for x in c]
     return {"id": p.get("id"), "name": p.get("name"), "ref": p.get("ref"), "diff": p.get("difficulty"),
             "area": area, "c": pts}
+
+
+def keep_lift(f):
+    """A lift to route on (id, name, type, ski area ids, [lon, lat] coordinates), or None: a European
+    operating line that belongs to at least one ski area."""
+    g = f.get("geometry") or {}
+    p = f.get("properties") or {}
+    if g.get("type") != "LineString" or p.get("status") not in (None, "operating"):
+        return None
+    c = g.get("coordinates") or []
+    if len(c) < 2 or not in_europe(c[0][0], c[0][1]):
+        return None
+    areas = [a for a in ((s.get("properties") or {}).get("id") for s in p.get("skiAreas") or []) if a]
+    if not areas:
+        return None
+    return {"id": p.get("id"), "name": p.get("name"), "type": p.get("liftType"), "areas": areas,
+            "c": [[round(x[0], 6), round(x[1], 6)] for x in c]}
+
+
+def write_route_inputs(runs, lifts, runs_path, lifts_path) -> tuple[int, int]:
+    """JSON lines for tools.europe_routes: every kept run that has a ski area (with its heights) and every
+    kept lift. Returns how many of each."""
+    n_runs = n_lifts = 0
+    with open(runs_path, "w", encoding="utf-8") as fr:
+        for r in runs:
+            if r["area"]:
+                fr.write(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n")
+                n_runs += 1
+    with open(lifts_path, "w", encoding="utf-8") as fl:
+        for lf in lifts:
+            fl.write(json.dumps(lf, ensure_ascii=False, separators=(",", ":")) + "\n")
+            n_lifts += 1
+    return n_runs, n_lifts
 
 
 def _centre(geom):
@@ -267,13 +301,23 @@ def build_europe(out_dir: Path, points_csv: Path | None = None, dem=None) -> dic
     descent points in `points_csv` cover are left out; missing heights are filled from `dem`, if given."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    runs = uncovered_runs([k for k in map(keep_run, _stream(RUNS_URL)) if k], points_csv)
+    every_run = [k for k in map(keep_run, _stream(RUNS_URL)) if k]
+    runs = uncovered_runs(every_run, points_csv)
     if not runs:
         raise RuntimeError("no European runs in OpenSkiData's file")
     filled, unplaced = fill_heights(runs, dem) if dem is not None else (0, sum(not has_heights(r) for r in runs))
     with_runs = {r["area"] for r in runs if r["area"] and has_heights(r)}
     areas = [a for a in map(area_entry, _stream(AREAS_URL)) if a and a["id"] in with_runs]
     areas.sort(key=lambda a: a["id"])
+    try:  # the route files' input (optional): every run, also those the tracks cover, and the lifts
+        lifts = [k for k in map(keep_lift, _stream(LIFTS_URL)) if k]
+        n_runs, n_lifts = write_route_inputs(every_run, lifts, out_dir / "eu_route_runs.jsonl",
+                                             out_dir / "eu_lifts.jsonl")
+        print(f"europe routes: {n_runs} runs and {n_lifts} lifts for the area route files")
+    except Exception as e:
+        for name in ("eu_route_runs.jsonl", "eu_lifts.jsonl"):
+            (out_dir / name).unlink(missing_ok=True)
+        print(f"warning: europe route inputs not written: {type(e).__name__}: {e}", file=sys.stderr)
     (out_dir / "areas.json").write_text(json.dumps({"areas": areas}, ensure_ascii=False, separators=(",", ":")))
     n = write_layers(runs, out_dir / "eu_runs.geojsonl", out_dir / "eu_pieces.geojsonl")
     print(f"europe: {len(runs)} runs ({n} with heights, {filled} filled from the terrain model, "

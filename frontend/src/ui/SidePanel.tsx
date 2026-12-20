@@ -9,7 +9,8 @@ interface SidePanelProps {
     open: boolean;
     side: 'left' | 'right';
     title: string;
-    onClose: () => void;
+    /** Back and Esc call it too; returning 'stay' keeps the panel open. */
+    onClose: () => void | 'stay';
     children?: ReactNode;
     /** Pinned at the bottom, outside the scrolling body. */
     footer?: ReactNode;

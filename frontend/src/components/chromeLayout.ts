@@ -37,7 +37,7 @@ export interface ChromeLayout {
 // day views are modal windows.
 export function chromeLayout({ wide, top, route, sharing, signInFor = null, viewportWidth = 1280 }: ChromeInput): ChromeLayout {
   if (!wide) {
-    return { leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: route !== 'open', layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0 }
+    return { leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: route === 'open', bottomBar: route !== 'open', layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0 }
   }
   const leftPanel = route === 'open' ? 'route' : null
   const rightPanel = top === 'group' && sharing ? 'group' : null
@@ -59,4 +59,12 @@ export function chromeLayout({ wide, top, route, sharing, signInFor = null, view
     leftWidth,
     rightWidth,
   }
+}
+
+/** Where the top bar (status line, map controls) sits: right of the left panel on a laptop, below the route
+ * card on a phone. Both 0: the default place. */
+export function topBarStyle(leftPanelWidth: number, cardHeight: number): { left?: string; top?: string } | undefined {
+  if (leftPanelWidth > 0) return { left: `${leftPanelWidth + 8}px` }
+  if (cardHeight > 0) return { top: `calc(0.5rem + env(safe-area-inset-top) + ${cardHeight + 8}px)` }
+  return undefined
 }

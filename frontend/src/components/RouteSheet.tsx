@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, type Ref} from 'react'
 import maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
@@ -9,8 +9,9 @@ import {liftsCloseFlag, loadRoutes, route, nearestName, type LatLon, type Mode, 
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
 import {fieldClass} from '../ui/field'
-import {LocateIcon} from '../ui/icons'
+import {BackIcon, LocateIcon, SwapIcon} from '../ui/icons'
 import {Segmented} from '../ui/Segmented'
+import SidePanel from '../ui/SidePanel'
 import {SwitchRow} from '../ui/SwitchRow'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
@@ -122,20 +123,22 @@ export interface RouteBodyProps {
 const SELECT = `${fieldClass} flex-1 min-w-0 text-left truncate active:opacity-70`;
 const LABEL = 'block text-footnote font-semibold uppercase text-ink-2';
 
-/** The contents of the route sheet, below its title. */
-export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onShowFastest?: () => void}) {
+type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 'nameOf' | 'onPick' | 'onLocation'> & {
+    /** Swap From and To (absent: the button is off, e.g. while following). */
+    onSwap?: () => void;
+};
+type ModesProps = Pick<RouteBodyProps, 'lang' | 'mode' | 'noLifts' | 'onMode' | 'onNoLifts'>;
+type StepsProps = Pick<RouteBodyProps, 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
+    & {onWithoutLifts?: () => void; onShowFastest?: () => void};
+
+/** From and To with the swap button, and the hints about a missing position. */
+export function RoutePoints(p: PointsProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     const point = (at: LatLon | null) => at ? p.nameOf(at) : t('route.tapMap');
     const fromText = p.from.kind === 'location' ? t('route.myLocation') : point(p.from.at);
-    const r = p.result;
-    const stepLabel = (s: Step) => stepName(s, t);
-    const noRoute = p.mode === 'blue' ? 'route.noneBlue' : p.mode === 'red' ? 'route.noneRed' : 'route.none';
-    const failure = r && !r.ok ? ({
-        'start-off-network': 'route.startOff', 'end-off-network': 'route.endOff', 'no-route': noRoute,
-    } as const)[r.reason] : null;
     return (
         <>
-            <div className="flex flex-col gap-3 mt-3">
+            <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className={LABEL + ' basis-full'}>{t('route.from')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('from')}>{fromText}</button>
@@ -146,25 +149,53 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className={LABEL + ' basis-full'}>{t('route.to')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('to')}>{point(p.to)}</button>
-                    <span className="w-11 shrink-0" aria-hidden="true"/>
+                    <IconButton label={t('route.swap')} onClick={p.onSwap} disabled={!p.onSwap || !canSwap(p.from, p.to)}>
+                        <SwapIcon size={20}/>
+                    </IconButton>
                 </div>
             </div>
             {p.noLocation === 'hint' && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.locationHint')}</p>}
             {p.noLocation === 'failed' && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('route.noLocation')}</p>}
+        </>
+    );
+}
 
-            <div className="mt-4">
-                <Segmented label={t('route.title')} value={p.mode} onChange={p.onMode}
-                           options={MODES.map(({mode, key}) => ({value: mode, label: t(key)}))}/>
-            </div>
+/** The mode chips: Fastest, Up to blue, Up to red, and Avoid lifts. */
+export function RouteModes(p: ModesProps) {
+    const t = (k: StringKey) => STRINGS[p.lang][k];
+    return (
+        <>
+            <Segmented label={t('route.title')} value={p.mode} onChange={p.onMode}
+                       options={MODES.map(({mode, key}) => ({value: mode, label: t(key)}))}/>
             <div className="mt-1">
                 <SwitchRow label={t('route.nolifts')} checked={p.noLifts} onChange={p.onNoLifts}/>
             </div>
-            <label className="flex items-center justify-between gap-3 mt-1 min-h-[44px] text-body">
-                <span className="min-w-0">{t('route.close')}</span>
-                <input type="time" value={p.close} onChange={e => e.target.value && p.onClose(e.target.value)}
-                       className={`${fieldClass} !w-auto shrink-0`}/>
-            </label>
+        </>
+    );
+}
 
+function RouteCloseTime(p: Pick<RouteBodyProps, 'lang' | 'close' | 'onClose'>) {
+    const t = (k: StringKey) => STRINGS[p.lang][k];
+    return (
+        <label className="flex items-center justify-between gap-3 mt-1 min-h-[44px] text-body">
+            <span className="min-w-0">{t('route.close')}</span>
+            <input type="time" value={p.close} onChange={e => e.target.value && p.onClose(e.target.value)}
+                   className={`${fieldClass} !w-auto shrink-0`}/>
+        </label>
+    );
+}
+
+/** The summary, the steps (Walk / Lift / Ski) and the share actions, or why there is no route. */
+export function RouteSteps(p: StepsProps) {
+    const t = (k: StringKey) => STRINGS[p.lang][k];
+    const r = p.result;
+    const stepLabel = (s: Step) => stepName(s, t);
+    const noRoute = p.mode === 'blue' ? 'route.noneBlue' : p.mode === 'red' ? 'route.noneRed' : 'route.none';
+    const failure = r && !r.ok ? ({
+        'start-off-network': 'route.startOff', 'end-off-network': 'route.endOff', 'no-route': noRoute,
+    } as const)[r.reason] : null;
+    return (
+        <>
             {p.loading && !r && <p className="m-0 mt-3 text-subhead text-ink-2" role="status">…</p>}
             {p.loadFailed && <p role="alert" className="m-0 mt-3 text-subhead text-danger">{t('route.loadFailed')}</p>}
             {failure && (
@@ -226,6 +257,46 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
     );
 }
 
+/** Everything the route window holds, below its title: the whole body of the laptop panel. */
+export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onShowFastest?: () => void; onSwap?: () => void}) {
+    return (
+        <>
+            <div className="mt-3"><RoutePoints {...p}/></div>
+            <div className="mt-4"><RouteModes {...p}/></div>
+            <RouteCloseTime {...p}/>
+            <RouteSteps {...p}/>
+        </>
+    );
+}
+
+/** The phone's top card: back (minimises the route), From and To with swap, and the mode chips. */
+export function RouteCard(p: RouteBodyProps & {onBack: () => void; onSwap?: () => void; cardRef?: Ref<HTMLElement>}) {
+    const t = (k: StringKey) => STRINGS[p.lang][k];
+    return (
+        <section ref={p.cardRef} aria-label={t('route.title')} data-testid="route-card"
+                 className="absolute z-[1100] left-2 right-2 top-[calc(0.5rem+env(safe-area-inset-top))] flex items-start gap-1 p-2 rounded-sheet bg-surface text-ink shadow-sheet border border-separator">
+            <IconButton label={t('route.back')} onClick={p.onBack}><BackIcon size={20}/></IconButton>
+            <div className="flex-1 min-w-0">
+                <RoutePoints {...p}/>
+                <div className="mt-2"><RouteModes {...p}/></div>
+            </div>
+        </section>
+    );
+}
+
+/** From and To exchanged: the old destination becomes the start (a tapped point, not My location), and
+ *  the old start becomes the destination once it is known. */
+export function swapPoints(from: FromPoint, to: LatLon | null): {from: FromPoint; to: LatLon | null} {
+    return {from: {kind: 'map', at: to}, to: from.at};
+}
+export const canSwap = (from: FromPoint, to: LatLon | null) => from.at !== null || to !== null;
+
+/** What Back, Esc and the close button do: while choosing a point they cancel the choice and stay. */
+export function leaveRouteWindow(picking: Which | null, onPicking: (w: Which | null) => void, onClose: () => void): 'stay' | void {
+    if (picking) { onPicking(null); return 'stay'; }
+    onClose();
+}
+
 export interface RouteSheetProps {
     map: maplibregl.Map | null;
     manifest: Manifest;
@@ -251,6 +322,12 @@ export interface RouteSheetProps {
     onComputed: (r: {route: RouteOk; to: LatLon; depart: Date} | null, settled: boolean) => void;
     /** Send the destination to the group as the meeting point (absent: no group to tell). */
     onSendToGroup?: (m: {at: LatLon; mode: Mode; noLifts: boolean}) => void;
+    /** From 640 px the route is a left panel instead of a bottom sheet (default: phone). */
+    wide?: boolean;
+    /** Width of the left panel in px (chromeLayout's `leftWidth`). */
+    leftWidth?: number;
+    /** Phone: the height of the top card in px while it shows, else 0, so the map controls can sit below it. */
+    onCardHeight?: (h: number) => void;
 }
 
 function locate(): Promise<LatLon> {
@@ -264,13 +341,12 @@ function locate(): Promise<LatLon> {
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, wide = false, leftWidth = 420, onCardHeight}: RouteSheetProps) {
     const {t, lang} = useLang();
-    useBackClose(open && !covered, () => {
-        // Back while choosing a point on the map cancels the choice and keeps the sheet.
-        if (picking) { onPicking(null); return 'stay'; }
-        onClose();
-    });
+    // Back while choosing a point on the map cancels the choice and keeps the window. On a laptop the
+    // side panel holds the back-button entry itself (same handler), so this one is off.
+    const leave = () => leaveRouteWindow(picking, onPicking, onClose);
+    useBackClose(open && !covered && !wide, leave);
     const [graph, setGraph] = useState<RouteGraph | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [from, setFrom] = useState<FromPoint>(() => initial?.from ? {kind: 'map', at: initial.from} : {kind: 'location', at: null});
@@ -397,10 +473,10 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         for (const s of computed.result.steps) for (const c of s.coords) b.extend(c);
         const phone = window.innerWidth < 640;
         map.fitBounds(b, {
-            padding: {top: padTop(phone ? 160 : 90, safeAreaTop()), left: 40, right: phone ? 40 : 420, bottom: phone ? Math.round(window.innerHeight * 0.6) + 20 : 60},
+            padding: {top: padTop(phone ? (cardHeight.current || 160) + 16 : 90, safeAreaTop()), left: phone ? 40 : leftWidth + 40, right: 40, bottom: phone ? Math.round(window.innerHeight * 0.6) + 20 : 60},
             maxZoom: 16, duration: 600,
         });
-    }, [map, open, computed]);
+    }, [map, open, computed]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const nameOf = useCallback((at: LatLon) => (graph && nearestName(graph, at)) ?? t('route.pointOnMap'), [graph, t]);
 
@@ -415,6 +491,39 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
 
     useEffect(() => { if (!open) { onPicking(null); } }, [open, onPicking]);
     const goable = !following && !!computed && computed.result.ok;
+    const swap = following ? undefined : () => {
+        const sw = swapPoints(from, to);
+        request.current++; // an answer still on its way must not move the start
+        setNoLocation(false);
+        setFrom(sw.from);
+        setTo(sw.to);
+    };
+
+    // Phone: the top card shows while the route is open (also while picking a point, so the person can switch
+    // between From and To), and tells the app how tall it is so the map controls sit below it.
+    const cardShown = open && !covered && !wide;
+    const card = useRef<HTMLElement>(null);
+    const cardHeight = useRef(0);
+    useEffect(() => {
+        const el = card.current;
+        if (!cardShown || !el) { cardHeight.current = 0; onCardHeight?.(0); return; }
+        const report = () => { cardHeight.current = Math.ceil(el.getBoundingClientRect().height); onCardHeight?.(cardHeight.current); };
+        report();
+        if (typeof ResizeObserver === 'undefined') return () => onCardHeight?.(0);
+        const ro = new ResizeObserver(report);
+        ro.observe(el);
+        return () => { ro.disconnect(); onCardHeight?.(0); };
+    }, [cardShown, onCardHeight]);
+
+    const body = {
+        lang, from, to, mode, noLifts, close,
+        result: computed?.result ?? null, depart: computed?.depart ?? new Date(), closed,
+        noLocation, nameOf, loadFailed, loading: !graph && !loadFailed,
+        onPick: onPicking, onLocation: useLocation, onMode: setMode, onNoLifts: setNoLifts, onClose: setClose,
+        onShareRoute: shareRoute, onShareArrival: shareArrival, onSendToGroup: sendToGroup,
+        onWithoutLifts: () => setNoLifts(true), onShowFastest: () => setMode('fastest'), onSwap: swap,
+    };
+    const go = goable ? <Button full data-testid="go" onClick={onGo}>{t('follow.go')}</Button> : undefined;
 
     return (
         <>
@@ -424,17 +533,20 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                     <Button variant="plain" small className="shrink-0" onClick={() => onPicking(null)}>{t('route.cancel')}</Button>
                 </div>
             )}
-            <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable" memory="route"
-                         footer={goable ? <Button full data-testid="go" onClick={onGo}>{t('follow.go')}</Button> : undefined}>
-                <RouteBody
-                    lang={lang} from={from} to={to} mode={mode} noLifts={noLifts} close={close}
-                    result={computed?.result ?? null} depart={computed?.depart ?? new Date()} closed={closed}
-                    noLocation={noLocation} nameOf={nameOf} loadFailed={loadFailed} loading={!graph && !loadFailed}
-                    onPick={onPicking} onLocation={useLocation} onMode={setMode} onNoLifts={setNoLifts} onClose={setClose}
-                    onShareRoute={shareRoute} onShareArrival={shareArrival} onSendToGroup={sendToGroup}
-                    onWithoutLifts={() => setNoLifts(true)} onShowFastest={() => setMode('fastest')}
-                />
-            </BottomSheet>
+            {wide ? (
+                // The panel stays while a point is picked: it sits at the edge and does not cover the map centre.
+                <SidePanel open={open && !covered} side="left" title={t('route.title')} width={leftWidth} onClose={leave} footer={go}>
+                    <RouteBody {...body}/>
+                </SidePanel>
+            ) : (
+                <>
+                    {cardShown && <RouteCard {...body} cardRef={card} onBack={onClose}/>}
+                    <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go}>
+                        <RouteCloseTime lang={lang} close={close} onClose={setClose}/>
+                        <RouteSteps {...body}/>
+                    </BottomSheet>
+                </>
+            )}
         </>
     );
 }

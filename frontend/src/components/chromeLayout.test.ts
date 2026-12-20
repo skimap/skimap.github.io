@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {chromeLayout, type ChromeInput} from './chromeLayout'
+import {chromeLayout, topBarStyle, type ChromeInput} from './chromeLayout'
 
 const base: ChromeInput = {wide: true, top: null, route: 'none', sharing: false};
 const L = (o: Partial<ChromeInput>) => chromeLayout({...base, ...o});
@@ -46,11 +46,16 @@ describe('chromeLayout', () => {
     });
     it('phone: no panels, modal or popover; bottom bar unless the route is open', () => {
         for (const top of ['group', 'account', 'day'] as const) {
-            expect(chromeLayout({wide: false, top, route: 'open', sharing: true})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: false, bottomBar: false, layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0});
+            expect(chromeLayout({wide: false, top, route: 'open', sharing: true})).toEqual({leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: true, bottomBar: false, layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0});
         }
         expect(chromeLayout({wide: false, top: null, route: 'none', sharing: false}).bottomBar).toBe(true);
         expect(chromeLayout({wide: false, top: null, route: 'min', sharing: false}).bottomBar).toBe(true);
         expect(chromeLayout({wide: false, top: 'account', route: 'none', sharing: false}).bottomBar).toBe(true);
+    });
+    it('phone: the search hides only while the route card is open, and the bottom bar with it', () => {
+        const open = chromeLayout({wide: false, top: 'route', route: 'open', sharing: false});
+        expect(open).toMatchObject({searchHidden: true, bottomBar: false, leftPanel: null});
+        for (const route of ['min', 'none'] as const) expect(chromeLayout({wide: false, top: null, route, sharing: false})).toMatchObject({searchHidden: false, bottomBar: true});
     });
     it('a single panel is 420 wide, or the screen less 16 when narrower', () => {
         expect(L({route: 'open'})).toMatchObject({leftWidth: 420, rightWidth: 0});
@@ -72,5 +77,13 @@ describe('chromeLayout', () => {
             expect(l.leftWidth + l.rightWidth + 16).toBeLessThanOrEqual(w);
             expect(l.leftWidth).toBeLessThanOrEqual(420);
         }
+    });
+});
+
+describe('topBarStyle', () => {
+    it('stays put with no panel or card', () => expect(topBarStyle(0, 0)).toBeUndefined());
+    it('moves right of the left panel on a laptop', () => expect(topBarStyle(420, 0)).toEqual({left: '428px'}));
+    it('moves below the route card on a phone, under the safe area', () => {
+        expect(topBarStyle(0, 200)?.top).toBe('calc(0.5rem + env(safe-area-inset-top) + 208px)');
     });
 });

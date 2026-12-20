@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, afterLocate, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, RouteCard, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -23,7 +23,7 @@ const base: RouteBodyProps = {
     result: OK, depart: new Date(2026, 11, 7, 14, 4, 0), closed: [], noLocation: false, nameOf: () => 'Pointname', loadFailed: false, loading: false,
     onPick: noop, onLocation: noop, onMode: noop, onNoLifts: noop, onClose: noop,
 };
-const html = (over: Partial<RouteBodyProps> = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
+const html = (over: Partial<RouteBodyProps> & {onSwap?: () => void} = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
 
 describe('RouteBody parts', () => {
     it('picks the mode in a radiogroup and No lifts in a switch', () => {
@@ -339,5 +339,131 @@ describe('shouldRefreshDepart', () => {
         expect(shouldRefreshDepart({visible: true, wasVisible: false, kept: false})).toBe(false);
         expect(shouldRefreshDepart({visible: true, wasVisible: true, kept: true})).toBe(false);
         expect(shouldRefreshDepart({visible: false, wasVisible: true, kept: true})).toBe(false);
+    });
+});
+
+describe('RouteSheet on a laptop: the left panel', () => {
+    const manifest = {routes: {}} as unknown as Manifest;
+    const wideSheet = (over: {covered?: boolean; picking?: 'from' | 'to' | null; leftWidth?: number; following?: boolean} = {}) => renderToStaticMarkup(
+        <LangProvider>
+            <RouteSheet map={null} manifest={manifest} open covered={over.covered ?? false} onClose={noop} wide leftWidth={over.leftWidth ?? 420}
+                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
+                        following={over.following ?? false} onGo={noop} fixAt={null} onComputed={noop}/>
+        </LangProvider>);
+    it('is a full-height left panel with From, To, swap, the mode chips and Avoid lifts, not a bottom sheet', () => {
+        vi.stubGlobal('navigator', {language: 'en'});
+        try {
+            const h = wideSheet();
+            expect(h).toContain('<aside role="dialog" aria-label="Plan a route"');
+            expect(h).toContain('left-0');
+            expect(h).toContain('width:420px');
+            expect(h).toContain('>From<');
+            expect(h).toContain('>To<');
+            expect(h).toContain('aria-label="Swap start and destination"');
+            expect(h.match(/role="radio"/g)).toHaveLength(3);
+            expect(h).toContain('role="switch"');
+            expect(h).not.toContain('sheet-enter');
+            expect(h).not.toContain('data-testid="route-card"');
+        } finally { vi.unstubAllGlobals(); }
+    });
+    it('takes the width it is given', () => {
+        expect(wideSheet({leftWidth: 312})).toContain('width:312px');
+    });
+    it('holds the back-button entry itself (once), and RouteSheet does not hold a second one', () => {
+        vi.mocked(useBackClose).mockClear();
+        wideSheet();
+        const calls = vi.mocked(useBackClose).mock.calls;
+        expect(calls[0][0]).toBe(false);
+        expect(calls.filter(c => c[0] === true)).toHaveLength(1);
+    });
+    it('stays visible while picking a point, and shows nothing when covered', () => {
+        expect(wideSheet({picking: 'from'})).toContain('role="dialog"');
+        expect(wideSheet({covered: true})).not.toContain('role="dialog"');
+    });
+    it('Back, Esc and close cancel a pick first and keep the panel', () => {
+        const onPicking = vi.fn(), onClose = vi.fn();
+        expect(leaveRouteWindow('to', onPicking, onClose)).toBe('stay');
+        expect(onPicking).toHaveBeenCalledWith(null);
+        expect(onClose).not.toHaveBeenCalled();
+        expect(leaveRouteWindow(null, onPicking, onClose)).toBeUndefined();
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('RouteSheet on a phone: top card and steps sheet', () => {
+    const manifest = {routes: {}} as unknown as Manifest;
+    const phone = (over: {covered?: boolean; picking?: 'from' | 'to' | null; onClose?: () => void} = {}) => renderToStaticMarkup(
+        <LangProvider>
+            <RouteSheet map={null} manifest={manifest} open covered={over.covered ?? false} onClose={over.onClose ?? noop}
+                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
+                        following={false} onGo={noop} fixAt={null} onComputed={noop}/>
+        </LangProvider>);
+    it('shows the card with a back button, From, To, swap and the chips above the steps sheet', () => {
+        vi.stubGlobal('navigator', {language: 'en'});
+        try {
+            const h = phone();
+            expect(h).toContain('data-testid="route-card"');
+            expect(h).toContain('aria-label="Back to the map"');
+            expect(h).toContain('>From<');
+            expect(h).toContain('aria-label="Swap start and destination"');
+            expect(h.match(/role="radio"/g)).toHaveLength(3);
+            expect(h).toContain('role="dialog" aria-label="Plan a route"');
+            expect(h).not.toContain('<aside');
+            expect(h.indexOf('route-card')).toBeLessThan(h.indexOf('sheet-enter'));
+        } finally { vi.unstubAllGlobals(); }
+    });
+    it('keeps the From and To fields, chips and swap out of the sheet, and the card clear of the steps', () => {
+        const props = {...base, onBack: noop, onSwap: noop};
+        const card = renderToStaticMarkup(<RouteCard {...props}/>);
+        expect(card).toContain('role="switch"');
+        expect(card).not.toContain('18 min');
+        expect(card).not.toContain('Share route');
+        const sheet = phone();
+        expect(sheet.split('data-testid="route-card"')[1].split('sheet-enter')[1] ?? '').not.toContain('role="radio"');
+    });
+    it('sits under the safe area, within the screen width, and its targets are 44 px', () => {
+        const card = renderToStaticMarkup(<RouteCard {...base} onBack={noop}/>);
+        expect(card).toContain('top-[calc(0.5rem+env(safe-area-inset-top))]');
+        expect(card).toContain('left-2 right-2');
+        expect(card).toContain('w-11 h-11');
+    });
+    it('the back button minimises: it is the close the app turns into the route bar', () => {
+        const onBack = vi.fn();
+        const el = RouteCard({...base, onBack}) as {props: {children: unknown[]}};
+        const button = (el.props.children as {props: {onClick: () => void; label: string}}[])[0];
+        button.props.onClick();
+        expect(onBack).toHaveBeenCalledTimes(1);
+    });
+    it('holds the back-button entry itself and cancels a pick first', () => {
+        vi.mocked(useBackClose).mockClear();
+        phone();
+        const [open, handler] = vi.mocked(useBackClose).mock.calls[0];
+        expect(open).toBe(true);
+        expect(handler()).toBeUndefined();
+    });
+    it('shows no card when covered or closed', () => {
+        expect(phone({covered: true})).not.toContain('route-card');
+    });
+});
+
+describe('swapPoints', () => {
+    it('makes the old destination the start (a map point) and the old start the destination', () => {
+        expect(swapPoints({kind: 'location', at: [47, 12]}, [47.1, 12.1])).toEqual({from: {kind: 'map', at: [47.1, 12.1]}, to: [47, 12]});
+        expect(swapPoints({kind: 'map', at: [1, 2]}, [3, 4])).toEqual({from: {kind: 'map', at: [3, 4]}, to: [1, 2]});
+    });
+    it('moves a missing point along, and is off when both are missing', () => {
+        expect(swapPoints({kind: 'map', at: null}, [3, 4])).toEqual({from: {kind: 'map', at: [3, 4]}, to: null});
+        expect(canSwap({kind: 'location', at: null}, null)).toBe(false);
+        expect(canSwap({kind: 'location', at: null}, [3, 4])).toBe(true);
+        expect(canSwap({kind: 'map', at: [1, 2]}, null)).toBe(true);
+    });
+});
+
+describe('RouteBody swap', () => {
+    it('has a swap button with a label in both languages, off without a handler or points', () => {
+        expect(html({onSwap: noop})).toContain('aria-label="Swap start and destination"');
+        expect(html({lang: 'hu', onSwap: noop})).toContain(`aria-label="${STRINGS.hu['route.swap']}"`);
+        expect(html()).toMatch(/aria-label="Swap start and destination"[^>]*disabled=""/);
+        expect(html({onSwap: noop})).not.toMatch(/aria-label="Swap start and destination"[^>]*disabled=""/);
     });
 });

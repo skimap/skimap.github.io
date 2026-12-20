@@ -8,12 +8,17 @@ import type {Lang} from '../i18n'
 import {pickSegment} from '../map/segments'
 import type {Manifest} from '../map/manifest'
 import {buildStyle, trackFilters, visibleHighlight} from '../map/style'
+import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
+import {CLIMB_CLASS} from './timelineModel'
 import {featureTrackId, pickAt, type LastClick} from './pickTracks'
 
+const REMOVED: ExpressionSpecification = ['==', ['get', 'removed'], true]
+const REMOVED_GREY = '#8a8f98'
+const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color))
 const EMPTY: FeatureCollection = {type: 'FeatureCollection', features: []}
 export const STUDIO_LAYERS = ['studio-preview', 'studio-hidden', 'studio-edited', 'studio-focus'] as const
 
-/** The studio layers, bottom to top. Added after buildStyle's layers with no beforeId; focus is last. */
+/** The studio layers, bottom to top. Added after buildStyle's layers with no beforeId; the focus outline and its line are last. */
 export function studioLayers(): LayerSpecification[] {
   const round = {'line-cap': 'round', 'line-join': 'round'} as const
   return [
@@ -21,9 +26,15 @@ export function studioLayers(): LayerSpecification[] {
       paint: {'line-color': '#0d4fb0', 'line-width': 3}},
     {id: 'studio-hidden', type: 'fill', source: 'studio-hidden', paint: {'fill-color': '#8a8f98', 'fill-opacity': 0.6}},
     {id: 'studio-edited', type: 'line', source: 'studio-edited', paint: {'line-color': '#0d4fb0', 'line-width': 2}},
-    {id: 'studio-focus', type: 'line', source: 'studio-focus', layout: round,
-      // A feature with `removed: true` is a part of the selected track the edits take away.
-      paint: {'line-color': ['case', ['==', ['get', 'removed'], true], '#b3261e', '#ffb000'], 'line-width': 6}},
+    // The selected track: an outline below its line. A feature with `removed: true` is a part the edits take away.
+    {id: 'studio-focus-outline', type: 'line', source: 'studio-focus', layout: round,
+      paint: {'line-color': ['case', REMOVED, '#b3261e', '#ffb000'], 'line-width': 10}},
+    // The line keeps its steepness colours (`c`: 0..7 the piste shades, 8 climbing, dashed); a removed part is grey.
+    {id: 'studio-focus-line', type: 'line', source: 'studio-focus', layout: round,
+      paint: {'line-color': ['case', REMOVED, REMOVED_GREY,
+        ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), LIFT_COLOR] as unknown as ExpressionSpecification],
+      'line-dasharray': ['case', ['==', ['get', 'c'], CLIMB_CLASS], ['literal', [2, 1.2]], ['literal', [1, 0]]],
+      'line-width': 4}},
   ]
 }
 

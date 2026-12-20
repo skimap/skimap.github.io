@@ -564,7 +564,9 @@ class TracksMixin:
 
             def apply():
                 cols = list(fields)
-                self._db.execute("update tracks set " + ", ".join(f"{k}=?" for k in cols) + " where id=?",
+                # the warnings depend on the resort's centre: drop the cache (km with it, they are cached together)
+                stale = ", warn=null, km=null" if "resort" in fields else ""
+                self._db.execute("update tracks set " + ", ".join(f"{k}=?" for k in cols) + stale + " where id=?",
                                  [fields[k] for k in cols] + [track_id])
                 stamp()
             keys = tuple(fields)

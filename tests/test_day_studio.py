@@ -750,3 +750,18 @@ def test_a_single_track_action_and_a_decision_return_their_log_row(store):
     assert row["id"] == t and row["log"] == store.log_entries()["entries"][0]["id"]
     d = store.decide("editor1", {"shape": {"type": "Polygon", "coordinates": [[[12, 47], [12.001, 47], [12.001, 47.001], [12, 47]]]}, "accept": True})
     assert d["log"] == store.log_entries()["entries"][0]["id"]
+
+
+def test_changing_the_resort_clears_the_cached_warnings_and_km(store):
+    away = [(47.5 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(7)]
+    away += [(47.6 + i * 0.0005, 12.0, 2000.0, 1000 + i * 10) for i in range(3)]
+    t = _day_with(store, away)
+
+    def row():
+        return {r["id"]: r for r in store.studio_resort("Testberg")["tracks"]}[t]
+    assert row()["warnings"] == ["outside"]
+    assert store._db.execute("select warn, km from tracks where id=?", (t,)).fetchone()[0] is not None
+    store.track_action("editor1", t, "meta", {"resort": "Elsewhere"})
+    assert store._db.execute("select warn, km from tracks where id=?", (t,)).fetchone() == (None, None)
+    rows = {r["id"]: r for r in store.studio_resort("Elsewhere")["tracks"]}
+    assert rows[t]["warnings"] == []  # the stale "outside" of the old resort is gone

@@ -732,3 +732,15 @@ def test_eu_minutes_must_be_a_finite_budget(bad, tmp_path, capsys):
     with pytest.raises(SystemExit):
         build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w'), '--eu-minutes', bad])
     assert '--eu-minutes' in capsys.readouterr().err
+
+
+def test_jobs_reaches_the_surface_stage_and_must_be_positive(fake_builders, tmp_path, monkeypatch, capsys):
+    seen = []
+    inner = build_tiles.build_surface
+    monkeypatch.setattr(build_tiles, 'build_surface', lambda *a, **k: (seen.append(k.get('jobs', 'missing')), inner(*a, **k))[1])
+    build_tiles.main(['--local', str(tmp_path / 's1'), '--skip-basemap', '--work', str(tmp_path / 'w1')])
+    build_tiles.main(['--local', str(tmp_path / 's2'), '--skip-basemap', '--work', str(tmp_path / 'w2'), '--jobs', '3'])
+    assert seen == [None, 3]
+    with pytest.raises(SystemExit):
+        build_tiles.main(['--local', str(tmp_path / 's3'), '--work', str(tmp_path / 'w3'), '--jobs', '0'])
+    assert '--jobs' in capsys.readouterr().err

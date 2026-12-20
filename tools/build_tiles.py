@@ -124,7 +124,11 @@ def main(argv=None):
     ap.add_argument('--eu-minutes', type=float, metavar='N',
                     help='budget in minutes for the European sun and terrain shading, instead of the config '
                          '(0: build nothing new, publish what is cached)')
+    ap.add_argument('--jobs', type=int, metavar='N',
+                    help='surface areas built in parallel (default: the cores, at most 3; 1: one after another)')
     args = ap.parse_args(argv)
+    if args.jobs is not None and args.jobs < 1:
+        ap.error('--jobs must be a whole number, 1 or more')
     if args.eu_minutes is not None and not (math.isfinite(args.eu_minutes) and args.eu_minutes >= 0):
         ap.error('--eu-minutes must be a number of minutes, 0 or more')
 
@@ -188,7 +192,7 @@ def main(argv=None):
             files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
                                        work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
                                        lifts=LIFTS if LIFTS.exists() else None,
-                                       decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE)))
+                                       decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE), jobs=args.jobs))
     except Exception as e:  # the surface keys are optional: the tracks still go out without them
         print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
               f'{type(e).__name__}: {e}', file=sys.stderr)

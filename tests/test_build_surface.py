@@ -43,6 +43,13 @@ def test_build_surface_on_real_tracks(tmp_path, monkeypatch):
     assert Reader(MmapSource(open(out['segments'], 'rb'))).header()['tile_type'] == TileType.MVT
 
 
+def _fake_wash(folder, *_):
+    f = folder / '14' / '1' / '1.png'
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b'png')
+    return 1
+
+
 def test_nothing_to_publish_returns_empty(tmp_path, capsys):
     pts = tmp_path / 'points.csv'
     pts.write_text('d,lon,lat,ele,t\n')
@@ -79,7 +86,7 @@ def test_build_surface_writes_run_profiles_but_does_not_publish_them(tmp_path, m
     monkeypatch.setattr(bs, 'segment_features', lambda *_: [])
     monkeypatch.setattr(bs, 'break_features', lambda *_, **kw: [])
     monkeypatch.setattr(bs, 'contour_features', lambda *_: [])
-    monkeypatch.setattr(bs, '_add_wash', lambda *_: 1)
+    monkeypatch.setattr(bs, '_add_wash', _fake_wash)
     monkeypatch.setattr(bs, 'pack', lambda *_: None)
     monkeypatch.setattr(bs.subprocess, 'run', lambda *_, **__: None)
     runs = tmp_path / 'runs.geojson'
@@ -140,7 +147,7 @@ def _patched_two_square_segments(monkeypatch, tmp_path, seen=None):
     monkeypatch.setattr(bs, 'segment_features', lambda *_: [feat('s1', 10.0), feat('s2', 10.01)])
     monkeypatch.setattr(bs, 'break_features', fake_breaks)
     monkeypatch.setattr(bs, 'contour_features', lambda *_: [])
-    monkeypatch.setattr(bs, '_add_wash', lambda *_: 1)
+    monkeypatch.setattr(bs, '_add_wash', _fake_wash)
     monkeypatch.setattr(bs, 'pack', lambda *_: None)
     monkeypatch.setattr(bs.subprocess, 'run', fake_run)
     return sinks
@@ -175,3 +182,91 @@ def test_without_decisions_the_published_files_are_unchanged_and_exported_is_nul
     assert len(sinks['segments'].splitlines()) == 2 and '"g"' not in sinks['segments']
     studio = json.loads(out['studio'].read_text())
     assert studio['exported'] is None and studio['decisions'] == {} and set(studio['segments']) == {'s1', 's2'}
+
+
+def _three_area_build(monkeypatch, fail_on=None):
+    """Three synthetic areas that share one wash tile; real tile merge, real pmtiles packing, no tippecanoe."""
+    import io
+    import numpy as np
+    from types import SimpleNamespace
+    from PIL import Image
+    from tools.surface.area import Area
+    from tools.surface.shape import Shaped
+
+    areas = [Area(f'k{i}', 10.0 + i, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+             for i in range(3)]
+    z = np.zeros((40, 40))
+    sh = Shaped(np.ones((40, 40), bool), z, np.full((40, 40), 0.15), z, z, z.astype(bool), z.astype(bool),
+                x0=0.0, y0=0.0, cell=3.0)
+
+    def png(v):
+        b = io.BytesIO()
+        Image.new('RGBA', (4, 4), (v, 0, 0, v)).save(b, 'PNG')
+        return b.getvalue()
+
+    def wash(folder, a, sh, z0, z1):  # every area writes tile 14/1/1; area i also its own tile
+        i = int(a.key[1:])
+        for xy in (1, 10 + i):
+            f = folder / '14' / str(xy) / f'{xy}.png'
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(png(40 * (i + 1)))
+        return 2
+
+    def segs(a, *_):
+        if a.key == fail_on:
+            raise ValueError('boom')
+        i = int(a.key[1:])
+        lon = 10.0 + i
+        sq = [[lon, 47.0], [lon + 0.001, 47.0], [lon + 0.001, 47.001], [lon, 47.001], [lon, 47.0]]
+        return [{'type': 'Feature', 'geometry': {'type': 'Polygon', 'coordinates': [sq]},
+                 'properties': {'id': f'{a.key}-s', 'r': 0}}]
+
+    monkeypatch.setattr(bs, 'load_points', lambda p: None)
+    monkeypatch.setattr(bs, 'split_areas', lambda p, cfg: areas)
+    monkeypatch.setattr(bs, 'correct_heights', lambda *_: None)
+    monkeypatch.setattr(bs, 'fit_surface', lambda *_: SimpleNamespace(shape=(40, 40), passes=None, x0=0.0, y0=0.0, cell=3.0))
+    monkeypatch.setattr(bs, 'streamline', lambda *_: sh)
+    monkeypatch.setattr(bs, 'cut_segments', lambda *_: ([], None))
+    monkeypatch.setattr(bs, 'segment_stats', lambda a, *_: {f'{a.key}-s': {'avg': 1.0, 'passes': 2, 'c': [10.0, 47.0]}})
+    monkeypatch.setattr(bs, 'segment_features', segs)
+    monkeypatch.setattr(bs, 'break_features', lambda a, *_, **kw: [{'type': 'Feature', 'geometry': None, 'properties': {'b': a.key}}])
+    monkeypatch.setattr(bs, 'contour_features', lambda a, *_: [{'type': 'Feature', 'geometry': None, 'properties': {'c': a.key}}])
+    monkeypatch.setattr(bs, 'run_profiles', lambda a, *_: {'r': [None, float(a.key[1:])] if a.key != 'k0' else [1.0, None]})
+    monkeypatch.setattr(bs, '_add_wash', wash)
+    captured = {}
+
+    def fake_run(cmd, **kw):
+        for arg in cmd:
+            for layer in ('contours', 'breaks', 'segments'):
+                if arg.startswith(layer + ':'):
+                    captured[layer] = Path(arg.split(':', 1)[1]).read_text()
+
+    monkeypatch.setattr(bs.subprocess, 'run', fake_run)
+    return captured
+
+
+def _run_jobs(tmp_path, monkeypatch, jobs, name):
+    captured = _three_area_build(monkeypatch)
+    runs = tmp_path / 'runs.geojson'
+    runs.write_text('{"type":"FeatureCollection","features":[]}')
+    out = build_surface(tmp_path / 'p.csv', runs, tmp_path / name, load_config()['surface'], jobs=jobs)
+    files = {k: v.read_bytes() for k, v in out.items() if v.exists()}
+    files['profiles'] = (tmp_path / name / 'run_profiles.json').read_bytes()
+    return files, captured
+
+
+def test_parallel_surface_is_byte_identical_to_serial(tmp_path, monkeypatch):
+    serial, cap1 = _run_jobs(tmp_path, monkeypatch, 1, 'a')
+    parallel, cap2 = _run_jobs(tmp_path, monkeypatch, 2, 'b')
+    assert parallel == serial
+    assert cap1 == cap2 and cap1['segments'].count('\n') == 3
+    assert [json.loads(l)['properties']['id'] for l in cap2['segments'].splitlines()] == ['k0-s', 'k1-s', 'k2-s']
+    assert json.loads(serial['profiles']) == {'r': [1.0, 1.0]}
+    reader = Reader(MmapSource(open(tmp_path / 'b' / 'surface.pmtiles', 'rb')))
+    assert reader.get(14, 1, 1) is not None  # the shared tile exists once, merged from all three areas
+
+
+def test_a_worker_exception_propagates_out_of_build_surface(tmp_path, monkeypatch):
+    _three_area_build(monkeypatch, fail_on='k1')
+    with pytest.raises(ValueError, match='boom'):
+        build_surface(tmp_path / 'p.csv', None, tmp_path / 'o', load_config()['surface'], jobs=2)

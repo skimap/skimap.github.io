@@ -8,7 +8,7 @@ import pytest
 from day.clean import clean_day
 from day.edits import apply_edits
 from day.gpx import parse_gpx
-from day.reclean import main as reclean_main, reclean, revert
+from day.reclean import _carry_edits, main as reclean_main, reclean, revert
 from day.store import DayStore
 
 FIXDIR = os.path.join(os.path.dirname(__file__), "fixtures", "day")
@@ -83,14 +83,33 @@ def test_reclean_carries_hidden_and_official_flags_by_time_overlap(store, resort
     assert got["flags"] == 2
 
 
-def test_a_new_part_that_overlaps_no_old_part_gets_the_defaults(store, resorts):
+def test_a_new_part_that_overlaps_no_old_part_is_hidden_when_any_old_part_was(store, resorts):
     _, up = add(store)
     with store._db:
         store._db.execute("update parts set official=1, hidden=1 where id=?", (up + "-0",))
         store._db.execute("delete from parts where id=?", (up + "-1",))
     reclean(store, resorts, out=lambda s: None)
     after = parts_of(store, up)
-    assert [(p[2], p[3]) for p in after] == [(1, 1), (0, 0)]
+    # fail closed: the new run overlaps nothing, but the day had a hidden run, so it is hidden; official is never invented
+    assert [(p[2], p[3]) for p in after] == [(1, 1), (0, 1)]
+
+
+def test_a_new_part_that_overlaps_no_old_part_keeps_the_defaults_when_nothing_was_hidden(store, resorts):
+    _, up = add(store)
+    with store._db:
+        store._db.execute("delete from parts where id=?", (up + "-1",))
+    reclean(store, resorts, out=lambda s: None)
+    assert [(p[2], p[3]) for p in parts_of(store, up)] == [(0, 0), (0, 0)]
+
+
+def test_a_day_the_editor_hid_as_a_whole_stays_hidden(store, resorts):
+    _, up = add(store)
+    with store._db:
+        store._db.execute("update parts set hidden=1 where upload=?", (up,))
+        store._db.execute("delete from parts where id=?", (up + "-1",))  # the new run near the base overlaps no old part
+    reclean(store, resorts, out=lambda s: None)
+    after = parts_of(store, up)
+    assert len(after) == 2 and all(p[3] == 1 for p in after)
 
 
 def abs_times(store, up):
@@ -116,7 +135,7 @@ def test_reclean_carries_trims_and_cuts_by_time_and_lists_what_it_drops(store, r
     assert got["edits"] == 2 and got["listed"] == 0
     assert apply_edits([[0] * len(p[1]) for p in parts_of(store, up)], edits)
 
-    # an edit in a stored part that cannot be found in the original is dropped and listed
+    # an edit in a stored part that cannot be found in the original keeps the upload hidden and is listed
     other = DayStore(str(store.path) + "-2", SECRET, {"owner1"}, prune_push=False)
     _, up2 = add(other)
     with other._db:
@@ -129,8 +148,9 @@ def test_reclean_carries_trims_and_cuts_by_time_and_lists_what_it_drops(store, r
     lines, out = out_lines()
     got = reclean(other, resorts, out=out)
     assert got["edits"] == 0 and got["listed"] >= 1
-    assert any("no longer lands inside the track" in line for line in lines)
+    assert any("cannot be placed" in line for line in lines)
     assert other._db.execute("select edits from tracks where id=?", ("day-" + up2,)).fetchone()[0] is None
+    assert all(p[3] == 1 for p in parts_of(other, up2))  # fail closed: the unplaceable edit keeps the upload hidden
 
 
 def test_reclean_moves_a_run_report_to_the_overlapping_new_part(store, resorts):
@@ -253,3 +273,79 @@ def test_reclean_and_revert_clear_the_cached_warnings(store, resorts):
     store._db.commit()
     assert revert(store, got["run"], out=lambda s: None) == 1
     assert warn() is None
+
+
+def pts(start_t, n, step=1):
+    """n points, t relative to the part start"""
+    return [[47.0 + i * 1e-4, 12.0, 2000.0 - i, i * step] for i in range(n)]
+
+
+def test_a_trim_whose_time_left_the_parts_snaps_inward_to_the_nearest_kept_point():
+    # old track: one part from absolute 1000, 101 points (t 1000..1100); trim to old points 10..90 (t 1010..1090)
+    old = [pts(1000, 101)]
+    # new parts cover 1020..1050 and 1060..1100: neither the trim start nor its end is inside a part
+    new = [pts(1020, 31), pts(1060, 41)]
+    lines = []
+    value, count, unsafe = _carry_edits({"keep": [10, 90], "cuts": []}, old, [1000.0], new, [1020.0, 1060.0], lines.append)
+    assert unsafe is False and count == 1
+    assert value == {"keep": [0, 61], "cuts": []}  # first new point at/after 1010 .. last new point at/before 1090
+
+
+def test_a_cut_is_widened_to_the_new_points_inside_its_time_span():
+    old = [pts(1000, 101)]
+    new = [pts(1000, 101)]
+    # cut old points 20..30 (t 1020..1030) while the new track is the same: the same points
+    value, count, unsafe = _carry_edits({"keep": None, "cuts": [[20, 30]]}, old, [1000.0], new, [1000.0], lambda s: None)
+    assert value == {"keep": None, "cuts": [[20, 30]]} and not unsafe
+    # new points are sparser (every 4th second): the cut covers the new points whose time lies inside 1020..1030
+    sparse = [[[47.0, 12.0, 2000.0, t] for t in range(1, 101, 4)]]
+    value, _, unsafe = _carry_edits({"keep": None, "cuts": [[20, 30]]}, old, [1000.0], sparse, [1000.0], lambda s: None)
+    assert not unsafe and value["cuts"] == [[5, 7]]  # t 21, 25, 29 -> indices 5..7
+
+
+def test_a_trim_that_cannot_be_mapped_is_unsafe_not_dropped():
+    old = [pts(1000, 101)]
+    new = [pts(2000, 31)]  # nothing of the new track lies inside the trim window
+    lines = []
+    value, count, unsafe = _carry_edits({"keep": [10, 90], "cuts": []}, old, [1000.0], new, [2000.0], lines.append)
+    assert unsafe is True and value is None
+    assert lines
+    # a part that was not found in the original has no time for its points: also unsafe
+    value, _, unsafe = _carry_edits({"keep": [10, 90], "cuts": []}, old, [None], [pts(1000, 101)], [1000.0], lambda s: None)
+    assert unsafe is True
+
+
+def test_an_upload_whose_trim_cannot_be_carried_over_is_kept_hidden_and_listed(store, resorts):
+    _, up = add(store)
+    with store._db:  # the stored second run is not in the original: the trim cannot be mapped
+        stored = json.loads(store._db.execute("select points from parts where id=?", (up + "-1",)).fetchone()[0])
+        stored[0][0] += 0.5
+        store._db.execute("update parts set points=? where id=?", (json.dumps(stored), up + "-1"))
+        n0 = len(parts_of(store, up)[0][1])
+        store._db.execute("update tracks set edits=? where id=?",
+                          (json.dumps({"keep": [n0 + 2, n0 + 8], "cuts": []}), "day-" + up))
+    lines, out = out_lines()
+    got = reclean(store, resorts, out=out)
+    assert got["reclean"] == 1
+    assert all(p[3] == 1 for p in parts_of(store, up))
+    assert any("kept hidden" in line for line in lines)
+
+
+def test_two_reports_of_one_account_that_land_on_one_new_run_are_listed(store, resorts):
+    account, up = add(store)
+    new = clean_day(parse_gpx(fixture()[1]), resorts)["parts"][0]["points"]
+    k = len(new) // 2
+    first = [list(p) for p in new[:k]]
+    second = [[p[0], p[1], p[2], p[3] - new[k][3]] for p in new[k:]]
+    with store._db:
+        store._db.execute("delete from parts where upload=?", (up,))
+        for n, half in enumerate((first, second)):
+            store._db.execute("insert into parts(id, upload, n, points, official, hidden) values(?,?,?,?,0,0)",
+                              (f"{up}-{n}", up, n, json.dumps(half), ))
+    store.report(account, "descent", up + "-0", "gps_error")
+    store.report(account, "descent", up + "-1", "not_skiing")
+    lines, out = out_lines()
+    reclean(store, resorts, out=out)
+    rows = store._db.execute("select target from reports where account=? and kind='descent'", (account,)).fetchall()
+    assert len(rows) == 1
+    assert any("one run" in line for line in lines)

@@ -13,12 +13,16 @@ What stays and what carries over:
 - Upload-level state stays: checked, bin/map state, date, resort, reports on the day, the owner.
 - Part flags (hidden, official) carry over by time: a new part takes the flags of the old part it
   overlaps most in time (a part's absolute time is found by matching its first and last point in
-  the original). A new part that overlaps no old part gets the defaults.
+  the original). A new part that overlaps no old part is hidden when any old part of that
+  upload was hidden (so a day the editor hid as a whole stays hidden) and is never official; with
+  nothing hidden it gets the defaults.
 - A report on a run moves to the new part with the most overlap; with none it stays on the day, as
   a report on the whole track, and is listed.
 - Trims and cuts (tracks.edits) carry over by time: an edit index becomes the time of that point,
-  then the index of the nearest point of the new parts. An edit that no longer lands inside the
-  track is dropped and listed.
+  then the new points by that time: a trim start snaps inward to the first new point at or after
+  it, a trim end to the last one at or before it, a cut covers the new points inside its span. An
+  edit that cannot be placed at all is never dropped: the upload's new runs are all hidden and it is
+  listed, so a trimmed track cannot go public untrimmed.
 - Before anything is replaced the old rows go into the table reclean_backup, one row per upload and
   run: `--revert RUN` puts them back (parts, flags, edits, reports and duplicate fingerprints as
   they were). Changes made to those uploads after the run are lost by a revert.
@@ -93,49 +97,61 @@ def _best_overlap(span, others):
 
 
 def _carry_edits(edits, old_parts, old_starts, new_parts, new_starts, say):
-    """(new edits dict or None, items carried) for `edits` over the old parts' flat points."""
+    """(new edits dict or None, items carried, unsafe) for `edits` over the old parts' flat points.
+
+    Fails closed. The time of an edited point is looked up in the new points: a trim start snaps inward to
+    the first new point at or after its time, a trim end to the last one at or before it, and a cut covers
+    the new points whose time lies inside its span. An edit that cannot be mapped (no time for the point,
+    or no new point inside its window) is not dropped: `unsafe` is True and the caller keeps the upload
+    hidden, because a dropped trim would publish the part the editor cut away."""
     old_t = []
     for pts, s in zip(old_parts, old_starts):
         old_t += [None if s is None else s + p[3] for p in pts]
     new_t = [s + p[3] for pts, s in zip(new_parts, new_starts) for p in pts]
-    new_spans = _spans(new_parts, new_starts)
 
-    def to_new(i, what):
-        t = old_t[i] if 0 <= i < len(old_t) else None
-        if t is None or not any(s and s[0] - TIME_SLACK_S <= t <= s[1] + TIME_SLACK_S for s in new_spans):
-            say(f"{what} no longer lands inside the track: dropped")
+    def time_of(i):
+        return old_t[i] if 0 <= i < len(old_t) else None
+
+    def window(i, j):
+        """(first, last) new indices with time inside the old points i..j, or None."""
+        ta, tb = time_of(i), time_of(j)
+        if ta is None or tb is None:
             return None
-        k = bisect.bisect_left(new_t, t)
-        if k > 0 and (k == len(new_t) or t - new_t[k - 1] <= new_t[k] - t):
-            k -= 1
-        return k
+        a, b = bisect.bisect_left(new_t, ta), bisect.bisect_right(new_t, tb) - 1
+        return (a, b) if a <= b else None
 
     total = len(new_t)
     keep = edits.get("keep")
     new_keep = None
     if keep:
-        a, b = to_new(keep[0], "trim start"), to_new(keep[1], "trim end")
-        if a is not None and b is not None and a <= b:
-            new_keep = [a, b]
-        elif a is not None and b is not None:
-            say("trim ends swapped places: dropped")
+        w = window(keep[0], keep[1])
+        if w is None:
+            say("the trim cannot be placed on the new track: the upload is kept hidden")
+            return None, 0, True
+        new_keep = [w[0], w[1]]
     lo, hi = new_keep if new_keep else (0, total - 1)
     cuts, last = [], -1
     for n, (ca, cb) in enumerate(sorted(edits.get("cuts") or [])):
-        a, b = to_new(ca, f"cut {n + 1} start"), to_new(cb, f"cut {n + 1} end")
-        if a is None or b is None:
-            continue
-        if a > b or a < lo or b > hi or a <= last:
-            say(f"cut {n + 1} does not fit the new track: dropped")
-            continue
+        if time_of(ca) is None or time_of(cb) is None:
+            say(f"cut {n + 1} cannot be placed on the new track: the upload is kept hidden")
+            return None, 0, True
+        w = window(ca, cb)
+        if w is None:
+            continue  # no new point lies inside the cut: nothing to cut
+        a, b = max(w[0], lo), min(w[1], hi)
+        if a > b:
+            continue  # the cut lies outside the trim: it removes nothing
+        a = max(a, last + 1)
+        if a > b:
+            continue  # covered by the cut before it
         cuts.append([a, b])
         last = b
     try:
         value = normalize_edits({"keep": new_keep, "cuts": cuts}, [len(p) for p in new_parts])
     except EditError:
-        say("the trims and cuts leave nothing of the new track: all dropped")
-        return None, 0
-    return value, (0 if value is None else (value["keep"] is not None) + len(value["cuts"]))
+        say("the trims and cuts leave nothing of the new track: the upload is kept hidden")
+        return None, 0, True
+    return value, (0 if value is None else (value["keep"] is not None) + len(value["cuts"])), False
 
 
 class Plan:
@@ -187,9 +203,12 @@ def plan_upload(store, upload_id, resorts, secret=None):
 
     plan.flags_of = []  # (official, hidden) per new part
     taken = set()
+    any_hidden = any(r[4] for r in rows)
     for span in new_spans:
         i = _best_overlap(span, old_spans)
-        plan.flags_of.append((rows[i][3], rows[i][4]) if i is not None else (0, 0))
+        # A new run that overlaps no old run is hidden when any old run of the upload was (a day the editor hid
+        # as a whole stays hidden), and never official: the safe side of both flags.
+        plan.flags_of.append((rows[i][3], rows[i][4]) if i is not None else (0, 1 if any_hidden else 0))
         plan.flags += i is not None and bool(rows[i][3] or rows[i][4])
         taken.add(i)
     for k, r in enumerate(rows):
@@ -201,9 +220,15 @@ def plan_upload(store, upload_id, resorts, secret=None):
         whole = store._db.execute("select account from reports where kind='track' and target=?",
                                   ("day-" + upload_id,)).fetchall()
     plan.moved, plan.converted = [], []  # report rows as they will be, (account, kind, target, reason, resolved)
+    landed = {}
     for account, _kind, target, reason, resolved in reports:
         j = _best_overlap(old_spans[ids[target]], new_spans)
         if j is not None:
+            if (account, j) in landed:  # one report per account and run: the later one is not stored
+                plan.say(f"reports of one account on runs {landed[(account, j)] + 1} and {ids[target] + 1} now sit on "
+                         f"one run: only one is kept")
+            else:
+                landed[(account, j)] = ids[target]
             plan.moved.append((account, "descent", f"{upload_id}-{j}", reason, resolved))
         else:
             plan.say(f"a report on run {ids[target] + 1} overlaps no new run: it stays on the whole day")
@@ -212,8 +237,10 @@ def plan_upload(store, upload_id, resorts, secret=None):
 
     plan.new_edits = None
     if plan.edits_text:
-        plan.new_edits, plan.edits = _carry_edits(json.loads(plan.edits_text), old_parts, old_starts,
-                                                  new_parts, new_starts, plan.say)
+        plan.new_edits, plan.edits, unsafe = _carry_edits(json.loads(plan.edits_text), old_parts, old_starts,
+                                                          new_parts, new_starts, plan.say)
+        if unsafe:  # fail closed: the editor's trim is lost, so the new runs stay off the map
+            plan.flags_of = [(o, 1) for o, _h in plan.flags_of]
 
     plan.refresh_fp = False
     if secret:

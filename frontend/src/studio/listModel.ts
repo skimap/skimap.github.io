@@ -27,6 +27,14 @@ export function filterRows(rows: Row[], filter: Filter, query: string): Row[] {
   return rows.filter(r => MATCH[filter](r) && (q === '' || haystack(r).includes(q)))
 }
 
+/** The selected ids that the chip and the search still show: a filter or search change prunes the selection to
+ *  these, so an action never reaches a file the list hides. The same set comes back when nothing is pruned. */
+export function pruneSelection(rows: Row[], selected: ReadonlySet<string>, filter: Filter, query: string): ReadonlySet<string> {
+  const shown = new Set(filterRows(rows, filter, query).map(r => r.id))
+  const kept = [...selected].filter(id => shown.has(id))
+  return kept.length === selected.size ? selected : new Set(kept)
+}
+
 export function filterCounts(rows: Row[]): Record<Filter, number> {
   const counts = {} as Record<Filter, number>
   for (const f of FILTERS) counts[f] = rows.filter(MATCH[f]).length

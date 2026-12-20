@@ -15,8 +15,11 @@ it('repeated undo walks back through the own changes', () => {
   s = afterUndo(s, 'ok'); expect(s).toEqual([1, 2])
   s = afterUndo(s, 'ok'); expect(s).toEqual([1])
 })
-it('a refusal because the files changed since keeps the stack; an undone or gone row leaves it', () => {
-  expect(afterUndo([1, 2], 'changed_since')).toEqual([1, 2])
+it('a refusal because the files changed since drops that entry, so Z can reach the older ones', () => {
+  expect(afterUndo([1, 2], 'changed_since')).toEqual([1])
+  expect(afterUndo(afterUndo([1, 2, 3], 'changed_since'), 'ok')).toEqual([1])
+})
+it('a network failure keeps the stack; an undone or gone row leaves it', () => {
   expect(afterUndo([1, 2], 'offline')).toEqual([1, 2])
   expect(afterUndo([1, 2], 'already_undone')).toEqual([1]); expect(afterUndo([1, 2], 'gone')).toEqual([1])
 })

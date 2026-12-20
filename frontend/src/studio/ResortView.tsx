@@ -19,7 +19,7 @@ import {decisionFor, type SegTodoItem} from './segTodo'
 import {afterUndo, pushUndo} from './undoStack'
 import {decideBody, mapShapes, segState, statsFor} from './segTools'
 import {handleKey, type Action} from './shortcuts'
-import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, visibleOrder, type Filter, type Row} from './listModel'
+import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, pruneSelection, visibleOrder, type Filter, type Row} from './listModel'
 import {ToolOptions, ToolRail, toolOf, type Tool} from './ToolRail'
 import {CleanDialog} from './CleanDialog'
 import {TrackList} from './TrackList'
@@ -195,7 +195,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [tool, setTool] = useState<Tool>('select')
   const [filter, setFilter] = useState<Filter>('new')
   const [query, setQuery] = useState('')
-  const [ids, setIds] = useState<ReadonlySet<string>>(new Set())
+  const [rawIds, setIds] = useState<ReadonlySet<string>>(new Set())
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   /** the notice is about a batch, so it offers Undo */
@@ -361,6 +361,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     const reported = new Set(loaded.reports.flatMap(r => (r.kind === 'track' || r.kind === 'descent') && r.track ? [r.track] : []))
     return loaded.tracks.map(r => ({...r, reported: reported.has(r.id), km: r.km ?? null}))
   }, [loaded])
+  /** The selection as the list shows it: files the chip or the search hides are not selected, so no action or count reaches them. */
+  const ids = useMemo(() => pruneSelection(listRows, rawIds, filter, query), [listRows, rawIds, filter, query])
   const trackOf = useMemo(() => descentTrackIds(stats ?? [], listRows), [stats, listRows])
   const pickRows = useMemo(() => overlap.flatMap(id => listRows.find(r => r.id === id) ?? []), [overlap, listRows])
   const currentRow = listRows.find(r => r.id === currentId) ?? null
@@ -533,13 +535,14 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
         {queueEnd && (
           <p role="status" className="m-0 flex shrink-0 items-center gap-2 border-b border-separator bg-accent-soft px-3 py-2 text-subhead text-ink">
             <span className="min-w-0 flex-1">{t('studio.queue.end')}</span>
-            <button type="button" onClick={() => { setFilter('all'); setQueueEnd(false) }}
+            <button type="button" onClick={() => { setFilter('all'); setIds(pruneSelection(listRows, ids, 'all', query)); setQueueEnd(false) }}
               className="min-h-[28px] border-0 bg-transparent px-1 text-subhead font-semibold text-accent-text">{t('studio.queue.all')}</button>
           </p>
         )}
         <div className="min-h-[50vh] flex-1 md:min-h-0">
           <TrackList rows={listRows} filter={filter} query={query} selected={ids} current={currentId}
-            onFilter={f => { setFilter(f); setQueueEnd(false) }} onQuery={setQuery} onSelect={onList}/>
+            onFilter={f => { setFilter(f); setIds(pruneSelection(listRows, ids, f, query)); setQueueEnd(false) }}
+            onQuery={q => { setQuery(q); setIds(pruneSelection(listRows, ids, filter, q)) }} onSelect={onList}/>
         </div>
         {(sel && draft || sectionOpen) && (
           <div className="max-h-[40%] shrink-0 overflow-y-auto border-t border-separator">

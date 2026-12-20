@@ -43,7 +43,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
   const order = useMemo(() => visibleOrder(flat), [flat])
   const win = windowRows(flat, scrollTop, viewportH)
 
-  // Selected rows the chip or the search hides stay selected; they are only counted.
+  // ResortView prunes the selection to the visible rows on a chip or search change; this only guards a stale prop.
   const hiddenSelected = useMemo(() => {
     const shown = new Set(filtered.map(r => r.id))
     let n = 0

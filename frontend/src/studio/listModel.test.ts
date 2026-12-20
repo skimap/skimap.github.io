@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {
-  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, selectAllFiltered, seasonOf, selectRange, visibleOrder, windowRows, flatten,
+  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, pruneSelection, selectAllFiltered, seasonOf, selectRange, visibleOrder, windowRows, flatten,
   type Row,
 } from './listModel'
 
@@ -180,5 +180,19 @@ describe('cleanRows', () => {
   })
   it('treats missing warnings and empty edits as clean', () => {
     expect(cleanRows([r('a', {warnings: undefined, edits: {keep: null, cuts: []}})]).map(x => x.id)).toEqual(['a'])
+  })
+})
+
+describe('pruneSelection', () => {
+  it('keeps only the selected files the chip and the search still show', () => {
+    const all = new Set(['a', 'b', 'c', 'e'])
+    expect([...pruneSelection(rows, all, 'warnings', '')]).toEqual(['b'])
+    expect([...pruneSelection(rows, all, 'new', 'a.gpx')]).toEqual(['a'])
+    expect([...pruneSelection(rows, all, 'new', '')].sort()).toEqual(['a', 'b', 'c', 'e'])
+  })
+  it('drops ids that are no longer rows, and returns the same set when nothing changes', () => {
+    expect([...pruneSelection(rows, new Set(['a', 'zzz']), 'all', '')]).toEqual(['a'])
+    const same = new Set(['a'])
+    expect(pruneSelection(rows, same, 'new', '')).toBe(same)
   })
 })

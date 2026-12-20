@@ -214,7 +214,7 @@ Keys you can use instead of the buttons:
 | --- | --- |
 | A | Approve |
 | B | Bin |
-| H | Hide this run |
+| H | Hide run |
 | O | Mark as official |
 | Z | Undo |
 | K / J | Previous / next file |
@@ -223,10 +223,10 @@ Keys you can use instead of the buttons:
 | Delete | Cut out the part of the timeline you have selected |
 | Esc | Clear the selection |
 
-- **Filters.** The chips above the list (Unsorted, Reported, Warnings, Approved, Official, All) narrow the list; the search box finds a file by name. Files are grouped by season and day. Click one to select it, Shift-click to select a range, Ctrl-click to add or remove single files. "Slope sections to review" is its own group at the end.
+- **Filters.** The chips above the list (Unsorted, Reported, Warnings, Approved, Official, All) narrow the list; the search box finds a file by name. Files are grouped by season and day. Click one to select it, Shift-click to select a range, Ctrl-click to add or remove single files. "Slope sections to review" is a collapsible group above the files.
 - **The map.** Click a track to select it. Where several tracks lie on top of each other a small card lets you choose.
 - **The timeline under the map.** It shows the speed. A red mark is a GPS jump (the position suddenly leaps). Drag the handles to trim the start or end, drag along the line to look at a spot, press N to go to the next jump, and use "Cut this jump" to remove one.
-- **Approve clean files.** The button "Approve clean files…" shows you which files it would approve (the ones with no warnings), up to 500 at a time. Check the preview, confirm once, and if you change your mind a single Undo reverses the whole batch.
+- **Approve clean files.** The button "Approve clean files…" tells you how many files qualify (no warnings, no open report, not edited, not yet approved) and lists the first 20 names. It approves up to 500 at a time. Check the preview, confirm once, and if you change your mind a single Undo reverses the whole batch.
 
 Editors and owners can upload without the daily limits that visitors have.
 

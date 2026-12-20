@@ -131,11 +131,11 @@ In the repository: Settings, Secrets and variables, Actions.
 
 ## 8. Redeploy the site
 
-Repository, Actions, "Deploy to GitHub Pages", Run workflow. When it finishes, More on your phone shows "Add your day".
+Repository, Actions, "Deploy to GitHub Pages", Run workflow. When it finishes, the app shows an **Add day** button (bottom bar on a phone, **Add your ski day** at the top right on a laptop).
 
 ## 9. Sign in once and make yourself the owner
 
-On your phone: More, Account, and sign in with Google or a passkey. This creates your account. Account now shows your **Account ID** with a Copy button.
+On your phone: tap the round Account button beside the search, and sign in with Google or a passkey. This creates your account. Account now shows your **Account ID** with a Copy button.
 
 (Without the app at hand, the newest account on the VM is yours: `sudo sqlite3 /var/lib/skimap-day/day.db "select id, created from accounts order by rowid desc limit 5"`.)
 
@@ -146,7 +146,7 @@ sudo nano /etc/skimap-day.env
 sudo systemctl restart skimap-day
 ```
 
-Check: reload the app. More now says "Owner" beside Account, and Account has **Reports to review** (More also has a Reports row). That is where you restore, mark official or delete reported uploads. If it does not, `DAY_OWNERS` is empty or holds the wrong id.
+Check: reload the app. Account now has **Reports to review** (on a laptop, the **Reports to check** tab, with a count). That is where you restore, mark official or delete reported uploads. If it does not, `DAY_OWNERS` is empty or holds the wrong id.
 
 If passkey sign-in fails because the site is served from another address, add that address to `DAY_ORIGINS` (comma-separated) in the settings file and restart.
 
@@ -180,7 +180,7 @@ The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks 
 
    Check: the editor reloads the studio and it lists resorts. Editors never get the map update button, the bin emptying or Recent changes; those stay with the owners.
 
-   If an editor signs in on a second device with another method (say Google instead of the passkey), they should link it to their account (More, Account, Sign-in methods; this needs a sign-in from the last 10 minutes), not make a second account: the editor role is tied to the account ID and would not apply to the new one.
+   If an editor signs in on a second device with another method (say Google instead of the passkey), they should link it to their account (Account, Sign-in methods; this needs a sign-in from the last 10 minutes), not make a second account: the editor role is tied to the account ID and would not apply to the new one.
 
 3. **Import the archive once (on the VM).** Add `tracks` to the sparse checkout, take the newest `main`, run the import, then drop `tracks` again so the 220 MB folder does not stay on the VM:
 

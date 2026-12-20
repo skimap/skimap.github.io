@@ -11,7 +11,7 @@ Plain checklist. Longer explanations are in `docs/setup-day.md` and `docs/setup-
   - The nightly build reading tracks from the day server.
   - The Studio pages: sign-in, resort list, resort view with map and to-do list.
   - Studio tools: tracks, slope sections, Recent changes and the Bin, with their docs. All reviewed, and the final review's fixes are in.
-  - Account linking: More → Account → Sign-in methods. It appears only after the day server on the VM is updated (step 3). Linking asks for a sign-in from the last 10 minutes. Every link and merge is written to the log.
+  - Account linking: Account (round button by the search, or top right on a laptop) → Sign-in methods. It appears only after the day server on the VM is updated (step 3). Linking asks for a sign-in from the last 10 minutes. Every link and merge is written to the log.
   - A map fix: lift rides were drawn as light-blue runs on top of everything. They are grey dashed lines again.
 - Until you run the archive import (step 5), the nightly map draws exactly what it draws today.
 
@@ -38,6 +38,7 @@ curl -s http://127.0.0.1:8787/health; echo; curl -s http://127.0.0.1:8788/day/he
 ```
 
 Both must print `ok`. Don't touch nginx; it serves your game panel too.
+This update also brings what the new map windows need: each day's km, status and track sketch for the **Your ski days** tiles, and the **Hide from map** action. Until it runs, the tiles show without them.
 If `/opt/skimap-src` doesn't exist yet, do steps 1–5 of `docs/setup-day.md` first.
 
 ## 3b. Re-clean the stored days (once, after step 3)

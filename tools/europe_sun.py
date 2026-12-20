@@ -151,7 +151,11 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
             raised = 0
         found[aid] = ({"failed": today.isoformat()}, b"") if r is None \
             else (_info(r), gzip.compress(encode_block(r), 9, mtime=0))
-        client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*found[aid]))
+        if r is not None and canopy is not None and not r.trees:
+            # built terrain-only because the canopy was unreachable: used in this build, not cached, retried next
+            print(f"warning: {names[aid]} built without canopy, not cached", file=sys.stderr)
+        else:
+            client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*found[aid]))
         new += 1
 
     if isinstance(progress, dict):

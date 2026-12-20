@@ -375,3 +375,19 @@ def test_a_success_resets_the_consecutive_raise_count(tmp_path, monkeypatch):
     for aid, failed in (("A", False), ("B", True), ("C", True)):
         info, block = unpack_cached(_marker(tmp_path, aid).read_bytes())
         assert (block == b"") == failed
+
+
+def test_terrain_only_block_with_canopy_supplied_is_listed_but_not_cached(tmp_path, monkeypatch, capsys):
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))  # builds trees=False
+    out = build_eu_sun(AREAS, runs, tmp_path / "1.bin", client, "b", None, lambda lon, lat: None,
+                       budget_s=1e9, tz_of=tz)
+    assert not list((tmp_path / "bucket").rglob("*.bin")) or not any(
+        "europe/sun" in k.as_posix() for k in (tmp_path / "bucket").rglob("*.bin"))
+    _, d = _dir(out)
+    assert all(r["length"] > 0 for r in d["resorts"])
+    assert "not cached" in capsys.readouterr().err
+    calls.clear()
+    build_eu_sun(AREAS, runs, tmp_path / "2.bin", client, "b", None, lambda lon, lat: None, budget_s=1e9, tz_of=tz)
+    assert len(calls) == 3

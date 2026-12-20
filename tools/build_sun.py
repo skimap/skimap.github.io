@@ -33,10 +33,13 @@ PISTE_CLEAR_M = 12.0   # the ETH model is smooth and puts 20-30 m trees over ope
 CHUNK_ROWS = 256
 WARN_BYTES = 300_000
 FALLBACK_SPACING_M = 30.0
-# Bump SUN_VERSION whenever build_resort, encode_block or the hard-cap fallback rule change: it is part of the
-# key of every cached block under CACHE_PREFIX, so older objects are then ignored.
+# Bump SUN_VERSION whenever build_resort, encode_block, the hard-cap fallback rule or any helper or constant they
+# use changes (PISTE_CLEAR_M, TERRAIN_STEP_M, CANOPY_STEP_M, CANOPY_MARGIN_M, sun_horizon's FAR_M/DIRS/
+# horizon_angles/near_ground, the sun_format quantisers, resample, clear_canopy_near_edges). It is part of every
+# key and of CACHE_PREFIX, so older objects are then ignored.
 SUN_VERSION = 1
-CACHE_PREFIX = "sun/v1/"
+CACHE_PREFIX = f"sun/v{SUN_VERSION}/"
+INFO_KEYS = {"name", "lat", "lon", "elev", "tz", "trees", "bbox", "spacing", "samples"}
 SPACING_M = 20.0
 M_PER_DEG = math.radians(1) * 6371008.8
 
@@ -195,10 +198,11 @@ def _gz_size(r: ResortSun) -> int:
     return len(gzip.compress(encode_block(r), 9, mtime=0))
 
 
-def cache_key(name: str, point: list[float], tz: str, edges: list[SkiEdge], hard_cap_bytes: int) -> str:
+def cache_key(name: str, point: list[float], tz: str, edges: list[SkiEdge], hard_cap_bytes: int,
+              with_canopy: bool) -> str:
     """sha1 over everything a resort's final block depends on (the DEM and canopy data themselves excepted)."""
     spec = [SUN_VERSION, name, [float(point[0]), float(point[1])], tz, int(hard_cap_bytes), SPACING_M,
-            FALLBACK_SPACING_M, [[e.index, e.name, [[float(c[0]), float(c[1])] for c in e.coords]] for e in edges]]
+            FALLBACK_SPACING_M, bool(with_canopy), [[e.index, e.name, [[float(c[0]), float(c[1])] for c in e.coords]] for e in edges]]
     return hashlib.sha1(json.dumps(spec, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -213,7 +217,7 @@ def _get(client, bucket: str, key: str) -> bytes | None:
 
 
 def _construct(name, point, edges, dem, canopy, tz, hard_cap_bytes) -> ResortSun | None:
-    r = build_resort(name, point, edges, dem, canopy, tz) if edges else None
+    r = build_resort(name, point, edges, dem, canopy, tz, SPACING_M) if edges else None
     if r is None:
         return None
     size = _gz_size(r)
@@ -238,14 +242,18 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
     for name, edges in assign_resorts(ski_edges(routes), resorts).items():
         point = resorts[name]
         tz = tz_of(point[0], point[1])
-        key = CACHE_PREFIX + cache_key(name, point, tz, edges, hard_cap_bytes) + ".bin" \
+        key = CACHE_PREFIX + cache_key(name, point, tz, edges, hard_cap_bytes, canopy is not None) + ".bin" \
             if client is not None and edges else None
         if key is not None:
-            cached = _get(client, bucket, key)
+            try:
+                cached = _get(client, bucket, key)
+            except Exception as e:
+                print(f"warning: {key} not readable, treating as a miss: {e}", file=sys.stderr)
+                cached = None
             if cached is not None:
                 try:
                     info, block = unpack_cached(cached)
-                    if not isinstance(info, dict) or not block:
+                    if not isinstance(info, dict) or not block or not INFO_KEYS <= info.keys():
                         raise ValueError("empty or malformed entry")
                     gzip.decompress(block)
                     entries.append((info, block))
@@ -257,8 +265,11 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
         if r is None:
             continue
         entry = sun_entry(r)
-        if key is not None:
-            client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*entry))
+        if key is not None and (r.trees or canopy is None):  # never keep a block built without the canopy asked for
+            try:
+                client.put_object(Bucket=bucket, Key=key, Body=pack_cached(*entry))
+            except Exception as e:
+                print(f"warning: {key} not stored: {e}", file=sys.stderr)
         entries.append(entry)
     print(f"sun.bin: {len(entries)} resorts, {hits} from cache")
     return write_sun_blocks(Path(out), entries)

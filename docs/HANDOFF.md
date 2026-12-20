@@ -5,7 +5,7 @@ Pick up from here. Trust `git log` and this file over memory. The earlier branch
 ## State
 - **Studio redesign** and **map UI overhaul**: DONE. The whole-branch final review (opus, 6429e20..HEAD) ran here: "ready to merge with fixes". Both Important findings are fixed (see below). The deferred minors are listed under Rulings.
 - **Europe-wide route planning** (plan `docs/superpowers/plans/2026-12-20-europe-routes.md`): DONE (R1 build, R2 app, R3 offline), each reviewed.
-- **Faster tile build** (plan `docs/superpowers/plans/2026-12-20-faster-tile-build.md`): planned, see "Next steps".
+- **Faster tile build** (plan `docs/superpowers/plans/2026-12-20-faster-tile-build.md`): DONE (F1–F4), each reviewed. See "Tile build times".
 - Checks: vitest all green, tsc clean, pytest green apart from the 2 known failures (`test_build_surface_on_real_tracks`, `test_build_vectors_smoke`: Mac binaries, "Exec format error").
 - Smoke (`frontend/e2e/smoke.mjs`, never `--live`) passes in full on fresh local tiles, sun and offline included. See "Running the smoke test".
 
@@ -28,6 +28,20 @@ Pick up from here. Trust `git log` and this file over memory. The earlier branch
   - Saving an area offline keeps the index and the area files that meet it.
 - **Studio "Cut this jump"** now cuts at once and shows "Stretch cut out." with Undo (7ea5120). Before, it only marked the range, and the button stayed.
 
+## Tile build times
+Measured on the 4-core cloud container. Before this session a full local build took 50 min.
+
+| stage | before | now |
+|---|---|---|
+| EU sun batch | 20 min (budget) | 0 with `--eu-minutes 0`; CI keeps the 20 min budget until every area is done |
+| surface (35 areas) | 12.6–15.5 min, one core | 5.1 min with the default 3 workers (`--jobs N`) |
+| sun.bin (tracked resorts) | 12 min, every build | only resorts whose runs changed; the rest come from `sun/v1/` in the bucket |
+| everything else | about 3 min | unchanged |
+
+- Each stage prints `stage <name>: <s>s`.
+- 4 surface workers peaked at 12.5 GB summed RSS, so the default is 3, which peaked at 10.8 GB with the largest single worker at 6 GB. On a smaller machine use `--jobs 1` or `--jobs 2`.
+- The surface outputs are byte-identical to the serial build on the real 35 areas. segments.pmtiles is the exception: tippecanoe writes different bytes for identical input on every run, while its decoded tiles are identical.
+
 ## Running the smoke test locally (cloud session)
 The tile build needs things a fresh container lacks:
 - `pip install -r requirements.txt -r requirements-tiles.txt`, and `apt-get install tippecanoe`.
@@ -38,7 +52,9 @@ The tile build needs things a fresh container lacks:
 - Never `--live`.
 
 ## Next steps (in order)
-1. Faster tile build: tasks F1–F4 in `docs/superpowers/plans/2026-12-20-faster-tile-build.md` (stage times, a sun.bin cache per resort, surface areas in parallel, `--eu-minutes`). Outputs must stay byte-identical.
+Nothing is planned. Candidates:
+- The deferred minors under Rulings.
+- Caching the surface per area: it depends on points, runs, lifts and decisions, so the key needs care.
 
 ## Owner to-dos (not agent work)
 - Redeploy the day server on the VM (days fields, hide endpoint, studio changes).
@@ -57,6 +73,9 @@ The tile build needs things a fresh container lacks:
 - Ruling: "Cut this jump" saves at once (no second press); Undo in the notice takes it back. Any unsaved trim in the draft is saved with it, as the existing Cut button does.
 - Deferred minors from the final review: `uploads_of` recomputes km/sketch for every upload under the lock and ignores studio edits; DayTiles "Show again" is a no-op for editor-hidden days; chromeLayout: friends panel then Route hides the friends panel; Toolbar maxWidth may ignore the left panel at 640–670 px (unverified); GroupSheet has a redundant useBackClose; a 401 in the days tab may drop Account from `previous` (unverified); `_today()` is UTC where the plan says local date.
 - Deferred minors from the fix wave: re-docking via the chip does not refit; the chip label for a reported row is the plain date or target id.
+- Ruling (build speed): a sun block built without its canopy, because the source was unreachable or does not cover the place, is cached with a date and retried after 7 days, in both sun.bin and sun-eu.bin. This covers both cases at the cost of one retry a week. A failed retry keeps the old block. A stale block found after the EU budget is spent stays in the output. A run with no canopy at all reuses a terrain-only block whatever its age.
+- Ruling (build speed): the default is 3 surface workers, not 4 (memory, see "Tile build times"). The surface is not cached per area this round.
+- Deferred minors from build speed: a resort whose `build_resort` returns None is rebuilt every build (rare); a future-dated `terrain_only` marker counts as young; the `needs_fork` tests also run on macOS, where fork is available but not the default.
 - Deferred minors from Europe routes: a run in two areas lands in one area file only; one failed area file fails the whole graph (a partial graph would be kinder); `routes.json` failing fails everything (as before); offline prune deletes area files fetched online but never saved (refetched next time); the area files' size is not in the offline size estimate.
 
 ### Studio redesign

@@ -18,7 +18,8 @@ export function signInProblem(code: string): {problem: Problem; detail: string |
     return {problem: 'failed', detail: code};
 }
 
-function SignInContent({onSignedIn}: {onSignedIn: (token: string) => void}) {
+/** The sign-in buttons and notes, for a sheet or a window to hold. */
+export function SignInBody({onSignedIn}: {onSignedIn: (token: string) => void}) {
     const {t, lang} = useLang();
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<Problem>(null);
@@ -87,7 +88,7 @@ export default function SignInSheet({open, onClose, onSignedIn, plain = false}: 
     useBackClose(open, onClose);
     return (
         <BottomSheet open={open} onClose={onClose} kind="task" title={t(plain ? 'account.signIn' : 'day.signIn.title')}>
-            <SignInContent onSignedIn={onSignedIn}/>
+            <SignInBody onSignedIn={onSignedIn}/>
         </BottomSheet>
     );
 }

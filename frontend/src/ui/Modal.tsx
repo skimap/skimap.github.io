@@ -13,6 +13,8 @@ interface ModalProps {
     title: string;
     /** A left tab column. A tab with an href is a link that opens in a new tab. */
     tabs?: ModalTab[];
+    /** Under the tabs, in the same column (a Sign out button). */
+    tabsFooter?: ReactNode;
     activeTab?: string;
     onTab?: (id: string) => void;
     children?: ReactNode;
@@ -23,7 +25,7 @@ const TAB = 'w-full min-h-[44px] sm:min-h-[36px] px-3 flex items-center gap-2 ro
 
 /** A window over a dim scrim (from 640 px): 1200x800 clamped to the viewport. Focus is trapped
  * in it; Esc, Back, the X and a click on the scrim close it. */
-export default function Modal({open, onClose, title, tabs, activeTab, onTab, children, testId}: ModalProps) {
+export default function Modal({open, onClose, title, tabs, tabsFooter, activeTab, onTab, children, testId}: ModalProps) {
     const {t} = useLang();
     const win = useRef<HTMLDivElement>(null);
     useBackClose(open, onClose);
@@ -41,7 +43,8 @@ export default function Modal({open, onClose, title, tabs, activeTab, onTab, chi
                 </div>
                 <div className="flex-1 min-h-0 flex">
                     {tabs && tabs.length > 0 && (
-                        <div role="tablist" aria-orientation="vertical" className="shrink-0 w-[220px] p-2 flex flex-col gap-1 overflow-y-auto border-r border-separator">
+                        <div className="shrink-0 w-[220px] flex flex-col border-r border-separator">
+                        <div role="tablist" aria-orientation="vertical" className="flex-1 min-h-0 p-2 flex flex-col gap-1 overflow-y-auto">
                             {tabs.map(tab => {
                                 const chip = tab.count !== undefined && (
                                     <span data-testid={`${testId}-tab-${tab.id}-count`} className="ml-auto min-w-[22px] px-1.5 rounded-full bg-surface-2 text-ink-2 text-footnote text-center">{tab.count}</span>
@@ -57,6 +60,8 @@ export default function Modal({open, onClose, title, tabs, activeTab, onTab, chi
                                     </button>
                                 );
                             })}
+                        </div>
+                        {tabsFooter && <div className="shrink-0 p-2 border-t border-separator">{tabsFooter}</div>}
                         </div>
                     )}
                     <div className="flex-1 min-w-0 overflow-y-auto overscroll-contain p-5">{children}</div>

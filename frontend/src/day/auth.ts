@@ -1,7 +1,7 @@
 // Signing in to the day server: a passkey or Google. The token goes to localStorage only after a
 // successful finish, and is never logged.
 import {useCallback, useEffect, useState} from 'react'
-import {dayEnabled, dayRequest, logout} from './client'
+import {dayEnabled, dayRequest, logout, me} from './client'
 import {checkOwner, ownerAnswered, ownerOf, reportedCount, subscribeOwner} from './owner'
 import {pushOffOnSignOut} from './push'
 
@@ -38,9 +38,10 @@ export function setToken(t: string | null): void {
   listeners.forEach(l => l())
 }
 
-export function useDaySession(): {token: string | null; signedIn: boolean; owner: boolean; ownerKnown: boolean; reportCount: number; recheckOwner: (refresh?: boolean) => void; signOut: () => Promise<void>} {
+export function useDaySession(): {token: string | null; signedIn: boolean; owner: boolean; editor: boolean; ownerKnown: boolean; reportCount: number; recheckOwner: (refresh?: boolean) => void; signOut: () => Promise<void>} {
   const [token, setLocal] = useState<string | null>(getToken)
   const [, bump] = useState(0)
+  const [editor, setEditor] = useState(false)
   useEffect(() => {
     const sync = () => setLocal(getToken())
     listeners.add(sync)
@@ -53,13 +54,21 @@ export function useDaySession(): {token: string | null; signedIn: boolean; owner
     void checkOwner(token, undefined, refresh).then(r => { if (r === 'signed_out' && getToken() === token) setToken(null) })
   }, [token])
   useEffect(() => { recheckOwner() }, [recheckOwner])
+  // Whether this account may open the studio: the same /day/me answer the account window reads.
+  useEffect(() => {
+    setEditor(false)
+    if (!token || !dayEnabled()) return
+    let live = true
+    void me(token).then(r => { if (live && r.ok) setEditor(r.data.editor === true) })
+    return () => { live = false }
+  }, [token])
   const signOut = useCallback(async () => {
     const t = getToken()
     const off = t ? pushOffOnSignOut(t) : Promise.resolve() // needs the token: finish before logging out
     setToken(null)
     if (t) { await off; await logout(t) } // best effort: the local token is gone either way
   }, [])
-  return {token, signedIn: token !== null, owner: ownerOf(token), ownerKnown: ownerAnswered(token), reportCount: reportedCount(token), recheckOwner, signOut}
+  return {token, signedIn: token !== null, owner: ownerOf(token), editor, ownerKnown: ownerAnswered(token), reportCount: reportedCount(token), recheckOwner, signOut}
 }
 
 // -- passkeys --

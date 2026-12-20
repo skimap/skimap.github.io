@@ -176,15 +176,15 @@ export function ReportsBody({data, problem, busy, confirmId, onAct, onTrack = ()
     );
 }
 
-interface ReportsSheetProps {
+interface ReportsPanelProps {
+    /** Loads the lists while true. */
     open: boolean;
-    onClose: () => void;
     token: string | null;
     map?: maplibregl.Map | null;
 }
 
-/** What visitors reported and the latest uploads, with Restore, Mark official and Delete upload. */
-export default function ReportsSheet({open, onClose, token, map = null}: ReportsSheetProps) {
+/** The owner's lists with their actions, for a sheet or a window to hold. */
+export function ReportsPanel({open, token, map = null}: ReportsPanelProps) {
     const {t} = useLang();
     const [data, setData] = useState<Loaded>({status: 'loading'});
     const [problem, setProblem] = useState<AdminProblem | null>(null);
@@ -193,7 +193,6 @@ export default function ReportsSheet({open, onClose, token, map = null}: Reports
     const life = useRef(createLife());
     const guard = useRef(createGuard());
     useEffect(() => { const l = life.current; l.mount(); return () => l.unmount(); }, []);
-    useBackClose(open, onClose);
     const track = useTrackView(open, map, token);
 
     const load = useCallback(async () => {
@@ -225,10 +224,28 @@ export default function ReportsSheet({open, onClose, token, map = null}: Reports
         if (token) run(async () => afterAdminAction(await deleteUpload(id, token))); };
 
     return (
-        <BottomSheet open={open} onClose={onClose} kind="info" size="resizable" memory="reports" title={t('reports.title')}>
+        <>
             <ReportsBody data={data} problem={problem} busy={busy} confirmId={confirmId} onAct={act} onTrack={decide} onAsk={setConfirmId}
                          onDelete={remove} onCancel={() => setConfirmId(null)} showingId={track.showingId} onShow={id => void track.toggle(id)}/>
             {track.failedId && <p role="alert" className="m-0 px-4 text-subhead text-danger">{t('day.showFailed')}</p>}
+        </>
+    );
+}
+
+interface ReportsSheetProps {
+    open: boolean;
+    onClose: () => void;
+    token: string | null;
+    map?: maplibregl.Map | null;
+}
+
+/** What visitors reported and the latest uploads, with Restore, Mark official and Delete upload. */
+export default function ReportsSheet({open, onClose, token, map = null}: ReportsSheetProps) {
+    const {t} = useLang();
+    useBackClose(open, onClose);
+    return (
+        <BottomSheet open={open} onClose={onClose} kind="info" size="resizable" memory="reports" title={t('reports.title')}>
+            <ReportsPanel open={open} token={token} map={map}/>
         </BottomSheet>
     );
 }

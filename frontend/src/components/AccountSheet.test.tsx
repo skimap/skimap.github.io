@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider, STRINGS} from '../i18n'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
-import {AccountBody, accountRowValue, finishLink, linkError, type Methods} from './AccountSheet'
+import AccountSheet, {AccountBody, accountRowValue, finishLink, linkError, type Methods} from './AccountSheet'
 
 const noop = () => {}
 const body = (o: {id?: string | null; owner?: boolean; reportCount?: number; methods?: Methods | null; slot?: boolean}) => renderToStaticMarkup(
@@ -107,5 +107,19 @@ describe('fresh sign-in message', () => {
     it('is said in both languages', () => {
         expect(STRINGS.en['account.freshSignIn']).toBe('To add a sign-in method, sign out and sign in again, then add it within 10 minutes.')
         expect(STRINGS.hu['account.freshSignIn']).toBe('Új bejelentkezési mód hozzáadásához jelentkezz ki, majd be újra, és 10 percen belül add hozzá.')
+    })
+})
+
+describe('AccountSheet on a phone', () => {
+    const sheet = (owner: boolean) => renderToStaticMarkup(
+        <LangProvider><AccountSheet open onClose={noop} token="t" owner={owner} reportCount={3} onReports={noop} onYourDays={noop} onSignOut={async () => {}}/></LangProvider>)
+    it('is a full-screen sheet with a Done button and the danger zone', () => {
+        const h = sheet(false)
+        expect(h).toContain(STRINGS.en['sheet.done'])
+        expect(h).toContain(STRINGS.en['account.danger'])
+    })
+    it('gives an owner a Reports row and a plain user none', () => {
+        expect(sheet(true)).toContain('data-testid="account-reports"')
+        expect(sheet(false)).not.toContain('account-reports')
     })
 })

@@ -58,6 +58,7 @@ import {hiddenFile, type ReportKind, segmentTracks, trackFiles} from '../day/rep
 import ReportSheet from './ReportSheet'
 import ReportsSheet from './ReportsSheet'
 import AccountSheet from './AccountSheet'
+import AccountWindow, {reportsTarget, type AccountTab} from './AccountWindow'
 import {DescentStats, loadDescentStats} from '../map/descents'
 import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
@@ -149,6 +150,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // What the report sheet is about, and which sheet the sign-in sheet returns to.
     const [reporting, setReporting] = useState<{kind: ReportKind; target: string} | null>(null);
     const signInFor = useRef<'day' | 'report' | 'account'>('day');
+    // Which tab the account window shows; the sheets state says only whether the window is open.
+    const [accountTab, setAccountTab] = useState<AccountTab>('profile');
     // Which sheet is on top, and whether a planned route waits underneath. `selected`, `segment` and `pin` are
     // the data of their sheets; they are cleared when their sheet is no longer held (on top or just under it).
     const [sheets, setSheets] = useState<Sheets>(() => {
@@ -189,9 +192,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         const step = reviewStep({owner: daySession.owner, answered: daySession.ownerKnown || daySession.token === null});
         if (step === 'wait') return;
         reviewAsked.current = false; // not an owner (or signed out): the request is over, not pending for ever
-        if (step === 'open') show('reports');
+        if (step === 'open') {
+            const to = reportsTarget(wide);
+            if (to.sheet === 'account') setAccountTab(to.tab);
+            show(to.sheet);
+        }
         if (step === 'drop') showToast('review.ownerOnly');
-    }, [daySession.owner, daySession.ownerKnown, daySession.token, show, showToast]);
+    }, [daySession.owner, daySession.ownerKnown, daySession.token, wide, show, showToast]);
     const closeMore = useCallback(() => hide('more'), [hide]);
     const closeOffline = useCallback(() => hide('offline'), [hide]);
     const closeInfo = useCallback(() => hide('info'), [hide]);
@@ -402,6 +409,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const openRoute = useCallback(() => show('route'), [show]);
     const openDay = useCallback(() => show('day'), [show]);
     const openAccount = useCallback(() => {
+        setAccountTab('profile');
         if (!daySession.signedIn) { signInFor.current = 'account'; show('signIn'); return; }
         show('account');
         recheckOwner(true);
@@ -481,7 +489,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {dayEnabled() && <>
                 <DaySheet open={isOpen(sheets, 'day')} kept={held(sheets, 'day')} onClose={() => hide('day')} token={daySession.token} map={map} resorts={skiAreas}
                           onNeedSignIn={() => { signInFor.current = 'day'; show('signIn'); }}/>
-                <SignInSheet open={isOpen(sheets, 'signIn')} onClose={() => hide('signIn')} plain={signInFor.current === 'account'}
+                <SignInSheet open={isOpen(sheets, 'signIn') && chrome.modal !== 'account'} onClose={() => hide('signIn')} plain={signInFor.current === 'account'}
                              onSignedIn={() => setSheets(s => signInFor.current === 'account' ? replaceTop(s, 'account') : closeSheet(s, 'signIn'))}/>
                 {reporting && <ReportSheet key={`${reporting.kind}:${reporting.target}`} open={isOpen(sheets, 'report')} onClose={() => hide('report')}
                                            kind={reporting.kind} target={reporting.target} token={daySession.token}
@@ -490,12 +498,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                if (kind === 'descent') addHidden(hiddenFile(target));
                                                if (kind === 'track') trackFiles(target, allStats ?? []).forEach(addHidden);
                                            }}/>}
-                <AccountSheet open={isOpen(sheets, 'account') && daySession.signedIn} onClose={() => hide('account')} token={daySession.token}
+                <AccountWindow open={chrome.modal === 'account' && (isOpen(sheets, 'account') && daySession.signedIn || isOpen(sheets, 'signIn'))}
+                               onClose={() => hide(isOpen(sheets, 'signIn') ? 'signIn' : 'account')} session={daySession} tab={accountTab} onTab={setAccountTab}
+                               onSignedIn={() => setSheets(s => replaceTop(s, 'account'))}
+                               onAddDay={() => show('day')} onOpenDays={() => show('day')} map={map}
+                               areasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
+                               statusUrl={manifest.eustatus ? tileUrl(manifest, 'eustatus') : undefined}/>
+                <AccountSheet open={!wide && isOpen(sheets, 'account') && daySession.signedIn} onClose={() => hide('account')} token={daySession.token}
                               owner={daySession.owner} reportCount={daySession.reportCount} onSignOut={daySession.signOut}
                               areasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                               statusUrl={manifest.eustatus ? tileUrl(manifest, 'eustatus') : undefined}
                               onReports={() => show('reports')} onYourDays={() => show('day')}/>
-                {daySession.owner && <ReportsSheet open={isOpen(sheets, 'reports')} onClose={() => hide('reports')} token={daySession.token} map={map}/>}
+                {daySession.owner && <ReportsSheet open={!wide && isOpen(sheets, 'reports')} onClose={() => hide('reports')} token={daySession.token} map={map}/>}
             </>}
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}

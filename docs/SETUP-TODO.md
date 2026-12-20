@@ -40,6 +40,14 @@ curl -s http://127.0.0.1:8787/health; echo; curl -s http://127.0.0.1:8788/day/he
 Both must print `ok`. Don't touch nginx; it serves your game panel too.
 If `/opt/skimap-src` doesn't exist yet, do steps 1–5 of `docs/setup-day.md` first.
 
+## 3b. Re-clean the stored days (once, after step 3)
+
+The upload privacy trim now erases only day ends outside every resort, so older stored days are missing runs near their base. Run these on the VM, in this order (full commands and what they print are in `docs/setup-day.md`, "Re-cleaning the stored days"):
+
+1. Step 3 above (update and restart the day server).
+2. `python -m day.reclean --dry-run`: only prints the numbers.
+3. `python -m day.reclean`: does it. Note the "run N" it prints; `--revert N` undoes it.
+
 ## 4. Make your father an editor
 
 1. He opens `https://siterkep.hu/studio/` on his laptop and creates a passkey. The page shows his account ID.

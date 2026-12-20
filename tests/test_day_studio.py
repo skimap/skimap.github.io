@@ -605,3 +605,163 @@ def test_export_pagination_with_two_edited_days_lists_each_once(store):
         _edits(store, "day-" + up["id"], {"keep": [1, 4]})
     ids = [p["id"] for p in store.export()]
     assert sorted(ids) == sorted(f"day-{up['id']}-0" for up in ups) and len(set(ids)) == 2
+
+
+def _days(store, n, parts=1):
+    a = store.create_account("1.1.1.1")
+    return ["day-" + store.add_upload(a, "1.1.1.1", fresh(), result(parts))["id"] for _ in range(n)]
+
+
+def _official(store, t):
+    return [r[0] for r in store._db.execute("select official from parts where upload=?", (t[4:],))]
+
+
+def test_batch_accept_applies_all_and_logs_one_row(store):
+    ids = _days(store, 3)
+    out = store.track_actions("editor1", ids, "accept", {})
+    assert out["results"] == [{"id": t, "ok": True, "error": None} for t in ids]
+    assert all(_official(store, t) == [1] for t in ids)
+    entries = store.log_entries()["entries"]
+    assert len(entries) == 1 and entries[0]["id"] == out["log"]
+    assert (entries[0]["action"], entries[0]["kind"], entries[0]["undoable"]) == ("batch:accept", "tracks", True)
+    row = store._db.execute("select before, after from log where id=?", (out["log"],)).fetchone()
+    assert set(json.loads(row[0])) == set(ids) == set(json.loads(row[1]))
+
+
+def test_batch_skips_binned_and_unknown_ids_and_reports_them(store):
+    a, b = _days(store, 2)
+    store.track_action("editor1", b, "bin", {})
+    out = store.track_actions("editor1", [a, b, "day-nope", a], "hide", {})
+    assert out["results"] == [{"id": a, "ok": True, "error": None},
+                              {"id": b, "ok": False, "error": "in_bin"},
+                              {"id": "day-nope", "ok": False, "error": "not_found"}]
+    assert store.track_row(a)["hidden"] is True and store.track_row(b)["state"] == "bin"
+    before = len(store.log_entries()["entries"])
+    assert store.track_actions("editor1", ["day-nope"], "bin", {}) == {
+        "results": [{"id": "day-nope", "ok": False, "error": "not_found"}], "log": None}
+    assert len(store.log_entries()["entries"]) == before
+    with pytest.raises(StoreError) as e:
+        store.track_actions("editor1", [a], "restore", {})
+    assert code(e) == (400, "bad_action")
+
+
+def test_batch_over_500_ids_is_refused(store):
+    ids = _days(store, 1)
+    with pytest.raises(StoreError) as e:
+        store.track_actions("editor1", ids * 501, "accept", {})
+    assert code(e) == (400, "too_many")
+    assert store.log_entries()["entries"] == []
+    assert len(store.track_actions("editor1", ids * 500, "accept", {})["results"]) == 1
+
+
+def test_undo_of_a_batch_reverts_every_track(store):
+    day, other = _days(store, 2)
+    store.report(store.create_account("1.1.1.1"), "track", day, "gps_error")
+    for action in ("accept", "bin", "official", "hide"):
+        out = store.track_actions("editor1", [day, other], action, {})
+        snap = {t: store.track_row(t) for t in (day, other)}
+        store.undo("owner1", out["log"])
+        assert store._db.execute("select undone from log where id=?", (out["log"],)).fetchone() == (1,)
+        if action == "bin":
+            assert all(store.track_row(t)["state"] == "map" for t in snap)
+    assert [r["target"] for r in store.staff_reports()] == [day]
+    assert store.log_entries()["entries"][0]["action"] == "undo"
+    assert _official(store, day) == [0] and _official(store, other) == [0]
+    with pytest.raises(StoreError) as e:
+        store.undo("owner1", out["log"])
+    assert code(e) == (409, "already_undone")
+
+
+def test_undo_of_a_batch_refuses_when_one_track_changed(store):
+    a, b = _days(store, 2)
+    out = store.track_actions("editor1", [a, b], "accept", {})
+    store.track_actions("editor1", [b], "hide", {})
+    with pytest.raises(StoreError) as e:
+        store.undo("owner1", out["log"])
+    assert code(e) == (409, "changed_since")
+    assert _official(store, a) == [1]  # nothing was reverted
+    assert store._db.execute("select undone from log where id=?", (out["log"],)).fetchone() == (0,)
+
+
+def _day_with(store, points):
+    a = store.create_account("1.1.1.1")
+    r = result(1)
+    r["parts"][0]["points"] = points
+    return "day-" + store.add_upload(a, "1.1.1.1", fresh(), r)["id"]
+
+
+def test_track_rows_carry_warnings_jump_fast_outside(store):
+    walk = [(47.0 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(10)]  # about 5.5 m/s
+    jump = walk[:5] + [(47.1 + i * 0.0005, 12.0, 2000.0, 50 + i * 10) for i in range(5)]
+    fast = [(47.0 + i * 0.003, 12.0, 2000.0, i * 10) for i in range(10)]  # about 33 m/s
+    # Testberg is at 47.5, 12.0: seven points at the resort, three 11 km north of it (slowly reached)
+    away = [(47.5 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(7)]
+    away += [(47.6 + i * 0.0005, 12.0, 2000.0, 1000 + i * 10) for i in range(3)]
+    ids = {k: _day_with(store, v) for k, v in dict(walk=walk, jump=jump, fast=fast, away=away).items()}
+    rows = {t["id"]: t for t in store.studio_resort(None)["tracks"] + store.studio_resort("Testberg")["tracks"]}
+    got = {k: rows[v]["warnings"] for k, v in ids.items()}
+    assert got["walk"] == [] and got["jump"] == ["jump"] and got["fast"] == ["fast"]
+    assert store.track_row(ids["away"])["resort"] == "Testberg"
+    assert got["away"] == ["outside"]
+    cached = store._db.execute("select warn from tracks where id=?", (ids["jump"],)).fetchone()[0]
+    assert json.loads(cached) == ["jump"]
+    store._db.execute("update tracks set warn='[\"fast\"]' where id=?", (ids["walk"],))  # served from the cache
+    assert {t["id"]: t["warnings"] for t in store.studio_resort(None)["tracks"]}[ids["walk"]] == ["fast"]
+
+
+def test_warnings_follow_the_edited_points_and_edit_undo_clears_the_cache(store):
+    walk = [(47.0 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(5)]
+    jumpy = walk + [(47.1 + i * 0.0005, 12.0, 2000.0, 50 + i * 10) for i in range(5)]
+    t = _day_with(store, jumpy)
+
+    def warnings():
+        return {r["id"]: r["warnings"] for r in store.studio_resort(None)["tracks"]}[t]
+    assert warnings() == ["jump"]
+    store.track_action("editor1", t, "edits", {"edits": {"keep": [0, 4]}})
+    assert store._db.execute("select warn from tracks where id=?", (t,)).fetchone() == (None,)
+    assert warnings() == []
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert store._db.execute("select warn from tracks where id=?", (t,)).fetchone() == (None,)
+    assert warnings() == ["jump"]
+
+
+def test_track_rows_carry_km_after_edits_cached_with_the_warnings(store):
+    walk = [(47.0 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(10)]  # 9 steps of 55.6 m
+    t = _day_with(store, walk)
+
+    def km():
+        return {r["id"]: r["km"] for r in store.studio_resort(None)["tracks"]}[t]
+    assert km() == pytest.approx(0.5, abs=0.01)
+    assert store._db.execute("select km from tracks where id=?", (t,)).fetchone()[0] == pytest.approx(0.5, abs=0.01)
+    store._db.execute("update tracks set km=9 where id=?", (t,))  # served from the cache
+    assert km() == 9
+    store._db.execute("update tracks set km=null where id=?", (t,))  # an old cache with no length is filled in
+    assert km() == pytest.approx(0.5, abs=0.01)
+    store.track_action("editor1", t, "edits", {"edits": {"keep": [0, 4]}})
+    assert store._db.execute("select warn from tracks where id=?", (t,)).fetchone() == (None,)
+    assert km() == pytest.approx(0.22, abs=0.01)  # the points the map gets
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert km() == pytest.approx(0.5, abs=0.01)
+
+
+def test_a_single_track_action_and_a_decision_return_their_log_row(store):
+    t = _day_with(store, [(47.0 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(3)])
+    row = store.track_action("editor1", t, "accept", {})
+    assert row["id"] == t and row["log"] == store.log_entries()["entries"][0]["id"]
+    d = store.decide("editor1", {"shape": {"type": "Polygon", "coordinates": [[[12, 47], [12.001, 47], [12.001, 47.001], [12, 47]]]}, "accept": True})
+    assert d["log"] == store.log_entries()["entries"][0]["id"]
+
+
+def test_changing_the_resort_clears_the_cached_warnings_and_km(store):
+    away = [(47.5 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(7)]
+    away += [(47.6 + i * 0.0005, 12.0, 2000.0, 1000 + i * 10) for i in range(3)]
+    t = _day_with(store, away)
+
+    def row():
+        return {r["id"]: r for r in store.studio_resort("Testberg")["tracks"]}[t]
+    assert row()["warnings"] == ["outside"]
+    assert store._db.execute("select warn, km from tracks where id=?", (t,)).fetchone()[0] is not None
+    store.track_action("editor1", t, "meta", {"resort": "Elsewhere"})
+    assert store._db.execute("select warn, km from tracks where id=?", (t,)).fetchone() == (None, None)
+    rows = {r["id"]: r for r in store.studio_resort("Elsewhere")["tracks"]}
+    assert rows[t]["warnings"] == []  # the stale "outside" of the old resort is gone

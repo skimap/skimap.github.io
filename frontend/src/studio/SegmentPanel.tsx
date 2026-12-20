@@ -43,12 +43,12 @@ function EditForm({decision, stats, busy, t, onSave}: {
     <form className="mt-4 flex flex-col gap-2" onSubmit={e => { e.preventDefault(); onSave(formChange(run, colour, grade)) }}>
       <label className="flex flex-col gap-1 text-subhead text-ink-2">
         {t('studio.seg.runName')}
-        <input className={FIELD} type="text" value={run} placeholder={stats?.run ?? ''} onChange={e => setRun(e.target.value)}/>
+        <input className={FIELD} type="text" maxLength={80} value={run} placeholder={stats?.run ?? ''} onChange={e => setRun(e.target.value)}/>
       </label>
       <label className="flex flex-col gap-1 text-subhead text-ink-2">
         {t('studio.seg.runColour')}
         <select className={FIELD} value={run.trim() === '' ? '' : colour} disabled={run.trim() === ''} onChange={e => setColour(e.target.value)}>
-          <option value="">{t('studio.seg.none')}</option>
+          <option value="">{t('studio.seg.noColour')}</option>
           {LEVELS.map(l => <option key={l} value={String(l)}>{t(LEVEL_TEXT[l])}</option>)}
         </select>
       </label>
@@ -69,7 +69,6 @@ export function SegmentPanelView(p: SegmentPanelProps) {
   const t = p.t ?? lang.t
   const {stats, decision, busy} = p
   const state = segState(decision)
-  const hidden = state === 'hidden'
   return (
     <section className="border-t border-separator p-3" data-testid="segment-panel">
       <h2 className="m-0 break-words text-headline font-semibold text-ink">{t('seg.title')}</h2>
@@ -88,13 +87,7 @@ export function SegmentPanelView(p: SegmentPanelProps) {
       )}
       {stats && <p className="m-0 mt-1 text-footnote text-ink-2">{stats.passes === 1 ? t('seg.passesOne') : format(t('seg.passes'), {n: stats.passes})}</p>}
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button variant="secondary" small disabled={busy} onClick={() => p.onDecide({accept: true})}>{t('studio.seg.accept')}</Button>
-        <Button variant="secondary" small disabled={busy} onClick={() => p.onDecide({hide: !hidden})}>
-          {t(hidden ? 'studio.seg.unhide' : 'studio.seg.hide')}
-        </Button>
-        {decision && <Button variant="plain" small disabled={busy} onClick={() => p.onDecide(clearChange)}>{t('studio.seg.clear')}</Button>}
-      </div>
+      {decision && <Button variant="plain" small className="mt-3" disabled={busy} onClick={() => p.onDecide(clearChange)}>{t('studio.seg.clear')}</Button>}
 
       <EditForm key={`${p.seg}:${decision?.id ?? ''}:${decision?.changed ?? ''}`} decision={decision} stats={stats} busy={busy} t={t}
         onSave={p.onDecide}/>

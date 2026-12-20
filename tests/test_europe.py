@@ -7,7 +7,7 @@ import numpy as np
 
 from tools import europe
 from tools.europe import (EUROPE, area_entry, estimate, fill_heights, has_heights, in_europe, keep_run,
-                          outside_tracks, write_layers)
+                          uncovered_runs, write_layers)
 from tools.tilemath import tile_of
 
 M = 1 / 111_320  # degrees of latitude per metre
@@ -95,12 +95,54 @@ def test_write_layers_gives_one_run_line_and_its_pieces(tmp_path):
     assert all(len(c) == 2 for p in pieces for c in p["geometry"]["coordinates"])  # heights dropped
 
 
-def test_runs_where_tracks_are_measured_are_left_out():
-    near = {"id": "a", "c": [[12.68, 47.20, 2000], [12.69, 47.21, 1900], [12.70, 47.22, 1800]]}
-    far = {"id": "b", "c": [[11.0, 46.0, 2000], [11.01, 46.01, 1900]]}
-    tracks = {tile_of(12.69, 47.21, 12)}
-    assert [r["id"] for r in outside_tracks([near, far], tracks, 12)] == ["b"]
-    assert [r["id"] for r in outside_tracks([near, far], set(), 12)] == ["a", "b"]
+def points_along(run, every_m=10.0, d="1", skip_from=0.0, skip_to=1.0):
+    """Rows of a points.csv lying on the straight run, between the fractions skip_from and skip_to."""
+    (lon0, lat0), (lon1, lat1) = [c[:2] for c in (run["c"][0], run["c"][-1])]
+    n = int(math.hypot((lon1 - lon0) * 111_320 * math.cos(math.radians(lat0)), (lat1 - lat0) * 111_320) / every_m)
+    return [(d, lon0 + (lon1 - lon0) * i / n, lat0 + (lat1 - lat0) * i / n)
+            for i in range(n + 1) if skip_from <= i / n <= skip_to]
+
+
+def write_points(path, rows):
+    path.write_text("d,lon,lat\n" + "".join(f"{d},{lon},{lat}\n" for d, lon, lat in rows))
+    return path
+
+
+def south_run(id, lon, length_m=1000):
+    return {"id": id, "c": [[lon, 47.0, 2000], [lon, 47.0 - length_m * M, 1800]]}
+
+
+def test_a_run_with_no_track_near_it_is_kept_inside_a_tracked_resort(tmp_path):
+    tracked, bare = south_run("a", 11.000), south_run("b", 11.010)  # ~750 m apart, same zoom-12 tile
+    assert tile_of(11.0, 46.995, 12) == tile_of(11.010, 46.995, 12)
+    pts = write_points(tmp_path / "points.csv", points_along(tracked))
+    assert [r["id"] for r in uncovered_runs([tracked, bare], pts)] == ["b"]
+
+
+def test_a_run_mostly_covered_by_tracks_is_left_out(tmp_path):
+    run = south_run("a", 11.0)
+    pts = write_points(tmp_path / "points.csv", points_along(run, skip_to=0.7))  # 70% covered
+    assert uncovered_runs([run], pts) == []
+
+
+def test_a_run_touched_by_a_track_at_one_end_is_kept(tmp_path):
+    run = south_run("a", 11.0)
+    pts = write_points(tmp_path / "points.csv", points_along(run, skip_to=0.2))  # 20% covered
+    assert [r["id"] for r in uncovered_runs([run], pts)] == ["a"]
+
+
+def test_a_track_beside_the_run_but_beyond_the_radius_does_not_cover_it(tmp_path):
+    run = south_run("a", 11.0)
+    beside = south_run("t", 11.0 + 60 / (111_320 * math.cos(math.radians(47))))  # 60 m east
+    pts = write_points(tmp_path / "points.csv", points_along(beside))
+    assert [r["id"] for r in uncovered_runs([run], pts)] == ["a"]
+
+
+def test_without_points_every_run_is_kept(tmp_path):
+    runs = [south_run("a", 11.0), south_run("b", 11.01)]
+    assert [r["id"] for r in uncovered_runs(runs, None)] == ["a", "b"]
+    empty = write_points(tmp_path / "points.csv", [])
+    assert [r["id"] for r in uncovered_runs(runs, empty)] == ["a", "b"]
 
 
 def test_tile_of_matches_the_tile_math():

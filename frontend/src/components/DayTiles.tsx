@@ -1,0 +1,148 @@
+import {useEffect, useRef, useState} from 'react'
+import type {MyUpload} from '../day/client'
+import {chipCounts, filterDays, NO_FILTER, resortsOf, seasonsOf, type DayFilter, type StatusFilter} from '../day/daysModel'
+import {countKey, format, StringKey, useLang} from '../i18n'
+import {Button} from '../ui/Button'
+import {MoreIcon} from '../ui/icons'
+import TrackSketch from './TrackSketch'
+
+const STATUS_KEY: Record<StatusFilter, StringKey> = {
+    all: 'day.status.all', map: 'day.status.map', tonight: 'day.status.tonight', hidden: 'day.status.hidden',
+};
+const STATUSES: StatusFilter[] = ['all', 'map', 'tonight', 'hidden'];
+const PILL: Record<MyUpload['status'], string> = {map: 'bg-accent-tint text-accent-text', tonight: 'bg-surface-2 text-warn', hidden: 'bg-surface-2 text-ink-2'};
+
+/** Two columns on a phone; from 640 px as many 240 px columns as the window it sits in has room for (4 in the full window). */
+export const DAY_GRID = 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3';
+
+const FIELD = 'min-h-[44px] sm:min-h-[32px] px-3 rounded-btn bg-surface-2 text-ink text-callout border border-field-border min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
+
+/** Search, season, resort, status chips with counts, and the sort. The chips scroll sideways on a phone. */
+export function DayFilters({filter, counts, seasons, resorts, onChange}: {
+    filter: DayFilter; counts: Record<StatusFilter, number>; seasons: string[]; resorts: string[]; onChange: (f: DayFilter) => void;
+}) {
+    const {t} = useLang();
+    const set = (o: Partial<DayFilter>) => onChange({...filter, ...o});
+    return (
+        <div data-testid="day-filters" className="flex flex-col gap-3">
+            <div className="flex flex-wrap gap-2">
+                <input type="search" value={filter.query} onChange={e => set({query: e.target.value})} placeholder={t('day.search')} aria-label={t('day.search')}
+                       className={`${FIELD} flex-1 basis-[200px]`}/>
+                <div className="flex flex-wrap gap-2 min-w-0 flex-1 basis-[240px]">
+                    <select aria-label={t('day.season')} value={filter.season} onChange={e => set({season: e.target.value})} className={`${FIELD} min-w-0 flex-1`}>
+                        <option value="">{t('day.seasonAll')}</option>
+                        {seasons.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <select aria-label={t('day.resort')} value={filter.resort} onChange={e => set({resort: e.target.value})} className={`${FIELD} min-w-0 flex-1`}>
+                        <option value="">{t('day.resortAll')}</option>
+                        {resorts.map(r => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                    <select aria-label={t('day.sort')} value={filter.sort} onChange={e => set({sort: e.target.value as DayFilter['sort']})} className={`${FIELD} min-w-0 flex-1`}>
+                        <option value="new">{t('day.sort.new')}</option>
+                        <option value="old">{t('day.sort.old')}</option>
+                    </select>
+                </div>
+            </div>
+            <div role="group" aria-label={t('day.status')} className="flex gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap -mx-4 px-4 sm:mx-0 sm:px-0 pb-1">
+                {STATUSES.map(s => {
+                    const on = filter.status === s;
+                    return (
+                        <button key={s} type="button" aria-pressed={on} onClick={() => set({status: s})}
+                                className={`shrink-0 min-h-[44px] sm:min-h-[32px] px-3 rounded-full text-callout font-semibold border-none cursor-pointer flex items-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${on ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink active:opacity-70'}`}>
+                            {t(STATUS_KEY[s])}<span className={on ? 'text-on-accent' : 'text-ink-2'}>{counts[s]}</span>
+                        </button>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+interface TilesProps {
+    days: MyUpload[];
+    /** All days the person has, before filtering: tells "nothing added" from "nothing matches". */
+    total: number;
+    confirmId: string | null;
+    /** The tile whose menu is open. */
+    menuId: string | null;
+    failedId?: string | null;
+    onShow: (id: string, label: string) => void;
+    onMenu: (id: string | null) => void;
+    onHide: (id: string, hidden: boolean) => void;
+    onAsk: (id: string) => void;
+    onDelete: (id: string) => void;
+    onCancel: () => void;
+}
+
+/** A grid of days: 2 columns on a phone, 3 on a laptop, 4 from 1100 px. */
+export function DayTiles(p: TilesProps) {
+    const {t} = useLang();
+    if (p.days.length === 0) {
+        return <p data-testid="day-tiles-empty" className="m-0 text-subhead text-ink-2">{t(p.total === 0 ? 'day.mineEmpty' : 'day.noMatch')}</p>;
+    }
+    return (
+        <ul data-testid="day-tiles" className={`list-none m-0 p-0 ${DAY_GRID}`}>
+            {p.days.map(d => <DayTile key={d.id} day={d} {...p}/>)}
+        </ul>
+    );
+}
+
+function DayTile({day, ...p}: TilesProps & {day: MyUpload}) {
+    const {t, lang} = useLang();
+    const km = day.km.toLocaleString(lang === 'hu' ? 'hu-HU' : 'en-GB', {maximumFractionDigits: 1});
+    const menu = p.menuId === day.id;
+    const asking = p.confirmId === day.id;
+    const hidden = day.status === 'hidden';
+    const trigger = useRef<HTMLButtonElement>(null);
+    const menuEl = useRef<HTMLDivElement>(null);
+    // The menu takes focus when it opens, so Esc is heard there and closes only the menu.
+    useEffect(() => { if (menu) menuEl.current?.querySelector<HTMLElement>('[data-first-item]')?.focus(); }, [menu]);
+    const item = 'w-full min-h-[44px] sm:min-h-[32px] px-3 text-left text-callout font-semibold bg-transparent border-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text active:bg-surface-2';
+    return (
+        <li data-testid="day-tile" className="relative flex flex-col bg-surface-2 rounded-tile min-w-0">
+            <button type="button" onClick={() => p.onShow(day.id, day.resort ? `${day.added} · ${day.resort}` : day.added)}
+                    className="flex flex-col gap-2 p-3 pr-12 text-left bg-transparent border-none cursor-pointer text-ink rounded-tile min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
+                <span className="block w-full aspect-[4/3] bg-surface rounded-sm overflow-hidden"><TrackSketch sketch={day.sketch} size={96}/></span>
+                <span className="text-footnote text-ink-2">{day.added}</span>
+                <span className="text-body font-semibold break-words">{day.resort ?? t('day.preview')}</span>
+                <span className="text-subhead text-ink-2">{format(t(countKey(day.parts, 'day.descentsOne', 'day.descentsN')), {n: day.parts})} · {format(t('day.km'), {km})}</span>
+            </button>
+            <span data-testid="day-tile-pill" className={`self-start mx-3 mb-3 px-2 rounded-full text-footnote font-semibold ${PILL[day.status]}`}>{t(STATUS_KEY[day.status])}</span>
+            <div className="absolute top-1 right-1">
+                <button type="button" ref={trigger} aria-label={t('day.menu')} aria-haspopup="menu" aria-expanded={menu} onClick={() => p.onMenu(menu ? null : day.id)}
+                        className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-full bg-transparent border-none cursor-pointer text-ink-2 active:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text">
+                    <MoreIcon size={20}/>
+                </button>
+                {menu && (
+                    <>
+                        <div className="fixed inset-0 z-10" aria-hidden="true" onClick={() => p.onMenu(null)}/>
+                        <div role="menu" ref={menuEl} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); p.onMenu(null); trigger.current?.focus(); } }}
+                             className="absolute right-0 top-full z-20 min-w-[200px] py-1 bg-surface text-ink rounded-btn shadow-control border border-separator">
+                            <button type="button" role="menuitem" data-first-item className={item} onClick={() => { p.onMenu(null); p.onHide(day.id, !hidden); }}>{t(hidden ? 'day.showAgain' : 'day.hide')}</button>
+                            <button type="button" role="menuitem" className={`${item} text-danger`} onClick={() => { p.onMenu(null); p.onAsk(day.id); }}>{t('day.delete')}</button>
+                        </div>
+                    </>
+                )}
+            </div>
+            {p.failedId === day.id && <p role="alert" className="m-0 mx-3 mb-3 text-subhead text-danger">{t('day.showFailed')}</p>}
+            {asking && (
+                <div role="alert" className="flex flex-col gap-2 mx-3 mb-3">
+                    <p className="m-0 text-subhead text-ink-2">{t('day.deleteConfirm')}</p>
+                    <Button variant="destructive-confirm" small onClick={() => p.onDelete(day.id)}>{t('day.deleteYes')}</Button>
+                    <Button variant="plain" small onClick={p.onCancel}>{t('day.keep')}</Button>
+                </div>
+            )}
+        </li>
+    );
+}
+
+/** Filters and tiles over the person's days. The filter is the list's own state. */
+export function DaysList(p: Omit<TilesProps, 'days' | 'total'> & {days: MyUpload[]}) {
+    const [filter, setFilter] = useState<DayFilter>(NO_FILTER);
+    return (
+        <div data-testid="day-mine" className="flex flex-col gap-3">
+            <DayFilters filter={filter} counts={chipCounts(p.days, filter)} seasons={seasonsOf(p.days)} resorts={resortsOf(p.days)} onChange={setFilter}/>
+            <DayTiles {...p} days={filterDays(p.days, filter)} total={p.days.length}/>
+        </div>
+    );
+}

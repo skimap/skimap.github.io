@@ -8,6 +8,7 @@ track's id is its file name stem ("Mátra 5"): reports, `hidden_tracks` and the 
 import gzip
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -19,10 +20,17 @@ from .consts import SAFE_ORIG, clean_text as _text
 from .edits import EditError, apply_edits, normalize_edits, pieces_to_gpx
 from .errors import StoreError
 from .gpx import GpxError, parse_points
-from .resorts import bbox_of, guess_resort
+from .resorts import RESORT_KM, bbox_of, guess_resort
 
 STATES = ("map", "unsorted", "bin")
 ACTIONS = ("accept", "bin", "restore", "meta", "edits")
+BATCH_ACTIONS = ("accept", "bin", "hide", "official")
+BATCH_MAX = 500
+JUMP_MS = 55.0  # a step faster than this is a jump (nobody skis it)
+FAST_MS = 25.0  # a 95th-percentile speed over this is a road or a car
+OUTSIDE_SHARE = 0.2
+OUTSIDE_KM = 2.0
+M_DEG = 111_195.0  # metres per degree of latitude
 META_DAY = ("resort",)
 META_ARCHIVE = ("resort", "skier", "date")
 FIELD_COLS = ("state", "was", "checked", "resort", "skier", "date", "edits")
@@ -61,6 +69,49 @@ def unique_name(stem, taken):
     while out in taken:
         n += 1
         out = f"{name} ({n})"
+    return out
+
+
+def track_km(pieces):
+    """The length of a track's pieces in km, straight lines between points (no jump to the next piece)."""
+    metres = 0.0
+    for piece in pieces:
+        for a, b in zip(piece, piece[1:]):
+            dy = (b[0] - a[0]) * M_DEG
+            dx = (b[1] - a[1]) * M_DEG * math.cos(math.radians((a[0] + b[0]) / 2))
+            metres += math.hypot(dx, dy)
+    return round(metres / 1000, 3)
+
+
+def track_warnings(pieces, centre=None):
+    """["jump", "fast", "outside"] (those that hold) for a track's pieces of (lat, lon, ele, t).
+    jump: a step faster than JUMP_MS. fast: the 95th-percentile step speed (jumps left out) over FAST_MS.
+    outside: over OUTSIDE_SHARE of the points more than OUTSIDE_KM beyond the 5 km box round the resort
+    `centre` (lat, lon); a track with no resort is never outside."""
+    speeds = []
+    for piece in pieces:
+        for a, b in zip(piece, piece[1:]):
+            dt = (b[3] - a[3]) if a[3] is not None and b[3] is not None else 0
+            if dt <= 0:
+                continue
+            dy = (b[0] - a[0]) * M_DEG
+            dx = (b[1] - a[1]) * M_DEG * math.cos(math.radians((a[0] + b[0]) / 2))
+            speeds.append(math.hypot(dx, dy) / dt)
+    out = []
+    if any(v > JUMP_MS for v in speeds):
+        out.append("jump")
+    walked = sorted(v for v in speeds if v <= JUMP_MS)
+    if walked and walked[min(len(walked) - 1, math.ceil(0.95 * len(walked)) - 1)] > FAST_MS:
+        out.append("fast")
+    points = [p for piece in pieces for p in piece]
+    if centre and points:
+        reach = (RESORT_KM + OUTSIDE_KM) * 1000
+        lat0, lon0 = centre
+        lat_m = reach / M_DEG
+        lon_m = reach / (M_DEG * max(0.01, math.cos(math.radians(lat0))))
+        far = sum(1 for p in points if abs(p[0] - lat0) > lat_m or abs(p[1] - lon0) > lon_m)
+        if far > OUTSIDE_SHARE * len(points):
+            out.append("outside")
     return out
 
 
@@ -140,6 +191,8 @@ class TracksMixin:
         if cols:
             db.execute("update tracks set " + ", ".join(f"{k}=?" for k in cols) + " where id=?",
                        [int(fields[k]) if k == "checked" else fields[k] for k in cols] + [target])
+        if "resort" in cols or "edits" in cols:  # warnings follow the resort and the edited points
+            db.execute("update tracks set warn=null where id=?", (target,))
         if "open" in fields:
             listed = set(fields["open"])
             db.execute("update reports set resolved=? where kind='track' and target=?",
@@ -344,12 +397,35 @@ class TracksMixin:
             named = sorted((c for k, c in counts.items() if k is not None), key=lambda c: c["resort"])
             return named + ([counts[None]] if None in counts else [])
 
+    def _warnings(self, track_id, source, orig, resort):
+        """The track's (warnings, km): read from `tracks.warn` and `tracks.km`, worked out from its points
+        (after edits) on first use, and again whenever the warnings were cleared."""
+        cached, edits, km = self._db.execute("select warn, edits, km from tracks where id=?", (track_id,)).fetchone()
+        if cached is not None and km is not None:
+            return json.loads(cached), km
+        if source == "day":
+            pieces = [pts for _, pts in self._day_parts(orig)]
+        else:
+            try:
+                pieces = [[list(p) for p in seg] for seg in self._archive_segments(orig)]
+            except (OSError, EOFError, zlib.error, GpxError):
+                pieces = []
+        if edits:  # the warnings are about the points the map gets
+            pieces = [pts for _, pts in apply_edits(pieces, json.loads(edits))]
+        centre = next(((lat, lon) for name, lat, lon in self._resorts if name == resort), None)
+        found, km = track_warnings(pieces, centre), track_km(pieces)
+        self._db.execute("update tracks set warn=?, km=? where id=?", (json.dumps(found), km, track_id))
+        return found, km
+
     def studio_resort(self, resort):
         with self._lock:
             where, args = ("t.resort is null", ()) if resort is None else ("t.resort=?", (resort,))
             rows = self._db.execute(ROW_SQL + f"where t.state != 'bin' and {where} order by t.added desc, t.id",
                                     args).fetchall()
             tracks = [self._row_of(r) for r in rows]
+            with self._db:
+                for t in tracks:
+                    t["warnings"], t["km"] = self._warnings(t["id"], t["source"], self._core(t["id"])[1], t["resort"])
             ids = {t["id"] for t in tracks}
             reports = []
             for item, tid in self._open_report_items():
@@ -398,82 +474,140 @@ class TracksMixin:
             raise StoreError(400, "bad_meta")
         return value
 
+    def _plan_action(self, track_id, action, body):
+        """Check one action on one track and return (fields it touches, apply). Call with the lock held;
+        nothing is written until `apply` runs."""
+        core = self._core(track_id)
+        if core is None:
+            raise StoreError(404, "not_found")
+        source, orig, state, was = core
+        body = body if isinstance(body, dict) else {}
+        if action == "restore":
+            if state != "bin":
+                raise StoreError(409, "not_in_bin")
+        elif state == "bin":
+            raise StoreError(409, "in_bin")
+        now = self._now()
+
+        def stamp():
+            self._db.execute("update tracks set changed=? where id=?", (now, track_id))
+
+        if action in ("hide", "official"):
+            if source == "day":
+                def apply():
+                    self._db.execute("update parts set hidden=?, official=case when ? then 1 else official end "
+                                     "where upload=?", (int(action == "hide"), int(action == "official"), orig))
+                    self._resolve_reports(track_id, source, orig)
+                    stamp()
+                keys = ("parts", "open")
+            elif action == "hide":
+                def apply():
+                    self._db.execute("insert or ignore into hidden_tracks(name) values(?)", (track_id,))
+                    self._resolve_reports(track_id, source, orig)
+                    stamp()
+                keys = ("hidden", "open")
+            else:
+                def apply():
+                    self._db.execute("update tracks set checked=1 where id=?", (track_id,))
+                    self._db.execute("delete from hidden_tracks where name=?", (track_id,))
+                    self._resolve_reports(track_id, source, orig)
+                    stamp()
+                keys = ("checked", "hidden", "open")
+        elif action == "accept":
+            if source == "day":
+                def apply():
+                    self._db.execute("update parts set official=1, hidden=0 where upload=?", (orig,))
+                    self._resolve_reports(track_id, source, orig)
+                    stamp()
+                keys = ("parts", "open")
+            else:
+                def apply():
+                    self._db.execute("update tracks set checked=1, "
+                                     "state=case when state='unsorted' then 'map' else state end where id=?",
+                                     (track_id,))
+                    stamp()
+                keys = ("state", "checked")
+        elif action == "bin":
+            def apply():
+                self._db.execute("update tracks set was=state, state='bin' where id=?", (track_id,))
+                self._resolve_reports(track_id, source, orig)
+                stamp()
+            keys = ("state", "was", "open")
+        elif action == "restore":
+            def apply():
+                self._db.execute("update tracks set state=coalesce(was,'map'), was=null where id=?",
+                                 (track_id,))
+                stamp()
+            keys = ("state", "was")
+        elif action == "edits":
+            if set(body) - {"id", "action", "edits"} or "edits" not in body:
+                raise StoreError(400, "bad_edits")
+            raw = body["edits"]
+            if raw is None:
+                value = None
+            else:
+                pieces = self.track_points(track_id)
+                if not pieces["editable"]:
+                    raise StoreError(409, "not_editable")
+                try:
+                    value = normalize_edits(raw, [len(p) for p in pieces["pieces"]])
+                except EditError as e:
+                    raise StoreError(400, e.code) from None
+            text = None if value is None else json.dumps(value, separators=(",", ":"))
+
+            def apply():
+                self._db.execute("update tracks set edits=?, warn=null where id=?", (text, track_id))
+                stamp()
+            keys = ("edits",)
+        else:
+            fields = self._meta_fields(source, body)
+
+            def apply():
+                cols = list(fields)
+                # the warnings depend on the resort's centre: drop the cache (km with it, they are cached together)
+                stale = ", warn=null, km=null" if "resort" in fields else ""
+                self._db.execute("update tracks set " + ", ".join(f"{k}=?" for k in cols) + stale + " where id=?",
+                                 [fields[k] for k in cols] + [track_id])
+                stamp()
+            keys = tuple(fields)
+        return keys, apply
+
     def track_action(self, account, track_id, action, body):
         if action not in ACTIONS:
             raise StoreError(400, "bad_action")
         with self._lock:
-            core = self._core(track_id)
-            if core is None:
-                raise StoreError(404, "not_found")
-            source, orig, state, was = core
-            body = body if isinstance(body, dict) else {}
-            if action == "restore":
-                if state != "bin":
-                    raise StoreError(409, "not_in_bin")
-            elif state == "bin":
-                raise StoreError(409, "in_bin")
-            now = self._now()
+            keys, apply = self._plan_action(track_id, action, body)
+            log = self._act(account, action, "track", track_id, keys, apply)
+            return {**self.track_row(track_id), "log": log}
 
-            def stamp():
-                self._db.execute("update tracks set changed=? where id=?", (now, track_id))
+    def track_actions(self, account, ids, action, body):
+        """`track_action` on many tracks: one transaction, one log row `batch:<action>` holding what each
+        applied track had before and after (Undo reverts them all or none). A binned or unknown id is
+        reported and skipped. -> {"results": [{"id", "ok", "error"}], "log": row id or None}"""
+        if action not in BATCH_ACTIONS:
+            raise StoreError(400, "bad_action")
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            raise StoreError(400, "bad_request")
+        if len(ids) > BATCH_MAX:
+            raise StoreError(400, "too_many")
+        results, before, after = [], {}, {}
+        with self._lock, self._db:
+            for track_id in dict.fromkeys(ids):
+                try:
+                    keys, apply = self._plan_action(track_id, action, body)
+                except StoreError as e:
+                    results.append({"id": track_id, "ok": False, "error": e.code})
+                    continue
+                before[track_id] = self._read_track(track_id, keys)
+                apply()
+                after[track_id] = self._read_track(track_id, keys)
+                results.append({"id": track_id, "ok": True, "error": None})
+            log = None
+            if before:
+                log = self._insert_log(account, self.role_of(account) or "owner", "batch:" + action,
+                                       "tracks", "", before, after)
+        return {"results": results, "log": log}
 
-            if action == "accept":
-                if source == "day":
-                    def apply():
-                        self._db.execute("update parts set official=1, hidden=0 where upload=?", (orig,))
-                        self._resolve_reports(track_id, source, orig)
-                        stamp()
-                    keys = ("parts", "open")
-                else:
-                    def apply():
-                        self._db.execute("update tracks set checked=1, "
-                                         "state=case when state='unsorted' then 'map' else state end where id=?",
-                                         (track_id,))
-                        stamp()
-                    keys = ("state", "checked")
-            elif action == "bin":
-                def apply():
-                    self._db.execute("update tracks set was=state, state='bin' where id=?", (track_id,))
-                    self._resolve_reports(track_id, source, orig)
-                    stamp()
-                keys = ("state", "was", "open")
-            elif action == "restore":
-                def apply():
-                    self._db.execute("update tracks set state=coalesce(was,'map'), was=null where id=?",
-                                     (track_id,))
-                    stamp()
-                keys = ("state", "was")
-            elif action == "edits":
-                if set(body) - {"id", "action", "edits"} or "edits" not in body:
-                    raise StoreError(400, "bad_edits")
-                raw = body["edits"]
-                if raw is None:
-                    value = None
-                else:
-                    pieces = self.track_points(track_id)
-                    if not pieces["editable"]:
-                        raise StoreError(409, "not_editable")
-                    try:
-                        value = normalize_edits(raw, [len(p) for p in pieces["pieces"]])
-                    except EditError as e:
-                        raise StoreError(400, e.code) from None
-                text = None if value is None else json.dumps(value, separators=(",", ":"))
-
-                def apply():
-                    self._db.execute("update tracks set edits=? where id=?", (text, track_id))
-                    stamp()
-                keys = ("edits",)
-            else:
-                fields = self._meta_fields(source, body)
-
-                def apply():
-                    cols = list(fields)
-                    self._db.execute("update tracks set " + ", ".join(f"{k}=?" for k in cols) + " where id=?",
-                                     [fields[k] for k in cols] + [track_id])
-                    stamp()
-                keys = tuple(fields)
-            self._act(account, action, "track", track_id, keys, apply)
-            return self.track_row(track_id)
 
     def empty_bin(self, account):
         """Delete the binned tracks for good: rows, reports, originals. The one way an original goes."""

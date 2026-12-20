@@ -84,11 +84,13 @@ def test_export_carries_on_map_archive_byte_for_byte(tree, store):
     assert ex["imported"] is True and [a["name"] for a in ex["archive"]] == ["A", "B", "U"]
     gz = base64.b64decode(ex["archive"][0]["gpx_gz"])
     assert gzip.decompress(gz) == (tree / "raw/all/A.gpx").read_bytes()
-    assert list(ex) == ["priority", "parts", "archive", "decisions", "imported"]
+    assert list(ex) == ["priority", "parts", "archive", "decisions", "imported", "missing", "off_map"]
+    assert ex["missing"] == [] and ex["off_map"] == 1  # C is unsorted
 
 
 def test_export_before_the_import(store):
-    assert store.export_all() == {"priority": [], "parts": [], "archive": [], "decisions": [], "imported": False}
+    assert store.export_all() == {"priority": [], "parts": [], "archive": [], "decisions": [], "imported": False,
+                                  "missing": [], "off_map": 0}
 
 
 def edit(store, tid, edits):
@@ -147,6 +149,30 @@ def test_a_missing_original_is_not_editable(tree, store):
     orig = store._db.execute("select orig from tracks where id='A'").fetchone()[0]
     (Path(store.path) / "originals" / (orig + ".gpx.gz")).unlink()
     assert store.track_points("A") == {"pieces": [], "editable": False}
+
+
+def test_an_archive_track_without_a_readable_original_is_named_in_missing(tree, store):
+    import_archive(store, tree)
+    orig = store._db.execute("select orig from tracks where id='A'").fetchone()[0]
+    (Path(store.path) / "originals" / (orig + ".gpx.gz")).unlink()
+    store.track_action("owner1", "C", "accept", {})
+    edit(store, "C", {"keep": [1, store.track_row("C")["points"] - 2]})
+    corrupt = store._db.execute("select orig from tracks where id='C'").fetchone()[0]
+    (Path(store.path) / "originals" / (corrupt + ".gpx.gz")).write_bytes(b"not gzip")
+    ex = store.export_all()
+    assert [a["name"] for a in ex["archive"]] == ["B", "U"]
+    assert ex["missing"] == ["A", "C"]
+    assert list(ex)[-2:] == ["missing", "off_map"] and list(ex).index("imported") < list(ex).index("missing")
+
+
+def test_off_map_counts_archive_tracks_staff_took_off_the_map(tree, store):
+    import_archive(store, tree)
+    assert store.export_all()["off_map"] == 1  # C, unsorted
+    store.track_action("owner1", "A", "bin", {})
+    store.report(store.create_account("1.1.1.1"), "track", "B", "gps_error")
+    store.admin_track("B", "hide", by="owner1")
+    assert store.export_all()["off_map"] == 3
+    assert [a["name"] for a in store.export_all()["archive"]] == ["U"]
 
 
 def test_unique_names():

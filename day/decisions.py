@@ -191,5 +191,6 @@ class DecisionsMixin:
             else:
                 def apply():
                     self._write_decision(did, new)
-            self._act(account, "decide", "decision", did, LOG_KEYS, apply)
-            return self._decision_of(self._db.execute(f"select {COLS} from decisions where id=?", (did,)).fetchone())
+            log = self._act(account, "decide", "decision", did, LOG_KEYS, apply)
+            row = self._decision_of(self._db.execute(f"select {COLS} from decisions where id=?", (did,)).fetchone())
+            return {**row, "log": log}

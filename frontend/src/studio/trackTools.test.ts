@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import type {TrackRow} from './api'
 import type {StudioReport} from './api'
-import {actionProblem, cutEdits, draftFor, metaFields, moveHandle, nearestIndex, reportActions, splitKept, trackButtons, trimEdits} from './trackTools'
+import {actionProblem, cutDraftEdits, cutEdits, draftFor, metaFields, moveHandle, nearestIndex, reportActions, splitKept, trackButtons, trimEdits} from './trackTools'
 
 const P = [[[47, 12, 0, 0], [47, 12.001, 0, 1]], [[47.01, 12, 0, 2], [47.02, 12, 0, 3]]]
 it('picks the nearest point across pieces', () => expect(nearestIndex(P, [12, 47.0199])).toBe(3))
@@ -97,4 +97,13 @@ describe('report actions per kind', () => {
   it('slope section reports belong to the sections list and offer nothing here', () => {
     expect(reportActions(rep({kind: 'segment', target: 's1'}))).toEqual([])
   })
+})
+
+it('cut applies the draft trim together with the cut, in one set of edits', () => {
+  const stored = {keep: [0, 9], cuts: []} as const
+  const d = {start: 2, end: 8, cutFrom: 4, cutTo: 5}
+  const e = cutDraftEdits(stored as never, d, 10)
+  expect(e).toEqual({keep: [2, 8], cuts: [[4, 5]]})
+  // the stored keep alone is not what the preview shows
+  expect(e).not.toEqual(cutEdits(stored as never, 4, 5, 10))
 })

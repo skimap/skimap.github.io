@@ -1,0 +1,100 @@
+# Handoff: branch claude/clever-gates-kci1fs (2026-12-20)
+
+Pick up from here. Trust `git log` and this file over memory.
+
+## State
+- **Studio redesign** (plan `docs/superpowers/plans/2026-12-19-studio-redesign.md`): DONE, final-reviewed (opus) and pushed.
+- **Map UI overhaul** (plan `docs/superpowers/plans/2026-12-20-map-ui-overhaul.md`):
+  - Tasks 0–7 are done. Each was task-reviewed and fixed until its review was clean, then pushed. The last pushed commit is 43468ca.
+  - Task 8 (real-size check, smoke update, docs) is PARTIAL. See "Next steps".
+  - The whole-branch final review has NOT run yet.
+- Branch merges cleanly into main (checked with `git merge-base --is-ancestor origin/main HEAD` after every push).
+- Checks at 43468ca:
+  - vitest: 2028 passed, 1 skipped
+  - tsc: clean
+  - pytest: 1135 passed, plus 2 known failures (`test_build_surface_on_real_tracks`, `test_build_vectors_smoke`: Mac binaries, "Exec format error")
+
+## What the map overhaul built (for orientation)
+- **Shells:**
+  - `ui/Modal.tsx`, `ui/SidePanel.tsx`, `ui/Popover.tsx`, `ui/useAnchorRect.ts`
+  - `ui/useWindowFocus.ts` (Esc closes only the top window, focus restore)
+  - BottomSheet `size="full"`
+- **Layout model:** `components/chromeLayout.ts` decides panels, widths, offsets, the bottom bar and the top bar. Route and friends sit side by side only from 1100 px.
+- **Sheet state:** `components/sheets.ts` is the single source of truth. It has wide-aware `routeOpen`/`routeCovered` and an `openSheet` `wideNarrow` option.
+- **Chrome:**
+  - laptop `Toolbar` (Add your ski day, Ski with friends, Location, ⋯, Account)
+  - phone `SearchRow` (search + Account) and `BottomBar` (Route, Add day, Friends, More)
+  - the ⋯ menu is link / offline / language / about only
+  - the Layers button is gone
+- **Windows:**
+  - `AccountWindow` (tabs; Studio tab only for editors, using the `/day/me` editor field)
+  - "Your ski days" (`day/daysModel.ts`, `DayTiles`, `TrackSketch`, `ShownDayChip`)
+  - route left panel / phone `RouteCard` (4 chips)
+  - friends Popover → right panel
+- **Server:** `uploads_of` returns km, status and sketch. `POST /day/uploads/<id>/hide` hides an upload, and hidden uploads are left out of the export.
+
+## Next steps (in order)
+1. Finish Task 8. Brief: `.superpowers/sdd/2026-12-20-map-ui-overhaul/task-8-brief.md`. The report so far is `task-8-report.md` in the same folder, if present. Check `git status` and `git log` for its uncommitted or new work.
+   - Update `frontend/e2e/smoke.mjs`: it still drives the removed ⋯ rows `more-route`, `more-group` and friends.
+   - Screenshot and check 390×844, 640×800, 1024×768 and 1440×900 with no page scroll and no overlaps.
+   - Update the docs that mention the old menu or the "Map view" button.
+   - Add one line to `docs/SETUP-TODO.md`: redeploy the day server.
+   - Rules: never run smoke with `--live`, then `rm -rf /tmp/skimap-e2e-*`. Never stage `ski_renderer/target` (restore it with `git checkout --`).
+2. Final whole-branch review of the map overhaul. Use the most capable model, on the range `6429e20..HEAD`, with the plan's Review Focus. Fix Critical/Important findings test-first, in one wave.
+3. Push. Every commit ends with the session trailer lines (see earlier commits).
+
+## Owner to-dos (not agent work)
+- Do a manual browser pass of the Studio at 1280×720, and of the new map UI on a phone and a laptop.
+- Merge the branch.
+- Redeploy the day server on the VM (new days fields, hide endpoint, studio changes).
+- Run `python -m day.reclean --dry-run`, then `python -m day.reclean`.
+- Cut the GPS jump at the start of archive track `2023-12-09b.gpx` (descent 1896) in the Studio. It is why a lift looked like a light-blue run.
+
+## Rulings made on the owner's behalf
+### Studio redesign
+Ruling: 5b creates timelineModel.ts with classes()/focusFeatures(); Task 6 adds speeds/jumps/xToIndex/indexToX to it — plan order runs 5b first — cost if wrong: trivial merge.
+Task 0: Ruling: along-track 300 m end cut (step 3a) stays inside resorts — brief names only the radius erase (3b) — cost if wrong: ~300 m lost at each day end.
+Task 1: Ruling: "outside" = >20% points beyond 5 km box + 2 km round centre (resorts have no bbox); "fast" p95 excludes jump steps — sensible, no bbox data — cost if wrong: warning thresholds retuned later.
+Task 1: Ruling: re-reviewer's "stale warn on pre-fix databases" needs no migration — the warn column is new in c2c5806 and never deployed, so every live row starts null — cost if wrong: none.
+Task 2: Ruling: Unsorted chip stays = not bin && !checked — plan says '"unsorted" (New) files' and filter key is 'new'; server's per-resort "new" count is the same set — cost if wrong: chip count includes map-state unchecked tracks.
+Task 2: Ruling: Approved chip = checked (any state but bin); Official chip = source==='archive' (plan line 39) — cost if wrong: chip relabel.
+Task 2: Ruling: accept without a DOM interaction test for the anchor wiring — repo has no jsdom/testing-library and the plan forbids new deps; pure-function test + clickSelect shape assertions cover it — cost if wrong: wiring regression goes unnoticed until manual use.
+Task 3: Ruling: km column gets filled — server computes km in the same pass as warnings and caches it with them — mockup shows km; an empty 56 px gutter wastes the list — cost if wrong: small extra server work.
+Task 4: Ruling: >500 clean files → one confirm approves the first 500 (dialog says so) — keeps one confirm/one Undo row per batch and the 500 cap — cost if wrong: a second click for big resorts.
+Task 5b: implementer af6c23ce947f8b71f, 0d5811c. Ruling: wiring into ResortView + renderer's 40 m min-run merge belong to this task (owner sees the result; brief says 'same as the renderer') — sent back before review — cost: one extra round.
+Task 7: Ruling: controller fixed the three wording lines directly (391ecc6) — each is a verbatim correction the reviewer specified; resuming an implementer costs more than the edit — cost if wrong: none (docs only, checked against reviewer's code citations).
+Final: Ruling: filter/search change prunes the selection to visible rows; bar acts only on what it shows — Review Focus 4; cost if wrong: re-select after switching chips.
+Final: re-review of fix wave: 6/7 fixed; residual Important: reclean unsafe path writes tracks.edits=null. Ruling: load-bearing data safety before a one-shot live run → one targeted fix by the same fixer (not a second wave) — cost: one small round.
+
+### Map overhaul (rulings and deferred minors, from the ledger)
+Ruling: Task 4 renders a placeholder slot for the days tab (the existing YourDays/DaySheet body); Task 5 swaps in the tiles body — keeps each task shippable — cost if wrong: small rewire.
+Ruling: "Tonight" = uploaded today (server local date) since build time isn't recorded; user Hide is a separate uploads.user_hidden flag so visitors can't undo a studio hide — cost if wrong: label/semantics tweak.
+Task 0: complete (no commit — cause is data: GPS jump at the start of archive 2023-12-09b.gpx, descent 1896; editor cuts it in the studio). Ruling: no task review for an evidence-only finding with no code change — report has coordinates and ruled-out causes — cost if wrong: none to code.
+Task 0: minor (deferred): build_tiles has no jump filter; a server-side speed split could be its own task.
+Task 2: minor (deferred): SidePanel bottom-0 ignores bottom safe area; Modal tablist lacks tabpanel and holds an <a>; tests markup-only (no Esc/focus/outside-click behaviour tests); Done 44px phone size unverified
+Ruling: panels at 640–1024 px — chromeLayout gains optional viewportWidth; each SidePanel gets an explicit width = min(420, viewport-16) alone, min(420, floor(viewport/2)-8) when both open; offsets = width+16 — keeps the 420 design on laptops, never overlaps — cost if wrong: narrower panels on small laptops.
+Task 2: minor (deferred): each open window's keydown listener calls windows.escape(), so the top close runs N times per Esc (closes idempotent today); one module-level listener would fix it
+Ruling: Task 3 buttons call existing show(id) paths until Tasks 4–7 move windows into shells; owner Reports leave ⋯ (Account row + ?review=1 remain); day/friends/route buttons hidden when feature disabled — cost if wrong: one more wiring pass.
+Ruling: interim Legend/Toolbar offset on wide screens while route/group are still bottom cards is accepted until Tasks 6–7 — branch is pushed mid-plan only — cost if wrong: a merge mid-plan shows a stray shift.
+Task 3: minor (deferred): BottomBar <nav> aria-label; unused accountInitial/accountRowValue; SunSheet lift lacks safe-area; no SkiMap wiring tests
+Task 3: minor (deferred): SearchRow onClick wiring and wide-screen exclusion not pinned by tests; 375 px fit not browser-verified (Task 8 Playwright check covers it)
+Ruling: Task 4 — editor flag from existing /day/me editor field via useDaySession; day-flow sign-in keeps SignInSheet until Task 5; days tab placeholder until Task 5 — cost if wrong: small rewiring in Task 5.
+Ruling: no Studio row in the phone Account sheet — the Studio is laptop-first — cost if wrong: one row later.
+Task 4: minor (deferred): useAccountState me() lacks a dayEnabled() guard (runs only with window open + token)
+Ruling: Task 5 — one shared YourDaysBody for the wide day Modal, the Account days tab and the phone full sheet; wide day-flow sign-in renders inside the day window; map preview stays drawn under the window — cost if wrong: preview hidden behind the window until it closes.
+Task 5: minor (deferred): phone sheet title "Add your ski day" vs day.mine; pr-12 squeezes sketch; double refresh at batch end; DaySheet ~480 lines; delete confirm cramped in 2-col tiles
+Ruling: phone preview — DaySheet drops from full to resizable (medium detent) while checking/preview so the map shows — matches the old behaviour — cost if wrong: one more size switch.
+Ruling: shown-day dismiss — a small dismissible chip in the StatusLine ("<date> · ✕"), like OfflineChip/GroupChip — no new corner clutter — cost if wrong: chip wording.
+Task 6: minor (deferred): Account unreachable on phones while route card shows (returns after ‹); no tests for card height/fit padding/top-bar overflow; eslint-disable on fitBounds effect
+Ruling: mode chips — one row of 4 chips: Fastest / Up to blue / Up to red single-select + No lifts as an aria-pressed toggle chip (keeps the existing noLifts combination); row may scroll horizontally at 375 — matches approved design — cost if wrong: chip wording.
+Ruling: route + friends together on wide — the route panel stays open while 'group' (and small cards like pin/segment) are on top; only Modals cover it; phones keep one-window behaviour (opening Friends minimises route) — Review Focus 2 — cost if wrong: an extra state flag in sheets.ts.
+Task 6: minor (deferred): with pin over friends over route, RouteBar hidden until the stack unwinds (route kept)
+Ruling: route + friends side by side only when viewportWidth >= 1100; below that a laptop behaves like a phone for this case (opening Friends minimises the route to its bar) — two 420 px panels plus a usable top bar need ~1100 px — cost if wrong: narrow-laptop users switch between route and friends.
+Ruling: below 1100 px small cards (pin/segment/…) also cover the route panel like phones; top-bar gap 12 px — a 420 panel + 380 card overlap at 640 — cost if wrong: route panel hidden under a card on small laptops.
+Task 6: minor (deferred): under 1100 px, Friends opened over route-over-pin drops the pin from the stack
+Task 7: minor (deferred): MeetSetCard on top unmounts the panel until it closes; no toggle/null-anchor/focus hand-off tests
+Task 7: minor (deferred): fallback anchor ignores an open right panel (unreachable while the Toolbar is mounted); resolveAnchor casts a plain object to DOMRect
+
+## Records
+- SDD ledgers (git-ignored, local only): `.superpowers/sdd/2026-12-19-studio-redesign/`, `.superpowers/sdd/2026-12-20-map-ui-overhaul/` (progress.md, briefs, reports, reviews).
+- Process used: subagent-driven-development. Per task: sonnet implementer → sonnet review → fix rounds → haiku/sonnet re-review → push.

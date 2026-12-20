@@ -267,6 +267,15 @@ class Handler(BaseHTTPRequestHandler):
             if not ID_RE.fullmatch(parts[1]):
                 raise ApiError(404, "not_found")
             return self._json(200, store.upload_track(parts[1], account))
+        if n == 3 and parts[0] == "uploads" and parts[2] == "hide" and method == "POST":
+            account = self._account()
+            if not ID_RE.fullmatch(parts[1]):
+                raise ApiError(404, "not_found")
+            hidden = self._read_json().get("hidden")
+            if not isinstance(hidden, bool):
+                raise ApiError(400, "bad_request")
+            store.set_user_hidden(parts[1], account, hidden)
+            return self._json(200, {"ok": True})
         if n == 2 and parts[0] == "uploads" and method == "DELETE":
             account = self._account()
             if not ID_RE.fullmatch(parts[1]):
@@ -361,6 +370,12 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body.get("id"), str) or not isinstance(body.get("action"), str):
                 raise ApiError(400, "bad_request")
             return self._json(200, store.track_action(account, body["id"], body["action"], body))
+        if parts == ["studio", "tracks"] and method == "POST":
+            account, _ = self._staff()
+            body = self._read_json()
+            if not isinstance(body.get("ids"), list) or not isinstance(body.get("action"), str):
+                raise ApiError(400, "bad_request")
+            return self._json(200, store.track_actions(account, body["ids"], body["action"], body.get("body")))
         if parts == ["studio", "decisions"] and method == "GET":
             self._staff()
             return self._json(200, {"decisions": store.decisions_list()})
@@ -505,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "not_gpx")
             store.count_upload_attempt(account, ip)  # failed attempts count too
             try:
-                result = clean_day(parse_gpx(data))
+                result = clean_day(parse_gpx(data), store.resorts)
             except GpxError as e:
                 raise ApiError(413 if e.code == "too_large" else 400, e.code) from None
             except CleanError as e:
@@ -637,7 +652,7 @@ def main() -> None:
                                        or "skimap/skimap.github.io"))
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
     threading.Thread(target=store.backfill_fingerprints,
-                     args=(lambda b: clean_day(parse_gpx(b)),), daemon=True).start()
+                     args=(lambda b: clean_day(parse_gpx(b), store.resorts),), daemon=True).start()
     server.serve_forever()
 
 

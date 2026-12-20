@@ -184,7 +184,10 @@ def test_upload_roundtrip_and_original_file(store, clock):
     assert gzip.decompress(open(f, "rb").read()) == b"<gpx>data</gpx>"
     assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     assert store.uploads_of(a) == [
-        {"id": up["id"], "added": "2027-01-15", "season": "2026-27", "parts": 2, "resort": None}]
+        {"id": up["id"], "added": "2027-01-15", "season": "2026-27", "parts": 2, "resort": None,
+         "km": 0.0, "status": "tonight", "sketch": store.uploads_of(a)[0]["sketch"]}]
+    sketch = store.uploads_of(a)[0]["sketch"]  # lon, lat: first part's first point, last part's last point
+    assert len(sketch) <= 48 and sketch[0] == [12.0, 47.0] and sketch[-1] == [12.0, 48.0]
     assert store.uploads_of("someone") == []
 
 
@@ -253,7 +256,7 @@ def test_delete_upload_permissions(store):
         store.delete_upload(up["id"], b)
     assert code(e) == (403, "forbidden")
     store.delete_upload(up["id"], "owner1")  # an owner's delete goes to the bin
-    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]
+    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]  # a visitor still sees it, and can delete it
     assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     assert store.export() == []
     assert store.track_row("day-" + up["id"])["state"] == "bin"
@@ -486,13 +489,25 @@ def test_export_stream_is_the_stored_text_and_valid_json(store):
     store.report(store.create_account("1.1.1.1"), "descent", up["id"] + "-1", "gps_error")
     body = b"".join(store.export_stream())
     out = json.loads(body)
-    assert out == {"priority": [], "parts": store.export(), "archive": [], "decisions": [], "imported": False}
+    assert out == {"priority": [], "parts": store.export(), "archive": [], "decisions": [], "imported": False,
+                   "missing": [], "off_map": 0}
     assert [p["id"] for p in out["parts"]] == ["day-" + up["id"] + "-0"]
     assert b"".join(store.export_stream()) == body
 
 
 def test_export_stream_empty(store):
-    assert json.loads(b"".join(store.export_stream())) == {"priority": [], "parts": [], "archive": [], "decisions": [], "imported": False}
+    assert json.loads(b"".join(store.export_stream())) == {
+        "priority": [], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0}
+
+
+def test_a_staff_members_own_binned_upload_leaves_their_days(tmp_path):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=Clock(), editors={"editor1"})
+    kept = s.add_upload("editor1", "1.1.1.1", fresh(), result())
+    gone = s.add_upload("editor1", "1.1.1.1", b"other", result())
+    s.track_action("editor1", "day-" + gone["id"], "bin", {})
+    assert [u["id"] for u in s.uploads_of("editor1")] == [kept["id"]]
+    s.track_action("editor1", "day-" + gone["id"], "restore", {})
+    assert [u["id"] for u in s.uploads_of("editor1")] == [kept["id"], gone["id"]]
 
 
 def test_export_memory_stays_flat_as_uploads_grow(store):
@@ -948,3 +963,132 @@ def test_export_carries_the_priority(store):
     body = json.loads(b"".join(store.export_stream()))
     assert body["priority"] == ["z", "y"] and body["parts"] == []
     assert store.export() == []
+
+
+def test_a_visitors_binned_upload_stays_in_their_days_and_can_be_deleted(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result())
+    store.track_action("owner1", "day-" + up["id"], "bin", {})
+    assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]
+    store.delete_upload(up["id"], a)
+
+
+def test_staff_uploads_skip_account_and_ip_limits(tmp_path, clock):
+    store = DayStore(str(tmp_path / "data"), SECRET, {"owner1"}, clock=clock, editors={"editor1"})
+    for who in ("editor1", "owner1"):
+        for _ in range(UPLOADS_PER_IP + 1):
+            store.add_upload(who, "3.3.3.3", fresh(), result(1))
+        store.check_upload_allowed(who, "3.3.3.3")
+    visitor = store.create_account("4.4.4.4")
+    for _ in range(UPLOADS_PER_ACCOUNT):
+        store.add_upload(visitor, "4.4.4.4", fresh(), result(1))
+    with pytest.raises(StoreError) as e:
+        store.add_upload(visitor, "4.4.4.4", fresh(), result(1))
+    assert code(e) == (429, "upload_limit")
+
+
+def _hide_parts_like_the_studio(store, upload_id):
+    with store._db:
+        store._db.execute("update parts set hidden=1 where upload=?", (upload_id,))
+
+
+def test_uploads_rows_carry_km_status_and_sketch(store, clock):
+    a = store.create_account("1.1.1.1")
+    old = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    clock.t += 3 * DAY
+    moving = result(2)
+    for part in moving["parts"]:
+        part["points"] = [(47.0 + i * 0.001, 12.0 + i * 0.001, 2000.0 - i * 5, i * 10) for i in range(5)]
+    new = store.add_upload(a, "1.1.1.1", fresh(), moving)
+    rows = {u["id"]: u for u in store.uploads_of(a)}
+    assert rows[old["id"]]["status"] == "map" and rows[new["id"]]["status"] == "tonight"
+    row = rows[new["id"]]
+    from day.tracks import track_km
+    pieces = [[list(p) for p in part["points"]] for part in moving["parts"]]
+    assert row["km"] == round(sum(track_km([pc]) for pc in pieces), 1) > 0
+    assert 2 <= len(row["sketch"]) <= 48 and all(len(pt) == 2 for pt in row["sketch"])
+    assert row["sketch"][0] == [12.0, 47.0] and row["sketch"][1] == [12.001, 47.001]  # [lon, lat]
+
+
+def test_sketch_is_thinned_to_at_most_48_points(store):
+    a = store.create_account("1.1.1.1")
+    big = result(2)
+    for part in big["parts"]:
+        part["points"] = [(47.0 + i * 1e-4, 12.0, 2000.0, i) for i in range(400)]
+    store.add_upload(a, "1.1.1.1", fresh(), big)
+    assert len(store.uploads_of(a)[0]["sketch"]) <= 48
+
+
+def test_user_hide_is_own_only_and_reversible(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    ids = ["day-" + up["id"] + "-0", "day-" + up["id"] + "-1"]
+    assert [p["id"] for p in store.export()] == ids
+    with pytest.raises(StoreError) as e:
+        store.set_user_hidden(up["id"], b, True)
+    assert code(e) == (403, "forbidden")
+    with pytest.raises(StoreError) as e:
+        store.set_user_hidden("nope", a, True)
+    assert code(e) == (404, "not_found")
+    store.set_user_hidden(up["id"], a, True)
+    assert store.uploads_of(a)[0]["status"] == "hidden"
+    assert store.export() == []
+    store.set_user_hidden(up["id"], a, False)
+    assert store.uploads_of(a)[0]["status"] == "tonight"
+    assert [p["id"] for p in store.export()] == ids
+
+
+def test_editor_hidden_parts_stay_hidden_after_user_unhide(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    _hide_parts_like_the_studio(store, up["id"])
+    store.set_user_hidden(up["id"], a, True)
+    store.set_user_hidden(up["id"], a, False)
+    assert store.uploads_of(a)[0]["status"] == "hidden"
+    assert store.export() == []
+
+
+def test_user_hidden_migration_on_old_db(tmp_path, clock):
+    path = tmp_path / "data"
+    s = DayStore(str(path), SECRET, {"owner1"}, clock=clock)
+    a = s.create_account("1.1.1.1")
+    up = s.add_upload(a, "1.1.1.1", fresh(), result(2))
+    s._db.execute("alter table uploads drop column user_hidden")
+    s._db.commit()
+    s._db.close()
+    again = DayStore(str(path), SECRET, {"owner1"}, clock=clock)
+    assert [u["id"] for u in again.uploads_of(a)] == [up["id"]]
+    again.set_user_hidden(up["id"], a, True)
+    assert again.uploads_of(a)[0]["status"] == "hidden"
+
+
+def test_an_edited_day_is_not_exported_while_the_user_hides_it(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock)
+    up = s.add_upload("owner1", "1.1.1.1", fresh(), result(2))
+    s.track_action("owner1", "day-" + up["id"], "edits", {"edits": {"keep": [1, 9]}})
+
+    def exported():
+        return json.loads(b"".join(s.export_stream()))["parts"]
+    assert exported()
+    s.set_user_hidden(up["id"], "owner1", True)
+    assert exported() == []
+    s.set_user_hidden(up["id"], "owner1", False)
+    assert exported()
+
+
+def test_status_follows_the_tracks_state_on_the_map(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock)
+    up = s.add_upload("owner1", "1.1.1.1", fresh(), result(2))
+    assert s.uploads_of("owner1")[0]["status"] == "tonight"
+    with s._db:
+        s._db.execute("update tracks set state='unsorted' where id=?", ("day-" + up["id"],))
+    assert s.uploads_of("owner1")[0]["status"] == "hidden"
+    with s._db:
+        s._db.execute("update tracks set state='bin' where id=?", ("day-" + up["id"],))
+    assert s.uploads_of("owner1") == []  # staff do not list binned days
+    visitor = s.create_account("1.1.1.1")
+    mine = s.add_upload(visitor, "1.1.1.1", fresh(), result(2))
+    with s._db:
+        s._db.execute("update tracks set state='bin' where id=?", ("day-" + mine["id"],))
+    assert s.uploads_of(visitor)[0]["status"] == "hidden"  # a visitor still lists it, and it is off the map

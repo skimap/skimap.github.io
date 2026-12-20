@@ -32,9 +32,10 @@ type IconButtonProps = {
     variant?: 'sheet' | 'map';
     pressed?: boolean;
     testId?: string;
+    disabled?: boolean;
 };
 
-export function IconButton({ label, onClick, children, variant = 'sheet', pressed, testId }: IconButtonProps) {
+export function IconButton({ label, onClick, children, variant = 'sheet', pressed, testId, disabled }: IconButtonProps) {
     const colour = pressed ? 'text-accent-text' : variant === 'map' ? 'text-ink' : 'text-ink-2';
     const look =
         variant === 'sheet'
@@ -48,7 +49,8 @@ export function IconButton({ label, onClick, children, variant = 'sheet', presse
             aria-pressed={pressed}
             data-testid={testId}
             onClick={onClick}
-            className={`w-11 h-11 shrink-0 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${look} ${colour}`}
+            disabled={disabled}
+            className={`w-11 h-11 shrink-0 disabled:opacity-40 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${look} ${colour}`}
         >
             {children}
         </button>

@@ -200,6 +200,38 @@ The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks 
 
 6. **Good to know.** The resort list behind the offline downloads and the sun data comes from the tracks the build received (`build/gpx`). A resort whose only tracks are hidden gets no offline or sun data until one of them is restored.
 
+### Working through a big pile
+
+This part is for the person doing the sorting, not for whoever runs the server. Open the studio, pick a resort, and the tracks are on the right. Start with **Unsorted**.
+
+1. Click a file in the list (or a track on the map). It opens, and its track is outlined in amber on the map.
+2. Look at it. Press **Approve** if it is good, or **Bin** if it is not. The next file opens by itself, so you can keep going.
+3. Made a mistake? **Undo** takes back only your own changes, one at a time.
+
+Keys you can use instead of the buttons:
+
+| Key | What it does |
+| --- | --- |
+| A | Approve |
+| B | Bin |
+| H | Hide run |
+| O | Mark as official |
+| Z | Undo |
+| K / J | Previous / next file |
+| V, T, X, S | Select, Trim, Cut, Section tools (left side) |
+| N | Jump to the next GPS jump on the timeline |
+| Delete | Cut out the part of the timeline you have selected |
+| Esc | Clear the selection |
+
+- **Filters.** The chips above the list (Unsorted, Reported, Warnings, Approved, Official, All) narrow the list; the search box finds a file by name. Files are grouped by season and day. Click one to select it, Shift-click to select a range, Ctrl-click to add or remove single files. "Slope sections to review" is a collapsible group above the files.
+- **The map.** Click a track to select it. Where several tracks lie on top of each other a small card lets you choose.
+- **The timeline under the map.** It shows the speed. A red mark is a GPS jump (the position suddenly leaps). Drag the handles to trim the start or end, drag along the line to look at a spot, press N to go to the next jump, and use "Cut this jump" to remove one.
+- **Approve clean files.** The button "Approve clean files…" tells you how many files qualify (no warnings, no open report, not edited, not yet approved) and lists the first 20 names. It approves up to 500 at a time. Check the preview, confirm once, and if you change your mind a single Undo reverses the whole batch.
+
+Editors and owners can upload without the daily limits that visitors have.
+
+**One-time step for the server owner.** The privacy trim used to erase too much at the start and end of a day, and now it only erases what lies outside every resort. After updating the server (see Updating), run `python -m day.reclean` once to fix the days already stored. The exact commands, `--dry-run` and `--revert` are under "Re-cleaning the stored days" below.
+
 ## Updating
 
 When new server code is pushed (this also updates the live group server, which shares the checkout):
@@ -216,6 +248,18 @@ curl -s http://127.0.0.1:8787/health; echo; curl -s http://127.0.0.1:8788/day/he
 Both lines must print `ok`. Accounts and uploads are on disk and are kept; running live groups recover by themselves. If the `.service` file or the nginx block changed, copy it again as in steps 4 and 5, then `sudo systemctl daemon-reload` or `sudo nginx -t && sudo systemctl reload nginx`.
 
 The first two lines always take the newest `main`, whichever branch the checkout was first made from (a checkout cloned from the old feature branch would keep following it with a plain `git pull`). Never edit files in `/opt/skimap-src`: the reset replaces them.
+
+## Re-cleaning the stored days
+
+The cleaning rules decide which points of an upload become ski runs. The privacy trim erases only the ends of a day that lie outside every resort (a day that starts and ends at a lift station keeps its runs near the base), so days stored under the older, stricter rule are missing the runs near their base. After updating the code (see Updating), run this once on the VM. It reads the local store only and uploads nothing; the service need not be stopped.
+
+```
+RUN='set -a; . /etc/skimap-day.env; set +a; cd /opt/skimap-live && sudo -E -u skimap python3 -m day.reclean'
+sudo bash -c "$RUN --dry-run"    # prints the numbers, changes nothing
+sudo bash -c "$RUN"              # does it, prints "run N" and what it could not carry over
+```
+
+(The settings file is readable by root only, so the first part loads it as root and passes it on with `-E`; it gives the program `DAY_SECRET` and `DAY_DATA`. Without `DAY_SECRET` the days are still re-cleaned, only the duplicate-check keys are not refreshed.) Every upload that still has its original is cleaned again, the bin included, and its runs are replaced. What the editor did stays: checked, bin and map state, date and resort; hidden and official flags and reports on a run move to the new run that overlaps it most in time; trims and cuts move to the same moments of the track. Anything that cannot move (a trim whose moment is no longer in the track, a report on a run nothing overlaps) is printed. A second run changes nothing. To undo a run: `sudo bash -c "$RUN --revert N"`, with the run number it printed; this puts back the old runs, flags, trims, cuts and reports, and drops anything done to those days since.
 
 ## Backups
 

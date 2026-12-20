@@ -1,0 +1,97 @@
+import type {SheetId} from './sheets'
+
+/** Width of a side panel, and the gap kept between it and the controls it pushes aside. */
+export const PANEL_WIDTH = 420
+export const PANEL_GAP = 16
+
+/** The route panel and the friends panel share the screen only from this width (two 420 px panels leave 228 px). */
+export const SIDE_BY_SIDE_FROM = 1100
+export const sideBySide = (wide: boolean, viewportWidth: number): boolean => wide && viewportWidth >= SIDE_BY_SIDE_FROM
+
+export interface ChromeInput {
+  wide: boolean
+  /** The top sheet of the sheets state. */
+  top: SheetId | null
+  route: 'open' | 'min' | 'none'
+  sharing: boolean
+  /** What a sign-in on top is for: from 640 px it shows inside that window instead of a sheet. */
+  signInFor?: 'account' | 'day' | null
+  /** Window width in px; missing means 1280. */
+  viewportWidth?: number
+}
+
+export interface ChromeLayout {
+  leftPanel: 'route' | null
+  rightPanel: 'group' | null
+  modal: 'account' | 'day' | null
+  popover: 'group' | null
+  searchHidden: boolean
+  bottomBar: boolean
+  /** Push the layers control right by this many px (the left panel is there). */
+  layersOffset: number
+  /** Push the right-hand toolbar left by this many px (the right panel is there). */
+  toolbarOffset: number
+  /** Widths of the panels, 0 when closed: 420, or less when the screen is narrow or both are open. */
+  leftWidth: number
+  rightWidth: number
+}
+
+// Where each window lives. Phones keep bottom sheets and a bottom bar; from 640 px the route is a
+// left panel, a shared group a right panel (or a popover while not sharing), and the account and
+// day views are modal windows.
+export function chromeLayout({ wide, top, route, sharing, signInFor = null, viewportWidth = 1280 }: ChromeInput): ChromeLayout {
+  if (!wide) {
+    return { leftPanel: null, rightPanel: null, modal: null, popover: null, searchHidden: route === 'open', bottomBar: route !== 'open', layersOffset: 0, toolbarOffset: 0, leftWidth: 0, rightWidth: 0 }
+  }
+  const rightPanel = top === 'group' && sharing ? 'group' : null
+  // Under 1100 px the friends panel minimises the route to its bar instead of sharing the screen.
+  const leftPanel = route === 'open' && (rightPanel === null || sideBySide(wide, viewportWidth)) ? 'route' : null
+  const popover = top === 'group' && !sharing ? 'group' : null
+  const modal = top === 'account' || top === 'day' ? top : top === 'signIn' && signInFor ? signInFor : null
+  const both = leftPanel !== null && rightPanel !== null
+  const width = Math.max(0, both ? Math.min(PANEL_WIDTH, Math.floor(viewportWidth / 2) - 8) : Math.min(PANEL_WIDTH, viewportWidth - 16))
+  const leftWidth = leftPanel ? width : 0
+  const rightWidth = rightPanel ? width : 0
+  return {
+    leftPanel,
+    rightPanel,
+    modal,
+    popover,
+    searchHidden: leftPanel !== null,
+    bottomBar: false,
+    layersOffset: leftPanel ? leftWidth + PANEL_GAP : 0,
+    toolbarOffset: rightPanel ? rightWidth + PANEL_GAP : 0,
+    leftWidth,
+    rightWidth,
+  }
+}
+
+const BAR_GAP = 12
+
+/** Where the top bar (status line, map controls) sits: clear of the side panels by 12 px on a laptop, below
+ * the route card on a phone. Nothing open: undefined, the default place. */
+export function topBarStyle({ leftWidth, rightWidth, cardHeight }: { leftWidth: number; rightWidth: number; cardHeight: number }): { left?: string; right?: string; top?: string } | undefined {
+  const style: { left?: string; right?: string; top?: string } = {}
+  if (leftWidth > 0) style.left = `${leftWidth + BAR_GAP}px`
+  if (rightWidth > 0) style.right = `${rightWidth + BAR_GAP}px`
+  if (cardHeight > 0) style.top = `calc(0.5rem + env(safe-area-inset-top) + ${cardHeight + 8}px)`
+  return Object.keys(style).length ? style : undefined
+}
+
+/** The width the top bar has between the panels (its sides default to 8 px). */
+export function topBarWidth({ leftWidth, rightWidth, viewportWidth }: { leftWidth: number; rightWidth: number; viewportWidth: number }): number {
+  const left = leftWidth > 0 ? leftWidth + BAR_GAP : 8
+  const right = rightWidth > 0 ? rightWidth + BAR_GAP : 8
+  return Math.max(0, viewportWidth - left - right)
+}
+
+/** The top bar's layout from 640 px: three columns with the search in the first, or, with the search hidden,
+ * a plain column so the status line takes the whole width. */
+export function topBarGrid(searchHidden: boolean): string {
+  return searchHidden ? 'sm:flex sm:flex-col sm:items-start' : 'sm:grid sm:grid-cols-[300px_minmax(0,1fr)_auto] sm:items-start'
+}
+
+/** What pressing the Friends button does: close the window when it is the top one, else open it. */
+export function friendsPress(top: SheetId | null): 'open' | 'close' {
+  return top === 'group' ? 'close' : 'open'
+}

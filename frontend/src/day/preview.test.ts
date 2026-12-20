@@ -32,3 +32,14 @@ describe('day preview layer', () => {
     expect(m.off).toHaveBeenCalled()
   })
 })
+
+describe('fitPadding', () => {
+  it('phones keep half the screen free for the sheet; wide screens pad evenly', async () => {
+    const {fitPadding} = await import('./preview')
+    expect(fitPadding(false, 800)).toEqual({top: 90, left: 30, right: 30, bottom: 400})
+    const w = fitPadding(true, 800)
+    expect(w.bottom).toBeLessThan(100)
+    expect(w.left).toBe(w.right)
+    expect(w.bottom).toBe(w.left)
+  })
+})

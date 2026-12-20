@@ -27,6 +27,7 @@
     --on-live: #ffffff;
     --on-live-2: #c9d6ea;
     --scrim-shadow: rgba(20, 26, 38, .16);
+    --scrim: rgba(20, 26, 38, .4);
 }
 @media (prefers-color-scheme: dark) {
     :root {
@@ -51,6 +52,7 @@
         --on-live: #ffffff;
         --on-live-2: #c9d6ea;
         --scrim-shadow: rgba(0, 0, 0, .5);
+        --scrim: rgba(0, 0, 0, .6);
     }
 }
 

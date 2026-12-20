@@ -32,7 +32,7 @@ export type DayView =
   | {kind: 'error'}
 
 /** What a failed delete or link shows: it did not happen, or the session is gone. */
-export type ActionError = 'delete' | 'account' | 'sign_in' | 'link' | 'staff' | 'google_taken' | 'unsupported' | 'fresh' | null
+export type ActionError = 'delete' | 'hide' | 'account' | 'sign_in' | 'link' | 'staff' | 'google_taken' | 'unsupported' | 'fresh' | null
 
 /** After reading and cleaning a file went wrong. */
 export function afterRead({err}: {err: unknown}): DayView {
@@ -63,6 +63,13 @@ export function afterDelete(r: Plain): ActionOutcome {
   if (r.ok || r.status === 404) return {actionError: null, clearToken: false, refresh: true}
   if (r.status === 401) return {actionError: 'sign_in', clearToken: true, refresh: false}
   return {actionError: 'delete', clearToken: false, refresh: false}
+}
+
+/** Hiding a day from the map, or showing it again: the list is read again either way it went. */
+export function afterHide(r: DayResult<unknown>): ActionOutcome {
+  if (r.ok) return {actionError: null, clearToken: false, refresh: true}
+  if (r.status === 401) return {actionError: 'sign_in', clearToken: true, refresh: false}
+  return {actionError: 'hide', clearToken: false, refresh: false}
 }
 
 export function afterAccountDelete(r: Plain): ActionOutcome {

@@ -14,16 +14,17 @@ function panel(p: {decision?: Partial<DecisionRow> | null; lang?: Lang; reported
       busy={false} problem={p.problem ? p.problem as never : null} t={k => STRINGS[lang][k]} onDecide={() => {}} onDismissReport={() => {}}/>)
 }
 
-it('offers Show on the map again for a hidden section, in Hungarian too', () => {
-  expect(panel({decision: {hide: true}})).toContain('Show on the map again')
-  expect(panel({decision: null, lang: 'hu'})).toContain('Rendben van')
+it('says a hidden section is hidden; its Approve and Hide buttons are in the action bar, not here', () => {
+  const h = panel({decision: {hide: true}})
+  expect(h).not.toContain('Show on the map again'); expect(h).not.toContain('Looks right')
+  expect(panel({decision: null, lang: 'hu'})).not.toContain('Rendben van')
   expect(panel({decision: null})).not.toContain('Remove my decision')
 })
 it('shows the numbers, the state line and the edit form', () => {
   const h = panel({decision: {id: 'd', accept: true}})
   expect(h).toContain('22%'); expect(h).toContain('31%'); expect(h).toContain('Based on 7 recorded runs'); expect(h).toContain('Piros 2')
   expect(h).toContain('Checked'); expect(h).toContain('Remove my decision'); expect(h).toContain('Save the changes')
-  expect(h).toContain('As measured'); expect(h).toContain('Run colour'); expect(h).toContain('Hide from the map')
+  expect(h).toContain('As measured'); expect(h).toContain('Run colour')
 })
 it('disables the colour while no run is named and names the run of a decision', () => {
   expect(panel({decision: null})).toMatch(/<select[^>]*disabled/)
@@ -42,6 +43,15 @@ it('says nothing about a state for an undecided section whose stats name a run',
   const h = panel({decision: null})
   expect(h).toContain('Piros 2')
   // only the colour select's "none" option says it; no state line and no stats row do
-  expect(h.match(/No marked run/g)?.length).toBe(1)
-  expect(h).not.toMatch(/<p[^>]*>No marked run/)
+  expect(h.match(/No marked run/g)).toBeNull()
+  expect(h.match(/No colour/g)?.length).toBe(1)
+  expect(h).not.toMatch(/<p[^>]*>No colour/)
+})
+
+it('limits the run name to what the server keeps', () => {
+  expect(panel({decision: null})).toMatch(/<input[^>]*maxLength="80"/)
+})
+it('names the blank colour option in both languages', () => {
+  expect(STRINGS.en['studio.seg.noColour']).toBe('No colour')
+  expect(STRINGS.hu['studio.seg.noColour']).toBe('Nincs szín')
 })

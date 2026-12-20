@@ -809,9 +809,57 @@ def test_decision_endpoints_are_for_staff(env, ec_k):
     st, d, _ = api.call("POST", "/day/studio/decision", {"shape": sq, "accept": True}, t_ed)
     assert st == 200 and d["id"].startswith("d-") and d["accept"] is True
     st, out, _ = api.call("GET", "/day/studio/decisions", token=t_ed)
-    assert (st, out) == (200, {"decisions": [d]})
+    assert (st, out) == (200, {"decisions": [{k: v for k, v in d.items() if k != "log"}]})  # the log row is only in the answer to the change
     assert api.call("POST", "/day/studio/decision", {"id": "d-nope", "shape": sq, "accept": True}, t_ed)[:2] == (
         404, {"error": "not_found"})
     assert api.call("POST", "/day/studio/decision", {"shape": sq, "grade": 7}, t_ed)[:2] == (
         400, {"error": "bad_decision"})
     assert api.call("GET", "/day/export", token=EXPORT)[1]["decisions"][0]["id"] == d["id"]
+
+
+def test_studio_tracks_batch_route(tmp_path, ec_k):
+    store = DayStore(str(tmp_path / "data"), b"s" * 32, set())
+    server = make_server(0, [ORIGIN], store, CLIENT_ID, KeyCache(fetch=lambda: (b"{}", "max-age=3600")), EXPORT)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    api = Api(server.server_address[1])
+    try:
+        t_vis, t_ed, t_own = (signed_in(api, ec_k, c) for c in (b"vis", b"ed", b"own"))
+        store._editors.add(store.account_for_token(t_ed))
+        store._owners.add(store.account_for_token(t_own))
+        st, up, _ = api.call("POST", "/day/uploads", token=t_vis, raw=GPX, headers={"Content-Type": "application/gpx+xml"})
+        assert st == 201
+        tid = "day-" + up["id"]
+        body = {"ids": [tid, "day-nope"], "action": "accept", "body": {}}
+        assert api.call("POST", "/day/studio/tracks", body)[0] == 401
+        assert api.call("POST", "/day/studio/tracks", body, t_vis)[0] == 403
+        assert api.call("POST", "/day/studio/tracks", {**body, "action": "restore"}, t_ed)[:2] == (400, {"error": "bad_action"})
+        assert api.call("POST", "/day/studio/tracks", {**body, "ids": ["day-x"] * 501}, t_ed)[:2] == (400, {"error": "too_many"})
+        assert api.call("POST", "/day/studio/tracks", {"action": "accept"}, t_ed)[0] == 400
+        st, out, _ = api.call("POST", "/day/studio/tracks", body, t_ed)
+        assert st == 200 and out["results"] == [{"id": tid, "ok": True, "error": None},
+                                                {"id": "day-nope", "ok": False, "error": "not_found"}]
+        assert api.call("POST", "/day/studio/undo", {"id": out["log"]}, t_own)[0] == 204
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_hide_route_is_own_only_and_changes_the_row(env, ec_k):
+    api, store, _ = env
+    t1 = signed_in(api, ec_k, b"cred-one")
+    st, up, _ = api.call("POST", "/day/uploads", token=t1, raw=GPX,
+                         headers={"Content-Type": "application/gpx+xml"})
+    assert st == 201
+    path = "/day/uploads/" + up["id"] + "/hide"
+    assert api.call("POST", path, {"hidden": True})[0] == 401
+    assert api.call("POST", path, {"hidden": "yes"}, t1)[0] == 400
+    assert api.call("POST", "/day/uploads/" + "x" * 22 + "/hide", {"hidden": True}, t1)[0] == 404
+    st, out, _ = api.call("POST", path, {"hidden": True}, t1)
+    assert (st, out) == (200, {"ok": True})
+    row = api.call("GET", "/day/uploads", token=t1)[1]["uploads"][0]
+    assert row["status"] == "hidden" and {"km", "sketch"} <= set(row)
+    other = store.create_account("1.1.1.1")
+    t2 = store.new_session(other)
+    assert api.call("POST", path, {"hidden": False}, t2)[0] == 403
+    assert api.call("POST", path, {"hidden": False}, t1)[1] == {"ok": True}
+    assert api.call("GET", "/day/uploads", token=t1)[1]["uploads"][0]["status"] != "hidden"

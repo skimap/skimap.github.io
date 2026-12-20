@@ -112,4 +112,16 @@ describe('InfoSheet', () => {
         renderToStaticMarkup(<InfoSheet open onClose={onClose}/>);
         expect(useBackClose).toHaveBeenCalledWith(true, onClose);
     });
+    it('a full sheet covers the phone screen with safe-area padding and a Done button', () => {
+        const h = en(<BottomSheet open size="full" onClose={noop} title="Route">x</BottomSheet>);
+        expect(h).toContain('inset-0');
+        expect(h).toContain('pt-[env(safe-area-inset-top)]');
+        expect(h).toContain('pb-[calc(16px+env(safe-area-inset-bottom))]');
+        expect(h).toContain('>Done<');
+        expect(h).not.toContain('max-h-[60dvh]');
+        expect(h).not.toContain('aria-label="Resize"');
+    });
+    it('other sizes have no Done button', () => {
+        expect(en(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>)).not.toContain('>Done<');
+    });
 });

@@ -129,3 +129,13 @@ export const PersonIcon = ({ size = 22 }: P) => (
         <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
     </Svg>
 );
+export const BackIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m15 5-7 7 7 7" />
+    </Svg>
+);
+export const SwapIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" />
+    </Svg>
+);

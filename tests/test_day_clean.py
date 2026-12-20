@@ -35,13 +35,14 @@ def generator():
 def run(name):
     fx = load(name)
     try:
-        return fx["expect"], clean_day(fx["segments"]), None
+        return fx["expect"], clean_day(fx["segments"], fx.get("resorts")), None
     except CleanError as e:
         return fx["expect"], None, e.code
 
 
 def test_fixture_set_is_complete():
-    assert set(NAMES) >= {"one_run", "lift_and_runs", "car_road", "gps_jump", "gap_split", "flat_walk", "two_days"}
+    assert set(NAMES) >= {"one_run", "lift_and_runs", "car_road", "gps_jump", "gap_split", "flat_walk", "two_days",
+                          "resort_base"}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -458,3 +459,28 @@ def test_result_names_the_first_ski_part_start():
     first = result["parts"][0]["points"][0]
     raw = [p for seg in fx["segments"] for p in seg if (p[0], p[1]) == (first[0], first[1])]
     assert raw and start == int(raw[0][3])
+
+
+def test_a_day_that_starts_and_ends_at_a_resort_base_keeps_its_base_runs():
+    fx = load("resort_base")
+    plain = clean_day(fx["segments"])
+    kept = clean_day(fx["segments"], fx["resorts"])
+    base = fx["segments"][0][0]
+    near = lambda res: sum(1 for part in res["parts"] for p in part["points"] if haversine(p, base) < 300)
+    assert near(plain) == 0  # today's result: the base is erased, wherever the track passes it
+    assert near(kept) > 0
+    assert [round(p["drop"]) for p in plain["parts"]] == fx["expect"]["plain"]["drops"]
+    assert len(kept["parts"]) == fx["expect"]["parts"]
+    assert sum(p["length"] for p in kept["parts"]) > sum(p["length"] for p in plain["parts"]) + 350
+    assert clean_day(fx["segments"], None)["parts"] == plain["parts"]
+    assert clean_day(fx["segments"], [])["parts"] == plain["parts"]
+
+
+def test_an_end_outside_every_resort_is_still_erased_by_radius():
+    fx = load("resort_base")
+    elsewhere = [["Elsewhere", 46.0, 10.0]]  # far from the track: its ends are outside every resort
+    got = clean_day(fx["segments"], elsewhere)
+    plain = clean_day(fx["segments"])
+    assert got["parts"] == plain["parts"]
+    base = fx["segments"][0][0]
+    assert all(haversine(p, base) >= 300 for part in got["parts"] for p in part["points"])

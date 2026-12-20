@@ -27,6 +27,12 @@ export interface TrackRow {
   changed: number | null
   /** [west, south, east, north] */
   bbox: [number, number, number, number] | null
+  /** what looks wrong about the points: 'jump', 'fast' or 'outside' (listing rows only) */
+  warnings?: string[]
+  /** length after edits (listing rows only) */
+  km?: number | null
+  /** the log row of the change just made (the answer to a track action only) */
+  log?: number
 }
 export interface ResortCount { resort: string | null; new: number; reports: number; unsorted: number }
 export type StudioReport = ReportedItem & {track?: string}
@@ -46,6 +52,8 @@ export interface DecisionRow {
   active: boolean
   /** epoch seconds */
   changed: number
+  /** the log row of the change just made (the answer to a decision only) */
+  log?: number
 }
 /** A decision to create (no id, with shape) or replace (id); the verdict is taken as sent, omitted meaning off. */
 export interface DecideBody {
@@ -90,6 +98,11 @@ export const studioTrack = (id: string, token: string) =>
   dayRequest<TrackPoints>(`/day/studio/track?id=${encodeURIComponent(id)}`, {}, token)
 export const trackAction = (id: string, action: TrackAction, extra: Record<string, unknown>, token: string): Promise<DayResult<TrackRow>> =>
   post('/day/studio/track', {...extra, id, action}, token)
+export type BatchAction = 'accept' | 'bin' | 'hide' | 'official'
+export interface BatchResult { results: {id: string; ok: boolean; error: string | null}[]; log: number | null }
+/** One action on many tracks: one server call and one log row (at most 500 ids). */
+export const studioBatch = (token: string, ids: string[], action: BatchAction): Promise<DayResult<BatchResult>> =>
+  post('/day/studio/tracks', {ids, action, body: {}}, token)
 export const studioBin = (token: string) => dayRequest<{tracks: TrackRow[]}>('/day/studio/bin', {}, token)
 export const emptyBin = (token: string): Promise<DayResult<{removed: number}>> => post('/day/studio/bin/empty', {}, token)
 export const studioDecisions = (token: string) => dayRequest<{decisions: DecisionRow[]}>('/day/studio/decisions', {}, token)

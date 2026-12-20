@@ -1,5 +1,5 @@
 // Adding several days at once: the pure part. One list item per picked file; the runner and the list UI build on this.
-import {cleanDay, type CleanResult, type Seg} from './clean'
+import {cleanDay, type CleanResult, type ResortList, type Seg} from './clean'
 import type {DayResult, UploadOk} from './client'
 import {afterRead, rejectCode, type RejectCode} from './dayState'
 import {domParser, MAX_BYTES, parseGpx, type XmlParser} from './gpx'
@@ -41,15 +41,16 @@ export function firstDate(segments: Seg[]): string | null {
   return Number.isFinite(first) ? new Date(first * 1000).toISOString().slice(0, 10) : null
 }
 
-/** Read one picked file: size, UTF-8, GPX, clean, summary. Never throws. The single-file sheet and the batch share it. */
-export async function readDay(file: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser): Promise<Read> {
+/** Read one picked file: size, UTF-8, GPX, clean, summary. Never throws. The single-file sheet and the batch share it.
+ *  `centres` are the resort centres the server cleans with (day/resorts.json); without them the map's own list stands in. */
+export async function readDay(file: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser, centres?: ResortList): Promise<Read> {
   if (file.size > MAX_BYTES) return {ok: false, code: 'too_large'}
   try {
     const buf = await file.arrayBuffer()
     let text: string
     try { text = new TextDecoder('utf-8', {fatal: true}).decode(buf) } catch { return {ok: false, code: 'not_gpx'} }
     const segments = parseGpx(text, parse)
-    const result = cleanDay(segments)
+    const result = cleanDay(segments, centres ?? Object.entries(resorts).map(([name, [lat, lon]]) => [name, lat, lon]))
     return {ok: true, result, summary: summarize(result, nearestResort(result, resorts)), date: firstDate(segments)}
   } catch (err) {
     const v = afterRead({err})
@@ -58,9 +59,9 @@ export async function readDay(file: File, resorts: Record<string, [number, numbe
 }
 
 /** A picked file as a list item: ready to send, or left out with the reason. */
-export async function checkFile(file: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser): Promise<BatchItem> {
+export async function checkFile(file: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser, centres?: ResortList): Promise<BatchItem> {
   const item = base(file)
-  const r = await readDay(file, resorts, parse)
+  const r = await readDay(file, resorts, parse, centres)
   return r.ok ? {...item, file, status: 'ready', summary: r.summary, date: r.date} : {...item, code: r.code}
 }
 

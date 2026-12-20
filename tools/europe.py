@@ -14,6 +14,7 @@ zoom 9, and eu_pieces (grade per piece) from zoom 12. Also writes areas.json, th
 that have runs (name, centre, middle height, country), for weather and sun anywhere.
 """
 import argparse
+import csv
 import json
 import math
 import subprocess
@@ -26,10 +27,8 @@ import numpy as np
 
 try:
     from geojson_stream import iter_features
-    from tilemath import tile_of
 except ImportError:
     from tools.geojson_stream import iter_features
-    from tools.tilemath import tile_of
 
 RUNS_URL = "https://tiles.openskimap.org/geojson/runs.geojson"
 AREAS_URL = "https://tiles.openskimap.org/geojson/ski_areas.geojson"
@@ -37,6 +36,9 @@ AGENT = {"User-Agent": "skimap-fetch-runs/1.0"}
 EUROPE = (-25.0, 34.0, 45.0, 72.0)  # west, south, east, north
 PIECE_M = 100.0
 M_PER_DEG = 111_320.0
+COVER = 0.6  # share of a run's samples near a measured point for the run to be left out
+COVER_RADIUS_M = 25.0
+COVER_STEP_M = 20.0
 
 
 def in_europe(lon, lat) -> bool:
@@ -179,24 +181,93 @@ def fill_heights(runs, dem) -> tuple[int, int]:
     return filled, len(missing) - filled
 
 
-def outside_tracks(runs, tracks, zoom: int) -> list:
-    """The runs whose middle vertex is not in a zoom-`zoom` tile holding tracks: where phone tracks
-    exist they are the measure, and an estimate beside them would only contradict them."""
-    if not tracks:
+def _cos(lat) -> float:
+    return max(math.cos(math.radians(lat)), 0.01)
+
+
+class _PointGrid:
+    """Descent points in a grid of about `radius_m` cells, to ask whether any lies within radius_m."""
+
+    def __init__(self, points_csv: Path, radius_m: float):
+        self.r = radius_m
+        self.dlat = radius_m / M_PER_DEG
+        self.cells: dict[tuple[int, int, int], list] = {}
+        with open(points_csv, newline="") as f:
+            rows = csv.reader(f)
+            head = next(rows, None)
+            if head is None:
+                return
+            i_lon, i_lat = head.index("lon"), head.index("lat")
+            for row in rows:
+                lon, lat = float(row[i_lon]), float(row[i_lat])
+                self.cells.setdefault(self._key(lon, lat), []).append((lon, lat))
+
+    def _key(self, lon, lat, band=None):
+        band = math.floor(lat) if band is None else band
+        dlon = self.r / (M_PER_DEG * _cos(band + 0.5))  # one cell width per 1-degree latitude band
+        return band, math.floor(lat / self.dlat), math.floor(lon / dlon)
+
+    def __bool__(self):
+        return bool(self.cells)
+
+    def near(self, lon, lat) -> bool:
+        kx = M_PER_DEG * _cos(lat)
+        for band in {math.floor(lat - self.dlat), math.floor(lat), math.floor(lat + self.dlat)}:
+            _, ilat, ilon = self._key(lon, lat, band)
+            for i in (ilat - 1, ilat, ilat + 1):
+                for j in (ilon - 1, ilon, ilon + 1):
+                    for plon, plat in self.cells.get((band, i, j), ()):
+                        if math.hypot((plon - lon) * kx, (plat - lat) * M_PER_DEG) <= self.r:
+                            return True
+        return False
+
+
+def _samples(coords, step_m):
+    """Points along the run's line every step_m metres, its start and end included."""
+    kx = M_PER_DEG * _cos(coords[0][1])
+    out = [(coords[0][0], coords[0][1])]
+    carry = 0.0  # distance walked since the last sample
+    for (x0, y0, *_), (x1, y1, *_) in zip(coords, coords[1:]):
+        seg = math.hypot((x1 - x0) * kx, (y1 - y0) * M_PER_DEG)
+        d = step_m - carry
+        while d <= seg and seg > 0:
+            t = d / seg
+            out.append((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t))
+            d += step_m
+        carry = (carry + seg) % step_m if seg > 0 else carry
+    out.append((coords[-1][0], coords[-1][1]))
+    return out
+
+
+def uncovered_runs(runs, points_csv: Path | None, cover: float = COVER, radius_m: float = COVER_RADIUS_M,
+                   step_m: float = COVER_STEP_M) -> list:
+    """The runs that measured descent points do not cover. A run is left out only when at least `cover`
+    of its samples, taken every `step_m`, have a point of `points_csv` within `radius_m`: there the phone
+    tracks are the measure, and an estimate beside them would only contradict them. Every other run is
+    kept, even inside a resort with tracks. Without points every run is kept."""
+    if points_csv is None:
         return list(runs)
-    return [r for r in runs if tile_of(*r["c"][len(r["c"]) // 2][:2], zoom) not in tracks]
+    grid = _PointGrid(Path(points_csv), radius_m)
+    if not grid:
+        return list(runs)
+    kept = []
+    for r in runs:
+        s = _samples(r["c"], step_m)
+        if sum(grid.near(lon, lat) for lon, lat in s) < cover * len(s):
+            kept.append(r)
+    return kept
 
 
 def _stream(url):
     return iter_features(urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120))
 
 
-def build_europe(out_dir: Path, tracks=frozenset(), zoom: int = 12, dem=None) -> dict[str, Path]:
-    """Fetch, estimate and tile; returns {"europe": europe.pmtiles, "areas": areas.json}. Runs in the
-    zoom-`zoom` tiles holding tracks are left out; missing heights are filled from `dem`, if given."""
+def build_europe(out_dir: Path, points_csv: Path | None = None, dem=None) -> dict[str, Path]:
+    """Fetch, estimate and tile; returns {"europe": europe.pmtiles, "areas": areas.json}. Runs that the
+    descent points in `points_csv` cover are left out; missing heights are filled from `dem`, if given."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    runs = outside_tracks([k for k in map(keep_run, _stream(RUNS_URL)) if k], tracks, zoom)
+    runs = uncovered_runs([k for k in map(keep_run, _stream(RUNS_URL)) if k], points_csv)
     if not runs:
         raise RuntimeError("no European runs in OpenSkiData's file")
     filled, unplaced = fill_heights(runs, dem) if dem is not None else (0, sum(not has_heights(r) for r in runs))

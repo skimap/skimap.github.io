@@ -1,24 +1,37 @@
-// One resort: the to-do list on the left, the map on the right with the changes the build has not
-// drawn yet.
+// One resort, as a fixed four-zone layout that never scrolls: the action bar on top, the tool rail on the
+// left, the map in the centre with the changes the build has not drawn yet, the file list on the right.
 import {useEffect, useMemo, useRef, useState} from 'react'
-import type {Feature, FeatureCollection, LineString, MultiPolygon, Polygon} from 'geojson'
+import type {Feature, FeatureCollection, MultiPolygon, Polygon} from 'geojson'
 import {format, useLang, type StringKey} from '../i18n'
 import {formatDate, loadDescentStats, type DescentStats} from '../map/descents'
 import {tileUrl, type Manifest} from '../map/manifest'
-import {Button} from '../ui/Button'
 import {adminAction, adminTrack} from '../day/client'
-import {decide, studioDecisions, studioResort, studioTrack, trackAction, type DecisionRow, type ResortData, type StudioReport, type TrackAction, type TrackRow} from './api'
+import {
+  decide, studioBatch, studioDecisions, studioResort, studioTrack, trackAction, undo,
+  type BatchAction, type DecisionRow, type ResortData, type StudioReport, type TrackRow,
+} from './api'
+import {ActionBar, applies, callFor, targetsOf} from './ActionBar'
 import {loadPublishedStats, type StudioData, type StudioSegment} from './data'
 import type {SegmentStats} from '../map/segments'
 import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, todoGroups, type TodoGroups} from './preview'
 import {SegmentPanelView, type SegChange} from './SegmentPanel'
 import {decisionFor, type SegTodoItem} from './segTodo'
-import {decideBody, mapShapes, statsFor} from './segTools'
+import {afterUndo, pushUndo} from './undoStack'
+import {decideBody, mapShapes, segState, statsFor} from './segTools'
+import {handleKey, type Action} from './shortcuts'
+import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, pruneSelection, visibleOrder, type Filter, type Row} from './listModel'
+import {ToolOptions, ToolRail, toolOf, type Tool} from './ToolRail'
+import {CleanDialog} from './CleanDialog'
+import {TrackList} from './TrackList'
+import {PickCard} from './PickCard'
+import {descentTrackIds} from './pickTracks'
 import StudioMap from './StudioMap'
 import {TrackPanelView, type MetaBody} from './TrackPanel'
 import {
-  actionProblem, cutEdits, draftFor, moveHandle, nearestIndex, splitKept, trimEdits, type Draft, type ReportAction, type TrackButton,
+  actionProblem, cutDraftEdits, draftFor, moveHandle, nearestIndex, trimEdits, type Draft, type ReportAction,
 } from './trackTools'
+import {Timeline} from './Timeline'
+import {liveJumps, nextJump, removedFlat, trackFocusCollection} from './timelineModel'
 
 export type TodoItem =
   | {kind: 'track'; row: TrackRow}
@@ -104,6 +117,37 @@ export function TodoListView({groups, selected, pending, tracks, onSelect, t: tP
   )
 }
 
+/** The slope sections waiting for review (changed, low on data or reported): a collapsible group above the files. */
+export function SectionsList({items, onOpen, t: tProp}: {items: SegTodoItem[]; onOpen: (item: SegTodoItem) => void; t?: (key: StringKey) => string}) {
+  const lang = useLang()
+  const t = tProp ?? lang.t
+  const [open, setOpen] = useState(false)
+  if (items.length === 0) return null
+  return (
+    <section className="shrink-0 border-b border-separator">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
+        className="flex min-h-[32px] w-full items-center gap-2 border-0 bg-surface-2 px-2 text-left text-footnote font-semibold text-ink">
+        <span aria-hidden="true" className="w-3 text-ink-2">{open ? '▾' : '▸'}</span>
+        <span className="min-w-0 flex-1 truncate">{t('studio.sections.title')}</span>
+        <span className="tabular-nums text-ink-2">{items.length}</span>
+      </button>
+      {open && (
+        <ul className="m-0 max-h-40 list-none overflow-y-auto p-0">
+          {items.map(item => (
+            <li key={item.seg ?? `decision:${item.decision}`}>
+              <button type="button" onClick={() => onOpen(item)}
+                className="flex min-h-[32px] w-full items-center gap-2 border-0 bg-transparent px-4 text-left text-footnote text-ink">
+                <span className="min-w-0 flex-1 truncate">{item.seg ?? item.decision ?? '—'}</span>
+                <span className="shrink-0 text-ink-2">{t(REASON_TEXT[item.reason])}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 type Shape = Polygon | MultiPolygon
 const asCollection = (features: Feature[]): FeatureCollection => ({type: 'FeatureCollection', features})
 const shapeFeature = (geometry: Shape): Feature => ({type: 'Feature', properties: {}, geometry})
@@ -131,8 +175,15 @@ interface Props {
 /** The selected track with its stored points, what the panel works on. */
 interface Selection { row: TrackRow; pieces: (number | null)[][][]; editable: boolean }
 
-// A track button is the server action of the same name; "add to map" is a check of an unsorted file.
-const BUTTON_ACTION = {accept: 'accept', addToMap: 'accept', bin: 'bin', restore: 'restore'} as const satisfies Record<TrackButton, TrackAction>
+/** The bar's action as the server names it. */
+const SERVER_ACTION = {approve: 'accept', bin: 'bin', hide: 'hide', official: 'official'} as const satisfies Record<string, BatchAction>
+type BarAction = keyof typeof SERVER_ACTION
+const BATCH_TEXT = {
+  accept: 'studio.batch.accept', bin: 'studio.batch.bin', hide: 'studio.batch.hide', official: 'studio.batch.official',
+} as const satisfies Record<BatchAction, StringKey>
+const BATCH_MAX = 500
+/** The log row a change answered with, when it did. */
+const logOf = (data: unknown): number | undefined => (data as {log?: number} | null | undefined)?.log
 
 export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, resortNames, reports, onDecisions, onChanged, onBack}: Props) {
   const {t, lang} = useLang()
@@ -141,13 +192,31 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [published, setPublished] = useState<Record<string, SegmentStats> | null>(null)
   const [statsFailed, setStatsFailed] = useState(false)
   const [points, setPoints] = useState<Map<string, number[][][]>>(new Map())
-  const [selected, setSelected] = useState<string | null>(null)
+  const [tool, setTool] = useState<Tool>('select')
+  const [filter, setFilter] = useState<Filter>('new')
+  const [query, setQuery] = useState('')
+  const [rawIds, setIds] = useState<ReadonlySet<string>>(new Set())
+  const [currentId, setCurrentId] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  /** the notice is about a batch, so it offers Undo */
+  const [undoable, setUndoable] = useState(false)
+  const [cleanOpen, setCleanOpen] = useState(false)
+  /** the queue ran past the last file of the list */
+  const [queueEnd, setQueueEnd] = useState(false)
+  /** the log rows of this editor's own changes, newest last: Undo takes the top one */
+  const [undoStack, setUndoStack] = useState<number[]>([])
   const [selSeg, setSelSeg] = useState<string | null>(null)
   const [focus, setFocus] = useState<FeatureCollection | null>(null)
   const [fit, setFit] = useState<[number, number, number, number] | null>(null)
   const [sel, setSel] = useState<Selection | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [busy, setBusy] = useState(false)
+  /** the point the timeline's scrub line stands on, and the jump N is on (an index into the track's jumps) */
+  const [scrub, setScrub] = useState<number | null>(null)
+  const [jumpFrom, setJumpFrom] = useState<number | null>(null)
+  /** the tracks under the last map click, when more than one, and the pick list entry under the pointer */
+  const [overlap, setOverlap] = useState<string[]>([])
+  const [hoverId, setHoverId] = useState<string | null>(null)
   const [problem, setProblem] = useState<StringKey | null>(null)
   const asked = useRef(0)
   const rows = loaded && loaded !== 'failed' ? loaded.tracks : null
@@ -173,8 +242,6 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     return () => { live = false }
   }, [manifest])
 
-  const groups = useMemo(() => loaded && loaded !== 'failed' ? todoGroups(loaded, segItems, resort) : null,
-    [loaded, segItems, resort])
   const pending = rows ? rows.filter(r => isPending(r, builtIso)).length : 0
 
   // The map opens on everything of the resort; a reload after a change leaves the view where it is.
@@ -215,9 +282,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     return pieces ? [{row, pieces}] : []
   })), [wanted, points])
 
-  const show = (key: string, shape: Shape | null, seg: string | null = null) => {
-    setSelected(key); setSelSeg(seg); asked.current++
-    setSel(null); setDraft(null); setProblem(null)
+  const show = (shape: Shape | null, seg: string | null = null) => {
+    setSelSeg(seg); asked.current++
+    setSel(null); setDraft(null); setProblem(null); setNotice(null)
     setFocus(shape ? asCollection([shapeFeature(shape)]) : null)
     setFit(shape ? boundsOf([], [shape]) : null)
   }
@@ -233,106 +300,267 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     // An unsorted file with no points draws nothing and keeps the view.
     if (refit) setFit(boundsOf([r.data.row], []))
   }
-  const showTrack = (key: string, id: string) => {
-    setSelected(key); setSelSeg(null); setProblem(null)
+  const showTrack = (id: string) => {
+    setSelSeg(null); setProblem(null); setNotice(null)
+    setSel(null); setDraft(null); setFocus(null)
     return loadSelection(id, true)
   }
-  const onSelect = (item: TodoItem) => {
-    const key = itemKey(item)
-    if (item.kind === 'track') void showTrack(key, item.row.id)
-    else if (item.kind === 'report') {
-      const opens = reportOpens(item.report)
-      if (opens && 'track' in opens) void showTrack(key, opens.track)
-      else if (opens) show(key, data.segments[opens.seg]?.shape ?? null, opens.seg)
-      else show(key, null)
-    } else {
-      const {seg, decision} = item.item
-      // A decision the build could not place has no section: its own shape is what to look at.
-      show(key, seg !== null ? data.segments[seg]?.shape ?? null : decisions.find(d => d.id === decision)?.shape ?? null, seg)
-    }
-  }
-
-  // What the panel draws: the kept lines in the focus colour, the parts the draft would take away in red.
+  // What the panel draws: the track in its steepness colours, outlined amber; the parts the draft would take away grey, outlined red.
   const total = sel ? sel.pieces.reduce((n, p) => n + p.length, 0) : 0
   const trackFocus = useMemo((): FeatureCollection | null => {
     if (!sel || !draft) return null
-    let edits = trimEdits(sel.row.edits, draft.start, draft.end, total)
-    if (draft.cutTo > draft.cutFrom) edits = cutEdits(edits, draft.cutFrom, draft.cutTo, total)
-    const {kept, removed} = splitKept(sel.pieces, edits)
-    const line = (coordinates: [number, number][], gone: boolean): Feature<LineString> => ({type: 'Feature',
-      properties: gone ? {id: sel.row.id, removed: true} : {id: sel.row.id}, geometry: {type: 'LineString', coordinates}})
-    return asCollection([...kept.map(l => line(l, false)), ...removed.map(l => line(l, true))])
+    const edits = cutDraftEdits(sel.row.edits, draft, total)
+    return trackFocusCollection(sel.pieces, edits, sel.row.id)
   }, [sel, draft, total])
 
-  /** Run a change on the server, then reload the resort, the counts and the selected track. */
-  const change = async (id: string, run: () => Promise<{ok: true} | {ok: false; code?: string}>) => {
-    setBusy(true); setProblem(null)
-    const r = await run()
-    if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
-    for (const key of [...fetched.current.keys()]) if (key.startsWith(`${id}:`)) fetched.current.delete(key)
-    const [again] = await Promise.all([studioResort(resort, token), loadSelection(id, false)])
+  /** Read the resort, the counts and the open track again after a change. */
+  const reload = async (id: string | null) => {
+    const [again] = await Promise.all([studioResort(resort, token), id !== null ? loadSelection(id, false) : Promise.resolve()])
     if (again.ok) setLoaded(again.data)
     onChanged()
+  }
+  /** Run a change on the server, then reload the resort, the counts and the selected track. */
+  const change = async (id: string, run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>): Promise<boolean> => {
+    setBusy(true); setProblem(null); setNotice(null)
+    const r = await run()
+    if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return false }
+    for (const key of [...fetched.current.keys()]) if (key.startsWith(`${id}:`)) fetched.current.delete(key)
+    setUndoStack(st => pushUndo(st, logOf(r.data)))
+    setJumpFrom(null)
+    await reload(id)
     setBusy(false)
+    return true
   }
   const selId = sel?.row.id ?? null
-  const send = (action: TrackAction, extra: Record<string, unknown> = {}) => selId !== null
+  useEffect(() => { setScrub(null); setJumpFrom(null) }, [selId])
+  // The timeline works on every point of the track, the stored pieces one after the other (the draft's indices).
+  const flat = useMemo(() => sel ? sel.pieces.flat() : [], [sel])
+  const pieceStarts = useMemo(() => sel ? sel.pieces.map((_, k) => sel.pieces.slice(0, k).reduce((n, p) => n + p.length, 0)).slice(1) : [], [sel])
+  // What the saved trim and cuts take away is greyed on the lane, and the jumps inside it are not offered.
+  const savedRemoved = useMemo(() => sel ? removedFlat(sel.pieces, sel.row.edits) : [], [sel])
+  const jumpList = useMemo(() => liveJumps(flat, pieceStarts, savedRemoved), [flat, pieceStarts, savedRemoved])
+  const scrubAt = useMemo((): [number, number] | null => {
+    const p = scrub !== null ? flat[scrub] : undefined
+    return p ? [p[1] as number, p[0] as number] : null
+  }, [flat, scrub])
+  const send = (action: 'edits' | 'meta', extra: Record<string, unknown> = {}) => selId !== null
     ? change(selId, () => trackAction(selId, action, extra, token)) : Promise.resolve()
   const onReport = (r: StudioReport, action: ReportAction) => selId === null ? Promise.resolve() : change(selId, () =>
     r.kind === 'descent' ? adminAction(r.target, action as 'restore' | 'official', token) : adminTrack(r.target, action, token))
   const onPoint = (at: [number, number]) => {
-    if (sel?.editable) { const i = nearestIndex(sel.pieces, at); setDraft(d => d && moveHandle(d, i)) }
+    if (sel?.editable && (tool === 'trim' || tool === 'cut')) { const i = nearestIndex(sel.pieces, at); setDraft(d => d && moveHandle(d, i)) }
   }
+  /** The selected range (Delete, or the Cut strip's button): cut out for good, as the draft shows it. */
+  const cutRange = () => { if (sel && draft) void send('edits', {edits: cutDraftEdits(sel.row.edits, draft, total)}) }
   const reportsHere = sel && loaded && loaded !== 'failed'
     ? loaded.reports.filter(r => (r.kind === 'track' || r.kind === 'descent') && r.track === sel.row.id) : []
+
+  // The list's rows: the resort's files, each marked when an open report is about it.
+  const listRows = useMemo((): Row[] => {
+    if (!loaded || loaded === 'failed') return []
+    const reported = new Set(loaded.reports.flatMap(r => (r.kind === 'track' || r.kind === 'descent') && r.track ? [r.track] : []))
+    return loaded.tracks.map(r => ({...r, reported: reported.has(r.id), km: r.km ?? null}))
+  }, [loaded])
+  /** The selection as the list shows it: files the chip or the search hides are not selected, so no action or count reaches them. */
+  const ids = useMemo(() => pruneSelection(listRows, rawIds, filter, query), [listRows, rawIds, filter, query])
+  const trackOf = useMemo(() => descentTrackIds(stats ?? [], listRows), [stats, listRows])
+  const pickRows = useMemo(() => overlap.flatMap(id => listRows.find(r => r.id === id) ?? []), [overlap, listRows])
+  const currentRow = listRows.find(r => r.id === currentId) ?? null
+
+  const sectionItems = useMemo(() => loaded && loaded !== 'failed' ? todoGroups(loaded, segItems, resort).segments : [],
+    [loaded, segItems, resort])
+  const onList = (next: Set<string>, current: string | null) => {
+    setIds(next); setCurrentId(current); setQueueEnd(false)
+    if (current === currentId) return
+    if (current === null) { asked.current++; setSelSeg(null); setSel(null); setDraft(null); setFocus(null); setProblem(null); return }
+    void showTrack(current)
+  }
+  /** A click on the map found these tracks: the one at `index` is selected, and several are listed to choose from. */
+  const onPick = (found: string[], index: number) => {
+    setOverlap(found.length > 1 ? found : []); setHoverId(null)
+    if (found.length > 0) onList(new Set([found[index]]), found[index])
+  }
+  const openSection = (item: SegTodoItem) => {
+    onList(new Set(), null)
+    setTool('section')
+    show(item.seg !== null ? data.segments[item.seg]?.shape ?? null : decisions.find(d => d.id === item.decision)?.shape ?? null, item.seg)
+  }
+  /** J and K: the next or previous file in the order of the list. */
+  const step = (by: 1 | -1) => {
+    const order = visibleOrder(flatten(groupRows(filterRows(listRows, filter, query))))
+    const r = moveSelection(order, currentId, currentId, by, false)
+    if (r) onList(r.ids, r.current)
+  }
+
+  /** Approve, Bin, Hide or Official on the selection: one file calls its own action, more are one batch. */
+  const runBar = async (a: BarAction) => {
+    const action = SERVER_ACTION[a]
+    const targets = targetsOf(listRows, [...ids], currentRow).filter(r => applies(a, r))
+    if (targets.length === 0) return
+    if (targets.length > BATCH_MAX) { setProblem(actionProblem('too_many')); return }
+    if (callFor(a, targets.length) === 'track') {
+      const id = targets[0].id
+      // The queue: the file after this one in the list as it is now; at the end nothing opens and the list says so.
+      const order = visibleOrder(flatten(groupRows(filterRows(listRows, filter, query))))
+      const next = nextAfter(order, id)
+      if (await change(id, () => trackAction(id, action as 'accept' | 'bin', {}, token))) {
+        onList(next === null ? new Set() : new Set([next]), next)
+        if (next === null) setQueueEnd(true)
+      }
+      return
+    }
+    await runBatch(targets.map(x => x.id), action)
+  }
+  /** One batch on these files: one call, one log row, a notice with how many went through and how many were skipped. */
+  const runBatch = async (batchIds: string[], action: BatchAction) => {
+    setBusy(true); setProblem(null); setNotice(null)
+    const r = await studioBatch(token, batchIds, action)
+    if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
+    const done = r.data.results.filter(x => x.ok).length
+    setNotice(format(t(BATCH_TEXT[action]), {n: done, m: r.data.results.length - done}))
+    setUndoable(r.data.log !== null)
+    setUndoStack(st => pushUndo(st, r.data.log))
+    for (const key of [...fetched.current.keys()]) if (batchIds.some(x => key.startsWith(`${x}:`))) fetched.current.delete(key)
+    await reload(currentId)
+    setBusy(false)
+  }
+  const cleanList = useMemo(() => cleanRows(listRows), [listRows])
+  const approveClean = (batchIds: string[]) => { setCleanOpen(false); void runBatch(batchIds, 'accept') }
+  const doUndo = async () => {
+    const top = undoStack[undoStack.length - 1]
+    if (top === undefined) return
+    setBusy(true); setProblem(null); setNotice(null)
+    const r = await undo(top, token)
+    setUndoStack(st => afterUndo(st, r.ok ? 'ok' : r.code ?? String(r.status)))
+    if (!r.ok) { setProblem(actionProblem(r.code)); setBusy(false); return }
+    fetched.current.clear()
+    setUndoable(false)
+    setNotice(t('studio.undone'))
+    const [list] = await Promise.all([studioDecisions(token), reload(currentId)])
+    if (list.ok) onDecisions(list.data.decisions)
+    setBusy(false)
+  }
 
   const shapes = useMemo(() => mapShapes(data, decisions, manifest.version), [data, decisions, manifest.version])
 
   // A section: its decision and its open report. After a change the decisions (and, for a report, the resort) are read again.
   const segEntry = selSeg !== null ? data.segments[selSeg] ?? null : null
   const segReport = selSeg !== null ? reports.find(r => r.kind === 'segment' && r.target === selSeg) ?? null : null
-  const segChange = async (run: () => Promise<{ok: true} | {ok: false; code?: string}>) => {
-    setBusy(true); setProblem(null)
+  const segDecision = selSeg !== null ? decisionFor(selSeg, data, decisions, manifest.version) : null
+  const segChange = async (run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>) => {
+    setBusy(true); setProblem(null); setNotice(null)
     const r = await run()
     if (!r.ok) { setProblem('studio.failed'); setBusy(false); return }
     const list = await studioDecisions(token)
     if (list.ok) onDecisions(list.data.decisions)
     onChanged()
+    setUndoStack(st => pushUndo(st, logOf(r.data)))
     setBusy(false)
   }
   const onDecide = (seg: string, entry: StudioSegment, change: SegChange) =>
     segChange(() => decide(decideBody(seg, entry, manifest.version, decisionFor(seg, data, decisions, manifest.version), change), token))
+  const sectionOpen = selSeg !== null && segEntry !== null
+  const sectionHidden = segState(segDecision) === 'hidden'
+
+  const onAction = (a: Action) => {
+    if (busy) return
+    if (cleanOpen) { if (a === 'clear') setCleanOpen(false); return }
+    const picked = toolOf(a)
+    if (picked) { setTool(picked); return }
+    switch (a) {
+      case 'clear':
+        if (overlap.length > 0) { setOverlap([]); setHoverId(null) } else onList(new Set(), null)
+        break
+      case 'next': case 'prev': if (!sectionOpen) step(a === 'next' ? 1 : -1); break
+      case 'undo': void doUndo(); break
+      case 'nextJump': {
+        const here = jumpList.findIndex(j => j.from === jumpFrom)
+        const i = nextJump(jumpList, here < 0 ? null : here, scrub)
+        if (i !== null) { setJumpFrom(jumpList[i].from); setScrub(jumpList[i].from) }
+        break
+      }
+      case 'cutRange': if (sel?.editable && draft && draft.cutTo > draft.cutFrom) cutRange(); break
+      case 'approve': case 'hide':
+        if (sectionOpen && selSeg !== null && segEntry) void onDecide(selSeg, segEntry, a === 'approve' ? {accept: true} : {hide: !sectionHidden})
+        else void runBar(a)
+        break
+      case 'bin': case 'official': if (!sectionOpen) void runBar(a); break
+    }
+  }
+  // The shortcuts are read at the window; the latest handler is kept in a ref so the listener is added once.
+  const latest = useRef(onAction)
+  latest.current = onAction
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => handleKey(e, a => latest.current(a))
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
+
+  const hasEdits = (sel?.row.edits?.keep ?? null) !== null || (sel?.row.edits?.cuts.length ?? 0) > 0
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-      <aside className="w-full shrink-0 overflow-auto border-separator md:w-80 md:border-r">
-        <div className="flex items-center gap-2 p-3 pb-0">
-          <Button variant="plain" small onClick={onBack}>{t('studio.back')}</Button>
-          <h1 className="m-0 min-w-0 truncate text-title">{resort ?? t('studio.unknownResort')}</h1>
-        </div>
-        {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}
-        {groups && <TodoListView groups={groups} tracks={rows ?? undefined} selected={selected} pending={pending} onSelect={onSelect}/>}
-        {sel && draft && (
-          <TrackPanelView row={sel.row} pieces={sel.pieces} editable={sel.editable} draft={draft} reports={reportsHere}
-            resorts={resortNames} busy={busy} problem={problem}
-            onAction={b => void send(BUTTON_ACTION[b])} onDraft={setDraft}
-            onSaveTrim={() => void send('edits', {edits: trimEdits(sel.row.edits, draft.start, draft.end, total)})}
-            onCut={() => void send('edits', {edits: cutEdits(sel.row.edits, draft.cutFrom, draft.cutTo, total)})}
-            onClearEdits={() => void send('edits', {edits: null})}
-            onMeta={(body: MetaBody) => void send('meta', body)} onReport={(r, a) => void onReport(r, a)}/>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col md:grid md:h-full md:grid-cols-[56px_minmax(0,1fr)_380px] md:grid-rows-[auto_36px_minmax(0,1fr)_170px]">
+      <div className="md:col-span-3">
+        <ActionBar selection={[...ids]} rows={listRows} current={currentRow} busy={busy} title={resort ?? t('studio.unknownResort')}
+          count={listRows.length} canUndo={undoStack.length > 0} cleanCount={cleanList.length} section={sectionOpen ? {hidden: sectionHidden} : null}
+          onBack={onBack} onClean={() => setCleanOpen(true)} onAction={onAction}/>
+      </div>
+      <div className="md:row-span-3 md:row-start-2"><ToolRail tool={tool} onTool={setTool}/></div>
+      <div className="md:col-start-2 md:row-start-2">
+        <ToolOptions tool={tool} editable={!!sel?.editable && sel.pieces.length > 0} draft={draft} hasEdits={hasEdits} busy={busy}
+          notice={notice ?? (pending > 0 ? t('studio.pending') : null)} onUndo={notice && undoable ? () => void doUndo() : undefined} problem={problem ? t(problem) : null}
+          onSaveTrim={() => sel && draft && void send('edits', {edits: trimEdits(sel.row.edits, draft.start, draft.end, total)})}
+          onCut={cutRange}
+          onClearEdits={() => void send('edits', {edits: null})}
+          onCancel={() => sel && setDraft(draftFor(sel.row.edits, total))}/>
+      </div>
+      <div className="relative min-h-[50vh] md:col-start-2 md:row-start-3 md:min-h-0">
+        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} preview={preview} focus={trackFocus ?? focus} scrub={scrubAt}
+          hiddenShapes={shapes.hidden} editedShapes={shapes.edited} fit={fit}
+          pick={tool === 'select'} trackOf={trackOf} hoverId={hoverId} onPick={onPick}
+          onSegment={id => show(data.segments[id]?.shape ?? null, id)} onPoint={onPoint}/>
+        {tool === 'select' && pickRows.length > 1 && (
+          <PickCard rows={pickRows} current={currentId} onHover={setHoverId} onChoose={id => onList(new Set([id]), id)}/>
         )}
-        {selSeg !== null && segEntry && (
-          <SegmentPanelView seg={selSeg} entry={segEntry} stats={statsFor(published, selSeg, segEntry)}
-            decision={decisionFor(selSeg, data, decisions, manifest.version)} reported={segReport} busy={busy} problem={problem}
-            onDecide={change => void onDecide(selSeg, segEntry, change)}
-            onDismissReport={() => void segChange(() => adminAction(selSeg, 'restore', token))}/>
+      </div>
+      <div className="h-[170px] shrink-0 md:col-start-2 md:row-start-4 md:h-auto">
+        <Timeline points={flat} jumpList={jumpList} removed={savedRemoved} draft={draft ?? {start: 0, end: 0, cutFrom: 0, cutTo: 0}}
+          editable={!!sel?.editable && !!draft && !busy} rangeDrag={tool === 'cut'} scrub={scrub} jump={jumpFrom}
+          onDraft={setDraft} onScrub={setScrub}
+          onCutJump={(j, d) => { setDraft(d); setTool('cut'); setJumpFrom(j.from) }}/>
+      </div>
+      <aside className="flex min-h-0 flex-col border-separator md:col-start-3 md:row-span-3 md:row-start-2 md:border-l">
+        {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}
+        <SectionsList items={sectionItems} onOpen={openSection}/>
+        {queueEnd && (
+          <p role="status" className="m-0 flex shrink-0 items-center gap-2 border-b border-separator bg-accent-soft px-3 py-2 text-subhead text-ink">
+            <span className="min-w-0 flex-1">{t('studio.queue.end')}</span>
+            <button type="button" onClick={() => { setFilter('all'); setIds(pruneSelection(listRows, ids, 'all', query)); setQueueEnd(false) }}
+              className="min-h-[28px] border-0 bg-transparent px-1 text-subhead font-semibold text-accent-text">{t('studio.queue.all')}</button>
+          </p>
+        )}
+        <div className="min-h-[50vh] flex-1 md:min-h-0">
+          <TrackList rows={listRows} filter={filter} query={query} selected={ids} current={currentId}
+            onFilter={f => { setFilter(f); setIds(pruneSelection(listRows, ids, f, query)); setQueueEnd(false) }}
+            onQuery={q => { setQuery(q); setIds(pruneSelection(listRows, ids, filter, q)) }} onSelect={onList}/>
+        </div>
+        {(sel && draft || sectionOpen) && (
+          <div className="max-h-[40%] shrink-0 overflow-y-auto border-t border-separator">
+            {sel && draft && selSeg === null && (
+              <TrackPanelView row={sel.row} pieces={sel.pieces} editable={sel.editable} draft={draft} reports={reportsHere}
+                resorts={resortNames} busy={busy} problem={null} tool={tool} onDraft={setDraft}
+                onMeta={(body: MetaBody) => void send('meta', body)} onReport={(r, a) => void onReport(r, a)}/>
+            )}
+            {selSeg !== null && segEntry && (
+              <SegmentPanelView seg={selSeg} entry={segEntry} stats={statsFor(published, selSeg, segEntry)}
+                decision={segDecision} reported={segReport} busy={busy} problem={null}
+                onDecide={change => void onDecide(selSeg, segEntry, change)}
+                onDismissReport={() => void segChange(() => adminAction(selSeg, 'restore', token))}/>
+            )}
+          </div>
         )}
       </aside>
-      <div className="relative min-h-[50vh] flex-1">
-        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} preview={preview} focus={trackFocus ?? focus}
-          hiddenShapes={shapes.hidden} editedShapes={shapes.edited} fit={fit}
-          onSegment={id => show(`s:${id}`, data.segments[id]?.shape ?? null, id)} onPoint={onPoint}/>
-      </div>
+      {cleanOpen && <CleanDialog rows={cleanList} busy={busy} onConfirm={approveClean} onCancel={() => setCleanOpen(false)}/>}
     </div>
   )
 }

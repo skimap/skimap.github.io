@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, afterLocate, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, RouteCard, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
@@ -23,14 +23,15 @@ const base: RouteBodyProps = {
     result: OK, depart: new Date(2026, 11, 7, 14, 4, 0), closed: [], noLocation: false, nameOf: () => 'Pointname', loadFailed: false, loading: false,
     onPick: noop, onLocation: noop, onMode: noop, onNoLifts: noop, onClose: noop,
 };
-const html = (over: Partial<RouteBodyProps> = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
+const html = (over: Partial<RouteBodyProps> & {onSwap?: () => void} = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
 
 describe('RouteBody parts', () => {
-    it('picks the mode in a radiogroup and No lifts in a switch', () => {
+    it('picks the mode in a radiogroup and No lifts as a pressed toggle chip', () => {
         const h = html();
         expect(h).toContain('role="radiogroup"');
         expect(h.match(/role="radio"/g)).toHaveLength(3);
-        expect(h).toContain('role="switch"');
+        expect(h).not.toContain('role="switch"');
+        expect(h).toMatch(/aria-pressed="false"[^>]*>Avoid lifts</);
     });
     it('leaves Go to the sheet footer', () => {
         expect(html()).not.toContain('data-testid="go"');
@@ -120,9 +121,17 @@ describe('RouteBody', () => {
             expect(html({result: none, mode})).not.toContain('No blue route');
         }
     });
-    it('shows No lifts as a switch that follows the flag', () => {
-        expect(html({noLifts: true})).toMatch(/role="switch" aria-checked="true"[^>]*>.*Avoid lifts/);
-        expect(html()).toMatch(/role="switch" aria-checked="false"[^>]*>.*Avoid lifts/);
+    it('shows No lifts as a toggle chip that follows the flag', () => {
+        expect(html({noLifts: true})).toMatch(/aria-pressed="true"[^>]*>Avoid lifts</);
+        expect(html()).toMatch(/aria-pressed="false"[^>]*>Avoid lifts</);
+    });
+    it('puts the four chips in one row that may scroll sideways, each at least 44 px high', () => {
+        const h = html();
+        expect(h).toContain('data-testid="route-chips"');
+        expect(h).toMatch(/data-testid="route-chips"[^>]*class="[^"]*flex[^"]*overflow-x-auto/);
+        expect(h.match(/min-h-\[44px\][^"]*whitespace-nowrap|whitespace-nowrap[^"]*min-h-\[44px\]/g)!.length).toBeGreaterThanOrEqual(4);
+        expect(h.match(/role="radio"/g)).toHaveLength(3);
+        expect(h.match(/aria-pressed=/g)).toHaveLength(2); // the toggle chip, and the My location button
     });
     it('shows the three modes with the chosen one checked', () => {
         const h = html({mode: 'red'});
@@ -339,5 +348,154 @@ describe('shouldRefreshDepart', () => {
         expect(shouldRefreshDepart({visible: true, wasVisible: false, kept: false})).toBe(false);
         expect(shouldRefreshDepart({visible: true, wasVisible: true, kept: true})).toBe(false);
         expect(shouldRefreshDepart({visible: false, wasVisible: true, kept: true})).toBe(false);
+    });
+});
+
+describe('RouteSheet on a laptop: the left panel', () => {
+    const manifest = {routes: {}} as unknown as Manifest;
+    const wideSheet = (over: {covered?: boolean; picking?: 'from' | 'to' | null; leftWidth?: number; following?: boolean} = {}) => renderToStaticMarkup(
+        <LangProvider>
+            <RouteSheet map={null} manifest={manifest} open covered={over.covered ?? false} onClose={noop} wide leftWidth={over.leftWidth ?? 420}
+                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
+                        following={over.following ?? false} onGo={noop} fixAt={null} onComputed={noop}/>
+        </LangProvider>);
+    it('is a full-height left panel with From, To, swap, the mode chips and Avoid lifts, not a bottom sheet', () => {
+        vi.stubGlobal('navigator', {language: 'en'});
+        try {
+            const h = wideSheet();
+            expect(h).toContain('<aside role="dialog" aria-label="Plan a route"');
+            expect(h).toContain('left-0');
+            expect(h).toContain('width:420px');
+            expect(h).toContain('>From<');
+            expect(h).toContain('>To<');
+            expect(h).toContain('aria-label="Swap start and destination"');
+            expect(h.match(/role="radio"/g)).toHaveLength(3);
+            expect(h).toContain('data-testid="route-chips"');
+            expect(h).not.toContain('sheet-enter');
+            expect(h).not.toContain('data-testid="route-card"');
+        } finally { vi.unstubAllGlobals(); }
+    });
+    it('takes the width it is given', () => {
+        expect(wideSheet({leftWidth: 312})).toContain('width:312px');
+    });
+    it('holds the back-button entry itself (once), and RouteSheet does not hold a second one', () => {
+        vi.mocked(useBackClose).mockClear();
+        wideSheet();
+        const calls = vi.mocked(useBackClose).mock.calls;
+        expect(calls[0][0]).toBe(false);
+        expect(calls.filter(c => c[0] === true)).toHaveLength(1);
+    });
+    it('stays visible while picking a point, and shows nothing when covered', () => {
+        expect(wideSheet({picking: 'from'})).toContain('role="dialog"');
+        expect(wideSheet({covered: true})).not.toContain('role="dialog"');
+    });
+    it('Back, Esc and close cancel a pick first and keep the panel', () => {
+        const onPicking = vi.fn(), onClose = vi.fn();
+        expect(leaveRouteWindow('to', onPicking, onClose)).toBe('stay');
+        expect(onPicking).toHaveBeenCalledWith(null);
+        expect(onClose).not.toHaveBeenCalled();
+        expect(leaveRouteWindow(null, onPicking, onClose)).toBeUndefined();
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('RouteSheet on a phone: top card and steps sheet', () => {
+    const manifest = {routes: {}} as unknown as Manifest;
+    const phone = (over: {covered?: boolean; picking?: 'from' | 'to' | null; onClose?: () => void} = {}) => renderToStaticMarkup(
+        <LangProvider>
+            <RouteSheet map={null} manifest={manifest} open covered={over.covered ?? false} onClose={over.onClose ?? noop}
+                        picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
+                        following={false} onGo={noop} fixAt={null} onComputed={noop}/>
+        </LangProvider>);
+    it('shows the card with a back button, From, To, swap and the chips above the steps sheet', () => {
+        vi.stubGlobal('navigator', {language: 'en'});
+        try {
+            const h = phone();
+            expect(h).toContain('data-testid="route-card"');
+            expect(h).toContain('aria-label="Back to the map"');
+            expect(h).toContain('>From<');
+            expect(h).toContain('aria-label="Swap start and destination"');
+            expect(h.match(/role="radio"/g)).toHaveLength(3);
+            expect(h).toContain('role="dialog" aria-label="Plan a route"');
+            expect(h).not.toContain('<aside');
+            expect(h.indexOf('route-card')).toBeLessThan(h.indexOf('sheet-enter'));
+        } finally { vi.unstubAllGlobals(); }
+    });
+    it('keeps the From and To fields, chips and swap out of the sheet, and the card clear of the steps', () => {
+        const props = {...base, onBack: noop, onSwap: noop};
+        const card = renderToStaticMarkup(<RouteCard {...props}/>);
+        expect(card).toContain('data-testid="route-chips"');
+        expect(card).not.toContain('role="switch"');
+        expect(card).not.toContain('18 min');
+        expect(card).not.toContain('Share route');
+        const sheet = phone();
+        expect(sheet.split('data-testid="route-card"')[1].split('sheet-enter')[1] ?? '').not.toContain('role="radio"');
+    });
+    it('sits under the safe area, within the screen width, and its targets are 44 px', () => {
+        const card = renderToStaticMarkup(<RouteCard {...base} onBack={noop}/>);
+        expect(card).toContain('top-[calc(0.5rem+env(safe-area-inset-top))]');
+        expect(card).toContain('left-2 right-2');
+        expect(card).toContain('w-11 h-11');
+    });
+    it('the back button minimises: it is the close the app turns into the route bar', () => {
+        const onBack = vi.fn();
+        const el = RouteCard({...base, onBack}) as {props: {children: unknown[]}};
+        const button = (el.props.children as {props: {onClick: () => void; label: string}}[])[0];
+        button.props.onClick();
+        expect(onBack).toHaveBeenCalledTimes(1);
+    });
+    it('holds the back-button entry itself and cancels a pick first', () => {
+        vi.mocked(useBackClose).mockClear();
+        phone();
+        const [open, handler] = vi.mocked(useBackClose).mock.calls[0];
+        expect(open).toBe(true);
+        expect(handler()).toBeUndefined();
+    });
+    it('shows no card when covered or closed', () => {
+        expect(phone({covered: true})).not.toContain('route-card');
+    });
+});
+
+describe('swapPoints', () => {
+    it('makes the old destination the start (a map point) and the old start the destination', () => {
+        expect(swapPoints({kind: 'location', at: [47, 12]}, [47.1, 12.1])).toEqual({from: {kind: 'map', at: [47.1, 12.1]}, to: [47, 12]});
+        expect(swapPoints({kind: 'map', at: [1, 2]}, [3, 4])).toEqual({from: {kind: 'map', at: [3, 4]}, to: [1, 2]});
+    });
+    it('moves a missing point along, and is off when both are missing', () => {
+        expect(swapPoints({kind: 'map', at: null}, [3, 4])).toEqual({from: {kind: 'map', at: [3, 4]}, to: null});
+        expect(canSwap({kind: 'location', at: null}, null)).toBe(false);
+        expect(canSwap({kind: 'location', at: null}, [3, 4])).toBe(true);
+        expect(canSwap({kind: 'map', at: [1, 2]}, null)).toBe(true);
+    });
+});
+
+describe('RouteBody swap', () => {
+    it('has a swap button with a label in both languages, off without a handler or points', () => {
+        expect(html({onSwap: noop})).toContain('aria-label="Swap start and destination"');
+        expect(html({lang: 'hu', onSwap: noop})).toContain(`aria-label="${STRINGS.hu['route.swap']}"`);
+        expect(html()).toMatch(/aria-label="Swap start and destination"[^>]*disabled=""/);
+        expect(html({onSwap: noop})).not.toMatch(/aria-label="Swap start and destination"[^>]*disabled=""/);
+    });
+});
+
+describe('routeFitPadding', () => {
+    const room = (p: {top: number; bottom: number}, h: number) => h - p.top - p.bottom;
+    it('phone 375x667: card on top, sheet below, and at least 120 px of map stays', () => {
+        const p = routeFitPadding({wide: false, height: 667, cardHeight: 250, sheetHeight: 334, leftWidth: 0});
+        expect(room(p, 667)).toBeGreaterThanOrEqual(120);
+        expect(p.top).toBeGreaterThan(0);
+        expect(p.bottom).toBeGreaterThan(0);
+        expect(p).toMatchObject({left: 40, right: 40});
+    });
+    it('phone with room to spare keeps the card and sheet clear (card + 16, sheet + 20)', () => {
+        expect(routeFitPadding({wide: false, height: 900, cardHeight: 150, sheetHeight: 300, leftWidth: 0})).toMatchObject({top: 166, bottom: 320});
+    });
+    it('laptop: clear of the left panel by its width + 16, little above and below', () => {
+        const p = routeFitPadding({wide: true, height: 800, cardHeight: 0, sheetHeight: 0, leftWidth: 420});
+        expect(p).toMatchObject({left: 436, top: 90, bottom: 60});
+        expect(room(p, 800)).toBeGreaterThanOrEqual(120);
+    });
+    it('a very short window still keeps 120 px', () => {
+        expect(room(routeFitPadding({wide: true, height: 200, cardHeight: 0, sheetHeight: 0, leftWidth: 420}), 200)).toBeGreaterThanOrEqual(120);
     });
 });

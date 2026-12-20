@@ -4,6 +4,7 @@ import type {MultiPolygon, Polygon} from 'geojson'
 import type {StringKey} from '../i18n'
 import type {DecideBody, DecisionRow, Level} from './api'
 import type {StudioData, StudioSegment} from './data'
+import {decisionFor} from './segTodo'
 
 import type {SegmentStats} from '../map/segments'
 
@@ -47,7 +48,12 @@ type Shape = Polygon | MultiPolygon
 
 /** The sections to draw as hidden (hidden on this build, or by a decision since) and as edited (a run, signed or grade set). */
 export function mapShapes(data: StudioData, decisions: DecisionRow[], version: string): {hidden: Shape[]; edited: Shape[]} {
-  const hidden: Shape[] = Object.values(data.segments).filter(s => s.hidden).map(s => s.shape)
+  // A section the build hid stays hidden unless its current decision is something other than a hide.
+  const hidden: Shape[] = Object.entries(data.segments).filter(([seg, s]) => {
+    if (!s.hidden) return false
+    const current = decisionFor(seg, data, decisions, version)
+    return current === null || (current.active && segState(current) === 'hidden')
+  }).map(([, s]) => s.shape)
   const edited: Shape[] = []
   for (const d of decisions) {
     if (!d.active || d.version !== version) continue

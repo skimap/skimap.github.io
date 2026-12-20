@@ -5,6 +5,7 @@ import {
   closeSheet,
   isOpen,
   routeCovered,
+  routeOpen,
   startFollowing,
   stopFollowing,
   backTarget,
@@ -140,8 +141,8 @@ describe('sheets state', () => {
       const s: Sheets = { top: 'route', previous: null, route: true, follow: true }
       expect(leaveRoute(s, false)).toEqual({ top: null, previous: null, route: true, follow: true })
     })
-    it('leaveRoute changes nothing when the route is not on top', () => {
-      const s: Sheets = { top: 'segment', previous: 'route', route: true, follow: false }
+    it('leaveRoute changes nothing when the route is not on top or beside', () => {
+      const s: Sheets = { top: 'segment', previous: 'pin', route: true, follow: false }
       expect(leaveRoute(s, false)).toBe(s)
     })
     it('clearRoute from a pin opened over the route keeps the pin', () => {
@@ -302,5 +303,59 @@ describe('sheets state', () => {
     expect(settleRoute(following, false)).toBe(following)
     const open: Sheets = { top: 'route', previous: null, route: true, follow: false }
     expect(settleRoute(open, false)).toBe(open)
+  })
+})
+
+describe('route beside other windows (wide)', () => {
+  const group: Sheets = { top: 'group', previous: 'route', route: true, follow: false }
+  it('on a laptop the route stays open under the friends panel and small cards, and is covered by modals', () => {
+    for (const top of ['group', 'pin', 'segment', 'descent', 'estimate', 'meetSet'] as const) {
+      const s = { ...group, top }
+      expect(routeOpen(s, true)).toBe(true)
+      expect(routeCovered(s, true)).toBe(false)
+    }
+    for (const top of ['account', 'day', 'signIn'] as const) {
+      expect(routeOpen({ ...group, top }, true)).toBe(false)
+      expect(routeCovered({ ...group, top }, true)).toBe(true)
+    }
+  })
+  it('on a phone opening friends covers the route (it shows as the bar when the friends close)', () => {
+    expect(routeOpen(group, false)).toBe(false)
+    expect(routeCovered(group, false)).toBe(true)
+    expect(routeCovered(group)).toBe(true)
+  })
+  it('route on top is open on both; no route or a minimised one is never open', () => {
+    const top: Sheets = { top: 'route', previous: null, route: true, follow: false }
+    expect(routeOpen(top, true)).toBe(true)
+    expect(routeOpen(top, false)).toBe(true)
+    expect(routeOpen({ ...group, route: false }, true)).toBe(false)
+    expect(routeOpen({ top: 'group', previous: null, route: true, follow: false }, true)).toBe(false)
+  })
+  it('opening friends over the open route keeps it for the panel, closing friends goes back to it', () => {
+    const s = openSheet(openSheet(NO_SHEETS, 'route'), 'group')
+    expect(routeOpen(s, true)).toBe(true)
+    expect(closeSheet(s, 'group')).toEqual({ top: 'route', previous: null, route: true, follow: false })
+  })
+  it('closing the route beside friends minimises it and keeps the friends', () => {
+    expect(leaveRoute(group, true)).toEqual({ top: 'group', previous: null, route: true, follow: false })
+    expect(routeOpen(leaveRoute(group, true), true)).toBe(false)
+    expect(leaveRoute(group, false)).toEqual({ top: 'group', previous: null, route: false, follow: false })
+  })
+})
+
+describe('route and friends on a laptop under 1100 px', () => {
+  it('opening friends minimises the route and closing friends does not bring it back', () => {
+    const routeTop = openSheet(NO_SHEETS, 'route')
+    const s = openSheet(routeTop, 'group', { wideNarrow: true })
+    expect(s).toEqual({ top: 'group', previous: null, route: true, follow: false })
+    expect(routeOpen(s, false)).toBe(false)
+    const back = closeSheet(s, 'group')
+    expect(back).toEqual({ top: null, previous: null, route: true, follow: false })
+    expect(routeMinimised(back)).toBe(true)
+  })
+  it('other windows and the side-by-side width keep the usual stacking', () => {
+    const routeTop = openSheet(NO_SHEETS, 'route')
+    expect(openSheet(routeTop, 'group')).toEqual({ top: 'group', previous: 'route', route: true, follow: false })
+    expect(openSheet(routeTop, 'pin', { wideNarrow: true }).previous).toBe('route')
   })
 })

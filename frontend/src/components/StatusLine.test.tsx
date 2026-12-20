@@ -4,6 +4,8 @@ import StatusLine, {InviteChip, pickStatus, ToastText} from './StatusLine'
 import {format} from '../i18n'
 import GroupChip from './GroupChip'
 import OfflineChip from './OfflineChip'
+import ShownDayChip from './ShownDayChip'
+import {LangProvider} from '../i18n'
 
 const none = {toast: null, meet: false, invite: false, group: false, offline: false};
 
@@ -61,4 +63,17 @@ describe('chips wrap instead of truncating (large text)', () => {
     it('invite chip', () => wraps(renderToStaticMarkup(<InviteChip label="Csatlakozás" onClick={() => {}}/>)));
     it('group chip', () => wraps(renderToStaticMarkup(<GroupChip status="sharing" count={2} noPosition={true} onClick={() => {}}/>)));
     it('offline chip', () => wraps(renderToStaticMarkup(<OfflineChip onClick={() => {}}/>)));
+});
+
+describe('the shown day in the status line', () => {
+    it('comes after the group and before offline', () => {
+        expect(pickStatus({...none, day: true, offline: true})).toEqual({kind: 'day'});
+        expect(pickStatus({...none, day: true, group: true})).toEqual({kind: 'group'});
+    });
+    it('the chip says the day and has a labelled clear button', () => {
+        const h = renderToStaticMarkup(<LangProvider><ShownDayChip label="2026-01-10 · Kaprun" onClear={() => {}}/></LangProvider>);
+        expect(h).toContain('2026-01-10 · Kaprun');
+        expect(h).toContain('aria-label="Remove this ski day from the map view"');
+        expect(h).toContain('data-testid="shown-day-chip"');
+    });
 });

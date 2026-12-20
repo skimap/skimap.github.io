@@ -111,9 +111,11 @@ describe('names (UX sequences naming pass)', () => {
     ['layer.sun', 'Sun and shade', 'Napsütés'],
     ['layers.title', 'Map view', 'Térképnézet'],
     ['more.title', 'More', 'Menü'],
-    ['more.route', 'Plan a route', 'Útvonaltervezés'],
+    ['account.open', 'Account', 'Fiók'],
+    ['bar.route', 'Route', 'Útvonal'],
+    ['bar.day', 'Add day', 'Új nap'],
+    ['bar.friends', 'Friends', 'Barátok'],
     ['route.title', 'Plan a route', 'Útvonaltervezés'],
-    ['more.group', 'Ski with friends', 'Síelés barátokkal'],
     ['live.title', 'Ski with friends', 'Síelés barátokkal'],
     ['live.start', 'Share my location', 'Helyzetem megosztása'],
     ['live.offline', 'No connection to group', 'Nincs kapcsolat a csoporttal'],
@@ -126,7 +128,6 @@ describe('names (UX sequences naming pass)', () => {
     ['day.title', 'Add your ski day', 'Síelős napod hozzáadása'],
     ['day.signIn.title', 'Sign in to add your ski day', 'Jelentkezz be a síelős napod hozzáadásához'],
     ['day.mine', 'Your ski days', 'Síelős napjaim'],
-    ['day.pick', 'Choose your recording (GPX)', 'Válaszd ki a felvételt (GPX)'],
     ['day.stat.steepest', 'Steepest run (average)', 'Legmeredekebb lesiklás (átl.)'],
     ['day.stat.drop', 'Vertical skied', 'Lesiklott szint'],
     ['day.signIn.passkey', 'Continue with a passkey (Face ID, fingerprint or screen lock)', 'Folytatás hozzáférési kulccsal (arc, ujjlenyomat vagy képernyőzár)'],
@@ -171,7 +172,6 @@ describe('names (UX sequences naming pass)', () => {
     ['day.preview', 'Your ski day', 'A síelős napod'],
     ['day.previewAt', 'Your ski day at {resort}', 'A síelős napod: {resort}'],
     ['day.checking', 'Checking your ski day...', 'A síelős napod ellenőrzése...'],
-    ['day.pickHint', 'Export your ski day as GPX from your tracker app, then pick the file here.', 'Exportáld a síelős napodat GPX-ként a követő alkalmazásodból, majd itt válaszd ki a fájlt.'],
     ['day.unconfirmed', `We couldn't confirm it arrived. Look in Your ski days below before you try again.`, 'Nem tudtuk megerősíteni, hogy megérkezett. Nézd meg lent a Síelős napjaim listát, mielőtt újra próbálod.'],
     ['day.reject.too_many_parts', 'This file has too many separate descents. Try a single ski day.', 'Ebben a fájlban túl sok különálló lesiklás van. Próbálj egyetlen síelős napot.'],
     ['day.reject.too_long', 'This track runs longer than a day. Try a single ski day.', 'Ez a nyomvonal hosszabb egy napnál. Próbálj egyetlen síelős napot.'],
@@ -207,8 +207,6 @@ describe('names (UX sequences naming pass)', () => {
   it('more rows and their sheets share a title', () => {
     for (const l of ['en', 'hu'] as const) {
       const S = STRINGS[l]
-      expect(S['more.route']).toBe(S['route.title'])
-      expect(S['more.group']).toBe(S['live.title'])
       expect(S['more.link']).toBe(S['link.title'])
       expect(S['more.day']).toBe(S['day.title'])
       expect(S['more.offline']).toBe(S['offline.title'])

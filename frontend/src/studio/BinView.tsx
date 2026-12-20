@@ -1,6 +1,7 @@
 // The bin: tracks moved out of the way. Both roles can restore; only the owner can empty it for good.
 import {useEffect, useState} from 'react'
-import {format, useLang, type StringKey} from '../i18n'
+import {format, useLang, type Lang, type StringKey} from '../i18n'
+import {formatDate} from '../map/descents'
 import {Button} from '../ui/Button'
 import {emptyBin, studioBin, trackAction, type Role, type TrackRow} from './api'
 import {actionProblem} from './trackTools'
@@ -14,20 +15,32 @@ interface ListProps {
   busy: boolean
   problem: StringKey | null
   t?: T
+  lang?: Lang
   onRestore: (id: string) => void
   onEmpty: () => void
   onConfirm: () => void
   onCancel: () => void
 }
 
-function lineName(r: TrackRow, t: T): string {
-  if (r.source === 'archive') return r.id
-  return [t('studio.skiDay'), r.date, r.resort].filter(Boolean).join(' · ')
+/** The day a row went into the bin, written out; null when the server sent no time. */
+function binnedOn(r: TrackRow, lang: Lang): string | null {
+  return typeof r.changed !== 'number' ? null : formatDate(new Date(r.changed * 1000).toISOString().slice(0, 10), lang)
 }
 
-export function BinListView({tracks, role, confirming, busy, problem, t: tProp, onRestore, onEmpty, onConfirm, onCancel}: ListProps) {
+function since(r: TrackRow, t: T, lang: Lang): string | null {
+  const date = binnedOn(r, lang)
+  return date === null ? null : format(t('studio.bin.since'), {date})
+}
+
+function lineName(r: TrackRow, t: T, lang: Lang): string {
+  if (r.source === 'archive') return r.id
+  return [t('studio.skiDay'), r.date, r.resort, since(r, t, lang)].filter(Boolean).join(' · ')
+}
+
+export function BinListView({tracks, role, confirming, busy, problem, t: tProp, lang: langProp, onRestore, onEmpty, onConfirm, onCancel}: ListProps) {
   const lang = useLang()
   const t = tProp ?? lang.t
+  const code = langProp ?? lang.lang
   return (
     <div className="mx-auto w-full max-w-2xl p-4">
       <h1 className="m-0 mb-3 text-title text-ink">{t('studio.binTitle')}</h1>
@@ -36,7 +49,7 @@ export function BinListView({tracks, role, confirming, busy, problem, t: tProp, 
       <ul className="m-0 list-none p-0">
         {tracks.map(r => (
           <li key={r.id} className="flex items-center gap-3 border-b border-separator py-2">
-            <span className="min-w-0 flex-1 break-words text-body text-ink">{lineName(r, t)}</span>
+            <span className="min-w-0 flex-1 break-words text-body text-ink">{lineName(r, t, code)}</span>
             <Button variant="plain" small disabled={busy} onClick={() => onRestore(r.id)}>{t('studio.restore')}</Button>
           </li>
         ))}

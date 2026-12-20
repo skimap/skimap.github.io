@@ -1,6 +1,7 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {GroupBody, JoinAction, JoinBody, JoinCard, distanceText, ageText, type GroupBodyProps} from './GroupSheet'
+import GroupSheet, {GroupBody, JoinAction, JoinBody, JoinCard, distanceText, ageText, groupShell, groupSheetSize, type GroupBodyProps} from './GroupSheet'
+import {chromeLayout} from './chromeLayout'
 import {LangProvider, STRINGS} from '../i18n'
 import type {Meet, Member} from '../live/client'
 
@@ -206,5 +207,65 @@ describe('GroupBody with a meeting point', () => {
         const h = html({status: 'sharing', members: [mem('me', 'Ann'), mem('x', 'Xi', {age: 120, lat: 47.01})]});
         expect(h).toContain('km');
         expect(h).not.toContain('Set by');
+    });
+});
+
+describe('GroupSheet on a laptop', () => {
+    const anchor = {left: 900, top: 8, right: 960, bottom: 44, width: 60, height: 36} as DOMRect;
+    const sheet = (over: Partial<Parameters<typeof GroupSheet>[0]> = {}) => {
+        vi.stubGlobal('navigator', {language: 'en'});
+        try {
+            return renderToStaticMarkup(<LangProvider><GroupSheet open onClose={noop} status="idle" sessionName="Ann" members={[]} me="me" count={0}
+                onStart={async () => null} onInvite={noop} onStop={noop} onFly={noop} onPasteInvite={noop} onOpenLink={noop}
+                wide anchor={anchor} rightWidth={420} onMeetHere={noop} {...over}/></LangProvider>);
+        } finally { vi.unstubAllGlobals(); }
+    };
+    it('not sharing: a popover with name, Share my location, or, paste an invite and Join', () => {
+        const h = sheet();
+        expect(h).toContain('role="dialog"');
+        expect(h).not.toContain('<aside');
+        expect(h).toContain('Your name');
+        expect(h).toContain('Share my location');
+        expect(h).toContain('>or<');
+        expect(h).toContain('Got an invite? Paste it');
+        expect(h).toContain('>Join<');
+        expect(h.indexOf('Share my location')).toBeLessThan(h.indexOf('>or<'));
+        expect(h.indexOf('>or<')).toBeLessThan(h.indexOf('>Join<'));
+    });
+    it('sharing: a right panel titled Sharing with N with card, members, Meet here, Invite and Stop', () => {
+        const meet: Meet = {lat: 47, lon: 12, label: 'Top', mode: 'fastest', noLifts: false, by: 'me', age: 0};
+        const h = sheet({status: 'sharing', count: 3, members: [mem('me', 'Ann'), mem('b', 'Bea')], meet, onRouteMeetMe: noop, onClearMeet: noop});
+        expect(h).toContain('<aside');
+        expect(h).toContain('Sharing with 3');
+        expect(h).toContain('Route me there');
+        expect(h).toContain('Bea');
+        expect(h).toContain('Meet here');
+        expect(h).toContain('Invite friends');
+        expect(h).toContain('Stop sharing');
+        expect(h).toContain('width:420px');
+        expect(h).not.toContain('>or<');
+    });
+    it('sharing without a position offers no Meet here', () => {
+        expect(sheet({status: 'sharing', count: 1, onMeetHere: undefined})).not.toContain('Meet here');
+    });
+});
+
+describe('the group window changes shell, not window, when sharing starts', () => {
+    it('picks popover, panel or sheet', () => {
+        expect(groupShell(true, false)).toBe('popover');
+        expect(groupShell(true, true)).toBe('panel');
+        expect(groupShell(false, false)).toBe('sheet');
+        expect(groupShell(false, true)).toBe('sheet');
+    });
+    it('chromeLayout keeps group on top: popover becomes the right panel', () => {
+        const before = chromeLayout({wide: true, top: 'group', route: 'none', sharing: false});
+        const after = chromeLayout({wide: true, top: 'group', route: 'none', sharing: true});
+        expect([before.popover, before.rightPanel]).toEqual(['group', null]);
+        expect([after.popover, after.rightPanel]).toEqual([null, 'group']);
+        expect(after.toolbarOffset).toBeGreaterThan(0);
+    });
+    it('phone: half-height card while not sharing, resizable while sharing', () => {
+        expect(groupSheetSize(false)).toBe('card');
+        expect(groupSheetSize(true)).toBe('resizable');
     });
 });

@@ -10,7 +10,7 @@ import {ListGroup, ListRow} from '../ui/List'
 import OwnerTools from './OwnerTools';
 import PriorityList from './PriorityList';
 import BottomSheet from './BottomSheet'
-import {AccountActions, ActionNote} from './DaySheet'
+import {ActionNote} from './DaySheet'
 import {useBackClose} from './useBackClose'
 
 /** What More shows beside Account. */
@@ -66,32 +66,8 @@ function SignInMethods({methods, busy, googleSlot, onAddPasskey, onUsePasskey}: 
     );
 }
 
-interface BodyProps {
-    /** The account id, null while it loads, '' when it could not be loaded. */
-    id: string | null;
-    owner: boolean;
-    token?: string | null;
-    /** areas.json and europe-status.json for the owner's "Get these first" list. */
-    areasUrl?: string;
-    statusUrl?: string;
-    reportCount: number;
-    onReports: () => void;
-    onYourDays: () => void;
-    confirming: boolean;
-    onSignOut: () => void;
-    onAsk: () => void;
-    onConfirm: () => void;
-    onCancel: () => void;
-    /** Present once the account's sign-in methods are known. */
-    methods?: Methods | null;
-    linking?: boolean;
-    googleSlot?: RefObject<HTMLDivElement> | null;
-    onAddPasskey?: () => void;
-    onUsePasskey?: () => void;
-}
-
-/** Who you are signed in as, the owner's way to the reports, your days, and leaving. */
-export function AccountBody({id, owner, token, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}}: BodyProps) {
+/** The account's id with a Copy button. */
+export function AccountIdCard({id}: {id: string | null}) {
     const {t} = useLang();
     const [copied, setCopied] = useState(false);
     const copy = () => {
@@ -99,7 +75,7 @@ export function AccountBody({id, owner, token, areasUrl, statusUrl, reportCount,
         void navigator.clipboard?.writeText(id).then(() => setCopied(true), () => {});
     };
     return (
-        <div className="flex flex-col gap-5 pb-2">
+        <>
             <ListGroup label={t('account.id')}>
                 <div className="flex items-center gap-3 px-4 py-2 min-h-[44px]">
                     <span data-testid="account-id" className="flex-1 min-w-0 break-all font-mono text-callout text-ink select-all">
@@ -109,42 +85,35 @@ export function AccountBody({id, owner, token, areasUrl, statusUrl, reportCount,
                 </div>
             </ListGroup>
             <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.idHint')}</p>
-            {methods && <SignInMethods methods={methods} busy={linking} googleSlot={googleSlot} onAddPasskey={onAddPasskey} onUsePasskey={onUsePasskey}/>}
-            {owner && <>
-                <ListGroup label={t('account.ownerSection')}>
-                    <ListRow testId="account-reports" icon={<FlagIcon/>} title={t('account.reports')} value={String(reportCount)} chevron onClick={onReports}/>
-                    {token && <OwnerTools token={token}/>}
-                </ListGroup>
-                <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.reportsHint')}</p>
-                {token && <PriorityList token={token} areasUrl={areasUrl} statusUrl={statusUrl}/>}
-            </>}
-            <ListGroup>
-                <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
-            </ListGroup>
-            <AccountActions confirming={confirming} onSignOut={onSignOut} onAsk={onAsk} onConfirm={onConfirm} onCancel={onCancel}/>
-        </div>
+        </>
     );
 }
 
-interface AccountSheetProps {
-    open: boolean;
-    onClose: () => void;
-    token: string | null;
-    owner: boolean;
-    areasUrl?: string;
-    statusUrl?: string;
-    reportCount: number;
-    onReports: () => void;
-    onYourDays: () => void;
-    onSignOut: () => Promise<void>;
+/** Deleting the account asks first and says what goes with it. */
+export function DangerZone({confirming, onAsk, onConfirm, onCancel}: {confirming: boolean; onAsk: () => void; onConfirm: () => void; onCancel: () => void}) {
+    const {t} = useLang();
+    return (
+        <section data-testid="account-danger" className="flex flex-col gap-2">
+            <h3 className="m-0 px-4 text-footnote font-semibold uppercase text-ink-2">{t('account.danger')}</h3>
+            {!confirming && <Button variant="destructive" full onClick={onAsk}>{t('day.deleteAccount')}</Button>}
+            {confirming && (
+                <div role="alert" className="flex flex-col gap-2">
+                    <p className="m-0 text-subhead text-ink-2">{t('day.deleteAccountConfirm')}</p>
+                    <Button variant="destructive-confirm" full onClick={onConfirm}>{t('day.deleteAccountYes')}</Button>
+                    <Button variant="plain" full onClick={onCancel}>{t('day.keep')}</Button>
+                </div>
+            )}
+        </section>
+    );
 }
 
-/** More → Account, for a signed-in person. Signed out, More opens the sign-in sheet instead. */
-export default function AccountSheet({open, onClose, token, owner, areasUrl, statusUrl, reportCount, onReports, onYourDays, onSignOut}: AccountSheetProps) {
-    const {t, lang} = useLang();
-    useBackClose(open, onClose);
+/** Everything the account pieces share: the id, the sign-in methods, linking, and deleting. */
+export function useAccountState({open, token, onClose}: {open: boolean; token: string | null; onClose: () => void}) {
+    const {lang} = useLang();
     const [id, setId] = useState<string | null>(null);
     const [methods, setMethods] = useState<Methods | null>(null);
+    // Whether the studio opens for this account, from the same /day/me answer; false until it comes.
+    const [editor, setEditor] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [error, setError] = useState<ActionError>(null);
     const [merged, setMerged] = useState(false);
@@ -163,6 +132,7 @@ export default function AccountSheet({open, onClose, token, owner, areasUrl, sta
             if (!live) return;
             if (r.ok) {
                 setId(r.data.id);
+                setEditor(r.data.editor === true);
                 setMethods(typeof r.data.passkeys === 'number' ? {passkeys: r.data.passkeys, google: r.data.google === true} : null);
             } else if (r.status === 401) { setToken(null); onClose(); }
             else setId(cur => cur ?? '');
@@ -170,7 +140,7 @@ export default function AccountSheet({open, onClose, token, owner, areasUrl, sta
         return () => { live = false; };
     }, [open, token, reloads]); // eslint-disable-line react-hooks/exhaustive-deps
     // Not the previous account's id while a different session loads.
-    useEffect(() => { setId(null); setMethods(null); }, [open, token]);
+    useEffect(() => { setId(null); setMethods(null); setEditor(false); }, [open, token]);
 
     const link = (start: (tk: string) => Promise<LinkResult>) => {
         const tk = tokenRef.current;
@@ -205,16 +175,124 @@ export default function AccountSheet({open, onClose, token, owner, areasUrl, sta
             if (o.clearToken) { setToken(null); onClose(); }
         });
     };
+    return {
+        id, methods, editor, confirming, setConfirming, error, merged, linking, slot, showGoogle, erase,
+        addPasskey: () => link(tk => linkPasskey(tk, 'register')),
+        usePasskey: () => link(tk => linkPasskey(tk, 'login')),
+    };
+}
+export type AccountState = ReturnType<typeof useAccountState>;
+
+/** Signing out ends the session and closes whatever shows it. */
+export async function signOutAndClose(session: {signOut: () => Promise<void>}, onClose: () => void): Promise<void> {
+    onClose();
+    await session.signOut();
+}
+
+/** The merged note, shown after two accounts were joined. */
+export function MergedNote({merged}: {merged: boolean}) {
+    const {t} = useLang();
+    return merged ? <p role="status" data-testid="account-merged" className="m-0 text-subhead font-semibold text-ink">{t('account.merged')}</p> : null;
+}
+
+interface BodyProps {
+    /** The account id, null while it loads, '' when it could not be loaded. */
+    id: string | null;
+    owner: boolean;
+    token?: string | null;
+    /** areas.json and europe-status.json for the owner's "Get these first" list. */
+    areasUrl?: string;
+    statusUrl?: string;
+    reportCount: number;
+    onReports: () => void;
+    onYourDays: () => void;
+    confirming: boolean;
+    onSignOut: () => void;
+    onAsk: () => void;
+    onConfirm: () => void;
+    onCancel: () => void;
+    /** Present once the account's sign-in methods are known. */
+    methods?: Methods | null;
+    linking?: boolean;
+    googleSlot?: RefObject<HTMLDivElement> | null;
+    onAddPasskey?: () => void;
+    onUsePasskey?: () => void;
+}
+
+/** The phone's account sheet: sign-in methods, your days, the owner's tools, your id, then leaving. */
+export function AccountBody({id, owner, token, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}}: BodyProps) {
+    const {t} = useLang();
     return (
-        <BottomSheet open={open} onClose={onClose} title={t('account.title')}>
+        <div className="flex flex-col gap-5 pb-2">
+            {methods && <SignInMethods methods={methods} busy={linking} googleSlot={googleSlot} onAddPasskey={onAddPasskey} onUsePasskey={onUsePasskey}/>}
+            <ListGroup label={t('day.mine')}>
+                <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
+            </ListGroup>
+            {owner && <>
+                <ListGroup label={t('account.ownerSection')}>
+                    <ListRow testId="account-reports" icon={<FlagIcon/>} title={t('account.reports')} value={String(reportCount)} chevron onClick={onReports}/>
+                    {token && <OwnerTools token={token}/>}
+                </ListGroup>
+                <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.reportsHint')}</p>
+                {token && <PriorityList token={token} areasUrl={areasUrl} statusUrl={statusUrl}/>}
+            </>}
+            <AccountIdCard id={id}/>
+            <Button variant="plain" full onClick={onSignOut}>{t('day.signOut')}</Button>
+            <DangerZone confirming={confirming} onAsk={onAsk} onConfirm={onConfirm} onCancel={onCancel}/>
+        </div>
+    );
+}
+
+/** The profile tab of the account window: sign-in methods, your days, your id and the danger zone. */
+export function ProfileTab({a, onAddDay, onSeeAll, owner}: {a: AccountState; onAddDay: () => void; onSeeAll: () => void; owner?: {token: string; areasUrl?: string; statusUrl?: string}}) {
+    const {t} = useLang();
+    return (
+        <div data-testid="account-profile" className="flex flex-col gap-5 pb-2 max-w-[640px]">
+            <ActionNote error={a.error}/>
+            <MergedNote merged={a.merged}/>
+            {a.methods && <SignInMethods methods={a.methods} busy={a.linking} googleSlot={a.showGoogle ? a.slot : null} onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}/>}
+            <ListGroup label={t('day.mine')}>
+                <ListRow testId="account-add-day" icon={<UploadIcon/>} title={t('day.title')} chevron onClick={onAddDay}/>
+                <ListRow testId="account-see-all" title={t('account.seeAll')} chevron onClick={onSeeAll}/>
+            </ListGroup>
+            <AccountIdCard id={a.id}/>
+            {owner && <>
+                <ListGroup label={t('account.ownerSection')}><OwnerTools token={owner.token}/></ListGroup>
+                <PriorityList token={owner.token} areasUrl={owner.areasUrl} statusUrl={owner.statusUrl}/>
+            </>}
+            <DangerZone confirming={a.confirming} onAsk={() => a.setConfirming(true)} onConfirm={a.erase} onCancel={() => a.setConfirming(false)}/>
+        </div>
+    );
+}
+
+interface AccountSheetProps {
+    open: boolean;
+    onClose: () => void;
+    token: string | null;
+    owner: boolean;
+    areasUrl?: string;
+    statusUrl?: string;
+    reportCount: number;
+    onReports: () => void;
+    onYourDays: () => void;
+    onSignOut: () => Promise<void>;
+}
+
+/** The account on a phone: a full-screen sheet. Signed out, the sign-in sheet opens instead. */
+export default function AccountSheet({open, onClose, token, owner, areasUrl, statusUrl, reportCount, onReports, onYourDays, onSignOut}: AccountSheetProps) {
+    const {t} = useLang();
+    useBackClose(open, onClose);
+    const a = useAccountState({open, token, onClose});
+    return (
+        <BottomSheet open={open} onClose={onClose} size="full" title={t('account.title')}>
             <div data-testid="account-sheet" className="flex flex-col gap-3">
-                <ActionNote error={error}/>
-                {merged && <p role="status" data-testid="account-merged" className="m-0 text-subhead font-semibold text-ink">{t('account.merged')}</p>}
-                <AccountBody id={id} owner={owner} token={token} areasUrl={areasUrl} statusUrl={statusUrl} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
-                             confirming={confirming} onSignOut={() => { onClose(); void onSignOut(); }} onAsk={() => setConfirming(true)}
-                             onConfirm={erase} onCancel={() => setConfirming(false)}
-                             methods={methods} linking={linking} googleSlot={showGoogle ? slot : null}
-                             onAddPasskey={() => link(tk => linkPasskey(tk, 'register'))} onUsePasskey={() => link(tk => linkPasskey(tk, 'login'))}/>
+                <ActionNote error={a.error}/>
+                <MergedNote merged={a.merged}/>
+                <AccountBody id={a.id} owner={owner} token={token} areasUrl={areasUrl} statusUrl={statusUrl} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
+                             confirming={a.confirming} onSignOut={() => void signOutAndClose({signOut: onSignOut}, onClose)} onAsk={() => a.setConfirming(true)}
+                             onConfirm={a.erase} onCancel={() => a.setConfirming(false)}
+                             methods={a.methods} linking={a.linking} googleSlot={a.showGoogle ? a.slot : null}
+                             onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}/>
             </div>
         </BottomSheet>
     );

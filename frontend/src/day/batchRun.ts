@@ -1,6 +1,8 @@
 // Adding several days at once: the runner. It lives outside React, so closing the sheet does not stop a batch
 // and reopening it shows where the batch is. One request at a time; the list rules are in batch.ts.
 import {getToken, setToken} from './auth'
+import type {ResortList} from './clean'
+import type {XmlParser} from './gpx'
 import {afterBatchUpload, checkFile, knownItem, MAX_BATCH, nextToSend, retryItem, type BatchItem, type BatchStop} from './batch'
 import {upload, type DayResult, type UploadOk} from './client'
 import {rememberSent, wasSent} from './sentMemory'
@@ -21,7 +23,7 @@ export interface BatchSnapshot {
 export interface BatchDeps {
   upload: (file: Blob, token: string) => Promise<DayResult<UploadOk>>
   sleep: (seconds: number) => Promise<void>
-  check: (file: File, resorts: Record<string, [number, number]>) => Promise<BatchItem>
+  check: (file: File, resorts: Record<string, [number, number]>, parse?: XmlParser, centres?: ResortList) => Promise<BatchItem>
   /** a 401: this token is no good any more (called only while it is still the stored one) */
   clearToken: () => void
   /** the token stored now */
@@ -80,12 +82,12 @@ export function createBatchRun(deps: BatchDeps) {
     getSnapshot: () => snap,
     /** Read the picked files (the first 100) and list them as ready; nothing is sent until resume. Ignored while a batch runs.
      *  Files this account already added are listed as already on the map, unread. */
-    async start(files: File[], resorts: Record<string, [number, number]>, accountId: string | null = null): Promise<void> {
+    async start(files: File[], resorts: Record<string, [number, number]>, accountId: string | null = null, centres?: ResortList): Promise<void> {
       if (snap?.running) return
       account = accountId
       set({items: [], cut: files.length > MAX_BATCH, checking: true, running: true, stop: null, asked: false})
       for (const f of files.slice(0, MAX_BATCH)) {
-        const item = deps.remembered.has(account, f) ? knownItem(f) : await deps.check(f, resorts)
+        const item = deps.remembered.has(account, f) ? knownItem(f) : await deps.check(f, resorts, undefined, centres)
         patch({items: [...snap!.items, item]})
       }
       patch({checking: false, running: false})

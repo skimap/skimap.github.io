@@ -4,7 +4,8 @@ Everything here is fed by untrusted input: all SQL is parameterised, and the onl
 reach a file path are this store's own random upload ids. Nothing identifying is stored in
 clear: a Google `sub`, a client IP and the fingerprints of an upload (its file hash and its
 time-place keys, for the duplicate check) are kept only as HMACs with the server secret, a session
-token only as its sha256. Staff actions on reports are logged with an integer time (the action log). The one exception is an owner's web push endpoint, which must be kept
+token only as its sha256. Staff actions on reports are logged with an integer time (the action log); the
+log also holds account link and merge rows (visitors' too), likewise with an integer time. The one exception is an owner's web push endpoint, which must be kept
 as it is to be used; it is stored for owners only and dropped with their account. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
 integer expiry of sessions and challenges.
 """
@@ -29,7 +30,7 @@ from .errors import StoreError
 from .fingerprint import fingerprint
 from .gpx import GpxError
 from .studio import StudioMixin
-from .tracks import TracksMixin
+from .tracks import TracksMixin, track_km
 
 DUPLICATE_SHARE = 0.8  # of a new day's time-place keys that one earlier upload also has: the same recording
 
@@ -62,7 +63,7 @@ create table if not exists credentials(
 create table if not exists challenges(
   hash text primary key, kind text not null, expires integer not null);
 create table if not exists uploads(
-  id text primary key, account text not null, added text not null, season text not null);
+  id text primary key, account text not null, added text not null, season text not null, user_hidden integer not null default 0);
 create table if not exists parts(
   id text primary key, upload text not null, n integer not null, points text not null,
   official integer not null default 0, hidden integer not null default 0);
@@ -89,7 +90,7 @@ create table if not exists tracks(
   id text primary key, source text not null, orig text not null, path text, sha text,
   resort text, skier text, date text, state text not null, was text,
   checked integer not null default 0, edits text, points integer, bbox text,
-  added text not null, changed integer);
+  added text not null, changed integer, warn text);
 create index if not exists tracks_resort on tracks(resort, state);
 drop index if exists tracks_sha;
 create index if not exists tracks_sha_idx on tracks(sha) where sha is not null;
@@ -133,6 +134,15 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not any(r[1] == "note" for r in self._db.execute("pragma table_info(log)")):
             with self._db:  # a database made before log_note rows were marked
                 self._db.execute("alter table log add column note integer not null default 0")
+        if not any(r[1] == "warn" for r in self._db.execute("pragma table_info(tracks)")):
+            with self._db:  # a database made before the studio's per-track warnings
+                self._db.execute("alter table tracks add column warn text")
+        if not any(r[1] == "km" for r in self._db.execute("pragma table_info(tracks)")):
+            with self._db:  # a database made before the studio listed each track's length
+                self._db.execute("alter table tracks add column km real")
+        if not any(r[1] == "user_hidden" for r in self._db.execute("pragma table_info(uploads)")):
+            with self._db:  # a database made before people could hide their own day
+                self._db.execute("alter table uploads add column user_hidden integer not null default 0")
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
         if prune_push:
@@ -140,6 +150,11 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 marks = ",".join("?" * len(self._owners))
                 self._db.execute("delete from push_subs where account not in (%s)" % marks, tuple(self._owners))
         self.backfill_tracks()
+
+    @property
+    def resorts(self):
+        """The resort list (as day/resorts.py load_resorts gives it) the store names resorts from."""
+        return self._resorts
 
     # helpers (call with the lock held)
     def _now(self):
@@ -439,6 +454,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             pass
 
     def _upload_limits_hit(self, account, ip_key):
+        if self.role_of(account):  # editors and owners upload without limits
+            return False
         return (self._count("upload_account", account) >= UPLOADS_PER_ACCOUNT
                 or self._count("upload_ip", ip_key) >= UPLOADS_PER_IP)
 
@@ -502,9 +519,45 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def uploads_of(self, account):
         rows = self._db.execute(
             "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
-            "(select resort from tracks t where t.id='day-'||u.id) "
-            "from uploads u where u.account=? order by u.rowid", (account,)).fetchall()
-        return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": r[4]} for r in rows]
+            "(select resort from tracks t where t.id='day-'||u.id), u.user_hidden, "
+            "(select min(p.hidden) from parts p where p.upload=u.id), "
+            "(select state from tracks t where t.id='day-'||u.id) "
+            "from uploads u where u.account=? "
+            "and (? or not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin')) "
+            "order by u.rowid", (account, 0 if account in self._owners or account in self._editors else 1)).fetchall()
+        today, out = self._today(), []
+        for uid, added, season, count, resort, user_hidden, all_hidden, state in rows:
+            pieces = [json.loads(p[0]) for p in self._db.execute(
+                "select points from parts where upload=? order by n", (uid,))]
+            status = "hidden" if user_hidden or all_hidden or state not in (None, "map") else "tonight" if added == today else "map"
+            out.append({"id": uid, "added": added, "season": season, "parts": count, "resort": resort,
+                        "km": round(sum(track_km([piece]) for piece in pieces), 1), "status": status,
+                        "sketch": self._sketch(pieces)})
+        return out
+
+    SKETCH_POINTS = 48
+
+    @classmethod
+    def _sketch(cls, pieces):
+        """A day's parts joined and thinned (uniform stride) to at most SKETCH_POINTS [lon, lat] pairs."""
+        flat = [[round(p[1], 5), round(p[0], 5)] for piece in pieces for p in piece]
+        step = -(-len(flat) // cls.SKETCH_POINTS) or 1
+        thin = flat[::step]
+        if flat and thin[-1] != flat[-1] and len(thin) < cls.SKETCH_POINTS:
+            thin.append(flat[-1])
+        return thin
+
+    @locked
+    def set_user_hidden(self, upload_id, account, hidden):
+        """A person hides their own day from the public map, or shows it again. Only `uploads.user_hidden`
+        changes: a part an editor hid stays hidden whatever this says."""
+        row = self._db.execute("select account from uploads where id=?", (upload_id,)).fetchone()
+        if not row:
+            raise StoreError(404, "not_found")
+        if row[0] != account:
+            raise StoreError(403, "forbidden")
+        with self._db:
+            self._db.execute("update uploads set user_hidden=? where id=?", (1 if hidden else 0, upload_id))
 
     @locked
     def upload_track(self, upload_id, account):
@@ -763,7 +816,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     EXPORT_BATCH = 25
 
     def export_stream(self):
-        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],"imported":bool}`, built from the stored JSON text without
+        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],"imported":bool,"missing":[ids],"off_map":int}`, built from the stored JSON text without
         parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
         taken per batch only."""
         yield b'{"priority":' + json.dumps(self.priority()).encode("utf-8") + b',"parts":['
@@ -773,7 +826,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 rows = self._db.execute(
                     "select p.rowid, p.id, u.season, p.official, p.points from parts p "
                     "join uploads u on u.id=p.upload left join tracks t on t.id='day-'||u.id "
-                    "where p.hidden=0 and coalesce(t.state,'map')='map' and t.edits is null and p.rowid>? "
+                    "where p.hidden=0 and u.user_hidden=0 and coalesce(t.state,'map')='map' and t.edits is null and p.rowid>? "
                     "order by p.rowid limit ?", (last, self.EXPORT_BATCH)).fetchall()
             if not rows:
                 break
@@ -792,7 +845,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             with self._lock:
                 rows = self._db.execute(
                     "select t.id, t.orig, t.edits, u.season from tracks t join uploads u on u.id=t.orig "
-                    "where t.source='day' and t.state='map' and t.edits is not null and t.id>? "
+                    "where t.source='day' and t.state='map' and t.edits is not null and u.user_hidden=0 and t.id>? "
                     "order by t.id limit ?", (after, self.EXPORT_BATCH)).fetchall()
                 batch = []
                 for tid, orig, edits, season in rows:
@@ -813,21 +866,27 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 first = False
             yield "".join(out).encode("utf-8")
         yield b'],"archive":['
-        yield from self._export_archive()
+        missing = []
+        yield from self._export_archive(missing)
         yield b'],"decisions":' + json.dumps(self._export_decisions(), separators=(",", ":")).encode("utf-8")
         with self._lock:
             row = self._db.execute("select value from meta where key='archive_imported'").fetchone()
-        yield b',"imported":' + (b"true" if row and row[0] == "1" else b"false") + b"}"
+            off_map = self._db.execute(
+                "select count(*) from tracks t where t.source='archive' and (t.state!='map' "
+                "or exists(select 1 from hidden_tracks h where h.name=t.id))").fetchone()[0]
+        yield b',"imported":' + (b"true" if row and row[0] == "1" else b"false")
+        yield b',"missing":' + json.dumps(missing).encode("utf-8") + b',"off_map":%d}' % off_map
 
     def _export_decisions(self):
         """Active slope section decisions as the build reads them."""
         return [{k: d[k] for k in ("id", "shape", "accept", "hide", "run", "signed", "grade")}
                 for d in self.decisions_list()]
 
-    def _export_archive(self):
+    def _export_archive(self, missing):
         """Archive tracks on the map and not hidden: `{"name": id, "gpx_gz": base64}`. An unedited one is
         its stored gzip as it is; an edited one is the pieces left by its edits, one <trkseg> each. Rows are
-        read per batch under the lock, files outside it."""
+        read per batch under the lock, files outside it. The ids of the tracks whose original cannot be read
+        (they drop off the map) are added to `missing`."""
         after, first = None, True
         while True:
             with self._lock:
@@ -844,6 +903,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                     gz = self._archive_gz(orig, json.loads(edits) if edits else None)
                 except (OSError, EOFError, zlib.error, GpxError) as e:
                     log.warning("export: archive track %r skipped (%s)", tid, type(e).__name__)
+                    missing.append(tid)
                     continue
                 out.append("%s%s" % ("" if first else ",", json.dumps(
                     {"name": tid, "gpx_gz": base64.b64encode(gz).decode("ascii")}, separators=(",", ":"))))

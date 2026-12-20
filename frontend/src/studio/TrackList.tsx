@@ -4,7 +4,7 @@ import {useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEven
 import {format, useLang, type StringKey} from '../i18n'
 import {formatDate} from '../map/descents'
 import {
-  clickSelect, filterCounts, filterRows, flatten, groupRows, isTypingTarget, moveSelection, selectAllFiltered, FILTERS, ROW_H, timeOf, visibleOrder, windowRows,
+  baseName, clickSelect, filterCounts, filterRows, flatten, groupRows, isTypingTarget, moveSelection, selectAllFiltered, FILTERS, ROW_H, timeOf, visibleOrder, windowRows,
   type Filter, type Item, type Row,
 } from './listModel'
 
@@ -27,8 +27,6 @@ const FILTER_KEY = {
 const WARN_KEY = {jump: 'studio.list.warn.jump', fast: 'studio.list.warn.fast', outside: 'studio.list.warn.outside'} as const satisfies Record<string, StringKey>
 const WARN_ORDER = ['jump', 'fast', 'outside'] as const
 const FIRST_VIEWPORT = 640
-
-const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
 export function TrackList({rows, filter, query, selected, current, onFilter, onQuery, onSelect}: TrackListProps) {
   const {t, lang} = useLang()
@@ -63,6 +61,18 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+
+  // A track picked on the map brings its row into view.
+  const flatRef = useRef(flat)
+  flatRef.current = flat
+  useEffect(() => {
+    const el = scroller.current
+    const at = current === null ? -1 : flatRef.current.findIndex(i => i.kind === 'row' && i.row.id === current)
+    if (!el || at < 0) return
+    const y = at * ROW_H
+    if (y < el.scrollTop) el.scrollTop = y
+    else if (y + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW_H - el.clientHeight
+  }, [current])
 
   const toggleGroup = (key: string) => setCollapsed(prev => {
     const next = new Set(prev)

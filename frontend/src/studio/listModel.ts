@@ -59,6 +59,8 @@ export function seasonOf(date: string | null): string | null {
 export interface Group { key: string; label: string | null; season: string | null; rows: Row[]; collapsed: boolean }
 
 /** The time of day a ski day was added, "HH:MM", or '' when the row has none. */
+/** The last part of an archive file's path. */
+export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 export const timeOf = (r: Row): string => /T(\d\d:\d\d)/.exec(r.added ?? '')?.[1] ?? ''
 const byTime = (a: Row, b: Row) => timeOf(a).localeCompare(timeOf(b)) || (a.label ?? a.id).localeCompare(b.label ?? b.id)
 

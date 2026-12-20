@@ -23,6 +23,8 @@ import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, vis
 import {ToolOptions, ToolRail, toolOf, type Tool} from './ToolRail'
 import {CleanDialog} from './CleanDialog'
 import {TrackList} from './TrackList'
+import {PickCard} from './PickCard'
+import {descentTrackIds} from './pickTracks'
 import StudioMap from './StudioMap'
 import {TrackPanelView, type MetaBody} from './TrackPanel'
 import {
@@ -207,6 +209,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [sel, setSel] = useState<Selection | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [busy, setBusy] = useState(false)
+  /** the tracks under the last map click, when more than one, and the pick list entry under the pointer */
+  const [overlap, setOverlap] = useState<string[]>([])
+  const [hoverId, setHoverId] = useState<string | null>(null)
   const [problem, setProblem] = useState<StringKey | null>(null)
   const asked = useRef(0)
   const rows = loaded && loaded !== 'failed' ? loaded.tracks : null
@@ -340,6 +345,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     const reported = new Set(loaded.reports.flatMap(r => (r.kind === 'track' || r.kind === 'descent') && r.track ? [r.track] : []))
     return loaded.tracks.map(r => ({...r, reported: reported.has(r.id), km: r.km ?? null}))
   }, [loaded])
+  const trackOf = useMemo(() => descentTrackIds(stats ?? [], listRows), [stats, listRows])
+  const pickRows = useMemo(() => overlap.flatMap(id => listRows.find(r => r.id === id) ?? []), [overlap, listRows])
   const currentRow = listRows.find(r => r.id === currentId) ?? null
 
   const sectionItems = useMemo(() => loaded && loaded !== 'failed' ? todoGroups(loaded, segItems, resort).segments : [],
@@ -349,6 +356,11 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     if (current === currentId) return
     if (current === null) { asked.current++; setSelSeg(null); setSel(null); setDraft(null); setFocus(null); setProblem(null); return }
     void showTrack(current)
+  }
+  /** A click on the map found these tracks: the one at `index` is selected, and several are listed to choose from. */
+  const onPick = (found: string[], index: number) => {
+    setOverlap(found.length > 1 ? found : []); setHoverId(null)
+    if (found.length > 0) onList(new Set([found[index]]), found[index])
   }
   const openSection = (item: SegTodoItem) => {
     onList(new Set(), null)
@@ -438,7 +450,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     const picked = toolOf(a)
     if (picked) { setTool(picked); return }
     switch (a) {
-      case 'clear': onList(new Set(), null); break
+      case 'clear':
+        if (overlap.length > 0) { setOverlap([]); setHoverId(null) } else onList(new Set(), null)
+        break
       case 'next': case 'prev': if (!sectionOpen) step(a === 'next' ? 1 : -1); break
       case 'undo': void doUndo(); break
       case 'approve': case 'hide':
@@ -478,7 +492,11 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       <div className="relative min-h-[50vh] md:col-start-2 md:row-start-3 md:min-h-0">
         <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} preview={preview} focus={trackFocus ?? focus}
           hiddenShapes={shapes.hidden} editedShapes={shapes.edited} fit={fit}
+          pick={tool === 'select'} trackOf={trackOf} hoverId={hoverId} onPick={onPick}
           onSegment={id => show(data.segments[id]?.shape ?? null, id)} onPoint={onPoint}/>
+        {tool === 'select' && pickRows.length > 1 && (
+          <PickCard rows={pickRows} current={currentId} onHover={setHoverId} onChoose={id => onList(new Set([id]), id)}/>
+        )}
       </div>
       <aside className="flex min-h-0 flex-col border-separator md:col-start-3 md:row-span-2 md:row-start-2 md:border-l">
         {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}

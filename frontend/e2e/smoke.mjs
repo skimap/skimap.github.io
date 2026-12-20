@@ -2869,6 +2869,8 @@ async function dayTrackShowScenario(browser) {
     const f = await filter();
     check(f[0] === 'in' && f[2][0] === 'literal' && f[2][1].length >= 1, `Show highlights that track's descents (got ${JSON.stringify(f)})`);
     // The shown track is drawn again on top: above every other track and the slope section shading.
+    // The filter is set at once, the tiles draw it a frame or two later.
+    await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['highlight-piste']}).length > 0, null, {timeout: 5000}).catch(() => {});
     const top = await page.evaluate(() => {
         const ids = window.__map.getStyle().layers.map(l => l.id);
         const above = ['pieces-piste', 'segments-dim', 'segment-selected', 'surface-wash']

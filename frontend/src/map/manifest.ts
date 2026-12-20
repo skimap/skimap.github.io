@@ -14,6 +14,8 @@ export interface Manifest {
     segments?: string;
     segstats?: string;
     routes?: string;
+    /** routes-eu.json: the index of the per-area route files (routes/eu/<hash>.json), tools/europe_routes.py. */
+    routeseu?: string;
     sun?: string;
     offline?: string;
     /** Every European OpenSkiData run with its terrain-model estimate (tools/europe.py). */
@@ -79,7 +81,7 @@ export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{
     return {manifest: m as Manifest, fromKept: false};
 }
 
-export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'studio' | 'glyphs' | 'sprite';
+export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'routeseu' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'studio' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {
     const path = m[key];

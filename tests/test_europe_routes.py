@@ -1,0 +1,160 @@
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+from tools.europe_routes import (area_docs, build_eu_routes, height_profile, prune_area_routes,
+                                 upload_area_routes)
+from tools.upload_r2 import LocalClient
+
+M_LAT = 1 / 111194.9
+LAT0, LON0 = 47.2, 12.7
+SKI, LIFT = 1, 0
+
+
+def pt(x, y, z=None):
+    p = [LON0 + x * M_LAT / math.cos(math.radians(LAT0)), LAT0 + y * M_LAT]
+    return p if z is None else p + [z]
+
+
+def kr(rid, pts, area='A', ref=None, name=None, diff='easy'):
+    """A run as europe.keep_run returns it; pts are (x, y, z) metres."""
+    return {'id': rid, 'name': name, 'ref': ref, 'diff': diff, 'area': area, 'c': [pt(*p) for p in pts]}
+
+
+def lf(lid, a, b, areas=('A',)):
+    return {'id': lid, 'name': lid, 'type': 'chair_lift', 'areas': list(areas), 'c': [pt(*a), pt(*b)]}
+
+
+def speed(grade):
+    return 5.0
+
+
+def test_height_profile_gives_grade_per_ten_metres():
+    # 100 m straight south with 10 m of fall: 10 % everywhere
+    prof = height_profile([pt(0, 100, 2000), pt(0, 0, 1990)])
+    assert 9 <= len(prof) <= 11 and all(abs(v - 10.0) < 0.3 for v in prof)
+
+
+def test_height_profile_treats_a_climb_as_flat():
+    prof = height_profile([pt(0, 0, 1990), pt(0, 100, 2000)])
+    assert prof and all(v == 0.0 for v in prof)
+
+
+def test_height_profile_is_none_where_there_are_no_heights():
+    # heights only on the first 100 m of 200 m
+    prof = height_profile([pt(0, 200, 2010), pt(0, 100, 2000), pt(0, 0)])
+    assert prof[0] is not None and prof[-1] is None
+    prof = height_profile([pt(0, 100), pt(0, 0)])
+    assert len(prof) >= 10 and set(prof) == {None}
+
+
+def test_area_docs_groups_by_area_skips_and_marks_ski_edges_estimated():
+    runs = [kr('r1', [(0, 300, 2300), (100, 150, 2150), (50, 0, 2000)], area='A', ref='1'),
+            kr('r2', [(200, 500, 2500), (0, 300, 2300)], area='A', ref='2'),
+            kr('r3', [(0, 300, 2300), (0, 0, 2000)], area='B'),
+            kr('r4', [(0, 300, 2300), (0, 0, 2000)], area='C')]
+    lifts = [lf('L1', (-300, 0), (0, 300), areas=('A', 'B')), lf('L2', (0, 0), (0, 300), areas=('C',))]
+    docs = area_docs(runs, lifts, speed, skip={'C'})
+    assert set(docs) == {'A', 'B'}
+    for doc in docs.values():
+        assert doc['format'] == 2
+        ski = [e for e in doc['edges'] if e[2] == SKI]
+        assert ski and all(e[5] == 1 for e in ski)
+    names = lambda d: [r[0] for r in d['runs']]  # noqa: E731
+    assert 'L1' in names(docs['A']) and 'L1' in names(docs['B'])  # a lift with two areas is in both
+    assert 'L2' not in names(docs['A']) + names(docs['B'])
+    assert any(e[2] == LIFT for e in docs['B']['edges'])
+
+
+def test_area_docs_grades_come_from_the_run_heights():
+    steep = kr('r1', [(0, 200, 2200), (0, 0, 2100)], diff='easy')   # 50 %
+    (doc,) = area_docs([steep], [], speed, skip=set()).values()
+    (e,) = [e for e in doc['edges'] if e[2] == SKI]
+    assert 45 <= e[4] <= 55
+
+
+def test_a_run_drawn_uphill_is_routed_downhill_with_a_positive_grade():
+    up = kr('r1', [(0, 0, 1900), (0, 200, 2000)])   # drawn bottom to top
+    (doc,) = area_docs([up], [], speed, skip=set()).values()
+    (e,) = [e for e in doc['edges'] if e[2] == SKI]
+    top, bottom = doc['nodes'][e[0]], doc['nodes'][e[1]]
+    assert top[1] > bottom[1] and 45 <= e[4] <= 55
+
+
+def test_area_docs_runs_without_heights_still_route():
+    run = {**kr('r1', [(0, 200, 0), (0, 0, 0)]), 'c': [pt(0, 200), pt(0, 0)]}
+    (doc,) = area_docs([run], [], speed, skip=set()).values()
+    assert any(e[2] == SKI and e[5] == 1 for e in doc['edges'])
+
+
+def _write(path, rows):
+    path.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+    return path
+
+
+def _inputs(tmp_path):
+    runs = _write(tmp_path / 'runs.jsonl', [
+        kr('r1', [(0, 300, 2300), (50, 0, 2000)], area='A'), kr('r2', [(500, 300, 2300), (500, 0, 2000)], area='B')])
+    lifts = _write(tmp_path / 'lifts.jsonl', [lf('L1', (-300, 0), (0, 300), areas=('A',))])
+    return runs, lifts
+
+
+def test_build_eu_routes_writes_index_and_content_addressed_files(tmp_path):
+    runs, lifts = _inputs(tmp_path)
+    index, files = build_eu_routes(runs, lifts, speed, set(), tmp_path / 'out')
+    assert index.name == 'routes-eu.json'
+    doc = json.loads(index.read_text())
+    assert doc['format'] == 1 and [r[0] for r in doc['areas']] == ['A', 'B']
+    for aid, w, s, e, n, h in doc['areas']:
+        assert w <= e and s < n and len(h) == 16
+        assert all(len(str(v).split('.')[-1]) <= 5 for v in (w, s, e, n))
+        data = files[h].read_bytes()
+        assert hashlib.sha1(data).hexdigest()[:16] == h
+        assert json.loads(data)['format'] == 2
+    assert doc['areas'][0][1] < LON0 < doc['areas'][0][3]  # the box holds the area's lift and run
+    assert set(files) == {r[5] for r in doc['areas']}
+
+
+def test_build_eu_routes_is_deterministic(tmp_path):
+    runs, lifts = _inputs(tmp_path)
+    a, _ = build_eu_routes(runs, lifts, speed, set(), tmp_path / 'one')
+    b, _ = build_eu_routes(runs, lifts, speed, set(), tmp_path / 'two')
+    assert a.read_bytes() == b.read_bytes()
+
+
+def test_build_eu_routes_skips_tracked_areas(tmp_path):
+    runs, lifts = _inputs(tmp_path)
+    index, files = build_eu_routes(runs, lifts, speed, {'A'}, tmp_path / 'out')
+    assert [r[0] for r in json.loads(index.read_text())['areas']] == ['B'] and len(files) == 1
+
+
+def _files(tmp_path, *hashes):
+    out = {}
+    for h in hashes:
+        p = tmp_path / f'{h}.json'
+        p.write_bytes(h.encode())
+        out[h] = p
+    return out
+
+
+def test_upload_uploads_only_missing_keys(tmp_path):
+    client = LocalClient(tmp_path / 'bucket')
+    client.put_object(Bucket='b', Key='routes/eu/aaaa.json', Body=b'old')
+    (tmp_path / 'f').mkdir()
+    n = upload_area_routes(client, 'b', _files(tmp_path / 'f', 'aaaa', 'bbbb'))
+    assert n == 1
+    assert (tmp_path / 'bucket/routes/eu/aaaa.json').read_bytes() == b'old'  # not overwritten
+    assert (tmp_path / 'bucket/routes/eu/bbbb.json').read_bytes() == b'bbbb'
+
+
+def test_prune_deletes_keys_not_kept_under_routes_eu_only(tmp_path):
+    client = LocalClient(tmp_path / 'bucket')
+    for k in ('routes/eu/aaaa.json', 'routes/eu/bbbb.json', 'routes/eu/cccc.json', 'routes.json', 'v/1/routes.json'):
+        client.put_object(Bucket='b', Key=k, Body=b'x')
+    deleted = prune_area_routes(client, 'b', {'aaaa', 'cccc'})
+    assert deleted == ['routes/eu/bbbb.json']
+    left = sorted(p.relative_to(tmp_path / 'bucket').as_posix() for p in (tmp_path / 'bucket').rglob('*') if p.is_file())
+    assert left == ['routes.json', 'routes/eu/aaaa.json', 'routes/eu/cccc.json', 'v/1/routes.json']

@@ -19,6 +19,8 @@ export interface AreaRecord {
     total: number;
     stored: number;
     bytes: number;
+    /** URLs of the European area route files cached for this area (routes/eu/<hash>.json). */
+    routeFiles?: string[];
     savedAt: number;
     complete: boolean;
 }

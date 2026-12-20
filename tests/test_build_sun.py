@@ -237,3 +237,197 @@ def test_canopy_lying_on_the_run_does_not_shade_it():
 
     r = build_resort("R", [LAT, LON], one_edge(), flat, on_the_run, "Europe/Vienna")
     assert r.trees is True and (r.horizon == 0).all()
+
+
+# --- bucket cache of each resort's block ---
+
+from tools.upload_r2 import LocalClient  # noqa: E402
+
+
+def _counting(monkeypatch):
+    calls = []
+    real = build_sun.build_resort
+
+    def counting(name, *a, **k):
+        calls.append(name)
+        return real(name, *a, **k)
+    monkeypatch.setattr(build_sun, "build_resort", counting)
+    return calls
+
+
+def _two_resort_routes(tmp_path, dx=0.0):
+    r = routes_dict()
+    far = [lonlat(40000, 0 + dx), lonlat(40100, 0)]
+    r["geoms"].append(far)
+    r["edges"].append([4, 5, 1, 60, 20, 0, 0, 4])
+    p = tmp_path / "routes.json"
+    p.write_text(json.dumps(r))
+    return p
+
+
+RESORTS = {"Here": [LAT, LON], "There": [lonlat(40000, 0)[1], lonlat(40000, 0)[0]]}
+
+
+def _build(tmp_path, out, client, routes=None, resorts=RESORTS, canopy=None, **kw):
+    return build(routes or _two_resort_routes(tmp_path), resorts, tmp_path / out, flat, canopy,
+                 tz_of=lambda la, lo: "UTC", client=client, bucket="b", **kw)
+
+
+def test_second_build_comes_from_the_cache_with_identical_bytes(tmp_path, monkeypatch, capsys):
+    client = LocalClient(tmp_path / "bucket")
+    calls = _counting(monkeypatch)
+    first = _build(tmp_path, "1.bin", client)
+    assert sorted(calls) == ["Here", "There"]
+    calls.clear()
+    second = _build(tmp_path, "2.bin", client)
+    assert calls == []
+    assert second.read_bytes() == first.read_bytes()
+    assert "sun.bin: 2 resorts, 2 from cache" in capsys.readouterr().out
+    plain = build(_two_resort_routes(tmp_path), RESORTS, tmp_path / "3.bin", flat, tz_of=lambda la, lo: "UTC")
+    assert plain.read_bytes() == first.read_bytes()
+
+
+def test_changed_edge_or_point_misses_only_that_resort(tmp_path, monkeypatch):
+    client = LocalClient(tmp_path / "bucket")
+    calls = _counting(monkeypatch)
+    _build(tmp_path, "1.bin", client)
+    calls.clear()
+    _build(tmp_path, "2.bin", client, routes=_two_resort_routes(tmp_path, dx=5.0))
+    assert calls == ["There"]
+    calls.clear()
+    moved = {**RESORTS, "Here": [LAT + 0.0001, LON]}
+    _build(tmp_path, "3.bin", client, resorts=moved)
+    assert calls == ["Here"]
+
+
+def test_corrupt_cached_object_is_rebuilt_with_a_warning(tmp_path, monkeypatch, capsys):
+    client = LocalClient(tmp_path / "bucket")
+    first = _build(tmp_path, "1.bin", client)
+    keys = sorted((tmp_path / "bucket").rglob("*.bin"))
+    keys = [k for k in keys if "sun" in k.parts]
+    assert len(keys) == 2
+    keys[0].write_bytes(b"\xff\xff junk")
+    calls = _counting(monkeypatch)
+    second = _build(tmp_path, "2.bin", client)
+    assert len(calls) == 1
+    assert "unreadable, rebuilding" in capsys.readouterr().err
+    assert second.read_bytes() == first.read_bytes()
+
+
+def test_no_client_caches_nothing(tmp_path, monkeypatch):
+    calls = _counting(monkeypatch)
+    for i in range(2):
+        build(_two_resort_routes(tmp_path), RESORTS, tmp_path / f"{i}.bin", flat, tz_of=lambda la, lo: "UTC")
+    assert len(calls) == 4 and not (tmp_path / "bucket").exists()
+
+
+def test_hard_cap_fallback_result_is_what_is_cached(tmp_path, monkeypatch):
+    client = LocalClient(tmp_path / "bucket")
+    first = _build(tmp_path, "1.bin", client, hard_cap_bytes=1)
+    calls = _counting(monkeypatch)
+    second = _build(tmp_path, "2.bin", client, hard_cap_bytes=1)
+    assert calls == [] and second.read_bytes() == first.read_bytes()
+    assert read_directory(second.read_bytes())["resorts"][0]["spacing"] == 30
+
+
+def _sun_objects(tmp_path):
+    return [k for k in (tmp_path / "bucket").rglob("*.bin") if "sun" in k.parts]
+
+
+from datetime import date  # noqa: E402
+
+D0 = date(2026, 12, 1)
+NO_CANOPY = lambda lon, lat: None  # noqa: E731
+GOOD_CANOPY = lambda lon, lat: np.zeros(np.shape(lon))  # noqa: E731
+
+
+def _stored(tmp_path):
+    return [build_sun.unpack_cached(k.read_bytes()) for k in sorted(_sun_objects(tmp_path))]
+
+
+def test_terrain_only_block_is_stored_with_the_date_and_reused_within_a_week(tmp_path, monkeypatch):
+    client = LocalClient(tmp_path / "bucket")
+    calls = _counting(monkeypatch)
+    first = _build(tmp_path, "1.bin", client, canopy=NO_CANOPY, today=D0)
+    assert [i["terrain_only"] for i, _ in _stored(tmp_path)] == ["2026-12-01"] * 2
+    calls.clear()
+    second = _build(tmp_path, "2.bin", client, canopy=NO_CANOPY, today=date(2026, 12, 7))
+    assert calls == [] and second.read_bytes() == first.read_bytes()
+    assert b"terrain_only" not in first.read_bytes()
+
+
+def test_terrain_only_bytes_equal_the_uncached_output(tmp_path):
+    client = LocalClient(tmp_path / "bucket")
+    cached = _build(tmp_path, "1.bin", client, canopy=NO_CANOPY, today=D0)
+    plain = build(_two_resort_routes(tmp_path), RESORTS, tmp_path / "p.bin", flat, NO_CANOPY,
+                  tz_of=lambda la, lo: "UTC")
+    assert cached.read_bytes() == plain.read_bytes()
+
+
+def test_terrain_only_block_is_rebuilt_after_a_week_and_becomes_a_trees_block(tmp_path, monkeypatch):
+    client = LocalClient(tmp_path / "bucket")
+    _build(tmp_path, "1.bin", client, canopy=NO_CANOPY, today=D0)
+    calls = _counting(monkeypatch)
+    out = _build(tmp_path, "2.bin", client, canopy=GOOD_CANOPY, today=date(2026, 12, 8))
+    assert sorted(calls) == ["Here", "There"]
+    assert all(r["trees"] for r in read_directory(out.read_bytes())["resorts"])
+    assert all("terrain_only" not in i and i["trees"] for i, _ in _stored(tmp_path))
+
+
+def test_still_terrain_only_after_a_week_gets_a_new_date(tmp_path):
+    client = LocalClient(tmp_path / "bucket")
+    _build(tmp_path, "1.bin", client, canopy=NO_CANOPY, today=D0)
+    _build(tmp_path, "2.bin", client, canopy=NO_CANOPY, today=date(2026, 12, 9))
+    assert [i["terrain_only"] for i, _ in _stored(tmp_path)] == ["2026-12-09"] * 2
+
+
+def test_no_canopy_block_never_satisfies_a_canopy_build(tmp_path, monkeypatch):
+    client = LocalClient(tmp_path / "bucket")
+    _build(tmp_path, "1.bin", client)  # canopy None: cached
+    assert len(_sun_objects(tmp_path)) == 2
+    calls = _counting(monkeypatch)
+    _build(tmp_path, "2.bin", client, canopy=lambda lon, lat: np.zeros(np.shape(lon)))
+    assert sorted(calls) == ["Here", "There"]
+
+
+def test_cached_info_missing_keys_is_rebuilt(tmp_path, monkeypatch, capsys):
+    client = LocalClient(tmp_path / "bucket")
+    first = _build(tmp_path, "1.bin", client)
+    obj = _sun_objects(tmp_path)[0]
+    info, block = build_sun.unpack_cached(obj.read_bytes())
+    del info["tz"]
+    obj.write_bytes(build_sun.pack_cached(info, block))
+    calls = _counting(monkeypatch)
+    second = _build(tmp_path, "2.bin", client)
+    assert len(calls) == 1 and "unreadable" in capsys.readouterr().err
+    assert second.read_bytes() == first.read_bytes()
+
+
+class _FlakyClient:
+    def __init__(self, inner, fail_get=False, fail_put=False):
+        self.inner, self.fail_get, self.fail_put = inner, fail_get, fail_put
+
+    def get_object(self, **kw):
+        if self.fail_get:
+            raise ConnectionError("boom get")
+        return self.inner.get_object(**kw)
+
+    def put_object(self, **kw):
+        if self.fail_put:
+            raise ConnectionError("boom put")
+        return self.inner.put_object(**kw)
+
+
+def test_read_error_is_a_miss_not_a_crash(tmp_path, capsys):
+    inner = LocalClient(tmp_path / "bucket")
+    first = _build(tmp_path, "1.bin", inner)
+    second = _build(tmp_path, "2.bin", _FlakyClient(inner, fail_get=True))
+    assert second.read_bytes() == first.read_bytes()
+    assert "boom get" in capsys.readouterr().err
+
+
+def test_write_error_is_a_warning_not_a_crash(tmp_path, capsys):
+    inner = LocalClient(tmp_path / "bucket")
+    out = _build(tmp_path, "1.bin", _FlakyClient(inner, fail_put=True))
+    assert len(read_directory(out.read_bytes())["resorts"]) == 2
+    assert "boom put" in capsys.readouterr().err

@@ -510,8 +510,12 @@ const BAR_SUMMARY = /^\d+ min · \d+ lifts?$/;
 async function screenPair(page, a, b) {
     await page.evaluate(([a, b]) => {
         const m = window.__map;
+        // From 640 px the route window is a panel on the left that stays open while picking: keep the points beside it.
+        const panel = document.querySelector('[role=dialog][aria-label="Plan a route"]');
+        const r = panel && window.innerWidth >= 640 ? panel.getBoundingClientRect() : null;
+        const left = r && r.left < 50 ? Math.round(r.right) + 50 : 50;
         m.fitBounds([[Math.min(a[1], b[1]), Math.min(a[0], b[0])], [Math.max(a[1], b[1]), Math.max(a[0], b[0])]],
-            {padding: {top: 160, bottom: 160, left: 50, right: 50}, maxZoom: 15, duration: 0});
+            {padding: {top: 160, bottom: 160, left, right: 50}, maxZoom: 15, duration: 0});
     }, [a, b]);
     await mapReady(page);
     return page.evaluate(([a, b]) => {
@@ -2450,12 +2454,13 @@ async function sunScenario(browser, name, size, phone) {
     await page.goto(SITE + SUN_HASH);
     await page.reload();
     await mapReady(page);
-    await page.getByRole('button', {name: 'Map view', exact: true}).click();
-    const noSunDialog = page.getByRole('dialog', {name: 'Map view'});
-    await noSunDialog.waitFor({timeout: 5000});
-    check(await noSunDialog.getByRole('radio', {name: 'Sun and shade', exact: true}).count() === 0, 'no Sun option when the site has no sun data');
-    await page.keyboard.press('Escape');
-    await noSunDialog.waitFor({state: 'detached', timeout: 5000});
+    const noSunLayers = await openLayers(page); // the Map view sheet on phones, the key panel from 640 px
+    check(await noSunLayers.getByRole('radio', {name: 'Steepness', exact: true}).count() > 0, 'the layer switch is open');
+    check(await noSunLayers.getByRole('radio', {name: 'Sun and shade', exact: true}).count() === 0, 'no Sun option when the site has no sun data');
+    if (phone) {
+        await page.keyboard.press('Escape');
+        await noSunLayers.waitFor({state: 'detached', timeout: 5000});
+    }
     check(await page.evaluate(() => window.__map.getLayoutProperty('pieces-piste', 'visibility')) === 'visible', '#/sun falls back to the piste layer');
     check(await page.getByTestId('sun-panel').count() === 0, 'no slider panel when the site has no sun data');
     check(errors.length === 0, `no page errors without sun data (${errors.join(' | ')})`);
@@ -2488,6 +2493,8 @@ async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = 
             return json(200, {id: 'u1', parts: 1, season: '2026-27'});
         }
         if (p === '/day/uploads') return json(200, {uploads: []});
+        // The owner's Show on a reports row fetches the upload's cleaned parts.
+        if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.2, 12.68], [47.21, 12.69], [47.22, 12.7]]}]});
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/admin/build' && req.method() === 'POST') { build = {state: 'running', started: '2026-12-11T15:02:00Z', finished: null}; return json(202, {}); }
         if (p === '/day/admin/build') return json(200, build);
@@ -2698,6 +2705,16 @@ async function dayFlow(browser, scheme) {
     await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
     await shot('reports');
     check(await page.getByTestId('reports-reported-row').count() === 2 && await page.getByTestId('reports-recent-row').count() === 1, 'the reports sheet lists both reported items and the recent upload');
+    // Show draws the track on the map's shared track view (it outlives the sheet; see the dock check in repro_reports),
+    // and the pressed button reads "Stop showing", not "Hide".
+    const drawnTrack = () => page.evaluate(() => !!window.__map.getLayer('day-preview-line') && window.__map.queryRenderedFeatures({layers: ['day-preview-line']}).length > 0);
+    await page.getByTestId('reports-recent-row').first().getByRole('button', {name: 'Show on map', exact: true}).click();
+    await page.waitForFunction(() => !!window.__map.getLayer('day-preview-line'), null, {timeout: 10000});
+    check(await page.getByTestId('reports-recent-row').first().getByRole('button', {name: 'Stop showing', exact: true}).count() === 1, 'the shown report row reads Stop showing');
+    check(await page.getByTestId('shown-day-chip').count() === 1, 'the status line shows the track chip');
+    await page.getByTestId('reports-recent-row').first().getByRole('button', {name: 'Stop showing', exact: true}).click();
+    await page.waitForFunction(() => !window.__map.getLayer('day-preview-line'), null, {timeout: 10000});
+    check(!(await drawnTrack()), 'Stop showing takes the track off the map');
     await page.keyboard.press('Escape');
     await page.getByTestId('reports-sheet').waitFor({state: 'detached', timeout: 5000});
 
@@ -2857,6 +2874,8 @@ async function dayTrackShowScenario(browser) {
     const f = await filter();
     check(f[0] === 'in' && f[2][0] === 'literal' && f[2][1].length >= 1, `Show highlights that track's descents (got ${JSON.stringify(f)})`);
     // The shown track is drawn again on top: above every other track and the slope section shading.
+    // The filter is set at once, the tiles draw it a frame or two later.
+    await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['highlight-piste']}).length > 0, null, {timeout: 5000}).catch(() => {});
     const top = await page.evaluate(() => {
         const ids = window.__map.getStyle().layers.map(l => l.id);
         const above = ['pieces-piste', 'segments-dim', 'segment-selected', 'surface-wash']

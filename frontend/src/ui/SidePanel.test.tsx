@@ -2,6 +2,7 @@ import type {ReactNode} from 'react'
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import SidePanel from './SidePanel'
+import {useBackClose} from '../components/useBackClose'
 import {LangProvider} from '../i18n'
 
 vi.mock('../components/useBackClose', () => ({useBackClose: vi.fn()}));
@@ -39,5 +40,24 @@ describe('SidePanel', () => {
     });
     it('keeps the footer clear of the bottom safe area', () => {
         expect(en(<SidePanel open side="left" title="R" onClose={noop} footer={<b>f</b>}>x</SidePanel>)).toContain('env(safe-area-inset-bottom)');
+    });
+    it('holds the back-button entry while open, unless `back` says another window has it', () => {
+        const calls = () => vi.mocked(useBackClose).mock.calls.slice(-1)[0];
+        en(<SidePanel open side="left" title="R" onClose={noop}>x</SidePanel>);
+        expect(calls()[0]).toBe(true);
+        en(<SidePanel open side="left" title="R" onClose={noop} back={false}>x</SidePanel>);
+        expect(calls()[0]).toBe(false);
+        en(<SidePanel open={false} side="left" title="R" onClose={noop}>x</SidePanel>);
+        expect(calls()[0]).toBe(false);
+    });
+    it('Back and Esc call onBack when given, the close button always onClose', () => {
+        const onBack = () => 'stay' as const;
+        en(<SidePanel open side="right" title="R" onClose={noop} onBack={onBack}>x</SidePanel>);
+        expect(vi.mocked(useBackClose).mock.calls.slice(-1)[0][1]).toBe(onBack);
+    });
+    it('shows extra header actions before the close button', () => {
+        const h = en(<SidePanel open side="right" title="R" onClose={noop} actions={<i>dock</i>}>x</SidePanel>);
+        expect(h.indexOf('dock')).toBeGreaterThan(-1);
+        expect(h.indexOf('dock')).toBeLessThan(h.indexOf('aria-label="Close"'));
     });
 });

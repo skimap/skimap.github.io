@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
-import {LAYER, partsGeoJSON, showPreview, SOURCE} from './preview'
+import {CASING_LAYER, LAYER, partsGeoJSON, showPreview, SOURCE} from './preview'
 
 const parts = [{points: [[47.2, 12.7, 2000, 0], [47.19, 12.71, 1900, 0]] as [number, number, number, number][], drop: 100, length: 800}]
 
@@ -30,6 +30,37 @@ describe('day preview layer', () => {
     remove()
     expect(m.sources.size + m.layers.size).toBe(0)
     expect(m.off).toHaveBeenCalled()
+  })
+})
+
+describe('track casing', () => {
+  it('draws a white casing under the line, and erases both', () => {
+    vi.stubGlobal('window', {innerHeight: 800})
+    const m = fakeMap()
+    const remove = showPreview(m as never, parts)
+    expect(m.layers.has(CASING_LAYER)).toBe(true)
+    const calls = m.addLayer.mock.calls as unknown as [{id: string; paint: Record<string, unknown>}, string?][]
+    const casing = calls.find(c => c[0].id === CASING_LAYER)!
+    expect(casing[0].paint['line-color']).toBe('#ffffff')
+    expect(casing[0].paint['line-width']).toBe(8)
+    expect(calls.find(c => c[0].id === LAYER)![0].paint['line-width']).toBe(4)
+    // the casing goes in first, so the line lies on it
+    expect(calls.findIndex(c => c[0].id === CASING_LAYER)).toBeLessThan(calls.findIndex(c => c[0].id === LAYER))
+    remove()
+    expect(m.layers.size).toBe(0)
+  })
+  it('pads for a docked right panel', async () => {
+    const {fitPadding} = await import('./preview')
+    expect(fitPadding(true, 800, 420).right).toBe(420 + 16)
+    expect(fitPadding(true, 800, 420).left).toBe(60)
+    expect(fitPadding(true, 800)).toEqual(fitPadding(true, 800, 0))
+    expect(fitPadding(false, 800, 420)).toEqual(fitPadding(false, 800)) // phones have no dock
+  })
+  it('fits into the free part when told the panel width', () => {
+    vi.stubGlobal('window', {innerHeight: 800, matchMedia: () => ({matches: true})})
+    const m = fakeMap()
+    showPreview(m as never, parts, 420)
+    expect((m.fitBounds.mock.calls[0] as unknown as [unknown, {padding: {right: number}}])[1].padding.right).toBe(436)
   })
 })
 

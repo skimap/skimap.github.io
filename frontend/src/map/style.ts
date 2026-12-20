@@ -67,12 +67,13 @@ export function visibleHighlight(highlight: number[], hidden: number[]): number[
     return hidden.length ? highlight.filter(id => !hidden.includes(id)) : highlight;
 }
 
-/** line-opacity per track layer: with a descent selected (or some highlighted), every other one fades back. */
-export function selectionPaint(selected: number | null, highlight: number[] = []): Record<PieceLayer, number | ExpressionSpecification> {
+/** line-opacity per track layer: with a descent selected (or some highlighted), every other one fades back.
+ *  `dim`: a day or track from the account is drawn on top, so all of them fade (a pick still wins). */
+export function selectionPaint(selected: number | null, highlight: number[] = [], dim = false): Record<PieceLayer, number | ExpressionSpecification> {
     const out = {} as Record<PieceLayer, number | ExpressionSpecification>;
     const test = pickedTest(selected, highlight);
     for (const [id, base] of Object.entries(BASE_OPACITY) as [PieceLayer, number][]) {
-        out[id] = test === null ? base : ['case', test, base, 0.3];
+        out[id] = test === null ? (dim ? 0.3 : base) : ['case', test, base, 0.3];
     }
     return out;
 }
@@ -124,7 +125,7 @@ export function trackFilters(selected: number | null, hidden: number[] = [], hig
 
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
-                          hidden: number[] = [], highlight: number[] = []): StyleSpecification {
+                          hidden: number[] = [], highlight: number[] = [], dimmed = false): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -206,7 +207,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const groundLayers = firstRoad < 0 ? [...ground, ...relief]
         : [...ground.slice(0, firstRoad), ...relief, ...ground.slice(firstRoad)];
 
-    const dim = selectionPaint(selected, highlight);
+    const dim = selectionPaint(selected, highlight, dimmed);
     const filters = trackFilters(selected, hidden, highlight);
     // no `filter` key at all where a layer has none
     const flt = (id: string) => filters[id] ? {filter: filters[id]} : {};
@@ -272,7 +273,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         },
     ] : [];
     const surface: LayerSpecification[] = [];
-    const fade = surfacePaint(highlight.length > 0);
+    const fade = surfacePaint(highlight.length > 0 || dimmed);
     if (m.surface) {
         surface.push({
             id: 'surface-wash', type: 'raster', source: 'surface', minzoom: 14, layout: visible(piste),

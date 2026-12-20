@@ -2,10 +2,11 @@ import {useCallback, useEffect, useMemo, useRef, useState, type Ref} from 'react
 import maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
-import {tileUrl, type Manifest} from '../map/manifest'
+import type {Manifest} from '../map/manifest'
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
-import {liftsCloseFlag, loadRoutes, route, nearestName, type LatLon, type Mode, type RouteGraph, type RouteResult, type Step} from '../route/graph'
+import {useRouteGraph} from '../route/useRouteGraph'
+import {liftsCloseFlag, route, nearestName, type LatLon, type Mode, type RouteResult, type Step} from '../route/graph'
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
 import {fieldClass} from '../ui/field'
@@ -324,6 +325,8 @@ export interface RouteSheetProps {
     open: boolean;
     /** Another sheet is on top: the route stays planned and drawn, but no panel shows and the back button is not held. */
     covered: boolean;
+    /** The route is the top sheet. On a laptop it stays beside the friends panel, a pin or a segment card, which then hold the back-button entry instead. */
+    onTop?: boolean;
     onClose: () => void;
     initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean};
     /** Which point the next map tap sets (held by SkiMap, which gives it to the map). */
@@ -362,14 +365,12 @@ function locate(): Promise<LatLon> {
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, wide = false, leftWidth = 420, onCardHeight}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, wide = false, leftWidth = 420, onCardHeight, onTop = true}: RouteSheetProps) {
     const {t, lang} = useLang();
     // Back while choosing a point on the map cancels the choice and keeps the window. On a laptop the
     // side panel holds the back-button entry itself (same handler), so this one is off.
     const leave = () => leaveRouteWindow(picking, onPicking, onClose);
     useBackClose(open && !covered && !wide, leave);
-    const [graph, setGraph] = useState<RouteGraph | null>(null);
-    const [loadFailed, setLoadFailed] = useState(false);
     const [from, setFrom] = useState<FromPoint>(() => initial?.from ? {kind: 'map', at: initial.from} : {kind: 'location', at: null});
     const [to, setTo] = useState<LatLon | null>(initial?.to ?? null);
     const [mode, setMode] = useState<Mode>(initial?.mode ?? 'fastest');
@@ -383,14 +384,8 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         try { localStorage.setItem(CLOSE_KEY, v); } catch { /* private mode */ }
     };
 
-    // The router's data loads when the sheet first opens.
-    useEffect(() => {
-        if (!open || graph || !manifest.routes) return;
-        let stale = false;
-        setLoadFailed(false);
-        loadRoutes(tileUrl(manifest, 'routes')).then(g => { if (!stale) setGraph(g); }, () => { if (!stale) setLoadFailed(true); });
-        return () => { stale = true; };
-    }, [open, graph, manifest]);
+    // The router's data loads when the sheet first opens: routes.json and the area files of the From and To points.
+    const {graph, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to);
 
     // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
     // start the person tapped meanwhile alone.
@@ -557,7 +552,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
             )}
             {wide ? (
                 // The panel stays while a point is picked: it sits at the edge and does not cover the map centre.
-                <SidePanel open={open && !covered} side="left" title={t('route.title')} width={leftWidth} onClose={leave} footer={go}>
+                <SidePanel open={open && !covered} back={onTop} side="left" title={t('route.title')} width={leftWidth} onClose={leave} footer={go}>
                     <RouteBody {...body}/>
                 </SidePanel>
             ) : (

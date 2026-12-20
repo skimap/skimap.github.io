@@ -56,6 +56,14 @@ def test_budget_stops_and_nothing_cached_means_no_layer(tmp_path):
     assert drawn == [8, 9]
 
 
+def test_budget_zero_still_publishes_cached_tiles(tmp_path):
+    runs, client = _setup(tmp_path)
+    build_eu_hillshade(runs, client, "b", 1e9, render=lambda z, x, y: b"png")
+    drawn = []
+    assert build_eu_hillshade(runs, client, "b", 0, render=lambda z, x, y: (drawn.append(z), b"png")[1]) == TEMPLATE
+    assert drawn == []
+
+
 def test_old_version_tiles_are_ignored(tmp_path):
     runs, client = _setup(tmp_path)
     client.put_object(Bucket="b", Key="europe/hillshade/v0/8/136/89.png", Body=b"old")

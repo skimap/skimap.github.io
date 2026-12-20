@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import StatusLine, {InviteChip, pickStatus, ToastText} from './StatusLine'
-import {format} from '../i18n'
+import {format, STRINGS} from '../i18n'
 import GroupChip from './GroupChip'
 import OfflineChip from './OfflineChip'
 import ShownDayChip from './ShownDayChip'
@@ -75,5 +75,19 @@ describe('the shown day in the status line', () => {
         expect(h).toContain('2026-01-10 · Kaprun');
         expect(h).toContain('aria-label="Remove this ski day from the map view"');
         expect(h).toContain('data-testid="shown-day-chip"');
+    });
+    const chip = (from: 'days' | 'reports') => renderToStaticMarkup(<LangProvider><ShownDayChip label="2026-01-10 · Kaprun" from={from} onBack={() => {}} onClear={() => {}}/></LangProvider>);
+    it('has a text button back to where the day came from, before the clear button', () => {
+        const days = chip('days'), reports = chip('reports');
+        expect(days).toContain('data-testid="shown-day-back"');
+        expect(days).toContain('>Your days<');
+        expect(reports).toContain('>Reports<');
+        expect(reports).not.toContain('>Your days<');
+        expect(days.indexOf('shown-day-back')).toBeLessThan(days.indexOf('aria-label="Remove this ski day from the map view"'));
+        expect(days).toMatch(/data-testid="shown-day-back"[^>]*class="[^"]*min-h-\[44px\]/);
+    });
+    it('says the same in Hungarian', () => {
+        expect(STRINGS.hu['day.backDays']).toBe('Napjaim');
+        expect(STRINGS.hu['day.backReports']).toBe('Jelentések');
     });
 });

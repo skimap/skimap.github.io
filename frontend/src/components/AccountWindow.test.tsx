@@ -6,16 +6,17 @@ import {LangProvider, STRINGS} from '../i18n'
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
-import AccountWindow, {accountTabs, windowTabs, reportsTarget, resolveTab, signOutAndClose, ProfileTab, type WindowSession} from './AccountWindow'
+import AccountWindow, {ReportsDock, accountTabs, windowTabs, reportsTarget, resolveTab, signOutAndClose, ProfileTab, type WindowSession} from './AccountWindow'
 import type {AccountState} from './AccountSheet'
 
 const en = STRINGS.en
 const noop = () => {}
 const render = (node: ReactNode) => { vi.stubGlobal('navigator', {language: 'en'}); try { return renderToStaticMarkup(<LangProvider>{node}</LangProvider>) } finally { vi.unstubAllGlobals() } }
 
+const TRACK = {showingId: null, failedId: null, onShow: noop, onStop: noop}
 const session = (o: Partial<WindowSession> = {}): WindowSession => ({token: 't', signedIn: true, owner: false, reportCount: 0, signOut: async () => {}, ...o})
 const win = (o: Partial<WindowSession> = {}, tab = 'profile') => render(
-    <AccountWindow open onClose={noop} session={session(o)} tab={tab} onTab={noop} onSignedIn={noop} onAddDay={noop} onNeedSignIn={noop} onShowDay={noop} resorts={{}}/>)
+    <AccountWindow open onClose={noop} session={session(o)} tab={tab} onTab={noop} onSignedIn={noop} onAddDay={noop} onNeedSignIn={noop} onShowDay={noop} resorts={{}} reportsTrack={TRACK}/>)
 
 describe('AccountWindow signed out', () => {
     const h = win({token: null, signedIn: false})
@@ -129,4 +130,26 @@ describe('strings', () => {
         }
         expect(STRINGS.en['account.tab.studio']).toBe('Studio ↗')
     })
+})
+
+describe('ReportsDock', () => {
+    const dock = (open = true) => render(<ReportsDock open={open} width={420} token="t" track={TRACK} onUndock={noop} onClose={noop}/>)
+    it('is a right-hand panel titled Reports to check, with no scrim', () => {
+        const h = dock()
+        expect(h).toContain('role="dialog"')
+        expect(h).toContain(`aria-label="${en['account.tab.reports']}"`)
+        expect(h).toContain('right-0')
+        expect(h).toContain('width:420px')
+        expect(h).toContain('data-testid="reports-sheet"')
+        expect(h).not.toContain('scrim')
+        expect(h).not.toContain('aria-modal')
+    })
+    it('has a labelled button back to the full window next to Close', () => {
+        const h = dock()
+        expect(h).toContain(`aria-label="${en['reports.undock']}"`)
+        expect(h).toContain('data-testid="reports-undock"')
+        expect(h).toContain('aria-label="Close"')
+        expect(en['reports.undock']).toBe('Back to the full window')
+    })
+    it('renders nothing when closed', () => expect(dock(false)).toBe(''))
 })

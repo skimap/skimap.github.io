@@ -1,95 +1,83 @@
-# Handoff: branch claude/clever-gates-kci1fs (2026-12-20)
+# Handoff: branch claude/determined-ramanujan-a1txyi (2026-12-20)
 
-Pick up from here. Trust `git log` and this file over memory.
+Pick up from here. Trust `git log` and this file over memory. The earlier branch claude/clever-gates-kci1fs is merged into main (PR 33); this branch started from main 10c426f.
 
 ## State
-- **Studio redesign** (plan `docs/superpowers/plans/2026-12-19-studio-redesign.md`): DONE, final-reviewed (opus) and pushed.
-- **Map UI overhaul** (plan `docs/superpowers/plans/2026-12-20-map-ui-overhaul.md`):
-  - Tasks 0–7 are done. Each was task-reviewed and fixed until its review was clean, then pushed. The last pushed commit is 43468ca.
-  - Task 8 (real-size check, smoke update, docs) is PARTIAL. See "Next steps".
-  - The whole-branch final review has NOT run yet.
-- Branch merges cleanly into main (checked with `git merge-base --is-ancestor origin/main HEAD` after every push).
-- Checks at 43468ca:
-  - vitest: 2028 passed, 1 skipped
-  - tsc: clean
-  - pytest: 1135 passed, plus 2 known failures (`test_build_surface_on_real_tracks`, `test_build_vectors_smoke`: Mac binaries, "Exec format error")
+- **Studio redesign** and **map UI overhaul**: DONE. The whole-branch final review (opus, 6429e20..HEAD) ran here: "ready to merge with fixes". Both Important findings are fixed (see below). The deferred minors are listed under Rulings.
+- **Europe-wide route planning** (plan `docs/superpowers/plans/2026-12-20-europe-routes.md`): DONE (R1 build, R2 app, R3 offline), each reviewed.
+- **Faster tile build** (plan `docs/superpowers/plans/2026-12-20-faster-tile-build.md`): DONE (F1–F4), each reviewed. See "Tile build times".
+- Checks: vitest all green, tsc clean, pytest green apart from the 2 known failures (`test_build_surface_on_real_tracks`, `test_build_vectors_smoke`: Mac binaries, "Exec format error").
+- Smoke (`frontend/e2e/smoke.mjs`, never `--live`) passes in full on fresh local tiles, sun and offline included. See "Running the smoke test".
 
-## What the map overhaul built (for orientation)
-- **Shells:**
-  - `ui/Modal.tsx`, `ui/SidePanel.tsx`, `ui/Popover.tsx`, `ui/useAnchorRect.ts`
-  - `ui/useWindowFocus.ts` (Esc closes only the top window, focus restore)
-  - BottomSheet `size="full"`
-- **Layout model:** `components/chromeLayout.ts` decides panels, widths, offsets, the bottom bar and the top bar. Route and friends sit side by side only from 1100 px.
-- **Sheet state:** `components/sheets.ts` is the single source of truth. It has wide-aware `routeOpen`/`routeCovered` and an `openSheet` `wideNarrow` option.
-- **Chrome:**
-  - laptop `Toolbar` (Add your ski day, Ski with friends, Location, ⋯, Account)
-  - phone `SearchRow` (search + Account) and `BottomBar` (Route, Add day, Friends, More)
-  - the ⋯ menu is link / offline / language / about only
-  - the Layers button is gone
-- **Windows:**
-  - `AccountWindow` (tabs; Studio tab only for editors, using the `/day/me` editor field)
-  - "Your ski days" (`day/daysModel.ts`, `DayTiles`, `TrackSketch`, `ShownDayChip`)
-  - route left panel / phone `RouteCard` (4 chips)
-  - friends Popover → right panel
-- **Server:** `uploads_of` returns km, status and sketch. `POST /day/uploads/<id>/hide` hides an upload, and hidden uploads are left out of the export.
+## What this session fixed and built
+- **Shown day disappears when the Account window closes.** The real cause was the Reports tab: its Show drew the track under the modal with its own `useTrackView`, which erased the track when the tab unmounted. Fix (313c4e6), designed with the owner from a mockup ("Dock beside the map"):
+  - ReportsPanel/ReportsSheet share SkiMap's single `useTrackView`.
+  - On a laptop, Show docks Reports into a 420 px right `SidePanel` (no scrim, `chromeLayout` `dock` input). ⤢ goes back to the full window. Esc and Back undock first, then close. ✕ keeps the track and chip.
+  - A pressed Show reads "Stop showing".
+  - The shown-day chip has a way back ("Your days" / "Reports").
+  - The track has a white casing (`day-preview-casing`), and other tracks dim (`MapView` `dim`).
+  - 70722fb: the cached report list is forgotten when the sign-in ends.
+- **Desktop route lost its Back entry** under a segment card at ≥1100 px. This was the real UI bug behind the desktop `routing` smoke failure. Fixed in 313c4e6 (RouteSheet `onTop`).
+- **Smoke:** `dayshow` failed only on old tiles (no segstats `d`). Fresh tiles pass, and the "on screen" check now waits for the draw (3d0ffe3). Route points are now picked clear of the left route panel (5183854).
+- **Europe routes:**
+  - `tools/europe_routes.py` writes one content-addressed route file per OpenSkiMap area (`routes/eu/<sha1-16>.json`) plus the index `routes-eu.json` (manifest key `routeseu`). That is 3031 areas, about 50 s, at most about 93 kB gzipped per file.
+  - Grades come from OpenSkiMap's 3D coordinates with `est = 1`; times come from the fitted speed model.
+  - A run drawn uphill is reversed. Areas with tracks are skipped: `routes.json` covers them.
+  - Upload happens before publish (missing keys only), and old files are pruned after it.
+  - The app (`route/areaRoutes.ts`, `route/useRouteGraph.ts`) loads `routes.json`, the index and the files of the areas holding From and To (at most 2), merged.
+  - Saving an area offline keeps the index and the area files that meet it.
+- **Studio "Cut this jump"** now cuts at once and shows "Stretch cut out." with Undo (7ea5120). Before, it only marked the range, and the button stayed.
 
-## HIGH PRIORITY bug: route planning works only in resorts with uploaded tracks
-- **Cause (confirmed):** `tools/fetch_lifts.py` and `tools/fetch_runs.py` keep only the lifts and runs near the ski areas in `frontend/public/map_data.json`. That is 35 areas, all with tracks. `tools/build_tiles.py` builds one `routes.json` from those two files (`tools/routes.py` `build_routes`). The ~Europe-wide OpenSkiMap areas, which the europe stage writes to `eu_runs.geojsonl`, never reach the router, so no route can be found there.
-- **Fix direction (not started):**
-  - Build routes per ski area for every European area: `routes/<areaId>.json` from the OpenSkiMap runs + lifts of that area. A single file for all of Europe would be far too large for a phone.
-  - Without phone tracks, ski times come from the DEM/estimate speed model (`est = 1`).
-  - List the files in the manifest. The app loads the file of the area the From/To points are in (`frontend/src/route/graph.ts`).
-  - Keep the tracked-area build as is.
-  - Cheaper partial step: also keep the runs and lifts of the owner's priority areas. Both fetch scripts can match OpenSkiMap's `skiAreas` id against `build/priority.json` (written by `tools/fetch_day.py`, so the workflow must run it before the fetch steps). The router must then be checked on an area with no tracks.
-  - Needs a short plan first: lifts for all of Europe (fetch_lifts radius), file size per area, how the app picks the area, and offline saving of route files.
+## Tile build times
+Measured on the 4-core cloud container. Before this session a full local build took 50 min.
 
-## Bug: a day shown from the Account window disappears
-Reported by the owner. In the Account window ("Your ski days" tab), clicking a day tile zooms the map to it, but the day is hidden when the window closes.
+| stage | before | now |
+|---|---|---|
+| EU sun batch | 20 min (budget) | 0 with `--eu-minutes 0`; CI keeps the 20 min budget until every area is done |
+| surface (35 areas) | 12.6–15.5 min, one core | 5.1 min with the default 3 workers (`--jobs N`) |
+| sun.bin (tracked resorts) | 12 min, every build | only resorts whose runs changed; the rest come from `sun/v1/` in the bucket |
+| everything else | about 3 min | unchanged |
 
-Expected: the window closes, and the day stays drawn with the StatusLine chip ("<date> · <resort>" ✕) until the person clears it.
+- Each stage prints `stage <name>: <s>s`.
+- 4 surface workers peaked at 12.5 GB summed RSS, so the default is 3, which peaked at 10.8 GB with the largest single worker at 6 GB. On a smaller machine use `--jobs 1` or `--jobs 2`.
+- The surface outputs are byte-identical to the serial build on the real 35 areas. segments.pmtiles is the exception: tippecanoe writes different bytes for identical input on every run, while its decoded tiles are identical.
 
-Code:
-- `frontend/src/components/SkiMap.tsx` (~425–436): `trackOn`, `daysOpen`, the effect `if (daysOpen) setTrackOn(false)`, and `showDay`, which closes 'day' and 'account'.
-- `frontend/src/components/useTrackView.ts`: async `toggle`, `showPreview`.
-- `DaySheet.tsx` `useDayFlow` and `DaysPanel`: they draw with the same `showPreview` (`frontend/src/day/preview.ts`).
-- `useBackClose.ts`: closing from code pops the history entry.
-
-Suspects:
-- A shared preview layer, removed by the day flow's cleanup or unmount.
-- The history pop on close re-triggering a clear.
-- `accountTab` staying 'days'.
-
-Reproduce it first with Playwright (smoke `--only dayshow`), then fix it test-first. Check the laptop window and the phone sheet.
+## Running the smoke test locally (cloud session)
+The tile build needs things a fresh container lacks:
+- `pip install -r requirements.txt -r requirements-tiles.txt`, and `apt-get install tippecanoe`.
+- A Linux renderer: `cd ski_renderer && CARGO_TARGET_DIR=/tmp/rtarget cargo build --release`, passed with `--renderer`. The tracked `ski_renderer/target` holds Mac binaries; never stage it.
+- `python merge.py --html-only` (writes `frontend/public/map_data.json`), then `python tools/fetch_lifts.py` and `python tools/fetch_runs.py`.
+- `python -m tools.build_tiles --local DIR --skip-basemap --work WORK --renderer /tmp/rtarget/release/ski_renderer --eu-minutes 0` (`--eu-minutes 0` skips new European sun and terrain shading, about 20 min, and still publishes what DIR already caches; each stage prints its time).
+- `cd frontend && node e2e/smoke.mjs --site DIR [--only X]`, then `rm -rf /tmp/skimap-e2e-*`.
+- Never `--live`.
 
 ## Next steps (in order)
-1. Finish Task 8. **Done so far:**
-   - 15773ff and 7562440 move the smoke test to the new chrome and add a `--only layout` real-size scenario, which passes at 390, 640, 1024 and 1440 px.
-   - `follow` passes. `routing` passes on phones.
-   - The docs are updated (e614b48).
-
-   **Left:**
-   - `dayshow` fails: `seg-tracks` never shows on the old tile set.
-   - Desktop `routing` fails at "segment over a route": the route panel now stays beside the segment card on laptops.
-   - Investigate both: is it the UI or the old tiles?
-   - Not run: `sun`, `offline` and the full smoke run, which needs fresh tiles.
-
-   Original brief, for reference: Brief: `.superpowers/sdd/2026-12-20-map-ui-overhaul/task-8-brief.md`. The report so far is `task-8-report.md` in the same folder, if present. Check `git status` and `git log` for its uncommitted or new work.
-   - Update `frontend/e2e/smoke.mjs`: it still drives the removed ⋯ rows `more-route`, `more-group` and friends.
-   - Screenshot and check 390×844, 640×800, 1024×768 and 1440×900 with no page scroll and no overlaps.
-   - Update the docs that mention the old menu or the "Map view" button.
-   - Add one line to `docs/SETUP-TODO.md`: redeploy the day server.
-   - Rules: never run smoke with `--live`, then `rm -rf /tmp/skimap-e2e-*`. Never stage `ski_renderer/target` (restore it with `git checkout --`).
-2. Final whole-branch review of the map overhaul. Use the most capable model, on the range `6429e20..HEAD`, with the plan's Review Focus. Fix Critical/Important findings test-first, in one wave.
-3. Push. Every commit ends with the session trailer lines (see earlier commits).
+Nothing is planned. Candidates:
+- The deferred minors under Rulings.
+- Caching the surface per area: it depends on points, runs, lifts and decisions, so the key needs care.
 
 ## Owner to-dos (not agent work)
-- Do a manual browser pass of the Studio at 1280×720, and of the new map UI on a phone and a laptop.
-- Merge the branch.
-- Redeploy the day server on the VM (new days fields, hide endpoint, studio changes).
+- Redeploy the day server on the VM (days fields, hide endpoint, studio changes).
 - Run `python -m day.reclean --dry-run`, then `python -m day.reclean`.
-- Cut the GPS jump at the start of archive track `2023-12-09b.gpx` (descent 1896) in the Studio. It is why a lift looked like a light-blue run.
+- Browser check on a phone and a laptop: Account → Your days / Reports → Show (the dock), route planning in an area with no tracks, the Studio at 1280×720.
+- In the Studio, cut the GPS jump at the start of archive track `2023-12-09b.gpx` (descent 1896). It is why a lift looked like a light-blue run.
+- Merge the branch. The first tiles build after the merge uploads the 3031 area route files once (about 100 MB raw).
 
 ## Rulings made on the owner's behalf
+### This session (2026-12-20)
+- Ruling: Reports Show docks beside the map on laptops (owner's choice from the mockup); phones keep the sheet, which shrinks so the map shows.
+- Ruling: no test for forgetting the cached report list on sign-out (70722fb): two one-line resets, trivial.
+- Ruling: Europe routes skip the "priority areas first" step: the full build takes about 50 s.
+- Ruling: Europe routes take grades from OpenSkiMap's coordinate heights (`est = 1`), not the terrain model; tracked areas get no area file; files are content-addressed so unchanged areas are never re-uploaded; at most 2 area files load.
+- Ruling: no hook test for the route graph's memo fix (3f87ce6): the repo has no DOM test environment and no new dependencies are allowed.
+- Ruling: "Cut this jump" saves at once (no second press); Undo in the notice takes it back. Any unsaved trim in the draft is saved with it, as the existing Cut button does.
+- Deferred minors from the final review: `uploads_of` recomputes km/sketch for every upload under the lock and ignores studio edits; DayTiles "Show again" is a no-op for editor-hidden days; chromeLayout: friends panel then Route hides the friends panel; Toolbar maxWidth may ignore the left panel at 640–670 px (unverified); GroupSheet has a redundant useBackClose; a 401 in the days tab may drop Account from `previous` (unverified); `_today()` is UTC where the plan says local date.
+- Deferred minors from the fix wave: re-docking via the chip does not refit; the chip label for a reported row is the plain date or target id.
+- Ruling (build speed): a sun block built without its canopy, because the source was unreachable or does not cover the place, is cached with a date and retried after 7 days, in both sun.bin and sun-eu.bin. This covers both cases at the cost of one retry a week. A failed retry keeps the old block. A stale block found after the EU budget is spent stays in the output. A run with no canopy at all reuses a terrain-only block whatever its age.
+- Ruling (build speed): the default is 3 surface workers, not 4 (memory, see "Tile build times"). The surface is not cached per area this round.
+- Deferred minors from build speed: a resort whose `build_resort` returns None is rebuilt every build (rare); a future-dated `terrain_only` marker counts as young; the `needs_fork` tests also run on macOS, where fork is available but not the default.
+- Deferred minors from Europe routes: a run in two areas lands in one area file only; one failed area file fails the whole graph (a partial graph would be kinder); `routes.json` failing fails everything (as before); offline prune deletes area files fetched online but never saved (refetched next time); the area files' size is not in the offline size estimate.
+
 ### Studio redesign
 Ruling: 5b creates timelineModel.ts with classes()/focusFeatures(); Task 6 adds speeds/jumps/xToIndex/indexToX to it — plan order runs 5b first — cost if wrong: trivial merge.
 Task 0: Ruling: along-track 300 m end cut (step 3a) stays inside resorts — brief names only the radius erase (3b) — cost if wrong: ~300 m lost at each day end.
@@ -160,10 +148,10 @@ Not skills, but needed:
 - The SDD templates `.superpowers/sdd/implementer-instructions.md` and `reviewer-instructions.md`, and the ledgers, are git-ignored. A fresh clone won't have them. Use the skill's own `implementer-prompt.md` and `task-reviewer-prompt.md` instead, and start a new ledger with `sdd-workspace`.
 - If a user skill is missing, the superpowers plugin has a skill of the same name (for example `superpowers:subagent-driven-development`). Use that one.
 
-## Master prompt (paste into a fresh session to finish everything)
+## Master prompt (paste into a fresh session to continue)
 
 ```
-You are continuing work on branch claude/clever-gates-kci1fs of skimap/skimap.github.io: a ski map PWA. The frontend is React + TS + Tailwind + MapLibre in frontend/; there is a Python stdlib + sqlite day server in day/ and build tools in tools/. Read docs/HANDOFF.md first: it is the source of truth. Trust git log over memory.
+You are continuing work on branch claude/determined-ramanujan-a1txyi of skimap/skimap.github.io: a ski map PWA. The frontend is React + TS + Tailwind + MapLibre in frontend/; there is a Python stdlib + sqlite day server in day/ and build tools in tools/. Read docs/HANDOFF.md first: it is the source of truth. Trust git log over memory.
 
 Rules:
 - Phones first (375 px); laptop from 640 px.
@@ -178,12 +166,5 @@ Rules:
   - `python -m pytest -q`: 2 known failures, Mac binaries, "Exec format error"
 - Use the superpowers skills: systematic-debugging for bugs, writing-plans for new work, and subagent-driven-development to execute (sonnet implementer and reviewer, haiku for small re-reviews, opus for final reviews; never run implementers in parallel).
 
-Do these in order. Use one task review per item.
-1. Bug: a day shown from the Account window disappears when the window closes (HANDOFF "Bug" section). Reproduce it, then fix it test-first.
-2. Finish map overhaul Task 8 (HANDOFF "Next steps" 1): investigate and fix the failing smoke scenarios `dayshow` and desktop `routing` ("segment over a route"), deciding whether the UI or the old test tiles are at fault. List what cannot run here (sun, offline).
-3. Final whole-branch review of the map UI overhaul. Use opus, on the range 6429e20..HEAD, with the Review Focus in docs/superpowers/plans/2026-12-20-map-ui-overhaul.md. Fix Critical/Important findings test-first, in one wave. Give the reviewer the deferred minors and rulings listed in HANDOFF.
-4. HIGH PRIORITY: route planning works only in resorts with uploaded tracks (HANDOFF section). Write a short plan (per-area route files for every European OpenSkiMap area; a cheaper first step is the owner's priority areas), then build it with reviews.
-5. Update docs/HANDOFF.md to match the new state, and docs/SETUP-TODO.md if the owner has new steps. Push.
-
-End with a short report for the owner: what changed, rulings made, deferred minors, and owner to-dos (deploy the day server on the VM, run day.reclean --dry-run then live, browser check on a phone and a laptop, cut the GPS jump in 2023-12-09b.gpx).
+Do the "Next steps" in docs/HANDOFF.md in order, one task review per task, then update HANDOFF and push. End with a short report for the owner: what changed, rulings made, deferred minors, and the owner to-dos from HANDOFF.
 ```

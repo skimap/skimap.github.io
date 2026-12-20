@@ -353,11 +353,11 @@ describe('shouldRefreshDepart', () => {
 
 describe('RouteSheet on a laptop: the left panel', () => {
     const manifest = {routes: {}} as unknown as Manifest;
-    const wideSheet = (over: {covered?: boolean; picking?: 'from' | 'to' | null; leftWidth?: number; following?: boolean} = {}) => renderToStaticMarkup(
+    const wideSheet = (over: {covered?: boolean; picking?: 'from' | 'to' | null; leftWidth?: number; following?: boolean; onTop?: boolean} = {}) => renderToStaticMarkup(
         <LangProvider>
             <RouteSheet map={null} manifest={manifest} open covered={over.covered ?? false} onClose={noop} wide leftWidth={over.leftWidth ?? 420}
                         picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
-                        following={over.following ?? false} onGo={noop} fixAt={null} onComputed={noop}/>
+                        following={over.following ?? false} onGo={noop} fixAt={null} onComputed={noop} onTop={over.onTop}/>
         </LangProvider>);
     it('is a full-height left panel with From, To, swap, the mode chips and Avoid lifts, not a bottom sheet', () => {
         vi.stubGlobal('navigator', {language: 'en'});
@@ -384,6 +384,14 @@ describe('RouteSheet on a laptop: the left panel', () => {
         const calls = vi.mocked(useBackClose).mock.calls;
         expect(calls[0][0]).toBe(false);
         expect(calls.filter(c => c[0] === true)).toHaveLength(1);
+    });
+    it('hands its back-button entry over while another window sits beside it, and shows on', () => {
+        vi.mocked(useBackClose).mockClear();
+        expect(wideSheet({onTop: false})).toContain('role="dialog"');
+        expect(vi.mocked(useBackClose).mock.calls.filter(c => c[0] === true)).toHaveLength(0);
+        vi.mocked(useBackClose).mockClear();
+        wideSheet({onTop: true});
+        expect(vi.mocked(useBackClose).mock.calls.filter(c => c[0] === true)).toHaveLength(1);
     });
     it('stays visible while picking a point, and shows nothing when covered', () => {
         expect(wideSheet({picking: 'from'})).toContain('role="dialog"');

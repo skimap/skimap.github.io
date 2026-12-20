@@ -4,10 +4,14 @@ and break lines (vector), and the numbers per segment.
     python -m tools.build_surface POINTS_CSV OUT_DIR [RUNS_GEOJSON]
 """
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import replace
 from pathlib import Path
 
@@ -56,28 +60,116 @@ class FeatureSink:
             f.close()
 
 
-def _add_wash(tiles: Path, a, sh, z0: int, z1: int) -> int:
-    """Render this area's wash tiles into the folder; a tile another area already wrote is merged.
-    Done per area so only one grid is in memory at a time."""
+def _add_wash(folder: Path, a, sh, z0: int, z1: int) -> int:
+    """Render this area's wash tiles into its own folder (z/x/y.png); returns how many."""
     n = 0
     for z in range(z0, z1 + 1):
         for x, y in sorted(wash_tile_ids(a, sh, z)):
             png = wash_tile(z, x, y, [(a, sh)])
             if png is None:
                 continue
-            f = tiles / str(z) / str(x) / f'{y}.png'
-            if f.exists():
-                png = merge_tiles(f.read_bytes(), png)
-            else:
-                f.parent.mkdir(parents=True, exist_ok=True)
-                n += 1
+            f = folder / str(z) / str(x) / f'{y}.png'
+            f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(png)
+            n += 1
     return n
+
+
+def _merge_wash(tiles: Path, folder: Path) -> int:
+    """Move one area's wash tiles into the shared folder; a tile an earlier area already wrote is merged
+    (areas are merged in order). Returns how many tiles are new. The area's folder is removed."""
+    n = 0
+    found = sorted((int(f.parent.parent.name), int(f.parent.name), int(f.stem), f) for f in folder.glob('*/*/*.png'))
+    for z, x, y, src in found:
+        dst = tiles / str(z) / str(x) / f'{y}.png'
+        if dst.exists():
+            dst.write_bytes(merge_tiles(dst.read_bytes(), src.read_bytes()))
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            n += 1
+    shutil.rmtree(folder, ignore_errors=True)
+    return n
+
+
+_CTX: dict = {}  # shared inputs of the area work, set once per worker process (or once in the serial path)
+
+
+def _init_worker(ctx: dict):
+    _CTX.clear()
+    _CTX.update(ctx)
+
+
+def _area_work(a, folder: Path) -> dict:
+    """Everything for one area up to and including its wash tiles (rendered into `folder`); returns plain
+    data for the parent to merge in area order."""
+    c = _CTX
+    cfg, all_runs, decisions = c['cfg'], c['all_runs'], c['decisions']
+    t0 = time.time()
+    cc = correct_heights(a, cfg, c['rescue_dem'])
+    s = fit_surface(a, cc, cfg)
+    sh = streamline(s, cfg, c['dem'], a)
+    rl = load_runs(all_runs, a) if all_runs is not None else []
+    d = divide(a, cc, s, sh, rl, c['lifts'], cfg)  # needs s.passes and the points, so before the drop
+    sh = replace(sh, mask=d.mask)  # trimmed and cut cells are not painted or segmented
+    # the segment stage reads only these grids; the rest is dead weight on the big areas
+    s.gx = s.gy = s.passes = s.covered = s.fitted = None
+    segs, labels = cut_segments(a, cc, s, sh, cfg)
+    matches = {}
+    if all_runs is not None and segs:
+        matches = match_segments(segs, labels, s, rl, cfg)
+    area_stats = segment_stats(a, segs, matches)
+    prof = run_profiles(a, sh, all_runs) if all_runs is not None else None
+    drawn = fill_strips(labels, d.strip)  # strip cells take the nearest label: drawing only
+    feats = segment_features(a, segs, drawn, sh)
+    outcome = match_decisions(decisions, {f['properties']['id']: shape(f['geometry']) for f in feats}, cfg) \
+        if decisions else None
+    hidden_stats = apply_to_stats(area_stats, outcome) if outcome else {}
+    studio = studio_segments(feats, area_stats, hidden_stats, c['resorts'], cfg)  # before hidden ones are dropped
+    if outcome:
+        feats = apply_to_features(feats, outcome)
+    res = {'stats': area_stats, 'profiles': prof, 'studio': studio, 'status': outcome.status if outcome else None,
+           'segments': feats,
+           'breaks': break_features(a, segs, drawn, sh, hidden=outcome.hidden if outcome else frozenset()),
+           'contours': contour_features(a, sh, cfg), 'shape': s.shape, 'n_segs': len(segs), 'key': a.key}
+    t1 = time.time()
+    _add_wash(folder, a, sh, *c['wash_zooms'])
+    res['t_area'], res['t_wash'] = time.time() - t0, time.time() - t1
+    return res
+
+
+def default_jobs() -> int:
+    return min(3, os.cpu_count() or 1)  # 4 peaked at 12.5 GB (summed RSS) on the real 35 areas
+
+
+def _results(areas, folders, jobs: int, mp_context=None, work=_area_work):
+    """Yield each area's result in area order. At most 2*jobs areas are submitted ahead of the one being
+    consumed, so finished results do not pile up; a worker's exception is raised here."""
+    if jobs <= 1 or len(areas) <= 1:
+        for a, f in zip(areas, folders):
+            yield work(a, f)
+        return
+    with ProcessPoolExecutor(max_workers=min(jobs, len(areas)), initializer=_init_worker,
+                             initargs=(dict(_CTX),), mp_context=mp_context) as pool:
+        try:
+            futures: dict[int, object] = {}
+            nxt = 0
+            for i in range(len(areas)):
+                while nxt < len(areas) and nxt < i + 2 * jobs:
+                    futures[nxt] = pool.submit(work, areas[nxt], folders[nxt])
+                    nxt += 1
+                try:
+                    yield futures.pop(i).result()
+                except BrokenProcessPool as e:
+                    raise BrokenProcessPool(f'{e} (a worker died, out of memory? try --jobs 1 or 2)') from e
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
 
 
 def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict, dem=None,
                   lifts: Path | None = None, decisions: list[Decision] | None = None,
-                  exported: int | None = None) -> dict[str, Path]:
+                  exported: int | None = None, jobs: int | None = None, mp_context=None) -> dict[str, Path]:
+    jobs = default_jobs() if jobs is None else jobs
     out_dir.mkdir(parents=True, exist_ok=True)
     out = {'surface': out_dir / 'surface.pmtiles', 'segments': out_dir / 'segments.pmtiles',
            'segstats': out_dir / 'segments.json'}
@@ -85,54 +177,40 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     t_all = time.time()
     areas = split_areas(load_points(Path(points_csv)), cfg)
     rescue_dem = dem if dem is not None else (dem_heights if cfg.get('dem_rescue') else None)
-    print(f'surface: {len(areas)} areas')
+    print(f'surface: {len(areas)} areas' + (f' ({jobs} workers)' if jobs > 1 and len(areas) > 1 else ''))
     stats: dict[str, dict] = {}
     profiles: dict[str, list[float | None]] = {}
     studio: dict[str, dict] = {}
     status: dict[str, dict] = {}
-    resorts = load_resorts()
     n_tiles = 0
     all_runs = read_runs(runs) if runs is not None and areas else None
     surface_lifts = read_lifts(lifts) if lifts is not None and areas and cfg.get('divide') else []
+    _init_worker({'cfg': cfg, 'dem': dem, 'rescue_dem': rescue_dem, 'all_runs': all_runs, 'lifts': surface_lifts,
+                  'decisions': decisions, 'resorts': load_resorts(), 'wash_zooms': (z0, z1)})
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
         tiles = tmp / 'wash'
         sink = FeatureSink(tmp)
-        for n, a in enumerate(areas, 1):
-            t0 = time.time()
-            c = correct_heights(a, cfg, rescue_dem)
-            s = fit_surface(a, c, cfg)
-            sh = streamline(s, cfg, dem, a)
-            rl = load_runs(all_runs, a) if all_runs is not None else []
-            d = divide(a, c, s, sh, rl, surface_lifts, cfg)  # needs s.passes and the points, so before the drop
-            sh = replace(sh, mask=d.mask)  # trimmed and cut cells are not painted or segmented
-            # the segment stage reads only these grids; the rest is dead weight on the big areas
-            s.gx = s.gy = s.passes = s.covered = s.fitted = None
-            segs, labels = cut_segments(a, c, s, sh, cfg)
-            matches = {}
-            if all_runs is not None and segs:
-                matches = match_segments(segs, labels, s, rl, cfg)
-            area_stats = segment_stats(a, segs, matches)
-            if all_runs is not None:
-                merge_profiles(profiles, run_profiles(a, sh, all_runs))
-            drawn = fill_strips(labels, d.strip)  # strip cells take the nearest label: drawing only
-            feats = segment_features(a, segs, drawn, sh)
-            outcome = match_decisions(decisions, {f['properties']['id']: shape(f['geometry']) for f in feats}, cfg) \
-                if decisions else None
-            hidden_stats = apply_to_stats(area_stats, outcome) if outcome else {}
-            studio.update(studio_segments(feats, area_stats, hidden_stats, resorts, cfg))  # before hidden ones are dropped
-            if outcome:
-                merge_status(status, outcome.status)
-                feats = apply_to_features(feats, outcome)
-            stats.update(area_stats)
-            sink.write('segments', feats)
-            sink.write('breaks', break_features(a, segs, drawn, sh, hidden=outcome.hidden if outcome else frozenset()))
-            sink.write('contours', contour_features(a, sh, cfg))
-            t1 = time.time()
-            n_tiles += _add_wash(tiles, a, sh, z0, z1)
-            print(f'surface: area {n}/{len(areas)} {a.key} grid={s.shape} segments={len(segs)} '
-                  f'{time.time() - t0:.1f}s (wash {time.time() - t1:.1f}s)', flush=True)
-            del c, s, sh, segs, labels, drawn, d, feats
+        folders = [tmp / f'wash-{n}' for n in range(1, len(areas) + 1)]
+        results = _results(areas, folders, jobs, mp_context)
+        try:
+            for n, (a, r) in enumerate(zip(areas, results), 1):
+                if r['profiles'] is not None:
+                    merge_profiles(profiles, r['profiles'])
+                studio.update(r['studio'])
+                if r['status']:
+                    merge_status(status, r['status'])
+                stats.update(r['stats'])
+                sink.write('segments', r['segments'])
+                sink.write('breaks', r['breaks'])
+                sink.write('contours', r['contours'])
+                t1 = time.time()
+                n_tiles += _merge_wash(tiles, folders[n - 1])
+                print(f'surface: area {n}/{len(areas)} {r["key"]} grid={r["shape"]} segments={r["n_segs"]} '
+                      f'{r["t_area"]:.1f}s (wash {r["t_wash"] + time.time() - t1:.1f}s)', flush=True)
+                del r
+        finally:
+            results.close()  # shuts the pool down before the temp folder goes, also when this loop failed
         sink.close()
         print(f'surface: {n_tiles} wash tiles', flush=True)
         if n_tiles == 0:

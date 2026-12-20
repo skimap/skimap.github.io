@@ -114,4 +114,23 @@ describe('createBackCloser', () => {
         expect(calls).toBe(2);
         expect(f.depth()).toBe(0);
     });
+    it('a panel that hands its entry over while another sits on top gets a fresh one when it is on top again', async () => {
+        const f = fakeWindow();
+        const attach = createBackCloser(f.win);
+        let a = 0, b = 0;
+        // A (the route panel) opens; B (friends) opens beside it: A's entry is released in the same commit, B takes over.
+        const detachA = attach(() => a++);
+        detachA();
+        const detachB = attach(() => b++);
+        await tick();
+        expect(f.depth()).toBe(1);
+        // B closes (X, Esc or Back would end up here) and A is on top again in the same commit: it attaches anew.
+        detachB();
+        attach(() => a++);
+        await tick();
+        expect(f.depth()).toBe(1); // one entry, owned by A
+        f.win.history.back();
+        expect(a).toBe(1); // the next Back reaches A (minimises the route) instead of leaving the site
+        expect(b).toBe(0);
+    });
 });

@@ -3,6 +3,7 @@ import {tileIdToZxy} from 'pmtiles'
 
 import {Manifest, TILES_BASE, tileUrl} from '../map/manifest'
 import {expandRuns, type OfflineArea, type OfflineIndex} from './extents'
+import {areaFileUrl, areasMeeting, parseIndex} from '../route/areaRoutes';
 import {saveSun} from '../sun/format'
 import {fetchTile, fetchTileJson} from './runtime'
 import {type AreaRecord, type ArchiveKey, tileKey, type TileStore} from './store'
@@ -20,6 +21,8 @@ export interface SaveDeps {
     fetchTile: (archiveUrl: string, z: number, x: number, y: number, signal: AbortSignal) => Promise<ArrayBuffer | null>;
     fetchTileJson: (archiveUrl: string) => Promise<unknown>;
     cacheAssets: (urls: string[]) => Promise<void>;
+    /** Reads a json file; the area route index. */
+    fetchJson?: (url: string) => Promise<unknown>;
     /** Keeps the resort's sun data (directory and block) for offline use. */
     cacheSun?: (name: string, m: Manifest) => Promise<void>;
     estimate: () => Promise<{quota?: number; usage?: number}>;
@@ -102,7 +105,7 @@ export function offlineManifest(kept: Manifest, records: AreaRecord[]): Manifest
 
 /** The per-build json files (descents, segments, routes) of a manifest. */
 export function jsonUrls(m: Manifest): string[] {
-    return [tileUrl(m, 'descents'), ...(m.segstats ? [tileUrl(m, 'segstats')] : []), ...(m.routes ? [tileUrl(m, 'routes')] : [])];
+    return [tileUrl(m, 'descents'), ...(m.segstats ? [tileUrl(m, 'segstats')] : []), ...(m.routes ? [tileUrl(m, 'routes')] : []), ...(m.routeseu ? [tileUrl(m, 'routeseu')] : [])];
 }
 
 /** Deletes cached descents.json, segments.json, routes.json and sun.bin parts (per-build files) not in `keepUrls`; glyphs and sprites stay. */
@@ -116,14 +119,22 @@ export async function pruneAssetCache(
             const {pathname} = new URL(req.url);
             // sun.bin parts are stored as sun.bin?part=...; they stay with the file's URL.
             const file = pathname.endsWith('/sun.bin') ? req.url.split('?')[0] : req.url;
-            if (/\/(descents|segments|routes)\.json$|\/sun\.bin$/.test(pathname) && !keepUrls.includes(file)) await cache.delete(req);
+            if (/\/(descents|segments|routes|routes-eu)\.json$|\/routes\/eu\/[^/]+\.json$|\/sun\.bin$/.test(pathname) && !keepUrls.includes(file)) await cache.delete(req);
         }
     } catch { /* cleaning up is best-effort */ }
 }
 
 /** Keeps the json of the manifest in use and of every saved area. */
 export function pruneStaleAssets(m: Manifest, records: AreaRecord[]): Promise<void> {
-    return pruneAssetCache([m, ...records.map(r => r.manifest)].flatMap(x => [...jsonUrls(x), ...(x.sun ? [tileUrl(x, 'sun')] : [])]));
+    return pruneAssetCache(keepList(m, records));
+}
+
+/** Every URL the prune keeps: the manifests' json and sun data, and the area route files saved areas name. */
+export function keepList(m: Manifest, records: AreaRecord[]): string[] {
+    return [
+        ...[m, ...records.map(r => r.manifest)].flatMap(x => [...jsonUrls(x), ...(x.sun ? [tileUrl(x, 'sun')] : [])]),
+        ...records.flatMap(r => r.routeFiles ?? []),
+    ];
 }
 
 // state: owned by this area already, stored for another area (or automatically), or absent.
@@ -160,12 +171,18 @@ export async function saveArea(
     const total = jobs.length;
     let stored = 0;
     let old: AreaRecord | null = null;
-    const record = (complete: boolean): AreaRecord => ({
-        name, version: m.version, manifest: m, archives: urls, total, stored,
-        ...(complete ? {} : {previousArchives: previousUrls(old, urls)}),
-        bytes: complete ? area.bytes : Math.round(area.bytes * (total ? stored / total : 0)),
-        savedAt: Date.now(), complete,
-    });
+    let routeFiles: string[] | undefined;
+    const record = (complete: boolean): AreaRecord => {
+        const files = complete ? routeFiles : routeFiles ?? old?.routeFiles;
+        return {
+            name, version: m.version, manifest: m, archives: urls, total, stored,
+            ...(complete ? {} : {previousArchives: previousUrls(old, urls)}),
+            bytes: complete ? area.bytes : Math.round(area.bytes * (total ? stored / total : 0)),
+            // An unfinished update keeps naming the earlier area files, so the prune does not drop them.
+            ...(files ? {routeFiles: files} : {}),
+            savedAt: Date.now(), complete,
+        };
+    };
     const savePartial = async () => { try { await store.putArea(record(false)); } catch { /* nothing more to do */ } };
 
     try {
@@ -225,6 +242,15 @@ export async function saveArea(
             ...assetUrls(m, FONT_STACKS),
             ...jsonUrls(m),
         ]);
+        // The European area route files that meet the extent are optional too: a failure leaves the area without them.
+        if (m.routeseu) {
+            try {
+                const index = parseIndex(await (deps.fetchJson ?? fetchJsonDefault)(tileUrl(m, 'routeseu')));
+                const files = areasMeeting(index, area.bbox).map(a => areaFileUrl(m, a.hash));
+                await deps.cacheAssets(files);
+                routeFiles = files;
+            } catch (err) { console.warn(`area routes for ${name} not saved`, err); }
+        }
         // Sun data is optional: a resort missing from sun.bin or a failed Range must not fail the save.
         if (m.sun) {
             try { await deps.cacheSun?.(name, m); } catch (err) { console.warn(`sun data for ${name} not saved`, err); }
@@ -246,6 +272,12 @@ export async function saveArea(
 export async function deleteArea(name: string, store: TileStore): Promise<void> {
     await store.disown(name);
     await store.deleteArea(name);
+}
+
+async function fetchJsonDefault(url: string): Promise<unknown> {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    return res.json();
 }
 
 export function defaultSaveDeps(store: TileStore): SaveDeps {

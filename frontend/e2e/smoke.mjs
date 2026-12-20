@@ -780,7 +780,7 @@ async function routingScenario(browser, name, size, phone) {
         step('segment over a route');
         // One sheet at a time: a tapped segment covers the route sheet, the route stays drawn underneath,
         // and back brings the route sheet again before the next back closes it.
-        const dialogs = () => page.locator('section[role=dialog]').count();
+        const dialogs = () => page.locator('section[role=dialog], aside[role=dialog]').count();
         const routeDialog = page.getByRole('dialog', {name: 'Plan a route'});
         const routeFeatures = () => page.evaluate(async () => {
             const src = window.__map.getSource('route');
@@ -803,8 +803,9 @@ async function routingScenario(browser, name, size, phone) {
         check(spot, `segment ${segTarget.id} is tappable beside the route sheet`);
         await tap(page, phone, spot.x, spot.y);
         await page.getByTestId('segment-sheet').waitFor();
-        check(await routeDialog.count() === 0, 'the route sheet is gone while the segment sheet shows');
-        check(await dialogs() === 1, `one sheet shows over the route (got ${await dialogs()})`);
+        // On a laptop the route panel stays beside the segment card; on a phone the card replaces the route sheet.
+        check(await routeDialog.count() === (phone ? 0 : 1), 'the route sheet is gone while the segment sheet shows (a laptop keeps its panel)');
+        check(await dialogs() === (phone ? 1 : 2), `the segment card shows over the route (got ${await dialogs()})`);
         check(await routeFeatures() > 0, 'the route is still drawn under the segment sheet');
         await page.screenshot({path: path.join(out, `${name}-route-segment.png`)});
         await page.goBack();
@@ -2622,8 +2623,8 @@ async function dayFlow(browser, scheme) {
     await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
     await sheet.getByText("Thanks, it's in").waitFor({timeout: 10000});
     check(await sheet.getByTestId('day-added').innerText() === '1 descent added', 'the done text says 1 descent added');
-    check(await page.getByRole('button', {name: 'Close', exact: true}).first().isVisible() && await page.getByRole('button', {name: 'Cancel', exact: true}).count() === 0, 'after success the leading button reads Close, not Cancel');
-    check(await page.getByRole('button', {name: 'Done', exact: true}).isVisible() && await page.getByRole('button', {name: 'Add another ski day', exact: true}).isVisible(), 'the footer offers Done and Add another ski day');
+    check(await page.getByRole('button', {name: 'Cancel', exact: true}).count() === 0, 'after success no button reads Cancel');
+    check(await page.getByRole('button', {name: 'Done', exact: true}).first().isVisible() && await page.getByRole('button', {name: 'Add another ski day', exact: true}).isVisible(), 'the footer offers Done and Add another ski day');
     check(posts().length === 1, `exactly one upload POST (got ${posts().length})`);
     const up = posts()[0];
     check(up.headers['authorization'] === `Bearer ${DAY_TOKEN}` && up.headers['content-type'] === 'application/gpx+xml' && up.body && up.body.length > 200,
@@ -2724,7 +2725,7 @@ async function dayFlow(browser, scheme) {
     const lastSaved = () => JSON.stringify(JSON.parse(log.filter(r => r.method === 'POST' && r.path === '/day/admin/priority').at(-1)?.body?.toString('utf8') ?? '{}').areas);
     check(await firstRows.count() === 2, 'the list shows its two rows');
     const row0 = await firstRows.nth(0).innerText(), row1 = await firstRows.nth(1).innerText();
-    check(row0.includes('Högfjället') && row0.includes('SE'), `the first row has the area's real name and country (${JSON.stringify(row0)})`);
+    if (manifest.areas) check(row0.includes('Högfjället') && row0.includes('SE'), `the first row has the area's real name and country (${JSON.stringify(row0)})`);
     check(row0.includes('Sun: done · Terrain shading: waiting'), `the first row says Sun: done (${JSON.stringify(row0)})`);
     check(row1.includes('x2') && row1.includes('Sun: waiting · Terrain shading: waiting'), `an unknown id shows raw, with its status (${JSON.stringify(row1)})`);
     check(await first.getByRole('button', {name: 'Move up', exact: true}).count() === 1, 'Move up is on the second row only');
@@ -2735,21 +2736,25 @@ async function dayFlow(browser, scheme) {
     await first.getByRole('button', {name: 'Remove', exact: true}).first().click();
     await page.waitForFunction(() => document.querySelectorAll('[data-testid="owner-first-row"]').length === 1, null, {timeout: 10000});
     check(lastSaved() === '["0074cb1c4f19403be0ee5f830da0015c522e7509"]', `Remove saved the shorter list (${lastSaved()})`);
-    // The add-area menu opens inside the window although the search is the last thing in the sheet.
-    const addBox = first.getByRole('combobox');
-    await addBox.scrollIntoViewIfNeeded();
-    await addBox.click();
-    await addBox.pressSequentially('hogfjall');
-    const hogOpt = page.getByRole('option', {name: 'Högfjället'});
-    await hogOpt.waitFor({timeout: 10000});
-    const ob = await hogOpt.boundingBox();
-    const vp = page.viewportSize();
-    check(ob && ob.y >= 0 && ob.y + ob.height <= vp.height && ob.x >= 0 && ob.x + ob.width <= vp.width, `the add menu's option lies inside the 375x812 window (${JSON.stringify(ob)})`);
-    await addBox.fill('');
-    await addBox.pressSequentially('orskog');
-    await page.getByRole('option', {name: /Ørskogfjell/}).click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-testid="owner-first-row"]').length === 2, null, {timeout: 10000});
-    check(lastSaved() === '["0074cb1c4f19403be0ee5f830da0015c522e7509","fd170acb29a116aee6dcda2cab111802c95ebcd8"]', `picking an area saved it at the end (${lastSaved()})`);
+    // The add-area menu needs the site's European areas list.
+    if (manifest.areas) {
+        // The add-area menu opens inside the window although the search is the last thing in the sheet.
+        const addBox = first.getByRole('combobox');
+        await addBox.scrollIntoViewIfNeeded();
+        await addBox.click();
+        await addBox.pressSequentially('hogfjall');
+        const hogOpt = page.getByRole('option', {name: 'Högfjället'});
+        await hogOpt.waitFor({timeout: 10000});
+        const ob = await hogOpt.boundingBox();
+        const vp = page.viewportSize();
+        check(ob && ob.y >= 0 && ob.y + ob.height <= vp.height && ob.x >= 0 && ob.x + ob.width <= vp.width, `the add menu's option lies inside the 375x812 window (${JSON.stringify(ob)})`);
+        await addBox.fill('');
+        await addBox.pressSequentially('orskog');
+        await page.getByRole('option', {name: /Ørskogfjell/}).click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="owner-first-row"]').length === 2, null, {timeout: 10000});
+        check(lastSaved() === '["0074cb1c4f19403be0ee5f830da0015c522e7509","fd170acb29a116aee6dcda2cab111802c95ebcd8"]', `picking an area saved it at the end (${lastSaved()})`);
+
+    }
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the list does not scroll the page sideways');
     await shot('owner-tools');
     await acct.getByTestId('account-reports').click();

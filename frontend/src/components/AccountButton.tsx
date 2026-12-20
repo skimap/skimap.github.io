@@ -8,7 +8,7 @@ export function accountInitial(name: string | null | undefined): string | null {
 }
 
 /** The round account button of the laptop toolbar: the person's initial when signed in, otherwise a person icon. */
-export default function AccountButton({signedIn, initial, onClick}: {signedIn: boolean; initial: string | null; onClick: () => void; /** 'phone': a 44 px target. */ size?: 'phone' | 'laptop'}) {
+export default function AccountButton({signedIn, initial, onClick, size = 'laptop'}: {signedIn: boolean; initial: string | null; onClick: () => void; /** 'phone': a 44 px target. */ size?: 'phone' | 'laptop'}) {
     const {t} = useLang();
     const look = signedIn ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink';
     return (

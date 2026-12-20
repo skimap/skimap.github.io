@@ -138,6 +138,28 @@ Task 7: minor (deferred): fallback anchor ignores an open right panel (unreachab
 - SDD ledgers (git-ignored, local only): `.superpowers/sdd/2026-12-19-studio-redesign/`, `.superpowers/sdd/2026-12-20-map-ui-overhaul/` (progress.md, briefs, reports, reviews).
 - Process used: subagent-driven-development. Per task: sonnet implementer → sonnet review → fix rounds → haiku/sonnet re-review → push.
 
+## Skills a fresh session needs
+Check first with `ls ~/.claude/skills/` and the session's skill list. The master prompt below relies on these.
+
+| Skill | Used for | Where it comes from |
+|---|---|---|
+| `subagent-driven-development` | running the remaining work as tasks, each reviewed | user skill in `~/.claude/skills/`. Its scripts must be there: `scripts/sdd-workspace`, `task-brief`, `review-package` |
+| `executing-plans` | inline execution of small fixes (`scripts/task-start`, `task-done`) | user skill in `~/.claude/skills/` |
+| `writing-plans` | the plan for Europe-wide route planning | user skill |
+| `brainstorming` | design for Europe-wide route planning, before the plan | user skill |
+| `test-driven-development` | every fix, red then green | user skill |
+| `requesting-code-review` | the final whole-branch review (`code-reviewer.md` template) | user skill |
+| `superpowers:systematic-debugging` | the shown-day bug, the dayshow and desktop routing smoke failures | superpowers plugin |
+| `superpowers:verification-before-completion` | before saying anything is done or pushing | superpowers plugin |
+| `superpowers:finishing-a-development-branch` | the end of the branch | superpowers plugin |
+| `graphify` | answering "where is X" questions cheaply, to save tokens | `https://github.com/Graphify-Labs/graphify`, installed by the cloud environment's setup script into `~/.claude/skills/graphify/` |
+| `apple-design` (optional) | a UI check of the new chrome on phones | user skill |
+
+Not skills, but needed:
+- Playwright and Chromium come pre-installed in cloud sessions. Don't run `playwright install`.
+- The SDD templates `.superpowers/sdd/implementer-instructions.md` and `reviewer-instructions.md`, and the ledgers, are git-ignored. A fresh clone won't have them. Use the skill's own `implementer-prompt.md` and `task-reviewer-prompt.md` instead, and start a new ledger with `sdd-workspace`.
+- If a user skill is missing, the superpowers plugin has a skill of the same name (for example `superpowers:subagent-driven-development`). Use that one.
+
 ## Master prompt (paste into a fresh session to finish everything)
 
 ```

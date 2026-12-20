@@ -187,10 +187,14 @@ export function jumpCutBody(stored: Edits | null, j: {from: number; to: number},
   if (!(d.cutTo > d.cutFrom && d.cutFrom >= j.from && d.cutTo <= j.to)) return null
   return {edits: cutDraftEdits(stored, d, total)}
 }
+/** Undo is offered after a change only when the server logged it (else it would revert an older change);
+ *  the same test as pushUndo's, so a null log counts as not logged. */
+export const cutUndoable = (r: {log?: number | null}): boolean => typeof r.log === 'number'
 /** The log row a change answered with, when it did. */
-/** Undo is offered after a change only when the server logged it (else it would revert an older change). */
-export const cutUndoable = (r: {log: number | undefined}): boolean => r.log !== undefined
-const logOf = (data: unknown): number | undefined => (data as {log?: number} | null | undefined)?.log
+const logOf = (data: unknown): number | undefined => {
+  const log = (data as {log?: unknown} | null | undefined)?.log
+  return typeof log === 'number' ? log : undefined
+}
 
 export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, resortNames, reports, onDecisions, onChanged, onBack}: Props) {
   const {t, lang} = useLang()

@@ -77,4 +77,5 @@ it('offers Undo after a change only when the server logged it', () => {
   expect(cutUndoable({log: 7})).toBe(true)
   expect(cutUndoable({log: 0})).toBe(true)
   expect(cutUndoable({log: undefined})).toBe(false)
+  expect(cutUndoable({log: null})).toBe(false)  // the batch endpoint marks "not logged" with null
 })

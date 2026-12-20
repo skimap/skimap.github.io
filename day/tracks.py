@@ -180,7 +180,7 @@ class TracksMixin:
         if cols:
             db.execute("update tracks set " + ", ".join(f"{k}=?" for k in cols) + " where id=?",
                        [int(fields[k]) if k == "checked" else fields[k] for k in cols] + [target])
-        if "resort" in cols:  # the outside warning depends on the resort
+        if "resort" in cols or "edits" in cols:  # warnings follow the resort and the edited points
             db.execute("update tracks set warn=null where id=?", (target,))
         if "open" in fields:
             listed = set(fields["open"])
@@ -388,7 +388,7 @@ class TracksMixin:
 
     def _warnings(self, track_id, source, orig, resort):
         """The track's warnings: read from `tracks.warn`, worked out from its points on first use."""
-        (cached,) = self._db.execute("select warn from tracks where id=?", (track_id,)).fetchone()
+        cached, edits = self._db.execute("select warn, edits from tracks where id=?", (track_id,)).fetchone()
         if cached is not None:
             return json.loads(cached)
         if source == "day":
@@ -398,6 +398,8 @@ class TracksMixin:
                 pieces = [[list(p) for p in seg] for seg in self._archive_segments(orig)]
             except (OSError, EOFError, zlib.error, GpxError):
                 pieces = []
+        if edits:  # the warnings are about the points the map gets
+            pieces = [pts for _, pts in apply_edits(pieces, json.loads(edits))]
         centre = next(((lat, lon) for name, lat, lon in self._resorts if name == resort), None)
         found = track_warnings(pieces, centre)
         self._db.execute("update tracks set warn=? where id=?", (json.dumps(found), track_id))
@@ -542,7 +544,7 @@ class TracksMixin:
             text = None if value is None else json.dumps(value, separators=(",", ":"))
 
             def apply():
-                self._db.execute("update tracks set edits=? where id=?", (text, track_id))
+                self._db.execute("update tracks set edits=?, warn=null where id=?", (text, track_id))
                 stamp()
             keys = ("edits",)
         else:

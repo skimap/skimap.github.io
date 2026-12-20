@@ -707,3 +707,19 @@ def test_track_rows_carry_warnings_jump_fast_outside(store):
     assert json.loads(cached) == ["jump"]
     store._db.execute("update tracks set warn='[\"fast\"]' where id=?", (ids["walk"],))  # served from the cache
     assert {t["id"]: t["warnings"] for t in store.studio_resort(None)["tracks"]}[ids["walk"]] == ["fast"]
+
+
+def test_warnings_follow_the_edited_points_and_edit_undo_clears_the_cache(store):
+    walk = [(47.0 + i * 0.0005, 12.0, 2000.0, i * 10) for i in range(5)]
+    jumpy = walk + [(47.1 + i * 0.0005, 12.0, 2000.0, 50 + i * 10) for i in range(5)]
+    t = _day_with(store, jumpy)
+
+    def warnings():
+        return {r["id"]: r["warnings"] for r in store.studio_resort(None)["tracks"]}[t]
+    assert warnings() == ["jump"]
+    store.track_action("editor1", t, "edits", {"edits": {"keep": [0, 4]}})
+    assert store._db.execute("select warn from tracks where id=?", (t,)).fetchone() == (None,)
+    assert warnings() == []
+    store.undo("owner1", store.log_entries()["entries"][0]["id"])
+    assert store._db.execute("select warn from tracks where id=?", (t,)).fetchone() == (None,)
+    assert warnings() == ["jump"]

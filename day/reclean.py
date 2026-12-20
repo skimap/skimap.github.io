@@ -251,7 +251,7 @@ def _apply(store, run, plan):
 def _refresh_track(store, upload, parts, edits_text):
     """The tracks row's point count, bbox, edits and change stamp after the parts changed. Lock held."""
     box = bbox_of(parts)
-    store._db.execute("update tracks set points=?, bbox=?, edits=?, changed=? where id=?",
+    store._db.execute("update tracks set points=?, bbox=?, edits=?, changed=?, warn=null where id=?",
                       (sum(len(p) for p in parts), _dump(box) if box else None, edits_text, store._now(),
                        "day-" + upload))
 

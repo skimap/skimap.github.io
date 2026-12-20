@@ -239,3 +239,17 @@ def test_command_line_dry_run_and_revert(tmp_path, monkeypatch, capsys):
     assert "(dry run)" in capsys.readouterr().out
     reclean_main(["--data", data, "--revert", "7"])
     assert "no run 7" in capsys.readouterr().out
+
+
+def test_reclean_and_revert_clear_the_cached_warnings(store, resorts):
+    account, up = add(store)
+    stale = "update tracks set warn='[\"jump\"]' where id=?"
+    warn = lambda: store._db.execute("select warn from tracks where id=?", ("day-" + up,)).fetchone()[0]
+    store._db.execute(stale, ("day-" + up,))
+    store._db.commit()
+    got = reclean(store, resorts, out=lambda s: None)
+    assert warn() is None
+    store._db.execute(stale, ("day-" + up,))
+    store._db.commit()
+    assert revert(store, got["run"], out=lambda s: None) == 1
+    assert warn() is None

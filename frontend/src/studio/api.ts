@@ -27,6 +27,8 @@ export interface TrackRow {
   changed: number | null
   /** [west, south, east, north] */
   bbox: [number, number, number, number] | null
+  /** what looks wrong about the points: 'jump', 'fast' or 'outside' (listing rows only) */
+  warnings?: string[]
 }
 export interface ResortCount { resort: string | null; new: number; reports: number; unsorted: number }
 export type StudioReport = ReportedItem & {track?: string}

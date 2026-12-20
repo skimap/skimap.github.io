@@ -1,0 +1,145 @@
+// The studio's file list, as pure logic: which rows a chip and a search keep, how they group by
+// season and day, how clicks change the selection and which rows are drawn for a scroll position.
+import type {TrackRow} from './api'
+
+/** A listing row. `reported` is set by the caller from the resort's open reports; `km` is the track's length when known. */
+export type Row = TrackRow & {reported?: boolean; km?: number | null}
+export type Filter = 'new' | 'reported' | 'warnings' | 'approved' | 'official' | 'all'
+export const FILTERS: Filter[] = ['new', 'reported', 'warnings', 'approved', 'official', 'all']
+
+/** The bin has its own view: no chip lists it. */
+const live = (r: Row) => r.state !== 'bin'
+const onMap = (r: Row) => r.state === 'map' && r.checked
+const MATCH: Record<Filter, (r: Row) => boolean> = {
+  new: r => live(r) && !r.checked,
+  reported: r => live(r) && !!r.reported,
+  warnings: r => live(r) && (r.warnings?.length ?? 0) > 0,
+  approved: onMap,
+  official: r => onMap(r) && !r.hidden,
+  all: live,
+}
+
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+/** What a search looks at: the file name (or the skier's name for a ski day) and the date. */
+const haystack = (r: Row) => plain([r.label ?? r.id, r.skier ?? '', r.date ?? ''].join('\n'))
+
+export function filterRows(rows: Row[], filter: Filter, query: string): Row[] {
+  const q = plain(query.trim())
+  return rows.filter(r => MATCH[filter](r) && (q === '' || haystack(r).includes(q)))
+}
+
+export function filterCounts(rows: Row[]): Record<Filter, number> {
+  const counts = {} as Record<Filter, number>
+  for (const f of FILTERS) counts[f] = rows.filter(MATCH[f]).length
+  return counts
+}
+
+// --- groups: season, then day ---
+
+/** The winter a date belongs to, e.g. "2025/26" for 2026-01-05; July starts a new season. */
+export function seasonOf(date: string | null): string | null {
+  const m = date && /^(\d{4})-(\d{2})-\d{2}$/.exec(date)
+  if (!m) return null
+  const y = Number(m[1])
+  const start = Number(m[2]) >= 7 ? y : y - 1
+  return `${start}/${String(start + 1).slice(2)}`
+}
+
+export interface Group { key: string; label: string | null; season: string | null; rows: Row[]; collapsed: boolean }
+
+/** The time of day a ski day was added, "HH:MM", or '' when the row has none. */
+export const timeOf = (r: Row): string => /T(\d\d:\d\d)/.exec(r.added ?? '')?.[1] ?? ''
+const byTime = (a: Row, b: Row) => timeOf(a).localeCompare(timeOf(b)) || (a.label ?? a.id).localeCompare(b.label ?? b.id)
+
+/** One group per day, newest first; days with no date last. `label` is the ISO date (null: no date). */
+export function groupRows(rows: Row[], collapsed: ReadonlySet<string> = new Set()): Group[] {
+  const days = new Map<string, Row[]>()
+  for (const r of rows) {
+    const date = r.date && seasonOf(r.date) ? r.date : ''
+    days.set(date, [...(days.get(date) ?? []), r])
+  }
+  return [...days.entries()]
+    .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : b.localeCompare(a)))
+    .map(([date, list]) => ({
+      key: `d:${date}`, label: date || null, season: seasonOf(date || null), rows: [...list].sort(byTime),
+      collapsed: collapsed.has(`d:${date}`),
+    }))
+}
+
+export type Item =
+  | {kind: 'season'; key: string; season: string | null; count: number; collapsed: boolean}
+  | {kind: 'day'; key: string; label: string | null; count: number; collapsed: boolean}
+  | {kind: 'row'; key: string; row: Row}
+
+/** The groups as one flat list of 32 px items (season header, day header, rows); collapsed parts leave out what is under them. */
+export function flatten(groups: Group[], collapsed: ReadonlySet<string> = new Set()): Item[] {
+  const out: Item[] = []
+  let season: string | null | undefined
+  let seasonCollapsed = false
+  for (const g of groups) {
+    if (g.season !== season) {
+      season = g.season
+      const key = `s:${season ?? ''}`
+      seasonCollapsed = collapsed.has(key)
+      const count = groups.filter(x => x.season === season).reduce((n, x) => n + x.rows.length, 0)
+      out.push({kind: 'season', key, season, count, collapsed: seasonCollapsed})
+    }
+    if (seasonCollapsed) continue
+    const dayCollapsed = g.collapsed || collapsed.has(g.key)
+    out.push({kind: 'day', key: g.key, label: g.label, count: g.rows.length, collapsed: dayCollapsed})
+    if (!dayCollapsed) for (const row of g.rows) out.push({kind: 'row', key: `row:${row.id}`, row})
+  }
+  return out
+}
+
+/** The ids of the rows on screen, top to bottom: what a shift-click ranges over. */
+export const visibleOrder = (flat: Item[]): string[] => flat.flatMap(i => i.kind === 'row' ? [i.row.id] : [])
+
+// --- selection ---
+
+export function selectRange(order: string[], anchor: string | null, target: string, prev: ReadonlySet<string>,
+  mode: 'replace' | 'add' | 'toggle'): Set<string> {
+  if (mode === 'toggle') {
+    const next = new Set(prev)
+    if (!next.delete(target)) next.add(target)
+    return next
+  }
+  const a = anchor === null ? -1 : order.indexOf(anchor)
+  const b = order.indexOf(target)
+  const range = a < 0 || b < 0 ? [target] : order.slice(Math.min(a, b), Math.max(a, b) + 1)
+  return new Set(mode === 'add' ? [...prev, ...range] : range)
+}
+
+/** What a click on a row does: plain replaces, shift ranges from the current row (with ctrl/cmd it adds), ctrl/cmd toggles. */
+export function clickSelect(order: string[], current: string | null, target: string, prev: ReadonlySet<string>,
+  mod: {shift: boolean; toggle: boolean}): {ids: Set<string>; current: string | null} {
+  if (mod.shift && current !== null) {
+    return {ids: selectRange(order, current, target, prev, mod.toggle ? 'add' : 'replace'), current}
+  }
+  if (mod.toggle || mod.shift) {
+    const ids = selectRange(order, current, target, prev, 'toggle')
+    return {ids, current: ids.has(target) ? target : target === current ? null : current}
+  }
+  return {ids: new Set([target]), current: target}
+}
+
+/** True when a key was typed into a field: list shortcuts must leave it alone. */
+export function isTypingTarget(el: {tagName?: string; isContentEditable?: boolean} | null): boolean {
+  if (!el) return false
+  const tag = (el.tagName ?? '').toUpperCase()
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!el.isContentEditable
+}
+
+// --- windowing ---
+
+export const ROW_H = 32
+
+/** The items to draw for a scroll position: [start, end) plus the heights of what is skipped above and below. */
+export function windowRows(flat: readonly unknown[], scrollTop: number, viewportH: number, rowH = ROW_H, overscan = 10):
+  {start: number; end: number; padTop: number; padBottom: number} {
+  const n = flat.length
+  const first = Math.floor(Math.max(0, scrollTop) / rowH)
+  const start = Math.min(n, Math.max(0, first - overscan))
+  const end = Math.min(n, Math.max(start, Math.ceil((Math.max(0, scrollTop) + viewportH) / rowH) + overscan))
+  return {start, end, padTop: start * rowH, padBottom: (n - end) * rowH}
+}

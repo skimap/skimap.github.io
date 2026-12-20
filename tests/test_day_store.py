@@ -968,3 +968,17 @@ def test_a_visitors_binned_upload_stays_in_their_days_and_can_be_deleted(store):
     store.track_action("owner1", "day-" + up["id"], "bin", {})
     assert [u["id"] for u in store.uploads_of(a)] == [up["id"]]
     store.delete_upload(up["id"], a)
+
+
+def test_staff_uploads_skip_account_and_ip_limits(tmp_path, clock):
+    store = DayStore(str(tmp_path / "data"), SECRET, {"owner1"}, clock=clock, editors={"editor1"})
+    for who in ("editor1", "owner1"):
+        for _ in range(UPLOADS_PER_IP + 1):
+            store.add_upload(who, "3.3.3.3", fresh(), result(1))
+        store.check_upload_allowed(who, "3.3.3.3")
+    visitor = store.create_account("4.4.4.4")
+    for _ in range(UPLOADS_PER_ACCOUNT):
+        store.add_upload(visitor, "4.4.4.4", fresh(), result(1))
+    with pytest.raises(StoreError) as e:
+        store.add_upload(visitor, "4.4.4.4", fresh(), result(1))
+    assert code(e) == (429, "upload_limit")

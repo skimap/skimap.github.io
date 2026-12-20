@@ -70,7 +70,7 @@ class StudioMixin:
         """Only rows `_act` wrote: a dict of fields before and after, for a kind that has a reader.
         A `log_note` row (marked in the `note` column) never is, whatever its kind or values."""
         return (not note and action not in NOT_UNDOABLE and isinstance(before, dict) and isinstance(after, dict)
-                and hasattr(self, "_read_" + kind) and hasattr(self, "_write_" + kind))
+                and (kind == "tracks" or (hasattr(self, "_read_" + kind) and hasattr(self, "_write_" + kind))))
 
     def log_entries(self, before: int | None = None, limit: int = LOG_PAGE) -> dict:
         with self._lock:
@@ -98,6 +98,8 @@ class StudioMixin:
                 raise StoreError(400, "not_undoable")
             if undone:
                 raise StoreError(409, "already_undone")
+            if kind == "tracks":
+                return self._undo_batch(account, entry_id, b, a)
             keys = tuple(a)
             current = self._fields_read(kind, target, keys)
             if current is None:
@@ -109,6 +111,21 @@ class StudioMixin:
                 self._fields_write(kind, target, b)
                 self._db.execute("update log set undone=1 where id=?", (entry_id,))
             self._act(account, "undo", kind, target, keys, put_back)
+
+    def _undo_batch(self, account, entry_id, before, after):
+        """Undo of a batch row (`before`/`after`: track id -> fields): every track goes back, or none does
+        (409 gone / changed_since when any track no longer holds what the batch left). Lock held."""
+        for track_id, fields in after.items():
+            current = self._read_track(track_id, tuple(fields))
+            if current is None:
+                raise StoreError(409, "gone")
+            if current != fields:
+                raise StoreError(409, "changed_since")
+        with self._db:
+            for track_id, fields in before.items():
+                self._write_track(track_id, fields)
+            self._db.execute("update log set undone=1 where id=?", (entry_id,))
+            self._insert_log(account, self.role_of(account) or "owner", "undo", "tracks", "", after, before)
 
     # staff view
     def staff_reports(self) -> list:

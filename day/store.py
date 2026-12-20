@@ -90,7 +90,7 @@ create table if not exists tracks(
   id text primary key, source text not null, orig text not null, path text, sha text,
   resort text, skier text, date text, state text not null, was text,
   checked integer not null default 0, edits text, points integer, bbox text,
-  added text not null, changed integer);
+  added text not null, changed integer, warn text);
 create index if not exists tracks_resort on tracks(resort, state);
 drop index if exists tracks_sha;
 create index if not exists tracks_sha_idx on tracks(sha) where sha is not null;
@@ -134,6 +134,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not any(r[1] == "note" for r in self._db.execute("pragma table_info(log)")):
             with self._db:  # a database made before log_note rows were marked
                 self._db.execute("alter table log add column note integer not null default 0")
+        if not any(r[1] == "warn" for r in self._db.execute("pragma table_info(tracks)")):
+            with self._db:  # a database made before the studio's per-track warnings
+                self._db.execute("alter table tracks add column warn text")
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
         if prune_push:
@@ -445,6 +448,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             pass
 
     def _upload_limits_hit(self, account, ip_key):
+        if self.role_of(account):  # editors and owners upload without limits
+            return False
         return (self._count("upload_account", account) >= UPLOADS_PER_ACCOUNT
                 or self._count("upload_ip", ip_key) >= UPLOADS_PER_IP)
 

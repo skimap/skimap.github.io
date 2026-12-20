@@ -815,3 +815,30 @@ def test_decision_endpoints_are_for_staff(env, ec_k):
     assert api.call("POST", "/day/studio/decision", {"shape": sq, "grade": 7}, t_ed)[:2] == (
         400, {"error": "bad_decision"})
     assert api.call("GET", "/day/export", token=EXPORT)[1]["decisions"][0]["id"] == d["id"]
+
+
+def test_studio_tracks_batch_route(tmp_path, ec_k):
+    store = DayStore(str(tmp_path / "data"), b"s" * 32, set())
+    server = make_server(0, [ORIGIN], store, CLIENT_ID, KeyCache(fetch=lambda: (b"{}", "max-age=3600")), EXPORT)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    api = Api(server.server_address[1])
+    try:
+        t_vis, t_ed, t_own = (signed_in(api, ec_k, c) for c in (b"vis", b"ed", b"own"))
+        store._editors.add(store.account_for_token(t_ed))
+        store._owners.add(store.account_for_token(t_own))
+        st, up, _ = api.call("POST", "/day/uploads", token=t_vis, raw=GPX, headers={"Content-Type": "application/gpx+xml"})
+        assert st == 201
+        tid = "day-" + up["id"]
+        body = {"ids": [tid, "day-nope"], "action": "accept", "body": {}}
+        assert api.call("POST", "/day/studio/tracks", body)[0] == 401
+        assert api.call("POST", "/day/studio/tracks", body, t_vis)[0] == 403
+        assert api.call("POST", "/day/studio/tracks", {**body, "action": "restore"}, t_ed)[:2] == (400, {"error": "bad_action"})
+        assert api.call("POST", "/day/studio/tracks", {**body, "ids": ["day-x"] * 501}, t_ed)[:2] == (400, {"error": "too_many"})
+        assert api.call("POST", "/day/studio/tracks", {"action": "accept"}, t_ed)[0] == 400
+        st, out, _ = api.call("POST", "/day/studio/tracks", body, t_ed)
+        assert st == 200 and out["results"] == [{"id": tid, "ok": True, "error": None},
+                                                {"id": "day-nope", "ok": False, "error": "not_found"}]
+        assert api.call("POST", "/day/studio/undo", {"id": out["log"]}, t_own)[0] == 204
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -267,6 +267,15 @@ class Handler(BaseHTTPRequestHandler):
             if not ID_RE.fullmatch(parts[1]):
                 raise ApiError(404, "not_found")
             return self._json(200, store.upload_track(parts[1], account))
+        if n == 3 and parts[0] == "uploads" and parts[2] == "hide" and method == "POST":
+            account = self._account()
+            if not ID_RE.fullmatch(parts[1]):
+                raise ApiError(404, "not_found")
+            hidden = self._read_json().get("hidden")
+            if not isinstance(hidden, bool):
+                raise ApiError(400, "bad_request")
+            store.set_user_hidden(parts[1], account, hidden)
+            return self._json(200, {"ok": True})
         if n == 2 and parts[0] == "uploads" and method == "DELETE":
             account = self._account()
             if not ID_RE.fullmatch(parts[1]):

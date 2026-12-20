@@ -30,7 +30,7 @@ from .errors import StoreError
 from .fingerprint import fingerprint
 from .gpx import GpxError
 from .studio import StudioMixin
-from .tracks import TracksMixin
+from .tracks import TracksMixin, track_km
 
 DUPLICATE_SHARE = 0.8  # of a new day's time-place keys that one earlier upload also has: the same recording
 
@@ -63,7 +63,7 @@ create table if not exists credentials(
 create table if not exists challenges(
   hash text primary key, kind text not null, expires integer not null);
 create table if not exists uploads(
-  id text primary key, account text not null, added text not null, season text not null);
+  id text primary key, account text not null, added text not null, season text not null, user_hidden integer not null default 0);
 create table if not exists parts(
   id text primary key, upload text not null, n integer not null, points text not null,
   official integer not null default 0, hidden integer not null default 0);
@@ -140,6 +140,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not any(r[1] == "km" for r in self._db.execute("pragma table_info(tracks)")):
             with self._db:  # a database made before the studio listed each track's length
                 self._db.execute("alter table tracks add column km real")
+        if not any(r[1] == "user_hidden" for r in self._db.execute("pragma table_info(uploads)")):
+            with self._db:  # a database made before people could hide their own day
+                self._db.execute("alter table uploads add column user_hidden integer not null default 0")
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
         if prune_push:
@@ -516,11 +519,44 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def uploads_of(self, account):
         rows = self._db.execute(
             "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
-            "(select resort from tracks t where t.id='day-'||u.id) "
+            "(select resort from tracks t where t.id='day-'||u.id), u.user_hidden, "
+            "(select min(p.hidden) from parts p where p.upload=u.id) "
             "from uploads u where u.account=? "
             "and (? or not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin')) "
             "order by u.rowid", (account, 0 if account in self._owners or account in self._editors else 1)).fetchall()
-        return [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": r[4]} for r in rows]
+        today, out = self._today(), []
+        for uid, added, season, count, resort, user_hidden, all_hidden in rows:
+            pieces = [json.loads(p[0]) for p in self._db.execute(
+                "select points from parts where upload=? order by n", (uid,))]
+            status = "hidden" if user_hidden or all_hidden else "tonight" if added == today else "map"
+            out.append({"id": uid, "added": added, "season": season, "parts": count, "resort": resort,
+                        "km": round(sum(track_km([piece]) for piece in pieces), 1), "status": status,
+                        "sketch": self._sketch(pieces)})
+        return out
+
+    SKETCH_POINTS = 48
+
+    @classmethod
+    def _sketch(cls, pieces):
+        """A day's parts joined and thinned (uniform stride) to at most SKETCH_POINTS [lon, lat] pairs."""
+        flat = [[round(p[1], 5), round(p[0], 5)] for piece in pieces for p in piece]
+        step = -(-len(flat) // cls.SKETCH_POINTS) or 1
+        thin = flat[::step]
+        if flat and thin[-1] != flat[-1] and len(thin) < cls.SKETCH_POINTS:
+            thin.append(flat[-1])
+        return thin
+
+    @locked
+    def set_user_hidden(self, upload_id, account, hidden):
+        """A person hides their own day from the public map, or shows it again. Only `uploads.user_hidden`
+        changes: a part an editor hid stays hidden whatever this says."""
+        row = self._db.execute("select account from uploads where id=?", (upload_id,)).fetchone()
+        if not row:
+            raise StoreError(404, "not_found")
+        if row[0] != account:
+            raise StoreError(403, "forbidden")
+        with self._db:
+            self._db.execute("update uploads set user_hidden=? where id=?", (1 if hidden else 0, upload_id))
 
     @locked
     def upload_track(self, upload_id, account):
@@ -789,7 +825,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 rows = self._db.execute(
                     "select p.rowid, p.id, u.season, p.official, p.points from parts p "
                     "join uploads u on u.id=p.upload left join tracks t on t.id='day-'||u.id "
-                    "where p.hidden=0 and coalesce(t.state,'map')='map' and t.edits is null and p.rowid>? "
+                    "where p.hidden=0 and u.user_hidden=0 and coalesce(t.state,'map')='map' and t.edits is null and p.rowid>? "
                     "order by p.rowid limit ?", (last, self.EXPORT_BATCH)).fetchall()
             if not rows:
                 break
@@ -808,7 +844,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             with self._lock:
                 rows = self._db.execute(
                     "select t.id, t.orig, t.edits, u.season from tracks t join uploads u on u.id=t.orig "
-                    "where t.source='day' and t.state='map' and t.edits is not null and t.id>? "
+                    "where t.source='day' and t.state='map' and t.edits is not null and u.user_hidden=0 and t.id>? "
                     "order by t.id limit ?", (after, self.EXPORT_BATCH)).fetchall()
                 batch = []
                 for tid, orig, edits, season in rows:

@@ -842,3 +842,24 @@ def test_studio_tracks_batch_route(tmp_path, ec_k):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_hide_route_is_own_only_and_changes_the_row(env, ec_k):
+    api, store, _ = env
+    t1 = signed_in(api, ec_k, b"cred-one")
+    st, up, _ = api.call("POST", "/day/uploads", token=t1, raw=GPX,
+                         headers={"Content-Type": "application/gpx+xml"})
+    assert st == 201
+    path = "/day/uploads/" + up["id"] + "/hide"
+    assert api.call("POST", path, {"hidden": True})[0] == 401
+    assert api.call("POST", path, {"hidden": "yes"}, t1)[0] == 400
+    assert api.call("POST", "/day/uploads/" + "x" * 22 + "/hide", {"hidden": True}, t1)[0] == 404
+    st, out, _ = api.call("POST", path, {"hidden": True}, t1)
+    assert (st, out) == (200, {"ok": True})
+    row = api.call("GET", "/day/uploads", token=t1)[1]["uploads"][0]
+    assert row["status"] == "hidden" and {"km", "sketch"} <= set(row)
+    other = store.create_account("1.1.1.1")
+    t2 = store.new_session(other)
+    assert api.call("POST", path, {"hidden": False}, t2)[0] == 403
+    assert api.call("POST", path, {"hidden": False}, t1)[1] == {"ok": True}
+    assert api.call("GET", "/day/uploads", token=t1)[1]["uploads"][0]["status"] != "hidden"

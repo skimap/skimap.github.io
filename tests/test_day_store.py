@@ -184,7 +184,8 @@ def test_upload_roundtrip_and_original_file(store, clock):
     assert gzip.decompress(open(f, "rb").read()) == b"<gpx>data</gpx>"
     assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     assert store.uploads_of(a) == [
-        {"id": up["id"], "added": "2027-01-15", "season": "2026-27", "parts": 2, "resort": None}]
+        {"id": up["id"], "added": "2027-01-15", "season": "2026-27", "parts": 2, "resort": None,
+         "km": 0.0, "status": "tonight", "sketch": store.uploads_of(a)[0]["sketch"]}]
     assert store.uploads_of("someone") == []
 
 
@@ -982,3 +983,79 @@ def test_staff_uploads_skip_account_and_ip_limits(tmp_path, clock):
     with pytest.raises(StoreError) as e:
         store.add_upload(visitor, "4.4.4.4", fresh(), result(1))
     assert code(e) == (429, "upload_limit")
+
+
+def _hide_parts_like_the_studio(store, upload_id):
+    with store._db:
+        store._db.execute("update parts set hidden=1 where upload=?", (upload_id,))
+
+
+def test_uploads_rows_carry_km_status_and_sketch(store, clock):
+    a = store.create_account("1.1.1.1")
+    old = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    clock.t += 3 * DAY
+    moving = result(2)
+    for part in moving["parts"]:
+        part["points"] = [(47.0 + i * 0.001, 12.0 + i * 0.001, 2000.0 - i * 5, i * 10) for i in range(5)]
+    new = store.add_upload(a, "1.1.1.1", fresh(), moving)
+    rows = {u["id"]: u for u in store.uploads_of(a)}
+    assert rows[old["id"]]["status"] == "map" and rows[new["id"]]["status"] == "tonight"
+    row = rows[new["id"]]
+    from day.tracks import track_km
+    pieces = [[list(p) for p in part["points"]] for part in moving["parts"]]
+    assert row["km"] == round(sum(track_km([pc]) for pc in pieces), 1) > 0
+    assert 2 <= len(row["sketch"]) <= 48 and all(len(pt) == 2 for pt in row["sketch"])
+    assert row["sketch"][0] == [12.0, 47.0] and row["sketch"][1] == [12.001, 47.001]  # [lon, lat]
+
+
+def test_sketch_is_thinned_to_at_most_48_points(store):
+    a = store.create_account("1.1.1.1")
+    big = result(2)
+    for part in big["parts"]:
+        part["points"] = [(47.0 + i * 1e-4, 12.0, 2000.0, i) for i in range(400)]
+    store.add_upload(a, "1.1.1.1", fresh(), big)
+    assert len(store.uploads_of(a)[0]["sketch"]) <= 48
+
+
+def test_user_hide_is_own_only_and_reversible(store):
+    a = store.create_account("1.1.1.1")
+    b = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    ids = ["day-" + up["id"] + "-0", "day-" + up["id"] + "-1"]
+    assert [p["id"] for p in store.export()] == ids
+    with pytest.raises(StoreError) as e:
+        store.set_user_hidden(up["id"], b, True)
+    assert code(e) == (403, "forbidden")
+    with pytest.raises(StoreError) as e:
+        store.set_user_hidden("nope", a, True)
+    assert code(e) == (404, "not_found")
+    store.set_user_hidden(up["id"], a, True)
+    assert store.uploads_of(a)[0]["status"] == "hidden"
+    assert store.export() == []
+    store.set_user_hidden(up["id"], a, False)
+    assert store.uploads_of(a)[0]["status"] == "tonight"
+    assert [p["id"] for p in store.export()] == ids
+
+
+def test_editor_hidden_parts_stay_hidden_after_user_unhide(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    _hide_parts_like_the_studio(store, up["id"])
+    store.set_user_hidden(up["id"], a, True)
+    store.set_user_hidden(up["id"], a, False)
+    assert store.uploads_of(a)[0]["status"] == "hidden"
+    assert store.export() == []
+
+
+def test_user_hidden_migration_on_old_db(tmp_path, clock):
+    path = tmp_path / "data"
+    s = DayStore(str(path), SECRET, {"owner1"}, clock=clock)
+    a = s.create_account("1.1.1.1")
+    up = s.add_upload(a, "1.1.1.1", fresh(), result(2))
+    s._db.execute("alter table uploads drop column user_hidden")
+    s._db.commit()
+    s._db.close()
+    again = DayStore(str(path), SECRET, {"owner1"}, clock=clock)
+    assert [u["id"] for u in again.uploads_of(a)] == [up["id"]]
+    again.set_user_hidden(up["id"], a, True)
+    assert again.uploads_of(a)[0]["status"] == "hidden"

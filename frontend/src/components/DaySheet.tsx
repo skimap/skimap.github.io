@@ -331,6 +331,11 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
 }
 export type DayFlow = ReturnType<typeof useDayFlow>;
 
+/** A day being checked or previewed keeps the sheet at its medium height so the map shows it; otherwise the sheet is full screen. */
+export function daySheetSize(view: DayView): 'resizable' | 'full' {
+    return view.kind === 'checking' || view.kind === 'preview' ? 'resizable' : 'full';
+}
+
 /** The box at the top: files can be dropped on it or chosen, and the day being added shows inside it. */
 export function DropZone({onFiles, locked, children}: {onFiles: (files: File[]) => void; locked: boolean; children: ReactNode}) {
     const [over, setOver] = useState(false);
@@ -346,7 +351,7 @@ export function DropZone({onFiles, locked, children}: {onFiles: (files: File[]) 
 
 /** The window's, tab's and phone sheet's body: the drop zone with the add flow in it, then the filters and the day tiles. */
 export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter}: {
-    flow: DayFlow; token: string | null; onShowDay: (id: string) => void; onNeedSignIn: () => void;
+    flow: DayFlow; token: string | null; onShowDay: (id: string, label: string) => void; onNeedSignIn: () => void;
     /** The add and discard buttons sit in the drop zone (a window); otherwise the sheet pins them. */
     inlineFooter: boolean;
 }) {
@@ -384,7 +389,7 @@ export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter
 /** The ski days as a tab of the account window: the same body, with its own flow. */
 export function DaysPanel({active, token, map, resorts, onNeedSignIn, onShowDay}: {
     active: boolean; token: string | null; map: maplibregl.Map | null; resorts: Record<string, [number, number]>;
-    onNeedSignIn: () => void; onShowDay: (id: string) => void;
+    onNeedSignIn: () => void; onShowDay: (id: string, label: string) => void;
 }) {
     const flow = useDayFlow({open: active, token, onNeedSignIn, onClose: noop, map, resorts});
     return <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onNeedSignIn={onNeedSignIn} inlineFooter/>;
@@ -409,7 +414,7 @@ interface DaySheetProps {
     onSignedIn?: () => void;
     onCloseSignIn?: () => void;
     /** A tile was chosen: the window closes and the day is drawn on the map. */
-    onShowDay?: (id: string) => void;
+    onShowDay?: (id: string, label: string) => void;
 }
 
 /** Your ski days: add a day (pick a GPX, see it on the map from this phone alone, then add it) and see the days added. */
@@ -427,7 +432,7 @@ export default function DaySheet({open, kept = false, onClose, token, onNeedSign
         );
     }
     return (
-        <BottomSheet open={open} onClose={flow.close} size="full" memory="day" title={t('day.title')} footer={flow.footer}>
+        <BottomSheet open={open} onClose={flow.close} size={daySheetSize(flow.view)} memory="day" title={t('day.title')} footer={flow.footer}>
             {body}
         </BottomSheet>
     );

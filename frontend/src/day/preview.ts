@@ -42,6 +42,11 @@ function erase(map: maplibregl.Map) {
   } catch { /* the map is already gone */ }
 }
 
+/** Space kept around the fitted track: phones leave half the screen for the sheet; wide screens pad evenly (the top clears the search). */
+export function fitPadding(wide: boolean, height: number): {top: number; left: number; right: number; bottom: number} {
+  return wide ? {top: 90, left: 60, right: 60, bottom: 60} : {top: 90, left: 30, right: 30, bottom: Math.round(height * 0.5)}
+}
+
 /** Shows the parts on the map and fits the view to them (above the sheet). Returns the remover. */
 export function showPreview(map: maplibregl.Map, parts: Part[]): () => void {
   const redraw = () => { try { draw(map, parts) } catch { /* style not ready: styledata comes */ } }
@@ -53,7 +58,7 @@ export function showPreview(map: maplibregl.Map, parts: Part[]): () => void {
   }
   if (Number.isFinite(w)) {
     try {
-      map.fitBounds([[w, s], [e, n]], {padding: {top: 90, left: 30, right: 30, bottom: Math.round(window.innerHeight * 0.5)}, maxZoom: 15, duration: 600})
+      map.fitBounds([[w, s], [e, n]], {padding: fitPadding(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches, window.innerHeight), maxZoom: 15, duration: 600})
     } catch { /* a map that cannot fit stays where it is */ }
   }
   return () => { map.off('styledata', redraw); erase(map) }

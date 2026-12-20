@@ -52,6 +52,7 @@ import {useDaySession} from '../day/auth'
 import {reviewStep} from '../day/owner';
 import DaySheet from './DaySheet'
 import {useTrackView} from './useTrackView'
+import ShownDayChip from './ShownDayChip'
 import SignInSheet from './SignInSheet'
 import {useHiddenSet} from '../day/hidden'
 import {visibleHighlight} from '../map/style'
@@ -395,13 +396,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         }
     }, [live.startJoin, map, manifest.routes, show, setLayer, currentHash, activeLayer, showToast]);
 
-    const status = pickStatus({
-        toast,
-        meet: live.enabled && !!banner && !!live.meet,
-        invite: live.enabled && joining && sheets.top !== 'join',
-        group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
-        offline,
-    });
     const onMoreRow = useCallback((id: MoreRowId) => {
         const sheet: Record<Exclude<MoreRowId, 'language'>, SheetId> = {offline: 'offline', link: 'link', about: 'info'};
         if (id !== 'language') show(sheet[id]);
@@ -417,11 +411,21 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const daysOpen = isOpen(sheets, 'day') || (isOpen(sheets, 'account') && accountTab === 'days');
     useEffect(() => { if (daysOpen) setTrackOn(false); }, [daysOpen]);
     useEffect(() => { if (track.failedId) showToast('day.showFailed'); }, [track.failedId, showToast]);
-    const showDay = useCallback((id: string) => {
+    const [shownLabel, setShownLabel] = useState('');
+    const showDay = useCallback((id: string, label: string) => {
+        setShownLabel(label);
         setTrackOn(true);
         void track.toggle(id);
         setSheets(s => closeSheet(closeSheet(s, 'day'), 'account'));
     }, [track]);
+    const status = pickStatus({
+        toast,
+        meet: live.enabled && !!banner && !!live.meet,
+        invite: live.enabled && joining && sheets.top !== 'join',
+        group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
+        day: track.showingId !== null,
+        offline,
+    });
     const openAccount = useCallback(() => {
         setAccountTab('profile');
         if (!daySession.signedIn) { signInFor.current = 'account'; show('signIn'); return; }
@@ -475,6 +479,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                         {status?.kind === 'group' && live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
                             <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
                                        meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
+                        {status?.kind === 'day' && <ShownDayChip label={shownLabel} onClear={() => setTrackOn(false)}/>}
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline}/>}
                     </StatusLine>
                     </div>

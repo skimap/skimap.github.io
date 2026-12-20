@@ -32,3 +32,12 @@ describe('window stack', () => {
         expect(() => e.escape()).not.toThrow();
     });
 });
+
+describe('escapeCloses', () => {
+    it('Esc closes the window unless something inside already handled it', async () => {
+        const {escapeCloses} = await import('./useWindowFocus');
+        expect(escapeCloses({key: 'Escape', defaultPrevented: false})).toBe(true);
+        expect(escapeCloses({key: 'Escape', defaultPrevented: true})).toBe(false);
+        expect(escapeCloses({key: 'a', defaultPrevented: false})).toBe(false);
+    });
+});

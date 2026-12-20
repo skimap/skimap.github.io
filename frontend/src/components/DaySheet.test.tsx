@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import type {CleanResult} from '../day/clean'
 import {summarize} from '../day/summary'
 import {STRINGS, LangProvider, countKey, format} from '../i18n'
-import {ActionNote, DayBody, DayFooter, DropZone, REJECT_CODES, rejectCode, type DayView} from './DaySheet'
+import {ActionNote, DayBody, DayFooter, DropZone, daySheetSize, REJECT_CODES, rejectCode, type DayView} from './DaySheet'
 import {moreRows} from './MoreSheet'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
@@ -220,4 +220,12 @@ describe('adding a batch while signed out', () => {
         expect(add).toContain('batchRun.resume(token')
         expect(add).not.toContain('onNeedSignIn')
     })
+})
+
+describe('daySheetSize', () => {
+  it('a day being checked or previewed keeps the map in view; everything else is full screen', () => {
+    expect(daySheetSize({kind: 'checking'})).toBe('resizable')
+    expect(daySheetSize(preview())).toBe('resizable')
+    for (const v of [{kind: 'pick'}, {kind: 'done', parts: 1}, {kind: 'error'}, {kind: 'rejected', code: 'not_gpx'}] as DayView[]) expect(daySheetSize(v)).toBe('full')
+  })
 })

@@ -15,7 +15,7 @@ export function useWindowFocus(open: boolean, win: RefObject<HTMLElement>, onClo
         const el = win.current;
         (initial?.current ?? el)?.focus({preventScroll: true});
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') { windows.escape(); return; }
+            if (e.key === 'Escape') { if (escapeCloses(e)) windows.escape(); return; }
             if (e.key !== 'Tab' || !trap || !el) return;
             const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(n => !n.hasAttribute('disabled'));
             const next = trapTarget(items.indexOf(document.activeElement as HTMLElement), items.length, e.shiftKey);
@@ -28,6 +28,11 @@ export function useWindowFocus(open: boolean, win: RefObject<HTMLElement>, onClo
             restoreTarget(opener, document.activeElement, document.body, el)?.focus({preventScroll: true});
         };
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Esc closes the window, unless something inside it (a menu) already took the key. */
+export function escapeCloses(e: {key: string; defaultPrevented: boolean}): boolean {
+    return e.key === 'Escape' && !e.defaultPrevented;
 }
 
 export const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';

@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider} from '../i18n'
 import type {MyUpload} from '../day/client'
-import {DayFilters, DayTiles} from './DayTiles'
+import {DAY_GRID, DayFilters, DayTiles} from './DayTiles'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
 afterEach(() => { vi.unstubAllGlobals() })
@@ -87,5 +87,25 @@ describe('DayFilters', () => {
   })
   it('the chip row scrolls sideways on phones', () => {
     expect(h).toContain('overflow-x-auto')
+  })
+})
+
+describe('sizing to the window, not the screen', () => {
+  it('the grid has two columns on a phone and fills by tile width from 640 px', () => {
+    expect(DAY_GRID).toContain('grid-cols-2')
+    expect(DAY_GRID).toContain('sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))]')
+    expect(DAY_GRID).not.toContain('min-[1100px]')
+    expect(tiles([day()])).toContain(DAY_GRID)
+  })
+  it('the filter row wraps and its selects can shrink', () => {
+    const h = wrap(<DayFilters filter={{query: '', season: '', resort: '', status: 'all', sort: 'new'}} counts={{all: 0, map: 0, tonight: 0, hidden: 0}} seasons={[]} resorts={[]} onChange={() => {}}/>)
+    expect(h).toContain('flex-wrap')
+    expect(h.match(/<select[^>]*min-w-0 flex-1/g)?.length).toBe(3)
+    expect(h).not.toContain('sm:flex-row')
+  })
+  it('the menu opens with its first item ready for focus, and a tile menu button says it is expanded', () => {
+    const h = tiles([day()], {menuId: 'a'})
+    expect(h).toContain('aria-expanded="true"')
+    expect(h).toContain('data-first-item')
   })
 })

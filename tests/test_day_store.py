@@ -186,6 +186,8 @@ def test_upload_roundtrip_and_original_file(store, clock):
     assert store.uploads_of(a) == [
         {"id": up["id"], "added": "2027-01-15", "season": "2026-27", "parts": 2, "resort": None,
          "km": 0.0, "status": "tonight", "sketch": store.uploads_of(a)[0]["sketch"]}]
+    sketch = store.uploads_of(a)[0]["sketch"]  # lon, lat: first part's first point, last part's last point
+    assert len(sketch) <= 48 and sketch[0] == [12.0, 47.0] and sketch[-1] == [12.0, 48.0]
     assert store.uploads_of("someone") == []
 
 
@@ -1059,3 +1061,34 @@ def test_user_hidden_migration_on_old_db(tmp_path, clock):
     assert [u["id"] for u in again.uploads_of(a)] == [up["id"]]
     again.set_user_hidden(up["id"], a, True)
     assert again.uploads_of(a)[0]["status"] == "hidden"
+
+
+def test_an_edited_day_is_not_exported_while_the_user_hides_it(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock)
+    up = s.add_upload("owner1", "1.1.1.1", fresh(), result(2))
+    s.track_action("owner1", "day-" + up["id"], "edits", {"edits": {"keep": [1, 9]}})
+
+    def exported():
+        return json.loads(b"".join(s.export_stream()))["parts"]
+    assert exported()
+    s.set_user_hidden(up["id"], "owner1", True)
+    assert exported() == []
+    s.set_user_hidden(up["id"], "owner1", False)
+    assert exported()
+
+
+def test_status_follows_the_tracks_state_on_the_map(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock)
+    up = s.add_upload("owner1", "1.1.1.1", fresh(), result(2))
+    assert s.uploads_of("owner1")[0]["status"] == "tonight"
+    with s._db:
+        s._db.execute("update tracks set state='unsorted' where id=?", ("day-" + up["id"],))
+    assert s.uploads_of("owner1")[0]["status"] == "hidden"
+    with s._db:
+        s._db.execute("update tracks set state='bin' where id=?", ("day-" + up["id"],))
+    assert s.uploads_of("owner1") == []  # staff do not list binned days
+    visitor = s.create_account("1.1.1.1")
+    mine = s.add_upload(visitor, "1.1.1.1", fresh(), result(2))
+    with s._db:
+        s._db.execute("update tracks set state='bin' where id=?", ("day-" + mine["id"],))
+    assert s.uploads_of(visitor)[0]["status"] == "hidden"  # a visitor still lists it, and it is off the map

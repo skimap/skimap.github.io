@@ -520,15 +520,16 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         rows = self._db.execute(
             "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
             "(select resort from tracks t where t.id='day-'||u.id), u.user_hidden, "
-            "(select min(p.hidden) from parts p where p.upload=u.id) "
+            "(select min(p.hidden) from parts p where p.upload=u.id), "
+            "(select state from tracks t where t.id='day-'||u.id) "
             "from uploads u where u.account=? "
             "and (? or not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin')) "
             "order by u.rowid", (account, 0 if account in self._owners or account in self._editors else 1)).fetchall()
         today, out = self._today(), []
-        for uid, added, season, count, resort, user_hidden, all_hidden in rows:
+        for uid, added, season, count, resort, user_hidden, all_hidden, state in rows:
             pieces = [json.loads(p[0]) for p in self._db.execute(
                 "select points from parts where upload=? order by n", (uid,))]
-            status = "hidden" if user_hidden or all_hidden else "tonight" if added == today else "map"
+            status = "hidden" if user_hidden or all_hidden or state not in (None, "map") else "tonight" if added == today else "map"
             out.append({"id": uid, "added": added, "season": season, "parts": count, "resort": resort,
                         "km": round(sum(track_km([piece]) for piece in pieces), 1), "status": status,
                         "sketch": self._sketch(pieces)})

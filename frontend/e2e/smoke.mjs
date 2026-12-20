@@ -2454,12 +2454,13 @@ async function sunScenario(browser, name, size, phone) {
     await page.goto(SITE + SUN_HASH);
     await page.reload();
     await mapReady(page);
-    await page.getByRole('button', {name: 'Map view', exact: true}).click();
-    const noSunDialog = page.getByRole('dialog', {name: 'Map view'});
-    await noSunDialog.waitFor({timeout: 5000});
-    check(await noSunDialog.getByRole('radio', {name: 'Sun and shade', exact: true}).count() === 0, 'no Sun option when the site has no sun data');
-    await page.keyboard.press('Escape');
-    await noSunDialog.waitFor({state: 'detached', timeout: 5000});
+    const noSunLayers = await openLayers(page); // the Map view sheet on phones, the key panel from 640 px
+    check(await noSunLayers.getByRole('radio', {name: 'Steepness', exact: true}).count() > 0, 'the layer switch is open');
+    check(await noSunLayers.getByRole('radio', {name: 'Sun and shade', exact: true}).count() === 0, 'no Sun option when the site has no sun data');
+    if (phone) {
+        await page.keyboard.press('Escape');
+        await noSunLayers.waitFor({state: 'detached', timeout: 5000});
+    }
     check(await page.evaluate(() => window.__map.getLayoutProperty('pieces-piste', 'visibility')) === 'visible', '#/sun falls back to the piste layer');
     check(await page.getByTestId('sun-panel').count() === 0, 'no slider panel when the site has no sun data');
     check(errors.length === 0, `no page errors without sun data (${errors.join(' | ')})`);

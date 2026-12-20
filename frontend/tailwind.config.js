@@ -24,6 +24,7 @@ export default {
         'mine': 'var(--mine)',
         'on-accent': 'var(--on-accent)',
         'on-danger': 'var(--on-danger)',
+        'scrim': 'var(--scrim)',
         'live': 'var(--live)',
         'on-live': 'var(--on-live)',
         'on-live-2': 'var(--on-live-2)',

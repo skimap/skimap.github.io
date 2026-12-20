@@ -1,0 +1,55 @@
+import {ReactNode, useEffect, useRef} from 'react'
+import {useLang} from '../i18n'
+import {IconButton} from './Button'
+import {CloseIcon} from './icons'
+import {useWindowFocus} from './useWindowFocus'
+
+const WIDTH = 420;
+const MARGIN = 8;
+
+interface Box { left: number; top: number; right: number; bottom: number }
+
+/** Top-left of a popover of `width` placed under `anchor` (left edges aligned), kept inside the viewport. */
+export function popoverPosition(anchor: Box, viewport: {width: number; height: number}, width: number): {left: number; top: number} {
+    const left = Math.max(MARGIN, Math.min(anchor.left, viewport.width - width - MARGIN));
+    const below = anchor.bottom + MARGIN;
+    // No room under the anchor: pin to the top edge of the viewport.
+    const top = below > viewport.height - 2 * MARGIN ? MARGIN : below;
+    return {left, top};
+}
+
+interface PopoverProps {
+    open: boolean;
+    anchor: DOMRect | null;
+    onClose: () => void;
+    title: string;
+    children?: ReactNode;
+}
+
+/** A 420 px card under its anchor (from 640 px). Esc or a click outside closes it. */
+export default function Popover({open, anchor, onClose, title, children}: PopoverProps) {
+    const {t} = useLang();
+    const card = useRef<HTMLDivElement>(null);
+    const shown = open && anchor !== null;
+    useWindowFocus(shown, card, onClose);
+    useEffect(() => {
+        if (!shown) return;
+        const down = (e: PointerEvent) => { if (card.current && !card.current.contains(e.target as Node)) onClose(); };
+        document.addEventListener('pointerdown', down);
+        return () => document.removeEventListener('pointerdown', down);
+    }, [shown, onClose]);
+    if (!shown || !anchor) return null;
+    const vw = typeof window === 'undefined' ? {width: 1280, height: 800} : {width: window.innerWidth, height: window.innerHeight};
+    const {left, top} = popoverPosition(anchor, vw, WIDTH);
+    return (
+        <div role="dialog" aria-label={title} ref={card} tabIndex={-1}
+             style={{position: 'fixed', left, top, width: WIDTH, maxWidth: `calc(100vw - ${2 * MARGIN}px)`, maxHeight: `calc(100dvh - ${top + MARGIN}px)`}}
+             className="z-[1150] flex flex-col bg-surface text-ink rounded-sheet shadow-sheet outline-none">
+            <div className="shrink-0 flex items-center gap-2 pl-4 pr-2 py-2">
+                <h2 className="flex-1 min-w-0 m-0 text-headline font-bold break-words">{title}</h2>
+                <IconButton label={t('sheet.close')} onClick={onClose}><CloseIcon/></IconButton>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">{children}</div>
+        </div>
+    );
+}

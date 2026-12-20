@@ -15,8 +15,8 @@ interface BottomSheetProps {
     /** info (default): an X at the trailing edge. task: a Cancel button at the leading edge. */
     kind?: 'info' | 'task';
     cancelLabel?: string;
-    /** card (default): up to 60% of the screen. resizable: a grabber and two detents, medium and large. */
-    size?: 'card' | 'resizable';
+    /** card (default): up to 60% of the screen. resizable: a grabber and two detents, medium and large. full: the whole screen on phones, with a Done button. */
+    size?: 'card' | 'resizable' | 'full';
     /** Pinned at the bottom, outside the scrolling body. */
     footer?: ReactNode;
     /** Sit this many px above the bottom edge (a panel is there); on phones the sheet lies directly on it. */
@@ -37,6 +37,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
     const [detent, setDetent] = useState<Detent>('medium');
     const detentRef = useRef<Detent>('medium');
     const resizable = size === 'resizable';
+    const full = size === 'full';
     const still = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const setBoth = (d: Detent) => { detentRef.current = d; setDetent(d); remember(memory, {detent: d}); };
     useEffect(() => { if (open) setBoth(recall(memory).detent); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,7 +82,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             el.style.transform = dy > 0 ? `translateY(${dy}px)` : '';
         };
         const onStart = (e: TouchEvent) => {
-            if (e.touches.length !== 1 || window.matchMedia('(min-width: 640px)').matches) return;
+            if (full || e.touches.length !== 1 || window.matchMedia('(min-width: 640px)').matches) return;
             handle = !(body.current?.contains(e.target as Node) ?? false);
             if (!handle && (body.current?.scrollTop ?? 0) > 0) return;
             start = {y: e.touches[0].clientY, t: e.timeStamp};
@@ -130,11 +131,13 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             el.style.transform = '';
             el.style.transition = '';
         };
-    }, [open, onClose, resizable]);
+    }, [open, onClose, resizable, full]);
 
     if (!open) return null;
     const lifted = lift !== undefined;
-    const height = resizable
+    const height = full
+        ? 'sm:max-h-[min(85vh,calc(100vh-10rem))] sm:supports-[height:1dvh]:max-h-[min(85dvh,calc(100dvh-10rem))]'
+        : resizable
         ? (detent === 'large'
             ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]'
             : 'max-h-[50vh] supports-[height:1dvh]:max-h-[50dvh]')
@@ -150,8 +153,8 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
     return (
         <section role="dialog" aria-label={title} ref={sheet}
                  style={lifted ? {'--sheet-lift': `${lift}px`, '--sheet-lift-sm': `${lift + 40}px`} as CSSProperties : undefined}
-                 className={`sheet-enter absolute z-[1100] left-0 right-0 ${lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${height} flex flex-col overflow-hidden bg-surface text-ink
-                            rounded-t-sheet shadow-sheet px-4 ${lifted ? 'pb-4' : 'pb-[calc(16px+env(safe-area-inset-bottom))]'}
+                 className={`sheet-enter absolute z-[1100] ${full ? 'inset-0 sm:inset-auto sm:bottom-8 pt-[env(safe-area-inset-top)] sm:pt-0' : 'left-0 right-0'} ${full ? '' : lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${height} flex flex-col overflow-hidden bg-surface text-ink
+                            ${full ? '' : 'rounded-t-sheet'} shadow-sheet px-4 ${lifted && !full ? 'pb-4' : 'pb-[calc(16px+env(safe-area-inset-bottom))]'}
                             sm:left-auto sm:right-2 sm:w-[380px] sm:rounded-sheet`}>
             <div ref={head} className="shrink-0">
                 {resizable && (
@@ -167,6 +170,13 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                                 {cancelLabel ?? t('sheet.cancel')}
                             </button>
                             {heading}
+                        </>
+                    ) : full ? (
+                        <>
+                            <div className="flex-1 min-w-0 pt-2">{heading}</div>
+                            <button type="button" onClick={onClose} className={`${buttonClass('plain', {small: true})} shrink-0 -mr-3`}>
+                                {t('sheet.done')}
+                            </button>
                         </>
                     ) : (
                         <>

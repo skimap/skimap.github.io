@@ -52,7 +52,10 @@ The tile build needs things a fresh container lacks:
 - Never `--live`.
 
 ## Next steps (in order)
-Nothing is planned. Candidates:
+1. **Segmenting overhaul** (owner request, 2026-12-22). Decisions, causes and task order are in `docs/superpowers/specs/2026-12-22-junction-segments-design.md`. Start there: write the plan with writing-plans, then build tasks 1 to 6. Work on branch `claude/clever-gates-kci1fs`, which is level with main d154b0c.
+2. The owner should run `day.reclean` once more after task 2 is deployed. It restores the uphill stretches in old uploads.
+
+Other candidates:
 - The deferred minors under Rulings.
 - Caching the surface per area: it depends on points, runs, lifts and decisions, so the key needs care.
 

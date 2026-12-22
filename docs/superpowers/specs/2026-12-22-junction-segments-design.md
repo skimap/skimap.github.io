@@ -92,6 +92,21 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
 7. **The card of a hub** says "Flat area" with no direction and no steepest part.
 8. **Steepness** of any other segment is measured along its own direction, using only its own passes.
 
+## Decisions: direction arrow (owner, 2026-12-22)
+1. **Every segment shows an arrow in the direction people ski it**, from zoom 15 up; a segment too small on the screen for its
+   arrow shows none. The selected segment always shows its arrow, larger and with a white edge.
+2. The arrow sits in the middle of the segment and follows its own direction **there**, so it also fits on a bend. Today's
+   `heading` in the segment statistics is one value for the whole segment: use the centre line, or the passes near the middle.
+3. The direction comes from the phone tracks (the bundle's direction of travel), never from the height.
+4. A flat hub has no arrow. A two-way link has an arrow with two heads. On an uphill stretch the chevrons are the arrow:
+   they point the way people travel.
+5. **Not to be confused with the side-tilt arrow** a selected segment already has (`tiltArrow` in `frontend/src/map/segments.ts`).
+   The travel arrow is a solid chevron on the slope; the tilt arrow stays thin and is explained on the card.
+6. Drawn as a map symbol, so it turns with the map when the map is rotated. Dark on light shades, white on dark ones. The
+   Hochkar pictures show the arrows too.
+
+Part of task 6, because it needs one direction per segment.
+
 ## Decisions: uphill stretches
 1. **A rise or flat between two downhill stretches of the same recording belongs to the run** when it is at most
    600 m long, climbs at most 25 m, takes at most 6 minutes, and is not a lift.

@@ -99,7 +99,8 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
    has not. The day server keeps the stretch when in doubt; the build throws a lift out. Magic carpets and short drag
    lifts are the risk: each needs a test.
 3. **The drop and length limits apply to the joined run**, not to its halves.
-4. **Flat run-outs:** a run's end is extended over flat ground (up to +1 %) while the skier keeps moving, up to 300 m.
+4. **Flat run-outs:** a run's end is extended over flat ground (up to +1 %) while the skier keeps moving, up to 600 m or
+   until the lift starts climbing. Measured on a real Hochkar day (below): one run-out is 560 m, so 300 m was too short.
    The privacy trim runs before this and is not changed.
 5. **Renderer:** a rise inside a descent gets its own mark, not `UP`, and is exported to `points.csv`.
 6. **Surface:** `uphill_max` goes from -0.02 to -0.12. Steeper than that is still treated as an error.
@@ -242,6 +243,13 @@ The owner wants to **see** the difference in segmenting at Hochkar (47.717 N, 14
   map files (`tracks.pmtiles` for the lines, `descents.json` for the heights), and cut before **and** after from that same
   input, so the difference is the method alone. Uphill stretches cannot be shown this way, because they are already
   gone from the public files: that needs the reclean and a new build, or the owner's own GPX files in the session.
+- **A real day to test with:** the owner attached one Hochkar GPX (phone app, 4658 points, about 4 s apart). It is in the
+  upload folder of the 2026-12-22 session, file name ending `Day_1_-_2026-2027.gpx`. **Never commit it**; if the
+  container is gone, ask the owner for it again. Today's `clean_day` keeps 27 runs, 17.2 km, and the live map holds exactly
+  these. What it still loses, mostly near the lifts: five breaks inside runs (387 m in all, one of 230 m), run-outs of 560, 279, 157 and
+  139 m, and a 157 m stretch at the top of a run. No real climb is lost on this day, so uphill still needs another
+  day or the synthetic fixture. `clean_day` must be called with `load_resorts()`: without it the privacy trim cuts this day
+  to 10.8 km.
 - Hochkar is a tuning resort, never one of the two kept back for the final score.
 
 ## Found at Hochkar: the resort list is frozen

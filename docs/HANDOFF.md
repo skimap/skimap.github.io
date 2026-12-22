@@ -55,6 +55,12 @@ The tile build needs things a fresh container lacks:
 Approved by the owner on 2026-12-22. The owner expects a big day: about twice the usual limit and a limit reset. Still, finish, review and push each step before the next, so a stop at any point leaves the branch mergeable.
 Work on branch `claude/clever-gates-kci1fs`. The notes are in `docs/superpowers/specs/2026-12-22-*.md`; write a plan per block with writing-plans.
 
+**The first day (2026-12-23) the owner is skiing, with a phone only.** Merging, the VM, the reclean and the backup test wait until the owner is at a computer again.
+- Build, review and push everything on the branch; nothing goes live. Do not wait for a merge between steps, and do not ask for anything that needs a computer.
+- S1, S8, the new safety check and "undo" only work once merged: test them locally or with a dry run and say so in the report.
+- Pictures (Hochkar) and questions must be readable on a phone. Make the E0 test set a phone page with big Yes / No / Not sure buttons, one place at a time. Until it is corrected, tune on the draft and leave the final score open.
+- Collect all computer work in one list, "When you are back at a computer", in the order to do it, with exact commands.
+
 **Block A: quick wins**
 1. Build speed S1 (European sun only at night) and S8 (the VM starts the nightly; today it really starts around 08:00 to 09:00 UTC), with the "map is old" warning. Notes: `build-speed-round-2`, `safety-and-freshness` 3.
 2. Segmenting task 0: the resort list from the tracks. Notes: `junction-segments`.

@@ -120,6 +120,17 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
 6. **Hidden segments (owner approved):** when the studio hides or excludes a segment, the dashed official line comes back
    there. A run excluded in the studio stays gone.
 
+## Decisions: ideas from the pasted ML list (owner, 2026-12-22)
+| Idea | Decision | Why |
+|---|---|---|
+| PELT change points for steepness bands | **Use the method** in place of the greedy `_cuts` | `_cuts` walks from the top, so one early bin moves every later cut. The best cuts over the whole profile depend less on that, which may help the 56 % stability. A run has only dozens of 20 m bins, so an exact search in numpy does it; `ruptures` is not needed. Input: the fitted steepness, weighted by passes, constant per piece, `min_segment_m` as the minimum |
+| HMM with Viterbi for ski / lift / flat / rise | **Plan B for the uphill task** | It fits flickering labels well. The simple rules come first. Switch if a hand check of about 20 archive days shows more than 1 in 20 stretches wrong |
+| HMM map matching to the official runs | No | It is approach C: it trusts the piste map over the tracks |
+| LightGBM / XGBoost for direction at junctions | Not now | There are no labels to train on, and the tracks show the direction directly. Studio decisions could become labels later |
+| Its `review_flag` | **Use the idea, without a model** | Unclear joins (25 to 35 degrees, or a single pass) are listed for the Studio instead of being guessed silently |
+| DBSCAN on stops and slow points | Not for splitting | People stop for views, falls and queues; that is not a junction. Could become a "queues here" feature later |
+| Graph neural networks, image models, TabPFN | No | Too heavy, and nothing to train on |
+
 ## How we will know it works
 - **Fixtures first** (synthetic passes, as in `tests/test_surface_segments.py`): T-merge, split, crossing, two parallel
   lines with and without crossovers, wide carving on one slope, one GPS jump, a bend of 90
@@ -137,10 +148,12 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
 1. **Partial slopes.** Small, visible, independent. `tools/europe.py`, stage order in `tools/build_tiles.py`.
 2. **Uphill in the day server.** `day/clean.py`.
 3. **Uphill in the renderer and the surface.** `ski_renderer/src/main.rs`, `tools/surface/grid.py`, export, card, routing.
-4. **Pass counting** (junction decision 9). `_pass_stats` in `tools/surface/segments.py`.
-5. **Junctions, travel direction and flat hubs** behind a switch (`"junctions"` in the `surface` config): new `tools/surface/junctions.py`, used by
+4. **Best cuts over the whole profile** instead of the greedy `_cuts`. Run the stability check before and after; keep it
+   only if stability does not fall.
+5. **Pass counting** (junction decision 9). `_pass_stats` in `tools/surface/segments.py`.
+6. **Junctions, travel direction and flat hubs** behind a switch (`"junctions"` in the `surface` config): new `tools/surface/junctions.py`, used by
    `cut_segments`. Then the stability gate and the pictures.
-6. **Lift splits** on their own switch, measured alone.
+7. **Lift splits** on their own switch, measured alone.
 
 ## Risks
 - Segment shapes change, so studio decisions matched by overlap (`decision_match_iou` 0.5) can come loose. Count the

@@ -136,9 +136,10 @@ The rules above are the baseline and what ships if nothing beats them. Methods b
 knowledge, not a literature search. Experiments run offline in `experiments/segments/`, on the local archive, and
 touch neither the build nor its requirements. Tracks are never sent to an outside service.
 
-**E0. The test set comes first.** About 40 junctions in 3 resorts, plus about 30 places that look like one and are not
+**E0. The test set comes first.** About 40 junctions in 4 resorts, plus about 30 places that look like one and are not
 (bends, wide carving, parallel lines), and 20 archive days with lift / ski / rise marked. The agent drafts it on a map
-page; the owner or the Studio editor corrects it. Half is for tuning, half is kept back for the final score.
+page; the owner or the Studio editor corrects it. Two
+resorts are for tuning, two are kept back for the final score: splitting by place would let neighbours leak the answer.
 
 | # | Experiment | Question | How it could help |
 |---|---|---|---|
@@ -170,6 +171,28 @@ of the project.
 - The segment's value must stay inside the range its phones measured. A test checks this.
 - E5 smooths a recording using that recording only. The original files are never changed.
 - If E6 cannot win within these limits, it is dropped.
+
+**Weak spots and what each experiment does about them.** These are part of the experiment, not extras. Numbers are
+starting values.
+
+| # | Weak spot | Solution |
+|---|---|---|
+| E0 | One person's opinion; few places | "Not sure" is a valid answer and is not scored. 15 places are marked by two people; where they differ, the place is dropped |
+| E1 | A recording that starts or stops mid-slope looks like a join | Only a pass with 60 m of its own track outside the slope, just before or after, counts as joining or leaving. Recording ends and gaps are ignored |
+| E2 | Wide turns spread one skier over several layers | Heading from the 60 m chord; layers overlap by half; an area counts as separate only with 60 m of ground of its own |
+| E3 | Thinly skied lines are called noise | A noise piece at least 60 m long and clear of every bundle becomes its own bundle, drawn as "few recorded runs" |
+| E4 | Sensitive to its settings | Distances are set in units of the measured GPS noise. Run three settings and keep what two agree on |
+| E5 | Flattens short steep parts | Noise level estimated per recording; position and height smoothed apart; never across a stop or gap. Test: the steepest 40 m keeps at least 95 % of its value on synthetic runs with known steepness |
+| E6 | Needs overlapping recordings | Without a second recording on the slope, the pass keeps its own value. Any bias all phones share cancels out, since steepness is a difference in height |
+| E7 | Lifts missing from the map teach wrong answers | Train only in resorts with well mapped lifts. Lift-like stretches with no lift nearby are left out of training. An unsure answer keeps the stretch and lists it for the Studio |
+| E8 | Slow; halves of 2 or 3 passes say nothing; nightly builds could flip | Fit the surface once and repeat only the cutting; three workers. Under 6 passes use the plain cuts, marked unsure. A fixed random seed per area. A new cut needs 70 % of the votes, an existing one stays down to 50 % |
+| E9 | Needs many passes | 40 m cells below 6 passes. A fork needs two passes each way, or E1's answer is used |
+| E10 | The line can cut a corner or stop short | Where it leaves its bundle or strays over 10 m from the densest track, the skeleton is used. Ends are extended to the edge of the segment |
+| E11 | Wrong guess about the phone; air pressure drifts | It only weighs, never excludes, by a factor of 3 at most. Unclear means equal weight. Drift over one run of a few minutes is small, and the existing correction handles it |
+| E12 | Two methods can agree and both be wrong; disputed places are not typical | One in five questions is a random place. Answers go to tuning, never to the final score |
+| E13 | Too few tracks in one winter | Compare blocks of winters with at least 6 passes each. It only flags a slope for the Studio; no track is dropped by itself |
+| Best cuts | Too many or too few, depending on the penalty | One penalty for the whole archive, chosen by stability on the tuning half. Pieces must still differ by `cut_delta` (6 points) |
+| HMM | Swallows short real changes | Switching costs less near a known lift station. A minimum length per state, shorter for magic carpets |
 
 **Order:** E0, then E1, E2 and E9 (most promising for junctions), E8 on top of the best of them, then E5 (it feeds everything), then E7. Run E3 and E4 only if
 E1, E2 and E9 all miss the target. E6 and E11 come after that, E10, E12 and E13

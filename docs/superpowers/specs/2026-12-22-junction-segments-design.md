@@ -131,6 +131,41 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
 | DBSCAN on stops and slow points | Not for splitting | People stop for views, falls and queues; that is not a junction. Could become a "queues here" feature later |
 | Graph neural networks, image models, TabPFN | No | Too heavy, and nothing to train on |
 
+## Decisions: experiments (owner, 2026-12-22: "It is time to experiment")
+The rules above are the baseline and what ships if nothing beats them. Methods below were picked from general
+knowledge, not a literature search. Experiments run offline in `experiments/segments/`, on the local archive, and
+touch neither the build nor its requirements. Tracks are never sent to an outside service.
+
+**E0. The test set comes first.** About 40 junctions in 3 resorts, plus about 30 places that look like one and are not
+(bends, wide carving, parallel lines), and 20 archive days with lift / ski / rise marked. The agent drafts it on a map
+page; the owner or the Studio editor corrects it. Half is for tuning, half is kept back for the final score.
+
+| # | Experiment | Question | How it could help |
+|---|---|---|---|
+| E1 | **Change of pass set.** Along a slope, compare which passes run through each 20 m slice (Jaccard overlap) | Junctions | Where a line joins or leaves, the set of passes changes. No angles needed, very cheap |
+| E2 | **Direction layers.** Lay the passes out in x, y *and* heading (12 layers of 30 degrees, neighbours joined), then find areas per layer | Junctions, direction | Lines that cross on the ground lie apart in the third dimension, so crossings and merges separate by themselves |
+| E3 | **HDBSCAN** on x, y and heading of 60 m pieces of each pass | Bundles | Finds how many bundles there are by itself, and marks stray passes as noise |
+| E4 | **TRACLUS** (cut each track into straight pieces, then group similar pieces) | Bundles | Made for tracks that share only part of their way |
+| E5 | **Kalman smoother** (forward and back) on position and height | GPS noise, uphill | Cleaner heading and gradient before any rule runs; it also finds jumps |
+| E6 | **Hierarchical height model**: true slope plus an offset and drift for each phone | Steepness | Gives each segment an honest margin, so the "about" sign is earned. Compare with `correct.py` |
+| E7 | **Boosted trees for lift or ski**, with labels taken from the known lift lines | Uphill | The labels are free here, unlike at junctions. Test on resorts left out of training |
+
+**Order:** E0, then E1 and E2 (most promising for junctions), then E5 (it feeds everything), then E7. Run E3 and E4 only if
+E1 and E2 both miss the target. E6 comes last.
+
+**Scoring:** junctions found within 40 m (precision and recall), the stability figure from `check.py`, share of
+passes on the wrong segment, and run time over the archive.
+
+**A method is adopted only if**, on the kept-back half, it beats the baseline by 5 points or more on its own question,
+costs no more than 1 point of stability, adds under 2 minutes to the build, and its errors can be explained on a picture. A
+trained model must also ship as a small file with its training script. On a tie the simpler one wins.
+
+**Limits:** half a session per experiment. Write the figures down here either way, failures too. Partial slopes, the
+day-server uphill rules, rotation and names do not wait for any of this. Task 3 waits for E5 and E7, task 6 for E1 and E2.
+
+**Still not worth trying:** trajectory foundation models, graph networks, and image models on a picture of the tracks. They
+need far more data or a GPU, and the tracks already say more than their picture does.
+
 ## How we will know it works
 - **Fixtures first** (synthetic passes, as in `tests/test_surface_segments.py`): T-merge, split, crossing, two parallel
   lines with and without crossovers, wide carving on one slope, one GPS jump, a bend of 90

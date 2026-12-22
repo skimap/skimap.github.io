@@ -65,18 +65,18 @@ Work on branch `claude/clever-gates-kci1fs`. The notes are in `docs/superpowers/
 1. Build speed S1 (European sun only at night) and S8 (the VM starts the nightly; today it really starts around 08:00 to 09:00 UTC), with the "map is old" warning. Notes: `build-speed-round-2`, `safety-and-freshness` 3.
 2. Segmenting task 0: the resort list from the tracks. Notes: `junction-segments`.
 3. Check before publishing, and undo. Notes: `safety-and-freshness` 1 and 2.
-4. Segmenting task 1: partly tracked slopes.
+4. Segmenting task 1: partly tracked slopes, together with the data of the `names` layer (one contract for `tools/europe.py`).
 5. Map rotation and the compass. Notes: `map-rotation-names`.
 
 **Block B: segmenting** (`junction-segments`)
 6. E0, the test set: draft it early, so the owner can correct it while block A is built.
 7. Task 2, uphill in the day server. Then E5 and E7, then task 3.
-8. Task 4 (best cuts) and task 5 (pass counting). First Hochkar before/after picture.
+8. Task 4 (best cuts; its penalty is set again after task 6) and task 5 (pass counting). First Hochkar before/after picture.
 9. E1, E2, E9, then E8; then task 6 (junctions, direction, flat hubs) and task 7 (lift splits). Hochkar pictures after each. Stability gate before going live. Build speed S5 before E8 goes live.
 
 **Block C: the rest**
 10. Offline for all of Europe and sun data. Notes: `offline-europe`. Build speed S4 first.
-11. Slope and lift names with switches.
+11. Slope and lift names: drawing and the two switches (the data comes from step 4).
 12. Build speed S2, S3, S6, S7, S9 to S11. S12 only if many sun areas are still open.
 13. "Your day is on the map" and freshness on the card. Remaining experiments (E3, E4 only if needed; E6, E11, E10, E12, E13).
 

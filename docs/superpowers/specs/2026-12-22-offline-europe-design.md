@@ -26,6 +26,8 @@ openskimap based dashed resorts too."
 8. **No data wasted:** an update fetches only what changed. This needs S4 of the build speed notes, or the route files
    change every night.
 
+The change of `tools/offline_index.py` happens once, here. Segmenting task 0 changes only the run and lift lists.
+
 ## Tasks
 1. Build: the index for all areas, and `europe` as a saved archive.
 2. App: save, update and delete by area id, with sun data from `sun-eu.bin`.

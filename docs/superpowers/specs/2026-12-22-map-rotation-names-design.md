@@ -23,7 +23,8 @@ slope names should be toggleable."
 ## Decisions: names
 1. **Two switches in the Layers panel:** "Slope names" and "Lift names". Both start on and are remembered on the device.
 2. **Data:** a new `names` layer in the Europe tiles with every named run and lift, tracked or not (name, else number;
-   kind; difficulty). The Europe tiles are already part of the offline save; confirm the new layer comes with them.
+   kind; difficulty). The Europe tiles are **not** saved offline yet; the offline plan
+   adds them, and the names come with them. The data is built together with segmenting task 1 (one contract for `tools/europe.py`).
 3. **Drawing:** text along the line, slopes from zoom 14, lifts from zoom 13. Names that would overlap are left out by
    MapLibre. Runs made of several pieces get one name per stretch, not one per piece.
 4. **Lift lines:** a name needs a line to sit on, so lifts without a recorded ride get a thin grey line. It follows the

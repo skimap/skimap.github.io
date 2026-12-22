@@ -56,6 +56,9 @@ Not recommended: running builds on the VM (it shares the machine with the game s
 public repository lets strangers' code run there), or paying for bigger GitHub machines (S1 to S5 gain more for free).
 
 ## Rules
+- S9 needs the hidden stretches from the partial slopes plan, or a hidden segment leaves a hole until the next build.
+- S2: a later basemap swap edits the live build, it is not a new one (see undo in `safety-and-freshness`).
+- After S4, adding the measured climb to routing renews the route files once. That is expected.
 - S5 matters more once E8 (voting) is in, because E8 makes the surface stage slower. Build S5 before E8 goes live.
 - S5 safety: the nightly run on Sundays ignores the cache and compares. A difference fails loudly.
 - The outputs must stay byte-identical, as in round 1 (`segments.pmtiles` is compared by its decoded tiles).

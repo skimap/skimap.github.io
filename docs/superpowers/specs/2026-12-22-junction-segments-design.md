@@ -87,10 +87,12 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
    It is one segment, whatever the directions, and it acts as a single junction: every run ends at its edge.
 5. **Flat alone is not a hub.** A flat track skied one way stays part of its run. A flat link skied both ways between
    two places is one segment, marked as two-way.
-6. **Counting in a hub:** the 45 degree limit and the 50 % rule do not apply. A pass counts when it covers at least 30 m
+6. **Two-way links:** a pass counts when it heads within 45 degrees of either direction and covers 50 % of the length. The card
+   shows no left or right lean, because there is no single direction. Steepness is shown without a sign.
+7. **Counting in a hub:** the 45 degree limit and the 50 % rule do not apply. A pass counts when it covers at least 30 m
    of the hub.
-7. **The card of a hub** says "Flat area" with no direction and no steepest part.
-8. **Steepness** of any other segment is measured along its own direction, using only its own passes.
+8. **The card of a hub** says "Flat area" with no direction and no steepest part.
+9. **Steepness** of any other segment is measured along its own direction, using only its own passes.
 
 ## Decisions: direction arrow (owner, 2026-12-22)
 1. **Every segment shows an arrow in the direction people ski it**, from zoom 15 up; a segment too small on the screen for its
@@ -138,11 +140,15 @@ Part of task 6, because it needs one direction per segment.
    the tracked ones. `COVER` goes away.
 2. **"Tracked" means a drawn segment is there**, not a raw point. So the `europe` stage must run after `surface` in
    `tools/build_tiles.py`, and test against the segment shapes.
-3. **No confetti:** a gap under 60 m counts as tracked; a tracked bit under 60 m counts as untracked.
+3. **No confetti, and never under a segment.** A gap under 60 m counts as tracked. A drawn segment always wins, however short: the
+   dashes stop at its edge on both sides and never run beneath it (this also covers side arms of 60 to 120 m).
 4. **No visible break:** a dashed stretch runs about 15 m into the segment it meets.
 5. **The card keeps the whole run's** name, difficulty, length and drop.
 6. **Hidden segments (owner approved):** when the studio hides or excludes a segment, the dashed official line comes back
-   there. A run excluded in the studio stays gone.
+   there. A run excluded in the studio stays gone. So the build also ships the clipped-away stretches, marked with the
+   id of the segment that covers them and not drawn: then hiding a segment at once (build speed S9) can show the dashes at once.
+7. **One contract for `tools/europe.py`.** Three plans touch it: this clipping, the `names` layer, and the offline archive. Design the
+   layers and their properties once, in task 1, and build the `names` data there too. Names need the whole runs, not the clipped ones.
 
 ## Decisions: ideas from the pasted ML list (owner, 2026-12-22)
 | Idea | Decision | Why |
@@ -285,10 +291,12 @@ junctions, and the lift test needs the lift lines.
 ## Tasks, in order (each one reviewed)
 0. **Resort list from the tracks** (see above).
 1. **Partial slopes.** Small, visible, independent. `tools/europe.py`, stage order in `tools/build_tiles.py`.
-2. **Uphill in the day server.** `day/clean.py`.
+2. **Uphill in the day server.** `day/clean.py`. Tests on real days must pass `load_resorts()`; a helper does it, so the privacy trim cannot
+   hide a fault. The synthetic uphill day is written first, since no recorded climb is at hand yet.
 3. **Uphill in the renderer and the surface.** `ski_renderer/src/main.rs`, `tools/surface/grid.py`, export, card, routing.
 4. **Best cuts over the whole profile** instead of the greedy `_cuts`. Run the stability check before and after; keep it
    only if stability does not fall.
+   Its penalty is provisional: set it again after task 6, when side passes no longer bend the steepness.
 5. **Pass counting** (junction decision 9). `_pass_stats` in `tools/surface/segments.py`.
 6. **Junctions, travel direction and flat hubs** behind a switch (`"junctions"` in the `surface` config): new `tools/surface/junctions.py`, used by
    `cut_segments`. Then the stability gate and the pictures.
@@ -296,6 +304,6 @@ junctions, and the lift test needs the lift lines.
 
 ## Risks
 - Segment shapes change, so studio decisions matched by overlap (`decision_match_iou` 0.5) can come loose. Count the
-  loose ones on a dry run before going live.
+  loose ones on a dry run before going live, list them for the Studio, and ask the owner before losing any.
 - The limits (35 degrees, 60 m, 50 %, 7 %, 600 m, 25 m) are starting values. Tune on the archive and record changes here.
 - Segment ids change once. Shared links to a segment may open the nearest one instead.

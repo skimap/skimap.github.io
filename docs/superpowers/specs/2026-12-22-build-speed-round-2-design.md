@@ -1,0 +1,46 @@
+# Faster tile build, round 2
+
+Status: ideas noted 2026-12-22 from the logs of four GitHub builds of the same commit (d154b0c). Not built. The owner
+asked for ideas; the order below is the recommendation.
+
+## Where the time goes (minutes)
+| Stage | 20 Dec, by hand | 21 Dec, nightly | 22 Dec, nightly | 22 Dec, by hand |
+|---|---|---|---|---|
+| European sun | 24.4 | 24.3 | 22.1 | 22.4 |
+| Basemap | **12.5** | 0 | 0 | **12.6** |
+| Surface | 5.4 | 8.3 | 9.4 | 5.7 |
+| Publish | 1.4 | 4.7 | 0.5 | 3.2 |
+| Routes (tracked) | 2.1 | 2.1 | 1.6 | 1.8 |
+| Whole run | 52 | 58 | 53 | 52 |
+
+The last run also spent 1.5 on tests, 1.2 on the Europe runs, 0.6 on Europe routes and about 1.5 on everything else.
+
+## Causes that were not known
+- **The basemap is cut again when a new track touches a map square outside the old area.** Its key holds the exact set
+  of squares (`footprint`, `basemap_key`), so the 90 day age limit does not help. That means 700 MB cut and uploaded.
+- **Most Europe route files change for no good reason:** 2878 of 3035 one night, 2263 of 3039 another. Their times come
+  from the speed model, which is fitted again on every build, so probably a new track shifts every time a little and
+  every file gets a new name (confirm by comparing two files of one area). Besides the upload, phones with a saved
+  area then fetch it again.
+- **European sun uses its whole 20 minute budget on every build**, also on builds started by hand or from the Studio.
+  2339 of 3116 areas are done, 130 to 250 more per build. It ends by itself once the rest is done or known to be
+  impossible.
+
+## Ideas, in order
+| # | Idea | Saves | Effort |
+|---|---|---|---|
+| S1 | European sun only in the nightly run: `--eu-minutes 0` for `push` and `workflow_dispatch` | 22 min per started build | One line in `tiles.yml` |
+| S2 | Basemap in parallel: start it right after `tracks`, beside the other stages (it mostly waits for the network). If it is not ready when the rest is done, publish with the old basemap and update the manifest after | up to 12 min when it is cut | Small to medium |
+| S3 | Cut the basemap less often: when an area is missing, take a wider margin around it, so the next tracks nearby fit | Most of the cuts | Small; watch the 2 GB limit |
+| S4 | Keep the speed model still: reuse the published one until a time would change by more than 5 % | 1 to 4 min of upload, and data on phones | Small |
+| S5 | Surface only where something changed: cache each area by a hash of its points, runs, lifts, decisions, settings and code version | 5 to 9 min | Medium; the key must miss nothing |
+| S6 | Do not repeat the tests on a build started by hand when the same commit already passed them | 1.5 min | Small |
+| S7 | Keep the OpenSkiMap download and its result while the source is unchanged (ETag) | about 1 min | Small |
+
+**Expected:** a build started by hand goes from about 52 minutes to about 14 with S1 to S4, and to about 7 with S5 to S7.
+
+## Rules
+- S5 matters more once E8 (voting) is in, because E8 makes the surface stage slower. Build S5 before E8 goes live.
+- S5 safety: the nightly run on Sundays ignores the cache and compares. A difference fails loudly.
+- The outputs must stay byte-identical, as in round 1 (`segments.pmtiles` is compared by its decoded tiles).
+- Experiments (E0 to E13) run on the 4 test resorts only, never on the whole archive until the final score.

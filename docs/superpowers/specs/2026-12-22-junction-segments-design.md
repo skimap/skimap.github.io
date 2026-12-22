@@ -150,6 +150,16 @@ page; the owner or the Studio editor corrects it. Half is for tuning, half is ke
 | E6 | **Hierarchical height model**: true slope plus an offset and drift for each phone | Steepness | Gives each segment an honest margin, so the "about" sign is earned. Compare with `correct.py` |
 | E7 | **Boosted trees for lift or ski**, with labels taken from the known lift lines | Uphill | The labels are free here, unlike at junctions. Test on resorts left out of training |
 
+**Phone data is never replaced (owner rule, applies to every experiment, E6 above all).** The phone tracks are the soul
+of the project.
+- E6 learns only from the phones: their recordings of the same slope are compared with each other. No terrain model
+  goes in, not even as a starting guess.
+- It may weigh recordings and line up their heights. It may not invent a steepness where no phone recorded one, and a
+  segment with one recording keeps that recording's own value, with a wide margin.
+- The segment's value must stay inside the range its phones measured. A test checks this.
+- E5 smooths a recording using that recording only. The original files are never changed.
+- If E6 cannot win within these limits, it is dropped.
+
 **Order:** E0, then E1 and E2 (most promising for junctions), then E5 (it feeds everything), then E7. Run E3 and E4 only if
 E1 and E2 both miss the target. E6 comes last.
 

@@ -100,8 +100,16 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
 3. The direction comes from the phone tracks (the bundle's direction of travel), never from the height.
 4. A flat hub has no arrow. A two-way link has an arrow with two heads. On an uphill stretch the chevrons are the arrow:
    they point the way people travel.
-5. **Not to be confused with the side-tilt arrow** a selected segment already has (`tiltArrow` in `frontend/src/map/segments.ts`).
-   The travel arrow is a solid chevron on the slope; the tilt arrow stays thin and is explained on the card.
+5. **It must not be confused with the side-tilt arrow (owner rule).** So an arrow on a segment means one thing only: the way
+   people ski.
+   - Today's tilt arrow (`tiltArrow` in `frontend/src/map/segments.ts`) goes away. Tilt is drawn without any arrowhead: short
+     ticks along the **low side** of the selected segment, like the slope marks on a hiking map, in their own colour.
+   - The card says it in words, seen in the direction of travel: "Leans to the left" or "Leans to the right", with the same tick mark as
+     its icon. The travel arrow has its own icon and the word "Direction".
+   - Tilt shows only on the selected segment, and only when the lean is worth mentioning (`level_tilt`), as now.
+   - If the ticks do not read well at 375 px, tilt stays on the card only. Two kinds of arrow are never the fallback.
+   - Check: a picture of a segment with both, shown to the owner on the phone before it goes live. A test makes sure that
+     no tilt layer draws an arrowhead.
 6. Drawn as a map symbol, so it turns with the map when the map is rotated. Dark on light shades, white on dark ones. The
    Hochkar pictures show the arrows too.
 

@@ -39,6 +39,22 @@ The last run also spent 1.5 on tests, 1.2 on the Europe runs, 0.6 on Europe rout
 
 **Expected:** a build started by hand goes from about 52 minutes to about 14 with S1 to S4, and to about 7 with S5 to S7.
 
+## Second batch (owner asked for more)
+**The nightly build does not run at night.** The schedule says 02:17 UTC. The last 11 scheduled runs were created between
+07:54 and 21:41 UTC, the last six between 07:54 and 08:54. GitHub starts scheduled runs when it has room. The app
+promises "tonight".
+
+| # | Idea | Gain | Effort |
+|---|---|---|---|
+| S8 | **Start the nightly from the VM.** The day server can already start a build (`day/builds.py`); a timer on the VM calls it at 02:17 UTC. It passes a `nightly` input, so European sun runs there (S1 looks at this input, not at the event). The GitHub schedule stays as a fallback and stops early when a build succeeded in the last 12 hours | New days are on the map by morning, about 6 hours earlier | Small |
+| S9 | **Studio changes show at once.** The app reads a small public list of hidden segment ids next to the manifest and hides them on the map; the next build makes it permanent. Only segment ids, never a track or a person. Cuts and trims still wait for the build | Seconds instead of a build | Medium |
+| S10 | **Skip whole stages with unchanged input.** S5's idea for every stage: a fingerprint of the input, and last build's file is reused when it matches. A build after a Studio decision then runs only surface and publish | about 5 min on top of S1 to S4 | Medium |
+| S11 | **Independent stages side by side:** Europe routes and tracked routes next to each other, after the surface pool has ended | about 1 min | Small; mind the memory |
+| S12 | **Finish European sun faster, once:** for a few nights, several jobs each take their own share of the open areas. Keep to 3 jobs, to be polite to the terrain servers | All areas in 1 or 2 nights instead of about 5 | Small, but only worth it now |
+
+Not recommended: running builds on the VM (it shares the machine with the game server, and a runner of your own on a
+public repository lets strangers' code run there), or paying for bigger GitHub machines (S1 to S5 gain more for free).
+
 ## Rules
 - S5 matters more once E8 (voting) is in, because E8 makes the surface stage slower. Build S5 before E8 goes live.
 - S5 safety: the nightly run on Sundays ignores the cache and compares. A difference fails loudly.

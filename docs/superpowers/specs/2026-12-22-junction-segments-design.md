@@ -150,6 +150,17 @@ page; the owner or the Studio editor corrects it. Half is for tuning, half is ke
 | E6 | **Hierarchical height model**: true slope plus an offset and drift for each phone | Steepness | Gives each segment an honest margin, so the "about" sign is earned. Compare with `correct.py` |
 | E7 | **Boosted trees for lift or ski**, with labels taken from the known lift lines | Uphill | The labels are free here, unlike at junctions. Test on resorts left out of training |
 
+Second batch (owner asked for more, same day):
+
+| # | Experiment | Question | How it could help |
+|---|---|---|---|
+| E8 | **Vote over random halves.** Cut the segments about 30 times, each time from a random part of the passes, and keep the cuts that most rounds agree on | Stability | Goes straight at the 56 % figure and works on top of any other method. Gives every cut a confidence |
+| E9 | **Where do skiers go next.** Count, for each 20 m cell, which cell the passes come from and go to; a junction is where the next or previous step is uncertain (entropy) | Junctions | Uses choices, not angles, so it also finds gentle forks under 25 degrees |
+| E10 | **Centre lines** (principal curve per bundle) in place of the skeleton of the area | Segment shape | Length and "along" no longer depend on how wide or ragged the skied area is |
+| E11 | **Height quality per recording.** Tell barometer heights from GPS-only heights by how the noise looks, and weigh them | Steepness | Good recordings count more. Phone data only |
+| E12 | **Ask where methods disagree.** Send the Studio editor only the places where two methods give different answers | Labels | A few minutes of his time teach the most. Also grows the E0 set |
+| E13 | **Season against season.** Compare the bundles per winter | Old data | Finds slopes that moved or closed, so old tracks stop bending today's segments |
+
 **Phone data is never replaced (owner rule, applies to every experiment, E6 above all).** The phone tracks are the soul
 of the project.
 - E6 learns only from the phones: their recordings of the same slope are compared with each other. No terrain model
@@ -160,8 +171,9 @@ of the project.
 - E5 smooths a recording using that recording only. The original files are never changed.
 - If E6 cannot win within these limits, it is dropped.
 
-**Order:** E0, then E1 and E2 (most promising for junctions), then E5 (it feeds everything), then E7. Run E3 and E4 only if
-E1 and E2 both miss the target. E6 comes last.
+**Order:** E0, then E1, E2 and E9 (most promising for junctions), E8 on top of the best of them, then E5 (it feeds everything), then E7. Run E3 and E4 only if
+E1, E2 and E9 all miss the target. E6 and E11 come after that, E10, E12 and E13
+last.
 
 **Scoring:** junctions found within 40 m (precision and recall), the stability figure from `check.py`, share of
 passes on the wrong segment, and run time over the archive.
@@ -170,8 +182,11 @@ passes on the wrong segment, and run time over the archive.
 costs no more than 1 point of stability, adds under 2 minutes to the build, and its errors can be explained on a picture. A
 trained model must also ship as a small file with its training script. On a tie the simpler one wins.
 
+**Guard against a lucky winner.** With this many methods and about 70 places, one will look good by chance. So tuning
+uses only the first half, at most 3 methods per question reach the kept-back half, and each is scored there once.
+
 **Limits:** half a session per experiment. Write the figures down here either way, failures too. Partial slopes, the
-day-server uphill rules, rotation and names do not wait for any of this. Task 3 waits for E5 and E7, task 6 for E1 and E2.
+day-server uphill rules, rotation and names do not wait for any of this. Task 3 waits for E5 and E7, task 6 for E1, E2, E9 and E8.
 
 **Still not worth trying:** trajectory foundation models, graph networks, and image models on a picture of the tracks. They
 need far more data or a GPU, and the tracks already say more than their picture does.

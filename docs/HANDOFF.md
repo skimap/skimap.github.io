@@ -52,7 +52,7 @@ The tile build needs things a fresh container lacks:
 - Never `--live`.
 
 ## Next steps (in order)
-1. **Segmenting overhaul** (owner request, 2026-12-22). Decisions, causes and task order are in `docs/superpowers/specs/2026-12-22-junction-segments-design.md`. Start there: write the plan with writing-plans, then build tasks 1 to 7. The owner wants experiments: section "Decisions: experiments" (E0 to E7) says which, in what order, and when one is adopted. Work on branch `claude/clever-gates-kci1fs`, which is level with main d154b0c.
+1. **Segmenting overhaul** (owner request, 2026-12-22). Decisions, causes and task order are in `docs/superpowers/specs/2026-12-22-junction-segments-design.md`. Start there: write the plan with writing-plans, then build tasks 1 to 7. The owner wants experiments: section "Decisions: experiments" (E0 to E13) says which, in what order, and when one is adopted. Work on branch `claude/clever-gates-kci1fs`, which is level with main d154b0c.
 2. **Map rotation, and slope and lift names** (owner request, 2026-12-22): `docs/superpowers/specs/2026-12-22-map-rotation-names-design.md`. Independent of the segmenting; its rotation task is small and can go first.
 3. The owner should run `day.reclean` once more after segmenting task 2 is deployed. It restores the uphill stretches in old uploads.
 

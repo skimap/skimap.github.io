@@ -52,10 +52,11 @@ The tile build needs things a fresh container lacks:
 - Never `--live`.
 
 ## Next steps (in order)
-1. **Segmenting overhaul** (owner request, 2026-12-22). Decisions, causes and task order are in `docs/superpowers/specs/2026-12-22-junction-segments-design.md`. Start there: write the plan with writing-plans, then build tasks 1 to 7. The owner wants experiments: section "Decisions: experiments" (E0 to E13) says which, in what order, and when one is adopted. Work on branch `claude/clever-gates-kci1fs`, which is level with main d154b0c.
+1. **Segmenting overhaul** (owner request, 2026-12-22). Decisions, causes and task order are in `docs/superpowers/specs/2026-12-22-junction-segments-design.md`. Start there: write the plan with writing-plans, then build tasks 0 to 7. **Send the owner before/after pictures of Hochkar** (section "Hochkar" in the notes). The owner wants experiments: section "Decisions: experiments" (E0 to E13) says which, in what order, and when one is adopted. Work on branch `claude/clever-gates-kci1fs`, which is level with main d154b0c.
 2. **Map rotation, and slope and lift names** (owner request, 2026-12-22): `docs/superpowers/specs/2026-12-22-map-rotation-names-design.md`. Independent of the segmenting; its rotation task is small and can go first.
 3. **Faster tile build, round 2**: `docs/superpowers/specs/2026-12-22-build-speed-round-2-design.md`. S1 is one line and saves 22 minutes per started build, so do it first, together with S8 (the "nightly" build really starts around 08:00 to 09:00 UTC).
-4. The owner should run `day.reclean` once more after segmenting task 2 is deployed. It restores the uphill stretches in old uploads.
+4. **Offline: sun data and dashed resorts** (owner request, 2026-12-22): `docs/superpowers/specs/2026-12-22-offline-europe-design.md`. After segmenting task 0, which decides the resort list.
+5. The owner should run `day.reclean` once more after segmenting task 2 is deployed. It restores the uphill stretches in old uploads.
 
 Other candidates:
 - The deferred minors under Rulings.

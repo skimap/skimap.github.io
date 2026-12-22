@@ -227,7 +227,32 @@ need far more data or a GPU, and the tracks already say more than their picture 
   junction task, before building anything on top.
 - Before the live build: before/after pictures of 3 resorts for the owner.
 
+## Hochkar: the owner's showcase (owner, 2026-12-22)
+The owner wants to **see** the difference in segmenting at Hochkar (47.717 N, 14.918 E).
+- **Before** is saved: `experiments/segments/hochkar/before.geojson`, from the live build 20261222-1524-d154b0c. 69 segments
+  from 76 recorded descents, median length 120 m, 51 of them under 150 m, 19 with one or two passes.
+- **The picture:** one colour per segment, dark outline, thin lines for the recorded tracks, a 500 m bar, the same
+  frame and size every time. Send a before/after pair after task 5 (pass counting), task 6 (junctions) and task 7 (lift
+  splits), and one for every experiment that reaches the final score. Put the counts above in the title. Send the images in
+  the session (PNGs cannot be pushed from there, Git LFS is blocked) and mark on them what changed.
+- **What to look for:** the side run from the right bites into the wide main slope; the yellow hook at the top joins two
+  directions in one segment; a stray dot belongs to a segment it does not touch; long single runs are cut into many
+  120 m pieces.
+- **The input:** Hochkar is not in the archive copy; its days are uploads on the server. Rebuild the passes from the public
+  map files (`tracks.pmtiles` for the lines, `descents.json` for the heights), and cut before **and** after from that same
+  input, so the difference is the method alone. Uphill stretches cannot be shown this way, because they are already
+  gone from the public files: that needs the reclean and a new build, or the owner's own GPX files in the session.
+- Hochkar is a tuning resort, never one of the two kept back for the final score.
+
+## Found at Hochkar: the resort list is frozen
+`tools/fetch_runs.py`, `tools/fetch_lifts.py` and `tools/offline_index.py` use the 35 resorts of `map_data.json`. Anywhere else
+with uploaded tracks there are no official runs (at Hochkar 0 of 69 segments know their run, so no names and no
+comparison with the official colour), no lift lines for the lift test, and no offline save. **Decision:** the tracked resorts are the 35 plus every
+OpenSkiMap area that has at least one recorded descent, worked out in the build. This is **task 0**: official runs vote on
+junctions, and the lift test needs the lift lines.
+
 ## Tasks, in order (each one reviewed)
+0. **Resort list from the tracks** (see above).
 1. **Partial slopes.** Small, visible, independent. `tools/europe.py`, stage order in `tools/build_tiles.py`.
 2. **Uphill in the day server.** `day/clean.py`.
 3. **Uphill in the renderer and the surface.** `ski_renderer/src/main.rs`, `tools/surface/grid.py`, export, card, routing.

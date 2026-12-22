@@ -1,13 +1,15 @@
 # Junction-aware segments, uphill stretches, and partial slopes
 
-Status: decisions noted 2026-12-22 for the next session. The owner asked for a light brainstorm. Lines marked
-**(check)** are calls made for the owner; build them as written unless the owner says otherwise.
+Status: decisions noted 2026-12-22 for the next session. The owner asked for a light brainstorm. The owner
+then approved the uphill look and the return of the dashed line, and added the travel direction rule.
 
 ## What the owner asked
 1. A partly tracked slope must not lose the rest of its line on the map.
 2. Some slopes have stretches that go uphill. The automatic cleaning removes them.
 3. Segments must know about junctions: several roughly parallel ski lines going down, and another line coming in
    from the side at a big angle, mean a junction.
+4. Segments must consider the direction of travel, except on flat parts such as the start of a lift, where several
+   directions come together.
 
 ## What is wrong today (read from the code, main d154b0c)
 **Partial slopes.** `tools/europe.py` `uncovered_runs` decides per whole run: from 60 % covered (`COVER`) the run is
@@ -73,6 +75,23 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
 10. **Official runs only vote** (decision 3) and name segments. `run_cuts` stays off. `trim_fringe` stays off in the
     first round, then gets measured alone.
 
+## Decisions: travel direction
+1. **One segment, one direction of travel.** On sloping ground, passes 35 degrees or more apart never share a segment,
+   even where their tracks overlap or lie side by side. This is the bundle rule above, applied everywhere and not only
+   at junctions. The 25 to 35 degree band works as in junction decision 3.
+2. **Compared across, not along.** Passes are compared at the same place. A run that bends 90 degrees stays one
+   segment, because all its skiers bend with it.
+3. **Shared sloping ground** goes to the bundle with the most passes. The other bundle's segment stops at its edge and
+   carries on beyond it.
+4. **Flat hubs are the exception.** A hub is ground under 7 % (averaged over about 30 m) where two or more bundles meet.
+   It is one segment, whatever the directions, and it acts as a single junction: every run ends at its edge.
+5. **Flat alone is not a hub.** A flat track skied one way stays part of its run. A flat link skied both ways between
+   two places is one segment, marked as two-way.
+6. **Counting in a hub:** the 45 degree limit and the 50 % rule do not apply. A pass counts when it covers at least 30 m
+   of the hub.
+7. **The card of a hub** says "Flat area" with no direction and no steepest part.
+8. **Steepness** of any other segment is measured along its own direction, using only its own passes.
+
 ## Decisions: uphill stretches
 1. **A rise or flat between two downhill stretches of the same recording belongs to the run** when it is at most
    600 m long, climbs at most 25 m, takes at most 6 minutes, and is not a lift.
@@ -84,7 +103,7 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
    The privacy trim runs before this and is not changed.
 5. **Renderer:** a rise inside a descent gets its own mark, not `UP`, and is exported to `points.csv`.
 6. **Surface:** `uphill_max` goes from -0.02 to -0.12. Steeper than that is still treated as an error.
-7. **Look (check):** a rise is drawn in a neutral grey-blue with small chevrons pointing uphill. The card says
+7. **Look (owner approved):** a rise is drawn in a neutral grey-blue with small chevrons pointing uphill. The card says
    "Uphill stretch" with its length and climb in place of a steepness. It is never coloured as an easy blue.
 8. **Routing** uses the measured climb, so a run with a rise takes longer.
 9. **Old uploads come back:** the originals are kept, so one `day.reclean` after the deploy restores them. Archive
@@ -98,12 +117,13 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
 3. **No confetti:** a gap under 60 m counts as tracked; a tracked bit under 60 m counts as untracked.
 4. **No visible break:** a dashed stretch runs about 15 m into the segment it meets.
 5. **The card keeps the whole run's** name, difficulty, length and drop.
-6. **Hidden segments (check):** when the studio hides or excludes a segment, the dashed official line comes back
+6. **Hidden segments (owner approved):** when the studio hides or excludes a segment, the dashed official line comes back
    there. A run excluded in the studio stays gone.
 
 ## How we will know it works
 - **Fixtures first** (synthetic passes, as in `tests/test_surface_segments.py`): T-merge, split, crossing, two parallel
-  lines with and without crossovers, wide carving on one slope, one GPS jump, two junctions close together, a rise
+  lines with and without crossovers, wide carving on one slope, one GPS jump, a bend of 90
+  degrees, two directions crossing on a slope, a flat lift base with four arrivals, a two-way flat link, two junctions close together, a rise
   between two descents, a magic carpet, a half-tracked run.
 - **The screenshot place** (near Latsch'n Alm): find its segment in the build. The side run must stop at the main
   slope's edge, and the visitor day that only passes the mouth must leave its list.
@@ -118,12 +138,12 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
 2. **Uphill in the day server.** `day/clean.py`.
 3. **Uphill in the renderer and the surface.** `ski_renderer/src/main.rs`, `tools/surface/grid.py`, export, card, routing.
 4. **Pass counting** (junction decision 9). `_pass_stats` in `tools/surface/segments.py`.
-5. **Junctions** behind a switch (`"junctions"` in the `surface` config): new `tools/surface/junctions.py`, used by
+5. **Junctions, travel direction and flat hubs** behind a switch (`"junctions"` in the `surface` config): new `tools/surface/junctions.py`, used by
    `cut_segments`. Then the stability gate and the pictures.
 6. **Lift splits** on their own switch, measured alone.
 
 ## Risks
 - Segment shapes change, so studio decisions matched by overlap (`decision_match_iou` 0.5) can come loose. Count the
   loose ones on a dry run before going live.
-- The limits (35 degrees, 60 m, 50 %, 600 m, 25 m) are starting values. Tune on the archive and record changes here.
+- The limits (35 degrees, 60 m, 50 %, 7 %, 600 m, 25 m) are starting values. Tune on the archive and record changes here.
 - Segment ids change once. Shared links to a segment may open the nearest one instead.

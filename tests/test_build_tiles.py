@@ -9,6 +9,7 @@ import pytest
 from pmtiles.tile import Compression, TileType
 from pmtiles.writer import Writer
 
+from tools import build_surface as build_surface_module
 from tools import build_tiles, undo_build
 from tools.stage_cache import StageCache
 from tools.upload_r2 import LocalClient
@@ -16,6 +17,12 @@ from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
 from tools.sun_format import write_sun_blocks
 from tests.test_edge_grades import descent
+from tests.test_build_surface import SLOPES, _decision, _slope_lifts, _slope_points, _slope_runs, needs_tippecanoe
+from tests.test_osm_files import feed  # noqa: F401  (fixture)
+from tools import europe
+from shapely.geometry import mapping
+
+REAL_STAGES = {name: getattr(build_tiles, name) for name in ('build_surface', 'build_europe')}
 
 
 def tiny_archive(path: Path, tile: bytes = b'tile') -> Path:
@@ -31,6 +38,7 @@ def tiny_archive(path: Path, tile: bytes = b'tile') -> Path:
 @pytest.fixture
 def fake_builders(monkeypatch, tmp_path):
     calls = []
+    monkeypatch.delenv('SKIMAP_OSM_DIR', raising=False)
     monkeypatch.setattr(build_tiles, 'LIFTS', tmp_path / 'no-lifts' / 'lifts.geojson')
     monkeypatch.setattr(build_tiles, 'RUNS', tmp_path / 'no-runs' / 'runs.geojson')
 
@@ -77,7 +85,7 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('surface')
         return out
 
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text('{"areas":[]}')
@@ -138,7 +146,7 @@ def europe_segments(monkeypatch):
     seen = []
     inner = build_tiles.build_europe
     monkeypatch.setattr(build_tiles, 'build_europe',
-                        lambda out_dir, segments=None, dem=None: (seen.append(segments), inner(out_dir))[1])
+                        lambda out_dir, segments=None, **kw: (seen.append(segments), inner(out_dir))[1])
     return seen
 
 
@@ -265,7 +273,7 @@ def fake_eu_routes(monkeypatch):
     """Each build writes one European area file of its own."""
     n = itertools.count(1)
 
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         for fn in ('areas.json', 'eu_route_runs.jsonl', 'eu_lifts.jsonl'):
             (out_dir / fn).write_text('{"areas":[]}')
@@ -435,7 +443,7 @@ def test_offline_index_published(fake_builders, tmp_path):
 
 
 def test_offline_index_lists_the_europe_stages_areas(fake_builders, tmp_path, monkeypatch):
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text(json.dumps({'areas': [{'id': '0a', 'name': 'Far', 'lat': 0.0, 'lon': 0.0}]}))
@@ -795,7 +803,7 @@ def _eu_inputs(monkeypatch, run_x=300):
     """The fake europe stage also writes the route inputs: runs in areas A and T, one lift in A."""
     inner = build_tiles.build_europe
 
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out = inner(out_dir, segments, dem)
         (out_dir / 'eu_route_runs.jsonl').write_text('\n'.join(json.dumps(
             {'id': i, 'name': None, 'ref': None, 'diff': 'easy', 'area': a,
@@ -1023,7 +1031,7 @@ def test_a_bucket_failure_is_told_without_naming_the_bucket(fake_builders, tmp_p
 
 def europe_with_one_area(monkeypatch):
     """A europe stage writing one area with a run and a lift, for the real European route stage."""
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / 'areas.json').write_text('{"areas":[]}')
         run = {'id': 'r', 'name': 'Run', 'ref': None, 'diff': 'easy', 'area': 'a',
@@ -1138,3 +1146,124 @@ def test_compare_cache_needs_a_cache(fake_builders, tmp_path, capsys):
     with pytest.raises(SystemExit):
         build_tiles.main(['--local', str(tmp_path / 'b'), '--compare-cache'])
     assert '--compare-cache needs --cache' in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- the cache: whole stages, built for real
+
+def _europe_feeds(feed):
+    """One European ski area beside each slope, its run over it with heights."""
+    def feature(props, coords):
+        return {'type': 'Feature', 'properties': props, 'geometry': {'type': 'LineString', 'coordinates': coords}}
+
+    runs, lifts, areas = [], [], []
+    for i, f in enumerate(_slope_runs()):
+        top, bottom = f['geometry']['coordinates']
+        area = [{'properties': {'id': f'a{i}'}}]
+        runs.append(feature({'id': f'e{i}', 'name': f'Run {i}', 'uses': ['downhill'], 'skiAreas': area},
+                            [[*top, 2000.0], [*bottom, 1880.0]]))
+        lifts.append(feature({'id': f'l{i}', 'liftType': 't-bar', 'skiAreas': area}, [bottom, top]))
+        areas.append({'type': 'Feature', 'properties': {'id': f'a{i}', 'name': f'a{i}', 'activities': ['downhill']},
+                      'geometry': {'type': 'Point', 'coordinates': top}})
+    for name, feats in (('runs.geojson', runs), ('ski_areas.geojson', areas), ('lifts.geojson', lifts)):
+        feed.files[name] = (json.dumps({'type': 'FeatureCollection', 'features': feats}).encode(), '"1"')
+
+
+@pytest.fixture
+def real_stages(fake_builders, feed, monkeypatch, tmp_path, capsys):
+    """Builds with the real surface, europe and route stages; returns build(*arguments) -> (files, log)."""
+    for name, stage in REAL_STAGES.items():
+        monkeypatch.setattr(build_tiles, name, stage)
+    fake = build_tiles.build_vectors
+
+    def build_vectors(out_dir, renderer, input_dir=None):
+        out = fake(out_dir, renderer)
+        (out_dir / 'points.csv').write_text(_slope_points())
+        out['descents'].write_text(json.dumps([{'id': d, 'dur': 100} for d in range(1, 13)]))
+        return out
+
+    monkeypatch.setattr(build_tiles, 'build_vectors', build_vectors)
+    monkeypatch.setattr(build_surface_module, 'dem_heights', None)  # no terrain model: --no-dem
+    monkeypatch.setattr(build_tiles, 'EXPORTED_FILE', tmp_path / 'no-export.json')
+    for name, path, feats in (('RUNS', 'runs.geojson', _slope_runs()), ('LIFTS', 'lifts.geojson', _slope_lifts())):
+        (tmp_path / path).write_text(json.dumps({'type': 'FeatureCollection', 'features': feats}))
+        monkeypatch.setattr(build_tiles, name, tmp_path / path)
+    _europe_feeds(feed)
+    for name, attr in (('runs.geojson', 'RUNS_URL'), ('ski_areas.geojson', 'AREAS_URL'), ('lifts.geojson', 'LIFTS_URL')):
+        monkeypatch.setattr(europe, attr, feed.url(name))
+    monkeypatch.setenv('SKIMAP_OSM_DIR', str(tmp_path / 'osm'))
+
+    def build(*args):
+        capsys.readouterr()
+        site = tmp_path / 'site'
+        m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work'), '--cache', str(tmp_path / 'cache'),
+                              '--skip-basemap', '--no-dem', '--jobs', '1', *args])
+        files = {k: (site / v).read_bytes() for k, v in m.items() if isinstance(v, str) and (site / v).is_file()}
+        out = capsys.readouterr()
+        assert 'failed' not in out.err and 'not kept' not in out.err, out.err
+        return files, out.out
+
+    return build
+
+
+WHOLE = ('surface-pack', 'europe', 'routes', 'eu-routes')
+
+
+def from_cache(log):
+    return [k for k in WHOLE if f'{k}: from the cache' in log]
+
+
+@needs_tippecanoe
+def test_a_second_build_takes_every_stage_from_the_cache(real_stages, feed):
+    first, log = real_stages()
+    assert from_cache(log) == [] and 'surface: 2 areas, 0 from the cache' in log
+    assert {'surface', 'segments', 'europe', 'routes', 'routeseu'} <= set(first)
+    second, log = real_stages()
+    assert from_cache(log) == list(WHOLE) and 'surface: 2 areas, 2 from the cache' in log
+    assert second.keys() == first.keys()
+    assert [k for k in first if first[k] != second[k]] == []
+    assert [status for _, status in feed.log[-3:]] == [304, 304, 304]
+
+
+@needs_tippecanoe
+def test_a_hide_decision_recomputes_one_area_and_europe_only(real_stages, tmp_path):
+    real_stages()
+    d = _decision('gone', *SLOPES[0], hide=True)
+    decisions = tmp_path / 'decisions.json'
+    decisions.write_text(json.dumps([{'id': d.id, 'shape': mapping(d.shape), 'accept': d.accept, 'hide': d.hide,
+                                      'run': d.run, 'signed': d.signed, 'grade': d.grade}]))
+    _, log = real_stages('--decisions', str(decisions), '--accept-changes', 'hidden on purpose')
+    assert 'surface: 2 areas, 1 from the cache' in log
+    assert from_cache(log) == ['routes', 'eu-routes']
+
+
+@needs_tippecanoe
+def test_a_changed_openskimap_recomputes_europe(real_stages, feed):
+    real_stages()
+    body, _ = feed.files['ski_areas.geojson']
+    feed.files['ski_areas.geojson'] = (body, '"2"')
+    _, log = real_stages()
+    assert from_cache(log) == ['surface-pack', 'routes', 'eu-routes']  # the same route inputs came out of it
+
+
+@needs_tippecanoe
+def test_the_sunday_compare_of_whole_stages_finds_no_difference(real_stages):
+    real_stages()
+    _, log = real_stages('--compare-cache')  # exits if anything came out otherwise
+    assert from_cache(log) == [] and 'surface: 2 areas, 0 from the cache' in log
+
+
+@needs_tippecanoe
+def test_a_failed_stage_keeps_its_entries(real_stages, monkeypatch, tmp_path):
+    real_stages()
+    entries = lambda kind: sorted(p.name for p in (tmp_path / 'cache' / kind).iterdir())
+    before = {k: entries(k) for k in ('surface', 'europe', 'routes')}
+
+    def boom(*a, **k):
+        raise MemoryError('out of memory')
+
+    monkeypatch.setattr(build_tiles, 'build_surface', boom)
+    monkeypatch.setattr(build_tiles, 'build_routes', boom)
+    monkeypatch.setattr(europe, 'RUNS_URL', europe.RUNS_URL + '.gone')  # europe: no ETag, then the fetch fails
+    with pytest.raises(AssertionError, match='stage failed'):
+        real_stages('--accept-changes', 'stages failed on purpose')
+    assert {k: entries(k) for k in before} == before

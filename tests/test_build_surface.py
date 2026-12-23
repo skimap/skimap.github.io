@@ -552,6 +552,57 @@ def test_sunday_compare_reports_a_difference(tmp_path, capsys):
     assert after.differences == []
 
 
+def _no_tippecanoe(monkeypatch):
+    real = subprocess.run
+
+    def run(cmd, *a, **k):
+        assert cmd[:2] != ['tippecanoe', '-Z14'], 'tiled again although nothing changed'
+        return real(cmd, *a, **k)
+
+    monkeypatch.setattr(bs.subprocess, 'run', run)
+
+
+@needs_tippecanoe
+def test_an_unchanged_surface_keeps_the_bytes_of_its_archives(tmp_path, monkeypatch, capsys):
+    """tippecanoe writes its temp folders into the file, so only a copy gives the same bytes."""
+    _slope_build(tmp_path / 'first', jobs=1, cache=StageCache(tmp_path / 'cache'))
+    _no_tippecanoe(monkeypatch)
+    _slope_build(tmp_path / 'second', jobs=1, cache=StageCache(tmp_path / 'cache'), exported=5)
+    for name in ('surface.pmtiles', 'segments.pmtiles'):
+        assert (tmp_path / 'second' / 'out' / name).read_bytes() == (tmp_path / 'first' / 'out' / name).read_bytes()
+    assert json.loads((tmp_path / 'second' / 'out' / 'studio.json').read_text())['exported'] == 5  # written afresh
+
+
+@needs_tippecanoe
+def test_a_result_that_does_not_parse_is_computed_again(tmp_path, capsys):
+    _slope_build(tmp_path / 'first', jobs=1, cache=StageCache(tmp_path / 'cache'))
+    entry = sorted((tmp_path / 'cache' / 'surface').iterdir())[0]
+    (entry / 'result.json').write_text('{"stats":')
+    listed = json.loads((entry / 'done').read_text()) | {'result.json': 9}
+    (entry / 'done').write_text(json.dumps(listed))  # the entry itself looks whole
+    assert StageCache(tmp_path / 'cache').get('surface', entry.name) == entry
+    capsys.readouterr()
+    _slope_build(tmp_path / 'second', jobs=1, cache=StageCache(tmp_path / 'cache'))
+    assert _computed(capsys) == (2, 1)
+    assert _outputs(tmp_path / 'second') == _outputs(tmp_path / 'first')
+    assert json.loads((entry / 'result.json').read_text())['key']
+
+
+@needs_tippecanoe
+def test_a_cache_that_cannot_be_written_costs_nothing(tmp_path, monkeypatch, capsys):
+    _slope_build(tmp_path / 'plain', jobs=1)
+    cache = StageCache(tmp_path / 'cache')
+
+    def full(*a, **k):
+        raise OSError(28, 'No space left on device')
+
+    monkeypatch.setattr(cache, 'put', full)
+    capsys.readouterr()
+    _slope_build(tmp_path / 'full', jobs=1, cache=cache)
+    assert _outputs(tmp_path / 'full') == _outputs(tmp_path / 'plain')
+    assert capsys.readouterr().err.count('not kept in the cache') == 3  # two areas and the archives
+
+
 # ---------------------------------------------------------------- the area key
 
 def _ctx(tmp_path, runs=None, lifts=None, decisions=None, **kw):

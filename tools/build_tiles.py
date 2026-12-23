@@ -10,6 +10,10 @@ built only when the bucket has no copy for those areas and zooms, cut from a Pro
 basemap_max_age_days (see choose_build and basemap_key). If no Protomaps build can be found or extracted,
 the tracks are still published over the previous basemap.
 
+With --cache the surface is computed only for the areas something changed for, and the europe, routes
+and Europe routes stages are taken whole from the cache while everything they are made from is the same.
+The europe stage also needs SKIMAP_OSM_DIR (tools/osm_files.py): without ETags it cannot tell.
+
 A build that loses slopes against the live map is not published (tools/publish_check.py), unless
 --accept-changes gives the reason.
 """
@@ -33,7 +37,7 @@ from tools.build_surface import DRAWN_SEGMENTS, build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
 from tools.build_sun import build_sun
 from tools.canopy import eth_canopy_heights
-from tools.europe import build_europe
+from tools.europe import build_europe, input_etags, kept_etags
 from tools.europe_hillshade import build_eu_hillshade
 from tools.europe_rollout import load_priority, write_status
 from tools.europe_sun import build_eu_sun
@@ -44,8 +48,9 @@ from tools.europe_routes import (build_eu_routes, index_hashes, prune_area_route
 from tools.routes import _read_descents, build_routes
 from tools.offline_index import (JSON_FILES, bucket_source, load_resorts, local_source, shade_sizes, sun_blocks,
                                  write_offline_index)
+from tools.osm_files import env_folder
 from tools.publish_check import check, read_removed
-from tools.stage_cache import StageCache
+from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
 from tools.surface.decisions import load_decisions
 from tools.tilemath import load_config
 from tools.upload_r2 import (LocalClient, _exists, bucket_errors, kept_manifests, live_state, prune, publish,
@@ -56,6 +61,8 @@ MAX_BASEMAP_BYTES = 3 * 10 ** 9
 LIFTS = REPO / 'json' / 'lifts' / 'lifts.geojson'
 RUNS = REPO / 'json' / 'runs' / 'runs.geojson'
 PRIORITY_FILE = REPO / 'build' / 'priority.json'  # the owner's priority areas, written by tools/fetch_day.py
+# what later stages and the publish read of the europe stage
+EUROPE_FILES = ['europe.pmtiles', 'areas.json', 'eu_all_runs.geojsonl', 'eu_route_runs.jsonl', 'eu_lifts.jsonl']
 
 
 def gdal_env():
@@ -150,6 +157,76 @@ def stage(name: str):
         print(f'stage {name}: {time.monotonic() - start:.1f}s')
 
 
+def _sha(path: Path | None) -> str | None:
+    return digest(path.read_bytes()) if path is not None and path.exists() else None
+
+
+def europe_stage(cache: StageCache | None, out_dir: Path, segments: Path | None, dem,
+                 osm_dir: Path | None) -> dict[str, Path]:
+    """build_europe, or its files from the cache when OpenSkiMap's three files, the drawn segments and the
+    code are those they were made from."""
+    etags = input_etags(osm_dir) if cache and osm_dir else [None]
+    key = None if None in etags else digest(code_key(), etags, _sha(segments), dem is not None)
+    built: dict[str, Path] = {}
+    gaps: list = []
+
+    def run() -> bool:
+        built.update(build_europe(out_dir, segments=segments, dem=watch(dem, gaps) if key else dem,
+                                  osm_dir=osm_dir))
+        if key and gaps:
+            print('warning: europe not kept in the cache: the terrain model did not give every height',
+                  file=sys.stderr)
+        # not kept either: route files and lift names that are missing, and OpenSkiMap changing meanwhile
+        return bool(key) and not gaps and (out_dir / 'eu_lifts.jsonl').exists() and kept_etags(osm_dir) == etags
+
+    cached_stage(cache, 'europe', key, out_dir, EUROPE_FILES, run)
+    return built or {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
+
+
+def routes_stage(cache: StageCache | None, work: Path, points: Path, descents: Path, runs: Path, dem,
+                 table: dict | None, speed) -> Path:
+    """routes.json, from the cache when its inputs are those it was made from."""
+    profiles = work / 'surface' / 'run_profiles.json'
+    out = work / 'routes.json'
+    key = None if cache is None else digest(code_key(), *map(_sha, (points, descents, LIFTS, runs, profiles)),
+                                            table, dem is not None)
+    gaps: list = []
+
+    def run() -> bool:
+        build_routes(points, descents, LIFTS, runs, profiles if profiles.exists() else None, out,
+                     watch(dem, gaps) if key else dem, speed=speed)
+        if gaps:
+            print('warning: routes not kept in the cache: the terrain model did not give every height',
+                  file=sys.stderr)
+        return not gaps
+
+    cached_stage(cache, 'routes', key, work, [out.name], run)
+    return out
+
+
+def eu_routes_stage(cache: StageCache | None, work: Path, eu_dir: Path, points: Path, descents: Path, runs: Path,
+                    table: dict | None, speed) -> tuple[Path, dict[str, Path]]:
+    """(index, {hash: area file}) of the European route files, from the cache when their inputs are those
+    they were made from."""
+    out_dir = work / 'routes-eu'
+    shutil.rmtree(out_dir, ignore_errors=True)
+    tracked = tracked_areas(runs) if runs.exists() else set()
+    run_file, lift_file = eu_dir / 'eu_route_runs.jsonl', eu_dir / 'eu_lifts.jsonl'
+    # without a published table the speeds are fitted to the descents, here as in the routes stage
+    fitted = [] if table else [_sha(points), _sha(descents)]
+    key = None if cache is None else digest(code_key(), _sha(run_file), _sha(lift_file), table, sorted(tracked), fitted)
+    built: list = []
+
+    def run():
+        built.extend(build_eu_routes(run_file, lift_file, speed or speed_model(_read_descents(points, descents)),
+                                     tracked, out_dir))
+
+    found = cached_stage(cache, 'eu-routes', key, out_dir, ['routes-eu.json', 'areas/*.json'], run)
+    if built:
+        return built[0], built[1]
+    return found.pop('routes-eu.json'), {p.stem: p for p in found.values()}
+
+
 def finish_cache(cache: StageCache | None) -> None:
     """Drop what this build did not use; fail when a comparing build found the cache wrong."""
     if cache is None:
@@ -214,6 +291,8 @@ def main(argv=None):
         files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
         region, detail = track_areas(files['heat'], cfg)
     runs = RUNS
+    points = work / 'tracks' / POINTS_NAME
+    osm_dir = env_folder()
     (work / 'surface' / DRAWN_SEGMENTS).unlink(missing_ok=True)  # never an earlier build's
     try:
         with stage('surface'):
@@ -222,6 +301,8 @@ def main(argv=None):
                                        lifts=LIFTS if LIFTS.exists() else None,
                                        decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE), jobs=args.jobs,
                                        cache=cache))
+        if cache:
+            cache.finished('surface')
     except Exception as e:  # the surface keys are optional: the tracks still go out without them
         print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
               f'{type(e).__name__}: {e}', file=sys.stderr)
@@ -230,9 +311,9 @@ def main(argv=None):
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
         with stage('europe'):
             with gdal_env():
-                files.update(build_europe(work / 'europe',
-                                          segments=drawn if 'segments' in files and drawn.exists() else None,
-                                          dem=None if args.no_dem else dem_heights))
+                files.update(europe_stage(cache, work / 'europe',
+                                          drawn if 'segments' in files and drawn.exists() else None,
+                                          None if args.no_dem else dem_heights, osm_dir))
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)
@@ -269,7 +350,7 @@ def main(argv=None):
                   file=sys.stderr)
     # One model for both route stages, held to the published speeds: otherwise every new track changes
     # nearly every route file, and every saved area downloads them again.
-    speed = None
+    speed = table = None
     try:
         table = keep_still(speed_table(speed_model(_read_descents(work / 'tracks' / POINTS_NAME, files['descents']))),
                            published_speed(client, bucket, live))
@@ -277,6 +358,7 @@ def main(argv=None):
         files['speed'] = work / 'speed.json'
         speed = table_speed(table)
     except Exception as e:  # each route stage then fits its own model
+        table = None
         print(f'warning: speed model not fitted, publishing without speed: {type(e).__name__}: {e}',
               file=sys.stderr)
     if not LIFTS.exists():
@@ -286,10 +368,8 @@ def main(argv=None):
     else:
         try:
             with stage('routes'):
-                profiles = work / 'surface' / 'run_profiles.json'
-                files['routes'] = build_routes(work / 'tracks' / POINTS_NAME, files['descents'], LIFTS, runs,
-                                               profiles if profiles.exists() else None, work / 'routes.json',
-                                               None if args.no_dem else dem_heights, speed=speed)
+                files['routes'] = routes_stage(cache, work, points, files['descents'], runs,
+                                               None if args.no_dem else dem_heights, table, speed)
                 raw = files['routes'].read_bytes()
                 print(f'routes.json: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')
         except Exception as e:  # the router is optional: the map still goes out without it
@@ -314,11 +394,8 @@ def main(argv=None):
     if eu_dir is not None and (eu_dir / 'eu_route_runs.jsonl').exists() and (eu_dir / 'eu_lifts.jsonl').exists():
         try:  # a route file per European ski area, for planning where there are no tracks: optional
             with stage('eu routes'):
-                shutil.rmtree(work / 'routes-eu', ignore_errors=True)
-                eu_speed = speed or speed_model(_read_descents(work / 'tracks' / POINTS_NAME, files['descents']))
-                files['routeseu'], eu_files = build_eu_routes(eu_dir / 'eu_route_runs.jsonl', eu_dir / 'eu_lifts.jsonl',
-                                                              eu_speed, tracked_areas(runs) if runs.exists() else set(),
-                                                              work / 'routes-eu')
+                files['routeseu'], eu_files = eu_routes_stage(cache, work, eu_dir, points, files['descents'], runs,
+                                                              table, speed)
                 print(f'routes-eu.json: {len(eu_files)} area files, {files["routeseu"].stat().st_size} bytes index')
         except Exception as e:
             files.pop('routeseu', None)

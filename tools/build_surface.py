@@ -26,7 +26,7 @@ from day.resorts import guess_resort, load_resorts
 from tools.build_hillshade import dem_heights
 from tools.pack_pmtiles import pack
 from tools.rungroups import group_runs
-from tools.stage_cache import StageCache, code_key, digest
+from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
 from tools.surface.area import Area, load_points, split_areas, to_lonlat
 from tools.surface.correct import correct_heights
 from tools.surface.decisions import (Decision, apply_to_features, apply_to_stats, match_decisions, merge_status,
@@ -183,23 +183,12 @@ def _area_work(job: AreaJob, folder: Path) -> dict:
     data for the parent to merge in area order. Descents are numbered as in the job."""
     c, a = _CTX, job.a
     cfg, rl, decisions = c['cfg'], job.officials, job.decisions
-    gaps = []  # a terrain read without a height: a cell the bucket denies looks like sea
-
-    def watched(dem):
-        if dem is None:
-            return None
-
-        def read(lon, lat):
-            h = dem(lon, lat)
-            if not np.isfinite(h).all():
-                gaps.append(True)
-            return h
-        return read
+    gaps = []
 
     t0 = time.time()
-    cc = correct_heights(a, cfg, watched(c['rescue_dem']))
+    cc = correct_heights(a, cfg, watch(c['rescue_dem'], gaps))
     s = fit_surface(a, cc, cfg)
-    sh = streamline(s, cfg, watched(c['dem']), a)
+    sh = streamline(s, cfg, watch(c['dem'], gaps), a)
     d = divide(a, cc, s, sh, rl, job.lifts, cfg)  # needs s.passes and the points, so before the drop
     sh = replace(sh, mask=d.mask)  # trimmed and cut cells are not painted or segmented
     # the segment stage reads only these grids; the rest is dead weight on the big areas
@@ -237,16 +226,26 @@ def _area_work(job: AreaJob, folder: Path) -> dict:
     return res
 
 
-def _keep(cache: StageCache, key: str, res: dict, wash: Path, fresh: Path, label: str) -> None:
+def _hit(cache: StageCache, key: str) -> Path | None:
+    """The area's entry, if its result can be read."""
+    entry = cache.get('surface', key)
+    if entry is not None:
+        try:
+            json.loads((entry / 'result.json').read_text())
+        except (OSError, ValueError):
+            return None
+    return entry
+
+
+def _keep(cache: StageCache, key: str, res: dict, wash: Path, label: str) -> None:
     """Put an area's result in the cache, and with compare hold it against what was there."""
-    fresh.mkdir()
-    stored = {k: v for k, v in res.items() if k not in ('t_area', 't_wash', 'dem_gap')}
-    (fresh / 'result.json').write_text(json.dumps(stored, separators=(',', ':')))
-    if wash.is_dir():
-        shutil.copytree(wash, fresh / 'wash')
-    cache.check('surface', key, fresh, label)
-    cache.put('surface', key, lambda d: shutil.copytree(fresh, d, dirs_exist_ok=True))
-    shutil.rmtree(fresh)
+    def fill(folder: Path):
+        stored = {k: v for k, v in res.items() if k not in ('t_area', 't_wash', 'dem_gap')}
+        (folder / 'result.json').write_text(json.dumps(stored, separators=(',', ':')))
+        if wash.is_dir():
+            shutil.copytree(wash, folder / 'wash')
+
+    cache.keep('surface', key, fill, label)
 
 
 def _number_descents(res: dict, ids: list[int]) -> None:
@@ -313,8 +312,9 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     _init_worker(shared)
     todo = [area_job(a, ctx) for a in areas]
     keys = [area_key(job, ctx) for job in todo] if cache else []
-    hits = {i: entry for i, key in enumerate(keys) if (entry := cache.get('surface', key))}
+    hits = {i: entry for i, key in enumerate(keys) if (entry := _hit(cache, key))}
     misses = [i for i in range(len(todo)) if i not in hits]
+    gapped = False  # an area built over a hole in the terrain model: nothing made of it is kept
     print(f'surface: {len(areas)} areas' + (f', {len(hits)} from the cache' if cache else '')
           + (f' ({jobs} workers)' if jobs > 1 and len(misses) > 1 else ''))
     with tempfile.TemporaryDirectory() as tmp_name:
@@ -331,10 +331,11 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
                         shutil.copytree(hits[i] / 'wash', folders[i])  # merging moves the tiles away
                 else:
                     r = next(results)
+                    gapped |= bool(r.get('dem_gap'))
                     if cache and not r.get('dem_gap'):
                         a = job.a
                         label = guess_resort([(a.lat0, a.lon0)], shared['resorts']) or a.key
-                        _keep(cache, keys[i], r, folders[i], tmp / 'fresh', label)
+                        _keep(cache, keys[i], r, folders[i], label)
                 _number_descents(r, job.ids)
                 if r['profiles'] is not None:
                     merge_profiles(profiles, r['profiles'])
@@ -361,9 +362,15 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
         if n_tiles == 0:
             print('surface: nothing to publish, skipping the surface files')
             return {}
-        pack(tiles, out['surface'])
-        subprocess.run(tippecanoe_cmd(sink.paths['contours'], sink.paths['breaks'], sink.paths['segments'],
-                                      sink.paths['arrows'], out['segments']), check=True)
+
+        def archives():
+            pack(tiles, out['surface'])
+            subprocess.run(tippecanoe_cmd(sink.paths['contours'], sink.paths['breaks'], sink.paths['segments'],
+                                          sink.paths['arrows'], out['segments']), check=True)
+
+        # the areas in their order say everything that goes into the archives
+        cached_stage(cache, 'surface-pack', digest(*keys) if cache and not gapped else None, out_dir,
+                     [out['surface'].name, out['segments'].name], archives, 'all areas')
         shutil.copyfile(sink.paths['segments'], drawn_segments)
     out['segstats'].write_text(json.dumps(stats, separators=(',', ':')))
     out['studio'] = out_dir / 'studio.json'

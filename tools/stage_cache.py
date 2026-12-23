@@ -3,10 +3,12 @@
 An entry is ROOT/kind/key with its files and, written last, `done`, which lists them with their sizes. An
 entry without it, or whose files do not agree with it, is a miss. Nothing in it is a pickle."""
 import functools
+import gzip
 import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from importlib import metadata
@@ -14,6 +16,7 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
+from pmtiles.reader import MmapSource, all_tiles
 
 REPO = Path(__file__).resolve().parent.parent
 DONE = 'done'
@@ -38,12 +41,19 @@ def digest(*parts) -> str:
     return h.hexdigest()
 
 
+def tippecanoe_version() -> str | None:
+    try:
+        return subprocess.run(['tippecanoe', '--version'], capture_output=True, text=True).stderr.strip()
+    except OSError:
+        return None
+
+
 @functools.lru_cache(maxsize=None)
 def code_key() -> str:
     """Everything that could make the same input come out otherwise: the code, the installed packages,
-    Python and the arithmetic settings."""
+    Python, tippecanoe and the arithmetic settings."""
     files = sorted({f for pattern in SOURCES for f in REPO.glob(pattern) if f.is_file() and f.suffix != '.pyc'})
-    parts = [list(sys.version_info[:2]), [os.environ.get(k) for k in ARITHMETIC],
+    parts = [list(sys.version_info[:2]), [os.environ.get(k) for k in ARITHMETIC], tippecanoe_version(),
              sorted(f'{d.metadata["Name"]}=={d.version}' for d in metadata.distributions())]
     for f in files:
         parts += [f.relative_to(REPO).as_posix(), f.read_bytes()]
@@ -62,6 +72,37 @@ def _whole(entry: Path) -> bool:
         return False
 
 
+def _content(path: Path):
+    """What two results are compared by: an archive's decoded tiles (tippecanoe writes its command line,
+    temp folders and all, into the file), otherwise the bytes."""
+    if path.suffix == '.pmtiles':
+        try:
+            with open(path, 'rb') as f:
+                return sorted((tile, hashlib.sha256(gzip.decompress(d) if d[:2] == b'\x1f\x8b' else d).digest())
+                              for tile, d in all_tiles(MmapSource(f)))
+        except Exception:  # not an archive after all
+            pass
+    return path.read_bytes()
+
+
+def watch(dem, gaps: list):
+    """`dem`, noting in `gaps` a read that did not give every height (a cell the bucket denies looks like
+    sea): a result made with such a hole must not be kept. None stays None."""
+    if dem is None:
+        return None
+
+    def read(lon, lat):
+        try:
+            h = dem(lon, lat)
+        except Exception:
+            gaps.append(True)
+            raise
+        if np.shape(h) != np.shape(lon) or not np.isfinite(h).all():
+            gaps.append(True)
+        return h
+    return read
+
+
 class StageCache:
     """compare: never hit, so that everything is computed again and check() tells what came out otherwise."""
 
@@ -69,6 +110,7 @@ class StageCache:
         self.root, self.compare = Path(root), compare
         self.differences: list[str] = []
         self._used: set[Path] = set()
+        self._finished: set[str] = set()
 
     def get(self, kind: str, key: str) -> Path | None:
         """The folder of a finished entry, marked used."""
@@ -100,13 +142,66 @@ class StageCache:
         self._used.add(entry)
         old, new = _files(entry), _files(fresh)
         differ = sorted(n for n in old.keys() | new.keys()
-                        if n not in old or n not in new or old[n].read_bytes() != new[n].read_bytes())
+                        if n not in old or n not in new or _content(old[n]) != _content(new[n]))
         if differ:
             self.differences.append(f'{kind} {label}: {", ".join(differ)}')
 
+    def keep(self, kind: str, key: str, fill: Callable[[Path], None], label: str) -> None:
+        """put, and with compare first hold the new result against the old entry. A disk that fails (full,
+        say) costs only the cache, never the result the caller has."""
+        def filled(folder: Path):
+            fill(folder)
+            self.check(kind, key, folder, label)
+
+        try:
+            self.put(kind, key, filled)
+        except OSError as e:
+            print(f'warning: {kind} {label} not kept in the cache: {type(e).__name__}: {e}', file=sys.stderr)
+
+    def finished(self, kind: str) -> None:
+        """This build got as far as using the cache for every result of this kind."""
+        self._finished.add(kind)
+
     def sweep(self) -> int:
-        """Remove the entries this build did not get, put or check; returns how many."""
-        gone = [e for e in self.root.glob('*/*') if e.is_dir() and e not in self._used]
+        """Remove the entries this build did not get, put or check, of the kinds it finished (a stage that
+        failed or was skipped keeps its entries); returns how many."""
+        gone = [e for e in self.root.glob('*/*')
+                if e.is_dir() and e.parent.name in self._finished and e not in self._used]
         for e in gone:
             shutil.rmtree(e, ignore_errors=True)
         return len(gone)
+
+
+def _copy(files: dict[str, Path], folder: Path) -> None:
+    for name, f in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, folder / name)
+
+
+def cached_stage(cache: StageCache | None, kind: str, key: str | None, folder: Path, names: list[str],
+                 run: Callable[[], object], label: str = '') -> dict[str, Path]:
+    """A whole stage out of the cache: `names` are the files (or glob patterns) it leaves in `folder`.
+    A hit copies them there; otherwise run() writes them and they are kept, unless it returns False.
+    Without a cache or a key it only runs. Returns {name: path} of the files that are there."""
+    def found() -> dict[str, Path]:
+        return {f.relative_to(folder).as_posix(): f for n in names for f in sorted(folder.glob(n))}
+
+    if cache is None or key is None:
+        run()
+        return found()
+    entry = cache.get(kind, key)
+    if entry is not None:
+        try:
+            _copy(_files(entry), folder)
+        except OSError as e:
+            print(f'warning: {kind} not copied from the cache: {type(e).__name__}: {e}', file=sys.stderr)
+        else:
+            cache.finished(kind)
+            print(f'{kind}: from the cache')
+            return found()
+    kept = run() is not False
+    out = found()
+    if kept:
+        cache.keep(kind, key, lambda d: _copy(out, d), label or key[:12])
+    cache.finished(kind)
+    return out

@@ -71,13 +71,19 @@ def many_runs(n):
     return track(legs)
 
 
+def two_slopes(length, climb, speed, ski=12.0, **kw):
+    """Two 900 m slopes with a climb between them, the usual flat walk at both ends."""
+    slope = (900.0, 180.0, ski)
+    return track([(300.0, 0.0, FLAT), slope, (length, -climb, speed), slope, (300.0, 0.0, FLAT)], **kw)
+
+
 def build():
     out = {}
-    out["one_run"] = ([track(run_legs())], {"parts": 1, "drops": [382], "error": None})
+    out["one_run"] = ([track(run_legs())], {"parts": 1, "drops": [386], "error": None})
 
     legs = [(300.0, 0.0, FLAT), (1500.0, 300.0, 12.0), (40.0, 0.0, FLAT), (1400.0, -400.0, 5.0),
             (40.0, 0.0, FLAT), (1800.0, 400.0, 12.0), (300.0, 0.0, FLAT)]
-    out["lift_and_runs"] = ([track(legs)], {"parts": 2, "drops": [291, 385], "error": None})
+    out["lift_and_runs"] = ([track(legs)], {"parts": 2, "drops": [293, 395], "error": None})
 
     legs = [(12000.0, 600.0, (22.0, 30.0)), (8000.0, 0.0, (22.0, 30.0))]
     out["car_road"] = ([track(legs)], {"parts": 0, "drops": None, "error": "no_skiing"})
@@ -86,13 +92,13 @@ def build():
     mid = len(pts) // 2
     for k in (mid, mid + 1):
         pts[k][0] = round(pts[k][0] + 0.018, 6)  # about 2 km north
-    out["gps_jump"] = ([pts], {"parts": 1, "drops": [382], "error": None, "dropped_jumps": 2})
+    out["gps_jump"] = ([pts], {"parts": 1, "drops": [386], "error": None, "dropped_jumps": 2})
 
     pts = track(run_legs(3000.0, 600.0))
     mid = len(pts) // 2
     for p in pts[mid:]:
         p[3] += 600  # ten minutes standing still
-    out["gap_split"] = ([pts], {"parts": 2, "drops": [272, 284], "error": None})
+    out["gap_split"] = ([pts], {"parts": 2, "drops": [283, 294], "error": None})
 
     out["flat_walk"] = ([track([(3000.0, 0.0, FLAT)])], {"parts": 0, "drops": None, "error": "no_skiing"})
 
@@ -107,14 +113,14 @@ def build():
     b = track([(1800.0, -300.0, 5.0)], t0=a[-1][3] + 3, heading=215.0, start=(a[-1][0], a[-1][1]),
               ele0=a[-1][2], wiggle=0.0)
     c = track(out_run, t0=b[-1][3] + 3, start=(b[-1][0], b[-1][1]), ele0=b[-1][2], wiggle=0.0)
-    out["loop_to_base"] = ([a + b + c], {"parts": 2, "drops": [235, 235], "error": None})
+    out["loop_to_base"] = ([a + b + c], {"parts": 2, "drops": [241, 240], "error": None})
 
     # the same day with a GPS glitch 2 km away as the very first / the very last raw point
     base = a + b + c
     first = [round(base[0][0] + 0.018, 6), base[0][1], base[0][2], base[0][3] - 3]
     last = [round(base[-1][0] + 0.018, 6), base[-1][1], base[-1][2], base[-1][3] + 3]
-    out["loop_glitch_start"] = ([[first] + base], {"parts": 2, "drops": [235, 235], "error": None, "dropped_jumps": 1})
-    out["loop_glitch_end"] = ([base + [last]], {"parts": 2, "drops": [235, 235], "error": None, "dropped_jumps": 1})
+    out["loop_glitch_start"] = ([[first] + base], {"parts": 2, "drops": [241, 240], "error": None, "dropped_jumps": 1})
+    out["loop_glitch_end"] = ([base + [last]], {"parts": 2, "drops": [241, 240], "error": None, "dropped_jumps": 1})
 
     # a day at a resort: it starts and ends at the base (the resort's centre), two lifts up, two runs back
     # down to it. Both runs end within 300 m of the base, so the radius cut erases their last stretch
@@ -127,8 +133,19 @@ def build():
     down2 = track([(1800.0, 300.0, 12.0)], t0=up2[-1][3] + 3, heading=215.0,
                   start=(up2[-1][0], up2[-1][1]), ele0=up2[-1][2], wiggle=0.0)
     out["resort_base"] = ([up1 + down1 + up2 + down2],
-                          {"parts": 2, "drops": [298, 245], "error": None, "plain": {"parts": 2, "drops": [242, 236]}},
+                          {"parts": 2, "drops": [300, 254], "error": None, "plain": {"parts": 2, "drops": [245, 242]}},
                           {"resorts": [["Base", up1[0][0], up1[0][1]]]})
+
+    # a short rise skied over stays in the run; a long climb, a magic carpet and a drag lift cut it
+    out["rise_in_run"] = ([two_slopes(200.0, 15.0, 7.0)], {"parts": 1, "drops": [335], "error": None})
+    out["long_climb"] = ([two_slopes(300.0, 40.0, 3.0)], {"parts": 2, "drops": [171, 179], "error": None})
+    out["magic_carpet"] = ([two_slopes(250.0, 20.0, 1.1)], {"parts": 2, "drops": [170, 177], "error": None})
+    # slow slopes: the drag lift test wants a steady speed from the last downhill point to the next
+    out["drag_lift"] = ([two_slopes(200.0, 18.0, 2.5, ski=5.0, wiggle=0.0)], {"parts": 2, "drops": [179, 179], "error": None})
+
+    # the flat after a slope, still skied, belongs to the run
+    legs = [(300.0, 0.0, FLAT), (1200.0, 240.0, 12.0), (400.0, 0.0, 6.0), (300.0, 0.0, FLAT)]
+    out["run_out"] = ([track(legs)], {"parts": 1, "drops": [233], "lengths": [1600], "error": None})
     return out
 
 

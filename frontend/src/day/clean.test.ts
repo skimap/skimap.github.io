@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {CleanError, cleanDay, dist, seasonOf, _pieceParts, type Pt, type ResortList, type Seg} from './clean'
 
-interface Fixture { segments: Seg[]; resorts?: ResortList; expect: {error: string | null; parts?: number; drops?: number[]; dropped_jumps?: number; plain?: {parts: number; drops: number[]}} }
+interface Fixture { segments: Seg[]; resorts?: ResortList; expect: {error: string | null; parts?: number; drops?: number[]; lengths?: number[]; dropped_jumps?: number; plain?: {parts: number; drops: number[]}} }
 
 // The same files tests/test_day_clean.py runs: both languages must agree on them.
 const modules = import.meta.glob('../../../tests/fixtures/day/*.json', {eager: true, import: 'default'}) as Record<string, Fixture>
@@ -18,7 +18,8 @@ function codeOf(fn: () => unknown): string | null {
 
 it('has the whole fixture set', () => {
   for (const n of ['one_run', 'lift_and_runs', 'car_road', 'gps_jump', 'gap_split', 'flat_walk', 'two_days',
-    'loop_to_base', 'loop_glitch_start', 'loop_glitch_end', 'resort_base']) expect(NAMES).toContain(n)
+    'loop_to_base', 'loop_glitch_start', 'loop_glitch_end', 'resort_base',
+    'rise_in_run', 'long_climb', 'magic_carpet', 'drag_lift', 'run_out']) expect(NAMES).toContain(n)
 })
 
 describe.each(NAMES)('fixture %s', name => {
@@ -32,6 +33,7 @@ describe.each(NAMES)('fixture %s', name => {
     expect(want.error).toBeNull()
     expect(result.parts).toHaveLength(want.parts!)
     result.parts.forEach((part, i) => expect(Math.abs(part.drop - want.drops![i])).toBeLessThanOrEqual(2))
+    want.lengths?.forEach((m, i) => expect(Math.abs(result.parts[i].length - m)).toBeLessThanOrEqual(60))
     expect(result.season).toBe('2025-26')
     expect(result.droppedJumps).toBe(want.dropped_jumps ?? 0)
   })
@@ -53,6 +55,62 @@ describe.each(NAMES)('fixture %s', name => {
       }
     }
   })
+})
+
+// The same legs make_fixtures.py track() walks, without its noise and bends: (length m, drop m, speed m/s).
+function track(legs: [number, number, number][]): Seg {
+  const perDeg = (6371000 * Math.PI) / 180
+  const total = legs.reduce((n, l) => n + l[0], 0)
+  const out: Seg = []
+  let s = 0
+  let t = Date.UTC(2026, 1, 1, 10) / 1000
+  for (;;) {
+    let from = 0
+    let ele = 2200
+    let k = 0
+    while (k < legs.length - 1 && s >= from + legs[k][0]) {
+      from += legs[k][0]
+      ele -= legs[k][1]
+      k++
+    }
+    const [length, drop, speed] = legs[k]
+    out.push([47.2 + s / perDeg, 12.7, ele - drop * Math.min(1, (s - from) / length), t])
+    if (s >= total) return out
+    s += speed * 3
+    t += 3
+  }
+}
+const WALK: [number, number, number] = [300, 0, 1.3]
+
+it('keeps a short rise in the run', () => {
+  const {parts} = cleanDay(segs('rise_in_run'))
+  expect(parts).toHaveLength(1)
+  let low = Infinity
+  let rise = 0
+  for (const [, , ele] of parts[0].points) {
+    low = Math.min(low, ele)
+    rise = Math.max(rise, ele - low)
+  }
+  expect(rise).toBeGreaterThanOrEqual(12)
+})
+
+it('does not make a run of the noise on a lift', () => {
+  const ride: [number, number, number][] = []
+  for (let k = 0; k < 15; k++) ride.push([70, -(400 / 15 + 2), 4], [30, 2, 4])
+  expect(codeOf(() => cleanDay([track([WALK, ...ride, WALK])]))).toBe('no_skiing')
+})
+
+it('applies the road rule to the downhill stretches only', () => {
+  const down: [number, number, number] = [500, 40, 28]
+  const result = cleanDay([track([WALK, down, [400, 0, 28], down, WALK])])
+  expect(result.parts).toHaveLength(1)
+  expect(result.parts[0].drop / result.parts[0].length).toBeLessThan(0.06)
+  expect(result.leftOut).not.toContain('road')
+})
+
+it.each([[1.0, 1], [0.25, 2]])('splits on a break over six minutes (%s m/s)', (speed, n) => {
+  const slope: [number, number, number] = [900, 180, 12]
+  expect(cleanDay([track([WALK, slope, [150, 0, speed], slope, WALK])]).parts).toHaveLength(n)
 })
 
 it('leaves the gps_jump glitch points out of the part', () => {

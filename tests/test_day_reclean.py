@@ -374,3 +374,39 @@ def test_two_reports_of_one_account_that_land_on_one_new_run_are_listed(store, r
     rows = store._db.execute("select target from reports where account=? and kind='descent'", (account,)).fetchall()
     assert len(rows) == 1
     assert any("one run" in line for line in lines)
+
+
+def two_parts_that_now_join(store):
+    """An upload stored as two runs, as before short rises stayed in a run: rise_in_run cut at its dip."""
+    with open(os.path.join(FIXDIR, "rise_in_run.gpx"), "rb") as f:
+        account, up = add(store, f.read())
+    (joined,) = [p[1] for p in parts_of(store, up)]
+    k = len(joined) // 2
+    second = [[p[0], p[1], p[2], p[3] - joined[k][3]] for p in joined[k:]]
+    with store._db:
+        store._db.execute("delete from parts where upload=?", (up,))
+        for n, half in enumerate((joined[:k], second)):
+            store._db.execute("insert into parts(id, upload, n, points, official, hidden) values(?,?,?,?,0,0)",
+                              (f"{up}-{n}", up, n, json.dumps(half)))
+    return up, joined, k
+
+
+def test_reclean_carries_a_cut_of_a_second_old_part_onto_the_joined_part(store):
+    up, joined, k = two_parts_that_now_join(store)
+    with store._db:
+        store._db.execute("update tracks set edits=? where id=?",
+                          (json.dumps({"keep": None, "cuts": [[k + 3, k + 6]]}), "day-" + up))
+    got = reclean(store, [], out=lambda s: None)
+    assert [p[1] for p in parts_of(store, up)] == [joined]
+    edits = json.loads(store._db.execute("select edits from tracks where id=?", ("day-" + up,)).fetchone()[0])
+    assert edits == {"keep": None, "cuts": [[k + 3, k + 6]]}  # the same points, now counted in one part
+    assert got["edits"] == 1 and got["listed"] == 0
+
+
+@pytest.mark.parametrize("hidden", [0, 1])
+def test_a_joined_part_is_hidden_when_one_of_its_old_parts_was(store, hidden):
+    up, _, _ = two_parts_that_now_join(store)
+    with store._db:
+        store._db.execute("update parts set hidden=1 where id=?", (f"{up}-{hidden}",))
+    reclean(store, [], out=lambda s: None)
+    assert [p[3] for p in parts_of(store, up)] == [1]

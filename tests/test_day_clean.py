@@ -9,6 +9,7 @@ import pytest
 
 from day.clean import CleanError, clean_day, season_of
 from day.gpx import GpxError, parse_gpx
+from day.resorts import load_resorts
 
 FIXDIR = os.path.join(os.path.dirname(__file__), "fixtures", "day")
 NAMES = sorted(f[:-5] for f in os.listdir(FIXDIR) if f.endswith(".json"))
@@ -40,9 +41,14 @@ def run(name):
         return fx["expect"], None, e.code
 
 
+def clean_real(segments):
+    """clean_day as the server calls it, for trying a real day by hand."""
+    return clean_day(segments, load_resorts())
+
+
 def test_fixture_set_is_complete():
     assert set(NAMES) >= {"one_run", "lift_and_runs", "car_road", "gps_jump", "gap_split", "flat_walk", "two_days",
-                          "resort_base"}
+                          "resort_base", "rise_in_run", "long_climb", "magic_carpet", "drag_lift", "run_out"}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -55,11 +61,53 @@ def test_fixture_expectations(name):
     assert len(result["parts"]) == expect["parts"]
     for part, want in zip(result["parts"], expect["drops"]):
         assert abs(part["drop"] - want) <= 2
+    for part, want in zip(result["parts"], expect.get("lengths", [])):
+        assert abs(part["length"] - want) <= 60
     assert result["season"] == "2025-26"
     if "dropped_jumps" in expect:
         assert result["dropped_jumps"] == expect["dropped_jumps"]
     else:
         assert result["dropped_jumps"] == 0
+
+
+def test_rise_goes_with_the_run():
+    (part,) = clean_day(load("rise_in_run")["segments"])["parts"]
+    ele = [p[2] for p in part["points"]]
+    rise, low = 0.0, ele[0]
+    for v in ele:
+        low = min(low, v)
+        rise = max(rise, v - low)
+    assert rise >= 12  # the low point of the dip and the higher points after it are both there
+
+
+def test_noise_on_a_lift_is_not_a_run():
+    gen = generator()
+    legs = [(300.0, 0.0, gen.FLAT)]
+    for _ in range(15):  # 1500 m, 400 m up in all, a 2 m dip in every 100 m
+        legs += [(70.0, -(400.0 / 15 + 2.0), 4.0), (30.0, 2.0, 4.0)]
+    legs.append((300.0, 0.0, gen.FLAT))
+    with pytest.raises(CleanError) as e:
+        clean_day([gen.track(legs, wiggle=0.0)])
+    assert e.value.code == "no_skiing"
+
+
+def test_road_rule_uses_the_downhill_only():
+    gen = generator()
+    # fast enough for a road; 8 % where it goes down, but the flat in the middle makes the whole 5 %
+    down = (500.0, 40.0, 28.0)
+    legs = [(300.0, 0.0, gen.FLAT), down, (400.0, 0.0, 28.0), down, (300.0, 0.0, gen.FLAT)]
+    result = clean_day([gen.track(legs, wiggle=0.0)])
+    (part,) = result["parts"]
+    assert part["drop"] / part["length"] < 0.06
+    assert "road" not in result["left_out"]
+
+
+@pytest.mark.parametrize("speed,parts", [(1.0, 1), (0.25, 2)])  # 150 m in under 3 minutes, or in over 6
+def test_break_over_six_minutes_splits(speed, parts):
+    gen = generator()
+    slope = (900.0, 180.0, 12.0)
+    legs = [(300.0, 0.0, gen.FLAT), slope, (150.0, 0.0, speed), slope, (300.0, 0.0, gen.FLAT)]
+    assert len(clean_day([gen.track(legs)])["parts"]) == parts
 
 
 def test_gps_jump_points_are_not_in_the_part():

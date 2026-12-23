@@ -13,7 +13,8 @@ What stays and what carries over:
 - Upload-level state stays: checked, bin/map state, date, resort, reports on the day, the owner.
 - Part flags (hidden, official) carry over by time: a new part takes the flags of the old part it
   overlaps most in time (a part's absolute time is found by matching its first and last point in
-  the original). A new part that overlaps no old part is hidden when any old part of that
+  the original), and is hidden as well when any old part it overlaps was hidden (two old runs can
+  become one). A new part that overlaps no old part is hidden when any old part of that
   upload was hidden (so a day the editor hid as a whole stays hidden) and is never official; with
   nothing hidden it gets the defaults.
 - A report on a run moves to the new part with the most overlap; with none it stays on the day, as
@@ -209,7 +210,11 @@ def plan_upload(store, upload_id, resorts, secret=None):
         i = _best_overlap(span, old_spans)
         # A new run that overlaps no old run is hidden when any old run of the upload was (a day the editor hid
         # as a whole stays hidden), and never official: the safe side of both flags.
-        plan.flags_of.append((rows[i][3], rows[i][4]) if i is not None else (0, 1 if any_hidden else 0))
+        if i is None:
+            plan.flags_of.append((0, 1 if any_hidden else 0))
+        else:  # two old runs can become one: what was hidden in either stays hidden
+            hidden = any(r[4] for r, o in zip(rows, old_spans) if _best_overlap(span, [o]) is not None)
+            plan.flags_of.append((rows[i][3], 1 if hidden else 0))
         plan.flags += i is not None and bool(rows[i][3] or rows[i][4])
         taken.add(i)
     for k, r in enumerate(rows):

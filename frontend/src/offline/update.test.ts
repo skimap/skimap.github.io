@@ -54,69 +54,72 @@ describe('applyPendingUpdate', () => {
 });
 
 describe('updateNow (the button)', () => {
-    const drop = () => { applyPendingUpdate(true); };
-    type Worker = {state: string; addEventListener: (e: string, f: () => void) => void; fail: () => void};
-    const worker = (): Worker => {
-        let changed = () => {};
-        const w: Worker = {state: 'installing', addEventListener: (_e, f) => { changed = f; }, fail: () => { w.state = 'redundant'; changed(); }};
-        return w;
-    };
-    const registration = (update: () => Promise<unknown>, installing: Worker | null = null) =>
-        ({update: vi.fn(update), installing, waiting: null}) as unknown as ServiceWorkerRegistration;
+    class Worker extends EventTarget {
+        postMessage = vi.fn();
+        constructor(public state: string) { super(); }
+        to(state: string) { this.state = state; this.dispatchEvent(new Event('statechange')); }
+    }
+    const registration = (r: {installing?: Worker; waiting?: Worker; update?: () => Promise<unknown>; first?: boolean} = {}) =>
+        ({update: vi.fn(r.update ?? (async () => {})), installing: r.installing ?? null, waiting: r.waiting ?? null,
+            active: r.first ? null : {}}) as unknown as ServiceWorkerRegistration;
+    const settle = () => new Promise(done => setTimeout(done));
 
-    it('applies a waiting update at once, without looking again', async () => {
-        const apply = vi.fn(), r = registration(async () => {});
+    it('changes to a waiting version at once, without looking again, and loads the page when it is on', async () => {
+        const apply = vi.fn(), reload = vi.fn(), w = new Worker('installed'), r = registration({waiting: w});
         setPendingUpdate(apply);
-        expect(await updateNow(r)).toBe('updating');
-        expect(apply).toHaveBeenCalledTimes(1);
+        expect(await updateNow(r, 50, reload)).toBe('updating');
         expect(r.update).not.toHaveBeenCalled();
-        expect(applyPendingUpdate(true)).toBe(false);
+        expect(w.postMessage).toHaveBeenCalledWith({type: 'SKIP_WAITING'});
+        expect(reload).not.toHaveBeenCalled();
+        w.to('activating');
+        w.to('activated');
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(applyPendingUpdate(true)).toBe(false); // the silent update does not do it again
+        expect(apply).not.toHaveBeenCalled();
     });
     it('never interrupts a save or a followed route', async () => {
-        const apply = vi.fn();
-        setPendingUpdate(apply);
+        const w = new Worker('installed');
         setSaving(true);
-        expect(await updateNow(registration(async () => {}))).toBe('busy');
+        expect(await updateNow(registration({waiting: w}))).toBe('busy');
         setSaving(false);
         setFollowing(true);
-        expect(await updateNow(registration(async () => {}))).toBe('busy');
-        expect(apply).not.toHaveBeenCalled();
-        setFollowing(false);
-        drop();
+        expect(await updateNow(registration({waiting: w}))).toBe('busy');
+        expect(w.postMessage).not.toHaveBeenCalled();
     });
     it('says so when there is nothing new or no network', async () => {
-        expect(await updateNow(registration(async () => {}))).toBe('latest');
-        expect(await updateNow(registration(async () => { throw new TypeError('offline'); }))).toBe('offline');
+        expect(await updateNow(registration())).toBe('latest');
+        expect(await updateNow(registration({first: true, installing: new Worker('installing')}), 5)).toBe('latest');
+        expect(await updateNow(registration({update: async () => { throw new TypeError('offline'); }}))).toBe('offline');
+        expect(await updateNow(registration({update: () => new Promise(() => {})}), 5)).toBe('offline');
     });
-    it('waits for a version that is still being downloaded, then applies it', async () => {
-        const apply = vi.fn();
-        const answer = updateNow(registration(async () => {}, worker()));
-        await Promise.resolve();
-        await Promise.resolve();
-        setPendingUpdate(apply);
+    it('waits for a version that is still being downloaded, also when workbox never announces it', async () => {
+        const w = new Worker('installing');
+        const answer = updateNow(registration({installing: w}), 1000);
+        await settle();
+        expect(w.postMessage).not.toHaveBeenCalled();
+        w.to('installed');
         expect(await answer).toBe('updating');
-        expect(apply).toHaveBeenCalledTimes(1);
+        expect(w.postMessage).toHaveBeenCalledTimes(1);
     });
     it('a save begun during the download is not interrupted; the update stays waiting', async () => {
-        const apply = vi.fn();
-        const answer = updateNow(registration(async () => {}, worker()));
-        await Promise.resolve();
-        await Promise.resolve();
+        const apply = vi.fn(), w = new Worker('installing');
+        const answer = updateNow(registration({installing: w}), 1000);
+        await settle();
         setSaving(true);
         setPendingUpdate(apply);
+        w.to('installed');
         expect(await answer).toBe('busy');
-        expect(apply).not.toHaveBeenCalled();
+        expect(w.postMessage).not.toHaveBeenCalled();
         setSaving(false);
         expect(applyPendingUpdate(true)).toBe(true);
     });
     it('a download that fails or takes too long reads as no connection', async () => {
-        const w = worker();
-        const answer = updateNow(registration(async () => {}, w));
-        await Promise.resolve();
-        await Promise.resolve();
-        w.fail();
+        const w = new Worker('installing');
+        const answer = updateNow(registration({installing: w}), 1000);
+        await settle();
+        w.to('redundant');
         expect(await answer).toBe('offline');
-        expect(await updateNow(registration(async () => {}, worker()), 5)).toBe('offline');
+        expect(await updateNow(registration({installing: new Worker('installing')}), 5)).toBe('offline');
     });
     it('without a service worker it loads the page again', async () => {
         const reload = vi.fn();

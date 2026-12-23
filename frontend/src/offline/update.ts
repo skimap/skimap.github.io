@@ -27,8 +27,6 @@ export function shouldCheckForUpdate(lastCheck: number | null, now: number): boo
 }
 
 let pending: (() => void) | null = null;
-/** Set while the button waits for a version that is still being downloaded. */
-let arrived: (() => void) | null = null;
 let lastTouch = Date.now();
 let registered: ServiceWorkerRegistration | null = null;
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -49,7 +47,6 @@ function reloadWithNotice(apply: () => void): () => void {
  * re-checking every second whether it is safe now. */
 export function setPendingUpdate(apply: () => void): void {
     pending = reloadWithNotice(apply);
-    arrived?.();
     if (timer === undefined) timer = setInterval(() => { applyPendingUpdate(); }, RECHECK_MS);
 }
 
@@ -73,28 +70,52 @@ function take(): void {
 
 export type UpdateResult = 'updating' | 'latest' | 'busy' | 'offline';
 
+/** Waits until the worker is downloaded; false when that fails or takes longer than waitMs. */
+function downloaded(worker: ServiceWorker, waitMs: number): Promise<boolean> {
+    return new Promise(done => {
+        const late = setTimeout(() => done(false), waitMs);
+        const look = () => {
+            if (worker.state === 'installing' || worker.state === 'parsed') return;
+            clearTimeout(late);
+            done(worker.state !== 'redundant');
+        };
+        worker.addEventListener('statechange', look);
+        look();
+    });
+}
+
 /** The button: looks for a new version now and changes to it without waiting for a quiet moment, except
- * during an area save or while a route is followed. Without a service worker the page loads again. */
+ * during an area save or while a route is followed. It talks to the new worker itself: workbox announces a
+ * version found later in the page's life only once, and not again after a download that broke off.
+ * Without a service worker the page loads again. */
 export async function updateNow(registration: ServiceWorkerRegistration | null = registered, waitMs = DOWNLOAD_MS,
                                 reload: () => void = () => window.location.reload()): Promise<UpdateResult> {
     const busy = () => isSaving() || isFollowing();
     if (busy()) return 'busy';
-    if (!pending) {
-        if (!registration) { reload(); return 'updating'; }
-        try { await registration.update(); } catch { return 'offline'; }
-        const coming = registration.installing ?? registration.waiting;
-        if (!pending && !coming) return 'latest';
-        if (!pending) await new Promise<void>(done => {
-            const late = setTimeout(done, waitMs);
-            const end = () => { clearTimeout(late); done(); };
-            arrived = end;
-            coming!.addEventListener('statechange', () => { if (coming!.state === 'redundant') end(); });
-        });
-        arrived = null;
-        if (!pending) return 'offline';
-        if (busy()) return 'busy';
+    if (!registration) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
+        reload();
+        return 'updating';
     }
-    take();
+    if (!registration.active) return 'latest'; // the first visit: the page came from the network just now
+    if (!registration.waiting) {
+        let late: ReturnType<typeof setTimeout> | undefined;
+        try {
+            await Promise.race([registration.update(), new Promise((_, no) => { late = setTimeout(no, waitMs); })]);
+        } catch { return 'offline'; } finally { clearTimeout(late); }
+    }
+    const coming = registration.installing ?? registration.waiting;
+    if (!coming) return 'latest';
+    if (!await downloaded(coming, waitMs)) return 'offline';
+    if (busy()) return 'busy';
+    pending = null; // the timer must not change to it a second time
+    clearInterval(timer);
+    timer = undefined;
+    reloadWithNotice(() => {
+        if (coming.state === 'activated') { reload(); return; }
+        coming.addEventListener('statechange', () => { if (coming.state === 'activated') reload(); });
+        coming.postMessage({type: 'SKIP_WAITING'});
+    })();
     return 'updating';
 }
 

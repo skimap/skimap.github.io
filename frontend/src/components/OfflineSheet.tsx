@@ -125,7 +125,7 @@ export function OfflineBody(p: OfflineBodyProps) {
             {a && showHere && (
                 <div className="flex flex-col gap-2">
                     <div className="flex justify-between gap-3 text-body">
-                        <b>{shown(a)}</b><span className="tabular-nums">{mb(a.bytes)} MB</span>
+                        <b className="min-w-0">{shown(a)}</b><span className="tabular-nums shrink-0">{mb(a.bytes)} MB</span>
                     </div>
                     {a.noSun && <span className="text-subhead text-ink-2">{t('offline.noSun')}</span>}
                     {!listed && progressRow(a.name)}
@@ -230,7 +230,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
     }, [open, map, index, refreshUsage]);
 
     const run = async (target: string) => {
-        const area = index && areaOfRecord(index, target);
+        const area = index && areaOfRecord(index, target, savedAreas().find(r => r.name === target)?.title);
         if (!store || !index || !area || abort.current) return;
         const controller = new AbortController();
         abort.current = controller;
@@ -265,7 +265,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
 
     const records = savedAreas();
     const needs = (rec: AreaRecord) => {
-        const area = index && areaOfRecord(index, rec.name);
+        const area = index && areaOfRecord(index, rec.name, rec.title);
         return area ? updateBytes(rec, area, manifest, index?.json) : 0;
     };
     const key = found && recordKey(found, records);

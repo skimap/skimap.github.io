@@ -22,6 +22,8 @@ export interface AreaRecord {
     total: number;
     stored: number;
     bytes: number;
+    /** Only on an unfinished update: the manifest of the last complete save, whose files are still the phone's. */
+    previousManifest?: Manifest;
     /** URLs of the European area route files cached for this area (routes/eu/<hash>.json). */
     routeFiles?: string[];
     /** Whether the sun data was kept; absent on earlier saves. */

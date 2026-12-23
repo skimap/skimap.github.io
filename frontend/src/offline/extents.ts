@@ -109,9 +109,10 @@ export function areaBytes(area: OfflineArea, json: OfflineIndex['json']): number
     return sum(area.bytes) + area.shade + (area.sun?.bytes ?? 0) + sum(json);
 }
 
-/** The area a saved record stands for: by id, else by the resort name it was saved under. */
-export function areaOfRecord(index: OfflineIndex, recordName: string): OfflineArea | null {
-    return index.areas.find(a => a.id === recordName) ?? index.areas.find(a => a.was === recordName) ?? null;
+/** The area a saved record stands for: by id, else by the resort name it was saved under, as its key or title. */
+export function areaOfRecord(index: OfflineIndex, recordName: string, title?: string): OfflineArea | null {
+    return index.areas.find(a => a.id === recordName) ?? index.areas.find(a => a.was === recordName)
+        ?? (title ? index.areas.find(a => a.was === title) : undefined) ?? null;
 }
 
 const NEAR_KM = 30;

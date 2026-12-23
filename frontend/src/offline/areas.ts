@@ -55,9 +55,12 @@ export function archiveUrls(m: Manifest): Partial<Record<ArchiveKey, string>> {
     return urls;
 }
 
-/** The record key of an area: the name of an earlier save of it (by id or resort name), else its id. */
+/** The record key of an area: the name of an earlier save of it (by id or resort name), else its id.
+ *  A save by id is found by its title where the index lists the resort by name only. */
 export function recordKey(area: OfflineArea, records: AreaRecord[]): string {
-    return records.find(r => r.name === area.id || r.name === area.was)?.name ?? area.id;
+    const earlier = records.find(r => r.name === area.id || r.name === area.was)
+        ?? records.find(r => area.was !== null && r.title === area.was);
+    return earlier?.name ?? area.id;
 }
 
 /** The terrain shading tiles of a box; their URLs do not change with a build. */
@@ -126,10 +129,11 @@ export function alternativeUrls(records: AreaRecord[], archiveUrl: string): stri
 }
 
 /** The manifest to use when the network failed: the newest complete saved area's, so tiles and the
- *  positional descent/segment ids in the json files come from one build; else the kept one. */
+ *  positional descent/segment ids in the json files come from one build; else the build an unfinished
+ *  update still has whole; else the kept one. */
 export function offlineManifest(kept: Manifest, records: AreaRecord[]): Manifest {
-    const newest = records.filter(r => r.complete).sort((a, b) => b.savedAt - a.savedAt)[0];
-    return newest ? newest.manifest : kept;
+    const newest = [...records].sort((a, b) => b.savedAt - a.savedAt);
+    return newest.find(r => r.complete)?.manifest ?? newest.find(r => r.previousManifest)?.previousManifest ?? kept;
 }
 
 /** The per-build json files (descents, segments, routes) of a manifest. */
@@ -159,6 +163,16 @@ export async function pruneAssetCache(
     } catch { /* cleaning up is best-effort */ }
 }
 
+/** The builds a record's cached files come from: an unfinished update still has the earlier one's. */
+const manifestsOf = (r: AreaRecord): Manifest[] => (r.previousManifest ? [r.manifest, r.previousManifest] : [r.manifest]);
+
+/** The sun.bin and sun-eu.bin URLs of the saved areas' builds, newest first. */
+export function savedSunUrls(records: AreaRecord[]): {sun: string[]; suneu: string[]} {
+    const manifests = [...records].sort((a, b) => b.savedAt - a.savedAt).flatMap(manifestsOf);
+    const of = (file: 'sun' | 'suneu') => [...new Set(manifests.flatMap(m => (m[file] ? [tileUrl(m, file)] : [])))];
+    return {sun: of('sun'), suneu: of('suneu')};
+}
+
 /** Keeps the json of the manifest in use and of every saved area. */
 export function pruneStaleAssets(m: Manifest, records: AreaRecord[]): Promise<void> {
     return pruneAssetCache(keepList(m, records));
@@ -167,7 +181,7 @@ export function pruneStaleAssets(m: Manifest, records: AreaRecord[]): Promise<vo
 /** Every URL the prune keeps: the manifests' json and sun data, and the files saved areas name. */
 export function keepList(m: Manifest, records: AreaRecord[]): string[] {
     return [
-        ...[m, ...records.map(r => r.manifest)].flatMap(x => [
+        ...[m, ...records.flatMap(manifestsOf)].flatMap(x => [
             ...jsonUrls(x), ...areasUrls(x),
             ...(x.sun ? [tileUrl(x, 'sun')] : []), ...(x.suneu ? [tileUrl(x, 'suneu')] : []),
         ]),
@@ -220,19 +234,25 @@ export async function saveArea(
     let shadeFiles: string[] = [];
     const shade = shadeUrls(m, area.bbox);
     const record = (complete: boolean): AreaRecord => {
+        const before = old?.complete ? old.manifest : old?.previousManifest;
+        const noBlock = old?.sun === false;
+        // As with the shading: a build that brought no sun block leaves the earlier one as it is.
+        const sunKept = complete && !sun && !noBlock && !!(before?.sun || before?.suneu);
         const files = complete ? routeFiles : routeFiles ?? old?.routeFiles;
         // Until the save is complete, the record names both the earlier shading tiles and those on their way,
         // so a prune in between keeps them. A build without shading leaves the earlier ones as they are.
         const shaded = !m.euhillshade ? old?.shadeFiles ?? []
             : complete ? shadeFiles : [...new Set([...(old?.shadeFiles ?? []), ...shade])];
         return {
-            name: key, title: area.was ?? area.name ?? '', version: m.version, manifest: m, archives: urls, total, stored,
-            ...(complete ? {} : {previousArchives: previousUrls(old, urls)}),
+            name: key, title: area.was ?? area.name ?? '', version: m.version, archives: urls, total, stored,
+            manifest: sunKept ? {...m, sun: before!.sun ?? m.sun, suneu: before!.suneu ?? m.suneu} : m,
+            ...(complete ? {} : {previousArchives: previousUrls(old, urls), ...(before ? {previousManifest: before} : {})}),
             bytes: complete ? size : Math.round(size * (total ? stored / total : 0)),
             // An unfinished update keeps naming the earlier area files, so the prune does not drop them.
             ...(files ? {routeFiles: files} : {}),
             shadeFiles: shaded,
-            ...(complete ? {sun} : {}),
+            // An unfinished update of a save without a sun block still has none.
+            ...(complete ? {sun: sun || sunKept} : noBlock ? {sun: false} : {}),
             savedAt: Date.now(), complete,
         };
     };

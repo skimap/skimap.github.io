@@ -5,16 +5,16 @@ import type maplibregl from 'maplibre-gl'
 import type {FeatureCollection} from 'geojson'
 import type {Manifest} from '../map/manifest'
 import {tileUrl} from '../map/manifest'
-import {ASSET_CACHE} from '../offline/areas'
+import {ASSET_CACHE, savedSunUrls} from '../offline/areas'
 import {tileStore} from '../offline/runtime'
 import {sunFeatures} from '../map/sunLayer'
 import {nowSlot, type Slot} from '../sun/clock'
 import {createLoadGuard} from './loadGuard'
 import {FORECAST_MAX_AGE_MS, FORECAST_REUSE_MS, loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
-import {blockWanted, pickArea} from '../sun/area'
-import {loadSunBlock, loadSunDirectory, type SunBlock, type SunDeps, type SunDirectory, type SunResortInfo} from '../sun/format'
+import {findSun} from '../sun/findSun'
+import type {SunBlock, SunDirectory, SunResortInfo} from '../sun/format'
 import {sampleStatesAt} from '../sun/strip'
-import {keepRecent, recentBlock, recentSuns, RECENT_CACHE, type RecentCache} from '../sun/recent'
+import {keepRecent, RECENT_CACHE} from '../sun/recent'
 
 export interface SunModel {
     /** The manifest has sun data (track resorts, European areas or both). */
@@ -45,99 +45,12 @@ export function forecastDue(loadedAt: number | null, lastTry: number | null, now
     return loadedAt === null || now - loadedAt >= FORECAST_REUSE_MS;
 }
 
-/** One promise per key; a failed one is forgotten, so the next ask tries again. */
-export function memoize<T>(store: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
-    let p = store.get(key);
-    if (!p) {
-        p = make();
-        store.set(key, p);
-        p.catch(() => { if (store.get(key) === p) store.delete(key); });
-    }
-    return p;
-}
-
-export interface SunSources {
-    url: string | null;
-    euUrl: string | null;
-    deps: SunDeps;
-    /** The blocks of the last resorts looked at. */
-    kept: RecentCache | undefined;
-    /** The sun.bin and sun-eu.bin URLs of the saved areas' builds, newest first. */
-    saved: () => Promise<{sun: string[]; suneu: string[]}>;
-    dirs: Map<string, Promise<SunDirectory>>;
-    blocks: Map<string, Promise<SunBlock>>;
-}
-
-export interface FoundSun {
-    dir: 'main' | 'eu';
-    info: SunResortInfo;
-    /** Names the block wanted: the same key is not loaded again. */
-    key: string;
-    /** Null when the area has no sun block yet. */
-    block: (() => Promise<SunBlock>) | null;
-}
-
-/** The resort at a point and how to get its block: from the network or this build's cache, else from a saved
- *  area of an older build, else from the recently seen ones. Null when nothing knows the place. */
-export async function findSun(lat: number, lon: number, s: SunSources): Promise<FoundSun | null> {
-    const load = (u: string) => memoize(s.dirs, u, () => loadSunDirectory(u, s.deps));
-    // Offline, the manifest in use may be a newer build than the one an area was saved with.
-    const directory = async (current: string, file: 'sun' | 'suneu') => {
-        const tryUrl = async (url: string) => { try { return {url, dir: await load(url)}; } catch { return null; } };
-        let found = await tryUrl(current);
-        if (!found) for (const url of (await s.saved())[file]) if ((found = await tryUrl(url))) break;
-        return found;
-    };
-    // The track resorts first; the large European directory only where none is near.
-    const main = s.url ? await directory(s.url, 'sun') : null;
-    const mainMissing = !!s.url && !main;
-    let euMissing = false;
-    let picked = pickArea(main?.dir ?? null, null, lat, lon);
-    let eu: Awaited<ReturnType<typeof directory>> = null;
-    if (!picked && s.euUrl) {
-        eu = await directory(s.euUrl, 'suneu');
-        euMissing = !eu;
-        picked = pickArea(main?.dir ?? null, eu?.dir ?? null, lat, lon);
-    }
-
-    const keptNear = async (): Promise<FoundSun | null> => {
-        const kept = s.kept ? await recentSuns(s.kept).catch(() => []) : [];
-        const list = (track: boolean) => ({resorts: kept.filter(k => !!k.info.track === track).map(k => k.info), blocksStart: 0});
-        const near = pickArea(list(true), list(false), lat, lon);
-        const b = near && await recentBlock(near.info, s.kept!);
-        return b ? {dir: near.dir, info: b.info, key: `kept#${b.info.name}`, block: async () => b} : null;
-    };
-    if (!picked) return mainMissing || euMissing ? keptNear() : null;
-
-    const {info, dir: which} = picked;
-    const from = which === 'main' ? main! : eu!;
-    const key = `${from.url}#${info.name}`;
-    if (!blockWanted(info)) return (mainMissing && await keptNear()) || {dir: which, info, key, block: null};
-    const block = () => memoize(s.blocks, key, async () => {
-        try { return await loadSunBlock(from.url, from.dir, info.name, s.deps); } catch {
-            const others = (await s.saved())[which === 'main' ? 'sun' : 'suneu'];
-            return loadSunBlock(from.url, from.dir, info.name, s.deps, others);
-        }
-    // Outside the memo: the network is asked again next time.
-    }).catch(async err => {
-        const same = s.kept && await recentBlock(info, s.kept);
-        if (same) return same;
-        const near = mainMissing ? await keptNear() : null;
-        if (near) return near.block!();
-        throw err;
-    });
-    return {dir: which, info, key, block};
-}
-
 async function openCache(name: string): Promise<Cache | undefined> {
     try { return typeof caches !== 'undefined' ? await caches.open(name) : undefined; } catch { return undefined; }
 }
 
-async function savedSunUrls(): Promise<{sun: string[]; suneu: string[]}> {
-    const records = await (await tileStore)?.listAreas().catch(() => []) ?? [];
-    const newest = [...records].sort((a, b) => b.savedAt - a.savedAt);
-    const of = (file: 'sun' | 'suneu') => [...new Set(newest.flatMap(r => (r.manifest[file] ? [tileUrl(r.manifest, file)] : [])))];
-    return {sun: of('sun'), suneu: of('suneu')};
+async function savedSuns() {
+    return savedSunUrls(await (await tileStore)?.listAreas().catch(() => []) ?? []);
 }
 
 function storage() {
@@ -172,6 +85,8 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const blocks = useRef(new Map<string, Promise<SunBlock>>());
     const guard = useRef(createLoadGuard());
     const resortRef = useRef<SunResortInfo | null>(null);
+    // The key whose block on screen is stale: asked again, without blanking the map while the key stays the same.
+    const staleKey = useRef<string | null>(null);
     // When the forecast on screen was fetched (ms), and whether a refresh is under way.
     const fcAt = useRef<number | null>(null);
     const fcBusy = useRef(false);
@@ -222,27 +137,42 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 const kept = await openCache(RECENT_CACHE);
                 const c = map.getCenter();
                 const found = await findSun(c.lat, c.lng, {
-                    url, euUrl, kept, saved: savedSunUrls, dirs: dirs.current, blocks: blocks.current,
+                    url, euUrl, kept, saved: savedSuns, dirs: dirs.current, blocks: blocks.current,
                     deps: {fetch: (...a) => fetch(...a), cache: await openCache(ASSET_CACHE)},
                 });
                 if (stale) return;
                 if (!found) {
                     g.reset();
+                    staleKey.current = null;
                     resortRef.current = null; setResort(null); setBlock(null); setStatus('nodata');
                     return;
                 }
                 pickedDir = found.dir;
                 token = g.start(found.key);
                 if (token === null) return;
-                setBlock(null);
-                setEdge(null);
-                setStatus(found.block ? 'loading' : 'nosun');
-                show(found.info, token);
+                const again = staleKey.current === found.key;
+                staleKey.current = null;
+                if (!again) {
+                    setBlock(null);
+                    setEdge(null);
+                    setStatus(found.block ? 'loading' : 'nosun');
+                    show(found.info, token);
+                } else if (fcAt.current === null) {
+                    // The new token dropped a forecast still on its way.
+                    fetchForecast(resortRef.current!, token);
+                }
                 if (!found.block) return;
                 const b = await found.block();
                 if (!g.isCurrent(token)) return;
+                if (b.stale) {
+                    g.release(token);
+                    staleKey.current = found.key;
+                    // Another area's block can come under the same key: the one at the centre now.
+                    if (again && b.info.name === resortRef.current?.name) return;
+                }
                 // A recently seen block may stand in for a resort of another name.
-                if (b.info.name !== found.info.name) show(b.info, token);
+                if (b.info.name !== resortRef.current?.name) show(b.info, token);
+                setEdge(null);
                 setBlock(b);
                 setStatus('ready');
                 if (kept && b.gz) {
@@ -253,6 +183,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 // itself failed to load: nothing is current, so there is no data for this area.
                 if (token !== null && !g.fail(token)) return;
                 if (token === null) { if (stale) return; g.reset(); resortRef.current = null; setResort(null); }
+                staleKey.current = null;
                 setBlock(null);
                 setStatus(token !== null && pickedDir ? failedBlockStatus(pickedDir) : 'nodata');
             }
@@ -260,7 +191,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
         const later = () => { clearTimeout(timer); timer = setTimeout(locate, MOVE_DEBOUNCE_MS); };
         locate();
         map.on('moveend', later);
-        return () => { stale = true; g.reset(); clearTimeout(timer); map.off('moveend', later); };
+        return () => { stale = true; staleKey.current = null; g.reset(); clearTimeout(timer); map.off('moveend', later); };
     }, [active, map, url, euUrl, fetchForecast]);
 
     useEffect(() => { if (!active) setEdge(null); }, [active]);

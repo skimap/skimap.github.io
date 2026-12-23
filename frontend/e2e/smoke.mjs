@@ -3,7 +3,8 @@
 //   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|layout|offline|routing|follow|sun|names] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
-// A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
+// A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
+// and the nearest area nobody has tracked.
 //
 // Builds the tile archives from the GPX archive into a local folder laid out like the R2
 // bucket (python -m tools.build_tiles --local, no basemap), builds the site against it, serves
@@ -358,16 +359,94 @@ async function goOffline(context, page) {
     await context.route(`${TILES}/**`, route => route.abort());
 }
 
+const kmBetween = ([la, lo], [lb, lob]) => Math.hypot((la - lb) * 111, (lo - lob) * 75);
+
+/** The areas of a format 2 offline index (the rows are described in tools/offline_index.py). */
+function offlineAreas() {
+    const index = JSON.parse(fs.readFileSync(path.join(site, manifest.offline), 'utf8'));
+    check(index.format === 2, `the site's offline index is format 2 (got ${index.format})`);
+    return index.areas.map(r => ({id: r[0], name: r[1], was: r[2], point: [r[3], r[4]], sun: r[9] !== 0,
+        bytes: Object.fromEntries(index.archives.map((key, i) => [key, r[13][i]]))}));
+}
+
+// Terrain-model estimates of the European runs, the dashed slopes.
+const dashedCount = page => page.evaluate(() => window.__map.queryRenderedFeatures({layers: ['eu-runs', 'eu-pieces']}).length);
+
+async function checkDashed(page, [lat, lon], where) {
+    for (const z of [13, 14]) {
+        await moveTo(page, z, [lat, lon]);
+        check(await dashedCount(page) > 0, `a dashed slope is drawn at ${where}, zoom ${z}, with no network`);
+    }
+}
+
+/** Moves the open map, without loading the page again. */
+async function moveTo(page, zoom, [lat, lon]) {
+    await page.evaluate(([z, la, lo]) => window.__map.jumpTo({center: [lo, la], zoom: z - 1}), [zoom, lat, lon]);
+    await mapReady(page);
+}
+
+/** Back twice: the offline sheet returns to More, which it was opened from. */
+async function closeOfflineSheet(page) {
+    for (const name of ['Offline maps', 'More']) {
+        const sheet = page.getByRole('dialog', {name, exact: true});
+        await sheet.waitFor({timeout: 5000});
+        await page.goBack();
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+    }
+}
+
+/** Types the area's name into the search, picks it and checks that the map went there. */
+async function searchFinds(page, name, point) {
+    const combo = page.getByRole('combobox');
+    await combo.click();
+    await combo.fill(name);
+    const option = page.getByRole('option').filter({hasText: name}).first();
+    await option.waitFor({timeout: 10000});
+    await option.click();
+    await mapReady(page);
+    const at = await center(page);
+    check(kmBetween(at, point) < 5, `the search goes to ${name} with no network (at ${at})`);
+}
+
+/** The "This area" size stays on one line beside the longest name around Kaprun (needs no network cut). */
+async function checkSizeWhole(page, areas) {
+    const long = areas.filter(a => a.name && a.bytes.europe > 0 && kmBetween(a.point, KAPRUN) < 40)
+        .sort((a, b) => (b.was ?? b.name).length - (a.was ?? a.name).length)[0];
+    if (!long) return console.log('skipped offline size line: no named European area near Kaprun');
+    await moveTo(page, 14, long.point);
+    await openFromMore(page, 'more-offline');
+    const sheet = page.getByRole('dialog', {name: 'Offline maps'});
+    const title = long.was ?? long.name; // as the sheet shows it
+    const shown = sheet.locator('b', {hasText: title}).first();
+    await shown.waitFor({timeout: 30000});
+    const size = shown.locator('xpath=following-sibling::span[1]');
+    check(/^\d+ MB$/.test(await size.innerText()), `the size stands beside "${title}"`);
+    // the text's own lines: the box stretches to the height of the name beside it
+    const lines = await size.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
+    });
+    check(lines === 1, `the size beside "${title}" is on one line (got ${lines})`);
+    await closeOfflineSheet(page);
+}
+
 /** A saved ski area and automatically kept tiles show with no network (needs the site's offline index). */
 async function offlineScenario(browser, name, size, phone) {
-    const km = ([la, lo]) => Math.hypot((la - KAPRUN[0]) * 111, (lo - KAPRUN[1]) * 75);
-    // resorts that have tracks in the e2e site: the offline index lists them
-    const index = JSON.parse(fs.readFileSync(path.join(site, manifest.offline), 'utf8')).areas;
-    const far = Object.entries(index).filter(([, a]) => km(a.point) > 50 && a.archives.tracks.bytes > 0);
-    const second = far.sort((a, b) => b[1].archives.tracks.bytes - a[1].archives.tracks.bytes)[0];
+    const areas = offlineAreas();
+    // the track resorts of the e2e site: the one away from Kaprun with the most track tiles
+    const second = areas.filter(a => a.was && a.bytes.tracks > 0 && kmBetween(a.point, KAPRUN) > 50)
+        .sort((a, b) => b.bytes.tracks - a.bytes.tracks)[0];
     check(second, 'the offline index has a resort with tracks away from Kaprun');
-    const [secondName, secondArea] = second;
-    const [slat, slon] = secondArea.point;
+    const secondName = second.was;
+    const [slat, slon] = second.point;
+    const kaprun = areas.find(a => a.was === kaprunName);
+    check(kaprun, 'the offline index has Kaprun');
+    // an area nobody has tracked: European runs, no track tiles
+    const bare = areas.filter(a => a.name && a.bytes.europe > 0 && a.bytes.tracks === 0)
+        .sort((a, b) => kmBetween(a.point, KAPRUN) - kmBetween(b.point, KAPRUN))[0];
+    if (!manifest.europe) console.log('skipped offline without tracks and dashed slopes: the site has no European runs');
+    else check(bare, 'the offline index has an area without tracks');
 
     step('offline save');
     let {context, page, errors} = await freshContext(browser, size, phone);
@@ -381,8 +460,22 @@ async function offlineScenario(browser, name, size, phone) {
     await sheet.getByRole('button', {name: 'Delete'}).first().waitFor({timeout: 120000});
     await sheet.getByRole('status').waitFor({state: 'detached', timeout: 120000});
     await page.screenshot({path: path.join(out, `${name}-offline-saved.png`)});
-    await page.goBack(); // the sheet's back entry
-    await sheet.waitFor({state: 'detached', timeout: 5000});
+    await closeOfflineSheet(page);
+    if (manifest.europe) {
+        step('offline save without tracks');
+        // seen only at a low zoom: what shows close up later comes from the save
+        await moveTo(page, 10, bare.point);
+        await openFromMore(page, 'more-offline');
+        await sheet.getByRole('button', {name: /^Save for offline use · /}).click();
+        await sheet.getByRole('listitem').filter({hasText: bare.name}).getByRole('button', {name: 'Delete'}).waitFor({timeout: 120000});
+        await sheet.getByRole('status').waitFor({state: 'detached', timeout: 120000});
+        check(await sheet.getByRole('alert').count() === 0, `saving ${bare.name} shows no failure`);
+        check(await sheet.getByRole('listitem').count() === 2, 'both areas are in the saved list');
+        await page.screenshot({path: path.join(out, `${name}-offline-saved-two.png`)});
+        await closeOfflineSheet(page);
+        step('offline size line');
+        await checkSizeWhole(page, areas);
+    }
     if (manifest.sun) {
         step('offline sun parts kept');
         const parts = await page.evaluate(async () => (await (await caches.open('skimap-assets')).keys()).map(r => r.url).filter(u => u.includes('sun.bin?part=')));
@@ -412,7 +505,17 @@ async function offlineScenario(browser, name, size, phone) {
         await page.getByTestId('segment-sheet').waitFor({state: 'detached', timeout: 5000});
     }
 
+    if (manifest.europe) {
+        step('offline dashed Kaprun');
+        await view(page, 14, KAPRUN[0], KAPRUN[1]);
+        await checkDashed(page, kaprun.point, 'Kaprun');
+    }
+    step('offline search Kaprun');
+    await view(page, 14, slat, slon); // from the far resort, so arriving at Kaprun is the search's doing
+    await searchFinds(page, kaprunName, kaprun.point);
+
     step('offline dropdown');
+    await view(page, 14, KAPRUN[0], KAPRUN[1]);
     await dropdownOnTop(page);
     step('offline far');
     await view(page, 14, slat, slon);
@@ -449,6 +552,14 @@ async function offlineScenario(browser, name, size, phone) {
         check(/No forecast|forecast from \d+ h ago/.test(line), `the weather line shows the age or no forecast (got ${JSON.stringify(line)})`);
     }
 
+    if (manifest.europe) {
+        // A tab of its own, on the slopes: the one above is left in the sun view, which is remembered and hides them.
+        await page.evaluate(key => localStorage.removeItem(key), 'skimap.layer');
+        const tab = await context.newPage();
+        tab.on('pageerror', e => errors.push(String(e)));
+        await offlineWithoutTracks(tab, name, phone, bare);
+    }
+
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
 
@@ -467,11 +578,56 @@ async function offlineScenario(browser, name, size, phone) {
     console.log(`OK offline ${name}`);
 }
 
-/** A start and a destination for the router, read from routes.json: the top of a lift, and the bottom of a lift
- * down in the valley that skiing leads to from there, preferring about 600 m between them so two taps are easy to
- * tell apart. The first ski edge off the top belongs to a labelled run, so the sheet can show a run name. */
-function routePair() {
-    const g = JSON.parse(fs.readFileSync(path.join(site, manifest.routes), 'utf8'));
+/** The saved area nobody has tracked, still offline: dashed slopes, sun, search and a route on its runs. */
+async function offlineWithoutTracks(page, name, phone, area) {
+    const [lat, lon] = area.point;
+    step('offline without tracks: dashed');
+    await view(page, 14, lat, lon);
+    await checkDashed(page, area.point, area.name);
+    await page.screenshot({path: path.join(out, `${name}-offline-no-tracks.png`)});
+
+    step('offline without tracks: search');
+    await view(page, 14, KAPRUN[0], KAPRUN[1]);
+    await searchFinds(page, area.name, area.point);
+
+    if (manifest.routeseu) {
+        step('offline without tracks: route');
+        const index = JSON.parse(fs.readFileSync(path.join(site, manifest.routeseu), 'utf8'));
+        const row = index.areas.find(r => r[0] === area.id);
+        const pair = row && routePair(`routes/eu/${row[5]}.json`, area.point);
+        check(pair, `${area.name} has a route file with a pair to plan`);
+        await view(page, 14, lat, lon);
+        const sheet = await planRoute(page, phone, pair);
+        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await page.screenshot({path: path.join(out, `${name}-offline-no-tracks-route.png`)});
+        await page.goBack();
+        await sheet.waitFor({state: 'detached', timeout: 5000});
+        await clearRouteBar(page);
+    } else console.log('skipped offline route without tracks: the site has no European routes');
+
+    if (manifest.sun || manifest.suneu) {
+        step('offline without tracks: sun');
+        await page.goto(`${SITE}/#14/${lat.toFixed(5)}/${lon.toFixed(5)}/sun`);
+        await page.reload();
+        await mapReady(page);
+        const none = page.getByTestId('sun-weather').filter({hasText: /No sun data for this area yet|coming soon/});
+        const slider = page.getByTestId('sun-slider');
+        await slider.or(none).first().waitFor({timeout: 20000});
+        if (area.sun) await page.waitForFunction(() => window.__map.querySourceFeatures('sun').length > 0, null, {timeout: 15000});
+        const says = await page.getByTestId('sun-panel').innerText();
+        const drawn = await page.evaluate(() => window.__map.querySourceFeatures('sun').length);
+        check(drawn > 0 || /No sun data for this area yet|coming soon/.test(says),
+            `the sun view of ${area.name} shows sun or says it has none (got ${JSON.stringify(says)})`);
+        console.log(`offline sun at ${area.name}: ${drawn > 0 ? 'drawn' : 'says none'}`);
+    } else console.log('skipped offline sun without tracks: the site has no sun data');
+}
+
+/** A start and a destination for the router, read from a route file (routes.json by default): the top of a lift, and
+ * the bottom of a lift down in the valley that skiing leads to from there, preferring about 600 m between them so two
+ * taps are easy to tell apart. The first ski edge off the top belongs to a labelled run, so the sheet can show a run
+ * name. */
+function routePair(file = manifest.routes, centre = KAPRUN) {
+    const g = JSON.parse(fs.readFileSync(path.join(site, file), 'utf8'));
     const km = (a, b) => Math.hypot((a[1] - b[1]) * 111, (a[0] - b[0]) * 75) * 1000;
     const ski = new Map();
     for (const e of g.edges) if (e[2] === 1) (ski.get(e[0]) ?? ski.set(e[0], []).get(e[0])).push(e);
@@ -481,8 +637,8 @@ function routePair() {
     const tops = new Set(g.edges.filter(e => e[2] === 0).map(e => e[1]));
     for (const top of tops) {
         const from = g.nodes[top];
-        // near Kaprun
-        if (Math.abs(from[1] - KAPRUN[0]) >= 0.05 || Math.abs(from[0] - KAPRUN[1]) >= 0.07) continue;
+        // near the centre
+        if (Math.abs(from[1] - centre[0]) >= 0.05 || Math.abs(from[0] - centre[1]) >= 0.07) continue;
         if (!(ski.get(top) ?? []).some(labelled)) continue;
         // lift bottoms that skiing from the top reaches within about 1.5 km of the top
         const seen = new Set([top]), queue = [top];

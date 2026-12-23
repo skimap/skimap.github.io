@@ -5,8 +5,9 @@ import {FULL} from '../map/manifest.test'
 import {Manifest, TILES_BASE} from '../map/manifest'
 import {areaOfRecord, parseOfflineIndex, type OfflineArea, type OfflineIndex} from './extents'
 import {
-    alternativeUrls, archiveUrls, recordKey, shadeUrls, storeOptional, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
+    alternativeUrls, archiveUrls, recordKey, shadeUrls, storeOptional, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, savedSunUrls, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
 } from './areas'
+import {areaState} from '../components/OfflineSheet'
 import {type AreaRecord, type ArchiveKey, openTileStore, tileKey, type TileStore} from './store'
 
 let n = 0;
@@ -742,5 +743,110 @@ describe('storeOptional', () => {
         const full = Object.assign(new Error('full'), {name: 'QuotaExceededError'});
         const cache = {match: async () => undefined, put: async () => { throw full; }};
         await expect(storeOptional(['a'], cache, (async () => new Response('a')) as typeof fetch)).rejects.toBe(full);
+    });
+});
+
+describe('an update that is interrupted', () => {
+    const build = (n: number): Manifest => ({
+        ...M1, version: `v${n}`, tracks: `v/${n}/tracks.pmtiles`, descents: `v/${n}/descents.json`, areas: `v/${n}/areas.json`,
+        sun: `v/${n}/sun.bin`, suneu: `v/${n}/sun-eu.bin`,
+    });
+    const [B1, B2, B3] = [build(1), build(2), build(3)];
+    const cacheSun = async () => {};
+    const lost = {cacheSun, fetchTile: async () => { throw new TypeError('offline'); }};
+    const files = (m: Manifest) => [m.descents, m.areas, m.sun, m.suneu].map(f => `${TILES_BASE}/${f}`);
+    const list = async (store: TileStore) => keepList(B3, await store.listAreas());
+
+    it('keeps the files of the last complete build until one finishes', async () => {
+        const store = await fresh();
+        await save(store, SUNNY, B1, 'Alpha', {cacheSun}).done;
+        expect((await save(store, SUNNY, B2, 'Alpha', lost).done).status).toBe('error');
+        const kept = keepList(B2, await store.listAreas());
+        for (const u of [...files(B1), ...files(B2)]) expect(kept).toContain(u);
+        expect(savedSunUrls(await store.listAreas()).sun).toContain(`${TILES_BASE}/${B1.sun}`);
+
+        await save(store, SUNNY, B3, 'Alpha', lost).done;
+        expect((await store.getArea('Alpha'))!.previousManifest).toEqual(B1);
+        for (const u of files(B1)) expect(await list(store)).toContain(u);
+
+        await save(store, SUNNY, B2, 'Alpha', {cacheSun}).done;
+        expect((await store.getArea('Alpha'))!.previousManifest).toBeUndefined();
+        const after = keepList(B2, await store.listAreas());
+        for (const u of files(B1)) expect(after).not.toContain(u);
+        expect(savedSunUrls(await store.listAreas()).sun).toEqual([`${TILES_BASE}/${B2.sun}`]);
+    });
+    it('starts offline from the old build until the update finishes', async () => {
+        const store = await fresh();
+        await save(store, SUNNY, B1, 'Alpha', {cacheSun}).done;
+        await save(store, SUNNY, B2, 'Alpha', lost).done;
+        const [rec] = await store.listAreas();
+        const start = offlineManifest(B2, [rec]);
+        expect(start).toEqual(B1);
+        // and the sheet still says it is unfinished, on the area and on its row
+        expect(areaState(rec, updateBytes(rec, SUNNY, start))).toBe('partial');
+        expect(updateBytes(rec, SUNNY, start)).toBeGreaterThan(0);
+
+        await save(store, SUNNY, B2, 'Alpha', {cacheSun}).done;
+        expect(offlineManifest(B3, await store.listAreas())).toEqual(B2);
+    });
+    it('keeps the old build\'s manifest whole when its save had no sun block', async () => {
+        const store = await fresh();
+        const failed = async () => { throw new Error('boom'); };
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await save(store, SUNNY, B1, 'Alpha', {cacheSun: failed}).done;
+        await save(store, SUNNY, B2, 'Alpha', lost).done;
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec.sun).toBe(false);
+        expect(offlineManifest(B2, [rec])).toEqual(B1); // the sun view stays: recently seen blocks
+        await save(store, SUNNY, B3, 'Alpha', {cacheSun: failed}).done;
+        warn.mockRestore();
+        expect((await store.getArea('Alpha'))!).toMatchObject({complete: true, sun: false, manifest: B3});
+    });
+    it('reads a partial record stored without the earlier manifest', async () => {
+        const store = await fresh();
+        await save(store, SUNNY, B1, 'Alpha', lost).done;
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec.previousManifest).toBeUndefined(); // never complete: nothing earlier to keep
+        expect(savedSunUrls([rec]).sun).toEqual([`${TILES_BASE}/${B1.sun}`]);
+        expect(offlineManifest(B2, [rec])).toBe(B2);
+        for (const u of files(B1)) expect(keepList(B2, [rec])).toContain(u);
+        await save(store, SUNNY, B2, 'Alpha', {cacheSun}).done;
+        expect((await store.getArea('Alpha'))!.complete).toBe(true);
+    });
+});
+
+describe('an update from a build without the area\'s sun', () => {
+    const WITH: Manifest = {...M1, sun: 'v/1/sun.bin', suneu: 'v/1/sun-eu.bin'};
+    const EU_AREA: OfflineArea = {...AREA, sun: {file: 'suneu', name: 'Alpha', bytes: 700}};
+    const OLD_EU = `${TILES_BASE}/${WITH.suneu}`;
+    const cacheSun = async () => {};
+    const after = async (area: OfflineArea, m: Manifest) => {
+        const store = await fresh();
+        await save(store, EU_AREA, WITH, 'Alpha', {cacheSun}).done;
+        await save(store, area, m, 'Alpha', {cacheSun}).done;
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec.complete).toBe(true);
+        expect(rec.sun).toBe(true);
+        expect(keepList(m, [rec])).toContain(OLD_EU);
+        expect(savedSunUrls([rec]).suneu).toEqual([OLD_EU]);
+    };
+    it('keeps the block without sun-eu.bin', () => after(EU_AREA, {...M2, sun: 'v/2/sun.bin'}));
+    it('keeps the block without any sun', () => after({...AREA, sun: null}, M2));
+});
+
+describe('a record saved by id, in an index that lists the resort by name only', () => {
+    const NAME = 'Kaprun - Kitzsteinhorn/Maiskogel';
+    const byId: OfflineArea = {...AREA, id: 'abc123', name: 'Kaprun', was: NAME};
+    const byName: OfflineArea = {...AREA, id: NAME, name: NAME, was: NAME};
+    const index: OfflineIndex = {json: {}, areas: [byName]};
+    it('is not saved twice and can be updated', async () => {
+        const store = await fresh();
+        await save(store, byId, M1).done;
+        const key = recordKey(byName, await store.listAreas());
+        expect(key).toBe('abc123');
+        const rec = (await store.getArea(key))!;
+        expect(areaOfRecord(index, rec.name, rec.title)).toBe(byName);
+        await save(store, byName, M2, key).done;
+        expect((await store.listAreas()).map(r => [r.name, r.version])).toEqual([['abc123', 'v2']]);
     });
 });

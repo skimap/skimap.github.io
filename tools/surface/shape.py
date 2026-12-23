@@ -27,6 +27,7 @@ class Shaped:
     x0: float = 0.0  # grid placement, copied from the Surface: SW corner of cell (0, 0)
     y0: float = 0.0
     cell: float = 3.0
+    flat: np.ndarray | None = None  # 0..1, how much a cell takes the flat areas' colour (export.flat_share)
 
 
 def _disk(r: int) -> np.ndarray:

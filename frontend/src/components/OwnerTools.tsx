@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
 import {buildState, pushKey, startBuild, type BuildInfo, type DayResult} from '../day/client'
-import {disablePush, enablePush, pushOn, pushSupport, resyncPush, type PushSupport} from '../day/push'
+import {disablePush, enablePush, ownerPushOn, pushSupport, type PushSupport} from '../day/push'
 import {Button} from '../ui/Button'
 import {ListRow} from '../ui/List'
 import {SwitchRow} from '../ui/SwitchRow'
@@ -67,6 +67,9 @@ interface ViewProps {
   /** Turning the switch on or off is in progress. */
   busy: boolean
   failed?: boolean
+  /** The server has not said whether the switch is on. */
+  unknown?: boolean
+  offFailed?: boolean
   /** Automatic builds wait: the map was put back. */
   paused?: boolean
   /** The server refused the last start because a build or an undo is under way. */
@@ -85,9 +88,9 @@ export function pollGuard() {
 }
 
 /** The owner's rows in Account: the map build and the upload notification switch. */
-export function OwnerToolsView({build, support, on, blocked, serverOff, busy, failed, paused, refused, onRebuild, onPush, now}: ViewProps) {
+export function OwnerToolsView({build, support, on, blocked, serverOff, busy, failed, unknown, offFailed, paused, refused, onRebuild, onPush, now}: ViewProps) {
   const {t} = useLang()
-  const hint = support === 'install' ? t('owner.push.install') : support === 'unsupported' ? t('owner.push.unsupported')
+  const hint = offFailed ? t('push.offFailed') : support === 'install' ? t('owner.push.install') : support === 'unsupported' ? t('owner.push.unsupported')
     : serverOff ? t('owner.pushServerOff') : blocked ? t('owner.push.blocked') : failed ? t('owner.push.failed') : undefined
   const usable = support === 'ok' && !serverOff && !blocked
   return (
@@ -101,7 +104,7 @@ export function OwnerToolsView({build, support, on, blocked, serverOff, busy, fa
         </div>
       </div>
       <div data-testid="owner-push" className="px-4">
-        <SwitchRow label={t('owner.push')} checked={on} onChange={onPush} detail={hint} disabled={busy || (!usable && !on)}/>
+        <SwitchRow label={t('owner.push')} checked={on} onChange={onPush} detail={hint} disabled={busy || unknown || (!usable && !on)}/>
       </div>
     </>
   )
@@ -111,7 +114,8 @@ export function OwnerToolsView({build, support, on, blocked, serverOff, busy, fa
 export default function OwnerTools({token, paused = false}: {token: string; paused?: boolean}) {
   const [{build, refused}, setRow] = useState<BuildRow>(() => polled('loading'))
   const [support] = useState<PushSupport>(() => typeof window === 'undefined' ? 'unsupported' : pushSupport(navigator as never, window))
-  const [on, setOn] = useState(false)
+  const [on, setOn] = useState<boolean | null>(false) // null: the server did not say
+  const [offFailed, setOffFailed] = useState(false)
   const [blocked, setBlocked] = useState(false)
   const [serverOff, setServerOff] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -133,11 +137,7 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
   }, [load])
   useEffect(() => {
     if (support !== 'ok') return
-    void pushOn().then(v => {
-      if (!live.current) return
-      setOn(v)
-      if (v) void resyncPush(token) // the switch is on: make sure the server knows this device
-    })
+    void ownerPushOn(token).then(v => { if (live.current) setOn(v) })
     setBlocked(typeof Notification !== 'undefined' && Notification.permission === 'denied')
     void pushKey(token).then(r => { if (live.current && !r.ok && r.code === 'no_push') setServerOff(true) })
   }, [support, token])
@@ -151,22 +151,22 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
     })
   }
   const push = (want: boolean) => {
-    setBusy(true); setFailed(false)
+    setBusy(true); setFailed(false); setOffFailed(false)
     void (async () => {
       if (want) {
-        const r = await enablePush(token)
+        const r = await enablePush(token, 'owner')
         if (!live.current) return
         setOn(r === 'on')
         if (r === 'denied') setBlocked(true)
         if (r === 'failed') setFailed(true)
       } else {
-        await disablePush(token)
-        if (live.current) setOn(false)
+        const off = await disablePush(token, 'owner')
+        if (live.current) { setOn(!off); setOffFailed(!off) }
       }
       if (live.current) setBusy(false)
     })()
   }
-  return <OwnerToolsView build={build} support={support} on={on} blocked={blocked} serverOff={serverOff} busy={busy} failed={failed}
+  return <OwnerToolsView build={build} support={support} on={on === true} unknown={on === null} offFailed={offFailed} blocked={blocked} serverOff={serverOff} busy={busy} failed={failed}
                          paused={paused && !pauseEnded} refused={refused}
                          onRebuild={rebuild} onPush={push} now={new Date()}/>
 }

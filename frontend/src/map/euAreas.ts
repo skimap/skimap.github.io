@@ -1,20 +1,29 @@
 import type {Option} from '../components/SkiAreaSelector'
 
 /** One European ski area from areas.json. */
-export interface EuArea { id: string; name: string; lat: number; lon: number; country: string | null }
+export interface EuArea { id: string; name: string; lat: number; lon: number; country: string | null;
+    /** Somebody recorded a descent there. */
+    tracked?: boolean
+    /** For the search only: no slope has it as its first area, so nothing is computed for it. */
+    more?: boolean }
 
 const loads = new Map<string, Promise<EuArea[]>>();
 
 function parse(json: unknown): EuArea[] {
-    const rows = (json as {areas?: unknown})?.areas;
-    if (!Array.isArray(rows)) return [];
+    const {areas, more} = (json ?? {}) as {areas?: unknown; more?: unknown};
+    if (!Array.isArray(areas)) return [];
+    return rowsOf(areas).concat(Array.isArray(more) ? rowsOf(more).map(a => ({...a, more: true})) : []);
+}
+
+function rowsOf(rows: unknown[]): EuArea[] {
     const out: EuArea[] = [];
     for (const r of rows) {
         if (!r || typeof r !== 'object') continue;
-        const {id, name, lat, lon, country} = r as Record<string, unknown>;
+        const {id, name, lat, lon, country, tracked} = r as Record<string, unknown>;
         if (typeof id !== 'string' || !id || typeof name !== 'string' || !name.trim()) continue;
         if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-        out.push({id, name: name.trim(), lat, lon, country: typeof country === 'string' && country ? country : null});
+        out.push({id, name: name.trim(), lat, lon, country: typeof country === 'string' && country ? country : null,
+            ...(tracked === true ? {tracked} : {})});
     }
     return out;
 }
@@ -52,6 +61,15 @@ export function fold(s: string): string {
     return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[øđðłßæœ]/g, c => EXTRA[c]);
 }
 
+const SAME_PLACE_KM = 2;
+
+/** The archive's names differ from OpenSkiData's ("Skigebiet Stuhleck - Semmering"), so a place counts too. */
+function isResort(a: EuArea, track: Record<string, [number, number]>): boolean {
+    const kLon = 111.2 * Math.cos(a.lat * Math.PI / 180);
+    return a.name in track || Object.values(track).some(([lat, lon]) =>
+        Math.hypot((lat - a.lat) * 111.2, (lon - a.lon) * kLon) <= SAME_PLACE_KM);
+}
+
 /** Track resorts first (as before), then the European areas; a repeated name gets its country. */
 export function searchOptions(track: Record<string, [number, number]>, eu: EuArea[]): Option[] {
     const counts = new Map<string, number>();
@@ -62,15 +80,16 @@ export function searchOptions(track: Record<string, [number, number]>, eu: EuAre
         .map(([name, coords]) => ({value: name, label: name, coords, key: fold(name)}));
     const europe: Option[] = eu.map(a => {
         const label = (counts.get(a.name) ?? 0) > 1 && a.country ? `${a.name} (${a.country})` : a.name;
-        return {value: `eu:${a.id}`, label, id: a.id, coords: [a.lat, a.lon] as [number, number], key: fold(label)};
+        return {value: `eu:${a.id}`, label, id: a.id, coords: [a.lat, a.lon] as [number, number], key: fold(label),
+            ...(a.tracked && !isResort(a, track) ? {listed: true as const} : {})};
     });
     return own.concat(europe);
 }
 
-/** The options for a query: none typed gives the track resorts; else the matches, prefix first, at most cap. */
+/** The options for a query: none typed gives the track resorts and the European areas somebody recorded in; else the matches, prefix first, at most cap. */
 export function matchOptions(options: Option[], query: string, cap = 50): Option[] {
     const q = fold(query.trim());
-    if (!q) return options.filter(o => !o.id);
+    if (!q) return options.filter(o => !o.id || o.listed).sort((a, b) => a.label.localeCompare(b.label));
     const prefix: Option[] = [], rest: Option[] = [];
     for (const o of options) {
         const k = o.key ?? fold(o.label);

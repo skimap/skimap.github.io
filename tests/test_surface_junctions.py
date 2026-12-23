@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from tests.test_surface_grid import CFG, build
-from tools.surface.export import arrow_features, segment_stats
+from tools.surface.export import arrow_features, segment_features, segment_stats
 from tools.surface.grid import fit_surface
 from tools.surface import junctions, segments
 from tools.surface.junctions import Junction, find_arms, unhook
@@ -288,6 +288,8 @@ def test_a_hub_and_a_link_are_marked_in_the_numbers_and_the_arrows():
     assert st[hub.id]['kind'] == 'hub' and st[hub.id]['max'] is None and st[hub.id]['fall'] is None
     assert all('kind' not in st[sg.id] for sg in segs if sg.kind == 'run')
     arrows = arrow_features(a, segs, labels, None)
+    marked = {f['properties']['id'] for f in segment_features(a, segs, labels, s) if f['properties'].get('f')}
+    assert marked == {sg.id for sg in segs if sg.kind == 'hub'}  # the map gives flat ground its own look
     assert {f['properties']['id'] for f in arrows} == {sg.id for sg in segs if sg is not hub}
     assert all(f['properties']['k'] == 'a' and f['properties']['len'] > 0 for f in arrows)
     a, s, segs, labels, _ = run(bundle((-200, 0), (200, 0)) + bundle((200, 0), (-200, 0)), flat)
@@ -407,6 +409,25 @@ def test_a_lobe_on_a_corner_goes_to_the_neighbour_and_a_narrow_place_stays():
     labels[14:16, 20:26] = 0  # a 2 cell neck at the mask's edge, with a lobe beyond it
     labels[11:19, 26:32] = 0
     labels[25:29, 5:20] = 1
+    want = labels.copy()
+    _no_blobs(labels)
+    assert np.array_equal(labels, want)
+
+
+def test_a_thin_spike_along_a_flat_area_goes_to_the_flat_area():
+    labels = np.full((50, 60), -1)
+    labels[20:40, 5:30] = 0
+    labels[5:20, 5:30] = 1  # the slope that comes in from below
+    want = labels.copy()
+    labels[20:32, 27:30] = 1  # its spike up the flat area's side: 12 cells long, 3 wide at the foot, no neck
+    labels[28:32, 27] = 0
+    _no_blobs(labels)
+    assert (labels == want).mean() > 0.997  # at most the foot's corner cells stay rounded
+    # a narrow slope that borders another only at its end keeps its cells
+    labels = np.full((50, 60), -1)
+    labels[5:20, 5:30] = 1
+    labels[20:35, 15:18] = 1
+    labels[35:45, 5:30] = 0
     want = labels.copy()
     _no_blobs(labels)
     assert np.array_equal(labels, want)

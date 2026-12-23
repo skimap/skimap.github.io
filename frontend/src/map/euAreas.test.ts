@@ -57,6 +57,20 @@ describe('createEuAreasLoader', () => {
     });
 });
 
+describe('a tracked area', () => {
+    it('is read from areas.json, and only true counts', async () => {
+        const f = reply([{id: 'a', name: 'Alpe', lat: 1, lon: 2, country: 'AT', tracked: true}, {id: 'b', name: 'Berg', lat: 1, lon: 2, country: 'AT', tracked: 1}]);
+        expect((await loadEuAreas('u://tracked', f)).map(a => a.tracked)).toEqual([true, undefined]);
+    });
+    it('is read from `more` too, for the search only', async () => {
+        const f = Object.assign(async () => new Response(JSON.stringify({areas: [{id: 'a', name: 'Alpe', lat: 1, lon: 2, country: 'AT'}],
+            more: [{id: 'v', name: 'Val Gardena', lat: 46.55, lon: 11.7, tracked: true}]})), {}) as unknown as typeof fetch;
+        const got = await loadEuAreas('u://more', f);
+        expect(got.map(a => [a.name, a.more, a.tracked])).toEqual([['Alpe', undefined, undefined], ['Val Gardena', true, true]]);
+        expect(matchOptions(searchOptions({}, got), '').map(o => o.label)).toEqual(['Val Gardena']);
+    });
+});
+
 describe('searchOptions', () => {
     it('lists track resorts first, sorted, then European areas as eu:<id>', () => {
         const o = searchOptions({Zell: [1, 2], Ahorn: [3, 4]}, [area('x1', 'Hogfjall', 'SE', 61, 13)]);
@@ -87,6 +101,18 @@ describe('matchOptions', () => {
     it('shows only the track resorts for an empty query', () => {
         expect(matchOptions(opts, '').map(o => o.label)).toEqual(['Kaprun', 'Zell am See']);
         expect(matchOptions(opts, '   ').some(o => o.id)).toBe(false);
+    });
+    it('adds the tracked European areas to an empty query, in one alphabet, without a listed name twice', () => {
+        const eu = [{...area('1', 'Arabba', 'IT'), tracked: true}, {...area('2', 'Kaprun', 'AT'), tracked: true}, area('3', 'Hogfjall', 'SE')];
+        const all = searchOptions({Kaprun: [1, 2], 'Zell am See': [3, 4]}, eu);
+        expect(matchOptions(all, '').map(o => o.label)).toEqual(['Arabba', 'Kaprun', 'Zell am See']);
+        expect(matchOptions(all, 'kaprun').map(o => o.label)).toEqual(['Kaprun', 'Kaprun (AT)']);
+    });
+    it('does not list a resort again under the name OpenSkiData gives it', () => {
+        const eu = [{...area('1', 'Stuhleck - Semmering', 'AT', 47.5723, 15.7893), tracked: true}, {...area('2', 'Arabba', 'IT', 46.4958, 11.8748), tracked: true}];
+        const all = searchOptions({'Skigebiet Stuhleck - Semmering': [47.5768, 15.7890]}, eu);
+        expect(matchOptions(all, '').map(o => o.label)).toEqual(['Arabba', 'Skigebiet Stuhleck - Semmering']);
+        expect(matchOptions(all, 'stuhl').length).toBe(2);
     });
     it('ignores accents and case', () => {
         expect(matchOptions(opts, 'zoldmezo').map(o => o.label)).toEqual(['Zöldmező']);

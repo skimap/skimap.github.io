@@ -16,7 +16,7 @@ describe('loadDescentStats', () => {
     it('maps descents by id', async () => {
         const stats = await loadDescentStats('https://t/a.json', counting([ROW]) as unknown as typeof fetch);
         expect(stats.get(3)?.max).toBe(38.9);
-        expect(stats.get(3)).toEqual({id: 3, file: 'a.gpx', date: '2019-04-06', len: 1234.5, drop: 310.2, avg: 21.4, max: 38.9});
+        expect(stats.get(3)).toEqual({id: 3, file: 'a.gpx', date: '2019-04-06', season: 2019, len: 1234.5, drop: 310.2, avg: 21.4, max: 38.9});
     });
     it('keeps the file and a null date', async () => {
         const row = {...ROW, id: 5, file: 'day-abc-1.gpx', date: null};

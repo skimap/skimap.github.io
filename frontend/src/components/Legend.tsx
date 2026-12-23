@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
+import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {useBackClose} from './useBackClose'
 import {legendForm} from './barLayout'
@@ -7,6 +7,8 @@ import {useViewportWidth} from './useViewportWidth'
 import BottomSheet from './BottomSheet'
 import {IconButton} from '../ui/Button'
 import {Segmented} from '../ui/Segmented'
+import {SwitchRow} from '../ui/SwitchRow'
+import {drawsNames, NAMES_ON, NamesShown} from '../map/names'
 import {ChevronIcon, InfoIcon} from '../ui/icons'
 
 interface LayerProps {
@@ -17,6 +19,10 @@ interface LayerProps {
     hasSun?: boolean;
     /** The build has slope surfaces: show the contour and thin-data keys. */
     hasSurface?: boolean;
+    /** The build has the European archive, which carries the slope and lift names: offer their switches. */
+    hasNames?: boolean;
+    names?: NamesShown;
+    onNames?: (names: NamesShown) => void;
 }
 
 interface LegendProps extends LayerProps {
@@ -98,6 +104,21 @@ function SurfaceKeys() {
                 {t('legend.contours')}
             </span>
             <span className="flex items-center gap-2">
+                <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="shrink-0">
+                    <defs>
+                        <linearGradient id="flat-fade">
+                            <stop offset="0" stopColor={PISTE_LEGEND[0].items[0].color}/>
+                            <stop offset="0.35" stopColor={FLAT_COLOR}/>
+                            <stop offset="0.65" stopColor={FLAT_COLOR}/>
+                            <stop offset="1" stopColor={PISTE_LEGEND[0].items[0].color}/>
+                        </linearGradient>
+                    </defs>
+                    <rect width="28" height="12" rx="2" fill="url(#flat-fade)"/>
+                    <path d="M4 4.5h5M12 7.5h5M20 4.5h5" stroke={FLAT_DASH_COLOR}/>
+                </svg>
+                {t('seg.flatArea')}
+            </span>
+            <span className="flex items-center gap-2">
                 <i className="inline-block w-7 h-3 rounded-[2px] shrink-0"
                    style={{background: THIN_HATCH}} aria-hidden="true"/>
                 {t('legend.thin')}
@@ -153,8 +174,20 @@ function MiniStrip({layer}: {layer: LayerId}) {
     return <span aria-hidden="true" className="shrink-0 w-12 h-[6px] rounded-[2px]" style={{background}}/>;
 }
 
+/** The switches for the slope and lift names, in the views that draw them. */
+function NameSwitches({layer, hasNames, names = NAMES_ON, onNames}: Pick<LayerProps, 'layer' | 'hasNames' | 'names' | 'onNames'>) {
+    const {t} = useLang();
+    if (!hasNames || !drawsNames(layer)) return null;
+    return (
+        <div className="mt-2">
+            <SwitchRow label={t('names.runs')} checked={names.runs} onChange={runs => onNames?.({...names, runs})}/>
+            <SwitchRow label={t('names.lifts')} checked={names.lifts} onChange={lifts => onNames?.({...names, lifts})}/>
+        </div>
+    );
+}
+
 /** The layers sheet: the switch above the key of the chosen layer. */
-export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false}: LayerProps & {open: boolean; onClose: () => void}) {
+export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames}: LayerProps & {open: boolean; onClose: () => void}) {
     const {t} = useLang();
     useBackClose(open, onClose);
     const layers = availableLayers(hasHeat, hasSun);
@@ -162,12 +195,13 @@ export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSu
         <BottomSheet open={open} onClose={onClose} title={t('layers.title')}>
             {layers.length > 1 && <div className="mb-3"><LayerSwitch layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
             <LayerKey layer={layer} hasSurface={hasSurface}/>
+            <NameSwitches layer={layer} hasNames={hasNames} names={names} onNames={onNames}/>
         </BottomSheet>
     );
 }
 
 /** Phones: a compact key bar bottom-left that opens the layers sheet. From 640 px: the panel bottom-left. */
-export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
+export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
     const wide = useWide();
     const viewportWidth = useViewportWidth();
     const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches);
@@ -194,8 +228,9 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
                     {open ? <span className="rotate-90 flex"><ChevronIcon/></span> : <InfoIcon/>}
                 </IconButton>
             </div>
+            {/* The piste key scrolls on a short screen (a phone held sideways), so the panel's top stays on it. */}
             {open && layer === 'piste' && (
-                <div className="px-3 pb-3 space-y-2">
+                <div className="px-3 pb-3 space-y-2 max-h-[calc(100dvh-10rem)] overflow-y-auto">
                     {PISTE_LEGEND.map(group => (
                         <div key={group.name}>
                             <div className="text-footnote font-semibold text-ink-2 mb-1">{t(group.name)}</div>
@@ -214,10 +249,11 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
                         {t('lift')}
                     </span>
                     {hasSurface && <SurfaceKeys/>}
+                    <NameSwitches layer={layer} hasNames={hasNames} names={names} onNames={onNames}/>
                 </div>
             )}
             {open && layer === 'heat' && <div className="px-3 pb-3 w-56"><HeatKey/></div>}
-            {open && layer === 'sun' && <div className="px-3 pb-3 w-56"><SunKey/></div>}
+            {open && layer === 'sun' && <div className="px-3 pb-3 w-56"><SunKey/><NameSwitches layer={layer} hasNames={hasNames} names={names} onNames={onNames}/></div>}
         </div>
     )
 }

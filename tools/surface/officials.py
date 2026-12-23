@@ -42,12 +42,13 @@ def read_runs(path: Path) -> list[dict]:
     return json.loads(Path(path).read_text(encoding='utf-8'))['features']
 
 
-def load_runs(source, a: Area) -> list[OfficialRun]:
-    """source: the parsed features from read_runs, or a path to the file."""
+def load_runs(source, a: Area, grouped=None) -> list[OfficialRun]:
+    """source: the parsed features from read_runs, or a path to the file. grouped: group_runs of the
+    features, when the caller has it (it is of the whole file, the same for every area)."""
     features = read_runs(source) if isinstance(source, (str, Path)) else source
     xy = np.asarray(a.xy, float)
     lo, hi = xy.min(axis=0) - PAD_M, xy.max(axis=0) + PAD_M
-    groups, piece_groups = group_runs(features)
+    groups, piece_groups = grouped or group_runs(features)
     out = []
     for n, f in enumerate(features):
         g, p = f['geometry'], f['properties']

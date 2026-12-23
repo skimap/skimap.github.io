@@ -9,6 +9,7 @@ const IDLE_MS = 5000;
 const CHECK_GAP_MS = 10 * 60_000;
 const CHECK_EVERY_MS = 30 * 60_000;
 const RECHECK_MS = 1000;
+const DOWNLOAD_MS = 60_000;
 const UPDATED_KEY = 'skimap.updated';
 
 export function shouldApplyUpdate(s: {
@@ -27,6 +28,7 @@ export function shouldCheckForUpdate(lastCheck: number | null, now: number): boo
 
 let pending: (() => void) | null = null;
 let lastTouch = Date.now();
+let registered: ServiceWorkerRegistration | null = null;
 let timer: ReturnType<typeof setInterval> | undefined;
 
 const typingNow = (): boolean => {
@@ -54,12 +56,89 @@ export function applyPendingUpdate(hidden: boolean = typeof document !== 'undefi
         waiting: pending !== null, hidden, saving: isSaving(), following: isFollowing(),
         typing: typingNow(), idleMs: Date.now() - lastTouch,
     })) return false;
+    take();
+    return true;
+}
+
+function take(): void {
     const apply = pending!;
     pending = null;
     clearInterval(timer);
     timer = undefined;
     apply();
-    return true;
+}
+
+export type UpdateResult = 'updating' | 'latest' | 'busy' | 'offline';
+
+/** Waits until the worker is downloaded; false when that fails or takes longer than waitMs. */
+function downloaded(worker: ServiceWorker, waitMs: number): Promise<boolean> {
+    return new Promise(done => {
+        const late = setTimeout(() => done(false), waitMs);
+        const look = () => {
+            if (worker.state === 'installing' || worker.state === 'parsed') return;
+            clearTimeout(late);
+            done(worker.state !== 'redundant');
+        };
+        worker.addEventListener('statechange', look);
+        look();
+    });
+}
+
+/** Changes to a downloaded worker and loads the page again once it is on. */
+function changeTo(worker: ServiceWorker, reload: () => void): () => void {
+    return () => {
+        if (worker.state === 'activated') { reload(); return; }
+        worker.addEventListener('statechange', () => { if (worker.state === 'activated') reload(); });
+        worker.postMessage({type: 'SKIP_WAITING'});
+    };
+}
+
+let looking: Promise<UpdateResult> | null = null;
+
+/** A second tap while the first one is still looking gets the same answer. */
+export function updateNow(...args: Parameters<typeof look>): Promise<UpdateResult> {
+    looking ??= look(...args).finally(() => { looking = null; });
+    return looking;
+}
+
+/** The button: looks for a new version now and changes to it without waiting for a quiet moment, except
+ * during an area save or while a route is followed. It talks to the new worker itself: workbox announces a
+ * version found later in the page's life only once, and not again after a download that broke off. A version
+ * it cannot change to now is left to the silent update.
+ * Without a service worker the page loads again. */
+async function look(registration: ServiceWorkerRegistration | null = registered, waitMs = DOWNLOAD_MS,
+                    reload: () => void = () => window.location.reload()): Promise<UpdateResult> {
+    const busy = () => isSaving() || isFollowing();
+    const later = (worker: ServiceWorker) => { if (!pending) setPendingUpdate(changeTo(worker, reload)); };
+    if (busy()) {
+        if (registration?.waiting) later(registration.waiting);
+        return 'busy';
+    }
+    if (!registration) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
+        reload();
+        return 'updating';
+    }
+    if (registration.active?.state === 'activating') return 'updating'; // tapped again just before the reload
+    if (!registration.active) return 'latest'; // the first visit: the page came from the network just now
+    if (!registration.waiting) {
+        let late: ReturnType<typeof setTimeout> | undefined;
+        try {
+            await Promise.race([registration.update(), new Promise((_, no) => { late = setTimeout(no, waitMs); })]);
+        } catch { return 'offline'; } finally { clearTimeout(late); }
+    }
+    const coming = registration.installing ?? registration.waiting;
+    if (!coming) return 'latest';
+    if (!await downloaded(coming, waitMs)) {
+        coming.addEventListener('statechange', () => { if (coming.state === 'installed') later(coming); });
+        return 'offline';
+    }
+    if (busy()) { later(coming); return 'busy'; }
+    pending = null; // the timer must not change to it a second time
+    clearInterval(timer);
+    timer = undefined;
+    reloadWithNotice(changeTo(coming, reload))();
+    return 'updating';
 }
 
 /** True once after an update reload: the flag set before the reload is removed here. */
@@ -81,6 +160,7 @@ export function applyUpdatesWhenHidden(): void {
 /** Looks for a new version when the page comes back (at most every 10 minutes) and every 30
  * minutes while it is visible. A failed check (offline) is silent. */
 export function checkForUpdates(registration: ServiceWorkerRegistration): void {
+    registered = registration;
     let last: number | null = null;
     const check = () => {
         last = Date.now();

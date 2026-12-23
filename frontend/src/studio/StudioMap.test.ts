@@ -36,3 +36,10 @@ it('no paint property of the focus makes the line one solid colour', () => {
   expect(typeof line['line-color']).not.toBe('string')
   expect(JSON.stringify(line['line-color'])).toContain('["get","c"]')
 })
+
+it('takes a section hidden since the build off the map at once, but leaves it clickable', () => {
+  const style = studioStyle(manifest, 'en', [], {}, ['k-1'])
+  const filter = (id: string) => (style.layers.find(l => l.id === id) as {filter?: unknown}).filter
+  expect(JSON.stringify(filter('segment-way'))).toContain('k-1')
+  expect(filter('segments-hit')).toBeUndefined()
+})

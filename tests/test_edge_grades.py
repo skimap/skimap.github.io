@@ -1,6 +1,8 @@
 import numpy as np
+import pytest
 
-from tools.edge_grades import climb_edge, dem_steepness, grade_edge, speed_model
+from tools.edge_grades import (climb_edge, dem_steepness, grade_edge, keep_still, speed_model, speed_table,
+                                table_speed)
 from tools.network import NetEdge, Span
 from tools.rungroups import M_PER_DEG as M_LAT
 
@@ -119,3 +121,44 @@ def test_climb_edge_adds_up_the_metres_climbed():
     assert climb_edge(edge(), {'p': [10.0] * 11}) == 0
     assert climb_edge(edge(), {}) == 0 and climb_edge(NetEdge(0, 1, 1, edge().coords, 0, []), profiles) == 0
     assert climb_edge(edge(), {'p': [None] * 11}) == 0
+
+
+def test_the_speed_table_answers_as_the_model_rounded():
+    model = speed_model(descent(3, 4.123456, 30) + descent(8, 7.7, 25) + descent(22, 11.31, 40) + descent(31, 9.9, 3))
+    table = speed_table(model)
+    assert table['format'] == 1 and len(table['bins']) == 40
+    speed = table_speed(table)
+    for g in (None, 0, 7, 23, 199):
+        assert speed(g) == round(model(g), 3)
+    assert speed(1000) == table['bins'][-1] and speed(-3) == table['bins'][0]
+
+
+def table(overall=10.0, **bins):
+    values = [10.0] * 40
+    for k, v in bins.items():
+        values[int(k[1:])] = v
+    return {'format': 1, 'overall': overall, 'bins': values}
+
+
+def test_keep_still_holds_a_time_that_moves_by_five_percent_or_less():
+    old = table()
+    out = keep_still(table(overall=10.4, b3=10.4, b4=11.0, b5=9.6, b6=9.0), old)
+    assert out == table(b4=11.0, b6=9.0)
+    assert keep_still(table(overall=11.0), old)['overall'] == 11.0
+
+
+def test_keep_still_adds_drift_up_against_the_published_value():
+    published = table()
+    published = keep_still(table(b3=10.3), published)
+    assert published['bins'][3] == 10.0
+    assert keep_still(table(b3=10.6), published)['bins'][3] == 10.6
+
+
+@pytest.mark.parametrize('old', [
+    None, [], {**table(), 'format': 2}, {**table(), 'bins': [10.0] * 39}, {**table(), 'bins': None},
+    table(b7=0.0), table(b7=-10.0), table(b7=float('nan')), table(b7=float('inf')), table(b7='10'),
+    table(overall=None), table(overall=True),
+])
+def test_keep_still_ignores_a_table_it_cannot_read(old):
+    new = table(overall=10.1, b0=10.1)
+    assert keep_still(new, old) == new

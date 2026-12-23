@@ -88,13 +88,19 @@ export function hints(i: HintInput): Msg[] {
 
 const minus = (n: number) => (n < 0 ? `−${-n}` : String(n));
 
+const forecastAge = (ageMs: number): Msg => {
+    const hours = Math.round(ageMs / 3600_000);
+    return hours <= 47 ? {key: 'sun.weather.age', params: {n: hours}}
+        : {key: 'sun.weather.ageDays', params: {n: Math.round(ageMs / 86400_000)}};
+};
+
 /** What the weather line says, most important first (phones show about two lines): the forecast's age when it
- *  is a stored copy, no forecast or flat light, temperature, cloud, fresh snow, good light. The sky word is
+ *  is over an hour old, no forecast or flat light, temperature, cloud, fresh snow, good light. The sky word is
  *  left out: the icon carries it. */
 export function weatherLine(h: Hour | null, snow24: number | null, source: ForecastSource, ageMs: number): Msg[] {
     const out: Msg[] = [];
-    if (source === 'cache-offline') out.push({key: 'sun.weather.age', params: {n: Math.round(ageMs / 3600_000)}});
-    if (source === 'none' || !h) return out.concat({key: 'sun.weather.noForecast'});
+    if (source === 'none' || !h) return [{key: 'sun.weather.noForecast'}];
+    if (ageMs > 3600_000) out.push(forecastAge(ageMs));
     const c = h.cloud;
     if (c !== null && c > 80) out.push({key: 'sun.weather.flatLikely'});
     if (h.temp !== null) out.push({key: 'sun.weather.temp', params: {t: minus(Math.round(h.temp) || 0)}});

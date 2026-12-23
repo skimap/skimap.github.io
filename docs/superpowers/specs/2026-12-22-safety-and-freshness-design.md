@@ -1,6 +1,6 @@
 # Safety checks, undo and freshness
 
-Status: approved by the owner on 2026-12-22, not built.
+Status: approved by the owner on 2026-12-22; items 1 to 5 built. Item 6 is the owner's restore test.
 
 1. **Check before publishing.** Before the manifest changes, compare with the live build. Stop, keep the old map and fail the
    run when a resort that had segments has none, when a resort's **skied length** falls by over 20 %, or when the

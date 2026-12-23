@@ -63,7 +63,7 @@ export default defineConfig({
         // .pmtiles archives are deliberately never routed.
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.origin !== self.location.origin && /\/(latest|offline)\.json$/.test(url.pathname),
+            urlPattern: ({ url }) => url.origin !== self.location.origin && /\/(latest|offline(-[^/]+)?)\.json$/.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'skimap-manifest',
@@ -73,10 +73,17 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url }) => url.origin !== self.location.origin &&
-              (/\/(descents|segments|routes|routes-eu)\.json$/.test(url.pathname) || /\/routes\/eu\/[^/]+\.json$/.test(url.pathname) || /\/assets\/(fonts|sprites)\//.test(url.pathname)),
+              (/\/(descents|segments|routes|routes-eu|areas)\.json$/.test(url.pathname) || /\/routes\/eu\/[^/]+\.json$/.test(url.pathname) || /\/assets\/(fonts|sprites)\//.test(url.pathname)),
             handler: 'StaleWhileRevalidate',
             // No expiry by age: saved areas need their files. The app prunes old per-build json itself.
             options: { cacheName: 'skimap-assets' },
+          },
+          // Terrain shading of saved areas is answered from the cache; browsing never adds to it.
+          {
+            urlPattern: ({ url }) => url.origin !== self.location.origin &&
+              /\/europe\/hillshade\/v1\/\d+\/\d+\/\d+\.png$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: { cacheName: 'skimap-assets', plugins: [{ cacheWillUpdate: async () => null }] },
           },
         ],
       },

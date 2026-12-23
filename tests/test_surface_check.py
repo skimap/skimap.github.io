@@ -158,14 +158,14 @@ def test_set_and_seed_reach_the_check(monkeypatch):
     seen = []
 
     def fake(points, runs, cfg, n_areas, dem, workers, lifts, seed):
-        seen.append((cfg['best_cuts'], cfg['cut_penalty'], seed))
+        seen.append((cfg['lift_splits'], cfg['cut_delta'], seed))
         return {'delta': [], 'flip': [], 'agree': [], 'unreliable': 0, 'rescued': 0, 'passes': 0, 'lost': 0}
 
     monkeypatch.setattr(check, 'full_check', fake)
     monkeypatch.setattr(check, 'load_points', lambda path: None)
-    check.main(['p.csv', '--no-rescue', '--set', 'best_cuts=true', '--set', 'cut_penalty=0.04', '--seed', '3'])
-    assert seen == [(True, 0.04, 3)]
-    for wrong in ('best_cut=true', 'best_cuts', 'dem_rescue=true'):
+    check.main(['p.csv', '--no-rescue', '--set', 'lift_splits=false', '--set', 'cut_delta=0.04', '--seed', '3'])
+    assert seen == [(False, 0.04, 3)]
+    for wrong in ('cut_delt=0.1', 'cut_delta', 'dem_rescue=true'):
         with pytest.raises(SystemExit):
             check.main(['p.csv', '--set', wrong])
 

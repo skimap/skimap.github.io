@@ -9,9 +9,9 @@ const hu = (k: StringKey) => STRINGS.hu[k]
 // Local time of these instants, whatever the machine's zone.
 const at = (h: number, m: number) => new Date(2026, 11, 11, h, m).toISOString()
 const NOW = new Date(2026, 11, 11, 16, 0)
-const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean; busy?: boolean; paused?: boolean; refused?: boolean} = {}) =>
+const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean; busy?: boolean; paused?: boolean; refused?: boolean; unknown?: boolean; offFailed?: boolean} = {}) =>
   renderToStaticMarkup(<LangProvider><OwnerToolsView build={build} support={support} on={extra.on ?? false} blocked={extra.blocked ?? false}
-    serverOff={extra.serverOff ?? false} busy={extra.busy ?? false} paused={extra.paused} refused={extra.refused} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
+    serverOff={extra.serverOff ?? false} busy={extra.busy ?? false} paused={extra.paused} refused={extra.refused} unknown={extra.unknown} offFailed={extra.offFailed} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
 
 describe('buildLine', () => {
   it('says what the latest build is doing', () => {
@@ -73,6 +73,12 @@ describe('OwnerToolsView', () => {
 describe('the switch while busy', () => {
   const b: BuildView = {state: 'none', started: null, finished: null}
   const disabledSwitch = (h: string) => /role="switch"[^>]*disabled=""|disabled=""[^>]*role="switch"/.test(h)
+  it('is disabled while the server has not said what it is', () => {
+    expect(disabledSwitch(view(b, 'ok', {unknown: true}))).toBe(true)
+  })
+  it('says a failed turn-off, also where notifications are blocked', () => {
+    expect(view(b, 'ok', {on: true, offFailed: true, blocked: true})).toContain('Could not turn it off. Try again.')
+  })
   it('cannot be toggled again while a change is in progress, on or off', () => {
     expect(disabledSwitch(view(b, 'ok', {on: true, busy: true}))).toBe(true)
     expect(disabledSwitch(view(b, 'ok', {on: false, busy: true}))).toBe(true)
@@ -218,10 +224,10 @@ describe('the service worker on a push', () => {
     ['the answer has no list', {answer: async () => new Response('{}')}],
     ['there is no subscription', {endpoint: null}],
     ['there is no day server', {dayUrl: ''}],
-  ])('shows the upload text when %s', async (_, opts) => {
+  ])('shows the general text, never an owner\'s, when %s', async (_, opts) => {
     const w = worker(opts)
     await w.push()
-    expect(titles(w)).toEqual([UPLOAD])
+    expect(titles(w)).toEqual([['siterkep.hu: there is news on the map.', 'map-news']])
   })
   it.each([
     ['nothing is waiting', kinds(), 'en-GB', 'siterkep.hu: there is news on the map.'],
@@ -260,6 +266,33 @@ describe('the service worker on a push', () => {
     const config = readProjectFile('vite.config.ts')
     expect(config).toContain("importScripts: ['push-config.js', 'push-sw.js']")
     expect(config).toContain('self.SKIMAP_DAY_URL = ')
+  })
+})
+
+describe('the service worker and a person\'s own days', () => {
+  it('names the day or the days, in both languages', async () => {
+    const e = worker({answer: kinds('day:ab_1', 'days')})
+    await e.push()
+    expect(titles(e)).toEqual([
+      ['siterkep.hu: your ski day is on the map. Tap to open it.', 'my-day:ab_1'],
+      ['siterkep.hu: your ski days are on the map.', 'my-days']])
+    const h = worker({answer: kinds('day:ab_1', 'days'), lang: 'hu'})
+    await h.push()
+    expect(h.shown.map(x => x[0])).toEqual([
+      'siterkep.hu: a síelős napod a térképen van. Koppints a megnyitáshoz.',
+      'siterkep.hu: a síelős napjaid a térképen vannak.'])
+  })
+  it('shows every waiting note, each opening its own page', async () => {
+    const w = worker({answer: kinds('upload', 'day:a', 'days', 'day:b')})
+    await w.push()
+    for (const [, o] of w.shown) await w.click(o.tag)
+    expect(w.opened).toEqual(['https://site.example/?review=1', 'https://site.example/?day=a',
+      'https://site.example/?days=1', 'https://site.example/?day=b'])
+  })
+  it.each(['day', 'day:'])('does not take %s for a note it knows', async kind => {
+    const w = worker({answer: kinds(kind)})
+    await w.push()
+    expect(w.shown.map(x => x[1].tag)).toEqual(['map-news'])
   })
 })
 

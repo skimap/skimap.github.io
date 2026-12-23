@@ -12,6 +12,9 @@ With --gpx, every ski area that has a recorded descent in those files is kept as
 is, and listed in build/tracked_areas.json for fetch_lifts.py. A run counts for its smallest ski area
 only (tools/tracked_areas.py).
 
+With SKIMAP_OSM_DIR set, the file is kept in that folder and downloaded only when it changed
+(tools/osm_files.py).
+
     python tools/fetch_runs.py [--km 12] [--gpx build/gpx]
 """
 import argparse
@@ -20,13 +23,12 @@ import math
 import os
 import sys
 import tempfile
-import urllib.request
 
 try:  # run as a script (tools/ is on the path) or imported as tools.fetch_*
-    from geojson_stream import iter_features
+    from osm_files import env_folder, features
     from tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, wanted
 except ImportError:
-    from tools.geojson_stream import iter_features
+    from tools.osm_files import env_folder, features
     from tools.tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, wanted
 
 URL = "https://tiles.openskimap.org/geojson/runs.geojson"
@@ -86,20 +88,18 @@ def main():
     tracked, counts = {}, {}
 
     kept, scanned = [], 0
-    req = urllib.request.Request(args.url, headers={"User-Agent": "skimap-fetch-runs/1.0"})
     # Which areas are tracked is known only after the last run, and a tracked area's runs can come anywhere
     # before that: with tracks, the runs are set aside on disk (not in memory) and chosen afterwards.
     with tempfile.TemporaryFile("w+", encoding="utf-8") as aside:
-        with urllib.request.urlopen(req) as r:
-            for f in iter_features(r):
-                scanned += 1
-                if tracker is None:
-                    k = keep_feature(f, near)
-                    if k:
-                        kept.append(k)
-                elif operating_downhill(f):
-                    tracker.add(f)
-                    aside.write(json.dumps(slim(f), separators=(",", ":")) + "\n")
+        for f in features(args.url, env_folder()):
+            scanned += 1
+            if tracker is None:
+                k = keep_feature(f, near)
+                if k:
+                    kept.append(k)
+            elif operating_downhill(f):
+                tracker.add(f)
+                aside.write(json.dumps(slim(f), separators=(",", ":")) + "\n")
         if tracker is not None:
             tracked, counts = tracker.areas(), tracker.run_counts()
             aside.seek(0)
@@ -119,7 +119,8 @@ def main():
         print(f"Tracked: {len(tracked)} ski areas with a recorded descent -> {areas_file}")
     elif os.path.exists(areas_file):
         os.remove(areas_file)  # an earlier run's list must not reach fetch_lifts
-    print(f"Scanned {scanned} runs, kept {len(kept)} near {len(centres)} ski areas -> {args.out}")
+    print(f"Scanned {scanned} runs, kept {len(kept)}: within {args.km:g} km of the {len(centres)} listed ski areas"
+          + (f", or in one of the {len(tracked)} tracked ones" if args.gpx else "") + f" -> {args.out}")
 
 
 if __name__ == "__main__":

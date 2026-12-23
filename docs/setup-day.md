@@ -171,9 +171,11 @@ Account (for an owner) has two more rows under **Reports to review**: **Map upda
 
 4. **Map warnings.** Every 15 minutes the server reads `latest.json` and the latest builds. When the map is more than 26 hours old, or a build failed since the map was published (only a newer map clears that; a run that decided not to build does not), the devices with the switch of point 2 on get one notification ("the map has not been updated for more than a day" or "the last map update failed. The old map stays up."), and one more when the map updates again (after a failed build, putting an older map back does not count: only the next publish does); tapping it opens the map. It says nothing while `latest.json` cannot be read, and without `DAY_GITHUB_TOKEN` it judges by the map's age only. A map put back with automatic builds paused gets old too, so it warns once. There is nothing to set up: `DAY_NIGHTLY=off` does not turn the warnings off.
 
-   A push carries no text: the phone asks the server (`/day/push/why`, under the same nginx `/day/` block) what it was about. If it gets no answer, it shows the upload text instead; if nothing is waiting any more, it says there is news on the map.
+   A push carries no text: the phone asks the server (`/day/push/why`, under the same nginx `/day/` block) what it was about. If it gets no answer, or nothing is waiting any more, it says there is news on the map.
 
 5. **Back to the previous map.** The studio (`https://siterkep.hu/studio/`) shows above the list of resorts when the live map was made, and, when there is an earlier one, the button **Back to the previous map**, for the owner and editors. It starts the *Back to the previous map* workflow (`undo.yml`, see [setup-r2.md](setup-r2.md)) with the same `DAY_GITHUB_TOKEN`; it takes a few minutes, automatic builds then stay paused until **Update the map now**, and **Recent changes** records who pressed it. No build starts while it runs, and it does not start while a build runs. `undo.yml` must be on `main` **before** the server is updated: the server asks GitHub about it before every start, so without it "Update the map now" and the nightly fail too.
+
+6. **"Your day is on the map".** Any signed-in account can turn this on for a device (`/day/push/day`), separately from the owner switch; one browser has one push address, and each use is turned off on its own. Every 15 minutes, when uploads are waiting and `latest.json` names a new map version, the server reads that map's `descents.json` (up to 40 MB, only the file names are kept) and pushes once per person whose day it holds: one day, or "several days". Pushes go out between 8 and 21 Hungarian time only: a map built at night is announced at 8. A day hidden or taken off the map meanwhile is not announced; it waits until it is back. Signing out also removes that device's push address. A read that fails is tried again. There is nothing to set up; without the push key nothing is sent and the days keep waiting.
 
 ## 11. The studio: editors and the archive import
 
@@ -242,9 +244,17 @@ Editors and owners can upload without the daily limits that visitors have.
 
 **One-time step for the server owner.** The privacy trim used to erase too much at the start and end of a day, and now it only erases what lies outside every resort. After updating the server (see Updating), run `python -m day.reclean` once to fix the days already stored. The exact commands, `--dry-run` and `--revert` are under "Re-cleaning the stored days" below.
 
+### Hiding a slope section
+
+A hidden section leaves the Studio's map at once and other people's open maps within about 10 minutes (the app reads the hidden section ids from the public `/day/hidden` when it opens and every 10 minutes), without a build. The stretch is drawn as an official run where there is one. Its steepness colours, contours and dividing lines are part of the map's files and stay until the next build, and so do trims and cuts. Only segment ids leave the server, by map version; nothing about tracks, people, notes or times.
+
+A hide made against an older map version (while a newer one was already being built) shows again on the newer map until the following build.
+
 ## Updating
 
 When new server code is pushed (this also updates the live group server, which shares the checkout):
+
+Update the day server before the new website goes live: the new server works with the old app, but the old server has no "your day is on the map" notifications, so the new app hides them until the server is updated. The old server also lists no hidden sections, so those wait for the build until then.
 
 ```
 sudo git -C /opt/skimap-src fetch --depth 1 origin main
@@ -304,6 +314,8 @@ On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` us
 - sessions, as hashes (the token itself is not stored);
 - IPs, as keyed hashes (keyed with `DAY_SECRET`), in the daily counters that enforce the upload and sign-up limits;
 - passkey public keys;
+- push addresses, as they are (they are needed to send): the owners' devices, and at most 5 devices of each account that asked to be told when its day is on the map. An address goes with the account, when that switch is turned off, at sign-out, and when the push service says it is gone;
+- the ids of uploads not yet seen on the map, without a time, and for at most a day what a push to a device was about;
 - for Google sign-ins, only a keyed hash of Google's account number (never the email or the number itself);
 - reports, with their reason.
 

@@ -77,6 +77,7 @@ describe('SunPanel', () => {
     });
     it('says how old an offline forecast is', () => {
         expect(html(model({source: 'cache-offline', ageMs: 3 * 3600_000}))).toContain('forecast from 3 h ago');
+        expect(html(model({source: 'cache-offline', ageMs: 49 * 3600_000}))).toContain('forecast from 2 days ago');
     });
     it('shows the weather at the slider time', () => {
         const h = html(model());

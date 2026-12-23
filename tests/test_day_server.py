@@ -125,7 +125,7 @@ def test_full_flow(env, ec_k):
     assert api.call("POST", "/day/reports", {"kind": "descent", "target": part, "reason": "gps_error"}, t2)[0] == 409
 
     st, hid, h = api.call("GET", "/day/hidden")
-    assert hid == {"files": ["day-" + part]}
+    assert hid == {"files": ["day-" + part], "segments": {}}
     assert h["Cache-Control"] == "public, max-age=60"
     assert "added" not in json.dumps(hid)
 
@@ -142,7 +142,7 @@ def test_full_flow(env, ec_k):
     assert st == 200 and adm["reported"][0]["target"] == part
     assert api.call("POST", "/day/admin/" + part, {"action": "restore"}, t1)[0] == 204
     assert api.call("POST", "/day/admin/" + part, {"action": "bogus"}, t1)[0] == 400
-    assert api.call("GET", "/day/hidden")[1] == {"files": []}
+    assert api.call("GET", "/day/hidden")[1] == {"files": [], "segments": {}}
     st, ex, _ = api.call("GET", "/day/export", token=EXPORT)
     assert "day-" + part in [p["id"] for p in ex["parts"]]
     assert set(ex["parts"][0]) == {"id", "season", "official", "points"}
@@ -579,12 +579,13 @@ class FakePusher:
 EPUSH = "https://fcm.googleapis.com/fcm/send/abc"
 
 
-def test_push_endpoints_are_for_owners(env, ec_k):
+def test_owner_push_routes_are_for_owners(env, ec_k):
     api, store, server = env
     server.pusher = FakePusher()
     t1 = signed_in(api, ec_k, b"cred-p1")
     t2 = signed_in(api, ec_k, b"cred-p2")
-    for method, path, body in (("GET", "/day/push/key", None), ("POST", "/day/push", {"endpoint": EPUSH}),
+    assert api.call("GET", "/day/push/key")[0] == 401
+    for method, path, body in (("POST", "/day/push", {"endpoint": EPUSH}),
                                ("DELETE", "/day/push", {"endpoint": EPUSH})):
         assert api.call(method, path, body)[0] == 401
         assert api.call(method, path, body, t2)[0] == 403
@@ -703,7 +704,7 @@ def test_track_report_and_owner_decision(env, ec_k):
     assert adm["reported"] == [{"kind": "track", "target": "Mátra 5", "reasons": {"wrong_place": 1},
                                 "hidden": False, "official": True, "archive": True}]
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "hide"}, t1)[0] == 204
-    assert api.call("GET", "/day/hidden")[1] == {"files": ["Mátra 5"]}
+    assert api.call("GET", "/day/hidden")[1] == {"files": ["Mátra 5"], "segments": {}}
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "nope"}, t1)[0] == 400
     assert api.call("POST", "/day/admin/track", {"target": "other", "action": "hide"}, t1)[0] == 404
     assert api.call("POST", "/day/admin/track", {"target": ["x"], "action": "hide"}, t1)[0] == 404
@@ -741,12 +742,12 @@ def test_editor_resolves_reports_but_is_not_the_owner(env, ec_k):
     st, rep, _ = api.call("GET", "/day/studio/reports", token=t_ed)
     assert st == 200 and rep["reported"][0]["target"] == "Mátra 5"
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "hide"}, t_ed)[0] == 204
-    for path in ("/day/admin/build", "/day/push/key", "/day/studio/log"):
+    for path in ("/day/admin/build", "/day/studio/log"):
         assert api.call("GET", path, token=t_ed)[0] == 403
     st, log, _ = api.call("GET", "/day/studio/log", token=t_own)
     assert st == 200 and log["entries"][0]["action"] == "report_hide"
     assert api.call("POST", "/day/studio/undo", {"id": log["entries"][0]["id"]}, t_own)[0] == 204
-    assert api.call("GET", "/day/hidden")[1] == {"files": []}
+    assert api.call("GET", "/day/hidden")[1] == {"files": [], "segments": {}}
     assert api.call("POST", "/day/studio/undo", {"id": "x"}, t_own)[0] == 400
     assert api.call("GET", "/day/studio/reports", token=t_vis)[0] == 403
     assert api.call("GET", "/day/studio/log?before=abc", token=t_own)[0] == 400
@@ -855,6 +856,21 @@ def test_decision_endpoints_are_for_staff(env, ec_k):
     assert api.call("GET", "/day/export", token=EXPORT)[1]["decisions"][0]["id"] == d["id"]
 
 
+def test_hidden_names_the_hidden_segments_and_nothing_else(env, ec_k):
+    api, store, _ = env
+    token = signed_in(api, ec_k, b"ed")
+    store._editors.add(store.account_for_token(token))
+    sq = {"type": "Polygon", "coordinates": [[[12, 47], [12.001, 47], [12.001, 47.001], [12, 47.001], [12, 47]]]}
+    st, d, _ = api.call("POST", "/day/studio/decision",
+                        {"shape": sq, "resort": "Testberg", "seg": "k-1", "version": "v1", "hide": True}, token)
+    assert st == 200
+    st, hid, h = api.call("GET", "/day/hidden")  # no token: the route is public
+    assert (st, hid) == (200, {"files": [], "segments": {"v1": ["k-1"]}})
+    assert h["Cache-Control"] == "public, max-age=60"
+    assert api.call("POST", "/day/studio/decision", {"id": d["id"]}, token)[0] == 200  # withdrawn
+    assert api.call("GET", "/day/hidden")[1] == {"files": [], "segments": {}}
+
+
 def test_studio_tracks_batch_route(tmp_path, ec_k):
     store = DayStore(str(tmp_path / "data"), b"s" * 32, set())
     server = make_server(0, [ORIGIN], store, CLIENT_ID, KeyCache(fetch=lambda: (b"{}", "max-age=3600")), EXPORT)
@@ -901,3 +917,48 @@ def test_hide_route_is_own_only_and_changes_the_row(env, ec_k):
     assert api.call("POST", path, {"hidden": False}, t2)[0] == 403
     assert api.call("POST", path, {"hidden": False}, t1)[1] == {"ok": True}
     assert api.call("GET", "/day/uploads", token=t1)[1]["uploads"][0]["status"] != "hidden"
+
+
+def test_any_account_turns_its_day_notifications_on_and_off(env, ec_k):
+    api, store, server = env
+    server.pusher = FakePusher()
+    t = signed_in(api, ec_k, b"cred-day-push")
+    body = {"endpoint": EPUSH}
+    for method, path in (("POST", "/day/push/day"), ("DELETE", "/day/push/day"), ("POST", "/day/push/uses")):
+        assert api.call(method, path, body)[0] == 401
+        for bad in ("http://fcm.googleapis.com/x", "https://evil.example/x", 5, None):
+            assert api.call(method, path, {"endpoint": bad}, t)[:2] == (400, {"error": "bad_endpoint"})
+    assert api.call("GET", "/day/push/key", token=t)[:2] == (200, {"key": "K" * 87})
+    assert api.call("POST", "/day/push/uses", body, t)[:2] == (200, {"uses": []})
+    assert api.call("POST", "/day/push/day", body, t)[0] == 204
+    assert api.call("POST", "/day/push/uses", body, t)[:2] == (200, {"uses": ["day"]})
+    assert store.push_endpoints() == []  # not an owner device
+    assert api.call("DELETE", "/day/push/day", body, t)[0] == 204
+    assert api.call("POST", "/day/push/uses", body, t)[:2] == (200, {"uses": []})
+
+
+def test_day_push_routes_are_limited_apart_from_sign_in(env, ec_k):
+    api, _, server = env
+    t = signed_in(api, ec_k, b"cred-day-limit")
+    server.push_limiter.hits = 1
+    assert api.call("POST", "/day/push/day", {"endpoint": EPUSH}, t)[0] == 204
+    st, out, h = api.call("POST", "/day/push/uses", {"endpoint": EPUSH}, t)
+    assert (st, out) == (429, {"error": "too_many_requests"}) and int(h["Retry-After"]) > 0
+    assert api.call("POST", "/day/passkey/login/start", {})[0] == 200
+
+
+def test_a_landed_day_is_pushed_and_a_gone_address_is_dropped(env, ec_k):
+    api, store, server = env
+    server.pusher = FakePusher(status=410)
+    t = signed_in(api, ec_k, b"cred-day-gone")
+    assert api.call("POST", "/day/push/day", {"endpoint": EPUSH}, t)[0] == 204
+    st, up, _ = api.call("POST", "/day/uploads", token=t, raw=GPX)
+    assert st == 201
+    server.push_devices(store.day_landed([up["id"]]))
+    assert server.pusher.done.wait(5)
+    assert server.pusher.sent == [EPUSH]
+    for _ in range(50):
+        if not store.push_uses(store.account_for_token(t), EPUSH):
+            break
+        time.sleep(0.05)
+    assert store.push_uses(store.account_for_token(t), EPUSH) == []

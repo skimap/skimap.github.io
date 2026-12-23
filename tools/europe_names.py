@@ -3,6 +3,8 @@ Pieces that touch and carry the same kind, name, difficulty and ski area become 
 written once along it and not once a piece."""
 from __future__ import annotations
 
+import re
+
 from shapely.geometry import MultiLineString
 from shapely.ops import linemerge
 
@@ -24,14 +26,19 @@ def _merged(pieces: list[list[tuple]]):
         yield coords, min(owner[frozenset(edge)] for edge in zip(coords, coords[1:]))
 
 
+def _first_name(text: str | None) -> str | None:
+    """The first of the names joined by commas or semicolons, or None."""
+    return next((part.strip() for part in re.split('[,;]', text or '') if part.strip()), None)
+
+
 def name_features(runs: list[dict], lifts: list[dict]) -> list[dict]:
     """GeoJSON features, each with its tippecanoe minzoom. runs and lifts are as tools.europe keeps them
     (runs {id, name, ref, diff, area, c}, lifts {id, name, ref, areas, c}); unnamed and unnumbered ones
-    are left out."""
+    are left out. Of several names in one string only the first is written."""
     groups: dict[tuple, list] = {}
     for kind, items in (('run', runs), ('lift', lifts)):
         for r in items:
-            name = r.get('name') or r.get('ref')
+            name = _first_name(r.get('name')) or _first_name(r.get('ref'))
             line = [(p[0], p[1]) for p in r['c']]
             line = [p for i, p in enumerate(line) if i == 0 or p != line[i - 1]]
             if not name or len(line) < 2:

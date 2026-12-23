@@ -12,7 +12,7 @@ from shapely.ops import linemerge
 from skimage.measure import find_contours
 
 from tools.surface.area import M_LAT, M_LON, to_lonlat
-from tools.surface.colors import RISE_BELOW, RISE_RGB, SHADES, grade_of_steepness, shade_index
+from tools.surface.colors import FLAT_RGB, RISE_BELOW, RISE_RGB, SHADES, grade_of_steepness, shade_index
 from tools.surface.officials import verdict
 from tools.surface.segments import heading_at_middle
 
@@ -21,6 +21,8 @@ ALPHA = 0.82
 THIN_ALPHA = 0.45
 STRIPE_PERIOD, STRIPE_WIDTH, STRIPE_BLEND = 16, 4, 0.6
 NO_DATA_RGB = (150, 150, 150)
+FLAT_SHARE = 0.75  # of the flat areas' colour in their middle; the steepness shows through
+FLAT_FADE_M = 12  # the colour fades over this far on both sides of a flat area's border with a slope
 PALETTE = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in SHADES], np.float64)
 BREAK_REACH_CELLS = 1.5
 SHAPE_SIGMA = 0.8
@@ -35,6 +37,24 @@ def _smoothstep(lo, hi, v):
 
 
 # ---------------------------------------------------------------- wash tiles
+
+def flat_share(segs, labels, cell: float, hidden: frozenset[str] = frozenset()) -> np.ndarray | None:
+    """How much of the flat areas' colour each cell takes, 0..1, or None without one. It fades into the slopes
+    around them; at the edge of the skied ground it does not."""
+    flat = np.isin(labels, [i for i, sg in enumerate(segs)
+                            if sg.kind == 'hub' and _has_numbers(sg) and sg.id not in hidden])
+    if not flat.any():
+        return None
+    out = np.zeros(labels.shape, np.float32)
+    pad = int(FLAT_FADE_M / cell) + 2  # further off nothing changes
+    sl = tuple(slice(max(int(v.min()) - pad, 0), int(v.max()) + pad + 1) for v in np.nonzero(flat))
+    flat, slope = flat[sl], (labels[sl] >= 0) & ~flat[sl]
+    to_flat = ndimage.distance_transform_edt(~flat) * cell
+    to_slope = ndimage.distance_transform_edt(~slope) * cell if slope.any() else np.inf
+    # ground that no segment holds takes the colour only right beside a flat area
+    out[sl] = np.where(to_flat < FLAT_FADE_M, _smoothstep(-FLAT_FADE_M, FLAT_FADE_M, to_slope - to_flat), 0.0)
+    return out
+
 
 def _tile_axes(z, x, y):
     """Lon of each pixel column centre and lat of each pixel row centre, plus global pixel indices."""
@@ -80,6 +100,9 @@ def _layer_rgba(a, sh, lon, lat):
     steep = np.where(has, num / np.where(has, den, 1.0), 0.0)
     rgb = np.where(has[..., None], PALETTE[shade_index(steep)], np.array(NO_DATA_RGB, np.float64))
     rgb = np.where((has & (steep < RISE_BELOW))[..., None], np.array(RISE_RGB, np.float64), rgb)
+    if sh.flat is not None:
+        share = FLAT_SHARE * samp(np.asarray(sh.flat[sl], np.float64))[..., None]
+        rgb = rgb * (1 - share) + np.array(FLAT_RGB, np.float64) * share
     thin = samp(np.asarray(sh.thin[sl] | sh.dem_fill[sl], np.float64)) > 0.5
     thin |= ~has
     alpha = np.where(thin, alpha * THIN_ALPHA, alpha)
@@ -288,7 +311,8 @@ def segment_features(a, segs, labels, sh) -> list[dict]:
         if geom is None:
             continue
         up = {} if sg.up is None else {'u': 1}
-        out.append(_feature(_to_lonlat_geom(a, sh, geom), {'id': sg.id, 'r': int(sg.rough), **up}))
+        flat = {'f': 1} if sg.kind == 'hub' else {}  # flat ground where slopes meet: the map marks it
+        out.append(_feature(_to_lonlat_geom(a, sh, geom), {'id': sg.id, 'r': int(sg.rough), **up, **flat}))
     return out
 
 
@@ -338,7 +362,7 @@ def arrow_features(a, segs, labels, sh) -> list[dict]:
 
 
 def _centre_line(a, line) -> list[list[float]]:
-    """The centre line as at most LINE_MAX_POINTS [lon, lat], for the tilt ticks."""
+    """The centre line as at most LINE_MAX_POINTS [lon, lat], for the tilt arrows."""
     tolerance, simple = 1.0, LineString(line)
     while len(simple.coords) > LINE_MAX_POINTS:
         simple, tolerance = LineString(line).simplify(tolerance), tolerance * 1.5
@@ -358,14 +382,15 @@ def _middle_arrow(a, sg) -> dict:
 
 
 def break_features(a, segs, labels, sh, hidden: frozenset[str] = frozenset()) -> list[dict]:
-    """Lines between neighbouring segments; a hidden segment counts as not shown."""
+    """Lines between neighbouring segments; a hidden segment counts as not shown. None around a flat area: its
+    colour fades into the slopes."""
     ny, nx = labels.shape
     reach = int(math.ceil(BREAK_REACH_CELLS))
     offs = [(dr, dc) for dr in range(-reach, reach + 1) for dc in range(-reach, reach + 1)
             if dr * dr + dc * dc <= BREAK_REACH_CELLS ** 2 + 1e-9]
     out = []
     boxes = _boxes(labels)
-    shown = [_has_numbers(sg) and sg.id not in hidden for sg in segs]
+    shown = [_has_numbers(sg) and sg.id not in hidden and sg.kind != 'hub' for sg in segs]
     for i in range(len(segs)):
         if not shown[i]:
             continue

@@ -1,15 +1,18 @@
 import gzip
 import json
+import threading
+import time
 from datetime import date
 
 import numpy as np
+import pytest
 
 import tools.europe_sun as eu
 from tests.sun_fixture import small_resorts
 from tools.europe_sun import (build_eu_sun, edges_by_area, pack_cached, unique_names, unpack_cached)
 from tools.sun_format import encode_block, read_block, read_directory, write_sun, write_sun_blocks
 from tools.sun_horizon import DIRS
-from tools.upload_r2 import LocalClient
+from tools.upload_r2 import LocalClient, r2_client
 
 
 def entry_of(r):
@@ -451,3 +454,95 @@ def test_a_failed_retry_keeps_the_terrain_only_block(tmp_path, monkeypatch):
     for aid in ("A", "B", "C"):
         info, block = unpack_cached(client.get_object(Bucket="b", Key=f"{eu.CACHE_PREFIX}{aid}.bin")["Body"].read())
         assert block and info["terrain_only"] == "2026-12-01" and "failed" not in info
+
+
+class Wrapped:
+    """A LocalClient whose reads do `before(area id)` first."""
+    def __init__(self, inner, before):
+        self.inner, self.before = inner, before
+
+    def get_object(self, Bucket, Key):
+        self.before(Key.rsplit("/", 1)[1].removesuffix(".bin"))
+        return self.inner.get_object(Bucket=Bucket, Key=Key)
+
+    def put_object(self, **kw):
+        self.inner.put_object(**kw)
+
+
+def test_the_cached_blocks_are_read_side_by_side(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    monkeypatch.setattr(eu, "build_resort", _fake_builder([]))
+    together = threading.Barrier(3, timeout=5)  # read one after another, the first waits here in vain
+    build_eu_sun(AREAS, runs, tmp_path / "o.bin", Wrapped(client, lambda aid: together.wait()), "b", None, None,
+                 budget_s=1e9, tz_of=tz)
+
+
+def test_the_budget_starts_once_the_cached_blocks_are_read(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    calls, now = [], [0.0]
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+
+    def slow(aid):
+        now[0] += 100.0
+
+    build_eu_sun(AREAS, runs, tmp_path / "o.bin", Wrapped(client, slow), "b", None, None, budget_s=60, tz_of=tz,
+                 clock=lambda: now[0])
+    assert len(calls) == 3
+
+
+def test_reading_side_by_side_changes_no_byte(tmp_path, monkeypatch):
+    """A young terrain-only block, a stale one, a fresh failure, an old one, an unreadable block, a good one and
+    missing ones, read in any order."""
+    areas_ = [{"id": f"a{i}", "name": f"N{i}", "lon": 10.0 + i, "lat": 47.0, "elev": 1000, "country": "AT"}
+              for i in range(9)]
+    runs = _runs_file(tmp_path / "r.geojsonl", [(f"r{i}", f"a{i}", "One", [[10.0 + i, 47.0], [10.001 + i, 47.001]])
+                                                for i in range(9)])
+    info = {"lat": 47.0, "lon": 10.0, "elev": 1, "tz": "Z", "trees": False, "bbox": [0, 0, 1, 1], "spacing": 20,
+            "samples": 1}
+    block = gzip.compress(b"cached", mtime=0)
+    objects = {"a0": pack_cached(info, block), "a1": pack_cached({**info, "terrain_only": "2026-12-05"}, block),
+               "a2": pack_cached({**info, "terrain_only": "2026-11-01"}, block),
+               "a3": pack_cached({"failed": "2026-12-05"}, b""), "a4": pack_cached({"failed": "2026-11-01"}, b""),
+               "a5": b"junk"}
+    template = _fake_builder([])
+    monkeypatch.setattr(eu, "build_resort", lambda name, *a, **k: None if name == "N6" else template(name, *a, **k))
+
+    def built(workers):
+        monkeypatch.setattr(eu, "READ_WORKERS", workers, raising=False)
+        client = LocalClient(tmp_path / f"bucket{workers}")
+        for aid, body in objects.items():
+            client.put_object(Bucket="b", Key=f"europe/sun/v1/{aid}.bin", Body=body)
+        late = Wrapped(client, lambda aid: time.sleep(0.01 * (9 - int(aid[1:]))))  # last asked, first back
+        out = build_eu_sun(areas_, runs, tmp_path / f"{workers}.bin", late, "b", None, lambda lon, lat: None,
+                           budget_s=1e9, tz_of=tz, today=date(2026, 12, 6))
+        return out.read_bytes(), _objects_of(client.root)
+
+    assert built(16) == built(1)
+
+
+def _objects_of(root):
+    return {p.name: p.read_bytes() for p in root.rglob("*.bin")}
+
+
+def test_a_bad_read_fails_the_stage_at_its_area(tmp_path, monkeypatch):
+    """What was computed before that area is stored; nothing after it is."""
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+
+    def bad(aid):
+        if aid == "A":  # the second area of the order: B, A, C
+            raise ConnectionError("broken")
+
+    with pytest.raises(ConnectionError, match="broken"):
+        build_eu_sun(AREAS, runs, tmp_path / "o.bin", Wrapped(client, bad), "b", None, None, budget_s=1e9, tz_of=tz)
+    assert [c[0] for c in calls] == ["Berg"]
+    assert set(_objects(tmp_path)) == {"B"}
+
+
+def test_the_r2_client_has_a_connection_for_every_reader(monkeypatch):
+    """With fewer, urllib3 warns into the public log, naming the endpoint."""
+    pytest.importorskip("boto3")
+    for name in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"):
+        monkeypatch.setenv(name, "x")
+    assert r2_client().meta.config.max_pool_connections >= eu.READ_WORKERS

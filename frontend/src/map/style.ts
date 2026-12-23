@@ -1,11 +1,12 @@
 // One MapLibre style for the whole map: the self-hosted winter basemap, hillshading, the
 // descents in piste colours (or the heat map) and the clustered ski areas.
-import type {ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
+import type {ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
 import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
-import {GRADE_COLORS, TILT_COLOR} from './segments'
+import {FLAT_PATTERN, GRADE_COLORS} from './segments'
+import {NAMES_ON, nameLayers, namesDimmed, NamesShown} from './names'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
 /** A descent piece by its class: the eight shades, or 9 for a rise. Class 8 (lifts) is filtered out. */
@@ -94,11 +95,12 @@ export function selectionPaint(selected: number | null, highlight: number[] = []
 
 /** The steepness wash and contours, faded far back while a recorded track is shown (the segment card's
  *  Show), so its lines stand out on a dark wash. [paint property, value] per layer, set live by the map. */
-export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours' | 'segment-grade', [string, number | ExpressionSpecification]> {
+export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours' | 'segment-grade' | 'segment-flat', [string, number | ExpressionSpecification]> {
     return {
         'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, showing ? 0.15 : 1]],
         'surface-contours': ['line-opacity', showing ? 0.25 : 0.8],
         'segment-grade': ['fill-opacity', showing ? 0.25 : 0.82],
+        'segment-flat': ['fill-opacity', showing ? 0.2 : 1],
     };
 }
 
@@ -137,9 +139,42 @@ export function trackFilters(selected: number | null, hidden: number[] = [], hig
     return Object.fromEntries(Object.entries(base).map(([id, f]) => [id, f ? ['all', f, notHidden] as FilterSpecification : notHidden]));
 }
 
+/** Flat ground where slopes meet; the archive of an older build marks none. */
+const FLAT: FilterSpecification = ['==', ['get', 'f'], 1];
+
+/** The filters of the slope section layers, with the sections hidden since the build (see day/hidden.ts) taken
+ *  out, and of the layer drawing their stretch as an official run instead. `breaks` and `contours` carry no
+ *  section id and stay until the next build, like the steepness wash. */
+export function segmentFilters(segment: string | null, hidden: string[] = []): Record<string, FilterSpecification | undefined> {
+    const mine: FilterSpecification = ['==', ['get', 'id'], segment ?? ''];
+    const base: Record<string, FilterSpecification | undefined> = {
+        'segment-grade': ['has', 'g'],
+        'segments-dim': ['!=', ['get', 'id'], segment ?? ''],
+        'segment-selected-casing': mine,
+        'segment-selected': mine,
+        'segment-way': WAY_FITS,
+        'segment-way-selected': mine,
+        'segments-hit': undefined,
+        'segment-flat': FLAT,
+    };
+    const covered: FilterSpecification = hidden.length ? ['in', ['get', 'seg'], ['literal', hidden]] : NONE;
+    if (!hidden.length) return {...base, 'eu-covered': covered};
+    const notHidden: FilterSpecification = ['!', ['in', ['get', 'id'], ['literal', hidden]]];
+    return {...Object.fromEntries(Object.entries(base).map(([id, f]) =>
+        [id, f ? ['all', f, notHidden] as FilterSpecification : notHidden])), 'eu-covered': covered};
+}
+
+/** Puts segmentFilters on the layers a live map has. */
+export function applySegmentFilters(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, segment: string | null, hidden: string[]): void {
+    for (const [id, filter] of Object.entries(segmentFilters(segment, hidden))) {
+        if (map.getLayer(id)) map.setFilter(id, filter ?? null);
+    }
+}
+
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
-                          hidden: number[] = [], highlight: number[] = [], dimmed = false): StyleSpecification {
+                          hidden: number[] = [], highlight: number[] = [], dimmed = false,
+                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = []): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -287,6 +322,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         },
     ] : [];
     const surface: LayerSpecification[] = [];
+    const sections = segmentFilters(segment, hiddenSegments);
+    const only = (id: string) => sections[id] ? {filter: sections[id]} : {};
     const fade = surfacePaint(highlight.length > 0 || dimmed);
     if (m.surface) {
         surface.push({
@@ -296,14 +333,19 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         });
     }
     if (m.segments) {
-        const mine = segment ?? '';
         surface.push(
             {
                 // A slope section whose grade was set by hand, in its grade colour.
                 id: 'segment-grade', type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
-                filter: ['has', 'g'], layout: visible(piste),
+                ...only('segment-grade'), layout: visible(piste),
                 paint: {'fill-color': ['match', ['get', 'g'], 0, GRADE_COLORS[0], 1, GRADE_COLORS[1], GRADE_COLORS[2]],
                     'fill-opacity': fade['segment-grade'][1]},
+            },
+            {
+                // Dashes on flat ground: its pale colour is in the wash and fades into the slopes around it.
+                id: 'segment-flat', type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
+                ...only('segment-flat'), layout: visible(piste),
+                paint: {'fill-pattern': FLAT_PATTERN, 'fill-opacity': fade['segment-flat'][1]},
             },
             {
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
@@ -316,48 +358,55 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 id: 'segment-breaks', type: 'line', source: 'segments', 'source-layer': 'breaks', layout: visible(piste),
                 paint: {'line-color': '#141a26', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [3, 2]},
             },
+            // The stretch of a section hidden since the build, drawn like an estimate until the next build makes
+            // it one. Above the wash and lines of the old build, which would hide it.
+            ...(m.europe ? [{
+                id: 'eu-covered', type: 'line', source: 'europe', 'source-layer': 'eu_covered', minzoom: 12,
+                filter: sections['eu-covered'], layout: {...visible(piste), 'line-join': 'round'},
+                paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': 0.9,
+                    'line-dasharray': [2, 1]},
+            } as LayerSpecification] : []),
             {
                 id: 'segments-dim', type: 'fill', source: 'segments', 'source-layer': 'segments',
-                filter: ['!=', ['get', 'id'], mine], layout: visible(piste),
+                ...only('segments-dim'), layout: visible(piste),
                 paint: {'fill-color': '#f6f8fc', 'fill-opacity': segment === null ? 0 : 0.6},
             },
             {
                 id: 'segment-selected-casing', type: 'line', source: 'segments', 'source-layer': 'segments',
-                filter: ['==', ['get', 'id'], mine], layout: {...visible(piste), 'line-join': 'round'},
+                ...only('segment-selected-casing'), layout: {...visible(piste), 'line-join': 'round'},
                 paint: {'line-color': '#141a26', 'line-width': 5},
             },
             {
                 id: 'segment-selected', type: 'line', source: 'segments', 'source-layer': 'segments',
-                filter: ['==', ['get', 'id'], mine], layout: {...visible(piste), 'line-join': 'round'},
+                ...only('segment-selected'), layout: {...visible(piste), 'line-join': 'round'},
                 paint: {'line-color': '#ffffff', 'line-width': 2},
             },
             {
-                // Ticks on the low side of the selected segment: lines only, never an arrowhead.
-                id: 'segment-tilt-casing', type: 'line', source: 'segment-tilt', layout: {...visible(piste), 'line-cap': 'round'},
-                paint: {'line-color': '#141a26', 'line-width': 5},
-            },
-            {
-                id: 'segment-tilt', type: 'line', source: 'segment-tilt', layout: {...visible(piste), 'line-cap': 'round'},
-                paint: {'line-color': TILT_COLOR, 'line-width': 2.5},
+                // Yellow arrows to the low side of the selected segment, their tips on its edge. Where they
+                // would overlap, zoomed out, the map leaves some of them out.
+                id: 'segment-tilt', type: 'symbol', source: 'segment-tilt',
+                layout: {...visible(piste), 'icon-image': 'way-arrow-tilt', 'icon-size': 0.75, 'icon-anchor': 'top',
+                    'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-padding': 0},
             },
             {
                 // The way people ski; an archive of an older build has no `arrows` layer and draws none.
                 id: 'segment-way', type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 15,
-                filter: WAY_FITS,
+                ...only('segment-way'),
                 layout: {...visible(piste), 'icon-image': wayImage(segment !== null || dimmed),
                     'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
                     'icon-ignore-placement': true},
             },
             {
                 id: 'segment-way-selected', type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 14,
-                filter: ['==', ['get', 'id'], mine],
+                ...only('segment-way-selected'),
                 layout: {...visible(piste), 'icon-image': ['concat', 'way-', WAY_SHAPE, '-selected'], 'icon-size': 1.4,
                     'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
                     'icon-ignore-placement': true},
             },
             {
                 // Invisible, so a finger finds a segment anywhere inside it.
-                id: 'segments-hit', type: 'fill', source: 'segments', 'source-layer': 'segments', layout: visible(piste),
+                id: 'segments-hit', type: 'fill', source: 'segments', 'source-layer': 'segments', ...only('segments-hit'),
+                layout: visible(piste),
                 paint: {'fill-opacity': 0},
             },
         );
@@ -422,6 +471,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             },
         },
     ];
+    // The lift lines go under every estimate and track, so a ridden lift keeps its dashes; the names go over them
+    // all and under the basemap's labels, which win a place where both want it.
+    const [liftLines, ...nameLabels] = m.europe ? nameLayers(names, light, namesDimmed(dimmed, highlight, segment)) : [];
     // The surface sits right after the piste lines and below the basemap labels.
     const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;
     tracks.splice(at, 0, neutral, ...surface, ...shown);
@@ -433,6 +485,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sprite: `${TILES_BASE}/${m.sprite}`,
         sources,
         layers: [...groundLayers.filter(l => l.type === 'background'), ...lowGround,
-            ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers, ...euLayers, ...tracks, ...lowLabels, ...labels, ...areas],
+            ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers,
+            ...(liftLines ? [liftLines] : []), ...euLayers, ...tracks, ...nameLabels, ...lowLabels, ...labels, ...areas],
     };
 }

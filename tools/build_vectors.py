@@ -50,7 +50,11 @@ def build_vectors(out_dir: Path, renderer: Path, input_dir: Path | None = None) 
                'heat': out_dir / 'heat.pmtiles'}
         pack(tmp / 'tiles' / 'heat', out['heat'])
         descents = Path(f'{pieces}.descents.geojson')
-        subprocess.run(tippecanoe_cmd(pieces, descents, out['tracks']), check=True)
+        # tippecanoe writes its command line into the archive: relative names, or the temp and output
+        # folders would give every build new bytes, and phones would load the tracks again
+        subprocess.run(tippecanoe_cmd(Path(pieces.name), Path(descents.name), Path('tracks.pmtiles')),
+                       cwd=tmp, check=True)
+        shutil.move(tmp / 'tracks.pmtiles', out['tracks'])
         stats = mark_uploaded(json.loads(Path(f'{pieces}.descents.json').read_text()))
         out['descents'].write_text(json.dumps(stats, separators=(',', ':')), encoding='utf-8')
         shutil.copy(f'{pieces}.points.csv', out_dir / POINTS_NAME)

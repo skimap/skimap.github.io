@@ -23,6 +23,35 @@ def test_tippecanoe_cmd():
     assert cmd[cmd.index('-o') + 1] == 'o.pmtiles'
 
 
+STUB_RENDERER = """#!/usr/bin/env python3
+import sys
+from pathlib import Path
+arg = lambda name: sys.argv[sys.argv.index(name) + 1]
+tile = Path(arg('--output')) / 'heat' / '6' / '34'
+tile.mkdir(parents=True)
+(tile / '22.png').write_bytes(b'png')
+pieces = arg('--export-geojson')
+line = ('{"type":"Feature","properties":{"id":1},'
+        '"geometry":{"type":"LineString","coordinates":[[13.0,47.0],[13.01,47.01]]}}')
+Path(pieces).write_text(line)
+Path(pieces + '.descents.geojson').write_text(line)
+Path(pieces + '.descents.json').write_text('[{"id":1}]')
+Path(pieces + '.points.csv').write_text('d,lon,lat,ele,t')
+"""
+
+
+@pytest.mark.skipif(not shutil.which('tippecanoe'), reason='needs tippecanoe')
+def test_two_builds_of_the_same_input_give_the_same_archives(tmp_path):
+    """Phones load an archive again when its bytes change, so no temp or output folder may reach them."""
+    renderer = tmp_path / 'renderer'
+    renderer.write_text(STUB_RENDERER)
+    renderer.chmod(0o755)
+    first = build_vectors(tmp_path / 'one', renderer)
+    second = build_vectors(tmp_path / 'two' / 'deeper', renderer)
+    for name in ('tracks', 'heat'):
+        assert first[name].read_bytes() == second[name].read_bytes(), name
+
+
 @pytest.mark.skipif(not shutil.which('tippecanoe') or not RENDERER.exists(),
                     reason='needs tippecanoe and a release build of ski_renderer')
 def test_build_vectors_smoke(tmp_path):

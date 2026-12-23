@@ -15,6 +15,7 @@ import struct
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from tools.build_sun import RETRY_DAYS, M_PER_DEG, terrain_only_on, SkiEdge, bui
 from tools.sun_format import ResortSun, encode_block, pack_cached, unpack_cached, write_sun_blocks  # noqa: F401
 
 CACHE_PREFIX = "europe/sun/v1/"
+READ_WORKERS = 16  # cached blocks read at once: about 3000 of them, one round trip each
 MAX_CONSECUTIVE_RAISES = 3  # this many builds raising in a row: the terrain model is unreachable
 NO_NAME = "Ski area"
 SPACING_M = 20.0
@@ -95,6 +97,19 @@ def _get(client, bucket: str, key: str) -> bytes | None:
         raise
 
 
+def _read_all(client, bucket: str, keys: list[str]) -> dict:
+    """{key: its finished read}; .result() gives the block or raises what that read did. The keys after the
+    first failed one are left out, so that an unreachable bucket is not asked for every one of them."""
+    reads = {}
+    with ThreadPoolExecutor(READ_WORKERS) as pool:
+        for key, read in [(k, pool.submit(_get, client, bucket, k)) for k in keys]:
+            reads[key] = read
+            if read.exception() is not None:
+                pool.shutdown(cancel_futures=True)
+                break
+    return reads
+
+
 def _info(r: ResortSun) -> dict:
     return {"lat": float(r.lat), "lon": float(r.lon), "elev": int(r.elev), "tz": r.tz, "trees": bool(r.trees),
             "bbox": [float(v) for v in r.bbox], "spacing": int(r.spacing), "samples": len(r.lons)}
@@ -104,24 +119,25 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
                  budget_s: float, tz_of=None, clock=time.monotonic,
                  today: date | None = None, priority=(), progress: dict | None = None) -> Path:
     """Compute the missing blocks within the budget, the owner's `priority` areas first, then the largest.
+    The budget starts once the cached blocks are read.
     When `progress` is a dict, progress["sun"] gets each area with runs that has a block ("done") or an
     empty failure marker ("failed"); areas not yet built are left out."""
     today = today or datetime.now(timezone.utc).date()
     tz_of = tz_of or _default_tz()
     edges = edges_by_area(runs_geojsonl)
     names = unique_names(areas)
-    start = clock()
     found: dict[str, tuple[dict, bytes]] = {}
     new = 0
     raised = 0  # consecutive builds that raised
     stopped = False
     # stable: areas.json order within a size; the owner's listed areas go first
     order = prioritised(sorted(areas, key=lambda a: -len(edges.get(a["id"], []))), lambda a: a["id"], priority)
-    for a in order:
-        aid, key = a["id"], CACHE_PREFIX + f"{a['id']}.bin"
-        if not edges.get(aid):
-            continue
-        cached = _get(client, bucket, key)
+    todo = [(a, CACHE_PREFIX + f"{a['id']}.bin") for a in order if edges.get(a["id"])]
+    reads = _read_all(client, bucket, [key for _, key in todo])
+    start = clock()
+    for a, key in todo:
+        aid = a["id"]
+        cached = reads[key].result()
         stale = None
         if cached is not None:
             try:

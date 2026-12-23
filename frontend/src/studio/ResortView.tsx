@@ -17,7 +17,7 @@ import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, todoG
 import {SegmentPanelView, type SegChange} from './SegmentPanel'
 import {decisionFor, type SegTodoItem} from './segTodo'
 import {afterUndo, pushUndo} from './undoStack'
-import {decideBody, mapShapes, segState, statsFor} from './segTools'
+import {decideBody, hiddenSections, mapShapes, segState, statsFor} from './segTools'
 import {handleKey, type Action} from './shortcuts'
 import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, pruneSelection, visibleOrder, type Filter, type Row} from './listModel'
 import {ToolOptions, ToolRail, toolOf, type Tool} from './ToolRail'
@@ -463,12 +463,15 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     setBusy(false)
   }
 
-  const shapes = useMemo(() => mapShapes(data, decisions, manifest.version), [data, decisions, manifest.version])
+  const shapes = useMemo(() => mapShapes(data, decisions, manifest.version, manifest.segments),
+    [data, decisions, manifest.version, manifest.segments])
+  const hiddenSegments = useMemo(() => hiddenSections(decisions, manifest.version, manifest.segments),
+    [decisions, manifest.version, manifest.segments])
 
   // A section: its decision and its open report. After a change the decisions (and, for a report, the resort) are read again.
   const segEntry = selSeg !== null ? data.segments[selSeg] ?? null : null
   const segReport = selSeg !== null ? reports.find(r => r.kind === 'segment' && r.target === selSeg) ?? null : null
-  const segDecision = selSeg !== null ? decisionFor(selSeg, data, decisions, manifest.version) : null
+  const segDecision = selSeg !== null ? decisionFor(selSeg, data, decisions, manifest.version, manifest.segments) : null
   const segChange = async (run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>) => {
     setBusy(true); setProblem(null); setNotice(null)
     const r = await run()
@@ -480,7 +483,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     setBusy(false)
   }
   const onDecide = (seg: string, entry: StudioSegment, change: SegChange) =>
-    segChange(() => decide(decideBody(seg, entry, manifest.version, decisionFor(seg, data, decisions, manifest.version), change), token))
+    segChange(() => decide(decideBody(seg, entry, manifest.version,
+      decisionFor(seg, data, decisions, manifest.version, manifest.segments), change), token))
   const sectionOpen = selSeg !== null && segEntry !== null
   const sectionHidden = segState(segDecision) === 'hidden'
 
@@ -537,7 +541,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
           onCancel={() => sel && setDraft(draftFor(sel.row.edits, total))}/>
       </div>
       <div className="relative min-h-[50vh] md:col-start-2 md:row-start-3 md:min-h-0">
-        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} preview={preview} focus={trackFocus ?? focus} scrub={scrubAt}
+        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} hiddenSegments={hiddenSegments} preview={preview} focus={trackFocus ?? focus} scrub={scrubAt}
           hiddenShapes={shapes.hidden} editedShapes={shapes.edited} fit={fit}
           pick={tool === 'select'} trackOf={trackOf} hoverId={hoverId} onPick={onPick}
           onSegment={id => show(data.segments[id]?.shape ?? null, id)} onPoint={onPoint}/>

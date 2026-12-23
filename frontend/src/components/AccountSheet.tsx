@@ -11,6 +11,7 @@ import OwnerTools from './OwnerTools';
 import PriorityList from './PriorityList';
 import BottomSheet from './BottomSheet'
 import {ActionNote} from './DaySheet'
+import {TellSwitch} from './TellDays'
 import {useBackClose} from './useBackClose'
 
 /** What More shows beside Account. */
@@ -229,6 +230,7 @@ export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, repo
             {methods && <SignInMethods methods={methods} busy={linking} googleSlot={googleSlot} onAddPasskey={onAddPasskey} onUsePasskey={onUsePasskey}/>}
             <ListGroup label={t('day.mine')}>
                 <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
+                {token && <TellSwitch token={token}/>}
             </ListGroup>
             {owner && <>
                 <ListGroup label={t('account.ownerSection')}>
@@ -246,7 +248,7 @@ export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, repo
 }
 
 /** The profile tab of the account window: sign-in methods, your days, your id and the danger zone. */
-export function ProfileTab({a, onAddDay, onSeeAll, owner}: {a: AccountState; onAddDay: () => void; onSeeAll: () => void; owner?: {token: string; paused?: boolean; areasUrl?: string; statusUrl?: string}}) {
+export function ProfileTab({a, onAddDay, onSeeAll, owner, token}: {a: AccountState; onAddDay: () => void; onSeeAll: () => void; token?: string | null; owner?: {token: string; paused?: boolean; areasUrl?: string; statusUrl?: string}}) {
     const {t} = useLang();
     return (
         <div data-testid="account-profile" className="flex flex-col gap-5 pb-2 max-w-[640px]">
@@ -256,6 +258,7 @@ export function ProfileTab({a, onAddDay, onSeeAll, owner}: {a: AccountState; onA
             <ListGroup label={t('day.mine')}>
                 <ListRow testId="account-add-day" icon={<UploadIcon/>} title={t('day.title')} chevron onClick={onAddDay}/>
                 <ListRow testId="account-see-all" title={t('account.seeAll')} chevron onClick={onSeeAll}/>
+                {token && <TellSwitch token={token}/>}
             </ListGroup>
             <AccountIdCard id={a.id}/>
             {owner && <>

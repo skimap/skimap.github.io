@@ -7,6 +7,8 @@ import pytest
 
 import numpy as np
 
+from tools import fetch_lifts, fetch_runs
+from tests.test_osm_files import feed  # noqa: F401  (fixture)
 from tools import europe
 from tools.clip_runs import Cover
 from tools.europe import EUROPE, area_entry, estimate, fill_heights, has_heights, in_europe, keep_run, write_layers
@@ -332,3 +334,53 @@ def test_europe_pmtiles_has_the_four_layers_at_their_zooms(monkeypatch, tmp_path
     assert zooms_of(pm) == {"eu_runs": [9, 10, 11, 12, 13, 14], "eu_pieces": [12, 13, 14],
                             "eu_covered": [12, 13, 14], "names": [13, 14]}
     europe.build_europe(tmp_path / "b")  # an empty eu_covered layer must not stop tippecanoe
+
+
+@pytest.mark.skipif(not shutil.which("tippecanoe"), reason="needs tippecanoe")
+def test_europe_pmtiles_does_not_depend_on_its_folder(monkeypatch, tmp_path):
+    real = europe.subprocess.run
+    _fake_europe(monkeypatch)
+    monkeypatch.setattr(europe.subprocess, "run", real)
+    first = europe.build_europe(tmp_path / "one")["europe"]
+    second = europe.build_europe(tmp_path / "two" / "deeper")["europe"]
+    assert first.read_bytes() == second.read_bytes()
+
+
+def _serve_europe(feed, monkeypatch):
+    """The made-up OpenSkiData of _fake_europe on a local server, with ETags, read for real."""
+    real = europe._stream, europe.subprocess.run
+    _fake_europe(monkeypatch)
+    feeds = {name: list(europe._stream(url)) for name, url in
+             (("runs.geojson", europe.RUNS_URL), ("ski_areas.geojson", europe.AREAS_URL),
+              ("lifts.geojson", europe.LIFTS_URL))}
+    monkeypatch.setattr(europe, "_stream", real[0])
+    for name, attr in (("runs.geojson", "RUNS_URL"), ("ski_areas.geojson", "AREAS_URL"), ("lifts.geojson", "LIFTS_URL")):
+        feed.files[name] = (json.dumps({"type": "FeatureCollection", "features": feeds[name]}).encode(), '"1"')
+        monkeypatch.setattr(europe, attr, feed.url(name))
+
+
+def test_the_fetch_scripts_and_build_europe_download_each_file_once(feed, monkeypatch, tmp_path):
+    _serve_europe(feed, monkeypatch)
+    osm = tmp_path / "osm"
+    monkeypatch.setenv("SKIMAP_OSM_DIR", str(osm))
+    public = tmp_path / "frontend" / "public"
+    public.mkdir(parents=True)
+    (public / "map_data.json").write_text('{"ski_areas": {"here": [47.0, 11.0]}}')
+    for script in (fetch_runs, fetch_lifts):
+        monkeypatch.setattr(script, "ROOT", str(tmp_path))
+        out = tmp_path / f"{script.__name__}.geojson"
+        url = europe.RUNS_URL if script is fetch_runs else europe.LIFTS_URL
+        monkeypatch.setattr("sys.argv", ["x", "--url", url, "--out", str(out)])
+        script.main()
+        assert json.loads(out.read_text())["features"]
+    europe.build_europe(tmp_path / "a", osm_dir=osm)
+    assert [a["id"] for a in json.loads((tmp_path / "a" / "areas.json").read_text())["areas"]] == ["A"]
+    assert sorted(feed.log) == [("lifts.geojson", 200), ("lifts.geojson", 304), ("runs.geojson", 200),
+                                ("runs.geojson", 304), ("ski_areas.geojson", 200)]
+
+
+def test_input_etags_names_all_three_or_none_for_a_file_it_cannot_get(feed, monkeypatch, tmp_path):
+    _serve_europe(feed, monkeypatch)
+    assert europe.input_etags(tmp_path) == ['"1"', '"1"', '"1"']
+    del feed.files["lifts.geojson"]
+    assert europe.input_etags(tmp_path) == ['"1"', '"1"', None]

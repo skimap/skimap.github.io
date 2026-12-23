@@ -2,8 +2,8 @@ import {describe, expect, it} from 'vitest'
 import {createExpression, featureFilter, validateStyleMin} from '@maplibre/maplibre-gl-style-spec'
 import type {FillLayerSpecification, LayerSpecification, SourceSpecification} from 'maplibre-gl'
 import {RISE_COLOR} from '../legend'
-import {tiltTicks} from './segments'
-import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, trackFilters, visibleHighlight} from './style'
+
+import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, applySegmentFilters, segmentFilters, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
@@ -204,7 +204,7 @@ describe('attribution', () => {
 
 const MS: Manifest = {...M, surface: 'v/v1/surface.pmtiles', segments: 'v/v1/segments.pmtiles', segstats: 'v/v1/segments.json'};
 const SURFACE_IDS = ['surface-wash', 'surface-contours', 'segment-breaks', 'segments-dim',
-    'segment-selected-casing', 'segment-selected', 'segment-tilt-casing', 'segment-tilt', 'segment-way',
+    'segment-selected-casing', 'segment-selected', 'segment-tilt', 'segment-way',
     'segment-way-selected', 'segments-hit'];
 
 describe('buildStyle, segment surfaces', () => {
@@ -226,6 +226,14 @@ describe('buildStyle, segment surfaces', () => {
         expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
     });
 
+    it('marks flat ground with its own dashes and no edge, over the wash and under the contours', () => {
+        expect(ids.filter(id => id.startsWith('segment-flat'))).toEqual(['segment-flat']);
+        const l = layer(s, 'segment-flat') as FillLayerSpecification;
+        expect(l).toMatchObject({source: 'segments', 'source-layer': 'segments', filter: ['==', ['get', 'f'], 1]});
+        expect(ids.indexOf('segment-flat')).toBeGreaterThan(ids.indexOf('surface-wash'));
+        expect(ids.indexOf('segment-flat')).toBeLessThan(ids.indexOf('surface-contours'));
+        expect(l.paint?.['fill-pattern']).toBe('flat-ground');
+    });
     it('fills a slope section whose grade was set by hand in its grade colour, under the contours', () => {
         expect(ids.indexOf('segment-grade')).toBe(ids.indexOf('surface-wash') + 1);
         expect(ids.indexOf('segment-grade')).toBeLessThan(ids.indexOf('surface-contours'));
@@ -261,11 +269,13 @@ describe('buildStyle, segment surfaces', () => {
             'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 0.15]],
             'surface-contours': ['line-opacity', 0.25],
             'segment-grade': ['fill-opacity', 0.25],
+            'segment-flat': ['fill-opacity', 0.2],
         });
         expect(surfacePaint(false)).toEqual({
             'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1]],
             'surface-contours': ['line-opacity', 0.8],
             'segment-grade': ['fill-opacity', 0.82],
+            'segment-flat': ['fill-opacity', 1],
         });
     });
 
@@ -305,18 +315,11 @@ describe('buildStyle, segment surfaces', () => {
         expect(layer(s, 'segment-selected-casing').paint['line-width']).toBe(5);
     });
 
-    it('draws every tilt layer as plain lines, with no icon', () => {
-        const tilt = s.layers.filter(l => l.id.includes('tilt'));
-        expect(tilt.length).toBeGreaterThan(0);
-        for (const l of tilt) {
-            expect(l).toMatchObject({type: 'line', source: 'segment-tilt'});
-            expect(JSON.stringify(l)).not.toContain('icon');
-        }
+    it('draws the tilt as arrows turned to the low side, with their tip on the edge', () => {
+        expect(s.layers.filter(l => l.id.includes('tilt')).map(l => l.id)).toEqual(['segment-tilt']);
+        expect(layer(s, 'segment-tilt')).toMatchObject({type: 'symbol', source: 'segment-tilt',
+            layout: {'icon-image': 'way-arrow-tilt', 'icon-anchor': 'top', 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map'}});
         expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
-        for (const f of tiltTicks([[12.69, 47.2], [12.69, 47.201]], 9, 30, 0).features) {
-            expect(f.geometry).toMatchObject({type: 'LineString'});
-            expect((f.geometry as {coordinates: unknown[]}).coordinates).toHaveLength(2);
-        }
     });
 
     it('draws the way people ski from the arrows tile layer, from zoom 15, turned with the map', () => {
@@ -613,4 +616,114 @@ describe('dimming while a track is shown', () => {
         expect(layer(on, 'pieces-lifts').paint['line-opacity']).toBe(0.3);
     });
 });
+});
+
+describe('buildStyle, slope and lift names', () => {
+    const eu: Manifest = {...M, europe: 'v/v1/europe.pmtiles', segments: 'v/v1/segments.pmtiles', surface: 'v/v1/surface.pmtiles',
+        sun: 'v/v1/sun.bin'};
+    const s = buildStyle(eu, 'piste', 'hu');
+    const index = (id: string) => s.layers.findIndex(l => l.id === id);
+    const NAME_IDS = ['lift-lines', 'run-names', 'lift-names'];
+
+    it('is a valid style', () => {
+        expect(validateStyleMin(s)).toEqual([]);
+    });
+    it('puts the lift lines under the estimate lines and every track', () => {
+        expect(index('lift-lines')).toBeGreaterThan(index('heat'));
+        expect(index('lift-lines')).toBeLessThan(index('eu-runs'));
+        expect(index('lift-lines')).toBeLessThan(index('descent-selected'));
+    });
+    it('puts the names above tracks, surface and arrows, and below the place names', () => {
+        for (const id of ['pieces-piste', 'segment-way-selected', 'segments-hit', 'highlight-piste', 'sun-pieces', 'sun-hit']) {
+            expect(index('run-names'), id).toBeGreaterThan(index(id));
+        }
+        expect(index('lift-names')).toBeGreaterThan(index('run-names'));
+        for (const id of ['low-places_locality', 'places_locality']) expect(index('lift-names'), id).toBeLessThan(index(id));
+    });
+    it('shows them in the piste and sun views only, as switched', () => {
+        for (const view of ['piste', 'sun'] as const) {
+            const v = buildStyle(eu, view, 'hu');
+            for (const id of NAME_IDS) expect(visibility(v, id)).toBe('visible');
+        }
+        for (const id of NAME_IDS) expect(visibility(buildStyle(eu, 'heat', 'hu'), id)).toBe('none');
+        const off = buildStyle(eu, 'piste', 'hu', null, null, null, [], [], false, {runs: false, lifts: true});
+        expect(visibility(off, 'run-names')).toBe('none');
+        expect(visibility(off, 'lift-names')).toBe('visible');
+    });
+    it('fades them for a shown day, a shown track or a selected section', () => {
+        const opacity = (v: ReturnType<typeof buildStyle>) => layer(v, 'run-names').paint['text-opacity'];
+        expect(opacity(s)).toBe(1);
+        expect(opacity(buildStyle(eu, 'piste', 'hu', 3))).toBe(1);
+        expect(opacity(buildStyle(eu, 'piste', 'hu', null, 'a'))).toBe(0.35);
+        expect(opacity(buildStyle(eu, 'piste', 'hu', null, null, null, [], [1]))).toBe(0.35);
+        expect(opacity(buildStyle(eu, 'piste', 'hu', null, null, null, [], [], true))).toBe(0.35);
+    });
+    it('has none of the layers without the European archive', () => {
+        const ids = buildStyle(M, 'piste', 'hu').layers.map(l => l.id);
+        for (const id of NAME_IDS) expect(ids).not.toContain(id);
+    });
+});
+
+describe('hidden slope sections', () => {
+    const ME: Manifest = {...MS, europe: 'v/v1/europe.pmtiles'};
+    const passes = (filter: unknown, properties: Record<string, unknown>) =>
+        featureFilter(filter as never).filter({zoom: 15} as never, {type: 3, properties} as never);
+    const BY_ID = ['segment-grade', 'segment-flat', 'segments-dim', 'segment-selected-casing', 'segment-selected', 'segment-way',
+        'segment-way-selected', 'segments-hit'];
+    const drawn = {id: 'k-2', g: 1, k: 'a', len: 500, f: 1};
+    const gone = {...drawn, id: 'k-1'};
+
+    it('filters a hidden id out of every layer of the segments that carries ids', () => {
+        for (const selected of [null, 'k-1', 'k-2']) {
+            const plain = buildStyle(ME, 'piste', 'en', null, selected);
+            const s = buildStyle(ME, 'piste', 'en', null, selected, null, [], [], false, undefined, ['k-1']);
+            for (const id of BY_ID) {
+                expect(passes(layer(s, id).filter ?? true, gone), id).toBe(false);
+                const before = layer(plain, id).filter;
+                expect(passes(layer(s, id).filter, drawn), id).toBe(before ? passes(before, drawn) : true);
+            }
+        }
+        expect(validateStyleMin(buildStyle(ME, 'piste', 'en', null, 'k-2', null, [], [], false, undefined, ['k-1']))).toEqual([]);
+    });
+
+    it('leaves every filter as it was with no ids', () => {
+        const plain = buildStyle(ME, 'piste', 'en');
+        const s = buildStyle(ME, 'piste', 'en', null, null, null, [], [], false, undefined, []);
+        for (const id of BY_ID) expect(layer(s, id).filter).toEqual(layer(plain, id).filter);
+        expect(layer(s, 'segments-hit').filter).toBeUndefined();
+        expect(segmentFilters(null)['segment-way']).toEqual(layer(plain, 'segment-way').filter);
+        expect(passes(layer(s, 'eu-covered').filter, {seg: 'k-1'})).toBe(false);
+    });
+
+    it('draws the hidden stretch as an official run, in the look of the estimates', () => {
+        const s = buildStyle(ME, 'piste', 'en', null, null, null, [], [], false, undefined, ['k-1']);
+        const covered = layer(s, 'eu-covered'), pieces = layer(s, 'eu-pieces');
+        expect(covered).toMatchObject({type: 'line', source: 'europe', 'source-layer': 'eu_covered', minzoom: 12});
+        expect(covered.filter).toEqual(['in', ['get', 'seg'], ['literal', ['k-1']]]);
+        expect(covered.paint).toEqual(pieces.paint);
+        expect(covered.layout).toEqual(pieces.layout);
+    });
+
+    it('draws the official line above the wash, contours and breaks, under the shown track and the names', () => {
+        const ids = buildStyle(ME, 'piste', 'en').layers.map(l => l.id);
+        const at = (id: string) => ids.indexOf(id);
+        for (const below of ['surface-wash', 'segment-grade', 'surface-contours', 'segment-breaks']) {
+            expect(at('eu-covered'), below).toBeGreaterThan(at(below));
+        }
+        for (const above of ['segments-dim', 'highlight-casing', 'highlight-piste', 'run-names', 'lift-names']) {
+            expect(at('eu-covered'), above).toBeLessThan(at(above));
+        }
+    });
+
+    it('updates the filters of the layers a live map has', () => {
+        const set: Record<string, unknown> = {};
+        const has = ['segments-hit', 'segment-selected', 'eu-covered'];
+        const map = {getLayer: (id: string) => has.includes(id) ? {} : undefined,
+            setFilter: (id: string, f: unknown) => { set[id] = f; }};
+        applySegmentFilters(map as never, 'k-2', ['k-1']);
+        expect(Object.keys(set).sort()).toEqual([...has].sort());
+        expect(set).toEqual(Object.fromEntries(has.map(id => [id, segmentFilters('k-2', ['k-1'])[id]])));
+        applySegmentFilters(map as never, null, []);
+        expect(set['segments-hit']).toBeNull();
+    });
 });

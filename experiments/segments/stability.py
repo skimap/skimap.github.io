@@ -3,8 +3,7 @@
     python experiments/segments/stability.py WORK KEY... [--set name=value] [--workers N]
 
 WORK holds the pickles of lab.py. Each area is cut from all its passes, then from a crop around each of up
-to 15 passes with and without that pass, all as tools/surface/check.py does (the surface is refitted).
-cut_penalty counts only with --set best_cuts=true."""
+to 15 passes with and without that pass, all as tools/surface/check.py does (the surface is refitted)."""
 import argparse
 from pathlib import Path
 

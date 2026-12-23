@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import math
 import warnings
-import zlib
 from dataclasses import dataclass, field, replace
 from functools import partial
 from types import SimpleNamespace
@@ -19,9 +18,8 @@ from skimage.morphology import skeletonize
 
 from tools.surface.area import to_lonlat
 from tools.surface.colors import RISE_BELOW
-from tools.surface.cuts import FULL_WEIGHT_PASSES, Profiles, best_cuts, vote_cuts
 from tools.surface.junctions import CRUMB_CELLS, HALF, STEP, find_arms, headings
-from tools.surface.passes import covering_passes, pass_profiles, piece_grade, read_passes
+from tools.surface.passes import covering_passes, piece_grade, read_passes
 from tools.surface.shape import MIN_WEIGHT, _nsmooth
 
 N8 = np.ones((3, 3), int)
@@ -32,6 +30,8 @@ RISE_MIN_BINS = 3  # a climb this long is a segment of its own, however short
 LINE_SMOOTH = 4  # pixels each side in the centre line's moving average
 BLOB_SHARE = 0.2  # a part hanging on by a corner or a short neck is a blob only under this share of its segment
 N4 = ndimage.generate_binary_structure(2, 1)
+THIN = np.hypot(*np.mgrid[-2:3, -2:3]) < 2.5  # 5 cells across without its corners: what it cannot reach is a sliver
+SLIVER_CELLS = (6, 60)  # under the first it is only the rounding of a corner, over the second a narrow slope
 MIXED_TURN = math.cos(math.radians(45))  # a pass heading further off the arm than this goes another way
 MIXED_SHARE = 0.25  # over this share of such passes around a cell, its mean heading does not stand for the arm
 CHUNK = 5_000       # cells looked up at once
@@ -185,10 +185,9 @@ def _rises(steep, least=RISE_MIN_BINS):
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= least]
 
 
-def _cuts(steep, tilt, weight, cfg, length_m, votes=None, seed=0):
-    """Bin indices where a new segment starts: both ends of every climb, and the cuts inside each stretch
-    between them, by the greedy rule or, with cfg['best_cuts'], the best cuts (the minimum length holds
-    against those cuts only). votes: (steep, tilt) per pass, to vote on the cuts (cfg['vote'])."""
+def _cuts(steep, tilt, cfg, length_m):
+    """Bin indices where a new segment starts: both ends of every climb, and the greedy rule's cuts inside
+    each stretch between them."""
     nb, bin_m = len(steep), cfg['bin_m']
     bounds = [0, *(b for rise in _rises(steep) for b in rise), nb]
     cuts = []
@@ -199,13 +198,7 @@ def _cuts(steep, tilt, weight, cfg, length_m, votes=None, seed=0):
             cuts.append(a)
         if k % 2 == 0:  # between climbs
             length = (length_m if b == nb else b * bin_m) - a * bin_m
-            voted = None if votes is None else vote_cuts(Profiles(votes[0][:, a:b], votes[1][:, a:b], length), cfg, seed)
-            if voted is not None:
-                inner = [c for c, _ in voted]
-            elif cfg['best_cuts']:
-                inner = best_cuts(steep[a:b], tilt[a:b], weight[a:b], cfg, length)
-            else:
-                inner = _band_cuts(steep[a:b], tilt[a:b], cfg, length)
+            inner = _band_cuts(steep[a:b], tilt[a:b], cfg, length)
             cuts += [a + c for c in inner]
     while cuts and length_m - cuts[-1] * bin_m < bin_m:  # a climb's end at the line's end: the tail is the climb's
         cuts.pop()
@@ -416,8 +409,7 @@ def _along_arms(a, c, s, sh, cfg, official, unsure, q):
             inner = []
             if arm.kind == 'run':
                 line = _line_of(arm.path, lo, hi)
-                bins, inner = _stretch_cuts(q, s, sh, r, col, at - lo, hi - lo, hi - lo, line, line(0.0, 0.0)[0],
-                                            cfg, key)
+                bins, inner = _stretch_cuts(q, s, sh, r, col, at - lo, hi - lo, hi - lo, line, cfg)
                 which = np.searchsorted(np.array(inner, int), bins, side='right')
             else:
                 which = np.zeros(len(r), int)
@@ -671,10 +663,23 @@ def _lobes(m):
                 yield from (lab == v for v in range(1, j + 1))
 
 
+def _slivers(m):
+    """The thin parts of a segment, such as a spike along the edge of a flat area."""
+    lab, k = ndimage.label(m & ~ndimage.binary_opening(np.pad(m, 2), THIN)[2:-2, 2:-2], N4)
+    size = np.bincount(lab.ravel())
+    yield from (lab == i for i in range(1, k + 1) if SLIVER_CELLS[0] <= size[i] < SLIVER_CELLS[1])
+
+
 def _no_blobs(labels):
-    """Stray parts of a segment (see _lobes) that are small go to the neighbour they share the longest
+    """Stray parts of a segment (see _lobes and _slivers) that are small go to the neighbour they share the longest
     border with, if that is longer than what held them. A part whose only neighbour is its own segment is a
-    narrow place in the skied ground and stays. One pass, in place."""
+    narrow place in the skied ground and stays. One pass for each kind, in place."""
+    for stray in (_lobes, _slivers):
+        _give_away(labels, stray)
+
+
+def _give_away(labels, stray):
+    """_no_blobs for the parts of a segment that `stray` finds."""
     boxes = ndimage.find_objects(labels + 1)
     for n in range(len(boxes)):
         if boxes[n] is None:
@@ -683,7 +688,7 @@ def _no_blobs(labels):
         win = np.pad(labels[sl], 1, constant_values=-1)
         total = int((win == n).sum())
         moved = False
-        for part in _lobes(win == n):
+        for part in stray(win == n):
             m = win == n
             part = part & m
             size = int(part.sum())
@@ -727,15 +732,12 @@ def heading_at_middle(line):
     return _bearing(*(q - p))
 
 
-def _stretch_cuts(q, s, sh, rr, cc, cpos, total, length_all, line_of, top, cfg, key):
+def _stretch_cuts(q, s, sh, rr, cc, cpos, total, length_all, line_of, cfg):
     """(bin of every cell, bins where a new segment starts) of one stretch of ground, cut by steepness.
     cpos: metres along the stretch of each cell (rr, cc), total: the length of its line, line_of(lo, hi):
-    that line between two of those distances, top: where bin 0 is."""
+    that line between two of those distances."""
     nbins = int(total // cfg['bin_m']) + 1
     bins = np.minimum((cpos // cfg['bin_m']).astype(int), nbins - 1)
-    ct = sh.tilt[rr, cc]
-    npass = _profile(s.passes[rr, cc].astype(float), bins, nbins)
-    weight = np.minimum(npass, FULL_WEIGHT_PASSES) / FULL_WEIGHT_PASSES  # NaN (too few cells) weighs 0
     # every climb the cells fit is put to the passes, by the rule that will count them for the segment
     for first_bin, end_bin in _rises(_profile(sh.steep[rr, cc], bins, nbins), 1):
         inside = (bins >= first_bin) & (bins < end_bin)
@@ -744,13 +746,7 @@ def _stretch_cuts(q, s, sh, rr, cc, cpos, total, length_all, line_of, top, cfg, 
         if not rate < RISE_BELOW:  # no climb, and no cuts at its ends
             around = (bins >= first_bin - 1) & (bins <= end_bin)  # its ragged edge too
             _flatten(s, sh, rr[around], cc[around], rate if np.isfinite(rate) else 0.0)
-    votes = None
-    if cfg['vote']:
-        line = line_of(0.0, total)
-        backwards = np.hypot(*(line[-1] - top)) < np.hypot(*(line[0] - top))
-        votes = pass_profiles(q, s, rr, cc, ct, line, nbins, length_all, cfg, backwards)
-    cuts = _cuts(_profile(sh.steep[rr, cc], bins, nbins), _profile(ct, bins, nbins), weight, cfg, length_all,
-                 votes, zlib.crc32(key.encode()))
+    cuts = _cuts(_profile(sh.steep[rr, cc], bins, nbins), _profile(sh.tilt[rr, cc], bins, nbins), cfg, length_all)
     return bins, cuts
 
 
@@ -870,9 +866,8 @@ def _component(key, mask, s, sh, cfg, counters, nseg0, q):
         end_names = [f'{key}-j{jbase + ends_j[k]}' if ends_j[k] else f'{key}-e{bid}-{k}'
                      for k in (0, 1)]
 
-        top = (s.x0 + (pix[0, 1] + 0.5) * s.cell, s.y0 + (pix[0, 0] + 0.5) * s.cell)
         bins, cuts = _stretch_cuts(q, s, sh, r_, c_, cpos, total, length_all,
-                                   partial(_centre_line, s, pix, d), top, cfg, key)
+                                   partial(_centre_line, s, pix, d), cfg)
         bounds = [0.0] + [k * cfg['bin_m'] for k in cuts] + [length_all]
         which = np.searchsorted(np.array(cuts, int), bins, side='right')
         for k in range(len(cuts) + 1):

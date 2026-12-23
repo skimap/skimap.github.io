@@ -3,6 +3,7 @@
 import {useCallback, useEffect, useMemo, useState} from 'react'
 import {getToken, passkeyLogin, passkeyRegister, setToken, type AuthResult} from '../day/auth'
 import {logout, me, type ReportedItem} from '../day/client'
+import {pushOffOnSignOut} from '../day/push'
 import {signInProblem} from '../components/SignInSheet'
 import {useLang} from '../i18n'
 import {loadManifest, type Manifest} from '../map/manifest'
@@ -125,6 +126,12 @@ function useHashRoute(): [StudioRoute, (r: StudioRoute) => void] {
   return [route, go]
 }
 
+/** The server side of signing out: this device off the notifications (that needs the token), then the session. */
+export async function endSession(token: string): Promise<void> {
+  await pushOffOnSignOut(token)
+  await logout(token)
+}
+
 export default function StudioApp() {
   const {t} = useLang()
   const [token, setLocal] = useState<string | null>(getToken)
@@ -176,7 +183,7 @@ export default function StudioApp() {
   const signOut = async () => {
     const t0 = getToken()
     setToken(null); setLocal(null)
-    if (t0) await logout(t0)
+    if (t0) await endSession(t0)
   }
 
   const ready = session.phase === 'ready' ? session : null
@@ -184,7 +191,7 @@ export default function StudioApp() {
     if (!ready) return null
     const {manifest, data, decisions, reports} = ready.loaded
     const builtIso = builtIsoOf(manifest, data)
-    return {builtIso, items: segmentTodo(data, decisions, reports, builtIso, manifest.version)}
+    return {builtIso, items: segmentTodo(data, decisions, reports, builtIso, manifest.version, manifest.segments)}
   }, [ready])
   const rows = useMemo(() => ready && todo ? resortRows(ready.loaded.resorts, segmentCounts(todo.items)) : [], [ready, todo])
 

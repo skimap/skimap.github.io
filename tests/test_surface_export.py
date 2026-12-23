@@ -1,5 +1,6 @@
 import dataclasses
 import io
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image
@@ -8,8 +9,8 @@ from scipy import ndimage
 from tests.test_surface_grid import CFG
 from tests.test_surface_segments import ribbon, run
 from tools.surface.area import to_xy
-from tools.surface.colors import RISE_RGB, SHADES
-from tools.surface.export import (arrow_features, break_features, contour_features, merge_tiles, segment_features,
+from tools.surface.colors import FLAT_RGB, RISE_RGB, SHADES
+from tools.surface.export import (arrow_features, break_features, contour_features, flat_share, merge_tiles, segment_features,
                                   segment_stats, wash_tile)
 from tools.surface.officials import Match, OfficialRun
 from tools.tilemath import tile_lat, tile_lon
@@ -117,6 +118,40 @@ def test_breaks_skip_hidden_segments():
     assert len(segs) == 2 and break_features(a, segs, labels, sh)
     assert break_features(a, segs, labels, sh, hidden=frozenset({segs[0].id})) == []
     assert break_features(a, segs, labels, sh, hidden=frozenset({'other'}))
+
+
+def test_no_break_around_a_flat_area():
+    a, c, s, sh = geo(ribbon([(0, .15), (300, .30)]))
+    segs, labels = cut_segments_(a, c, s, sh)
+    segs[1].kind = 'hub'
+    assert break_features(a, segs, labels, sh) == []
+
+
+def test_a_flat_area_fades_into_the_slope_and_not_into_the_ground_beside_it():
+    labels = np.full((60, 20), -1)
+    labels[5:30, 5:15] = 0
+    labels[30:55, 5:15] = 1
+    segs = [SimpleNamespace(kind='run', id='s', avg=.2), SimpleNamespace(kind='hub', id='h', avg=.02)]
+    f = flat_share(segs, labels, 3.0)
+    along = f[5:55, 10]
+    assert (np.diff(along) >= 0).all() and np.abs(np.diff(along)).max() < 0.4  # no step at the border
+    assert along[0] == 0 and along[-1] == 1 and 0.2 < f[29, 10] < 0.5 < f[30, 10] < 0.8
+    assert (f[45, 5:15] == 1).all()  # its own outer edge keeps the full colour
+    alone = np.full((60, 80), -1)
+    alone[:, :20] = labels
+    assert (flat_share(segs, alone, 3.0)[:, 25:] == 0).all()  # ground no segment holds, further off
+    segs[1].avg = float('nan')
+    assert flat_share(segs, labels, 3.0) is None  # not published, so not coloured
+    segs[1].avg = .02
+    assert flat_share(segs, labels, 3.0, frozenset({'h'})) is None and flat_share(segs[:1], labels, 3.0) is None
+
+
+def test_wash_tile_is_paler_on_a_flat_area():
+    a, c, s, sh = geo(ribbon([(0, .05)]))
+    x, y, px, py = centre_tile(sh, a)
+    img = np.asarray(Image.open(io.BytesIO(wash_tile(Z, x, y, [(a, dataclasses.replace(sh, flat=np.ones(sh.mask.shape)))]))))
+    want = 0.25 * np.array(hexrgb(SHADES[0])) + 0.75 * np.array(FLAT_RGB)
+    assert np.abs(img[int(py), int(px), :3] - want).max() <= 1
 
 
 def test_breaks_only_between_segments():

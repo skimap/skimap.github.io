@@ -1,8 +1,9 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {setSaving} from './saving'
-import {applyPendingUpdate, setPendingUpdate, shouldApplyUpdate, shouldCheckForUpdate} from './update'
+import {setFollowing} from './following'
+import {applyPendingUpdate, setPendingUpdate, shouldApplyUpdate, shouldCheckForUpdate, updateNow} from './update'
 
-afterEach(() => setSaving(false));
+afterEach(() => { setSaving(false); setFollowing(false); });
 
 const quiet = {waiting: true, hidden: false, saving: false, following: false, typing: false, idleMs: 5000};
 
@@ -49,5 +50,99 @@ describe('applyPendingUpdate', () => {
         expect(applyPendingUpdate(true)).toBe(true);
         expect(applyPendingUpdate(true)).toBe(false);
         expect(apply).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('updateNow (the button)', () => {
+    class Worker extends EventTarget {
+        postMessage = vi.fn();
+        constructor(public state: string) { super(); }
+        to(state: string) { this.state = state; this.dispatchEvent(new Event('statechange')); }
+    }
+    const registration = (r: {installing?: Worker; waiting?: Worker; update?: () => Promise<unknown>; first?: boolean} = {}) =>
+        ({update: vi.fn(r.update ?? (async () => {})), installing: r.installing ?? null, waiting: r.waiting ?? null,
+            active: r.first ? null : {}}) as unknown as ServiceWorkerRegistration;
+    const settle = () => new Promise(done => setTimeout(done));
+
+    it('changes to a waiting version at once, without looking again, and loads the page when it is on', async () => {
+        const apply = vi.fn(), reload = vi.fn(), w = new Worker('installed'), r = registration({waiting: w});
+        setPendingUpdate(apply);
+        expect(await updateNow(r, 50, reload)).toBe('updating');
+        expect(r.update).not.toHaveBeenCalled();
+        expect(w.postMessage).toHaveBeenCalledWith({type: 'SKIP_WAITING'});
+        expect(reload).not.toHaveBeenCalled();
+        w.to('activating');
+        w.to('activated');
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(applyPendingUpdate(true)).toBe(false); // the silent update does not do it again
+        expect(apply).not.toHaveBeenCalled();
+    });
+    it('never interrupts a save or a followed route', async () => {
+        const w = new Worker('installed');
+        setSaving(true);
+        expect(await updateNow(registration({waiting: w}))).toBe('busy');
+        setSaving(false);
+        setFollowing(true);
+        expect(await updateNow(registration({waiting: w}))).toBe('busy');
+        expect(w.postMessage).not.toHaveBeenCalled();
+        setFollowing(false);
+        expect(applyPendingUpdate(true)).toBe(true); // but the silent update does it afterwards
+        expect(w.postMessage).toHaveBeenCalledTimes(1);
+    });
+    it('gives a second tap the same answer', async () => {
+        const w = new Worker('installing'), r = registration({installing: w});
+        const both = [updateNow(r, 1000), updateNow(r, 1000)];
+        await settle();
+        w.to('installed');
+        expect(await Promise.all(both)).toEqual(['updating', 'updating']);
+        expect(r.update).toHaveBeenCalledTimes(1);
+        expect(w.postMessage).toHaveBeenCalledTimes(1);
+    });
+    it('says so when there is nothing new or no network', async () => {
+        expect(await updateNow(registration())).toBe('latest');
+        expect(await updateNow(registration({first: true, installing: new Worker('installing')}), 5)).toBe('latest');
+        expect(await updateNow(registration({update: async () => { throw new TypeError('offline'); }}))).toBe('offline');
+        expect(await updateNow(registration({update: () => new Promise(() => {})}), 5)).toBe('offline');
+    });
+    it('waits for a version that is still being downloaded, also when workbox never announces it', async () => {
+        const w = new Worker('installing');
+        const answer = updateNow(registration({installing: w}), 1000);
+        await settle();
+        expect(w.postMessage).not.toHaveBeenCalled();
+        w.to('installed');
+        expect(await answer).toBe('updating');
+        expect(w.postMessage).toHaveBeenCalledTimes(1);
+    });
+    it('a save begun during the download is not interrupted; the update comes by itself afterwards', async () => {
+        const w = new Worker('installing');
+        const answer = updateNow(registration({installing: w}), 1000);
+        await settle();
+        setSaving(true);
+        w.to('installed'); // workbox does not announce it
+        expect(await answer).toBe('busy');
+        expect(w.postMessage).not.toHaveBeenCalled();
+        setSaving(false);
+        expect(applyPendingUpdate(true)).toBe(true);
+        expect(w.postMessage).toHaveBeenCalledWith({type: 'SKIP_WAITING'});
+    });
+    it('a slow download is taken by the silent update once it is there', async () => {
+        const w = new Worker('installing');
+        expect(await updateNow(registration({installing: w}), 5)).toBe('offline');
+        expect(applyPendingUpdate(true)).toBe(false);
+        w.to('installed');
+        expect(applyPendingUpdate(true)).toBe(true);
+    });
+    it('a download that fails or takes too long reads as no connection', async () => {
+        const w = new Worker('installing');
+        const answer = updateNow(registration({installing: w}), 1000);
+        await settle();
+        w.to('redundant');
+        expect(await answer).toBe('offline');
+        expect(await updateNow(registration({installing: new Worker('installing')}), 5)).toBe('offline');
+    });
+    it('without a service worker it loads the page again', async () => {
+        const reload = vi.fn();
+        expect(await updateNow(null, 5, reload)).toBe('updating');
+        expect(reload).toHaveBeenCalledTimes(1);
     });
 });

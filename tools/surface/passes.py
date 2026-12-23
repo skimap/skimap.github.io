@@ -159,14 +159,10 @@ def covering_passes(a, c, labels, s, segs, lines, cfg, q=None) -> list[SegPasses
             for sg, line, i, j in zip(segs, lines, bounds[:-1], bounds[1:])]
 
 
-def _pad(s, cfg):
-    return int(np.ceil(cfg['seg_pass_radius_m'] / s.cell)) + 1
-
-
 def _around(q, s, rr, cc, cfg):
     """The samples on or next to these cells (rows, cols of s's grid), ascending, whether each is on them,
-    and the small label grid of the cells with its origin."""
-    pad = _pad(s, cfg)
+    looked up on a small label grid around them."""
+    pad = int(np.ceil(cfg['seg_pass_radius_m'] / s.cell)) + 1
     r0, c0 = rr.min() - pad, cc.min() - pad
     labels = np.full((rr.max() - r0 + pad + 1, cc.max() - c0 + pad + 1), -1, np.int32)
     labels[rr - r0, cc - c0] = 0
@@ -174,59 +170,16 @@ def _around(q, s, rr, cc, cfg):
     x, y = q.xy[:, 0] - here.x0, q.xy[:, 1] - here.y0
     box = np.flatnonzero((x >= 0) & (y >= 0) & (x < labels.shape[1] * s.cell) & (y < labels.shape[0] * s.cell))
     _, pt, own = _near(q.xy[box], labels, here, cfg['seg_pass_radius_m'])
-    return box[pt], own, labels, here
+    return box[pt], own
 
 
 def piece_grade(q, s, rr, cc, line, cfg) -> float:
     """How steeply the counted passes go on the cells (rows, cols of s's grid) along this line, as if the
     piece were a segment: the median of their grades, NaN when none measures one."""
-    p, own, _, _ = _around(q, s, rr, cc, cfg)
+    p, own = _around(q, s, rr, cc, cfg)
     steep = np.array(_count(q, p, own, 'run', line, cfg).steep, float)
     steep = steep[np.isfinite(steep)]
     return float(np.median(steep)) if len(steep) else float('nan')
-
-
-def pass_profiles(q, s, rr, cc, tilt, line, nbins, length_m, cfg, backwards=False):
-    """(steep, tilt), each (passes, nbins): what every pass that heads along the line measures on these cells
-    (rows, cols of s's grid), by bin of cfg['bin_m']. line: the centre line in the direction of travel;
-    length_m: the branch's length, which the bins divide; backwards: bin 0 is at the line's far end. The
-    steepness is the pass's own, the tilt (one value per cell) that of the cells under its track. NaN
-    where a pass says nothing."""
-    p, own, labels, here = _around(q, s, rr, cc, cfg)
-    at, tangent, length = _project(line, q.xy[p])
-    ok = own & ((q.heading[p] * tangent).sum(axis=1) >= np.cos(np.radians(cfg['pass_turn_deg'])))
-    reliable = q.reliable[p] if q.reliable[p].any() else np.ones(len(p), bool)
-    ids, g = np.unique(q.pass_id[p], return_inverse=True)
-    pos = at * (length_m / max(length, 1e-9))  # the line is a little shorter than the branch's pixel path
-    pos = length_m - pos if backwards else pos
-
-    def bins(d):
-        return np.clip((d // cfg['bin_m']).astype(int), 0, nbins - 1)
-
-    def table(i, j, weights):
-        return np.bincount(i * nbins + j, weights=weights, minlength=len(ids) * nbins).reshape(len(ids), nbins)
-
-    # steepness: height lost over line covered, between two following samples of one pass
-    within = (at > 1e-6) & (at < length - 1e-6)
-    good = ok & within & reliable & np.isfinite(q.z[p])
-    k = np.flatnonzero((np.diff(g) == 0) & (np.diff(q.seq[p]) == 1) & good[:-1] & good[1:])
-    where = bins((pos[k] + pos[k + 1]) / 2)
-    fall = table(g[k], where, q.z[p[k]] - q.z[p[k + 1]])
-    run = table(g[k], where, np.abs(at[k + 1] - at[k]))
-    # tilt: of the cell each sample stands on
-    under = np.full(labels.shape, np.nan)
-    under[rr - rr.min() + _pad(s, cfg), cc - cc.min() + _pad(s, cfg)] = tilt
-    ci = np.clip(((q.xy[p, 0] - here.x0) // s.cell).astype(int), 0, labels.shape[1] - 1)
-    cj = np.clip(((q.xy[p, 1] - here.y0) // s.cell).astype(int), 0, labels.shape[0] - 1)
-    v = under[cj, ci]
-    k = np.flatnonzero(ok & np.isfinite(v))
-    where = bins(pos[k])
-    total, count = table(g[k], where, v[k]), table(g[k], where, np.ones(len(k)))
-    with np.errstate(invalid='ignore', divide='ignore'):
-        steep = np.where(run >= cfg['bin_m'] / 2, fall / run, np.nan)
-        across = total / count
-    said = (np.isfinite(steep) | np.isfinite(across)).any(axis=1)
-    return steep[said], across[said]
 
 
 def _count(q, p, mine, kind, line, cfg) -> SegPasses:

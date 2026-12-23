@@ -87,7 +87,7 @@ describe('direction, lean, flat areas and two-way links', () => {
     const en = (s: SegmentStats) => (vi.stubGlobal('navigator', {language: 'en'}),
         renderToStaticMarkup(<LangProvider><SegmentBody s={s}/></LangProvider>));
 
-    it('says which way the slope leans, with the tick mark and no cross-section', () => {
+    it('says which way the slope leans, with the arrow mark and no cross-section', () => {
         const right = {...BASE, tilt: 8, drop: 2} as SegmentStats;
         expect(html(right)).toContain('Jobbra lejt');
         expect(en(right)).toContain('Leans to the right');
@@ -284,3 +284,28 @@ describe('rows whose descents are all reported', () => {
         expect(h.match(/>Report a problem</g)?.length).toBe(3)
     })
 })
+
+describe('the last recorded winter', () => {
+    const card = (winter: number | null) => renderToStaticMarkup(
+        <SegmentBody s={BASE} winter={winter} now={new Date(2026, 11, 23)}/>);
+    const line = (w: string) => STRINGS.hu['seg.lastWinter'].replace('{winter}', w);
+
+    it('is named under the passes line, with no month or day', () => {
+        const h = card(2027);
+        expect(h).toContain(line('2026/27'));
+        expect(h.indexOf('seg-passes')).toBeLessThan(h.indexOf('seg-winter'));
+        const text = /data-testid="seg-winter"[^>]*>([^<]*)</.exec(h)![1];
+        expect(text).toBe('Utoljára felvéve: 2026/27 telén');
+        expect(h).not.toContain(STRINGS.hu['seg.lastWinterOld']);
+    });
+    it('marks a winter more than 3 back', () => {
+        expect(card(2024)).not.toContain(STRINGS.hu['seg.lastWinterOld']);
+        const h = card(2023);
+        expect(h).toContain(line('2022/23'));
+        expect(h).toMatch(new RegExp(`text-warn">${STRINGS.hu['seg.lastWinterOld']}<`));
+    });
+    it('says nothing when no winter is known', () => {
+        expect(card(null)).not.toContain('seg-winter');
+        expect(html(BASE)).not.toContain('seg-winter');
+    });
+});

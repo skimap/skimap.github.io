@@ -49,3 +49,6 @@ export const seasonsOf = (days: MyUpload[]): string[] =>
 /** The resorts present, in alphabetical order. */
 export const resortsOf = (days: MyUpload[]): string[] =>
   [...new Set(days.map(d => d.resort).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b))
+
+/** What the map calls a day it shows. */
+export const dayLabel = (d: {added: string; resort: string | null}) => d.resort ? `${d.added} · ${d.resort}` : d.added

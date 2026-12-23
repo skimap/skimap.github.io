@@ -8,6 +8,8 @@ export interface DescentStats {
     file: string;
     /** null for a visitor's upload, whose date is not kept */
     date: string | null;
+    /** The year the winter ends in; 0 or absent when not known. */
+    season?: number;
     /** metres */
     len: number;
     /** metres */
@@ -28,7 +30,7 @@ export function loadDescentStats(url: string, fetchFn: typeof fetch = fetch): Pr
             const res = await fetchFn(url);
             if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
             const rows: DescentStats[] = await res.json();
-            return new Map(rows.map(r => [r.id, {id: r.id, file: r.file, date: r.date ?? null, len: r.len, drop: r.drop, avg: r.avg, max: r.max}]));
+            return new Map(rows.map(r => [r.id, {id: r.id, file: r.file, date: r.date ?? null, season: r.season, len: r.len, drop: r.drop, avg: r.avg, max: r.max}]));
         })();
         cache.set(url, p);
         p.catch(() => cache.delete(url));

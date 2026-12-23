@@ -132,7 +132,7 @@ describe('loadForecast', () => {
     const notOk = vi.fn(async () => ({ok: false, json: async () => canned()}) as Response) as unknown as typeof fetch;
     expect((await loadForecast(info, {fetch: notOk, storage: s, now: () => NOW + 3600_000})).source).toBe('cache-offline');
   });
-  it('ignores a cache older than 6 h', async () => {
+  it('ignores a cache older than 3 days', async () => {
     const s = store();
     await loadForecast(info, {fetch: okFetch(canned()), storage: s, now: () => NOW});
     const r = await loadForecast(info, {fetch: badFetch(), storage: s, now: () => NOW + FORECAST_MAX_AGE_MS + 1000});
@@ -165,6 +165,17 @@ describe('loadForecast', () => {
   });
 });
 
+describe('an old forecast', () => {
+  it('is used up to 3 days and dropped after', async () => {
+    const s = store();
+    await loadForecast(info, {fetch: okFetch(canned()), storage: s, now: () => NOW});
+    for (const [hours, source] of [[5, 'cache-offline'], [47, 'cache-offline'], [49, 'cache-offline'], [73, 'none']] as const) {
+      const r = await loadForecast(info, {fetch: badFetch(), storage: s, now: () => NOW + hours * 3600_000});
+      expect(r.source, `${hours} h`).toBe(source);
+    }
+  });
+});
+
 describe('weatherLine', () => {
   const h = (cloud: number | null, temp: number | null) => ({t: 'x', temp, cloud, snow: 0});
   const keys = (l: {key: string}[]) => l.map(m => m.key);
@@ -184,8 +195,20 @@ describe('weatherLine', () => {
     expect(keys(l)).toEqual(['sun.weather.age', 'sun.weather.temp', 'sun.weather.cloud', 'sun.weather.fresh', 'sun.weather.goodLight']);
     expect(l[0]).toEqual({key: 'sun.weather.age', params: {n: 3}});
     expect(weatherLine(h(15, 0), 4.9, 'network', 0).some(m => m.key === 'sun.weather.fresh')).toBe(false);
-    expect(keys(weatherLine(h(95, 0), null, 'cache-offline', 3600_000))[0]).toBe('sun.weather.age');
-    expect(keys(weatherLine(h(95, 0), null, 'cache-offline', 3600_000))[1]).toBe('sun.weather.flatLikely');
+    expect(keys(weatherLine(h(95, 0), null, 'cache-offline', 2 * 3600_000))[0]).toBe('sun.weather.age');
+    expect(keys(weatherLine(h(95, 0), null, 'cache-offline', 2 * 3600_000))[1]).toBe('sun.weather.flatLikely');
+  });
+  it('gives the age past one hour, in hours up to 47 and then in days', () => {
+    const age = (hours: number) => weatherLine(h(15, 0), null, 'cache-offline', hours * 3600_000).find(m => m.key.startsWith('sun.weather.age'));
+    expect(age(1)).toBeUndefined();
+    expect(age(5)).toEqual({key: 'sun.weather.age', params: {n: 5}});
+    expect(age(47)).toEqual({key: 'sun.weather.age', params: {n: 47}});
+    expect(age(49)).toEqual({key: 'sun.weather.ageDays', params: {n: 2}});
+    expect(age(71)).toEqual({key: 'sun.weather.ageDays', params: {n: 3}});
+    expect(keys(weatherLine(h(15, 0), null, 'network', 2 * 3600_000))[0]).toBe('sun.weather.age');
+  });
+  it('shows no weather and no age for an hour the forecast does not reach', () => {
+    expect(weatherLine(null, null, 'cache-offline', 50 * 3600_000)).toEqual([{key: 'sun.weather.noForecast'}]);
   });
   it('says no forecast without data', () => {
     expect(weatherLine(h(15, 0), 6, 'none', 0)).toEqual([{key: 'sun.weather.noForecast'}]);

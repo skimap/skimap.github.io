@@ -197,7 +197,7 @@ def main():
             if name != "Unknown" and center: resorts[name].append(center)
     
     final_map = {k: [sum(x[0] for x in v)/len(v), sum(x[1] for x in v)/len(v)] for k, v in resorts.items()}
-    print(f"Found {len(final_map)} ski areas.")
+    print(f"Listed ski areas (named by the archive's recordings): {len(final_map)}.")
     
     # Tiles come from R2 (see tools/build_tiles.py); the frontend only needs the resort list.
     data_output = {"ski_areas": final_map}

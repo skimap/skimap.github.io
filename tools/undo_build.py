@@ -12,16 +12,12 @@ import os
 import sys
 from pathlib import Path
 
-from tools.upload_r2 import (LocalClient, _exists, bucket_errors, kept_manifests, own_key, r2_client, read_manifest,
-                             undo_target, utc_now, write_manifest)
-
-# Manifest entries that are not one file in the bucket. Templates (with "{") are not either.
-NOT_FILES = ('version', 'built', 'previous', 'paused', 'undone', 'glyphs', 'sprite')
+from tools.upload_r2 import (LocalClient, _exists, bucket_errors, kept_manifests, named_files, own_key, r2_client,
+                             read_manifest, undo_target, utc_now, write_manifest)
 
 
 def _missing(client, bucket: str, manifest: dict) -> list[str]:
-    return [v for k, v in manifest.items()
-            if k not in NOT_FILES and '{' not in v and not _exists(client, bucket, v)]
+    return [v for v in named_files(manifest) if not _exists(client, bucket, v)]
 
 
 def undo(client, bucket: str, version: str) -> str:

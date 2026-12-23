@@ -4,8 +4,8 @@ import MoreSheet, {moreRows, offlineRowValue} from './MoreSheet'
 import {STRINGS} from '../i18n'
 
 describe('moreRows', () => {
-    it('is only link, offline, language and about, whatever the site has', () => {
-        const rows = ['link', 'offline', 'language', 'about'];
+    it('is only link, offline, update, language and about, whatever the site has', () => {
+        const rows = ['link', 'offline', 'update', 'language', 'about'];
         expect(moreRows({routes: true, live: true, day: true, owner: true})).toEqual(rows);
         expect(moreRows({routes: false, live: false})).toEqual(rows);
     });
@@ -14,7 +14,7 @@ describe('moreRows', () => {
 describe('MoreSheet', () => {
     it('renders a row per id under the More title', () => {
         const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: true, live: true})} onRow={() => {}}/>);
-        for (const id of ['link', 'offline', 'language', 'about']) expect(h).toContain(`data-testid="more-${id}"`);
+        for (const id of ['link', 'offline', 'update', 'language', 'about']) expect(h).toContain(`data-testid="more-${id}"`);
         expect(h).toContain('Menü');
     });
     it('has no route, day, group, account or reports rows any more', () => {

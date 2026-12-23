@@ -139,7 +139,8 @@ def test_fetch_runs_filters(tmp_path, monkeypatch):
              line(near, status='abandoned', i='dead') + ',',
              line(near, i='kept'), ']}']
     data = ('\n'.join(lines) + '\n').encode()
-    monkeypatch.setattr(fetch_runs.urllib.request, 'urlopen', lambda req: io.BytesIO(data))
+    monkeypatch.delenv('SKIMAP_OSM_DIR', raising=False)
+    monkeypatch.setattr('urllib.request.urlopen', lambda req: io.BytesIO(data))
     root = tmp_path / 'r'
     (root / 'frontend' / 'public').mkdir(parents=True)
     (root / 'frontend' / 'public' / 'map_data.json').write_text(json.dumps({'ski_areas': {'A': [47.0, 10.0]}}))

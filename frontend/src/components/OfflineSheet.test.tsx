@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {OfflineBody, type OfflineBodyProps, settleSave} from './OfflineSheet'
+import {OfflineBody, type OfflineBodyProps, savedView, settleSave} from './OfflineSheet'
+import type {AreaRecord} from '../offline/store'
 
 const noop = () => {};
 const BASE: OfflineBodyProps = {
@@ -17,6 +18,9 @@ describe('OfflineBody', () => {
         const h = html({});
         expect(h).toContain('Hochkönig');
         expect(h).toContain('Save for offline use · 23 MB');
+    });
+    it('keeps the size on one line beside a long name', () => {
+        expect(html({})).toMatch(/<span class="[^"]*shrink-0[^"]*">23 MB<\/span>/);
     });
     it('shows the progress and Cancel while saving', () => {
         const h = html({running: {name: 'Hochkönig', value: 0.41}});
@@ -156,5 +160,83 @@ describe('OfflineBody: the area is not listed twice', () => {
     it('shows it when the area is not saved', () => {
         expect(html({saved: [{...saved[0], name: 'Other'}]})).toContain('This area');
         expect(html({})).toContain('This area');
+    });
+});
+
+describe('areas of all of Europe', () => {
+    const saved = [{name: 'abc123', title: 'Twin', bytes: 2e6, savedAt: 0, updateBytes: 0}];
+    it('shows the title, not the record key', () => {
+        const h = html({saved, confirming: 'abc123', area: {name: 'def', title: 'Are', bytes: 2e6, state: 'new', updateBytes: 0}});
+        expect(h).toContain('>Twin<');
+        expect(h).toContain('Delete Twin?');
+        expect(h).toContain('>Are<');
+        expect(h).not.toContain('abc123');
+        expect(h).not.toContain('>def<');
+    });
+    it('names an unnamed area in the language of the app', () => {
+        const area = {name: 'def', title: '', bytes: 2e6, state: 'new' as const, updateBytes: 0};
+        expect(html({area})).toContain('Unnamed ski area');
+        expect(html({area: null, saved: [{...saved[0], title: ''}]}, true)).toContain('Névtelen síterep');
+    });
+    it('says when there is no sun data', () => {
+        const area = {name: 'def', bytes: 2e6, state: 'new' as const, updateBytes: 0};
+        expect(html({area: {...area, noSun: true}})).toContain('Sun data is not ready for this area yet. It comes with a later update.');
+        expect(html({area: {...area, noSun: true}}, true)).toContain('Ehhez a területhez még nincs napadat.');
+        expect(html({area})).not.toContain('Sun data');
+    });
+});
+
+describe('a saved area without sun data', () => {
+    const row = {name: 'def', title: 'Are', bytes: 2e6, savedAt: 0, updateBytes: 0};
+    it('says so in its row', () => {
+        expect(html({area: null, saved: [{...row, noSun: true}]})).toContain('Sun data is not ready for this area yet.');
+        expect(html({area: null, saved: [{...row, noSun: true}]}, true)).toContain('Ehhez a területhez még nincs napadat.');
+        expect(html({area: null, saved: [row]})).not.toContain('Sun data');
+    });
+    it('is what a record with sun: false means, not an earlier record without the field', () => {
+        const rec = {name: 'a', bytes: 1, savedAt: 0} as AreaRecord;
+        expect(savedView({...rec, sun: false}, 0).noSun).toBe(true);
+        expect(savedView({...rec, sun: true}, 0).noSun).toBe(false);
+        expect(savedView(rec, 0).noSun).toBe(false);
+    });
+});
+
+describe('the row of an unfinished save', () => {
+    const rec = {name: 'def', title: 'Are', bytes: 0, savedAt: 0, complete: false} as AreaRecord;
+    const row = (r: AreaRecord, updateBytes = 0, hu = false) => html({area: null, saved: [savedView(r, updateBytes)]}, hu);
+    it('says so and offers to resume, not to update', () => {
+        const h = row({...rec, bytes: 2e6}, 4e6);
+        expect(h).toContain('Unfinished download');
+        expect(h).toContain('Resume download');
+        expect(h).not.toContain('Update (');
+        expect(row(rec, 0, true)).toContain('Félbemaradt letöltés');
+        expect(row(rec, 0, true)).toContain('Letöltés folytatása');
+    });
+    it('shows no size when nothing is stored yet', () => {
+        expect(row(rec)).not.toContain(' MB');
+        expect(row({...rec, bytes: 2e6})).toContain('2 MB');
+    });
+    it('neither says so nor offers Resume while its save runs', () => {
+        const h = html({area: null, saved: [savedView(rec, 0)], running: {name: 'def', value: 0.5}});
+        expect(h).toContain('Saving… 50%');
+        expect(h).not.toContain('Unfinished');
+        expect(h).not.toContain('Resume');
+    });
+    it('offers no Resume when the index no longer has the area', () => {
+        const h = html({area: null, saved: [savedView(rec, 0, false)]});
+        expect(h).toContain('Unfinished download');
+        expect(h).not.toContain('Resume');
+        expect(h).toContain('Delete');
+    });
+    it('leaves Resume to This area when that is the area under the map', () => {
+        const h = html({area: {name: 'def', title: 'Are', bytes: 2e6, state: 'partial', updateBytes: 0}, saved: [savedView(rec, 0)]});
+        expect(h).toContain('Unfinished download');
+        expect(h.match(/Resume download/g)).toHaveLength(1);
+        expect(h.indexOf('Resume download')).toBeLessThan(h.indexOf('Saved areas'));
+    });
+    it('is not what a finished save looks like', () => {
+        const h = row({...rec, complete: true, bytes: 2e6});
+        expect(h).not.toContain('Unfinished');
+        expect(h).not.toContain('Resume');
     });
 });

@@ -4,6 +4,7 @@ import type {CleanResult} from '../day/clean'
 import {summarize} from '../day/summary'
 import {STRINGS, LangProvider, countKey, format} from '../i18n'
 import {ActionNote, DayBody, DayFooter, DropZone, daySheetSize, REJECT_CODES, rejectCode, type DayView} from './DaySheet'
+import type {BatchSnapshot} from '../day/batchRun'
 import {moreRows} from './MoreSheet'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
@@ -150,7 +151,7 @@ describe('discarding, and the end state', () => {
 
 describe('the day sheet and the More row', () => {
   it('moreRows no longer carries the day row: the toolbar and bottom bar have it', () => {
-    expect(moreRows({routes: true, live: true, day: true})).toEqual(['link', 'offline', 'language', 'about'])
+    expect(moreRows({routes: true, live: true, day: true})).toEqual(['link', 'offline', 'update', 'language', 'about'])
     expect(moreRows({routes: true, live: true})).not.toContain('day')
   })
   async function sheet(url: string, props: Record<string, unknown> = {}) {
@@ -227,5 +228,21 @@ describe('daySheetSize', () => {
     expect(daySheetSize({kind: 'checking'})).toBe('resizable')
     expect(daySheetSize(preview())).toBe('resizable')
     for (const v of [{kind: 'pick'}, {kind: 'done', parts: 1}, {kind: 'error'}, {kind: 'rejected', code: 'not_gpx'}] as DayView[]) expect(daySheetSize(v)).toBe('full')
+  })
+})
+
+describe('the offer to tell when the day is on the map', () => {
+  const footer = (view: DayView, batch?: BatchSnapshot) => wrap(<DayFooter view={view} batch={batch} offline={false} onAdd={() => {}} onChoose={() => {}}
+    offer={<span>OFFER</span>}/>)
+  const batch = (...states: string[]) => ({items: states.map((status, i) => ({name: `${i}.gpx`, status})), running: false, checking: false, stop: null}) as unknown as BatchSnapshot
+  it('is under a day that was added', () => {
+    expect(footer({kind: 'done', parts: 2})).toContain('OFFER')
+    expect(footer(preview())).not.toContain('OFFER')
+  })
+  it('is at the end of a batch with at least one day added', () => {
+    expect(footer({kind: 'pick'}, batch('added', 'failed'))).toContain('OFFER')
+    expect(footer({kind: 'pick'}, batch('duplicate', 'failed'))).not.toContain('OFFER')
+    expect(footer({kind: 'pick'}, {...batch('added', 'ready'), running: true})).not.toContain('OFFER')
+    expect(footer({kind: 'pick'}, batch('added', 'ready'))).not.toContain('OFFER')
   })
 })

@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import Legend, {availableLayers, LayersSheet} from './Legend'
 import {STRINGS} from '../i18n'
-import {CONTOUR_COLOR, CONTOUR_KEY_GROUND, SUN_COLORS, THIN_HATCH} from '../legend'
+import {CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, SUN_COLORS, THIN_HATCH} from '../legend'
 
 const noop = () => {};
 const html = (p: {layer: 'piste' | 'heat' | 'sun'; hasHeat: boolean; hasSun?: boolean}) =>
@@ -72,6 +72,11 @@ describe('map-data keys use the fixed map colours, not appearance tokens', () =>
         expect(h).toContain(`stroke="${CONTOUR_COLOR}"`);
         expect(h).toContain(CONTOUR_KEY_GROUND);
     });
+    it('explains flat areas in the colours the map uses', () => {
+        expect(h).toContain(STRINGS.hu['seg.flatArea']);
+        expect(h).toContain(`stop-color="${FLAT_COLOR}"`);
+        expect(h).toContain(`stroke="${FLAT_DASH_COLOR}"`);
+    });
     it('draws the thin-data hatch as the map draws it', () => {
         expect(h).toContain(THIN_HATCH.replace(/&/g, '&amp;'));
         expect(h).not.toContain('var(--surface)');
@@ -88,3 +93,26 @@ describe('piste key labels', () => {
     });
 });
 
+describe('name switches', () => {
+    const names = {runs: true, lifts: false};
+    const sheet = (layer: 'piste' | 'heat' | 'sun', hasNames = true) => renderToStaticMarkup(
+        <LayersSheet open layer={layer} hasHeat hasSun hasNames={hasNames} names={names} onNames={noop} onLayerChange={noop} onClose={noop}/>);
+    const panel = (layer: 'piste' | 'heat' | 'sun', hasNames = true) => renderToStaticMarkup(
+        <Legend layer={layer} hasHeat hasSun hasNames={hasNames} names={names} onNames={noop} onLayerChange={noop} onOpenLayers={noop}/>);
+    /** The label and state of each switch, in order. */
+    const switches = (h: string) => [...h.matchAll(/role="switch" aria-checked="(\w+)".*?<span class="block[^"]*">([^<]+)</g)]
+        .map(m => [m[2], m[1]]);
+    const both = [[STRINGS.hu['names.runs'], 'true'], [STRINGS.hu['names.lifts'], 'false']];
+
+    it('are in the sheet and the open panel, with their state, in the views that draw names', () => {
+        for (const view of ['piste', 'sun'] as const) {
+            expect(switches(sheet(view))).toEqual(both);
+            expect(switches(panel(view))).toEqual(both);
+        }
+    });
+    it('are not offered in the heat view or without the European archive', () => {
+        for (const h of [sheet('heat'), panel('heat'), sheet('piste', false), panel('piste', false)]) {
+            expect(h).not.toContain('role="switch"');
+        }
+    });
+});

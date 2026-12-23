@@ -18,6 +18,7 @@ import BottomSheet from './BottomSheet'
 import {useOffline} from './OfflineChip'
 import {REJECT_KEY} from './rejectKey'
 import {DaysList} from './DayTiles'
+import {TellOffer} from './TellDays'
 import {SignInBody} from './SignInSheet'
 import {useBackClose} from './useBackClose'
 
@@ -103,9 +104,11 @@ export function batchFinished(batch: BatchSnapshot | null): boolean {
 }
 
 /** The pinned footer: a day to add has one, and so does a batch. */
-export function DayFooter({view, batch, offline, asking = false, onAdd, onChoose, onMore, onSignIn, onDiscard, onKeep, onDone, onAddAnother}: {
+export function DayFooter({view, batch, offline, asking = false, onAdd, onChoose, onMore, onSignIn, onDiscard, onKeep, onDone, onAddAnother, offer}: {
     view: DayView; batch?: BatchSnapshot | null; offline: boolean; asking?: boolean; onAdd: () => void; onChoose: () => void; onMore?: () => void; onSignIn?: () => void;
     onDiscard?: () => void; onKeep?: () => void; onDone?: () => void; onAddAnother?: () => void;
+    /** Shown once a day has been added. */
+    offer?: ReactNode;
 }) {
     const {t} = useLang();
     if (batch) {
@@ -123,6 +126,7 @@ export function DayFooter({view, batch, offline, asking = false, onAdd, onChoose
                     : <>
                         <Button full onClick={onDone}>{t('day.finish')}</Button>
                         <Button variant="secondary" full onClick={onMore}>{t('day.batch.more')}</Button>
+                        {c.added > 0 && offer}
                     </>}
             </div>
         );
@@ -132,6 +136,7 @@ export function DayFooter({view, batch, offline, asking = false, onAdd, onChoose
             <div className="flex flex-col gap-2">
                 <Button full onClick={onDone}>{t('day.finish')}</Button>
                 <Button variant="secondary" full onClick={onAddAnother}>{t('day.addAnother')}</Button>
+                {offer}
             </div>
         );
     }
@@ -324,7 +329,8 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
     const finished = view.kind === 'done' || batchFinished(batch);
     const footer = batch || hasPreview(view) || view.kind === 'done'
         ? <DayFooter view={view} batch={batch} offline={offline} asking={asking} onAdd={batch ? addBatch : add} onChoose={choose} onMore={another} onSignIn={signInForBatch}
-                     onDiscard={discard} onKeep={() => setAsking(false)} onDone={close} onAddAnother={addAnother}/>
+                     onDiscard={discard} onKeep={() => setAsking(false)} onDone={close} onAddAnother={addAnother}
+                     offer={token ? <TellOffer token={token}/> : undefined}/>
         : undefined;
     return {view, batch, mine, actionError, confirmId, setConfirmId, menuId, setMenuId, input, close, takeFiles, choose, footer, finished,
         remove, hide, retry: (i: number) => void batchRun.retry(i, token)};
@@ -350,8 +356,10 @@ export function DropZone({onFiles, locked, children}: {onFiles: (files: File[]) 
 }
 
 /** The window's, tab's and phone sheet's body: the drop zone with the add flow in it, then the filters and the day tiles. */
-export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter}: {
+export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter, linkGone = false}: {
     flow: DayFlow; token: string | null; onShowDay: (id: string, label: string) => void; onNeedSignIn: () => void;
+    /** A notification's link named a day that is not there any more. */
+    linkGone?: boolean;
     /** The add and discard buttons sit in the drop zone (a window); otherwise the sheet pins them. */
     inlineFooter: boolean;
 }) {
@@ -362,6 +370,7 @@ export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter
         <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
             <input ref={flow.input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file"
                    onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void flow.takeFiles(files); }}/>
+            {linkGone && <p role="alert" className="m-0 text-body font-semibold text-warn">{t('day.linkGone')}</p>}
             <DropZone onFiles={files => void flow.takeFiles(files)} locked={!!batch}>
                 {batch ? <BatchList snapshot={batch} onRetry={flow.retry}/> : <DayBody view={view} onChoose={flow.choose}/>}
                 <ActionNote error={flow.actionError}/>
@@ -415,15 +424,17 @@ interface DaySheetProps {
     onCloseSignIn?: () => void;
     /** A tile was chosen: the window closes and the day is drawn on the map. */
     onShowDay?: (id: string, label: string) => void;
+    /** A notification's link named a day that is not there any more. */
+    linkGone?: boolean;
 }
 
 /** Your ski days: add a day (pick a GPX, see it on the map from this phone alone, then add it) and see the days added. */
-export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts, wide = false, signingIn = false, onSignedIn = noop, onCloseSignIn = noop, onShowDay = noop}: DaySheetProps) {
+export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts, wide = false, signingIn = false, onSignedIn = noop, onCloseSignIn = noop, onShowDay = noop, linkGone}: DaySheetProps) {
     const {t} = useLang();
     const flow = useDayFlow({open, kept, token, onNeedSignIn, onClose, map, resorts});
     // The window and the sheet each own their Back entry.
     useBackClose(open && !wide, flow.close);
-    const body = <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onNeedSignIn={onNeedSignIn} inlineFooter={wide}/>;
+    const body = <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onNeedSignIn={onNeedSignIn} inlineFooter={wide} linkGone={linkGone}/>;
     if (wide) {
         return (
             <Modal open={open || signingIn} onClose={signingIn ? onCloseSignIn : flow.close} title={signingIn ? t('day.signIn.title') : t('day.mine')} testId="day-window">

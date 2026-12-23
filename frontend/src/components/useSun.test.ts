@@ -1,5 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
-import {failedBlockStatus, forecastDue, memoize, nextSlot} from './useSun'
+import {failedBlockStatus, forecastDue, nextSlot} from './useSun'
+import {memoize} from '../sun/findSun'
 import {FORECAST_REUSE_MS} from '../sun/forecast'
 
 describe('memoize', () => {

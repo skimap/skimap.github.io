@@ -10,6 +10,8 @@ interface SkiAreaSelectorProps {
   onSelect: (coords: [number, number], name: string, id?: string) => void;
   /** areas.json of the European ski areas; fetched when the search first opens. */
   euAreasUrl?: string;
+  /** Leaves out the areas that only the search knows: nothing can be computed for them. */
+  computedOnly?: boolean;
   placeholder?: string;
   /** Where the menu opens; "auto" flips it above when there is no room below (a selector at the end of a sheet). */
   menuPlacement?: 'auto' | 'bottom' | 'top';
@@ -23,6 +25,8 @@ export interface Option {
   coords: [number, number];
   /** European areas only: the areas.json id. */
   id?: string;
+  /** A European area that is listed before anything is typed. */
+  listed?: true;
   /** The label folded for matching (see euAreas.fold). */
   key?: string;
 }
@@ -93,7 +97,7 @@ export function noOptionsText(input: string, t: (key: 'search.none' | 'search.ty
   return t(input.trim() ? 'search.none' : 'search.type');
 }
 
-const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, placeholder, menuPlacement = 'bottom', onRoute }) => {
+const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, computedOnly = false, placeholder, menuPlacement = 'bottom', onRoute }) => {
   const { t } = useLang();
   const loader = useMemo(() => createEuAreasLoader(euAreasUrl), [euAreasUrl]);
   const [eu, setEu] = useState<EuArea[]>([]);
@@ -104,7 +108,7 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
   // The list loads when the search first opens, not before; a failed load is silent and the next open retries.
   const loadOnOpen = () => { void loader.ask().then(a => { if (a && alive.current) setEu(a); }); };
 
-  const all = useMemo(() => searchOptions(areas, eu), [areas, eu]);
+  const all = useMemo(() => searchOptions(areas, computedOnly ? eu.filter(a => !a.more) : eu), [areas, eu, computedOnly]);
   const options = useMemo(() => matchOptions(all, input), [all, input]);
 
   return (

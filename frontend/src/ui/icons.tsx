@@ -66,6 +66,14 @@ export const GroupIcon = ({ size = 22 }: P) => (
         <path d="M16 5.5a3 3 0 0 1 0 5.5M18 14.5a5 5 0 0 1 3 4.5v1" />
     </Svg>
 );
+export const UpdateIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M20 11a8 8 0 0 0-14.3-4L4 9" />
+        <path d="M4 4v5h5" />
+        <path d="M4 13a8 8 0 0 0 14.3 4l1.7-2" />
+        <path d="M20 20v-5h-5" />
+    </Svg>
+);
 export const OfflineIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="M12 4v10m0 0-4-4m4 4 4-4" />

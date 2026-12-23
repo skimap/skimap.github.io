@@ -47,12 +47,20 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
 
 - `latest.json`: the manifest the site reads first (cached for 60 s). It is written last, only
   after every file of a build uploaded, so a failed build never shows.
-- `v/<version>/`: descent vectors, stats and heat for one build, and `manifest.json`, that build's own copy
-  of `latest.json`. The three newest builds are kept, and always the live one and the one before it.
-- `base/<area>-<YYYYMMDD>/`: basemap and hillshade around the tracks, cut from the Protomaps build of
-  that date. Rebuilt from the newest Protomaps build when tracks reach a new area, when the zooms in
-  `tools/tiles_config.json` change, or when it is older than `basemap_max_age_days` (90); those a kept
-  build uses stay, older ones are deleted.
+- `v/<version>/`: the files of one build (descent vectors, stats, heat, slope surfaces, routes and so on),
+  `manifest.json`, that build's own copy of `latest.json`, and `hashes.json`, the SHA-256 of each file. The three
+  newest builds are kept, and always the live one and the one before it.
+- A file with the same bytes as the live one is not uploaded again: the new manifest names the old address, and
+  phones that hold the file fetch nothing. So a manifest may name files in an older build's folder, and such a
+  file stays as long as a kept build names it.
+- `base/<area>-<YYYYMMDD>/`: basemap and hillshade around the tracks, cut from the Protomaps build of that date,
+  and `area.json`, the map squares and zooms they were cut for. Cut again when tracks reach a square they lack,
+  when the zooms in `tools/tiles_config.json` change, or when older than `basemap_max_age_days` (90); those a
+  kept build uses stay, older ones are deleted. A cut for new squares keeps the old ones and takes a wider
+  margin around the new ones, so that the next new track nearby needs no cut.
+- A new basemap may be swapped in after the map. When there is a previous one, the cut runs beside the build:
+  if it is not done in time, the map is published over the previous basemap and the new one replaces it a few
+  minutes later, with its own `offline-<area>-<date>.json`.
 - `assets/`: fonts and map icons.
 
 ## A build that loses slopes is not published
@@ -67,6 +75,15 @@ live and new, is in the run's log and summary page.
 If the loss is meant: Repository → Actions → *Build and publish tiles* → Run workflow, and give the reason in
 `accept_changes`. The reason is public (the run's log and summary page), so name nobody in it. Such a run counts
 as yours: it also publishes while automatic builds are paused.
+
+## The Sunday compare
+
+Builds reuse what earlier builds computed. To find out whether that is still right, the automatic build on a Sunday
+(UTC) computes everything again, publishes the fresh map, and then ends red if the cache held something else. The
+phone then says "the last map update failed" (and that the old map stays up), although the new map **is** live.
+To tell it from a real failure, look for `cache differs` in the run's log; it names the stage and the files.
+A red run does not redeploy the site; the next build that succeeds does. Nothing has to be done unless it comes
+back the next Sunday.
 
 ## Back to the previous map
 
@@ -84,5 +101,6 @@ their help stay as they were until the next build.
 `protomaps_build` in `tools/tiles_config.json` is `"latest"`: when a rebuild is due, the run checks
 Protomaps' daily files (https://build.protomaps.com/YYYYMMDD.pmtiles) from today back 14 days with
 `pmtiles show` and cuts from the newest one that answers. A date (YYYYMMDD) there pins that build instead.
-If a run warns that the basemap was not rebuilt, no daily file answered or the extract failed; the tracks
-were still published over the previous basemap, and the next run tries again.
+If a run warns that the basemap was not rebuilt, no daily file answered, the extract failed or the cut was over
+3 GB (then lower `resort_max_zoom`); the tracks were still published over the previous basemap, and the next run
+tries again. With no previous basemap, a cut over 3 GB stops the build.

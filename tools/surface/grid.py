@@ -44,6 +44,7 @@ class Surface:
     passes: np.ndarray
     covered: np.ndarray
     fitted: np.ndarray
+    split: tuple | None = None  # where passes go different ways: (flat cells, gx, gy, rising), cells ascending
 
 
 def fit_surface(a, c, cfg: dict) -> Surface:
@@ -81,6 +82,7 @@ def fit_surface(a, c, cfg: dict) -> Surface:
     flat = ny * nx
     cx_all = x0 + (np.arange(nx) + 0.5) * cell
     cy_all = y0 + (np.arange(ny) + 0.5) * cell
+    split = []  # (cells, gx, gy, rising) of the planes under passes that go different ways
     for s in range(0, flat, CHUNK * 10):
         e = min(s + CHUNK * 10, flat)
         idx = np.arange(s, e)
@@ -90,7 +92,7 @@ def fit_surface(a, c, cfg: dict) -> Surface:
         cand = idx[np.isfinite(d)]
         for cs in range(0, len(cand), CHUNK):
             _chunk(cand[cs:cs + CHUNK], cx_all, cy_all, nx, tree, xy, rel, zr, pidx, npass,
-                   heading, cfg, r, zref, z, gx, gy, hx, hy, passes, fitted, slope, rising)
+                   heading, cfg, r, zref, z, gx, gy, hx, hy, passes, fitted, slope, rising, split)
 
     # steepness and tilt, down the direction skied; cells that fail to fit stay NaN
     with np.errstate(invalid='ignore'):
@@ -102,12 +104,14 @@ def fit_surface(a, c, cfg: dict) -> Surface:
     covered &= ~uphill
     for arr in (z, gx, gy, along, cross):
         arr[~fitted] = np.nan
+    if split:  # chunks come in cell order
+        split = tuple(np.concatenate(v) for v in zip(*split))
     return Surface(float(x0), float(y0), cell, shape, z, gx, gy, hx, hy, along, cross,
-                   passes, covered, fitted)
+                   passes, covered, fitted, split or None)
 
 
 def _chunk(cells, cx_all, cy_all, nx, tree, xy, rel, zr, pidx, npass, heading, cfg, r, zref,
-           z, gx, gy, hx, hy, passes, fitted, slope, rising):
+           z, gx, gy, hx, hy, passes, fitted, slope, rising, split):
     n = len(cells)
     centres = np.stack([cx_all[cells % nx], cy_all[cells // nx]], axis=1)
     sub = cKDTree(centres)
@@ -162,10 +166,14 @@ def _chunk(cells, cx_all, cy_all, nx, tree, xy, rel, zr, pidx, npass, heading, c
     A += 1e-6 * np.eye(3)
     b = np.stack([bc(zz), bc(dx * zz), bc(dy * zz)], axis=1)
     sol = np.linalg.solve(A, b[:, :, None])[:, :, 0]
-    good = (cnt >= cfg['fit_min_points']) & agree & ok_h & (lam_min >= cfg['fit_min_spread_m2'])
+    plane = (cnt >= cfg['fit_min_points']) & (lam_min >= cfg['fit_min_spread_m2'])
+    good = plane & agree & ok_h
     with np.errstate(invalid='ignore', divide='ignore'):
         rising.ravel()[cells] = bc(slope[col_u]) / A[:, 0, 0] > -RISE_BELOW
     fitted.ravel()[cells] = good  # before the coverage and uphill checks
+    k = np.flatnonzero(plane & ~good)
+    if len(k):
+        split.append((cells[k], sol[k, 1].astype(np.float32), sol[k, 2].astype(np.float32), rising.ravel()[cells[k]]))
     z.ravel()[cells] = np.where(good, sol[:, 0] + zref, np.nan)
     gx.ravel()[cells] = np.where(good, sol[:, 1], np.nan)
     gy.ravel()[cells] = np.where(good, sol[:, 2], np.nan)

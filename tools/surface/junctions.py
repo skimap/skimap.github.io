@@ -30,7 +30,10 @@ LEAVE_M = 60.0      # a pass that changes arm does it within this
 NEAR_M = 10.0       # company of a pass that has not parted yet
 BESIDE_SHARE = 0.6  # an arm this much beside another one, the same way, is part of it
 LEFTOVER_TURN_M = 30.0  # metres one radian of heading is worth when free ground looks for an arm
-CRUMB_CELLS = 400   # a bit cut off from its arm and smaller than this changes owner
+CRUMB_CELLS = 400   # a bit cut off from its arm or segment and smaller than this changes owner
+HUB_ELONGATION = 2.5  # ground skied head-on only is a base up to this much longer than wide, else a corridor
+HOOK_TURN = np.radians(60)  # an end of a line that heads this far off the line further in
+HOOK_M = 30.0       # over less than this is a hook
 ON_RUN_M = 20.0     # a path this close to an official run and along it lies on it
 ON_RUN_TURN = np.radians(35)
 ON_RUN_SHARE = 0.6
@@ -99,6 +102,31 @@ def smooth(p, sigma=6):
     ext = np.r_[2 * q[0] - q[pad:0:-1], q, 2 * q[-1] - q[-2:-pad - 2:-1]]
     got = resample(ndimage.gaussian_filter1d(ext, sigma, axis=0, mode='nearest')[pad:pad + n])
     return q if got is None else got[0]
+
+
+def unhook(path):
+    """The path (every STEP) without the hooks at its ends: a start or finish that heads over HOOK_TURN off
+    the line HOOK_M to twice that further in."""
+    near = int(HOOK_M / STEP)
+    for _ in range(2):  # each end, turning the path round
+        for _ in range(3):
+            if len(path) < near + 4:
+                break
+            v = np.diff(path, axis=0)
+            ref = path[min(2 * near, len(path) - 1)] - path[near]
+            bad = np.flatnonzero(off(np.arctan2(v[:near, 1], v[:near, 0]), np.arctan2(ref[1], ref[0])) > HOOK_TURN)
+            if not len(bad):
+                break
+            path = path[bad[-1] + 1:]
+        path = path[::-1]
+    return path
+
+
+def _elongation(xy):
+    """How many times longer than wide the points lie."""
+    d = xy - xy.mean(0)
+    w = np.linalg.eigvalsh(d.T @ d)
+    return float(np.sqrt(w[1] / max(w[0], 1e-9)))
 
 
 class Samples:
@@ -211,20 +239,31 @@ class Piece:
 
     # ---- hubs
     def hubs(self):
-        """Flat ground where bundles 40 to 140 degrees apart cross: one arm each, taken before any stream."""
+        """Flat ground where bundles meet, 40 to 180 degrees apart: one arm each, taken before any stream."""
         cfg = self.cfg
         n = len(self.cells)
         flat = np.abs(self.g[self.rs]) < cfg['hub_grade']
         cnt = np.diff(self.cs)
         flat = np.bincount(self.rc[flat], minlength=n) > 0.5 * np.maximum(cnt, 1)
         two = sum(np.roll(self.H, k, 1) for k in (-1, 0, 1)) >= 2
-        cross = np.zeros(n, bool)
-        for k in range(4, 15):
-            cross |= (two & np.roll(two, k, 1)).any(1)
-        seed = np.zeros(self.shape, bool)
+        cross, head_on = np.zeros(n, bool), np.zeros(n, bool)
+        for k in range(4, BINS // 2 + 1):  # 40 to 180 degrees apart; over 140 is head-on
+            met = (two & np.roll(two, k, 1)).any(1)
+            if k <= 14:
+                cross |= met
+            else:
+                head_on |= met
         flat_g = np.zeros(self.shape, bool)
-        seed.ravel()[self.cells[flat & cross]] = True
         flat_g.ravel()[self.cells[flat]] = True
+        self._hubs_from(flat & cross, flat_g)
+        self._hubs_from(flat & head_on & (self.owner < 0), flat_g, compact=True)
+
+    def _hubs_from(self, cells, flat_g, compact=False):
+        """A hub of every stretch of flat ground around the cells. compact: not one that is long and narrow,
+        which two directions along a corridor make."""
+        cfg, n = self.cfg, len(self.cells)
+        seed = np.zeros(self.shape, bool)
+        seed.ravel()[self.cells[cells]] = True
         if not seed.any():
             return
         g = ndimage.binary_opening(ndimage.binary_closing(np.pad(seed, 8), N8, iterations=4)[8:-8, 8:-8] & flat_g, N8)
@@ -233,12 +272,12 @@ class Piece:
         cid = np.full(g.size, -1, np.int32)
         cid[self.cells] = np.arange(n)
         for k, box in enumerate(ndimage.find_objects(lab), start=1):
-            size = max(box[0].stop - box[0].start, box[1].stop - box[1].start) * self.cell
-            if size < cfg['hub_min_m']:
+            if max(box[0].stop - box[0].start, box[1].stop - box[1].start) * self.cell < cfg['hub_size_m']:
                 continue
-            c = np.flatnonzero(lab == k)
-            c = cid[c][cid[c] >= 0]
-            if not len(c):
+            c = cid[np.flatnonzero(lab == k)]
+            c = c[c >= 0]
+            c = c[self.owner[c] < 0]
+            if not len(c) or (compact and _elongation(self.cxy[c]) > HUB_ELONGATION):
                 continue
             self.arms.append(Arm(self.cxy[c].mean(0)[None], 'hub'))
             self._own(c, len(self.arms) - 1)
@@ -360,7 +399,8 @@ class Piece:
         d = self.cxy - self.cxy.mean(0)
         a = self.cxy[np.argmax(np.hypot(*d.T))]
         b = self.cxy[np.argmax(np.hypot(*(self.cxy - a).T))]
-        return np.stack([a, b])
+        got = resample(np.stack([a, b]))
+        return np.stack([a, b]) if got is None else got[0]
 
     def leftovers(self):
         """Ground no arm took goes to the arm beside it, one that heads the same way first."""
@@ -565,6 +605,9 @@ class Piece:
         self.hubs()
         self.streams()
         self.leftovers()
+        for arm in self.arms:
+            if arm.kind != 'hub':
+                arm.path = unhook(arm.path)
         js = self.junctions(official)
         if self.merge_parallel(js):
             js = self.junctions(official)

@@ -19,8 +19,9 @@ from skimage.morphology import skeletonize
 from tools.surface.area import to_lonlat
 from tools.surface.colors import RISE_BELOW
 from tools.surface.cuts import FULL_WEIGHT_PASSES, Profiles, best_cuts, vote_cuts
-from tools.surface.junctions import STEP, find_arms
+from tools.surface.junctions import CRUMB_CELLS, HALF, STEP, find_arms, headings
 from tools.surface.passes import covering_passes, pass_profiles, piece_grade, read_passes
+from tools.surface.shape import MIN_WEIGHT, _nsmooth
 
 N8 = np.ones((3, 3), int)
 NEIGH = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
@@ -28,8 +29,10 @@ MIN_BIN_CELLS = 5
 STEEPEST_PCT = 92
 RISE_MIN_BINS = 3  # a climb this long is a segment of its own, however short
 LINE_SMOOTH = 4  # pixels each side in the centre line's moving average
+BLOB_SHARE = 0.2  # a part hanging on by a corner or a short neck is a blob only under this share of its segment
+N4 = ndimage.generate_binary_structure(2, 1)
+SAME_WAY = 0.5  # cosine: a cell's mean heading within 60 degrees of the arm's direction, or of its opposite
 HUB_END_M = 30  # an arm that ends this close to a hub ends at it
-CRUMB_CELLS = 400  # a part of a segment cut off from the rest and smaller than this joins its neighbour
 CHORD_HALF_M = 30  # the heading at the middle of a line
 
 
@@ -47,7 +50,7 @@ class Segment:
     passes: int
     heading: float
     fall: float | None
-    ends: tuple
+    ends: tuple  # names of its top and bottom; more: junctions on it where it is not cut
     time_s: float | None
     centre: tuple
     end_xy: tuple = ((np.nan, np.nan), (np.nan, np.nan))
@@ -283,9 +286,67 @@ def _along_skeleton(a, s, sh, cfg, q):
     return segs, labels
 
 
+def _face_arms(s, sh, cfg, arms):
+    """Steepness and tilt of every arm's cells down and across the arm's own direction. A cell's mean heading
+    serves, turned round where most passes there go against the arm; where they go both ways or crosswise it
+    cancels or wanders, and the direction of the arm's line stands. In place: s.along, s.cross and, on an
+    arm that changed, the smoothed sh.steep and sh.tilt."""
+    nx = s.along.shape[1]
+    pad = int(np.ceil(4 * cfg['smooth_sigma']))
+    for arm in arms:
+        if arm.kind == 'hub' or not len(arm.cells):
+            continue
+        rr, cc = np.divmod(arm.cells, nx)
+        k = np.clip(np.rint(arm.at / STEP).astype(int), 0, len(arm.path) - 1)
+        way = headings(arm.path, HALF)[k]
+        dx, dy = np.cos(way), np.sin(way)
+        along, cross, hx, hy = (np.asarray(g[rr, cc], float) for g in (s.along, s.cross, s.hx, s.hy))
+        hit, rising = np.zeros(len(rr), bool), np.zeros(len(rr), bool)
+        gx, gy = np.full(len(rr), np.nan), np.full(len(rr), np.nan)
+        if s.split is not None:  # planes the fit left out: the passes there disagree
+            cells, sx, sy, up = s.split
+            i = np.minimum(np.searchsorted(cells, arm.cells), len(cells) - 1)
+            hit = cells[i] == arm.cells
+            gx[hit], gy[hit], rising[hit] = sx[i[hit]], sy[i[hit]], up[i[hit]]
+        with np.errstate(invalid='ignore'):
+            agree = hx * dx + hy * dy
+            flip = ~hit & (agree <= -SAME_WAY)
+            off_way = ~hit & (np.abs(agree) < SAME_WAY)
+        redo = flip | off_way
+        if not (redo.any() or hit.any() or arm.kind == 'link'):
+            continue
+        gx[redo] = -along[redo] * hx[redo] - cross[redo] * hy[redo]  # the fitted plane's gradient
+        gy[redo] = -along[redo] * hy[redo] + cross[redo] * hx[redo]
+        ux, uy = np.where(flip, -hx, dx), np.where(flip, -hy, dy)
+        redo |= hit
+        along[redo] = -(gx * ux + gy * uy)[redo]
+        cross[redo] = (gy * ux - gx * uy)[redo]
+        with np.errstate(invalid='ignore'):  # the same test of a climb as the fit's, the arm's way
+            bad = redo & ((along < cfg['uphill_max']) | (hit & (along < RISE_BELOW) & ~rising))
+        along[bad] = cross[bad] = np.nan
+        if arm.kind == 'link':
+            along = np.abs(along)
+        s.along[rr, cc], s.cross[rr, cc] = along, cross
+
+        r0, c0 = max(rr.min() - pad, 0), max(cc.min() - pad, 0)
+        r, col = rr - r0, cc - c0
+        window = (rr.max() - r0 + pad + 1, cc.max() - c0 + pad + 1)
+        had = np.isfinite(sh.steep[rr, cc]) & ~sh.dem_fill[rr, cc]
+        for values, out in ((along, sh.steep), (cross, sh.tilt)):
+            v = np.full(window, np.nan, np.float32)
+            v[r, col] = values
+            smooth, weight = _nsmooth(v, np.isfinite(v).astype(np.float32), cfg['smooth_sigma'])
+            have = weight[r, col] >= MIN_WEIGHT
+            out[rr, cc] = np.where(have, smooth[r, col], np.where(sh.dem_fill[rr, cc], out[rr, cc], np.nan))
+        new = have & ~had  # faded only for want of a value: now it has one from the phones
+        sh.dem_fill[rr[new], cc[new]] = False
+        sh.thin[rr[new], cc[new]] = s.passes[rr[new], cc[new]] < cfg['thin_passes']
+
+
 def _along_arms(a, c, s, sh, cfg, official, unsure, q):
     """Segments of the arms: each cut across at its junctions, then by steepness; a hub is one segment."""
     got = find_arms(a, c, s, sh, cfg, official)
+    _face_arms(s, sh, cfg, got.arms)
     key, nx = a.key, got.owner.shape[1]
     hubs = [k for k, g in enumerate(got.arms) if g.kind == 'hub']
     names = _junction_names(key, got.junctions, cfg['junction_merge_m'], len(hubs))
@@ -297,10 +358,9 @@ def _along_arms(a, c, s, sh, cfg, official, unsure, q):
         for h, tree in hub_at.items():
             if np.isfinite(tree.query(p, distance_upper_bound=HUB_END_M)[0]):
                 return hub_name[h]
-        for j, name in zip(got.junctions, names):
-            if j.side == k and j.split == (e == 0):
-                return name
-        return f'{key}-e{k}-{e}'
+        own = [(np.hypot(j.x - p[0], j.y - p[1]), name) for j, name in zip(got.junctions, names)
+               if j.side == k and j.split == (e == 0)]
+        return min(own)[1] if own else f'{key}-e{k}-{e}'
 
     labels = np.full(got.owner.shape, -1, np.int32)
     pieces = []  # (arm index, from, to, ends)
@@ -345,8 +405,12 @@ def _along_arms(a, c, s, sh, cfg, official, unsure, q):
                     continue
                 labels[r[mine], col[mine]] = len(pieces)
                 pieces.append((k, stops[i], stops[i + 1], (names_here[i], names_here[i + 1])))
+    _name_junctions(pieces, got.junctions, names)
     _tidy(labels, [p[0] for p in pieces], cfg['min_piece_cells'],
           {n for n, p in enumerate(pieces) if got.arms[p[0]].kind == 'hub'})
+    _split_apart(labels, pieces, s, got.arms, cfg['min_segment_m'])
+    _straighten(labels)
+    _no_blobs(labels)
 
     segs, number = [], {}
     rr, cc = np.nonzero(labels >= 0)
@@ -381,7 +445,8 @@ def _along_arms(a, c, s, sh, cfg, official, unsure, q):
             of_trunk = [n for n, p in enumerate(pieces) if p[0] == j.trunk and n in number]
             if of_side and of_trunk:
                 trunk = min(of_trunk, key=lambda n: max(pieces[n][1] - j.at, j.at - pieces[n][2], 0.0))
-                side = of_side[0 if j.split else -1]
+                side = (min(of_side, key=lambda n: pieces[n][1]) if j.split
+                        else max(of_side, key=lambda n: pieces[n][2]))
                 lon, lat = to_lonlat(a, j.x, j.y)
                 unsure.append({'c': [round(float(lon), 6), round(float(lat), 6)], 'angle': int(round(j.angle)),
                                'passes': int(j.passes), 'segs': [segs[number[n]].id for n in (trunk, side)]})
@@ -389,15 +454,34 @@ def _along_arms(a, c, s, sh, cfg, official, unsure, q):
 
 
 def _junction_names(key, junctions, merge_m, first):
-    """A name for every junction; those within merge_m of each other share one."""
-    names, seen = [], []  # seen: (x, y, name)
+    """A name for every junction; those within merge_m of each other that share an arm share one."""
+    names, seen = [], []  # seen: (junction, name)
     for j in junctions:
-        name = next((n for x, y, n in seen if np.hypot(j.x - x, j.y - y) <= merge_m), None)
+        name = next((n for o, n in seen if np.hypot(j.x - o.x, j.y - o.y) <= merge_m
+                     and {j.trunk, j.side} & {o.trunk, o.side}), None)
         if name is None:
-            name = f'{key}-j{first + len({n for _, _, n in seen})}'
-        seen.append((j.x, j.y, name))
+            name = f'{key}-j{first + len({n for _, n in seen})}'
+        seen.append((j, name))
         names.append(name)
     return names
+
+
+def _name_junctions(pieces, junctions, names):
+    """Puts every junction's name on both segments that meet there: the trunk's piece at it and the side
+    arm's end piece. One that has it at neither end takes it as a further name. pieces: (arm, from, to,
+    ends), in place."""
+    of = {}
+    for n, p in enumerate(pieces):
+        of.setdefault(p[0], []).append(n)
+    for j, name in zip(junctions, names):
+        sides = of.get(j.side, [])
+        meet = sides[:1] if j.split else sides[-1:]
+        if of.get(j.trunk):
+            meet = meet + [min(of[j.trunk], key=lambda n: max(pieces[n][1] - j.at, j.at - pieces[n][2], 0.0))]
+        for n in meet:
+            arm, lo, hi, ends = pieces[n]
+            if name not in ends:
+                pieces[n] = (arm, lo, hi, ends + (name,))
 
 
 def _tidy(labels, arm_of, min_cells, hubs):
@@ -433,6 +517,150 @@ def _tidy(labels, arm_of, min_cells, hubs):
         loose = left
     for sl, part, n in loose:  # nothing beside them
         labels[sl][part] = n
+
+
+def _split_apart(labels, pieces, s, arms, min_len):
+    """A part cut off from its segment (too big to have been given away, or touching nothing of it) becomes a
+    segment of its own, or, when shorter than min_len along its arm, joins the neighbour it shares the longest
+    border with. A small part that only touches at a corner is left to _no_blobs. In place."""
+    trees = {}
+
+    def extent(rr, cc, k):
+        """(from, to) of the cells along arm k."""
+        if arms[k].kind == 'hub':
+            return 0.0, max(float(np.ptp(rr)), float(np.ptp(cc))) * s.cell + s.cell
+        if k not in trees:
+            trees[k] = cKDTree(arms[k].path)
+        at = trees[k].query(_xy(s, rr, cc))[1] * STEP
+        lo = float(at.min())
+        return lo, max(float(at.max()), lo + 2 * STEP)
+
+    for n, box in enumerate(ndimage.find_objects(labels + 1)):
+        if box is None:
+            continue
+        sl = tuple(slice(max(b.start - 1, 0), b.stop + 1) for b in box)
+        r0, c0 = sl[0].start, sl[1].start
+        win = labels[sl]
+        lab, m = ndimage.label(win == n, N4)
+        if m < 2:
+            continue
+        size = np.bincount(lab.ravel())[1:]
+        big = lab == size.argmax() + 1
+        near_big = ndimage.binary_dilation(big, N8)
+        k, _, _, ends = pieces[n]
+        cut = False
+        for i in range(m):
+            part = lab == i + 1
+            if i == size.argmax() or (size[i] < CRUMB_CELLS and (part & near_big).any()):
+                continue
+            rr, cc = np.nonzero(part)
+            lo, hi = extent(rr + r0, cc + c0, k)
+            beside = ndimage.binary_dilation(part, N4) & (win >= 0) & (win != n)
+            if hi - lo < min_len and beside.any():
+                win[part] = max(np.unique(win[beside]), key=lambda j: _edges(part, win == j))
+            else:
+                win[part] = len(pieces)
+                pieces.append((k, lo, hi, ends))
+            cut = True
+        if cut:
+            rr, cc = np.nonzero(win == n)
+            pieces[n] = (k, *extent(rr + r0, cc + c0, k), ends)
+
+
+def _straighten(labels):
+    """One majority pass over the cells within 2 cells of a border between segments: a cell goes to the
+    segment holding 5 of its 3 x 3. A segment that would end up in more pieces, or gone, keeps its cells."""
+    p = np.pad(labels, 1, constant_values=-1)
+    border = np.zeros(labels.shape, bool)
+    for nb in (p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]):
+        border |= (nb != labels) & (nb >= 0) & (labels >= 0)
+    r, c = np.nonzero(ndimage.binary_dilation(border, N8, iterations=2) & (labels >= 0))
+    if not len(r):
+        return
+    around = np.stack([p[r + 1 + i, c + 1 + j] for i in (-1, 0, 1) for j in (-1, 0, 1)])
+    count = np.stack([((around == x) & (x >= 0)).sum(axis=0) for x in around])
+    best = count.argmax(axis=0)
+    new = np.where(count[best, np.arange(len(r))] >= 5, around[best, np.arange(len(r))], labels[r, c])
+    old = labels[r, c]
+    diff = new != old
+    r, c, old, new = r[diff], c[diff], old[diff], new[diff]
+    before = labels.copy()
+    labels[r, c] = new
+    boxes, was = ndimage.find_objects(before + 1), {}
+    while len(r):
+        worse = []
+        for n in np.unique(np.r_[old, new]):
+            sl = tuple(slice(max(b.start - 1, 0), b.stop + 1) for b in boxes[n])
+            if n not in was:
+                was[n] = _pieces(before[sl] == n)
+            got = _pieces(labels[sl] == n)
+            if got > was[n] or not got:
+                worse.append(n)
+        if not worse:
+            return
+        back = np.isin(old, worse) | np.isin(new, worse)
+        labels[r[back], c[back]] = old[back]
+        r, c, old, new = r[~back], c[~back], old[~back], new[~back]
+
+
+def _edges(part, other):
+    """4-neighbour pairs with one cell in part and the other in other."""
+    return int(sum((np.roll(part, k, ax) & other).sum() for ax in (0, 1) for k in (1, -1)))
+
+
+def _pieces(m):
+    return ndimage.label(m, N4)[1]
+
+
+def _lobes(m):
+    """The parts of a segment that join it at a corner only, then those over a neck of at most 2 cells,
+    first with a cross and then with a square to find the necks."""
+    lab, k = ndimage.label(m, N4)
+    if k > 1:
+        big = np.bincount(lab.ravel())[1:].argmax() + 1
+        yield from (lab == i for i in range(1, k + 1) if i != big)
+    for st in (N4, N8):
+        core, k = ndimage.label(ndimage.binary_erosion(m, st), N4)
+        if k < 2:
+            continue
+        near = core[tuple(ndimage.distance_transform_edt(core == 0, return_distances=False, return_indices=True))]
+        near = np.where(m, near, 0)
+        big = np.bincount(near.ravel())[1:].argmax() + 1
+        for i in range(1, k + 1):
+            if i != big:
+                lab, j = ndimage.label(near == i, N4)
+                yield from (lab == v for v in range(1, j + 1))
+
+
+def _no_blobs(labels):
+    """Stray parts of a segment (see _lobes) that are small go to the neighbour they share the longest
+    border with, if that is longer than what held them. A part whose only neighbour is its own segment is a
+    narrow place in the skied ground and stays. One pass, in place."""
+    for n, box in enumerate(ndimage.find_objects(labels + 1)):
+        if box is None:
+            continue
+        sl = tuple(slice(max(b.start - 2, 0), b.stop + 2) for b in box)
+        win = np.pad(labels[sl], 1, constant_values=-1)
+        total = int((win == n).sum())
+        moved = False
+        for part in _lobes(win == n):
+            m = win == n
+            part = part & m
+            size = int(part.sum())
+            if not size or size >= CRUMB_CELLS or size >= BLOB_SHARE * total:
+                continue
+            rest = m & ~part
+            beside = ndimage.binary_dilation(part, N4) & ~m & (win >= 0)
+            borders = {int(k): _edges(part, win == k) for k in np.unique(win[beside])}
+            if not borders:
+                continue
+            best = max(borders, key=borders.get)
+            if borders[best] <= _edges(part, rest) or _pieces(rest) > _pieces(m):
+                continue
+            win[part] = best
+            moved = True
+        if moved:
+            labels[sl] = win[1:-1, 1:-1]
 
 
 def _xy(s, rr, cc):

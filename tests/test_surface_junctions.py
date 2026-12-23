@@ -1,14 +1,18 @@
 """Junctions, travel direction and flat hubs (tools/surface/junctions.py and its use in cut_segments)."""
+from dataclasses import replace
 from functools import lru_cache
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from tests.test_surface_grid import CFG, build
 from tools.surface.export import arrow_features, segment_stats
 from tools.surface.grid import fit_surface
-from tools.surface.junctions import find_arms
+from tools.surface import segments
+from tools.surface.junctions import Junction, find_arms, unhook
 from tools.surface.officials import OfficialRun
-from tools.surface.segments import cut_segments
+from tools.surface.segments import _junction_names, _no_blobs, _split_apart, cut_segments
 from tools.surface.shape import streamline
 
 SPREAD = (-6, -2, 2, 6)  # metres either side of a line, one pass each
@@ -118,6 +122,8 @@ def test_a_crossing_leaves_the_trunk_whole_in_width_and_gives_two_side_arms():
         assert width_across(s, labels, at(s, labels, 0, y), y) >= whole - 9
     mid = at(s, labels, 0, -200)
     assert abs(heads(segs[mid]) - 180) < 10
+    above = at(s, labels, 0, 200)  # the trunk is cut at the crossing, and the junction named on both halves
+    assert above != mid and junction_names([segs[above]]) & junction_names([segs[mid]])
     east, west = at(s, labels, 150, 78), at(s, labels, -150, -78)
     assert len({mid, east, west}) == 3
 
@@ -287,3 +293,140 @@ def test_a_hub_and_a_link_are_marked_in_the_numbers_and_the_arrows():
     a, s, segs, labels, _ = run(bundle((-200, 0), (200, 0)) + bundle((200, 0), (-200, 0)), flat)
     f, = arrow_features(a, segs, labels, None)
     assert f['properties']['k'] == '2' and segment_stats(a, segs, {})[segs[0].id]['kind'] == 'link'
+
+
+def test_two_bundles_head_on_at_a_flat_base_give_a_hub():
+    def bowl(x, y):  # a flat base 100 m long between two slopes
+        return 2000 + 0.2 * np.maximum(np.abs(x) - 50, 0)
+    west = [track((-250, 0), (30, 0), off=o) for o in (-18, -9, 0, 9, 18)]
+    east = [track((250, 0), (-30, 0), off=o) for o in (-18, -9, 0, 9, 18)]
+    a, s, segs, labels, _ = run(west + east, bowl)
+    hub, = [sg for sg in segs if sg.kind == 'hub']
+    assert len(segs) == 3 and all(hub.ends[0] in sg.ends for sg in segs)
+    assert at(s, labels, -200, 0) != at(s, labels, 200, 0)
+
+
+def test_a_two_way_corridor_stays_a_link_and_is_no_hub():
+    _, _, segs, _, _ = run(bundle((-200, 0), (200, 0)) + bundle((200, 0), (-200, 0)), flat)
+    assert [sg.kind for sg in segs] == ['link']
+
+
+def tilted(x, y):  # 20 % down to the south, and 8 % falling to the west: a southbound skier's right
+    return 2000 + 0.2 * y + 0.08 * x
+
+
+def test_passes_both_ways_leave_the_tilt_of_the_way_most_ski():
+    down = [track(*TRUNK, off=o) for o in (-6, -2, 2, 6)]
+    back = [track((0, -300), (0, 300), off=o) for o in (-4, 0, 4)]
+    a, c, s, sh = shaped(down + back, tilted)
+    segs, labels = cut_segments(a, c, s, sh, CFG)
+    for sg in segs:
+        assert sg.kind == 'run' and sg.up is None and abs(heads(sg) - 180) < 5
+        assert abs(sg.tilt - .08) < .01 and abs(sg.fall - 270) < 5 and abs(sg.steepest - .2) < .02
+    inside = labels >= 0
+    assert np.nanmin(s.along[inside]) > 0 and abs(np.nanmedian(sh.tilt[inside]) - .08) < .01
+    assert np.isfinite(sh.steep[inside]).mean() > .9 and np.nanmin(sh.steep[inside]) > 0
+    assert not any(sg.rough for sg in segs)
+
+
+@pytest.mark.parametrize('line, zfun', [
+    (TRUNK, tilted),
+    (((0, 250), (0, 50), (15, 15), (50, 0), (250, 0)), lambda x, y: 2000 + 0.2 * y - 0.2 * x),
+])
+def test_one_direction_only_gives_the_numbers_of_the_mean_heading(monkeypatch, line, zfun):
+    def numbers():
+        _, _, segs, _, _ = run(bundle(*line), zfun)
+        return [(sg.avg, sg.steepest, sg.tilt, sg.length_m) for sg in segs]
+    got = numbers()
+    monkeypatch.setattr(segments, '_face_arms', lambda *_: None)
+    want = numbers()
+    assert len(got) == len(want)
+    for g, w in zip(got, want):
+        assert g[0] == pytest.approx(w[0], abs=.002) and g[1] == pytest.approx(w[1], abs=.002)
+        assert (g[2] is None) == (w[2] is None) and (g[2] is None or g[2] == pytest.approx(w[2], abs=.002))
+        assert g[3] == w[3]
+
+
+def test_a_hook_at_an_end_of_a_line_is_cut_off_and_a_bend_is_not():
+    straight = np.stack([np.zeros(30), 5.0 * np.arange(30)], axis=1)
+    hook = np.array([(-14.0, 14), (-10, 10.5), (-7, 7), (-3.5, 3.5)])
+    got = unhook(np.concatenate([hook, straight]))
+    assert np.allclose(got, straight[-len(got):]) and len(got) >= 29
+    got = unhook(np.concatenate([straight, (hook * (1, -1) + straight[-1])[::-1]]))
+    assert np.allclose(got, straight[:len(got)]) and len(got) >= 29
+    t = np.linspace(0, np.pi / 2, 40)
+    bend = 120 * np.stack([np.cos(t), np.sin(t)], axis=1)
+    assert len(unhook(bend)) == len(bend)
+
+
+def test_ground_without_a_pass_gets_a_line_as_long_as_it_is():
+    a, c, s, sh = shaped(bundle(*TRUNK))
+    mask = np.zeros_like(sh.mask)
+    mask[5:110, 2:6] = True  # nobody skis this strip beside the track
+    got = find_arms(a, c, s, replace(sh, mask=mask), CFG)
+    arm, = got.arms
+    assert (len(arm.path) - 1) * 5.0 > 250
+    assert np.allclose(np.hypot(*np.diff(arm.path, axis=0).T), 5.0)
+
+
+def test_junctions_share_a_name_only_when_they_share_an_arm():
+    def j(x, trunk, side):
+        return Junction(x, 0.0, trunk, side, 2, 60.0, 0.0, True)
+    assert _junction_names('t', [j(0, 0, 1), j(20, 2, 3)], 40, 0) == ['t-j0', 't-j1']
+    assert _junction_names('t', [j(0, 0, 1), j(20, 0, 3), j(30, 4, 3)], 40, 0) == ['t-j0'] * 3
+
+
+def test_every_side_arm_of_an_x_ends_on_a_name_another_segment_has():
+    _, _, segs, _, _ = run(bundle((-120, 300), (120, -300)) + bundle((120, 300), (-120, -300)))
+    for sg in segs:
+        for name in sg.ends:
+            if '-j' in name:
+                assert sum(name in o.ends for o in segs) >= 2, (sg.id, name)
+
+
+def test_a_junction_that_does_not_cut_the_trunk_is_named_on_it():
+    side = bundle((220, -100), (60, -220), (0, -280), (0, -300), offs=(-4, 0, 4))
+    a, s, segs, labels, _ = run(bundle(*TRUNK, offs=WIDE) + side)
+    trunk = segs[at(s, labels, 0, 100)]
+    name, = junction_names(segs)
+    assert name in trunk.ends and name in segs[at(s, labels, 150, -148)].ends
+
+
+def test_a_lobe_on_a_corner_goes_to_the_neighbour_and_a_narrow_place_stays():
+    labels = np.full((30, 40), -1)
+    labels[5:20, 5:20] = 0  # a hub
+    labels[5:20, 25:35] = 1
+    labels[20:24, 20:25] = 0  # 5 x 4 cells on the hub's corner
+    labels[24:29, 18:30] = 1  # which the neighbour borders
+    want = labels.copy()
+    want[20:24, 20:25] = 1
+    _no_blobs(labels)
+    assert np.array_equal(labels, want)
+    labels = np.full((30, 40), -1)
+    labels[5:25, 5:20] = 0
+    labels[14:16, 20:26] = 0  # a 2 cell neck at the mask's edge, with a lobe beyond it
+    labels[11:19, 26:32] = 0
+    labels[25:29, 5:20] = 1
+    want = labels.copy()
+    _no_blobs(labels)
+    assert np.array_equal(labels, want)
+
+
+def test_a_large_cut_off_part_is_a_segment_of_its_own_and_a_short_one_joins_its_neighbour():
+    labels = np.full((150, 40), -1)
+    labels[:100, 5:20] = 0
+    labels[120:150, 5:25] = 0  # 90 m long, 600 cells
+    labels[:150, 25:35] = 1
+    labels[100:120, 25:35] = 1
+    s = SimpleNamespace(cell=3.0, x0=0.0, y0=0.0)
+    arms = [SimpleNamespace(kind='run', path=np.stack([np.full(91, x), 5.0 * np.arange(91)], 1)) for x in (36, 90)]
+    pieces = [(0, 0.0, 450.0, ('a', 'b')), (1, 0.0, 450.0, ('c', 'd'))]
+    short = labels.copy()
+    _split_apart(labels, pieces, s, arms, 60)
+    assert len(pieces) == 3 and (labels[120:150, 5:25] == 2).all() and abs(pieces[2][2] - pieces[2][1] - 90) < 10
+    assert abs(pieces[0][2] - 300) < 10
+    short[120:150, 25:35] = 1
+    short[120:150, 24] = 1
+    pieces = pieces[:2]
+    _split_apart(short, pieces, s, arms, 120)
+    assert len(pieces) == 2 and (short[120:150, 5:24] == 1).all()

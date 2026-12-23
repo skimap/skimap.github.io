@@ -70,7 +70,10 @@ def r2_client():
     import boto3
     from botocore.config import Config
     # boto3 1.36+ adds CRC checksums to every upload by default, which R2 does not fully support.
-    config = Config(request_checksum_calculation='when_required', response_checksum_validation='when_required')
+    # connections for the threads that read side by side (tools.europe_sun.READ_WORKERS): with fewer, urllib3
+    # warns into the public log, naming the endpoint
+    config = Config(request_checksum_calculation='when_required', response_checksum_validation='when_required',
+                    max_pool_connections=16)
     return boto3.client('s3', endpoint_url=f'https://{os.environ["R2_ACCOUNT_ID"]}.r2.cloudflarestorage.com',
                         aws_access_key_id=os.environ['R2_ACCESS_KEY_ID'],
                         aws_secret_access_key=os.environ['R2_SECRET_ACCESS_KEY'],

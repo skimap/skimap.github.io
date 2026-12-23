@@ -496,6 +496,32 @@ def test_a_segment_given_cells_outside_its_box_is_still_cleaned():
     assert boxes[0] == (slice(0, 31), slice(0, 41))
 
 
+BUSY = (-6, -3, 0, 3, 6, 9)
+
+
+def test_a_bundle_coming_in_at_18_degrees_keeps_its_own_ground():
+    t = np.tan(np.radians(18))
+    side = bundle((250 * t, 250), (0, 0), (0, -200), offs=(-3, 0, 3))
+    _, s, _, labels, _ = run(bundle(*TRUNK, offs=BUSY) + side)
+    for y in (90, 130, 180):
+        assert at(s, labels, y * t, y) != at(s, labels, 0, y)
+
+
+def test_a_side_run_leaving_at_25_degrees_starts_at_the_edge_of_the_trunk():
+    t = np.tan(np.radians(25))
+    side = bundle((0, 300), (0, 0), (300 * t, -300), offs=(-3, 0, 3))
+    _, s, _, labels, _ = run(bundle(*TRUNK, offs=BUSY) + side)
+    trunk = at(s, labels, 0, -60)
+    assert at(s, labels, 12, -60) == trunk and at(s, labels, 60 * t, -60) != trunk
+
+
+def test_passes_over_120_metres_of_one_slope_are_one_arm():
+    y = np.arange(300.0, -301.0, -5.0)
+    passes = [(x + 10 * np.sin(y / 8 + 1.7 * k + 2.9 * j), y) for k, x in enumerate(range(-50, 51, 10)) for j in (0, 1)]
+    _, _, segs, _, unsure = run(passes)
+    assert len(segs) == 1 and not junction_names(segs) and unsure == []
+
+
 def test_the_hook_cut_off_a_line_still_counts_in_the_length(monkeypatch):
     def length():
         _, _, segs, _, _ = run(bundle(*TRUNK), flat)

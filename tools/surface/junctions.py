@@ -38,6 +38,7 @@ ON_RUN_M = 20.0     # a path this close to an official run and along it lies on 
 ON_RUN_TURN = np.radians(35)
 ON_RUN_SHARE = 0.6
 END_PATH = 21       # samples of a side arm's end that say which official run it is
+TURN_HALF = 12        # samples either side of one for the chord its turn off a line is read on (120 m)
 LINK_TURN = np.radians(45)  # a pass goes one of the two ways of a link within this
 
 
@@ -129,6 +130,24 @@ def _lengths(mask):
     About 1 for a square or a disk, and large for a corridor however it bends."""
     radius = ndimage.distance_transform_edt(np.pad(mask, 1)).max()
     return float(mask.sum() / (2 * radius) ** 2)
+
+
+def _chain(j, u, gap_m):
+    """Samples at u m beside point j of a line, chained outwards from it at every point, on either side, up to
+    the first gap over gap_m. The points beside a sample's own count too."""
+    take = np.zeros(len(j), bool)
+    J, U, I = np.concatenate([j - 1, j, j + 1]), np.tile(u, 3), np.tile(np.arange(len(j)), 3)
+    for side in (1, -1):
+        m = np.flatnonzero(side * U >= 0)
+        m = m[np.lexsort((np.abs(U[m]), J[m]))]
+        if not len(m):
+            continue
+        uu, jb = np.abs(U[m]), J[m]
+        first = np.r_[True, np.diff(jb) > 0]
+        gap = np.where(first, uu > gap_m, np.r_[0, np.diff(uu)] > gap_m)
+        cg = np.cumsum(gap)
+        take[I[m[cg == (cg - gap)[first][np.cumsum(first) - 1]]]] = True
+    return take
 
 
 class Samples:
@@ -349,6 +368,27 @@ class Piece:
             cur = nxt
         return out
 
+    def _skis_with(self, path, f, j, u):
+        """Which samples f (at u m beside point j of the path) ski with the line. Those whose pass turns up to
+        parallel_deg off it form a chain outwards from the line with gaps up to strip_gap_m. A pass that turns
+        more is coming or going: it must be the closer to the chain (or the line) the more it turns, down to
+        touching it at turn_deg. Both turns are read on long chords, which carving does not sway."""
+        gap_m, par = self.cfg['strip_gap_m'], np.radians(self.cfg['parallel_deg'])
+        lo, hi = np.maximum(f - TURN_HALF, self.lo[f]), np.minimum(f + TURN_HALF, self.hi[f] - 1)
+        v = self.xy[hi] - self.xy[lo]
+        w = path[np.minimum(j + TURN_HALF, len(path) - 1)] - path[np.maximum(j - TURN_HALF, 0)]
+        turn = off(np.arctan2(v[:, 1], v[:, 0]), np.arctan2(w[:, 1], w[:, 0]))
+        beside = np.flatnonzero(turn <= par)
+        take = np.zeros(len(f), bool)
+        take[beside] = _chain(j[beside], u[beside], gap_m)
+        rest = np.flatnonzero(turn > par)
+        if len(rest):
+            room = gap_m * np.clip(1 - (turn[rest] - par) / max(self.turn - par, 1e-9), 0, 1)
+            # the chain's samples and the line itself; points of the path lie far apart in the first axis
+            held = np.r_[np.c_[np.arange(len(path)) * 1000.0, np.zeros(len(path))], np.c_[j[take] * 1000.0, u[take]]]
+            take[rest] = cKDTree(held).query(np.c_[j[rest] * 1000.0, u[rest]])[0] <= room
+        return take
+
     def _claim(self, path, k):
         """The cells of the passes that ski along the path, side by side with gaps up to strip_gap_m."""
         gap_m = self.cfg['strip_gap_m']
@@ -365,20 +405,7 @@ class Piece:
         al, u = v[:, 0] * co + v[:, 1] * si, -v[:, 0] * si + v[:, 1] * co
         ok = (np.abs(al) <= ALONG_M) & (off(self.h[f], ph[j]) <= self.turn)
         f, j, u = f[ok], j[ok], u[ok]
-        take = np.zeros(len(f), bool)
-        J, U, I = np.concatenate([j - 1, j, j + 1]), np.tile(u, 3), np.tile(np.arange(len(f)), 3)
-        for side in (1, -1):  # outwards from the line, up to the first gap, at every point of it
-            m = np.flatnonzero(side * U >= 0)
-            o = np.lexsort((np.abs(U[m]), J[m]))
-            m = m[o]
-            if not len(m):
-                continue
-            uu, jb = np.abs(U[m]), J[m]
-            first = np.r_[True, np.diff(jb) > 0]
-            gap = np.where(first, uu > gap_m, np.r_[0, np.diff(uu)] > gap_m)
-            cg = np.cumsum(gap)
-            good = cg == (cg - gap)[first][np.cumsum(first) - 1]
-            take[I[m[good]]] = True
+        take = self._skis_with(path, f, j, u)
         rows = self.by_s[self._gather(self.ss, np.unique(f[take]))]
         c = np.unique(self.rc[rows])
         c = c[self.owner[c] < 0]

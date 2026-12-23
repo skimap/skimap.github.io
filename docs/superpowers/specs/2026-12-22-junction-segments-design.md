@@ -57,6 +57,8 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
    not look like a side line.
 2. **Bundles.** At each place, passes within 25 degrees of each other are one bundle. The trunk is the bundle with
    the most passes; on a tie, the one that carries on straighter through the junction.
+   - Built: the busiest stream claims its ground first; a pass turning over `parallel_deg` (10) off it on a 120 m chord
+     must be the closer to it the more it turns, down to touching at `turn_deg`.
 3. **A junction** is where a second bundle, 35 degrees or more off the trunk, meets or leaves it **and** has at
    least 60 m of its own outside the trunk's band. Between 25 and 35 degrees it needs an official run change to
    count. The 60 m rule keeps carving and wide turns out.
@@ -69,6 +71,8 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
    junction and leave the trunk in one piece: no crumbs. Junctions within 40 m of each other become one.
 8. **Parallel lines are not a junction.** The owner's earlier rule stands: they stay one segment while skiers cross
    between them, and split along an uncrossed surface lift. Reuse `lift_strips` from `divide.py`, on its own switch.
+   - Built: split by lifts only. A split by a 10 m strip nobody skis over 120 m was tried (2026-12-23): it split nothing
+     on the 35 areas, as every such strip had a pass changing sides within 120 m of it.
 9. **A pass counts for a segment** only if it covers at least 50 % of the segment's length and heads within 45
    degrees of it. Apply the same rule to the count, the ski-day list and the steepness fit, so the card cannot
    contradict itself. If no pass reaches 50 %, count the longest one, so no segment says 0.

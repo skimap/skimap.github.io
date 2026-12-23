@@ -9,10 +9,10 @@ import pytest
 from tests.test_surface_grid import CFG, build
 from tools.surface.export import arrow_features, segment_stats
 from tools.surface.grid import fit_surface
-from tools.surface import segments
+from tools.surface import junctions, segments
 from tools.surface.junctions import Junction, find_arms, unhook
 from tools.surface.officials import OfficialRun
-from tools.surface.segments import _junction_names, _no_blobs, _split_apart, cut_segments
+from tools.surface.segments import _face_arms, _grow, _junction_names, _no_blobs, _split_apart, cut_segments
 from tools.surface.shape import streamline
 
 SPREAD = (-6, -2, 2, 6)  # metres either side of a line, one pass each
@@ -430,3 +430,76 @@ def test_a_large_cut_off_part_is_a_segment_of_its_own_and_a_short_one_joins_its_
     pieces = pieces[:2]
     _split_apart(short, pieces, s, arms, 120)
     assert len(pieces) == 2 and (short[120:150, 5:24] == 1).all()
+
+
+def two(*pts, offs=SPREAD):
+    return bundle(*pts, offs=offs) + bundle(*pts[::-1], offs=offs)
+
+
+ARC = [(100 * np.cos(t), 100 * np.sin(t)) for t in np.linspace(0, np.pi, 20)]
+
+
+@pytest.mark.parametrize('line', [
+    ((-200, 0), (0, 0), (0, 200)),
+    ((-120, 0), (0, 0), (0, 120)),
+    ((-150, 0), (0, 0), (0, 80), (-150, 80)),
+    ARC,
+], ids=['L', 'small L', 'U', 'half circle'])
+def test_a_bent_two_way_corridor_stays_a_link(line):
+    _, _, segs, _, _ = run(two(*line), flat)
+    assert [sg.kind for sg in segs] == ['link']
+
+
+def test_a_base_met_head_on_and_crossed_by_one_bundle_is_one_hub():
+    def base(x, y):
+        return 2000 + 0.2 * np.maximum(np.maximum(np.abs(x), np.abs(y)) - 50, 0)
+    west = [track((-250, 0), (30, 0), off=o) for o in (-18, -9, 0, 9, 18)]
+    east = [track((250, 0), (-30, 0), off=o) for o in (-18, -9, 0, 9, 18)]
+    _, _, segs, _, _ = run(west + east + [track((0, -150), (0, 150), off=o) for o in (-9, 0, 9)], base)
+    assert sum(sg.kind == 'hub' for sg in segs) == 1
+
+
+@pytest.mark.parametrize('line', [((-217, 125), (217, -125)), ((-250, 0), (250, 0))], ids=['60', '90'])
+def test_passes_crossing_a_trunk_do_not_bend_its_steepness(line):
+    def south(x, y):  # one slope, 20 % down to the south
+        return 2000 + 0.2 * y
+    passes = bundle((0, 300), (0, -300), offs=(-6, -2, 2, 6)) + bundle(*line, offs=(-4, 0, 4))
+    a, c, s, sh = shaped(passes, south)
+    cut_segments(a, c, s, sh, CFG)
+    r, col = int((0 - s.y0) // s.cell), int((0 - s.x0) // s.cell)
+    assert s.along[r, col] == pytest.approx(0.2, abs=.005) and s.cross[r, col] == pytest.approx(0, abs=.005)
+    assert abs(sh.tilt[r, col]) < .02
+
+
+def test_a_link_fitted_against_its_line_is_no_climb():
+    """A cell of a link whose passes mostly head back along it reads as a climb beyond uphill_max that way."""
+    xy = np.stack([np.full(21, 1.5), 5.0 * np.arange(21)], 1)  # the arm runs north
+    arm = SimpleNamespace(kind='link', path=xy, cells=np.array([10 * 4]), at=np.array([30.0]))
+    s = SimpleNamespace(cell=3.0, x0=0.0, y0=0.0, split=None, passes=np.full((40, 4), 5),
+                        along=np.full((40, 4), np.nan), cross=np.zeros((40, 4)), hx=np.zeros((40, 4)),
+                        hy=np.full((40, 4), -1.0))
+    s.along[10, 0] = 0.2  # 20 % down to the south
+    sh = SimpleNamespace(cell=3.0, steep=s.along.copy(), tilt=s.cross.copy(), dem_fill=np.zeros((40, 4), bool),
+                         thin=np.zeros((40, 4), bool))
+    back = SimpleNamespace(xy=np.array([(1.5, 31.5)]), h=np.array([-np.pi / 2]))
+    _face_arms(s, sh, CFG, [arm], back)
+    assert s.along[10, 0] == pytest.approx(0.2)
+
+
+def test_a_segment_given_cells_outside_its_box_is_still_cleaned():
+    labels = np.full((60, 60), -1)
+    labels[0:20, 0:20] = 0
+    labels[40:60, 0:20] = 2  # its box does not reach what it is given below
+    labels[20:40, 0:6] = 2
+    boxes = [(slice(0, 20), slice(0, 20))]
+    _grow(boxes, 0, np.array([30]), np.array([40]))
+    assert boxes[0] == (slice(0, 31), slice(0, 41))
+
+
+def test_the_hook_cut_off_a_line_still_counts_in_the_length(monkeypatch):
+    def length():
+        _, _, segs, _, _ = run(bundle(*TRUNK), flat)
+        return sum(sg.length_m for sg in segs)
+    want = length()
+    monkeypatch.setattr(junctions, 'unhook', lambda path: path[5:-3])
+    assert length() == pytest.approx(want, abs=10)

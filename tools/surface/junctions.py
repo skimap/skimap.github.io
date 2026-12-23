@@ -31,7 +31,7 @@ NEAR_M = 10.0       # company of a pass that has not parted yet
 BESIDE_SHARE = 0.6  # an arm this much beside another one, the same way, is part of it
 LEFTOVER_TURN_M = 30.0  # metres one radian of heading is worth when free ground looks for an arm
 CRUMB_CELLS = 400   # a bit cut off from its arm or segment and smaller than this changes owner
-HUB_ELONGATION = 2.5  # ground skied head-on only is a base up to this much longer than wide, else a corridor
+HUB_LENGTHS = 2.5   # ground skied head-on only is a base up to this many widest widths long, else a corridor
 HOOK_TURN = np.radians(60)  # an end of a line that heads this far off the line further in
 HOOK_M = 30.0       # over less than this is a hook
 ON_RUN_M = 20.0     # a path this close to an official run and along it lies on it
@@ -48,6 +48,7 @@ class Arm:
     cells: np.ndarray = None    # flat indices into the area's grid
     at: np.ndarray = None       # metres along the path, one per cell
     cuts: list = field(default_factory=list)  # metres along the path where a junction cuts it
+    trim: tuple = (0.0, 0.0)    # metres of hook taken off its two ends: still skied, so still its length
 
 
 @dataclass
@@ -69,6 +70,7 @@ class Arms:
     owner: np.ndarray           # arm index of every cell of the area's grid, -1 outside
     junctions: list             # the valid ones
     unsure: list                # forks that may be junctions: for the studio
+    samples: object = None      # the passes every STEP metres (Samples)
 
 
 def off(a, b):
@@ -122,11 +124,11 @@ def unhook(path):
     return path
 
 
-def _elongation(xy):
-    """How many times longer than wide the points lie."""
-    d = xy - xy.mean(0)
-    w = np.linalg.eigvalsh(d.T @ d)
-    return float(np.sqrt(w[1] / max(w[0], 1e-9)))
+def _lengths(mask):
+    """How many times its widest width a patch is long: area over (2 x largest inscribed radius) squared.
+    About 1 for a square or a disk, and large for a corridor however it bends."""
+    radius = ndimage.distance_transform_edt(np.pad(mask, 1)).max()
+    return float(mask.sum() / (2 * radius) ** 2)
 
 
 class Samples:
@@ -259,8 +261,8 @@ class Piece:
         self._hubs_from(flat & head_on & (self.owner < 0), flat_g, compact=True)
 
     def _hubs_from(self, cells, flat_g, compact=False):
-        """A hub of every stretch of flat ground around the cells. compact: not one that is long and narrow,
-        which two directions along a corridor make."""
+        """A hub of every stretch of flat ground around the cells. compact: the ground must be a patch, not a
+        corridor however it bends (two directions along one make that too), and clear of the hubs there are."""
         cfg, n = self.cfg, len(self.cells)
         seed = np.zeros(self.shape, bool)
         seed.ravel()[self.cells[cells]] = True
@@ -271,14 +273,23 @@ class Piece:
         lab, _ = ndimage.label(g, N8)
         cid = np.full(g.size, -1, np.int32)
         cid[self.cells] = np.arange(n)
+        owned = np.zeros(g.shape, bool)
+        owned.ravel()[self.cells[self.owner >= 0]] = True
         for k, box in enumerate(ndimage.find_objects(lab), start=1):
-            if max(box[0].stop - box[0].start, box[1].stop - box[1].start) * self.cell < cfg['hub_size_m']:
+            sl = tuple(slice(max(b.start - 1, 0), b.stop + 1) for b in box)
+            patch = lab[sl] == k
+            if compact and (ndimage.binary_dilation(patch, N8) & owned[sl]).any():
                 continue
-            c = cid[np.flatnonzero(lab == k)]
+            free = patch & ~owned[sl]
+            if not free.any():
+                continue
+            rr, cc = np.nonzero(free)
+            if max(np.ptp(rr), np.ptp(cc)) + 1 < cfg['hub_size_m'] / self.cell:
+                continue
+            if compact and _lengths(free) > HUB_LENGTHS:
+                continue
+            c = cid[(rr + sl[0].start) * self.shape[1] + cc + sl[1].start]
             c = c[c >= 0]
-            c = c[self.owner[c] < 0]
-            if not len(c) or (compact and _elongation(self.cxy[c]) > HUB_ELONGATION):
-                continue
             self.arms.append(Arm(self.cxy[c].mean(0)[None], 'hub'))
             self._own(c, len(self.arms) - 1)
 
@@ -607,7 +618,10 @@ class Piece:
         self.leftovers()
         for arm in self.arms:
             if arm.kind != 'hub':
-                arm.path = unhook(arm.path)
+                path = unhook(arm.path)
+                head = int(np.flatnonzero((arm.path == path[0]).all(axis=1))[0])
+                arm.trim = (head * STEP, (len(arm.path) - head - len(path)) * STEP)
+                arm.path = path
         js = self.junctions(official)
         if self.merge_parallel(js):
             js = self.junctions(official)
@@ -697,4 +711,4 @@ def find_arms(a, c, s, sh, cfg, official=None) -> Arms:
             g.cells = (g.cells // m.shape[1] + r0) * mask.shape[1] + g.cells % m.shape[1] + c0
             owner.ravel()[g.cells] = len(arms)
             arms.append(g)
-    return Arms(arms, owner, valid, unsure)
+    return Arms(arms, owner, valid, unsure, sm)

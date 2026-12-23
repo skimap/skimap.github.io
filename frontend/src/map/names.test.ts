@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {NAMES_ON, nameLayers, namesPaint, storedNames} from './names'
+import {drawsNames, NAMES_ON, nameLayers, namesDimmed, namesPaint, namesVisibility, storedNames} from './names'
 import {STRINGS} from '../i18n'
 
 const shown = (l: ReturnType<typeof nameLayers>) =>
@@ -54,6 +54,26 @@ describe('nameLayers', () => {
         expect(namesPaint(true)).toEqual({'lift-lines': ['line-opacity', 0.35], 'run-names': ['text-opacity', 0.35],
             'lift-names': ['text-opacity', 0.35]});
         for (const l of nameLayers(NAMES_ON, true, true)) expect(Object.values(l.paint as object)).toContain(0.35);
+    });
+});
+
+describe('the shared rules', () => {
+    it('draws names in the piste and sun views only', () => {
+        expect((['piste', 'sun', 'heat'] as const).map(drawsNames)).toEqual([true, true, false]);
+    });
+    it('shows each layer by its switch, the lift lines with the lift names, and none where names are not drawn', () => {
+        expect(namesVisibility({runs: true, lifts: false}, true))
+            .toEqual({'lift-lines': 'none', 'run-names': 'visible', 'lift-names': 'none'});
+        expect(namesVisibility({runs: false, lifts: true}, true))
+            .toEqual({'lift-lines': 'visible', 'run-names': 'none', 'lift-names': 'visible'});
+        expect(namesVisibility(NAMES_ON, false)).toEqual({'lift-lines': 'none', 'run-names': 'none', 'lift-names': 'none'});
+    });
+    it('fades for a day, a shown track or a selected section, not in a plain view', () => {
+        expect(namesDimmed(false, [], null)).toBe(false);
+        expect(namesDimmed(undefined, [], null)).toBe(false);
+        expect(namesDimmed(true, [], null)).toBe(true);
+        expect(namesDimmed(false, [1], null)).toBe(true);
+        expect(namesDimmed(false, [], 'a')).toBe(true);
     });
 });
 

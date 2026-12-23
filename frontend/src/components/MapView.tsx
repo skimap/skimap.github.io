@@ -6,7 +6,7 @@ import {Lang} from '../i18n'
 import {buildStyle, selectionPaint, surfacePaint, trackFilters, wayImage} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
-import {namesPaint, NamesShown} from '../map/names'
+import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {pickDescent} from '../map/descents'
 import {pickSegment, wayIcon} from '../map/segments'
 import {Estimate, pickEstimate} from '../map/estimate'
@@ -242,16 +242,15 @@ export default function MapView(props: MapViewProps) {
     useEffect(() => {
         const map = mapRef.current;
         if (!map?.getLayer('run-names')) return;
-        const drawn = props.layer !== 'heat';
-        for (const [id, on] of [['lift-lines', props.names.lifts], ['run-names', props.names.runs], ['lift-names', props.names.lifts]] as const) {
-            map.setLayoutProperty(id, 'visibility', on && drawn ? 'visible' : 'none');
+        for (const [id, visibility] of Object.entries(namesVisibility(props.names, drawsNames(props.layer)))) {
+            map.setLayoutProperty(id, 'visibility', visibility);
         }
     }, [props.names, props.layer]);
 
     useEffect(() => {
         const map = mapRef.current;
         if (!map?.getLayer('run-names')) return;
-        const faded = !!props.dim || props.highlight.length > 0 || props.segment !== null;
+        const faded = namesDimmed(props.dim, props.highlight, props.segment);
         for (const [id, [prop, value]] of Object.entries(namesPaint(faded))) map.setPaintProperty(id, prop, value);
     }, [props.dim, props.highlight, props.segment]);
 

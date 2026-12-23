@@ -8,7 +8,7 @@ import BottomSheet from './BottomSheet'
 import {IconButton} from '../ui/Button'
 import {Segmented} from '../ui/Segmented'
 import {SwitchRow} from '../ui/SwitchRow'
-import {NAMES_ON, NamesShown} from '../map/names'
+import {drawsNames, NAMES_ON, NamesShown} from '../map/names'
 import {ChevronIcon, InfoIcon} from '../ui/icons'
 
 interface LayerProps {
@@ -162,7 +162,7 @@ function MiniStrip({layer}: {layer: LayerId}) {
 /** The switches for the slope and lift names, in the views that draw them. */
 function NameSwitches({layer, hasNames, names = NAMES_ON, onNames}: Pick<LayerProps, 'layer' | 'hasNames' | 'names' | 'onNames'>) {
     const {t} = useLang();
-    if (!hasNames || layer === 'heat') return null;
+    if (!hasNames || !drawsNames(layer)) return null;
     return (
         <div className="mt-2">
             <SwitchRow label={t('names.runs')} checked={names.runs} onChange={runs => onNames?.({...names, runs})}/>

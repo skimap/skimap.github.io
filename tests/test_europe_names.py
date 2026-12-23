@@ -1,3 +1,5 @@
+import pytest
+
 from tools.europe_names import name_features
 
 
@@ -43,3 +45,22 @@ def test_lifts_are_named_from_zoom_13():
 def test_a_run_and_a_lift_of_one_name_stay_apart():
     got = name_features([r("r1", A)], [lift("l1", [p[:2] for p in B])])
     assert sorted(f["properties"]["kind"] for f in got) == ["lift", "run"]
+
+
+@pytest.mark.parametrize("given, written", [
+    ("Траса №4, Трасса №4", "Траса №4"), ("B17;B22", "B17"), (", ;Weg , Hang", "Weg"), ("Hang 4a", "Hang 4a")])
+def test_one_of_several_names_is_written(given, written):
+    got = name_features([r("r1", A, name=given)], [lift("l1", [p[:2] for p in B], name=given)])
+    assert [f["properties"]["name"] for f in got] == [written, written]
+
+
+def test_the_number_is_cut_to_one_too_and_stands_in_for_an_empty_name():
+    (f,) = name_features([r("r1", A, name=" ; ", ref="B17;B22")], [])
+    assert f["properties"]["name"] == "B17"
+    assert name_features([r("r1", A, name=",", ref=";")], []) == []
+
+
+def test_pieces_merge_by_the_written_name():
+    (f,) = name_features([r("r1", A, name="Hang, Lejtő"), r("r2", B, name="Hang")], [])
+    assert f["properties"]["name"] == "Hang"
+    assert len(f["geometry"]["coordinates"]) == 3

@@ -22,8 +22,10 @@ The layers of europe.pmtiles (the offline plan and build speed S9 rely on this):
     eu_covered  12 to 14  about 100 m of a stretch a drawn segment    the whole run's properties, g,
                           covers; not drawn                           seg (the segment's id)
     names       runs 14,  a named run or lift, tracked or not;        kind (run or lift), name (name,
-                lifts 13  touching pieces with the same kind, name,   else number), diff (runs), id
-                to 14     difficulty and area are one line            (the first piece's)
+                lifts 13  touching pieces with the same kind, name,   else number; the first of
+                to 14     difficulty and area are one line            several joined by , or ;),
+                                                                      diff (runs), id (the first
+                                                                      piece's)
 
 What counts as covered is tools/clip_runs.py. An untracked stretch reaches 15 m into the segment it
 meets; eu_covered keeps the exact stretch, to be drawn when its segment is hidden.

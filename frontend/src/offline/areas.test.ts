@@ -393,21 +393,21 @@ describe('alternativeUrls', () => {
 });
 
 describe('assetUrls', () => {
-    it('lists sprite and glyph ranges per font stack, with Greek and Cyrillic for the slope and lift names', () => {
+    it('lists sprite and glyph ranges per font stack, with the extra letters of the slope and lift names', () => {
         const urls = assetUrls(M1, ['Noto Sans Regular', 'Noto Sans Medium']);
         const sprite = `${TILES_BASE}/${M1.sprite}`;
         expect(urls.filter(u => u.startsWith(sprite))).toEqual([`${sprite}.json`, `${sprite}.png`, `${sprite}@2x.json`, `${sprite}@2x.png`]);
         const glyphs = urls.filter(u => u.includes('/fonts/'));
-        expect(glyphs).toHaveLength(8);
+        expect(glyphs).toHaveLength(10);
         for (const stack of ['Noto%20Sans%20Regular', 'Noto%20Sans%20Medium']) {
             for (const range of ['0-255', '256-511', '8192-8447']) {
                 expect(glyphs).toContain(`${TILES_BASE}/assets/fonts/${stack}/${range}.pbf`);
             }
         }
-        for (const range of ['768-1023', '1024-1279']) {
+        for (const range of ['512-767', '768-1023', '1024-1279', '8448-8703']) {
             expect(glyphs).toContain(`${TILES_BASE}/assets/fonts/Noto%20Sans%20Medium/${range}.pbf`);
         }
-        expect(urls).toHaveLength(12);
+        expect(urls).toHaveLength(14);
     });
 });
 

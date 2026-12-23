@@ -7,6 +7,7 @@ import type {StudioData, StudioSegment} from './data'
 import {decisionFor} from './segTodo'
 
 import type {SegmentStats} from '../map/segments'
+import {sectionsVersion} from '../map/manifest'
 
 /** The numbers of a section: the published ones, else the ones studio.json carries (hidden sections only). */
 export function statsFor(published: Record<string, SegmentStats> | null, seg: string, entry: StudioSegment): SegmentStats | null {
@@ -46,9 +47,13 @@ export const clearChange: Change = {accept: false, hide: false, run: null, signe
 
 type Shape = Polygon | MultiPolygon
 
-/** The ids of this map version's sections hidden by a decision, which its map takes off at once. */
-export const hiddenSections = (decisions: DecisionRow[], version: string): string[] =>
-  decisions.flatMap(d => d.active && d.hide && d.version === version && d.seg !== null ? [d.seg] : [])
+/** The ids of this map's sections hidden by a decision, which it takes off at once: decisions of its version,
+ *  and of the one that cut its sections (`path`, manifest.segments). */
+export function hiddenSections(decisions: DecisionRow[], version: string, path?: string): string[] {
+  const versions = [version, sectionsVersion(path)]
+  return [...new Set(decisions.flatMap(d =>
+    d.active && d.hide && versions.includes(d.version) && d.seg !== null ? [d.seg] : []))]
+}
 
 /** The sections to draw as hidden (hidden on this build, or by a decision since) and as edited (a run, signed or grade set). */
 export function mapShapes(data: StudioData, decisions: DecisionRow[], version: string): {hidden: Shape[]; edited: Shape[]} {

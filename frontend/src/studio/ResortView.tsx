@@ -464,7 +464,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   }
 
   const shapes = useMemo(() => mapShapes(data, decisions, manifest.version), [data, decisions, manifest.version])
-  const hiddenSegments = useMemo(() => hiddenSections(decisions, manifest.version), [decisions, manifest.version])
+  const hiddenSegments = useMemo(() => hiddenSections(decisions, manifest.version, manifest.segments),
+    [decisions, manifest.version, manifest.segments])
 
   // A section: its decision and its open report. After a change the decisions (and, for a report, the resort) are read again.
   const segEntry = selSeg !== null ? data.segments[selSeg] ?? null : null

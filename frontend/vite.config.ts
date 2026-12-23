@@ -63,7 +63,7 @@ export default defineConfig({
         // .pmtiles archives are deliberately never routed.
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.origin !== self.location.origin && /\/(latest|offline)\.json$/.test(url.pathname),
+            urlPattern: ({ url }) => url.origin !== self.location.origin && /\/(latest|offline(-[^/]+)?)\.json$/.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'skimap-manifest',

@@ -20,7 +20,7 @@ export type AreaState = 'new' | 'partial' | 'current' | 'outdated';
 /** `name` is the record key; `title` is what is shown ('' for an area without a name), the key when absent. */
 export interface AreaView { name: string; title?: string; bytes: number; state: AreaState; updateBytes: number; noSun?: boolean }
 
-export interface SavedView { name: string; title?: string; bytes: number; savedAt: number; updateBytes: number; noSun?: boolean; partial?: boolean }
+export interface SavedView { name: string; title?: string; bytes: number; savedAt: number; updateBytes: number; noSun?: boolean; partial?: boolean; gone?: boolean }
 
 export type SaveFailure = Exclude<SaveResult, { status: 'done' } | { status: 'cancelled' }>;
 
@@ -60,9 +60,10 @@ export async function settleSave(save: () => Promise<SaveResult>): Promise<SaveR
     }
 }
 
-/** A record's row in the saved list. Earlier saves have no `sun` field and are not said to lack it. */
-export function savedView(r: AreaRecord, updateBytes: number): SavedView {
-    return {name: r.name, title: r.title, bytes: r.bytes, savedAt: r.savedAt, updateBytes, noSun: r.sun === false, partial: r.complete === false};
+/** A record's row in the saved list. Earlier saves have no `sun` field and are not said to lack it.
+ *  `found`: the index still has the record's area, so an unfinished save can go on. */
+export function savedView(r: AreaRecord, updateBytes: number, found = true): SavedView {
+    return {name: r.name, title: r.title, bytes: r.bytes, savedAt: r.savedAt, updateBytes, noSun: r.sun === false, partial: r.complete === false, gone: !found};
 }
 
 /** What a saved record needs next, given the index entry for it. */
@@ -118,6 +119,8 @@ export function OfflineBody(p: OfflineBodyProps) {
     // A listed area is already in the list below, so the block is not repeated, except to resume a partial download.
     const showHere = !listed || p.area?.state === 'partial';
     const here = (name: string) => p.running?.name !== name;
+    // "This area" holds the Resume of the area under the map: its row does not repeat it.
+    const resumeHere = (name: string) => a?.name === name && a.state === 'partial';
     return (
         <>
             {showHere && <h3 className="text-footnote font-semibold uppercase text-ink-2 mt-3 mb-1">{t('offline.thisArea')}</h3>}
@@ -148,7 +151,7 @@ export function OfflineBody(p: OfflineBodyProps) {
                                     <b className="min-w-0 truncate">{shown(s)}</b>
                                     <span className="tabular-nums shrink-0">{!(s.partial && !s.bytes) && `${mb(s.bytes)} MB · `}{new Date(s.savedAt).toLocaleDateString(p.lang)}</span>
                                 </div>
-                                {s.partial && <span className="text-subhead text-ink-2">{t('offline.partial')}</span>}
+                                {s.partial && here(s.name) && <span className="text-subhead text-ink-2">{t('offline.partial')}</span>}
                                 {s.noSun && <span className="text-subhead text-ink-2">{t('offline.noSun')}</span>}
                                 {progressRow(s.name)}
                                 {failureText(s.name)}
@@ -162,7 +165,7 @@ export function OfflineBody(p: OfflineBodyProps) {
                                     </div>
                                 ) : (
                                     <div className="flex flex-col gap-2">
-                                        {here(s.name) && s.partial && action(t('offline.resume'), () => p.onSave(s.name), 'secondary')}
+                                        {here(s.name) && s.partial && !s.gone && !resumeHere(s.name) && action(t('offline.resume'), () => p.onSave(s.name), 'secondary')}
                                         {here(s.name) && !s.partial && s.updateBytes > 0 && action(format(t('offline.update'), {mb: mb(s.updateBytes)}), () => p.onSave(s.name), 'secondary')}
                                         <Button variant="destructive" full disabled={p.running?.name === s.name} onClick={() => p.onConfirm(s.name)}>{t('offline.delete')}</Button>
                                     </div>
@@ -270,6 +273,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
         const area = index && areaOfRecord(index, rec.name, rec.title);
         return area ? updateBytes(rec, area, manifest, index?.json) : 0;
     };
+    const inIndex = (rec: AreaRecord) => !!(index && areaOfRecord(index, rec.name, rec.title));
     const key = found && recordKey(found, records);
     const rec = records.find(r => r.name === key);
     const areaView: AreaView | null = found && key && index ? {
@@ -283,7 +287,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
             <OfflineBody
                 loading={store === undefined || index === undefined} available={store !== null}
                 offline={offline} lang={lang} area={areaView} running={progress} failure={result}
-                saved={records.map(r => savedView(r, needs(r)))}
+                saved={records.map(r => savedView(r, needs(r), inIndex(r)))}
                 confirming={confirming} usage={usage}
                 iosHint={isIosSafari(navigator.userAgent) && !isStandalone()} canInstall={install !== null}
                 onSave={target => { void run(target); }}

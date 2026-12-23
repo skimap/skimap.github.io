@@ -85,6 +85,12 @@ export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{
     return {manifest: m as Manifest, fromKept: false};
 }
 
+/** The version of the build that cut the sections shown: an unchanged file keeps its address, so this can
+ *  be older than manifest.version. null for an address of another form. */
+export function sectionsVersion(path: string | undefined): string | null {
+    return path?.match(/^v\/([^/]+)\/segments\.pmtiles$/)?.[1] ?? null;
+}
+
 export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'routeseu' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'studio' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {

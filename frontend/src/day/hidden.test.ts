@@ -30,6 +30,25 @@ describe('hiddenSegmentIds', () => {
   })
 })
 
+describe('a hide made while a build ran', () => {
+  const segments = {old: ['k-1'], live: ['k-2'], other: ['k-3']}
+  it('holds when the sections kept their address', () => {
+    expect(hiddenSegmentIds(segments, 'live', false, 'v/old/segments.pmtiles')).toEqual(['k-2', 'k-1'])
+    expect(hiddenSegmentIds(segments, 'live', false, 'v/live/segments.pmtiles')).toEqual(['k-2'])
+  })
+  it('does not reach sections cut anew', () => {
+    expect(hiddenSegmentIds(segments, 'new', false, 'v/new/segments.pmtiles')).toEqual([])
+  })
+  it('takes the live version alone for an address of another form', () => {
+    for (const path of [undefined, '', 'segments.pmtiles', 'base/old/segments.pmtiles', 'v/old/surface.pmtiles']) {
+      expect(hiddenSegmentIds(segments, 'live', false, path), String(path)).toEqual(['k-2'])
+    }
+  })
+  it('gives none with foreign tiles on the map', () => {
+    expect(hiddenSegmentIds(segments, 'live', true, 'v/old/segments.pmtiles')).toEqual([])
+  })
+})
+
 describe('with tiles of another map version on the map', () => {
   it('gives no section ids, whatever the list says', () => {
     expect(hiddenSegmentIds({v: ['k-1']}, 'v', true)).toEqual([])

@@ -216,6 +216,24 @@ describe('the row of an unfinished save', () => {
         expect(row(rec)).not.toContain(' MB');
         expect(row({...rec, bytes: 2e6})).toContain('2 MB');
     });
+    it('neither says so nor offers Resume while its save runs', () => {
+        const h = html({area: null, saved: [savedView(rec, 0)], running: {name: 'def', value: 0.5}});
+        expect(h).toContain('Saving… 50%');
+        expect(h).not.toContain('Unfinished');
+        expect(h).not.toContain('Resume');
+    });
+    it('offers no Resume when the index no longer has the area', () => {
+        const h = html({area: null, saved: [savedView(rec, 0, false)]});
+        expect(h).toContain('Unfinished download');
+        expect(h).not.toContain('Resume');
+        expect(h).toContain('Delete');
+    });
+    it('leaves Resume to This area when that is the area under the map', () => {
+        const h = html({area: {name: 'def', title: 'Are', bytes: 2e6, state: 'partial', updateBytes: 0}, saved: [savedView(rec, 0)]});
+        expect(h).toContain('Unfinished download');
+        expect(h.match(/Resume download/g)).toHaveLength(1);
+        expect(h.indexOf('Resume download')).toBeLessThan(h.indexOf('Saved areas'));
+    });
     it('is not what a finished save looks like', () => {
         const h = row({...rec, complete: true, bytes: 2e6});
         expect(h).not.toContain('Unfinished');

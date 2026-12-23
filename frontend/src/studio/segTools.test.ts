@@ -58,3 +58,11 @@ it('lists the sections hidden on this map version since the build', () => {
   expect(hiddenSections([d({}), d({seg: 'b', version: 'v0'}), d({seg: 'c', active: false}), d({seg: 'e', hide: false}),
     d({seg: null})], 'v1')).toEqual(['a'])
 })
+
+it('keeps a hide made while a build ran when the sections kept their address', () => {
+  const d = (p: Partial<DecisionRow>) => ({seg: 'a', active: true, version: 'v1', hide: true, ...p}) as DecisionRow
+  const rows = [d({}), d({seg: 'b', version: 'v2'}), d({seg: 'c', version: 'v0'})]
+  expect(hiddenSections(rows, 'v2', 'v/v1/segments.pmtiles')).toEqual(['a', 'b'])
+  expect(hiddenSections(rows, 'v2', 'v/v2/segments.pmtiles')).toEqual(['b'])
+  expect(hiddenSections(rows, 'v2', 'segments.pmtiles')).toEqual(['b'])
+})

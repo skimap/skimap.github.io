@@ -2,6 +2,7 @@
 // slope section ids; the map filters them out.
 import {useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react'
 import type {DescentStats} from '../map/descents'
+import {sectionsVersion} from '../map/manifest'
 import {foreignSections, subscribeForeign} from '../offline/foreign'
 import {dayEnabled, hiddenFiles} from './client'
 
@@ -15,12 +16,17 @@ export function hiddenDescentIds(files: string[], stats: DescentStats[]): number
   return ids
 }
 
-/** The hidden section ids of the map version `version`; none for any other shape of answer, and none once
- *  `foreign` tiles of another version are on the map (offline/foreign.ts). */
-export function hiddenSegmentIds(segments: unknown, version: string, foreign = false): string[] {
+/** The hidden section ids of the map version `version`, and of the one that cut the sections at `path`
+ *  (manifest.segments), so that a hide made while a build ran holds when they did not change. None for any
+ *  other shape of answer, and none once `foreign` tiles of another version are on the map
+ *  (offline/foreign.ts). */
+export function hiddenSegmentIds(segments: unknown, version: string, foreign = false, path?: string): string[] {
   if (foreign) return []
-  const ids: unknown = (segments as Record<string, unknown> | null | undefined)?.[version]
-  return Array.isArray(ids) ? ids.filter((s): s is string => typeof s === 'string') : []
+  const found = [...new Set([version, sectionsVersion(path) ?? version])].flatMap(v => {
+    const ids: unknown = (segments as Record<string, unknown> | null | undefined)?.[v]
+    return Array.isArray(ids) ? ids.filter((s): s is string => typeof s === 'string') : []
+  })
+  return [...new Set(found)]
 }
 
 /** Whether the open section card is of a section that is hidden now, so it closes. */
@@ -46,8 +52,8 @@ export function watchHidden(onHidden: (files: string[], segments: unknown) => vo
 const NONE: number[] = []
 
 /** Ids of the hidden descents among `stats` (empty while unknown) with a way to add one at once, and the
- *  hidden section ids of the map version shown. */
-export function useHiddenSet(stats: DescentStats[] | null, version = ''):
+ *  hidden section ids of the map shown (its version, and manifest.segments). */
+export function useHiddenSet(stats: DescentStats[] | null, version = '', path?: string):
   {ids: number[]; segments: string[]; add: (file: string) => void} {
   const [polled, setPolled] = useState<string[]>([])
   const [sections, setSections] = useState<unknown>(undefined)
@@ -55,7 +61,7 @@ export function useHiddenSet(stats: DescentStats[] | null, version = ''):
   useEffect(() => watchHidden((files, segments) => { setPolled(files); setSections(segments) }), [])
   // Keyed by its text, so a poll with the same answer keeps the same array and the map's filters stand.
   const foreign = useSyncExternalStore(subscribeForeign, foreignSections)
-  const key = JSON.stringify(hiddenSegmentIds(sections, version, foreign))
+  const key = JSON.stringify(hiddenSegmentIds(sections, version, foreign, path))
   const segments = useMemo(() => JSON.parse(key) as string[], [key])
   const add = useCallback((file: string) => setAdded(a => a.includes(file) ? a : [...a, file]), [])
   const [ids, setIds] = useState<number[]>(NONE)

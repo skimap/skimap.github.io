@@ -71,9 +71,9 @@ def many_runs(n):
     return track(legs)
 
 
-def two_slopes(length, climb, speed, ski=12.0, **kw):
+def two_slopes(length, climb, speed, **kw):
     """Two 900 m slopes with a climb between them, the usual flat walk at both ends."""
-    slope = (900.0, 180.0, ski)
+    slope = (900.0, 180.0, 12.0)
     return track([(300.0, 0.0, FLAT), slope, (length, -climb, speed), slope, (300.0, 0.0, FLAT)], **kw)
 
 
@@ -140,8 +140,7 @@ def build():
     out["rise_in_run"] = ([two_slopes(200.0, 15.0, 7.0)], {"parts": 1, "drops": [335], "error": None})
     out["long_climb"] = ([two_slopes(300.0, 40.0, 3.0)], {"parts": 2, "drops": [171, 179], "error": None})
     out["magic_carpet"] = ([two_slopes(250.0, 20.0, 1.1)], {"parts": 2, "drops": [170, 177], "error": None})
-    # slow slopes: the drag lift test wants a steady speed from the last downhill point to the next
-    out["drag_lift"] = ([two_slopes(200.0, 18.0, 2.5, ski=5.0, wiggle=0.0)], {"parts": 2, "drops": [179, 179], "error": None})
+    out["drag_lift"] = ([two_slopes(200.0, 18.0, 2.5, wiggle=0.0)], {"parts": 2, "drops": [177, 177], "error": None})
 
     # the flat after a slope, still skied, belongs to the run
     legs = [(300.0, 0.0, FLAT), (1200.0, 240.0, 12.0), (400.0, 0.0, 6.0), (300.0, 0.0, FLAT)]

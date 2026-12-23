@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {CleanError, cleanDay, dist, seasonOf, _pieceParts, type Pt, type ResortList, type Seg} from './clean'
+import {CleanError, cleanDay, dist, liftLike, seasonOf, _pieceParts, type Pt, type ResortList, type Seg} from './clean'
 
 interface Fixture { segments: Seg[]; resorts?: ResortList; expect: {error: string | null; parts?: number; drops?: number[]; lengths?: number[]; dropped_jumps?: number; plain?: {parts: number; drops: number[]}} }
 
@@ -98,6 +98,26 @@ it('does not make a run of the noise on a lift', () => {
   const ride: [number, number, number][] = []
   for (let k = 0; k < 15; k++) ride.push([70, -(400 / 15 + 2), 4], [30, 2, 4])
   expect(codeOf(() => cleanDay([track([WALK, ...ride, WALK])]))).toBe('no_skiing')
+})
+
+it('sees a lift in a tow reached at speed', () => {
+  // one point a second, on a straight line north: 100 m down at 12 m/s, 200 m and 18 m up at 2.5, down again
+  const pts: Seg = []
+  const cum: number[] = []
+  let s = 0
+  let ele = 2000
+  let t = 0
+  for (const [seconds, v, rise] of [[8, 12, -2.4], [80, 2.5, 0.225], [8, 12, -2.4]]) {
+    for (let i = 0; i < seconds; i++) {
+      pts.push([47.2 + s / 111194.93, 12.7, ele, t])
+      cum.push(s)
+      s += v
+      ele += rise
+      t += 1
+    }
+  }
+  expect(liftLike(pts, cum, 3, pts.length - 4)).toBe(true) // from a point still on the slope to one on the next
+  expect(liftLike(pts, cum, 0, 8)).toBe(false) // no climb at all
 })
 
 it('applies the road rule to the downhill stretches only', () => {

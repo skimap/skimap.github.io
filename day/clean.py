@@ -57,12 +57,17 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
      one among the points b..c;
    - climb <= RISE_FREE_CLIMB_M, or climb is at most both the drop of the joined run so far
      (ele of its first point - ele[b]) and the drop of the next stretch;
-   - b..c is not lift-like. With length = cum[c] - cum[b], secs = t[c] - t[b],
-     net = ele[c] - ele[b], v = length / secs (never lift-like when secs <= 0), it is when
+   - b..c is not lift-like. The test looks at the climb alone, so that skiing at either end of
+     the gap does not count: b and c are first moved to the pair (lowest point so far, later
+     point) with the largest height gain among the points b..c (on a tie the latest lowest
+     point and the first highest one; no gain: not lift-like). Then, with
+     length = cum[c] - cum[b], secs = t[c] - t[b], net = ele[c] - ele[b], v = length / secs
+     (never lift-like when secs <= 0), it is lift-like when
      net >= CARPET_MIN_NET_M, secs >= CARPET_MIN_S and v < CARPET_MAX_SPEED (magic carpet), or
      net >= TOW_MIN_NET_M, secs >= TOW_MIN_S, TOW_MIN_SPEED <= v <= TOW_MAX_SPEED,
      length <= TOW_MAX_DETOUR * distance(b, c) and the standard deviation of the point-to-point
-     speeds is <= TOW_MAX_SPEED_SPREAD times their mean (drag lift, chair: straight and steady).
+     speeds is <= TOW_MAX_SPEED_SPREAD times their mean (drag lift, chair: straight and steady;
+     the first and last step are left out of the spread when there are more than two).
 6. Part filter. For a joined run [s, e]: drop = ele[s] - ele[e], length = cum[e] - cum[s]. Keep
    it when drop >= MIN_PART_DROP_M and length >= MIN_PART_LEN_M.
 7. Road rule. Among the speeds of the joined run's points take the nearest-rank 95th percentile
@@ -242,7 +247,15 @@ def _p95(values):
 
 
 def lift_like(pts, cum, b, c):
-    """Was the stretch from point b to point c ridden up on a lift?"""
+    """Was the climb between points b and c ridden up on a lift?"""
+    low, gain = b, 0.0
+    for x in range(b, c + 1):
+        if pts[x][2] <= pts[low][2]:
+            low = x
+        elif pts[x][2] - pts[low][2] > gain:
+            gain, b, c = pts[x][2] - pts[low][2], low, x
+    if gain <= 0:
+        return False
     length, secs, net = cum[c] - cum[b], pts[c][3] - pts[b][3], pts[c][2] - pts[b][2]
     if secs <= 0:
         return False
@@ -252,6 +265,8 @@ def lift_like(pts, cum, b, c):
     if (net >= TOW_MIN_NET_M and secs >= TOW_MIN_S and TOW_MIN_SPEED <= v <= TOW_MAX_SPEED
             and length <= TOW_MAX_DETOUR * _dist(pts[b], pts[c])):
         steps = [(cum[x + 1] - cum[x]) / (pts[x + 1][3] - pts[x][3]) for x in range(b, c) if pts[x + 1][3] > pts[x][3]]
+        if len(steps) > 2:
+            steps = steps[1:-1]  # the first and last step may still be partly skied
         mean = var = 0.0
         for q in steps:
             mean += q

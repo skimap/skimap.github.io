@@ -7,7 +7,7 @@ from calendar import timegm
 
 import pytest
 
-from day.clean import CleanError, clean_day, season_of
+from day.clean import CleanError, clean_day, lift_like, season_of
 from day.gpx import GpxError, parse_gpx
 from day.resorts import load_resorts
 
@@ -89,6 +89,18 @@ def test_noise_on_a_lift_is_not_a_run():
     with pytest.raises(CleanError) as e:
         clean_day([gen.track(legs, wiggle=0.0)])
     assert e.value.code == "no_skiing"
+
+
+def test_tow_reached_at_speed_is_a_lift():
+    # one point a second, on a straight line north: 100 m down at 12 m/s, 200 m and 18 m up at 2.5, down again
+    pts, cum, s, ele, t = [], [], 0.0, 2000.0, 0
+    for seconds, v, rise in [(8, 12.0, -2.4), (80, 2.5, 0.225), (8, 12.0, -2.4)]:
+        for _ in range(seconds):
+            pts.append((47.2 + s / 111194.93, 12.7, ele, t))
+            cum.append(s)
+            s, ele, t = s + v, ele + rise, t + 1
+    assert lift_like(pts, cum, 3, len(pts) - 4)  # from a point still on the slope to one on the next
+    assert not lift_like(pts, cum, 0, 8)  # no climb at all
 
 
 def test_road_rule_uses_the_downhill_only():

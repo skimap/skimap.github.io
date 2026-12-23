@@ -150,8 +150,21 @@ function p95(values: number[]): number {
   return s[Math.floor((95 * s.length + 99) / 100) - 1]
 }
 
-/** Was the stretch from point b to point c ridden up on a lift? */
-export function liftLike(pts: Seg, cum: number[], b: number, c: number): boolean {
+/** Was the climb between points b and c ridden up on a lift? */
+export function liftLike(pts: Seg, cum: number[], from: number, to: number): boolean {
+  let low = from
+  let gain = 0.0
+  let b = from
+  let c = to
+  for (let x = from; x <= to; x++) {
+    if (pts[x][2] <= pts[low][2]) low = x
+    else if (pts[x][2] - pts[low][2] > gain) {
+      gain = pts[x][2] - pts[low][2]
+      b = low
+      c = x
+    }
+  }
+  if (gain <= 0) return false
   const length = cum[c] - cum[b]
   const secs = pts[c][3] - pts[b][3]
   const net = pts[c][2] - pts[b][2]
@@ -160,10 +173,11 @@ export function liftLike(pts: Seg, cum: number[], b: number, c: number): boolean
   if (net >= CARPET_MIN_NET_M && secs >= CARPET_MIN_S && v < CARPET_MAX_SPEED) return true
   if (net >= TOW_MIN_NET_M && secs >= TOW_MIN_S && v >= TOW_MIN_SPEED && v <= TOW_MAX_SPEED
       && length <= TOW_MAX_DETOUR * dist(pts[b], pts[c])) {
-    const steps: number[] = []
+    let steps: number[] = []
     for (let x = b; x < c; x++) {
       if (pts[x + 1][3] > pts[x][3]) steps.push((cum[x + 1] - cum[x]) / (pts[x + 1][3] - pts[x][3]))
     }
+    if (steps.length > 2) steps = steps.slice(1, -1) // the first and last step may still be partly skied
     let mean = 0.0
     let variance = 0.0
     for (const q of steps) mean += q

@@ -1,9 +1,11 @@
 import hashlib
 import itertools
 import json
+import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from tools.stage_cache import StageCache
 from tools.upload_r2 import LocalClient
 from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
+from tools.europe_routes import build_eu_routes
 from tools.sun_format import write_sun_blocks
 from tests.test_edge_grades import descent
 from tests.test_build_surface import SLOPES, _decision, _slope_lifts, _slope_points, _slope_runs, needs_tippecanoe
@@ -293,6 +296,8 @@ def fake_eu_routes(monkeypatch):
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
     monkeypatch.setattr(build_tiles, 'build_eu_routes', build_eu_routes)
     monkeypatch.setattr(build_tiles, '_read_descents', lambda *a: [])
+    # a thread for the worker: another process would not see these fakes
+    monkeypatch.setattr(build_tiles, 'eu_routes_pool', lambda: ThreadPoolExecutor(1))
 
 
 def test_route_files_stay_as_long_as_a_kept_build_names_them(fake_builders, tmp_path, monkeypatch):
@@ -880,11 +885,60 @@ def test_only_missing_area_files_are_uploaded(fake_builders, tmp_path, monkeypat
 
 def test_europe_routes_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
     _eu_inputs(monkeypatch)
-    monkeypatch.setattr(build_tiles, 'build_eu_routes', lambda *a, **k: (_ for _ in ()).throw(MemoryError('oom')))
+    inner = build_tiles.build_europe
+
+    def half_written(out_dir, segments=None, dem=None, osm_dir=None):
+        out = inner(out_dir, segments, dem)
+        (out_dir / 'eu_route_runs.jsonl').write_text('{"id": "r1", ')  # fails in the worker process
+        return out
+
+    monkeypatch.setattr(build_tiles, 'build_europe', half_written)
     m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
-    assert 'routeseu' not in m and 'europe' in m
+    assert 'routeseu' not in m and 'europe' in m and (tmp_path / 'site' / m['tracks']).exists()
     err = capsys.readouterr().err
-    assert 'europe routes stage failed, publishing without routeseu' in err and 'oom' in err
+    assert 'europe routes stage failed, publishing without routeseu: JSONDecodeError' in err
+
+
+def test_europe_routes_worker_is_another_process():
+    with build_tiles.eu_routes_pool() as pool:
+        assert pool.submit(os.getpid).result() != os.getpid()
+
+
+def test_europe_routes_from_the_worker_are_those_of_a_run_in_a_row(fake_builders, tmp_path, monkeypatch):
+    _eu_inputs(monkeypatch)
+    work, site = tmp_path / 'work', tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(work)])
+    speed = build_tiles.table_speed(json.loads((work / 'speed.json').read_text()))
+    index, files = build_eu_routes(work / 'europe' / 'eu_route_runs.jsonl', work / 'europe' / 'eu_lifts.jsonl',
+                                   speed, set(), tmp_path / 'in-a-row')
+    assert (site / m['routeseu']).read_bytes() == index.read_bytes()
+    assert _eu_keys(site) == sorted(files)
+    assert all((site / 'routes' / 'eu' / f'{h}.json').read_bytes() == p.read_bytes() for h, p in files.items())
+
+
+def test_europe_routes_are_built_beside_the_routes_and_sun_stages(fake_builders, tmp_path, monkeypatch, capsys):
+    fake_eu_routes(monkeypatch)
+    inner, routes_started, sun_done = build_tiles.build_eu_routes, threading.Event(), threading.Event()
+
+    def build_eu_routes(*a):
+        assert routes_started.wait(20), 'the routes stage did not start beside it'
+        assert sun_done.wait(20), 'the sun stage did not run beside it'
+        return inner(*a)
+
+    calls = []
+    fake_routes(monkeypatch, calls)
+    fake_sun(monkeypatch, [])
+    routes, sun = build_tiles.build_routes, build_tiles.build_sun
+    monkeypatch.setattr(build_tiles, 'build_routes', lambda *a, **k: (routes_started.set(), routes(*a, **k))[1])
+    monkeypatch.setattr(build_tiles, 'build_sun', lambda *a, **k: (sun(*a, **k), sun_done.set())[0])
+    monkeypatch.setattr(build_tiles, 'build_eu_routes', build_eu_routes)
+    write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert {'routes', 'sun', 'routeseu'} <= set(m)
+    out = capsys.readouterr().out
+    for name in ('routes', 'sun', 'eu routes'):
+        assert re.search(rf'^stage {name}: \d+\.\ds$', out, re.M), name
 
 
 def test_europe_routes_upload_failure_publishes_without_the_index(fake_builders, tmp_path, monkeypatch, capsys):

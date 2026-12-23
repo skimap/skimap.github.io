@@ -14,6 +14,8 @@ the tracks are still published over the previous basemap.
 A file with the same bytes as the live map's keeps its address there (tools/upload_r2.py), so it is not
 uploaded and no phone fetches it again.
 
+The Europe route files are built in a process of their own, beside the routes and sun stages.
+
 With --cache the surface is computed only for the areas something changed for, and the europe, routes
 and Europe routes stages are taken whole from the cache while everything they are made from is the same.
 The europe stage also needs SKIMAP_OSM_DIR (tools/osm_files.py): without ETags it cannot tell.
@@ -31,7 +33,7 @@ import shutil
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -211,8 +213,21 @@ def routes_stage(cache: StageCache | None, work: Path, points: Path, descents: P
     return out
 
 
+def eu_routes_pool() -> Executor:
+    """One process for build_eu_routes, so that it has a core beside the routes and sun stages. Spawned: a
+    fork could copy a lock that another thread holds."""
+    return ProcessPoolExecutor(1, mp_context=multiprocessing.get_context('spawn'))
+
+
+def _eu_routes_work(run_file: Path, lift_file: Path, points: Path, descents: Path, table: dict | None,
+                    tracked: set[str], out_dir: Path) -> tuple[Path, dict[str, Path]]:
+    """build_eu_routes in the worker, which makes its own speed function: one cannot be sent to it."""
+    speed = table_speed(table) if table else speed_model(_read_descents(points, descents))
+    return build_eu_routes(run_file, lift_file, speed, tracked, out_dir)
+
+
 def eu_routes_stage(cache: StageCache | None, work: Path, eu_dir: Path, points: Path, descents: Path, runs: Path,
-                    table: dict | None, speed) -> tuple[Path, dict[str, Path]]:
+                    table: dict | None) -> tuple[Path, dict[str, Path]]:
     """(index, {hash: area file}) of the European route files, from the cache when their inputs are those
     they were made from."""
     out_dir = work / 'routes-eu'
@@ -225,8 +240,9 @@ def eu_routes_stage(cache: StageCache | None, work: Path, eu_dir: Path, points: 
     built: list = []
 
     def run():
-        built.extend(build_eu_routes(run_file, lift_file, speed or speed_model(_read_descents(points, descents)),
-                                     tracked, out_dir))
+        with eu_routes_pool() as pool:
+            built.extend(pool.submit(_eu_routes_work, run_file, lift_file, points, descents, table, tracked,
+                                     out_dir).result())
 
     found = cached_stage(cache, 'eu-routes', key, out_dir, ['routes-eu.json', 'areas/*.json'], run)
     if built:
@@ -443,6 +459,18 @@ def main(argv=None):
         table = None
         print(f'warning: speed model not fitted, publishing without speed: {type(e).__name__}: {e}',
               file=sys.stderr)
+
+    eu_dir = files['areas'].parent if 'areas' in files else None
+    eu_routes = None  # a route file per European ski area, for planning where there are no tracks: optional
+    if eu_dir is not None and (eu_dir / 'eu_route_runs.jsonl').exists() and (eu_dir / 'eu_lifts.jsonl').exists():
+        def timed(*args):
+            with stage('eu routes'):
+                return eu_routes_stage(*args)
+
+        beside = ThreadPoolExecutor(1)  # waits for the worker while the routes and sun stages run here
+        eu_routes = beside.submit(timed, cache, work, eu_dir, points, files['descents'], runs, table)
+        beside.shutdown(wait=False)
+
     if not LIFTS.exists():
         print('warning: routes stage skipped: no lifts.geojson', file=sys.stderr)
     elif not runs.exists():
@@ -472,13 +500,10 @@ def main(argv=None):
                           file=sys.stderr)
 
     eu_files: dict[str, Path] = {}
-    eu_dir = files['areas'].parent if 'areas' in files else None
-    if eu_dir is not None and (eu_dir / 'eu_route_runs.jsonl').exists() and (eu_dir / 'eu_lifts.jsonl').exists():
-        try:  # a route file per European ski area, for planning where there are no tracks: optional
-            with stage('eu routes'):
-                files['routeseu'], eu_files = eu_routes_stage(cache, work, eu_dir, points, files['descents'], runs,
-                                                              table, speed)
-                print(f'routes-eu.json: {len(eu_files)} area files, {files["routeseu"].stat().st_size} bytes index')
+    if eu_routes is not None:
+        try:
+            files['routeseu'], eu_files = eu_routes.result()
+            print(f'routes-eu.json: {len(eu_files)} area files, {files["routeseu"].stat().st_size} bytes index')
         except Exception as e:
             files.pop('routeseu', None)
             eu_files = {}

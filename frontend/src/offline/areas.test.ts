@@ -5,7 +5,7 @@ import {FULL} from '../map/manifest.test'
 import {Manifest, TILES_BASE} from '../map/manifest'
 import {areaOfRecord, parseOfflineIndex, type OfflineArea, type OfflineIndex} from './extents'
 import {
-    alternativeUrls, archiveUrls, recordKey, shadeUrls, storeOptional, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, savedSunUrls, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
+    alternativeUrls, archiveUrls, recordKey, shadeUrls, storeOptional, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, savedSunUrls, defaultSaveDeps, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
 } from './areas'
 import {areaState} from '../components/OfflineSheet'
 import {type AreaRecord, type ArchiveKey, openTileStore, tileKey, type TileStore} from './store'
@@ -338,14 +338,25 @@ describe('updateBytes', () => {
     it('counts only archives whose URL changed', () => {
         expect(updateBytes(rec(M1), AREA, M2)).toBe(6000);
     });
-    it('adds the json sizes when the version differs and they are known', () => {
-        expect(updateBytes(rec(M1), AREA, M2, INDEX.json)).toBe(6150);
+    it('adds the size of each json whose address changed', () => {
+        // M2 moves descents.json only; segments.json keeps its address
+        expect(updateBytes(rec(M1), AREA, M2, INDEX.json)).toBe(6100);
         expect(updateBytes(rec(M1), AREA, M1, INDEX.json)).toBe(0);
+        expect(updateBytes(rec(M1), AREA, {...M1, version: 'v2'}, INDEX.json)).toBe(0);
+        expect(updateBytes(rec(M1), AREA, {...M1, areas: 'v/2/areas.json'}, {areas: 11})).toBe(11);
+    });
+    it('counts what a grown box adds to the archives that did not change', () => {
+        const saved: AreaRecord = {...rec(M1), tileSizes: AREA.bytes, shadeSize: 40};
+        const grown: OfflineArea = {...AREA, shade: 90, bytes: {tracks: 7000, basemap: 3000, europe: 0}};
+        expect(updateBytes(saved, grown, M1)).toBe(1000); // a smaller part takes nothing back
+        expect(updateBytes(saved, grown, {...M1, euhillshade: 'europe/hillshade/v1/{z}/{x}/{y}.png'})).toBe(1050);
+        expect(updateBytes(saved, grown, M2)).toBe(7000); // a changed archive counts once, whole
+        expect(updateBytes(rec(M1), grown, M1)).toBe(0); // an earlier record does not say what it had
     });
     it('treats a map that goes back to an earlier version like any other change', () => {
         const older: Manifest = {...M1, version: '20261221-0217-abcd123'};
         const newer: Manifest = {...M2, version: '20261222-0217-beef123'};
-        expect(updateBytes(rec(newer), AREA, older, INDEX.json)).toBe(6150);
+        expect(updateBytes(rec(newer), AREA, older, INDEX.json)).toBe(6100);
     });
     it('adds the sun bytes when the sun.bin of the build changed or was not saved', () => {
         const S1: Manifest = {...M1, sun: 'v/1/sun.bin'};
@@ -365,7 +376,7 @@ describe('updateBytes', () => {
         expect(updateBytes(rec(S1), eu, S1)).toBe(700); // an earlier save only ever kept sun.bin
     });
     it('counts the route index and the areas file, and europe tiles an earlier save lacks', () => {
-        expect(updateBytes(rec(M1), AREA, M2, {routeseu: 7, areas: 11})).toBe(6018);
+        expect(updateBytes(rec(M1), AREA, {...M2, routeseu: 'v/2/routes-eu.json', areas: 'v/2/areas.json'}, {routeseu: 7, areas: 11})).toBe(6018);
         const m: Manifest = {...M1, europe: 'v/1/europe.pmtiles'};
         expect(updateBytes(rec(M1), {...AREA, bytes: {europe: 500}}, m)).toBe(500);
     });
@@ -910,5 +921,41 @@ describe('the sun path kept from the earlier build', () => {
         await save(store, SUNNY, S1, 'Alpha', {cacheSun: failed}).done;
         warn.mockRestore();
         expect(updateBytes((await store.getArea('Alpha'))!, SUNNY, S1)).toBe(700);
+    });
+});
+
+describe('what a save had of each part', () => {
+    it('is recorded, so a grown box offers an update that fetches it', async () => {
+        const store = await fresh();
+        const area: OfflineArea = {...AREA, shade: 40};
+        await save(store, area, M_ALL).done;
+        const rec = (await store.getArea('Alpha'))!;
+        expect([rec.tileSizes, rec.shadeSize]).toEqual([area.bytes, 40]);
+        expect(updateBytes(rec, area, M_ALL)).toBe(0);
+        expect(updateBytes(rec, {...area, bytes: {...area.bytes, tracks: 7000}}, M_ALL)).toBe(1000);
+        await save(store, {...area, shade: 60}, {...M_ALL, euhillshade: undefined}).done;
+        expect((await store.getArea('Alpha'))!.shadeSize).toBe(40); // that build brought no shading
+    });
+});
+
+describe('the json files an update downloads', () => {
+    it('are only those not stored under their address', async () => {
+        const have = `${TILES_BASE}/${M1.segstats}`;
+        const idx = `${TILES_BASE}/v/1/routes-eu.json`;
+        const cache = {
+            match: async (u: string) => (u === have ? new Response() : u === idx ? new Response('{"held": true}') : undefined),
+            put: async () => {},
+        };
+        const fetchFn = vi.fn(async (_u: string) => new Response('{}'));
+        vi.stubGlobal('caches', {open: async () => cache});
+        vi.stubGlobal('fetch', fetchFn);
+        try {
+            const deps = defaultSaveDeps(await fresh());
+            await deps.cacheAssets([have, `${TILES_BASE}/${M2.descents}`]);
+            expect(await deps.fetchJson!(idx)).toEqual({held: true});
+            expect(fetchFn.mock.calls.map(c => c[0])).toEqual([`${TILES_BASE}/${M2.descents}`]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });

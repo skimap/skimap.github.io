@@ -81,21 +81,28 @@ export function assetUrls(m: Manifest, fontStacks: string[]): string[] {
     return urls;
 }
 
-/** Bytes an update would download: archives whose URL changed, the sun block when its file changed or the
- *  area has none yet, and the json files when the version changed. */
+/** Bytes an update would download: archives whose URL changed, what the box grew by in the others, the sun
+ *  block when its file changed or the area has none yet, and the json files whose address changed. */
 export function updateBytes(rec: AreaRecord, area: OfflineArea, m: Manifest, json: OfflineIndex['json'] = {}): number {
     const current = archiveUrls(m);
     let bytes = 0;
     for (const key of ARCHIVE_KEYS) {
-        if (current[key] && current[key] !== rec.archives[key]) bytes += area.bytes[key] ?? 0;
+        if (!current[key]) continue;
+        const listed = area.bytes[key] ?? 0;
+        if (current[key] !== rec.archives[key]) bytes += listed;
+        else if (rec.tileSizes) bytes += Math.max(0, listed - (rec.tileSizes[key] ?? 0));
     }
+    if (rec.tileSizes && m.euhillshade) bytes += Math.max(0, area.shade - (rec.shadeSize ?? 0));
     const sun = area.sun;
     if (sun && m[sun.file]) {
         // Saves from before `sun` was recorded only ever kept sun.bin.
         const kept = (rec.sun ?? sun.file === 'sun') && (rec.sunFile ?? sun.file) === sun.file && rec.manifest[sun.file];
         if (!kept || tileUrl(rec.manifest, sun.file) !== tileUrl(m, sun.file)) bytes += sun.bytes;
     }
-    if (rec.version !== m.version) bytes += Object.values(json).reduce((a, b) => a + b, 0);
+    // A build keeps the address of a file that did not change, and a stored address is not fetched again.
+    for (const [key, size] of Object.entries(json) as [keyof typeof json & string, number][]) {
+        if (m[key] && m[key] !== rec.manifest[key]) bytes += size;
+    }
     return bytes;
 }
 
@@ -260,6 +267,7 @@ export async function saveArea(
             ...(files ? {routeFiles: files} : {}),
             shadeFiles: shaded,
             ...(sunFile ? {sunFile} : {}),
+            ...(complete ? {tileSizes: area.bytes, shadeSize: m.euhillshade ? area.shade : old?.shadeSize} : {}),
             // An unfinished update of a save without a sun block still has none.
             ...(complete ? {sun: sun || sunKept} : noBlock ? {sun: false} : {}),
             savedAt: Date.now(), complete,
@@ -362,7 +370,9 @@ export async function deleteArea(name: string, store: TileStore): Promise<void> 
 }
 
 async function fetchJsonDefault(url: string): Promise<unknown> {
-    const res = await fetch(url);
+    // Asking the network again would download a stored file behind the service worker's back.
+    const held = typeof caches === 'undefined' ? undefined : await (await caches.open(ASSET_CACHE)).match(url);
+    const res = held ?? await fetch(url);
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     return res.json();
 }
@@ -393,6 +403,7 @@ export function defaultSaveDeps(store: TileStore): SaveDeps {
         store,
         fetchTile,
         fetchTileJson,
+        fetchJson: fetchJsonDefault,
         async areaTiles(url, key, area) {
             return areaTiles(await pmtilesDirectory(new PMTiles(url)), key, area);
         },

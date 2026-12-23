@@ -53,8 +53,9 @@ import {hashFor, isSameView, parseHash, resolveLayer, storedLayer} from '../map/
 import {Manifest, tileUrl} from '../map/manifest'
 import {LIVE_URL} from '../live/client'
 import {dayEnabled} from '../day/client'
-import {useDaySession} from '../day/auth'
+import {setToken, useDaySession} from '../day/auth'
 import {reviewStep} from '../day/owner';
+import {findDay, readDayLink} from '../day/dayLink';
 import DaySheet from './DaySheet'
 import {useTrackView} from './useTrackView'
 import ShownDayChip from './ShownDayChip'
@@ -123,8 +124,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         // The owner's upload notification opens "./?review=1": the reports, once we know this is the owner.
         const review = new URLSearchParams(window.location.search).get('review') === '1';
         const badInvite = inviteProblem(window.location.search, LIVE_URL !== '');
+        // A "your day is on the map" notification opens "./?day=<id>" or "./?days=1".
+        const day = readDayLink(window.location.search);
         clearShared();
-        return {...link, invite, review, badInvite};
+        return {...link, invite, review, badInvite, day};
     });
     const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route ? routeFromLink(opening.route) : {key: 'default'});
@@ -174,7 +177,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const daySession = useDaySession();
     // What the report sheet is about, and which sheet the sign-in sheet returns to.
     const [reporting, setReporting] = useState<{kind: ReportKind; target: string} | null>(null);
-    const signInFor = useRef<'day' | 'report' | 'account'>('day');
+    // 'link': a notification's day waits for the sign-in.
+    const signInFor = useRef<'day' | 'report' | 'account' | 'link'>('day');
     // Which tab the account window shows; the sheets state says only whether the window is open.
     const [accountTab, setAccountTab] = useState<AccountTab>('profile');
     // The Reports tab docked beside the map (laptop): transient, so opening the account again shows the full window.
@@ -353,7 +357,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         wide, top: sheets.top,
         route: routeOpen(sheets, together) ? 'open' : minimised ? 'min' : 'none',
         sharing: live.sharing,
-        signInFor: signInFor.current === 'report' ? null : signInFor.current,
+        signInFor: signInFor.current === 'report' || signInFor.current === 'link' ? null : signInFor.current,
         viewportWidth,
         dock: docked && accountTab === 'reports' && daySession.owner && daySession.signedIn,
     });
@@ -457,6 +461,24 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         void track.toggle(id);
         setSheets(s => closeSheet(closeSheet(s, 'day'), 'account'));
     }, [track]);
+    // A day named by the address is shown once, as from the list; signed out, after the sign-in.
+    const dayAsked = useRef(opening.day);
+    const [linkGone, setLinkGone] = useState(false);
+    useEffect(() => {
+        const ask = dayAsked.current;
+        if (!ask || !dayEnabled()) return;
+        if (ask.kind === 'days') { dayAsked.current = null; show('day'); return; }
+        const token = daySession.token;
+        const signIn = () => { signInFor.current = 'link'; show('signIn'); };
+        if (!token) { signIn(); return; }
+        dayAsked.current = null;
+        void findDay(ask.id, token).then(found => {
+            if (found.kind === 'show') { showDay(found.id, found.label); return; }
+            if (found.kind === 'signIn') { dayAsked.current = ask; setToken(null); return; }
+            setLinkGone(found.kind === 'gone');
+            show('day');
+        });
+    }, [daySession.token]); // eslint-disable-line react-hooks/exhaustive-deps
     // Show on a Reports row: the track goes on the shared view, and on a laptop the window docks beside the map so it
     // can be seen. The track outlives the window (it is not tied to the Reports panel). Showing the shown one hides it.
     const showReport = useCallback((id: string, label: string) => {
@@ -569,11 +591,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                        offlineValue={offlineRowValue(savedAreas(), t)}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             {dayEnabled() && <>
-                <DaySheet open={isOpen(sheets, 'day')} kept={held(sheets, 'day')} onClose={() => hide('day')} token={daySession.token} map={map} resorts={skiAreas}
+                <DaySheet open={isOpen(sheets, 'day')} kept={held(sheets, 'day')} linkGone={linkGone} onClose={() => { setLinkGone(false); hide('day'); }} token={daySession.token} map={map} resorts={skiAreas}
                           onNeedSignIn={needDaySignIn} wide={wide} onShowDay={showDay}
                           signingIn={wide && isOpen(sheets, 'signIn') && signInFor.current === 'day'}
                           onSignedIn={() => setSheets(s => closeSheet(s, 'signIn'))} onCloseSignIn={() => hide('signIn')}/>
-                <SignInSheet open={isOpen(sheets, 'signIn') && chrome.modal === null} onClose={() => hide('signIn')} plain={signInFor.current === 'account'}
+                <SignInSheet open={isOpen(sheets, 'signIn') && chrome.modal === null} plain={signInFor.current === 'account' || signInFor.current === 'link'}
+                             onClose={() => { if (signInFor.current === 'link') dayAsked.current = null; hide('signIn'); }}
                              onSignedIn={() => setSheets(s => signInFor.current === 'account' ? replaceTop(s, 'account') : closeSheet(s, 'signIn'))}/>
                 {reporting && <ReportSheet key={`${reporting.kind}:${reporting.target}`} open={isOpen(sheets, 'report')} onClose={() => hide('report')}
                                            kind={reporting.kind} target={reporting.target} token={daySession.token}

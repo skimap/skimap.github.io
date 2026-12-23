@@ -1,6 +1,15 @@
 // Loaded into the generated service worker (workbox importScripts, after push-config.js): shows the owner's
-// notifications. A push carries no text, so the worker asks the day server what it was about.
+// notifications and "your day is on the map". A push carries no text, so the worker asks the day server what it was about.
 const COPY = {
+  // the server sends `day:<id>` for one day, `days` for several
+  day: {
+    en: 'siterkep.hu: your ski day is on the map. Tap to open it.',
+    hu: 'siterkep.hu: a síelős napod a térképen van. Koppints a megnyitáshoz.',
+  },
+  days: {
+    en: 'siterkep.hu: your ski days are on the map.',
+    hu: 'siterkep.hu: a síelős napjaid a térképen vannak.',
+  },
   upload: {
     en: 'siterkep.hu: someone added a day. Tap to review.',
     hu: 'siterkep.hu: valaki hozzáadott egy napot. Koppints az ellenőrzéshez.',
@@ -24,6 +33,19 @@ const COPY = {
   },
 }
 
+const known = kind => kind.startsWith('day:') ? kind.length > 4 : kind !== 'day' && Object.hasOwn(COPY, kind)
+
+/** Its own tag per thing to open; `news` must not replace a map warning, which is sent only once. */
+function tagOf(kind) {
+  if (kind.startsWith('day:') || kind === 'days') return 'my-' + kind
+  return kind === 'upload' ? 'day-upload' : kind === 'news' ? 'map-news' : 'map-state'
+}
+
+function pathOf(tag) {
+  if (tag.startsWith('my-day:')) return './?day=' + encodeURIComponent(tag.slice('my-day:'.length))
+  return tag === 'my-days' ? './?days=1' : tag === 'day-upload' ? './?review=1' : './'
+}
+
 /** What waits for this device on the day server; null when there is no answer. */
 async function pushedKinds() {
   try {
@@ -38,7 +60,7 @@ async function pushedKinds() {
       signal: AbortSignal.timeout(5000),
     })
     if (!res.ok) return null
-    return (await res.json()).kinds.filter(kind => Object.hasOwn(COPY, kind))
+    return (await res.json()).kinds.filter(known)
   } catch { return null }
 }
 
@@ -46,13 +68,13 @@ async function showPushed() {
   const hu = /^hu/i.test(self.navigator.language || '')
   const asked = await pushedKinds()
   // One notification per kind, in the order of each kind's newest note: map notices replace each other.
-  const kinds = (asked ?? ['upload']).filter((kind, i, all) => all.lastIndexOf(kind) === i)
+  // With no answer it cannot know whose device this is, so it says only that there is news.
+  const kinds = (asked ?? []).filter((kind, i, all) => all.lastIndexOf(kind) === i)
   // A push must always show something.
   for (const kind of kinds.length ? kinds : ['news']) {
-    await self.registration.showNotification(COPY[kind][hu ? 'hu' : 'en'], {
+    await self.registration.showNotification(COPY[kind.startsWith('day:') ? 'day' : kind][hu ? 'hu' : 'en'], {
       icon: 'icons/icon-192.png',
-      // its own tag for `news`: it must not replace a warning, which is sent only once
-      tag: kind === 'upload' ? 'day-upload' : kind === 'news' ? 'map-news' : 'map-state',
+      tag: tagOf(kind),
     })
   }
 }
@@ -63,8 +85,7 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  const path = event.notification.tag === 'day-upload' ? './?review=1' : './'
-  const url = new URL(path, self.registration.scope).href
+  const url = new URL(pathOf(event.notification.tag), self.registration.scope).href
   event.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(list => {
     // A window of this app, preferably one in scope. navigate() rejects for a client this worker does not control
     // (clientsClaim is off), so any failure falls back to a new window.

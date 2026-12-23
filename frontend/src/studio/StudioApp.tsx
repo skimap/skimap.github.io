@@ -3,6 +3,7 @@
 import {useCallback, useEffect, useMemo, useState} from 'react'
 import {getToken, passkeyLogin, passkeyRegister, setToken, type AuthResult} from '../day/auth'
 import {logout, me, type ReportedItem} from '../day/client'
+import {pushOffOnSignOut} from '../day/push'
 import {signInProblem} from '../components/SignInSheet'
 import {useLang} from '../i18n'
 import {loadManifest, type Manifest} from '../map/manifest'
@@ -176,7 +177,10 @@ export default function StudioApp() {
   const signOut = async () => {
     const t0 = getToken()
     setToken(null); setLocal(null)
-    if (t0) await logout(t0)
+    if (t0) {
+      await pushOffOnSignOut(t0) // needs the token: before logging out
+      await logout(t0)
+    }
   }
 
   const ready = session.phase === 'ready' ? session : null

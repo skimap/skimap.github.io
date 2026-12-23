@@ -218,10 +218,10 @@ describe('the service worker on a push', () => {
     ['the answer has no list', {answer: async () => new Response('{}')}],
     ['there is no subscription', {endpoint: null}],
     ['there is no day server', {dayUrl: ''}],
-  ])('shows the upload text when %s', async (_, opts) => {
+  ])('shows the general text, never an owner\'s, when %s', async (_, opts) => {
     const w = worker(opts)
     await w.push()
-    expect(titles(w)).toEqual([UPLOAD])
+    expect(titles(w)).toEqual([['siterkep.hu: there is news on the map.', 'map-news']])
   })
   it.each([
     ['nothing is waiting', kinds(), 'en-GB', 'siterkep.hu: there is news on the map.'],
@@ -260,6 +260,33 @@ describe('the service worker on a push', () => {
     const config = readProjectFile('vite.config.ts')
     expect(config).toContain("importScripts: ['push-config.js', 'push-sw.js']")
     expect(config).toContain('self.SKIMAP_DAY_URL = ')
+  })
+})
+
+describe('the service worker and a person\'s own days', () => {
+  it('names the day or the days, in both languages', async () => {
+    const e = worker({answer: kinds('day:ab_1', 'days')})
+    await e.push()
+    expect(titles(e)).toEqual([
+      ['siterkep.hu: your ski day is on the map. Tap to open it.', 'my-day:ab_1'],
+      ['siterkep.hu: your ski days are on the map.', 'my-days']])
+    const h = worker({answer: kinds('day:ab_1', 'days'), lang: 'hu'})
+    await h.push()
+    expect(h.shown.map(x => x[0])).toEqual([
+      'siterkep.hu: a síelős napod a térképen van. Koppints a megnyitáshoz.',
+      'siterkep.hu: a síelős napjaid a térképen vannak.'])
+  })
+  it('shows every waiting note, each opening its own page', async () => {
+    const w = worker({answer: kinds('upload', 'day:a', 'days', 'day:b')})
+    await w.push()
+    for (const [, o] of w.shown) await w.click(o.tag)
+    expect(w.opened).toEqual(['https://site.example/?review=1', 'https://site.example/?day=a',
+      'https://site.example/?days=1', 'https://site.example/?day=b'])
+  })
+  it.each(['day', 'day:'])('does not take %s for a note it knows', async kind => {
+    const w = worker({answer: kinds(kind)})
+    await w.push()
+    expect(w.shown.map(x => x[1].tag)).toEqual(['map-news'])
   })
 })
 

@@ -116,6 +116,14 @@ export const pushKey = (token: string) => dayRequest<{key: string}>('/day/push/k
 export const addPush = (endpoint: string, token: string) => dayRequest<void>('/day/push', json('POST', {endpoint}), token)
 export const removePush = (endpoint: string, token: string) => dayRequest<void>('/day/push', json('DELETE', {endpoint}), token)
 
+
+export type PushUse = 'owner' | 'day'
+/** "Your day is on the map": any account's own switch for this device, apart from the owner's one. */
+export const addDayPush = (endpoint: string, token: string) => dayRequest<void>('/day/push/day', json('POST', {endpoint}), token)
+export const removeDayPush = (endpoint: string, token: string) => dayRequest<void>('/day/push/day', json('DELETE', {endpoint}), token)
+/** What this account has this device's address turned on for. */
+export const pushUses = (endpoint: string, token: string) => dayRequest<{uses: PushUse[]}>('/day/push/uses', json('POST', {endpoint}), token)
+
 /** The European ski areas the nightly build gives sun and terrain shading first (owner only). */
 export const getPriority = (token: string) => dayRequest<{areas: string[]}>('/day/admin/priority', {}, token)
 export const setPriority = (areas: string[], token: string) => dayRequest<void>('/day/admin/priority', json('POST', {areas}), token)

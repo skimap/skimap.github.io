@@ -133,7 +133,7 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
   }, [load])
   useEffect(() => {
     if (support !== 'ok') return
-    void pushOn().then(v => {
+    void pushOn(token, 'owner').then(v => {
       if (!live.current) return
       setOn(v)
       if (v) void resyncPush(token) // the switch is on: make sure the server knows this device
@@ -154,14 +154,14 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
     setBusy(true); setFailed(false)
     void (async () => {
       if (want) {
-        const r = await enablePush(token)
+        const r = await enablePush(token, 'owner')
         if (!live.current) return
         setOn(r === 'on')
         if (r === 'denied') setBlocked(true)
         if (r === 'failed') setFailed(true)
       } else {
-        await disablePush(token)
-        if (live.current) setOn(false)
+        const off = await disablePush(token, 'owner')
+        if (live.current) setOn(!off)
       }
       if (live.current) setBusy(false)
     })()

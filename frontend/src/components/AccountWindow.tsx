@@ -89,7 +89,7 @@ export default function AccountWindow({open, onClose, session, tab, onTab, onSig
         <Modal open={open} onClose={onClose} title={t('account.title')} testId="account-window" tabs={tabs} activeTab={active} onTab={id => onTab(id as AccountTab)}
                tabsFooter={<Button variant="plain" small data-testid="account-signout" className="w-full text-left" onClick={() => void signOutAndClose(session, onClose)}>{t('day.signOut')}</Button>}>
             <div role="tabpanel" aria-label={label} data-testid={`account-tab-${active}`} className="flex flex-col gap-4">
-                {active === 'profile' && <ProfileCards a={account} onAddDay={onAddDay} onSeeAll={() => onTab('days')}
+                {active === 'profile' && <ProfileCards a={account} token={session.token} onAddDay={onAddDay} onSeeAll={() => onTab('days')}
                                                        owner={session.owner && session.token ? {token: session.token, paused, areasUrl, statusUrl} : undefined}/>}
                 {active === 'days' && <DaysTab session={session} map={map} resorts={resorts} onNeedSignIn={onNeedSignIn} onShowDay={onShowDay}/>}
                 {active === 'reports' && session.owner && <ReportsTab token={session.token} track={reportsTrack}/>}

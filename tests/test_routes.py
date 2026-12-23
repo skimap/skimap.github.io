@@ -81,6 +81,15 @@ def test_ski_edge_time_from_speed_model(tmp_path):
     assert e[3] == 60 and e[4] == 20.0 and e[5] == 0
 
 
+def test_a_rise_on_an_edge_takes_longer(tmp_path):
+    track = [(0, 600), (0, 0)]
+    descents = [(i, 60, track, slope((600, 20))) for i in range(25)]  # 10 m/s at 20 %
+    profile = [20.0] * 30 + [-10.0] * 10 + [20.0] * 21  # 100 m climbing at 10 %
+    r = make(tmp_path, [], [run('r', [(0, 600), (0, 0)])], descents, profiles={'r': profile})
+    (e,) = of_kind(r, SKI)
+    assert e[3] == 110 and e[4] == 20.0  # 60 s and 5 s per metre climbed
+
+
 def test_runs_table_labels_and_lifts(tmp_path):
     r = make(tmp_path, [lift('Lift A', 'chair_lift', (-1000, 0), (0, 600))],
              [run('r', [(50, 600), (50, 0)], ref='18', name='Märchenwald', difficulty='intermediate')])

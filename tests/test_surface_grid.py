@@ -97,6 +97,23 @@ def test_uphill_cells_are_dropped():
     assert not s.fitted.any() and not s.covered.any()
 
 
+def test_a_gentle_rise_is_kept():
+    a, c = build(north_passes(), lambda x, y: 2000.0 + (downhill_south(x, y) - 2000.0) * 0.4)
+    s = fit_surface(a, c, CFG)
+    assert s.fitted.any() and np.nanmax(s.along) < -0.02
+
+
+def test_a_climb_the_tracks_do_not_make_is_dropped():
+    # the plane through these points rises to the south (-5 %), but every pass goes down
+    passes = [line(x, 300.0 - 20 * k, 260.0 - 20 * k) for k in range(25) for x in (-6.0, 0.0, 6.0)]
+    a, c = build(passes, downhill_south)
+    y = a.xy[:, 1]
+    top = 300.0 - 20 * np.repeat(np.arange(25), 3 * 6)[:len(y)]
+    c.z[:] = 2000 + 0.05 * (300.0 - top) - 0.02 * (top - y)
+    s = fit_surface(a, c, CFG)
+    assert not np.nanmin(np.append(s.along, 0.0)) < -0.02
+
+
 def test_passes_counts_distinct_descents():
     zig = (np.concatenate([line(0, 300, -300)[0]] * 3),
            np.concatenate([line(0, 300, -300)[1], line(0, -300, 300)[1], line(0, 300, -300)[1]]))

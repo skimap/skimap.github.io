@@ -12,7 +12,7 @@ from shapely.ops import linemerge
 from skimage.measure import find_contours
 
 from tools.surface.area import M_LAT, M_LON, to_lonlat
-from tools.surface.colors import SHADES, grade_of_steepness, shade_index
+from tools.surface.colors import RISE_BELOW, RISE_RGB, SHADES, grade_of_steepness, shade_index
 from tools.surface.officials import verdict
 
 TILE = 512
@@ -23,6 +23,7 @@ NO_DATA_RGB = (150, 150, 150)
 PALETTE = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in SHADES], np.float64)
 BREAK_REACH_CELLS = 1.5
 SHAPE_SIGMA = 0.8
+ARROW_EVERY_M = 40
 
 
 def _smoothstep(lo, hi, v):
@@ -75,6 +76,7 @@ def _layer_rgba(a, sh, lon, lat):
     has = den > 0.25
     steep = np.where(has, num / np.where(has, den, 1.0), 0.0)
     rgb = np.where(has[..., None], PALETTE[shade_index(steep)], np.array(NO_DATA_RGB, np.float64))
+    rgb = np.where((has & (steep < RISE_BELOW))[..., None], np.array(RISE_RGB, np.float64), rgb)
     thin = samp(np.asarray(sh.thin[sl] | sh.dem_fill[sl], np.float64)) > 0.5
     thin |= ~has
     alpha = np.where(thin, alpha * THIN_ALPHA, alpha)
@@ -282,7 +284,48 @@ def segment_features(a, segs, labels, sh) -> list[dict]:
         geom = _polygon(_rings(labels, i, boxes[i] if i < len(boxes) else None))
         if geom is None:
             continue
-        out.append(_feature(_to_lonlat_geom(a, sh, geom), {'id': sg.id, 'r': int(sg.rough)}))
+        up = {} if sg.up is None else {'u': 1}
+        out.append(_feature(_to_lonlat_geom(a, sh, geom), {'id': sg.id, 'r': int(sg.rough), **up}))
+    return out
+
+
+def _spaced(a, sh, labels, i, box, heading: float, every: float):
+    """Points about `every` metres apart along segment i: [((row, col), bearing)]. Its cells are cut into
+    equal stretches along the heading; each point is the cell nearest a stretch's centre, and points
+    towards the next one."""
+    if box is None:
+        return []
+    rc = np.argwhere(labels[box] == i) + (box[0].start, box[1].start)
+    if not len(rc):
+        return []
+    h = math.radians(heading)
+    s = (rc[:, 1] * math.sin(h) + rc[:, 0] * math.cos(h)) * sh.cell  # metres along the heading
+    span = float(s.max() - s.min())
+    n = max(1, round(span / every))
+    which = np.minimum(((s - s.min()) / (span / n or 1)).astype(int), n - 1)
+    parts = [rc[which == k] for k in range(n) if (which == k).any()]
+    mids = np.array([p.mean(axis=0) for p in parts])
+    out = []
+    for k, p in enumerate(parts):
+        d = mids[min(k + 1, len(parts) - 1)] - mids[max(k - 1, 0)]  # (north, east) in cells
+        b = heading if not d.any() else math.degrees(math.atan2(d[1], d[0]))
+        near = p[np.argmin(((p - mids[k]) ** 2).sum(axis=1))]
+        out.append((near, int(round(b)) % 360))
+    return out
+
+
+def arrow_features(a, segs, labels, sh) -> list[dict]:
+    """Direction marks of the drawn segments: a point every ARROW_EVERY_M along each uphill one, with the
+    compass bearing `b` of travel and the kind `k` ('u' uphill)."""
+    out, boxes = [], None
+    for i, sg in enumerate(segs):
+        if sg.up is None or not _has_numbers(sg):
+            continue
+        boxes = boxes or _boxes(labels)
+        box = boxes[i] if i < len(boxes) else None
+        for rc, b in _spaced(a, sh, labels, i, box, sg.heading, ARROW_EVERY_M):
+            out.append(_feature({'type': 'Point', 'coordinates': _lonlat(a, sh, rc[None].astype(float))[0]},
+                                {'id': sg.id, 'b': b, 'k': 'u'}))
     return out
 
 
@@ -372,4 +415,6 @@ def segment_stats(a, segs, matches) -> dict[str, dict]:
             'time_s': None if sg.time_s is None else int(round(sg.time_s)),
             'd': [int(d) for d in sg.descents],  # the descents that make it up: tracks to report
         }
+        if sg.up is not None:
+            out[sg.id]['up'] = int(round(sg.up))  # metres climbed
     return out

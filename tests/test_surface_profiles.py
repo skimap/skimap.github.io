@@ -57,10 +57,10 @@ def test_merge_fills_nones_and_keeps_values():
     assert into == {'a': [1.0, 2.0, None], 'b': [None], 'c': [3.0]}
 
 
-def test_climbs_profile_as_flat_not_negative():
+def test_climbs_profile_as_negative_percents():
     a = _area()
     sh = _shaped()
     sh.steep[:] = -0.007
     feats = [{'type': 'Feature', 'properties': {'id': 'p1'},
               'geometry': {'type': 'LineString', 'coordinates': _line(a, 5.0, 55.0)}}]
-    assert set(run_profiles(a, sh, feats)['p1']) == {0.0}
+    assert set(run_profiles(a, sh, feats)['p1']) == {-0.7}

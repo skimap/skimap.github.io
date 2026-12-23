@@ -12,11 +12,15 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 from skimage.morphology import skeletonize
 
+from tools.surface.colors import RISE_BELOW
+
 N8 = np.ones((3, 3), int)
 NEIGH = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 MIN_BIN_CELLS = 5
 MIN_TIME_SHARE = 0.7
 STEEPEST_PCT = 92
+RISE_MIN_BINS = 3  # a climb this long is a segment of its own, however short
+CLIMB_MIN_M = 20.0  # a pass says whether a segment climbs when it has this much track in it
 
 
 @dataclass
@@ -38,6 +42,7 @@ class Segment:
     centre: tuple
     end_xy: tuple = ((np.nan, np.nan), (np.nan, np.nan))
     descents: list = field(default_factory=list)  # ids of the descents among its passes, ascending
+    up: float | None = None  # metres climbed, on an uphill segment only
 
 
 def _degree(sk):
@@ -156,7 +161,30 @@ def _profile(vals, bins, nb):
     return out
 
 
+def _rises(steep):
+    """[(first bin, end bin)] of the climbs at least RISE_MIN_BINS long (a bin without a number ends one)."""
+    edges = np.flatnonzero(np.diff(np.r_[False, steep < RISE_BELOW, False]))
+    return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= RISE_MIN_BINS]
+
+
 def _cuts(steep, tilt, cfg, length_m):
+    """Bin indices where a new segment starts: both ends of every climb, and the greedy rule inside each
+    stretch between them (the minimum length holds against the rule's own cuts only)."""
+    nb, bin_m = len(steep), cfg['bin_m']
+    bounds = [0, *(b for rise in _rises(steep) for b in rise), nb]
+    cuts = []
+    for k, (a, b) in enumerate(zip(bounds[:-1], bounds[1:])):
+        if a == b:
+            continue
+        if a:
+            cuts.append(a)
+        if k % 2 == 0:  # between climbs
+            length = (length_m if b == nb else b * bin_m) - a * bin_m
+            cuts += [a + c for c in _band_cuts(steep[a:b], tilt[a:b], cfg, length)]
+    return cuts
+
+
+def _band_cuts(steep, tilt, cfg, length_m):
     """Greedy cut rule over the bin profile. Returns bin indices where a new segment starts."""
     bin_m, delta = cfg['bin_m'], cfg['cut_delta']
     persist, min_len = int(cfg['cut_persist_bins']), cfg['min_segment_m']
@@ -271,6 +299,7 @@ def cut_segments(a, c, s, sh, cfg):
             segs.append(sg)
         sub = labels[sl]
         sub[m] = lab_c[m]
+    _confirm_climbs(a, c, s, sh, segs)
     count, per, ids = _pass_stats(a, c, labels, s, len(segs), cfg['seg_pass_radius_m'])
     for k, sg in enumerate(segs):
         sg.passes = int(count[k])
@@ -279,6 +308,46 @@ def cut_segments(a, c, s, sh, cfg):
                  and 0 < dt < 1e12]
         sg.time_s = float(np.median(spans)) if spans else None
     return segs, labels
+
+
+def _confirm_climbs(a, c, s, sh, segs):
+    """A segment is uphill only when the passes themselves climb inside it. A few scattered cells can fit
+    a climb on a slope every pass goes down: such a segment gets the numbers of its other cells."""
+    up = [sg for sg in segs if sg.up is not None]
+    if not up:
+        return
+    ny, nx = s.shape
+    rel = np.flatnonzero(np.asarray(c.reliable, bool))
+    xy = np.asarray(a.xy, float)[rel]
+    ci = np.clip(np.floor((xy[:, 0] - s.x0) / s.cell).astype(int), 0, nx - 1)
+    cj = np.clip(np.floor((xy[:, 1] - s.y0) / s.cell).astype(int), 0, ny - 1)
+    flat = cj * nx + ci
+    for sg in up:
+        inside = rel[np.isin(flat, sg.cells)]
+        rates = []
+        for p in np.unique(a.pass_id[inside]):
+            q = inside[a.pass_id[inside] == p]
+            al = np.asarray(a.along, float)[q]
+            if al.max() - al.min() >= CLIMB_MIN_M:
+                rates.append(np.polyfit(al, np.asarray(c.z, float)[q], 1)[0])
+        if rates and np.median(rates) > -RISE_BELOW:
+            continue
+        rr, cc = np.divmod(sg.cells, nx)
+        along = s.along[rr, cc]
+        sg.up = None
+        sg.avg, sg.steepest, rough = _grades(sh, rr, cc, along[~(along < RISE_BELOW)])
+        sg.rough = bool(sg.rough or rough)
+
+
+def _grades(sh, rr, cc, along):
+    """(average, steepest, from the terrain model) of a segment's phone-fitted steepness values."""
+    avg = _nan(np.mean, along)
+    steepest = _nan(np.percentile, along, STEEPEST_PCT)
+    if np.isfinite(avg):
+        return avg, steepest, False
+    dem = sh.steep[rr, cc][sh.dem_fill[rr, cc]]  # no phone-fitted cell: the terrain model's steepness
+    avg = _nan(np.mean, dem)
+    return avg, _nan(np.percentile, dem, STEEPEST_PCT), bool(np.isfinite(avg))
 
 
 def _component(key, mask, s, sh, cfg, counters, nseg0):
@@ -379,15 +448,8 @@ def _component(key, mask, s, sh, cfg, counters, nseg0):
 
 
 def _make(s, sh, key, n, branch, rr, cc, xs, ys, length_m, ends, pix, ends_pix, cell, cfg):
-    along = s.along[rr, cc]
-    avg = _nan(np.mean, along)
-    steepest = _nan(np.percentile, along, STEEPEST_PCT)
-    rough = bool(sh.thin[rr, cc].mean() > 0.5)
-    if not np.isfinite(avg):  # no phone-fitted cell: the terrain model's steepness, and rough
-        dem = sh.steep[rr, cc][sh.dem_fill[rr, cc]]
-        avg = _nan(np.mean, dem)
-        steepest = _nan(np.percentile, dem, STEEPEST_PCT)
-        rough = bool(rough or np.isfinite(avg))
+    avg, steepest, from_dem = _grades(sh, rr, cc, s.along[rr, cc])
+    rough = bool(sh.thin[rr, cc].mean() > 0.5 or from_dem)
     tilt = _nan(np.median, s.cross[rr, cc])
     if rough or not np.isfinite(tilt) or abs(tilt) < cfg['level_tilt']:
         tilt = None
@@ -404,6 +466,7 @@ def _make(s, sh, key, n, branch, rr, cc, xs, ys, length_m, ends, pix, ends_pix, 
     def at(p):
         return (float(s.x0 + (p[1] + 0.5) * cell), float(s.y0 + (p[0] + 0.5) * cell))
 
+    up = float(length_m * -avg) if avg <= RISE_BELOW else None
     return Segment(f'{key}-{n}', None, branch, float(length_m), float(len(rr) * cell * cell / length_m),
                    avg, steepest, tilt, rough, 0, heading, fall, ends, None, centre,
-                   (at(ends_pix[0]), at(ends_pix[1])))
+                   (at(ends_pix[0]), at(ends_pix[1])), up=up)

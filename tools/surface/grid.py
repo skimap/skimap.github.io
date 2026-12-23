@@ -6,7 +6,26 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import cKDTree
 
+from tools.surface.colors import RISE_BELOW
+
 CHUNK = 20000
+SLOPE_M = 15.0  # a point's own climb is read this far either side of it along its pass
+
+
+def _track_slope(pidx, along, z, rel) -> np.ndarray:
+    """Height gained per metre travelled around each point, from its own pass alone (0 where unknown)."""
+    idx = np.flatnonzero(rel)
+    out = np.zeros(len(z))
+    if not len(idx):
+        return out
+    key = pidx[idx] * 1e7 + along[idx]  # one rising number over all passes, far apart between them
+    order = np.argsort(key, kind='stable')
+    idx, key = idx[order], key[order]
+    lo = idx[np.searchsorted(key, key - SLOPE_M, side='left')]
+    hi = idx[np.searchsorted(key, key + SLOPE_M, side='right') - 1]
+    ds = along[hi] - along[lo]
+    out[idx] = np.where(ds > 1.0, (z[hi] - z[lo]) / np.maximum(ds, 1.0), 0.0)
+    return out
 
 
 @dataclass
@@ -45,6 +64,7 @@ def fit_surface(a, c, cfg: dict) -> Surface:
     passes = np.zeros(shape, np.int32)
     covered = np.zeros(shape, bool)
     fitted = np.zeros(shape, bool)
+    rising = np.zeros(shape, bool)  # the passes themselves climb here
 
     zc = np.asarray(c.z, dtype=float)
     rel = np.asarray(c.reliable, bool) & np.isfinite(zc)
@@ -54,6 +74,7 @@ def fit_surface(a, c, cfg: dict) -> Surface:
     npass = int(pidx.max()) + 1
     heading = np.asarray(a.heading, dtype=float)
     tree = cKDTree(xy)
+    slope = _track_slope(pidx, np.asarray(a.along, float), zr, rel)
     r = max(rad, cfg['pass_radius_m'])
 
     # candidate cells: any point within the fit radius
@@ -69,13 +90,14 @@ def fit_surface(a, c, cfg: dict) -> Surface:
         cand = idx[np.isfinite(d)]
         for cs in range(0, len(cand), CHUNK):
             _chunk(cand[cs:cs + CHUNK], cx_all, cy_all, nx, tree, xy, rel, zr, pidx, npass,
-                   heading, cfg, r, zref, z, gx, gy, hx, hy, passes, fitted)
+                   heading, cfg, r, zref, z, gx, gy, hx, hy, passes, fitted, slope, rising)
 
     # steepness and tilt, down the direction skied; cells that fail to fit stay NaN
     with np.errstate(invalid='ignore'):
         along[:] = -(gx * hx + gy * hy)
         cross[:] = gx * -hy + gy * hx
-        uphill = fitted & (along < cfg['uphill_max'])
+        # a climb counts only where the passes climb too: a plane through a few passes can tilt anywhere
+        uphill = fitted & ((along < cfg['uphill_max']) | ((along < RISE_BELOW) & ~rising))
     fitted &= ~uphill & covered
     covered &= ~uphill
     for arr in (z, gx, gy, along, cross):
@@ -85,7 +107,7 @@ def fit_surface(a, c, cfg: dict) -> Surface:
 
 
 def _chunk(cells, cx_all, cy_all, nx, tree, xy, rel, zr, pidx, npass, heading, cfg, r, zref,
-           z, gx, gy, hx, hy, passes, fitted):
+           z, gx, gy, hx, hy, passes, fitted, slope, rising):
     n = len(cells)
     centres = np.stack([cx_all[cells % nx], cy_all[cells // nx]], axis=1)
     sub = cKDTree(centres)
@@ -141,6 +163,8 @@ def _chunk(cells, cx_all, cy_all, nx, tree, xy, rel, zr, pidx, npass, heading, c
     b = np.stack([bc(zz), bc(dx * zz), bc(dy * zz)], axis=1)
     sol = np.linalg.solve(A, b[:, :, None])[:, :, 0]
     good = (cnt >= cfg['fit_min_points']) & agree & ok_h & (lam_min >= cfg['fit_min_spread_m2'])
+    with np.errstate(invalid='ignore', divide='ignore'):
+        rising.ravel()[cells] = bc(slope[col_u]) / A[:, 0, 0] > -RISE_BELOW
     fitted.ravel()[cells] = good  # before the coverage and uphill checks
     z.ravel()[cells] = np.where(good, sol[:, 0] + zref, np.nan)
     gx.ravel()[cells] = np.where(good, sol[:, 1], np.nan)

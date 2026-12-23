@@ -35,6 +35,8 @@ export interface SegmentStats {
     time_s: number | null;
     /** ids of the descents that make it up (older builds lack it) */
     d?: number[];
+    /** metres climbed, on an uphill segment only */
+    up?: number;
 }
 
 const cache = new Map<string, Promise<Record<string, SegmentStats>>>();
@@ -52,6 +54,19 @@ export function loadSegmentStats(url: string, fetchFn: typeof fetch = fetch): Pr
         p.catch(() => cache.delete(url));
     }
     return p;
+}
+
+export const RISE_ICON = 'rise-chevron';
+const CHEVRON = 24;
+
+/** A dark chevron pointing north, drawn into RGBA pixels; the map turns it to the direction of travel. */
+export function riseChevron(): {width: number; height: number; data: Uint8Array} {
+    const data = new Uint8Array(CHEVRON * CHEVRON * 4);
+    for (let x = 2; x < CHEVRON - 2; x++) {
+        const top = 5 + Math.floor(Math.abs(x - (CHEVRON - 1) / 2)); // the arms fall away from the tip
+        for (let y = top; y < top + 4; y++) data.set([0x14, 0x1a, 0x26, 255], (y * CHEVRON + x) * 4);
+    }
+    return {width: CHEVRON, height: CHEVRON, data};
 }
 
 const R = 6371008.8;

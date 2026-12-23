@@ -123,7 +123,7 @@ def streamline(s, cfg: dict, dem: Callable | None, a) -> Shaped:
         hs, hw = _nsmooth(h, np.isfinite(h).astype(np.float32), sig)
         hs[hw < MIN_WEIGHT] = np.nan
         gy, gx = np.gradient(hs, s.cell)
-        along = -(gx * s.hx[win] + gy * s.hy[win])
+        along = np.maximum(-(gx * s.hx[win] + gy * s.hy[win]), 0.0)  # only phone heights say "uphill"
         cross = gx * -s.hy[win] + gy * s.hx[win]
         ok = need[win] & np.isfinite(along) & np.isfinite(cross)
         sub = (steep[win], tilt[win], z[win])

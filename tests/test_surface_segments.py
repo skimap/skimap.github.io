@@ -46,7 +46,8 @@ def make(mask_fn, steep=((0, 0.2),), tilt=0.0, north=False, thin=False, ny=240, 
     al = np.concatenate(al)
     h = np.zeros_like(xy)
     h[:, 1] = 1.0 if north else -1.0
-    a = Area('t', 12.0, 47.0, xy, np.full(len(xy), 2000.0),
+    heights = 2000.0 - _integral(steep, (top - xy[:, 1]) if not north else (xy[:, 1] - top))
+    a = Area('t', 12.0, 47.0, xy, heights,
              al / 8.0 if times else np.full(len(xy), np.nan), np.concatenate(pid).astype(np.int64),
              h, al)
     c = Correction(a.z.copy(), np.ones(len(xy), bool), {}, 0.0)
@@ -261,3 +262,39 @@ def test_slanted_straight_ribbons_have_no_false_junctions():
                                    ny=300, nx=300))
                 assert len(segs) == 1, (deg, width, off)
                 assert not any('-j' in e for e in segs[0].ends), (deg, width, off)
+
+
+def test_a_60_m_rise_is_a_segment_of_its_own():
+    a, c, s, sh = ribbon([(0, .15), (300, -.06), (360, .15)])  # shorter than min_segment_m
+    segs, _ = run((a, c, s, sh))
+    assert len(segs) == 3
+    top, rise, bottom = sorted(segs, key=lambda g: -g.centre[1])
+    assert rise.length_m == 60 and rise.up is not None and 1.2 < rise.up <= 3.6  # its ends sit on 20 m bins
+    assert top.up is None and bottom.up is None
+
+
+def test_the_neighbours_of_a_rise_may_be_shorter_than_the_minimum():
+    segs, _ = run(ribbon([(0, .15), (60, -.06), (120, .15)]))
+    assert len(segs) == 3 and sorted(g.length_m for g in segs)[0] < CFG['min_segment_m']
+
+
+def test_a_40_m_rise_or_a_flat_is_not_cut_out():
+    # 40 m is under three bins: the ordinary rule may cut there, under its own minimum
+    segs, _ = run(ribbon([(0, .15), (300, -.06), (340, .15)]))
+    assert all(g.up is None and g.length_m >= CFG['min_segment_m'] for g in segs)
+    segs, _ = run(ribbon([(0, .04), (300, -.01), (360, .04)]))  # -1 % is flat, not a climb
+    assert len(segs) == 1 and segs[0].up is None
+
+
+def test_rise_without_timestamps():
+    segs, _ = run(ribbon([(0, .15), (300, -.06), (360, .15)], times=False))
+    assert len(segs) == 3 and all(g.time_s is None for g in segs)
+    assert [g.up for g in segs if g.up is not None] and all(np.isfinite(g.up) for g in segs if g.up is not None)
+
+
+def test_a_fitted_climb_the_passes_do_not_make_is_no_uphill_segment():
+    a, c, s, sh = ribbon([(0, .15), (300, -.06), (360, .15)])
+    c.z[:] = 2000.0 - 0.15 * (660.0 - a.xy[:, 1])  # every pass goes down all the way
+    segs, _ = run((a, c, s, sh))
+    assert all(g.up is None for g in segs)
+    assert all(g.avg > 0 for g in segs if np.isfinite(g.avg))

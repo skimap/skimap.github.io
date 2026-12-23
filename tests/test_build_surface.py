@@ -64,6 +64,7 @@ def test_sink_writes_each_area_straight_to_disk(tmp_path):
     sink = bs.FeatureSink(tmp_path)
     sink.write('contours', [{'type': 'Feature', 'geometry': None, 'properties': {}}] * 2)
     sink.write('breaks', [])
+    sink.write('arrows', [])
     assert (tmp_path / 'contours.geojsonl').read_text().count('\n') == 2  # already on disk, not buffered
     sink.close()
     assert (tmp_path / 'breaks.geojsonl').read_text() == ''
@@ -249,7 +250,7 @@ def _three_area_build(monkeypatch, fail_on=None, slow_first=0.0):
 
     def fake_run(cmd, **kw):
         for arg in cmd:
-            for layer in ('contours', 'breaks', 'segments'):
+            for layer in ('contours', 'breaks', 'segments', 'arrows'):
                 if arg.startswith(layer + ':'):
                     captured[layer] = Path(arg.split(':', 1)[1]).read_text()
 

@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import type {SegmentTrack} from '../day/reportState'
-import {countKey, format, useLang} from '../i18n'
-import {pisteColor} from '../legend'
+import {countKey, format, type StringKey, useLang} from '../i18n'
+import {pisteColor, RISE_COLOR} from '../legend'
 import {dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, tiltText, verdictKey} from '../map/segments'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
@@ -76,6 +76,12 @@ function TiltGlyph({tilt, left, right, label}: { tilt: number; left: string; rig
     );
 }
 
+/** The card's title: an uphill stretch says so, else the run's name. */
+export function segmentTitle(s: SegmentStats | null, t: (key: StringKey) => string): string {
+    if (s?.up !== undefined) return t('seg.uphill');
+    return s?.run ?? t('seg.title');
+}
+
 /** The numbers of one segment, below the title. */
 export function SegmentBody({s}: { s: SegmentStats }) {
     const {t} = useLang();
@@ -85,13 +91,20 @@ export function SegmentBody({s}: { s: SegmentStats }) {
     const tiltSentence = tilt?.key === 'seg.tilt'
         ? format(t('seg.tilt'), {pct: tilt.pct!, side: t(tilt.side === 'left' ? 'seg.left' : 'seg.right')})
         : null;
+    // An uphill stretch has no steepness to show and no grade to judge.
+    const uphill = s.up !== undefined;
     return <>
         <div className="grid grid-cols-2 gap-2.5">
-            <StatTile label={t('seg.avg')} value={percentText(s.avg, s.rough)} swatch={s.avg === null ? UNKNOWN_SWATCH : pisteColor(s.avg)}/>
-            <StatTile label={t('seg.max')} value={percentText(s.max, s.rough)} swatch={s.max === null ? UNKNOWN_SWATCH : pisteColor(s.max)}/>
+            {uphill ? <>
+                <StatTile label={t('seg.length')} value={`${Math.round(s.len)} m`}/>
+                <StatTile label={t('seg.climb')} value={`${s.up} m`} swatch={RISE_COLOR}/>
+            </> : <>
+                <StatTile label={t('seg.avg')} value={percentText(s.avg, s.rough)} swatch={s.avg === null ? UNKNOWN_SWATCH : pisteColor(s.avg)}/>
+                <StatTile label={t('seg.max')} value={percentText(s.max, s.rough)} swatch={s.max === null ? UNKNOWN_SWATCH : pisteColor(s.max)}/>
+            </>}
         </div>
         {s.rough && <p className="m-0 text-subhead font-semibold text-warn">{t('seg.rough')}</p>}
-        {showVerdict(s) && (
+        {!uphill && showVerdict(s) && (
             <div className="flex items-center gap-3">
                 <div className="flex items-start gap-1 shrink-0">
                     {s.signed !== null && <>
@@ -208,7 +221,7 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
     const len = s ? format(t('seg.long'), {len: `${Math.round(s.len)} m`}) : null;
     const sub = s && (s.k !== null && s.n !== null ? `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}` : len);
     return (
-        <BottomSheet open={id !== null} onClose={onClose} title={s?.run ?? t('seg.title')} subtitle={sub || undefined}>
+        <BottomSheet open={id !== null} onClose={onClose} title={segmentTitle(s, t)} subtitle={sub || undefined}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}

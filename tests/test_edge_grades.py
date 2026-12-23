@@ -1,6 +1,6 @@
 import numpy as np
 
-from tools.edge_grades import dem_steepness, grade_edge, speed_model
+from tools.edge_grades import climb_edge, dem_steepness, grade_edge, speed_model
 from tools.network import NetEdge, Span
 from tools.rungroups import M_PER_DEG as M_LAT
 
@@ -107,3 +107,15 @@ def test_overall_median_for_unknown_grade():
 def test_too_few_descents_fall_back():
     speed = speed_model(descent(10, 8, 19))
     assert speed(10) == 6.0 and speed(None) == 6.0
+
+
+def test_climbs_count_as_flat_in_the_typical_grade():
+    assert grade_edge(edge(), {'p': [-20.0] * 11}, {'p': 'easy'}, None) == (0.0, False)
+
+
+def test_climb_edge_adds_up_the_metres_climbed():
+    profiles = {'p': [10.0] * 3 + [-8.0] * 5 + [10.0] * 3}  # 50 m at 8 %
+    assert abs(climb_edge(edge(), profiles) - 4.0) < 1e-9
+    assert climb_edge(edge(), {'p': [10.0] * 11}) == 0
+    assert climb_edge(edge(), {}) == 0 and climb_edge(NetEdge(0, 1, 1, edge().coords, 0, []), profiles) == 0
+    assert climb_edge(edge(), {'p': [None] * 11}) == 0

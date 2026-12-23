@@ -46,6 +46,21 @@ const UPHILL_GRADIENT: f64 = 0.03;
 /// Gradients steeper than this (45 degrees) are elevation glitches (barometer calibration,
 /// signal loss), not terrain: such points keep the previous class instead of painting black.
 const MAX_PLAUSIBLE_GRADIENT: f64 = 1.0;
+/// A rise between two downhill stretches stays in the descent within these limits; the same rule
+/// and numbers as day/clean.py, which has no lift lines.
+const RISE_MAX_LEN_M: f64 = 600.0;
+const RISE_MAX_CLIMB_M: f64 = 25.0;
+const RISE_MAX_S: f64 = 360.0;
+const RISE_FREE_CLIMB_M: f64 = 5.0; // a higher climb needs as much descent on both sides
+const CARPET_MIN_NET_M: f64 = 12.0; // magic carpet: a slow, long climb
+const CARPET_MIN_S: f64 = 120.0;
+const CARPET_MAX_SPEED: f64 = 2.5; // m/s
+const TOW_MIN_NET_M: f64 = 8.0; // short drag lift or chair: straight and steady
+const TOW_MIN_S: f64 = 40.0;
+const TOW_MIN_SPEED: f64 = 1.5; // m/s
+const TOW_MAX_SPEED: f64 = 6.0; // m/s
+const TOW_MAX_DETOUR: f64 = 1.05; // track length over straight distance
+const TOW_MAX_SPEED_SPREAD: f64 = 0.35; // standard deviation over mean of the step speeds
 
 /// Upper bounds (as positive steepness) of the eight piste classes.
 /// European norm (e.g. ÖNORM S 4611 / DIN 32912): blue up to 25%, red up to 40%, black above.
@@ -64,6 +79,10 @@ const PISTE_COLORS: [u32; 8] = [
 ];
 const LIFT_COLOR: u32 = 0x6b7280;
 const UP: u8 = 255;
+/// A short climb inside a descent: skied through, not a lift.
+const RISE: u8 = 254;
+/// Keep in sync with RISE_COLOR in frontend/src/legend.ts.
+const RISE_COLOR: u32 = 0x9aa8bd;
 
 // Heat ramp (magma-like): few passes -> many passes.
 const HEAT_STOPS: [(f32, u32); 5] = [(0.0, 0x3b0f70), (0.3, 0x8c2981), (0.55, 0xde4968), (0.8, 0xfe9f6d), (1.0, 0xfcfdbf)];
@@ -312,8 +331,9 @@ fn piste_class(steepness: f64) -> u8 {
 }
 
 /// Per-point class for one track segment: 0..=7 piste shade, or UP for lifts and climbing.
-/// Also returns the windowed gradient per point (rise / distance, negative downhill).
-fn classify(p: &[Point], lifts: &LiftDatabase, debug: &mut Option<fs::File>) -> (Vec<u8>, Vec<f64>) {
+/// Also returns the windowed gradient per point (rise / distance, negative downhill) and whether
+/// the lift score took the point for a lift.
+fn classify(p: &[Point], lifts: &LiftDatabase, debug: &mut Option<fs::File>) -> (Vec<u8>, Vec<f64>, Vec<bool>) {
     let n = p.len();
     let mut cum = vec![0.0; n];
     for i in 1..n { cum[i] = cum[i - 1] + dist(&p[i - 1], &p[i]); }
@@ -321,6 +341,7 @@ fn classify(p: &[Point], lifts: &LiftDatabase, debug: &mut Option<fs::File>) -> 
     let (mut j, mut k) = (0usize, 0usize);
     let mut classes = Vec::with_capacity(n);
     let mut grads = Vec::with_capacity(n);
+    let mut lifted = Vec::with_capacity(n);
     for i in 0..n {
         // Gradient over a distance window: robust to GPS elevation noise and sampling rate.
         while cum[i] - cum[j] > GRADIENT_HALF_WINDOW_M { j += 1; }
@@ -340,8 +361,9 @@ fn classify(p: &[Point], lifts: &LiftDatabase, debug: &mut Option<fs::File>) -> 
         }
         classes.push(class);
         grads.push(grad);
+        lifted.push(is_lift);
     }
-    (classes, grads)
+    (classes, grads, lifted)
 }
 
 /// Weighted lift score: proximity and alignment to a known lift, steady speed, straightness.
@@ -417,6 +439,84 @@ fn run_ranges(p: &[Point], mut cls: Vec<u8>) -> Vec<(usize, usize, u8)> {
     runs
 }
 
+fn seconds(a: &Point, b: &Point) -> Option<f64> {
+    Some((b.time? - a.time?).num_milliseconds() as f64 / 1000.0)
+}
+
+/// Was the climb between points b and c ridden up on a lift? A port of day.clean.lift_like: it looks
+/// at the climb alone (lowest point to the later point with the largest gain). Both tests need the
+/// time the climb took, so a recording without times is never lift-like here.
+fn lift_like(p: &[Point], cum: &[f64], b: usize, c: usize) -> bool {
+    let (mut low, mut gain, mut from, mut to) = (b, 0.0, b, c);
+    for x in b..=c {
+        if p[x].ele <= p[low].ele { low = x; }
+        else if p[x].ele - p[low].ele > gain { gain = p[x].ele - p[low].ele; from = low; to = x; }
+    }
+    if gain <= 0.0 { return false; }
+    let Some(secs) = seconds(&p[from], &p[to]) else { return false };
+    if secs <= 0.0 { return false; }
+    let (length, net) = (cum[to] - cum[from], p[to].ele - p[from].ele);
+    let v = length / secs;
+    if net >= CARPET_MIN_NET_M && secs >= CARPET_MIN_S && v < CARPET_MAX_SPEED { return true; }
+    if !(net >= TOW_MIN_NET_M && secs >= TOW_MIN_S && (TOW_MIN_SPEED..=TOW_MAX_SPEED).contains(&v)
+        && length <= TOW_MAX_DETOUR * dist(&p[from], &p[to])) { return false; }
+    let mut steps: Vec<f64> = (from..to).filter_map(|x| {
+        let dt = seconds(&p[x], &p[x + 1])?;
+        (dt > 0.0).then(|| (cum[x + 1] - cum[x]) / dt)
+    }).collect();
+    // the first and last step may still be partly skied
+    if steps.len() > 2 { steps.pop(); steps.remove(0); }
+    if steps.is_empty() { return false; }
+    let mean = steps.iter().sum::<f64>() / steps.len() as f64;
+    let var = steps.iter().map(|q| (q - mean) * (q - mean)).sum::<f64>() / steps.len() as f64;
+    var.sqrt() <= TOW_MAX_SPEED_SPREAD * mean
+}
+
+/// Turn an UP range between two downhill stretches into RISE when it is short, low, quick and not a
+/// lift. Taken in order, so the stretch before one rise includes the rises already joined.
+/// A range that falls on the whole gets its shade instead: run_ranges can fold a long downhill
+/// stretch into a short UP run before it, and that is no rise.
+fn mark_rises(p: &[Point], runs: &mut [(usize, usize, u8)], lift: &[bool]) {
+    let mut cum = vec![0.0; p.len()];
+    for i in 1..p.len() { cum[i] = cum[i - 1] + dist(&p[i - 1], &p[i]); }
+    for k in 1..runs.len().saturating_sub(1) {
+        let (b, c, class) = runs[k];
+        if class != UP || runs[k - 1].2 == UP || runs[k + 1].2 == UP { continue; }
+        if cum[c] - cum[b] > RISE_MAX_LEN_M { continue; }
+        if seconds(&p[b], &p[c]).is_some_and(|s| s > RISE_MAX_S) { continue; }
+        let (mut low, mut climb) = (p[b].ele, 0.0f64);
+        for q in &p[b..=c] {
+            low = low.min(q.ele);
+            climb = climb.max(q.ele - low);
+        }
+        if climb > RISE_MAX_CLIMB_M { continue; }
+        let first = runs[..k].iter().rposition(|r| r.2 == UP).map_or(0, |i| i + 1);
+        let last = runs[k + 1..].iter().position(|r| r.2 == UP).map_or(runs.len(), |i| k + 1 + i) - 1;
+        let (before, after) = (p[runs[first].0].ele - p[b].ele, p[c].ele - p[runs[last].1].ele);
+        if climb > RISE_FREE_CLIMB_M && climb > before.min(after) { continue; }
+        if 2 * lift[b..=c].iter().filter(|&&l| l).count() >= c - b + 1 { continue; }
+        if lift_like(p, &cum, b, c) { continue; }
+        let fall = (p[b].ele - p[c].ele) / (cum[c] - cum[b]);
+        runs[k].2 = if fall > UPHILL_GRADIENT { piste_class(fall) } else { RISE };
+    }
+}
+
+/// One track segment cut twice: into piste ranges (shades, climbs and rises) and into descent ranges
+/// (0 or UP; a rise is part of its descent). Also the gradient per point.
+fn cut_track(p: &[Point], lifts: &LiftDatabase, debug: &mut Option<fs::File>)
+    -> (Vec<(usize, usize, u8)>, Vec<(usize, usize, u8)>, Vec<f64>) {
+    let (cls, grads, lift) = classify(p, lifts, debug);
+    let mut down: Vec<u8> = cls.iter().map(|&c| if c == UP { UP } else { 0 }).collect();
+    let mut piste = run_ranges(p, cls);
+    let climbs: Vec<usize> = (0..piste.len()).filter(|&k| piste[k].2 == UP).collect();
+    mark_rises(p, &mut piste, &lift);
+    for (s, e, c) in climbs.into_iter().map(|k| piste[k]) {
+        if c != UP { down[s..e].fill(0); }
+    }
+    let down = run_ranges(p, down);
+    (piste, down, grads)
+}
+
 fn to_runs(p: &[Point], ranges: &[(usize, usize, u8)]) -> Vec<Run> {
     ranges.iter().map(|&(s, e, c)| Run { pts: p[s..=e].iter().map(|q| (q.mx, q.my)).collect(), class: c }).collect()
 }
@@ -425,6 +525,7 @@ fn to_runs(p: &[Point], ranges: &[(usize, usize, u8)]) -> Vec<Run> {
 
 /// Pieces, descents and descent stats of one track segment, as JSON text, with descent ids
 /// local to the file (offset later). Pieces carry their descent id, or -1 for lifts/climbs.
+/// Piece class: 0..=7 shades, 8 lift or climb, 9 rise inside a descent.
 #[derive(Default)]
 struct Export { pieces: Vec<(String, i64)>, descents: Vec<(String, String)>, points: Vec<(String, i64)> }
 
@@ -468,7 +569,8 @@ fn export_segment(out: &mut Export, file: &str, p: &[Point], grads: &[f64], pist
             let d = cum[i] - cum[s];
             if d >= next || i == e {
                 let c = piste.iter().find(|r| r.0 <= i && i <= r.1).map(|r| r.2).unwrap_or(0);
-                prof.push(format!("[{:.0},{:.1},{}]", d, p[i].ele, if c == UP { -1 } else { c as i32 }));
+                let c = match c { UP => -1, RISE => 9, c => c as i32 };
+                prof.push(format!("[{:.0},{:.1},{}]", d, p[i].ele, c));
                 next = d + 20.0;
             }
         }
@@ -487,7 +589,7 @@ fn export_segment(out: &mut Export, file: &str, p: &[Point], grads: &[f64], pist
             descents.iter().position(|&(a, b)| a <= mid && mid <= b).map(|k| base + k as i64).unwrap_or(-1)
         };
         let (_, season) = season_of(p[s].time, file);
-        let class = if c == UP { 8 } else { c as i32 };
+        let class = match c { UP => 8, RISE => 9, c => c as i32 };
         out.pieces.push((format!("{{\"type\":\"Feature\",\"properties\":{{\"c\":{},\"d\":{},\"s\":{}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":{}}}}}", class, "{D}", season, coords(&p[s..=e])), d));
     }
 }
@@ -607,7 +709,7 @@ fn render_piste(z: u8, tx: u32, ty: u32, runs: &[&Run]) -> Pixmap {
     // 3. Runs, easiest first so steep sections stay on top.
     for (r, p) in sorted.iter().zip(&paths) {
         if let (true, Some(p)) = (r.class != UP, p) {
-            paint.set_color(rgb(PISTE_COLORS[r.class as usize], 255));
+            paint.set_color(rgb(if r.class == RISE { RISE_COLOR } else { PISTE_COLORS[r.class as usize] }, 255));
             pm.stroke_path(p, &paint, &round_stroke(w), id, None);
         }
     }
@@ -806,10 +908,7 @@ fn main() {
         let (mut piste, mut heat, mut export) = (vec![], vec![], Export::default());
         let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
         for pts in load_gpx(path) {
-            let (cls, grads) = classify(&pts, &lifts, &mut debug);
-            let down: Vec<u8> = cls.iter().map(|&c| if c == UP { UP } else { 0 }).collect();
-            let piste_r = run_ranges(&pts, cls);
-            let down_r = run_ranges(&pts, down);
+            let (piste_r, down_r, grads) = cut_track(&pts, &lifts, &mut debug);
             if cfg.export.is_some() { export_segment(&mut export, &file, &pts, &grads, &piste_r, &down_r); }
             piste.extend(to_runs(&pts, &piste_r));
             heat.extend(to_runs(&pts, &down_r).into_iter().filter(|r| r.class != UP));
@@ -832,4 +931,122 @@ fn main() {
         }
     }
     println!("\nDone in {:.2?}.", start.elapsed());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LAT: f64 = 47.0;
+    const LON: f64 = 12.0;
+
+    /// A straight track due north from (length m, gradient, speed m/s) legs, a point every 8 m.
+    fn track(legs: &[(f64, f64, f64)], timed: bool) -> Vec<Point> {
+        let start = DateTime::parse_from_rfc3339("2024-02-01T10:00:00Z").unwrap().with_timezone(&Utc);
+        let (mut north, mut ele, mut secs) = (0.0, 2000.0, 0.0);
+        let point = |north: f64, ele: f64, secs: f64| {
+            let lat = LAT + north / 111195.0;
+            let (mx, my) = mercator(lat, LON);
+            let time = timed.then(|| start + chrono::Duration::milliseconds((secs * 1000.0) as i64));
+            Point { lat, lon: LON, ele, time, mx, my }
+        };
+        let mut out = vec![point(north, ele, secs)];
+        for &(length, gradient, speed) in legs {
+            for _ in 0..(length / 8.0).round() as usize {
+                north += 8.0;
+                ele += 8.0 * gradient;
+                secs += 8.0 / speed;
+                out.push(point(north, ele, secs));
+            }
+        }
+        out
+    }
+
+    /// Downhill 320 m, a climb, downhill 320 m.
+    fn hill(length: f64, gradient: f64, speed: f64, timed: bool) -> Vec<Point> {
+        track(&[(320.0, -0.10, 8.0), (length, gradient, speed), (320.0, -0.10, 8.0)], timed)
+    }
+
+    fn descents(p: &[Point], lifts: &LiftDatabase) -> (Vec<u8>, Export) {
+        let (piste, down, grads) = cut_track(p, lifts, &mut None);
+        let mut out = Export::default();
+        export_segment(&mut out, "a.gpx", p, &grads, &piste, &down);
+        (piste.iter().map(|r| r.2).collect(), out)
+    }
+
+    #[test]
+    fn a_short_rise_stays_in_the_descent() {
+        let p = hill(96.0, 0.08, 4.0, true);
+        let (classes, out) = descents(&p, &LiftDatabase::new());
+        assert!(classes.contains(&RISE) && !classes.contains(&UP), "{:?}", classes);
+        assert_eq!(out.descents.len(), 1);
+        assert_eq!(out.points.len(), p.len());
+        assert!(out.pieces.iter().any(|(line, d)| line.contains("\"c\":9") && *d == 0));
+        assert!(out.descents[0].1.contains(",9]"), "no rise in the profile");
+    }
+
+    #[test]
+    fn a_high_climb_splits_the_descent() {
+        // 40 m of climb, with enough descent on both sides that only the limit speaks
+        let p = track(&[(500.0, -0.10, 8.0), (400.0, 0.10, 4.0), (500.0, -0.10, 8.0)], true);
+        let (classes, out) = descents(&p, &LiftDatabase::new());
+        assert!(classes.contains(&UP) && !classes.contains(&RISE), "{:?}", classes);
+        assert_eq!(out.descents.len(), 2);
+        assert!(out.points.len() < p.len());
+    }
+
+    #[test]
+    fn a_climb_higher_than_the_descent_after_it_splits() {
+        let p = track(&[(320.0, -0.10, 8.0), (200.0, 0.08, 4.0), (80.0, -0.10, 8.0)], true);
+        let (classes, _) = descents(&p, &LiftDatabase::new());
+        assert!(!classes.contains(&RISE), "{:?}", classes);
+    }
+
+    #[test]
+    fn a_lift_line_under_the_rise_splits_the_descent() {
+        let p = hill(96.0, 0.08, 4.0, true);
+        let mut lifts = LiftDatabase::new();
+        lifts.add_line(&[(LAT + 320.0 / 111195.0, LON), (LAT + 416.0 / 111195.0, LON)]);
+        let (classes, out) = descents(&p, &lifts);
+        assert!(classes.contains(&UP) && !classes.contains(&RISE), "{:?}", classes);
+        assert_eq!(out.descents.len(), 2);
+    }
+
+    #[test]
+    fn a_carpet_without_a_lift_line_splits_the_descent() {
+        // 16 m up in 200 s at 1 m/s
+        let (classes, out) = descents(&hill(200.0, 0.08, 1.0, true), &LiftDatabase::new());
+        assert!(classes.contains(&UP) && !classes.contains(&RISE), "{:?}", classes);
+        assert_eq!(out.descents.len(), 2);
+    }
+
+    #[test]
+    fn a_short_drag_lift_without_a_lift_line_splits_the_descent() {
+        // 12 m up in 50 s, straight and steady at 3 m/s
+        let (classes, _) = descents(&hill(152.0, 0.08, 3.0, true), &LiftDatabase::new());
+        assert!(classes.contains(&UP) && !classes.contains(&RISE), "{:?}", classes);
+    }
+
+    #[test]
+    fn a_rise_longer_than_six_minutes_splits_the_descent() {
+        let (classes, _) = descents(&hill(96.0, 0.08, 0.2, true), &LiftDatabase::new());
+        assert!(!classes.contains(&RISE), "{:?}", classes);
+    }
+
+    #[test]
+    fn a_falling_stretch_taken_for_a_climb_gets_its_shade() {
+        let p = track(&[(960.0, -0.12, 8.0)], true);
+        let mut runs = vec![(0, 40, 1), (40, 80, UP), (80, p.len() - 1, 1)];
+        mark_rises(&p, &mut runs, &vec![false; p.len()]);
+        assert_eq!(runs[1].2, piste_class(0.12));
+    }
+
+    #[test]
+    fn a_recording_without_times_still_joins_a_rise() {
+        let p = hill(200.0, 0.08, 1.0, false);
+        let (classes, out) = descents(&p, &LiftDatabase::new());
+        assert!(classes.contains(&RISE), "{:?}", classes);
+        assert_eq!(out.descents.len(), 1);
+        assert_eq!(out.points.len(), p.len());
+    }
 }

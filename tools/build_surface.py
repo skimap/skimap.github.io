@@ -28,8 +28,8 @@ from tools.surface.correct import correct_heights
 from tools.surface.decisions import (Decision, apply_to_features, apply_to_stats, match_decisions, merge_status,
                                     studio_segments)
 from tools.surface.divide import divide, fill_strips, read_lifts
-from tools.surface.export import (break_features, contour_features, merge_tiles, segment_features,
-                                  segment_stats, wash_tile, wash_tile_ids)
+from tools.surface.export import (arrow_features, break_features, contour_features, merge_tiles,
+                                  segment_features, segment_stats, wash_tile, wash_tile_ids)
 from tools.surface.grid import fit_surface
 from tools.surface.profiles import merge_profiles, run_profiles
 from tools.surface.officials import load_runs, match_segments, read_runs
@@ -41,9 +41,11 @@ from tools.tilemath import load_config
 DRAWN_SEGMENTS = 'drawn_segments.geojsonl'
 
 
-def tippecanoe_cmd(contours: Path, breaks: Path, segments: Path, out: Path) -> list[str]:
+def tippecanoe_cmd(contours: Path, breaks: Path, segments: Path, arrows: Path, out: Path) -> list[str]:
     return ['tippecanoe', '-Z14', '-z16',
             '-L', f'contours:{contours}', '-L', f'breaks:{breaks}', '-L', f'segments:{segments}',
+            '-L', f'arrows:{arrows}',
+            '-r1',  # every arrow at every zoom: tippecanoe would thin points below the last one
             '--no-tile-size-limit', '--simplification=2', '-o', str(out), '--force', '--quiet']
 
 
@@ -51,7 +53,7 @@ class FeatureSink:
     """One line-delimited GeoJSON file per layer, appended to area by area so no feature list
     outlives its area."""
 
-    def __init__(self, folder: Path, layers=('contours', 'breaks', 'segments')):
+    def __init__(self, folder: Path, layers=('contours', 'breaks', 'segments', 'arrows')):
         self.paths = {k: folder / f'{k}.geojsonl' for k in layers}
         self.files = {k: open(p, 'w') for k, p in self.paths.items()}
 
@@ -134,8 +136,11 @@ def _area_work(a, folder: Path) -> dict:
     studio = studio_segments(feats, area_stats, hidden_stats, c['resorts'], cfg)  # before hidden ones are dropped
     if outcome:
         feats = apply_to_features(feats, outcome)
+    shown = {f['properties']['id'] for f in feats}
+    arrows = [f for f in arrow_features(a, segs, drawn, sh) if f['properties']['id'] in shown]
     res = {'stats': area_stats, 'profiles': prof, 'studio': studio, 'status': outcome.status if outcome else None,
            'segments': feats,
+           'arrows': arrows,
            'breaks': break_features(a, segs, drawn, sh, hidden=outcome.hidden if outcome else frozenset()),
            'contours': contour_features(a, sh, cfg), 'shape': s.shape, 'n_segs': len(segs), 'key': a.key}
     t1 = time.time()
@@ -210,6 +215,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
                     merge_status(status, r['status'])
                 stats.update(r['stats'])
                 sink.write('segments', r['segments'])
+                sink.write('arrows', r['arrows'])
                 sink.write('breaks', r['breaks'])
                 sink.write('contours', r['contours'])
                 t1 = time.time()
@@ -226,7 +232,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
             return {}
         pack(tiles, out['surface'])
         subprocess.run(tippecanoe_cmd(sink.paths['contours'], sink.paths['breaks'], sink.paths['segments'],
-                                      out['segments']), check=True)
+                                      sink.paths['arrows'], out['segments']), check=True)
         shutil.copyfile(sink.paths['segments'], drawn_segments)
     out['segstats'].write_text(json.dumps(stats, separators=(',', ':')))
     out['studio'] = out_dir / 'studio.json'

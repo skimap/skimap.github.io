@@ -2,12 +2,15 @@
 // descents in piste colours (or the heat map) and the clustered ski areas.
 import type {ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
-import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, SUN_COLORS} from '../legend'
+import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
-import {GRADE_COLORS} from './segments'
+import {GRADE_COLORS, RISE_ICON} from './segments'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
+/** A descent piece by its class: the eight shades, or 9 for a rise. Class 8 (lifts) is filtered out. */
+const PIECE_COLOR = ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), 9, RISE_COLOR,
+    PISTE_COLORS[0]] as unknown as ExpressionSpecification;
 const SNOW = '#f6f8fb';
 const ICE = '#eef3f9';
 
@@ -110,12 +113,12 @@ export function trackFilters(selected: number | null, hidden: number[] = [], hig
         'descent-selected': (pickedTest(selected, highlight) ?? ['==', ['get', 'd'], -1]) as FilterSpecification,
         'pieces-casing': undefined,
         'pieces-lifts': ['==', ['get', 'c'], 8],
-        'pieces-piste': ['<', ['get', 'c'], 8],
+        'pieces-piste': ['!=', ['get', 'c'], 8],
         'descents-hit': undefined,
         'pieces-neutral': undefined,
         // A shown track (the segment card's Show) is drawn again on top of everything it would hide under.
         'highlight-casing': highlight.length ? ['in', ['get', 'd'], ['literal', highlight]] : NONE,
-        'highlight-piste': highlight.length ? ['all', ['<', ['get', 'c'], 8], ['in', ['get', 'd'], ['literal', highlight]]]
+        'highlight-piste': highlight.length ? ['all', ['!=', ['get', 'c'], 8], ['in', ['get', 'd'], ['literal', highlight]]]
             : NONE,
     };
     if (!hidden.length) return base;
@@ -231,7 +234,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             id: 'pieces-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
             filter: filters['pieces-piste'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
             paint: {
-                'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as unknown as ExpressionSpecification,
+                'line-color': PIECE_COLOR,
                 'line-width': lineWidth(),
                 'line-opacity': dim['pieces-piste'],
             },
@@ -326,6 +329,13 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 layout: visible(piste), paint: {'fill-color': '#141a26'},
             },
             {
+                // Chevrons pointing uphill; an archive of an older build has no `arrows` layer and draws none.
+                id: 'segment-rise', type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 15,
+                filter: ['==', ['get', 'k'], 'u'],
+                layout: {...visible(piste), 'icon-image': RISE_ICON, 'icon-rotate': ['get', 'b'],
+                    'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true},
+            },
+            {
                 // Invisible, so a finger finds a segment anywhere inside it.
                 id: 'segments-hit', type: 'fill', source: 'segments', 'source-layer': 'segments', layout: visible(piste),
                 paint: {'fill-opacity': 0},
@@ -387,7 +397,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             id: 'highlight-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
             filter: filters['highlight-piste'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
             paint: {
-                'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as unknown as ExpressionSpecification,
+                'line-color': PIECE_COLOR,
                 'line-width': lineWidth(),
             },
         },

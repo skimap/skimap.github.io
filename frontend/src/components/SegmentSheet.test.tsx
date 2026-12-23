@@ -1,8 +1,8 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {fullyHidden, SegmentBody, SegmentTracks, showStep} from './SegmentSheet'
+import {fullyHidden, SegmentBody, segmentTitle, SegmentTracks, showStep} from './SegmentSheet'
 import {readProjectFile} from '../testSupport'
-import {LangProvider, STRINGS} from '../i18n'
+import {LangProvider, STRINGS, type StringKey} from '../i18n'
 import type {SegmentStats} from '../map/segments'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
@@ -41,6 +41,34 @@ describe('SegmentBody', () => {
     it('hides the passes line when there are none', () => {
         expect(html({...BASE, passes: 0})).not.toContain('seg-passes');
         expect(html(BASE)).toContain('seg-passes');
+    });
+});
+
+describe('an uphill segment', () => {
+    afterEach(() => { vi.unstubAllGlobals() })
+    const UP = {...BASE, avg: -5, max: -2, len: 140, up: 7, signed: 0, measured: 0, verdict: 'within'} as SegmentStats;
+    const en = (s: SegmentStats) => (vi.stubGlobal('navigator', {language: 'en'}),
+        renderToStaticMarkup(<LangProvider><SegmentBody s={s}/></LangProvider>));
+
+    it('shows its length and climb in place of a steepness, with no verdict', () => {
+        const h = html(UP);
+        expect(h).toContain('Hossz');
+        expect(h).toContain('140 m');
+        expect(h).toContain('Emelkedés');
+        expect(h).toContain('7 m');
+        expect(h).not.toContain('%');
+        expect(h).not.toContain(STRINGS.hu['seg.within']);
+        expect(h).not.toContain(STRINGS.hu['seg.measured']);
+        expect(en(UP)).toContain('Climb');
+        expect(en(UP)).toContain('Length');
+    });
+    it('is titled an uphill stretch, also on a named run', () => {
+        const t = (k: StringKey) => STRINGS.hu[k];
+        expect(segmentTitle(UP, t)).toBe('Emelkedő szakasz');
+        expect(STRINGS.en['seg.uphill']).toBe('Uphill stretch');
+        expect(segmentTitle(BASE, t)).toBe('Hang');
+        expect(segmentTitle({...BASE, run: null}, t)).toBe(STRINGS.hu['seg.title']);
+        expect(segmentTitle(null, t)).toBe(STRINGS.hu['seg.title']);
     });
 });
 

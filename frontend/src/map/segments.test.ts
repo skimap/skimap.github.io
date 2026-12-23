@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {LineString, Polygon} from 'geojson'
-import {dropText, GRADE_COLORS, loadSegmentStats, tiltArrow, tiltText, verdictKey, type SegmentStats} from './segments'
+import {dropText, GRADE_COLORS, loadSegmentStats, riseChevron, tiltArrow, tiltText, verdictKey, type SegmentStats} from './segments'
 
 const ROW = {avg: 21.4, max: 30, tilt: null, drop: 12, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
     heading: 180, fall: 180, run: null, signed: 1, measured: 2, verdict: 'within', steps: 1, k: 2, n: 5, ends: ['a', 'b'], time_s: 30};
@@ -104,4 +104,15 @@ describe('verdictKey', () => {
 
 describe('GRADE_COLORS', () => {
     it('is blue, red, black', () => expect(GRADE_COLORS).toEqual(['#0d4fb0', '#d7262b', '#141a26']));
+});
+
+describe('riseChevron', () => {
+    it('is a chevron pointing north: its tip is above its two ends', () => {
+        const {width, height, data} = riseChevron();
+        expect(data.length).toBe(width * height * 4);
+        const rows = (x: number) => Array.from({length: height}, (_, y) => y).filter(y => data[(y * width + x) * 4 + 3] === 255);
+        const mid = Math.min(...rows(width / 2)), left = Math.min(...rows(2)), right = Math.min(...rows(width - 3));
+        expect(mid).toBeLessThan(left);
+        expect(left).toBe(right);
+    });
 });

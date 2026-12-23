@@ -316,7 +316,8 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     misses = [i for i in range(len(todo)) if i not in hits]
     gapped = False  # an area built over a hole in the terrain model: nothing made of it is kept
     print(f'surface: {len(areas)} areas' + (f', {len(hits)} from the cache' if cache else '')
-          + (f' ({jobs} workers)' if jobs > 1 and len(misses) > 1 else ''))
+          + (f' ({jobs} workers)' if jobs > 1 and len(misses) > 1 else '')
+          + '; an area is one connected piece of skied ground, not a ski area')
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
         tiles = tmp / 'wash'

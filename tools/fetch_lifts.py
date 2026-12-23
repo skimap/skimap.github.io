@@ -79,7 +79,8 @@ def main():
         fo.write('{"type":"FeatureCollection","features":[\n')
         fo.write(",\n".join(json.dumps(f, ensure_ascii=False, separators=(",", ":")) for f in kept))
         fo.write("\n]}\n")
-    print(f"Scanned {scanned} lifts, kept {len(kept)} near {len(centres)} ski areas -> {args.out}")
+    print(f"Scanned {scanned} lifts, kept {len(kept)}: within {args.km:g} km of the {len(centres)} listed ski areas"
+          + (f", or in one of the {len(tracked['areas'])} tracked ones" if tracked["areas"] else "") + f" -> {args.out}")
 
 
 if __name__ == "__main__":

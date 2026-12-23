@@ -119,7 +119,8 @@ def main():
         print(f"Tracked: {len(tracked)} ski areas with a recorded descent -> {areas_file}")
     elif os.path.exists(areas_file):
         os.remove(areas_file)  # an earlier run's list must not reach fetch_lifts
-    print(f"Scanned {scanned} runs, kept {len(kept)} near {len(centres)} ski areas -> {args.out}")
+    print(f"Scanned {scanned} runs, kept {len(kept)}: within {args.km:g} km of the {len(centres)} listed ski areas"
+          + (f", or in one of the {len(tracked)} tracked ones" if args.gpx else "") + f" -> {args.out}")
 
 
 if __name__ == "__main__":

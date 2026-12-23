@@ -76,6 +76,10 @@ live one). It writes the previous build's manifest back as `latest.json` and pau
 you start by hand (*Build and publish tiles* → Run workflow) publishes as usual and ends the pause; a build
 that was already running when you went back publishes nothing.
 
+Recorded tracks deleted or hidden since that build stay hidden in the app: it asks the day server which
+ones are off the map (redeploy the server to get this). Slope surfaces and the heatmap that were made with
+their help stay as they were until the next build.
+
 `protomaps_build` in `tools/tiles_config.json` is `"latest"`: when a rebuild is due, the run checks
 Protomaps' daily files (https://build.protomaps.com/YYYYMMDD.pmtiles) from today back 14 days with
 `pmtiles show` and cuts from the newest one that answers. A date (YYYYMMDD) there pins that build instead.

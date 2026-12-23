@@ -283,7 +283,7 @@ def test_delete_account_removes_everything(store):
     assert store.account_for_token(tok) is None
     assert store.credential(b"cid") is None
     assert store.uploads_of(a) == []
-    assert store.hidden_files() == []
+    assert store.hidden_files() == [f"day-{up['id']}-0", f"day-{up['id']}-1"]  # the live build may still hold them
     assert [p["id"] for p in store.export()] == [f"day-{keep['id']}-0"]
     view = store.admin_view()
     assert all(r["target"] != "k1" for r in view["reported"])
@@ -1152,3 +1152,22 @@ def test_a_part_that_exists_again_on_the_map_is_not_removed(tmp_path, clock):
     with s._db:
         s._remember_gone([f"{up}-0", f"{up}-7"])
     assert s.export_all()["removed"] == [f"day-{up}-7"]
+
+
+def test_deleted_and_self_hidden_days_are_listed_hidden(store):
+    """After "Back to the previous map" the live build may still hold them: the app filters by this list."""
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    ids = {name: store.add_upload(who, "1.1.1.1", name.encode(), result(2))["id"]
+           for name, who in [("kept", a), ("deleted", a), ("hidden", a), ("leaving", b)]}
+
+    def parts(*names):
+        return sorted(f"day-{ids[n]}-{i}" for n in names for i in (0, 1))
+    assert store.hidden_files() == []
+    store.delete_upload(ids["deleted"], a)
+    assert sorted(store.hidden_files()) == parts("deleted")
+    store.set_user_hidden(ids["hidden"], a, True)
+    assert sorted(store.hidden_files()) == parts("deleted", "hidden")
+    store.set_user_hidden(ids["hidden"], a, False)
+    assert sorted(store.hidden_files()) == parts("deleted")
+    store.delete_account(b)
+    assert sorted(store.hidden_files()) == parts("deleted", "leaving")  # part ids, nothing about the account

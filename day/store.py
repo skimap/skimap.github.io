@@ -45,6 +45,12 @@ SESSION_TTL_S = 180 * 86400
 FRESH_SIGN_IN_S = 600  # linking a sign-in method needs a session this young
 SEGMENT_TARGET_MAX = 64
 GONE_TTL_S = 60 * 86400  # how long the id of a part deleted for good is told to the build
+# `day-<part id>` of every visitor part that is off the map: hidden, binned, hidden by its owner, or
+# deleted for good in the last GONE_TTL_S. Part ids only: the build and the public list both read it.
+OFF_MAP_PARTS = (
+    "select 'day-'||p.id from parts p join uploads u on u.id=p.upload left join tracks t on t.id='day-'||u.id "
+    "where p.hidden=1 or u.user_hidden=1 or coalesce(t.state,'map')!='map' "
+    "union select 'day-'||id from gone_parts where id not in (select id from parts)")
 DELETED = "deleted"  # reports of a deleted account are kept under this id
 REASONS = {
     "descent": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
@@ -659,17 +665,14 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     # reading
     @locked
     def hidden_files(self):
-        rows = self._db.execute("select id from parts where hidden=1 order by rowid").fetchall()
-        archive = self._db.execute("select name from hidden_tracks order by rowid").fetchall()
-        binned = self._db.execute(
-            "select p.id from parts p join tracks t on t.id='day-'||p.upload "
-            "where t.state='bin' and p.hidden=0 order by p.rowid").fetchall()
-        archive_binned = self._db.execute(
-            "select id from tracks where source='archive' and state='bin' order by rowid").fetchall()
-        out = ["day-" + r[0] for r in rows] + [r[0] for r in archive]
-        out += ["day-" + r[0] for r in binned]
-        out += [r[0] for r in archive_binned if r[0] not in out]
-        return out
+        """The public list the app filters descents by, by the name the build knows them. The live build
+        may be older than a deletion or a hide (also after "Back to the previous map"), so it holds
+        everything that is off the map now. Unsorted archive tracks were never public: not listed."""
+        day = [r[0] for r in self._db.execute(OFF_MAP_PARTS + " order by 1")]
+        archive = [r[0] for r in self._db.execute("select name from hidden_tracks order by rowid")]
+        binned = [r[0] for r in self._db.execute(
+            "select id from tracks where source='archive' and state='bin' order by rowid")]
+        return day + archive + [name for name in binned if name not in archive]
 
     @locked
     def admin_view(self):
@@ -952,12 +955,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         (`edited_out`: the parts of edited days that are not exported), and the parts deleted for good in
         the last 60 days. The build does not count their leaving as a loss."""
         rows = self._db.execute(
-            "select 'day-'||p.id from parts p join uploads u on u.id=p.upload "
-            "left join tracks t on t.id='day-'||u.id "
-            "where p.hidden=1 or u.user_hidden=1 or coalesce(t.state,'map')!='map' "
-            "union select id from tracks where source='archive' and state!='map' "
-            "union select name from hidden_tracks "
-            "union select 'day-'||id from gone_parts where id not in (select id from parts)").fetchall()
+            OFF_MAP_PARTS + " union select id from tracks where source='archive' and state!='map' "
+            "union select name from hidden_tracks").fetchall()
         return sorted({r[0] for r in rows} | set(edited_out))
 
     def _export_decisions(self):

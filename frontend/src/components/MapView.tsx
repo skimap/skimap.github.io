@@ -3,7 +3,7 @@ import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'mapl
 import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
-import {buildStyle, selectionPaint, surfacePaint, trackFilters} from '../map/style'
+import {buildStyle, selectionPaint, surfacePaint, trackFilters, wayImage} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {pickDescent} from '../map/descents'
@@ -256,10 +256,11 @@ export default function MapView(props: MapViewProps) {
         map.setPaintProperty('segments-dim', 'fill-opacity', props.segment === null ? 0 : 0.6);
         map.setFilter('segment-selected-casing', ['==', ['get', 'id'], mine]);
         map.setFilter('segment-selected', ['==', ['get', 'id'], mine]);
+        map.setLayoutProperty('segment-way', 'icon-image', wayImage(props.segment !== null || !!props.dim));
         map.setFilter('segment-way-selected', ['==', ['get', 'id'], mine]);
         (map.getSource('segment-tilt') as GeoJSONSource | undefined)
             ?.setData(props.segment !== null && props.ticks ? props.ticks : {type: 'FeatureCollection', features: []});
-    }, [props.segment, props.ticks]);
+    }, [props.segment, props.ticks, props.dim]);
 
     return <div ref={container} className="absolute inset-0" data-testid="map"/>;
 }

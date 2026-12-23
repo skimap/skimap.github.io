@@ -331,6 +331,14 @@ describe('buildStyle, segment surfaces', () => {
         expect(name({k: 'u'})).toBe('way-chevron-dark');
     });
 
+    it('keeps every arrow dark while the shades are faded, so none is lost on the pale ground', () => {
+        for (const faded of [buildStyle(MS, 'piste', 'en', null, 'k-3'), buildStyle(MS, 'piste', 'en', null, null, null, [], [], true)]) {
+            const image = createExpression(layer(faded, 'segment-way').layout['icon-image'])
+                .value as {evaluate: (g: object, f: object) => unknown};
+            expect(String(image.evaluate({zoom: 15}, {type: 1, properties: {k: 'a', w: 1}}))).toBe('way-arrow-dark');
+        }
+    });
+
     it('hides an arrow on a segment shorter on screen than 1.5 arrows, never a chevron', () => {
         const keep = (props: object, zoom: number) => featureFilter(layer(s, 'segment-way').filter as never)
             .filter({zoom}, {type: 1, properties: props} as never);

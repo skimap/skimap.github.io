@@ -13,6 +13,11 @@ const PIECE_COLOR = ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => 
     PISTE_COLORS[0]] as unknown as ExpressionSpecification;
 /** The travel icon of an arrows feature: `k` 'a' one way, '2' both ways, 'u' uphill. */
 const WAY_SHAPE: ExpressionSpecification = ['match', ['get', 'k'], '2', 'two', 'u', 'chevron', 'arrow'];
+/** The arrows' images: white on the dark shades, all dark while the shades are faded (a selected segment or
+ *  a shown day), where a white one would be lost. */
+export function wayImage(faded: boolean): ExpressionSpecification {
+    return ['concat', 'way-', WAY_SHAPE, faded ? '-dark' : ['case', ['==', ['get', 'w'], 1], '-white', '-dark']];
+}
 /** An arrow needs a segment 1.5 arrows long on the screen: metres, per zoom, at the Alps' latitude. Chevrons
  *  follow their own spacing. */
 const WAY_FITS: FilterSpecification = ['all', ['match', ['get', 'k'], ['a', '2', 'u'], true, false],
@@ -339,8 +344,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 // The way people ski; an archive of an older build has no `arrows` layer and draws none.
                 id: 'segment-way', type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 15,
                 filter: WAY_FITS,
-                layout: {...visible(piste), 'icon-image': ['concat', 'way-', WAY_SHAPE,
-                        ['case', ['==', ['get', 'w'], 1], '-white', '-dark']],
+                layout: {...visible(piste), 'icon-image': wayImage(segment !== null || dimmed),
                     'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
                     'icon-ignore-placement': true},
             },

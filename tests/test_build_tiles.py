@@ -10,6 +10,7 @@ from pmtiles.tile import Compression, TileType
 from pmtiles.writer import Writer
 
 from tools import build_tiles, undo_build
+from tools.stage_cache import StageCache
 from tools.upload_r2 import LocalClient
 from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
@@ -1097,3 +1098,43 @@ def test_a_speed_model_that_cannot_be_fitted_leaves_each_stage_its_own(fake_buil
     m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
     assert 'speed' not in m and {'routes', 'routeseu'} <= set(m) and calls[0]['speed'] is None
     assert 'speed model not fitted' in capsys.readouterr().err
+
+
+def test_the_cache_reaches_the_surface_stage_and_is_swept(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_surface
+    monkeypatch.setattr(build_tiles, 'build_surface', lambda *a, **k: (seen.append(k.get('cache')), inner(*a, **k))[1])
+    StageCache(tmp_path / 'cache').put('surface', 'left-over', lambda d: None)
+    build_tiles.main(['--local', str(tmp_path / 'b'), '--skip-basemap', '--work', str(tmp_path / 'w1')])
+    assert seen == [None]                                      # no --cache: no cache
+    build_tiles.main(['--local', str(tmp_path / 'b'), '--skip-basemap', '--work', str(tmp_path / 'w2'),
+                      '--cache', str(tmp_path / 'cache')])
+    assert seen[1].root == tmp_path / 'cache' and not seen[1].compare
+    assert not (tmp_path / 'cache' / 'surface' / 'left-over').exists()
+
+
+@pytest.mark.parametrize('dry', [False, True])
+def test_a_cache_difference_fails_the_run_after_publishing(fake_builders, tmp_path, monkeypatch, dry):
+    published = []
+    real = build_tiles.publish
+    monkeypatch.setattr(build_tiles, 'publish', lambda *a, **k: (published.append(True), real(*a, **k))[1])
+    inner = build_tiles.build_surface
+
+    def differing(*a, **k):
+        assert k['cache'].compare
+        k['cache'].differences.append('surface Kaprun: result.json')
+        return inner(*a, **k)
+
+    monkeypatch.setattr(build_tiles, 'build_surface', differing)
+    where = ['--dry-run'] if dry else ['--local', str(tmp_path / 'b')]
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main([*where, '--skip-basemap', '--work', str(tmp_path / 'w'),
+                          '--cache', str(tmp_path / 'cache'), '--compare-cache'])
+    assert str(e.value.code) == 'Cached results differ from fresh ones: surface Kaprun: result.json'
+    assert published == ([] if dry else [True])
+
+
+def test_compare_cache_needs_a_cache(fake_builders, tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        build_tiles.main(['--local', str(tmp_path / 'b'), '--compare-cache'])
+    assert '--compare-cache needs --cache' in capsys.readouterr().err

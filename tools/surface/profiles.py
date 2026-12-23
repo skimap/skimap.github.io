@@ -24,15 +24,24 @@ def sample_along(coords: list[list[float]], step: float = SAMPLE_M) -> np.ndarra
     return np.stack([np.interp(d, cum, c[:, 0]), np.interp(d, cum, c[:, 1])], axis=1)
 
 
+def _sampled(features: list[dict]):
+    """(id, sample_along points) of every piece that gets a profile, in file order."""
+    for f in features:
+        g, p = f['geometry'], f['properties']
+        if g['type'] == 'LineString' and len(g['coordinates']) and p.get('id') is not None:
+            yield str(p['id']), sample_along(g['coordinates'])
+
+
+def blank_profiles(features: list[dict]) -> dict[str, list[None]]:
+    """run_profiles of a surface that covers none of the pieces."""
+    return {pid: [None] * len(pts) for pid, pts in _sampled(features)}
+
+
 def run_profiles(a, sh, features: list[dict]) -> dict[str, list[float | None]]:
     """Piece id -> steepness in percent (rounded to 0.1, climbs negative) at each sample_along point, None off the shaped surface."""
     ny, nx = sh.mask.shape
     out: dict[str, list[float | None]] = {}
-    for f in features:
-        g, p = f['geometry'], f['properties']
-        if g['type'] != 'LineString' or len(g['coordinates']) == 0 or p.get('id') is None:
-            continue
-        pts = sample_along(g['coordinates'])
+    for pid, pts in _sampled(features):
         xy = to_xy(a, pts[:, 0], pts[:, 1])
         ci = np.floor((xy[:, 0] - sh.x0) / sh.cell).astype(int)
         ri = np.floor((xy[:, 1] - sh.y0) / sh.cell).astype(int)
@@ -41,7 +50,7 @@ def run_profiles(a, sh, features: list[dict]) -> dict[str, list[float | None]]:
         for ok, r, c in zip(inside, ri, ci):
             v = float(sh.steep[r, c]) if ok and sh.mask[r, c] else float('nan')
             prof.append(round(v * 100, 1) if np.isfinite(v) else None)  # fraction -> percent
-        out[str(p['id'])] = prof
+        out[pid] = prof
     return out
 
 

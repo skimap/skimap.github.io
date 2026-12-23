@@ -1,18 +1,25 @@
+import gzip
 import json
+import math
 import multiprocessing
+import re
 import shutil
 import time
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
-from pmtiles.reader import MmapSource, Reader
+from pmtiles.reader import MmapSource, Reader, all_tiles
 from pmtiles.tile import TileType
 
+from day.resorts import guess_resort, load_resorts
 from tools import build_surface as bs
 from tools.clip_runs import Cover
 from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER
+from tools.stage_cache import StageCache
+from tools.surface.decisions import Decision
 from tools.tilemath import load_config
 
 REPO = Path(__file__).resolve().parent.parent
@@ -76,7 +83,7 @@ def test_build_surface_writes_run_profiles_but_does_not_publish_them(tmp_path, m
     from tools.surface.area import Area
     from tools.surface.shape import Shaped
 
-    a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+    a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, np.array([1, 1]), None, None)
     z = np.zeros((40, 40))
     sh = Shaped(np.ones((40, 40), bool), z, np.full((40, 40), 0.15), z, z, z.astype(bool), z.astype(bool),
                 x0=0.0, y0=0.0, cell=3.0)
@@ -112,7 +119,7 @@ def _patched_two_square_segments(monkeypatch, tmp_path, seen=None):
     from tools.surface.area import Area
     from tools.surface.shape import Shaped
 
-    a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+    a = Area('k', 10.0, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, np.array([1, 1]), None, None)
     z = np.zeros((40, 40))
     sh = Shaped(np.ones((40, 40), bool), z, np.full((40, 40), 0.15), z, z, z.astype(bool), z.astype(bool),
                 x0=0.0, y0=0.0, cell=3.0)
@@ -205,7 +212,7 @@ def _three_area_build(monkeypatch, fail_on=None, slow_first=0.0):
     from tools.surface.area import Area
     from tools.surface.shape import Shaped
 
-    areas = [Area(f'k{i}', 10.0 + i, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, None, None, None)
+    areas = [Area(f'k{i}', 10.0 + i, 47.0, np.array([[0.0, 0.0], [100.0, 100.0]]), None, None, np.array([1, 1]), None, None)
              for i in range(3)]
     z = np.zeros((40, 40))
     sh = Shaped(np.ones((40, 40), bool), z, np.full((40, 40), 0.15), z, z, z.astype(bool), z.astype(bool),
@@ -356,3 +363,279 @@ def test_studio_json_lists_the_unsure_forks_between_published_segments(tmp_path,
     monkeypatch.setattr(bs, 'cut_segments', cut)
     out = build_surface(tmp_path / 'p.csv', None, tmp_path / 'out', load_config()['surface'])
     assert json.loads(out['studio'].read_text())['unsure'] == [fork]
+
+
+# ---------------------------------------------------------------- the cache: the real pipeline on made-up slopes
+
+needs_tippecanoe = pytest.mark.skipif(not shutil.which('tippecanoe'), reason='needs tippecanoe')
+SLOPES = ((10.0, 47.0), (10.2, 47.0))  # about 15 km apart: two areas
+M_LAT, M_LON = 110540.0, 111320.0
+
+
+def _lon(lon, metres):
+    return lon + metres / (M_LON * math.cos(math.radians(47.0)))
+
+
+def _line(lon, lat, east, north0, north1):
+    return [[_lon(lon, east), lat + north0 / M_LAT], [_lon(lon, east), lat + north1 / M_LAT]]
+
+
+def _slope_points(passes=(6, 6), first_id=1):
+    """Passes straight down a 600 m slope at each place, a few metres apart; descent numbers in order."""
+    rows, d = [], first_id
+    for (lon, lat), n in zip(SLOPES, passes):
+        for k in range(n):
+            for i in range(101):
+                east = 4.0 * (k % 6) + 2.0 * math.sin(i / 7 + k)
+                rows.append(f'{d},{_lon(lon, east):.7f},{lat + (600 - 6 * i) / M_LAT:.7f},'
+                            f'{2000 - 1.2 * i:.1f},{1000 * (d - first_id + 1) + i}')
+            d += 1
+    return 'd,lon,lat,ele,t\n' + '\n'.join(rows) + '\n'
+
+
+def _run_feature(pid, coords, name):
+    return {'type': 'Feature', 'geometry': {'type': 'LineString', 'coordinates': coords},
+            'properties': {'id': pid, 'name': name, 'ref': None, 'difficulty': 'easy'}}
+
+
+def _slope_runs():
+    return [_run_feature(f'r{i}', _line(lon, lat, 10, 600, 0), f'Run {i}') for i, (lon, lat) in enumerate(SLOPES)]
+
+
+def _slope_lifts():
+    return [{'type': 'Feature', 'properties': {'liftType': 't-bar'},
+             'geometry': {'type': 'LineString', 'coordinates': _line(lon, lat, 60, 0, 600)}} for lon, lat in SLOPES]
+
+
+def _decision(did, lon, lat, **kw):
+    """A decision drawn over the whole slope at (lon, lat)."""
+    from shapely.geometry import box
+    args = dict(accept=False, hide=False, run=None, signed=None, grade=2) | kw
+    return Decision(did, box(_lon(lon, -17), lat - 15 / M_LAT, _lon(lon, 37), lat + 615 / M_LAT), **args)
+
+
+def _slope_build(folder, points=None, runs=None, lifts=None, decisions=None, **kw):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'points.csv').write_text(_slope_points() if points is None else points)
+    for name, feats in (('runs', _slope_runs() if runs is None else runs),
+                        ('lifts', _slope_lifts() if lifts is None else lifts)):
+        (folder / f'{name}.geojson').write_text(json.dumps({'type': 'FeatureCollection', 'features': feats}))
+    decisions = [_decision('d1', *SLOPES[0])] if decisions is None else decisions
+    return build_surface(folder / 'points.csv', folder / 'runs.geojson', folder / 'out', load_config()['surface'],
+                         lifts=folder / 'lifts.geojson', decisions=decisions, **kw)
+
+
+def _tiles(path):
+    """Decompressed tiles of a pmtiles file by (z, x, y): tippecanoe's own metadata holds paths."""
+    with open(path, 'rb') as f:
+        src = MmapSource(f)
+        return {zxy: gzip.decompress(data) if data[:2] == b'\x1f\x8b' else data for zxy, data in all_tiles(src)}
+
+
+def _outputs(folder):
+    out = folder / 'out'
+    files = {n: (out / n).read_bytes() for n in ('surface.pmtiles', 'segments.json', 'studio.json',
+                                                 'run_profiles.json', 'drawn_segments.geojsonl')}
+    files['segments.pmtiles'] = _tiles(out / 'segments.pmtiles')
+    return files
+
+
+def _computed(capsys):
+    """(areas, areas from the cache) of the last build."""
+    m = re.findall(r'surface: (\d+) areas, (\d+) from the cache', capsys.readouterr().out)
+    return tuple(int(v) for v in m[-1])
+
+
+@needs_tippecanoe
+@needs_fork
+def test_cached_build_is_byte_identical(tmp_path, capsys):
+    _slope_build(tmp_path / 'plain', jobs=1)
+    plain = _outputs(tmp_path / 'plain')
+    assert len(json.loads(plain['segments.json'])) >= 2 and len(plain['segments.pmtiles']) >= 2
+    assert json.loads(plain['studio.json'])['decisions']['d1']['status'] == 'applied'
+    _slope_build(tmp_path / 'two', jobs=2, mp_context=FORK)
+    assert _outputs(tmp_path / 'two') == plain
+    capsys.readouterr()
+    _slope_build(tmp_path / 'cold', jobs=2, mp_context=FORK, cache=StageCache(tmp_path / 'cache'))
+    assert _computed(capsys) == (2, 0) and _outputs(tmp_path / 'cold') == plain
+    for name in ('warm', 'again'):  # twice: a hit leaves its entry as it was
+        _slope_build(tmp_path / name, jobs=2, cache=StageCache(tmp_path / 'cache'))
+        assert _computed(capsys) == (2, 2) and _outputs(tmp_path / name) == plain
+
+
+@needs_tippecanoe
+def test_only_the_changed_area_is_computed(tmp_path, capsys):
+    _slope_build(tmp_path / 'first', jobs=1, cache=StageCache(tmp_path / 'cache'))
+    more = _slope_points((6, 7))
+    _slope_build(tmp_path / 'fresh', points=more, jobs=1)
+    capsys.readouterr()
+    _slope_build(tmp_path / 'cached', points=more, jobs=1, cache=StageCache(tmp_path / 'cache'))
+    assert _computed(capsys) == (2, 1)
+    assert _outputs(tmp_path / 'cached') == _outputs(tmp_path / 'fresh')
+
+
+@needs_tippecanoe
+def test_descent_numbers_may_shift(tmp_path, capsys):
+    hide = [_decision('gone', *SLOPES[0], hide=True)]  # hidden segments keep their descents in studio.json
+    _slope_build(tmp_path / 'first', decisions=hide, jobs=1, cache=StageCache(tmp_path / 'cache'))
+    shifted = _slope_points(first_id=8)
+    _slope_build(tmp_path / 'fresh', points=shifted, decisions=hide, jobs=1)
+    capsys.readouterr()
+    _slope_build(tmp_path / 'cached', points=shifted, decisions=hide, jobs=1, cache=StageCache(tmp_path / 'cache'))
+    assert _computed(capsys) == (2, 2)
+    assert _outputs(tmp_path / 'cached') == _outputs(tmp_path / 'fresh')
+    stats = json.loads((tmp_path / 'cached' / 'out' / 'segments.json').read_text())
+    hidden = [e['stats'] for e in json.loads((tmp_path / 'cached' / 'out' / 'studio.json').read_text())['segments'].values()
+              if e['hidden']]
+    used = {d for st in [*stats.values(), *hidden] for d in st['d']}
+    assert hidden and used and used <= set(range(8, 20)) and max(used) > 12
+
+
+@needs_tippecanoe
+@pytest.mark.parametrize('name', ['result.json', 'a wash tile'])
+def test_broken_entry_is_computed_again(tmp_path, capsys, name):
+    _slope_build(tmp_path / 'first', jobs=1, cache=StageCache(tmp_path / 'cache'))
+    entry = sorted((tmp_path / 'cache' / 'surface').iterdir())[0]
+    f = entry / 'result.json' if name == 'result.json' else next((entry / 'wash').rglob('*.png'))
+    f.write_bytes(f.read_bytes()[:20])
+    capsys.readouterr()
+    _slope_build(tmp_path / 'second', jobs=1, cache=StageCache(tmp_path / 'cache'))
+    assert _computed(capsys) == (2, 1)
+    assert _outputs(tmp_path / 'second') == _outputs(tmp_path / 'first')
+
+
+def _sea(lon, lat):
+    return np.full(np.shape(lon), np.nan)
+
+
+def _down(lon, lat):
+    raise OSError('read failed')
+
+
+@needs_tippecanoe
+def test_failed_terrain_read_is_not_cached(tmp_path, capsys, monkeypatch):
+    """A read that raises fails the stage. One that answers with no height (a cell the bucket denies looks
+    like sea) is built, but not kept. Every area here asks the terrain model, whatever its phone heights."""
+    real = bs.streamline
+
+    def asking(s, cfg, dem, a):
+        dem(np.array([a.lon0]), np.array([a.lat0]))
+        return real(s, cfg, dem, a)
+
+    monkeypatch.setattr(bs, 'streamline', asking)
+    with pytest.raises(OSError):
+        _slope_build(tmp_path / 'down', dem=_down, jobs=1, cache=StageCache(tmp_path / 'cache'))
+    assert not list((tmp_path / 'cache').glob('*/*'))
+    _slope_build(tmp_path / 'sea', dem=_sea, jobs=1, cache=StageCache(tmp_path / 'cache'))
+    assert not list((tmp_path / 'cache').glob('*/*'))
+
+
+@needs_tippecanoe
+def test_sunday_compare_reports_a_difference(tmp_path, capsys):
+    _slope_build(tmp_path / 'first', jobs=1, cache=StageCache(tmp_path / 'cache'))
+    same = StageCache(tmp_path / 'cache', compare=True)
+    capsys.readouterr()
+    _slope_build(tmp_path / 'same', jobs=1, cache=same)
+    assert _computed(capsys) == (2, 0) and same.differences == []
+    entry = sorted((tmp_path / 'cache' / 'surface').iterdir())[0]
+    stored = json.loads((entry / 'result.json').read_text())
+    stored['n_segs'] += 1
+    keys = [a.key for a in bs.split_areas(bs.load_points(tmp_path / 'first' / 'points.csv'), load_config()['surface'])]
+    (entry / 'result.json').write_text(json.dumps(stored, separators=(',', ':')))
+    compare = StageCache(tmp_path / 'cache', compare=True)
+    _slope_build(tmp_path / 'second', jobs=1, cache=compare)
+    name = guess_resort([(47.0, SLOPES[0][0] if stored['key'] == keys[0] else SLOPES[1][0])], load_resorts())
+    assert compare.differences == [f'surface {name or stored["key"]}: result.json']
+    assert _outputs(tmp_path / 'second') == _outputs(tmp_path / 'first')
+    after = StageCache(tmp_path / 'cache', compare=True)  # the fresh result replaced the wrong one
+    _slope_build(tmp_path / 'third', jobs=1, cache=after)
+    assert after.differences == []
+
+
+# ---------------------------------------------------------------- the area key
+
+def _ctx(tmp_path, runs=None, lifts=None, decisions=None, **kw):
+    (tmp_path / 'lifts.geojson').write_text(json.dumps({'features': _slope_lifts() if lifts is None else lifts}))
+    ctx = {'cfg': load_config()['surface'], 'dem': None, 'rescue_dem': None, 'resorts': [('Here', 47.0, 10.0)],
+           'all_runs': _slope_runs() if runs is None else runs, 'lifts': bs.read_lifts(tmp_path / 'lifts.geojson'),
+           'decisions': [_decision('d1', *SLOPES[0])] if decisions is None else decisions}
+    return ctx | kw
+
+
+def _area(tmp_path, points=None):
+    (tmp_path / 'points.csv').write_text(_slope_points() if points is None else points)
+    return bs.split_areas(bs.load_points(tmp_path / 'points.csv'), load_config()['surface'])[0]
+
+
+def _key(tmp_path, a=None, **kw):
+    ctx = _ctx(tmp_path, **kw)
+    return bs.area_key(bs.area_job(a or _area(tmp_path), ctx), ctx)
+
+
+def test_the_area_key_changes_with_everything_the_area_is_made_from(tmp_path, monkeypatch):
+    lon, lat = SLOPES[0]
+    base = _key(tmp_path)
+    assert _key(tmp_path) == base
+    changed = {}
+    changed['setting'] = _key(tmp_path, cfg=load_config()['surface'] | {'cell_m': 4})
+    changed['terrain model'] = _key(tmp_path, dem=_sea)
+    changed['terrain rescue'] = _key(tmp_path, rescue_dem=_sea)
+    for field in ('xy', 'z', 't'):
+        a = _area(tmp_path)
+        setattr(a, field, getattr(a, field) + np.where(np.arange(len(a.t)) == 3, 0.5, 0.0).reshape(
+            (-1, 1) if field == 'xy' else -1))
+        changed[field] = _key(tmp_path, a=a)
+    a = _area(tmp_path)
+    a.pass_id = a.pass_id.copy()
+    a.pass_id[a.pass_id == a.pass_id[-1]] = a.pass_id[0]
+    changed['pass ids'] = _key(tmp_path, a=a)
+    for field, value in (('key', 'other'), ('lon0', 10.001), ('lat0', 47.001)):
+        a = _area(tmp_path)
+        setattr(a, field, value)
+        changed[field] = _key(tmp_path, a=a)
+    runs = _slope_runs()
+    runs[0]['properties']['difficulty'] = 'expert'
+    changed['run'] = _key(tmp_path, runs=runs)
+    changed['run gone'] = _key(tmp_path, runs=_slope_runs()[1:])
+    changed['no runs file'] = _key(tmp_path, all_runs=None)
+    # a piece of the same run far away makes its group longer, and the longer of two runs wins a tie
+    far = _run_feature('far', _line(10.5, 47.0, 0, 3000, 0), 'Run 0')
+    far['geometry']['coordinates'].insert(0, _slope_runs()[0]['geometry']['coordinates'][-1])
+    far['geometry']['type'] = 'LineString'
+    changed['far piece of a near run'] = _key(tmp_path, runs=[*_slope_runs(), far])
+    lifts = _slope_lifts()
+    lifts[0]['geometry']['coordinates'] = _line(lon, lat, 40, 0, 600)
+    changed['lift'] = _key(tmp_path, lifts=lifts)
+    changed['decision'] = _key(tmp_path, decisions=[_decision('d1', lon, lat, grade=1)])
+    changed['decision gone'] = _key(tmp_path, decisions=[])
+    changed['resorts'] = _key(tmp_path, resorts=[('There', 47.0, 10.0)])
+    monkeypatch.setattr(bs, 'code_key', lambda: 'other code')
+    changed['code'] = _key(tmp_path)
+    assert [name for name, key in changed.items() if key == base] == []
+    assert len(set(changed.values())) == len(changed)
+
+
+def test_the_area_key_follows_the_text_order_of_the_group_numbers(tmp_path):
+    """Tied junction votes go by the group number read as text, where 10 comes before 9."""
+    lon, lat = SLOPES[0]
+    near = [_run_feature(f'n{i}', _line(lon, lat, 10 + i, 600, 0), f'Near {i}') for i in range(2)]
+
+    def after(n):
+        away = [_run_feature(f'a{i}', _line(lon, lat + 0.05, i, 600, 0), f'Away {i}') for i in range(n)]
+        return _key(tmp_path, runs=[*away, *near])
+
+    assert after(0) == after(3)   # numbers 0 1 and 3 4: the same order both ways
+    assert after(0) != after(9)   # 9 and 10: the other way round as text
+
+
+def test_the_area_key_ignores_what_lies_elsewhere(tmp_path):
+    lon, lat = SLOPES[0]
+    base = _key(tmp_path)
+    assert _key(tmp_path, a=_area(tmp_path, _slope_points((6, 9)))) == base     # tracks far away
+    assert _key(tmp_path, a=_area(tmp_path, _slope_points(first_id=40))) == base  # other descent numbers
+    assert _key(tmp_path, decisions=[_decision('d1', lon, lat), _decision('far', lon, lat + 0.05)]) == base
+    away = _run_feature('away', _line(lon, lat + 0.05, 0, 600, 0), 'Elsewhere')
+    assert _key(tmp_path, runs=[away, *_slope_runs()]) == base  # first in the file: every group number moves
+    lift = {'type': 'Feature', 'properties': {'liftType': 't-bar'},
+            'geometry': {'type': 'LineString', 'coordinates': _line(lon, lat + 0.05, 0, 0, 600)}}
+    assert _key(tmp_path, lifts=[lift, *_slope_lifts()]) == base

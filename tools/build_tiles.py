@@ -45,6 +45,7 @@ from tools.routes import _read_descents, build_routes
 from tools.offline_index import (JSON_FILES, bucket_source, load_resorts, local_source, shade_sizes, sun_blocks,
                                  write_offline_index)
 from tools.publish_check import check, read_removed
+from tools.stage_cache import StageCache
 from tools.surface.decisions import load_decisions
 from tools.tilemath import load_config
 from tools.upload_r2 import (LocalClient, _exists, bucket_errors, kept_manifests, live_state, prune, publish,
@@ -149,6 +150,15 @@ def stage(name: str):
         print(f'stage {name}: {time.monotonic() - start:.1f}s')
 
 
+def finish_cache(cache: StageCache | None) -> None:
+    """Drop what this build did not use; fail when a comparing build found the cache wrong."""
+    if cache is None:
+        return
+    print(f'cache: {cache.sweep()} unused entries removed')
+    if cache.differences:
+        sys.exit('Cached results differ from fresh ones: ' + '; '.join(cache.differences))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--skip-basemap', action='store_true', help='never build the basemap or hillshade')
@@ -170,7 +180,13 @@ def main(argv=None):
                     help='publish although the map loses slopes, giving why it is meant to')
     ap.add_argument('--removed', type=Path, metavar='PATH',
                     help='tracks the owner took off the map (removed.json), no loss when compared with the live map')
+    ap.add_argument('--cache', type=Path, metavar='DIR',
+                    help='keep results here for the next build and reuse those that still hold (default: none)')
+    ap.add_argument('--compare-cache', action='store_true',
+                    help='compute everything again and fail, after publishing, where the cache held something else')
     args = ap.parse_args(argv)
+    if args.compare_cache and args.cache is None:
+        ap.error('--compare-cache needs --cache')
     if args.jobs is not None and args.jobs < 1:
         ap.error('--jobs must be a whole number, 1 or more')
     if args.eu_minutes is not None and not (math.isfinite(args.eu_minutes) and args.eu_minutes >= 0):
@@ -180,6 +196,7 @@ def main(argv=None):
     if args.eu_minutes is not None:
         cfg = {**cfg, 'eu_sun_minutes': args.eu_minutes, 'eu_hillshade_minutes': args.eu_minutes}
     work = args.work
+    cache = None if args.cache is None else StageCache(args.cache, compare=args.compare_cache)
     with bucket_errors('Not published: could not read the live map from the bucket'):
         if args.local:
             client, bucket = LocalClient(args.local), 'local'
@@ -203,7 +220,8 @@ def main(argv=None):
             files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
                                        work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
                                        lifts=LIFTS if LIFTS.exists() else None,
-                                       decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE), jobs=args.jobs))
+                                       decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE), jobs=args.jobs,
+                                       cache=cache))
     except Exception as e:  # the surface keys are optional: the tracks still go out without them
         print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
               f'{type(e).__name__}: {e}', file=sys.stderr)
@@ -341,6 +359,7 @@ def main(argv=None):
             print(f'{name}: {path.stat().st_size / 1e6:.1f} MB')
     if client is None:
         print('dry run: nothing uploaded')
+        finish_cache(cache)
         return None
 
     check(client, bucket, live, files, read_removed(args.removed), args.accept_changes)
@@ -384,6 +403,7 @@ def main(argv=None):
         except Exception as e:
             print(f'::warning::area route files not pruned: {type(e).__name__}', flush=True)
 
+    finish_cache(cache)
     return manifest
 
 

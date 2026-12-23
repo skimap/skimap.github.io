@@ -126,6 +126,12 @@ function useHashRoute(): [StudioRoute, (r: StudioRoute) => void] {
   return [route, go]
 }
 
+/** The server side of signing out: this device off the notifications (that needs the token), then the session. */
+export async function endSession(token: string): Promise<void> {
+  await pushOffOnSignOut(token)
+  await logout(token)
+}
+
 export default function StudioApp() {
   const {t} = useLang()
   const [token, setLocal] = useState<string | null>(getToken)
@@ -177,10 +183,7 @@ export default function StudioApp() {
   const signOut = async () => {
     const t0 = getToken()
     setToken(null); setLocal(null)
-    if (t0) {
-      await pushOffOnSignOut(t0) // needs the token: before logging out
-      await logout(t0)
-    }
+    if (t0) await endSession(t0)
   }
 
   const ready = session.phase === 'ready' ? session : null

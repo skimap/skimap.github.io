@@ -1,8 +1,7 @@
 // Push notifications (the owner's upload news, and anyone's "your day is on the map"). A browser has one
-// subscription for both; the day server keeps a switch for each, and the subscription ends when both are off.
+// subscription for both; the day server keeps a switch for each, and the subscription ends when both are off, or at sign-out.
 import {addDayPush, addPush, pushKey, pushUses, removeDayPush, removePush, type PushUse} from './client'
 import {b64url} from './auth'
-import {ownerOf} from './owner'
 
 export type PushSupport = 'ok' | 'unsupported' | 'install'
 
@@ -115,14 +114,22 @@ export async function resyncPush(token: string): Promise<void> {
   } catch { /* the next visit tries again */ }
 }
 
-/** Signing out takes this device off both kinds of notification (best effort; needs the token still valid). */
+/** Whether the owner switch is on; where it is, the server is told this phone again. */
+export async function ownerPushOn(token: string): Promise<boolean> {
+  const on = await pushOn(token, 'owner')
+  if (on) void resyncPush(token)
+  return on
+}
+
+/** Signing out always ends this device's subscription: a signed-out phone must get nothing, also when the
+ *  server cannot be told (it drops the dead address at its next send). Needs the token still valid. */
 export async function pushOffOnSignOut(token: string): Promise<void> {
   try {
     remember(false)
     const sub = await subscription()
     if (!sub) return
-    await removeDayPush(sub.endpoint, token)
-    if (ownerOf(token)) await removePush(sub.endpoint, token)
-    await unsubscribeIfUnused(sub, token)
+    // Both, without knowing who this is: the server refuses the team's one to anyone else.
+    await Promise.all([removeDayPush(sub.endpoint, token), removePush(sub.endpoint, token)])
+    await sub.unsubscribe()
   } catch { /* nothing to undo */ }
 }

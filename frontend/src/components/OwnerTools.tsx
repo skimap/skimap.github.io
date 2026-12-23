@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
 import {buildState, pushKey, startBuild, type BuildInfo, type DayResult} from '../day/client'
-import {disablePush, enablePush, pushOn, pushSupport, resyncPush, type PushSupport} from '../day/push'
+import {disablePush, enablePush, ownerPushOn, pushSupport, type PushSupport} from '../day/push'
 import {Button} from '../ui/Button'
 import {ListRow} from '../ui/List'
 import {SwitchRow} from '../ui/SwitchRow'
@@ -133,11 +133,7 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
   }, [load])
   useEffect(() => {
     if (support !== 'ok') return
-    void pushOn(token, 'owner').then(v => {
-      if (!live.current) return
-      setOn(v)
-      if (v) void resyncPush(token) // the switch is on: make sure the server knows this device
-    })
+    void ownerPushOn(token).then(v => { if (live.current) setOn(v) })
     setBlocked(typeof Notification !== 'undefined' && Notification.permission === 'denied')
     void pushKey(token).then(r => { if (live.current && !r.ok && r.code === 'no_push') setServerOff(true) })
   }, [support, token])

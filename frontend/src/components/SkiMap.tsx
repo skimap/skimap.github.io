@@ -455,7 +455,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     useEffect(() => { if (daysOpen) setTrackOn(false); }, [daysOpen]);
     useEffect(() => { if (track.failedId) showToast('day.showFailed'); }, [track.failedId, showToast]);
     const [shownLabel, setShownLabel] = useState('');
+    // A notification's link named a day that is gone: said on the list until it is closed or a day is shown.
+    const [linkGone, setLinkGone] = useState(false);
     const showDay = useCallback((id: string, label: string) => {
+        setLinkGone(false);
         setShownLabel(label);
         setShownFrom('days');
         setDocked(false);
@@ -465,7 +468,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [track]);
     // A day named by the address is shown once, as from the list; signed out, after the sign-in.
     const dayAsked = useRef(opening.day);
-    const [linkGone, setLinkGone] = useState(false);
     useEffect(() => {
         const ask = dayAsked.current;
         if (!ask || !dayEnabled()) return;

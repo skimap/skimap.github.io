@@ -1,4 +1,4 @@
-import {expect, it} from 'vitest'
+import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider} from '../i18n'
 import {GateView} from './StudioApp'
@@ -50,4 +50,22 @@ it('refetches the decisions along with the counts and reports after a change', a
   const r = await reloadLive('tok')
   expect(r).not.toBeNull(); expect(r!.decisions).toEqual([{id: 'd1'}])
   expect(seen.some(u => u.includes('/studio/decisions'))).toBe(true)
+})
+
+describe('the studio sign-out', () => {
+  it('takes this device off both kinds of notification, then logs out', async () => {
+    vi.stubEnv('VITE_DAY_URL', 'https://day.example')
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
+      calls.push(`${init?.method} ${String(url).replace('https://day.example', '')}`)
+      return new Response(null, {status: 204})
+    }))
+    const sub = {endpoint: 'https://fcm.googleapis.com/x', unsubscribe: async () => { calls.push('unsubscribe'); return true }}
+    vi.stubGlobal('navigator', {language: 'en', serviceWorker: {getRegistration: async () => ({pushManager: {getSubscription: async () => sub}})}})
+    vi.resetModules()
+    const {endSession} = await import('./StudioApp')
+    await endSession('t')
+    expect(calls).toEqual(['DELETE /day/push/day', 'DELETE /day/push', 'unsubscribe', 'POST /day/logout'])
+    vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules()
+  })
 })

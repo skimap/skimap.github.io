@@ -57,27 +57,10 @@ describe('resyncPush and the sign-out cleanup', () => {
     await push.resyncPush('tok')
     expect(fetchSpy).not.toHaveBeenCalled()
   })
-  it('pushOffOnSignOut drops an owner\'s subscription (server first, then the phone) and leaves others alone', async () => {
-    const unsubscribe = vi.fn(async () => true)
-    const {fetchSpy, push} = await setup({endpoint: 'https://fcm.googleapis.com/x', unsubscribe})
-    const owner = await import('./owner')
-    fetchSpy.mockImplementation(async (url: unknown, init?: RequestInit) =>
-      String(url).endsWith('/day/admin')
-        ? new Response(JSON.stringify({reported: [], recent: []}), {status: new Headers(init?.headers).get('Authorization') === 'Bearer owner-token' ? 200 : 403})
-        : String(url).endsWith('/uses') ? new Response('{"uses":[]}') : new Response(null, {status: 204}))
-    expect(await owner.checkOwner('plain-token')).toBe('not_owner')
-    const pushCalls = () => fetchSpy.mock.calls.filter(c => String(c[0]).endsWith('/day/push')) as [string, RequestInit][]
-    await push.pushOffOnSignOut('plain-token')
-    expect(pushCalls()).toEqual([])
-    expect(await owner.checkOwner('owner-token')).toBe('owner')  // the module keeps one answer: the latest token's
-    await push.pushOffOnSignOut('owner-token')
-    expect(pushCalls().map(c => c[1].method)).toEqual(['DELETE'])
-    expect(unsubscribe).toHaveBeenCalledTimes(2)
-  })
 })
 
 /** A phone with its push subscription and a day server that keeps the uses, as day/server.py does. */
-const phone = async (o: {uses?: string[]; subscribed?: boolean; fail?: string[]; key?: number} = {}) => {
+const phone = async (o: {uses?: string[]; subscribed?: boolean; fail?: string[]; key?: number; down?: 'offline' | 401 | 500} = {}) => {
   vi.stubEnv('VITE_DAY_URL', 'https://day.example')
   const store = new Map<string, string>()
   vi.stubGlobal('localStorage', {getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) }})
@@ -88,6 +71,8 @@ const phone = async (o: {uses?: string[]; subscribed?: boolean; fail?: string[];
   vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
     const call = `${init?.method ?? 'GET'} ${String(url).replace('https://day.example', '')}`
     calls.push(call)
+    if (o.down === 'offline') throw new TypeError('offline')
+    if (o.down) return new Response('{"error":"nope"}', {status: o.down})
     if (o.fail?.includes(call)) return new Response('{"error":"nope"}', {status: 500})
     if (call === 'POST /day/push/uses') return new Response(JSON.stringify({uses: [...uses]}))
     if (call === 'GET /day/push/key') return o.key ? new Response('{"error":"no_push"}', {status: o.key}) : new Response('{"key":"AAAA"}')
@@ -150,20 +135,32 @@ describe('two uses of one push address', () => {
     expect(shared.state.subscribed).toBe(true)
   })
   it('keeps resending the owner use only on a phone that turned it on', async () => {
-    const p = await phone({uses: ['owner']})
-    expect(await p.push.pushOn('t', 'owner')).toBe(true)
-    p.uses.clear() // the server lost it
-    expect(await p.push.pushOn('t', 'owner')).toBe(true)
+    const turnedOn = await phone()
+    await turnedOn.push.enablePush('t', 'owner')
+    turnedOn.uses.clear() // the server lost it
+    expect(await turnedOn.push.ownerPushOn('t')).toBe(true)
+    await vi.waitFor(() => expect([...turnedOn.uses]).toEqual(['owner']))
+    const dayOnly = await phone({uses: ['day']})
+    expect(await dayOnly.push.ownerPushOn('t')).toBe(false)
+    expect(dayOnly.calls).not.toContain('POST /day/push')
   })
-  it('sign-out takes the day use off this phone before the subscription', async () => {
-    const p = await phone({uses: ['day']})
-    await p.push.pushOffOnSignOut('plain-token')
-    expect(p.calls).toEqual(['DELETE /day/push/day', 'POST /day/push/uses', 'unsubscribe'])
-  })
-  it('sign-out keeps the subscription while the server still has another use for it', async () => {
+  it('sign-out removes both uses and then ends the subscription, whoever is signed in', async () => {
     const p = await phone({uses: ['owner', 'day']})
-    await p.push.pushOffOnSignOut('token-not-yet-known-as-owner')
-    expect(p.state.subscribed).toBe(true)
+    p.store.set('skimap.push.owner', '1')
+    await p.push.pushOffOnSignOut('t')
+    expect(p.calls).toEqual(['DELETE /day/push/day', 'DELETE /day/push', 'unsubscribe'])
+    expect([...p.store]).toEqual([])
+  })
+  it.each(['offline', 401, 500] as const)('sign-out ends the subscription when the server answers %s', async down => {
+    const p = await phone({uses: ['day'], down})
+    await p.push.pushOffOnSignOut('t')
+    expect(p.state.subscribed).toBe(false)
+    expect(p.calls[p.calls.length - 1]).toBe('unsubscribe')
+  })
+  it('sign-out ignores the refusal of the team use to anyone else', async () => {
+    const p = await phone({uses: ['day'], fail: ['DELETE /day/push']})
+    await p.push.pushOffOnSignOut('t')
+    expect(p.state.subscribed).toBe(false)
   })
   it('sign-out without a subscription asks nothing', async () => {
     const p = await phone()
@@ -183,12 +180,5 @@ describe('dayPushState', () => {
     expect(await p.push.dayPushState('t', {userAgent: IPHONE, standalone: false}, {})).toBe('install')
     expect(await p.push.dayPushState('t', nav, {})).toBe('hidden')
     expect(await (await phone({key: 503})).push.dayPushState('t', nav, WIN)).toBe('hidden')
-  })
-})
-
-describe('every sign-out', () => {
-  it('takes this device off the notifications before logging out, in the studio too', async () => {
-    const {readProjectFile} = await import('../testSupport')
-    expect(readProjectFile('src/studio/StudioApp.tsx')).toMatch(/await pushOffOnSignOut\(t0\)[^\n]*\n[^\n]*await logout\(t0\)/)
   })
 })

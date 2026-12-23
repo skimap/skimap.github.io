@@ -358,6 +358,31 @@ moves under 2 points when one pass is left out (`check.py`, 10 largest areas, se
 - **Run again:** `python experiments/segments/stability.py WORK hochkar kreischberg --set vote=true`, and
   `python -m tools.surface.check POINTS_CSV --areas 10 --no-rescue --set vote=true --seed N`.
 
+### Clip limits on the new segments (2026-12-23)
+`GAP_MIN_M` / `BETWEEN_MIN_M` of `tools/clip_runs.py`, on the 4336 segments of the local archive (junctions on, rescue
+off) and the 7311 official runs (4124 km) of the tracked areas, sampled every 2 m, the 15 m overlap left out. **Blank:**
+official line that is clipped away, outside every segment, with no track within 25 m. **Beside:** dashes within 25 m of
+a segment. The last two columns are a narrower count: blank only farther than 25 m from every segment (at 30 / 60 it gives
+1.6 km; Block A measured 1.5), dashes only where they stay beside for 40 m or more.
+
+| Gap / between, m | Blank, km | Beside, km | Blank, narrow | Beside, narrow |
+|---|---|---|---|---|
+| 20 / 45 | 65.8 | 124.7 | 1.0 | 11.1 |
+| 20 / 60 | 64.8 | 138.1 | 1.0 | 24.5 |
+| 20 / 80 | 63.4 | 150.8 | 1.0 | 37.0 |
+| 30 / 45 | 67.3 | 108.7 | 1.6 | 11.1 |
+| 30 / 60 (now) | 66.4 | 122.1 | 1.6 | 24.5 |
+| 30 / 80 | 64.9 | 134.7 | 1.6 | 37.0 |
+| 40 / 45 | 70.0 | 96.2 | 2.6 | 11.1 |
+| 40 / 60 | 69.1 | 109.6 | 2.6 | 24.5 |
+| 40 / 80 | 67.6 | 122.2 | 2.6 | 37.0 |
+
+- **Both limits stay (30 / 60).** To change one, the sum had to fall by over 10 % with neither figure worse. No pair does
+  that: whatever lowers one raises the other.
+- The narrow count would pass 30 / 45 and 20 / 45 (sum 12.7 and 12.1 km against 26.1). It was not used: it cannot see
+  what 45 m costs. A hole of 45 to 60 m between two segments would no longer be dashed, and 0.9 km more official line
+  that nobody skied would show nothing.
+
 ## How we will know it works
 - **Fixtures first** (synthetic passes, as in `tests/test_surface_segments.py`): T-merge, split, crossing, two parallel
   lines with and without crossovers, wide carving on one slope, one GPS jump, a bend of 90

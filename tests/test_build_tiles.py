@@ -13,6 +13,7 @@ from tools import build_tiles, undo_build
 from tools.upload_r2 import LocalClient
 from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
+from tools.sun_format import write_sun_blocks
 from tests.test_edge_grades import descent
 
 
@@ -84,8 +85,7 @@ def fake_builders(monkeypatch, tmp_path):
         return out
 
     def build_eu_sun(areas, runs, out, client, bucket, dem, canopy, budget_s, **kw):
-        out.write_bytes(b'SKSN-eu')
-        return out
+        return write_sun_blocks(out, [])
 
     builds = itertools.count(1)  # one version per build: real builds are minutes apart
     monkeypatch.setattr(build_tiles, 'make_version', lambda sha: f'20261211-{next(builds):04d}-{sha}')
@@ -412,15 +412,46 @@ def test_surface_stage_failure_still_publishes(fake_builders, tmp_path, monkeypa
     assert 'surface stage failed' in (out.out + out.err) and 'out of memory' in (out.out + out.err)
 
 
+def offline_rows(site, m):
+    """offline.json's areas by id: the row, with the archives' bytes by name in its place."""
+    index = json.loads((site / m['offline']).read_text())
+    return index, {r[0]: (r[:-1], dict(zip(index['archives'], r[-1], strict=True))) for r in index['areas']}
+
+
+KAPRUN = 'Kaprun - Kitzsteinhorn/Maiskogel'
+
+
 def test_offline_index_published(fake_builders, tmp_path):
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work')])
-    index = json.loads((site / m['offline']).read_text())
+    index, got = offline_rows(site, m)
     assert m['offline'] == f'v/{m["version"]}/offline.json'
-    assert index['format'] == 1 and index['json'] == {'descents': 2, 'segstats': 2}
-    kaprun = index['areas']['Kaprun - Kitzsteinhorn/Maiskogel']
-    assert set(kaprun['archives']) == {'basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments'}
-    assert kaprun['bytes'] == sum(a['bytes'] for a in kaprun['archives'].values()) + 4
+    assert index['format'] == 2
+    assert index['json'] == {'descents': 2, 'segstats': 2, 'areas': (site / m['areas']).stat().st_size}
+    row, sizes = got[KAPRUN]
+    assert row[2] == KAPRUN and set(got) == {KAPRUN}
+    assert set(sizes) == {'basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments', 'europe'}
+
+
+def test_offline_index_lists_the_europe_stages_areas(fake_builders, tmp_path, monkeypatch):
+    def build_europe(out_dir, segments=None, dem=None):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
+        out['areas'].write_text(json.dumps({'areas': [{'id': '0a', 'name': 'Far', 'lat': 0.0, 'lon': 0.0}]}))
+        (out_dir / 'eu_all_runs.geojsonl').write_text('')
+        tiny_archive(out['europe'], b'e' * 9)  # tile 0: the whole world
+        return out
+
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s, **kw:
+                        (client.put_object(Bucket=bucket, Key='europe/hillshade/v1/8/128/127.png', Body=b'h' * 6),
+                         'europe/hillshade/v1/{z}/{x}/{y}.png')[1])
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work')])
+    _, got = offline_rows(site, m)
+    row, sizes = got['0a']
+    assert row[1] == 'Far' and sizes['europe'] == 9
+    assert row[12] == 6  # the shading tile at zoom 8
 
 
 def test_offline_index_reads_a_reused_basemap_from_the_bucket(fake_builders, tmp_path):
@@ -428,8 +459,21 @@ def test_offline_index_reads_a_reused_basemap_from_the_bucket(fake_builders, tmp
     build_tiles.main(['--local', str(site), '--work', str(work)])
     m = build_tiles.main(['--local', str(site), '--work', str(work)])
     assert fake_builders.count('basemap') == 1
-    arch = json.loads((site / m['offline']).read_text())['areas']['Kaprun - Kitzsteinhorn/Maiskogel']['archives']
-    assert arch['basemap']['bytes'] > 0 and arch['hillshade']['bytes'] > 0
+    index, got = offline_rows(site, m)
+    assert got[KAPRUN][1]['basemap'] == 100 and got[KAPRUN][1]['hillshade'] == 1  # tile 0 holds every box
+
+
+def test_offline_index_leaves_out_a_route_index_that_failed_to_upload(fake_builders, tmp_path, monkeypatch):
+    fake_eu_routes(monkeypatch)
+
+    def boom(*a, **k):
+        raise OSError('network down')
+
+    monkeypatch.setattr(build_tiles, 'upload_area_routes', boom)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert 'routeseu' not in m
+    assert 'routeseu' not in json.loads((site / m['offline']).read_text())['json']
 
 
 def test_offline_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
@@ -525,10 +569,8 @@ def test_routes_stage_without_lifts_is_skipped(fake_builders, tmp_path, capsys):
 def fake_sun(monkeypatch, calls):
     def build_sun(routes, resorts, out, dem, canopy=None, client=None, bucket=None):
         calls.append({'routes': routes, 'dem': dem, 'canopy': canopy, 'client': client, 'bucket': bucket})
-        out.write_bytes(b'SKSN-stub')
-        return out
+        return write_sun_blocks(out, [({'name': 'Kaprun - Kitzsteinhorn/Maiskogel'}, b'block')])
     monkeypatch.setattr(build_tiles, 'build_sun', build_sun)
-    monkeypatch.setattr(build_tiles, 'sun_area_bytes', lambda p: {})
 
 
 def test_sun_stage_adds_manifest_key(fake_builders, tmp_path, monkeypatch, capsys):
@@ -540,7 +582,9 @@ def test_sun_stage_adds_manifest_key(fake_builders, tmp_path, monkeypatch, capsy
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert m['sun'] == f'v/{m["version"]}/sun.bin'
-    assert (site / m['sun']).read_bytes() == b'SKSN-stub'
+    assert (site / m['sun']).read_bytes().endswith(b'block')
+    row, = json.loads((site / m['offline']).read_text())['areas']
+    assert row[9:12] == [1, 'Kaprun - Kitzsteinhorn/Maiskogel', (site / m['sun']).stat().st_size]
     assert calls[0]['routes'].name == 'routes.json' and calls[0]['canopy'] is build_tiles.eth_canopy_heights
     assert re.search(r'sun\.bin: \d+ bytes', capsys.readouterr().out)
 
@@ -629,10 +673,10 @@ def test_europe_stage_failure_still_publishes(fake_builders, tmp_path, monkeypat
 def test_europe_sun_published(fake_builders, tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(build_tiles, 'build_eu_sun', lambda areas, runs, out, client, bucket, dem, canopy, budget_s, **kw:
-                        (seen.append((areas, runs.name, dem, canopy, budget_s)), out.write_bytes(b'SKSN-eu'))[1] and out)
+                        (seen.append((areas, runs.name, dem, canopy, budget_s)), write_sun_blocks(out, []))[1])
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
-    assert m['suneu'].endswith('/sun-eu.bin') and (site / m['suneu']).read_bytes() == b'SKSN-eu'
+    assert m['suneu'].endswith('/sun-eu.bin') and (site / m['suneu']).read_bytes().startswith(b'SKSN')
     assert seen == [([], 'eu_all_runs.geojsonl', build_tiles.dem_heights, build_tiles.eth_canopy_heights,
                      build_tiles.load_config()['eu_sun_minutes'] * 60)]
 
@@ -694,8 +738,7 @@ def _spy_stages(monkeypatch):
     def sun(areas, runs, out, client, bucket, dem, canopy, budget_s, **kw):
         seen['sun'] = kw
         kw['progress']['sun'] = {'A': 'done', 'B': 'failed'}
-        out.write_bytes(b'SKSN-eu')
-        return out
+        return write_sun_blocks(out, [])
 
     def shade(runs, client, bucket, budget_s, **kw):
         seen['shade'] = kw
@@ -871,7 +914,7 @@ def test_eu_minutes_overrides_both_budgets(fake_builders, tmp_path, monkeypatch)
     seen = {}
     monkeypatch.setattr(build_tiles, 'build_eu_sun',
                         lambda areas, runs, out, client, bucket, dem, canopy, budget_s, **kw:
-                        (seen.__setitem__('sun', budget_s), out.write_bytes(b'SKSN-eu'), out)[2])
+                        (seen.__setitem__('sun', budget_s), write_sun_blocks(out, []))[1])
     monkeypatch.setattr(build_tiles, 'build_eu_hillshade',
                         lambda runs, client, bucket, budget_s, **kw: seen.__setitem__('shade', budget_s))
     build_tiles.main(['--local', str(tmp_path / 's1'), '--work', str(tmp_path / 'w1')])

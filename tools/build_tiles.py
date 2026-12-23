@@ -42,10 +42,10 @@ from tools.edge_grades import keep_still, speed_model, speed_table, table_speed
 from tools.europe_routes import (build_eu_routes, index_hashes, prune_area_routes, tracked_areas,
                                  upload_area_routes)
 from tools.routes import _read_descents, build_routes
-from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
+from tools.offline_index import (JSON_FILES, bucket_source, load_resorts, local_source, shade_sizes, sun_blocks,
+                                 write_offline_index)
 from tools.publish_check import check, read_removed
 from tools.surface.decisions import load_decisions
-from tools.sun_format import sun_area_bytes
 from tools.tilemath import load_config
 from tools.upload_r2 import (LocalClient, _exists, bucket_errors, kept_manifests, live_state, prune, publish,
                              r2_client, read_manifest)
@@ -74,9 +74,9 @@ def git_sha() -> str:
 
 
 def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path | None], base_key: str,
-                  client, bucket: str) -> Path:
+                  client, bucket: str, shade: bool = False) -> Path:
     """offline.json for this build: archives from the files just built, or from the bucket's copy
-    of a basemap or hillshade that is being reused."""
+    of a basemap or hillshade that is being reused. `shade`: the build links the European terrain shading."""
     sources = {k: local_source(p) for k, p in files.items() if p.suffix == '.pmtiles'}
     for name, path in base_files.items():
         bucket_key = f'base/{base_key}/{name}.pmtiles'
@@ -88,9 +88,21 @@ def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path
             print(f'warning: base archive {name} not found in the bucket, offline.json lists no {name} tiles',
                   file=sys.stderr)
     sizes = {k: files[k].stat().st_size for k in JSON_FILES if k in files}
-    sun_sizes = sun_area_bytes(files['sun']) if 'sun' in files else None
-    return write_offline_index(work / 'tracks' / POINTS_NAME, load_resorts(), sources, sizes, work / 'offline.json',
-                               sun_sizes)
+    areas = runs = None
+    if 'areas' in files:
+        areas = json.loads(files['areas'].read_text(encoding='utf-8'))['areas']
+        runs = files['areas'].parent / 'eu_all_runs.geojsonl'
+    shaded = None
+    if shade:
+        try:
+            shaded = shade_sizes(client, bucket)
+        except Exception as e:  # only the type: the text may hold the endpoint
+            print(f'warning: terrain shading tiles not listed, offline.json counts none: {type(e).__name__}',
+                  file=sys.stderr)
+    return write_offline_index(work / 'offline.json', work / 'tracks' / POINTS_NAME, load_resorts(), sources, sizes,
+                               sun_sizes=sun_blocks(files['sun']) if 'sun' in files else None,
+                               areas=areas, runs=runs,
+                               eu_sun_sizes=sun_blocks(files['suneu']) if 'suneu' in files else None, shade=shaded)
 
 
 def published_speed(client, bucket: str, live: dict | None) -> dict | None:
@@ -334,13 +346,6 @@ def main(argv=None):
     check(client, bucket, live, files, read_removed(args.removed), args.accept_changes)
 
     with stage('publish'):
-        if client is not None:
-            try:
-                files['offline'] = offline_index(work, files, base_files, key, client, bucket)
-            except Exception as e:  # the app can still be used online without the offline list
-                print(f'warning: offline stage failed, publishing without offline: {type(e).__name__}: {e}',
-                      file=sys.stderr)
-
         keep_eu: set[str] | None = None
         if 'routeseu' in files:
             try:  # the area files first: the index must never name a file the bucket lacks
@@ -351,6 +356,13 @@ def main(argv=None):
                 keep_eu = None
                 print(f'warning: europe routes upload failed, publishing without routeseu: {type(e).__name__}: {e}',
                       file=sys.stderr)
+
+        try:  # after the route files: the index must not count one that was not uploaded
+            files['offline'] = offline_index(work, files, base_files, key, client, bucket,
+                                             shade='euhillshade' in links)
+        except Exception as e:  # the app can still be used online without the offline list
+            print(f'warning: offline stage failed, publishing without offline: {type(e).__name__}: {e}',
+                  file=sys.stderr)
 
         version = make_version(git_sha())
         with bucket_errors('Not published: could not publish to the bucket'):

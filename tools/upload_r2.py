@@ -184,7 +184,7 @@ def publish(client, bucket: str, version: str, files: dict[str, Path], base_key:
     return manifest
 
 
-def _list(client, bucket: str, prefix: str, delimiter: str | None = None):
+def _pages(client, bucket: str, prefix: str, delimiter: str | None = None):
     token = None
     while True:
         kw = {'Bucket': bucket, 'Prefix': prefix}
@@ -193,11 +193,22 @@ def _list(client, bucket: str, prefix: str, delimiter: str | None = None):
         if token:
             kw['ContinuationToken'] = token
         page = client.list_objects_v2(**kw)
-        yield from (p['Prefix'] for p in page.get('CommonPrefixes', []))
-        yield from (o['Key'] for o in page.get('Contents', []))
+        yield page
         if not page.get('IsTruncated'):
             return
         token = page['NextContinuationToken']
+
+
+def _list(client, bucket: str, prefix: str, delimiter: str | None = None):
+    for page in _pages(client, bucket, prefix, delimiter):
+        yield from (p['Prefix'] for p in page.get('CommonPrefixes', []))
+        yield from (o['Key'] for o in page.get('Contents', []))
+
+
+def _list_sizes(client, bucket: str, prefix: str):
+    """(key, bytes) of every object under the prefix."""
+    for page in _pages(client, bucket, prefix):
+        yield from ((o['Key'], o['Size']) for o in page.get('Contents', []))
 
 
 def _delete_prefix(client, bucket: str, prefix: str):
@@ -297,7 +308,7 @@ class LocalClient:
             prefixes = sorted({Prefix + k[len(Prefix):].split(Delimiter)[0] + Delimiter
                                for k in keys if Delimiter in k[len(Prefix):]})
             return {'CommonPrefixes': [{'Prefix': p} for p in prefixes], 'IsTruncated': False}
-        return {'Contents': [{'Key': k} for k in keys], 'IsTruncated': False}
+        return {'Contents': [{'Key': k, 'Size': self._path(k).stat().st_size} for k in keys], 'IsTruncated': False}
 
     def delete_objects(self, Bucket, Delete):
         for o in Delete['Objects']:

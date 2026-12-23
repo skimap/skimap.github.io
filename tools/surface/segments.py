@@ -13,11 +13,13 @@ from scipy.sparse.csgraph import dijkstra
 from skimage.morphology import skeletonize
 
 from tools.surface.colors import RISE_BELOW
+from tools.surface.cuts import best_cuts
 
 N8 = np.ones((3, 3), int)
 NEIGH = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 MIN_BIN_CELLS = 5
 MIN_TIME_SHARE = 0.7
+FULL_WEIGHT_PASSES = 10  # a bin with this many passes, or more, weighs 1 in the cuts
 STEEPEST_PCT = 92
 RISE_MIN_BINS = 3  # a climb this long is a segment of its own, however short
 CLIMB_MIN_M = 20.0  # a pass says whether a segment climbs when it has this much track in it
@@ -167,9 +169,10 @@ def _rises(steep):
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= RISE_MIN_BINS]
 
 
-def _cuts(steep, tilt, cfg, length_m):
-    """Bin indices where a new segment starts: both ends of every climb, and the greedy rule inside each
-    stretch between them (the minimum length holds against the rule's own cuts only)."""
+def _cuts(steep, tilt, weight, cfg, length_m):
+    """Bin indices where a new segment starts: both ends of every climb, and the cuts inside each stretch
+    between them, by the greedy rule or, with cfg['best_cuts'], the best cuts (the minimum length holds
+    against those cuts only)."""
     nb, bin_m = len(steep), cfg['bin_m']
     bounds = [0, *(b for rise in _rises(steep) for b in rise), nb]
     cuts = []
@@ -180,7 +183,9 @@ def _cuts(steep, tilt, cfg, length_m):
             cuts.append(a)
         if k % 2 == 0:  # between climbs
             length = (length_m if b == nb else b * bin_m) - a * bin_m
-            cuts += [a + c for c in _band_cuts(steep[a:b], tilt[a:b], cfg, length)]
+            inner = best_cuts(steep[a:b], tilt[a:b], weight[a:b], cfg, length) if cfg['best_cuts'] \
+                else _band_cuts(steep[a:b], tilt[a:b], cfg, length)
+            cuts += [a + c for c in inner]
     return cuts
 
 
@@ -289,7 +294,7 @@ def cut_segments(a, c, s, sh, cfg):
         sl = (slice(r0, r1), slice(c0, c1))
         m = comp[sl] == k
         sc = replace(s, x0=s.x0 + c0 * s.cell, y0=s.y0 + r0 * s.cell, shape=m.shape,
-                     along=s.along[sl], cross=s.cross[sl], hx=s.hx[sl], hy=s.hy[sl])
+                     along=s.along[sl], cross=s.cross[sl], hx=s.hx[sl], hy=s.hy[sl], passes=s.passes[sl])
         shc = SimpleNamespace(z=sh.z[sl], steep=sh.steep[sl], tilt=sh.tilt[sl], thin=sh.thin[sl],
                            dem_fill=sh.dem_fill[sl])
         lab_c = np.full(m.shape, -1, np.int32)
@@ -432,7 +437,9 @@ def _component(key, mask, s, sh, cfg, counters, nseg0):
 
         nbins = int(total // cfg['bin_m']) + 1
         bins = np.minimum((cpos // cfg['bin_m']).astype(int), nbins - 1)
-        cuts = _cuts(_profile(cs, bins, nbins), _profile(ct, bins, nbins), cfg, length_all)
+        npass = _profile(s.passes[r_, c_].astype(float), bins, nbins)
+        weight = np.minimum(npass, FULL_WEIGHT_PASSES) / FULL_WEIGHT_PASSES  # NaN (too few cells) weighs 0
+        cuts = _cuts(_profile(cs, bins, nbins), _profile(ct, bins, nbins), weight, cfg, length_all)
         bounds = [0.0] + [k * cfg['bin_m'] for k in cuts] + [length_all]
         which = np.searchsorted(np.array(cuts, int), bins, side='right')
         for k in range(len(cuts) + 1):

@@ -1,7 +1,9 @@
 import numpy as np
+import pytest
 
 from tests.test_surface_correct import fixture, truth_z
 from tools.surface.area import M_LAT, M_LON, Points, split_areas, to_xy
+from tools.surface import check
 from tools.surface.check import _keys, aggregate, drop_one, stability, tilt_flips
 from tools.surface.correct import correct_heights
 from tools.tilemath import load_config
@@ -150,3 +152,19 @@ def test_a_crop_that_really_crops_still_gives_stable_segments():
     pts = long_points()
     deltas = stability(pts, CFG, max_passes=3)
     assert len(deltas) >= 1 and max(deltas) < 0.02
+
+
+def test_set_and_seed_reach_the_check(monkeypatch):
+    seen = []
+
+    def fake(points, runs, cfg, n_areas, dem, workers, lifts, seed):
+        seen.append((cfg['best_cuts'], cfg['cut_penalty'], seed))
+        return {'delta': [], 'flip': [], 'agree': [], 'unreliable': 0, 'rescued': 0, 'passes': 0, 'lost': 0}
+
+    monkeypatch.setattr(check, 'full_check', fake)
+    monkeypatch.setattr(check, 'load_points', lambda path: None)
+    check.main(['p.csv', '--no-rescue', '--set', 'best_cuts=true', '--set', 'cut_penalty=0.04', '--seed', '3'])
+    assert seen == [(True, 0.04, 3)]
+    for wrong in ('best_cut=true', 'best_cuts', 'dem_rescue=true'):
+        with pytest.raises(SystemExit):
+            check.main(['p.csv', '--set', wrong])

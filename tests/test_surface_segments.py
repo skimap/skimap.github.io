@@ -114,6 +114,25 @@ def test_short_tail_folds():
     assert len(segs) == 1
 
 
+def run_best(args):
+    a, c, s, sh = args
+    return cut_segments(a, c, s, sh, dict(CFG, best_cuts=True))
+
+
+def test_the_greedy_rule_is_the_default():
+    assert CFG['best_cuts'] is False  # test_short_tail_folds above is its answer for a 60 m tail
+
+
+def test_best_cuts_fold_a_short_tail():
+    segs, _ = run_best(ribbon([(0, .15), (560, .30)]))  # 40 m at twice the steepness: too little for 6 points
+    assert len(segs) == 1
+
+
+def test_best_cuts_give_a_steep_tail_the_ground_above_it():
+    segs, _ = run_best(ribbon([(0, .15), (540, .30)]))  # 60 m: a 120 m piece still averages 6 points more
+    assert len(segs) == 2 and min(s.length_m for s in segs) >= 120
+
+
 def test_y_junction():
     segs, _ = run(y_shape())
     j = {e for s in segs for e in s.ends if '-j' in e}

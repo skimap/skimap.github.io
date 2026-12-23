@@ -121,8 +121,9 @@ def _area_work(a, folder: Path) -> dict:
     d = divide(a, cc, s, sh, rl, c['lifts'], cfg)  # needs s.passes and the points, so before the drop
     sh = replace(sh, mask=d.mask)  # trimmed and cut cells are not painted or segmented
     # the segment stage reads only these grids; the rest is dead weight on the big areas
-    s.gx = s.gy = s.passes = s.covered = s.fitted = None
+    s.gx = s.gy = s.covered = s.fitted = None
     segs, labels = cut_segments(a, cc, s, sh, cfg)
+    s.passes = None  # the cuts weigh their bins by it
     matches = {}
     if all_runs is not None and segs:
         matches = match_segments(segs, labels, s, rl, cfg)

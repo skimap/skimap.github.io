@@ -3,9 +3,9 @@
     python experiments/segments/stability.py WORK KEY... [--set name=value] [--workers N]
 
 WORK holds the pickles of lab.py. Each area is cut from all its passes, then from a crop around each of up
-to 15 passes with and without that pass, all as tools/surface/check.py does (the surface is refitted)."""
+to 15 passes with and without that pass, all as tools/surface/check.py does (the surface is refitted).
+cut_penalty counts only with --set best_cuts=true."""
 import argparse
-import json
 from pathlib import Path
 
 import numpy as np
@@ -25,9 +25,7 @@ def main():
     ap.add_argument('--workers', type=int, default=1)
     args = ap.parse_args()
     cfg = load_config()['surface']
-    for item in args.set:
-        name, value = item.split('=', 1)
-        cfg[name] = json.loads(value)
+    cfg = check.override(cfg, args.set)
     for key in args.keys:
         deltas, lengths = [], []
         for a, *_ in load(args.work, key):

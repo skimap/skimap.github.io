@@ -2,14 +2,18 @@
 
 Layout in the bucket:
     v/<version>/tracks.pmtiles, descents.json, heat.pmtiles   one folder per track build
+    v/<version>/hashes.json                                   {name: sha256} of that build's files
     routes/eu/<hash>.json                                     per-area route files, content-addressed, pruned by build_tiles
     v/<version>/manifest.json                                 that build's own manifest: what an undo writes back
     base/<area>-<build>/basemap.pmtiles, hillshade.pmtiles    reused until the areas or zooms change or it ages out
     assets/fonts/..., assets/sprites/v4/light*                glyphs and icons for the style
     latest.json                                               the manifest, written last
+A file with the same bytes as the live build's is not uploaded again: the new manifest names the live address, so
+phones that hold it fetch nothing. A manifest may therefore name files in older builds' folders.
 The manifest's optional `previous` names the build an undo would go back to, `paused` is the time of the
 undo that put this build back, and `undone` (only in a build's own manifest) the time it was taken back.
 """
+import hashlib
 import io
 import json
 import os
@@ -26,6 +30,8 @@ CONTENT_TYPES = {'.pmtiles': 'application/vnd.pmtiles', '.json': 'application/js
                  '.pbf': 'application/x-protobuf', '.png': 'image/png'}
 GLYPHS = 'assets/fonts/{fontstack}/{range}.pbf'
 SPRITE = 'assets/sprites/v4/light'
+# Manifest entries that are not one file in the bucket. Templates (with "{") are not either.
+NOT_FILES = ('version', 'built', 'previous', 'paused', 'undone', 'glyphs', 'sprite')
 
 
 class Manifest(TypedDict):
@@ -113,6 +119,15 @@ def own_key(version: str) -> str:
     return f'v/{version}/manifest.json'
 
 
+def _hashes_key(version: str) -> str:
+    return f'v/{version}/hashes.json'
+
+
+def named_files(manifest: dict) -> list[str]:
+    """The keys of every single file a manifest names."""
+    return [v for k, v in manifest.items() if k not in NOT_FILES and '{' not in v]
+
+
 def live_state(manifest: dict | None) -> tuple[str | None, str | None]:
     """What tells a running build whether the live map changed under it: (version, paused)."""
     return (manifest or {}).get('version'), (manifest or {}).get('paused')
@@ -140,6 +155,27 @@ def _drop_never_live(client, bucket: str, live: dict | None):
         client.delete_objects(Bucket=bucket, Delete={'Objects': [{'Key': own_key(v)} for v in newer]})
 
 
+def _upload_changed(client, bucket: str, version: str, files: dict[str, Path]) -> dict[str, str]:
+    """name -> address for `files`: the live build's address where that holds the same bytes, else uploaded
+    under this version. Writes this build's hashes.json for the next one to compare with."""
+    live = read_manifest(client, bucket) or {}
+    known = (_get_json(client, bucket, _hashes_key(live['version'])) if live else None) or {}
+    addresses, hashes = {}, {}
+    for name, path in files.items():
+        with open(path, 'rb') as f:
+            hashes[name] = hashlib.file_digest(f, 'sha256').hexdigest()
+        key = live.get(name)
+        if key and known.get(name) == hashes[name] and _exists(client, bucket, key):
+            print(f'unchanged, kept at {key}', flush=True)
+        else:
+            key = f'v/{version}/{path.name}'
+            _upload(client, bucket, path, key)
+        addresses[name] = key
+    client.put_object(Bucket=bucket, Key=_hashes_key(version), Body=json.dumps(hashes).encode(),
+                      ContentType='application/json', CacheControl=IMMUTABLE)
+    return addresses
+
+
 def publish(client, bucket: str, version: str, files: dict[str, Path], base_key: str,
             base_files: dict[str, Path | None], assets_dir: Path | None = None,
             assets_id: str | None = None, links: dict[str, str] | None = None,
@@ -149,11 +185,7 @@ def publish(client, bucket: str, version: str, files: dict[str, Path], base_key:
     bucket (the European hillshade tile template). With `started` (live_state() when the build began),
     nothing is switched if the live map has changed since."""
     _stop_if_changed(client, bucket, started)
-    manifest: dict = {'version': version}
-    for name, path in files.items():
-        key = f'v/{version}/{path.name}'
-        _upload(client, bucket, path, key)
-        manifest[name] = key
+    manifest: dict = {'version': version, **_upload_changed(client, bucket, version, files)}
     for name, path in base_files.items():
         key = f'base/{base_key}/{name}.pmtiles'
         if path is not None:
@@ -211,8 +243,7 @@ def _list_sizes(client, bucket: str, prefix: str):
         yield from ((o['Key'], o['Size']) for o in page.get('Contents', []))
 
 
-def _delete_prefix(client, bucket: str, prefix: str):
-    keys = list(_list(client, bucket, prefix))
+def _delete_keys(client, bucket: str, keys: list[str]):
     for i in range(0, len(keys), 1000):
         client.delete_objects(Bucket=bucket, Delete={'Objects': [{'Key': k} for k in keys[i:i + 1000]]})
 
@@ -245,21 +276,35 @@ def undo_target(manifests: dict[str, dict], live: str) -> str | None:
 def prune(client, bucket: str, keep: int, keep_base: set[str] | None = None) -> list[str]:
     """Delete all but the newest `keep` track builds, the live build and the one an undo of it would go
     back to. A folder without a manifest (a failed or refused publish) is no build: it takes none of the
-    places and is deleted. Runs after publish(), so the published build has its manifest. With keep_base,
-    also every basemap build that neither it nor a remaining build names."""
+    places and is deleted. Of a deleted build, the files a remaining manifest names stay, without its own
+    manifest, so it is no build any more. Runs after publish(), so the published build has its manifest.
+    With keep_base, also every basemap build that neither it nor a remaining build names.
+    Returns the folders something was deleted from."""
     manifests = kept_manifests(client, bucket)
     spared = set(list(manifests)[-keep:] if keep > 0 else [])
-    live = (read_manifest(client, bucket) or {}).get('version')
+    latest = read_manifest(client, bucket) or {}
+    live = latest.get('version')
     if live:
         spared |= {live, undo_target(manifests, live)}
-    doomed = [f'v/{v}/' for v in _versions(client, bucket) if v not in spared]
+    named = set(named_files(latest))
+    for v, m in manifests.items():
+        if v in spared:
+            named.update(named_files(m))
+    doomed = []
+    for v in _versions(client, bucket):
+        if v not in spared:
+            keys = [k for k in _list(client, bucket, f'v/{v}/') if k not in named]
+            if keys:
+                _delete_keys(client, bucket, keys)
+                doomed.append(f'v/{v}/')
     if keep_base is not None:
-        named = {m[k].split('/')[1] for v, m in manifests.items() if v in spared
+        bases = {m[k].split('/')[1] for v, m in manifests.items() if v in spared
                  for k in ('basemap', 'hillshade') if k in m}
-        kept = {f'base/{k}/' for k in keep_base | named}
-        doomed += [p for p in sorted(_list(client, bucket, 'base/', '/')) if p not in kept]
-    for prefix in doomed:
-        _delete_prefix(client, bucket, prefix)
+        kept = {f'base/{k}/' for k in keep_base | bases}
+        for prefix in sorted(_list(client, bucket, 'base/', '/')):
+            if prefix not in kept:
+                _delete_keys(client, bucket, list(_list(client, bucket, prefix)))
+                doomed.append(prefix)
     return doomed
 
 

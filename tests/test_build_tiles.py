@@ -1082,8 +1082,8 @@ def test_an_unreadable_published_speed_file_only_warns(fake_builders, tmp_path, 
     m = build_tiles.main(args)
     (site / m['speed']).write_text('not json')
     capsys.readouterr()
-    m = build_tiles.main(args)
-    assert json.loads((site / m['speed']).read_text())['format'] == 1
+    build_tiles.main(args)
+    assert json.loads((tmp_path / 'work' / 'speed.json').read_text())['format'] == 1
     assert 'published speed table not read' in capsys.readouterr().err
 
 

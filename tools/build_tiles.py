@@ -10,6 +10,9 @@ built only when the bucket has no copy for those areas and zooms, cut from a Pro
 basemap_max_age_days (see choose_build and basemap_key). If no Protomaps build can be found or extracted,
 the tracks are still published over the previous basemap.
 
+A file with the same bytes as the live map's keeps its address there (tools/upload_r2.py), so it is not
+uploaded and no phone fetches it again.
+
 With --cache the surface is computed only for the areas something changed for, and the europe, routes
 and Europe routes stages are taken whole from the cache while everything they are made from is the same.
 The europe stage also needs SKIMAP_OSM_DIR (tools/osm_files.py): without ETags it cannot tell.

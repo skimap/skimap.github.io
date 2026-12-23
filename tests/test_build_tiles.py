@@ -293,6 +293,46 @@ def test_a_build_started_after_an_undo_publishes_and_clears_the_pause(fake_build
     assert latest == third and 'paused' not in latest and latest['previous'] == first['version']
 
 
+def _tree(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob('*') if p.is_file()}
+
+
+def _paused_site(tmp_path):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    build_tiles.main(args)
+    second = build_tiles.main(args)
+    undo_build.main(['--from', second['version'], '--local', str(site)])
+    return site, args
+
+
+def test_an_automatic_build_does_not_publish_over_a_pause(fake_builders, tmp_path):
+    site, args = _paused_site(tmp_path)
+    before = _tree(site)
+    del fake_builders[:]
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main([*args, '--automatic'])
+    assert 'Not published' in str(e.value.code)
+    assert _tree(site) == before and fake_builders == []  # nothing uploaded, nothing built
+
+
+def test_an_automatic_build_publishes_when_not_paused(fake_builders, tmp_path):
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--automatic',
+                          '--work', str(tmp_path / 'w')])
+    assert m['version']
+
+
+def test_an_automatic_build_does_not_publish_over_an_undo_made_while_it_runs(fake_builders, tmp_path, monkeypatch):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--automatic', '--work', str(tmp_path / 'work')]
+    build_tiles.main(args)
+    second = build_tiles.main(args)
+    _during_the_build(monkeypatch, lambda: undo_build.main(['--from', second['version'], '--local', str(site)]))
+    with pytest.raises(SystemExit):
+        build_tiles.main(args)
+    assert 'paused' in json.loads((site / 'latest.json').read_text())
+
+
 @pytest.mark.parametrize('broken', ['prune', 'prune_area_routes'])
 def test_a_failed_prune_does_not_fail_the_run(fake_builders, tmp_path, monkeypatch, capsys, broken):
     fake_eu_routes(monkeypatch)
@@ -305,7 +345,8 @@ def test_a_failed_prune_does_not_fail_the_run(fake_builders, tmp_path, monkeypat
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert json.loads((site / 'latest.json').read_text()) == m
     lines = capsys.readouterr().out.splitlines()
-    assert any(line.startswith('::warning::') and 'network down' in line for line in lines)
+    warning, = [line for line in lines if line.startswith('::warning::')]
+    assert 'OSError' in warning and 'network down' not in warning  # botocore messages hold the endpoint
 
 
 def test_missing_hillshade_rebuilds_the_base(fake_builders, tmp_path):

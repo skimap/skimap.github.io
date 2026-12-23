@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from tools import undo_build
+from tools import undo_build, upload_r2
 from tools.upload_r2 import LocalClient, kept_manifests, publish, prune, undo_target
 
 A, B, C, D = ('20261201-0000-a', '20261202-0000-b', '20261203-0000-c', '20261204-0000-d')
@@ -189,3 +189,51 @@ def test_publish_refuses_an_undo_that_happens_during_the_uploads(site):
         publish(UndoDuringUpload(site), 'b', C, {'tracks': src}, 'k', {}, started=(B, None))
     assert latest(site)['version'] == A
     assert not (site / 'v' / C / 'manifest.json').exists()
+
+
+class LatestWriteFails(LocalClient):
+    def put_object(self, Bucket, Key, Body, **kw):
+        if Key == 'latest.json':
+            raise OSError('network down')
+        super().put_object(Bucket, Key, Body, **kw)
+
+
+def test_a_build_that_never_went_live_is_not_a_way_back(site):
+    for v in (A, B):
+        build(site, v)
+    src = site.parent / 'tracks.pmtiles'
+    src.write_bytes(b'x')
+    with pytest.raises(OSError):
+        publish(LatestWriteFails(site), 'b', C, {'tracks': src}, 'k', {})
+    assert (site / 'v' / C / 'manifest.json').exists()
+    assert build(site, D)['previous'] == B
+    assert list(kept_manifests(LocalClient(site), 'b')) == [A, B, D]
+    assert sorted(p.name for p in (site / 'v').iterdir()) == [A, B, D]
+
+
+def test_taken_back_builds_keep_their_manifest(site):
+    for v in (A, B, C):
+        build(site, v)
+    undo(site, C)
+    build(site, D)
+    assert own(site, C)['undone']
+
+
+def test_the_changed_map_check_is_right_before_the_manifests(site, monkeypatch):
+    for v in (A, B):
+        build(site, v)
+    (site / 'v' / A / 'manifest.json').unlink()
+    real = upload_r2.kept_manifests
+
+    def undo_while_listing(client, bucket):
+        out = real(client, bucket)
+        monkeypatch.setattr(upload_r2, 'kept_manifests', real)
+        upload_r2.write_manifest(client, bucket, 'latest.json', {**own(site, B), 'paused': '2026-12-02T01:00:00Z'})
+        return out
+
+    monkeypatch.setattr(upload_r2, 'kept_manifests', undo_while_listing)
+    src = site.parent / 'tracks.pmtiles'
+    src.write_bytes(b'x')
+    with pytest.raises(SystemExit):
+        publish(LocalClient(site), 'b', C, {'tracks': src}, 'k', {}, started=(B, None))
+    assert latest(site)['paused'] and not (site / 'v' / C / 'manifest.json').exists()

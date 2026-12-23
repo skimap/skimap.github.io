@@ -137,6 +137,8 @@ def main(argv=None):
                          '(0: build nothing new, publish what is cached)')
     ap.add_argument('--jobs', type=int, metavar='N',
                     help='surface areas built in parallel (default: the cores, at most 3; 1: one after another)')
+    ap.add_argument('--automatic', action='store_true',
+                    help='not started by an owner: never publish while the live map is paused (put back)')
     args = ap.parse_args(argv)
     if args.jobs is not None and args.jobs < 1:
         ap.error('--jobs must be a whole number, 1 or more')
@@ -156,6 +158,10 @@ def main(argv=None):
     work = args.work
     # The live map as this build found it: publish() refuses if it has changed by then (an undo).
     live = read_manifest(client, bucket) if client is not None else None
+    # The gate asked about this long ago (toolchain, tests, fetches), so ask again: an undo since then
+    # must not look like a pause an owner's manual build may clear.
+    if args.automatic and live and live.get('paused'):
+        sys.exit('Not published: the map was put back and automatic builds are paused.')
     with stage('tracks'):
         files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
         region, detail = track_areas(files['heat'], cfg)
@@ -319,13 +325,13 @@ def main(argv=None):
         keep_base = {k for k in (key, prev_key) if k} if 'basemap' in manifest else None
         print(f'removed {prune(client, bucket, cfg["keep_track_builds"], keep_base=keep_base) or "nothing"}')
     except Exception as e:
-        print(f'::warning::old builds not removed: {type(e).__name__}: {e}', flush=True)
+        print(f'::warning::old builds not removed: {type(e).__name__}', flush=True)  # the text holds the endpoint
     if keep_eu is not None and 'routeseu' in manifest:
         try:
             keep_eu |= kept_route_hashes(client, bucket)  # an undo, or an open page, may still use them
             print(f'removed {len(prune_area_routes(client, bucket, keep_eu))} stale area route files')
         except Exception as e:
-            print(f'::warning::area route files not pruned: {type(e).__name__}: {e}', flush=True)
+            print(f'::warning::area route files not pruned: {type(e).__name__}', flush=True)
 
     return manifest
 

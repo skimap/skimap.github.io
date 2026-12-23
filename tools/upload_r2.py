@@ -119,6 +119,15 @@ def _upload(client, bucket: str, path: Path, key: str, cache: str = IMMUTABLE, q
                        ExtraArgs={'ContentType': _content_type(path), 'CacheControl': cache})
 
 
+def _drop_never_live(client, bucket: str, live: dict | None):
+    """A build writes its own manifest just before latest.json. If that switch never happened, the build is
+    newer than the live one and not marked `undone`: take its manifest away, so nothing goes back to it."""
+    newer = [v for v, m in kept_manifests(client, bucket).items()
+             if (live is None or v > live['version']) and not m.get('undone')]
+    if newer:
+        client.delete_objects(Bucket=bucket, Delete={'Objects': [{'Key': own_key(v)} for v in newer]})
+
+
 def publish(client, bucket: str, version: str, files: dict[str, Path], base_key: str,
             base_files: dict[str, Path | None], assets_dir: Path | None = None,
             assets_id: str | None = None, links: dict[str, str] | None = None,
@@ -150,13 +159,14 @@ def publish(client, bucket: str, version: str, files: dict[str, Path], base_key:
             client.put_object(Bucket=bucket, Key=marker, Body=b'', ContentType='text/plain')
     manifest.update(links or {})
     manifest.update({'glyphs': GLYPHS, 'sprite': SPRITE, 'built': utc_now()})
-    _stop_if_changed(client, bucket, started)  # again: the uploads take minutes
     live = read_manifest(client, bucket)
+    _drop_never_live(client, bucket, live)
     if live and _get_json(client, bucket, own_key(live['version'])) is None:
         write_manifest(client, bucket, own_key(live['version']), live)  # published before builds kept their own
     back = undo_target(kept_manifests(client, bucket), version)
     if back:
         manifest['previous'] = back
+    _stop_if_changed(client, bucket, started)  # again, last: the uploads take minutes
     write_manifest(client, bucket, own_key(version), manifest)
     write_manifest(client, bucket, 'latest.json', manifest)
     return manifest
@@ -211,14 +221,15 @@ def undo_target(manifests: dict[str, dict], live: str) -> str | None:
 
 def prune(client, bucket: str, keep: int, keep_base: set[str] | None = None) -> list[str]:
     """Delete all but the newest `keep` track builds, the live build and the one an undo of it would go
-    back to. With keep_base, also every basemap build that neither it nor a remaining build names."""
-    versions = _versions(client, bucket)
-    spared = set(versions[-keep:] if keep > 0 else [])
+    back to. A folder without a manifest (a failed or refused publish) is no build: it takes none of the
+    places and is deleted. Runs after publish(), so the published build has its manifest. With keep_base,
+    also every basemap build that neither it nor a remaining build names."""
     manifests = kept_manifests(client, bucket)
+    spared = set(list(manifests)[-keep:] if keep > 0 else [])
     live = (read_manifest(client, bucket) or {}).get('version')
     if live:
         spared |= {live, undo_target(manifests, live)}
-    doomed = [f'v/{v}/' for v in versions if v not in spared]
+    doomed = [f'v/{v}/' for v in _versions(client, bucket) if v not in spared]
     if keep_base is not None:
         named = {m[k].split('/')[1] for v, m in manifests.items() if v in spared
                  for k in ('basemap', 'hillshade') if k in m}

@@ -55,7 +55,7 @@ def test_main_writes_the_outputs(tmp_path, monkeypatch, capsys):
 
     build_gate.main(fetch=fetch)
     assert asked == ["https://tiles.siterkep.hu/latest.json"]
-    assert out.read_text() == "other=1\ngo=true\neu=true\n"
+    assert out.read_text() == "other=1\ngo=true\neu=true\nautomatic=true\n"
     assert capsys.readouterr().out.strip()
 
 
@@ -69,7 +69,7 @@ def test_main_builds_when_the_manifest_cannot_be_read(tmp_path, monkeypatch):
         raise OSError("down")
 
     build_gate.main(fetch=fetch)
-    assert out.read_text() == "go=true\neu=false\n"
+    assert out.read_text() == "go=true\neu=false\nautomatic=true\n"
 
 
 def run_blocks(text):
@@ -140,8 +140,36 @@ def test_workflow_build_step_budgets_european_sun(tmp_path, eu, budget):
     stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
     stub.chmod(0o755)
     script, = run_blocks(step)
-    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "EU": eu}
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "EU": eu, "AUTOMATIC": "false"}
     out = subprocess.run(["bash", "-euo", "pipefail", "-c", script.lstrip("|")], env=env,
                          capture_output=True, text=True, check=True).stdout.split()
     assert out == ["-m", "tools.build_tiles", "--input", "build/gpx",
                    "--decisions", "build/day/decisions.json", *budget]
+
+
+@pytest.mark.parametrize("event, nightly, automatic", [
+    ("push", False, True), ("schedule", False, True),
+    ("workflow_dispatch", True, True), ("workflow_dispatch", False, False),
+])
+def test_only_an_owners_manual_start_is_not_automatic(tmp_path, monkeypatch, event, nightly, automatic):
+    assert build_gate.is_automatic(event, nightly) is automatic
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    monkeypatch.setenv("NIGHTLY", str(nightly).lower())
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    build_gate.main(fetch=lambda url: b"{}")
+    assert f"automatic={str(automatic).lower()}\n" in out.read_text()
+
+
+@pytest.mark.parametrize("automatic, flag", [("true", ["--automatic"]), ("false", []), ("", ["--automatic"])])
+def test_workflow_tells_the_build_whether_it_is_automatic(tmp_path, automatic, flag):
+    step, = [s for s in steps("tiles") if s.startswith("name: Build and publish\n")]
+    assert "AUTOMATIC: ${{ steps.gate.outputs.automatic }}" in step
+    stub = tmp_path / "python"
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    stub.chmod(0o755)
+    script, = run_blocks(step)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "EU": "true", "AUTOMATIC": automatic}
+    out = subprocess.run(["bash", "-euo", "pipefail", "-c", script.lstrip("|")], env=env,
+                         capture_output=True, text=True, check=True).stdout.split()
+    assert [a for a in out if a == "--automatic"] == flag

@@ -81,6 +81,54 @@ describe('an uphill segment', () => {
     });
 });
 
+describe('direction, lean, flat areas and two-way links', () => {
+    afterEach(() => { vi.unstubAllGlobals() })
+    const t = (lang: 'hu' | 'en') => (k: StringKey) => STRINGS[lang][k];
+    const en = (s: SegmentStats) => (vi.stubGlobal('navigator', {language: 'en'}),
+        renderToStaticMarkup(<LangProvider><SegmentBody s={s}/></LangProvider>));
+
+    it('says which way the slope leans, with the tick mark and no cross-section', () => {
+        const right = {...BASE, tilt: 8, drop: 2} as SegmentStats;
+        expect(html(right)).toContain('Jobbra lejt');
+        expect(en(right)).toContain('Leans to the right');
+        expect(html({...right, tilt: -8})).toContain('Balra lejt');
+        expect(en({...right, tilt: -8})).toContain('Leans to the left');
+        expect(html(right)).toContain('tilt-mark');
+        expect(html(right)).not.toContain('tilt-glyph');
+    });
+    it('names the direction of travel by its compass word, with the travel arrow', () => {
+        const h = html({...BASE, heading: 44});
+        expect(h).toContain('Irány');
+        expect(h).toContain('északkelet');
+        expect(h).toContain('way-arrow');
+        expect(en({...BASE, heading: 350})).toContain('Direction');
+        expect(en({...BASE, heading: 350})).toMatch(/>north</);
+        expect(en({...BASE, heading: 225})).toContain('southwest');
+        expect(html({...BASE, up: 7})).toContain('way-chevron');
+    });
+    it('a flat area has no direction, no steepest part and no lean', () => {
+        const hub = {...BASE, kind: 'hub', avg: 4, max: null, tilt: null, heading: 0} as SegmentStats;
+        expect(segmentTitle(hub, t('hu'))).toBe('Sík terület');
+        expect(segmentTitle(hub, t('en'))).toBe('Flat area');
+        const h = html(hub);
+        expect(h).not.toContain('Irány');
+        expect(h).not.toContain(STRINGS.hu['seg.max']);
+        expect(h).not.toContain(STRINGS.hu['seg.level']);
+        expect(h).toContain('4%');
+    });
+    it('a two-way link says both ways, a steepness without a sign and no lean', () => {
+        const link = {...BASE, kind: 'link', avg: -3, max: -5, tilt: null} as SegmentStats;
+        const h = html(link);
+        expect(h).toContain('Mindkét irányban');
+        expect(h).toContain('way-two');
+        expect(h).toContain('>3%<');
+        expect(h).toContain('>5%<');
+        expect(h).not.toMatch(/>-\d/);
+        expect(h).not.toContain(STRINGS.hu['seg.level']);
+        expect(en(link)).toContain('Both ways');
+    });
+});
+
 describe('segment card', () => {
     it('reports the tracks it is made of, never the segment itself', () => {
         expect(readProjectFile('src/components/SegmentSheet.tsx')).not.toContain("'segment'");

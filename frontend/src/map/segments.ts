@@ -1,6 +1,6 @@
-// Per-segment numbers from segments.json (keyed by segment id), and the tilt arrow drawn on the
-// map for a segment that has a fall line.
-import type {Feature, FeatureCollection, LineString, Polygon} from 'geojson'
+// Per-segment numbers from segments.json (keyed by segment id), the icons of the travel arrows and the
+// ticks drawn on the low side of a tilted segment. An arrow always means the way people ski, never a tilt.
+import type {FeatureCollection, LineString} from 'geojson'
 import type {StringKey} from '../i18n'
 
 export interface SegmentStats {
@@ -37,6 +37,10 @@ export interface SegmentStats {
     d?: number[];
     /** metres climbed, on an uphill segment only */
     up?: number;
+    /** skied both ways, or a flat area; absent for a plain run */
+    kind?: 'link' | 'hub';
+    /** simplified centre line in the direction of travel, [lon, lat]; only with a tilt */
+    line?: [number, number][];
 }
 
 const cache = new Map<string, Promise<Record<string, SegmentStats>>>();
@@ -56,38 +60,96 @@ export function loadSegmentStats(url: string, fetchFn: typeof fetch = fetch): Pr
     return p;
 }
 
-export const RISE_ICON = 'rise-chevron';
-const CHEVRON = 24;
+export type WayShape = 'arrow' | 'two' | 'chevron';
 
-/** A dark chevron pointing north, drawn into RGBA pixels; the map turns it to the direction of travel. */
-export function riseChevron(): {width: number; height: number; data: Uint8Array} {
-    const data = new Uint8Array(CHEVRON * CHEVRON * 4);
-    for (let x = 2; x < CHEVRON - 2; x++) {
-        const top = 5 + Math.floor(Math.abs(x - (CHEVRON - 1) / 2)); // the arms fall away from the tip
-        for (let y = top; y < top + 4; y++) data.set([0x14, 0x1a, 0x26, 255], (y * CHEVRON + x) * 4);
+/** The outlines of the travel icons on a WAY_SIZE square, pointing north: one way, both ways, uphill. */
+export const WAY_SIZE = 40;
+export const WAY_SHAPES: Record<WayShape, [number, number][]> = {
+    arrow: [[20, 4], [31, 19], [23, 19], [23, 35], [17, 35], [17, 19], [9, 19]],
+    two: [[20, 4], [30, 16], [23, 16], [23, 24], [30, 24], [20, 36], [10, 24], [17, 24], [17, 16], [10, 16]],
+    chevron: [[20, 10], [33, 23], [33, 30], [20, 17], [7, 30], [7, 23]],
+};
+
+const INK = [0x14, 0x1a, 0x26], WHITE = [255, 255, 255];
+const EDGE_PX = 3;
+
+function inside(x: number, y: number, ring: [number, number][]): boolean {
+    let odd = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i], [xj, yj] = ring[j];
+        if (yi > y !== yj > y && x < xi + (y - yi) / (yj - yi) * (xj - xi)) odd = !odd;
     }
-    return {width: CHEVRON, height: CHEVRON, data};
+    return odd;
 }
 
-const R = 6371008.8;
-const rad = Math.PI / 180;
-
-function destination([lon, lat]: [number, number], bearing: number, metres: number): [number, number] {
-    const d = metres / R, b = bearing * rad, la = lat * rad, lo = lon * rad;
-    const la2 = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(b));
-    const lo2 = lo + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(la2));
-    return [lo2 / rad, la2 / rad];
+function distance(x: number, y: number, ring: [number, number][]): number {
+    return Math.min(...ring.map(([x0, y0], i) => {
+        const [x1, y1] = ring[(i + 1) % ring.length], dx = x1 - x0, dy = y1 - y0;
+        const u = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)));
+        return Math.hypot(x - x0 - u * dx, y - y0 - u * dy);
+    }));
 }
 
-/** An arrow from c, lengthM metres along the compass bearing: a line and a triangular head at its tip. */
-export function tiltArrow(c: [number, number], bearing: number, lengthM = 40): FeatureCollection<LineString | Polygon> {
-    const tip = destination(c, bearing, lengthM);
-    const back = destination(c, bearing, lengthM * 0.7);
-    const left = destination(back, bearing - 90, lengthM * 0.15);
-    const right = destination(back, bearing + 90, lengthM * 0.15);
-    const line: Feature<LineString> = {type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: [c, tip]}};
-    const head: Feature<Polygon> = {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [[tip, left, right, tip]]}};
-    return {type: 'FeatureCollection', features: [line, head]};
+/** The RGBA pixels of an icon named way-<shape>-<dark|white|selected>, null for any other name; the map
+ *  turns it to the direction of travel. The selected one is dark with a white edge. */
+export function wayIcon(name: string): {width: number; height: number; data: Uint8Array} | null {
+    const m = /^way-(arrow|two|chevron)-(dark|white|selected)$/.exec(name);
+    if (!m) return null;
+    const ring = WAY_SHAPES[m[1] as WayShape];
+    const fill = m[2] === 'white' ? WHITE : INK;
+    const edge = m[2] === 'selected';
+    const data = new Uint8Array(WAY_SIZE * WAY_SIZE * 4);
+    const AT = [0.25, 0.75]; // four samples a pixel smooth the slanted sides
+    for (let y = 0; y < WAY_SIZE; y++) {
+        for (let x = 0; x < WAY_SIZE; x++) {
+            let ink = 0, rim = 0;
+            for (const sx of AT) {
+                for (const sy of AT) {
+                    if (inside(x + sx, y + sy, ring)) ink++;
+                    else if (edge && distance(x + sx, y + sy, ring) <= EDGE_PX) rim++;
+                }
+            }
+            if (!ink && !rim) continue;
+            const rgb = fill.map((c, k) => Math.round((c * ink + WHITE[k] * rim) / (ink + rim)));
+            data.set([...rgb, Math.round(255 * (ink + rim) / 4)], (y * WAY_SIZE + x) * 4);
+        }
+    }
+    return {width: WAY_SIZE, height: WAY_SIZE, data};
+}
+
+/** The tilt ticks' own colour: none of the piste, grade or rise colours. Drawn over a dark casing. */
+export const TILT_COLOR = '#ffb000';
+export const TICK_M = 6;
+export const TICK_EVERY_M = 15;
+
+const M_PER_DEG = 111195;
+
+/** Short ticks across the low side of a segment: tilt > 0 is the right of travel. `line` is its centre line
+ *  in the direction of travel, `width` its width in metres; the ticks end at the low edge. */
+export function tiltTicks(line: [number, number][], tilt: number, width: number): FeatureCollection<LineString> {
+    const out: FeatureCollection<LineString> = {type: 'FeatureCollection', features: []};
+    if (line.length < 2 || !tilt) return out;
+    const [lon0, lat0] = line[0];
+    const kx = M_PER_DEG * Math.cos(lat0 * Math.PI / 180);
+    const xy = line.map(([lon, lat]) => [(lon - lon0) * kx, (lat - lat0) * M_PER_DEG]);
+    const along = [0];
+    for (let i = 1; i < xy.length; i++) along.push(along[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
+    const total = along[along.length - 1];
+    const outer = Math.max(width / 2, TICK_M + 2), side = Math.sign(tilt);
+    const count = Math.max(1, Math.floor(total / TICK_EVERY_M));
+    const start = (total - (count - 1) * TICK_EVERY_M) / 2;
+    for (let n = 0, i = 1; n < count; n++) {
+        const d = start + n * TICK_EVERY_M;
+        while (i < xy.length - 1 && along[i] < d) i++;
+        const step = along[i] - along[i - 1];
+        if (!step) continue;
+        const u = (d - along[i - 1]) / step;
+        const [x0, y0] = xy[i - 1], dx = xy[i][0] - x0, dy = xy[i][1] - y0;
+        const rx = side * dy / step, ry = -side * dx / step; // towards the low side
+        const at = (r: number) => [lon0 + (x0 + u * dx + rx * r) / kx, lat0 + (y0 + u * dy + ry * r) / M_PER_DEG];
+        out.features.push({type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: [at(outer - TICK_M), at(outer)]}});
+    }
+    return out;
 }
 
 /** MapLibre returns rendered features topmost first. */
@@ -108,16 +170,23 @@ export interface TiltText {
     pct?: number;
 }
 
-/** What to say about the cross slope: a side and whole percent, "level", or nothing for a rough segment.
+/** What to say about the cross slope: a side and whole percent, "level", or nothing for a rough segment, a
+ * two-way link or a flat area (no single direction to lean from).
  * A positive tilt means the ground falls to the skier's right. */
 export function tiltText(s: SegmentStats): TiltText {
+    if (s.kind) return {key: null};
     if (s.tilt !== null) return {key: 'seg.tilt', side: s.tilt > 0 ? 'right' : 'left', pct: Math.round(Math.abs(s.tilt))};
     return s.rough ? {key: null} : {key: 'seg.level'};
 }
 
+const COMPASS = ['dir.n', 'dir.ne', 'dir.e', 'dir.se', 'dir.s', 'dir.sw', 'dir.w', 'dir.nw'] as const;
+
+/** The compass word for a bearing in degrees clockwise from north. */
+export const compassKey = (heading: number) => COMPASS[((Math.round(heading / 45) % 8) + 8) % 8];
+
 /** The lower edge looking downhill, the other edge, and the drop between them in whole metres. */
 export function dropText(s: SegmentStats): { side: 'left' | 'right'; other: 'left' | 'right'; m: number } | null {
-    if (s.tilt === null || s.drop === null) return null;
+    if (s.kind || s.tilt === null || s.drop === null) return null;
     const right = s.tilt > 0;
     return {side: right ? 'right' : 'left', other: right ? 'left' : 'right', m: Math.round(s.drop)};
 }

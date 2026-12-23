@@ -1352,8 +1352,8 @@ async function viewport(browser, name, size, phone) {
             `the segment sheet shows numbers (got ${JSON.stringify(segText)})`);
         if (segTarget.run) check((await page.getByRole('dialog').first().innerText()).includes(segTarget.run), 'the sheet names the run');
         if (segTarget.tilt !== null) {
-            check(await seg.getByTestId('tilt-glyph').isVisible(), 'the tilt glyph shows');
-            check(/Tilts \d+% to the (left|right)/.test(segText), `the tilt sentence shows (got ${JSON.stringify(segText)})`);
+            check(await seg.getByTestId('tilt-mark').isVisible(), 'the tick mark shows');
+            check(/Leans to the (left|right)/.test(segText), `the lean sentence shows (got ${JSON.stringify(segText)})`);
         }
         check(await filterIs(segTarget.id), 'the tapped segment is outlined');
         const card = seg.locator('xpath=ancestor::section');

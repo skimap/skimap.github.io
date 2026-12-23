@@ -1,8 +1,8 @@
 import {describe, expect, it} from 'vitest'
-import {featureFilter} from '@maplibre/maplibre-gl-style-spec'
+import {createExpression, featureFilter, validateStyleMin} from '@maplibre/maplibre-gl-style-spec'
 import type {FillLayerSpecification, LayerSpecification, SourceSpecification} from 'maplibre-gl'
 import {RISE_COLOR} from '../legend'
-import {RISE_ICON} from './segments'
+import {tiltTicks} from './segments'
 import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
@@ -204,7 +204,8 @@ describe('attribution', () => {
 
 const MS: Manifest = {...M, surface: 'v/v1/surface.pmtiles', segments: 'v/v1/segments.pmtiles', segstats: 'v/v1/segments.json'};
 const SURFACE_IDS = ['surface-wash', 'surface-contours', 'segment-breaks', 'segments-dim',
-    'segment-selected-casing', 'segment-selected', 'segment-arrow', 'segment-rise', 'segments-hit'];
+    'segment-selected-casing', 'segment-selected', 'segment-tilt-casing', 'segment-tilt', 'segment-way',
+    'segment-way-selected', 'segments-hit'];
 
 describe('buildStyle, segment surfaces', () => {
     const s = buildStyle(MS, 'piste', 'en');
@@ -222,7 +223,7 @@ describe('buildStyle, segment surfaces', () => {
         expect(url(s.sources.surface)).toBe(`pmtiles://${TILES_BASE}/${MS.surface}`);
         expect(url(s.sources.segments)).toBe(`pmtiles://${TILES_BASE}/${MS.segments}`);
         expect(s.sources.surface).toMatchObject({type: 'raster', tileSize: 512});
-        expect(s.sources['segment-arrow']).toMatchObject({type: 'geojson'});
+        expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
     });
 
     it('fills a slope section whose grade was set by hand in its grade colour, under the contours', () => {
@@ -287,7 +288,7 @@ describe('buildStyle, segment surfaces', () => {
     it('has no surface layers or sources without the manifest keys', () => {
         const p = buildStyle(M, 'piste', 'en');
         for (const id of SURFACE_IDS) expect(p.layers.some(l => l.id === id)).toBe(false);
-        for (const id of ['surface', 'segments', 'segment-arrow']) expect(p.sources[id]).toBeUndefined();
+        for (const id of ['surface', 'segments', 'segment-tilt']) expect(p.sources[id]).toBeUndefined();
     });
 
     it('dims all but the selected segment', () => {
@@ -304,10 +305,56 @@ describe('buildStyle, segment surfaces', () => {
         expect(layer(s, 'segment-selected-casing').paint['line-width']).toBe(5);
     });
 
-    it('marks an uphill section with chevrons from the arrows tile layer, from zoom 15', () => {
-        expect(layer(s, 'segment-rise')).toMatchObject({type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 15,
-            filter: ['==', ['get', 'k'], 'u'],
-            layout: {'icon-image': RISE_ICON, 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map'}});
+    it('draws every tilt layer as plain lines, with no icon', () => {
+        const tilt = s.layers.filter(l => l.id.includes('tilt'));
+        expect(tilt.length).toBeGreaterThan(0);
+        for (const l of tilt) {
+            expect(l).toMatchObject({type: 'line', source: 'segment-tilt'});
+            expect(JSON.stringify(l)).not.toContain('icon');
+        }
+        expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
+        for (const f of tiltTicks([[12.69, 47.2], [12.69, 47.201]], 9, 30).features) {
+            expect(f.geometry).toMatchObject({type: 'LineString'});
+            expect((f.geometry as {coordinates: unknown[]}).coordinates).toHaveLength(2);
+        }
+    });
+
+    it('draws the way people ski from the arrows tile layer, from zoom 15, turned with the map', () => {
+        expect(layer(s, 'segment-way')).toMatchObject({type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 15,
+            layout: {'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true}});
+        const image = () => createExpression(layer(s, 'segment-way').layout['icon-image'])
+            .value as {evaluate: (g: object, f: object) => unknown};
+        const name = (props: object) => String(image().evaluate({zoom: 15}, {type: 1, properties: props}));
+        expect(name({k: 'a'})).toBe('way-arrow-dark');
+        expect(name({k: 'a', w: 1})).toBe('way-arrow-white');
+        expect(name({k: '2', w: 1})).toBe('way-two-white');
+        expect(name({k: 'u'})).toBe('way-chevron-dark');
+    });
+
+    it('hides an arrow on a segment shorter on screen than 1.5 arrows, never a chevron', () => {
+        const keep = (props: object, zoom: number) => featureFilter(layer(s, 'segment-way').filter as never)
+            .filter({zoom}, {type: 1, properties: props} as never);
+        expect(keep({k: 'a', len: 30}, 15)).toBe(false);
+        expect(keep({k: 'a', len: 60}, 15)).toBe(true);
+        expect(keep({k: 'a', len: 30}, 16)).toBe(true);
+        expect(keep({k: '2', len: 12}, 17)).toBe(true);
+        expect(keep({k: 'u'}, 15)).toBe(true);
+        expect(keep({k: 'x', len: 500}, 15)).toBe(false); // hubs have no feature; unknown kinds draw nothing
+    });
+
+    it('shows the selected arrow larger, with its white edge, from zoom 14 and at any length', () => {
+        const sel = layer(buildStyle(MS, 'piste', 'en', null, 'k-3'), 'segment-way-selected');
+        expect(sel).toMatchObject({type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 14,
+            filter: ['==', ['get', 'id'], 'k-3']});
+        expect(JSON.stringify(sel.layout['icon-image'])).toContain('selected');
+        expect(sel.layout['icon-size']).toBeGreaterThan(1);
+        expect(layer(s, 'segment-way-selected').filter).toEqual(['==', ['get', 'id'], '']);
+    });
+
+    it('is a valid style', () => {
+        const got = validateStyleMin(buildStyle(MS, 'piste', 'en', null, 'k-3') as never)
+            .filter(e => /segment-(way|tilt)/.test(e.message));
+        expect(got).toEqual([]);
     });
 
     it('has an invisible fill to tap', () => {
@@ -328,7 +375,7 @@ describe('buildStyle, sun view', () => {
 
     it('shows the sun layers and the neutral runs, hides the piste colours and the taps for descents', () => {
         for (const id of ['sun-pieces', 'sun-casing', 'sun-hit', 'sun-selected', 'pieces-neutral']) expect(visibility(s, id)).toBe('visible');
-        for (const id of ['pieces-piste', 'descents-hit', 'descent-selected', 'surface-wash', 'segments-hit', 'segment-arrow']) {
+        for (const id of ['pieces-piste', 'descents-hit', 'descent-selected', 'surface-wash', 'segments-hit', 'segment-way']) {
             expect(visibility(s, id)).toBe('none');
         }
     });
@@ -516,7 +563,7 @@ describe('buildStyle, a shown track on top', () => {
         expect(casing).toBeGreaterThan(-1);
         expect(piste).toBe(casing + 1);
         for (const id of ['pieces-piste', 'pieces-casing', 'pieces-lifts', 'surface-wash', 'surface-contours',
-            'segments-dim', 'segment-selected', 'segment-arrow']) expect(casing).toBeGreaterThan(ids.indexOf(id));
+            'segments-dim', 'segment-selected', 'segment-way']) expect(casing).toBeGreaterThan(ids.indexOf(id));
         expect(piste).toBeLessThan(ids.indexOf('places_locality'));
     });
     it('lights only the highlighted descents, without their lift rides, and never a hidden one', () => {

@@ -30,6 +30,8 @@ RISE_MIN_BINS = 3  # a climb this long is a segment of its own, however short
 LINE_SMOOTH = 4  # pixels each side in the centre line's moving average
 BLOB_SHARE = 0.2  # a part hanging on by a corner or a short neck is a blob only under this share of its segment
 N4 = ndimage.generate_binary_structure(2, 1)
+THIN = np.hypot(*np.mgrid[-2:3, -2:3]) < 2.5  # 5 cells across without its corners: what it cannot reach is a sliver
+SLIVER_CELLS = (6, 60)  # under the first it is only the rounding of a corner, over the second a narrow slope
 MIXED_TURN = math.cos(math.radians(45))  # a pass heading further off the arm than this goes another way
 MIXED_SHARE = 0.25  # over this share of such passes around a cell, its mean heading does not stand for the arm
 CHUNK = 5_000       # cells looked up at once
@@ -661,10 +663,23 @@ def _lobes(m):
                 yield from (lab == v for v in range(1, j + 1))
 
 
+def _slivers(m):
+    """The thin parts of a segment, such as a spike along the edge of a flat area."""
+    lab, k = ndimage.label(m & ~ndimage.binary_opening(np.pad(m, 2), THIN)[2:-2, 2:-2], N4)
+    size = np.bincount(lab.ravel())
+    yield from (lab == i for i in range(1, k + 1) if SLIVER_CELLS[0] <= size[i] < SLIVER_CELLS[1])
+
+
 def _no_blobs(labels):
-    """Stray parts of a segment (see _lobes) that are small go to the neighbour they share the longest
+    """Stray parts of a segment (see _lobes and _slivers) that are small go to the neighbour they share the longest
     border with, if that is longer than what held them. A part whose only neighbour is its own segment is a
-    narrow place in the skied ground and stays. One pass, in place."""
+    narrow place in the skied ground and stays. One pass for each kind, in place."""
+    for stray in (_lobes, _slivers):
+        _give_away(labels, stray)
+
+
+def _give_away(labels, stray):
+    """_no_blobs for the parts of a segment that `stray` finds."""
     boxes = ndimage.find_objects(labels + 1)
     for n in range(len(boxes)):
         if boxes[n] is None:
@@ -673,7 +688,7 @@ def _no_blobs(labels):
         win = np.pad(labels[sl], 1, constant_values=-1)
         total = int((win == n).sum())
         moved = False
-        for part in _lobes(win == n):
+        for part in stray(win == n):
             m = win == n
             part = part & m
             size = int(part.sum())

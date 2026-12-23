@@ -414,6 +414,25 @@ def test_a_lobe_on_a_corner_goes_to_the_neighbour_and_a_narrow_place_stays():
     assert np.array_equal(labels, want)
 
 
+def test_a_thin_spike_along_a_flat_area_goes_to_the_flat_area():
+    labels = np.full((50, 60), -1)
+    labels[20:40, 5:30] = 0
+    labels[5:20, 5:30] = 1  # the slope that comes in from below
+    want = labels.copy()
+    labels[20:32, 27:30] = 1  # its spike up the flat area's side: 12 cells long, 3 wide at the foot, no neck
+    labels[28:32, 27] = 0
+    _no_blobs(labels)
+    assert (labels == want).mean() > 0.997  # at most the foot's corner cells stay rounded
+    # a narrow slope that borders another only at its end keeps its cells
+    labels = np.full((50, 60), -1)
+    labels[5:20, 5:30] = 1
+    labels[20:35, 15:18] = 1
+    labels[35:45, 5:30] = 0
+    want = labels.copy()
+    _no_blobs(labels)
+    assert np.array_equal(labels, want)
+
+
 def test_a_large_cut_off_part_is_a_segment_of_its_own_and_a_short_one_joins_its_neighbour():
     labels = np.full((150, 40), -1)
     labels[:100, 5:20] = 0

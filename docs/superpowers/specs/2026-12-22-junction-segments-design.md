@@ -332,21 +332,36 @@ review. Only the chosen settings were run again, so the other figures below are 
   not answered.
 
 ### Voting over random halves: E8 (2026-12-23)
-Run on the cuts of today's skeleton branches (the streams and arms were not built yet). Each of 30 rounds takes a
+Each of 30 rounds takes a
 random half of the passes on a stretch between two climbs and runs best cuts on their mean profile; a cut that 70 % of
 the rounds place within one bin stays. A pass measures its own steepness in each 20 m bin and takes the tilt of the
 cells under its track. Under 6 passes the plain cuts stand. Stability is the share of segment cases whose steepness
 moves under 2 points when one pass is left out (`check.py`, 10 largest areas, seeds 0 and 1, rescue off).
 
-| Cuts | Stability, seed 0 / 1 | Tuning resorts (`stability.py`): Hochkar, Kreischberg | Segments there, median |
-|---|---|---|---|
-| Today's (greedy rule) | 72.8 / 67.3 % | 92.3 (of 13), 90.0 (of 50) % | 59 and 130, 152 and 160 m |
-| Best cuts, no vote | 75.4 / 64.5 % | 100 (of 14), 85.7 (of 49) % | 52 and 127, 148 and 148 m |
-| Best cuts, voted | 68.6 / 65.1 % | 100 (of 14), 82.0 (of 50) % | 60 and 129, 150 and 160 m |
+Measured on the new junctions (9a9a627), all rows on the same frozen code. Two runs of the same cutter differ by about
+2 points, so no row beats another:
 
-- **E8 does not help.** Against today's cuts it is 4.2 and 2.2 points worse; against the same cutter without the vote
-  6.8 points worse on one seed and level (0.6 better) on the other. Best cuts alone are level with today's on average.
-  The comparison does not isolate the vote: the voted cuts read per-pass grades, the others the surface profile.
+| Cuts | Stability, seed 0 / 1 | Both |
+|---|---|---|
+| Greedy rule (what ships) | 71.3 / 68.1 % | 69.7 % |
+| Best cuts, penalty 0.01 | 75.4 / 64.5 % | 70.0 % |
+| Best cuts, penalty 0.02 | 75.8 / 62.6 % | 69.2 % |
+| Best cuts, penalty 0.04 | 68.6 / 64.0 % | 66.3 % |
+| Best cuts, penalty 0.08 | not finished / 65.8 % | |
+| Best cuts 0.01, voted | 72.1 / 69.1 % | 70.6 % |
+
+The first run, while the junctions were still being written, is kept for the tuning resorts only. Its stability figures
+came from code that changed during the run and are withdrawn:
+
+| Cuts | Tuning resorts (`stability.py`): Hochkar, Kreischberg | Segments there, median |
+|---|---|---|
+| Greedy rule | 92.3 (of 13), 90.0 (of 50) % | 59 and 130, 152 and 160 m |
+| Best cuts, no vote | 100 (of 14), 85.7 (of 49) % | 52 and 127, 148 and 148 m |
+| Best cuts, voted | 100 (of 14), 82.0 (of 50) % | 60 and 129, 150 and 160 m |
+
+- **E8 does not help enough.** The voted cuts are 0.6 to 0.9 points better, inside the noise, and cost time. The
+  comparison does not isolate the vote: the voted cuts read per-pass grades, the others the surface profile.
+- **Best cuts are level with the greedy rule**, and longer pieces (a higher penalty) are not steadier.
 - **Few stretches reach 6 passes:** 129 of 295 on the four E0 resorts, 60 of 347 on the 3 largest areas (several small
   areas each). The rest keep today's cuts.
 - **Time:** cutting takes about 3 s longer over the archive (35 areas), scaled by points from the 3 largest areas
@@ -354,7 +369,8 @@ moves under 2 points when one pass is left out (`check.py`, 10 largest areas, se
 - **Not built:** "an existing cut stays down to 50 %" (`vote_keep`) needs the last build's cuts, which the build does
   not read. Open for Block C, with build speed S5. Nothing shows the plain cuts as unsure yet, and the share of rounds
   is not stored.
-- **Ruling:** `vote` stays off.
+- **Ruling:** the greedy rule ships; `best_cuts` and `vote` stay off. Both stay in the code until Block C has tried
+  `vote_keep`, and are deleted there if it does not help.
 - **Run again:** `python experiments/segments/stability.py WORK hochkar kreischberg --set vote=true`, and
   `python -m tools.surface.check POINTS_CSV --areas 10 --no-rescue --set vote=true --seed N`.
 

@@ -313,7 +313,7 @@ describe('buildStyle, segment surfaces', () => {
             expect(JSON.stringify(l)).not.toContain('icon');
         }
         expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
-        for (const f of tiltTicks([[12.69, 47.2], [12.69, 47.201]], 9, 30).features) {
+        for (const f of tiltTicks([[12.69, 47.2], [12.69, 47.201]], 9, 30, 0).features) {
             expect(f.geometry).toMatchObject({type: 'LineString'});
             expect((f.geometry as {coordinates: unknown[]}).coordinates).toHaveLength(2);
         }

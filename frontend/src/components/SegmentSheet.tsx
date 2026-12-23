@@ -73,10 +73,11 @@ function TickMark({side}: { side: 'left' | 'right' }) {
     );
 }
 
-/** The map's travel icon, pointing up. */
-function WayIcon({shape}: { shape: WayShape }) {
+/** The map's travel icon, turned to the compass word beside it (the nearest eighth of a turn). */
+function WayIcon({shape, heading}: { shape: WayShape; heading: number }) {
+    const turn = (Math.round(heading / 45) * 45) % 360;
     return (
-        <svg data-testid={`way-${shape}`} viewBox={`0 0 ${WAY_SIZE} ${WAY_SIZE}`} width="28" height="28" className="shrink-0 fill-ink" aria-hidden="true">
+        <svg data-testid={`way-${shape}`} viewBox={`0 0 ${WAY_SIZE} ${WAY_SIZE}`} width="28" height="28" className="shrink-0 fill-ink" aria-hidden="true" style={{transform: `rotate(${turn}deg)`}}>
             <polygon points={WAY_SHAPES[shape].join(' ')}/>
         </svg>
     );
@@ -87,6 +88,14 @@ export function segmentTitle(s: SegmentStats | null, t: (key: StringKey) => stri
     if (s?.up !== undefined) return t('seg.uphill');
     if (s?.kind === 'hub') return t('seg.flatArea');
     return s?.run ?? t('seg.title');
+}
+
+/** The line under the title: the section's place in its run and its length; a flat area has no place. */
+export function segmentSubtitle(s: SegmentStats | null, t: (key: StringKey) => string): string | undefined {
+    if (!s) return undefined;
+    const len = format(t('seg.long'), {len: `${Math.round(s.len)} m`});
+    if (s.kind === 'hub' || s.k === null || s.n === null) return len;
+    return `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}`;
 }
 
 /** The numbers of one segment, below the title. */
@@ -127,7 +136,7 @@ export function SegmentBody({s}: { s: SegmentStats }) {
         )}
         {!hub && Number.isFinite(s.heading) && (
             <div className="flex items-center gap-3" data-testid="seg-direction">
-                <WayIcon shape={way}/>
+                <WayIcon shape={way} heading={s.heading}/>
                 <div className="min-w-0">
                     <p className="m-0 text-footnote text-ink-2">{t('seg.direction')}</p>
                     <p className="m-0 text-callout font-semibold leading-snug">{t(link ? 'seg.bothWays' : compassKey(s.heading))}</p>
@@ -238,10 +247,8 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
         onShowTrack?.(next.ids);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shownGone]);
-    const len = s ? format(t('seg.long'), {len: `${Math.round(s.len)} m`}) : null;
-    const sub = s && (s.k !== null && s.n !== null ? `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}` : len);
     return (
-        <BottomSheet open={id !== null} onClose={onClose} title={segmentTitle(s, t)} subtitle={sub || undefined}>
+        <BottomSheet open={id !== null} onClose={onClose} title={segmentTitle(s, t)} subtitle={segmentSubtitle(s, t)}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}

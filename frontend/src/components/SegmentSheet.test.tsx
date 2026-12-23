@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {fullyHidden, SegmentBody, segmentTitle, SegmentTracks, showStep} from './SegmentSheet'
+import {fullyHidden, SegmentBody, segmentSubtitle, segmentTitle, SegmentTracks, showStep} from './SegmentSheet'
 import {readProjectFile} from '../testSupport'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
 import type {SegmentStats} from '../map/segments'
@@ -105,6 +105,24 @@ describe('direction, lean, flat areas and two-way links', () => {
         expect(en({...BASE, heading: 350})).toMatch(/>north</);
         expect(en({...BASE, heading: 225})).toContain('southwest');
         expect(html({...BASE, up: 7})).toContain('way-chevron');
+    });
+    it('turns the travel icon to the heading, in eighths of a turn', () => {
+        const turn = (s: Partial<SegmentStats>) => html({...BASE, ...s}).match(/data-testid="way-\w+"[^>]*rotate\((\d+)deg\)/)?.[1];
+        expect(turn({heading: 225})).toBe('225');
+        expect(turn({heading: 44})).toBe('45');
+        expect(turn({heading: 350})).toBe('0');
+        expect(turn({heading: 100, kind: 'link'})).toBe('90');
+        expect(turn({heading: 182, up: 7})).toBe('180');
+    });
+    it('gives a flat area only its length under the title', () => {
+        const hub = {...BASE, kind: 'hub', k: 6, n: 6, len: 105} as SegmentStats;
+        expect(segmentSubtitle(hub, t('hu'))).toBe('105 m hosszú');
+        expect(segmentSubtitle(hub, t('en'))).toBe('105 m long');
+        expect(segmentSubtitle({...BASE, k: 1, n: 2}, t('en'))).toBe('Slope section 1 of 2 · 80 m long');
+        expect(segmentSubtitle(null, t('en'))).toBeUndefined();
+    });
+    it('lets a long stat label wrap instead of cutting it', () => {
+        expect(html(BASE)).not.toContain('truncate');
     });
     it('a flat area has no direction, no steepest part and no lean', () => {
         const hub = {...BASE, kind: 'hub', avg: 4, max: null, tilt: null, heading: 0} as SegmentStats;

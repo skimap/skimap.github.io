@@ -124,9 +124,26 @@ export const TICK_EVERY_M = 15;
 
 const M_PER_DEG = 111195;
 
+const HOOK_M = 30;
+
+/** Which steps of a line (step i ends at point i) belong to a hook: a stretch more than 90 degrees off the
+ *  segment's heading that lies wholly within HOOK_M of one end. A hairpin is longer and is kept. */
+function hooks(xy: number[][], along: number[], heading: number): boolean[] {
+    const h = heading * Math.PI / 180, total = along[along.length - 1];
+    const against = xy.map((p, i) => i > 0 && (p[0] - xy[i - 1][0]) * Math.sin(h) + (p[1] - xy[i - 1][1]) * Math.cos(h) < 0);
+    const out = against.map(() => false);
+    for (let i = 1, j = 1; i < xy.length; i = j) {
+        for (j = i + 1; j < xy.length && against[j] === against[i]; j++);
+        if (against[i] && (along[j - 1] <= HOOK_M || along[i - 1] >= total - HOOK_M)) out.fill(true, i, j);
+    }
+    return out;
+}
+
 /** Short ticks across the low side of a segment: tilt > 0 is the right of travel. `line` is its centre line
- *  in the direction of travel, `width` its width in metres; the ticks end at the low edge. */
-export function tiltTicks(line: [number, number][], tilt: number, width: number): FeatureCollection<LineString> {
+ *  in the direction of travel, `width` its width in metres, `heading` the way the segment is skied; the ticks
+ *  end at the low edge, and none is drawn on a hook at an end of the line. */
+export function tiltTicks(line: [number, number][], tilt: number, width: number,
+                          heading: number): FeatureCollection<LineString> {
     const out: FeatureCollection<LineString> = {type: 'FeatureCollection', features: []};
     if (line.length < 2 || !tilt) return out;
     const [lon0, lat0] = line[0];
@@ -138,11 +155,12 @@ export function tiltTicks(line: [number, number][], tilt: number, width: number)
     const outer = Math.max(width / 2, TICK_M + 2), side = Math.sign(tilt);
     const count = Math.max(1, Math.floor(total / TICK_EVERY_M));
     const start = (total - (count - 1) * TICK_EVERY_M) / 2;
+    const hooked = hooks(xy, along, heading);
     for (let n = 0, i = 1; n < count; n++) {
         const d = start + n * TICK_EVERY_M;
         while (i < xy.length - 1 && along[i] < d) i++;
         const step = along[i] - along[i - 1];
-        if (!step) continue;
+        if (!step || hooked[i]) continue;
         const u = (d - along[i - 1]) / step;
         const [x0, y0] = xy[i - 1], dx = xy[i][0] - x0, dy = xy[i][1] - y0;
         const rx = side * dy / step, ry = -side * dx / step; // towards the low side

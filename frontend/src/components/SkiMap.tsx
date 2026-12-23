@@ -485,7 +485,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         let stale = false;
         loadSegmentStats(tileUrl(manifest, 'segstats')).then(all => {
             const s = all[segment];
-            if (!stale && s?.line && s.tilt !== null && !s.kind) setTicks(tiltTicks(s.line, s.tilt, s.width));
+            if (!stale && s?.line && s.tilt !== null && !s.kind) setTicks(tiltTicks(s.line, s.tilt, s.width, s.heading));
         }).catch(() => { /* no ticks without stats */ });
         return () => { stale = true; };
     }, [segment, manifest]);

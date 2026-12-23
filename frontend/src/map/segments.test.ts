@@ -43,10 +43,10 @@ describe('loadSegmentStats', () => {
 const NORTH: [number, number][] = [[12.69, 47.2], [12.69, 47.2 + 95 / 111195]];
 
 describe('tiltTicks', () => {
-    const coords = (tilt: number, width = 30, line = NORTH) =>
-        tiltTicks(line, tilt, width).features.map(f => (f.geometry as LineString).coordinates);
+    const coords = (tilt: number, width = 30, line = NORTH, heading = 0) =>
+        tiltTicks(line, tilt, width, heading).features.map(f => (f.geometry as LineString).coordinates);
     it('is only two-point lines, nothing that could be an arrowhead', () => {
-        const fc = tiltTicks(NORTH, 12, 30);
+        const fc = tiltTicks(NORTH, 12, 30, 0);
         for (const f of fc.features) {
             expect(f.geometry.type).toBe('LineString');
             expect((f.geometry as LineString).coordinates).toHaveLength(2);
@@ -65,7 +65,7 @@ describe('tiltTicks', () => {
             expect(b[1]).toBeCloseTo(a[1], 6);
         }
         for (const [a, b] of coords(-12)) { expect(a[0]).toBeLessThan(12.69); expect(b[0]).toBeLessThan(a[0]); }
-        for (const [a] of coords(12, 30, [...NORTH].reverse() as [number, number][])) expect(a[0]).toBeLessThan(12.69);
+        for (const [a] of coords(12, 30, [...NORTH].reverse() as [number, number][], 180)) expect(a[0]).toBeLessThan(12.69);
     });
     it('ends at the low edge, and stays off the centre line on a narrow segment', () => {
         const [a, b] = coords(12)[0];
@@ -77,6 +77,28 @@ describe('tiltTicks', () => {
         expect(coords(12, 30, [[12.69, 47.2], [12.69, 47.20004]])).toHaveLength(1);
         expect(coords(12, 30, [[12.69, 47.2]])).toEqual([]);
         expect(coords(0)).toEqual([]);
+    });
+});
+
+describe('tiltTicks on a hooked or bent line', () => {
+    // [east, north] metres from a point
+    const line = (...m: [number, number][]): [number, number][] =>
+        m.map(([e, n]) => [12.69 + e / (111195 * Math.cos(47.2 * Math.PI / 180)), 47.2 + n / 111195]);
+    const starts = (l: [number, number][], heading: number) =>
+        tiltTicks(l, 12, 30, heading).features.map(f => (f.geometry as LineString).coordinates[0][1]);
+    const north = (lat: number) => (lat - 47.2) * 111195;
+
+    it('skips the ticks on a short hook against the heading, at either end', () => {
+        // 27 m southwards first, then 100 m north: ticks every 15 m, those on the hook left out
+        const atStart = starts(line([0, 0], [0, -27], [1, 73]), 0);
+        expect(atStart).toHaveLength(starts(line([0, -27], [1, 100]), 0).length - 2);
+        const atEnd = starts(line([0, 0], [0, 100], [1, 73]), 0);
+        expect(atEnd).toHaveLength(starts(line([0, 0], [1, 127]), 0).length - 2);
+        for (const lat of atEnd) expect(north(lat)).toBeLessThan(101);
+    });
+    it('keeps every tick of a true hairpin', () => {
+        const hairpin = line([0, 0], [0, 80], [20, 80], [20, 0]);
+        expect(starts(hairpin, 0)).toHaveLength(12); // 180 m of line
     });
 });
 

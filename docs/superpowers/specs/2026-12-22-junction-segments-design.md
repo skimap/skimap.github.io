@@ -369,10 +369,31 @@ came from code that changed during the run and are withdrawn:
 - **Not built:** "an existing cut stays down to 50 %" (`vote_keep`) needs the last build's cuts, which the build does
   not read. Open for Block C, with build speed S5. Nothing shows the plain cuts as unsure yet, and the share of rounds
   is not stored.
-- **Ruling:** the greedy rule ships; `best_cuts` and `vote` stay off. Both stay in the code until Block C has tried
-  `vote_keep`, and are deleted there if it does not help.
-- **Run again:** `python experiments/segments/stability.py WORK hochkar kreischberg --set vote=true`, and
-  `python -m tools.surface.check POINTS_CSV --areas 10 --no-rescue --set vote=true --seed N`.
+- **First ruling:** the greedy rule ships; `best_cuts` and `vote` stay off until `vote_keep` has been tried.
+
+**`vote_keep` (Block C).** A cut within one bin of a kept one needed 50 % of the rounds, not 70 %, and went before a new
+one. Each crop was cut with all its passes, then without one pass with those cuts as the kept ones, matched by where
+they fall along the line (`stability.py --keep`). Share of segment cases moved under 2 points, one seed, rescue off;
+in brackets the number of cases; then segments and median length of the cut with all passes:
+
+| Resort | Greedy rule | Voted | Voted, cuts kept |
+|---|---|---|---|
+| Hochkar | 93.8 % (16); 56, 140 m | 93.3 % (15); 54, 140 m | 93.3 % (15); 54, 140 m |
+| Kreischberg | 63.5 % (52); 128, 148 m | 67.4 % (46); 120, 160 m | 73.9 % (46); 120, 160 m |
+| Kaprun (kept back) | 57.6 % (33); 94, 158 m | 63.6 % (33); 93, 175 m | 63.6 % (33); 93, 175 m |
+| Nassfeld (kept back) | 83.1 % (59); 262, 140 m | not run | 79.3 % (58); 255, 140 m |
+
+- **Settings** were chosen on Hochkar and Kreischberg: `vote_keep` 0.3 gave the same figures as 0.5, `cut_penalty` 0.02
+  lower ones (92.9, 71.7 %) than 0.01. The kept-back half was looked at once.
+- **It does not hold up.** Against the greedy rule: 8.1 points better on the tuning half (70.6 to 78.7 %), 0.3 worse on
+  the kept-back half (73.9 to 73.6 %), 3.2 better over all four (72.5 to 75.7 %). The rule asks for 5. Over Hochkar,
+  Kreischberg and Kaprun alone it is 7.1 better; Nassfeld, the largest kept-back resort, turns it. The kept cuts
+  themselves changed the figure in Kreischberg only, of the three resorts run both ways; in Kaprun the whole difference is the vote's.
+- **Time** was no obstacle: keeping adds nothing to the vote, which costs about 3 s over the archive (above).
+- **Ruling:** the greedy rule stays. `best_cuts`, the vote, the per-pass profiles, their settings and tests are deleted;
+  the greedy rule's segments are byte-identical before and after (Hochkar and Kreischberg, junctions on and off).
+- **Run again:** check out the commit "Surface: trial of vote_keep" (f1d5fbd), then
+  `python experiments/segments/stability.py WORK KEY` with `--keep`, `--set vote=true` or neither.
 
 ### Clip limits on the new segments (2026-12-23)
 `GAP_MIN_M` / `BETWEEN_MIN_M` of `tools/clip_runs.py`, on the 4336 segments of the local archive (junctions on, rescue

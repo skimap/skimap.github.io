@@ -437,8 +437,13 @@ passes measured on their own, uncorrected heights (two passes or more).
   times, so E11 cannot judge them.
 - **Ruling:** `correct.py` stays; E6 is dropped. On the kept-back half it is stable in 66 % of 109 cases against 74 %
   of 92 (with E11: 64 % of 101). The gain on the tuning half (78 against 71 % of 68) does not carry over. E11 weights
-  do not help E6 in any resort and are dropped with it. Today's heights also leave 42 of 420 segments outside their
-  passes' range, so that rule is not met now either.
+  do not help stability, but they lower the range faults: 30 of 400 against 39 of 373 with what ships, in the three
+  resorts they judge (still worse on Kaprun, 15 of 81 against 7 of 52). E6 is dropped on stability despite that, and
+  E11 with it. Today's heights also leave 42 of 420 segments outside their passes' range, so that rule is not met now
+  either.
+- **Kreischberg's 63.5 %** is not the 82.6 % under "What shipped, in figures". The cause was not found: the code in
+  `tools/surface` and the config have not changed since 137b22a. 63.5 % of 52 came out of both `stability.py` and this
+  script on today's pickles. Compare only numbers of one table.
 - **Run again:** `python experiments/segments/e6_heights.py WORK POINTS_CSV DESCENTS_JSON KEY` (`--drift-sd`,
   `--synthetic`; 0.5 to 3 minutes a resort, Kaprun is over 2).
 
@@ -456,7 +461,7 @@ passes or more. For "one pass out" the crop is cut again, so cuts move both line
 - 8 rounds were tried first: on wide ground the curve snakes (Kaprun: 7.6 km of curve for 6.3 km of line). 3 rounds
   and the kernel were picked on the tuning half, after that run had shown the fault on Kaprun.
 - **Ruling:** not adopted. The point was a length that no longer depends on the skied area, and with a pass left out it
-  moves as much as the skeleton's: the cuts decide the length, not the line. The curve does lie closer to the tracks
+  moves as much as the skeleton's or more (Kaprun: under 10 m in 38 against 50 % of cases): the cuts decide the length, not the line. The curve does lie closer to the tracks
   (which it was fitted to, so the figure favours it).
 - **Run again:** `python experiments/segments/e10_centre.py WORK KEY` (`--sigma`, `--rounds`; about a minute a resort).
 

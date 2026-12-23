@@ -14,6 +14,7 @@ AT = "02:17"  # UTC
 META = "nightly_started"
 # Cloudflare's bot check refuses Python's default User-Agent.
 USER_AGENT = "siterkep-day-server/1 (+https://github.com/skimap/skimap.github.io)"
+MAX_DESCENTS = 40 * 1024 * 1024  # bytes of descents.json
 
 
 def parse_at(value: str) -> str | None:
@@ -29,15 +30,30 @@ def parse_at(value: str) -> str | None:
     return AT
 
 
-def fetch_manifest(url: str, opener=urllib.request.urlopen) -> dict | None:
-    """The published latest.json, or None on any failure."""
+def _fetch_json(url: str, opener, limit: int | None = None, **parse):
+    """The parsed JSON at `url`, or None on any failure (or a body over `limit` bytes)."""
     try:
         req = urllib.request.Request(url, headers={"Cache-Control": "no-cache", "User-Agent": USER_AGENT})
         with opener(req, timeout=30) as r:
-            manifest = json.loads(r.read())
+            data = r.read() if limit is None else r.read(limit + 1)
+        if limit is not None and len(data) > limit:
+            return None
+        return json.loads(data, **parse)
     except Exception:
         return None
+
+
+def fetch_manifest(url: str, opener=urllib.request.urlopen) -> dict | None:
+    """The published latest.json, or None on any failure."""
+    manifest = _fetch_json(url, opener)
     return manifest if isinstance(manifest, dict) else None
+
+
+def fetch_descents(url: str, opener=urllib.request.urlopen) -> list | None:
+    """The `file` of every record of a published descents.json, or None on any failure. Each record is
+    reduced to that name as it is parsed, so the profiles are never held together."""
+    names = _fetch_json(url, opener, MAX_DESCENTS, object_hook=lambda o: o.get("file"))
+    return names if isinstance(names, list) else None
 
 
 class Nightly:

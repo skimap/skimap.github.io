@@ -22,10 +22,11 @@ from . import passkey
 from .builds import BuildError, Builds
 from .webpush import Pusher, valid_endpoint
 from .clean import CleanError, clean_day
+from .daywatch import DayWatch
 from .google import GoogleError, KeyCache, verify_id_token
 from .gpx import GpxError, parse_gpx
 from .mapwatch import MapWatch
-from .nightly import Nightly, fetch_manifest, parse_at
+from .nightly import Nightly, fetch_descents, fetch_manifest, parse_at
 from .passkey import PasskeyError
 from .resorts import load_resorts
 from .store import FRESH_SIGN_IN_S, DayStore, StoreError
@@ -199,6 +200,12 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(403, "fresh_sign_in")
         return account
 
+    def _endpoint(self) -> str:
+        endpoint = self._read_json().get("endpoint")
+        if not valid_endpoint(endpoint):
+            raise ApiError(400, "bad_endpoint")
+        return endpoint
+
     def _owner(self) -> str:
         account = self._account()
         if not self.server.store.is_owner(account):
@@ -303,22 +310,30 @@ class Handler(BaseHTTPRequestHandler):
             store.log_note(account, "rebuild", "build", "")
             return self._json(202, {})
         if parts == ["push", "key"] and method == "GET":
-            self._owner()
+            self._account()
             if server.pusher is None:
                 raise ApiError(503, "no_push")
             return self._json(200, {"key": server.pusher.public_key()})
         if parts == ["push", "why"] and method == "POST":
             # no sign-in: the service worker has no session, and only this browser and we know the endpoint
             server.auth_limiter.check(self._client_ip())
-            endpoint = self._read_json().get("endpoint")
-            if not valid_endpoint(endpoint):
-                raise ApiError(400, "bad_endpoint")
-            return self._json(200, {"kinds": store.take_push(endpoint)})
+            return self._json(200, {"kinds": store.take_push(self._endpoint())})
+        if parts == ["push", "day"] and method in ("POST", "DELETE"):
+            server.push_limiter.check(self._client_ip())
+            account = self._account()
+            endpoint = self._endpoint()
+            if method == "POST":
+                store.add_day_push(account, endpoint)
+            else:
+                store.remove_day_push(account, endpoint)
+            return self._send(204)
+        if parts == ["push", "uses"] and method == "POST":
+            server.push_limiter.check(self._client_ip())
+            account = self._account()
+            return self._json(200, {"uses": store.push_uses(account, self._endpoint())})
         if parts == ["push"] and method in ("POST", "DELETE"):
             account = self._owner()
-            endpoint = self._read_json().get("endpoint")
-            if not valid_endpoint(endpoint):
-                raise ApiError(400, "bad_endpoint")
+            endpoint = self._endpoint()
             if method == "POST":
                 store.add_push(account, endpoint)
             else:
@@ -605,10 +620,13 @@ class DayServer(ThreadingHTTPServer):
         try:
             if self.pusher is None:
                 return
-            endpoints = self.store.queue_push(kind)
-            threading.Thread(target=self._push_all, args=(endpoints,), daemon=True).start()
+            self.push_devices(self.store.queue_push(kind))
         except Exception as e:
             print("push", type(e).__name__, file=sys.stderr, flush=True)
+
+    def push_devices(self, endpoints) -> None:
+        """Push to these devices in the background (what it is about is noted already)."""
+        threading.Thread(target=self._push_all, args=(endpoints,), daemon=True).start()
 
     def _push_all(self, endpoints) -> None:
         try:
@@ -639,6 +657,7 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.clock = clock
     server.push_lock = threading.Lock()
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
+    server.push_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)  # its own: it must not use up sign-ins
     server.parse_slots = threading.Semaphore(MAX_PARSES)
     return server
 
@@ -649,6 +668,7 @@ def _sweep_forever(server) -> None:
         try:
             server.store.sweep()
             server.auth_limiter.sweep()
+            server.push_limiter.sweep()
         except Exception:
             pass
 
@@ -725,6 +745,10 @@ def main() -> None:
     if at:
         jobs.append(Nightly(store, builds, manifest, at=at).tick)
     jobs.append(every(3, MapWatch(store, builds, manifest, server.notify_owners).tick))  # every 15 minutes
+    if server.pusher is not None:  # without a push key the days keep waiting
+        def descents(path):
+            return fetch_descents(tiles + "/" + path)
+        jobs.append(every(3, DayWatch(store, manifest, descents, server.push_devices).tick))
     threading.Thread(target=_tick_forever, args=(jobs,), daemon=True).start()
     server.serve_forever()
 

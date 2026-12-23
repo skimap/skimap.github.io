@@ -134,6 +134,8 @@ A pass counts when, inside the segment's own cells (plus 6 m, `seg_pass_radius_m
 
 *(Controller: Hochkar picture 1 goes to the owner here.)*
 
+**Run order (ruling 1): 1, 2, 3, 4, 5, 6, 9, 7, 8, 10, 11.** The owner wants E8 before the junctions; Task 9 works on the skeleton branches first and is measured again in Task 11.
+
 ### Task 6: Experiments E1, E2, E9 (offline)
 
 **Files:** Create `experiments/segments/{score.py,e1_passset.py,e2_layers.py,e9_next.py,final.py}`; test `tests/test_experiments_junctions.py`; modify the spec's results.

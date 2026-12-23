@@ -6,15 +6,17 @@ import {areaBytes, type OfflineArea, type OfflineIndex} from './extents'
 import {areaFileUrl, areasMeeting, parseIndex} from '../route/areaRoutes';
 import {saveSun} from '../sun/format'
 import {fetchTile, fetchTileJson} from './runtime'
-import {areaTiles, pmtilesDirectory, type TileRef} from './tiles'
+import {areaTiles, boxTiles, pmtilesDirectory, type TileRef} from './tiles'
 import {type AreaRecord, type ArchiveKey, tileKey, type TileStore} from './store'
 
 export const SAVE_PARALLELISM = 6;
 
-const ARCHIVE_KEYS: ArchiveKey[] = ['basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments'];
+const ARCHIVE_KEYS: ArchiveKey[] = ['basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments', 'europe'];
 // Font stacks the basemap labels use (tools/build_basemap.py) plus the cluster counts in style.ts.
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
 const GLYPH_RANGES = ['0-255', '256-511', '8192-8447'];
+// The zooms of the European terrain shading tiles (tools/europe_hillshade.py).
+const SHADE_ZOOMS = [8, 9, 10];
 export const ASSET_CACHE = 'skimap-assets';
 
 export interface SaveDeps {
@@ -24,10 +26,12 @@ export interface SaveDeps {
     fetchTile: (archiveUrl: string, z: number, x: number, y: number, signal: AbortSignal) => Promise<ArrayBuffer | null>;
     fetchTileJson: (archiveUrl: string) => Promise<unknown>;
     cacheAssets: (urls: string[]) => Promise<void>;
+    /** Stores those that answer 200 and returns them; the others are left out. */
+    cacheOptional: (urls: string[]) => Promise<string[]>;
     /** Reads a json file; the area route index. */
     fetchJson?: (url: string) => Promise<unknown>;
-    /** Keeps the resort's sun data (directory and block) for offline use. */
-    cacheSun?: (name: string, m: Manifest) => Promise<void>;
+    /** Keeps the area's sun data (directory and block of sun.bin or sun-eu.bin) for offline use. */
+    cacheSun?: (file: 'sun' | 'suneu', name: string, m: Manifest) => Promise<void>;
     estimate: () => Promise<{quota?: number; usage?: number}>;
     persist: () => Promise<boolean>;
 }
@@ -48,6 +52,19 @@ export function archiveUrls(m: Manifest): Partial<Record<ArchiveKey, string>> {
     return urls;
 }
 
+/** The record key of an area: the name of an earlier save of it (by id or resort name), else its id. */
+export function recordKey(area: OfflineArea, records: AreaRecord[]): string {
+    return records.find(r => r.name === area.id || r.name === area.was)?.name ?? area.id;
+}
+
+/** The terrain shading tiles of a box; their URLs do not change with a build. */
+export function shadeUrls(m: Manifest, bbox: OfflineArea['bbox']): string[] {
+    const template = m.euhillshade;
+    if (!template) return [];
+    return SHADE_ZOOMS.flatMap(z => boxTiles(bbox, z).map(([x, y]) =>
+        `${TILES_BASE}/${template.replace('{z}', `${z}`).replace('{x}', `${x}`).replace('{y}', `${y}`)}`));
+}
+
 /** Sprite files and the glyph ranges the style asks for first, for every font stack. */
 export function assetUrls(m: Manifest, fontStacks: string[]): string[] {
     const sprite = tileUrl(m, 'sprite');
@@ -61,15 +78,21 @@ export function assetUrls(m: Manifest, fontStacks: string[]): string[] {
     return urls;
 }
 
-/** Bytes an update would download: archives whose URL changed, plus the json files when the version changed. */
+/** Bytes an update would download: archives whose URL changed, the sun block when its file changed or the
+ *  area has none yet, and the json files when the version changed. */
 export function updateBytes(rec: AreaRecord, area: OfflineArea, m: Manifest, json: OfflineIndex['json'] = {}): number {
     const current = archiveUrls(m);
     let bytes = 0;
     for (const key of ARCHIVE_KEYS) {
         if (current[key] && current[key] !== rec.archives[key]) bytes += area.bytes[key] ?? 0;
     }
-    if (m.sun && (!rec.manifest.sun || tileUrl(rec.manifest, 'sun') !== tileUrl(m, 'sun'))) bytes += area.sun?.bytes ?? 0;
-    if (rec.version !== m.version) bytes += (json.descents ?? 0) + (json.segstats ?? 0) + (json.routes ?? 0);
+    const sun = area.sun;
+    if (sun && m[sun.file]) {
+        // Saves from before `sun` was recorded only ever kept sun.bin.
+        const kept = (rec.sun ?? sun.file === 'sun') && rec.manifest[sun.file];
+        if (!kept || tileUrl(rec.manifest, sun.file) !== tileUrl(m, sun.file)) bytes += sun.bytes;
+    }
+    if (rec.version !== m.version) bytes += Object.values(json).reduce((a, b) => a + b, 0);
     return bytes;
 }
 
@@ -111,7 +134,13 @@ export function jsonUrls(m: Manifest): string[] {
     return [tileUrl(m, 'descents'), ...(m.segstats ? [tileUrl(m, 'segstats')] : []), ...(m.routes ? [tileUrl(m, 'routes')] : []), ...(m.routeseu ? [tileUrl(m, 'routeseu')] : [])];
 }
 
-/** Deletes cached descents.json, segments.json, routes.json and sun.bin parts (per-build files) not in `keepUrls`; glyphs and sprites stay. */
+/** areas.json, which the search needs offline; optional, unlike jsonUrls. */
+const areasUrls = (m: Manifest): string[] => (m.areas ? [tileUrl(m, 'areas')] : []);
+
+const PRUNABLE = /\/(descents|segments|routes|routes-eu|areas)\.json$|\/routes\/eu\/[^/]+\.json$|\/sun(-eu)?\.bin$|\/europe\/hillshade\/v1\/\d+\/\d+\/\d+\.png$/;
+
+/** Deletes cached json, sun.bin parts (per-build files) and terrain shading tiles not in `keepUrls`;
+ *  glyphs and sprites stay. */
 export async function pruneAssetCache(
     keepUrls: string[], storage: CacheStorage | undefined = typeof caches === 'undefined' ? undefined : caches,
 ): Promise<void> {
@@ -121,8 +150,8 @@ export async function pruneAssetCache(
         for (const req of await cache.keys()) {
             const {pathname} = new URL(req.url);
             // sun.bin parts are stored as sun.bin?part=...; they stay with the file's URL.
-            const file = pathname.endsWith('/sun.bin') ? req.url.split('?')[0] : req.url;
-            if (/\/(descents|segments|routes|routes-eu)\.json$|\/routes\/eu\/[^/]+\.json$|\/sun\.bin$/.test(pathname) && !keepUrls.includes(file)) await cache.delete(req);
+            const file = /\/sun(-eu)?\.bin$/.test(pathname) ? req.url.split('?')[0] : req.url;
+            if (PRUNABLE.test(pathname) && !keepUrls.includes(file)) await cache.delete(req);
         }
     } catch { /* cleaning up is best-effort */ }
 }
@@ -132,11 +161,14 @@ export function pruneStaleAssets(m: Manifest, records: AreaRecord[]): Promise<vo
     return pruneAssetCache(keepList(m, records));
 }
 
-/** Every URL the prune keeps: the manifests' json and sun data, and the area route files saved areas name. */
+/** Every URL the prune keeps: the manifests' json and sun data, and the files saved areas name. */
 export function keepList(m: Manifest, records: AreaRecord[]): string[] {
     return [
-        ...[m, ...records.map(r => r.manifest)].flatMap(x => [...jsonUrls(x), ...(x.sun ? [tileUrl(x, 'sun')] : [])]),
-        ...records.flatMap(r => r.routeFiles ?? []),
+        ...[m, ...records.map(r => r.manifest)].flatMap(x => [
+            ...jsonUrls(x), ...areasUrls(x),
+            ...(x.sun ? [tileUrl(x, 'sun')] : []), ...(x.suneu ? [tileUrl(x, 'suneu')] : []),
+        ]),
+        ...records.flatMap(r => [...(r.routeFiles ?? []), ...(r.shadeFiles ?? [])]),
     ];
 }
 
@@ -155,7 +187,7 @@ async function pool<T>(items: T[], limit: number, halt: () => boolean, fn: (item
 const isQuota = (err: unknown) => (err as {name?: string} | null)?.name === 'QuotaExceededError';
 
 export async function saveArea(
-    name: string, area: OfflineArea, index: OfflineIndex, m: Manifest, deps: SaveDeps,
+    key: string, area: OfflineArea, index: OfflineIndex, m: Manifest, deps: SaveDeps,
     opts: {signal: AbortSignal; onProgress: (stored: number, total: number) => void},
 ): Promise<SaveResult> {
     const {store} = deps;
@@ -165,10 +197,12 @@ export async function saveArea(
     const jobs: Job[] = [];
     // Listing only reads directories: when it fails nothing has changed, so no record is written.
     try {
-        for (const key of ARCHIVE_KEYS) {
-            const url = urls[key];
-            if (!url || area.bytes[key] === undefined) continue;
-            for (const {z, x, y} of await deps.areaTiles(url, key, area)) {
+        for (const archive of ARCHIVE_KEYS) {
+            const url = urls[archive];
+            // Size 0 in the index: the archive has nothing in the box.
+            if (!url || !area.bytes[archive]) continue;
+            if (signal.aborted) return {status: 'cancelled'};
+            for (const {z, x, y} of await deps.areaTiles(url, archive, area)) {
                 jobs.push({key: tileKey(url, z, x, y), url, z, x, y, state: 'absent'});
             }
         }
@@ -179,14 +213,23 @@ export async function saveArea(
     let stored = 0;
     let old: AreaRecord | null = null;
     let routeFiles: string[] | undefined;
+    let sun = false;
+    let shadeFiles: string[] = [];
+    const shade = shadeUrls(m, area.bbox);
     const record = (complete: boolean): AreaRecord => {
         const files = complete ? routeFiles : routeFiles ?? old?.routeFiles;
+        // Until the save is complete, the record names both the earlier shading tiles and those on their way,
+        // so a prune in between keeps them. A build without shading leaves the earlier ones as they are.
+        const shaded = !m.euhillshade ? old?.shadeFiles ?? []
+            : complete ? shadeFiles : [...new Set([...(old?.shadeFiles ?? []), ...shade])];
         return {
-            name, version: m.version, manifest: m, archives: urls, total, stored,
+            name: key, title: area.was ?? area.name ?? '', version: m.version, manifest: m, archives: urls, total, stored,
             ...(complete ? {} : {previousArchives: previousUrls(old, urls)}),
             bytes: complete ? size : Math.round(size * (total ? stored / total : 0)),
             // An unfinished update keeps naming the earlier area files, so the prune does not drop them.
             ...(files ? {routeFiles: files} : {}),
+            shadeFiles: shaded,
+            ...(complete ? {sun} : {}),
             savedAt: Date.now(), complete,
         };
     };
@@ -194,18 +237,18 @@ export async function saveArea(
 
     try {
         await deps.persist();
-        old = await store.getArea(name);
+        old = await store.getArea(key);
 
         await pool(jobs, SAVE_PARALLELISM, () => signal.aborted, async job => {
-            job.state = (await store.hasTile(job.key, name)) ? 'owned' : (await store.hasTile(job.key)) ? 'stored' : 'absent';
+            job.state = (await store.hasTile(job.key, key)) ? 'owned' : (await store.hasTile(job.key)) ? 'stored' : 'absent';
         });
         if (signal.aborted) return {status: 'cancelled'};
 
         // Space: the area's size minus the share already stored, per archive.
         let need = size;
-        for (const key of ARCHIVE_KEYS) {
-            const url = urls[key];
-            const listed = area.bytes[key];
+        for (const archive of ARCHIVE_KEYS) {
+            const url = urls[archive];
+            const listed = area.bytes[archive];
             if (!url || !listed) continue;
             const mine = jobs.filter(j => j.url === url);
             if (mine.length) need -= listed * mine.filter(j => j.state !== 'absent').length / mine.length;
@@ -229,10 +272,10 @@ export async function saveArea(
         await pool(todo, SAVE_PARALLELISM, () => signal.aborted || failure !== null, async job => {
             try {
                 // A stored tile may have been pruned since the scan; then it is fetched like an absent one.
-                if (job.state !== 'stored' || !(await store.ownTile(job.key, null, name))) {
+                if (job.state !== 'stored' || !(await store.ownTile(job.key, null, key))) {
                     const data = await deps.fetchTile(job.url, job.z, job.x, job.y, signal);
                     // An empty tile has nothing to keep; a tile that arrived just as the save was cancelled is still kept.
-                    if (data) await store.ownTile(job.key, data, name);
+                    if (data) await store.ownTile(job.key, data, key);
                 }
                 opts.onProgress(++stored, total);
             } catch (error) {
@@ -256,15 +299,20 @@ export async function saveArea(
                 const files = areasMeeting(index, area.bbox).map(a => areaFileUrl(m, a.hash));
                 await deps.cacheAssets(files);
                 routeFiles = files;
-            } catch (err) { console.warn(`area routes for ${name} not saved`, err); }
+            } catch (err) { console.warn(`area routes for ${key} not saved`, err); }
         }
-        // Sun data is optional: a resort missing from sun.bin or a failed Range must not fail the save.
-        if (m.sun) {
-            try { await deps.cacheSun?.(name, m); } catch (err) { console.warn(`sun data for ${name} not saved`, err); }
+        await deps.cacheOptional(areasUrls(m));
+        shadeFiles = await deps.cacheOptional(shade);
+        // Sun data is optional: an area missing from its file or a failed Range must not fail the save.
+        if (area.sun && m[area.sun.file] && deps.cacheSun) {
+            try {
+                await deps.cacheSun(area.sun.file, area.sun.name, m);
+                sun = true;
+            } catch (err) { console.warn(`sun data for ${key} not saved`, err); }
         }
         if (old) {
             const current = Object.values(urls).map(u => `${u}|`);
-            await store.disown(name, key => current.some(prefix => key.startsWith(prefix)));
+            await store.disown(key, tile => current.some(prefix => tile.startsWith(prefix)));
         }
         await store.putArea(record(true));
         return {status: 'done'};
@@ -287,6 +335,27 @@ async function fetchJsonDefault(url: string): Promise<unknown> {
     return res.json();
 }
 
+/** Stores those of the files that answer 200 and returns them; stored ones are not fetched again. Only a
+ *  full phone is an error. */
+export async function storeOptional(
+    urls: string[], cache: Pick<Cache, 'match' | 'put'>, fetchFn: typeof fetch = (...args) => fetch(...args),
+): Promise<string[]> {
+    const stored: string[] = [];
+    for (const url of urls) {
+        try {
+            if (!await cache.match(url)) {
+                const res = await fetchFn(url);
+                if (res.status !== 200) continue;
+                await cache.put(url, res);
+            }
+            stored.push(url);
+        } catch (err) {
+            if (isQuota(err)) throw err;
+        }
+    }
+    return stored;
+}
+
 export function defaultSaveDeps(store: TileStore): SaveDeps {
     return {
         store,
@@ -298,13 +367,18 @@ export function defaultSaveDeps(store: TileStore): SaveDeps {
         async cacheAssets(urls) {
             const cache = await caches.open(ASSET_CACHE);
             for (const url of urls) {
+                // Every URL names one build's content, so a stored copy is the same file.
+                if (await cache.match(url)) continue;
                 const res = await fetch(url);
                 if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
                 await cache.put(url, res);
             }
         },
-        async cacheSun(name, m) {
-            await saveSun(tileUrl(m, 'sun'), name, {fetch: (...args) => fetch(...args), cache: await caches.open(ASSET_CACHE)});
+        async cacheOptional(urls) {
+            return storeOptional(urls, await caches.open(ASSET_CACHE));
+        },
+        async cacheSun(file, name, m) {
+            await saveSun(tileUrl(m, file), name, {fetch: (...args) => fetch(...args), cache: await caches.open(ASSET_CACHE)});
         },
         async estimate() {
             try { return (await navigator.storage?.estimate?.()) ?? {}; } catch { return {}; }

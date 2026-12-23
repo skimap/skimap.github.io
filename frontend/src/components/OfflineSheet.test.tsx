@@ -158,3 +158,26 @@ describe('OfflineBody: the area is not listed twice', () => {
         expect(html({})).toContain('This area');
     });
 });
+
+describe('areas of all of Europe', () => {
+    const saved = [{name: 'abc123', title: 'Twin', bytes: 2e6, savedAt: 0, updateBytes: 0}];
+    it('shows the title, not the record key', () => {
+        const h = html({saved, confirming: 'abc123', area: {name: 'def', title: 'Are', bytes: 2e6, state: 'new', updateBytes: 0}});
+        expect(h).toContain('>Twin<');
+        expect(h).toContain('Delete Twin?');
+        expect(h).toContain('>Are<');
+        expect(h).not.toContain('abc123');
+        expect(h).not.toContain('>def<');
+    });
+    it('names an unnamed area in the language of the app', () => {
+        const area = {name: 'def', title: '', bytes: 2e6, state: 'new' as const, updateBytes: 0};
+        expect(html({area})).toContain('Unnamed ski area');
+        expect(html({area: null, saved: [{...saved[0], title: ''}]}, true)).toContain('Névtelen síterep');
+    });
+    it('says when there is no sun data', () => {
+        const area = {name: 'def', bytes: 2e6, state: 'new' as const, updateBytes: 0};
+        expect(html({area: {...area, noSun: true}})).toContain('Sun data is not ready for this area yet. It comes with a later update.');
+        expect(html({area: {...area, noSun: true}}, true)).toContain('Ehhez a területhez még nincs napadat.');
+        expect(html({area})).not.toContain('Sun data');
+    });
+});

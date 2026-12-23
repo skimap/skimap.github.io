@@ -3,9 +3,9 @@ import {tileIdToZxy} from 'pmtiles'
 import {describe, expect, it, vi} from 'vitest'
 import {FULL} from '../map/manifest.test'
 import {Manifest, TILES_BASE} from '../map/manifest'
-import type {OfflineArea, OfflineIndex} from './extents'
+import {areaOfRecord, parseOfflineIndex, type OfflineArea, type OfflineIndex} from './extents'
 import {
-    alternativeUrls, archiveUrls, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
+    alternativeUrls, archiveUrls, recordKey, shadeUrls, storeOptional, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
 } from './areas'
 import {type AreaRecord, type ArchiveKey, openTileStore, tileKey, type TileStore} from './store'
 
@@ -26,7 +26,7 @@ const AREA: OfflineArea = {
     bytes: {tracks: 6000, basemap: 3850, heat: 0},
 };
 const INDEX: OfflineIndex = {json: {descents: 100, segstats: 50}, areas: [AREA]};
-const LISTED: Partial<Record<ArchiveKey, number[]>> = {tracks: [1, 2, 3, 4, 5, 6, 7, 8], basemap: [0]};
+const LISTED: Partial<Record<ArchiveKey, number[]>> = {tracks: [1, 2, 3, 4, 5, 6, 7, 8], basemap: [0], europe: [2, 3]};
 const listTiles: SaveDeps['areaTiles'] = async (_url, key) =>
     (LISTED[key] ?? []).map(id => { const [z, x, y] = tileIdToZxy(id); return {z, x, y, bytes: 100}; });
 const TOTAL = 9;
@@ -50,6 +50,7 @@ function makeDeps(store: TileStore, over: Partial<SaveDeps> = {}) {
         },
         fetchTileJson: async archiveUrl => ({tiles: [archiveUrl]}),
         cacheAssets: vi.fn(async () => {}),
+        cacheOptional: vi.fn(async (urls: string[]) => urls),
         estimate: async () => ({quota: 1e9, usage: 0}),
         persist: async () => true,
         ...over,
@@ -57,20 +58,31 @@ function makeDeps(store: TileStore, over: Partial<SaveDeps> = {}) {
     return {deps, calls, peak: () => peak};
 }
 
+const SUNNY: OfflineArea = {...AREA, sun: {file: 'sun', name: 'Alpha', bytes: 700}};
+
 describe('saveArea sun data', () => {
     it('calls cacheSun after the assets when the manifest has sun, not otherwise', async () => {
         const order: string[] = [];
-        const cacheSun = vi.fn(async (_name: string, _m: Manifest) => { order.push('sun'); });
+        const cacheSun = vi.fn(async (_file: 'sun' | 'suneu', _name: string, _m: Manifest) => { order.push('sun'); });
         const cacheAssets = vi.fn(async () => { order.push('assets'); });
         const withSun: Manifest = {...M1, sun: 'v/1/sun.bin'};
         const a = makeDeps(await fresh(), {cacheSun, cacheAssets});
-        expect(await saveArea('Alpha', AREA, INDEX, withSun, a.deps, {signal: sig(), onProgress: noop})).toEqual({status: 'done'});
-        expect(cacheSun).toHaveBeenCalledWith('Alpha', withSun);
+        expect(await saveArea('Alpha', SUNNY, INDEX, withSun, a.deps, {signal: sig(), onProgress: noop})).toEqual({status: 'done'});
+        expect(cacheSun).toHaveBeenCalledWith('sun', 'Alpha', withSun);
         expect(order).toEqual(['assets', 'sun']);
         cacheSun.mockClear();
         const b = makeDeps(await fresh(), {cacheSun});
-        await saveArea('Alpha', AREA, INDEX, M1, b.deps, {signal: sig(), onProgress: noop});
+        await saveArea('Alpha', SUNNY, INDEX, M1, b.deps, {signal: sig(), onProgress: noop});
         expect(cacheSun).not.toHaveBeenCalled();
+    });
+    it('takes a European area\'s block from sun-eu.bin under its own name, and records it', async () => {
+        const store = await fresh();
+        const cacheSun = vi.fn(async () => {});
+        const m: Manifest = {...M1, sun: 'v/1/sun.bin', suneu: 'v/1/sun-eu.bin'};
+        const eu: OfflineArea = {...AREA, sun: {file: 'suneu', name: 'Alpha (AT)', bytes: 700}};
+        await saveArea('Alpha', eu, INDEX, m, makeDeps(store, {cacheSun}).deps, {signal: sig(), onProgress: noop});
+        expect(cacheSun).toHaveBeenCalledWith('suneu', 'Alpha (AT)', m);
+        expect((await store.getArea('Alpha'))!.sun).toBe(true);
     });
 });
 
@@ -80,12 +92,12 @@ describe('saveArea sun failure', () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const cacheSun = vi.fn(async () => { throw new Error('no sun data for Alpha'); });
         const {deps, calls} = makeDeps(store, {cacheSun});
-        const res = await saveArea('Alpha', AREA, INDEX, {...M1, sun: 'v/1/sun.bin'}, deps, {signal: sig(), onProgress: noop});
+        const res = await saveArea('Alpha', SUNNY, INDEX, {...M1, sun: 'v/1/sun.bin'}, deps, {signal: sig(), onProgress: noop});
         warn.mockRestore();
         expect(res).toEqual({status: 'done'});
         expect(cacheSun).toHaveBeenCalled();
         expect(calls).toHaveLength(TOTAL);
-        expect((await store.getArea('Alpha'))!.complete).toBe(true);
+        expect((await store.getArea('Alpha'))).toMatchObject({complete: true, sun: false});
     });
 });
 
@@ -343,6 +355,19 @@ describe('updateBytes', () => {
         expect(updateBytes(rec(M1), withSun, S1)).toBe(700);
         expect(updateBytes(rec(S1), AREA, S2)).toBe(0);
     });
+    it('counts the sun block the record does not have', () => {
+        const S1: Manifest = {...M1, sun: 'v/1/sun.bin', suneu: 'v/1/sun-eu.bin'};
+        const withSun: OfflineArea = {...AREA, sun: {file: 'sun', name: 'Alpha', bytes: 700}};
+        const eu: OfflineArea = {...AREA, sun: {file: 'suneu', name: 'Alpha', bytes: 700}};
+        expect(updateBytes({...rec(S1), sun: false}, withSun, S1)).toBe(700);
+        expect(updateBytes({...rec(S1), sun: true}, eu, S1)).toBe(0);
+        expect(updateBytes(rec(S1), eu, S1)).toBe(700); // an earlier save only ever kept sun.bin
+    });
+    it('counts the route index and the areas file, and europe tiles an earlier save lacks', () => {
+        expect(updateBytes(rec(M1), AREA, M2, {routeseu: 7, areas: 11})).toBe(6018);
+        const m: Manifest = {...M1, europe: 'v/1/europe.pmtiles'};
+        expect(updateBytes(rec(M1), {...AREA, bytes: {europe: 500}}, m)).toBe(500);
+    });
 });
 
 describe('alternativeUrls', () => {
@@ -488,5 +513,231 @@ describe('area routes offline', () => {
         expect(list).toContain(F('aa11'));
         expect(list).toContain(IDX);
         expect(list).toContain(`${TILES_BASE}/${M1.routes}`);
+    });
+});
+
+const M_ALL: Manifest = {...M1, europe: 'v/1/europe.pmtiles', areas: 'v/1/areas.json', euhillshade: 'europe/hillshade/v1/{z}/{x}/{y}.png'};
+const save = (store: TileStore, area: OfflineArea, m: Manifest, key = area.id, over: Partial<SaveDeps> = {}, index = INDEX) => {
+    const made = makeDeps(store, over);
+    return {...made, done: saveArea(key, area, index, m, made.deps, {signal: sig(), onProgress: noop})};
+};
+
+/** A CacheStorage holding these URLs, for the prune. */
+function assetCache(urls: string[]) {
+    const entries = new Set(urls);
+    const cache = {keys: async () => [...entries].map(u => ({url: u})), delete: async (r: {url: string}) => entries.delete(r.url)};
+    return {entries, storage: {open: async () => cache} as unknown as CacheStorage};
+}
+
+describe('recordKey', () => {
+    const named = (name: string) => ({name}) as AreaRecord;
+    const area: OfflineArea = {...AREA, id: 'abc', name: 'Kaprun', was: 'Kaprun - Kitzsteinhorn/Maiskogel'};
+    it('is the id for a new area', () => expect(recordKey(area, [named('other')])).toBe('abc'));
+    it('is the name of an earlier save, by id or by the resort name', () => {
+        expect(recordKey(area, [named(area.was!)])).toBe(area.was);
+        expect(recordKey(area, [named('abc')])).toBe('abc');
+    });
+    it('gives two areas of one name two records', async () => {
+        const store = await fresh();
+        const one: OfflineArea = {...AREA, id: 'id-1', name: 'Twin', was: null};
+        const two: OfflineArea = {...one, id: 'id-2'};
+        await save(store, one, M1).done;
+        await save(store, two, M1, recordKey(two, await store.listAreas())).done;
+        expect((await store.listAreas()).map(r => [r.name, r.title]).sort()).toEqual([['id-1', 'Twin'], ['id-2', 'Twin']]);
+    });
+    it('titles a resort by its earlier name and leaves an unnamed area\'s title empty', async () => {
+        const store = await fresh();
+        await save(store, area, M1).done;
+        await save(store, {...AREA, id: 'u', name: null, was: null}, M1).done;
+        expect((await store.getArea('abc'))!.title).toBe(area.was);
+        expect((await store.getArea('u'))!.title).toBe('');
+    });
+});
+
+describe('the live index is still format 1', () => {
+    it('saves a resort with its sun data', async () => {
+        const index = parseOfflineIndex({format: 1, json: {}, areas: {
+            Alpha: {point: [47, 19], bbox: [18.9, 46.9, 19.1, 47.1], sun: 700, archives: {tracks: {bytes: 6000}, basemap: {bytes: 3850}}},
+        }})!;
+        const store = await fresh();
+        const cacheSun = vi.fn(async () => {});
+        const m: Manifest = {...M1, sun: 'v/1/sun.bin'};
+        const area = index.areas[0];
+        const got = save(store, area, m, recordKey(area, []), {cacheSun}, index);
+        expect(await got.done).toEqual({status: 'done'});
+        expect(got.calls).toHaveLength(9);
+        expect(cacheSun).toHaveBeenCalledWith('sun', 'Alpha', m);
+        expect((await store.getArea('Alpha'))!.complete).toBe(true);
+    });
+});
+
+describe('a save made under the resort\'s name', () => {
+    const NAME = 'Kaprun - Kitzsteinhorn/Maiskogel';
+    const kaprun: OfflineArea = {...AREA, id: 'abc123', name: 'Kaprun', was: NAME, bytes: {...AREA.bytes, europe: 200}};
+    const index: OfflineIndex = {json: {}, areas: [kaprun]};
+    it('is listed, updates in place and deletes completely', async () => {
+        const store = await fresh();
+        // the earlier app: no europe tiles, no title
+        await save(store, {...kaprun, bytes: AREA.bytes}, M1, NAME).done;
+        const {title: _title, sun: _sun, ...legacy} = (await store.getArea(NAME))!;
+        await store.putArea(legacy);
+
+        expect(areaOfRecord(index, NAME)).toBe(kaprun);
+        const key = recordKey(kaprun, await store.listAreas());
+        expect(key).toBe(NAME);
+        const m2: Manifest = {...M2, europe: 'v/2/europe.pmtiles'};
+        const upd = save(store, kaprun, m2, key);
+        expect(await upd.done).toEqual({status: 'done'});
+        expect((await store.listAreas()).map(r => r.name)).toEqual([NAME]);
+
+        await deleteArea(key, store);
+        expect(await store.listAreas()).toEqual([]);
+        for (const tile of upd.calls) expect(await store.hasTile(tile, NAME)).toBe(false);
+    });
+});
+
+describe('an area with nothing but its box', () => {
+    it('finishes without an error and records what it lacks', async () => {
+        const store = await fresh();
+        const empty: OfflineArea = {...AREA, id: 'north', was: null, sun: null, bytes: {basemap: 0, tracks: 0, europe: 0}};
+        const areaTilesSpy = vi.fn(listTiles);
+        const progress: Array<[number, number]> = [];
+        const {deps, calls} = makeDeps(store, {areaTiles: areaTilesSpy, cacheOptional: vi.fn(async () => [])});
+        const res = await saveArea('north', empty, INDEX, M_ALL, deps, {signal: sig(), onProgress: (s, t) => progress.push([s, t])});
+        expect(res).toEqual({status: 'done'});
+        expect(areaTilesSpy).not.toHaveBeenCalled(); // 0 in the index: nothing there
+        expect(calls).toHaveLength(0);
+        expect(progress[progress.length - 1]).toEqual([0, 0]);
+        expect(await store.getArea('north')).toMatchObject({complete: true, total: 0, sun: false, shadeFiles: []});
+    });
+});
+
+describe('a new build between a save and its resume', () => {
+    it('leaves no tile of the old build owned', async () => {
+        const store = await fresh();
+        const area: OfflineArea = {...AREA, bytes: {...AREA.bytes, europe: 200}};
+        const old: Manifest = {...M1, europe: 'v/1/europe.pmtiles'};
+        const ctl = new AbortController();
+        const first = makeDeps(store);
+        const inner = first.deps.fetchTile;
+        let count = 0;
+        first.deps.fetchTile = async (...a) => { if (++count === 7) ctl.abort(); return inner(...a); };
+        await saveArea('Alpha', area, INDEX, old, first.deps, {signal: ctl.signal, onProgress: noop});
+        const newer: Manifest = {...M2, europe: 'v/2/europe.pmtiles'};
+        expect(await save(store, area, newer).done).toEqual({status: 'done'});
+        const stale = first.calls.filter(k => !k.startsWith(url(newer, 'basemap') + '|'));
+        expect(stale.length).toBeGreaterThan(0);
+        for (const key of stale) expect(await store.hasTile(key, 'Alpha')).toBe(false);
+    });
+});
+
+describe('cancel while the tiles are listed', () => {
+    it('stops before the next archive', async () => {
+        const store = await fresh();
+        const ctl = new AbortController();
+        const spy = vi.fn(async (...a: Parameters<SaveDeps['areaTiles']>) => { ctl.abort(); return listTiles(...a); });
+        const {deps} = makeDeps(store, {areaTiles: spy});
+        expect(await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: ctl.signal, onProgress: noop})).toEqual({status: 'cancelled'});
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(await store.getArea('Alpha')).toBeNull();
+    });
+});
+
+describe('europe tiles', () => {
+    it('are saved', async () => {
+        const store = await fresh();
+        const area: OfflineArea = {...AREA, bytes: {europe: 200}};
+        const got = save(store, area, M_ALL);
+        await got.done;
+        expect(got.calls).toHaveLength(2);
+        for (const key of got.calls) {
+            expect(key.startsWith(`${TILES_BASE}/${M_ALL.europe}|`)).toBe(true);
+            expect(await store.hasTile(key, 'Alpha')).toBe(true);
+        }
+    });
+    it('are found among the saved builds', () => {
+        const rec = {name: 'A', version: 'v1', manifest: M_ALL, archives: archiveUrls(M_ALL), total: 1, stored: 1, bytes: 1, savedAt: 1, complete: true};
+        expect(alternativeUrls([rec], `${TILES_BASE}/v/9/europe.pmtiles`)).toEqual([`${TILES_BASE}/${M_ALL.europe}`]);
+    });
+});
+
+describe('the areas file and the terrain shading', () => {
+    const AREAS = `${TILES_BASE}/${M_ALL.areas}`;
+    const area: OfflineArea = {...AREA, shade: 40};
+    const shade = shadeUrls(M_ALL, area.bbox);
+    it('lists the shading tiles of the box at zooms 8 to 10', () => {
+        expect(shade.every(u => u.startsWith(`${TILES_BASE}/europe/hillshade/v1/`))).toBe(true);
+        expect([...new Set(shade.map(u => u.split('/').slice(-3)[0]))]).toEqual(['8', '9', '10']);
+        expect(shadeUrls(M1, area.bbox)).toEqual([]);
+    });
+    it('are kept while an area needs them and dropped after its delete', async () => {
+        const store = await fresh();
+        const there = shade.slice(1); // one tile is not built: left out, no error
+        const cacheOptional = vi.fn(async (urls: string[]) => urls.filter(u => u !== shade[0]));
+        expect(await save(store, area, M_ALL, 'Alpha', {cacheOptional}).done).toEqual({status: 'done'});
+        expect((await store.getArea('Alpha'))!.shadeFiles).toEqual(there);
+        const {entries, storage} = assetCache([...there, AREAS]);
+        const newer: Manifest = {...M_ALL, areas: 'v/2/areas.json'};
+        await pruneAssetCache(keepList(newer, await store.listAreas()), storage);
+        expect([...entries].sort()).toEqual([...there, AREAS].sort());
+        await deleteArea('Alpha', store);
+        await pruneAssetCache(keepList(newer, await store.listAreas()), storage);
+        expect([...entries]).toEqual([]);
+    });
+    it('keeps the areas file and sun-eu.bin parts of the manifest in use', async () => {
+        const m: Manifest = {...M_ALL, suneu: 'v/1/sun-eu.bin'};
+        const part = (v: string) => `${TILES_BASE}/v/${v}/sun-eu.bin?part=dir`;
+        const {entries, storage} = assetCache([AREAS, `${TILES_BASE}/v/0/areas.json`, part('1'), part('0')]);
+        await pruneAssetCache(keepList(m, []), storage);
+        expect([...entries].sort()).toEqual([AREAS, part('1')].sort());
+    });
+    it('an unfinished update still names its earlier files', async () => {
+        const store = await fresh();
+        await save(store, area, M_ALL).done;
+        const ctl = new AbortController();
+        const upd = makeDeps(store);
+        upd.deps.fetchTile = async () => { ctl.abort(); return new ArrayBuffer(1); };
+        const moved: OfflineArea = {...area, bbox: [10.9, 45.9, 11.1, 46.1]};
+        await saveArea('Alpha', moved, INDEX, {...M_ALL, version: 'v2', tracks: 'v/2/tracks.pmtiles'}, upd.deps, {signal: ctl.signal, onProgress: noop});
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec.complete).toBe(false);
+        for (const u of shade) expect(rec.shadeFiles).toContain(u);
+    });
+    it('an update from a build without shading keeps the files', async () => {
+        const store = await fresh();
+        await save(store, area, M_ALL).done;
+        await save(store, area, {...M_ALL, euhillshade: undefined}).done;
+        expect((await store.getArea('Alpha'))!.shadeFiles).toEqual(shade);
+    });
+});
+
+describe('storeOptional', () => {
+    const run = async (answers: Record<string, () => Promise<Response>>, have: string[] = []) => {
+        const held = new Set(have);
+        const cache = {
+            match: async (u: RequestInfo | URL) => (held.has(String(u)) ? new Response() : undefined),
+            put: async (u: RequestInfo | URL) => { held.add(String(u)); },
+        };
+        const fetchFn = vi.fn(async (u: RequestInfo | URL) => answers[String(u)]());
+        return {stored: await storeOptional(Object.keys(answers), cache, fetchFn as typeof fetch), fetchFn, held};
+    };
+    it('stores what answers 200 and leaves out the rest', async () => {
+        const got = await run({
+            a: async () => new Response('a'),
+            b: async () => new Response('', {status: 404}),
+            c: async () => { throw new TypeError('offline'); },
+        });
+        expect(got.stored).toEqual(['a']);
+        expect([...got.held]).toEqual(['a']);
+    });
+    it('does not fetch what is stored already', async () => {
+        const got = await run({a: async () => new Response('a')}, ['a']);
+        expect(got.stored).toEqual(['a']);
+        expect(got.fetchFn).not.toHaveBeenCalled();
+    });
+    it('passes a full phone on', async () => {
+        const full = Object.assign(new Error('full'), {name: 'QuotaExceededError'});
+        const cache = {match: async () => undefined, put: async () => { throw full; }};
+        await expect(storeOptional(['a'], cache, (async () => new Response('a')) as typeof fetch)).rejects.toBe(full);
     });
 });

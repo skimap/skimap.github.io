@@ -25,7 +25,6 @@ export interface OfflineIndex {
 
 const ARCHIVES: string[] = ['basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments', 'europe'] satisfies ArchiveKey[];
 const JSON_FILES: JsonKey[] = ['descents', 'segstats', 'routes', 'routeseu', 'areas'];
-const SUN_FILES = [null, 'sun', 'suneu'] as const;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -47,7 +46,7 @@ function fromRow(row: unknown, archives: unknown[]): OfflineArea | null {
         || !isNum(shade) || !isNums(sizes, archives.length)) return null;
     let sun: OfflineArea['sun'] = null;
     if (sunFile !== 0) {
-        const file = SUN_FILES[sunFile as number];
+        const file = sunFile === 1 ? 'sun' : sunFile === 2 ? 'suneu' : null;
         if (!file || !isText(sunName) || !isNum(sunBytes)) return null;
         sun = {file, name: sunName, bytes: sunBytes};
     }

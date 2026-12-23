@@ -10,7 +10,10 @@ export type ArchiveKey = 'basemap' | 'hillshade' | 'tracks' | 'heat' | 'surface'
 export const tileKey = (archiveUrl: string, z: number, x: number, y: number): string => `${archiveUrl}|${z}/${x}/${y}`;
 
 export interface AreaRecord {
+    /** The key: the area's id, or the resort's name for saves made before every area could be saved. */
     name: string;
+    /** The shown name, '' for an area without one; absent on earlier saves, whose key is their name. */
+    title?: string;
     version: string;
     manifest: Manifest;
     archives: Partial<Record<ArchiveKey, string>>;
@@ -21,6 +24,10 @@ export interface AreaRecord {
     bytes: number;
     /** URLs of the European area route files cached for this area (routes/eu/<hash>.json). */
     routeFiles?: string[];
+    /** Whether the sun data was kept; absent on earlier saves. */
+    sun?: boolean;
+    /** URLs of the terrain shading tiles cached for this area. */
+    shadeFiles?: string[];
     savedAt: number;
     complete: boolean;
 }

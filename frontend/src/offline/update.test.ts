@@ -85,6 +85,18 @@ describe('updateNow (the button)', () => {
         setFollowing(true);
         expect(await updateNow(registration({waiting: w}))).toBe('busy');
         expect(w.postMessage).not.toHaveBeenCalled();
+        setFollowing(false);
+        expect(applyPendingUpdate(true)).toBe(true); // but the silent update does it afterwards
+        expect(w.postMessage).toHaveBeenCalledTimes(1);
+    });
+    it('gives a second tap the same answer', async () => {
+        const w = new Worker('installing'), r = registration({installing: w});
+        const both = [updateNow(r, 1000), updateNow(r, 1000)];
+        await settle();
+        w.to('installed');
+        expect(await Promise.all(both)).toEqual(['updating', 'updating']);
+        expect(r.update).toHaveBeenCalledTimes(1);
+        expect(w.postMessage).toHaveBeenCalledTimes(1);
     });
     it('says so when there is nothing new or no network', async () => {
         expect(await updateNow(registration())).toBe('latest');
@@ -101,16 +113,23 @@ describe('updateNow (the button)', () => {
         expect(await answer).toBe('updating');
         expect(w.postMessage).toHaveBeenCalledTimes(1);
     });
-    it('a save begun during the download is not interrupted; the update stays waiting', async () => {
-        const apply = vi.fn(), w = new Worker('installing');
+    it('a save begun during the download is not interrupted; the update comes by itself afterwards', async () => {
+        const w = new Worker('installing');
         const answer = updateNow(registration({installing: w}), 1000);
         await settle();
         setSaving(true);
-        setPendingUpdate(apply);
-        w.to('installed');
+        w.to('installed'); // workbox does not announce it
         expect(await answer).toBe('busy');
         expect(w.postMessage).not.toHaveBeenCalled();
         setSaving(false);
+        expect(applyPendingUpdate(true)).toBe(true);
+        expect(w.postMessage).toHaveBeenCalledWith({type: 'SKIP_WAITING'});
+    });
+    it('a slow download is taken by the silent update once it is there', async () => {
+        const w = new Worker('installing');
+        expect(await updateNow(registration({installing: w}), 5)).toBe('offline');
+        expect(applyPendingUpdate(true)).toBe(false);
+        w.to('installed');
         expect(applyPendingUpdate(true)).toBe(true);
     });
     it('a download that fails or takes too long reads as no connection', async () => {

@@ -84,19 +84,42 @@ function downloaded(worker: ServiceWorker, waitMs: number): Promise<boolean> {
     });
 }
 
+/** Changes to a downloaded worker and loads the page again once it is on. */
+function changeTo(worker: ServiceWorker, reload: () => void): () => void {
+    return () => {
+        if (worker.state === 'activated') { reload(); return; }
+        worker.addEventListener('statechange', () => { if (worker.state === 'activated') reload(); });
+        worker.postMessage({type: 'SKIP_WAITING'});
+    };
+}
+
+let looking: Promise<UpdateResult> | null = null;
+
+/** A second tap while the first one is still looking gets the same answer. */
+export function updateNow(...args: Parameters<typeof look>): Promise<UpdateResult> {
+    looking ??= look(...args).finally(() => { looking = null; });
+    return looking;
+}
+
 /** The button: looks for a new version now and changes to it without waiting for a quiet moment, except
  * during an area save or while a route is followed. It talks to the new worker itself: workbox announces a
- * version found later in the page's life only once, and not again after a download that broke off.
+ * version found later in the page's life only once, and not again after a download that broke off. A version
+ * it cannot change to now is left to the silent update.
  * Without a service worker the page loads again. */
-export async function updateNow(registration: ServiceWorkerRegistration | null = registered, waitMs = DOWNLOAD_MS,
-                                reload: () => void = () => window.location.reload()): Promise<UpdateResult> {
+async function look(registration: ServiceWorkerRegistration | null = registered, waitMs = DOWNLOAD_MS,
+                    reload: () => void = () => window.location.reload()): Promise<UpdateResult> {
     const busy = () => isSaving() || isFollowing();
-    if (busy()) return 'busy';
+    const later = (worker: ServiceWorker) => { if (!pending) setPendingUpdate(changeTo(worker, reload)); };
+    if (busy()) {
+        if (registration?.waiting) later(registration.waiting);
+        return 'busy';
+    }
     if (!registration) {
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
         reload();
         return 'updating';
     }
+    if (registration.active?.state === 'activating') return 'updating'; // tapped again just before the reload
     if (!registration.active) return 'latest'; // the first visit: the page came from the network just now
     if (!registration.waiting) {
         let late: ReturnType<typeof setTimeout> | undefined;
@@ -106,16 +129,15 @@ export async function updateNow(registration: ServiceWorkerRegistration | null =
     }
     const coming = registration.installing ?? registration.waiting;
     if (!coming) return 'latest';
-    if (!await downloaded(coming, waitMs)) return 'offline';
-    if (busy()) return 'busy';
+    if (!await downloaded(coming, waitMs)) {
+        coming.addEventListener('statechange', () => { if (coming.state === 'installed') later(coming); });
+        return 'offline';
+    }
+    if (busy()) { later(coming); return 'busy'; }
     pending = null; // the timer must not change to it a second time
     clearInterval(timer);
     timer = undefined;
-    reloadWithNotice(() => {
-        if (coming.state === 'activated') { reload(); return; }
-        coming.addEventListener('statechange', () => { if (coming.state === 'activated') reload(); });
-        coming.postMessage({type: 'SKIP_WAITING'});
-    })();
+    reloadWithNotice(changeTo(coming, reload))();
     return 'updating';
 }
 

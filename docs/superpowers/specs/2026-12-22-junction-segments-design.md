@@ -399,6 +399,21 @@ a segment. The last two columns are a narrower count: blank only farther than 25
   what 45 m costs. A hole of 45 to 60 m between two segments would no longer be dashed, and 0.9 km more official line
   that nobody skied would show nothing.
 
+### What shipped, in figures (2026-12-23)
+Local archive (35 areas, rescue off), final code 137b22a, greedy cuts, junctions on.
+
+| Question | Before Block B | Now |
+|---|---|---|
+| Stability, `check.py`, 10 largest areas, seeds 0 / 1 | 67.3 % (one seed) | 73.1 / 69.1 % |
+| Stability on the tuning resorts, Hochkar / Kreischberg | 92.3 / 90.0 % (cut in fewer cases) | 93.8 / 82.6 % |
+| E0 junctions found, Hochkar / Kreischberg | not cut at junctions | 3 of 5 / 10 of 12 |
+| Cuts at junctions that are right | | 3 of 4 / 10 of 10 |
+| Parts cut off from their segment | 18 | 0 |
+| Parts hanging on by a neck of 6 m or less | 380 | 90 |
+| Largest area: segment stage | | 10 s, adds 2.1 GB (the process peaks at 5.3 GB) |
+
+"Before" for the parts is the first version of the junctions (9a9a627). These E0 figures are from tuning, not the final score.
+
 ## How we will know it works
 - **Fixtures first** (synthetic passes, as in `tests/test_surface_segments.py`): T-merge, split, crossing, two parallel
   lines with and without crossovers, wide carving on one slope, one GPS jump, a bend of 90

@@ -5,13 +5,15 @@ Layout in the bucket:
     v/<version>/hashes.json                                   {name: sha256} of that build's files
     routes/eu/<hash>.json                                     per-area route files, content-addressed, pruned by build_tiles
     v/<version>/manifest.json                                 that build's own manifest: what an undo writes back
-    base/<area>-<build>/basemap.pmtiles, hillshade.pmtiles    reused until the areas or zooms change or it ages out
+    base/<area>-<build>/basemap.pmtiles, hillshade.pmtiles    reused while it covers the tracks, until it ages out
+    base/<area>-<build>/area.json                             the squares and zooms it was cut for
     assets/fonts/..., assets/sprites/v4/light*                glyphs and icons for the style
     latest.json                                               the manifest, written last
 A file with the same bytes as the live build's is not uploaded again: the new manifest names the live address, so
 phones that hold it fetch nothing. A manifest may therefore name files in older builds' folders.
 The manifest's optional `previous` names the build an undo would go back to, `paused` is the time of the
 undo that put this build back, and `undone` (only in a build's own manifest) the time it was taken back.
+A basemap cut that outlasts its build is swapped into that build's manifest afterwards (swap_base).
 """
 import hashlib
 import io
@@ -214,6 +216,37 @@ def publish(client, bucket: str, version: str, files: dict[str, Path], base_key:
     write_manifest(client, bucket, own_key(version), manifest)
     write_manifest(client, bucket, 'latest.json', manifest)
     return manifest
+
+
+def put_area(client, bucket: str, base_key: str, area: dict):
+    """What the basemap of base_key holds, for the next build to tell whether it must be cut again."""
+    client.put_object(Bucket=bucket, Key=f'base/{base_key}/area.json', Body=json.dumps(area).encode(),
+                      ContentType='application/json', CacheControl=IMMUTABLE)
+
+
+def swap_base(client, bucket: str, version: str, key: str, base_files: dict[str, Path | None],
+              offline: Path) -> bool:
+    """Give the published build `version` the basemap `key` in place of the one it went out with: upload its
+    files and the offline index made for it, then, only while that build is live and was not put back
+    there by an undo, rewrite its manifests. False when the live map is another one."""
+    for name, path in base_files.items():
+        if path is not None:
+            _upload(client, bucket, path, f'base/{key}/{name}.pmtiles')
+    changed = {name: f'base/{key}/{name}.pmtiles' for name in base_files}
+    changed['offline'] = f'v/{version}/offline-{key}.json'
+    _upload(client, bucket, offline, changed['offline'])
+    live = read_manifest(client, bucket)
+    if live_state(live) != (version, None):
+        return False
+    # the next build keeps the live index where its own is the same: by the hash of the one now linked
+    hashes = _get_json(client, bucket, _hashes_key(version)) or {}
+    hashes['offline'] = hashlib.sha256(offline.read_bytes()).hexdigest()
+    client.put_object(Bucket=bucket, Key=_hashes_key(version), Body=json.dumps(hashes).encode(),
+                      ContentType='application/json', CacheControl=IMMUTABLE)
+    own = _get_json(client, bucket, own_key(version)) or live
+    write_manifest(client, bucket, own_key(version), {**own, **changed})
+    write_manifest(client, bucket, 'latest.json', {**live, **changed})
+    return True
 
 
 def _pages(client, bucket: str, prefix: str, delimiter: str | None = None):

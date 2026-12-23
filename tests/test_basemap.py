@@ -8,8 +8,8 @@ from pmtiles.reader import MmapSource, Reader
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import Writer
 
-from tools.build_basemap import (BasemapUnavailable, basemap_key, build_basemap, choose_build, extract_cmds, footprint,
-                                 merge_archives, newest_build, tiles_geojson)
+from tools.build_basemap import (BasemapUnavailable, basemap_key, build_basemap, extract_cmds, footprint,
+                                 merge_archives, newest_build, plan_base, tiles_geojson)
 from tools.tilemath import tile_lat, tile_lon
 
 CFG = {"protomaps_build": "20261201", "region_zoom": 7, "detail_zoom": 12, "footprint_pad": 1,
@@ -71,32 +71,82 @@ LATEST = {**CFG, "protomaps_build": "latest", "basemap_max_age_days": 90}
 NEVER = lambda d: pytest.fail("no daily file may be checked")  # noqa: E731
 
 
-def test_choose_build_keeps_a_pinned_build():
-    assert choose_build(CFG, REGION, DETAIL, None, date(2026, 12, 11), NEVER) == "20261201"
+ZOOMS = [7, 12, 10, 15, 5]
+TODAY = date(2026, 12, 11)
 
 
-def test_choose_build_reuses_a_young_basemap_for_the_same_area():
-    prev = basemap_key(REGION, DETAIL, {**LATEST, "protomaps_build": "20261001"})
-    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), NEVER) == "20261001"
+def _area(region=REGION, detail=DETAIL, zooms=ZOOMS):
+    return {'region': [list(t) for t in sorted(region)], 'detail': [list(t) for t in sorted(detail)], 'zooms': zooms}
 
 
-@pytest.mark.parametrize("prev", [
+def _prev(build='20261001', region=REGION, detail=DETAIL, cfg=LATEST):
+    return basemap_key(region, detail, {**cfg, 'protomaps_build': build})
+
+
+def _square(x, y, r):
+    return {(x + i, y + j) for i in range(-r, r + 1) for j in range(-r, r + 1)}
+
+
+def test_a_covering_young_basemap_is_not_cut_again():
+    live = _area(REGION | {(70, 44)}, DETAIL | {(2300, 1500)})
+    assert plan_base(REGION, DETAIL, LATEST, _prev(), live, TODAY, NEVER) is None
+
+
+def test_a_missing_detail_square_is_cut_with_two_squares_around_it_and_the_old_ones_stay():
+    old = DETAIL | {(2300, 1500)}
+    key, region, detail, cfg = plan_base(REGION, DETAIL | {(2400, 1500)}, LATEST, _prev(), _area(detail=old),
+                                         TODAY, SERVED)
+    assert detail == old | _square(2400, 1500, 2) and region == REGION
+    assert cfg['protomaps_build'] == '20261210' and key == basemap_key(region, detail, cfg)
+
+
+def test_a_missing_region_square_is_cut_with_one_square_around_it():
+    _, region, detail, _ = plan_base(REGION | {(80, 40)}, DETAIL, LATEST, _prev(), _area(), TODAY, SERVED)
+    assert region == REGION | _square(80, 40, 1) and detail == DETAIL
+
+
+def test_the_margin_stays_inside_the_world():
+    _, _, detail, _ = plan_base(REGION, {(0, 4095)}, LATEST, _prev(), _area(), TODAY, SERVED)
+    assert detail == DETAIL | {(x, y) for x in (0, 1, 2) for y in (4093, 4094, 4095)}
+
+
+@pytest.mark.parametrize('build,zooms', [('20261001', [7, 12, 10, 14, 5]), ('20260901', ZOOMS)])
+def test_other_zooms_or_an_old_basemap_cut_exactly_the_wanted_squares(build, zooms):
+    live = _area(REGION | {(70, 44)}, DETAIL | {(2300, 1500)}, zooms)
+    wanted = DETAIL | {(2400, 1500)}
+    key, region, detail, cfg = plan_base(REGION, wanted, LATEST, _prev(build), live, TODAY, SERVED)
+    assert (region, detail, cfg['protomaps_build']) == (REGION, wanted, '20261210')
+    assert key == basemap_key(REGION, wanted, cfg)
+
+
+def test_a_pinned_build_is_cut_only_when_squares_are_missing_or_the_pin_moved():
+    assert plan_base(REGION, DETAIL, CFG, _prev('20261201'), _area(), date(2028, 1, 1), NEVER) is None
+    _, _, detail, cfg = plan_base(REGION, DETAIL | {(2400, 1500)}, CFG, _prev('20261201'), _area(), TODAY, NEVER)
+    assert detail == DETAIL | _square(2400, 1500, 2) and cfg['protomaps_build'] == '20261201'
+    moved = plan_base(REGION, DETAIL, CFG, _prev('20261001'), _area(), TODAY, NEVER)
+    assert moved[0] == _prev('20261201')
+
+
+def test_without_the_live_area_the_same_key_and_age_keep_the_basemap():
+    assert plan_base(REGION, DETAIL, LATEST, _prev(), None, TODAY, NEVER) is None
+    assert plan_base(REGION, DETAIL, CFG, _prev('20261201'), None, TODAY, NEVER) is None
+
+
+@pytest.mark.parametrize('prev', [
     None,
-    "295fb71aa5ac",  # the old key, without a build date
-    "zzz-20261201",
+    '295fb71aa5ac',  # the old key, without a build date
+    'zzz-20261201',
+    _prev('20260901'),  # too old
+    _prev(detail=DETAIL | {(2194, 1437)}),  # other squares
 ])
-def test_choose_build_takes_the_newest_without_a_matching_basemap(prev):
-    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), SERVED) == "20261210"
+def test_without_the_live_area_anything_else_cuts_exactly_the_wanted_squares(prev):
+    key, region, detail, cfg = plan_base(REGION, DETAIL, LATEST, prev, None, TODAY, SERVED)
+    assert (region, detail, cfg['protomaps_build']) == (REGION, DETAIL, '20261210')
+    assert key == basemap_key(REGION, DETAIL, cfg)
 
 
-def test_choose_build_refreshes_a_basemap_older_than_the_limit():
-    prev = basemap_key(REGION, DETAIL, {**LATEST, "protomaps_build": "20260901"})
-    assert choose_build(LATEST, REGION, DETAIL, prev, date(2026, 12, 11), SERVED) == "20261210"
-
-
-def test_choose_build_for_new_tracks_takes_the_newest():
-    prev = basemap_key(REGION, DETAIL, {**LATEST, "protomaps_build": "20261201"})
-    assert choose_build(LATEST, REGION, DETAIL | {(2194, 1437)}, prev, date(2026, 12, 11), SERVED) == "20261210"
+def test_an_unreadable_live_area_counts_as_none():
+    assert plan_base(REGION, DETAIL, LATEST, _prev(), {'region': 3}, TODAY, NEVER) is None
 
 
 def test_the_shipped_config_follows_the_newest_build():

@@ -6,8 +6,9 @@
     python -m tools.build_tiles --skip-basemap ...   # never build the basemap or hillshade
 
 The basemap and hillshade cover the areas around the tracks (read from the heat archive) and are
-built only when the bucket has no copy for those areas and zooms, cut from a Protomaps build no older than
-basemap_max_age_days (see choose_build and basemap_key). If no Protomaps build can be found or extracted,
+cut again only when the live one no longer covers those areas, the zooms change or its Protomaps build is older
+than basemap_max_age_days (see plan_base). The cut runs beside the other stages; one still running when they
+are done is swapped into the published build afterwards. If no Protomaps build can be found or extracted,
 the tracks are still published over the previous basemap.
 
 A file with the same bytes as the live map's keeps its address there (tools/upload_r2.py), so it is not
@@ -24,16 +25,18 @@ import argparse
 import gzip
 import json
 import math
+import multiprocessing
 import os
 import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, choose_build, copy_fonts,
+from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, area_record, build_basemap, copy_fonts, plan_base,
                                  track_areas)
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import DRAWN_SEGMENTS, build_surface
@@ -56,11 +59,12 @@ from tools.publish_check import check, read_removed
 from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
 from tools.surface.decisions import load_decisions
 from tools.tilemath import load_config
-from tools.upload_r2 import (LocalClient, _exists, bucket_errors, kept_manifests, live_state, prune, publish,
-                             r2_client, read_manifest)
+from tools.upload_r2 import (LocalClient, _exists, _get_json, bucket_errors, kept_manifests, live_state, prune,
+                             publish, put_area, r2_client, read_manifest, swap_base)
 
 REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
+BASE_NAMES = ('basemap', 'hillshade')
 LIFTS = REPO / 'json' / 'lifts' / 'lifts.geojson'
 RUNS = REPO / 'json' / 'runs' / 'runs.geojson'
 PRIORITY_FILE = REPO / 'build' / 'priority.json'  # the owner's priority areas, written by tools/fetch_day.py
@@ -230,6 +234,69 @@ def eu_routes_stage(cache: StageCache | None, work: Path, eu_dir: Path, points: 
     return found.pop('routes-eu.json'), {p.stem: p for p in found.values()}
 
 
+class BasemapTooBig(RuntimeError):
+    """The cut is over MAX_BASEMAP_BYTES."""
+
+
+def has_base(client, bucket: str | None, key: str) -> bool:
+    with bucket_errors('Not published: could not read the bucket'):
+        return client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in BASE_NAMES)
+
+
+def cut_basemap(client, bucket: str | None, work: Path, cfg: dict, region, detail,
+                prev_key: str | None) -> tuple[str, dict[str, Path | None], dict | None]:
+    """(basemap key, {name: new file, or None where the bucket has it}, what a new cut holds or None).
+    prev_key is the live basemap to keep if it still covers the tracks, None when there is no whole one."""
+    reused: dict[str, Path | None] = dict.fromkeys(BASE_NAMES)
+    with stage('basemap'):
+        with bucket_errors('Not published: could not read the bucket'):
+            try:
+                prev_area = _get_json(client, bucket, f'base/{prev_key}/area.json') if prev_key else None
+            except ValueError:  # half written: cut as if there were none
+                prev_area = None
+        plan = plan_base(region, detail, cfg, prev_key, prev_area, _today())
+        if plan is None:
+            return prev_key, reused, None
+        key, region, detail, build_cfg = plan
+        if has_base(client, bucket, key):
+            return key, reused, None
+        base_dir = work / 'base' / key
+        base_dir.mkdir(parents=True, exist_ok=True)
+        basemap = build_basemap(region, detail, build_cfg, base_dir / 'basemap.pmtiles')
+        size = basemap.stat().st_size
+        if size > MAX_BASEMAP_BYTES:
+            raise BasemapTooBig(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
+                                f'lower resort_max_zoom in tools/tiles_config.json.')
+        files = {'basemap': basemap,
+                 'hillshade': build_hillshade(detail, build_cfg, base_dir / 'hillshade.pmtiles')}
+        for name, path in files.items():
+            print(f'basemap: {name} {path.stat().st_size / 1e6:.1f} MB')
+        return key, files, area_record(region, detail, build_cfg)
+
+
+def swap_in_basemap(cut, client, bucket: str, work: Path, files: dict[str, Path], manifest: dict,
+                    shade: bool) -> str | None:
+    """Wait for a cut that outlasted the build and give the published build its result. Returns the new
+    basemap's key, None when there is nothing new. Never fails the run: the new map is live already."""
+    try:
+        key, base_files, area = cut.result()
+        if all(manifest.get(n) == f'base/{key}/{n}.pmtiles' for n in BASE_NAMES) and area is None:
+            return None
+        if area is not None:
+            put_area(client, bucket, key, area)
+        offline = offline_index(work, files, base_files, key, client, bucket, shade=shade)
+        if swap_base(client, bucket, manifest['version'], key, base_files, offline):
+            print(f'basemap: {key} swapped into {manifest["version"]}')
+        else:
+            print('::warning::basemap not swapped in: the live map changed meanwhile', flush=True)
+        return key
+    except (BasemapUnavailable, BasemapTooBig) as e:
+        print(f'::warning::basemap not rebuilt, keeping the previous one.\n{e}', flush=True)
+    except (Exception, SystemExit) as e:  # only the type: the text may hold the endpoint
+        print(f'::warning::basemap not swapped in: {type(e).__name__}', flush=True)
+    return None
+
+
 def finish_cache(cache: StageCache | None) -> None:
     """Drop what this build did not use; fail when a comparing build found the cache wrong."""
     if cache is None:
@@ -293,6 +360,18 @@ def main(argv=None):
     with stage('tracks'):
         files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
         region, detail = track_areas(files['heat'], cfg)
+    prev_key = live['basemap'].split('/')[1] if live and 'basemap' in live else None
+    cut = None
+    has_prev = False  # a whole previous basemap, to publish over while the new one is still being cut
+    if not args.skip_basemap:
+        has_prev = prev_key is not None and has_base(client, bucket, prev_key)
+        pool = ThreadPoolExecutor(1)
+        cut = pool.submit(cut_basemap, client, bucket, work, cfg, region, detail, prev_key if has_prev else None)
+        pool.shutdown(wait=False)
+    # forking beside the cut's thread could copy a lock it holds into a surface worker, which then hangs
+    workers = None
+    if cut is not None and 'forkserver' in multiprocessing.get_all_start_methods():
+        workers = multiprocessing.get_context('forkserver')
     runs = RUNS
     points = work / 'tracks' / POINTS_NAME
     osm_dir = env_folder()
@@ -303,7 +382,7 @@ def main(argv=None):
                                        work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
                                        lifts=LIFTS if LIFTS.exists() else None,
                                        decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE), jobs=args.jobs,
-                                       cache=cache))
+                                       cache=cache, mp_context=workers))
         if cache:
             cache.finished('surface')
     except Exception as e:  # the surface keys are optional: the tracks still go out without them
@@ -406,32 +485,26 @@ def main(argv=None):
             print(f'warning: europe routes stage failed, publishing without routeseu: {type(e).__name__}: {e}',
                   file=sys.stderr)
 
-    prev_key = live['basemap'].split('/')[1] if live and 'basemap' in live else None
-    base_files: dict[str, Path | None] = {'basemap': None, 'hillshade': None}
+    base_files: dict[str, Path | None] = dict.fromkeys(BASE_NAMES)
     key = prev_key or ''
-    if not args.skip_basemap:
+
+    def take_cut() -> None:
+        nonlocal cut, key, base_files
+        done, cut = cut, None
         try:
-            with stage('basemap'):
-                build_cfg = {**cfg, 'protomaps_build': choose_build(cfg, region, detail, prev_key, _today())}
-                key = basemap_key(region, detail, build_cfg)
-                with bucket_errors('Not published: could not read the bucket'):
-                    have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles')
-                                                           for n in base_files)
-                if not have_base:
-                    base_dir = work / 'base' / key
-                    base_dir.mkdir(parents=True, exist_ok=True)
-                    basemap = build_basemap(region, detail, build_cfg, base_dir / 'basemap.pmtiles')
-                    size = basemap.stat().st_size
-                    if size > MAX_BASEMAP_BYTES:
-                        sys.exit(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
-                                 f'lower resort_max_zoom in tools/tiles_config.json. Nothing was published.')
-                    base_files = {'basemap': basemap,
-                                  'hillshade': build_hillshade(detail, build_cfg, base_dir / 'hillshade.pmtiles')}
+            key, base_files, area = done.result()
         except BasemapUnavailable as e:
             print(f'warning: basemap not rebuilt, keeping the previous one ({prev_key or "none"}).\n{e}',
                   file=sys.stderr)
-            key = prev_key or ''
-            base_files = {'basemap': None, 'hillshade': None}
+            return
+        except BasemapTooBig as e:
+            sys.exit(f'{e} Nothing was published.')
+        if area is not None and client is not None:
+            with bucket_errors('Not published: could not publish to the bucket'):
+                put_area(client, bucket, key, area)
+
+    if cut is not None and (client is None or not has_prev):
+        take_cut()
 
     assets = copy_fonts(work)
     for name, path in {**files, **base_files}.items():
@@ -444,6 +517,8 @@ def main(argv=None):
 
     check(client, bucket, live, files, read_removed(args.removed), args.accept_changes)
 
+    if cut is not None and cut.done():
+        take_cut()
     with stage('publish'):
         keep_eu: set[str] | None = None
         if 'routeseu' in files:
@@ -468,6 +543,16 @@ def main(argv=None):
             manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
                                assets_id=ASSETS_COMMIT[:12], links=links, started=live_state(live))
         print(f'published {version}')
+    if cut is not None:
+        swapped = swap_in_basemap(cut, client, bucket, work, files, manifest, 'euhillshade' in links)
+        if swapped:
+            key = swapped  # its files stay for the next build, also when an undo kept them off the map
+            try:
+                current = read_manifest(client, bucket)
+                if current and current.get('version') == version:
+                    manifest = current
+            except Exception as e:
+                print(f'::warning::manifest not read back: {type(e).__name__}', flush=True)
     # The new map is live, so a failure from here on must not fail the run (the owner would be told the
     # update failed). What was not removed, the next build removes.
     try:

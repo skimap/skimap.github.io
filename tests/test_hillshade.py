@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import urllib.error
 
 import numpy as np
@@ -100,3 +101,16 @@ def test_dem_heights_samples_full_resolution_and_nan_at_sea(monkeypatch):
     h = build_hillshade.dem_heights(lon, lat)
     assert set(asked) == {-1}
     assert np.allclose(h[:2], 1000 + lat[:2]) and np.isnan(h[2])
+
+
+def test_each_thread_opens_its_own_dem(monkeypatch):
+    # GDAL datasets must not be read by two threads at once: the basemap is cut beside the other stages.
+    import threading
+    monkeypatch.setattr(build_hillshade.rasterio, 'open', lambda *a, **k: SimpleNamespace(overviews=lambda _: []))
+    build_hillshade._dem.cache_clear()
+    here, there = build_hillshade._dem('u', -1), []
+    t = threading.Thread(target=lambda: there.append(build_hillshade._dem('u', -1)))
+    t.start()
+    t.join()
+    assert build_hillshade._dem('u', -1) is here and there[0] is not here
+    build_hillshade._dem.cache_clear()

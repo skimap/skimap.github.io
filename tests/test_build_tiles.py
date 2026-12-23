@@ -1,6 +1,9 @@
+import hashlib
 import itertools
 import json
 import re
+import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -1267,3 +1270,123 @@ def test_a_failed_stage_keeps_its_entries(real_stages, monkeypatch, tmp_path):
     with pytest.raises(AssertionError, match='stage failed'):
         real_stages('--accept-changes', 'stages failed on purpose')
     assert {k: entries(k) for k in before} == before
+
+
+def _publish_then(monkeypatch, site, act=lambda: None):
+    """Holds the basemap cut until the build has published; `seen` gets the manifest that was live then."""
+    published, seen = threading.Event(), {}
+    real_publish, real_basemap = build_tiles.publish, build_tiles.build_basemap
+
+    def publish(*a, **k):
+        manifest = real_publish(*a, **k)
+        seen['live'] = json.loads((site / 'latest.json').read_text())
+        act()
+        published.set()
+        return manifest
+
+    def build_basemap(*a, **k):
+        assert published.wait(20), 'the build waited for the cut before publishing'
+        return real_basemap(*a, **k)
+
+    monkeypatch.setattr(build_tiles, 'publish', publish)
+    monkeypatch.setattr(build_tiles, 'build_basemap', build_basemap)
+    return seen
+
+
+def _first_then_moved(tmp_path):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--work', str(tmp_path / 'work')]
+    first = build_tiles.main(args)
+    areas['detail'] = areas['detail'] | {(2300, 1500)}
+    return site, args, first
+
+
+def _area_of(site, manifest):
+    return json.loads((site / manifest['basemap']).with_name('area.json').read_text())
+
+
+def test_a_new_basemap_says_which_squares_it_holds(fake_builders, tmp_path):
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work')])
+    assert _area_of(site, m) == {'region': [[68, 44]], 'detail': [[2192, 1437]], 'zooms': [7, 12, 10, 15, 5]}
+
+
+def test_a_slow_cut_is_swapped_into_the_published_build(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+    seen = _publish_then(monkeypatch, site)
+    swapped_at_prune = []
+    real_prune = build_tiles.prune
+    monkeypatch.setattr(build_tiles, 'prune', lambda *a, **k: (swapped_at_prune.append(
+        json.loads((site / 'latest.json').read_text())['basemap']), real_prune(*a, **k))[1])
+    m = build_tiles.main(args)
+    live = json.loads((site / 'latest.json').read_text())
+    assert m == live and swapped_at_prune == [live['basemap']]
+    assert seen['live']['basemap'] == first['basemap'] and seen['live']['hillshade'] == first['hillshade']
+    assert live['basemap'] != first['basemap'] and live['hillshade'] != first['hillshade']
+    assert (live['version'], live['built']) == (seen['live']['version'], seen['live']['built'])
+    assert {k for k in live if live[k] != seen['live'][k]} == {'basemap', 'hillshade', 'offline'}
+    key = live['basemap'].split('/')[1]
+    assert live['offline'] == f'v/{live["version"]}/offline-{key}.json' and (site / live['offline']).is_file()
+    assert json.loads((site / 'v' / live['version'] / 'manifest.json').read_text()) == live
+    assert [2300, 1500] in _area_of(site, live)['detail'] and [2298, 1498] in _area_of(site, live)['detail']
+    hashes = json.loads((site / 'v' / live['version'] / 'hashes.json').read_text())
+    assert hashes['offline'] == hashlib.sha256((site / live['offline']).read_bytes()).hexdigest()
+
+
+def test_no_swap_after_an_undo(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+    after_undo = {}
+
+    def undo():
+        version = json.loads((site / 'latest.json').read_text())['version']
+        undo_build.main(['--from', version, '--local', str(site)])
+        after_undo['latest'] = (site / 'latest.json').read_bytes()
+        after_undo['own'] = (site / 'v' / version / 'manifest.json').read_bytes()
+        after_undo['path'] = site / 'v' / version / 'manifest.json'
+
+    _publish_then(monkeypatch, site, undo)
+    build_tiles.main(args)
+    assert (site / 'latest.json').read_bytes() == after_undo['latest']
+    assert after_undo['path'].read_bytes() == after_undo['own']
+
+
+def test_the_first_basemap_is_waited_for(fake_builders, tmp_path, monkeypatch):
+    real_basemap, real_publish, published = build_tiles.build_basemap, build_tiles.publish, []
+    monkeypatch.setattr(build_tiles, 'build_basemap', lambda *a, **k: (time.sleep(0.5), real_basemap(*a, **k))[1])
+    monkeypatch.setattr(build_tiles, 'publish', lambda *a, **k: published.append(real_publish(*a, **k)) or published[0])
+    build_tiles.main(['--local', str(tmp_path / 'site'), '--work', str(tmp_path / 'work')])
+    assert 'basemap' in published[0] and 'hillshade' in published[0]
+
+
+@pytest.mark.parametrize('failure', ['unavailable', 'error', 'too big'])
+def test_a_cut_that_fails_after_publishing_only_warns(fake_builders, tmp_path, monkeypatch, capsys, failure):
+    site, args, first = _first_then_moved(tmp_path)
+    inner = build_tiles.build_basemap
+
+    def broken(*a, **k):
+        if failure == 'unavailable':
+            raise BasemapUnavailable('the daily build is gone')
+        if failure == 'error':
+            raise OSError('https://secret-endpoint')
+        return inner(*a, **k)
+
+    monkeypatch.setattr(build_tiles, 'build_basemap', broken)
+    if failure == 'too big':
+        monkeypatch.setattr(build_tiles, 'MAX_BASEMAP_BYTES', 50)
+    _publish_then(monkeypatch, site)
+    m = build_tiles.main(args)
+    assert m['version'] != first['version'] and m['basemap'] == first['basemap']
+    assert json.loads((site / 'latest.json').read_text()) == m
+    out = capsys.readouterr()
+    assert 'basemap' in out.out + out.err and 'secret-endpoint' not in out.out + out.err
+    assert 'Nothing was published' not in out.out + out.err
+
+
+def test_the_surface_workers_are_not_forked_beside_the_cut(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_surface
+    monkeypatch.setattr(build_tiles, 'build_surface',
+                        lambda *a, **k: (seen.append(k.get('mp_context')), inner(*a, **k))[1])
+    build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
+    build_tiles.main(['--local', str(tmp_path / 's2'), '--skip-basemap', '--work', str(tmp_path / 'w2')])
+    assert seen[0].get_start_method() != 'fork' and seen[1] is None

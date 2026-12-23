@@ -7,6 +7,7 @@ MapLibre turns these into hillshading in the browser (`raster-dem`, encoding `te
 import io
 import math
 import sys
+import threading
 import urllib.error
 import urllib.request
 from functools import lru_cache
@@ -78,7 +79,19 @@ def cell_missing(url: str, opener=urllib.request.urlopen) -> bool:
         raise
 
 
-@lru_cache(maxsize=16)
+def _per_thread(open_dataset):
+    """lru_cache with entries of each thread's own: GDAL datasets must not be read by two threads at once,
+    and the basemap's hillshade is made beside the stages that ask for heights."""
+    cached = lru_cache(maxsize=32)(lambda thread, *args: open_dataset(*args))
+
+    def get(*args):
+        return cached(threading.get_ident(), *args)
+
+    get.cache_clear = cached.cache_clear
+    return get
+
+
+@_per_thread
 def _dem(url: str, level: int):
     """An open COG at an overview level (-1 = full resolution), or None where there is no
     DEM cell (open sea). A cell that exists but cannot be read fails the build, so a network
@@ -189,7 +202,7 @@ def build_hillshade(detail: set[tuple[int, int]], cfg: dict, out: Path) -> Path:
         for i, (z, x, y) in enumerate(tiles):
             w.write_tile(zxy_to_tileid(z, x, y), encode_tile(tile_elevation(z, x, y)))
             if i % 200 == 0:
-                print(f'hillshade {i}/{len(tiles)}', flush=True)
+                print(f'basemap: hillshade {i}/{len(tiles)}', flush=True)
         zs = cfg['hillshade_zooms']
         w.finalize({
             'tile_type': TileType.PNG, 'tile_compression': Compression.NONE,
@@ -202,7 +215,7 @@ def build_hillshade(detail: set[tuple[int, int]], cfg: dict, out: Path) -> Path:
             'attribution': 'Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus 2014-2018, '
                            'provided under COPERNICUS by the European Union and ESA'})
     tmp.replace(out)
-    print(f'{out}: {len(tiles)} tiles, {out.stat().st_size / 1e6:.1f} MB')
+    print(f'basemap: {out}: {len(tiles)} tiles, {out.stat().st_size / 1e6:.1f} MB')
     return out
 
 

@@ -161,7 +161,7 @@ def test_stats_fields():
     st = segment_stats(a, segs, {sg.id: Match(run_, 1, 2)})[sg.id]
     assert set(st) == {'avg', 'max', 'tilt', 'drop', 'len', 'width', 'passes', 'rough', 'c', 'heading',
                        'fall', 'run', 'signed', 'measured', 'verdict', 'steps', 'k', 'n', 'ends',
-                       'time_s', 'd'}
+                       'time_s', 'd', 'line'}
     assert abs(st['avg'] - 20.0) < 1 and st['avg'] == round(st['avg'], 1)
     assert abs(st['tilt'] - 8.0) < 1 and st['drop'] == round(abs(sg.tilt) * sg.width_m)
     assert isinstance(st['len'], int) and isinstance(st['width'], int) and isinstance(st['passes'], int)
@@ -290,10 +290,42 @@ def test_a_segment_without_a_rise_has_one_arrow_at_its_middle():
     a, c, s, sh = geo(ribbon([(0, .20)]))
     segs, labels = cut_segments_(a, c, s, sh)
     f, = arrow_features(a, segs, labels, sh)
-    assert f['properties'] == {'id': segs[0].id, 'b': 180, 'k': 'a', 'len': round(segs[0].length_m)}
+    assert f['properties'] == {'id': segs[0].id, 'b': 180, 'k': 'a', 'len': round(segs[0].length_m), 'w': 1}
     x, y = to_xy(a, *f['geometry']['coordinates'])
     assert abs(x - segs[0].line[:, 0].mean()) < 5 and abs(y - segs[0].line[:, 1].mean()) < 10
     assert arrow_features(a, [], None, sh) == []
+
+
+def test_an_arrow_is_white_on_a_dark_shade_only():
+    def w(steep, **kw):
+        a, c, s, sh = geo(ribbon([(0, steep)], **kw))
+        segs, labels = cut_segments_(a, c, s, sh)
+        return arrow_features(a, segs, labels, sh)[0]['properties']['w']
+    assert w(.05) == 0 and w(.15) == 0 and w(.20) == 1 and w(.27) == 0 and w(.33) == 1 and w(.45) == 1
+    assert w(.45, thin=True) == 0  # a thin wash is faded
+
+
+def test_only_a_tilted_segment_has_its_centre_line():
+    a, c, s, sh = geo(ribbon([(0, .20)], tilt=.08))
+    segs, _ = cut_segments_(a, c, s, sh)
+    line = segment_stats(a, segs, {})[segs[0].id]['line']
+    assert 2 <= len(line) <= 12
+    assert all(v == round(v, 5) for p in line for v in p)
+    xy = to_xy(a, *np.array(line).T)
+    assert line[0][1] > line[-1][1]  # in the direction of travel: skied southwards
+    assert np.abs(xy[:, 0]).max() < 5 and np.ptp(xy[:, 1]) > segs[0].length_m - 40
+    a, c, s, sh = geo(ribbon([(0, .20)]))
+    segs, _ = cut_segments_(a, c, s, sh)
+    assert 'line' not in segment_stats(a, segs, {})[segs[0].id]
+
+
+def test_a_winding_centre_line_keeps_at_most_12_points():
+    a, c, s, sh = geo(ribbon([(0, .20)], tilt=.08))
+    segs, _ = cut_segments_(a, c, s, sh)
+    y = np.linspace(600, 0, 200)
+    segs[0].line = np.stack([40 * np.sin(y / 20), y], axis=1)
+    line = segment_stats(a, segs, {})[segs[0].id]['line']
+    assert 8 <= len(line) <= 12
 
 
 def test_wash_tile_colours_a_rise_grey_blue():

@@ -7,7 +7,7 @@ import math
 import numpy as np
 from PIL import Image
 from scipy import ndimage
-from shapely.geometry import MultiLineString, MultiPolygon, Polygon, mapping
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, mapping
 from shapely.ops import linemerge
 from skimage.measure import find_contours
 
@@ -25,6 +25,8 @@ PALETTE = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in SHADES], n
 BREAK_REACH_CELLS = 1.5
 SHAPE_SIGMA = 0.8
 ARROW_EVERY_M = 40
+DARK_SHADES = (2, 4, 5, 6, 7)  # of SHADES: a white arrow reads better on these
+LINE_MAX_POINTS = 12
 
 
 def _smoothstep(lo, hi, v):
@@ -318,7 +320,8 @@ def _spaced(a, sh, labels, i, box, heading: float, every: float):
 def arrow_features(a, segs, labels, sh) -> list[dict]:
     """Direction marks of the drawn segments, with the compass bearing `b` of travel and the kind `k`: along an
     uphill one a point every ARROW_EVERY_M ('u'); else one at the middle of the centre line, 'a' or, for a
-    two-way link, '2', with the segment's length `len`. A hub has no direction."""
+    two-way link, '2', with the segment's length `len` and `w` 1 where the shade asks for a white one. A hub has
+    no direction."""
     out, boxes = [], None
     for i, sg in enumerate(segs):
         if sg.kind == 'hub' or not _has_numbers(sg):
@@ -334,13 +337,24 @@ def arrow_features(a, segs, labels, sh) -> list[dict]:
     return out
 
 
+def _centre_line(a, line) -> list[list[float]]:
+    """The centre line as at most LINE_MAX_POINTS [lon, lat], for the tilt ticks."""
+    tolerance, simple = 1.0, LineString(line)
+    while len(simple.coords) > LINE_MAX_POINTS:
+        simple, tolerance = LineString(line).simplify(tolerance), tolerance * 1.5
+    x, y = np.asarray(simple.coords).T
+    return np.round(np.stack(to_lonlat(a, x, y), axis=1), 5).tolist()
+
+
 def _middle_arrow(a, sg) -> dict:
     d = np.r_[0.0, np.cumsum(np.hypot(*np.diff(sg.line, axis=0).T))]
     x, y = (np.interp(d[-1] / 2, d, sg.line[:, k]) for k in (0, 1))
     lon, lat = to_lonlat(a, x, y)
+    # a rough segment's wash is faded, so it is light whatever its steepness
+    dark = not sg.rough and sg.avg >= RISE_BELOW and int(shade_index(sg.avg)) in DARK_SHADES
     return _feature({'type': 'Point', 'coordinates': [round(float(lon), 7), round(float(lat), 7)]},
                     {'id': sg.id, 'b': int(round(heading_at_middle(sg.line))) % 360,
-                     'k': '2' if sg.kind == 'link' else 'a', 'len': int(round(sg.length_m))})
+                     'k': '2' if sg.kind == 'link' else 'a', 'len': int(round(sg.length_m)), 'w': int(dark)})
 
 
 def break_features(a, segs, labels, sh, hidden: frozenset[str] = frozenset()) -> list[dict]:
@@ -429,6 +443,8 @@ def segment_stats(a, segs, matches) -> dict[str, dict]:
             'time_s': None if sg.time_s is None else int(round(sg.time_s)),
             'd': [int(d) for d in sg.descents],  # the descents that make it up: tracks to report
         }
+        if tilt is not None and sg.line is not None:
+            out[sg.id]['line'] = _centre_line(a, sg.line)
         if sg.kind != 'run':
             out[sg.id]['kind'] = sg.kind  # 'link' or 'hub'
         if sg.up is not None:

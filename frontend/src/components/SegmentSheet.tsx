@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react'
 import type {SegmentTrack} from '../day/reportState'
 import {countKey, format, type StringKey, useLang} from '../i18n'
 import {pisteColor, RISE_COLOR} from '../legend'
+import {isOld, winterName} from '../map/freshness'
 import {compassKey, dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, TILT_COLOR, tiltText,
     verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
 import {Button} from '../ui/Button'
@@ -25,6 +26,8 @@ interface SegmentSheetProps {
     kept?: boolean;
     /** Descent ids already reported (hidden): a row with only those has nothing to show. */
     hidden?: number[];
+    /** The latest winter among a segment's descent ids; absent while the descent stats are loading. */
+    lastWinterFor?: (ids: number[]) => number | null;
 }
 
 /** True when a row has descents and every one is hidden (reported). A row without ids is not. */
@@ -99,7 +102,7 @@ export function segmentSubtitle(s: SegmentStats | null, t: (key: StringKey) => s
 }
 
 /** The numbers of one segment, below the title. */
-export function SegmentBody({s}: { s: SegmentStats }) {
+export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentStats; winter?: number | null; now?: Date }) {
     const {t} = useLang();
     const tilt = tiltText(s);
     const drop = dropText(s);
@@ -159,6 +162,10 @@ export function SegmentBody({s}: { s: SegmentStats }) {
         )}
         {tilt.key === 'seg.level' && <p className="m-0 text-callout font-semibold">{t('seg.level')}</p>}
         {s.passes > 0 && <p data-testid="seg-passes" className="m-0 text-footnote text-ink-2">{format(t(countKey(s.passes, 'seg.passesOne', 'seg.passes')), {n: s.passes})}</p>}
+        {winter !== null && <div className="flex flex-col gap-1">
+            <p data-testid="seg-winter" className="m-0 text-footnote text-ink-2">{format(t('seg.lastWinter'), {winter: winterName(winter)})}</p>
+            {isOld(winter, now) && <p className="m-0 text-footnote font-semibold text-warn">{t('seg.lastWinterOld')}</p>}
+        </div>}
     </>;
 }
 
@@ -197,7 +204,7 @@ export function SegmentTracks({tracks, onReport, showing = null, onShow, hidden 
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = []}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
@@ -252,7 +259,7 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
-                {s && <SegmentBody s={s}/>}
+                {s && <SegmentBody s={s} winter={s.d && lastWinterFor ? lastWinterFor(s.d) : null}/>}
                 {list && <SegmentTracks tracks={list} onReport={onReport} showing={shown.showing} hidden={hidden}
                                         onShow={onShowTrack ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>}
             </div>

@@ -847,3 +847,68 @@ describe('a record saved by id, in an index that lists the resort by name only',
         expect((await store.listAreas()).map(r => [r.name, r.version])).toEqual([['abc123', 'v2']]);
     });
 });
+
+describe('the route files of the last save', () => {
+    const F = (h: string) => `${TILES_BASE}/routes/eu/${h}.json`;
+    const R1: Manifest = {...M1, routeseu: 'v/1/routes-eu.json', areas: 'v/1/areas.json'};
+    const R2: Manifest = {...M2, routeseu: 'v/2/routes-eu.json', areas: 'v/2/areas.json'};
+    const IDX1 = `${TILES_BASE}/${R1.routeseu}`;
+    const fetchJson = async (u: string) => ({format: 1, areas: [['in', 18.95, 46.95, 19.0, 47.0, u === IDX1 ? 'old1' : 'new2']]});
+    const saved = async () => {
+        const store = await fresh();
+        await save(store, AREA, R1, 'Alpha', {fetchJson}).done;
+        return store;
+    };
+
+    it('stay through an update that fills the phone after fetching the new ones', async () => {
+        const store = await saved();
+        const full = async () => { throw new DOMException('full', 'QuotaExceededError'); };
+        expect((await save(store, AREA, R2, 'Alpha', {fetchJson, cacheOptional: full}).done).status).toBe('full');
+        const {entries, storage} = assetCache([F('old1'), F('new2')]);
+        await pruneAssetCache(keepList(R2, await store.listAreas()), storage);
+        expect([...entries].sort()).toEqual([F('new2'), F('old1')]);
+    });
+    it('stay, with their index, when an update cannot fetch the new ones', async () => {
+        const store = await saved();
+        const cacheAssets = async (urls: string[]) => { if (urls.includes(F('new2'))) throw new Error('boom'); };
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        expect((await save(store, AREA, R2, 'Alpha', {fetchJson, cacheAssets}).done).status).toBe('done');
+        warn.mockRestore();
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec.routeFiles).toEqual([F('old1')]);
+        expect(rec.manifest).toEqual({...R2, routeseu: R1.routeseu}); // the index that lists them
+        expect(keepList(R2, [rec])).toContain(IDX1);
+    });
+    it('give way to the new ones once those are stored', async () => {
+        const store = await saved();
+        await save(store, AREA, R2, 'Alpha', {fetchJson}).done;
+        expect(await store.getArea('Alpha')).toMatchObject({routeFiles: [F('new2')], manifest: R2});
+    });
+});
+
+describe('the sun path kept from the earlier build', () => {
+    const S1: Manifest = {...M1, sun: 'v/1/sun.bin', suneu: 'v/1/sun-eu.bin'};
+    const S2: Manifest = {...M2, sun: 'v/2/sun.bin', suneu: 'v/2/sun-eu.bin'};
+    const SUNEU: OfflineArea = {...AREA, sun: {file: 'suneu', name: 'Alpha', bytes: 700}};
+    const failed = async () => { throw new Error('boom'); };
+    it('is only the file the area really saved', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        for (const [area, kept, other] of [[SUNEU, 'suneu', 'sun'], [SUNNY, 'sun', 'suneu']] as const) {
+            const store = await fresh();
+            await save(store, area, S1, 'Alpha', {cacheSun: async () => {}}).done;
+            await save(store, area, S2, 'Alpha', {cacheSun: failed}).done;
+            await save(store, {...AREA, sun: null}, S2, 'Alpha').done; // and through a second update
+            const {manifest} = (await store.getArea('Alpha'))!;
+            expect([manifest[kept], manifest[other]]).toEqual([S1[kept], S2[other]]);
+        }
+        warn.mockRestore();
+    });
+    it('does not count as the other file of an area that moved', async () => {
+        const store = await fresh();
+        await save(store, SUNEU, S1, 'Alpha', {cacheSun: async () => {}}).done;
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await save(store, SUNNY, S1, 'Alpha', {cacheSun: failed}).done;
+        warn.mockRestore();
+        expect(updateBytes((await store.getArea('Alpha'))!, SUNNY, S1)).toBe(700);
+    });
+});

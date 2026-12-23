@@ -200,3 +200,25 @@ describe('a saved area without sun data', () => {
         expect(savedView(rec, 0).noSun).toBe(false);
     });
 });
+
+describe('the row of an unfinished save', () => {
+    const rec = {name: 'def', title: 'Are', bytes: 0, savedAt: 0, complete: false} as AreaRecord;
+    const row = (r: AreaRecord, updateBytes = 0, hu = false) => html({area: null, saved: [savedView(r, updateBytes)]}, hu);
+    it('says so and offers to resume, not to update', () => {
+        const h = row({...rec, bytes: 2e6}, 4e6);
+        expect(h).toContain('Unfinished download');
+        expect(h).toContain('Resume download');
+        expect(h).not.toContain('Update (');
+        expect(row(rec, 0, true)).toContain('Félbemaradt letöltés');
+        expect(row(rec, 0, true)).toContain('Letöltés folytatása');
+    });
+    it('shows no size when nothing is stored yet', () => {
+        expect(row(rec)).not.toContain(' MB');
+        expect(row({...rec, bytes: 2e6})).toContain('2 MB');
+    });
+    it('is not what a finished save looks like', () => {
+        const h = row({...rec, complete: true, bytes: 2e6});
+        expect(h).not.toContain('Unfinished');
+        expect(h).not.toContain('Resume');
+    });
+});

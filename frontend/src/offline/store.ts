@@ -28,6 +28,8 @@ export interface AreaRecord {
     routeFiles?: string[];
     /** Whether the sun data was kept; absent on earlier saves. */
     sun?: boolean;
+    /** Which sun file that block is from; earlier saves lack it and kept sun.bin only. */
+    sunFile?: 'sun' | 'suneu';
     /** URLs of the terrain shading tiles cached for this area. */
     shadeFiles?: string[];
     savedAt: number;

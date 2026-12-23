@@ -92,7 +92,7 @@ export function updateBytes(rec: AreaRecord, area: OfflineArea, m: Manifest, jso
     const sun = area.sun;
     if (sun && m[sun.file]) {
         // Saves from before `sun` was recorded only ever kept sun.bin.
-        const kept = (rec.sun ?? sun.file === 'sun') && rec.manifest[sun.file];
+        const kept = (rec.sun ?? sun.file === 'sun') && (rec.sunFile ?? sun.file) === sun.file && rec.manifest[sun.file];
         if (!kept || tileUrl(rec.manifest, sun.file) !== tileUrl(m, sun.file)) bytes += sun.bytes;
     }
     if (rec.version !== m.version) bytes += Object.values(json).reduce((a, b) => a + b, 0);
@@ -233,21 +233,33 @@ export async function saveArea(
     const record = (complete: boolean): AreaRecord => {
         const before = old?.complete ? old.manifest : old?.previousManifest;
         const noBlock = old?.sun === false;
+        // The file the earlier block came from.
+        const oldSun = old?.sunFile ?? (old?.sun ? area.sun?.file : undefined) ?? 'sun';
         // As with the shading: a build that brought no sun block leaves the earlier one as it is.
-        const sunKept = complete && !sun && !noBlock && !!(before?.sun || before?.suneu);
-        const files = complete ? routeFiles : routeFiles ?? old?.routeFiles;
+        const sunKept = complete && !sun && !noBlock && !!before?.[oldSun];
+        const sunFile = sun ? area.sun!.file : sunKept ? oldSun : complete ? undefined : old?.sunFile;
+        // Area routes that could not be fetched: the earlier files stay, with the index that lists them.
+        const routesKept = complete && !routeFiles && !!old?.routeFiles?.length;
+        const manifest = {
+            ...m,
+            ...(sunKept ? {[oldSun]: before![oldSun]} : {}),
+            ...(routesKept && before?.routeseu ? {routeseu: before.routeseu} : {}),
+        };
+        // Until the save is complete both the earlier files and the new ones are named.
+        const files = routesKept ? old!.routeFiles : complete || !(routeFiles || old?.routeFiles) ? routeFiles
+            : [...new Set([...(old?.routeFiles ?? []), ...(routeFiles ?? [])])];
         // Until the save is complete, the record names both the earlier shading tiles and those on their way,
         // so a prune in between keeps them. A build without shading leaves the earlier ones as they are.
         const shaded = !m.euhillshade ? old?.shadeFiles ?? []
             : complete ? shadeFiles : [...new Set([...(old?.shadeFiles ?? []), ...shade])];
         return {
             name: key, title: area.was ?? area.name ?? '', version: m.version, archives: urls, total, stored,
-            manifest: sunKept ? {...m, sun: before!.sun ?? m.sun, suneu: before!.suneu ?? m.suneu} : m,
+            manifest,
             ...(complete ? {} : {previousArchives: previousUrls(old, urls), ...(before ? {previousManifest: before} : {})}),
             bytes: complete ? size : Math.round(size * (total ? stored / total : 0)),
-            // An unfinished update keeps naming the earlier area files, so the prune does not drop them.
             ...(files ? {routeFiles: files} : {}),
             shadeFiles: shaded,
+            ...(sunFile ? {sunFile} : {}),
             // An unfinished update of a save without a sun block still has none.
             ...(complete ? {sun: sun || sunKept} : noBlock ? {sun: false} : {}),
             savedAt: Date.now(), complete,

@@ -126,10 +126,11 @@ export function alternativeUrls(records: AreaRecord[], archiveUrl: string): stri
 }
 
 /** The manifest to use when the network failed: the newest complete saved area's, so tiles and the
- *  positional descent/segment ids in the json files come from one build; else the kept one. */
+ *  positional descent/segment ids in the json files come from one build; else the build an unfinished
+ *  update still has whole; else the kept one. */
 export function offlineManifest(kept: Manifest, records: AreaRecord[]): Manifest {
-    const newest = records.filter(r => r.complete).sort((a, b) => b.savedAt - a.savedAt)[0];
-    return newest ? newest.manifest : kept;
+    const newest = [...records].sort((a, b) => b.savedAt - a.savedAt);
+    return newest.find(r => r.complete)?.manifest ?? newest.find(r => r.previousManifest)?.previousManifest ?? kept;
 }
 
 /** The per-build json files (descents, segments, routes) of a manifest. */
@@ -167,12 +168,6 @@ export function savedSunUrls(records: AreaRecord[]): {sun: string[]; suneu: stri
     const manifests = [...records].sort((a, b) => b.savedAt - a.savedAt).flatMap(manifestsOf);
     const of = (file: 'sun' | 'suneu') => [...new Set(manifests.flatMap(m => (m[file] ? [tileUrl(m, file)] : [])))];
     return {sun: of('sun'), suneu: of('suneu')};
-}
-
-/** The last complete save's manifest, without sun files it kept no block of. */
-function completeManifest(old: AreaRecord | null): Manifest | undefined {
-    if (!old?.complete) return old?.previousManifest;
-    return old.sun === false ? {...old.manifest, sun: undefined, suneu: undefined} : old.manifest;
 }
 
 /** Keeps the json of the manifest in use and of every saved area. */
@@ -236,9 +231,10 @@ export async function saveArea(
     let shadeFiles: string[] = [];
     const shade = shadeUrls(m, area.bbox);
     const record = (complete: boolean): AreaRecord => {
-        const before = completeManifest(old);
+        const before = old?.complete ? old.manifest : old?.previousManifest;
+        const noBlock = old?.sun === false;
         // As with the shading: a build that brought no sun block leaves the earlier one as it is.
-        const sunKept = complete && !sun && !!(before?.sun || before?.suneu);
+        const sunKept = complete && !sun && !noBlock && !!(before?.sun || before?.suneu);
         const files = complete ? routeFiles : routeFiles ?? old?.routeFiles;
         // Until the save is complete, the record names both the earlier shading tiles and those on their way,
         // so a prune in between keeps them. A build without shading leaves the earlier ones as they are.
@@ -252,7 +248,8 @@ export async function saveArea(
             // An unfinished update keeps naming the earlier area files, so the prune does not drop them.
             ...(files ? {routeFiles: files} : {}),
             shadeFiles: shaded,
-            ...(complete ? {sun: sun || sunKept} : {}),
+            // An unfinished update of a save without a sun block still has none.
+            ...(complete ? {sun: sun || sunKept} : noBlock ? {sun: false} : {}),
             savedAt: Date.now(), complete,
         };
     };

@@ -7,6 +7,7 @@ import {areaOfRecord, parseOfflineIndex, type OfflineArea, type OfflineIndex} fr
 import {
     alternativeUrls, archiveUrls, recordKey, shadeUrls, storeOptional, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, savedSunUrls, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
 } from './areas'
+import {areaState} from '../components/OfflineSheet'
 import {type AreaRecord, type ArchiveKey, openTileStore, tileKey, type TileStore} from './store'
 
 let n = 0;
@@ -771,12 +772,40 @@ describe('an update that is interrupted', () => {
         for (const u of files(B1)) expect(after).not.toContain(u);
         expect(savedSunUrls(await store.listAreas()).sun).toEqual([`${TILES_BASE}/${B2.sun}`]);
     });
+    it('starts offline from the old build until the update finishes', async () => {
+        const store = await fresh();
+        await save(store, SUNNY, B1, 'Alpha', {cacheSun}).done;
+        await save(store, SUNNY, B2, 'Alpha', lost).done;
+        const [rec] = await store.listAreas();
+        const start = offlineManifest(B2, [rec]);
+        expect(start).toEqual(B1);
+        // and the sheet still says it is unfinished, on the area and on its row
+        expect(areaState(rec, updateBytes(rec, SUNNY, start))).toBe('partial');
+        expect(updateBytes(rec, SUNNY, start)).toBeGreaterThan(0);
+
+        await save(store, SUNNY, B2, 'Alpha', {cacheSun}).done;
+        expect(offlineManifest(B3, await store.listAreas())).toEqual(B2);
+    });
+    it('keeps the old build\'s manifest whole when its save had no sun block', async () => {
+        const store = await fresh();
+        const failed = async () => { throw new Error('boom'); };
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await save(store, SUNNY, B1, 'Alpha', {cacheSun: failed}).done;
+        await save(store, SUNNY, B2, 'Alpha', lost).done;
+        const rec = (await store.getArea('Alpha'))!;
+        expect(rec.sun).toBe(false);
+        expect(offlineManifest(B2, [rec])).toEqual(B1); // the sun view stays: recently seen blocks
+        await save(store, SUNNY, B3, 'Alpha', {cacheSun: failed}).done;
+        warn.mockRestore();
+        expect((await store.getArea('Alpha'))!).toMatchObject({complete: true, sun: false, manifest: B3});
+    });
     it('reads a partial record stored without the earlier manifest', async () => {
         const store = await fresh();
         await save(store, SUNNY, B1, 'Alpha', lost).done;
         const rec = (await store.getArea('Alpha'))!;
         expect(rec.previousManifest).toBeUndefined(); // never complete: nothing earlier to keep
         expect(savedSunUrls([rec]).sun).toEqual([`${TILES_BASE}/${B1.sun}`]);
+        expect(offlineManifest(B2, [rec])).toBe(B2);
         for (const u of files(B1)) expect(keepList(B2, [rec])).toContain(u);
         await save(store, SUNNY, B2, 'Alpha', {cacheSun}).done;
         expect((await store.getArea('Alpha'))!.complete).toBe(true);

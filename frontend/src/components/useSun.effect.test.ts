@@ -21,21 +21,27 @@ vi.mock('react', () => {
     };
 });
 const info = {name: 'Berg', lat: 47, lon: 12, tz: 'Europe/Vienna'};
+// One key, the unsaved track resort's; offline its block is the European area's at the centre.
+const here = vi.hoisted(() => ({area: 'Berg'}));
 vi.mock('../sun/findSun', () => ({
-    findSun: async () => ({dir: 'main', info, key: 'k', block: async () => ({info, stale: true})}),
+    findSun: async () => ({dir: 'main', info, key: 'k', block: async () => ({info: {...info, name: here.area}, stale: true})}),
 }));
 const loadForecast = vi.hoisted(() => vi.fn(async () => ({forecast: {fetchedAt: 1}, source: 'cache', ageMs: 0})));
 vi.mock('../sun/forecast', async original => ({...await original<object>(), loadForecast}));
 
-const map = {getCenter: () => ({lat: 47, lng: 12}), on: () => {}, off: () => {}};
-const settle = () => new Promise(r => setTimeout(r, 5));
+let moved = () => {};
+const map = {getCenter: () => ({lat: 47, lng: 12}), on: (_: string, fn: () => void) => { moved = fn; }, off: () => {}};
+const settle = (ms = 5) => new Promise(r => setTimeout(r, ms));
+const render = () => {
+    hooks.at = 0;
+    hooks.effects.length = 0;
+    return useSun({manifest: {...FULL, sun: 'v/1/sun.bin'}, map: map as never, active: true});
+};
 
 describe('useSun', () => {
-    beforeEach(() => { hooks.slots.length = 0; });
+    beforeEach(() => { hooks.slots.length = 0; here.area = 'Berg'; loadForecast.mockClear(); });
     it('asks for the forecast again when the view comes back over a stale resort', async () => {
-        hooks.at = 0;
-        hooks.effects.length = 0;
-        useSun({manifest: {...FULL, sun: 'v/1/sun.bin'}, map: map as never, active: true});
+        render();
         const locate = hooks.effects[0];
         const off = locate.run() as () => void;
         await settle();
@@ -45,5 +51,18 @@ describe('useSun', () => {
         await settle();
         expect(loadForecast).toHaveBeenCalledTimes(2);
         again();
+    });
+    it('shows the block of the area moved to, though the key stays the same', async () => {
+        render();
+        const off = hooks.effects[0].run() as () => void;
+        await settle();
+        expect(render().block?.info.name).toBe('Berg');
+        here.area = 'Tal';
+        render();
+        moved();
+        await settle(500); // past the debounce
+        expect(render().block?.info.name).toBe('Tal');
+        expect(render().resort?.name).toBe('Tal');
+        off();
     });
 });

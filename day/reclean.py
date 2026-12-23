@@ -108,8 +108,9 @@ def _carry_edits(edits, old_parts, old_starts, new_parts, new_starts, say):
     would publish) before the end of an old part also covers every new point after it, up to where the next
     old part starts; the same before a part's start. New points there were never seen by the editor, and they
     lie right beside what was cut away. An edit that cannot be mapped (no time for the point or for the
-    neighbouring part, or a trim with no new point inside its window) is not dropped: `unsafe` is True and the caller keeps the upload
-    hidden, because a dropped trim would publish the part the editor cut away."""
+    neighbouring part, a trim with no new point inside its window, or new parts that overlap in time) is not
+    dropped: `unsafe` is True and the caller keeps the upload hidden, because a dropped trim would publish the
+    part the editor cut away."""
     old_t, edges = [], []  # edges: (part, its first flat index, its last)
     for k, (pts, s) in enumerate(zip(old_parts, old_starts)):
         edges += [(k, len(old_t), len(old_t) + len(pts) - 1)] * len(pts)
@@ -141,9 +142,12 @@ def _carry_edits(edits, old_parts, old_starts, new_parts, new_starts, say):
             if k + 1 < len(old_parts) and old_starts[k + 1] is None:
                 return None
             b = bisect.bisect_left(new_t, old_starts[k + 1]) - 1 if k + 1 < len(old_parts) else total - 1
-        return (a, b), inside
+        return (min(a, inside[0]), max(b, inside[1])), inside  # never less, also when the old parts touch or overlap
 
     total = len(new_t)
+    if any(b < a for a, b in zip(new_t, new_t[1:])):  # the lookups by time need them in order
+        say("the runs of the new track overlap in time: the upload is kept hidden")
+        return None, 0, True
     keep = edits.get("keep")
     new_keep = None
     if keep:

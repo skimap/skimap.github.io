@@ -466,6 +466,24 @@ def test_a_cut_beside_an_unplaced_old_run_keeps_the_upload_hidden(cut, starts):
     assert unsafe is True and value is None and any("kept hidden" in line for line in lines)
 
 
+@pytest.mark.parametrize("old, starts, cuts, hidden", [
+    ([pts(1000, 6), pts(1005, 3)], [1000.0, 1005.0], [[5, 5], [6, 6]], {1005}),  # the runs share a second
+    ([pts(1000, 51), pts(1030, 51)], [1000.0, 1030.0], [[41, 50]], set(range(1041, 1051))),  # they overlap
+])
+def test_a_cut_never_shrinks_beside_an_old_run_that_touches_or_overlaps_it(old, starts, cuts, hidden):
+    value, _, unsafe = _carry_edits({"keep": None, "cuts": cuts}, old, starts, [pts(990, 101)], [990.0], lambda s: None)
+    assert not unsafe
+    assert hidden <= {990 + i for a, b in value["cuts"] for i in range(a, b + 1)}
+
+
+def test_edits_on_new_runs_that_overlap_in_time_keep_the_upload_hidden():
+    lines = []
+    new = [pts(1000, 51), pts(1030, 51)]
+    value, _, unsafe = _carry_edits({"keep": None, "cuts": [[10, 20]]}, [pts(1000, 51)], [1000.0], new,
+                                    [1000.0, 1030.0], lines.append)
+    assert value is None and unsafe and len(lines) == 1
+
+
 def test_a_trim_at_the_edge_of_an_old_run_takes_nothing_beyond_it():
     value, unsafe, lines = carry([], keep=[51, 101])
     assert not unsafe and value == {"keep": [110, 160], "cuts": []} and not lines

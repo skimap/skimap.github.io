@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
-import {buildLine, OwnerToolsView, pollGuard, type BuildView} from './OwnerTools'
+import OwnerTools, {afterStart, buildLine, OwnerToolsView, polled, pollGuard, type BuildRow, type BuildView} from './OwnerTools'
 import {readProjectFile} from '../testSupport'
 
 const en = (k: StringKey) => STRINGS.en[k]
@@ -132,11 +132,6 @@ describe('no token and rebuild', () => {
     expect(buildLine('no_token', hu, NOW)).toBe('Nincs GitHub-token a szerveren')
     expect(buildLine('no_token', en, NOW)).not.toBe(buildLine('github_failed', en, NOW))
   })
-  it('queues at once after Rebuild is accepted', () => {
-    const src = readProjectFile('src/components/OwnerTools.tsx')
-    expect(src).toMatch(/setBuild\(\{state: 'queued'/)
-    expect(src).toContain("'no_token'")
-  })
 })
 
 describe('copy and files', () => {
@@ -265,5 +260,41 @@ describe('the service worker on a push', () => {
     const config = readProjectFile('vite.config.ts')
     expect(config).toContain("importScripts: ['push-config.js', 'push-sw.js']")
     expect(config).toContain('self.SKIMAP_DAY_URL = ')
+  })
+})
+
+describe('a start and the build row', () => {
+  const done: BuildView = {state: 'done', started: null, finished: at(14, 47)}
+  /** The row as the component keeps it, and a poll that finds `found`. */
+  const row = (found: BuildView = done) => {
+    const r = {now: {build: done, refused: false} as BuildRow,
+      set: (f: (s: BuildRow) => BuildRow) => { r.now = f(r.now) },
+      load: async () => { r.set(() => polled(found)) }}
+    return r
+  }
+  it('says a refused start is refused after asking again, until the next poll', async () => {
+    const r = row()
+    await afterStart({ok: false, status: 409, code: 'already_running'}, r.load, r.set)
+    expect(r.now).toEqual({build: done, refused: true})
+    await r.load() // the running build or undo has ended meanwhile
+    expect(r.now.refused).toBe(false)
+  })
+  it('shows other failures on the row itself', async () => {
+    for (const [status, code, shown] of [[503, 'no_token', 'no_token'], [502, 'github_failed', 'github_failed']] as const) {
+      const r = row()
+      await afterStart({ok: false, status, code}, r.load, r.set)
+      expect(r.now).toEqual({build: shown, refused: false})
+    }
+  })
+  it('remembers for the page that a successful start ended the pause, so reopening Account does not say it again', async () => {
+    const account = () => renderToStaticMarkup(<LangProvider><OwnerTools token="t" paused/></LangProvider>)
+    const line = 'Automatic updates are paused. This button starts them again.'
+    const refused = row()
+    await afterStart({ok: false, status: 409}, refused.load, refused.set)
+    expect(account()).toContain(line)
+    const r = row()
+    await afterStart({ok: true, data: {}}, r.load, r.set)
+    expect(r.now.build).toEqual({state: 'queued', started: null, finished: null})
+    expect(account()).not.toContain(line)
   })
 })

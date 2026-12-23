@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
-import {buildState, pushKey, startBuild, type BuildInfo} from '../day/client'
+import {buildState, pushKey, startBuild, type BuildInfo, type DayResult} from '../day/client'
 import {disablePush, enablePush, pushOn, pushSupport, resyncPush, type PushSupport} from '../day/push'
 import {Button} from '../ui/Button'
 import {ListRow} from '../ui/List'
@@ -29,6 +29,30 @@ export function buildLine(b: BuildView, t: (k: StringKey) => string, now: Date):
     case 'running': return format(t('owner.build.running'), {time: clock(b.started, now)})
     case 'queued': return t('owner.build.queued')
     default: return t('owner.build.none')
+  }
+}
+
+/** The Map update row: what GitHub last said, and whether it has just refused a start. */
+export interface BuildRow { build: BuildView; refused: boolean }
+
+/** A new answer about the build. A refusal is older than it, so it is no longer said. */
+export const polled = (build: BuildView): BuildRow => ({build, refused: false})
+
+// A start of ours ends the pause. The map's manifest is read once per page load and still says paused,
+// so this is kept for the page, not for one opening of Account.
+let pauseEnded = false
+
+/** What the answer to a start does to the row. A refused one asks GitHub first and says why after,
+ * because that poll would clear it. */
+export async function afterStart(r: DayResult<unknown>, load: () => Promise<void>, set: (f: (row: BuildRow) => BuildRow) => void) {
+  if (r.ok) {
+    pauseEnded = true
+    set(() => polled({state: 'queued', started: null, finished: null})) // the next poll says more
+  } else if (r.status === 409) {
+    await load()
+    set(row => ({...row, refused: true}))
+  } else {
+    set(() => polled(r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed'))
   }
 }
 
@@ -85,15 +109,13 @@ export function OwnerToolsView({build, support, on, blocked, serverOff, busy, fa
 
 /** Account → Running the site: the map build and the upload notifications. Asks the build every 30 s while mounted. */
 export default function OwnerTools({token, paused = false}: {token: string; paused?: boolean}) {
-  const [build, setBuild] = useState<BuildView>('loading')
+  const [{build, refused}, setRow] = useState<BuildRow>(() => polled('loading'))
   const [support] = useState<PushSupport>(() => typeof window === 'undefined' ? 'unsupported' : pushSupport(navigator as never, window))
   const [on, setOn] = useState(false)
   const [blocked, setBlocked] = useState(false)
   const [serverOff, setServerOff] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [refused, setRefused] = useState(false)
-  const [started, setStarted] = useState(false) // a start of ours ends the pause
   const live = useRef(true)
   const guard = useRef(pollGuard())
 
@@ -101,7 +123,7 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
     const began = guard.current.begin()
     const r = await buildState(token)
     if (!live.current || guard.current.stale(began)) return
-    setBuild(r.ok ? r.data : r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed')
+    setRow(polled(r.ok ? r.data : r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed'))
   }, [token])
   useEffect(() => {
     live.current = true
@@ -121,12 +143,11 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
   }, [support, token])
 
   const rebuild = () => {
-    setRefused(false)
+    setRow(row => ({...row, refused: false}))
     void startBuild(token).then(async r => {
       if (!live.current) return
-      if (r.ok) { guard.current.started(); setStarted(true); setBuild({state: 'queued', started: null, finished: null}); return } // the next poll says more
-      if (r.status === 409) { setRefused(true); await load(); return }
-      setBuild(r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed')
+      if (r.ok) guard.current.started()
+      await afterStart(r, load, setRow)
     })
   }
   const push = (want: boolean) => {
@@ -146,6 +167,6 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
     })()
   }
   return <OwnerToolsView build={build} support={support} on={on} blocked={blocked} serverOff={serverOff} busy={busy} failed={failed}
-                         paused={paused && !started} refused={refused}
+                         paused={paused && !pauseEnded} refused={refused}
                          onRebuild={rebuild} onPush={push} now={new Date()}/>
 }

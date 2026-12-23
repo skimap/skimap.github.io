@@ -1,8 +1,9 @@
 // Above the studio's resort list: how old the map is, and putting the previous one back.
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useState} from 'react'
 import {format, useLang, type Lang, type StringKey} from '../i18n'
 import {loadManifest, type Manifest} from '../map/manifest'
 import {Button} from '../ui/Button'
+import type {DayResult} from '../day/client'
 import {undoMap} from './api'
 
 export type UndoStep = 'idle' | 'confirm' | 'busy'
@@ -62,6 +63,38 @@ export function MapBuildView({manifest, step, sent, problem, onAsk, onCancel, on
   )
 }
 
+export interface UndoState { map: Manifest; step: UndoStep; problem: StringKey | null }
+
+interface UndoDeps {
+  load: () => Promise<Manifest>
+  send: (from: string) => Promise<DayResult<void>>
+  onSent: (version: string) => void
+  onState: (state: UndoState) => void
+}
+
+/** The asking and sending behind MapBuild. The page may have been open since before the last build, so the
+ * map is read again on arriving and before confirming, and only the version on screen is ever sent. */
+export function createUndo(first: Manifest, deps: UndoDeps) {
+  let state: UndoState = {map: first, step: 'idle', problem: null}
+  let reading: Promise<void> = Promise.resolve()
+  const set = (change: Partial<UndoState>) => { state = {...state, ...change}; deps.onState(state) }
+  const refresh = () => { reading = deps.load().then(map => set({map}), () => {}) }
+  return {
+    refresh,
+    ask() { set({step: 'confirm', problem: null}); refresh() },
+    cancel() { set({step: 'idle'}) },
+    async confirm() {
+      const shown = state.map.version
+      set({step: 'busy'})
+      await reading
+      if (state.map.version !== shown) { set({step: 'confirm'}); return } // another map by now: ask again
+      const r = await deps.send(shown)
+      if (r.ok) deps.onSent(shown)
+      set({step: 'idle', problem: r.ok ? null : undoError(r)})
+    },
+  }
+}
+
 interface Props {
   token: string
   /** The manifest the studio loaded with. */
@@ -72,27 +105,9 @@ interface Props {
 }
 
 export default function MapBuild({token, manifest, sentFor, onSent}: Props) {
-  const [map, setMap] = useState(manifest)
-  const [step, setStep] = useState<UndoStep>('idle')
-  const [problem, setProblem] = useState<StringKey | null>(null)
-  const live = useRef(true)
-  // The page may have been open since before the last build: ask again on arriving and before confirming.
-  const refresh = () => { void loadManifest().then(m => { if (live.current) setMap(m) }, () => {}) }
-  useEffect(() => {
-    live.current = true
-    refresh()
-    return () => { live.current = false }
-  }, [])
-
-  const confirm = async () => {
-    const from = map.version
-    setStep('busy')
-    const r = await undoMap(from, token)
-    if (r.ok) onSent(from)
-    if (!live.current) return
-    if (!r.ok) setProblem(undoError(r))
-    setStep('idle')
-  }
+  const [{map, step, problem}, setState] = useState<UndoState>({map: manifest, step: 'idle', problem: null})
+  const [undo] = useState(() => createUndo(manifest, {load: loadManifest, send: from => undoMap(from, token), onSent, onState: setState}))
+  useEffect(() => { undo.refresh() }, [undo])
   return <MapBuildView manifest={map} step={step} sent={sentFor === map.version} problem={problem}
-    onAsk={() => { setProblem(null); setStep('confirm'); refresh() }} onCancel={() => setStep('idle')} onConfirm={() => void confirm()}/>
+    onAsk={undo.ask} onCancel={undo.cancel} onConfirm={() => void undo.confirm()}/>
 }

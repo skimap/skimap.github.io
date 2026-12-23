@@ -23,7 +23,7 @@ import SearchRow from './SearchRow'
 import AccountButton from './AccountButton'
 import BottomBar from './BottomBar'
 import {useAnchorRect} from '../ui/useAnchorRect'
-import {chromeLayout, friendsPress, sideBySide, topBarGrid, topBarStyle} from './chromeLayout'
+import {chromeLayout, statusBelowCompass, friendsPress, sideBySide, topBarGrid, topBarStyle} from './chromeLayout'
 import {useViewportWidth} from './useViewportWidth'
 import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
 import StatusLine, {InviteChip, pickStatus, ToastText, type Toast} from './StatusLine'
@@ -516,7 +516,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     the search field and the map controls (a row, centred on the field) share the first line, the
                     status line goes under the field. */}
                 <div className="flex items-start justify-between gap-2 sm:contents">
-                    <div className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${chrome.searchHidden && mapTurned ? 'sm:max-lg:mt-[52px]' : ''}`}>
+                    <div className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${statusBelowCompass(chrome, {viewportWidth, wide, turned: mapTurned}) ? 'sm:mt-[52px]' : ''}`}>
                     <StatusLine item={status}>
                         {status?.kind === 'toast' && <ToastText text={format(t(status.key), status.vars ?? {})}/>}
                         {status?.kind === 'meet' && live.meet && banner &&

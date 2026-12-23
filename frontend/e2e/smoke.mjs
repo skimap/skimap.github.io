@@ -1236,6 +1236,8 @@ async function rotateScenario(browser, name, size, phone) {
         check(Math.abs(await r.page.evaluate(() => window.__map.getBearing()) - 40) < 0.01, 'fitting the route keeps the turn');
         await r.page.screenshot({path: path.join(out, `rotate-${name}-route.png`)});
         await r.context.close();
+    } else {
+        console.log('skipped rotate route fit: the site has no routes');
     }
     console.log(`OK rotate ${name} ${size.width}x${size.height}`);
 }

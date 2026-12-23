@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {chromeLayout, friendsPress, topBarStyle, topBarWidth, topBarGrid, sideBySide, type ChromeInput} from './chromeLayout'
+import {chromeLayout, friendsPress, statusBelowCompass, topBarStyle, topBarWidth, topBarGrid, sideBySide, type ChromeInput} from './chromeLayout'
 
 const base: ChromeInput = {wide: true, top: null, route: 'none', sharing: false};
 const L = (o: Partial<ChromeInput>) => chromeLayout({...base, ...o});
@@ -157,5 +157,31 @@ describe('the docked reports panel', () => {
     it('shrinks on a small laptop like the friends panel', () => {
         expect(L({top: 'account', dock: true, viewportWidth: 640}).rightWidth).toBe(420);
         expect(L({top: 'account', dock: true, viewportWidth: 400}).rightWidth).toBe(384);
+    });
+});
+
+describe('statusBelowCompass', () => {
+    const below = (vw: number, o: Partial<ChromeInput> = {}, turned = true) =>
+        statusBelowCompass(chromeLayout({...base, ...o, viewportWidth: vw}), {viewportWidth: vw, wide: o.wide ?? true, turned});
+    const two: Partial<ChromeInput> = {top: 'group', sharing: true, route: 'open'};
+    it('drops the line when the route panel leaves the compass over it', () => {
+        expect(below(640, {route: 'open'})).toBe(true);
+    });
+    it('drops it beside the friends panel, where the search and a full-width line still show', () => {
+        expect(chromeLayout({...base, top: 'group', sharing: true, viewportWidth: 987}).searchHidden).toBe(false);
+        expect(below(987, {top: 'group', sharing: true})).toBe(true);
+    });
+    it('leaves it where there is room', () => {
+        expect(below(640)).toBe(false);
+        expect(below(1024)).toBe(false);
+        expect(below(1024, {route: 'open'})).toBe(false);
+    });
+    it('drops it with both panels open, on wide screens too', () => {
+        expect(below(1100, two)).toBe(true);
+        expect(below(1280, two)).toBe(true);
+    });
+    it('never moves it while the map faces north, or on a phone', () => {
+        expect(below(1280, two, false)).toBe(false);
+        expect(below(375, {wide: false})).toBe(false);
     });
 });

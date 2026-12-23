@@ -55,6 +55,17 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
   build uses stay, older ones are deleted.
 - `assets/`: fonts and map icons.
 
+## A build that loses slopes is not published
+
+Before publishing, the build compares itself with the live map. It stops, changing nothing in the bucket, when a
+ski resort's slopes are all gone or over 20 % shorter (a loss under 300 m never counts), or when there are over
+10 % fewer descents. What was done on purpose in the studio does not count: hidden slopes, and tracks that were
+hidden or binned (the day server names them, so redeploy it to get this). The table of every resort, live and
+new, is in the run's log and summary page.
+
+If the loss is meant: Repository → Actions → *Build and publish tiles* → Run workflow, and give the reason in
+`accept_changes`. Such a run counts as yours: it also publishes while automatic builds are paused.
+
 ## Back to the previous map
 
 If a build published a broken map: Repository → Actions → *Back to the previous map* → Run workflow, and give

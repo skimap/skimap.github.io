@@ -9,6 +9,9 @@ The basemap and hillshade cover the areas around the tracks (read from the heat 
 built only when the bucket has no copy for those areas and zooms, cut from a Protomaps build no older than
 basemap_max_age_days (see choose_build and basemap_key). If no Protomaps build can be found or extracted,
 the tracks are still published over the previous basemap.
+
+A build that loses slopes against the live map is not published (tools/publish_check.py), unless
+--accept-changes gives the reason.
 """
 import argparse
 import gzip
@@ -40,6 +43,7 @@ from tools.europe_routes import (build_eu_routes, index_hashes, prune_area_route
                                  upload_area_routes)
 from tools.routes import _read_descents, build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
+from tools.publish_check import check, read_removed
 from tools.surface.decisions import load_decisions
 from tools.sun_format import sun_area_bytes
 from tools.tilemath import load_config
@@ -139,6 +143,10 @@ def main(argv=None):
                     help='surface areas built in parallel (default: the cores, at most 3; 1: one after another)')
     ap.add_argument('--automatic', action='store_true',
                     help='not started by an owner: never publish while the live map is paused (put back)')
+    ap.add_argument('--accept-changes', metavar='REASON',
+                    help='publish although the map loses slopes, giving why it is meant to')
+    ap.add_argument('--removed', type=Path, metavar='PATH',
+                    help='tracks the owner took off the map (removed.json), no loss when compared with the live map')
     args = ap.parse_args(argv)
     if args.jobs is not None and args.jobs < 1:
         ap.error('--jobs must be a whole number, 1 or more')
@@ -294,6 +302,8 @@ def main(argv=None):
     if client is None:
         print('dry run: nothing uploaded')
         return None
+
+    check(client, bucket, live, files, read_removed(args.removed), args.accept_changes)
 
     with stage('publish'):
         if client is not None:

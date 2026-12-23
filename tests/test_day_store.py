@@ -490,14 +490,15 @@ def test_export_stream_is_the_stored_text_and_valid_json(store):
     body = b"".join(store.export_stream())
     out = json.loads(body)
     assert out == {"priority": [], "parts": store.export(), "archive": [], "decisions": [], "imported": False,
-                   "missing": [], "off_map": 0}
+                   "missing": [], "off_map": 0, "removed": ["day-" + up["id"] + "-1"]}
     assert [p["id"] for p in out["parts"]] == ["day-" + up["id"] + "-0"]
     assert b"".join(store.export_stream()) == body
 
 
 def test_export_stream_empty(store):
     assert json.loads(b"".join(store.export_stream())) == {
-        "priority": [], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0}
+        "priority": [], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0,
+        "removed": []}
 
 
 def test_a_staff_members_own_binned_upload_leaves_their_days(tmp_path):
@@ -1092,3 +1093,24 @@ def test_status_follows_the_tracks_state_on_the_map(tmp_path, clock):
     with s._db:
         s._db.execute("update tracks set state='bin' where id=?", ("day-" + mine["id"],))
     assert s.uploads_of(visitor)[0]["status"] == "hidden"  # a visitor still lists it, and it is off the map
+
+
+def test_the_export_names_day_parts_that_left_the_map(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock)
+
+    def add(who, content):
+        return s.add_upload(who, "1.1.1.1", content, result(2))["id"]
+    visitor = s.create_account("1.1.1.1")
+    kept, binned, hidden, mine = add("owner1", b"a"), add("owner1", b"b"), add("owner1", b"c"), add(visitor, b"d")
+    edited = add("owner1", b"e")
+    assert s.export_all()["removed"] == []
+    s.track_action("owner1", "day-" + binned, "bin", {})
+    _hide_parts_like_the_studio(s, hidden)
+    s.set_user_hidden(mine, visitor, True)
+    pieces = s.track_points("day-" + edited)["pieces"]
+    first, total = len(pieces[0]), sum(map(len, pieces))
+    s.track_action("owner1", "day-" + edited, "edits", {"edits": {"keep": [first, total - 1]}})  # part 0 goes
+    gone = {f"day-{u}-{n}" for u in (binned, hidden, mine) for n in (0, 1)} | {f"day-{edited}-0"}
+    body = s.export_all()
+    assert set(body["removed"]) == gone and len(body["removed"]) == len(gone)
+    assert {p["id"] for p in body["parts"]} == {f"day-{kept}-0", f"day-{kept}-1", f"day-{edited}-1"}

@@ -67,7 +67,7 @@ def fake_builders(monkeypatch, tmp_path):
         out = {'surface': out_dir / 'surface.pmtiles', 'segments': out_dir / 'segments.pmtiles',
                'segstats': out_dir / 'segments.json', 'studio': out_dir / 'studio.json'}
         for p in out.values():
-            p.write_bytes(b'[]')
+            p.write_bytes(b'{}')
         tiny_archive(out['surface'])
         tiny_archive(out['segments'])
         calls.append('surface')
@@ -874,3 +874,54 @@ def test_jobs_reaches_the_surface_stage_and_must_be_positive(fake_builders, tmp_
     with pytest.raises(SystemExit):
         build_tiles.main(['--local', str(tmp_path / 's3'), '--work', str(tmp_path / 'w3'), '--jobs', '0'])
     assert '--jobs' in capsys.readouterr().err
+
+
+def _surface_with(monkeypatch, segments):
+    """The surface stage writes these {segment id: length in metres}, all at Kaprun."""
+    inner = build_tiles.build_surface
+
+    def build_surface(*a, **k):
+        out = inner(*a, **k)
+        out['segstats'].write_text(json.dumps({s: {'len': n, 'c': [12.69, 47.2], 'd': [1]}
+                                               for s, n in segments.items()}))
+        out['studio'].write_text(json.dumps({'segments': {s: {'resort': 'Kaprun', 'hidden': False}
+                                                          for s in segments}}))
+        return out
+    monkeypatch.setattr(build_tiles, 'build_surface', build_surface)
+
+
+def test_a_build_that_loses_slopes_is_stopped_unless_accepted(fake_builders, tmp_path, monkeypatch, capsys):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'w')]
+    original = build_tiles.build_surface
+    _surface_with(monkeypatch, {'a': 900})
+    build_tiles.main(args)  # the first publish into an empty folder passes
+    before, latest = _tree(site), (site / 'latest.json').read_bytes()
+    monkeypatch.setattr(build_tiles, 'build_surface', original)
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main(args)
+    assert 'Not published' in str(e.value) and 'Kaprun' in capsys.readouterr().out
+    assert (site / 'latest.json').read_bytes() == latest and _tree(site) == before
+    build_tiles.main(args + ['--accept-changes', 'the season was binned'])
+    assert (site / 'latest.json').read_bytes() != latest
+    assert 'the season was binned' in capsys.readouterr().out
+
+
+def test_removed_tracks_are_not_a_loss(fake_builders, tmp_path, monkeypatch):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'w')]
+    vectors = build_tiles.build_vectors
+
+    def with_descent(*a, **k):
+        out = vectors(*a, **k)
+        out['descents'].write_text('[{"id": 1, "file": "binned.gpx"}]')
+        return out
+    monkeypatch.setattr(build_tiles, 'build_vectors', with_descent)
+    original = build_tiles.build_surface
+    _surface_with(monkeypatch, {'a': 900})
+    build_tiles.main(args)
+    monkeypatch.setattr(build_tiles, 'build_surface', original)
+    monkeypatch.setattr(build_tiles, 'build_vectors', vectors)
+    removed = tmp_path / 'removed.json'
+    removed.write_text('["binned"]')
+    build_tiles.main(args + ['--removed', str(removed)])

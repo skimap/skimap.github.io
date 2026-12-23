@@ -84,13 +84,13 @@ def test_export_carries_on_map_archive_byte_for_byte(tree, store):
     assert ex["imported"] is True and [a["name"] for a in ex["archive"]] == ["A", "B", "U"]
     gz = base64.b64decode(ex["archive"][0]["gpx_gz"])
     assert gzip.decompress(gz) == (tree / "raw/all/A.gpx").read_bytes()
-    assert list(ex) == ["priority", "parts", "archive", "decisions", "imported", "missing", "off_map"]
+    assert list(ex) == ["priority", "parts", "archive", "decisions", "imported", "missing", "off_map", "removed"]
     assert ex["missing"] == [] and ex["off_map"] == 1  # C is unsorted
 
 
 def test_export_before_the_import(store):
     assert store.export_all() == {"priority": [], "parts": [], "archive": [], "decisions": [], "imported": False,
-                                  "missing": [], "off_map": 0}
+                                  "missing": [], "off_map": 0, "removed": []}
 
 
 def edit(store, tid, edits):
@@ -162,7 +162,7 @@ def test_an_archive_track_without_a_readable_original_is_named_in_missing(tree, 
     ex = store.export_all()
     assert [a["name"] for a in ex["archive"]] == ["B", "U"]
     assert ex["missing"] == ["A", "C"]
-    assert list(ex)[-2:] == ["missing", "off_map"] and list(ex).index("imported") < list(ex).index("missing")
+    assert list(ex)[-3:] == ["missing", "off_map", "removed"] and list(ex).index("imported") < list(ex).index("missing")
 
 
 def test_off_map_counts_archive_tracks_staff_took_off_the_map(tree, store):
@@ -173,6 +173,7 @@ def test_off_map_counts_archive_tracks_staff_took_off_the_map(tree, store):
     store.admin_track("B", "hide", by="owner1")
     assert store.export_all()["off_map"] == 3
     assert [a["name"] for a in store.export_all()["archive"]] == ["U"]
+    assert store.export_all()["removed"] == ["A", "B", "C"]
 
 
 def test_unique_names():

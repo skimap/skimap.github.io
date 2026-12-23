@@ -868,8 +868,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     EXPORT_BATCH = 25
 
     def export_stream(self):
-        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],"imported":bool,"missing":[ids],"off_map":int}`, built from the stored JSON text without
-        parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
+        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],
+        "imported":bool,"missing":[ids],"off_map":int,"removed":[ids]}`, built from the stored JSON text
+        without parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
         taken per batch only."""
         yield b'{"priority":' + json.dumps(self.priority()).encode("utf-8") + b',"parts":['
         last, first = -1, True
@@ -893,6 +894,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         # edited days last: their stored parts are replayed through the instructions. Still one entry
         # (one file) per part; a cut makes extra pieces, which travel as "pieces" and become trksegs.
         after = ""
+        edited_out = []
         while True:
             with self._lock:
                 rows = self._db.execute(
@@ -906,6 +908,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                     for n, hidden, pieces in self.edited_parts(orig, json.loads(edits)):
                         if not hidden:
                             batch.append((ids[n], season, flags[n], pieces))
+                            del ids[n]
+                    edited_out.extend("day-" + i for i in ids.values())  # hidden, or trimmed away whole
             if not rows:
                 break
             after = rows[-1][0]
@@ -927,7 +931,23 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 "select count(*) from tracks t where t.source='archive' and (t.state!='map' "
                 "or exists(select 1 from hidden_tracks h where h.name=t.id))").fetchone()[0]
         yield b',"imported":' + (b"true" if row and row[0] == "1" else b"false")
-        yield b',"missing":' + json.dumps(missing).encode("utf-8") + b',"off_map":%d}' % off_map
+        yield b',"missing":' + json.dumps(missing).encode("utf-8") + b',"off_map":%d' % off_map
+        removed = self._export_removed(edited_out)
+        yield b',"removed":' + json.dumps(removed, separators=(",", ":")).encode("utf-8") + b"}"
+
+    @locked
+    def _export_removed(self, edited_out):
+        """The tracks that are off the map on purpose, by the name the build knows them: archive tracks
+        binned, unsorted or hidden, and `day-<part id>` for parts hidden, binned or hidden by their owner
+        (`edited_out`: the parts of edited days that are not exported). The build does not count their
+        leaving as a loss."""
+        rows = self._db.execute(
+            "select 'day-'||p.id from parts p join uploads u on u.id=p.upload "
+            "left join tracks t on t.id='day-'||u.id "
+            "where p.hidden=1 or u.user_hidden=1 or coalesce(t.state,'map')!='map' "
+            "union select id from tracks where source='archive' and state!='map' "
+            "union select name from hidden_tracks").fetchall()
+        return sorted({r[0] for r in rows} | set(edited_out))
 
     def _export_decisions(self):
         """Active slope section decisions as the build reads them."""

@@ -41,6 +41,17 @@ def test_decide(event, nightly, manifest, go, eu):
     assert reason and "\n" not in reason
 
 
+@pytest.mark.parametrize("nightly", [False, True])
+def test_a_run_with_accept_changes_is_the_owners_own(tmp_path, monkeypatch, nightly):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("NIGHTLY", str(nightly).lower())
+    monkeypatch.setenv("ACCEPT_CHANGES", "old days binned")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    build_gate.main(fetch=lambda url: b'{"paused": "2026-12-22T10:00:00Z"}')
+    assert out.read_text() == f"go=true\neu={str(nightly).lower()}\nautomatic=false\n"
+
+
 def test_main_writes_the_outputs(tmp_path, monkeypatch, capsys):
     out = tmp_path / "out"
     out.write_text("other=1\n")
@@ -125,6 +136,7 @@ def test_workflow_asks_the_gate_again_once_the_tiles_job_has_its_turn():
     assert "actions/checkout" in checkout
     assert "id: gate\n" in recheck and "run: python3 -m tools.build_gate\n" in recheck
     assert "NIGHTLY: ${{ inputs.nightly }}" in recheck
+    assert "ACCEPT_CHANGES: ${{ inputs.accept_changes }}" in recheck
     for step in later:
         if "Remove the plaintext day export" in step:  # harmless cleanup, runs whatever happened
             continue
@@ -144,7 +156,7 @@ def test_workflow_build_step_budgets_european_sun(tmp_path, eu, budget):
     out = subprocess.run(["bash", "-euo", "pipefail", "-c", script.lstrip("|")], env=env,
                          capture_output=True, text=True, check=True).stdout.split()
     assert out == ["-m", "tools.build_tiles", "--input", "build/gpx",
-                   "--decisions", "build/day/decisions.json", *budget]
+                   "--decisions", "build/day/decisions.json", "--removed", "build/day/removed.json", *budget]
 
 
 @pytest.mark.parametrize("event, nightly, automatic", [
@@ -173,3 +185,17 @@ def test_workflow_tells_the_build_whether_it_is_automatic(tmp_path, automatic, f
     out = subprocess.run(["bash", "-euo", "pipefail", "-c", script.lstrip("|")], env=env,
                          capture_output=True, text=True, check=True).stdout.split()
     assert [a for a in out if a == "--automatic"] == flag
+
+
+@pytest.mark.parametrize("reason", ["", "the old days were binned; $(rm -rf x) `x`"])
+def test_workflow_passes_the_reason_to_the_build(tmp_path, reason):
+    step, = [s for s in steps("tiles") if s.startswith("name: Build and publish\n")]
+    assert "ACCEPT_CHANGES: ${{ inputs.accept_changes }}" in step
+    stub = tmp_path / "python"
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    stub.chmod(0o755)
+    script, = run_blocks(step)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "EU": "true", "AUTOMATIC": "false", "ACCEPT_CHANGES": reason}
+    out = subprocess.run(["bash", "-euo", "pipefail", "-c", script.lstrip("|")], env=env,
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    assert out[out.index("build/day/removed.json") + 1:] == (["--accept-changes", reason] if reason else [])

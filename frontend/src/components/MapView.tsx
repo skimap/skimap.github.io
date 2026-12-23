@@ -6,6 +6,7 @@ import {Lang} from '../i18n'
 import {buildStyle, selectionPaint, surfacePaint, trackFilters, wayImage} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
+import {namesPaint, NamesShown} from '../map/names'
 import {pickDescent} from '../map/descents'
 import {pickSegment, wayIcon} from '../map/segments'
 import {Estimate, pickEstimate} from '../map/estimate'
@@ -42,6 +43,8 @@ interface MapViewProps {
     highlight: number[];
     /** A day or track from the account is drawn on the map: every other track fades like behind a highlight. */
     dim?: boolean;
+    /** Which of the slope and lift names are switched on. */
+    names: NamesShown;
     onSunEdge: (e: number | null) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
@@ -66,7 +69,7 @@ function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollec
 }
 
 function styleFor(p: MapViewProps): StyleSpecification {
-    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim);
+    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim, p.names);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
     const ticks = style.sources['segment-tilt'] as { data: unknown } | undefined;
@@ -235,6 +238,22 @@ export default function MapView(props: MapViewProps) {
             if (map.getLayer(id)) map.setPaintProperty(id, prop, value);
         }
     }, [props.selected, props.hidden, props.highlight, props.dim]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map?.getLayer('run-names')) return;
+        const drawn = props.layer !== 'heat';
+        for (const [id, on] of [['lift-lines', props.names.lifts], ['run-names', props.names.runs], ['lift-names', props.names.lifts]] as const) {
+            map.setLayoutProperty(id, 'visibility', on && drawn ? 'visible' : 'none');
+        }
+    }, [props.names, props.layer]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map?.getLayer('run-names')) return;
+        const faded = !!props.dim || props.highlight.length > 0 || props.segment !== null;
+        for (const [id, [prop, value]] of Object.entries(namesPaint(faded))) map.setPaintProperty(id, prop, value);
+    }, [props.dim, props.highlight, props.segment]);
 
     useEffect(() => {
         const map = mapRef.current;

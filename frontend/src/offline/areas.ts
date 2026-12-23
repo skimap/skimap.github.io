@@ -15,6 +15,9 @@ const ARCHIVE_KEYS: ArchiveKey[] = ['basemap', 'hillshade', 'tracks', 'heat', 's
 // Font stacks the basemap labels use (tools/build_basemap.py) plus the cluster counts in style.ts.
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
 const GLYPH_RANGES = ['0-255', '256-511', '8192-8447'];
+// Slope and lift names (map/names.ts) are also written in Greek and Cyrillic.
+const NAME_FONT = 'Noto Sans Medium';
+const NAME_GLYPH_RANGES = ['768-1023', '1024-1279'];
 // The zooms of the European terrain shading tiles (tools/europe_hillshade.py).
 const SHADE_ZOOMS = [8, 9, 10];
 export const ASSET_CACHE = 'skimap-assets';
@@ -71,7 +74,7 @@ export function assetUrls(m: Manifest, fontStacks: string[]): string[] {
     const urls = [`${sprite}.json`, `${sprite}.png`, `${sprite}@2x.json`, `${sprite}@2x.png`];
     const glyphs = tileUrl(m, 'glyphs');
     for (const stack of fontStacks) {
-        for (const range of GLYPH_RANGES) {
+        for (const range of stack === NAME_FONT ? [...GLYPH_RANGES, ...NAME_GLYPH_RANGES] : GLYPH_RANGES) {
             urls.push(glyphs.replace('{fontstack}', encodeURI(stack)).replace('{range}', range));
         }
     }

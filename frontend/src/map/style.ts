@@ -6,6 +6,7 @@ import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COL
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 import {GRADE_COLORS, TILT_COLOR} from './segments'
+import {NAMES_ON, nameLayers, NamesShown} from './names'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
 /** A descent piece by its class: the eight shades, or 9 for a rise. Class 8 (lifts) is filtered out. */
@@ -139,7 +140,8 @@ export function trackFilters(selected: number | null, hidden: number[] = [], hig
 
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
-                          hidden: number[] = [], highlight: number[] = [], dimmed = false): StyleSpecification {
+                          hidden: number[] = [], highlight: number[] = [], dimmed = false,
+                          names: NamesShown = NAMES_ON): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -422,6 +424,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             },
         },
     ];
+    // The lift lines go under every estimate and track, so a ridden lift keeps its dashes; the names go over them
+    // all and under the basemap's labels, which win a place where both want it.
+    const [liftLines, ...nameLabels] = m.europe ? nameLayers(names, light, dimmed || highlight.length > 0 || segment !== null) : [];
     // The surface sits right after the piste lines and below the basemap labels.
     const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;
     tracks.splice(at, 0, neutral, ...surface, ...shown);
@@ -433,6 +438,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sprite: `${TILES_BASE}/${m.sprite}`,
         sources,
         layers: [...groundLayers.filter(l => l.type === 'background'), ...lowGround,
-            ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers, ...euLayers, ...tracks, ...lowLabels, ...labels, ...areas],
+            ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers,
+            ...(liftLines ? [liftLines] : []), ...euLayers, ...tracks, ...nameLabels, ...lowLabels, ...labels, ...areas],
     };
 }

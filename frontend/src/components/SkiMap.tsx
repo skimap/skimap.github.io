@@ -45,6 +45,7 @@ import {useSun} from './useSun'
 import {cleanLabel, decideAutoGo, type PendingGo, type SheetReport, everyoneMin, meetRouteStart, clearedRouteStart} from '../live/meetLogic'
 import type {Meet} from '../live/client'
 import {LayerId} from '../legend'
+import {NAMES_STORAGE_KEY, NamesShown, storedNames} from '../map/names'
 import {format, StringKey, useLang} from '../i18n'
 import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLink} from '../route/share'
 import {setMarker} from '../map/routeLayer'
@@ -88,6 +89,14 @@ function loadLayer(): LayerId {
         return storedLayer(localStorage.getItem(LAYER_STORAGE_KEY));
     } catch {
         return 'piste';
+    }
+}
+
+function loadNames(): NamesShown {
+    try {
+        return storedNames(localStorage.getItem(NAMES_STORAGE_KEY));
+    } catch {
+        return storedNames(null);
     }
 }
 
@@ -137,6 +146,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         try { localStorage.setItem(LAYER_STORAGE_KEY, l); } catch { /* private mode */ }
     }, []);
     const activeLayer: LayerId = resolveLayer(layer, manifest);
+    const [names, setNamesState] = useState<NamesShown>(loadNames);
+    const setNames = useCallback((n: NamesShown) => {
+        setNamesState(n);
+        try { localStorage.setItem(NAMES_STORAGE_KEY, JSON.stringify(n)); } catch { /* private mode */ }
+    }, []);
     const [map, setMap] = useState<maplibregl.Map | null>(null);
     const sun = useSun({manifest, map, active: activeLayer === 'sun'});
     const wide = useWide();
@@ -495,9 +509,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} ticks={ticks} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} highlight={visibleIds} dim={track.showingId !== null} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} ticks={ticks} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} highlight={visibleIds} dim={track.showingId !== null} names={names} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
+                    hasNames={!!manifest.europe} names={names} onNames={setNames}
                     onOpenLayers={openLayers} lift={legendLift({barShown, barHeight, panelHeight: sunPanelShown ? panelHeight : 0, wide, bottomBar: chrome.bottomBar})}
                     bottomBar={chrome.bottomBar} layersOffset={chrome.layersOffset} rightOffset={chrome.rightWidth}/>
 
@@ -548,7 +563,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                          onRouteMeetMe={hasRoutes(manifest) && live.meet ? () => routeToMeet(live.meet!) : undefined}
                                          onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
             <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}
-                         hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}/>
+                         hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
+                         hasNames={!!manifest.europe} names={names} onNames={setNames}/>
             <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled(), owner: daySession.owner})} onRow={onMoreRow}
                        offlineValue={offlineRowValue(savedAreas(), t)}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>

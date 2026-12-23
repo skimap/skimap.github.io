@@ -51,7 +51,7 @@ const shapes = (list: (Polygon | MultiPolygon)[]): FeatureCollection => ({
 
 /** buildStyle's piste style with the studio sources and layers added on top. */
 export function studioStyle(m: Manifest, lang: Lang, hidden: number[], data: Partial<Record<typeof STUDIO_LAYERS[number], FeatureCollection>> = {}): StyleSpecification {
-  const style = buildStyle(m, 'piste', lang, null, null, null, hidden)
+  const style = buildStyle(m, 'piste', lang, null, null, null, hidden, [], false, {runs: false, lifts: false})
   for (const id of STUDIO_LAYERS) style.sources[id] = {type: 'geojson', data: data[id] ?? EMPTY}
   style.layers = [...style.layers, ...studioLayers()]
   return style

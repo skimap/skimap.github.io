@@ -614,3 +614,49 @@ describe('dimming while a track is shown', () => {
     });
 });
 });
+
+describe('buildStyle, slope and lift names', () => {
+    const eu: Manifest = {...M, europe: 'v/v1/europe.pmtiles', segments: 'v/v1/segments.pmtiles', surface: 'v/v1/surface.pmtiles',
+        sun: 'v/v1/sun.bin'};
+    const s = buildStyle(eu, 'piste', 'hu');
+    const index = (id: string) => s.layers.findIndex(l => l.id === id);
+    const NAME_IDS = ['lift-lines', 'run-names', 'lift-names'];
+
+    it('is a valid style', () => {
+        expect(validateStyleMin(s)).toEqual([]);
+    });
+    it('puts the lift lines under the estimate lines and every track', () => {
+        expect(index('lift-lines')).toBeGreaterThan(index('heat'));
+        expect(index('lift-lines')).toBeLessThan(index('eu-runs'));
+        expect(index('lift-lines')).toBeLessThan(index('descent-selected'));
+    });
+    it('puts the names above tracks, surface and arrows, and below the place names', () => {
+        for (const id of ['pieces-piste', 'segment-way-selected', 'segments-hit', 'highlight-piste', 'sun-pieces', 'sun-hit']) {
+            expect(index('run-names'), id).toBeGreaterThan(index(id));
+        }
+        expect(index('lift-names')).toBeGreaterThan(index('run-names'));
+        for (const id of ['low-places_locality', 'places_locality']) expect(index('lift-names'), id).toBeLessThan(index(id));
+    });
+    it('shows them in the piste and sun views only, as switched', () => {
+        for (const view of ['piste', 'sun'] as const) {
+            const v = buildStyle(eu, view, 'hu');
+            for (const id of NAME_IDS) expect(visibility(v, id)).toBe('visible');
+        }
+        for (const id of NAME_IDS) expect(visibility(buildStyle(eu, 'heat', 'hu'), id)).toBe('none');
+        const off = buildStyle(eu, 'piste', 'hu', null, null, null, [], [], false, {runs: false, lifts: true});
+        expect(visibility(off, 'run-names')).toBe('none');
+        expect(visibility(off, 'lift-names')).toBe('visible');
+    });
+    it('fades them for a shown day, a shown track or a selected section', () => {
+        const opacity = (v: ReturnType<typeof buildStyle>) => layer(v, 'run-names').paint['text-opacity'];
+        expect(opacity(s)).toBe(1);
+        expect(opacity(buildStyle(eu, 'piste', 'hu', 3))).toBe(1);
+        expect(opacity(buildStyle(eu, 'piste', 'hu', null, 'a'))).toBe(0.35);
+        expect(opacity(buildStyle(eu, 'piste', 'hu', null, null, null, [], [1]))).toBe(0.35);
+        expect(opacity(buildStyle(eu, 'piste', 'hu', null, null, null, [], [], true))).toBe(0.35);
+    });
+    it('has none of the layers without the European archive', () => {
+        const ids = buildStyle(M, 'piste', 'hu').layers.map(l => l.id);
+        for (const id of NAME_IDS) expect(ids).not.toContain(id);
+    });
+});

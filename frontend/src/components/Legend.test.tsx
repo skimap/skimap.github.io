@@ -88,3 +88,26 @@ describe('piste key labels', () => {
     });
 });
 
+describe('name switches', () => {
+    const names = {runs: true, lifts: false};
+    const sheet = (layer: 'piste' | 'heat' | 'sun', hasNames = true) => renderToStaticMarkup(
+        <LayersSheet open layer={layer} hasHeat hasSun hasNames={hasNames} names={names} onNames={noop} onLayerChange={noop} onClose={noop}/>);
+    const panel = (layer: 'piste' | 'heat' | 'sun', hasNames = true) => renderToStaticMarkup(
+        <Legend layer={layer} hasHeat hasSun hasNames={hasNames} names={names} onNames={noop} onLayerChange={noop} onOpenLayers={noop}/>);
+    /** The label and state of each switch, in order. */
+    const switches = (h: string) => [...h.matchAll(/role="switch" aria-checked="(\w+)".*?<span class="block[^"]*">([^<]+)</g)]
+        .map(m => [m[2], m[1]]);
+    const both = [[STRINGS.hu['names.runs'], 'true'], [STRINGS.hu['names.lifts'], 'false']];
+
+    it('are in the sheet and the open panel, with their state, in the views that draw names', () => {
+        for (const view of ['piste', 'sun'] as const) {
+            expect(switches(sheet(view))).toEqual(both);
+            expect(switches(panel(view))).toEqual(both);
+        }
+    });
+    it('are not offered in the heat view or without the European archive', () => {
+        for (const h of [sheet('heat'), panel('heat'), sheet('piste', false), panel('piste', false)]) {
+            expect(h).not.toContain('role="switch"');
+        }
+    });
+});

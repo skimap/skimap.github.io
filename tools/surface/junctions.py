@@ -281,7 +281,8 @@ class Piece:
 
     def _hubs_from(self, cells, flat_g, compact=False):
         """A hub of every stretch of flat ground around the cells. compact: the ground must be a patch, not a
-        corridor however it bends (two directions along one make that too), and clear of the hubs there are."""
+        corridor however it bends (two directions along one make that too). One that touches a hub there is joins
+        it, when the two together are a patch still."""
         cfg, n = self.cfg, len(self.cells)
         seed = np.zeros(self.shape, bool)
         seed.ravel()[self.cells[cells]] = True
@@ -297,20 +298,38 @@ class Piece:
         for k, box in enumerate(ndimage.find_objects(lab), start=1):
             sl = tuple(slice(max(b.start - 1, 0), b.stop + 1) for b in box)
             patch = lab[sl] == k
-            if compact and (ndimage.binary_dilation(patch, N8) & owned[sl]).any():
-                continue
             free = patch & ~owned[sl]
             if not free.any():
                 continue
             rr, cc = np.nonzero(free)
+            c = cid[(rr + sl[0].start) * self.shape[1] + cc + sl[1].start]
+            c = c[c >= 0]
+            if compact and (ndimage.binary_dilation(patch, N8) & owned[sl]).any():
+                self._join_hub(c, ndimage.binary_dilation(free, N8), sl)
+                continue
             if max(np.ptp(rr), np.ptp(cc)) + 1 < cfg['hub_size_m'] / self.cell:
                 continue
             if compact and _lengths(free) > HUB_LENGTHS:
                 continue
-            c = cid[(rr + sl[0].start) * self.shape[1] + cc + sl[1].start]
-            c = c[c >= 0]
             self.arms.append(Arm(self.cxy[c].mean(0)[None], 'hub'))
             self._own(c, len(self.arms) - 1)
+
+    def _join_hub(self, c, near, sl):
+        """The free flat cells c go to the hub most of them that touch one touch (near: them and their rim, in
+        the window sl of the grid), if hub and cells together are a patch."""
+        owner = np.full(self.shape, -1, np.int32)
+        owner.ravel()[self.cells] = self.owner
+        by = owner[sl][near]
+        if not (by >= 0).any():
+            return
+        k = int(np.bincount(by[by >= 0]).argmax())
+        both = np.r_[np.flatnonzero(self.owner == k), c]
+        rr, col = np.divmod(self.cells[both], self.shape[1])
+        union = np.zeros((np.ptp(rr) + 1, np.ptp(col) + 1), bool)
+        union[rr - rr.min(), col - col.min()] = True
+        if _lengths(union) <= HUB_LENGTHS:
+            self._own(c, k)
+            self.arms[k].path = self.cxy[both].mean(0)[None]
 
     # ---- streams
     def _own(self, c, k):
@@ -372,12 +391,17 @@ class Piece:
         """Which samples f (at u m beside point j of the path) ski with the line. Those whose pass turns up to
         parallel_deg off it form a chain outwards from the line with gaps up to strip_gap_m. A pass that turns
         more is coming or going: it must be the closer to the chain (or the line) the more it turns, down to
-        touching it at turn_deg. Both turns are read on long chords, which carving does not sway."""
+        touching it at turn_deg. A turn is read on long chords (120, 240 and 360 m, the smallest counts), which carving
+        and wide turns about a parallel line do not sway; a pass coming in or leaving is turned on both."""
         gap_m, par = self.cfg['strip_gap_m'], np.radians(self.cfg['parallel_deg'])
-        lo, hi = np.maximum(f - TURN_HALF, self.lo[f]), np.minimum(f + TURN_HALF, self.hi[f] - 1)
-        v = self.xy[hi] - self.xy[lo]
-        w = path[np.minimum(j + TURN_HALF, len(path) - 1)] - path[np.maximum(j - TURN_HALF, 0)]
-        turn = off(np.arctan2(v[:, 1], v[:, 0]), np.arctan2(w[:, 1], w[:, 0]))
+        turn = np.full(len(f), np.pi)
+        for half in (TURN_HALF, 2 * TURN_HALF):
+            # the same stretch of pass and line, cut where either of them ends
+            back = np.minimum(np.minimum(f - self.lo[f], j), half)
+            fwd = np.minimum(np.minimum(self.hi[f] - 1 - f, len(path) - 1 - j), half)
+            v = self.xy[f + fwd] - self.xy[f - back]
+            w = path[j + fwd] - path[j - back]
+            turn = np.minimum(turn, off(np.arctan2(v[:, 1], v[:, 0]), np.arctan2(w[:, 1], w[:, 0])))
         beside = np.flatnonzero(turn <= par)
         take = np.zeros(len(f), bool)
         take[beside] = _chain(j[beside], u[beside], gap_m)

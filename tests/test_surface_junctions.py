@@ -529,3 +529,50 @@ def test_the_hook_cut_off_a_line_still_counts_in_the_length(monkeypatch):
     want = length()
     monkeypatch.setattr(junctions, 'unhook', lambda path: path[5:-3])
     assert length() == pytest.approx(want, abs=10)
+
+
+def test_a_crossing_beside_a_head_on_base_leaves_it_one_whole_hub():
+    def base(x, y):
+        return 2000 + 0.2 * np.maximum(np.maximum(np.abs(x), np.abs(y)) - 75, 0)
+    offs = range(-72, 73, 9)
+    head_on = ([track((-250, 0), (60, 0), off=o) for o in offs] + [track((250, 0), (-60, 0), off=o) for o in offs])
+
+    def hubs(passes):
+        _, _, segs, _, _ = run(passes, base)
+        return [len(sg.cells) for sg in segs if sg.kind == 'hub']
+
+    alone, = hubs(head_on)
+    crossed, = hubs(head_on + [track((60, -200), (60, 200), off=o) for o in (-3, 3)])
+    assert crossed > 0.85 * alone
+
+
+def test_wide_turns_about_a_parallel_line_split_a_slope_no_more_than_before():
+    def slope(seed):
+        y = np.arange(300.0, -301.0, -5.0)
+        phase = np.random.default_rng(seed).uniform(0, 2 * np.pi, 10)
+        return [(x + 15 * np.sin(2 * np.pi * y / 150 + p), y) for x, p in zip(np.linspace(-30, 30, 10), phase)]
+
+    def segments_over_four_slopes(**set_):
+        return sum(len(run(slope(seed), **set_)[2]) for seed in range(4))
+
+    assert segments_over_four_slopes() <= segments_over_four_slopes(parallel_deg=35)
+
+
+def test_a_short_part_that_joins_one_split_off_before_it():
+    labels = np.full((150, 40), -1)
+    labels[:80, 0:10] = 0
+    labels[100:150, 10:20] = 0  # long cut-off part, becomes segment 2
+    labels[:40, 30:40] = 1
+    labels[110:120, 20:26] = 1  # short cut-off part whose longest border is with it
+    s = SimpleNamespace(cell=3.0, x0=0.0, y0=0.0)
+    arms = [SimpleNamespace(kind='run', path=np.stack([np.full(91, x), 5.0 * np.arange(91)], 1)) for x in (15, 105)]
+    pieces = [(0, 0.0, 450.0, ('a', 'b')), (1, 0.0, 450.0, ('c', 'd'))]
+    _split_apart(labels, pieces, s, arms, 120)
+    assert len(pieces) == 3 and (labels[110:120, 20:26] == 2).all()
+
+
+def test_a_corridor_beside_a_hub_stays_a_link():
+    cross = bundle((-60, 0), (60, 0), offs=(-9, -3, 3, 9)) + bundle((0, -60), (0, 60), offs=(-9, -3, 3, 9))
+    corridor = two((30, 0), (330, 0))
+    _, _, segs, _, _ = run(cross + corridor, flat)
+    assert sorted(sg.kind for sg in segs if sg.length_m > 100) == ['link']

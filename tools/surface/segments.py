@@ -34,7 +34,7 @@ BLOB_SHARE = 0.2  # a part hanging on by a corner or a short neck is a blob only
 N4 = ndimage.generate_binary_structure(2, 1)
 MIXED_TURN = math.cos(math.radians(45))  # a pass heading further off the arm than this goes another way
 MIXED_SHARE = 0.25  # over this share of such passes around a cell, its mean heading does not stand for the arm
-CHUNK = 20_000      # cells looked up at once
+CHUNK = 5_000       # cells looked up at once
 HUB_END_M = 30  # an arm that ends this close to a hub ends at it
 CHORD_HALF_M = 30  # the heading at the middle of a line
 
@@ -594,6 +594,9 @@ def _split_apart(labels, pieces, s, arms, min_len):
                 _grow(boxes, to, rr + r0, cc + c0)
             else:
                 win[part] = len(pieces)
+                boxes += [None] * (len(pieces) - len(boxes))  # a box for every label, so that it can be given parts
+                boxes.append((slice(r0 + int(rr.min()), r0 + int(rr.max()) + 1),
+                              slice(c0 + int(cc.min()), c0 + int(cc.max()) + 1)))
                 pieces.append((k, lo, hi, ends))
             cut = True
         if cut:

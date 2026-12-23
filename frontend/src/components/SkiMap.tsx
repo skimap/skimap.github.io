@@ -15,7 +15,9 @@ import LocateControl from './LocateControl'
 import OfflineChip, {useOffline} from './OfflineChip'
 import OfflineSheet from './OfflineSheet'
 import {useLive} from './useLive'
+import {turned} from '../map/bearing'
 import MapControls from './MapControls'
+import CompassButton, {useBearing} from './CompassButton'
 import Toolbar from './Toolbar'
 import SearchRow from './SearchRow'
 import AccountButton from './AccountButton'
@@ -475,6 +477,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         recheckOwner(true);
     }, [show, daySession.signedIn, recheckOwner]);
     const locate = <LocateControl map={map} want={following} bottomPadding={locatePadding({barShown, barHeight, panelHeight: sunPanelShown ? panelHeight : 0, bottomBar: chrome.bottomBar})}/>;
+    const compass = <CompassButton map={map}/>;
+    const mapTurned = useBearing(map, turned);
 
     useEffect(() => {
         setFall(null);
@@ -512,7 +516,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     the search field and the map controls (a row, centred on the field) share the first line, the
                     status line goes under the field. */}
                 <div className="flex items-start justify-between gap-2 sm:contents">
-                    <div className="contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0">
+                    <div className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${chrome.searchHidden && mapTurned ? 'sm:max-lg:mt-[52px]' : ''}`}>
                     <StatusLine item={status}>
                         {status?.kind === 'toast' && <ToastText text={format(t(status.key), status.vars ?? {})}/>}
                         {status?.kind === 'meet' && live.meet && banner &&
@@ -525,12 +529,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline}/>}
                     </StatusLine>
                     </div>
-                    {!wide && <div className="ml-auto"><MapControls locate={locate}/></div>}
+                    {!wide && <div className="ml-auto"><MapControls locate={locate} compass={compass}/></div>}
                 </div>
             </div>
 
             {wide && <Toolbar onDay={dayEnabled() ? openDay : undefined} onGroup={live.enabled ? toggleGroup : undefined} groupRef={groupButton} onAccount={dayEnabled() ? openAccount : undefined}
-                              onMore={openMore} locate={locate} signedIn={daySession.signedIn} initial={null}
+                              onMore={openMore} locate={locate} compass={compass} signedIn={daySession.signedIn} initial={null}
                               sharing={live.sharing ? {count: live.count} : null} offset={chrome.toolbarOffset} compact={chrome.toolbarCompact} searchHidden={chrome.searchHidden}/>}
             <BottomBar visible={chrome.bottomBar} onRoute={hasRoutes(manifest) ? openRoute : undefined} onDay={dayEnabled() ? openDay : undefined}
                        onGroup={live.enabled ? openGroup : undefined} onMore={openMore} sharingCount={live.sharing ? live.count : null}/>

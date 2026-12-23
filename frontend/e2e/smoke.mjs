@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|chips|top|day|dayshow|polish|route|sequences|layout|offline|routing|follow|sun] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|layout|offline|routing|follow|sun] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -515,7 +515,7 @@ async function screenPair(page, a, b) {
         const r = panel && window.innerWidth >= 640 ? panel.getBoundingClientRect() : null;
         const left = r && r.left < 50 ? Math.round(r.right) + 50 : 50;
         m.fitBounds([[Math.min(a[1], b[1]), Math.min(a[0], b[0])], [Math.max(a[1], b[1]), Math.max(a[0], b[0])]],
-            {padding: {top: 160, bottom: 160, left, right: 50}, maxZoom: 15, duration: 0});
+            {padding: {top: 160, bottom: 160, left, right: 50}, maxZoom: 15, duration: 0, bearing: m.getBearing()});
     }, [a, b]);
     await mapReady(page);
     return page.evaluate(([a, b]) => {
@@ -1101,6 +1101,143 @@ async function basemapStep(browser) {
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
     console.log(`OK basemap (${found.n} features from ${found.sources.join(', ')})`);
+}
+
+/** A two-finger twist about (x, y): the fingers turn around it by deg degrees (clockwise), as real touch events. */
+async function twist(page, x, y, deg, radius = 80) {
+    const cdp = await page.context().newCDPSession(page);
+    const at = a => {
+        const dx = radius * Math.cos(a * Math.PI / 180), dy = radius * Math.sin(a * Math.PI / 180);
+        return [{x: x - dx, y: y - dy, id: 1}, {x: x + dx, y: y + dy, id: 2}];
+    };
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: at(0)});
+    for (let i = 1; i <= 12; i++) {
+        await page.waitForTimeout(30);
+        await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: at(deg * i / 12)});
+    }
+    await page.waitForTimeout(250); // fingers rest before lifting: no spin afterwards
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await cdp.detach();
+}
+
+/** A drag to the side with the right button, or with Ctrl and the left one. */
+async function turnDrag(page, ctrl) {
+    const button = ctrl ? 'left' : 'right';
+    if (ctrl) await page.keyboard.down('Control');
+    await page.mouse.move(800, 250);
+    await page.mouse.down({button});
+    await page.mouse.move(950, 250, {steps: 10});
+    await page.waitForTimeout(250);
+    await page.mouse.up({button});
+    if (ctrl) await page.keyboard.up('Control');
+}
+
+/** Turning the map: the compass, no pin from the gesture, the app's camera moves keep the turn, north again. */
+async function rotateScenario(browser, name, size, phone) {
+    step(`rotate ${name}: open`);
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
+        geolocation: {latitude: KAPRUN[0], longitude: KAPRUN[1]}, permissions: ['geolocation', 'accelerometer', 'gyroscope', 'magnetometer']});
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`${SITE}/#14/47.20500/12.69000`);
+    await mapReady(page);
+    const compass = page.getByTestId('compass');
+    const pin = page.getByRole('dialog', {name: 'Dropped pin'});
+    const bearing = () => page.evaluate(() => window.__map.getBearing());
+    const settled = async () => { await page.waitForTimeout(300); await mapReady(page); };
+    const turn = async () => {
+        if (phone) await twist(page, size.width / 2, size.height * 0.4, 60);
+        else await turnDrag(page, false);
+        await settled();
+    };
+    check(await compass.count() === 0, 'no compass while the map faces north');
+
+    step(`rotate ${name}: turn`);
+    await turn();
+    let turnedTo = await bearing();
+    check(Math.abs(turnedTo) > 10, `${phone ? 'a two-finger twist' : 'a right-drag'} turns the map (bearing ${turnedTo})`);
+    check(await page.evaluate(() => window.__map.getPitch()) === 0, 'the map never tilts');
+    await compass.waitFor({timeout: 5000});
+    await page.waitForTimeout(700); // past the long press
+    check(await pin.count() === 0, 'turning the map drops no pin');
+    check(!/pin=/.test(await page.evaluate(() => location.hash)) && (await page.evaluate(() => location.hash)).split('/').length === 3,
+        'the turn is not in the address');
+    if (!phone) {
+        await turnDrag(page, true);
+        await settled();
+        check(Math.abs(await bearing() - turnedTo) > 10, 'a Ctrl-drag turns the map');
+        check(await pin.count() === 0, 'a Ctrl-drag drops no pin');
+        turnedTo = await bearing();
+    }
+
+    step(`rotate ${name}: place`);
+    const box = await compass.boundingBox();
+    const locate = await page.getByTestId('locate').boundingBox();
+    check(box.width === 44 && box.height === 44, `the compass is a 44 px target (got ${JSON.stringify(box)})`);
+    check(Math.abs(box.x - locate.x) < 2 && box.y >= locate.y + locate.height && box.y - (locate.y + locate.height) <= 16,
+        `the compass is just under the location button (${JSON.stringify({box, locate})})`);
+    await page.screenshot({path: path.join(out, `rotate-${name}-turned.png`)});
+
+    step(`rotate ${name}: search keeps the turn`);
+    const search = page.getByRole('combobox');
+    await search.fill('Kaprun');
+    await search.press('Enter');
+    // the "Showing ..." toast is in the status line; it goes away by itself, so measure it at once
+    const status = page.getByTestId('status-line');
+    await status.waitFor({timeout: 8000});
+    const line = await status.boundingBox();
+    check(line.x + line.width <= box.x || line.y >= box.y + box.height || line.y + line.height <= box.y,
+        `the compass does not cover the status line (${JSON.stringify({line, box})})`);
+    await page.waitForFunction(() => window.__map.isMoving(), null, {timeout: 5000}).catch(() => {});
+    await mapReady(page);
+    check(Math.abs(await bearing() - turnedTo) < 0.01, `flying to a resort keeps the turn (${turnedTo} -> ${await bearing()})`);
+
+    step(`rotate ${name}: follow and cone`);
+    await page.getByTestId('locate').click();
+    await page.locator('.maplibregl-user-location-dot').waitFor({timeout: 10000});
+    await settled();
+    check(Math.abs(await bearing() - turnedTo) < 0.01, `going to the position keeps the turn (got ${await bearing()})`);
+    await page.evaluate(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', {alpha: 270, absolute: true})));
+    const cone = await page.evaluate(() => document.querySelector('#locate-cone').closest('.maplibregl-marker').style.transform);
+    const shown = Number(/rotateZ\((-?[\d.]+)deg\)/.exec(cone)?.[1]);
+    check(Math.abs(((shown - (90 - turnedTo)) % 360 + 540) % 360 - 180) < 0.5, `the cone heads east on the turned map (${cone}, bearing ${turnedTo})`);
+
+    step(`rotate ${name}: north`);
+    const following = () => page.evaluate(() => !!document.querySelector('.maplibregl-ctrl-geolocate-active'));
+    check(await following(), 'following before the compass tap');
+    await compass.click();
+    // a new position while the map is still turning must not leave it half turned
+    await page.waitForTimeout(80);
+    await context.setGeolocation({latitude: KAPRUN[0] + 0.001, longitude: KAPRUN[1]});
+    await page.waitForTimeout(1500);
+    await mapReady(page);
+    check(Math.abs(await bearing()) < 0.5, `a tap on the compass brings north back (got ${await bearing()})`);
+    check(await compass.count() === 0, 'the compass hides again');
+    check(await following(), 'the tap did not end following');
+
+    if (!phone) {
+        step(`rotate ${name}: right-click`);
+        await page.mouse.click(800, 300, {button: 'right'});
+        await pin.waitFor({timeout: 5000});
+    }
+    check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+
+    if (manifest.routes) {
+        step(`rotate ${name}: route fit keeps the turn`);
+        const r = await freshContext(browser, size, phone);
+        await r.page.goto(`${SITE}/#14/47.20500/12.69000`);
+        await mapReady(r.page);
+        await r.page.evaluate(() => window.__map.setBearing(40));
+        await planRoute(r.page, phone, routePair());
+        await r.page.waitForTimeout(900);
+        await mapReady(r.page);
+        check(Math.abs(await r.page.evaluate(() => window.__map.getBearing()) - 40) < 0.01, 'fitting the route keeps the turn');
+        await r.page.screenshot({path: path.join(out, `rotate-${name}-route.png`)});
+        await r.context.close();
+    }
+    console.log(`OK rotate ${name} ${size.width}x${size.height}`);
 }
 
 async function viewport(browser, name, size, phone) {
@@ -3211,6 +3348,7 @@ try {
     await liveScenario(browser);
   } else {
     if (ONLY === 'viewport') { await viewport(browser, 'phone', {width: 375, height: 812}, true); }
+    else if (ONLY === 'rotate') { await rotateScenario(browser, 'phone', {width: 390, height: 844}, true); await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'top') { await topAreaScenario(browser); }
     else if (ONLY === 'polish') { await polishScenario(browser, 'phone', {width: 390, height: 844}, true); await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'offline') { await offlineScenario(browser, 'phone', {width: 375, height: 812}, true); await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
@@ -3228,6 +3366,8 @@ try {
     await viewport(browser, 'desktop', {width: 1280, height: 800}, false);
     await polishScenario(browser, 'phone', {width: 390, height: 844}, true);
     await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false);
+    await rotateScenario(browser, 'phone', {width: 390, height: 844}, true);
+    await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     await topAreaScenario(browser);
     await liveChipsScenario(browser);
     await dayScenario(browser);

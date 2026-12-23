@@ -10,7 +10,7 @@ function fakeMap() {
     getSource: (id: string) => sources.has(id) ? {} : undefined, getLayer: (id: string) => layers.has(id) ? {} : undefined,
     addSource: vi.fn((id: string) => sources.add(id)), addLayer: vi.fn((l: {id: string}) => layers.add(l.id)),
     removeLayer: vi.fn((id: string) => layers.delete(id)), removeSource: vi.fn((id: string) => sources.delete(id)),
-    on: vi.fn(), off: vi.fn(), fitBounds: vi.fn(),
+    on: vi.fn(), off: vi.fn(), fitBounds: vi.fn(), getBearing: () => 40,
   }
 }
 
@@ -26,6 +26,7 @@ describe('day preview layer', () => {
     const remove = showPreview(m as never, parts)
     expect(m.sources.has(SOURCE) && m.layers.has(LAYER)).toBe(true)
     expect(m.fitBounds).toHaveBeenCalled()
+    expect((m.fitBounds.mock.calls[0] as unknown as [unknown, {bearing: number}])[1].bearing).toBe(40) // the turn is kept
     expect((m.addLayer.mock.calls[0][0] as unknown as {paint: Record<string, string>}).paint['line-color']).toMatch(/^#[0-9a-f]{6}$/i)
     remove()
     expect(m.sources.size + m.layers.size).toBe(0)

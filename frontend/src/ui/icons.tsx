@@ -144,3 +144,10 @@ export const ExpandIcon = ({ size = 22 }: P) => (
         <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
     </Svg>
 );
+/** A compass needle: the red half points north. */
+export const CompassIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 2 16 12H8Z" className="fill-danger stroke-danger" />
+        <path d="M12 22 8 12h8Z" />
+    </Svg>
+);

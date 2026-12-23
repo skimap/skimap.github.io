@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
 import type {Manifest} from '../map/manifest'
+import {fitOptions} from '../map/bearing'
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
@@ -489,10 +490,10 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         for (const s of computed.result.steps) for (const c of s.coords) b.extend(c);
         const phone = window.innerWidth < 640;
         const pad = routeFitPadding({wide: !phone, height: window.innerHeight - safeAreaTop(), cardHeight: cardHeight.current || 150, sheetHeight: Math.round(window.innerHeight * 0.5), leftWidth});
-        map.fitBounds(b, {
+        map.fitBounds(b, fitOptions(map, {
             padding: {...pad, top: padTop(pad.top, safeAreaTop())},
             maxZoom: 16, duration: 600,
-        });
+        }));
     }, [map, open, computed]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const nameOf = useCallback((at: LatLon) => (graph && nearestName(graph, at)) ?? t('route.pointOnMap'), [graph, t]);

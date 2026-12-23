@@ -12,6 +12,7 @@ import {Estimate, pickEstimate} from '../map/estimate'
 import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
+import {TURN_OPTIONS} from '../map/bearing'
 import {sheetPopRecently} from './useBackClose'
 import {startCollapsed} from '../map/attribution'
 
@@ -100,10 +101,8 @@ export default function MapView(props: MapViewProps) {
             zoom: view ? view.zoom - HASH_ZOOM_OFFSET : DEFAULT_VIEW.zoom,
             maxZoom: 18,
             attributionControl: {compact: true},
-            dragRotate: false,
-            pitchWithRotate: false,
+            ...TURN_OPTIONS,
         });
-        map.touchZoomRotate.disableRotation();
         // Credits start on the info button; moving or tapping the map closes them again.
         startCollapsed(map.getContainer(), close => {
             for (const ev of ['movestart', 'click'] as const) map.on(ev, close);

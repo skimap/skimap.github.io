@@ -173,6 +173,8 @@ Account (for an owner) has two more rows under **Reports to review**: **Map upda
 
    A push carries no text: the phone asks the server (`/day/push/why`, under the same nginx `/day/` block) what it was about. If it gets no answer, it shows the upload text instead; if nothing is waiting any more, it says there is news on the map.
 
+5. **Back to the previous map.** The studio (`https://siterkep.hu/studio/`) shows above the list of resorts when the live map was made, and, when there is an earlier one, the button **Back to the previous map**, for the owner and editors. It starts the *Back to the previous map* workflow (`undo.yml`, see [setup-r2.md](setup-r2.md)) with the same `DAY_GITHUB_TOKEN`; it takes a few minutes, automatic builds then stay paused until **Update the map now**, and **Recent changes** records who pressed it. No build starts while it runs, and it does not start while a build runs. `undo.yml` must be on `main` **before** the server is updated: the server asks GitHub about it before every start, so without it "Update the map now" and the nightly fail too.
+
 ## 11. The studio: editors and the archive import
 
 The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks and slope sections. This step makes editors and moves the old GPX archive (the repository's `tracks/`) onto the server, once.

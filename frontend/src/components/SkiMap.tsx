@@ -571,10 +571,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                onClose={() => hide(isOpen(sheets, 'signIn') ? 'signIn' : 'account')} session={daySession} tab={accountTab} onTab={setAccountTab}
                                onSignedIn={() => setSheets(s => replaceTop(s, 'account'))}
                                onAddDay={() => show('day')} onNeedSignIn={needDaySignIn} onShowDay={showDay} resorts={skiAreas} map={map} reportsTrack={reportsTrack}
+                               paused={!!manifest.paused}
                                areasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                statusUrl={manifest.eustatus ? tileUrl(manifest, 'eustatus') : undefined}/>
                 <AccountSheet open={!wide && isOpen(sheets, 'account') && daySession.signedIn} onClose={() => hide('account')} token={daySession.token}
                               owner={daySession.owner} reportCount={daySession.reportCount} onSignOut={daySession.signOut}
+                              paused={!!manifest.paused}
                               areasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                               statusUrl={manifest.eustatus ? tileUrl(manifest, 'eustatus') : undefined}
                               onReports={() => show('reports')} onYourDays={() => show('day')}/>

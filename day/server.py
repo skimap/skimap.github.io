@@ -41,6 +41,7 @@ AUTH_WINDOW = 600
 DEFAULT_ORIGINS = "https://siterkep.hu,https://www.siterkep.hu"
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 B64U_RE = re.compile(r"[A-Za-z0-9_-]*")
+MAP_VERSION_RE = re.compile(r"^\d{8}-\d{4}-[0-9a-f]{4,40}$", re.ASCII)  # tools/build_tiles.py make_version
 
 
 class ApiError(Exception):
@@ -413,6 +414,17 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "bad_id")
             store.undo(account, entry)
             return self._send(204)
+        if parts == ["studio", "undo-map"] and method == "POST":
+            account, _ = self._staff()
+            version = self._read_json().get("from")
+            if not isinstance(version, str) or not MAP_VERSION_RE.fullmatch(version):
+                raise ApiError(400, "bad_request")
+            try:
+                server.builds.undo(version)
+            except BuildError as e:
+                raise ApiError(e.status, e.code) from None
+            store.log_note(account, "undo_map", "build", version)
+            return self._json(202, {})
         if parts == ["export"] and method == "GET":
             token = (self._token() or "").encode()
             if not hmac.compare_digest(token, server.export_token):

@@ -9,9 +9,9 @@ const hu = (k: StringKey) => STRINGS.hu[k]
 // Local time of these instants, whatever the machine's zone.
 const at = (h: number, m: number) => new Date(2026, 11, 11, h, m).toISOString()
 const NOW = new Date(2026, 11, 11, 16, 0)
-const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean; busy?: boolean} = {}) =>
+const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean; busy?: boolean; paused?: boolean; refused?: boolean} = {}) =>
   renderToStaticMarkup(<LangProvider><OwnerToolsView build={build} support={support} on={extra.on ?? false} blocked={extra.blocked ?? false}
-    serverOff={extra.serverOff ?? false} busy={extra.busy ?? false} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
+    serverOff={extra.serverOff ?? false} busy={extra.busy ?? false} paused={extra.paused} refused={extra.refused} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
 
 describe('buildLine', () => {
   it('says what the latest build is doing', () => {
@@ -52,6 +52,17 @@ describe('OwnerToolsView', () => {
     expect(view(b, 'unsupported')).toContain('Not available in this browser')
     expect(view(b, 'ok', {blocked: true})).toContain('Notifications are blocked for this site')
     expect(view(b, 'ok', {serverOff: true})).toContain(en('owner.pushServerOff'))
+  })
+  it('says when automatic updates are paused and that the button starts them again', () => {
+    const b: BuildView = {state: 'done', started: null, finished: at(14, 47)}
+    const line = 'Automatic updates are paused. This button starts them again.'
+    expect(view(b, 'ok', {paused: true})).toContain(line)
+    expect(view(b)).not.toContain(line)
+  })
+  it('says why a refused start did nothing, unless the build row already does', () => {
+    const line = 'A map update is running. Try again when it is done.'
+    expect(view({state: 'done', started: null, finished: at(14, 47)}, 'ok', {refused: true})).toContain(line)
+    expect(view({state: 'running', started: at(15, 2), finished: null}, 'ok', {refused: true})).not.toContain(line)
   })
   it('does not offer the switch where it cannot work', () => {
     const b: BuildView = {state: 'none', started: null, finished: null}

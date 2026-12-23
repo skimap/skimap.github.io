@@ -29,6 +29,12 @@ describe('AccountBody', () => {
         expect(withToken(true)).toContain('data-testid="owner-build"')
         expect(withToken(false)).not.toContain('owner-build')
     })
+    it('tells the owner on the Map update row that automatic updates are paused', () => {
+        const h = renderToStaticMarkup(
+            <LangProvider><AccountBody id="x" owner token="t" paused reportCount={0} onReports={noop} onYourDays={noop} confirming={false}
+                                       onSignOut={noop} onAsk={noop} onConfirm={noop} onCancel={noop}/></LangProvider>)
+        expect(h).toContain('Automatic updates are paused. This button starts them again.')
+    })
     it('has no reports row for a visitor', () => {
         expect(body({owner: false})).not.toContain('account-reports')
     })

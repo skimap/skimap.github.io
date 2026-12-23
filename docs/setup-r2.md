@@ -68,7 +68,8 @@ If the loss is meant: Repository → Actions → *Build and publish tiles* → R
 
 ## Back to the previous map
 
-If a build published a broken map: Repository → Actions → *Back to the previous map* → Run workflow, and give
+If a build published a broken map: press **Back to the previous map** in the studio (owner or editor, see
+[setup-day.md](setup-day.md)), or go to Repository → Actions → *Back to the previous map* → Run workflow, and give
 the `version` that `https://tiles.siterkep.hu/latest.json` shows now (the run refuses if that is no longer the
 live one). It writes the previous build's manifest back as `latest.json` and pauses automatic builds. A build
 you start by hand (*Build and publish tiles* → Run workflow) publishes as usual and ends the pause; a build

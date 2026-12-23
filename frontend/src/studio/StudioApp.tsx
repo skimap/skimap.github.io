@@ -14,6 +14,7 @@ import {parseStudioHash, studioHash, type StudioRoute} from './hash'
 import {ResortListView, resortRows} from './ResortList'
 import BinView from './BinView'
 import ChangesView from './ChangesView'
+import MapBuild from './MapBuild'
 import ResortView from './ResortView'
 import {segmentCounts, segmentTodo} from './segTodo'
 
@@ -133,6 +134,7 @@ export default function StudioApp() {
   const [busy, setBusy] = useState(false)
   const [offerCreate, setOfferCreate] = useState(false)
   const [query, setQuery] = useState('')
+  const [undoSentFor, setUndoSentFor] = useState<string | null>(null)
   const [route, go] = useHashRoute()
 
   // The owner's list of changes is not for the editor: a pasted #changes link sends them to the list.
@@ -221,6 +223,7 @@ export default function StudioApp() {
       <main className={`flex min-h-0 flex-1 flex-col md:flex-row ${route.view === 'resort' ? 'overflow-auto md:overflow-hidden' : 'overflow-auto'}`}>
         {route.view === 'list' && (
           <div className="min-w-0 flex-1">
+            <MapBuild token={token!} manifest={session.loaded.manifest} sentFor={undoSentFor} onSent={setUndoSentFor}/>
             <ResortListView rows={rows} query={query} onQuery={setQuery} onOpen={resort => go({view: 'resort', resort})}/>
           </div>
         )}

@@ -315,6 +315,11 @@ describe('updateBytes', () => {
         expect(updateBytes(rec(M1), AREA, M2, INDEX.json)).toBe(6150);
         expect(updateBytes(rec(M1), AREA, M1, INDEX.json)).toBe(0);
     });
+    it('treats a map that goes back to an earlier version like any other change', () => {
+        const older: Manifest = {...M1, version: '20261221-0217-abcd123'};
+        const newer: Manifest = {...M2, version: '20261222-0217-beef123'};
+        expect(updateBytes(rec(newer), AREA, older, INDEX.json)).toBe(6150);
+    });
     it('adds the sun bytes when the sun.bin of the build changed or was not saved', () => {
         const S1: Manifest = {...M1, sun: 'v/1/sun.bin'};
         const S2: Manifest = {...S1, version: 'v2', sun: 'v/2/sun.bin'};

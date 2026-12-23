@@ -62,6 +62,8 @@ interface Props {
     onShowDay: (id: string, label: string) => void;
     /** Ski areas by name, as [lat, lon], to name the days being added. */
     resorts: Record<string, [number, number]>;
+    /** The live map says automatic builds are paused (shown to owners). */
+    paused?: boolean;
     areasUrl?: string;
     statusUrl?: string;
     map?: maplibregl.Map | null;
@@ -70,7 +72,7 @@ interface Props {
 }
 
 /** The account as a window from 640 px. Signed out it holds the sign-in; signed in, the tabs. */
-export default function AccountWindow({open, onClose, session, tab, onTab, onSignedIn, onAddDay, onNeedSignIn, onShowDay, resorts, areasUrl, statusUrl, map = null, reportsTrack}: Props) {
+export default function AccountWindow({open, onClose, session, tab, onTab, onSignedIn, onAddDay, onNeedSignIn, onShowDay, resorts, paused, areasUrl, statusUrl, map = null, reportsTrack}: Props) {
     const {t} = useLang();
     const account = useAccountState({open: open && session.signedIn, token: session.token, onClose});
     if (!session.signedIn) {
@@ -88,7 +90,7 @@ export default function AccountWindow({open, onClose, session, tab, onTab, onSig
                tabsFooter={<Button variant="plain" small data-testid="account-signout" className="w-full text-left" onClick={() => void signOutAndClose(session, onClose)}>{t('day.signOut')}</Button>}>
             <div role="tabpanel" aria-label={label} data-testid={`account-tab-${active}`} className="flex flex-col gap-4">
                 {active === 'profile' && <ProfileCards a={account} onAddDay={onAddDay} onSeeAll={() => onTab('days')}
-                                                       owner={session.owner && session.token ? {token: session.token, areasUrl, statusUrl} : undefined}/>}
+                                                       owner={session.owner && session.token ? {token: session.token, paused, areasUrl, statusUrl} : undefined}/>}
                 {active === 'days' && <DaysTab session={session} map={map} resorts={resorts} onNeedSignIn={onNeedSignIn} onShowDay={onShowDay}/>}
                 {active === 'reports' && session.owner && <ReportsTab token={session.token} track={reportsTrack}/>}
             </div>

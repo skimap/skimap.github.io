@@ -129,8 +129,8 @@ def test_each_github_call_has_a_5_second_timeout():
         seen.append(timeout)
         return Resp(json.dumps({"workflow_runs": []}).encode())
 
-    Builds("t", opener=opener).start()  # two calls: the runs list, then the dispatch
-    assert seen == [5, 5]
+    Builds("t", opener=opener).start()  # three calls: both runs lists, then the dispatch
+    assert seen == [5, 5, 5]
 
 
 def test_garbage_answer_is_502():
@@ -202,3 +202,57 @@ def test_health_errors_are_build_errors():
         with pytest.raises(BuildError) as e:
             Builds("t", opener=opener).health(SINCE)
         assert e.value.code == "github_failed"
+
+
+UNDO_RUNS = "https://api.github.com/repos/skimap/skimap.github.io/actions/workflows/undo.yml/runs?per_page=10"
+UNDO_DISPATCH = "https://api.github.com/repos/skimap/skimap.github.io/actions/workflows/undo.yml/dispatches"
+VERSION = "20261211-1000-abcd123"
+
+
+class TwoWorkflows(Fake):
+    """Runs of tiles.yml and of undo.yml apart."""
+
+    def __init__(self, tiles=(), undo=()):
+        super().__init__(tiles)
+        self.undo_runs = list(undo)
+
+    def __call__(self, req, timeout=None):
+        resp = super().__call__(req, timeout)
+        if req.get_method() == "GET" and "/undo.yml/" in req.full_url:
+            return Resp(json.dumps({"workflow_runs": self.undo_runs}).encode())
+        return resp
+
+
+def test_undo_dispatches_the_undo_workflow_with_the_version():
+    f = TwoWorkflows([run("completed", "success")], [run("completed", "failure")])
+    assert Builds("tok", opener=f).undo(VERSION) is None
+    assert [r.full_url for r in f.requests] == [RUNS, UNDO_RUNS, UNDO_DISPATCH]
+    assert json.loads(f.requests[-1].data) == {"ref": "main", "inputs": {"from": VERSION}}
+
+
+@pytest.mark.parametrize("tiles, undo", [
+    ([run("in_progress")], []),
+    ([run("queued")], []),
+    # a run the gate skipped hides an older one still building
+    ([run("completed", "success"), run("in_progress")], []),
+    ([], [run("queued")]),
+    ([], [run("in_progress")]),
+    ([], [run("completed", "success"), run("pending")]),
+])
+@pytest.mark.parametrize("call", [lambda b: b.undo(VERSION), lambda b: b.start(), lambda b: b.start(nightly=True)],
+                         ids=["undo", "start", "nightly"])
+def test_nothing_starts_while_a_build_or_an_undo_is_unfinished(tiles, undo, call):
+    f = TwoWorkflows(tiles, undo)
+    with pytest.raises(BuildError) as e:
+        call(Builds("t", opener=f))
+    assert (e.value.status, e.value.code) == (409, "already_running")
+    assert all(r.get_method() == "GET" for r in f.requests)
+
+
+def test_undo_errors_are_build_errors():
+    with pytest.raises(BuildError) as e:
+        Builds("", opener=Fake()).undo(VERSION)
+    assert e.value.code == "no_token"
+    with pytest.raises(BuildError) as e:
+        Builds("t", opener=Fake(error=TimeoutError())).undo(VERSION)
+    assert e.value.code == "github_failed"

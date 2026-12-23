@@ -43,6 +43,10 @@ interface ViewProps {
   /** Turning the switch on or off is in progress. */
   busy: boolean
   failed?: boolean
+  /** Automatic builds wait: the map was put back. */
+  paused?: boolean
+  /** The server refused the last start because a build or an undo is under way. */
+  refused?: boolean
   onRebuild: () => void
   onPush: (on: boolean) => void
   now: Date
@@ -57,7 +61,7 @@ export function pollGuard() {
 }
 
 /** The owner's rows in Account: the map build and the upload notification switch. */
-export function OwnerToolsView({build, support, on, blocked, serverOff, busy, failed, onRebuild, onPush, now}: ViewProps) {
+export function OwnerToolsView({build, support, on, blocked, serverOff, busy, failed, paused, refused, onRebuild, onPush, now}: ViewProps) {
   const {t} = useLang()
   const hint = support === 'install' ? t('owner.push.install') : support === 'unsupported' ? t('owner.push.unsupported')
     : serverOff ? t('owner.pushServerOff') : blocked ? t('owner.push.blocked') : failed ? t('owner.push.failed') : undefined
@@ -66,6 +70,8 @@ export function OwnerToolsView({build, support, on, blocked, serverOff, busy, fa
     <>
       <div data-testid="owner-build">
         <ListRow title={t('owner.build')} value={buildLine(build, t, now)}/>
+        {paused && <p className="m-0 px-4 pt-2 text-footnote text-ink-2">{t('owner.build.paused')}</p>}
+        {refused && !running(build) && <p role="alert" className="m-0 px-4 pt-2 text-footnote text-danger">{t('studio.map.busy')}</p>}
         <div className="px-4 pb-3">
           <Button variant="secondary" full data-testid="owner-rebuild" disabled={running(build)} onClick={onRebuild}>{t('owner.rebuild')}</Button>
         </div>
@@ -78,7 +84,7 @@ export function OwnerToolsView({build, support, on, blocked, serverOff, busy, fa
 }
 
 /** Account → Running the site: the map build and the upload notifications. Asks the build every 30 s while mounted. */
-export default function OwnerTools({token}: {token: string}) {
+export default function OwnerTools({token, paused = false}: {token: string; paused?: boolean}) {
   const [build, setBuild] = useState<BuildView>('loading')
   const [support] = useState<PushSupport>(() => typeof window === 'undefined' ? 'unsupported' : pushSupport(navigator as never, window))
   const [on, setOn] = useState(false)
@@ -86,6 +92,8 @@ export default function OwnerTools({token}: {token: string}) {
   const [serverOff, setServerOff] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [refused, setRefused] = useState(false)
+  const [started, setStarted] = useState(false) // a start of ours ends the pause
   const live = useRef(true)
   const guard = useRef(pollGuard())
 
@@ -113,10 +121,11 @@ export default function OwnerTools({token}: {token: string}) {
   }, [support, token])
 
   const rebuild = () => {
+    setRefused(false)
     void startBuild(token).then(async r => {
       if (!live.current) return
-      if (r.ok) { guard.current.started(); setBuild({state: 'queued', started: null, finished: null}); return } // the next poll says more
-      if (r.status === 409) { await load(); return }
+      if (r.ok) { guard.current.started(); setStarted(true); setBuild({state: 'queued', started: null, finished: null}); return } // the next poll says more
+      if (r.status === 409) { setRefused(true); await load(); return }
       setBuild(r.status === 503 && r.code === 'no_token' ? 'no_token' : 'github_failed')
     })
   }
@@ -137,5 +146,6 @@ export default function OwnerTools({token}: {token: string}) {
     })()
   }
   return <OwnerToolsView build={build} support={support} on={on} blocked={blocked} serverOff={serverOff} busy={busy} failed={failed}
+                         paused={paused && !started} refused={refused}
                          onRebuild={rebuild} onPush={push} now={new Date()}/>
 }

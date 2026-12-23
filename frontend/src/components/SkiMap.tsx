@@ -74,7 +74,7 @@ import {lastWinter} from '../map/freshness'
 import {loadSegmentStats, tiltTicks} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, openSheet, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
-import {updatedNotice} from '../offline/update'
+import {updatedNotice, updateNow, UpdateResult} from '../offline/update'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
 
@@ -113,6 +113,10 @@ interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean }
 function routeFromLink(route: NonNullable<RouteStart['initial']> & {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}, nonce = ''): RouteStart {
     return {key: `link:${route.from}:${route.to}:${route.mode}:${route.noLifts}${nonce}`, initial: route};
 }
+
+const UPDATE_TEXT: Record<UpdateResult, StringKey> = {
+    updating: 'app.updating', latest: 'app.latest', busy: 'app.updateBusy', offline: 'app.updateOffline',
+};
 
 export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const {lang, t} = useLang();
@@ -440,9 +444,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [live.startJoin, map, manifest, show, setLayer, currentHash, activeLayer, showToast]);
 
     const onMoreRow = useCallback((id: MoreRowId) => {
-        const sheet: Record<Exclude<MoreRowId, 'language'>, SheetId> = {offline: 'offline', link: 'link', about: 'info'};
+        if (id === 'update') {
+            hide('more');
+            showToast('app.checking');
+            void updateNow().then(r => showToast(UPDATE_TEXT[r]));
+            return;
+        }
+        const sheet: Record<Exclude<MoreRowId, 'language' | 'update'>, SheetId> = {offline: 'offline', link: 'link', about: 'info'};
         if (id !== 'language') show(sheet[id]);
-    }, [show]);
+    }, [show, hide, showToast]);
     // The top-chrome buttons use the same sheets as the old More rows until the new windows take over.
     const openRoute = useCallback(() => show('route'), [show]);
     const needDaySignIn = useCallback(() => { signInFor.current = 'day'; show('signIn'); }, [show]);

@@ -1,15 +1,15 @@
 import type {ReactNode} from 'react'
 import {format, StringKey, useLang} from '../i18n'
-import {InfoIcon, LanguageIcon, LinkIcon, OfflineIcon} from '../ui/icons'
+import {InfoIcon, LanguageIcon, LinkIcon, OfflineIcon, UpdateIcon} from '../ui/icons'
 import {ListGroup, ListRow} from '../ui/List'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
-export type MoreRowId = 'offline' | 'link' | 'language' | 'about';
+export type MoreRowId = 'offline' | 'link' | 'update' | 'language' | 'about';
 
 /** The rows More offers, in order. Route, day, friends and account have their own buttons now. */
 export function moreRows(_: {routes: boolean; live: boolean; day?: boolean; owner?: boolean}): MoreRowId[] {
-    return ['link', 'offline', 'language', 'about'];
+    return ['link', 'offline', 'update', 'language', 'about'];
 }
 
 /** What the Offline row shows: the size of everything saved on this phone, or that nothing is. */
@@ -20,10 +20,10 @@ export function offlineRowValue(records: {bytes: number}[], t: (k: 'more.notSave
 }
 
 const LABEL: Record<MoreRowId, StringKey> = {
-    offline: 'more.offline', link: 'more.link', language: 'more.language', about: 'more.about',
+    offline: 'more.offline', link: 'more.link', update: 'more.update', language: 'more.language', about: 'more.about',
 };
 const ICON: Record<MoreRowId, ReactNode> = {
-    offline: <OfflineIcon/>, link: <LinkIcon/>, language: <LanguageIcon/>, about: <InfoIcon/>,
+    offline: <OfflineIcon/>, link: <LinkIcon/>, update: <UpdateIcon/>, language: <LanguageIcon/>, about: <InfoIcon/>,
 };
 
 interface MoreSheetProps {
@@ -45,7 +45,7 @@ export default function MoreSheet({open, onClose, rows, offlineValue, onRow}: Mo
                 {rows.map(id => (
                     <ListRow key={id} testId={`more-${id}`} icon={ICON[id]} title={t(LABEL[id])}
                              value={id === 'language' ? (lang === 'hu' ? 'Magyar' : 'English') : id === 'offline' ? offlineValue : undefined}
-                             chevron={id !== 'language'}
+                             chevron={id !== 'language' && id !== 'update'}
                              onClick={id === 'language' ? () => setLang(lang === 'hu' ? 'en' : 'hu') : () => onRow(id)}/>
                 ))}
             </ListGroup>

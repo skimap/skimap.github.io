@@ -1,8 +1,9 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {setSaving} from './saving'
-import {applyPendingUpdate, setPendingUpdate, shouldApplyUpdate, shouldCheckForUpdate} from './update'
+import {setFollowing} from './following'
+import {applyPendingUpdate, setPendingUpdate, shouldApplyUpdate, shouldCheckForUpdate, updateNow} from './update'
 
-afterEach(() => setSaving(false));
+afterEach(() => { setSaving(false); setFollowing(false); });
 
 const quiet = {waiting: true, hidden: false, saving: false, following: false, typing: false, idleMs: 5000};
 
@@ -49,5 +50,77 @@ describe('applyPendingUpdate', () => {
         expect(applyPendingUpdate(true)).toBe(true);
         expect(applyPendingUpdate(true)).toBe(false);
         expect(apply).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('updateNow (the button)', () => {
+    const drop = () => { applyPendingUpdate(true); };
+    type Worker = {state: string; addEventListener: (e: string, f: () => void) => void; fail: () => void};
+    const worker = (): Worker => {
+        let changed = () => {};
+        const w: Worker = {state: 'installing', addEventListener: (_e, f) => { changed = f; }, fail: () => { w.state = 'redundant'; changed(); }};
+        return w;
+    };
+    const registration = (update: () => Promise<unknown>, installing: Worker | null = null) =>
+        ({update: vi.fn(update), installing, waiting: null}) as unknown as ServiceWorkerRegistration;
+
+    it('applies a waiting update at once, without looking again', async () => {
+        const apply = vi.fn(), r = registration(async () => {});
+        setPendingUpdate(apply);
+        expect(await updateNow(r)).toBe('updating');
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(r.update).not.toHaveBeenCalled();
+        expect(applyPendingUpdate(true)).toBe(false);
+    });
+    it('never interrupts a save or a followed route', async () => {
+        const apply = vi.fn();
+        setPendingUpdate(apply);
+        setSaving(true);
+        expect(await updateNow(registration(async () => {}))).toBe('busy');
+        setSaving(false);
+        setFollowing(true);
+        expect(await updateNow(registration(async () => {}))).toBe('busy');
+        expect(apply).not.toHaveBeenCalled();
+        setFollowing(false);
+        drop();
+    });
+    it('says so when there is nothing new or no network', async () => {
+        expect(await updateNow(registration(async () => {}))).toBe('latest');
+        expect(await updateNow(registration(async () => { throw new TypeError('offline'); }))).toBe('offline');
+    });
+    it('waits for a version that is still being downloaded, then applies it', async () => {
+        const apply = vi.fn();
+        const answer = updateNow(registration(async () => {}, worker()));
+        await Promise.resolve();
+        await Promise.resolve();
+        setPendingUpdate(apply);
+        expect(await answer).toBe('updating');
+        expect(apply).toHaveBeenCalledTimes(1);
+    });
+    it('a save begun during the download is not interrupted; the update stays waiting', async () => {
+        const apply = vi.fn();
+        const answer = updateNow(registration(async () => {}, worker()));
+        await Promise.resolve();
+        await Promise.resolve();
+        setSaving(true);
+        setPendingUpdate(apply);
+        expect(await answer).toBe('busy');
+        expect(apply).not.toHaveBeenCalled();
+        setSaving(false);
+        expect(applyPendingUpdate(true)).toBe(true);
+    });
+    it('a download that fails or takes too long reads as no connection', async () => {
+        const w = worker();
+        const answer = updateNow(registration(async () => {}, w));
+        await Promise.resolve();
+        await Promise.resolve();
+        w.fail();
+        expect(await answer).toBe('offline');
+        expect(await updateNow(registration(async () => {}, worker()), 5)).toBe('offline');
+    });
+    it('without a service worker it loads the page again', async () => {
+        const reload = vi.fn();
+        expect(await updateNow(null, 5, reload)).toBe('updating');
+        expect(reload).toHaveBeenCalledTimes(1);
     });
 });

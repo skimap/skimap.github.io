@@ -151,7 +151,7 @@ describe('discarding, and the end state', () => {
 
 describe('the day sheet and the More row', () => {
   it('moreRows no longer carries the day row: the toolbar and bottom bar have it', () => {
-    expect(moreRows({routes: true, live: true, day: true})).toEqual(['link', 'offline', 'language', 'about'])
+    expect(moreRows({routes: true, live: true, day: true})).toEqual(['link', 'offline', 'update', 'language', 'about'])
     expect(moreRows({routes: true, live: true})).not.toContain('day')
   })
   async function sheet(url: string, props: Record<string, unknown> = {}) {

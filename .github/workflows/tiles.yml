@@ -192,13 +192,14 @@ jobs:
           SKIMAP_GPX_DIR: build/gpx
         run: python merge.py --html-only
 
+      # Runs first: they list the ski areas with a recorded descent, whose lifts are wanted too.
+      - name: Runs from OpenSkiData
+        if: steps.gate.outputs.go == 'true'
+        run: python tools/fetch_runs.py --gpx build/gpx
+
       - name: Lifts from OpenSkiData
         if: steps.gate.outputs.go == 'true'
         run: python tools/fetch_lifts.py
-
-      - name: Runs from OpenSkiData
-        if: steps.gate.outputs.go == 'true'
-        run: python tools/fetch_runs.py
 
       - name: Build and publish
         if: steps.gate.outputs.go == 'true'

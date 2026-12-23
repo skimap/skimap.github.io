@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|layout|offline|routing|follow|sun] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|layout|offline|routing|follow|sun|names] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario.
@@ -3339,6 +3339,63 @@ async function layoutScenario(browser) {
     check(surveyFails.length === 0, `${surveyFails.length} layout checks failed`);
 }
 
+/** Slope and lift names: drawn, still there on a turned map, and each kind has a switch that is remembered. */
+async function namesScenario(browser) {
+    const {PMTiles} = createRequire(import.meta.url)('pmtiles');
+    const meta = manifest.europe ? await new PMTiles(`${TILES}/${manifest.europe}`).getMetadata() : null;
+    if (!meta?.vector_layers?.some(l => l.id === 'names')) {
+        console.log('skipped names: the site\'s tiles have no names layer');
+        return;
+    }
+    const RUNS = ['run-names'];
+    const LIFTS = ['lift-names', 'lift-lines'];
+    for (const [name, size, phone] of [['phone', {width: 390, height: 844}, true], ['desktop', {width: 1280, height: 800}, false]]) {
+        step(`names ${name}: drawn`);
+        const {context, page, errors} = await freshContext(browser, size, phone);
+        // among the glacier slopes above Kaprun, where both kinds are close together
+        await view(page, 15, 47.1945, 12.679);
+        const drawn = ids => page.waitForFunction(ids => ids.every(id => window.__map.queryRenderedFeatures({layers: [id]}).length > 0),
+            ids, {timeout: 15000}).catch(() => check(false, `${ids.join(' and ')} drawn`));
+        const count = ids => page.evaluate(ids => window.__map.queryRenderedFeatures({layers: ids}).length, ids);
+        await drawn([...RUNS, ...LIFTS]);
+
+        step(`names ${name}: turned`);
+        await page.evaluate(() => window.__map.setBearing(120));
+        await idle(page);
+        await drawn([...RUNS, ...LIFTS]);
+        await page.screenshot({path: path.join(out, `names-${name}.png`)});
+
+        /** Flips one switch: in the phone's Layers sheet (closed again after), or in the laptop's legend panel. */
+        const flip = async (label, on) => {
+            const where = await openLayers(page);
+            const sw = where.getByRole('switch', {name: label, exact: true});
+            await sw.click();
+            check(await sw.getAttribute('aria-checked') === String(on), `the ${label} switch reads ${on ? 'on' : 'off'}`);
+            if (phone) {
+                await page.keyboard.press('Escape');
+                await where.waitFor({state: 'detached', timeout: 5000});
+            }
+            await idle(page);
+        };
+        for (const [label, mine, other] of [['Slope names', RUNS, LIFTS], ['Lift names', LIFTS, RUNS]]) {
+            step(`names ${name}: ${label} off`);
+            await flip(label, false);
+            check(await count(mine) === 0, `${label} off: ${mine.join(' and ')} gone`);
+            await drawn(other);
+            await page.reload();
+            await mapReady(page);
+            await drawn(other);
+            await idle(page);
+            check(await count(mine) === 0, `${label} stays off after a reload`);
+            await flip(label, true);
+            await drawn([...RUNS, ...LIFTS]);
+        }
+        check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+        await context.close();
+        console.log(`OK names ${name} ${size.width}x${size.height}`);
+    }
+}
+
 const browser = await chromium.launch();
 let liveServer = null;
 let code = 0;
@@ -3357,6 +3414,7 @@ try {
     else if (ONLY === 'routing') { await routingScenario(browser, 'phone', {width: 375, height: 812}, true); await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'names') { await namesScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
     else if (ONLY === 'layout') { await layoutScenario(browser); }
@@ -3370,6 +3428,7 @@ try {
     await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     await rotateScenario(browser, 'phone', {width: 390, height: 844}, true);
     await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false);
+    await namesScenario(browser);
     await topAreaScenario(browser);
     await liveChipsScenario(browser);
     await dayScenario(browser);

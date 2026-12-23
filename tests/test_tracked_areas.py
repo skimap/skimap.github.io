@@ -78,14 +78,33 @@ def test_area_tracked_by_a_descent_along_its_run(tmp_path):
     assert t.areas() == {'x': {'name': 'X', 'bbox': [15.0002, 47.8, 15.01, 47.816]}}
 
 
-def test_two_hundred_metres_summed_over_the_area_and_each_area_of_a_run(tmp_path):
+def test_two_hundred_metres_summed_over_the_area(tmp_path):
     t = tracker(tmp_path, down())
-    t.add(run('a', ['x', 'z'], line(LON, LAT, 0.001)))          # 111 m
+    t.add(run('a', ['x'], line(LON, LAT, 0.001)))               # 111 m
     assert t.areas() == {}
-    t.add(run('b', ['x'], line(LON, LAT + 0.003, 0.001)))       # another 111 m, x only
+    t.add(run('b', ['x'], line(LON, LAT + 0.003, 0.001)))       # another 111 m
     assert set(t.areas()) == {'x'}
-    t.add(run('c', ['z'], line(LON, LAT + 0.004, 0.001)))
-    assert set(t.areas()) == {'x', 'z'}
+
+
+def test_a_run_counts_for_its_smallest_area_only(tmp_path):
+    t = tracker(tmp_path, down())
+    t.add(run('a', ['u', 'x'], line(LON, LAT)))
+    t.add(run('b', ['u'], line(LON + 0.01, LAT)))               # u has more runs than x
+    assert t.run_counts() == {'u': 2, 'x': 1}
+    assert t.areas() == {'x': {'name': 'X', 'bbox': [15.0, 47.8, 15.0, 47.806]}}
+
+
+def test_areas_of_equal_size_go_by_the_lower_id(tmp_path):
+    t = tracker(tmp_path, down())
+    t.add(run('a', ['z', 'y'], line(LON, LAT)))
+    assert set(t.areas()) == {'y'}
+
+
+def test_an_umbrella_is_tracked_through_its_own_runs(tmp_path):
+    t = tracker(tmp_path, down())
+    t.add(run('a', ['u'], line(LON, LAT)))
+    t.add(run('b', ['u', 'n'], line(LON + 0.01, LAT)))
+    assert set(t.areas()) == {'u'}
 
 
 @pytest.mark.parametrize('points', [
@@ -113,10 +132,10 @@ RUNS = [
     run('loose-far', [], line(LON + 0.01, LAT + 0.01)),  # no area, inside x's box, nowhere near a point
     run('loose-pad', [], line(LON - 0.004, LAT)),        # 300 m outside the box: within the padding
     run('loose-out', [], line(LON - 0.012, LAT)),        # 900 m outside
-    run('ridden', ['x'], line(LON, LAT)),
-    run('shared', ['other', 'x'], line(LON + 0.005, LAT)),  # 'other' itself has no descent
-    run('neighbour', ['n'], line(LON + 0.012, LAT)),     # inside x's box but of another area
-    run('home', ['h'], line(10.0, 47.0)),
+    run('ridden', ['u', 'x'], line(LON, LAT)),           # u is an umbrella over x and n
+    run('neighbour', ['u', 'n'], line(LON + 0.012, LAT)),  # inside x's box but of another area
+    run('umbrella-own', ['u'], line(LON + 0.005, LAT)),
+    run('home', ['u', 'h'], line(10.0, 47.0)),
     run('nowhere', [], line(20.0, 40.0)),
 ]
 
@@ -130,9 +149,12 @@ def lift(lid, area_ids, coords):
 
 LIFTS = [
     lift('x-lift', ['x'], line(*FAR_END)),
+    lift('x-pass', ['u', 'x'], line(*FAR_END)),
+    lift('u-lift', ['u'], line(LON, LAT)),
+    lift('no-runs', ['x', 'q'], line(LON, LAT)),         # q has no run at all, so it is the smallest
     lift('loose', [], line(LON + 0.01, LAT + 0.01)),
     lift('loose-out', [], line(LON - 0.012, LAT)),
-    lift('n-lift', ['n'], line(LON + 0.012, LAT)),
+    lift('n-lift', ['u', 'n'], line(LON + 0.012, LAT)),
     lift('home', ['h'], line(10.0, 47.0)),
 ]
 
@@ -160,12 +182,15 @@ def world(tmp_path, monkeypatch):
 def test_fetchers_keep_the_tracked_area(world, tmp_path):
     d = gpx(tmp_path, down())
     runs, _ = world(fetch_runs, '--gpx', str(d))
-    assert set(runs) == {'far-first', 'loose-far', 'loose-pad', 'ridden', 'shared', 'home'}
-    assert runs['shared']['area'] == 'x'  # the tracked area, not the first one
+    assert set(runs) == {'far-first', 'loose-far', 'loose-pad', 'ridden', 'home'}
+    assert runs['ridden']['area'] == 'x'  # kept for its tracked area: that is its label
+    assert runs['home']['area'] == 'u'    # kept near a resort: the first area, as before
     assert runs['far-first']['area'] == 'x' and runs['loose-far']['area'] is None
-    assert list(json.loads((world.root / 'build' / 'tracked_areas.json').read_text())) == ['x']
+    listed = json.loads((world.root / 'build' / 'tracked_areas.json').read_text())
+    assert list(listed['areas']) == ['x']
+    assert listed['runs'] == {'h': 1, 'n': 1, 'u': 4, 'x': 2}
     lifts, _ = world(fetch_lifts)
-    assert set(lifts) == {'x-lift', 'loose', 'home'}
+    assert set(lifts) == {'x-lift', 'x-pass', 'loose', 'home'}
 
 
 @pytest.mark.parametrize('gpx_arg', ['none', 'empty', 'missing'])

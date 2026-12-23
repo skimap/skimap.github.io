@@ -286,7 +286,9 @@ The owner wants to **see** the difference in segmenting at Hochkar (47.717 N, 14
 with uploaded tracks there are no official runs (at Hochkar 0 of 69 segments know their run, so no names and no
 comparison with the official colour), no lift lines for the lift test, and no offline save. **Decision:** the tracked resorts are the 35 plus every
 OpenSkiMap area that has at least one recorded descent, worked out in the build. This is **task 0**: official runs vote on
-junctions, and the lift test needs the lift lines.
+junctions, and the lift test needs the lift lines. A run or lift counts for its
+smallest ski area only (the fewest downhill runs in the whole feed, ties by the lower id), so one descent under a
+pass such as Dolomiti Superski does not pull in the whole pass (`tools/tracked_areas.py`).
 
 ## Tasks, in order (each one reviewed)
 0. **Resort list from the tracks** (see above).

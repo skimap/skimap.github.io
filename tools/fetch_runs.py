@@ -9,7 +9,8 @@ Data: OpenSkiData (https://openskidata.org), built from OpenStreetMap.
 derived database under the same licence; keep json/runs/README.md next to it.
 
 With --gpx, every ski area that has a recorded descent in those files is kept as well, wherever it
-is, and listed in build/tracked_areas.json for fetch_lifts.py (tools/tracked_areas.py).
+is, and listed in build/tracked_areas.json for fetch_lifts.py. A run counts for its smallest ski area
+only (tools/tracked_areas.py).
 
     python tools/fetch_runs.py [--km 12] [--gpx build/gpx]
 """
@@ -23,10 +24,10 @@ import urllib.request
 
 try:  # run as a script (tools/ is on the path) or imported as tools.fetch_*
     from geojson_stream import iter_features
-    from tracked_areas import AREAS_FILE, AreaTracker, descent_points, ski_area_ids, wanted
+    from tracked_areas import AREAS_FILE, AreaTracker, descent_points, ski_area_ids, smallest, wanted
 except ImportError:
     from tools.geojson_stream import iter_features
-    from tools.tracked_areas import AREAS_FILE, AreaTracker, descent_points, ski_area_ids, wanted
+    from tools.tracked_areas import AREAS_FILE, AreaTracker, descent_points, ski_area_ids, smallest, wanted
 
 URL = "https://tiles.openskimap.org/geojson/runs.geojson"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,17 +41,19 @@ def candidate(f):
             and "downhill" in (p.get("uses") or []))
 
 
-def keep_feature(f, near, tracked=()):
+def keep_feature(f, near, tracked=(), runs=()):
     """The feature to keep (id, name, ref, difficulty, area, line) or None if it is not an operating downhill
-    run near a ski area or of a tracked one. `area` is a tracked area when the run has one, else its first."""
+    run near a ski area or of a tracked one. `area` is its first ski area; for a run kept only because of a
+    tracked area it is that area, the smallest of its own (`runs`: run count per area)."""
     if not candidate(f):
         return None
     p = f.get("properties") or {}
     c = f["geometry"].get("coordinates") or []
-    if not (any(near(x, y) for x, y, *_ in c) or (tracked and wanted(p, c, tracked))):
+    close = any(near(x, y) for x, y, *_ in c)
+    if not (close or (tracked and wanted(p, c, tracked, runs))):
         return None
     ids = ski_area_ids(p)
-    area = next((i for i in ids if i in tracked), ids[0] if ids else None)
+    area = (ids[0] if close else smallest(ids, runs)) if ids else None
     return {"type": "Feature",
             "properties": {"id": p.get("id"), "name": p.get("name"), "ref": p.get("ref"),
                            "difficulty": p.get("difficulty"), "area": area},
@@ -88,7 +91,7 @@ def main():
     areas_file = args.areas or os.path.join(ROOT, str(AREAS_FILE))
     points = descent_points(args.gpx) if args.gpx else []
     tracker = AreaTracker(points) if len(points) else None
-    tracked = {}
+    tracked, counts = {}, {}
 
     kept, scanned = [], 0
     req = urllib.request.Request(args.url, headers={"User-Agent": "skimap-fetch-runs/1.0"})
@@ -106,9 +109,9 @@ def main():
                     tracker.add(f)
                     aside.write(json.dumps(slim(f), separators=(",", ":")) + "\n")
         if tracker is not None:
-            tracked = tracker.areas()
+            tracked, counts = tracker.areas(), tracker.run_counts()
             aside.seek(0)
-            kept = [k for line in aside if (k := keep_feature(json.loads(line), near, tracked))]
+            kept = [k for line in aside if (k := keep_feature(json.loads(line), near, tracked, counts))]
     if scanned == 0 or not kept:
         sys.exit(f"Aborting: scanned {scanned} runs, kept {len(kept)} (upstream format or filter mismatch)")
     kept.sort(key=lambda f: f["properties"]["id"] or "")
@@ -120,7 +123,7 @@ def main():
     if args.gpx:
         os.makedirs(os.path.dirname(areas_file), exist_ok=True)
         with open(areas_file, "w", encoding="utf-8") as fo:
-            json.dump(tracked, fo, ensure_ascii=False)
+            json.dump({"areas": tracked, "runs": counts}, fo, ensure_ascii=False)
         print(f"Tracked: {len(tracked)} ski areas with a recorded descent -> {areas_file}")
     elif os.path.exists(areas_file):
         os.remove(areas_file)  # an earlier run's list must not reach fetch_lifts

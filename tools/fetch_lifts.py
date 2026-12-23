@@ -9,7 +9,7 @@ Data: OpenSkiData (https://openskidata.org), built from OpenStreetMap.
 derived database under the same licence; keep json/lifts/README.md next to it.
 
 Lifts of the tracked areas listed in build/tracked_areas.json (written by fetch_runs.py --gpx) are
-kept too, so run fetch_runs.py first.
+kept too, so run fetch_runs.py first. A lift counts for its smallest ski area only.
 
     python tools/fetch_lifts.py [--km 12]
 """
@@ -51,7 +51,7 @@ def main():
         return False
 
     areas_file = args.areas or os.path.join(ROOT, str(AREAS_FILE))
-    tracked = {}
+    tracked = {"areas": {}, "runs": {}}
     if os.path.exists(areas_file):
         with open(areas_file, encoding="utf-8") as fi:
             tracked = json.load(fi)
@@ -66,7 +66,7 @@ def main():
             if g.get("type") != "LineString" or p.get("status") not in (None, "operating"):
                 continue
             c = g.get("coordinates") or []
-            if len(c) < 2 or not (near(*c[0][:2]) or near(*c[-1][:2]) or (tracked and wanted(p, c, tracked))):
+            if len(c) < 2 or not (near(*c[0][:2]) or near(*c[-1][:2]) or (tracked["areas"] and wanted(p, c, tracked["areas"], tracked["runs"]))):
                 continue
             kept.append({"type": "Feature",
                          "properties": {"name": p.get("name"), "liftType": p.get("liftType"), "id": p.get("id")},

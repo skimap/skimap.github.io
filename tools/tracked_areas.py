@@ -1,8 +1,15 @@
 """The ski areas somebody has recorded a descent in, worked out from the GPX the build draws.
 
-fetch_runs.py puts every official run through an AreaTracker and writes the tracked areas to
-build/tracked_areas.json ({area id: {"name", "bbox": [w, s, e, n]}}); it and fetch_lifts.py then
-keep those areas' runs and lifts, wherever in Europe they are.
+A run belongs to one ski area only: the smallest of its areas, the one with the fewest operating
+downhill runs in the whole feed (ties: the lower id). So a pass such as Dolomiti Superski counts
+only through the runs that have no smaller area, and one descent does not pull in the whole pass.
+
+fetch_runs.py puts every official run through an AreaTracker and writes build/tracked_areas.json:
+
+    {"areas": {area id: {"name", "bbox": [w, s, e, n]}},   the tracked areas
+     "runs":  {area id: n}}                                 run count of every area in the feed
+
+It and fetch_lifts.py then keep the tracked areas' runs and lifts, wherever in Europe they are.
 """
 from __future__ import annotations
 
@@ -80,6 +87,12 @@ def ski_area_ids(props) -> list:
     return [i for i in ids if i]
 
 
+def smallest(ids, runs):
+    """The area a run or lift belongs to: the one of `ids` with the fewest runs (none at all counts as
+    fewest), ties by the lower id."""
+    return min(ids, key=lambda i: (runs.get(i, 0), i))
+
+
 def _inside(coords, bbox) -> bool:
     w, s, e, n = bbox
     dy = PAD_M / DEG_M
@@ -87,11 +100,12 @@ def _inside(coords, bbox) -> bool:
     return all(w - dx <= x <= e + dx and s - dy <= y <= n + dy for x, y, *_ in coords)
 
 
-def wanted(props, coords, areas) -> bool:
-    """True for a run or lift of a tracked area, or one without a ski area lying in a tracked area's box."""
+def wanted(props, coords, areas, runs) -> bool:
+    """True for a run or lift whose smallest area is tracked, or one without a ski area lying in a tracked
+    area's box. `areas` and `runs` are the two parts of tracked_areas.json."""
     ids = ski_area_ids(props)
     if ids:
-        return any(i in areas for i in ids)
+        return smallest(ids, runs) in areas
     return bool(coords) and any(_inside(coords, a['bbox']) for a in areas.values())
 
 
@@ -114,7 +128,11 @@ class AreaTracker:
         self._cells = {k: np.array(v) for k, v in cells.items()}
         self._coarse = {(i + di, j + dj) for i, j in np.unique(np.floor(points / COARSE).astype(int), axis=0).tolist()
                         for di in (-1, 0, 1) for dj in (-1, 0, 1)}
-        self._areas = {}  # id -> [name, w, s, e, n, metres near a point]
+        # which area a run belongs to is known only once every run is counted, so what the runs add is
+        # kept per set of areas until then
+        self._names = {}  # area id -> name
+        self._runs = {}   # area id -> runs
+        self._sets = {}   # frozenset of area ids -> [w, s, e, n, metres near a point]
 
     def _covered(self, coords) -> float:
         """Metres of the line within near_m of a descent point."""
@@ -155,17 +173,30 @@ class AreaTracker:
                 or 'downhill' not in (p.get('uses') or []) or not coords):
             return False
         covered = self._covered(coords)
-        xs, ys = [c[0] for c in coords], [c[1] for c in coords]
-        for area in p.get('skiAreas') or []:
-            props = area.get('properties') or {}
-            aid = props.get('id')
-            if not aid:
-                continue
-            a = self._areas.setdefault(aid, [props.get('name'), min(xs), min(ys), max(xs), max(ys), 0.0])
-            a[1:] = [min(a[1], min(xs)), min(a[2], min(ys)), max(a[3], max(xs)), max(a[4], max(ys)), a[5] + covered]
+        ids = frozenset(ski_area_ids(p))
+        if ids:
+            for area in p['skiAreas']:
+                props = area.get('properties') or {}
+                if props.get('id'):
+                    self._names[props['id']] = props.get('name')
+            for aid in ids:
+                self._runs[aid] = self._runs.get(aid, 0) + 1
+            xs, ys = [c[0] for c in coords], [c[1] for c in coords]
+            a = self._sets.get(ids, [math.inf, math.inf, -math.inf, -math.inf, 0.0])
+            self._sets[ids] = [min(a[0], min(xs)), min(a[1], min(ys)), max(a[2], max(xs)), max(a[3], max(ys)),
+                               a[4] + covered]
         return covered > 0
 
+    def run_counts(self) -> dict[str, int]:
+        """{area id: how many runs fed to add() name it}."""
+        return dict(sorted(self._runs.items()))
+
     def areas(self) -> dict[str, dict]:
-        """The tracked areas: {id: {"name", "bbox": [w, s, e, n] of all its downhill runs}}."""
-        return {aid: {'name': name, 'bbox': [round(v, 6) for v in (w, s, e, n)]}
-                for aid, (name, w, s, e, n, metres) in sorted(self._areas.items()) if metres >= self.min_m}
+        """The tracked areas: {id: {"name", "bbox": [w, s, e, n] of all the runs that belong to it}}."""
+        own = {}  # smallest area -> [w, s, e, n, metres]
+        for ids, (w, s, e, n, metres) in self._sets.items():
+            aid = smallest(ids, self._runs)
+            a = own.get(aid, [w, s, e, n, 0.0])
+            own[aid] = [min(a[0], w), min(a[1], s), max(a[2], e), max(a[3], n), a[4] + metres]
+        return {aid: {'name': self._names[aid], 'bbox': [round(v, 6) for v in (w, s, e, n)]}
+                for aid, (w, s, e, n, metres) in sorted(own.items()) if metres >= self.min_m}

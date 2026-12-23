@@ -14,7 +14,7 @@ from skimage.morphology import skeletonize
 
 from tools.surface.colors import RISE_BELOW
 from tools.surface.cuts import best_cuts
-from tools.surface.passes import covering_passes, pass_grade, samples
+from tools.surface.passes import covering_passes, piece_grade, read_passes
 
 N8 = np.ones((3, 3), int)
 NEIGH = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
@@ -165,10 +165,10 @@ def _profile(vals, bins, nb):
     return out
 
 
-def _rises(steep):
-    """[(first bin, end bin)] of the climbs at least RISE_MIN_BINS long (a bin without a number ends one)."""
+def _rises(steep, least=RISE_MIN_BINS):
+    """[(first bin, end bin)] of the climbs at least `least` bins long (a bin without a number ends one)."""
     edges = np.flatnonzero(np.diff(np.r_[False, steep < RISE_BELOW, False]))
-    return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= RISE_MIN_BINS]
+    return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= least]
 
 
 def _cuts(steep, tilt, weight, cfg, length_m):
@@ -217,32 +217,13 @@ def _band_cuts(steep, tilt, cfg, length_m):
     return cuts
 
 
-def _climber(a, c, s, shape):
-    """A function (rows, cols) -> how steeply the passes themselves go there (height lost per metre, the
-    median of the passes; NaN when none has enough track in those cells)."""
-    ny, nx = shape
-    q = samples(a, c)
-    rel = np.flatnonzero(q.reliable)
-    ci = np.clip(np.floor((q.xy[rel, 0] - s.x0) / s.cell).astype(int), 0, nx - 1)
-    cj = np.clip(np.floor((q.xy[rel, 1] - s.y0) / s.cell).astype(int), 0, ny - 1)
-    flat = cj * nx + ci
-
-    def grade(rr, cc):
-        inside = rel[np.isin(flat, rr * nx + cc)]
-        got = [pass_grade(q.z[mine], q.along[mine]) for p in np.unique(q.pass_id[inside])
-               for mine in [inside[q.pass_id[inside] == p]]]
-        return _nan(np.median, np.array(got, float))
-
-    return grade
-
-
 def _flatten(s, sh, rr, cc, value):
-    """Cells that fit a climb the passes do not make take `value` (not itself a climb), so that the
-    paint, the profiles and the segment say the same."""
+    """Cells that fit a climb the passes do not make take `value`, never under 0 (the routing counts any
+    negative value as a climb), so that the paint, the profiles and the segment say the same."""
     for grid in (s.along, sh.steep):
         with np.errstate(invalid='ignore'):
             no = grid[rr, cc] < RISE_BELOW
-        grid[rr[no], cc[no]] = value
+        grid[rr[no], cc[no]] = max(value, 0.0)
 
 
 def cut_segments(a, c, s, sh, cfg):
@@ -254,7 +235,7 @@ def cut_segments(a, c, s, sh, cfg):
         return [], labels
     comp, _ = ndimage.label(mask, N8)
     counters = {'branch': 0, 'junction': 0}
-    grade = _climber(a, c, s, mask.shape)
+    q = read_passes(a, c)
     segs = []
     for k, box in enumerate(ndimage.find_objects(comp), start=1):
         r0, c0 = max(box[0].start - 1, 0), max(box[1].start - 1, 0)
@@ -266,14 +247,13 @@ def cut_segments(a, c, s, sh, cfg):
         shc = SimpleNamespace(z=sh.z[sl], steep=sh.steep[sl], tilt=sh.tilt[sl], thin=sh.thin[sl],
                               dem_fill=sh.dem_fill[sl])
         lab_c = np.full(m.shape, -1, np.int32)
-        climb = lambda rr, cc: grade(rr + r0, cc + c0)  # noqa: E731, B023
-        for sg, (rr, cc) in _component(a.key, m, sc, shc, cfg, counters, len(segs), climb):
+        for sg, (rr, cc) in _component(a.key, m, sc, shc, cfg, counters, len(segs), q):
             lab_c[rr, cc] = len(segs)
             sg.cells = (rr + r0) * mask.shape[1] + cc + c0  # flat indices into the full grid
             segs.append(sg)
         sub = labels[sl]
         sub[m] = lab_c[m]
-    counted = covering_passes(a, c, labels, s, segs, [sg.line for sg in segs], cfg)
+    counted = covering_passes(a, c, labels, s, segs, [sg.line for sg in segs], cfg, q)
     for sg, got in zip(segs, counted):
         _measure(sg, got, s, sh)
     return segs, labels
@@ -299,7 +279,7 @@ def _measure(sg, got, s, sh):
         _flatten(s, sh, rr, cc, 0.0)
         sg.avg, sg.steepest, _ = _grades(sh, rr, cc, s.along[rr, cc])
     elif painted < RISE_BELOW:
-        _flatten(s, sh, rr, cc, max(sg.avg, RISE_BELOW))
+        _flatten(s, sh, rr, cc, sg.avg)
 
 
 def _grades(sh, rr, cc, along):
@@ -313,7 +293,7 @@ def _grades(sh, rr, cc, along):
     return avg, _nan(np.percentile, dem, STEEPEST_PCT), bool(np.isfinite(avg))
 
 
-def _component(key, mask, s, sh, cfg, counters, nseg0, climb):
+def _component(key, mask, s, sh, cfg, counters, nseg0, q):
     """Segments of one connected piece of the mask. Returns [(Segment, (rows, cols))]."""
     cell = float(s.cell)
     sk = skeletonize(mask)
@@ -398,12 +378,15 @@ def _component(key, mask, s, sh, cfg, counters, nseg0, climb):
         bins = np.minimum((cpos // cfg['bin_m']).astype(int), nbins - 1)
         npass = _profile(s.passes[r_, c_].astype(float), bins, nbins)
         weight = np.minimum(npass, FULL_WEIGHT_PASSES) / FULL_WEIGHT_PASSES  # NaN (too few cells) weighs 0
-        for first_bin, end_bin in _rises(_profile(sh.steep[r_, c_], bins, nbins)):
+        # every climb the cells fit is put to the passes, by the rule that will count them for the segment
+        for first_bin, end_bin in _rises(_profile(sh.steep[r_, c_], bins, nbins), 1):
             inside = (bins >= first_bin) & (bins < end_bin)
-            rate = climb(r_[inside], c_[inside])
-            if not rate < RISE_BELOW:  # the passes do not climb here: no climb, no cuts at its ends
+            line = _centre_line(s, pix, d, first_bin * cfg['bin_m'],
+                                total if end_bin >= nbins else end_bin * cfg['bin_m'])
+            rate = piece_grade(q, s, r_[inside], c_[inside], line, cfg)
+            if not rate < RISE_BELOW:  # no climb, and no cuts at its ends
                 around = (bins >= first_bin - 1) & (bins <= end_bin)  # its ragged edge too
-                _flatten(s, sh, r_[around], c_[around], max(rate, RISE_BELOW) if np.isfinite(rate) else 0.0)
+                _flatten(s, sh, r_[around], c_[around], rate if np.isfinite(rate) else 0.0)
         cuts = _cuts(_profile(sh.steep[r_, c_], bins, nbins), _profile(ct, bins, nbins), weight, cfg, length_all)
         bounds = [0.0] + [k * cfg['bin_m'] for k in cuts] + [length_all]
         which = np.searchsorted(np.array(cuts, int), bins, side='right')

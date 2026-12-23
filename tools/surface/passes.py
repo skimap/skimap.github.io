@@ -9,7 +9,7 @@ from scipy.spatial import cKDTree
 
 CHORD_M = 60.0  # a pass and a centre line head where their chord of this length points
 MIN_TIME_SHARE = 0.7  # a pass times a segment only when it covers this much of it
-MIN_GRADE_M = 20.0  # a pass measures a steepness only over this much of its own track
+MIN_GRADE_M = 20.0  # a pass measures a steepness only over this much line (half of one under twice this)
 LINE_STEP_M = 1.0
 SAMPLE_M = 5.0  # passes are read this finely
 MAX_BRIDGE_M = 60.0  # a longer hole in a pass is not filled: nobody knows where the skier went
@@ -19,7 +19,7 @@ MAX_BRIDGE_M = 60.0  # a longer hole in a pass is not filled: nobody knows where
 class SegPasses:
     ids: list  # counted pass ids, ascending
     secs: list  # seconds each one takes through the segment, NaN unknown
-    steep: list  # height lost per metre of each one's own track inside the segment, NaN unknown
+    steep: list  # height each one loses per metre of centre line inside the segment (a hub: of track), NaN unknown
 
 
 def samples(a, c):
@@ -46,13 +46,32 @@ def samples(a, c):
         seq=np.arange(len(lo)) + np.cumsum(hole[lo] & (f == 0)))
 
 
-def pass_grade(z, along) -> float:
-    """Height lost per metre between the first and last of one pass's samples (NaN heights left out)."""
+def read_passes(a, c):
+    """samples() with each one's heading: built once for an area and used by every count."""
+    q = samples(a, c)
+    q.heading = _headings(q)
+    return q
+
+
+def pass_grade(z, at, floor=MIN_GRADE_M) -> float:
+    """Height lost per metre between the first and last sample of one go, `at` metres along whatever it is
+    measured against (NaN heights left out; NaN under `floor` metres)."""
     ok = np.isfinite(z)
-    z, along = z[ok], along[ok]
-    if len(z) < 2 or along[-1] - along[0] < MIN_GRADE_M:
+    z, at = z[ok], at[ok]
+    if len(z) < 2 or not abs(at[-1] - at[0]) >= max(floor, 1e-6):
         return float('nan')
-    return float((z[0] - z[-1]) / (along[-1] - along[0]))
+    return float((z[0] - z[-1]) / abs(at[-1] - at[0]))
+
+
+def _longest_go(along, at, way):
+    """Indices of the longest go of one pass through a segment, from its samples that follow the line:
+    `along` its own track, `at` metres along the line, `way` +1 or -1. A go ends where the pass was
+    elsewhere for over MAX_BRIDGE_M, turned round, or started again further back."""
+    if not len(at):
+        return np.zeros(0, int)
+    new = (np.diff(along) > MAX_BRIDGE_M) | (np.diff(way) != 0) | (np.diff(at) * way[1:] < -MIN_GRADE_M)
+    goes = np.split(np.arange(len(at)), np.flatnonzero(new) + 1)
+    return max(goes, key=lambda k: abs(at[k[-1]] - at[k[0]]))
 
 
 def _near(xy, labels, s, radius):
@@ -125,57 +144,80 @@ def _union(group, lo, hi, n):
     return np.bincount(group, weights=np.maximum(hi - np.maximum(lo, reached), 0.0), minlength=n)
 
 
-def covering_passes(a, c, labels, s, segs, lines, cfg) -> list[SegPasses]:
+def covering_passes(a, c, labels, s, segs, lines, cfg, q=None) -> list[SegPasses]:
     """The passes counted for each segment. lines[i] is segs[i]'s centre line, (n, 2) metres in the
-    direction of travel. Only the samples on or next to the segment's cells take part.
+    direction of travel. Only the samples on or next to the segment's cells take part. q: read_passes(a, c)
+    when the caller has it.
 
     A run counts a pass that covers pass_share of the line heading within pass_turn_deg of it; a link
     takes either direction; a hub takes hub_pass_m walked inside, whatever the heading. When none
     does, the one that covers most counts. Unreliable passes count only where there is no other."""
-    q = samples(a, c)
+    q = read_passes(a, c) if q is None else q
     seg, pt, own = _near(q.xy, labels, s, cfg['seg_pass_radius_m'])
-    heading = _headings(q)
-    z, along, t, reliable = q.z, q.along, q.t, q.reliable
-    turn = np.cos(np.radians(cfg['pass_turn_deg']))
     bounds = np.searchsorted(seg, np.arange(len(segs) + 1))
-    out = []
-    for i, sg in enumerate(segs):
-        p, mine = pt[bounds[i]:bounds[i + 1]], own[bounds[i]:bounds[i + 1]]
-        if not len(p):
-            out.append(SegPasses([], [], []))
-            continue
-        ids, g = np.unique(q.pass_id[p], return_inverse=True)
-        n = len(ids)
-        step = (np.diff(g) == 0) & (np.diff(q.seq[p]) == 1)  # two following samples of one pass, both inside
-        if sg.kind == 'hub':
-            ok = np.ones(len(p), bool)
-            walk = np.flatnonzero(step)
-            covered = np.bincount(g[walk], weights=along[p[walk + 1]] - along[p[walk]], minlength=n)
-            length = need = cfg['hub_pass_m']
-        else:
-            pos, tangent, length = _project(lines[i], q.xy[p])
-            cos = (heading[p] * tangent).sum(axis=1)
-            ok = (np.abs(cos) if sg.kind == 'link' else cos) >= turn
-            k = np.flatnonzero(step & ok[:-1] & ok[1:])
-            covered = _union(g[k], np.minimum(pos[k], pos[k + 1]), np.maximum(pos[k], pos[k + 1]), n)
-            need = cfg['pass_share'] * length if length > 0 else np.inf
-        usable = np.bincount(g, weights=reliable[p], minlength=n) > 0
-        if not usable.any():
-            usable[:] = True
-        counted = usable & (covered >= need - 1e-6)
-        if not counted.any():
-            rank = np.lexsort((np.bincount(g, minlength=n), np.bincount(g, weights=ok, minlength=n),
-                               covered, usable))
-            counted[rank[-1]] = True
-        secs, steep = [], []
-        for k in np.flatnonzero(counted):
-            in_it = (g == k) & ok
-            tk = t[p[in_it]]
-            tk = tk[np.isfinite(tk)]
-            dt = float(np.ptp(tk)) if len(tk) and covered[k] >= MIN_TIME_SHARE * length else float('nan')
-            secs.append(dt if 0 < dt < 1e12 else float('nan'))
-            core = p[in_it & mine & reliable[p]]  # on the segment itself: the ground next to it has its own slope
-            v = pass_grade(z[core], along[core])
-            steep.append(v if sg.kind == 'run' else abs(v))
-        out.append(SegPasses([int(v) for v in ids[counted]], secs, steep))
-    return out
+    return [_count(q, pt[i:j], own[i:j], sg.kind, line, cfg)
+            for sg, line, i, j in zip(segs, lines, bounds[:-1], bounds[1:])]
+
+
+def piece_grade(q, s, rr, cc, line, cfg) -> float:
+    """How steeply the counted passes go on the cells (rows, cols of s's grid) along this line, as if the
+    piece were a segment: the median of their grades, NaN when none measures one."""
+    pad = int(np.ceil(cfg['seg_pass_radius_m'] / s.cell)) + 1
+    r0, c0 = rr.min() - pad, cc.min() - pad
+    labels = np.full((rr.max() - r0 + pad + 1, cc.max() - c0 + pad + 1), -1, np.int32)
+    labels[rr - r0, cc - c0] = 0
+    here = SimpleNamespace(x0=s.x0 + c0 * s.cell, y0=s.y0 + r0 * s.cell, cell=s.cell)
+    x, y = q.xy[:, 0] - here.x0, q.xy[:, 1] - here.y0
+    box = np.flatnonzero((x >= 0) & (y >= 0) & (x < labels.shape[1] * s.cell) & (y < labels.shape[0] * s.cell))
+    _, pt, own = _near(q.xy[box], labels, here, cfg['seg_pass_radius_m'])
+    steep = np.array(_count(q, box[pt], own, 'run', line, cfg).steep, float)
+    steep = steep[np.isfinite(steep)]
+    return float(np.median(steep)) if len(steep) else float('nan')
+
+
+def _count(q, p, mine, kind, line, cfg) -> SegPasses:
+    """One segment's passes. p: the samples on or next to its cells, ascending; mine: those on them."""
+    if not len(p):
+        return SegPasses([], [], [])
+    z, along, t, reliable = q.z, q.along, q.t, q.reliable
+    ids, g = np.unique(q.pass_id[p], return_inverse=True)
+    n = len(ids)
+    step = (np.diff(g) == 0) & (np.diff(q.seq[p]) == 1)  # two following samples of one pass, both inside
+    if kind == 'hub':
+        ok = np.ones(len(p), bool)
+        walk = np.flatnonzero(step)
+        covered = np.bincount(g[walk], weights=along[p[walk + 1]] - along[p[walk]], minlength=n)
+        length = need = cfg['hub_pass_m']
+        at, way = along[p], np.ones(len(p))  # no line: its own track
+    else:
+        at, tangent, length = _project(line, q.xy[p])
+        cos = (q.heading[p] * tangent).sum(axis=1)
+        turn = np.cos(np.radians(cfg['pass_turn_deg']))
+        ok = (np.abs(cos) if kind == 'link' else cos) >= turn
+        k = np.flatnonzero(step & ok[:-1] & ok[1:])
+        covered = _union(g[k], np.minimum(at[k], at[k + 1]), np.maximum(at[k], at[k + 1]), n)
+        need = cfg['pass_share'] * length if length > 0 else np.inf
+        way = np.where(cos < 0, -1.0, 1.0)
+    usable = np.bincount(g, weights=reliable[p], minlength=n) > 0
+    if not usable.any():
+        usable[:] = True
+    counted = usable & (covered >= need - 1e-6)
+    if not counted.any():
+        rank = np.lexsort((np.bincount(g, minlength=n), np.bincount(g, weights=ok, minlength=n),
+                           covered, usable))
+        counted[rank[-1]] = True
+    # samples past the line's ends all sit on an end: their heights have no distance to go with
+    within = np.ones(len(p), bool) if kind == 'hub' else (at > 1e-6) & (at < length - 1e-6)
+    floor = min(MIN_GRADE_M, length / 2)
+    secs, steep = [], []
+    for k in np.flatnonzero(counted):
+        go = np.flatnonzero((g == k) & ok)
+        go = go[_longest_go(along[p[go]], at[go], way[go])]
+        tk = t[p[go]]
+        tk = tk[np.isfinite(tk)]
+        dt = float(np.ptp(tk)) if len(tk) and covered[k] >= MIN_TIME_SHARE * length else float('nan')
+        secs.append(dt if 0 < dt < 1e12 else float('nan'))
+        core = go[mine[go] & within[go] & reliable[p[go]]]  # on the segment: the ground next to it has its own slope
+        v = pass_grade(z[p[core]], at[core], floor)
+        steep.append(v if kind == 'run' else abs(v))
+    return SegPasses([int(v) for v in ids[counted]], secs, steep)

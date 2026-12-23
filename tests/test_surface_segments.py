@@ -322,6 +322,23 @@ def test_a_fitted_climb_the_passes_do_not_make_is_no_uphill_segment():
     assert np.nanmin(sh.steep) > 0 and np.nanmin(s.along) > 0
 
 
+def test_a_climb_too_short_to_cut_is_put_to_the_passes_too():
+    for grade, climbs in ((.15, False), (-.06, True)):
+        a, c, s, sh = ribbon([(0, .15), (300, -.06), (340, .15)])
+        d = 660.0 - a.xy[:, 1]
+        c.z[:] = 2000.0 - 0.15 * d + (0.15 - grade) * np.clip(d - 300, 0, 40)
+        segs, _ = run((a, c, s, sh))
+        assert all(g.up is None for g in segs)
+        assert (np.nanmin(sh.steep) < -.02) == climbs and (np.nanmin(s.along) >= 0) != climbs
+
+
+def test_cells_flattened_under_passes_that_rise_a_little_are_no_climb_at_all():
+    a, c, s, sh = ribbon([(0, .15), (300, -.06), (360, .15)])
+    c.z[:] = 2000.0 + 0.01 * (660.0 - a.xy[:, 1])  # every pass rises 1 % all the way
+    run((a, c, s, sh))
+    assert np.nanmin(sh.steep[(sh.steep < .1)]) == 0
+
+
 def test_a_climb_only_the_cells_have_is_flattened_when_no_pass_can_say():
     a, c, s, sh = ribbon([(0, -.06)])
     c.z[:] = np.nan

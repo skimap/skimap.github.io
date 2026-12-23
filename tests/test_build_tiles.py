@@ -1478,3 +1478,117 @@ def test_the_surface_workers_are_not_forked_beside_the_cut(fake_builders, tmp_pa
     build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
     build_tiles.main(['--local', str(tmp_path / 's2'), '--skip-basemap', '--work', str(tmp_path / 'w2')])
     assert seen[0].get_start_method() != 'fork' and seen[1] is None
+
+
+def _while_swapping(monkeypatch, site, at, act):
+    """Runs act(put) in place of the first write of a key ending in `at` that follows the publish."""
+    armed = []
+    real_put = LocalClient.put_object
+
+    def put_object(self, Bucket, Key, Body, **kw):
+        if armed and Key.endswith(at):
+            armed.clear()
+            return act(lambda: real_put(self, Bucket, Key, Body, **kw))
+        return real_put(self, Bucket, Key, Body, **kw)
+
+    monkeypatch.setattr(LocalClient, 'put_object', put_object)
+    _publish_then(monkeypatch, site, lambda: armed.append(True))
+
+
+def test_a_swap_that_stops_half_way_does_not_keep_the_old_offline_index(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+    real_publish, real_basemap = build_tiles.publish, build_tiles.build_basemap
+
+    def bigger(region, detail, cfg, out):  # so that the new basemap's offline index differs from the old one's
+        real_basemap(region, detail, cfg, out)
+        return tiny_archive(out, b'B' * 500)
+
+    def fail(put):
+        raise ConnectionError('gone')
+
+    monkeypatch.setattr(build_tiles, 'build_basemap', bigger)
+    _while_swapping(monkeypatch, site, 'latest.json', fail)
+    second = build_tiles.main(args)
+    assert second['basemap'] == first['basemap']
+    monkeypatch.setattr(build_tiles, 'publish', real_publish)
+    fonts = build_tiles.copy_fonts
+    monkeypatch.setattr(build_tiles, 'copy_fonts', lambda work: (time.sleep(0.5), fonts(work))[1])  # the cut is done
+    third = build_tiles.main(args)
+    assert third['basemap'] != first['basemap']
+    key = third['basemap'].split('/')[1]
+    swapped = site / 'v' / second['version'] / f'offline-{key}.json'
+    assert (site / third['offline']).read_bytes() == swapped.read_bytes()
+
+
+def test_an_undo_between_the_uploads_and_the_manifest_writes_stays(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+    after = {}
+
+    def undo(put):
+        put()
+        version = json.loads((site / 'latest.json').read_text())['version']
+        undo_build.main(['--from', version, '--local', str(site)])
+        after.update({p: p.read_bytes() for p in (site / 'latest.json', site / 'v' / version / 'manifest.json')})
+
+    _while_swapping(monkeypatch, site, 'hashes.json', undo)
+    build_tiles.main(args)
+    assert after and {p: p.read_bytes() for p in after} == after
+
+
+def test_no_swap_into_a_build_an_undo_has_begun_to_take_back(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+
+    def mark():  # an undo marks the build before it switches latest.json
+        version = json.loads((site / 'latest.json').read_text())['version']
+        own = site / 'v' / version / 'manifest.json'
+        own.write_text(json.dumps({**json.loads(own.read_text()), 'undone': '2026-12-11T00:00:00Z'}))
+
+    _publish_then(monkeypatch, site, mark)
+    m = build_tiles.main(args)
+    live = json.loads((site / 'latest.json').read_text())
+    assert live['basemap'] == first['basemap'] == m['basemap']
+    assert json.loads((site / 'v' / live['version'] / 'manifest.json').read_text())['undone']
+
+
+def test_a_cut_too_big_with_the_kept_squares_is_cut_again_without_them(fake_builders, tmp_path, monkeypatch, capsys):
+    site, args, first = _first_then_moved(tmp_path)
+    areas['detail'] = {(2300, 1500)}  # the first build's square is wanted no more, but would be kept
+    inner, cuts = build_tiles.build_basemap, []
+
+    def by_size(region, detail, cfg, out):
+        cuts.append(set(detail))
+        inner(region, detail, cfg, out)
+        if len(detail) > 1:
+            out.write_bytes(b'x' * 5000)
+        return out
+
+    monkeypatch.setattr(build_tiles, 'build_basemap', by_size)
+    monkeypatch.setattr(build_tiles, 'MAX_BASEMAP_BYTES', 2000)
+    m = build_tiles.main(args)
+    assert len(cuts) == 2 and (2192, 1437) in cuts[0] and cuts[1] == {(2300, 1500)}
+    assert m['basemap'] != first['basemap'] and _area_of(site, m)['detail'] == [[2300, 1500]]
+    assert 'without the squares kept' in capsys.readouterr().out
+
+
+def _no_area(*a):
+    raise ConnectionError('https://secret-endpoint')
+
+
+def test_an_area_record_that_cannot_be_written_stops_the_first_publish(fake_builders, tmp_path, monkeypatch):
+    monkeypatch.setattr(build_tiles, 'put_area', _no_area)
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main(['--local', str(tmp_path / 'site'), '--work', str(tmp_path / 'work')])
+    assert str(e.value.code) == 'Not published: could not publish to the bucket (ConnectionError).'
+    assert not (tmp_path / 'site' / 'latest.json').exists()
+
+
+def test_an_area_record_that_cannot_be_written_after_publishing_only_warns(fake_builders, tmp_path, monkeypatch,
+                                                                           capsys):
+    site, args, first = _first_then_moved(tmp_path)
+    monkeypatch.setattr(build_tiles, 'put_area', _no_area)
+    _publish_then(monkeypatch, site)
+    m = build_tiles.main(args)
+    assert m['basemap'] == first['basemap'] and json.loads((site / 'latest.json').read_text()) == m
+    out = capsys.readouterr()
+    assert '::warning::basemap not swapped in: ConnectionError' in out.out
+    assert 'secret-endpoint' not in out.out + out.err

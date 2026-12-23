@@ -38,7 +38,8 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, area_record, build_basemap, copy_fonts, plan_base,
+from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, area_record, basemap_key, build_basemap,
+                                 copy_fonts, plan_base,
                                  track_areas)
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import DRAWN_SEGMENTS, build_surface
@@ -273,14 +274,25 @@ def cut_basemap(client, bucket: str | None, work: Path, cfg: dict, region, detai
         plan = plan_base(region, detail, cfg, prev_key, prev_area, _today())
         if plan is None:
             return prev_key, reused, None
-        key, region, detail, build_cfg = plan
-        if has_base(client, bucket, key):
-            return key, reused, None
-        base_dir = work / 'base' / key
-        base_dir.mkdir(parents=True, exist_ok=True)
-        basemap = build_basemap(region, detail, build_cfg, base_dir / 'basemap.pmtiles')
-        size = basemap.stat().st_size
-        if size > MAX_BASEMAP_BYTES:
+        key, cut_region, cut_detail, build_cfg = plan
+        tries = [(cut_region, cut_detail)]
+        if tries[0] != (region, detail):  # over the limit with the kept squares: once more without them
+            tries.append((region, detail))
+        for region, detail in tries:
+            key = basemap_key(region, detail, build_cfg)
+            if has_base(client, bucket, key):
+                return key, reused, None
+            base_dir = work / 'base' / key
+            base_dir.mkdir(parents=True, exist_ok=True)
+            basemap = build_basemap(region, detail, build_cfg, base_dir / 'basemap.pmtiles')
+            size = basemap.stat().st_size
+            if size <= MAX_BASEMAP_BYTES:
+                break
+            basemap.unlink()
+            if (region, detail) != tries[-1]:
+                print(f'basemap: {size / 1e9:.2f} GB is over the limit, cutting again without the squares kept '
+                      f'from the live one', flush=True)
+        else:
             raise BasemapTooBig(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
                                 f'lower resort_max_zoom in tools/tiles_config.json.')
         files = {'basemap': basemap,

@@ -248,17 +248,24 @@ def swap_base(client, bucket: str, version: str, key: str, base_files: dict[str,
     changed = {name: f'base/{key}/{name}.pmtiles' for name in base_files}
     changed['offline'] = f'v/{version}/offline-{key}.json'
     _upload(client, bucket, offline, changed['offline'])
-    live = read_manifest(client, bucket)
-    if live_state(live) != (version, None):
-        return False
-    # the next build keeps the live index where its own is the same: by the hash of the one now linked
+    # A swap may stop anywhere, so until both manifests name the new index no hash is on record for it:
+    # the next build then uploads its own instead of keeping an address that may hold the old one.
     hashes = _hashes(client, bucket, version)
-    hashes['offline'] = hashlib.sha256(offline.read_bytes()).hexdigest()
-    client.put_object(Bucket=bucket, Key=_hashes_key(version), Body=json.dumps(hashes).encode(),
-                      ContentType='application/json', CacheControl=IMMUTABLE)
-    own = _get_json(client, bucket, own_key(version)) or live
-    write_manifest(client, bucket, own_key(version), {**own, **changed})
+    hashes.pop('offline', None)
+
+    def write_hashes():
+        client.put_object(Bucket=bucket, Key=_hashes_key(version), Body=json.dumps(hashes).encode(),
+                          ContentType='application/json', CacheControl=IMMUTABLE)
+
+    write_hashes()
+    own = _get_json(client, bucket, own_key(version))
+    live = read_manifest(client, bucket)  # last before the writes: an undo must not be written over
+    if live_state(live) != (version, None) or (own or {}).get('undone'):
+        return False
+    write_manifest(client, bucket, own_key(version), {**(own or live), **changed})
     write_manifest(client, bucket, 'latest.json', {**live, **changed})
+    hashes['offline'] = hashlib.sha256(offline.read_bytes()).hexdigest()
+    write_hashes()
     return True
 
 

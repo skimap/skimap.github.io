@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest'
 import {createExpression, featureFilter, validateStyleMin} from '@maplibre/maplibre-gl-style-spec'
 import type {FillLayerSpecification, LayerSpecification, SourceSpecification} from 'maplibre-gl'
 import {RISE_COLOR} from '../legend'
-import {tiltTicks} from './segments'
+
 import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, applySegmentFilters, segmentFilters, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
@@ -204,7 +204,7 @@ describe('attribution', () => {
 
 const MS: Manifest = {...M, surface: 'v/v1/surface.pmtiles', segments: 'v/v1/segments.pmtiles', segstats: 'v/v1/segments.json'};
 const SURFACE_IDS = ['surface-wash', 'surface-contours', 'segment-breaks', 'segments-dim',
-    'segment-selected-casing', 'segment-selected', 'segment-tilt-casing', 'segment-tilt', 'segment-way',
+    'segment-selected-casing', 'segment-selected', 'segment-tilt', 'segment-way',
     'segment-way-selected', 'segments-hit'];
 
 describe('buildStyle, segment surfaces', () => {
@@ -317,18 +317,11 @@ describe('buildStyle, segment surfaces', () => {
         expect(layer(s, 'segment-selected-casing').paint['line-width']).toBe(5);
     });
 
-    it('draws every tilt layer as plain lines, with no icon', () => {
-        const tilt = s.layers.filter(l => l.id.includes('tilt'));
-        expect(tilt.length).toBeGreaterThan(0);
-        for (const l of tilt) {
-            expect(l).toMatchObject({type: 'line', source: 'segment-tilt'});
-            expect(JSON.stringify(l)).not.toContain('icon');
-        }
+    it('draws the tilt as arrows turned to the low side, with their tip on the edge', () => {
+        expect(s.layers.filter(l => l.id.includes('tilt')).map(l => l.id)).toEqual(['segment-tilt']);
+        expect(layer(s, 'segment-tilt')).toMatchObject({type: 'symbol', source: 'segment-tilt',
+            layout: {'icon-image': 'way-arrow-tilt', 'icon-anchor': 'top', 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map'}});
         expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
-        for (const f of tiltTicks([[12.69, 47.2], [12.69, 47.201]], 9, 30, 0).features) {
-            expect(f.geometry).toMatchObject({type: 'LineString'});
-            expect((f.geometry as {coordinates: unknown[]}).coordinates).toHaveLength(2);
-        }
     });
 
     it('draws the way people ski from the arrows tile layer, from zoom 15, turned with the map', () => {

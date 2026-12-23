@@ -87,7 +87,7 @@ describe('direction, lean, flat areas and two-way links', () => {
     const en = (s: SegmentStats) => (vi.stubGlobal('navigator', {language: 'en'}),
         renderToStaticMarkup(<LangProvider><SegmentBody s={s}/></LangProvider>));
 
-    it('says which way the slope leans, with the tick mark and no cross-section', () => {
+    it('says which way the slope leans, with the arrow mark and no cross-section', () => {
         const right = {...BASE, tilt: 8, drop: 2} as SegmentStats;
         expect(html(right)).toContain('Jobbra lejt');
         expect(en(right)).toContain('Leans to the right');

@@ -32,7 +32,7 @@ interface MapViewProps {
     lang: Lang;
     selected: number | null;
     segment: string | null;
-    /** The ticks on the low side of the selected segment, if it leans. */
+    /** The arrows to the low side of the selected segment, if it leans. */
     ticks: FeatureCollection<Geometry> | null;
     /** Sun mode: the coloured runs, and the selected one (index into the block's edges). */
     sunFeatures: FeatureCollection | null;

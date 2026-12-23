@@ -5,7 +5,7 @@ import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
 import {CONTOUR_COLOR, FLAT_DASH_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
-import {FLAT_PATTERN, GRADE_COLORS, TILT_COLOR} from './segments'
+import {FLAT_PATTERN, GRADE_COLORS} from './segments'
 import {NAMES_ON, nameLayers, namesDimmed, NamesShown} from './names'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
@@ -352,7 +352,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             {
                 id: 'segment-flat-edge', type: 'line', source: 'segments', 'source-layer': 'segments', minzoom: 14,
                 ...only('segment-flat-edge'), layout: {...visible(piste), 'line-join': 'round'},
-                paint: {'line-color': FLAT_DASH_COLOR, 'line-width': 1.5, 'line-opacity': fade['segment-flat-edge'][1]},
+                paint: {'line-color': FLAT_DASH_COLOR, 'line-width': 1, 'line-opacity': fade['segment-flat-edge'][1]},
             },
             {
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
@@ -389,13 +389,11 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 paint: {'line-color': '#ffffff', 'line-width': 2},
             },
             {
-                // Ticks on the low side of the selected segment: lines only, never an arrowhead.
-                id: 'segment-tilt-casing', type: 'line', source: 'segment-tilt', layout: {...visible(piste), 'line-cap': 'round'},
-                paint: {'line-color': '#141a26', 'line-width': 5},
-            },
-            {
-                id: 'segment-tilt', type: 'line', source: 'segment-tilt', layout: {...visible(piste), 'line-cap': 'round'},
-                paint: {'line-color': TILT_COLOR, 'line-width': 2.5},
+                // Yellow arrows to the low side of the selected segment, their tips on its edge. Where they
+                // would overlap, zoomed out, the map leaves some of them out.
+                id: 'segment-tilt', type: 'symbol', source: 'segment-tilt',
+                layout: {...visible(piste), 'icon-image': 'way-arrow-tilt', 'icon-size': 0.75, 'icon-anchor': 'top',
+                    'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-padding': 0},
             },
             {
                 // The way people ski; an archive of an older build has no `arrows` layer and draws none.

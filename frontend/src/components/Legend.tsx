@@ -105,8 +105,8 @@ function SurfaceKeys() {
             </span>
             <span className="flex items-center gap-2">
                 <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="shrink-0">
-                    <rect x="0.75" y="0.75" width="26.5" height="10.5" rx="2" fill={FLAT_COLOR} stroke={FLAT_DASH_COLOR} strokeWidth="1.5"/>
-                    <path d="M5 4.5h8M15 8h8" stroke={FLAT_DASH_COLOR} strokeWidth="1.5"/>
+                    <rect x="0.5" y="0.5" width="27" height="11" rx="2" fill={FLAT_COLOR} stroke={FLAT_DASH_COLOR}/>
+                    <path d="M4 4.5h5M12 7.5h5M20 4.5h5" stroke={FLAT_DASH_COLOR}/>
                 </svg>
                 {t('seg.flatArea')}
             </span>

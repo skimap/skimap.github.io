@@ -63,15 +63,15 @@ function Grade({label, grade}: { label: string; grade: 0 | 1 | 2 }) {
     );
 }
 
-/** The map's tick mark: the way down the middle, ticks on the side the ground falls to. */
-function TickMark({side}: { side: 'left' | 'right' }) {
-    const x = side === 'right' ? 15 : 3;
-    const ticks = `M${x} 5h6M${x} 12h6M${x} 19h6`;
+/** The map's tilt mark: the way down the middle, arrows to the side the ground falls to. */
+function TiltMark({side}: { side: 'left' | 'right' }) {
+    const [tail, tip, back] = side === 'right' ? [14, 22, 19] : [10, 2, 5];
+    const arrows = [7, 17].map(y => `M${tail} ${y}H${tip}M${back} ${y - 3}L${tip} ${y}L${back} ${y + 3}`).join('');
     return (
-        <svg data-testid="tilt-mark" viewBox="0 0 24 24" width="28" height="28" className="shrink-0" aria-hidden="true" fill="none" strokeLinecap="round">
-            <path d="M12 3v18" className="stroke-ink" strokeWidth="2"/>
-            <path d={ticks} className="stroke-ink" strokeWidth="4.5"/>
-            <path d={ticks} stroke={TILT_COLOR} strokeWidth="2.5"/>
+        <svg data-testid="tilt-mark" viewBox="0 0 24 24" width="28" height="28" className="shrink-0" aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
+            <path d={side === 'right' ? 'M8 3v18' : 'M16 3v18'} className="stroke-ink" strokeWidth="2"/>
+            <path d={arrows} className="stroke-ink" strokeWidth="4"/>
+            <path d={arrows} stroke={TILT_COLOR} strokeWidth="2"/>
         </svg>
     );
 }
@@ -148,7 +148,7 @@ export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentSt
         )}
         {tilt.key === 'seg.tilt' && (
             <div className="flex items-center gap-3">
-                <TickMark side={tilt.side!}/>
+                <TiltMark side={tilt.side!}/>
                 <div className="min-w-0">
                     <p className="m-0 text-callout font-semibold leading-snug">
                         {t(tilt.side === 'left' ? 'seg.leanLeft' : 'seg.leanRight')}

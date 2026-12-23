@@ -71,7 +71,7 @@ import {DescentStats, loadDescentStats} from '../map/descents'
 import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {lastWinter} from '../map/freshness'
-import {loadSegmentStats, tiltTicks} from '../map/segments'
+import {loadSegmentStats, tiltArrows} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, openSheet, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice, updateNow, UpdateResult} from '../offline/update'
@@ -284,7 +284,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [highlight, setHighlight] = useState<number[]>([]);
     const visibleIds = useMemo(() => visibleHighlight(highlight, hidden), [highlight, hidden]);
     const [estimate, setEstimate] = useState<Estimate | null>(null);
-    const [ticks, setTicks] = useState<ReturnType<typeof tiltTicks> | null>(null);
+    const [ticks, setTicks] = useState<ReturnType<typeof tiltArrows> | null>(null);
     const closeDescent = useCallback(() => hide('descent'), [hide]);
     const closeSegment = useCallback(() => hide('segment'), [hide]);
     const reportOn = useCallback((kind: ReportKind) => (target: string) => { setReporting({kind, target}); show('report'); }, [show]);
@@ -537,8 +537,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         let stale = false;
         loadSegmentStats(tileUrl(manifest, 'segstats')).then(all => {
             const s = all[segment];
-            if (!stale && s?.line && s.tilt !== null && !s.kind) setTicks(tiltTicks(s.line, s.tilt, s.width, s.heading));
-        }).catch(() => { /* no ticks without stats */ });
+            if (!stale && s?.line && s.tilt !== null && !s.kind) setTicks(tiltArrows(s.line, s.tilt, s.width, s.heading));
+        }).catch(() => { /* no arrows without stats */ });
         return () => { stale = true; };
     }, [segment, manifest]);
 

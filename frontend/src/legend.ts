@@ -62,9 +62,9 @@ export const RISE_COLOR = '#9aa8bd';
 /** The slope surfaces' contour lines, drawn dark on the (always light) map, and the key's ground for them. */
 export const CONTOUR_COLOR = '#1f2735';
 export const CONTOUR_KEY_GROUND = '#e8edf4';
-/** Flat ground where slopes meet: a warm fill, which no steepness has, with level dashes on it. */
-export const FLAT_COLOR = '#ffe07a';
-export const FLAT_DASH_COLOR = '#5c4a12';
+/** Flat ground where slopes meet: pale snow that lets the map through, with small level dashes in slate. */
+export const FLAT_COLOR = '#eef3f9';
+export const FLAT_DASH_COLOR = '#64748b';
 /** The thin-data stripes in the surface wash, as the key shows them. */
 export const THIN_HATCH = 'repeating-linear-gradient(135deg, #fff 0 2px, #9fc4ee 2px 5px)';
 

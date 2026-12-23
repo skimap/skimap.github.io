@@ -57,7 +57,7 @@ def report(points_csv, runs_path, lifts_path, cfg, label=''):
     cfg = dict(cfg)
     areas = split_areas(load_points(Path(points_csv)), cfg)
     runs = read_runs(runs_path)
-    lifts = read_lifts(lifts_path) if lifts_path and cfg.get('divide') else []
+    lifts = read_lifts(lifts_path) if lifts_path and (cfg.get('divide') or cfg.get('lift_splits')) else []
     tot = {k: 0 for k in ZERO_STATS}
     n_seg, multi, widths, t_div = 0, 0, [], 0.0
     for a in areas:

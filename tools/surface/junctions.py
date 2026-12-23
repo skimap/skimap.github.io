@@ -71,7 +71,7 @@ class Arms:
     owner: np.ndarray           # arm index of every cell of the area's grid, -1 outside
     junctions: list             # the valid ones
     unsure: list                # forks that may be junctions: for the studio
-    samples: object = None      # the passes every STEP metres (Samples)
+    samples: object             # the passes every STEP metres (Samples)
 
 
 def off(a, b):

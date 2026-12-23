@@ -391,7 +391,7 @@ class Piece:
         """Which samples f (at u m beside point j of the path) ski with the line. Those whose pass turns up to
         parallel_deg off it form a chain outwards from the line with gaps up to strip_gap_m. A pass that turns
         more is coming or going: it must be the closer to the chain (or the line) the more it turns, down to
-        touching it at turn_deg. A turn is read on long chords (120, 240 and 360 m, the smallest counts), which carving
+        touching it at turn_deg. A turn is read on long chords (120 and 240 m; the smaller turn counts), which carving
         and wide turns about a parallel line do not sway; a pass coming in or leaving is turned on both."""
         gap_m, par = self.cfg['strip_gap_m'], np.radians(self.cfg['parallel_deg'])
         turn = np.full(len(f), np.pi)

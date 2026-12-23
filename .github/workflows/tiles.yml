@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       accept_changes:
-        description: "Reason, when the map is meant to lose slopes"
+        description: "Reason, when the map is meant to lose slopes (public: name nobody)"
         type: string
         default: ""
   # A fallback only: it starts hours late, so the day server starts the nightly (docs/setup-day.md).

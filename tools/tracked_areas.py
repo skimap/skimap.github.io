@@ -82,15 +82,23 @@ def descent_points(gpx_dir: Path):
     return np.array(points, dtype=float).reshape(-1, 2)
 
 
+def operating_downhill(feature) -> bool:
+    """True for an operating downhill run drawn as a line."""
+    g = feature.get('geometry') or {}
+    p = feature.get('properties') or {}
+    return (g.get('type') == 'LineString' and p.get('status') in (None, 'operating')
+            and 'downhill' in (p.get('uses') or []))
+
+
 def ski_area_ids(props) -> list:
     ids = ((a.get('properties') or {}).get('id') for a in props.get('skiAreas') or [])
     return [i for i in ids if i]
 
 
 def smallest(ids, runs):
-    """The area a run or lift belongs to: the one of `ids` with the fewest runs (none at all counts as
-    fewest), ties by the lower id."""
-    return min(ids, key=lambda i: (runs.get(i, 0), i))
+    """The area a run or lift belongs to: the one of `ids` with the fewest runs, of those that have any
+    (a lift can name an area without one), ties by the lower id."""
+    return min(ids, key=lambda i: (not runs.get(i), runs.get(i, 0), i))
 
 
 def _inside(coords, bbox) -> bool:
@@ -169,8 +177,7 @@ class AreaTracker:
         g = feature.get('geometry') or {}
         p = feature.get('properties') or {}
         coords = g.get('coordinates') or []
-        if (g.get('type') != 'LineString' or p.get('status') not in (None, 'operating')
-                or 'downhill' not in (p.get('uses') or []) or not coords):
+        if not (operating_downhill(feature) and coords):
             return False
         covered = self._covered(coords)
         ids = frozenset(ski_area_ids(p))

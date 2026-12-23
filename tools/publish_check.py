@@ -66,15 +66,16 @@ def compare(live: Summary, new: Summary) -> list[str]:
     return reasons
 
 
-def report(live: Summary, new: Summary) -> str:
-    """A table of every resort, live and new."""
+def report(live: Summary, new: Summary, set_aside: int = 0) -> str:
+    """A table of every resort, live and new; `set_aside`: live descents the studio took off the map."""
     def row(name, a, b):
         return f'| {name} | {a[0]} | {b[0]} | {a[1] / 1000:.1f} | {b[1] / 1000:.1f} | {(b[1] - a[1]) / 1000:+.1f} |'
 
     def total(s):
         return sum(n for n, _ in s.resorts.values()), sum(m for _, m in s.resorts.values())
 
-    lines = [f'Descents: {live.descents} live, {new.descents} new', '',
+    lines = [f'Descents: {live.descents} live, {new.descents} new',
+             f'Live descents set aside (hidden, binned or deleted): {set_aside}', '',
              '| Resort | Segments live | new | km live | new | change |', '|---|--:|--:|--:|--:|--:|']
     lines += [row(k, live.resorts.get(k, (0, 0)), new.resorts.get(k, (0, 0)))
               for k in sorted(live.resorts.keys() | new.resorts.keys())]
@@ -118,14 +119,17 @@ def check(client, bucket: str, live: dict | None, files: dict[str, Path], remove
           accept: str | None):
     """Report the new build beside the live one (`live`: its manifest, None before the first publish) and
     exit when it loses slopes, unless `accept` gives the reason why it is meant to."""
-    old = (_live_files(client, bucket, live) if live else None) or {}  # nothing to compare with: all is new
+    try:
+        old = (_live_files(client, bucket, live) if live else None) or {}  # nothing to compare with: all is new
+    except Exception as e:  # the error's text holds the endpoint: only its type may reach the public log
+        raise SystemExit(f'Not published: could not read the live build from the bucket ({type(e).__name__}).') from None
     stats = [old.get('segstats') or {}, _load(files.get('segstats')) or {}]
     studios = [old.get('studio'), _load(files.get('studio'))]
     if all(stats) and None in studios:
         studios = [None, None]  # resort names on one side only would match nothing on the other
     before = summarise(stats[0], studios[0], old.get('descents') or [], removed)
     after = summarise(stats[1], studios[1], _load(files['descents']))
-    _say(report(before, after))
+    _say(report(before, after, len(old.get('descents') or []) - before.descents))
     reasons = compare(before, after)
     if not reasons:
         return

@@ -224,6 +224,29 @@ def test_build_europe_lists_only_areas_with_estimable_runs(monkeypatch, tmp_path
     assert "2 with heights" in out and "1 filled" in out and "0 left out" in out
 
 
+def test_build_europe_says_that_a_failed_lifts_stream_leaves_the_names_out(monkeypatch, tmp_path, capsys):
+    _fake_europe(monkeypatch)
+    feeds = europe._stream
+
+    def stream(url):
+        if url == europe.LIFTS_URL:
+            raise OSError("cut off")
+        return feeds(url)
+
+    monkeypatch.setattr(europe, "_stream", stream)
+    europe.build_europe(tmp_path / "a")
+    assert ("warning: europe route inputs not written, and lift names are missing from the map: OSError: cut off"
+            in capsys.readouterr().err)
+
+    def cannot_write(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(europe, "_stream", feeds)  # the lifts are read: only the route files are lost
+    monkeypatch.setattr(europe, "write_route_inputs", cannot_write)
+    europe.build_europe(tmp_path / "b")
+    assert "warning: europe route inputs not written: OSError: disk full" in capsys.readouterr().err
+
+
 def test_fill_heights_asks_the_dem_once_per_cell():
     calls = []
 

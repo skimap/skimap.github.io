@@ -193,3 +193,20 @@ def test_a_resorts_only_track_deleted_by_its_owner_does_not_stop_the_build(tmp_p
     check(live, build(tmp_path, {}, {'segments': {}}), removed=frozenset(store.export_all()['removed']))
     with pytest.raises(SystemExit):
         check(live, build(tmp_path, {}, {'segments': {}}))
+
+
+@pytest.mark.parametrize('removed, line', [(frozenset({'x'}), 1), (frozenset(), 0)])
+def test_check_reports_how_many_live_descents_were_set_aside(live, tmp_path, capsys, removed, line):
+    check(live, build(tmp_path, {'a': seg(5000)}, studio(a='Hochkar'), [descent(1, 'x')]), removed=removed)
+    assert f'Live descents set aside (hidden, binned or deleted): {line}\n' in capsys.readouterr().out
+
+
+def test_a_bucket_that_cannot_be_read_stops_the_build_without_naming_it(live, tmp_path):
+    class Broken:
+        def get_object(self, **kw):
+            raise ConnectionError('https://secret-account.r2.cloudflarestorage.com refused')
+
+    with pytest.raises(SystemExit) as e:
+        publish_check.check(Broken(), 'b', live[1], build(tmp_path), frozenset(), None)
+    assert str(e.value) == 'Not published: could not read the live build from the bucket (ConnectionError).'
+    assert e.value.__suppress_context__  # no traceback with the endpoint in it

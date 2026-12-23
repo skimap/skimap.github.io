@@ -24,28 +24,20 @@ import urllib.request
 
 try:  # run as a script (tools/ is on the path) or imported as tools.fetch_*
     from geojson_stream import iter_features
-    from tracked_areas import AREAS_FILE, AreaTracker, descent_points, ski_area_ids, smallest, wanted
+    from tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, wanted
 except ImportError:
     from tools.geojson_stream import iter_features
-    from tools.tracked_areas import AREAS_FILE, AreaTracker, descent_points, ski_area_ids, smallest, wanted
+    from tools.tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, wanted
 
 URL = "https://tiles.openskimap.org/geojson/runs.geojson"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def candidate(f):
-    """True for an operating downhill run drawn as a line."""
-    g = f.get("geometry") or {}
-    p = f.get("properties") or {}
-    return (g.get("type") == "LineString" and p.get("status") in (None, "operating")
-            and "downhill" in (p.get("uses") or []))
 
 
 def keep_feature(f, near, tracked=(), runs=()):
     """The feature to keep (id, name, ref, difficulty, area, line) or None if it is not an operating downhill
     run near a ski area or of a tracked one. `area` is its first ski area; for a run kept only because of a
     tracked area it is that area, the smallest of its own (`runs`: run count per area)."""
-    if not candidate(f):
+    if not operating_downhill(f):
         return None
     p = f.get("properties") or {}
     c = f["geometry"].get("coordinates") or []
@@ -105,7 +97,7 @@ def main():
                     k = keep_feature(f, near)
                     if k:
                         kept.append(k)
-                elif candidate(f):
+                elif operating_downhill(f):
                     tracker.add(f)
                     aside.write(json.dumps(slim(f), separators=(",", ":")) + "\n")
         if tracker is not None:

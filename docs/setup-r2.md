@@ -64,7 +64,8 @@ hidden or binned (the day server names them, so redeploy it to get this). The ta
 new, is in the run's log and summary page.
 
 If the loss is meant: Repository → Actions → *Build and publish tiles* → Run workflow, and give the reason in
-`accept_changes`. Such a run counts as yours: it also publishes while automatic builds are paused.
+`accept_changes`. The reason is public (the run's log and summary page), so name nobody in it. Such a run counts
+as yours: it also publishes while automatic builds are paused.
 
 ## Back to the previous map
 

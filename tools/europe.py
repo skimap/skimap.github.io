@@ -151,7 +151,8 @@ def area_entry(f):
 
 def estimate(coords, piece_m=PIECE_M):
     """avg and max grade (%), length and drop (m), the pieces as ([[lon, lat], ...], grade %) and `at`,
-    where along the run each piece starts and the last one ends (m), from a run's coordinates with heights; None when it has no heights or no length."""
+    where along the run each piece starts and the last one ends (m), from a run's coordinates with heights;
+    None when it has no heights or no length."""
     if len(coords) < 2 or any(len(p) < 3 or p[2] is None for p in coords):
         return None
     a = np.asarray(coords, float)
@@ -174,7 +175,8 @@ def estimate(coords, piece_m=PIECE_M):
                 [round(float(lon[k + 1]), 6), round(float(lat[k + 1]), 6)]]
         pieces.append((line, round(float(grades[k]), 1)))
     return {"avg": round(float(grades.mean()), 1), "max": round(float(grades.max()), 1),
-            "len": int(round(total)), "drop": int(round(float(a[:, 2].max() - a[:, 2].min()))), "pieces": pieces, "at": [float(v) for v in at]}
+            "len": int(round(total)), "drop": int(round(float(a[:, 2].max() - a[:, 2].min()))),
+            "pieces": pieces, "at": [float(v) for v in at]}
 
 
 def _line(coords, props, minzoom: int | None = None) -> str:
@@ -298,7 +300,8 @@ def build_europe(out_dir: Path, segments: Path | None = None, dem=None) -> dict[
     except Exception as e:
         for name in ("eu_route_runs.jsonl", "eu_lifts.jsonl"):
             (out_dir / name).unlink(missing_ok=True)
-        print(f"warning: europe route inputs not written: {type(e).__name__}: {e}", file=sys.stderr)
+        missing = "" if lifts else ", and lift names are missing from the map"
+        print(f"warning: europe route inputs not written{missing}: {type(e).__name__}: {e}", file=sys.stderr)
     (out_dir / "areas.json").write_text(json.dumps({"areas": areas}, ensure_ascii=False, separators=(",", ":")))
     start = time.monotonic()
     cover = read_cover(segments)

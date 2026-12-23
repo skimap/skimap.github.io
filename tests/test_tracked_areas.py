@@ -124,6 +124,30 @@ def test_only_operating_downhill_lines_count(tmp_path):
     assert t.areas() == {}
 
 
+@pytest.mark.parametrize('ids, area', [
+    (['big', 'small'], 'small'),
+    (['none', 'big'], 'big'),      # an area without runs is not the smallest
+    (['z-none', 'a-none'], 'a-none'),
+])
+def test_smallest_is_the_area_with_the_fewest_runs_of_those_with_any(ids, area):
+    assert tracked_areas.smallest(ids, {'big': 9, 'small': 2}) == area
+
+
+@pytest.mark.parametrize('change, wanted', [
+    ({}, True),
+    ({'status': None}, True),
+    ({'status': 'abandoned'}, False),
+    ({'uses': ['nordic']}, False),
+    ({'uses': None}, False),
+])
+def test_both_tools_share_what_an_operating_downhill_line_is(change, wanted):
+    f = run('a', ['x'], line(LON, LAT))
+    f['properties'].update(change)
+    assert fetch_runs.operating_downhill is tracked_areas.operating_downhill
+    assert tracked_areas.operating_downhill(f) is wanted
+    assert tracked_areas.operating_downhill({**f, 'geometry': {'type': 'Polygon', 'coordinates': []}}) is False
+
+
 # --- the fetchers, end to end
 
 FAR_END = [LON + 0.02, LAT + 0.02]
@@ -151,7 +175,8 @@ LIFTS = [
     lift('x-lift', ['x'], line(*FAR_END)),
     lift('x-pass', ['u', 'x'], line(*FAR_END)),
     lift('u-lift', ['u'], line(LON, LAT)),
-    lift('no-runs', ['x', 'q'], line(LON, LAT)),         # q has no run at all, so it is the smallest
+    lift('no-runs', ['x', 'q'], line(LON, LAT)),         # q has no run at all, so it does not count
+    lift('only-no-runs', ['q', 'r'], line(*FAR_END)),    # no area of it has a run: none is tracked
     lift('loose', [], line(LON + 0.01, LAT + 0.01)),
     lift('loose-out', [], line(LON - 0.012, LAT)),
     lift('n-lift', ['u', 'n'], line(LON + 0.012, LAT)),
@@ -190,7 +215,7 @@ def test_fetchers_keep_the_tracked_area(world, tmp_path):
     assert list(listed['areas']) == ['x']
     assert listed['runs'] == {'h': 1, 'n': 1, 'u': 4, 'x': 2}
     lifts, _ = world(fetch_lifts)
-    assert set(lifts) == {'x-lift', 'x-pass', 'loose', 'home'}
+    assert set(lifts) == {'x-lift', 'x-pass', 'no-runs', 'loose', 'home'}
 
 
 @pytest.mark.parametrize('gpx_arg', ['none', 'empty', 'missing'])

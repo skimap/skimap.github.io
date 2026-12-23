@@ -1,9 +1,11 @@
 """Which stretches of an official run a drawn segment covers, so europe.pmtiles dashes only the rest.
 
 A stretch is covered when the run is inside a segment, or beside one: within BESIDE_M of the drawn
-segments for BESIDE_MIN_M or more. A run that only meets a segment's edge is covered from the edge on:
-the way in and out of it is left uncovered unless it stays that close for BESIDE_MIN_M or more. An untracked stretch under GAP_MIN_M between or beside covered ones counts as covered too, and each
-untracked stretch that stays reaches OVERLAP_M into its neighbour, so no break shows.
+segments for BESIDE_MIN_M or more. A way from one segment to the next counts as beside them only from
+BETWEEN_MIN_M (60 m). A run that only meets a segment's edge is covered from the edge on: the way in and
+out of it is left uncovered unless it stays that close for BESIDE_MIN_M or more. An untracked stretch
+under GAP_MIN_M between or beside covered ones counts as covered too, and each untracked stretch that
+stays reaches OVERLAP_M into its neighbour, so no break shows.
 """
 from __future__ import annotations
 

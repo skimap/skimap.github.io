@@ -23,6 +23,8 @@ export interface Option {
   coords: [number, number];
   /** European areas only: the areas.json id. */
   id?: string;
+  /** A European area that is listed before anything is typed. */
+  listed?: true;
   /** The label folded for matching (see euAreas.fold). */
   key?: string;
 }

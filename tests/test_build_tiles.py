@@ -47,6 +47,7 @@ def fake_builders(monkeypatch, tmp_path):
     calls = []
     monkeypatch.delenv('SKIMAP_OSM_DIR', raising=False)
     monkeypatch.setattr(build_tiles, 'LIFTS', tmp_path / 'no-lifts' / 'lifts.geojson')
+    monkeypatch.setattr(build_tiles, 'TRACKED', tmp_path / 'no-areas.json')
     monkeypatch.setattr(build_tiles, 'RUNS', tmp_path / 'no-runs' / 'runs.geojson')
 
     def build_vectors(out_dir, renderer, input_dir=None):
@@ -1620,3 +1621,23 @@ def test_an_area_record_that_cannot_be_written_after_publishing_only_warns(fake_
     out = capsys.readouterr()
     assert '::warning::basemap not swapped in: ConnectionError' in out.out
     assert 'secret-endpoint' not in out.out + out.err
+
+
+def test_tracked_areas_are_marked_in_the_list_of_areas(fake_builders, tmp_path, monkeypatch):
+    tracked = tmp_path / 'tracked_areas.json'
+    tracked.write_text(json.dumps({'areas': {'a1': {'name': 'Hochkar', 'bbox': [0, 0, 1, 1]}}, 'runs': {'a1': 3}}))
+    areas = tmp_path / 'areas.json'
+    areas.write_text(json.dumps({'areas': [{'id': 'a1', 'name': 'Hochkar'}, {'id': 'b2', 'name': 'Ötztal'}]}))
+    build_tiles.mark_tracked(areas, tracked)
+    assert json.loads(areas.read_text(encoding='utf-8'))['areas'] == [
+        {'id': 'a1', 'name': 'Hochkar', 'tracked': True}, {'id': 'b2', 'name': 'Ötztal'}]
+    # the build does it when fetch_runs.py left the list, and only then
+    seen = []
+    monkeypatch.setattr(build_tiles, 'mark_tracked', lambda a, t: seen.append((a.name, t)))
+    gpx = tmp_path / 'gpx'
+    gpx.mkdir(exist_ok=True)
+    build_tiles.main(['--local', str(tmp_path / 'site'), '--input', str(gpx), '--work', str(tmp_path / 'w'), '--skip-basemap'])
+    assert seen == []
+    monkeypatch.setattr(build_tiles, 'TRACKED', tracked)
+    build_tiles.main(['--local', str(tmp_path / 'site'), '--input', str(gpx), '--work', str(tmp_path / 'w'), '--skip-basemap'])
+    assert seen == [('areas.json', tracked)]

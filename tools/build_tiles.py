@@ -62,6 +62,7 @@ from tools.publish_check import check, read_removed
 from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
 from tools.surface.decisions import load_decisions
 from tools.tilemath import load_config
+from tools.tracked_areas import AREAS_FILE
 from tools.upload_r2 import (LocalClient, _exists, _get_json, bucket_errors, kept_manifests, live_state, prune,
                              publish, put_area, r2_client, read_manifest, swap_base)
 
@@ -70,6 +71,7 @@ MAX_BASEMAP_BYTES = 3 * 10 ** 9
 BASE_NAMES = ('basemap', 'hillshade')
 LIFTS = REPO / 'json' / 'lifts' / 'lifts.geojson'
 RUNS = REPO / 'json' / 'runs' / 'runs.geojson'
+TRACKED = REPO / AREAS_FILE
 PRIORITY_FILE = REPO / 'build' / 'priority.json'  # the owner's priority areas, written by tools/fetch_day.py
 # what later stages and the publish read of the europe stage
 EUROPE_FILES = ['europe.pmtiles', 'areas.json', 'eu_all_runs.geojsonl', 'eu_route_runs.jsonl', 'eu_lifts.jsonl']
@@ -251,6 +253,17 @@ def eu_routes_stage(cache: StageCache | None, work: Path, eu_dir: Path, points: 
     return found.pop('routes-eu.json'), {p.stem: p for p in found.values()}
 
 
+def mark_tracked(areas: Path, tracked: Path) -> None:
+    """Marks the ski areas somebody recorded a descent in (fetch_runs.py lists them) in areas.json: the app
+    lists those before anything is typed into the search."""
+    ids = json.loads(tracked.read_text(encoding='utf-8'))['areas']
+    doc = json.loads(areas.read_text(encoding='utf-8'))
+    for a in doc['areas']:
+        if a['id'] in ids:
+            a['tracked'] = True
+    areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+
+
 class BasemapTooBig(RuntimeError):
     """The cut is over MAX_BASEMAP_BYTES."""
 
@@ -424,6 +437,8 @@ def main(argv=None):
                 files.update(europe_stage(cache, work / 'europe',
                                           drawn if 'segments' in files and drawn.exists() else None,
                                           None if args.no_dem else dem_heights, osm_dir))
+        if TRACKED.exists():
+            mark_tracked(files['areas'], TRACKED)
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)

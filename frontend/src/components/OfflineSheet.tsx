@@ -230,7 +230,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
     }, [open, map, index, refreshUsage]);
 
     const run = async (target: string) => {
-        const area = index && areaOfRecord(index, target);
+        const area = index && areaOfRecord(index, target, savedAreas().find(r => r.name === target)?.title);
         if (!store || !index || !area || abort.current) return;
         const controller = new AbortController();
         abort.current = controller;
@@ -265,7 +265,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
 
     const records = savedAreas();
     const needs = (rec: AreaRecord) => {
-        const area = index && areaOfRecord(index, rec.name);
+        const area = index && areaOfRecord(index, rec.name, rec.title);
         return area ? updateBytes(rec, area, manifest, index?.json) : 0;
     };
     const key = found && recordKey(found, records);

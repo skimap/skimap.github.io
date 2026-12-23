@@ -411,20 +411,23 @@ async function searchFinds(page, name, point) {
 /** The "This area" size stays on one line beside the longest name around Kaprun (needs no network cut). */
 async function checkSizeWhole(page, areas) {
     const long = areas.filter(a => a.name && a.bytes.europe > 0 && kmBetween(a.point, KAPRUN) < 40)
-        .sort((a, b) => b.name.length - a.name.length)[0];
+        .sort((a, b) => (b.was ?? b.name).length - (a.was ?? a.name).length)[0];
     if (!long) return console.log('skipped offline size line: no named European area near Kaprun');
     await moveTo(page, 14, long.point);
     await openFromMore(page, 'more-offline');
     const sheet = page.getByRole('dialog', {name: 'Offline maps'});
-    const size = sheet.getByText(/^\d+ MB$/).first();
-    await size.waitFor({timeout: 30000});
+    const title = long.was ?? long.name; // as the sheet shows it
+    const shown = sheet.locator('b', {hasText: title}).first();
+    await shown.waitFor({timeout: 30000});
+    const size = shown.locator('xpath=following-sibling::span[1]');
+    check(/^\d+ MB$/.test(await size.innerText()), `the size stands beside "${title}"`);
     // the text's own lines: the box stretches to the height of the name beside it
     const lines = await size.evaluate(el => {
         const range = document.createRange();
         range.selectNodeContents(el);
         return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
     });
-    check(lines === 1, `the size beside "${long.name}" is on one line (got ${lines})`);
+    check(lines === 1, `the size beside "${title}" is on one line (got ${lines})`);
     await closeOfflineSheet(page);
 }
 
@@ -508,7 +511,7 @@ async function offlineScenario(browser, name, size, phone) {
         await checkDashed(page, kaprun.point, 'Kaprun');
     }
     step('offline search Kaprun');
-    await view(page, 14, KAPRUN[0], KAPRUN[1]);
+    await view(page, 14, slat, slon); // from the far resort, so arriving at Kaprun is the search's doing
     await searchFinds(page, kaprunName, kaprun.point);
 
     step('offline dropdown');

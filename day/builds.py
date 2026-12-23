@@ -66,7 +66,11 @@ class Builds:
         except (ValueError, KeyError, TypeError, AttributeError):
             raise BuildError(502, "github_failed") from None
 
-    def start(self) -> None:
+    def start(self, nightly: bool = False) -> None:
+        """Start a build; `nightly` also asks the workflow for new European sun."""
         if self.latest()["state"] in ("queued", "running"):
             raise BuildError(409, "already_running")
-        self._call("POST", "dispatches", {"ref": self.ref})
+        body = {"ref": self.ref}
+        if nightly:
+            body["inputs"] = {"nightly": "true"}
+        self._call("POST", "dispatches", body)

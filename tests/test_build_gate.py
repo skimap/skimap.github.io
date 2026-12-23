@@ -1,0 +1,106 @@
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from tools import build_gate
+from tools.build_gate import decide
+
+NOW = datetime(2026, 12, 23, 9, 0, tzinfo=timezone.utc)
+WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "tiles.yml"
+
+
+def built(hours, **extra):
+    return {"built": (NOW - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ"), **extra}
+
+
+@pytest.mark.parametrize("event, nightly, manifest, go, eu", [
+    ("schedule", False, built(11), False, True),
+    ("schedule", False, built(13), True, True),
+    ("push", False, built(1), True, False),
+    ("workflow_dispatch", False, built(1), True, False),
+    ("workflow_dispatch", True, built(1), True, True),
+    ("schedule", False, built(30, paused="2026-12-22T10:00:00Z"), False, True),
+    ("push", False, built(30, paused="2026-12-22T10:00:00Z"), False, False),
+    ("workflow_dispatch", True, built(30, paused="2026-12-22T10:00:00Z"), False, True),
+    ("workflow_dispatch", False, built(30, paused="2026-12-22T10:00:00Z"), True, False),
+    ("schedule", False, None, True, True),
+    ("push", False, None, True, False),
+    ("schedule", False, {"built": "yesterday"}, True, True),
+    ("schedule", False, {"built": 5}, True, True),
+    ("schedule", False, {}, True, True),
+    ("schedule", False, [], True, True),
+])
+def test_decide(event, nightly, manifest, go, eu):
+    got_go, got_eu, reason = decide(event, nightly, manifest, NOW)
+    assert (got_go, got_eu) == (go, eu)
+    assert reason and "\n" not in reason
+
+
+def test_main_writes_the_outputs(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "out"
+    out.write_text("other=1\n")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("NIGHTLY", "true")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return json.dumps({"built": "2026-01-01T00:00:00Z"}).encode()
+
+    build_gate.main(fetch=fetch)
+    assert asked == ["https://tiles.siterkep.hu/latest.json"]
+    assert out.read_text() == "other=1\ngo=true\neu=true\n"
+    assert capsys.readouterr().out.strip()
+
+
+def test_main_builds_when_the_manifest_cannot_be_read(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.delenv("NIGHTLY", raising=False)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+
+    def fetch(url):
+        raise OSError("down")
+
+    build_gate.main(fetch=fetch)
+    assert out.read_text() == "go=true\neu=false\n"
+
+
+def run_blocks(text):
+    """The shell text of every `run:` step."""
+    lines = text.splitlines()
+    blocks = []
+    for i, line in enumerate(lines):
+        m = re.match(r"(\s*(?:- )?)run:\s*(.*)$", line)
+        if not m:
+            continue
+        indent, block = len(m.group(1)), [m.group(2)]
+        for later in lines[i + 1:]:
+            if later.strip() and len(later) - len(later.lstrip()) <= indent:
+                break
+            block.append(later)
+        blocks.append("\n".join(block))
+    return blocks
+
+
+def job(text, name):
+    m = re.search(rf"^  {name}:\n((?:    .*\n|\s*\n)*)", text, re.M)
+    return m.group(1)
+
+
+def test_workflow_keeps_inputs_out_of_the_shell():
+    blocks = run_blocks(WORKFLOW.read_text())
+    assert any("tools.build_gate" in b for b in blocks)
+    for b in blocks:
+        assert "${{ inputs." not in b
+        assert "${{ github.event.inputs" not in b
+
+
+def test_workflow_tiles_job_waits_for_the_gate():
+    tiles = job(WORKFLOW.read_text(), "tiles")
+    assert "    needs: gate\n" in tiles
+    assert "    if: needs.gate.outputs.go == 'true'\n" in tiles

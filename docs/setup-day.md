@@ -165,6 +165,10 @@ Account (for an owner) has two more rows under **Reports to review**: **Map upda
 
 2. **Notifications.** On your phone, open siterkep.hu as the **Home Screen app** (on an iPhone: Share, Add to Home Screen; a Safari tab cannot receive notifications and the switch says so). Account, **Notify me of new uploads**, and Allow. After that every upload sends "siterkep.hu: someone added a day. Tap to review." and tapping it opens the reports. The server creates its own push key (`vapid.pem`, mode 600, in `DAY_DATA`) the first time it starts, so there is nothing to configure. If the switch says notifications are not set up on the server, that key file could not be created or read (the rest of the day server still runs, and the log has a `push key` line with the error type): check the service log (`journalctl -u skimap-day`) and that the service can write to `DAY_DATA`, then restart it; if it says they are blocked for this site, allow notifications for siterkep.hu in the phone's settings.
 
+3. **The nightly build.** GitHub's own schedule starts hours late, so the server starts the nightly itself: once a night, at `DAY_NIGHTLY` (`HH:MM` in UTC, default `02:17`; `off` turns it off), using `DAY_GITHUB_TOKEN`. It tries for 4 hours from that time, so a restart or a GitHub outage in the night is caught up, and an install at noon waits for the next night. It reads `latest.json` from `DAY_TILES` (default `https://tiles.siterkep.hu`) and does not start while automatic builds are paused. Only the nightly builds new European sun. GitHub's own schedule stays as a fallback: it does nothing when the map is less than 12 hours old.
+
+   The tiles workflow with the `nightly` input must be on `main` **before** the server is updated, or GitHub refuses the start.
+
 ## 11. The studio: editors and the archive import
 
 The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks and slope sections. This step makes editors and moves the old GPX archive (the repository's `tracks/`) onto the server, once.

@@ -13,6 +13,12 @@ on:
       - "requirements-tiles.txt"
       - ".github/workflows/tiles.yml"
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: "Also build new European sun (the nightly run)"
+        type: boolean
+        default: false
+  # A fallback only: it starts hours late, so the day server starts the nightly (docs/setup-day.md).
   schedule:
     - cron: "17 2 * * *"
 
@@ -31,7 +37,25 @@ env:
   PMTILES_VERSION: "1.31.2"
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+      eu: ${{ steps.gate.outputs.eu }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Decide whether to build
+        id: gate
+        env:
+          NIGHTLY: ${{ inputs.nightly }}
+        run: python3 -m tools.build_gate
+
   tiles:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -162,4 +186,9 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: python -m tools.build_tiles --input build/gpx --decisions build/day/decisions.json
+          EU: ${{ needs.gate.outputs.eu }}
+        # New European sun and terrain shading only at night; other builds publish what is cached.
+        run: |
+          budget=()
+          if [ "$EU" != "true" ]; then budget=(--eu-minutes 0); fi
+          python -m tools.build_tiles --input build/gpx --decisions build/day/decisions.json "${budget[@]}"

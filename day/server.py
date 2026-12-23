@@ -24,6 +24,7 @@ from .webpush import Pusher, valid_endpoint
 from .clean import CleanError, clean_day
 from .google import GoogleError, KeyCache, verify_id_token
 from .gpx import GpxError, parse_gpx
+from .nightly import Nightly, fetch_manifest, parse_at
 from .passkey import PasskeyError
 from .resorts import load_resorts
 from .store import FRESH_SIGN_IN_S, DayStore, StoreError
@@ -32,6 +33,8 @@ MAX_UPLOAD = 5 * 1024 * 1024
 MAX_JSON = 64 * 1024
 MAX_PARSES = 2  # GPX parses at once; each can hold tens of MB
 SWEEP_EVERY = 3600
+TICK_EVERY = 300
+DEFAULT_TILES = "https://tiles.siterkep.hu"
 AUTH_HITS = 60  # sign-in requests per IP per window
 AUTH_WINDOW = 600
 DEFAULT_ORIGINS = "https://siterkep.hu,https://www.siterkep.hu"
@@ -620,6 +623,21 @@ def _sweep_forever(server) -> None:
             pass
 
 
+def run_ticks(jobs) -> None:
+    """Run each timer job once; a failing one does not stop the others."""
+    for job in jobs:
+        try:
+            job()
+        except Exception as e:
+            print("timer job", type(e).__name__, file=sys.stderr, flush=True)
+
+
+def _tick_forever(jobs) -> None:
+    while True:
+        run_ticks(jobs)
+        time.sleep(TICK_EVERY)
+
+
 def _split(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
@@ -644,15 +662,22 @@ def main() -> None:
     store = DayStore(env.get("DAY_DATA", "/var/lib/skimap-day"), secret.encode("utf-8"),
                      _split(env.get("DAY_OWNERS", "")), editors=_split(env.get("DAY_EDITORS", "")),
                      max_uploads=int(env.get("DAY_MAX_UPLOADS", "20000")), resorts=load_resorts())
+    builds = Builds(env.get("DAY_GITHUB_TOKEN", "").strip(),
+                    env.get("DAY_GITHUB_REPO", "skimap/skimap.github.io").strip()
+                    or "skimap/skimap.github.io")
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
                          env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token,
                          pusher=make_pusher(os.path.join(store.path, "vapid.pem")),
-                         builds=Builds(env.get("DAY_GITHUB_TOKEN", "").strip(),
-                                       env.get("DAY_GITHUB_REPO", "skimap/skimap.github.io").strip()
-                                       or "skimap/skimap.github.io"))
+                         builds=builds)
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
     threading.Thread(target=store.backfill_fingerprints,
                      args=(lambda b: clean_day(parse_gpx(b), store.resorts),), daemon=True).start()
+    jobs = []
+    tiles = env.get("DAY_TILES", "").strip().rstrip("/") or DEFAULT_TILES
+    at = parse_at(env.get("DAY_NIGHTLY", ""))
+    if at:
+        jobs.append(Nightly(store, builds, lambda: fetch_manifest(tiles + "/latest.json"), at=at).tick)
+    threading.Thread(target=_tick_forever, args=(jobs,), daemon=True).start()
     server.serve_forever()
 
 

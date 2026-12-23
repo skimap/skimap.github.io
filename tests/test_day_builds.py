@@ -81,6 +81,12 @@ def test_start_dispatches_on_main():
     assert post.get_header("Authorization") == "Bearer tok"
 
 
+def test_a_nightly_start_says_so():
+    f = Fake([run("completed", "success")])
+    Builds("tok", opener=f).start(nightly=True)
+    assert json.loads(f.requests[-1].data) == {"ref": "main", "inputs": {"nightly": "true"}}
+
+
 @pytest.mark.parametrize("status", ["queued", "in_progress"])
 def test_start_refuses_while_a_run_is_queued_or_running(status):
     f = Fake([run(status)])

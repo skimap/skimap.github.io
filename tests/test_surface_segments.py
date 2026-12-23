@@ -116,25 +116,6 @@ def test_short_tail_folds():
     assert len(segs) == 1
 
 
-def run_best(args):
-    a, c, s, sh = args
-    return cut_segments(a, c, s, sh, dict(CFG, best_cuts=True))
-
-
-def test_the_greedy_rule_is_the_default():
-    assert CFG['best_cuts'] is False  # test_short_tail_folds above is its answer for a 60 m tail
-
-
-def test_best_cuts_fold_a_short_tail():
-    segs, _ = run_best(ribbon([(0, .15), (560, .30)]))  # 40 m at twice the steepness: too little for 6 points
-    assert len(segs) == 1
-
-
-def test_best_cuts_give_a_steep_tail_the_ground_above_it():
-    segs, _ = run_best(ribbon([(0, .15), (540, .30)]))  # 60 m: a 120 m piece still averages 6 points more
-    assert len(segs) == 2 and min(s.length_m for s in segs) >= 120
-
-
 def test_y_junction():
     a, c, s, sh = y_shape()  # nobody skis its arms: the skeleton alone sees them
     segs, _ = cut_segments(a, c, s, sh, dict(CFG, junctions=False))
@@ -380,9 +361,9 @@ def _owner(s, arms):
 def test_no_cut_leaves_less_than_a_bin_of_line():
     # a climb of bins 10..15 and a flat end after it: under a bin of line, then a whole one
     steep = np.r_[np.full(10, .2), np.full(5, -.06), 0.0]
-    tilt, weight = np.zeros(16), np.ones(16)
+    tilt = np.zeros(16)
     for length, cuts in ((300.0, [10]), (319.0, [10]), (320.0, [10, 15])):
-        assert segments._cuts(steep, tilt, weight, CFG, length) == cuts, length
+        assert segments._cuts(steep, tilt, CFG, length) == cuts, length
 
 
 def test_a_segment_of_no_length_is_a_cell_long():

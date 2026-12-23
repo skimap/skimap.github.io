@@ -16,7 +16,7 @@ Pick up from here. Trust `git log` and this file over memory. **Blocks A and B a
 | 7. Uphill in the day server | A run keeps its short rises, flat stretches and run-outs. Before, each small bump ended the run, and a short piece between two bumps was thrown away (the lone pair of segments at the top of Hochkar) | `day/clean.py` |
 | 7. Uphill on the map | Short climbs are drawn grey-blue with their own card text, and routes count them | `ski_renderer`, `tools/surface/*`, `tools/edge_grades.py`, `tools/routes.py`, `frontend/src/map/style.ts` |
 | 8. Pass counting | A segment counts the runs that really ski along it; steepness is height lost along its own line | `tools/surface/passes.py` |
-| 8. Best cuts | Built and measured, **off**: no steadier than today's cuts | `tools/surface/cuts.py`, `best_cuts` |
+| 8. Best cuts | Built, measured and removed: no steadier than today's cuts | the spec, E8 |
 | 9. Junctions | Segments are cut where runs meet or part, by where people ski and in which direction. A pass claims ground beside a line only as far as it runs parallel to it. Flat meeting places are "hubs" (average steepness only, no direction); a way skied in both directions is a "link" (steepness without a sign) | `tools/surface/junctions.py`, `segments.py` |
 | 9. Stray bits | Bits of a segment that hang on by a corner or a narrow neck go to the neighbour | `segments.py` |
 | 9. Direction | An arrow on the map and in the card shows the travel direction; ticks show the sideways tilt | `MapView`, the segment card, tile layer `arrows` |
@@ -169,7 +169,7 @@ Work on from branch `claude/optimistic-goldberg-xro4ak`. The notes are in `docs/
 
 **Notes from Block B for Block C**
 - Build speed S5 comes first among the build steps: Block B's junctions raised the largest worker's memory (4.6 to 5.3 GB measured), and E8's open half needs it.
-- E8's open half: "a cut that exists stays until under 50 % of the rounds want it" (`vote_keep`) needs the last build's cuts. It could keep segments, and with them Studio decisions, steady from build to build. If it does not help, delete `best_cuts` and `vote` from `cuts.py`.
+- E8 is closed: `vote_keep` was tried in Block C, did not help on the kept-back resorts, and best cuts and the vote are deleted.
 - Gate runs (`tools/surface/check.py`): only from a frozen worktree (`git worktree add --detach`), at most two at a time (about 6 GB each); two runs of the same code differ by about 2 points between seeds.
 - Hochkar has no archive file. `experiments/segments/hochkar/` has the scripts that cut and draw it from the public tiles.
 - The spec asks for before/after pictures of 3 resorts before the live build. The owner has seen Hochkar only.

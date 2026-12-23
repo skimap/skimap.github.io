@@ -43,6 +43,16 @@ def test_two_points_near_a_place_find_it_once(e0):
     assert got['recall'] == .5 and got['precision'] == 1.0
 
 
+def test_a_point_between_two_places_counts_for_the_nearest_only(tmp_path, monkeypatch):
+    spots = {'01': (0, 0), '02': (50, 0)}
+    (tmp_path / 'places.json').write_text(json.dumps(
+        [{'id': f'hochkar-{k}', 'lon': lonlat(*xy)[0], 'lat': lonlat(*xy)[1]} for k, xy in spots.items()]))
+    (tmp_path / 'answers.json').write_text(json.dumps({'a': {f'hochkar-{k}': {'a': 'yes'} for k in spots}, 'b': {}}))
+    monkeypatch.setattr(score, 'E0', tmp_path)
+    assert score.score([lonlat(20, 0)], 'hochkar')['found'] == ['hochkar-01']    # 20 m and 30 m away
+    assert score.score([lonlat(30, 0)], 'hochkar')['found'] == ['hochkar-02']
+
+
 def test_the_40_m_rule(e0):
     assert score.score([lonlat(39, 0)], 'hochkar')['hits'] == 1
     assert score.score([lonlat(41, 0)], 'hochkar')['hits'] == 0
@@ -158,3 +168,42 @@ def test_recordings_that_start_mid_slope_are_not_a_join():
 
 def test_a_gentle_fork_is_found_by_the_next_steps():
     assert found('e9_next', GENTLE, (20, -300), within=90)
+
+
+def test_recordings_that_start_mid_slope_are_not_a_join_for_the_next_steps():
+    assert found('e9_next', STARTS_MID) == 0
+
+
+ONE_LEAVES = area((4, TRUNK), (1, [(0, 0), (0, -280), (30, -330), (220, -520)]))
+TWO_LEAVE = area((4, TRUNK), (2, [(0, 0), (0, -280), (30, -330), (220, -520)]))
+
+
+def official(*pts):
+    return [SimpleNamespace(id='1', group=None, xy=np.array(pts, float))]
+
+
+def test_the_next_steps_need_two_passes_each_way():
+    assert found('e9_next', ONE_LEAVES) == 0
+    assert found('e9_next', TWO_LEAVE, (0, -300))
+
+
+@pytest.mark.parametrize('scene,side', [
+    (area((4, TRUNK), (1, [(-220, -80), (-30, -270), (0, -320), (0, -600)])), [(-220, -80), (-30, -270), (0, -320)]),
+    (ONE_LEAVES, [(0, -280), (30, -330), (220, -520)])], ids=['joins', 'leaves'])
+def test_one_side_pass_counts_only_on_an_official_run(scene, side):
+    import e9_next
+    assert len(e9_next.find(*scene)) == 0
+    assert len(e9_next.find(*scene, runs=official((900, 0), (900, -600)))) == 0    # a run somewhere else
+    pts = np.array(e9_next.find(*scene, runs=official(*side))).reshape(-1, 2)
+    assert len(pts) and np.hypot(*(pts - (0, -300)).T).min() <= 90
+
+
+def test_skiing_across_the_slope_is_not_time_outside_it():
+    import e1_passset as e1
+    across = np.stack([np.arange(-100.0, 0, 5), np.zeros(20)], 1)    # heading east, already on the slope
+    down = np.stack([np.zeros(40), -np.arange(0.0, 200, 5)], 1)
+    sm = SimpleNamespace(xy=np.vstack([across, down]), w=np.zeros(60, int),
+                         h=np.r_[np.zeros(20), np.full(40, -np.pi / 2)])
+    arm = SimpleNamespace(path=down, cells=np.arange(60), at=np.r_[np.zeros(20), np.arange(0.0, 200, 5)])
+    (_, _, _, joined, left), = e1.stretches(sm, arm, np.arange(60))
+    assert joined is None and left is None

@@ -284,16 +284,28 @@ away from all of them counts for nothing, so the number of points is given too.
 | Streams (the baseline rules) | 3/5, 3/4 | 10/12, 10/10 | 13/17, 13/14 | 12 + 47 | 0.4 and 1.9 s |
 | E1 change of pass set | 3/5, 3/3 | 5/12, 5/5 | 8/17, 8/8 | 7 + 37 | 0.5 and 2.0 s |
 | E2 direction layers | 1/5, 1/1 | 6/12, 6/6 | 7/17, 7/7 | 8 + 33 | 0.1 and 2.3 s |
-| E9 where skiers go next | 5/5, 5/7 | 9/12, 9/9 | 14/17, 14/16 | 13 + 42 | 0.2 and 0.7 s |
+| E9 where skiers go next, with E1 for one-pass side lines | 5/5, 5/7 | 10/12, 10/10 | 15/17, 15/17 | 17 + 57 | 0.7 and 2.7 s |
 
 Each method got five settings; the one with the most places found, less wrong ones, is in the table. That choice is made
-on the places it is scored on, so the figures flatter E1, E2 and E9.
+on the places it is scored on, so the figures flatter E1, E2 and E9. One re-run also printed mixed settings outside the
+five (E9's reach 40 m, reach 100 m and link 35 m with entropy 0.8; E2's one and three layer passes with same share
+0.8); none would have changed a choice.
+
+Chosen values:
+- **E1:** 1 - Jaccard at least 0.2, at least 2 passes changing (20 m slices, 60 m of own track, 45 degrees).
+- **E2:** same pass-set share 0.8, 2 passes make ground in a layer.
+- **E9:** entropy at least 0.8 bits, 60 m on and back, spots within 25 m are one choice (20 m cells, two passes each
+  way). Its fallback, the weak-spot rule for a fork without two each way, is E1 with 0.2 and 1 pass, kept only where
+  a single side pass lies on an official run (junction decision 4).
+
+The fallback was added, and E1 corrected (skiing across on the slope no longer counts as time outside it), after the
+review. Only the chosen settings were run again, so the other figures below are from before; E1's row did not change.
 
 | Method | Found by it and not by streams | Found by streams and not by it | Both sets of points together |
 |---|---|---|---|
 | E1 | 1 (Kreischberg 13) | 6 | 14/17, 14/15 |
 | E2 | 0 | 6 | 13/17, 13/14 |
-| E9 | 3 (Hochkar 10, 14; Kreischberg 13) | 2 (Kreischberg 06, 11) | 16/17, 16/19 |
+| E9 | 3 (Hochkar 10, 14; Kreischberg 13) | 1 (Kreischberg 11) | 16/17, 16/19 |
 
 - **E1 does not help.** It is never wrong on a look-alike but misses half. It places the junction where a pass leaves the
   stream's strip, which at a narrow angle is past the parting: five of its nine misses have a point 40 to 90 m away. The
@@ -301,13 +313,14 @@ on the places it is scored on, so the figures flatter E1, E2 and E9.
   place and two wrong ones.
 - **E2 does not help.** Lines up to about 60 degrees apart fall into the same or touching layers, so it rests on how much
   the pass sets differ (0.4, 0.6 and 0.8 find 4, 5 and 7 places).
-- **E9 finds as much as today's forks with a quarter of the points**, and the most that streams miss. Against streams it
-  is one place better in recall (+6 points) and one wrong place worse in precision (-5 points). Its two wrong places are
-  Hochkar 07 (a bend) and 11 (parallel lines). It needs two passes each way, so it misses a side line that one recording
-  skied (Kreischberg 11).
-- **Combining:** E9's compute adds under 1 s per tuning resort. It gives points, not arms: to cut a segment there, each
-  point would have to be put on the nearest stream and given a distance along it. That is not built or measured, and the
-  union above counts points only.
+- **E9 finds the most**, one more than today's forks with about a third of the points. Against streams it is two places
+  better in recall (+12 points) and one wrong place worse in precision (-5 points). Its two wrong places are Hochkar 07
+  (a bend) and 11 (parallel lines). The one-pass fallback adds one found place (Kreischberg 06) and no wrong one, but
+  also 19 points away from any answered place, which nothing here scores. It still misses Kreischberg 11, a side line
+  of one recording.
+- **Combining:** E9 takes under 3 s per tuning resort, the streams it needs for the fallback included. It gives points,
+  not arms: to cut a segment there, each point would have to be put on the nearest stream and given a distance along
+  it. That is not built or measured, and the union above counts points only.
 - **Run again:** `python experiments/segments/<file>.py WORK RUNS_GEOJSON OUT_DIR` (`score.py` for the two baseline
   rows). `final.py` scores streams, E1, E2 and E9 on the kept-back resorts in one go. It was not run: the second person has
   not answered.

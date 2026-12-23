@@ -2,7 +2,8 @@
 
 For each 20 m cell (40 m where under 6 passes) the spot every pass is at some way further on (and further back) is
 taken. Spots in touching cells are one choice; a choice needs two passes. Two choices with enough entropy is a
-junction, placed where the two groups of passes part.
+junction, placed where the two groups of passes part. A side line of one pass cannot make two, so there E1's answer
+is used (one pass enough), but only where that side line lies on an official run.
 
     python e9_next.py WORK RUNS_GEOJSON OUT_DIR
 """
@@ -12,6 +13,7 @@ import numpy as np
 from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.spatial import cKDTree
 
+import e1_passset
 import score
 import streams
 from e1_passset import apart
@@ -72,7 +74,11 @@ def find(a, z, mask, x0, y0, cell, cfg=None, runs=None):
                 if np.hypot(*(u - v)) > cfg['link_m']:
                     break
             found.append((entropy(groups) * len(on), *((u + v) / 2)))
-    return apart(found, 60.0)
+    found = apart(found, 60.0)
+    if not runs:
+        return found
+    lone = e1_passset.find(a, z, mask, x0, y0, cell, {'passes': 1}, runs, streams.official_lookup(runs))
+    return found + [(x, y) for x, y in lone if all(np.hypot(x - u, y - v) > 60 for u, v in found)]
 
 
 if __name__ == '__main__':

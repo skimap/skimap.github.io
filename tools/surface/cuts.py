@@ -20,8 +20,9 @@ class Profiles(NamedTuple):
 
 def vote_cuts(profiles: Profiles, cfg, seed) -> list[tuple[int, float]] | None:
     """[(bin, share of rounds)] of the cuts that vote_new of the rounds place within one bin. Each round runs
-    best_cuts on the mean profile of a random half of the passes. None under vote_min_passes: the caller's
-    plain cuts stand, unsure."""
+    best_cuts on the mean profile of a random half of the passes. None when the stretch has under
+    vote_min_passes passes (counted over the whole stretch, not bin by bin): the caller's plain cuts stand,
+    unsure. cfg's vote_keep (an existing cut stays with fewer votes) is not read yet."""
     steep, tilt, length_m = profiles
     used = (np.isfinite(steep) | np.isfinite(tilt)).any(axis=1)
     steep, tilt = steep[used], tilt[used]

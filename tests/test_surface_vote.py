@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from tests.test_surface_segments import CFG, ribbon
+from tools.surface import segments
 from tools.surface.cuts import Profiles, vote_cuts
 from tools.surface.passes import pass_profiles, read_passes
 from tools.surface.segments import cut_segments
@@ -49,6 +50,7 @@ def test_under_six_passes_there_is_no_vote():
 def test_voted_cuts_keep_the_minimum_length():
     p = profiles([.1] * 6 + [.3] * 7 + [.1] * 6 + [.3] * 7, noise=0.15)
     got = [0, *(b for b, _ in vote_cuts(p, dict(VOTE, vote_new=0.05), 2))]
+    assert len(got) > 1
     assert all(b - a >= 6 for a, b in zip(got, got[1:])) and 520 - 20 * got[-1] >= 120
 
 
@@ -69,13 +71,23 @@ def test_a_pass_profile_reads_only_the_passes_along_the_line():
     assert flipped[0, 0] == 0.0 and flipped[0, -1] == 0.1  # bin 0 is the line's far end
 
 
-def test_the_switch_votes_on_the_segments():
+def test_the_switch_votes_on_the_segments(monkeypatch):
+    answers = []
+
+    def spy(*args):
+        answers.append(vote_cuts(*args))
+        return answers[-1]
+
+    monkeypatch.setattr(segments, 'vote_cuts', spy)
     a, c, s, sh = ribbon(((0, 0.12), (300, 0.3)))
     seen = dict(CFG, vote=True, vote_min_passes=3)
     segs, _ = cut_segments(a, c, s, sh, seen)
     assert len(segs) == 2 and abs(segs[0].length_m - 300) <= 40
+    assert [[b for b, _ in got] for got in answers] == [[15]]  # the step, voted
     a, c, s, sh = ribbon(((0, 0.12), (300, 0.3)))
+    answers.clear()
     plain, _ = cut_segments(a, c, s, sh, CFG)
+    assert answers == []  # off: no vote
     a, c, s, sh = ribbon(((0, 0.12), (300, 0.3)))
     few, _ = cut_segments(a, c, s, sh, dict(CFG, vote=True))  # three passes: the plain cuts
-    assert [g.length_m for g in few] == [g.length_m for g in plain]
+    assert answers == [None] and [g.length_m for g in few] == [g.length_m for g in plain]

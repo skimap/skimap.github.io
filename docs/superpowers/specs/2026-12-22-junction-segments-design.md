@@ -342,6 +342,7 @@ moves under 2 points when one pass is left out (`check.py`, 10 largest areas, se
 
 - **E8 does not help.** Against today's cuts it is 4.2 and 2.2 points worse; against the same cutter without the vote
   6.8 points worse on one seed and level (0.6 better) on the other. Best cuts alone are level with today's on average.
+  The comparison does not isolate the vote: the voted cuts read per-pass grades, the others the surface profile.
 - **Few stretches reach 6 passes:** 129 of 295 on the four E0 resorts, 60 of 347 on the 3 largest areas (several small
   areas each). The rest keep today's cuts.
 - **Time:** cutting takes about 3 s longer over the archive (35 areas), scaled by points from the 3 largest areas

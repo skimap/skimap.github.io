@@ -1,20 +1,25 @@
-"""Cut a streamlined surface into segments along the coverage skeleton, with junctions
-and per-segment numbers. Pure geometry on the grid: nothing here reads official runs."""
+"""Cut a streamlined surface into segments, with junctions and per-segment numbers. With cfg['junctions']
+the ground is first split by the direction people ski it (junctions.py, where official runs only vote);
+without it, along the coverage skeleton. Each stretch is then cut by steepness."""
 from __future__ import annotations
 
 import warnings
 import zlib
 from dataclasses import dataclass, field, replace
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
 from scipy import ndimage
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
+from scipy.spatial import cKDTree
 from skimage.morphology import skeletonize
 
+from tools.surface.area import to_lonlat
 from tools.surface.colors import RISE_BELOW
 from tools.surface.cuts import FULL_WEIGHT_PASSES, Profiles, best_cuts, vote_cuts
+from tools.surface.junctions import STEP, find_arms
 from tools.surface.passes import covering_passes, pass_profiles, piece_grade, read_passes
 
 N8 = np.ones((3, 3), int)
@@ -23,6 +28,9 @@ MIN_BIN_CELLS = 5
 STEEPEST_PCT = 92
 RISE_MIN_BINS = 3  # a climb this long is a segment of its own, however short
 LINE_SMOOTH = 4  # pixels each side in the centre line's moving average
+HUB_END_M = 30  # an arm that ends this close to a hub ends at it
+CRUMB_CELLS = 400  # a part of a segment cut off from the rest and smaller than this joins its neighbour
+CHORD_HALF_M = 30  # the heading at the middle of a line
 
 
 @dataclass
@@ -231,16 +239,30 @@ def _flatten(s, sh, rr, cc, value):
         grid[rr[no], cc[no]] = max(value, 0.0)
 
 
-def cut_segments(a, c, s, sh, cfg):
+def cut_segments(a, c, s, sh, cfg, official=None, unsure=None):
     """(segments, label grid). Where the surface fits a climb that the passes do not make, s.along and
-    sh.steep are corrected in place."""
+    sh.steep are corrected in place. With cfg['junctions']: official (load_runs output) votes on the
+    junctions, and the forks that may be junctions are added to the list `unsure`."""
     mask = np.asarray(sh.mask, bool)
     labels = np.full(mask.shape, -1, np.int32)
     if not mask.any():
         return [], labels
+    q = read_passes(a, c)
+    if cfg['junctions']:
+        segs, labels = _along_arms(a, c, s, sh, cfg, official, unsure, q)
+    else:
+        segs, labels = _along_skeleton(a, s, sh, cfg, q)
+    counted = covering_passes(a, c, labels, s, segs, [sg.line for sg in segs], cfg, q)
+    for sg, got in zip(segs, counted):
+        _measure(sg, got, s, sh)
+    return segs, labels
+
+
+def _along_skeleton(a, s, sh, cfg, q):
+    mask = np.asarray(sh.mask, bool)
+    labels = np.full(mask.shape, -1, np.int32)
     comp, _ = ndimage.label(mask, N8)
     counters = {'branch': 0, 'junction': 0}
-    q = read_passes(a, c)
     segs = []
     for k, box in enumerate(ndimage.find_objects(comp), start=1):
         r0, c0 = max(box[0].start - 1, 0), max(box[1].start - 1, 0)
@@ -258,10 +280,208 @@ def cut_segments(a, c, s, sh, cfg):
             segs.append(sg)
         sub = labels[sl]
         sub[m] = lab_c[m]
-    counted = covering_passes(a, c, labels, s, segs, [sg.line for sg in segs], cfg, q)
-    for sg, got in zip(segs, counted):
-        _measure(sg, got, s, sh)
     return segs, labels
+
+
+def _along_arms(a, c, s, sh, cfg, official, unsure, q):
+    """Segments of the arms: each cut across at its junctions, then by steepness; a hub is one segment."""
+    got = find_arms(a, c, s, sh, cfg, official)
+    key, nx = a.key, got.owner.shape[1]
+    hubs = [k for k, g in enumerate(got.arms) if g.kind == 'hub']
+    names = _junction_names(key, got.junctions, cfg['junction_merge_m'], len(hubs))
+    hub_name = {k: f'{key}-j{n}' for n, k in enumerate(hubs)}
+    hub_at = {k: cKDTree(_xy(s, *np.divmod(got.arms[k].cells, nx))) for k in hubs}
+
+    def end_name(k, arm, e):
+        p = arm.path[-e]
+        for h, tree in hub_at.items():
+            if np.isfinite(tree.query(p, distance_upper_bound=HUB_END_M)[0]):
+                return hub_name[h]
+        for j, name in zip(got.junctions, names):
+            if j.side == k and j.split == (e == 0):
+                return name
+        return f'{key}-e{k}-{e}'
+
+    labels = np.full(got.owner.shape, -1, np.int32)
+    pieces = []  # (arm index, from, to, ends)
+    for k, arm in enumerate(got.arms):
+        rr, cc = np.divmod(arm.cells, nx)
+        if arm.kind == 'hub':
+            size = max(float(np.ptp(rr)), float(np.ptp(cc))) * s.cell + s.cell
+            labels[rr, cc] = len(pieces)
+            pieces.append((k, 0.0, size, (hub_name[k], hub_name[k])))
+            continue
+        length = (len(arm.path) - 1) * STEP
+        bounds, ends = [0.0], [end_name(k, arm, 0)]
+        for at in arm.cuts:
+            near = min((abs(j.at - at), n) for j, n in zip(got.junctions, names) if j.trunk == k)
+            bounds.append(at)
+            ends.append(near[1])
+        bounds.append(max(length, STEP))
+        ends.append(end_name(k, arm, 1))
+        within = np.searchsorted(np.array(arm.cuts), arm.at, side='right')
+        cuts_named = 0
+        for n in range(len(bounds) - 1):
+            sel = within == n
+            if not sel.any():
+                continue
+            lo, hi = float(arm.at[sel].min()), float(arm.at[sel].max())
+            hi = max(hi, lo + 2 * STEP)
+            r, col, at = rr[sel], cc[sel], arm.at[sel]
+            inner = []
+            if arm.kind == 'run':
+                line = _line_of(arm.path, lo, hi)
+                bins, inner = _stretch_cuts(q, s, sh, r, col, at - lo, hi - lo, hi - lo, line, line(0.0, 0.0)[0],
+                                            cfg, key)
+                which = np.searchsorted(np.array(inner, int), bins, side='right')
+            else:
+                which = np.zeros(len(r), int)
+            stops = [lo] + [lo + b * cfg['bin_m'] for b in inner] + [hi]
+            names_here = [ends[n]] + [f'{key}-c{k}-{cuts_named + i}' for i in range(len(inner))] + [ends[n + 1]]
+            cuts_named += len(inner)
+            for i in range(len(stops) - 1):
+                mine = which == i
+                if not mine.any():
+                    continue
+                labels[r[mine], col[mine]] = len(pieces)
+                pieces.append((k, stops[i], stops[i + 1], (names_here[i], names_here[i + 1])))
+    _tidy(labels, [p[0] for p in pieces], cfg['min_piece_cells'],
+          {n for n, p in enumerate(pieces) if got.arms[p[0]].kind == 'hub'})
+
+    segs, number = [], {}
+    rr, cc = np.nonzero(labels >= 0)
+    order = np.argsort(labels[rr, cc], kind='stable')
+    rr, cc = rr[order], cc[order]
+    starts = np.searchsorted(labels[rr, cc], np.arange(len(pieces) + 1))
+    for n, (k, lo, hi, ends) in enumerate(pieces):
+        r, col = rr[starts[n]:starts[n + 1]], cc[starts[n]:starts[n + 1]]
+        if not len(r):
+            continue
+        arm = got.arms[k]
+        if arm.kind == 'hub':
+            line, end_xy, heading = arm.path, (tuple(arm.path[0]), tuple(arm.path[0])), 0.0
+        else:
+            line = _line_of(arm.path, lo, hi)(0.0, hi - lo)
+            end_xy = (tuple(line[0]), tuple(line[-1]))
+            heading = heading_at_middle(line)
+        number[n] = len(segs)
+        sg = _make(s, sh, key, len(segs), k, r, col, hi - lo, ends, end_xy, cfg, heading)
+        sg.cells, sg.kind, sg.line = r * nx + col, arm.kind, line
+        if arm.kind != 'run':  # no single direction: nothing leans left or right
+            sg.tilt = sg.fall = None
+            sg.avg, sg.steepest = abs(sg.avg), float('nan') if arm.kind == 'hub' else abs(sg.steepest)
+        segs.append(sg)
+    lut = np.full(len(pieces) + 1, -1, np.int32)
+    lut[list(number)] = list(number.values())
+    labels = lut[labels]  # -1 stays -1: the last entry
+
+    if unsure is not None:
+        for j in got.unsure:
+            of_side = [n for n, p in enumerate(pieces) if p[0] == j.side and n in number]
+            of_trunk = [n for n, p in enumerate(pieces) if p[0] == j.trunk and n in number]
+            if of_side and of_trunk:
+                trunk = min(of_trunk, key=lambda n: max(pieces[n][1] - j.at, j.at - pieces[n][2], 0.0))
+                side = of_side[0 if j.split else -1]
+                lon, lat = to_lonlat(a, j.x, j.y)
+                unsure.append({'c': [round(float(lon), 6), round(float(lat), 6)], 'angle': int(round(j.angle)),
+                               'passes': int(j.passes), 'segs': [segs[number[n]].id for n in (trunk, side)]})
+    return segs, labels
+
+
+def _junction_names(key, junctions, merge_m, first):
+    """A name for every junction; those within merge_m of each other share one."""
+    names, seen = [], []  # seen: (x, y, name)
+    for j in junctions:
+        name = next((n for x, y, n in seen if np.hypot(j.x - x, j.y - y) <= merge_m), None)
+        if name is None:
+            name = f'{key}-j{first + len({n for _, _, n in seen})}'
+        seen.append((j.x, j.y, name))
+        names.append(name)
+    return names
+
+
+def _tidy(labels, arm_of, min_cells, hubs):
+    """Small cut-off parts of a segment, and segments too small to see (not the hubs, numbered in `hubs`),
+    join the neighbour they touch most, one of their own arm first. In place."""
+    loose = []  # (window, cells in it, segment) of the parts to give away
+    for n, box in enumerate(ndimage.find_objects(labels + 1)):
+        if box is None:
+            continue
+        sl = tuple(slice(max(b.start - 1, 0), b.stop + 1) for b in box)
+        lab, m = ndimage.label(labels[sl] == n, N8)
+        size = np.bincount(lab.ravel(), minlength=2)[1:]
+        for p in range(m):
+            limit = (0 if n in hubs else min_cells) if p == int(size.argmax()) else CRUMB_CELLS
+            if size[p] < limit:
+                loose.append((sl, lab == p + 1, n))
+    for sl, part, _ in loose:
+        labels[sl][part] = -1  # free: parts only join what stays, or what has joined it
+    while loose:
+        left = []
+        for sl, part, n in loose:
+            win = labels[sl]
+            touch = win[ndimage.binary_dilation(part, N8) & ~part]
+            touch = touch[touch >= 0]
+            if not len(touch):
+                left.append((sl, part, n))
+                continue
+            count = np.bincount(touch)
+            own = [k for k in np.flatnonzero(count) if arm_of[k] == arm_of[n]]
+            win[part] = max(own, key=lambda k: count[k]) if own else int(count.argmax())
+        if len(left) == len(loose):
+            break
+        loose = left
+    for sl, part, n in loose:  # nothing beside them
+        labels[sl][part] = n
+
+
+def _xy(s, rr, cc):
+    return np.stack([s.x0 + (cc + 0.5) * s.cell, s.y0 + (rr + 0.5) * s.cell], axis=1)
+
+
+def _line_of(path, lo, hi):
+    """f(a, b): the part of the path from lo + a to lo + b metres along it, (n, 2), at most to hi."""
+    d = STEP * np.arange(len(path))
+
+    def line(a, b):
+        at = np.linspace(lo + a, min(lo + b, hi), max(2, int((b - a) / STEP) + 1))
+        return np.stack([np.interp(at, d, path[:, 0]), np.interp(at, d, path[:, 1])], axis=1)
+    return line
+
+
+def heading_at_middle(line):
+    """Compass bearing of a line's chord about its middle."""
+    d = np.r_[0.0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
+    p, q = (np.array([np.interp(d[-1] / 2 + off, d, line[:, k]) for k in (0, 1)])
+            for off in (-CHORD_HALF_M, CHORD_HALF_M))
+    return _bearing(*(q - p))
+
+
+def _stretch_cuts(q, s, sh, rr, cc, cpos, total, length_all, line_of, top, cfg, key):
+    """(bin of every cell, bins where a new segment starts) of one stretch of ground, cut by steepness.
+    cpos: metres along the stretch of each cell (rr, cc), total: the length of its line, line_of(lo, hi):
+    that line between two of those distances, top: where bin 0 is."""
+    nbins = int(total // cfg['bin_m']) + 1
+    bins = np.minimum((cpos // cfg['bin_m']).astype(int), nbins - 1)
+    ct = sh.tilt[rr, cc]
+    npass = _profile(s.passes[rr, cc].astype(float), bins, nbins)
+    weight = np.minimum(npass, FULL_WEIGHT_PASSES) / FULL_WEIGHT_PASSES  # NaN (too few cells) weighs 0
+    # every climb the cells fit is put to the passes, by the rule that will count them for the segment
+    for first_bin, end_bin in _rises(_profile(sh.steep[rr, cc], bins, nbins), 1):
+        inside = (bins >= first_bin) & (bins < end_bin)
+        line = line_of(first_bin * cfg['bin_m'], total if end_bin >= nbins else end_bin * cfg['bin_m'])
+        rate = piece_grade(q, s, rr[inside], cc[inside], line, cfg)
+        if not rate < RISE_BELOW:  # no climb, and no cuts at its ends
+            around = (bins >= first_bin - 1) & (bins <= end_bin)  # its ragged edge too
+            _flatten(s, sh, rr[around], cc[around], rate if np.isfinite(rate) else 0.0)
+    votes = None
+    if cfg['vote']:
+        line = line_of(0.0, total)
+        backwards = np.hypot(*(line[-1] - top)) < np.hypot(*(line[0] - top))
+        votes = pass_profiles(q, s, rr, cc, ct, line, nbins, length_all, cfg, backwards)
+    cuts = _cuts(_profile(sh.steep[rr, cc], bins, nbins), _profile(ct, bins, nbins), weight, cfg, length_all,
+                 votes, zlib.crc32(key.encode()))
+    return bins, cuts
 
 
 def _measure(sg, got, s, sh):
@@ -274,6 +494,7 @@ def _measure(sg, got, s, sh):
     steep = steep[np.isfinite(steep)]
     if len(steep):
         sg.avg = float(np.median(steep))
+    if len(steep) and sg.kind != 'hub':
         sg.steepest = float(np.fmax(sg.steepest, sg.avg))  # the steepest part is never under the average
     if len(steep) and sg.kind == 'run' and sg.avg <= RISE_BELOW:
         sg.up = float(sg.length_m * -sg.avg)
@@ -334,10 +555,11 @@ def _component(key, mask, s, sh, cfg, counters, nseg0, q):
     jj, ii = np.nonzero(mask)
     cb = blab[iy[jj, ii], ix[jj, ii]]
     cp = pos[iy[jj, ii], ix[jj, ii]]
-    xs = s.x0 + (ii + 0.5) * cell
-    ys = s.y0 + (jj + 0.5) * cell
     order = np.argsort(cb, kind='stable')
     cstart = np.searchsorted(cb[order], np.arange(1, nbr + 2))
+
+    def at_xy(p):
+        return (float(s.x0 + (p[1] + 0.5) * cell), float(s.y0 + (p[0] + 0.5) * cell))
 
     def junction_at(r, col):
         win = jlab[max(r - 1, 0):r + 2, max(col - 1, 0):col + 2]
@@ -355,7 +577,6 @@ def _component(key, mask, s, sh, cfg, counters, nseg0, q):
         length_all = total + cell
         cpos = cp[mine]
         r_, c_ = jj[mine], ii[mine]
-        ct = sh.tilt[r_, c_]
         # orient: position 0 is the higher end
         first, last = cpos <= 0.1 * total, cpos >= 0.9 * total
         flip = False
@@ -379,27 +600,9 @@ def _component(key, mask, s, sh, cfg, counters, nseg0, q):
         end_names = [f'{key}-j{jbase + ends_j[k]}' if ends_j[k] else f'{key}-e{bid}-{k}'
                      for k in (0, 1)]
 
-        nbins = int(total // cfg['bin_m']) + 1
-        bins = np.minimum((cpos // cfg['bin_m']).astype(int), nbins - 1)
-        npass = _profile(s.passes[r_, c_].astype(float), bins, nbins)
-        weight = np.minimum(npass, FULL_WEIGHT_PASSES) / FULL_WEIGHT_PASSES  # NaN (too few cells) weighs 0
-        # every climb the cells fit is put to the passes, by the rule that will count them for the segment
-        for first_bin, end_bin in _rises(_profile(sh.steep[r_, c_], bins, nbins), 1):
-            inside = (bins >= first_bin) & (bins < end_bin)
-            line = _centre_line(s, pix, d, first_bin * cfg['bin_m'],
-                                total if end_bin >= nbins else end_bin * cfg['bin_m'])
-            rate = piece_grade(q, s, r_[inside], c_[inside], line, cfg)
-            if not rate < RISE_BELOW:  # no climb, and no cuts at its ends
-                around = (bins >= first_bin - 1) & (bins <= end_bin)  # its ragged edge too
-                _flatten(s, sh, r_[around], c_[around], rate if np.isfinite(rate) else 0.0)
-        votes = None
-        if cfg['vote']:
-            line = _centre_line(s, pix, d, 0.0, total)
-            top = (s.x0 + (pix[0, 1] + 0.5) * s.cell, s.y0 + (pix[0, 0] + 0.5) * s.cell)
-            backwards = np.hypot(*(line[-1] - top)) < np.hypot(*(line[0] - top))
-            votes = pass_profiles(q, s, r_, c_, ct, line, nbins, length_all, cfg, backwards)
-        cuts = _cuts(_profile(sh.steep[r_, c_], bins, nbins), _profile(ct, bins, nbins), weight, cfg, length_all,
-                     votes, zlib.crc32(key.encode()))
+        top = (s.x0 + (pix[0, 1] + 0.5) * s.cell, s.y0 + (pix[0, 0] + 0.5) * s.cell)
+        bins, cuts = _stretch_cuts(q, s, sh, r_, c_, cpos, total, length_all,
+                                   partial(_centre_line, s, pix, d), top, cfg, key)
         bounds = [0.0] + [k * cfg['bin_m'] for k in cuts] + [length_all]
         which = np.searchsorted(np.array(cuts, int), bins, side='right')
         for k in range(len(cuts) + 1):
@@ -408,8 +611,8 @@ def _component(key, mask, s, sh, cfg, counters, nseg0, q):
                 continue
             top = end_names[0] if k == 0 else f'{key}-c{bid}-{k}'
             bottom = end_names[1] if k == len(cuts) else f'{key}-c{bid}-{k + 1}'
-            sg = _make(s, sh, key, nseg0 + len(out), bid, jj[sel], ii[sel], xs[sel], ys[sel],
-                       bounds[k + 1] - bounds[k], (top, bottom), pix, ends_pix, cell, cfg)
+            sg = _make(s, sh, key, nseg0 + len(out), bid, jj[sel], ii[sel],
+                       bounds[k + 1] - bounds[k], (top, bottom), tuple(at_xy(p) for p in ends_pix), cfg)
             sg.line = _centre_line(s, pix, d, bounds[k], min(bounds[k + 1], total))
             out.append((sg, (jj[sel], ii[sel])))
     return out
@@ -435,25 +638,25 @@ def _centre_line(s, pix, d, lo, hi):
     return line
 
 
-def _make(s, sh, key, n, branch, rr, cc, xs, ys, length_m, ends, pix, ends_pix, cell, cfg):
+def _make(s, sh, key, n, branch, rr, cc, length_m, ends, end_xy, cfg, heading=None):
+    """A segment of the cells (rows, cols). end_xy: metres of its two ends, top first. heading: degrees;
+    None takes the mean skied direction of its cells."""
+    cell = float(s.cell)
     avg, steepest, from_dem = _grades(sh, rr, cc, s.along[rr, cc])
     rough = bool(sh.thin[rr, cc].mean() > 0.5 or from_dem)
     tilt = _nan(np.median, s.cross[rr, cc])
     if rough or not np.isfinite(tilt) or abs(tilt) < cfg['level_tilt']:
         tilt = None
-    hx, hy = _nan(np.mean, s.hx[rr, cc]), _nan(np.mean, s.hy[rr, cc])
-    if np.isfinite(hx) and np.isfinite(hy) and np.hypot(hx, hy) > 1e-9:
-        heading = _bearing(hx, hy)
-    else:  # no skied direction here: run top to bottom along the branch
-        v = pix[-1] - pix[0]
-        heading = _bearing(float(v[1]), float(v[0]))
+    if heading is None:
+        hx, hy = _nan(np.mean, s.hx[rr, cc]), _nan(np.mean, s.hy[rr, cc])
+        if np.isfinite(hx) and np.isfinite(hy) and np.hypot(hx, hy) > 1e-9:
+            heading = _bearing(hx, hy)
+        else:  # no skied direction here: run top to bottom
+            heading = _bearing(end_xy[1][0] - end_xy[0][0], end_xy[1][1] - end_xy[0][1])
     fall = None if tilt is None else (heading + (90.0 if tilt > 0 else -90.0)) % 360.0
+    xs, ys = s.x0 + (cc + 0.5) * cell, s.y0 + (rr + 0.5) * cell
     near = np.argmin((xs - xs.mean()) ** 2 + (ys - ys.mean()) ** 2)
     centre = (float(xs[near]), float(ys[near]))
-
-    def at(p):
-        return (float(s.x0 + (p[1] + 0.5) * cell), float(s.y0 + (p[0] + 0.5) * cell))
-
     return Segment(f'{key}-{n}', None, branch, float(length_m), float(len(rr) * cell * cell / length_m),
                    avg, steepest, tilt, rough, 0, heading, fall, ends, None, centre,
-                   (at(ends_pix[0]), at(ends_pix[1])))
+                   tuple((float(x), float(y)) for x, y in end_xy))

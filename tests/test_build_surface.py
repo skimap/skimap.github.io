@@ -184,6 +184,7 @@ def test_build_surface_applies_decisions_and_writes_studio_json(tmp_path, monkey
     assert studio['segments']['s2']['hidden'] is False and 'stats' not in studio['segments']['s2']
     assert studio['decisions']['hide1']['status'] == 'applied' and studio['decisions']['hide1']['seg'] == 's1'
     assert studio['exported'] == 1234
+    assert studio['unsure'] == []
 
 
 def test_without_decisions_the_published_files_are_unchanged_and_exported_is_null(tmp_path, monkeypatch):
@@ -343,3 +344,15 @@ def test_the_first_area_finishing_last_is_still_merged_first(tmp_path, monkeypat
     monkeypatch.setattr(bs, 'merge_tiles', merge)
     build_surface(tmp_path / 'p.csv', None, tmp_path / 'o', load_config()['surface'], jobs=2, mp_context=FORK)
     assert seen == [80, 120]  # area 1 then area 2 merged into area 0's tile
+
+
+def test_studio_json_lists_the_unsure_forks_between_published_segments(tmp_path, monkeypatch):
+    _patched_two_square_segments(monkeypatch, tmp_path)
+    fork = {'c': [10.0, 47.0], 'angle': 30, 'passes': 1, 'segs': ['s1', 's2']}
+
+    def cut(*args):
+        args[-1].extend([fork, dict(fork, segs=['s1', 'gone'])])
+        return [], None
+    monkeypatch.setattr(bs, 'cut_segments', cut)
+    out = build_surface(tmp_path / 'p.csv', None, tmp_path / 'out', load_config()['surface'])
+    assert json.loads(out['studio'].read_text())['unsure'] == [fork]

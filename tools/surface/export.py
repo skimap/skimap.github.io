@@ -14,6 +14,7 @@ from skimage.measure import find_contours
 from tools.surface.area import M_LAT, M_LON, to_lonlat
 from tools.surface.colors import RISE_BELOW, RISE_RGB, SHADES, grade_of_steepness, shade_index
 from tools.surface.officials import verdict
+from tools.surface.segments import heading_at_middle
 
 TILE = 512
 ALPHA = 0.82
@@ -315,11 +316,15 @@ def _spaced(a, sh, labels, i, box, heading: float, every: float):
 
 
 def arrow_features(a, segs, labels, sh) -> list[dict]:
-    """Direction marks of the drawn segments: a point every ARROW_EVERY_M along each uphill one, with the
-    compass bearing `b` of travel and the kind `k` ('u' uphill)."""
+    """Direction marks of the drawn segments, with the compass bearing `b` of travel and the kind `k`: along an
+    uphill one a point every ARROW_EVERY_M ('u'); else one at the middle of the centre line, 'a' or, for a
+    two-way link, '2', with the segment's length `len`. A hub has no direction."""
     out, boxes = [], None
     for i, sg in enumerate(segs):
-        if sg.up is None or not _has_numbers(sg):
+        if sg.kind == 'hub' or not _has_numbers(sg):
+            continue
+        if sg.up is None:
+            out.append(_middle_arrow(a, sg))
             continue
         boxes = boxes or _boxes(labels)
         box = boxes[i] if i < len(boxes) else None
@@ -327,6 +332,15 @@ def arrow_features(a, segs, labels, sh) -> list[dict]:
             out.append(_feature({'type': 'Point', 'coordinates': _lonlat(a, sh, rc[None].astype(float))[0]},
                                 {'id': sg.id, 'b': b, 'k': 'u'}))
     return out
+
+
+def _middle_arrow(a, sg) -> dict:
+    d = np.r_[0.0, np.cumsum(np.hypot(*np.diff(sg.line, axis=0).T))]
+    x, y = (np.interp(d[-1] / 2, d, sg.line[:, k]) for k in (0, 1))
+    lon, lat = to_lonlat(a, x, y)
+    return _feature({'type': 'Point', 'coordinates': [round(float(lon), 7), round(float(lat), 7)]},
+                    {'id': sg.id, 'b': int(round(heading_at_middle(sg.line))) % 360,
+                     'k': '2' if sg.kind == 'link' else 'a', 'len': int(round(sg.length_m))})
 
 
 def break_features(a, segs, labels, sh, hidden: frozenset[str] = frozenset()) -> list[dict]:
@@ -415,6 +429,8 @@ def segment_stats(a, segs, matches) -> dict[str, dict]:
             'time_s': None if sg.time_s is None else int(round(sg.time_s)),
             'd': [int(d) for d in sg.descents],  # the descents that make it up: tracks to report
         }
+        if sg.kind != 'run':
+            out[sg.id]['kind'] = sg.kind  # 'link' or 'hub'
         if sg.up is not None:
             out[sg.id]['up'] = int(round(sg.up))  # metres climbed
     return out

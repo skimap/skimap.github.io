@@ -49,7 +49,7 @@ def chain(a, cfg, dem=None, runs=None, lifts=None):
     d = divide(a, c, s, sh, rl, lifts or [], cfg)
     sh = replace(sh, mask=d.mask)
     s.gx = s.gy = s.covered = s.fitted = None
-    segs, labels = cut_segments(a, c, s, sh, cfg)
+    segs, labels = cut_segments(a, c, s, sh, cfg, rl or None)
     s.passes = None
     matches = match_segments(segs, labels, s, rl, cfg) if runs is not None and segs else {}
     return c, s, segs, matches

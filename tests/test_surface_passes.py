@@ -7,6 +7,7 @@ from tests.test_surface_segments import CFG, ribbon, run
 from tools.surface.area import Area
 from tools.surface.correct import Correction
 from tools.surface.passes import covering_passes
+from tools.surface.segments import cut_segments
 
 CELL = 3.0
 LENGTH = 300.0
@@ -102,7 +103,8 @@ def test_the_segment_counts_lists_and_averages_the_same_passes():
 def test_the_centre_line_follows_the_skiers_not_the_heights():
     a, c, s, sh = ribbon([(0, .20)])
     s.hy[:] = 1.0  # north, although the north end is the high one
-    segs, _ = run((a, c, s, sh))
+    # the skeleton's line; an arm's line is a pass's own
+    segs, _ = cut_segments(a, c, s, sh, dict(CFG, junctions=False))
     assert segs[0].line[0, 1] < segs[0].line[-1, 1]
 
 

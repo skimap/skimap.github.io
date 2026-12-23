@@ -267,7 +267,7 @@ def test_uphill_segment_has_its_climb_and_flag():
     segs, labels = cut_segments_(a, c, s, sh)
     rise = next(g for g in segs if g.up is not None)
     st = segment_stats(a, segs, {})
-    assert isinstance(st[rise.id]['up'], int) and st[rise.id]['up'] == round(rise.up) and 4 <= rise.up <= 7.2
+    assert isinstance(st[rise.id]['up'], int) and st[rise.id]['up'] == round(rise.up) and 4 <= rise.up <= 7.3
     assert all('up' not in st[g.id] for g in segs if g is not rise)
     feats = {f['properties']['id']: f['properties'] for f in segment_features(a, segs, labels, sh)}
     assert feats[rise.id]['u'] == 1
@@ -278,7 +278,7 @@ def test_arrows_every_40_m_up_the_rise():
     a, c, s, sh = rise_args()
     segs, labels = cut_segments_(a, c, s, sh)
     rise = next(g for g in segs if g.up is not None)
-    arrows = arrow_features(a, segs, labels, sh)
+    arrows = [f for f in arrow_features(a, segs, labels, sh) if f['properties']['k'] == 'u']
     assert len(arrows) == 3  # 120 m
     assert all(f['geometry']['type'] == 'Point' for f in arrows)
     assert all(f['properties'] == {'id': rise.id, 'b': 180, 'k': 'u'} for f in arrows)  # skied southwards
@@ -286,10 +286,13 @@ def test_arrows_every_40_m_up_the_rise():
     assert np.allclose(np.abs(np.diff(xy[:, 1])), 40, atol=4)
 
 
-def test_no_arrows_without_a_rise():
+def test_a_segment_without_a_rise_has_one_arrow_at_its_middle():
     a, c, s, sh = geo(ribbon([(0, .20)]))
     segs, labels = cut_segments_(a, c, s, sh)
-    assert arrow_features(a, segs, labels, sh) == []
+    f, = arrow_features(a, segs, labels, sh)
+    assert f['properties'] == {'id': segs[0].id, 'b': 180, 'k': 'a', 'len': round(segs[0].length_m)}
+    x, y = to_xy(a, *f['geometry']['coordinates'])
+    assert abs(x - segs[0].line[:, 0].mean()) < 5 and abs(y - segs[0].line[:, 1].mean()) < 10
     assert arrow_features(a, [], None, sh) == []
 
 

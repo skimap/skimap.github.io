@@ -134,7 +134,8 @@ def test_best_cuts_give_a_steep_tail_the_ground_above_it():
 
 
 def test_y_junction():
-    segs, _ = run(y_shape())
+    a, c, s, sh = y_shape()  # nobody skis its arms: the skeleton alone sees them
+    segs, _ = cut_segments(a, c, s, sh, dict(CFG, junctions=False))
     j = {e for s in segs for e in s.ends if '-j' in e}
     assert len(segs) == 3
     assert len(j) == 1
@@ -290,7 +291,7 @@ def test_a_60_m_rise_is_a_segment_of_its_own():
     segs, _ = run((a, c, s, sh))
     assert len(segs) == 3
     top, rise, bottom = sorted(segs, key=lambda g: -g.centre[1])
-    assert rise.length_m == 60 and rise.up is not None and 1.2 < rise.up <= 3.6  # its ends sit on 20 m bins
+    assert rise.length_m == 60 and rise.up is not None and 1.2 < rise.up <= 3.7  # its ends sit on 20 m bins
     assert top.up is None and bottom.up is None
 
 

@@ -122,7 +122,8 @@ def _area_work(a, folder: Path) -> dict:
     sh = replace(sh, mask=d.mask)  # trimmed and cut cells are not painted or segmented
     # the segment stage reads only these grids; the rest is dead weight on the big areas
     s.gx = s.gy = s.covered = s.fitted = None
-    segs, labels = cut_segments(a, cc, s, sh, cfg)
+    unsure = []  # forks that may be junctions, for the studio
+    segs, labels = cut_segments(a, cc, s, sh, cfg, rl or None, unsure)
     s.passes = None  # the cuts weigh their bins by it
     matches = {}
     if all_runs is not None and segs:
@@ -138,8 +139,9 @@ def _area_work(a, folder: Path) -> dict:
     if outcome:
         feats = apply_to_features(feats, outcome)
     shown = {f['properties']['id'] for f in feats}
+    unsure = [u for u in unsure if all(i in studio for i in u['segs'])]
     arrows = [f for f in arrow_features(a, segs, drawn, sh) if f['properties']['id'] in shown]
-    res = {'stats': area_stats, 'profiles': prof, 'studio': studio, 'status': outcome.status if outcome else None,
+    res = {'stats': area_stats, 'profiles': prof, 'studio': studio, 'unsure': unsure, 'status': outcome.status if outcome else None,
            'segments': feats,
            'arrows': arrows,
            'breaks': break_features(a, segs, drawn, sh, hidden=outcome.hidden if outcome else frozenset()),
@@ -196,6 +198,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     profiles: dict[str, list[float | None]] = {}
     studio: dict[str, dict] = {}
     status: dict[str, dict] = {}
+    unsure: list[dict] = []
     n_tiles = 0
     all_runs = read_runs(runs) if runs is not None and areas else None
     surface_lifts = read_lifts(lifts) if lifts is not None and areas and cfg.get('divide') else []
@@ -212,6 +215,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
                 if r['profiles'] is not None:
                     merge_profiles(profiles, r['profiles'])
                 studio.update(r['studio'])
+                unsure += r['unsure']
                 if r['status']:
                     merge_status(status, r['status'])
                 stats.update(r['stats'])
@@ -239,7 +243,8 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     out['studio'] = out_dir / 'studio.json'
     for d in decisions or []:  # a decision no area matched is lost, not missing
         status.setdefault(d.id, {'seg': None, 'score': 0.0, 'status': 'lost'})
-    out['studio'].write_text(json.dumps({'segments': studio, 'decisions': status, 'exported': exported},
+    out['studio'].write_text(json.dumps({'segments': studio, 'decisions': status, 'exported': exported,
+                                         'unsure': unsure},
                                         separators=(',', ':')))
     if all_runs is not None:  # build-only: read by the route builder, never published
         (out_dir / 'run_profiles.json').write_text(json.dumps(profiles, separators=(',', ':')))

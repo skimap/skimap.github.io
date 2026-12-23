@@ -6,7 +6,7 @@ import numpy as np
 from scipy import ndimage
 
 from tools.surface.area import to_lonlat
-from tools.surface.divide import (Divided, divide, fill_strips, lift_strips, read_lifts, between_runs, _piece_lengths,
+from tools.surface.divide import (SURFACE_LIFTS, Divided, divide, fill_strips, lift_strips, read_lifts, between_runs, _piece_lengths,
                                   keep_long_cuts, pick_group, run_labels, trim_fringe)
 from tools.surface.officials import OfficialRun, _densify, group_key
 
@@ -560,3 +560,83 @@ def test_fill_strips_without_labels_stays_empty():
     strip = np.zeros((5, 5), bool)
     strip[2] = True
     assert (fill_strips(np.full((5, 5), -1, np.int32), strip) == -1).all()
+
+
+# ---- lift splits on their own switch (cfg['lift_splits'], divide off) ----
+def two_lines(ltype='t-bar', crossers=0, climb=False):
+    """The segments of two bunches of runs, 24 m apart, with a lift between them, cut as the build cuts them
+    (correction, grid, shape, divide, arms). crossers: passes that go from one side to the other half way down,
+    or, with climb, up it."""
+    from tools.surface.area import Points, split_areas
+    from tools.surface.check import chain
+    from tools.tilemath import load_config
+    a0 = SimpleNamespace(lon0=LON0, lat0=LAT0)
+    paths = []
+    for x in (-24, -18, -12, 12, 18, 24):
+        ys = np.arange(600.0, -1, -5)
+        paths.append(np.stack([np.full(len(ys), float(x)), ys], axis=1))
+    for i in range(crossers):
+        ys = np.arange(600.0, -1, -5)
+        xs = np.interp(ys, [260 + 20 * i, 340 + 20 * i], [18.0, -18.0])
+        p = np.stack([xs, ys], axis=1)
+        paths.append(p[::-1] if climb else p)
+    xy = np.concatenate(paths)
+    d = np.concatenate([np.full(len(p), i) for i, p in enumerate(paths)])
+    lon, lat = to_lonlat(a0, xy[:, 0], xy[:, 1])
+    points = Points(d, lon, lat, 1500 + 0.2 * xy[:, 1], np.full(len(d), np.nan))
+    llon, llat = to_lonlat(a0, np.zeros(2), np.array([-30.0, 630.0]))
+    lifts = [{'type': ltype, 'lonlat': np.stack([llon, llat], axis=1)}]
+    cfg = load_config()['surface']
+    assert cfg['lift_splits'] and not cfg['divide']
+    areas = split_areas(points, cfg)
+    assert len(areas) == 1
+    _, s, segs, _ = chain(areas[0], cfg, lifts=read_like(lifts))
+    return s, segs
+
+
+def read_like(lifts):
+    return [l for l in lifts if l['type'] in SURFACE_LIFTS]
+
+
+def sides(s, segs):
+    """Per segment: which sides of the lift (x = 0) its cells lie on."""
+    a0 = SimpleNamespace(lon0=LON0, lat0=LAT0)
+    out = []
+    for sg in segs:
+        x = s.x0 + (np.asarray(sg.cells) % s.shape[1] + 0.5) * s.cell
+        out.append((bool((x < -6).any()), bool((x > 6).any())))
+    return out
+
+
+def test_uncrossed_tbar_gives_two_segments():
+    got = sides(*two_lines())
+    assert sorted(got) == [(False, True), (True, False)]
+
+
+def test_crossed_tbar_leaves_one_segment():
+    got = sides(*two_lines(crossers=2))
+    assert (True, True) in got
+
+
+def test_passes_going_up_are_no_crossing():
+    got = sides(*two_lines(crossers=3, climb=True))
+    assert (True, True) not in got
+
+
+def test_chair_lift_never_splits():
+    got = sides(*two_lines('chair_lift'))
+    assert got == [(True, True)]
+
+
+def test_lift_splits_alone_neither_trims_nor_cuts_by_run():
+    mask = wide()
+    a, c, lifts = lift_case(mask, [vpass(CX - 30), vpass(CX + 30)], [[CX, 60], [CX, 660]])
+    c.z = np.zeros(len(a.xy))
+    s = SimpleNamespace(passes=np.where(mask, 1.0, 0).astype(np.float32), x0=0.0, y0=0.0, cell=CELL)
+    runs = [run('A', line(CX, 360, 660)), run('B', line(CX, 60, 360))]
+    cfg = dict(DCFG, divide=False, lift_splits=True)
+    d = divide(a, c, s, SimpleNamespace(mask=mask), runs, lifts, cfg)
+    assert pieces(d.mask) == 2 and not d.removed.any()
+    assert d.stats == {'run_cuts': 0, 'lift_cuts': 1, 'lift_parts_crossed': 0, 'trimmed_cells': 0}
+    off = divide(a, c, s, SimpleNamespace(mask=mask), runs, lifts, dict(cfg, lift_splits=False))
+    assert (off.mask == mask).all() and not off.strip.any()

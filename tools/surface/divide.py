@@ -14,6 +14,7 @@ from scipy.sparse.csgraph import dijkstra
 from skimage.morphology import skeletonize
 
 from .area import to_xy
+from .colors import RISE_BELOW
 from .shape import THIN_SIGMA, _nsmooth
 from .officials import RUN_TIE_SHARE, OfficialRun, _densify, group_key, pick_group
 
@@ -292,6 +293,7 @@ SURFACE_LIFTS = {'t-bar', 'platter', 'drag_lift', 'j-bar', 'rope_tow', 'magic_ca
 LIFT_STEP_M = 1.0       # the lift line is sampled every metre (finer than half a cell)
 CROSS_MAX_M = 60.0      # two consecutive points further apart than this are not a crossing
 CROSS_SKIP_M = 3.0      # points this close to the line are skipped, the next point decides
+CLIMB_HALF_M = 30.0     # a crossing pass is going up when it climbs from this far before to this far after
 CROSS = ndimage.generate_binary_structure(2, 1)
 
 
@@ -348,10 +350,25 @@ def _lift_parts(mask, comp, near, x0, y0, cell, smp):
     return pid, np.clip(r, 0, h - 1), np.clip(c, 0, w - 1), inside
 
 
-def _crossings(a, c, smp, pid, n_parts):
+def _going_up(a, c, k):
+    """Per index k of the points: whether its pass climbs there (more than RISE_BELOW allows), by the reliable
+    heights CLIMB_HALF_M of its own path before and after."""
+    rel = np.flatnonzero(np.asarray(c.reliable, bool))
+    xy, z = np.asarray(a.xy, float)[rel], np.asarray(c.z, float)[rel]
+    s = np.r_[0.0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+    starts = np.r_[0, np.flatnonzero(np.diff(np.asarray(a.pass_id)[rel])) + 1]
+    at = np.searchsorted(rel, k)
+    run = np.searchsorted(starts, at, side='right') - 1
+    lo = np.maximum(s[at] - CLIMB_HALF_M, s[starts[run]])
+    hi = np.minimum(s[at] + CLIMB_HALF_M, s[np.r_[starts[1:], len(rel)][run] - 1])
+    return (np.interp(lo, s, z) - np.interp(hi, s, z)) / np.maximum(hi - lo, 1.0) < RISE_BELOW
+
+
+def _crossings(a, c, smp, pid, n_parts, skip_climbs=False):
     """Per part (index 0..n_parts): how many distinct passes cross it. A crossing is two consecutive
     reliable points of one pass, at most CROSS_MAX_M apart, on opposite sides of the line; points within
-    CROSS_SKIP_M of the line, or beyond its ends, are skipped (the next point decides)."""
+    CROSS_SKIP_M of the line, or beyond its ends, are skipped (the next point decides). With skip_climbs a
+    pass that goes up there does not cross: it rides or walks up beside the lift."""
     xy = np.asarray(a.xy, float)
     lo, hi = smp.min(axis=0) - CROSS_MAX_M, smp.max(axis=0) + CROSS_MAX_M
     box = ((xy >= lo) & (xy <= hi)).all(axis=1) & np.asarray(c.reliable, bool)
@@ -379,6 +396,9 @@ def _crossings(a, c, smp, pid, n_parts):
     same = pass_id[1:] == pass_id[:-1]
     gap = np.hypot(*(p[1:] - p[:-1]).T)
     cross = same & (gap <= CROSS_MAX_M) & (side[1:] * side[:-1] < 0)
+    if skip_climbs and cross.any():
+        at = np.flatnonzero(cross)
+        cross[at] = ~_going_up(a, c, idx[at])
     if not cross.any():
         return out
     mid = (p[1:][cross] + p[:-1][cross]) / 2
@@ -390,12 +410,13 @@ def _crossings(a, c, smp, pid, n_parts):
     return np.bincount(both[:, 1], minlength=n_parts + 1)
 
 
-def lift_strips(mask, x0, y0, cell, a, c, lifts, cfg, stats=None):
+def lift_strips(mask, x0, y0, cell, a, c, lifts, cfg, stats=None, skip_climbs=False):
     """Bool strip along the parts of surface lifts that too few passes cross (fewer than
     cfg['lift_cross_passes']). A lift is split into parts, one per stretch inside one 8-connected mask
     component. Each part is judged on its own: crossings are counted per part (distinct passes), and an
     uncrossed part is rasterised (a sample every metre, cell by cell) and thickened with a cross so the
     strip is 4-connected and separates the mask under 8-connectivity. The strip lies inside the mask.
+    skip_climbs: crossings going up do not count (needs c.z).
     stats, when given a dict, gets 'parts' (parts judged) and 'parts_crossed' (parts left whole)."""
     mask = np.asarray(mask, bool)
     if stats is not None:
@@ -415,7 +436,7 @@ def lift_strips(mask, x0, y0, cell, a, c, lifts, cfg, stats=None):
         n = int(pid.max())
         if n == 0:
             continue
-        cut = _crossings(a, c, smp, pid, n) < need
+        cut = _crossings(a, c, smp, pid, n, skip_climbs) < need
         cut[0] = False
         if stats is not None:
             stats['parts'] += n
@@ -442,12 +463,20 @@ def divide(a, c, s, sh, runs, lifts, cfg) -> Divided:
     """Prepare the skied mask before segments are cut: trim the fringe, label the cells by run, cut
     where the run changes and along uncrossed surface lifts, keeping only cuts that leave no crumbs.
     runs: OfficialRun list of the area; lifts: read_lifts output (or empty). With cfg['divide'] false
-    the mask comes back unchanged. The run labels are computed once on the full mask (a cell's label
+    nothing is trimmed or cut by run: with cfg['lift_splits'] the mask is cut along uncrossed surface
+    lifts only, else it comes back unchanged. The run labels are computed once on the full mask (a cell's label
     does not depend on the mask); the trim reads them for its link test, the cuts use the kept cells."""
     mask = np.asarray(sh.mask, bool)
     none = np.zeros(mask.shape, bool)
     if not cfg.get('divide'):
-        return Divided(mask.copy(), none, none.copy(), dict(ZERO_STATS))
+        if not (cfg.get('lift_splits') and lifts):
+            return Divided(mask.copy(), none, none.copy(), dict(ZERO_STATS))
+        lstats: dict = {}
+        strip = lift_strips(mask, s.x0, s.y0, s.cell, a, c, lifts, cfg, lstats, skip_climbs=True)
+        cuts = keep_long_cuts(mask, strip, s.cell, cfg['min_segment_m'])
+        stats = dict(ZERO_STATS, lift_cuts=int(ndimage.label(cuts, N8)[1]),
+                     lift_parts_crossed=int(lstats['parts_crossed']))
+        return Divided(mask & ~cuts, cuts, none, stats)
     labels, _ = run_labels(mask, s.x0, s.y0, s.cell, runs or [], cfg['run_label_m'])
     kept, removed = trim_fringe(mask, s.passes, labels, cfg)
     run_strip = between_runs(kept, np.where(kept, labels, -1))

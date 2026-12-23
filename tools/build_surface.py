@@ -201,7 +201,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     unsure: list[dict] = []
     n_tiles = 0
     all_runs = read_runs(runs) if runs is not None and areas else None
-    surface_lifts = read_lifts(lifts) if lifts is not None and areas and cfg.get('divide') else []
+    surface_lifts = read_lifts(lifts) if lifts is not None and areas and (cfg.get('divide') or cfg.get('lift_splits')) else []
     _init_worker({'cfg': cfg, 'dem': dem, 'rescue_dem': rescue_dem, 'all_runs': all_runs, 'lifts': surface_lifts,
                   'decisions': decisions, 'resorts': load_resorts(), 'wash_zooms': (z0, z1)})
     with tempfile.TemporaryDirectory() as tmp_name:

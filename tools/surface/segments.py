@@ -185,7 +185,7 @@ def _rises(steep, least=RISE_MIN_BINS):
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= least]
 
 
-def _cuts(steep, tilt, weight, cfg, length_m, votes=None, seed=0):
+def _cuts(steep, tilt, weight, cfg, length_m, votes=None, seed=0, kept=()):
     """Bin indices where a new segment starts: both ends of every climb, and the cuts inside each stretch
     between them, by the greedy rule or, with cfg['best_cuts'], the best cuts (the minimum length holds
     against those cuts only). votes: (steep, tilt) per pass, to vote on the cuts (cfg['vote'])."""
@@ -199,7 +199,8 @@ def _cuts(steep, tilt, weight, cfg, length_m, votes=None, seed=0):
             cuts.append(a)
         if k % 2 == 0:  # between climbs
             length = (length_m if b == nb else b * bin_m) - a * bin_m
-            voted = None if votes is None else vote_cuts(Profiles(votes[0][:, a:b], votes[1][:, a:b], length), cfg, seed)
+            voted = None if votes is None else vote_cuts(Profiles(votes[0][:, a:b], votes[1][:, a:b], length), cfg, seed,
+                                                           [k - a for k in kept])
             if voted is not None:
                 inner = [c for c, _ in voted]
             elif cfg['best_cuts']:

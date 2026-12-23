@@ -18,11 +18,12 @@ class Profiles(NamedTuple):
     length_m: float
 
 
-def vote_cuts(profiles: Profiles, cfg, seed) -> list[tuple[int, float]] | None:
+def vote_cuts(profiles: Profiles, cfg, seed, kept=()) -> list[tuple[int, float]] | None:
     """[(bin, share of rounds)] of the cuts that vote_new of the rounds place within one bin. Each round runs
     best_cuts on the mean profile of a random half of the passes. None when the stretch has under
     vote_min_passes passes (counted over the whole stretch, not bin by bin): the caller's plain cuts stand,
-    unsure. cfg's vote_keep (an existing cut stays with fewer votes) is not read yet."""
+    unsure. A cut within one bin of a kept one (the bins an earlier build cut at) needs only vote_keep, and
+    goes before a new one."""
     steep, tilt, length_m = profiles
     used = (np.isfinite(steep) | np.isfinite(tilt)).any(axis=1)
     steep, tilt = steep[used], tilt[used]
@@ -44,7 +45,9 @@ def vote_cuts(profiles: Profiles, cfg, seed) -> list[tuple[int, float]] | None:
     share = near[:nb] / rounds
     bin_m, min_len = cfg['bin_m'], cfg['min_segment_m']
     chosen = []
-    for b in sorted(np.flatnonzero(share >= cfg['vote_new']), key=lambda b: (-share[b], -exact[b], b)):
+    old = np.array([any(abs(b - k) <= 1 for k in kept) for b in range(nb)], bool)
+    wanted = np.flatnonzero(share >= np.where(old, cfg['vote_keep'], cfg['vote_new']))
+    for b in sorted(wanted, key=lambda b: (not old[b], -share[b], -exact[b], b)):
         if b * bin_m >= min_len and length_m - b * bin_m >= min_len \
                 and all(abs(b - c) * bin_m >= min_len for c, _ in chosen):
             chosen.append((int(b), float(share[b])))

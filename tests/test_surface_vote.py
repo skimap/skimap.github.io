@@ -91,3 +91,12 @@ def test_the_switch_votes_on_the_segments(monkeypatch):
     a, c, s, sh = ribbon(((0, 0.12), (300, 0.3)))
     few, _ = cut_segments(a, c, s, sh, dict(CFG, vote=True))  # three passes: the plain cuts
     assert answers == [None] and [g.length_m for g in few] == [g.length_m for g in plain]
+
+
+def test_a_kept_cut_stays_with_fewer_votes():
+    p = profiles([.15] * 10 + [.3] * 20)
+    strict = dict(VOTE, vote_new=1.1)
+    assert vote_cuts(p, strict, 3) == []
+    assert [b for b, _ in vote_cuts(p, strict, 3, [11])] == [10]  # one bin off
+    assert vote_cuts(p, strict, 3, [13]) == []
+    assert vote_cuts(p, dict(strict, vote_keep=1.1), 3, [10]) == []

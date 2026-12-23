@@ -204,7 +204,7 @@ def plan_upload(store, upload_id, resorts, secret=None):
             plan.say(f"stored run {r[1] + 1} was not found in the original: its flags and reports cannot move")
 
     plan.flags_of = []  # (official, hidden) per new part
-    taken = set()
+    taken, kept_hidden = set(), set()  # old parts whose flags went to a new one
     any_hidden = any(r[4] for r in rows)
     for span in new_spans:
         i = _best_overlap(span, old_spans)
@@ -213,13 +213,16 @@ def plan_upload(store, upload_id, resorts, secret=None):
         if i is None:
             plan.flags_of.append((0, 1 if any_hidden else 0))
         else:  # two old runs can become one: what was hidden in either stays hidden
-            hidden = any(r[4] for r, o in zip(rows, old_spans) if _best_overlap(span, [o]) is not None)
+            hidden = [k for k, o in enumerate(old_spans) if rows[k][4] and _best_overlap(span, [o]) is not None]
+            kept_hidden.update(hidden)
             plan.flags_of.append((rows[i][3], 1 if hidden else 0))
-        plan.flags += i is not None and bool(rows[i][3] or rows[i][4])
+            plan.flags += bool(rows[i][3] or hidden)
         taken.add(i)
     for k, r in enumerate(rows):
-        if (r[3] or r[4]) and k not in taken:
-            plan.say(f"stored run {r[1] + 1} (official or hidden) overlaps no new run: its flags are gone")
+        lost = [name for name, gone in (("official", r[3] and k not in taken),
+                                        ("hidden", r[4] and k not in taken and k not in kept_hidden)) if gone]
+        if lost:
+            plan.say(f"stored run {r[1] + 1}: its {' and '.join(lost)} flag is gone (no new run takes it over)")
 
     ids = {r[0]: k for k, r in enumerate(rows)}
     with store._lock:  # reports on the whole day already there stay as they are

@@ -410,3 +410,20 @@ def test_a_joined_part_is_hidden_when_one_of_its_old_parts_was(store, hidden):
         store._db.execute("update parts set hidden=1 where id=?", (f"{up}-{hidden}",))
     reclean(store, [], out=lambda s: None)
     assert [p[3] for p in parts_of(store, up)] == [1]
+
+
+@pytest.mark.parametrize("flag,lost", [("hidden", False), ("official", True)])
+def test_a_shorter_old_part_merged_into_a_joined_one(store, flag, lost):
+    up, joined, k = two_parts_that_now_join(store)
+    k = len(joined) // 4  # make the first old part clearly the shorter one
+    second = [[p[0], p[1], p[2], p[3] - joined[k][3]] for p in joined[k:]]
+    with store._db:
+        store._db.execute("update parts set points=?, %s=1 where id=?" % flag, (json.dumps(joined[:k]), up + "-0"))
+        store._db.execute("update parts set points=? where id=?", (json.dumps(second), up + "-1"))
+    lines, out = out_lines()
+    got = reclean(store, [], out=out)
+    ((_, _, official, hidden),) = parts_of(store, up)
+    assert (official, hidden) == ((0, 0) if lost else (0, 1))
+    assert got["listed"] == (1 if lost else 0)
+    assert any("official flag is gone" in line for line in lines) == lost
+    assert got["flags"] == (0 if lost else 1)

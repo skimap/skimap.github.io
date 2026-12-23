@@ -103,6 +103,43 @@ def test_tow_reached_at_speed_is_a_lift():
     assert not lift_like(pts, cum, 0, 8)  # no climb at all
 
 
+def line(legs):
+    """One point a second on a straight line north, no noise; legs: (seconds, speed m/s, height step m)."""
+    pts, s, ele = [], 0.0, 2000.0
+    for seconds, v, step in legs:
+        for _ in range(seconds):
+            pts.append((47.2 + s / 111194.93, 12.7, ele, len(pts)))
+            s, ele = s + v, ele + step
+    return pts
+
+
+def test_road_of_single_point_stretches():
+    from day import clean
+
+    # points 54 m apart at 27 m/s, 4 m down on every other step: no downhill stretch has any length
+    pts = [(47.2 + 54 * i / 111194.93, 12.7, 2000.0 - 4 * (i // 2), 2 * i) for i in range(40)]
+    parts, road, _, _ = clean._piece_parts(pts)
+    assert parts == [] and road is True
+
+
+@pytest.mark.parametrize("flat,parts", [(500, 1), (700, 2)])  # metres, both ridden in under 2 minutes
+def test_flat_over_600_metres_splits(flat, parts):
+    from day import clean
+
+    slope = (75, 12.0, -2.4)
+    assert len(clean._piece_parts(line([slope, (flat // 6, 6.0, 0.0), slope]))[0]) == parts
+
+
+def test_run_out_stops_where_the_next_run_starts():
+    from day import clean
+
+    # 570 m of flat in over 6 minutes: two runs, and the first one's run-out can reach the second
+    slope = (75, 12.0, -2.4)
+    first, second = clean._piece_parts(line([slope, (375, 1.52, 0.0), slope]))[0]
+    assert first["length"] > 1300  # it did run out over the flat
+    assert first["points"][-1][0] < second["points"][0][0]
+
+
 def test_road_rule_uses_the_downhill_only():
     gen = generator()
     # fast enough for a road; 8 % where it goes down, but the flat in the middle makes the whole 5 %

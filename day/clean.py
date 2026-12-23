@@ -73,7 +73,8 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
 7. Road rule. Among the speeds of the joined run's points take the nearest-rank 95th percentile
    (sorted ascending, index ceil(0.95 * m) - 1, in integers (95 * m + 99) // 100 - 1). A run
    is a road, left out ("road"), when p95 > ROAD_P95_SPEED and the gradient of its downhill
-   stretches (their drops summed / their lengths summed) is < ROAD_MAX_GRAD.
+   stretches (their drops summed / their lengths summed; the joined run's own drop / length
+   when those lengths sum to 0) is < ROAD_MAX_GRAD.
    Run-out. A kept run then goes on from its end e, point by point, while the point is before the
    next joined run's first point (or the piece's end), cum - cum[e] <= RUNOUT_MAX_M and
    MIN_SPEED <= speed <= MAX_SPEED. With low the lowest height seen since e (and cum_low where it
@@ -346,7 +347,8 @@ def _piece_parts(pts):
             for a, b in downhill:
                 down_drop += pts[a][2] - pts[b][2]
                 down_length += cum[b] - cum[a]
-            if down_drop / down_length < ROAD_MAX_GRAD:
+            # stretches of one point each have no length: then the whole run's gradient counts
+            if (down_drop / down_length if down_length > 0 else drop / length) < ROAD_MAX_GRAD:
                 road = True
                 continue
         e = _runout(pts, cum, speed, e, runs[k + 1][0][0] if k + 1 < len(runs) else n)

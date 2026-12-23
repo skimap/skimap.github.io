@@ -258,7 +258,9 @@ function pieceParts(pts: Seg): {parts: Part[]; road: boolean; liftM: number; fla
         downDrop += pts[a][2] - pts[b][2]
         downLength += cum[b] - cum[a]
       }
-      if (downDrop / downLength < ROAD_MAX_GRAD) {
+      // stretches of one point each have no length: then the whole run's gradient counts
+      const grade = downLength > 0 ? downDrop / downLength : (pts[s][2] - pts[last][2]) / (cum[last] - cum[s])
+      if (grade < ROAD_MAX_GRAD) {
         road = true
         continue
       }

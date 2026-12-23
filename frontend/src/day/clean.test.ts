@@ -120,6 +120,43 @@ it('sees a lift in a tow reached at speed', () => {
   expect(liftLike(pts, cum, 0, 8)).toBe(false) // no climb at all
 })
 
+// One point a second on a straight line north, no noise; legs: [seconds, speed m/s, height step m].
+function line(legs: [number, number, number][]): Seg {
+  const pts: Seg = []
+  let s = 0
+  let ele = 2000
+  for (const [seconds, v, step] of legs) {
+    for (let i = 0; i < seconds; i++) {
+      pts.push([47.2 + s / 111194.93, 12.7, ele, pts.length])
+      s += v
+      ele += step
+    }
+  }
+  return pts
+}
+
+it('calls a fast run of single-point stretches a road', () => {
+  // points 54 m apart at 27 m/s, 4 m down on every other step: no downhill stretch has any length
+  const pts: Seg = Array.from({length: 40}, (_, i): Pt => [47.2 + (54 * i) / 111194.93, 12.7, 2000 - 4 * Math.floor(i / 2), 2 * i])
+  const r = _pieceParts(pts)
+  expect(r.parts).toEqual([])
+  expect(r.road).toBe(true)
+})
+
+const SLOPE: [number, number, number] = [75, 12, -2.4]
+
+it.each([[500, 1], [700, 2]])('splits on a flat over 600 m (%s m)', (flat, n) => {
+  expect(_pieceParts(line([SLOPE, [Math.floor(flat / 6), 6, 0], SLOPE])).parts).toHaveLength(n)
+})
+
+it('stops a run-out where the next run starts', () => {
+  // 570 m of flat in over 6 minutes: two runs, and the first one's run-out can reach the second
+  const {parts} = _pieceParts(line([SLOPE, [375, 1.52, 0], SLOPE]))
+  expect(parts).toHaveLength(2)
+  expect(parts[0].length).toBeGreaterThan(1300) // it did run out over the flat
+  expect(parts[0].points[parts[0].points.length - 1][0]).toBeLessThan(parts[1].points[0][0])
+})
+
 it('applies the road rule to the downhill stretches only', () => {
   const down: [number, number, number] = [500, 40, 28]
   const result = cleanDay([track([WALK, down, [400, 0, 28], down, WALK])])

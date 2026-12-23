@@ -3132,18 +3132,27 @@ async function dayHiddenScenario(browser) {
 /** A slope section in the hidden list of this map version is off the map and cannot be tapped. */
 async function daySectionHiddenScenario(browser) {
     if (!segTarget) { console.log('  no segment in this site: the hidden section scenario is skipped'); return; }
+    const open = async segments => {
+        const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+        await fakeDay(context, {segments});
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        await page.goto(`${DAY_SITE}/#17/${segTarget.c[1]}/${segTarget.c[0]}`);
+        await mapReady(page);
+        return {context, page, errors};
+    };
+    const drawn = page => page.evaluate(() => window.__map.queryRenderedFeatures({layers: ['segments-hit']}).map(f => f.properties.id));
+    step('day hidden: the slope section is drawn before it is hidden');
+    let {context, page} = await open(undefined);
+    check(await segmentSpot(page, segTarget), `segment ${segTarget.id} is on the map while nothing is hidden`);
+    await context.close();
     step('day hidden: a hidden slope section is off the map');
-    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
-    await fakeDay(context, {segments: {[manifest.version]: [segTarget.id]}});
-    const page = await context.newPage();
-    const errors = [];
-    page.on('pageerror', e => errors.push(String(e)));
-    await page.goto(`${DAY_SITE}/#17/${segTarget.c[1]}/${segTarget.c[0]}`);
-    await mapReady(page);
+    let errors;
+    ({context, page, errors} = await open({[manifest.version]: [segTarget.id]}));
     await page.waitForFunction(id => JSON.stringify(window.__map.getFilter('segments-hit') ?? null).includes(id), segTarget.id);
     await page.waitForFunction(() => window.__map.areTilesLoaded());
-    const drawn = await page.evaluate(() => window.__map.queryRenderedFeatures({layers: ['segments-hit']}).map(f => f.properties.id));
-    check(!drawn.includes(segTarget.id), `segment ${segTarget.id} is not among the tappable sections once hidden`);
+    check(!(await drawn(page)).includes(segTarget.id), `segment ${segTarget.id} is not among the tappable sections once hidden`);
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
 }

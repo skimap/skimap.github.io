@@ -246,7 +246,9 @@ Editors and owners can upload without the daily limits that visitors have.
 
 ### Hiding a slope section
 
-A hidden section leaves the map within a minute or so, without a build: the app reads the hidden section ids from the public `/day/hidden` when it opens and every 10 minutes (an open app can be that late), and draws the stretch as an official run where there is one. Only segment ids leave the server, by map version; nothing about tracks, people, notes or times. The steepness colours, contours and dividing lines are part of the map's files and stay until the next build, and so do trims and cuts.
+A hidden section leaves the Studio's map at once and other people's open maps within about 10 minutes (the app reads the hidden section ids from the public `/day/hidden` when it opens and every 10 minutes), without a build. The stretch is drawn as an official run where there is one. Its steepness colours, contours and dividing lines are part of the map's files and stay until the next build, and so do trims and cuts. Only segment ids leave the server, by map version; nothing about tracks, people, notes or times.
+
+A hide made against an older map version (while a newer one was already being built) shows again on the newer map until the following build.
 
 ## Updating
 

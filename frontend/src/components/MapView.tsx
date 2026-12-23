@@ -3,7 +3,7 @@ import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'mapl
 import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
-import {buildStyle, segmentFilters, selectionPaint, surfacePaint, trackFilters, wayImage} from '../map/style'
+import {applySegmentFilters, buildStyle, selectionPaint, surfacePaint, trackFilters, wayImage} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
@@ -82,12 +82,6 @@ function styleFor(p: MapViewProps): StyleSpecification {
     return style;
 }
 
-function applySegmentFilters(map: maplibregl.Map, segment: string | null, hidden: string[]) {
-    for (const [id, filter] of Object.entries(segmentFilters(segment, hidden))) {
-        if (map.getLayer(id)) map.setFilter(id, filter ?? null);
-    }
-}
-
 export function writeHash(map: maplibregl.Map, layer: LayerId) {
     const c = map.getCenter();
     // keep history.state: an open sheet's entry is marked there (components/useBackClose.ts)
@@ -132,7 +126,7 @@ export default function MapView(props: MapViewProps) {
         (window as unknown as { __map?: maplibregl.Map }).__map = map;
 
         // A hidden list that arrived before the style loaded found no layer to filter.
-        map.once('load', () => applySegmentFilters(map, latest.current.segment, latest.current.hiddenSegments));
+        map.once('style.load', () => applySegmentFilters(map, latest.current.segment, latest.current.hiddenSegments));
 
         // Tiles an archive does not hold are expected (see map/protocol.ts); report anything else.
         map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });

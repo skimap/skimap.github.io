@@ -60,7 +60,7 @@ import DaySheet from './DaySheet'
 import {useTrackView} from './useTrackView'
 import ShownDayChip from './ShownDayChip'
 import SignInSheet from './SignInSheet'
-import {useHiddenSet} from '../day/hidden'
+import {cardHidden, useHiddenSet} from '../day/hidden'
 import {visibleHighlight} from '../map/style'
 import {hiddenFile, type ReportKind, segmentTracks, trackFiles} from '../day/reportState'
 import ReportSheet from './ReportSheet'
@@ -295,7 +295,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) show('descent'); else hide('descent'); }, [show, hide]);
     const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) show('segment'); else hide('segment'); }, [show, hide]);
     // A section hidden while its card is open: the card closes with it.
-    useEffect(() => { if (segment !== null && hiddenSegments.includes(segment)) selectSegment(null); }, [segment, hiddenSegments, selectSegment]);
+    useEffect(() => { if (cardHidden(segment, hiddenSegments)) selectSegment(null); }, [segment, hiddenSegments, selectSegment]);
     const selectEstimate = useCallback((e: Estimate | null) => { setEstimate(e); if (e !== null) show('estimate'); else hide('estimate'); }, [show, hide]);
     useEffect(() => {
         if (!held(sheets, 'descent')) setSelected(null);

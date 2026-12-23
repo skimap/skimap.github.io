@@ -14,15 +14,15 @@ from skimage.morphology import skeletonize
 
 from tools.surface.colors import RISE_BELOW
 from tools.surface.cuts import best_cuts
+from tools.surface.passes import covering_passes, pass_grade, samples
 
 N8 = np.ones((3, 3), int)
 NEIGH = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 MIN_BIN_CELLS = 5
-MIN_TIME_SHARE = 0.7
 FULL_WEIGHT_PASSES = 10  # a bin with this many passes, or more, weighs 1 in the cuts
 STEEPEST_PCT = 92
 RISE_MIN_BINS = 3  # a climb this long is a segment of its own, however short
-CLIMB_MIN_M = 20.0  # a pass says whether a segment climbs when it has this much track in it
+LINE_SMOOTH = 4  # pixels each side in the centre line's moving average
 
 
 @dataclass
@@ -45,6 +45,8 @@ class Segment:
     end_xy: tuple = ((np.nan, np.nan), (np.nan, np.nan))
     descents: list = field(default_factory=list)  # ids of the descents among its passes, ascending
     up: float | None = None  # metres climbed, on an uphill segment only
+    kind: str = 'run'  # 'run', 'link' (skied both ways) or 'hub' (a flat area)
+    line: np.ndarray | None = None  # centre line, (n, 2) metres in the direction of travel
 
 
 def _degree(sk):
@@ -215,78 +217,44 @@ def _band_cuts(steep, tilt, cfg, length_m):
     return cuts
 
 
-def _pass_stats(a, c, labels, s, nseg, radius):
-    """Per segment: distinct reliable passes within radius of its cells, and the median
-    duration of the passes that cover at least 70% of its length (needs lengths: second step)."""
-    ny, nx = labels.shape
-    xy = np.asarray(a.xy, float)
-    rel = np.asarray(c.reliable, bool)
-    pids, pidx = np.unique(a.pass_id, return_inverse=True)
-    npass = int(pidx.max()) + 1 if len(pidx) else 1
-    sel = np.flatnonzero(rel)
-    px, py = xy[sel, 0], xy[sel, 1]
-    ci = np.floor((px - s.x0) / s.cell).astype(int)
-    cj = np.floor((py - s.y0) / s.cell).astype(int)
-    r = int(np.ceil(radius / s.cell)) + 1
-    keys, amin, amax, tmin, tmax = [], [], [], [], []
-    al = np.asarray(a.along, float)[sel]
-    t = np.asarray(a.t, float)[sel]
-    pp = pidx[sel]
-    for dj in range(-r, r + 1):
-        for di in range(-r, r + 1):
-            jj, ii = cj + dj, ci + di
-            ok = (jj >= 0) & (jj < ny) & (ii >= 0) & (ii < nx)
-            jj_, ii_ = np.where(ok, jj, 0), np.where(ok, ii, 0)
-            cx = s.x0 + (ii_ + 0.5) * s.cell
-            cy = s.y0 + (jj_ + 0.5) * s.cell
-            lab = labels[jj_, ii_]
-            ok &= (lab >= 0) & (np.hypot(px - cx, py - cy) <= radius)
-            if not ok.any():
-                continue
-            k = lab[ok].astype(np.int64) * npass + pp[ok]
-            uk, inv = np.unique(k, return_inverse=True)
-            n = len(uk)
-            a_lo, a_hi = np.full(n, np.inf), np.full(n, -np.inf)
-            t_lo, t_hi = np.full(n, np.inf), np.full(n, -np.inf)
-            np.minimum.at(a_lo, inv, al[ok])
-            np.maximum.at(a_hi, inv, al[ok])
-            tv = t[ok]
-            fin = np.isfinite(tv)
-            np.minimum.at(t_lo, inv[fin], tv[fin])
-            np.maximum.at(t_hi, inv[fin], tv[fin])
-            keys.append(uk)
-            amin.append(a_lo)
-            amax.append(a_hi)
-            tmin.append(t_lo)
-            tmax.append(t_hi)
-    if not keys:
-        return np.zeros(nseg, int), [[] for _ in range(nseg)], [[] for _ in range(nseg)]
-    keys = np.concatenate(keys)
-    uk, inv = np.unique(keys, return_inverse=True)
-    n = len(uk)
-    out = []
-    for arrs, fn, init in ((amin, np.minimum, np.inf), (amax, np.maximum, -np.inf),
-                           (tmin, np.minimum, np.inf), (tmax, np.maximum, -np.inf)):
-        o = np.full(n, init)
-        fn.at(o, inv, np.concatenate(arrs))
-        out.append(o)
-    seg = uk // npass
-    count = np.bincount(seg, minlength=nseg)
-    per = [[] for _ in range(nseg)]
-    ids = [[] for _ in range(nseg)]
-    for i in range(n):  # uk is sorted, so each segment's descents come out ascending
-        per[seg[i]].append((out[1][i] - out[0][i], out[3][i] - out[2][i]))
-        ids[seg[i]].append(int(pids[uk[i] % npass]))
-    return count, per, ids
+def _climber(a, c, s, shape):
+    """A function (rows, cols) -> how steeply the passes themselves go there (height lost per metre, the
+    median of the passes; NaN when none has enough track in those cells)."""
+    ny, nx = shape
+    q = samples(a, c)
+    rel = np.flatnonzero(q.reliable)
+    ci = np.clip(np.floor((q.xy[rel, 0] - s.x0) / s.cell).astype(int), 0, nx - 1)
+    cj = np.clip(np.floor((q.xy[rel, 1] - s.y0) / s.cell).astype(int), 0, ny - 1)
+    flat = cj * nx + ci
+
+    def grade(rr, cc):
+        inside = rel[np.isin(flat, rr * nx + cc)]
+        got = [pass_grade(q.z[mine], q.along[mine]) for p in np.unique(q.pass_id[inside])
+               for mine in [inside[q.pass_id[inside] == p]]]
+        return _nan(np.median, np.array(got, float))
+
+    return grade
+
+
+def _flatten(s, sh, rr, cc, value):
+    """Cells that fit a climb the passes do not make take `value` (not itself a climb), so that the
+    paint, the profiles and the segment say the same."""
+    for grid in (s.along, sh.steep):
+        with np.errstate(invalid='ignore'):
+            no = grid[rr, cc] < RISE_BELOW
+        grid[rr[no], cc[no]] = value
 
 
 def cut_segments(a, c, s, sh, cfg):
+    """(segments, label grid). Where the surface fits a climb that the passes do not make, s.along and
+    sh.steep are corrected in place."""
     mask = np.asarray(sh.mask, bool)
     labels = np.full(mask.shape, -1, np.int32)
     if not mask.any():
         return [], labels
     comp, _ = ndimage.label(mask, N8)
     counters = {'branch': 0, 'junction': 0}
+    grade = _climber(a, c, s, mask.shape)
     segs = []
     for k, box in enumerate(ndimage.find_objects(comp), start=1):
         r0, c0 = max(box[0].start - 1, 0), max(box[1].start - 1, 0)
@@ -296,52 +264,42 @@ def cut_segments(a, c, s, sh, cfg):
         sc = replace(s, x0=s.x0 + c0 * s.cell, y0=s.y0 + r0 * s.cell, shape=m.shape,
                      along=s.along[sl], cross=s.cross[sl], hx=s.hx[sl], hy=s.hy[sl], passes=s.passes[sl])
         shc = SimpleNamespace(z=sh.z[sl], steep=sh.steep[sl], tilt=sh.tilt[sl], thin=sh.thin[sl],
-                           dem_fill=sh.dem_fill[sl])
+                              dem_fill=sh.dem_fill[sl])
         lab_c = np.full(m.shape, -1, np.int32)
-        for sg, (rr, cc) in _component(a.key, m, sc, shc, cfg, counters, len(segs)):
+        climb = lambda rr, cc: grade(rr + r0, cc + c0)  # noqa: E731, B023
+        for sg, (rr, cc) in _component(a.key, m, sc, shc, cfg, counters, len(segs), climb):
             lab_c[rr, cc] = len(segs)
             sg.cells = (rr + r0) * mask.shape[1] + cc + c0  # flat indices into the full grid
             segs.append(sg)
         sub = labels[sl]
         sub[m] = lab_c[m]
-    _confirm_climbs(a, c, s, sh, segs)
-    count, per, ids = _pass_stats(a, c, labels, s, len(segs), cfg['seg_pass_radius_m'])
-    for k, sg in enumerate(segs):
-        sg.passes = int(count[k])
-        sg.descents = ids[k]
-        spans = [dt for da, dt in per[k] if da >= MIN_TIME_SHARE * sg.length_m and np.isfinite(dt)
-                 and 0 < dt < 1e12]
-        sg.time_s = float(np.median(spans)) if spans else None
+    counted = covering_passes(a, c, labels, s, segs, [sg.line for sg in segs], cfg)
+    for sg, got in zip(segs, counted):
+        _measure(sg, got, s, sh)
     return segs, labels
 
 
-def _confirm_climbs(a, c, s, sh, segs):
-    """A segment is uphill only when the passes themselves climb inside it. A few scattered cells can fit
-    a climb on a slope every pass goes down: such a segment gets the numbers of its other cells."""
-    up = [sg for sg in segs if sg.up is not None]
-    if not up:
+def _measure(sg, got, s, sh):
+    """The numbers of a segment that come from its counted passes. Without a measured height the cells'
+    mean stands, and then there is no uphill card."""
+    sg.passes, sg.descents = len(got.ids), got.ids
+    secs = np.array(got.secs, float)
+    sg.time_s = float(np.median(secs[np.isfinite(secs)])) if np.isfinite(secs).any() else None
+    steep = np.array(got.steep, float)
+    steep = steep[np.isfinite(steep)]
+    if len(steep):
+        sg.avg = float(np.median(steep))
+        sg.steepest = float(np.fmax(sg.steepest, sg.avg))  # the steepest part is never under the average
+    if len(steep) and sg.kind == 'run' and sg.avg <= RISE_BELOW:
+        sg.up = float(sg.length_m * -sg.avg)
         return
-    ny, nx = s.shape
-    rel = np.flatnonzero(np.asarray(c.reliable, bool))
-    xy = np.asarray(a.xy, float)[rel]
-    ci = np.clip(np.floor((xy[:, 0] - s.x0) / s.cell).astype(int), 0, nx - 1)
-    cj = np.clip(np.floor((xy[:, 1] - s.y0) / s.cell).astype(int), 0, ny - 1)
-    flat = cj * nx + ci
-    for sg in up:
-        inside = rel[np.isin(flat, sg.cells)]
-        rates = []
-        for p in np.unique(a.pass_id[inside]):
-            q = inside[a.pass_id[inside] == p]
-            al = np.asarray(a.along, float)[q]
-            if al.max() - al.min() >= CLIMB_MIN_M:
-                rates.append(np.polyfit(al, np.asarray(c.z, float)[q], 1)[0])
-        if rates and np.median(rates) > -RISE_BELOW:
-            continue
-        rr, cc = np.divmod(sg.cells, nx)
-        along = s.along[rr, cc]
-        sg.up = None
-        sg.avg, sg.steepest, rough = _grades(sh, rr, cc, along[~(along < RISE_BELOW)])
-        sg.rough = bool(sg.rough or rough)
+    rr, cc = np.divmod(sg.cells, s.shape[1])
+    painted = _nan(np.median, sh.steep[rr, cc])
+    if sg.avg <= RISE_BELOW:  # only the cells say so
+        _flatten(s, sh, rr, cc, 0.0)
+        sg.avg, sg.steepest, _ = _grades(sh, rr, cc, s.along[rr, cc])
+    elif painted < RISE_BELOW:
+        _flatten(s, sh, rr, cc, max(sg.avg, RISE_BELOW))
 
 
 def _grades(sh, rr, cc, along):
@@ -355,7 +313,7 @@ def _grades(sh, rr, cc, along):
     return avg, _nan(np.percentile, dem, STEEPEST_PCT), bool(np.isfinite(avg))
 
 
-def _component(key, mask, s, sh, cfg, counters, nseg0):
+def _component(key, mask, s, sh, cfg, counters, nseg0, climb):
     """Segments of one connected piece of the mask. Returns [(Segment, (rows, cols))]."""
     cell = float(s.cell)
     sk = skeletonize(mask)
@@ -412,7 +370,7 @@ def _component(key, mask, s, sh, cfg, counters, nseg0):
         length_all = total + cell
         cpos = cp[mine]
         r_, c_ = jj[mine], ii[mine]
-        cs, ct = sh.steep[r_, c_], sh.tilt[r_, c_]
+        ct = sh.tilt[r_, c_]
         # orient: position 0 is the higher end
         first, last = cpos <= 0.1 * total, cpos >= 0.9 * total
         flip = False
@@ -429,6 +387,7 @@ def _component(key, mask, s, sh, cfg, counters, nseg0):
         ends_pix = [pix[0], pix[-1]]
         if flip:
             cpos = total - cpos
+            d = total - d[::-1]
             pix = pix[::-1]
             ends_pix = ends_pix[::-1]
         ends_j = [junction_at(int(p[0]), int(p[1])) for p in ends_pix]
@@ -439,7 +398,13 @@ def _component(key, mask, s, sh, cfg, counters, nseg0):
         bins = np.minimum((cpos // cfg['bin_m']).astype(int), nbins - 1)
         npass = _profile(s.passes[r_, c_].astype(float), bins, nbins)
         weight = np.minimum(npass, FULL_WEIGHT_PASSES) / FULL_WEIGHT_PASSES  # NaN (too few cells) weighs 0
-        cuts = _cuts(_profile(cs, bins, nbins), _profile(ct, bins, nbins), weight, cfg, length_all)
+        for first_bin, end_bin in _rises(_profile(sh.steep[r_, c_], bins, nbins)):
+            inside = (bins >= first_bin) & (bins < end_bin)
+            rate = climb(r_[inside], c_[inside])
+            if not rate < RISE_BELOW:  # the passes do not climb here: no climb, no cuts at its ends
+                around = (bins >= first_bin - 1) & (bins <= end_bin)  # its ragged edge too
+                _flatten(s, sh, r_[around], c_[around], max(rate, RISE_BELOW) if np.isfinite(rate) else 0.0)
+        cuts = _cuts(_profile(sh.steep[r_, c_], bins, nbins), _profile(ct, bins, nbins), weight, cfg, length_all)
         bounds = [0.0] + [k * cfg['bin_m'] for k in cuts] + [length_all]
         which = np.searchsorted(np.array(cuts, int), bins, side='right')
         for k in range(len(cuts) + 1):
@@ -450,8 +415,29 @@ def _component(key, mask, s, sh, cfg, counters, nseg0):
             bottom = end_names[1] if k == len(cuts) else f'{key}-c{bid}-{k + 1}'
             sg = _make(s, sh, key, nseg0 + len(out), bid, jj[sel], ii[sel], xs[sel], ys[sel],
                        bounds[k + 1] - bounds[k], (top, bottom), pix, ends_pix, cell, cfg)
+            sg.line = _centre_line(s, pix, d, bounds[k], min(bounds[k + 1], total))
             out.append((sg, (jj[sel], ii[sel])))
     return out
+
+
+def _centre_line(s, pix, d, lo, hi):
+    """The branch path between lo and hi metres along it, (n, 2) metres in the direction most skiers
+    travel there (top first where no direction is known)."""
+    cell = float(s.cell)
+    at = np.linspace(lo, hi, max(2, int((hi - lo) / cell) + 1))
+    line = np.stack([np.interp(at, d, s.x0 + (pix[:, 1] + 0.5) * cell),
+                     np.interp(at, d, s.y0 + (pix[:, 0] + 0.5) * cell)], axis=1)
+    # take the pixel staircase out: a moving average that narrows to nothing at the ends
+    i = np.arange(len(at))
+    half = np.minimum(np.minimum(i, i[::-1]), LINE_SMOOTH)
+    total = np.r_[np.zeros((1, 2)), np.cumsum(line, axis=0)]
+    line = (total[i + half + 1] - total[i - half]) / (2 * half + 1)[:, None]
+    rr = np.clip(((line[:, 1] - s.y0) // cell).astype(int), 0, s.shape[0] - 1)
+    cc = np.clip(((line[:, 0] - s.x0) // cell).astype(int), 0, s.shape[1] - 1)
+    step = np.gradient(line, axis=0)
+    if np.nansum(step[:, 0] * s.hx[rr, cc] + step[:, 1] * s.hy[rr, cc]) < 0:
+        line = line[::-1]
+    return line
 
 
 def _make(s, sh, key, n, branch, rr, cc, xs, ys, length_m, ends, pix, ends_pix, cell, cfg):
@@ -473,7 +459,6 @@ def _make(s, sh, key, n, branch, rr, cc, xs, ys, length_m, ends, pix, ends_pix, 
     def at(p):
         return (float(s.x0 + (p[1] + 0.5) * cell), float(s.y0 + (p[0] + 0.5) * cell))
 
-    up = float(length_m * -avg) if avg <= RISE_BELOW else None
     return Segment(f'{key}-{n}', None, branch, float(length_m), float(len(rr) * cell * cell / length_m),
                    avg, steepest, tilt, rough, 0, heading, fall, ends, None, centre,
-                   (at(ends_pix[0]), at(ends_pix[1])), up=up)
+                   (at(ends_pix[0]), at(ends_pix[1])))

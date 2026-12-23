@@ -178,6 +178,7 @@ def test_thin_segment_is_rough_and_has_no_tilt():
 
 def test_segment_without_fitted_cells_is_kept_as_rough():
     a, c, s, sh = ribbon([(0, .20)], thin=True)
+    c.z[:] = np.nan  # no phone height either
     s.along[:] = np.nan
     s.cross[:] = np.nan
     sh.steep[:] = np.nan
@@ -189,6 +190,7 @@ def test_segment_without_fitted_cells_is_kept_as_rough():
 
 def test_segment_without_fitted_cells_takes_its_numbers_from_the_dem_fill():
     a, c, s, sh = ribbon([(0, .20)])
+    c.z[:] = np.nan
     s.along[:] = np.nan
     s.cross[:] = np.nan
     sh.steep[:, :] = np.where(sh.mask, np.linspace(.20, .30, sh.mask.shape[0])[:, None], np.nan)
@@ -315,5 +317,14 @@ def test_a_fitted_climb_the_passes_do_not_make_is_no_uphill_segment():
     a, c, s, sh = ribbon([(0, .15), (300, -.06), (360, .15)])
     c.z[:] = 2000.0 - 0.15 * (660.0 - a.xy[:, 1])  # every pass goes down all the way
     segs, _ = run((a, c, s, sh))
-    assert all(g.up is None for g in segs)
-    assert all(g.avg > 0 for g in segs if np.isfinite(g.avg))
+    # no climb anywhere: not cut there, not painted or profiled as one, and no card
+    assert len(segs) == 1 and segs[0].up is None and abs(segs[0].avg - .15) < .01
+    assert np.nanmin(sh.steep) > 0 and np.nanmin(s.along) > 0
+
+
+def test_a_climb_only_the_cells_have_is_flattened_when_no_pass_can_say():
+    a, c, s, sh = ribbon([(0, -.06)])
+    c.z[:] = np.nan
+    segs, _ = run((a, c, s, sh))
+    assert len(segs) == 1 and segs[0].up is None
+    assert np.nanmin(sh.steep) >= 0 and np.nanmin(s.along) >= 0

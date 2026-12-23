@@ -131,12 +131,18 @@ def test_a_flat_area_fades_into_the_slope_and_not_into_the_ground_beside_it():
     labels = np.full((60, 20), -1)
     labels[5:30, 5:15] = 0
     labels[30:55, 5:15] = 1
-    segs = [SimpleNamespace(kind='run', id='s'), SimpleNamespace(kind='hub', id='h')]
+    segs = [SimpleNamespace(kind='run', id='s', avg=.2), SimpleNamespace(kind='hub', id='h', avg=.02)]
     f = flat_share(segs, labels, 3.0)
     along = f[5:55, 10]
     assert (np.diff(along) >= 0).all() and np.abs(np.diff(along)).max() < 0.4  # no step at the border
     assert along[0] == 0 and along[-1] == 1 and 0.2 < f[29, 10] < 0.5 < f[30, 10] < 0.8
     assert (f[45, 5:15] == 1).all()  # its own outer edge keeps the full colour
+    alone = np.full((60, 80), -1)
+    alone[:, :20] = labels
+    assert (flat_share(segs, alone, 3.0)[:, 25:] == 0).all()  # ground no segment holds, further off
+    segs[1].avg = float('nan')
+    assert flat_share(segs, labels, 3.0) is None  # not published, so not coloured
+    segs[1].avg = .02
     assert flat_share(segs, labels, 3.0, frozenset({'h'})) is None and flat_share(segs[:1], labels, 3.0) is None
 
 

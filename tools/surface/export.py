@@ -41,14 +41,19 @@ def _smoothstep(lo, hi, v):
 def flat_share(segs, labels, cell: float, hidden: frozenset[str] = frozenset()) -> np.ndarray | None:
     """How much of the flat areas' colour each cell takes, 0..1, or None without one. It fades into the slopes
     around them; at the edge of the skied ground it does not."""
-    flat = np.isin(labels, [i for i, sg in enumerate(segs) if sg.kind == 'hub' and sg.id not in hidden])
+    flat = np.isin(labels, [i for i, sg in enumerate(segs)
+                            if sg.kind == 'hub' and _has_numbers(sg) and sg.id not in hidden])
     if not flat.any():
         return None
-    slope = (labels >= 0) & ~flat
-    if not slope.any():
-        return flat.astype(np.float64)
-    to_flat, to_slope = (ndimage.distance_transform_edt(~m) * cell for m in (flat, slope))
-    return _smoothstep(-FLAT_FADE_M, FLAT_FADE_M, to_slope - to_flat)
+    out = np.zeros(labels.shape, np.float32)
+    pad = int(FLAT_FADE_M / cell) + 2  # further off nothing changes
+    sl = tuple(slice(max(int(v.min()) - pad, 0), int(v.max()) + pad + 1) for v in np.nonzero(flat))
+    flat, slope = flat[sl], (labels[sl] >= 0) & ~flat[sl]
+    to_flat = ndimage.distance_transform_edt(~flat) * cell
+    to_slope = ndimage.distance_transform_edt(~slope) * cell if slope.any() else np.inf
+    # ground that no segment holds takes the colour only right beside a flat area
+    out[sl] = np.where(to_flat < FLAT_FADE_M, _smoothstep(-FLAT_FADE_M, FLAT_FADE_M, to_slope - to_flat), 0.0)
+    return out
 
 
 def _tile_axes(z, x, y):
@@ -357,7 +362,7 @@ def arrow_features(a, segs, labels, sh) -> list[dict]:
 
 
 def _centre_line(a, line) -> list[list[float]]:
-    """The centre line as at most LINE_MAX_POINTS [lon, lat], for the tilt ticks."""
+    """The centre line as at most LINE_MAX_POINTS [lon, lat], for the tilt arrows."""
     tolerance, simple = 1.0, LineString(line)
     while len(simple.coords) > LINE_MAX_POINTS:
         simple, tolerance = LineString(line).simplify(tolerance), tolerance * 1.5

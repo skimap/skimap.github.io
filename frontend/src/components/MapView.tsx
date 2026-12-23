@@ -33,7 +33,7 @@ interface MapViewProps {
     selected: number | null;
     segment: string | null;
     /** The arrows to the low side of the selected segment, if it leans. */
-    ticks: FeatureCollection<Geometry> | null;
+    tilt: FeatureCollection<Geometry> | null;
     /** Sun mode: the coloured runs, and the selected one (index into the block's edges). */
     sunFeatures: FeatureCollection | null;
     sunEdge: number | null;
@@ -75,8 +75,8 @@ function styleFor(p: MapViewProps): StyleSpecification {
         p.hiddenSegments);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
-    const ticks = style.sources['segment-tilt'] as { data: unknown } | undefined;
-    if (ticks && p.ticks) ticks.data = p.ticks;
+    const tilt = style.sources['segment-tilt'] as { data: unknown } | undefined;
+    if (tilt && p.tilt) tilt.data = p.tilt;
     const sun = style.sources.sun as { data: unknown } | undefined;
     if (sun && p.sunFeatures) sun.data = p.sunFeatures;
     return style;
@@ -278,8 +278,8 @@ export default function MapView(props: MapViewProps) {
         map.setPaintProperty('segments-dim', 'fill-opacity', props.segment === null ? 0 : 0.6);
         map.setLayoutProperty('segment-way', 'icon-image', wayImage(props.segment !== null || !!props.dim));
         (map.getSource('segment-tilt') as GeoJSONSource | undefined)
-            ?.setData(props.segment !== null && props.ticks ? props.ticks : {type: 'FeatureCollection', features: []});
-    }, [props.segment, props.ticks, props.dim]);
+            ?.setData(props.segment !== null && props.tilt ? props.tilt : {type: 'FeatureCollection', features: []});
+    }, [props.segment, props.tilt, props.dim]);
 
     useEffect(() => {
         const map = mapRef.current;

@@ -1,5 +1,5 @@
 // Per-segment numbers from segments.json (keyed by segment id), the icons of the travel arrows and the
-// ticks drawn on the low side of a tilted segment. An arrow always means the way people ski, never a tilt.
+// arrows to the low side of a tilted segment: those are yellow, the way people ski is dark or white.
 import type {FeatureCollection, Point} from 'geojson'
 import type {StringKey} from '../i18n'
 import {FLAT_DASH_COLOR} from '../legend'

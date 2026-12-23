@@ -284,7 +284,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [highlight, setHighlight] = useState<number[]>([]);
     const visibleIds = useMemo(() => visibleHighlight(highlight, hidden), [highlight, hidden]);
     const [estimate, setEstimate] = useState<Estimate | null>(null);
-    const [ticks, setTicks] = useState<ReturnType<typeof tiltArrows> | null>(null);
+    const [tilt, setTilt] = useState<ReturnType<typeof tiltArrows> | null>(null);
     const closeDescent = useCallback(() => hide('descent'), [hide]);
     const closeSegment = useCallback(() => hide('segment'), [hide]);
     const reportOn = useCallback((kind: ReportKind) => (target: string) => { setReporting({kind, target}); show('report'); }, [show]);
@@ -532,12 +532,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const mapTurned = useBearing(map, turned);
 
     useEffect(() => {
-        setTicks(null);
+        setTilt(null);
         if (segment === null || !manifest.segstats) return;
         let stale = false;
         loadSegmentStats(tileUrl(manifest, 'segstats')).then(all => {
             const s = all[segment];
-            if (!stale && s?.line && s.tilt !== null && !s.kind) setTicks(tiltArrows(s.line, s.tilt, s.width, s.heading));
+            if (!stale && s?.line && s.tilt !== null && !s.kind) setTilt(tiltArrows(s.line, s.tilt, s.width, s.heading));
         }).catch(() => { /* no arrows without stats */ });
         return () => { stale = true; };
     }, [segment, manifest]);
@@ -547,7 +547,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} ticks={ticks} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null} names={names} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null} names={names} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                     hasNames={!!manifest.europe} names={names} onNames={setNames}

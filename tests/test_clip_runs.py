@@ -68,17 +68,17 @@ def test_beside_counts_from_40_metres_on():
     assert [s.seg for s in short] == [None]
 
 
-@pytest.mark.parametrize('gap, shown', [(50, False), (70, True)])
+@pytest.mark.parametrize('gap, shown', [(25, False), (35, True), (50, True), (70, True)])
 def test_a_gap_between_two_segments(gap, shown):
     got = Cover([seg('a', -50, 50, 0, 300), seg('b', -50, 50, 300 + gap, 600)]).split(SOUTH)
     if shown:
-        check(spans(got), [('a', 0, 300), (None, 285, 385), ('b', 370, 600)])
+        check(spans(got), [('a', 0, 300), (None, 285, 315 + gap), ('b', 300 + gap, 600)])
     else:  # filled, by the longer neighbour
-        check(spans(got), [('a', 0, 350), ('b', 350, 600)])
+        check(spans(got), [('a', 0, 325), ('b', 325, 600)])
 
 
 def test_a_short_gap_takes_the_longer_neighbours_id():
-    got = Cover([seg('a', -50, 50, 0, 100), seg('b', -50, 50, 150, 600)]).split(SOUTH)
+    got = Cover([seg('a', -50, 50, 0, 100), seg('b', -50, 50, 125, 600)]).split(SOUTH)
     check(spans(got), [('a', 0, 100), ('b', 100, 600)])
 
 
@@ -100,7 +100,7 @@ def test_a_short_run_with_no_segment_is_never_touched():
 
 
 def test_a_short_end_of_a_tracked_run_counts_as_covered():
-    got = Cover([seg('a', -50, 50, 0, 560)]).split(SOUTH)
+    got = Cover([seg('a', -50, 50, 0, 575)]).split(SOUTH)
     check(spans(got), [('a', 0, 600)])
 
 

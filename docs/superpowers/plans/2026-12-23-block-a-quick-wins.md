@@ -201,7 +201,7 @@ Rules:
 Rules:
 - The `europe` stage and the sun and shading stages that need it run after `surface`. With no drawn-segments file every run is kept whole.
 - Covered: the line is inside a drawn segment, or beside one: a stretch that stays within 25 m of a segment for 40 m or more. A line that only meets a segment's edge is covered from the edge on, not 25 m before it.
-- An untracked stretch under 60 m counts as covered, by the neighbouring segment (the longer neighbour's id). A run with no covered stretch at all is never touched, however short.
+- An untracked stretch under 30 m (first 60 m, tuned on the archive) counts as covered, by the neighbouring segment (the longer neighbour's id). A run with no covered stretch at all is never touched, however short.
 - Each untracked stretch reaches 15 m into the segment it meets, so there is no visible break; `eu_covered` keeps the exact stretch.
 - `avg`, `max`, `len`, `drop` always come from the whole run. Pieces keep the grade computed on the whole run.
 - `areas.json`, the sun stage and the shading stage use every run whole, tracked or not: write `eu_all_runs.geojsonl` (the old `eu_runs.geojsonl` format) for them. Sun data and shading then no longer depend on the tracks.
@@ -209,7 +209,7 @@ Rules:
 - Lifts for `names` come from the lift stream `build_europe` already reads, with every operating named line in Europe (also without a ski area); the route files keep today's selection.
 - The app needs no change: `eu_runs`, `eu_pieces` and the tap layer keep their names and properties.
 
-- [ ] Failing tests on synthetic squares and lines: a run half inside; a run crossing a segment at 90 degrees (dashes on both sides, 15 m overlap each); a run beside a segment at 15 m (covered) and at 40 m (not); a gap of 50 m and of 70 m; two segments one after another (two `seg` ids); a run that starts inside; a 40 m run with no segment; a hidden segment (its stretch is dashed); the whole-run numbers on a clipped stretch; names merged across touching pieces and not across different difficulties; number instead of name; lift minzoom.
+- [ ] Failing tests on synthetic squares and lines: a run half inside; a run crossing a segment at 90 degrees (dashes on both sides, 15 m overlap each); a run beside a segment at 15 m (covered) and at 40 m (not); a gap of 25 m (covered), 35 m, 50 m and 70 m (dashed); two segments one after another (two `seg` ids); a run that starts inside; a 40 m run with no segment; a hidden segment (its stretch is dashed); the whole-run numbers on a clipped stretch; names merged across touching pieces and not across different difficulties; number instead of name; lift minzoom.
 - [ ] Implement; `python -m pytest -q`.
 - [ ] Measure on the real tracks with a local build (see "Running the smoke test locally" in `docs/HANDOFF.md`; renderer at `/tmp/rtarget/release/ski_renderer`, work and site folders under the scratchpad): km of official run line that is neither covered nor dashed (target under 5, from 106), and km of dashes running inside or beside a segment (target under 10, from 247), both only within the tracked areas. Report both, the size of `europe.pmtiles` against 67.6 MB and the stage's time. If a target is missed, say why with an example place.
 - [ ] Commit "Europe: dashes where a slope is not tracked, and names for the map".

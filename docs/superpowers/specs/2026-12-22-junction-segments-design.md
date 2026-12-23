@@ -140,7 +140,7 @@ Part of task 6, because it needs one direction per segment.
    the tracked ones. `COVER` goes away.
 2. **"Tracked" means a drawn segment is there**, not a raw point. So the `europe` stage must run after `surface` in
    `tools/build_tiles.py`, and test against the segment shapes.
-3. **No confetti, and never under a segment.** A gap under 60 m counts as tracked. A drawn segment always wins, however short: the
+3. **No confetti, and never under a segment.** A gap under 30 m counts as tracked (first 60 m; tuned on the archive: blank official line 72.5 km before clipping, 6.7 km at 60 m, 1.5 km at 30 m; dashes beside segments 71.7 km, 2.1 km, 14.1 km against a target of 10). A drawn segment always wins, however short: the
    dashes stop at its edge on both sides and never run beneath it (this also covers side arms of 60 to 120 m).
 4. **No visible break:** a dashed stretch runs about 15 m into the segment it meets.
 5. **The card keeps the whole run's** name, difficulty, length and drop.

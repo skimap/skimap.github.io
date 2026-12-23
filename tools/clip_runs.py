@@ -17,7 +17,8 @@ from shapely.geometry import box, shape
 M_PER_DEG = 111_320.0
 BESIDE_M = 25.0
 BESIDE_MIN_M = 40.0
-GAP_MIN_M = 60.0
+GAP_MIN_M = 30.0
+BETWEEN_MIN_M = 60.0  # a way from one segment to the next counts as beside them only from this long
 OVERLAP_M = 15.0
 STEP_M = 2.0  # spacing of the samples along a run
 HOLD_M = 3.0  # keep the segment in hand unless another is nearer by more than this
@@ -58,12 +59,12 @@ def _spans(mask: np.ndarray):
 def _covered(d: np.ndarray, s: np.ndarray) -> np.ndarray:
     """Which samples are covered, from the distance to the nearest segment (0: inside one) at s metres.
     A part outside every segment counts when it stays beside one for BESIDE_MIN_M; between two parts
-    inside, one under GAP_MIN_M is left to the gap rule, which names the longer neighbour."""
+    inside only from BETWEEN_MIN_M: a shorter one is a gap, dashed or filled by the gap rule."""
     out = d <= 0
     for i, j in _spans(d <= BESIDE_M):
         for p, q in _spans(d[i:j] > 0):
             between = p > 0 and i + q < j
-            if s[i + q - 1] - s[i + p] >= (GAP_MIN_M if between else BESIDE_MIN_M):
+            if s[i + q - 1] - s[i + p] >= (BETWEEN_MIN_M if between else BESIDE_MIN_M):
                 out[i + p:i + q] = True
     return out
 

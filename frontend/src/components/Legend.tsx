@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
+import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {useBackClose} from './useBackClose'
 import {legendForm} from './barLayout'
@@ -102,6 +102,13 @@ function SurfaceKeys() {
                     <line x1="0" y1="6" x2="28" y2="6" stroke={CONTOUR_COLOR} strokeWidth="1.4" strokeOpacity="0.8"/>
                 </svg>
                 {t('legend.contours')}
+            </span>
+            <span className="flex items-center gap-2">
+                <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="shrink-0">
+                    <rect x="0.75" y="0.75" width="26.5" height="10.5" rx="2" fill={FLAT_COLOR} stroke={FLAT_DASH_COLOR} strokeWidth="1.5"/>
+                    <path d="M5 4.5h8M15 8h8" stroke={FLAT_DASH_COLOR} strokeWidth="1.5"/>
+                </svg>
+                {t('seg.flatArea')}
             </span>
             <span className="flex items-center gap-2">
                 <i className="inline-block w-7 h-3 rounded-[2px] shrink-0"

@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import type {LineString} from 'geojson'
-import {dropText, GRADE_COLORS, loadSegmentStats, tiltText, tiltTicks, wayIcon, TICK_M, TICK_EVERY_M, verdictKey, type SegmentStats} from './segments'
+import {FLAT_COLOR, FLAT_DASH_COLOR} from '../legend'
+import {dropText, flatPattern, GRADE_COLORS, loadSegmentStats, tiltText, tiltTicks, wayIcon, TICK_M, TICK_EVERY_M, verdictKey, type SegmentStats} from './segments'
 
 const ROW = {avg: 21.4, max: 30, tilt: null, drop: 12, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
     heading: 180, fall: 180, run: null, signed: 1, measured: 2, verdict: 'within', steps: 1, k: 2, n: 5, ends: ['a', 'b'], time_s: 30};
@@ -99,6 +100,19 @@ describe('tiltTicks on a hooked or bent line', () => {
     it('keeps every tick of a true hairpin', () => {
         const hairpin = line([0, 0], [0, 80], [20, 80], [20, 0]);
         expect(starts(hairpin, 0)).toHaveLength(12); // 180 m of line
+    });
+});
+
+describe('flatPattern', () => {
+    it('draws level dashes in the key\'s colours, nothing for another name', () => {
+        const p = flatPattern('flat-ground')!;
+        expect(p.data.length).toBe(p.width * p.height * 4);
+        const at = (x: number, y: number) => '#' + Array.from(p.data.slice((y * p.width + x) * 4, (y * p.width + x) * 4 + 3)).map(v => v.toString(16).padStart(2, '0')).join('');
+        expect(at(0, 0)).toBe(FLAT_COLOR);
+        expect(at(10, 5)).toBe(FLAT_DASH_COLOR);
+        expect(at(2, 15)).toBe(FLAT_DASH_COLOR); // the second row runs over the tile's edge
+        expect(at(10, 15)).toBe(FLAT_COLOR);
+        expect(flatPattern('way-arrow-dark')).toBeNull();
     });
 });
 

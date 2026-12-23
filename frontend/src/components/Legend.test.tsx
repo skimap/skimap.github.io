@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import Legend, {availableLayers, LayersSheet} from './Legend'
 import {STRINGS} from '../i18n'
-import {CONTOUR_COLOR, CONTOUR_KEY_GROUND, SUN_COLORS, THIN_HATCH} from '../legend'
+import {CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, SUN_COLORS, THIN_HATCH} from '../legend'
 
 const noop = () => {};
 const html = (p: {layer: 'piste' | 'heat' | 'sun'; hasHeat: boolean; hasSun?: boolean}) =>
@@ -71,6 +71,10 @@ describe('map-data keys use the fixed map colours, not appearance tokens', () =>
     it('draws the contour key with the map contour colour on the map ground', () => {
         expect(h).toContain(`stroke="${CONTOUR_COLOR}"`);
         expect(h).toContain(CONTOUR_KEY_GROUND);
+    });
+    it('explains flat areas in the colours the map uses', () => {
+        expect(h).toContain(STRINGS.hu['seg.flatArea']);
+        expect(h).toContain(`fill="${FLAT_COLOR}"`);
     });
     it('draws the thin-data hatch as the map draws it', () => {
         expect(h).toContain(THIN_HATCH.replace(/&/g, '&amp;'));

@@ -8,7 +8,7 @@ import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {pickDescent} from '../map/descents'
-import {pickSegment, wayIcon} from '../map/segments'
+import {flatPattern, pickSegment, wayIcon} from '../map/segments'
 import {Estimate, pickEstimate} from '../map/estimate'
 import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
@@ -115,9 +115,9 @@ export default function MapView(props: MapViewProps) {
             return () => { for (const ev of ['movestart', 'click'] as const) map.off(ev, close); };
         });
         mapRef.current = map;
-        // The travel arrows' images: drawn here, when a style first asks for one.
+        // The travel arrows' images and the flat ground's pattern: drawn here, when a style first asks for one.
         map.on('styleimagemissing', e => {
-            const icon = map.hasImage(e.id) ? null : wayIcon(e.id);
+            const icon = map.hasImage(e.id) ? null : wayIcon(e.id) ?? flatPattern(e.id);
             if (icon) map.addImage(e.id, icon, {pixelRatio: 2});
         });
         const p = latest.current;

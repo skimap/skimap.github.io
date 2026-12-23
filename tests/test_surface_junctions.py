@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from tests.test_surface_grid import CFG, build
-from tools.surface.export import arrow_features, segment_stats
+from tools.surface.export import arrow_features, segment_features, segment_stats
 from tools.surface.grid import fit_surface
 from tools.surface import junctions, segments
 from tools.surface.junctions import Junction, find_arms, unhook
@@ -288,6 +288,8 @@ def test_a_hub_and_a_link_are_marked_in_the_numbers_and_the_arrows():
     assert st[hub.id]['kind'] == 'hub' and st[hub.id]['max'] is None and st[hub.id]['fall'] is None
     assert all('kind' not in st[sg.id] for sg in segs if sg.kind == 'run')
     arrows = arrow_features(a, segs, labels, None)
+    marked = {f['properties']['id'] for f in segment_features(a, segs, labels, s) if f['properties'].get('f')}
+    assert marked == {sg.id for sg in segs if sg.kind == 'hub'}  # the map gives flat ground its own look
     assert {f['properties']['id'] for f in arrows} == {sg.id for sg in segs if sg is not hub}
     assert all(f['properties']['k'] == 'a' and f['properties']['len'] > 0 for f in arrows)
     a, s, segs, labels, _ = run(bundle((-200, 0), (200, 0)) + bundle((200, 0), (-200, 0)), flat)

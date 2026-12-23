@@ -226,6 +226,14 @@ describe('buildStyle, segment surfaces', () => {
         expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
     });
 
+    it('marks flat ground with its own pattern and edge, over the wash and under the contours', () => {
+        for (const id of ['segment-flat', 'segment-flat-edge']) {
+            expect(layer(s, id)).toMatchObject({source: 'segments', 'source-layer': 'segments', filter: ['==', ['get', 'f'], 1]});
+            expect(ids.indexOf(id)).toBeGreaterThan(ids.indexOf('surface-wash'));
+            expect(ids.indexOf(id)).toBeLessThan(ids.indexOf('surface-contours'));
+        }
+        expect((layer(s, 'segment-flat') as FillLayerSpecification).paint?.['fill-pattern']).toBe('flat-ground');
+    });
     it('fills a slope section whose grade was set by hand in its grade colour, under the contours', () => {
         expect(ids.indexOf('segment-grade')).toBe(ids.indexOf('surface-wash') + 1);
         expect(ids.indexOf('segment-grade')).toBeLessThan(ids.indexOf('surface-contours'));
@@ -261,11 +269,15 @@ describe('buildStyle, segment surfaces', () => {
             'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 0.15]],
             'surface-contours': ['line-opacity', 0.25],
             'segment-grade': ['fill-opacity', 0.25],
+            'segment-flat': ['fill-opacity', 0.2],
+            'segment-flat-edge': ['line-opacity', 0.25],
         });
         expect(surfacePaint(false)).toEqual({
             'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1]],
             'surface-contours': ['line-opacity', 0.8],
             'segment-grade': ['fill-opacity', 0.82],
+            'segment-flat': ['fill-opacity', 1],
+            'segment-flat-edge': ['line-opacity', 1],
         });
     });
 
@@ -665,9 +677,9 @@ describe('hidden slope sections', () => {
     const ME: Manifest = {...MS, europe: 'v/v1/europe.pmtiles'};
     const passes = (filter: unknown, properties: Record<string, unknown>) =>
         featureFilter(filter as never).filter({zoom: 15} as never, {type: 3, properties} as never);
-    const BY_ID = ['segment-grade', 'segments-dim', 'segment-selected-casing', 'segment-selected', 'segment-way',
+    const BY_ID = ['segment-grade', 'segment-flat', 'segment-flat-edge', 'segments-dim', 'segment-selected-casing', 'segment-selected', 'segment-way',
         'segment-way-selected', 'segments-hit'];
-    const drawn = {id: 'k-2', g: 1, k: 'a', len: 500};
+    const drawn = {id: 'k-2', g: 1, k: 'a', len: 500, f: 1};
     const gone = {...drawn, id: 'k-1'};
 
     it('filters a hidden id out of every layer of the segments that carries ids', () => {

@@ -288,7 +288,8 @@ def segment_features(a, segs, labels, sh) -> list[dict]:
         if geom is None:
             continue
         up = {} if sg.up is None else {'u': 1}
-        out.append(_feature(_to_lonlat_geom(a, sh, geom), {'id': sg.id, 'r': int(sg.rough), **up}))
+        flat = {'f': 1} if sg.kind == 'hub' else {}  # flat ground where slopes meet: the map marks it
+        out.append(_feature(_to_lonlat_geom(a, sh, geom), {'id': sg.id, 'r': int(sg.rough), **up, **flat}))
     return out
 
 

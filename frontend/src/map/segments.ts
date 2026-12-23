@@ -2,6 +2,7 @@
 // ticks drawn on the low side of a tilted segment. An arrow always means the way people ski, never a tilt.
 import type {FeatureCollection, LineString} from 'geojson'
 import type {StringKey} from '../i18n'
+import {FLAT_COLOR, FLAT_DASH_COLOR} from '../legend'
 
 export interface SegmentStats {
     /** % (null when there is no number to show) */
@@ -115,6 +116,23 @@ export function wayIcon(name: string): {width: number; height: number; data: Uin
         }
     }
     return {width: WAY_SIZE, height: WAY_SIZE, data};
+}
+
+/** The pattern on flat ground (flat-ground): level dashes, every second row shifted by half. */
+export const FLAT_PATTERN = 'flat-ground';
+const FLAT_W = 32, FLAT_H = 20, DASH_LEN = 16, DASH_ROWS = [[4, 4], [14, 20]]; // [top, left] of each dash, 3 px thick
+export function flatPattern(name: string): {width: number; height: number; data: Uint8Array} | null {
+    if (name !== FLAT_PATTERN) return null;
+    const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    const ground = rgb(FLAT_COLOR), dash = rgb(FLAT_DASH_COLOR);
+    const data = new Uint8Array(FLAT_W * FLAT_H * 4);
+    for (let y = 0; y < FLAT_H; y++) {
+        for (let x = 0; x < FLAT_W; x++) {
+            const on = DASH_ROWS.some(([top, left]) => y >= top && y < top + 3 && (x - left + FLAT_W) % FLAT_W < DASH_LEN);
+            data.set([...(on ? dash : ground), 255], (y * FLAT_W + x) * 4);
+        }
+    }
+    return {width: FLAT_W, height: FLAT_H, data};
 }
 
 /** The tilt ticks' own colour: none of the piste, grade or rise colours. Drawn over a dark casing. */

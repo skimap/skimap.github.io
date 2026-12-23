@@ -107,6 +107,21 @@ describe('confirming', () => {
       vi.useRealTimers()
     }
   })
+  it('drops a read that answers after the wait: the sent version stays on screen', async () => {
+    vi.useFakeTimers()
+    try {
+      const p = page(() => new Promise(done => { setTimeout(() => done({...MAP, version: '20261223-0400-bbbbbbb'}), 6000) }))
+      p.undo.ask()
+      const confirmed = p.undo.confirm()
+      await vi.advanceTimersByTimeAsync(5000)
+      await confirmed
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(p.send.mock.calls).toEqual([[MAP.version]])
+      expect(p.state().map).toBe(MAP)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('keeps the map it has when it cannot be read again', async () => {
     const p = page(async () => { throw new Error('offline') })
     p.undo.ask()

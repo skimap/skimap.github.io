@@ -82,7 +82,11 @@ export function createUndo(first: Manifest, deps: UndoDeps) {
   let state: UndoState = {map: first, step: 'idle', problem: null}
   let reading: Promise<void> = Promise.resolve()
   const set = (change: Partial<UndoState>) => { state = {...state, ...change}; deps.onState(state) }
-  const refresh = () => { reading = deps.load().then(map => set({map}), () => {}) }
+  let latest = 0 // a read counts only until the next one starts or an undo is sent
+  const refresh = () => {
+    const n = ++latest
+    reading = deps.load().then(map => { if (n === latest) set({map}) }, () => {})
+  }
   return {
     refresh,
     ask() { set({step: 'confirm', problem: null}); refresh() },
@@ -94,6 +98,7 @@ export function createUndo(first: Manifest, deps: UndoDeps) {
       await Promise.race([reading, new Promise<void>(done => { timer = setTimeout(done, REREAD_WAIT_MS) })])
       clearTimeout(timer)
       if (state.map.version !== shown) { set({step: 'confirm'}); return } // another map by now: ask again
+      latest++
       const r = await deps.send(shown)
       if (r.ok) deps.onSent(shown)
       set({step: 'idle', problem: r.ok ? null : undoError(r)})

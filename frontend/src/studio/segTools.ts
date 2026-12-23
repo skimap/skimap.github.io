@@ -7,7 +7,7 @@ import type {StudioData, StudioSegment} from './data'
 import {decisionFor} from './segTodo'
 
 import type {SegmentStats} from '../map/segments'
-import {sectionsVersion} from '../map/manifest'
+import {ofShownSections} from '../map/manifest'
 
 /** The numbers of a section: the published ones, else the ones studio.json carries (hidden sections only). */
 export function statsFor(published: Record<string, SegmentStats> | null, seg: string, entry: StudioSegment): SegmentStats | null {
@@ -47,25 +47,24 @@ export const clearChange: Change = {accept: false, hide: false, run: null, signe
 
 type Shape = Polygon | MultiPolygon
 
-/** The ids of this map's sections hidden by a decision, which it takes off at once: decisions of its version,
- *  and of the one that cut its sections (`path`, manifest.segments). */
+/** The ids of this map's sections hidden by a decision (ofShownSections), which it takes off at once. */
 export function hiddenSections(decisions: DecisionRow[], version: string, path?: string): string[] {
-  const versions = [version, sectionsVersion(path)]
   return [...new Set(decisions.flatMap(d =>
-    d.active && d.hide && versions.includes(d.version) && d.seg !== null ? [d.seg] : []))]
+    d.active && d.hide && d.seg !== null && ofShownSections(d.version, version, path) ? [d.seg] : []))]
 }
 
 /** The sections to draw as hidden (hidden on this build, or by a decision since) and as edited (a run, signed or grade set). */
-export function mapShapes(data: StudioData, decisions: DecisionRow[], version: string): {hidden: Shape[]; edited: Shape[]} {
+export function mapShapes(data: StudioData, decisions: DecisionRow[], version: string, path?: string):
+  {hidden: Shape[]; edited: Shape[]} {
   // A section the build hid stays hidden unless its current decision is something other than a hide.
   const hidden: Shape[] = Object.entries(data.segments).filter(([seg, s]) => {
     if (!s.hidden) return false
-    const current = decisionFor(seg, data, decisions, version)
+    const current = decisionFor(seg, data, decisions, version, path)
     return current === null || (current.active && segState(current) === 'hidden')
   }).map(([, s]) => s.shape)
   const edited: Shape[] = []
   for (const d of decisions) {
-    if (!d.active || d.version !== version) continue
+    if (!d.active || !ofShownSections(d.version, version, path)) continue
     const state = segState(d)
     if (state === 'hidden') hidden.push(d.shape)
     else if (state === 'edited') edited.push(d.shape)

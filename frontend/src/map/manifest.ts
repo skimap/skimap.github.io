@@ -91,6 +91,15 @@ export function sectionsVersion(path: string | undefined): string | null {
     return path?.match(/^v\/([^/]+)\/segments\.pmtiles$/)?.[1] ?? null;
 }
 
+/** Whether a decision or hide made on `made` speaks of the sections shown: `made` is the live `version`, or
+ *  one from the build that cut the sections (`path`, manifest.segments) up to it, as those builds all showed
+ *  the same ones (a version starts with its build time). A build in that range that was undone could have cut
+ *  others: accepted. */
+export function ofShownSections(made: string | null | undefined, version: string, path: string | undefined): boolean {
+    const cut = sectionsVersion(path);
+    return made === version || (!!made && cut !== null && cut <= made && made <= version);
+}
+
 export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'routeseu' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'studio' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {

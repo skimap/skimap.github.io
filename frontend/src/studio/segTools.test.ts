@@ -2,6 +2,7 @@ import {expect, it} from 'vitest'
 import type {Polygon} from 'geojson'
 import type {DecisionRow} from './api'
 import type {StudioData, StudioSegment} from './data'
+import {decisionFor} from './segTodo'
 import {decideBody, formChange, hiddenSections, mapShapes, segState} from './segTools'
 
 const SQ: Polygon = {type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]]}
@@ -59,10 +60,31 @@ it('lists the sections hidden on this map version since the build', () => {
     d({seg: null})], 'v1')).toEqual(['a'])
 })
 
-it('keeps a hide made while a build ran when the sections kept their address', () => {
-  const d = (p: Partial<DecisionRow>) => ({seg: 'a', active: true, version: 'v1', hide: true, ...p}) as DecisionRow
-  const rows = [d({}), d({seg: 'b', version: 'v2'}), d({seg: 'c', version: 'v0'})]
-  expect(hiddenSections(rows, 'v2', 'v/v1/segments.pmtiles')).toEqual(['a', 'b'])
-  expect(hiddenSections(rows, 'v2', 'v/v2/segments.pmtiles')).toEqual(['b'])
-  expect(hiddenSections(rows, 'v2', 'segments.pmtiles')).toEqual(['b'])
+const [v0, v1, v2, v3, v4] = ['01', '02', '03', '04', '05'].map(d => `202612${d}-0300-abc`)
+const cut = `v/${v1}/segments.pmtiles`
+const row = (p: Partial<DecisionRow>) => ({id: 'd-1', seg: 'a', active: true, version: v2, shape: SQ2, accept: false,
+  hide: true, run: null, signed: null, grade: null, changed: 1, ...p}) as DecisionRow
+const oneSection = {segments: {a: entry}, decisions: {}, exported: null} as StudioData
+
+it('keeps a hide as long as the sections are the same', () => {
+  const rows = [row({seg: 'z', version: v0}), row({}), row({seg: 'b', version: v3}), row({seg: 'y', version: v4})]
+  expect(hiddenSections(rows, v3, cut)).toEqual(['a', 'b'])
+  expect(hiddenSections(rows, v3, `v/${v3}/segments.pmtiles`)).toEqual(['b'])
+  expect(hiddenSections(rows, v3, 'segments.pmtiles')).toEqual(['b'])
+})
+
+it('hatches such a section, reads it as hidden and can show it again', () => {
+  const hide = row({})
+  expect(mapShapes(oneSection, [hide], v3, cut).hidden).toEqual([SQ2])
+  expect(mapShapes(oneSection, [row({version: v0}), row({version: v4})], v3, cut).hidden).toEqual([])
+  const current = decisionFor('a', oneSection, [hide], v3, cut)
+  expect(segState(current)).toBe('hidden')
+  // the server finds a decision by its id, so showing again changes that one
+  expect(decideBody('a', entry, v3, current, {hide: false})).toMatchObject({id: 'd-1', hide: false})
+})
+
+it('takes the hide, then the latest, of several decisions on the same sections', () => {
+  const later = row({id: 'd-2', version: v3, hide: false, accept: true, changed: 2})
+  expect(decisionFor('a', oneSection, [later, row({})], v3, cut)?.id).toBe('d-1')
+  expect(decisionFor('a', oneSection, [row({hide: false, grade: 1}), later], v3, cut)?.id).toBe('d-2')
 })

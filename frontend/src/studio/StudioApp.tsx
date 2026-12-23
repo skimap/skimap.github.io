@@ -191,7 +191,7 @@ export default function StudioApp() {
     if (!ready) return null
     const {manifest, data, decisions, reports} = ready.loaded
     const builtIso = builtIsoOf(manifest, data)
-    return {builtIso, items: segmentTodo(data, decisions, reports, builtIso, manifest.version)}
+    return {builtIso, items: segmentTodo(data, decisions, reports, builtIso, manifest.version, manifest.segments)}
   }, [ready])
   const rows = useMemo(() => ready && todo ? resortRows(ready.loaded.resorts, segmentCounts(todo.items)) : [], [ready, todo])
 

@@ -30,22 +30,24 @@ describe('hiddenSegmentIds', () => {
   })
 })
 
-describe('a hide made while a build ran', () => {
-  const segments = {old: ['k-1'], live: ['k-2'], other: ['k-3']}
-  it('holds when the sections kept their address', () => {
-    expect(hiddenSegmentIds(segments, 'live', false, 'v/old/segments.pmtiles')).toEqual(['k-2', 'k-1'])
-    expect(hiddenSegmentIds(segments, 'live', false, 'v/live/segments.pmtiles')).toEqual(['k-2'])
+describe('a hide on sections that later builds kept', () => {
+  const [v0, v1, v2, v3, v4] = ['01', '02', '03', '04', '05'].map(d => `202612${d}-0300-abc`)
+  const segments = {[v0]: ['k-0'], [v1]: ['k-1'], [v2]: ['k-2'], [v3]: ['k-3'], [v4]: ['k-4']}
+  const path = `v/${v1}/segments.pmtiles`
+  it('takes every version from the one that cut the sections up to the live one', () => {
+    expect(hiddenSegmentIds(segments, v3, false, path).sort()).toEqual(['k-1', 'k-2', 'k-3'])
+    expect(hiddenSegmentIds(segments, v1, false, path)).toEqual(['k-1'])
   })
   it('does not reach sections cut anew', () => {
-    expect(hiddenSegmentIds(segments, 'new', false, 'v/new/segments.pmtiles')).toEqual([])
+    expect(hiddenSegmentIds(segments, v4, false, `v/${v4}/segments.pmtiles`)).toEqual(['k-4'])
   })
   it('takes the live version alone for an address of another form', () => {
-    for (const path of [undefined, '', 'segments.pmtiles', 'base/old/segments.pmtiles', 'v/old/surface.pmtiles']) {
-      expect(hiddenSegmentIds(segments, 'live', false, path), String(path)).toEqual(['k-2'])
+    for (const other of [undefined, '', 'segments.pmtiles', `base/${v1}/segments.pmtiles`, `v/${v1}/surface.pmtiles`]) {
+      expect(hiddenSegmentIds(segments, v3, false, other), String(other)).toEqual(['k-3'])
     }
   })
   it('gives none with foreign tiles on the map', () => {
-    expect(hiddenSegmentIds(segments, 'live', true, 'v/old/segments.pmtiles')).toEqual([])
+    expect(hiddenSegmentIds(segments, v3, true, path)).toEqual([])
   })
 })
 

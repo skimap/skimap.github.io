@@ -2,7 +2,7 @@
 // slope section ids; the map filters them out.
 import {useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react'
 import type {DescentStats} from '../map/descents'
-import {sectionsVersion} from '../map/manifest'
+import {ofShownSections} from '../map/manifest'
 import {foreignSections, subscribeForeign} from '../offline/foreign'
 import {dayEnabled, hiddenFiles} from './client'
 
@@ -16,16 +16,13 @@ export function hiddenDescentIds(files: string[], stats: DescentStats[]): number
   return ids
 }
 
-/** The hidden section ids of the map version `version`, and of the one that cut the sections at `path`
- *  (manifest.segments), so that a hide made while a build ran holds when they did not change. None for any
- *  other shape of answer, and none once `foreign` tiles of another version are on the map
- *  (offline/foreign.ts). */
+/** The hidden section ids of the sections shown (ofShownSections: the map version, and the earlier ones
+ *  back to the one that cut the sections at `path`, manifest.segments). None for any other shape of answer,
+ *  and none once `foreign` tiles of another version are on the map (offline/foreign.ts). */
 export function hiddenSegmentIds(segments: unknown, version: string, foreign = false, path?: string): string[] {
-  if (foreign) return []
-  const found = [...new Set([version, sectionsVersion(path) ?? version])].flatMap(v => {
-    const ids: unknown = (segments as Record<string, unknown> | null | undefined)?.[v]
-    return Array.isArray(ids) ? ids.filter((s): s is string => typeof s === 'string') : []
-  })
+  if (foreign || typeof segments !== 'object' || segments === null) return []
+  const found = Object.entries(segments).flatMap(([made, ids]: [string, unknown]) =>
+    ofShownSections(made, version, path) && Array.isArray(ids) ? ids.filter((s): s is string => typeof s === 'string') : [])
   return [...new Set(found)]
 }
 

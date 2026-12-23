@@ -463,14 +463,15 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     setBusy(false)
   }
 
-  const shapes = useMemo(() => mapShapes(data, decisions, manifest.version), [data, decisions, manifest.version])
+  const shapes = useMemo(() => mapShapes(data, decisions, manifest.version, manifest.segments),
+    [data, decisions, manifest.version, manifest.segments])
   const hiddenSegments = useMemo(() => hiddenSections(decisions, manifest.version, manifest.segments),
     [decisions, manifest.version, manifest.segments])
 
   // A section: its decision and its open report. After a change the decisions (and, for a report, the resort) are read again.
   const segEntry = selSeg !== null ? data.segments[selSeg] ?? null : null
   const segReport = selSeg !== null ? reports.find(r => r.kind === 'segment' && r.target === selSeg) ?? null : null
-  const segDecision = selSeg !== null ? decisionFor(selSeg, data, decisions, manifest.version) : null
+  const segDecision = selSeg !== null ? decisionFor(selSeg, data, decisions, manifest.version, manifest.segments) : null
   const segChange = async (run: () => Promise<{ok: true; data?: unknown} | {ok: false; code?: string}>) => {
     setBusy(true); setProblem(null); setNotice(null)
     const r = await run()
@@ -482,7 +483,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     setBusy(false)
   }
   const onDecide = (seg: string, entry: StudioSegment, change: SegChange) =>
-    segChange(() => decide(decideBody(seg, entry, manifest.version, decisionFor(seg, data, decisions, manifest.version), change), token))
+    segChange(() => decide(decideBody(seg, entry, manifest.version,
+      decisionFor(seg, data, decisions, manifest.version, manifest.segments), change), token))
   const sectionOpen = selSeg !== null && segEntry !== null
   const sectionHidden = segState(segDecision) === 'hidden'
 

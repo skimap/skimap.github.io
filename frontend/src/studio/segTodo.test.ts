@@ -23,6 +23,13 @@ it('finds the decision for a section', () => {
   expect(decisionFor('b', data, [d1, d2], 'v1')?.id).toBe('d-1')
   expect(decisionFor('a', data, [d1, d2], 'v1')).toBeNull()
 })
+it('does not ask about a low section decided on a build whose sections are still shown', () => {
+  const made = {...d2, id: 'd-3', seg: 'a', version: '20261202-0300-abc'} as DecisionRow
+  const live = '20261203-0300-abc'
+  const segs = (path?: string) => segmentTodo(data, [made], [], '2026-12-19T02:00:00Z', live, path).map(i => i.seg)
+  expect(segs('v/20261201-0300-abc/segments.pmtiles')).toEqual(['c'])
+  expect(segs(`v/${live}/segments.pmtiles`)).toEqual(['a', 'c'])
+})
 it('skips a drifted decision changed after the build', () => {
   const late = {...d1, changed: 4_000_000_000}
   expect(segmentTodo(data, [late], [], '2026-12-19T02:00:00Z', 'v1').map(i => i.seg)).toEqual(['a', 'c'])

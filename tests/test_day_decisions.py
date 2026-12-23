@@ -107,15 +107,15 @@ def test_hidden_segments_are_the_active_hides_of_the_newest_versions(store):
         return store.decide("editor1", {"shape": SQ, "seg": seg, "version": version, **(verdict or {"hide": True})})
 
     assert store.hidden_segments() == {}
-    for day in range(1, 7):
-        decide("k-1", f"2026120{day}-0300-abc")
-    decide("k-9", "20261206-0300-abc")
-    decide("k-2", "20261206-0300-abc")
-    decide("k-2", "20261206-0300-abc")  # said twice, listed once
-    decide("k-3", "20261206-0300-abc", accept=True)
-    withdrawn = decide("k-4", "20261206-0300-abc")
+    for day in range(1, 22):
+        decide("k-1", f"202612{day:02}-0300-abc")
+    decide("k-9", "20261221-0300-abc")
+    decide("k-2", "20261221-0300-abc")
+    decide("k-2", "20261221-0300-abc")  # said twice, listed once
+    decide("k-3", "20261221-0300-abc", accept=True)
+    withdrawn = decide("k-4", "20261221-0300-abc")
     store.decide("editor1", {"id": withdrawn["id"]})
     store.decide("editor1", {"shape": SQ, "hide": True})  # no section or version to name
     got = store.hidden_segments()
-    assert list(got) == [f"2026120{day}-0300-abc" for day in (6, 5, 4, 3, 2)]
-    assert got["20261206-0300-abc"] == ["k-1", "k-2", "k-9"]
+    assert list(got) == [f"202612{day:02}-0300-abc" for day in range(21, 1, -1)]
+    assert got["20261221-0300-abc"] == ["k-1", "k-2", "k-9"]

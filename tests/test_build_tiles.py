@@ -1625,12 +1625,16 @@ def test_an_area_record_that_cannot_be_written_after_publishing_only_warns(fake_
 
 def test_tracked_areas_are_marked_in_the_list_of_areas(fake_builders, tmp_path, monkeypatch):
     tracked = tmp_path / 'tracked_areas.json'
-    tracked.write_text(json.dumps({'areas': {'a1': {'name': 'Hochkar', 'bbox': [0, 0, 1, 1]}}, 'runs': {'a1': 3}}))
+    tracked.write_text(json.dumps({'areas': {'a1': {'name': 'Hochkar', 'bbox': [0, 0, 1, 1]},
+                                             'c3': {'name': 'Val Gardena', 'bbox': [11.6, 46.5, 11.8, 46.6]},
+                                             'd4': {'name': None, 'bbox': [0, 0, 1, 1]}}, 'runs': {'a1': 3}}))
     areas = tmp_path / 'areas.json'
     areas.write_text(json.dumps({'areas': [{'id': 'a1', 'name': 'Hochkar'}, {'id': 'b2', 'name': 'Ötztal'}]}))
     build_tiles.mark_tracked(areas, tracked)
-    assert json.loads(areas.read_text(encoding='utf-8'))['areas'] == [
-        {'id': 'a1', 'name': 'Hochkar', 'tracked': True}, {'id': 'b2', 'name': 'Ötztal'}]
+    doc = json.loads(areas.read_text(encoding='utf-8'))
+    assert doc['areas'] == [{'id': 'a1', 'name': 'Hochkar', 'tracked': True}, {'id': 'b2', 'name': 'Ötztal'}]
+    # no run has it as its first area: only the search knows it
+    assert doc['more'] == [{'id': 'c3', 'name': 'Val Gardena', 'lon': 11.7, 'lat': 46.55, 'tracked': True}]
     # the build does it when fetch_runs.py left the list, and only then
     seen = []
     monkeypatch.setattr(build_tiles, 'mark_tracked', lambda a, t: seen.append((a.name, t)))

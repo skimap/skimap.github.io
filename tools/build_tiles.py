@@ -255,12 +255,17 @@ def eu_routes_stage(cache: StageCache | None, work: Path, eu_dir: Path, points: 
 
 def mark_tracked(areas: Path, tracked: Path) -> None:
     """Marks the ski areas somebody recorded a descent in (fetch_runs.py lists them) in areas.json: the app
-    lists those before anything is typed into the search."""
+    lists those before anything is typed into the search. `areas` holds a run's first ski area only, so a
+    resort inside a larger one can be missing (Val Gardena): those go under `more`, for the search alone."""
     ids = json.loads(tracked.read_text(encoding='utf-8'))['areas']
     doc = json.loads(areas.read_text(encoding='utf-8'))
     for a in doc['areas']:
         if a['id'] in ids:
             a['tracked'] = True
+    known = {a['id'] for a in doc['areas']}
+    doc['more'] = [{'id': i, 'name': a['name'], 'lon': round((a['bbox'][0] + a['bbox'][2]) / 2, 5),
+                    'lat': round((a['bbox'][1] + a['bbox'][3]) / 2, 5), 'tracked': True}
+                   for i, a in sorted(ids.items()) if i not in known and a.get('name')]
     areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 
 
@@ -437,11 +442,15 @@ def main(argv=None):
                 files.update(europe_stage(cache, work / 'europe',
                                           drawn if 'segments' in files and drawn.exists() else None,
                                           None if args.no_dem else dem_heights, osm_dir))
-        if TRACKED.exists():
-            mark_tracked(files['areas'], TRACKED)
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)
+    if 'areas' in files and TRACKED.exists():
+        try:
+            mark_tracked(files['areas'], TRACKED)
+        except Exception as e:
+            print(f'warning: the tracked ski areas are not marked, the search lists only the named resorts: '
+                  f'{type(e).__name__}: {e}', file=sys.stderr)
     priority = load_priority(PRIORITY_FILE)  # the owner's listed areas go first; the budgets are unchanged
     progress: dict = {}
     if 'areas' in files and client is not None and not args.no_dem:

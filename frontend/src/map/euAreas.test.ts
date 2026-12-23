@@ -62,6 +62,13 @@ describe('a tracked area', () => {
         const f = reply([{id: 'a', name: 'Alpe', lat: 1, lon: 2, country: 'AT', tracked: true}, {id: 'b', name: 'Berg', lat: 1, lon: 2, country: 'AT', tracked: 1}]);
         expect((await loadEuAreas('u://tracked', f)).map(a => a.tracked)).toEqual([true, undefined]);
     });
+    it('is read from `more` too, for the search only', async () => {
+        const f = Object.assign(async () => new Response(JSON.stringify({areas: [{id: 'a', name: 'Alpe', lat: 1, lon: 2, country: 'AT'}],
+            more: [{id: 'v', name: 'Val Gardena', lat: 46.55, lon: 11.7, tracked: true}]})), {}) as unknown as typeof fetch;
+        const got = await loadEuAreas('u://more', f);
+        expect(got.map(a => [a.name, a.more, a.tracked])).toEqual([['Alpe', undefined, undefined], ['Val Gardena', true, true]]);
+        expect(matchOptions(searchOptions({}, got), '').map(o => o.label)).toEqual(['Val Gardena']);
+    });
 });
 
 describe('searchOptions', () => {
@@ -100,6 +107,12 @@ describe('matchOptions', () => {
         const all = searchOptions({Kaprun: [1, 2], 'Zell am See': [3, 4]}, eu);
         expect(matchOptions(all, '').map(o => o.label)).toEqual(['Arabba', 'Kaprun', 'Zell am See']);
         expect(matchOptions(all, 'kaprun').map(o => o.label)).toEqual(['Kaprun', 'Kaprun (AT)']);
+    });
+    it('does not list a resort again under the name OpenSkiData gives it', () => {
+        const eu = [{...area('1', 'Stuhleck - Semmering', 'AT', 47.5723, 15.7893), tracked: true}, {...area('2', 'Arabba', 'IT', 46.4958, 11.8748), tracked: true}];
+        const all = searchOptions({'Skigebiet Stuhleck - Semmering': [47.5768, 15.7890]}, eu);
+        expect(matchOptions(all, '').map(o => o.label)).toEqual(['Arabba', 'Skigebiet Stuhleck - Semmering']);
+        expect(matchOptions(all, 'stuhl').length).toBe(2);
     });
     it('ignores accents and case', () => {
         expect(matchOptions(opts, 'zoldmezo').map(o => o.label)).toEqual(['Zöldmező']);

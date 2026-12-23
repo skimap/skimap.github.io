@@ -69,7 +69,7 @@ export function PriorityListView({rows, saveFailed, loadFailed, onUp, onRemove, 
       </ListGroup>
       <p className="m-0 px-4 text-footnote text-ink-2">{t('owner.first.hint')}</p>
       {saveFailed && <p role="alert" className="m-0 px-4 text-subhead font-semibold text-danger">{t('owner.first.saveFailed')}</p>}
-      <SkiAreaSelector areas={{}} euAreasUrl={euAreasUrl} placeholder={t('owner.first.add')} menuPlacement="auto" onSelect={(_c, _n, id) => { if (id) onAdd(id) }}/>
+      <SkiAreaSelector areas={{}} computedOnly euAreasUrl={euAreasUrl} placeholder={t('owner.first.add')} menuPlacement="auto" onSelect={(_c, _n, id) => { if (id) onAdd(id) }}/>
     </div>
   )
 }

@@ -5,9 +5,12 @@ reach a file path are this store's own random upload ids. Nothing identifying is
 clear: a Google `sub`, a client IP and the fingerprints of an upload (its file hash and its
 time-place keys, for the duplicate check) are kept only as HMACs with the server secret, a session
 token only as its sha256. Staff actions on reports are logged with an integer time (the action log); the
-log also holds account link and merge rows (visitors' too), likewise with an integer time. The one exception is an owner's web push endpoint, which must be kept
-as it is to be used; it is stored for owners only and dropped with their account. What a push to such a device was about waits next to it for at most a day. Dates are YYYY-MM-DD in UTC; no clock time is stored
-apart from the integer expiry of sessions and challenges and the integer time of a waiting push note.
+log also holds account link and merge rows (visitors' too), likewise with an integer time. The one exception is a web push endpoint, which must be kept
+as it is to be used, and is dropped with its account: an owner's, for the owner notifications (`push_subs`), and that of
+anyone who asked to be told when their day is on the map (`day_push`). The ids of uploads not seen on the map yet wait
+in `day_waiting`, without a time. What a push to such a device was about waits next to it for at most a day. Dates are
+YYYY-MM-DD in UTC; no clock time is stored apart from the integer expiry of sessions and challenges and the integer
+time of a waiting push note.
 """
 import base64
 import gzip
@@ -89,6 +92,10 @@ create table if not exists hidden_tracks(
   name text primary key);
 create table if not exists push_subs(
   account text not null, endpoint text primary key);
+create table if not exists day_push(
+  endpoint text primary key, account text not null);
+create table if not exists day_waiting(
+  upload text primary key);
 create table if not exists push_notes(
   endpoint text not null, kind text not null, at integer not null);
 create index if not exists push_notes_endpoint on push_notes(endpoint);
@@ -278,8 +285,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("update accounts set google=null where id=?", (gone,))  # unique: clear before setting
             if keep_google is None and gone_google is not None:
                 self._db.execute("update accounts set google=? where id=?", (gone_google, keep))
-            for table in ("uploads", "credentials", "push_subs"):
+            for table in ("uploads", "credentials", "push_subs", "day_push"):
                 self._db.execute("update %s set account=? where account=?" % table, (keep, gone))
+            self._trim_day_push(keep)
             self._db.execute("update or ignore reports set account=? where account=?", (keep, gone))
             self._db.execute("delete from reports where account=?", (gone,))
             self._db.execute("delete from sessions where account=?", (gone,))
@@ -333,6 +341,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                     pass
             ids = []
         with self._db:
+            self._db.execute("delete from day_waiting where upload in (select id from uploads where account=?)",
+                             (account,))
             for uid in ids:
                 self._drop_upload_rows(uid)
                 self._db.execute("delete from uploads where id=?", (uid,))
@@ -344,6 +354,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("delete from sessions where account=?", (account,))
             self._db.execute("delete from credentials where account=?", (account,))
             self._db.execute("delete from push_subs where account=?", (account,))
+            self._db.execute("delete from day_push where account=?", (account,))
             self._drop_orphan_notes()
             self._db.execute("delete from accounts where id=?", (account,))
         for uid in ids:
@@ -407,6 +418,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         self._db.execute("delete from parts where upload=?", (upload_id,))
         self._db.execute("delete from tracks where id=?", ("day-" + upload_id,))
         self._db.execute("delete from fingerprints where upload=?", (upload_id,))
+        self._db.execute("delete from day_waiting where upload=?", (upload_id,))
 
     def _fp_value(self, kind, value):
         return self._hmac(b"fp-" + kind.encode() + b":", str(value))
@@ -536,6 +548,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                     self._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",
                                      (f"{upload_id}-{n}", upload_id, n, json.dumps(points, separators=(",", ":"))))
                 self._insert_day_track(upload_id, self._today(), pieces)
+                self._db.execute("insert into day_waiting(upload) values(?)", (upload_id,))
                 self._db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
                                      self._fp_rows(upload_id, fp))
                 if not counted:
@@ -614,6 +627,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             raise StoreError(404, "not_found")
         if self.role_of(account):  # an owner or editor never deletes for real: the ski day goes to the bin
             self.track_action(account, "day-" + upload_id, "bin", {})
+            if row[0] == account:  # their own: deleted, as far as they are concerned
+                with self._db:
+                    self._db.execute("delete from day_waiting where upload=?", (upload_id,))
             return
         if row[0] != account:
             raise StoreError(403, "forbidden")
@@ -821,16 +837,80 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     @locked
     def drop_push(self, endpoint):
+        """The push service says the address is gone: forget it for every use."""
         with self._db:
             self._db.execute("delete from push_subs where endpoint=?", (endpoint,))
+            self._db.execute("delete from day_push where endpoint=?", (endpoint,))
             self._drop_orphan_notes()
+
+    @locked
+    def push_uses(self, account, endpoint):
+        """What this account has this address turned on for: "owner", "day"."""
+        uses = []
+        for use, table in (("owner", "push_subs"), ("day", "day_push")):
+            if (use != "owner" or account in self._owners) and self._db.execute(
+                    "select 1 from %s where account=? and endpoint=?" % table, (account, endpoint)).fetchone():
+                uses.append(use)
+        return uses
+
+    # "your day is on the map": any account's devices, and its uploads not yet seen on the map
+    MAX_DAY_PUSH_PER_ACCOUNT = 5
+
+    def _trim_day_push(self, account):
+        self._db.execute(
+            "delete from day_push where account=? and endpoint not in ("
+            "select endpoint from day_push where account=? order by rowid desc limit ?)",
+            (account, account, self.MAX_DAY_PUSH_PER_ACCOUNT))
+        self._drop_orphan_notes()
+
+    @locked
+    def add_day_push(self, account, endpoint):
+        with self._db:
+            self._db.execute("insert or replace into day_push(account, endpoint) values(?,?)", (account, endpoint))
+            self._trim_day_push(account)
+
+    @locked
+    def remove_day_push(self, account, endpoint):
+        with self._db:
+            self._db.execute("delete from day_push where account=? and endpoint=?", (account, endpoint))
+            self._drop_orphan_notes()
+
+    @locked
+    def waiting_uploads(self):
+        return [r[0] for r in self._db.execute("select upload from day_waiting order by rowid")]
+
+    @locked
+    def day_landed(self, upload_ids):
+        """These uploads are in the published map. Takes them off the waiting list, notes one thing for each
+        device of each account concerned and returns those endpoints. A day taken off the map since that
+        build (hidden or binned) keeps waiting."""
+        endpoints = []
+        with self._db:
+            landed = {}
+            for upload_id in upload_ids:
+                row = self._db.execute(
+                    "select u.account from day_waiting w join uploads u on u.id=w.upload "
+                    "left join tracks t on t.id='day-'||u.id where u.id=? and u.user_hidden=0 "
+                    "and coalesce(t.state,'map')='map' "
+                    "and exists(select 1 from parts p where p.upload=u.id and p.hidden=0)", (upload_id,)).fetchone()
+                if row:
+                    landed.setdefault(row[0], []).append(upload_id)
+            for account, ids in landed.items():
+                self._db.executemany("delete from day_waiting where upload=?", [(i,) for i in ids])
+                kind = "day:" + ids[0] if len(ids) == 1 else "days"
+                for (endpoint,) in self._db.execute(
+                        "select endpoint from day_push where account=? order by rowid", (account,)).fetchall():
+                    self._note(endpoint, kind)
+                    endpoints.append(endpoint)
+        return endpoints
 
     # A push carries no text: the device asks what it was about (push_notes).
     MAX_NOTES_PER_DEVICE = 10
     NOTE_TTL_S = 86400
 
     def _drop_orphan_notes(self):
-        self._db.execute("delete from push_notes where endpoint not in (select endpoint from push_subs)")
+        self._db.execute("delete from push_notes where endpoint not in "
+                         "(select endpoint from push_subs union select endpoint from day_push)")
 
     def _drop_old_notes(self):
         self._db.execute("delete from push_notes where at < ?", (self._now() - self.NOTE_TTL_S,))
@@ -841,13 +921,16 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         endpoints = self.push_endpoints()
         with self._db:
             for endpoint in endpoints:
-                self._db.execute("insert into push_notes(endpoint, kind, at) values(?,?,?)",
-                                 (endpoint, kind, self._now()))
-                self._db.execute(
-                    "delete from push_notes where endpoint=? and rowid not in ("
-                    "select rowid from push_notes where endpoint=? order by rowid desc limit ?)",
-                    (endpoint, endpoint, self.MAX_NOTES_PER_DEVICE))
+                self._note(endpoint, kind)
         return endpoints
+
+    def _note(self, endpoint, kind):
+        """Call in a transaction: `kind` waits for this device, the oldest beyond the cap go."""
+        self._db.execute("insert into push_notes(endpoint, kind, at) values(?,?,?)", (endpoint, kind, self._now()))
+        self._db.execute(
+            "delete from push_notes where endpoint=? and rowid not in ("
+            "select rowid from push_notes where endpoint=? order by rowid desc limit ?)",
+            (endpoint, endpoint, self.MAX_NOTES_PER_DEVICE))
 
     @locked
     def take_push(self, endpoint):

@@ -1171,3 +1171,87 @@ def test_deleted_and_self_hidden_days_are_listed_hidden(store):
     assert sorted(store.hidden_files()) == parts("deleted")
     store.delete_account(b)
     assert sorted(store.hidden_files()) == parts("deleted", "leaving")  # part ids, nothing about the account
+
+
+# ---------------- devices for "your day is on the map" ----------------
+
+def _ep(name):
+    return f"https://fcm.googleapis.com/{name}"
+
+
+def _day_endpoints(store):
+    return [r[0] for r in store._db.execute("select endpoint from day_push order by rowid")]
+
+
+def test_day_devices_are_capped_per_account_and_removed_by_their_own_account_only(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    for i in range(6):
+        store.add_day_push(a, _ep(i))
+    store.add_day_push(a, _ep(1))  # the same again is not a new one, and moves it last
+    assert _day_endpoints(store) == [_ep(i) for i in (2, 3, 4, 5, 1)]
+    store.remove_day_push(b, _ep(2))
+    assert _ep(2) in _day_endpoints(store)
+    store.remove_day_push(a, _ep(2))
+    assert _ep(2) not in _day_endpoints(store)
+
+
+def test_each_use_of_an_address_has_its_own_switch(store):
+    store.add_push("owner1", _ep("x"))
+    store.add_day_push("owner1", _ep("x"))
+    assert store.push_uses("owner1", _ep("x")) == ["owner", "day"]
+    assert store.push_uses("someone", _ep("x")) == []
+    store.queue_push("map_old")
+    store.remove_push("owner1", _ep("x"))
+    assert store.push_uses("owner1", _ep("x")) == ["day"]
+    assert store.take_push(_ep("x")) == ["map_old"]  # the address is still in use: its note stays
+    store.add_push("owner1", _ep("x"))
+    store.queue_push("map_old")
+    store.remove_day_push("owner1", _ep("x"))
+    assert store.push_uses("owner1", _ep("x")) == ["owner"]
+    assert store.take_push(_ep("x")) == ["map_old"]
+
+
+def test_orphan_notes_go_only_when_neither_table_has_the_address(store):
+    a = store.create_account("1.1.1.1")
+    store.add_day_push(a, _ep("x"))
+    up = store.add_upload(a, "1.1.1.1", fresh(), result())
+    assert store.day_landed([up["id"]]) == [_ep("x")]
+    with store._db:
+        store._drop_orphan_notes()
+    assert store._db.execute("select kind from push_notes").fetchall() == [("day:" + up["id"],)]
+    store.remove_day_push(a, _ep("x"))
+    assert store._db.execute("select count(*) from push_notes").fetchone()[0] == 0
+
+
+def test_a_gone_address_leaves_both_tables(store):
+    store.add_push("owner1", _ep("x"))
+    store.add_day_push("owner1", _ep("x"))
+    store.drop_push(_ep("x"))
+    assert store.push_endpoints() == [] and _day_endpoints(store) == []
+
+
+def test_day_devices_go_with_the_account_and_move_on_a_merge(store):
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    for i in range(3):
+        store.add_day_push(a, _ep(f"a{i}"))
+        store.add_day_push(b, _ep(f"b{i}"))
+    up = store.add_upload(b, "1.1.1.1", fresh(), result())
+    store.merge_accounts(a, b)
+    assert len(_day_endpoints(store)) == 5  # at most 5 per person, the oldest goes
+    assert all(store.push_uses(a, e) == ["day"] for e in _day_endpoints(store))
+    assert store.waiting_uploads() == [up["id"]]
+    store.delete_account(a)
+    assert _day_endpoints(store) == []
+
+
+def test_pruning_former_owners_keeps_day_devices(tmp_path, clock):
+    path = str(tmp_path / "data")
+    first = DayStore(path, SECRET, {"owner1"}, clock=clock)
+    first.add_push("owner1", _ep("x"))
+    first.add_day_push("owner1", _ep("x"))
+    first.queue_push("map_old")
+    first.close()
+    second = DayStore(path, SECRET, set(), clock=clock)
+    assert _day_endpoints(second) == [_ep("x")]
+    assert second.take_push(_ep("x")) == ["map_old"]
+    second.close()

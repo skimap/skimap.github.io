@@ -579,12 +579,13 @@ class FakePusher:
 EPUSH = "https://fcm.googleapis.com/fcm/send/abc"
 
 
-def test_push_endpoints_are_for_owners(env, ec_k):
+def test_owner_push_routes_are_for_owners(env, ec_k):
     api, store, server = env
     server.pusher = FakePusher()
     t1 = signed_in(api, ec_k, b"cred-p1")
     t2 = signed_in(api, ec_k, b"cred-p2")
-    for method, path, body in (("GET", "/day/push/key", None), ("POST", "/day/push", {"endpoint": EPUSH}),
+    assert api.call("GET", "/day/push/key")[0] == 401
+    for method, path, body in (("POST", "/day/push", {"endpoint": EPUSH}),
                                ("DELETE", "/day/push", {"endpoint": EPUSH})):
         assert api.call(method, path, body)[0] == 401
         assert api.call(method, path, body, t2)[0] == 403
@@ -741,7 +742,7 @@ def test_editor_resolves_reports_but_is_not_the_owner(env, ec_k):
     st, rep, _ = api.call("GET", "/day/studio/reports", token=t_ed)
     assert st == 200 and rep["reported"][0]["target"] == "Mátra 5"
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "hide"}, t_ed)[0] == 204
-    for path in ("/day/admin/build", "/day/push/key", "/day/studio/log"):
+    for path in ("/day/admin/build", "/day/studio/log"):
         assert api.call("GET", path, token=t_ed)[0] == 403
     st, log, _ = api.call("GET", "/day/studio/log", token=t_own)
     assert st == 200 and log["entries"][0]["action"] == "report_hide"
@@ -901,3 +902,48 @@ def test_hide_route_is_own_only_and_changes_the_row(env, ec_k):
     assert api.call("POST", path, {"hidden": False}, t2)[0] == 403
     assert api.call("POST", path, {"hidden": False}, t1)[1] == {"ok": True}
     assert api.call("GET", "/day/uploads", token=t1)[1]["uploads"][0]["status"] != "hidden"
+
+
+def test_any_account_turns_its_day_notifications_on_and_off(env, ec_k):
+    api, store, server = env
+    server.pusher = FakePusher()
+    t = signed_in(api, ec_k, b"cred-day-push")
+    body = {"endpoint": EPUSH}
+    for method, path in (("POST", "/day/push/day"), ("DELETE", "/day/push/day"), ("POST", "/day/push/uses")):
+        assert api.call(method, path, body)[0] == 401
+        for bad in ("http://fcm.googleapis.com/x", "https://evil.example/x", 5, None):
+            assert api.call(method, path, {"endpoint": bad}, t)[:2] == (400, {"error": "bad_endpoint"})
+    assert api.call("GET", "/day/push/key", token=t)[:2] == (200, {"key": "K" * 87})
+    assert api.call("POST", "/day/push/uses", body, t)[:2] == (200, {"uses": []})
+    assert api.call("POST", "/day/push/day", body, t)[0] == 204
+    assert api.call("POST", "/day/push/uses", body, t)[:2] == (200, {"uses": ["day"]})
+    assert store.push_endpoints() == []  # not an owner device
+    assert api.call("DELETE", "/day/push/day", body, t)[0] == 204
+    assert api.call("POST", "/day/push/uses", body, t)[:2] == (200, {"uses": []})
+
+
+def test_day_push_routes_are_limited_apart_from_sign_in(env, ec_k):
+    api, _, server = env
+    t = signed_in(api, ec_k, b"cred-day-limit")
+    server.push_limiter.hits = 1
+    assert api.call("POST", "/day/push/day", {"endpoint": EPUSH}, t)[0] == 204
+    st, out, h = api.call("POST", "/day/push/uses", {"endpoint": EPUSH}, t)
+    assert (st, out) == (429, {"error": "too_many_requests"}) and int(h["Retry-After"]) > 0
+    assert api.call("POST", "/day/passkey/login/start", {})[0] == 200
+
+
+def test_a_landed_day_is_pushed_and_a_gone_address_is_dropped(env, ec_k):
+    api, store, server = env
+    server.pusher = FakePusher(status=410)
+    t = signed_in(api, ec_k, b"cred-day-gone")
+    assert api.call("POST", "/day/push/day", {"endpoint": EPUSH}, t)[0] == 204
+    st, up, _ = api.call("POST", "/day/uploads", token=t, raw=GPX)
+    assert st == 201
+    server.push_devices(store.day_landed([up["id"]]))
+    assert server.pusher.done.wait(5)
+    assert server.pusher.sent == [EPUSH]
+    for _ in range(50):
+        if not store.push_uses(store.account_for_token(t), EPUSH):
+            break
+        time.sleep(0.05)
+    assert store.push_uses(store.account_for_token(t), EPUSH) == []

@@ -175,6 +175,8 @@ Account (for an owner) has two more rows under **Reports to review**: **Map upda
 
 5. **Back to the previous map.** The studio (`https://siterkep.hu/studio/`) shows above the list of resorts when the live map was made, and, when there is an earlier one, the button **Back to the previous map**, for the owner and editors. It starts the *Back to the previous map* workflow (`undo.yml`, see [setup-r2.md](setup-r2.md)) with the same `DAY_GITHUB_TOKEN`; it takes a few minutes, automatic builds then stay paused until **Update the map now**, and **Recent changes** records who pressed it. No build starts while it runs, and it does not start while a build runs. `undo.yml` must be on `main` **before** the server is updated: the server asks GitHub about it before every start, so without it "Update the map now" and the nightly fail too.
 
+6. **"Your day is on the map".** Any signed-in account can turn this on for a device (`/day/push/day`), separately from the owner switch; one browser has one push address, and each use is turned off on its own. Every 15 minutes, when uploads are waiting and `latest.json` names a new map version, the server reads that map's `descents.json` (up to 40 MB, only the file names are kept) and pushes once per person whose day it holds: one day, or "several days". A day hidden or taken off the map meanwhile is not announced; it waits until it is back. A read that fails is tried again. There is nothing to set up; without the push key nothing is sent and the days keep waiting.
+
 ## 11. The studio: editors and the archive import
 
 The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks and slope sections. This step makes editors and moves the old GPX archive (the repository's `tracks/`) onto the server, once.
@@ -304,6 +306,8 @@ On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` us
 - sessions, as hashes (the token itself is not stored);
 - IPs, as keyed hashes (keyed with `DAY_SECRET`), in the daily counters that enforce the upload and sign-up limits;
 - passkey public keys;
+- push addresses, as they are (they are needed to send): the owners' devices, and at most 5 devices of each account that asked to be told when its day is on the map. An address goes with the account, when that switch is turned off, and when the push service says it is gone;
+- the ids of uploads not yet seen on the map, without a time, and for at most a day what a push to a device was about;
 - for Google sign-ins, only a keyed hash of Google's account number (never the email or the number itself);
 - reports, with their reason.
 

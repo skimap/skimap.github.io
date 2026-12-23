@@ -252,20 +252,21 @@ less for lift. Distances are those of the raw recording. "Baseline" is jump remo
 | Experiment | Ski kept (of 378.75) | Rise kept (of 3.28) | Lift kept (of 256.18) | Parts | Run time, 8 days |
 |---|---|---|---|---|---|
 | Baseline | 358.47 | 0.91 | 4.70 | 209 | under 1 s |
-| E5 Kalman smoother, then baseline | 358.38 | 0.80 | 4.77 | 210 | about 1 s |
+| E5 Kalman smoother, then baseline | 358.32 | 0.80 | 4.77 | 210 | about 1 s |
 | E7 trees as the lift test | 347.73 | 0.52 | 3.77 | 263 | about 20 s with training |
-| E7, and model-lift points cut out | 339.25 | 0.24 | 2.54 | 263 | same |
+| E7, and model-lift points cut out | 339.25 | 0.24 | 2.54 | - | same |
 | E7 without the gradient feature, as the lift test | 355.26 | 0.89 | 4.25 | 222 | about 17 s |
-| The same, and cut out | 339.71 | 0.85 | 3.42 | 222 | same |
+| The same, and cut out | 339.71 | 0.85 | 3.42 | - | same |
 
-- **E5 does not help.** Every figure is the same or slightly worse. The noise is fitted per recording, but the fit alone
-  flattens short steep parts: on synthetic runs the steepest 40 m kept 90 % (1 s points at 8 m/s), 95 % (1 s, 4 m/s) and
-  77 % (4 s, 8 m/s). It passes the 95 % test only with a floor on the height's freedom to change (10 m2/s3), which
-  leaves about 60 % of the height noise at 1 s points and over 90 % at 4 s. With the fitted value only (no floor) the
-  real days gave 358.06 / 0.86 / 4.83. At 4 s and 8 m/s a 40 m stretch holds about one point, so single seeds still
-  fall to 80 %.
-- **E7 does not help.** Trained on 91 archive recordings, leaving out the scored resort and every final day and its
-  surroundings. It calls 249 of 256 lift km "lift", but also 22 of 379 ski km and 2.9 of 3.3 rise km: the labels only
+- **E5 does not help.** Every figure is the same or slightly worse. It smooths each recording before jump removal, so
+  a GPS jump is smeared into its neighbours before the rules can drop it. On synthetic runs (100 seeds, 1.5 m height
+  noise; the steepest 40 m is scored at its true place) the noise and freedom fitted per recording keep 89 % of it
+  (1 s points at 8 m/s), 94 % (1 s, 4 m/s) and 78 % (4 s, 8 m/s). With a floor on the height's freedom to change
+  (3 m2/s3, the smallest tried that keeps 95 % in all three) they keep 100, 100 and 97 %, leaving 53, 53 and 84 % of
+  the height error. Single runs still lose up to 16 % (5th percentile). Real days without the floor (`--no-floor`):
+  358.06 / 0.86 / 4.83 (`e5_kalman.py --synthetic` prints the synthetic figures).
+- **E7 does not help.** The pool is 91 archive recordings, without every final day and its surroundings; each day's model
+  used the 65 to 90 of them away from the scored resort. It calls 249 of 256 lift km "lift", but also 22 of 379 ski km and 2.9 of 3.3 rise km: the labels only
   show climbing as lift and descending as ski, so the trees learn that a climb is a lift. As the lift test it then
   refuses to join real rises and loses 10.7 km of skiing. Without the gradient it loses less (3.2 km) for 0.45 km less
   lift, but calls only 206 of 256 lift km "lift". The label rule would need lifts and rises told apart by hand.

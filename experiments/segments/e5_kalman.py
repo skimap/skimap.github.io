@@ -1,6 +1,7 @@
 """E5: a forward and back Kalman smoother before the day cleaning rules, on the tuning days.
 
-    python e5_kalman.py            (needs tracks/raw/all)
+    python e5_kalman.py [--no-floor]   (needs tracks/raw/all; --no-floor: fitted q alone on the height)
+    python e5_kalman.py --synthetic    (the synthetic runs of the test, with and without the floor)
 
 Also holds the scorer the uphill experiments share. A recording is smoothed from its own points only.
 """
@@ -25,7 +26,7 @@ GAP_S = 60  # never smoothed across a longer gap
 STOP_SPEED = 0.5  # m/s of net movement over STOP_WINDOW_S: a stop, kept raw
 STOP_WINDOW_S = 20
 Q_GRID = (.001, .003, .01, .03, .1, .3, 1.0, 3.0, 10.0, 30.0)  # acceleration density, m2/s3
-Q_MIN_HEIGHT = 10.0  # less flattens short steep parts, whatever fits the recording best
+Q_MIN_HEIGHT = 3.0  # less flattens short steep parts, whatever fits the recording best
 
 
 def tuning_days():
@@ -163,6 +164,37 @@ def smooth(points):
     return out
 
 
+PROFILE = ((300, .12), (60, .45), (300, .12), (200, .25), (200, .08))  # (length m, steepness)
+
+
+def synthetic_run(dt, speed, profile, noise=1.5, seed=0, t0=0.0):
+    """A straight run north with height noise. Returns points, distance and true height."""
+    rng = np.random.default_rng(seed)
+    lengths, slopes = zip(*profile)
+    knots = np.r_[0, np.cumsum(lengths)]
+    heights = 2000 - np.r_[0, np.cumsum(np.multiply(lengths, slopes))]
+    d = np.arange(0, knots[-1], speed * dt)
+    z = np.interp(d, knots, heights)
+    pts = [(47 + float(n) / M, 14.0, float(h + e), t0 + i * dt) for i, (n, h, e) in
+           enumerate(zip(d, z, rng.normal(0, noise, len(d))))]
+    return pts, d, z
+
+
+def synthetic(dt, speed, seeds=100, noise=1.5):
+    """Per seed: how much of the steepest 40 m is left, and the height error left (share of the noise).
+
+    The 40 m is the same place every time (310 to 350 m, inside the steep piece of PROFILE): a maximum over
+    all places would be raised by the noise itself. Compared with the true heights at the same sample points.
+    """
+    kept, left = [], []
+    for seed in range(seeds):
+        pts, d, z = synthetic_run(dt, speed, PROFILE, noise, seed)
+        out = np.array([p[2] for p in smooth(pts)])
+        kept.append((np.interp(310, d, out) - np.interp(350, d, out)) / (np.interp(310, d, z) - np.interp(350, d, z)))
+        left.append(math.sqrt(np.mean((out - z) ** 2)) / noise)
+    return np.array(kept), np.array(left)
+
+
 def report(name, run):
     """run(day id, place, points) -> (kept, parts). Prints one row per day and the total."""
     total, parts, start = np.zeros((3, 2)), 0, time.time()
@@ -170,7 +202,7 @@ def report(name, run):
         kept, n = run(ident, place, points)
         got = score_day(points, labels, kept)
         total += [got[k] for k in KINDS]
-        parts += n
+        parts += n  # nan: not counted
         print(name, ident, f'{place[:9]:9}', n, *(f'{k} {got[k][0]:.2f}/{got[k][1]:.2f}' for k in KINDS))
     print(name, 'TOTAL', parts, *(f'{k} {a:.2f}/{b:.2f}' for k, (a, b) in zip(KINDS, total)),
           f'({time.time() - start:.0f} s)')
@@ -178,6 +210,17 @@ def report(name, run):
 
 
 def main():
+    global Q_MIN_HEIGHT
+    if '--synthetic' in sys.argv:
+        floor = Q_MIN_HEIGHT
+        for Q_MIN_HEIGHT in (0, floor):
+            for dt, speed in ((1, 8), (1, 4), (4, 8)):
+                kept, left = synthetic(dt, speed)
+                print(f'floor {Q_MIN_HEIGHT:g}, {dt} s at {speed} m/s: steepest 40 m kept {kept.mean():.3f} '
+                      f'(5th percentile seed {np.percentile(kept, 5):.3f}), height error left {left.mean():.2f}')
+        return
+    if '--no-floor' in sys.argv:
+        Q_MIN_HEIGHT = 0
     report('baseline', lambda i, place, p: pipeline(p))
     report('e5', lambda i, place, p: pipeline(smooth(p)))
 

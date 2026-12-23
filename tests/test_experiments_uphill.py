@@ -12,34 +12,15 @@ import e5_kalman as e5  # noqa: E402
 M = 111195.0  # metres per degree of latitude
 
 
-def run(dt, speed, profile, noise=1.5, seed=0, hnoise=0.0, t0=0.0):
-    """A straight run north; profile: (length m, steepness) pieces. Returns points, distance, true height."""
-    rng = np.random.default_rng(seed)
-    lengths, slopes = zip(*profile)
-    knots = np.r_[0, np.cumsum(lengths)]
-    heights = 2000 - np.r_[0, np.cumsum(np.multiply(lengths, slopes))]
-    d = np.arange(0, knots[-1], speed * dt)
-    z = np.interp(d, knots, heights)
-    north = d + rng.normal(0, hnoise, len(d))
-    pts = [(47 + n / M, 14.0, h + e, t0 + i * dt) for i, (n, h, e) in
-           enumerate(zip(north, z, rng.normal(0, noise, len(d))))]
-    return pts, d, z
+run = e5.synthetic_run
 
 
-def steepest40(d, z):
-    at = np.arange(0, d[-1] - 40, 1.0)
-    return ((np.interp(at, d, z) - np.interp(at + 40, d, z)) / 40).max()
-
-
-@pytest.mark.parametrize('dt,speed', [(1, 8), (1, 4), (4, 8)])
-def test_steepest_40_m_keeps_its_value(dt, speed):
-    profile = [(300, .12), (60, .45), (300, .12), (200, .25), (200, .08)]
-    kept = []
-    for seed in range(10):
-        pts, d, z = run(dt, speed, profile, seed=seed)
-        out = e5.smooth(pts)
-        kept.append(steepest40(d, np.array([p[2] for p in out])) / steepest40(d, z))
-    assert np.mean(kept) >= .95
+# dt, speed, most height error that may be left (4 s points at 8 m/s are 32 m apart: little to average)
+@pytest.mark.parametrize('dt,speed,most', [(1, 8, .6), (1, 4, .6), (4, 8, .9)])
+def test_steepest_40_m_keeps_its_value(dt, speed, most):
+    kept, left = e5.synthetic(dt, speed)
+    assert .95 <= kept.mean() <= 1.05
+    assert left.mean() < most
 
 
 def test_smoothing_lowers_height_noise_and_leaves_input_alone():

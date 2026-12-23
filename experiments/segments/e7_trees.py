@@ -244,8 +244,8 @@ def main():
     e5.report('e7', run)
 
     def cut(ident, place, points):
-        kept, n = run(ident, place, points)
-        return kept & ~(np.array([probs[ident][p[3]] for p in points]) > 0.5), n
+        kept, _ = run(ident, place, points)
+        return kept & ~(np.array([probs[ident][p[3]] for p in points]) > 0.5), math.nan  # parts fall apart
 
     e5.report('e7+cut', cut)  # also drops what the trees call lift out of the kept runs
     print(f'e7 run time {time.time() - start:.0f} s')

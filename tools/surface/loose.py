@@ -8,6 +8,7 @@ segments.pmtiles or drawn_segments.geojsonl. Give a new build made without --dec
 segment is left out as hidden. Run names come from the segments.json beside OLD_SEGMENTS, or --stats.
 
 A decision comes loose when the build would match it to a segment of the old file and to none of the new.
+An accept that only still overlaps in part ("drift") no longer holds, and is listed too.
 """
 from __future__ import annotations
 
@@ -78,6 +79,13 @@ def _says(d: Decision) -> str:
     return ', '.join(out)
 
 
+def _displaced(d: Decision, score: float, new: dict, cfg: dict) -> bool:
+    """Lost only because another decision took its segment: on its own it would still match."""
+    if d.hide or score < cfg['decision_match_iou'] - 0.01:  # the score is rounded
+        return False
+    return match_decisions([d], new, cfg).status[d.id]['status'] != 'lost'
+
+
 def report(decisions: list[Decision], old: dict, new: dict, names: dict, cfg: dict) -> list[str]:
     was = match_decisions(decisions, old, cfg).status
     now = match_decisions(decisions, new, cfg).status
@@ -86,28 +94,73 @@ def report(decisions: list[Decision], old: dict, new: dict, names: dict, cfg: di
     for d in decisions:
         p = d.shape.representative_point()
         a = areas.setdefault(guess_resort([(p.y, p.x)], resorts) or 'elsewhere',
-                             {'match': 0, 'partly': 0, 'loose': [], 'already': 0})
-        if now[d.id]['status'] != 'lost':
+                             {'match': 0, 'partly': 0, 'loose': [], 'drifted': [], 'already': 0})
+        old_status, status, score = was[d.id]['status'], now[d.id]['status'], now[d.id]['score']
+
+        def block(title):
+            return [f'  {title}: ' + (d.run or names.get(was[d.id]['seg']) or 'no run name'),
+                    f'    says: {_says(d)}',
+                    f'    best overlap: {round(100 * score)}%',
+                    *(['    taken by another decision'] if status == 'lost' and _displaced(d, score, new, cfg) else []),
+                    f'    https://siterkep.hu/#17/{p.y:.5f}/{p.x:.5f}']
+
+        if status != 'lost':
             a['match'] += 1
-            a['partly'] += now[d.id]['status'] == 'drift'
-        elif was[d.id]['status'] == 'lost':
+            a['partly'] += status == 'drift'
+            if d.accept and old_status == 'applied' and status == 'drift':
+                a['drifted'].append(block('accept no longer holds'))
+        elif old_status == 'lost':
             a['already'] += 1
         else:
-            a['loose'].append(['  loose: ' + (d.run or names.get(was[d.id]['seg']) or 'no run name'),
-                               f'    says: {_says(d)}',
-                               f'    best overlap: {round(100 * now[d.id]["score"])}%',
-                               f'    https://siterkep.hu/#17/{p.y:.5f}/{p.x:.5f}'])
+            a['loose'].append(block('loose'))
     lines = []
     for name in sorted(areas):
         a = areas[name]
-        lines.append(f'{name}: {a["match"]} match, {len(a["loose"])} loose')
-        lines += [line for block in a['loose'] for line in block]
+        lines.append(f'{name}: {a["match"]} match, {len(a["loose"])} loose'
+                     + (f', {len(a["drifted"])} accept drift' if a['drifted'] else ''))
+        lines += [line for b in a['loose'] + a['drifted'] for line in b]
     total = {k: sum(a[k] for a in areas.values()) for k in ('match', 'partly', 'already')}
-    loose = sum(len(a['loose']) for a in areas.values())
+    loose, drifted = (sum(len(a[k]) for a in areas.values()) for k in ('loose', 'drifted'))
     lines.append(f'total: {len(decisions)} decisions, {total["match"]} match'
                  + (f' ({total["partly"]} only partly)' if total['partly'] else '')
-                 + f', {loose} come loose' + (f', {total["already"]} already loose' if total['already'] else ''))
+                 + f', {loose} come loose' + (f', {total["already"]} already loose' if total['already'] else '')
+                 + (f', {drifted} accept{"s" if drifted > 1 else ""} no longer hold{"" if drifted > 1 else "s"}'
+                    if drifted else ''))
     return lines
+
+
+def _read(ap: argparse.ArgumentParser, path: Path, expected: str, read):
+    """read(path), or stop naming the file and what it should have been."""
+    try:
+        return read(path)
+    except Exception as e:  # whatever the parser says about a wrong file
+        ap.error(f'{path}: expected {expected}; could not read it ({type(e).__name__}: {str(e)[:80]})')
+
+
+def _segments(ap: argparse.ArgumentParser, path: Path) -> tuple[dict, dict]:
+    expected = 'segments (studio.json, segments.pmtiles or drawn_segments.geojsonl)'
+    segs, names = _read(ap, path, expected, load_segments)
+    if not segs:
+        ap.error(f'{path}: expected {expected}; it holds no segment')
+    return segs, names
+
+
+def _json(path: Path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def _decisions(ap: argparse.ArgumentParser, path: Path) -> list[Decision]:
+    expected = 'the decisions list tools.fetch_day writes (build/day/decisions.json)'
+    raw = _read(ap, path, expected, _json)
+    if not isinstance(raw, list):
+        ap.error(f'{path}: expected {expected}; it is not a list')
+    found = load_decisions(path)
+    if not found:
+        ap.error(f'{path}: no decision read ({len(raw)} entries). An empty list is also what tools.fetch_day '
+                 'writes without a live export: its last line must end in (live).')
+    if len(found) < len(raw):
+        print(f'warning: {len(raw) - len(found)} entries of {path.name} are not decisions, skipped')
+    return found
 
 
 def main(argv=None) -> int:
@@ -125,12 +178,14 @@ def main(argv=None) -> int:
         ap.error('no such file: ' + ', '.join(missing))
     cfg = load_config()['surface']
     old_path, new_path = args.files[-2:]
-    old, names = load_segments(old_path)
-    new, _ = load_segments(new_path)
+    old, names = _segments(ap, old_path)
+    new, _ = _segments(ap, new_path)
     stats = args.stats or old_path.parent / 'segments.json'
     if args.stats or stats.is_file():
-        names = {**{k: s.get('run') for k, s in json.loads(stats.read_text(encoding='utf-8')).items()}, **names}
-    decisions = pretend(old, args.pretend, cfg) if args.pretend is not None else load_decisions(args.files[0])
+        runs = _read(ap, stats, 'segments.json (numbers per segment)',
+                     lambda p: {k: s.get('run') for k, s in _json(p).items()})
+        names = {**runs, **names}
+    decisions = pretend(old, args.pretend, cfg) if args.pretend is not None else _decisions(ap, args.files[0])
     print('\n'.join(report(decisions, old, new, names, cfg)))
     return 0
 

@@ -1,4 +1,4 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
 import {buildLine, OwnerToolsView, pollGuard, type BuildView} from './OwnerTools'
@@ -133,21 +133,104 @@ describe('copy and files', () => {
     for (const k of Object.keys(STRINGS.en).filter(k => k.startsWith('owner.')) as StringKey[]) expect(STRINGS.hu[k], k).toBeTruthy()
     expect(STRINGS.hu['owner.push']).toBe('Értesíts az új feltöltésekről')
   })
-  it('loads push-sw.js into the generated service worker', () => {
-    expect(readProjectFile('vite.config.ts')).toContain("importScripts: ['push-sw.js']")
-  })
-  it('push-sw.js shows both notices and opens the review on click', () => {
-    const sw = readProjectFile('public/push-sw.js')
-    expect(sw).toContain("addEventListener('push'")
-    expect(sw).toContain('showNotification')
-    expect(sw).toContain('siterkep.hu: someone added a day. Tap to review.')
-    expect(sw).toContain('siterkep.hu: valaki hozzáadott egy napot. Koppints az ellenőrzéshez.')
-    expect(sw).toContain("addEventListener('notificationclick'")
-    expect(sw).toContain('./?review=1')
-  })
   it('SkiMap opens the reports for ?review=1 and keeps the hash', () => {
     const s = readProjectFile('src/components/SkiMap.tsx')
     expect(s).toContain('review')
     expect(s).toContain('replaceState')
+  })
+})
+
+/** public/push-sw.js run as the service worker would, with a fake `self` and `fetch`. */
+function worker(opts: {dayUrl?: string; answer?: () => Promise<Response>; lang?: string; endpoint?: string | null} = {}) {
+  const on: Record<string, (e: unknown) => void> = {}
+  const shown: [string, {tag: string}][] = []
+  const opened: string[] = []
+  const endpoint = opts.endpoint === undefined ? 'https://fcm.googleapis.com/x' : opts.endpoint
+  const self = {
+    SKIMAP_DAY_URL: opts.dayUrl ?? 'https://day.example/day',
+    navigator: {language: opts.lang ?? 'en-GB'},
+    registration: {
+      scope: 'https://site.example/',
+      pushManager: {getSubscription: async () => endpoint ? {endpoint} : null},
+      showNotification: async (title: string, o: {tag: string}) => { shown.push([title, o]) },
+    },
+    clients: {matchAll: async () => [], openWindow: async (url: string) => { opened.push(url) }},
+    addEventListener: (type: string, fn: (e: unknown) => void) => { on[type] = fn },
+  }
+  const fetchSpy = vi.fn((_url: string, _init: RequestInit) => (opts.answer ?? (async () => new Response('{"kinds":[]}')))())
+  new Function('self', 'fetch', readProjectFile('public/push-sw.js'))(self, fetchSpy)
+  const fire = async (type: string, event: object) => {
+    let done: Promise<unknown> = Promise.resolve()
+    on[type]({...event, waitUntil: (p: Promise<unknown>) => { done = p }})
+    await done
+  }
+  return {shown, opened, fetchSpy,
+    push: () => fire('push', {}),
+    click: (tag: string) => fire('notificationclick', {notification: {tag, close: () => {}}})}
+}
+const kinds = (...k: string[]) => async () => new Response(JSON.stringify({kinds: k}))
+const titles = (w: ReturnType<typeof worker>) => w.shown.map(([title, o]) => [title, o.tag])
+const UPLOAD = ['siterkep.hu: someone added a day. Tap to review.', 'day-upload']
+
+describe('the service worker on a push', () => {
+  it('asks the day server what it was about, with its own endpoint and a time limit', async () => {
+    const w = worker({answer: kinds('map_old')})
+    await w.push()
+    const [url, init] = w.fetchSpy.mock.calls[0]
+    expect(url).toBe('https://day.example/day/push/why')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual({endpoint: 'https://fcm.googleapis.com/x'})
+    expect(init.signal).toBeInstanceOf(AbortSignal)
+    expect(titles(w)).toEqual([['siterkep.hu: the map has not been updated for more than a day.', 'map-state']])
+  })
+  it('has every text in both languages', async () => {
+    const all = kinds('upload', 'map_failed', 'map_ok')
+    const e = worker({answer: all})
+    await e.push()
+    expect(titles(e)).toEqual([UPLOAD,
+      ['siterkep.hu: the last map update failed. The old map stays up.', 'map-state'],
+      ['siterkep.hu: the map updates again.', 'map-state']])
+    const h = worker({answer: kinds('map_old', 'map_failed', 'map_ok', 'upload'), lang: 'hu-HU'})
+    await h.push()
+    expect(h.shown.map(x => x[0])).toEqual([
+      'siterkep.hu: a térkép több mint egy napja nem frissült.',
+      'siterkep.hu: a legutóbbi térképfrissítés nem sikerült. A régi térkép marad fent.',
+      'siterkep.hu: a térkép újra frissül.',
+      'siterkep.hu: valaki hozzáadott egy napot. Koppints az ellenőrzéshez.'])
+  })
+  it('shows one notification per kind, the newest map news last', async () => {
+    const w = worker({answer: kinds('map_old', 'map_ok', 'upload', 'upload', 'map_old')})
+    await w.push()
+    expect(w.shown.map(x => x[1].tag)).toEqual(['map-state', 'day-upload', 'map-state'])
+    expect(w.shown[2][0]).toContain('more than a day')
+  })
+  it.each([
+    ['the request fails', {answer: async () => { throw new TypeError('offline') }}],
+    ['the server refuses', {answer: async () => new Response('{"error":"too_many_requests"}', {status: 429})}],
+    ['the answer is not JSON', {answer: async () => new Response('<html>')}],
+    ['nothing is queued', {answer: kinds()}],
+    ['the kind is unknown', {answer: kinds('toString')}],
+    ['there is no subscription', {endpoint: null}],
+    ['there is no day server', {dayUrl: ''}],
+  ])('shows the upload text when %s', async (_, opts) => {
+    const w = worker(opts)
+    await w.push()
+    expect(titles(w)).toEqual([UPLOAD])
+  })
+  it('sends nothing without a day server', async () => {
+    const w = worker({dayUrl: ''})
+    await w.push()
+    expect(w.fetchSpy).not.toHaveBeenCalled()
+  })
+  it('opens the reports from an upload notice and the map from a map notice', async () => {
+    const w = worker()
+    await w.click('day-upload')
+    await w.click('map-state')
+    expect(w.opened).toEqual(['https://site.example/?review=1', 'https://site.example/'])
+  })
+  it('gets the day server address from a file the build writes, imported first', () => {
+    const config = readProjectFile('vite.config.ts')
+    expect(config).toContain("importScripts: ['push-config.js', 'push-sw.js']")
+    expect(config).toContain('self.SKIMAP_DAY_URL = ')
   })
 })

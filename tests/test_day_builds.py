@@ -167,3 +167,29 @@ def test_an_older_unfinished_run_wins_over_a_newer_finished_one(status, state):
 def test_a_running_run_is_reported_before_a_waiting_one():
     f = Fake([run("pending"), run("in_progress")])
     assert Builds("t", opener=f).latest()["state"] == "running"
+
+
+@pytest.mark.parametrize("runs, health", [
+    ([run("completed", "success")], "ok"),
+    ([run("completed", "failure"), run("completed", "success")], "failed"),
+    ([run("completed", "timed_out")], "failed"),
+    ([run("completed", "cancelled"), run("completed", "success")], "ok"),
+    ([run("in_progress"), run("completed", "skipped"), run("completed", "failure")], "failed"),
+    ([run("in_progress")], None),
+    ([run("completed", "cancelled")], None),
+    ([], None),
+])
+def test_health_is_the_newest_run_that_succeeded_or_failed(runs, health):
+    f = Fake(runs)
+    assert Builds("t", opener=f).health() == health
+    (req,) = f.requests
+    assert req.full_url == RUNS
+
+
+def test_health_errors_are_build_errors():
+    with pytest.raises(BuildError) as e:
+        Builds("", opener=Fake()).health()
+    assert e.value.code == "no_token"
+    with pytest.raises(BuildError) as e:
+        Builds("t", opener=lambda req, timeout=None: Resp(b"<html>")).health()
+    assert e.value.code == "github_failed"

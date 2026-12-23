@@ -24,6 +24,7 @@ from .webpush import Pusher, valid_endpoint
 from .clean import CleanError, clean_day
 from .google import GoogleError, KeyCache, verify_id_token
 from .gpx import GpxError, parse_gpx
+from .mapwatch import MapWatch
 from .nightly import Nightly, fetch_manifest, parse_at
 from .passkey import PasskeyError
 from .resorts import load_resorts
@@ -305,6 +306,13 @@ class Handler(BaseHTTPRequestHandler):
             if server.pusher is None:
                 raise ApiError(503, "no_push")
             return self._json(200, {"key": server.pusher.public_key()})
+        if parts == ["push", "why"] and method == "POST":
+            # no sign-in: the service worker has no session, and only this browser and we know the endpoint
+            server.auth_limiter.check(self._client_ip())
+            endpoint = self._read_json().get("endpoint")
+            if not valid_endpoint(endpoint):
+                raise ApiError(400, "bad_endpoint")
+            return self._json(200, {"kinds": store.take_push(endpoint)})
         if parts == ["push"] and method in ("POST", "DELETE"):
             account = self._owner()
             endpoint = self._read_json().get("endpoint")
@@ -576,13 +584,23 @@ class DayServer(ThreadingHTTPServer):
                 if self.last_push is not None and now - self.last_push < PUSH_EVERY:
                     return
                 self.last_push = now
-            threading.Thread(target=self._push_all, daemon=True).start()
+            self.notify_owners("upload")
         except Exception as e:
             print("push", type(e).__name__, file=sys.stderr, flush=True)
 
-    def _push_all(self) -> None:
+    def notify_owners(self, kind: str) -> None:
+        """Note what it is about for every owner device, then push in the background. Never blocks, never raises."""
         try:
-            for endpoint in self.store.push_endpoints():
+            if self.pusher is None:
+                return
+            endpoints = self.store.queue_push(kind)
+            threading.Thread(target=self._push_all, args=(endpoints,), daemon=True).start()
+        except Exception as e:
+            print("push", type(e).__name__, file=sys.stderr, flush=True)
+
+    def _push_all(self, endpoints) -> None:
+        try:
+            for endpoint in endpoints:
                 try:
                     if self.pusher.send(endpoint) in (404, 410):
                         self.store.drop_push(endpoint)
@@ -621,6 +639,20 @@ def _sweep_forever(server) -> None:
             server.auth_limiter.sweep()
         except Exception:
             pass
+
+
+def every(n: int, job):
+    """A timer job that runs `job` on the first tick and then on every n-th."""
+    ticks = 0
+
+    def tick() -> None:
+        nonlocal ticks
+        due = ticks % n == 0
+        ticks += 1
+        if due:
+            job()
+
+    return tick
 
 
 def run_ticks(jobs) -> None:
@@ -674,9 +706,13 @@ def main() -> None:
                      args=(lambda b: clean_day(parse_gpx(b), store.resorts),), daemon=True).start()
     jobs = []
     tiles = env.get("DAY_TILES", "").strip().rstrip("/") or DEFAULT_TILES
+    def manifest():
+        return fetch_manifest(tiles + "/latest.json")
+
     at = parse_at(env.get("DAY_NIGHTLY", ""))
     if at:
-        jobs.append(Nightly(store, builds, lambda: fetch_manifest(tiles + "/latest.json"), at=at).tick)
+        jobs.append(Nightly(store, builds, manifest, at=at).tick)
+    jobs.append(every(3, MapWatch(store, builds, manifest, server.notify_owners).tick))  # every 15 minutes
     threading.Thread(target=_tick_forever, args=(jobs,), daemon=True).start()
     server.serve_forever()
 

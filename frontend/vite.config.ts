@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
@@ -14,10 +14,23 @@ function appVersion(): string {
 
 const THEME_COLOR = '#0d4fb0'
 
+// push-config.js tells the service worker where the day server is (empty: there is none).
+function pushConfig(): Plugin {
+  let url = ''
+  return {
+    name: 'push-config',
+    configResolved(config) { url = config.env.VITE_DAY_URL ?? '' },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'push-config.js', source: `self.SKIMAP_DAY_URL = ${JSON.stringify(url)}\n` })
+    },
+  }
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
     react(),
+    pushConfig(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
@@ -42,7 +55,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         // The studio is its own page; the app's service worker never answers for it.
         navigateFallbackDenylist: [/\/studio(\/|$)/],
-        importScripts: ['push-sw.js'],
+        importScripts: ['push-config.js', 'push-sw.js'],
         clientsClaim: false,
         skipWaiting: false,
         // The tiles host is any origin but the app's own; routes match on the path. Each

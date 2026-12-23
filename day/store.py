@@ -6,8 +6,8 @@ clear: a Google `sub`, a client IP and the fingerprints of an upload (its file h
 time-place keys, for the duplicate check) are kept only as HMACs with the server secret, a session
 token only as its sha256. Staff actions on reports are logged with an integer time (the action log); the
 log also holds account link and merge rows (visitors' too), likewise with an integer time. The one exception is an owner's web push endpoint, which must be kept
-as it is to be used; it is stored for owners only and dropped with their account. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
-integer expiry of sessions and challenges.
+as it is to be used; it is stored for owners only and dropped with their account. What a push to such a device was about waits next to it for at most a day. Dates are YYYY-MM-DD in UTC; no clock time is stored
+apart from the integer expiry of sessions and challenges and the integer time of a waiting push note.
 """
 import base64
 import gzip
@@ -80,6 +80,9 @@ create table if not exists hidden_tracks(
   name text primary key);
 create table if not exists push_subs(
   account text not null, endpoint text primary key);
+create table if not exists push_notes(
+  endpoint text not null, kind text not null, at integer not null);
+create index if not exists push_notes_endpoint on push_notes(endpoint);
 create table if not exists priority(
   pos integer primary key autoincrement, area text not null unique);
 create table if not exists log(
@@ -149,6 +152,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             with self._db:  # a former owner's devices are not pushed to (and not kept)
                 marks = ",".join("?" * len(self._owners))
                 self._db.execute("delete from push_subs where account not in (%s)" % marks, tuple(self._owners))
+                self._drop_orphan_notes()
         self.backfill_tracks()
 
     @property
@@ -331,6 +335,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("delete from sessions where account=?", (account,))
             self._db.execute("delete from credentials where account=?", (account,))
             self._db.execute("delete from push_subs where account=?", (account,))
+            self._drop_orphan_notes()
             self._db.execute("delete from accounts where id=?", (account,))
         for uid in ids:
             self._remove_original(uid)
@@ -787,11 +792,13 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 "delete from push_subs where account=? and endpoint not in ("
                 "select endpoint from push_subs where account=? order by rowid desc limit ?)",
                 (account, account, self.MAX_PUSH_PER_OWNER))
+            self._drop_orphan_notes()
 
     @locked
     def remove_push(self, account, endpoint):
         with self._db:
             self._db.execute("delete from push_subs where account=? and endpoint=?", (account, endpoint))
+            self._drop_orphan_notes()
 
     @locked
     def push_endpoints(self):
@@ -803,6 +810,41 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def drop_push(self, endpoint):
         with self._db:
             self._db.execute("delete from push_subs where endpoint=?", (endpoint,))
+            self._drop_orphan_notes()
+
+    # A push carries no text: the device asks what it was about (push_notes).
+    MAX_NOTES_PER_DEVICE = 10
+    NOTE_TTL_S = 86400
+
+    def _drop_orphan_notes(self):
+        self._db.execute("delete from push_notes where endpoint not in (select endpoint from push_subs)")
+
+    def _drop_old_notes(self):
+        self._db.execute("delete from push_notes where at < ?", (self._now() - self.NOTE_TTL_S,))
+
+    @locked
+    def queue_push(self, kind):
+        """Note `kind` for every owner device; returns their endpoints."""
+        endpoints = self.push_endpoints()
+        with self._db:
+            for endpoint in endpoints:
+                self._db.execute("insert into push_notes(endpoint, kind, at) values(?,?,?)",
+                                 (endpoint, kind, self._now()))
+                self._db.execute(
+                    "delete from push_notes where endpoint=? and rowid not in ("
+                    "select rowid from push_notes where endpoint=? order by rowid desc limit ?)",
+                    (endpoint, endpoint, self.MAX_NOTES_PER_DEVICE))
+        return endpoints
+
+    @locked
+    def take_push(self, endpoint):
+        """The kinds waiting for this device, oldest first; they are removed."""
+        with self._db:
+            self._drop_old_notes()
+            kinds = [r[0] for r in self._db.execute(
+                "select kind from push_notes where endpoint=? order by rowid", (endpoint,))]
+            self._db.execute("delete from push_notes where endpoint=?", (endpoint,))
+        return kinds
 
     @locked
     def priority(self):
@@ -932,8 +974,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     @locked
     def sweep(self):
-        """Drop expired challenges and sessions and yesterday's limit counters."""
+        """Drop expired challenges, sessions and push notes and yesterday's limit counters."""
         with self._db:
+            self._drop_old_notes()
             self._db.execute("delete from challenges where expires <= ?", (self._now(),))
             self._db.execute("delete from sessions where expires <= ?", (self._now(),))
             self._purge_old_limits()

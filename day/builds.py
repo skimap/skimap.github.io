@@ -44,12 +44,28 @@ class Builds:
             # HTTPError is a URLError; timeouts are OSError; a cut-off reply is an HTTPException
             raise BuildError(502, "github_failed") from None
 
+    def _runs(self) -> list:
+        """The ten newest runs, newest first."""
+        raw = self._call("GET", "runs?per_page=10")
+        try:
+            return list(json.loads(raw)["workflow_runs"])
+        except (ValueError, KeyError, TypeError):
+            raise BuildError(502, "github_failed") from None
+
+    def health(self) -> str | None:
+        """How the newest run that succeeded or failed ended: "ok" or "failed"; None when none did.
+        Cancelled, skipped and unfinished runs say nothing."""
+        ends = {"success": "ok", "failure": "failed", "timed_out": "failed"}
+        try:
+            return next((ends[r["conclusion"]] for r in self._runs() if r.get("conclusion") in ends), None)
+        except (TypeError, AttributeError):
+            raise BuildError(502, "github_failed") from None
+
     def latest(self) -> dict:
         """The unfinished run if there is one (a running one first), else the newest. A run the gate
         skips finishes within a minute, so the newest one can hide an older one still building."""
-        raw = self._call("GET", "runs?per_page=10")
+        runs = self._runs()
         try:
-            runs = json.loads(raw)["workflow_runs"]
             if not runs:
                 return {"state": "none", "started": None, "finished": None}
             unfinished = [r for r in runs if r["status"] != "completed"]
@@ -63,7 +79,7 @@ class Builds:
                 # queued, waiting, pending, or a status GitHub adds for a run waiting its turn
                 state = "running" if run["status"] == "in_progress" else "queued"
             return {"state": state, "started": run.get("run_started_at"), "finished": finished}
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (KeyError, TypeError, AttributeError):
             raise BuildError(502, "github_failed") from None
 
     def start(self, nightly: bool = False) -> None:

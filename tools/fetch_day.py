@@ -128,14 +128,15 @@ def _checked(export):
     out = {'priority': export.get('priority', []), 'parts': export.get('parts', []),
            'archive': export.get('archive', []), 'decisions': export.get('decisions', []),
            'imported': export.get('imported', False), 'missing': export.get('missing', []),
-           'off_map': export.get('off_map', 0)}
+           'off_map': export.get('off_map', 0), 'removed': export.get('removed', [])}
     for k in ('parts', 'archive', 'decisions'):
         if not isinstance(out[k], list):
             raise ValueError('bad export')
     if not isinstance(out['imported'], bool):
         raise ValueError('bad export')
-    if not isinstance(out['missing'], list) or not all(isinstance(m, str) for m in out['missing']):
-        raise ValueError('bad export')
+    for k in ('missing', 'removed'):
+        if not isinstance(out[k], list) or not all(isinstance(m, str) for m in out[k]):
+            raise ValueError('bad export')
     if type(out['off_map']) is not int or out['off_map'] < 0:
         raise ValueError('bad export')
     return out
@@ -143,7 +144,8 @@ def _checked(export):
 
 def parse_export(raw):
     """The export as a dict {"priority", "parts", "archive", "decisions", "imported", "missing",
-    "off_map"} (missing keys default to []/False/0). ValueError when it is not valid; a truncated stream is invalid JSON."""
+    "off_map", "removed"} (missing keys default to []/False/0). ValueError when it is not valid; a truncated
+    stream is invalid JSON."""
     try:
         return _checked(json.loads(raw))
     except RecursionError:
@@ -300,8 +302,8 @@ def _usable(item):
 def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_dir=OUT_DIR, legacy_dir=LEGACY_DIR,
         decisions_path=DECISIONS, priority_path=PRIORITY_FILE, exported_path=EXPORTED_FILE):
     """Fetch the export (live), else use the cached one, else the repository's archive; write the tracks,
-    the priority list, the decisions and when the export was obtained. Returns "live", "cached" or "none".
-    A failed fetch is quiet; anything failing after data was obtained raises. NoArchive when nothing is left."""
+    the priority list, the decisions, the removed tracks and when the export was obtained. Returns "live",
+    "cached" or "none". A failed fetch is quiet; anything failing after data was obtained raises. NoArchive when nothing is left."""
     export = exported = None
     mode = 'none'
     raw = b''
@@ -347,9 +349,12 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
         print(f"day export: {stats['skipped']} archive items skipped (unsafe name or unreadable file)")
     _write_json(priority_path, clean_priority(export['priority']) if export else [])
     _write_json(decisions_path, export['decisions'] if export else [])
+    removed_path = Path(decisions_path).with_name('removed.json')
     if export:
+        _write_json(removed_path, export['removed'])
         _write_json(exported_path, {'exported': exported, 'source': mode})
     else:
+        removed_path.unlink(missing_ok=True)
         Path(exported_path).unlink(missing_ok=True)
     if mode == 'live':
         try:

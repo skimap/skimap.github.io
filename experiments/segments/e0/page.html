@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ski line check</title>
+<meta name="claude:search" content="A phone page for checking ski tracks one picture at a time. Each picture shows recorded ski lines around a circle and asks whether lines join, split or cross there, with big Yes, No and Not sure buttons. A second part shows whole ski days coloured as lift, skiing and uphill, to confirm or correct. Also called a labelling or annotation tool.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10141a);--ink:light-dark(#14181f,#eef1f5);--soft:light-dark(#5b6470,#a3adba);--line:light-dark(#d9dee5,#323a46);--snow:light-dark(#f3f6fa,#1a212b);
+--track:light-dark(#b0006f,#ff6fc4);--blue:light-dark(#8fbcf5,#3d6ea8);--red:light-dark(#ffa79d,#a8534b);--black:light-dark(#a9afb8,#7b8491);--lift:light-dark(#14181f,#e6eaf0);
+--yes:#0b7a4b;--no:#b3261e;--unsure:#5b6470;--rise:light-dark(#d96a00,#ffa04d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 "Archivo",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;background:none;border:0;min-height:44px;padding:0 12px;border-radius:10px;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--track);outline-offset:2px}
+button:disabled{opacity:.35}
+header,main,footer{width:100%;max-width:560px;padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
+header{padding-top:max(6px,env(safe-area-inset-top,0px))}
+.tabs{display:flex;gap:4px}
+.tabs button{flex:1;color:var(--soft);border-bottom:3px solid transparent;border-radius:0}
+.tabs button[aria-pressed=true]{color:var(--ink);font-weight:700;border-color:var(--ink)}
+.bar{height:4px;background:var(--line);margin-top:-3px}.bar i{display:block;height:100%;background:var(--yes)}
+main{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow-y:auto}
+h1{font-size:20px;line-height:1.2;margin:10px 0 2px;text-wrap:balance}
+p{margin:0}.soft{color:var(--soft);font-size:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pic{position:relative;flex:1 1 200px;min-height:190px;margin-top:8px;background:var(--snow);border-radius:12px;overflow:hidden}
+.pic svg{position:absolute;inset:0;width:100%;height:100%}
+.pic button{position:absolute;right:6px;top:6px;background:var(--bg);border:1px solid var(--line);font-size:14px}
+.prof{flex:0 0 96px;margin-top:6px}.prof svg{width:100%;height:96px;display:block}
+.key{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:13px;color:var(--soft);margin:6px 0}
+.key i{display:inline-block;width:20px;height:0;border-top:4px solid;margin-right:5px;vertical-align:middle}
+.ans{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-block:8px}
+.ans button{min-height:64px;font-size:21px;font-weight:700;color:#fff}
+.ans button.unsure{grid-column:1/-1;min-height:52px;font-size:18px}
+.yes{background:var(--yes)}.no{background:var(--no)}.unsure{background:var(--unsure)}
+.ans button[aria-pressed=true]{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ink)}
+.kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding-block:6px}
+.kinds button{min-height:52px;border:2px solid var(--line);padding:0 2px;font-weight:600}
+.kinds button[aria-pressed=true]{border-color:var(--ink);background:var(--snow)}
+footer{padding-bottom:max(8px,env(safe-area-inset-bottom,0px));display:flex;justify-content:space-between}
+footer button{font-size:15px;color:var(--soft)}
+dialog{border:0;border-radius:16px;padding:20px;max-width:min(92vw,480px);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0008}dialog h2{font-size:20px;margin:0 0 8px}dialog p,dialog li{margin-bottom:8px}dialog ul{padding-left:20px;margin:0}
+dialog .big{display:block;width:100%;background:var(--ink);color:var(--bg);font-weight:700;margin-top:10px;min-height:52px}
+dialog .plain{display:block;width:100%;border:1px solid var(--line);margin-top:8px;min-height:48px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <nav class="tabs"><button id="tabPlaces"></button><button id="tabDays"></button><button id="help" style="flex:none" aria-label="Help">?</button></nav>
+  <div class="bar"><i id="fill"></i></div>
+</header>
+<main>
+  <h1 id="q">Loading…</h1>
+  <p class="soft" id="sub"></p>
+  <div class="pic"><svg id="map" role="img" aria-label="Recorded ski lines"></svg><button id="zoom"></button></div>
+  <div class="prof" id="prof" hidden><svg id="profile" role="img" aria-label="Height over the day"></svg></div>
+  <div class="key" id="key"></div>
+</main>
+<footer style="display:block;padding-bottom:0">
+  <div class="ans" id="ans"><button class="yes" id="aYes">Yes</button><button class="no" id="aNo">No</button><button class="unsure" id="aUnsure">Not sure</button></div>
+  <div id="fix" hidden>
+    <div class="row"><button id="prev" aria-label="Previous stretch">◀</button><p id="part" style="text-align:center;font-size:15px"></p><button id="next" aria-label="Next stretch">▶</button></div>
+    <div class="kinds"><button data-k="lift">Lift</button><button data-k="ski">Skiing</button><button data-k="rise">Uphill</button><button data-k="stop">Stop</button></div>
+    <div class="row"><button id="doubt" style="border:1px solid var(--line)">Next doubtful</button><button id="done" class="yes" style="color:#fff;font-weight:700;min-height:52px;padding-inline:28px">Done</button></div>
+  </div>
+</footer>
+<footer><button id="back">◀ Back</button><button id="saved">0 saved</button><button id="skip">Skip ▶</button></footer>
+<dialog id="dHelp">
+  <h2>What to do</h2>
+  <p>Pink lines are recorded ski runs. Look only at the <b>circle</b>.</p>
+  <ul><li><b>Yes:</b> skiers can go two ways here, or two ways become one, or two ways cross.</li>
+  <li><b>No:</b> there is one way only. A bend, a wide slope, or two lines side by side that do not meet here.</li>
+  <li><b>Not sure</b> is a good answer. It does not count for or against.</li></ul>
+  <p>Short on time? Hochkar and Kreischberg come first and are needed first.</p>
+  <p id="who" class="soft"></p>
+  <button class="plain" id="second"></button>
+  <button class="big" id="go">Start</button>
+</dialog>
+<dialog id="dSaved">
+  <h2 id="sTitle"></h2><p id="sText"></p>
+  <button class="plain" id="copy">Copy my answers</button>
+  <textarea id="text" readonly hidden style="width:100%;height:120px;font-size:16px"></textarea>
+  <button class="big" id="sClose">Close</button>
+</dialog>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent), $ = id => document.getElementById(id), KEY = 'ski-line-check'
+let mem = {}
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {} } catch { return mem } }
+const S = Object.assign({ who: 'a', tab: 'places', at: {}, ans: {} }, load())
+const keep = () => { mem = S; try { localStorage.setItem(KEY, JSON.stringify(S)) } catch { /* private window: the shared store still has it */ } }
+let db = null, wide = false, fixing = false, sel = 0, dbState = 'wait'
+
+const list = () => S.tab === 'days' ? D.days : S.who === 'b' ? D.places.filter(p => p.two) : D.places
+const slot = () => S.who + S.tab
+const idx = () => Math.min(S.at[slot()] || 0, list().length - 1)
+const item = () => list()[idx()]
+const doc = id => S.who + '-' + id
+const done = l => l.filter(p => S.ans[doc(p.id)]).length
+
+// ---- keeping the answers: on the phone at once, then in the page's own store
+const queue = new Set(); let busy = false
+async function push () {
+  if (!db || busy) return
+  busy = true
+  for (const k of [...queue]) {
+    const v = JSON.stringify(S.ans[k])
+    try { await db.doc('answers/' + k).set(JSON.parse(v)); dbState = 'ok'; if (JSON.stringify(S.ans[k]) === v) { queue.delete(k); S.ans[k].up = 1; keep() } } catch { dbState = 'bad'; break }
+  }
+  busy = false; foot()
+  if (queue.size) setTimeout(push, dbState === 'bad' ? 8000 : 100)
+}
+function save (id, a, more) {
+  const k = doc(id)
+  S.ans[k] = { id, who: S.who, a, t: Date.now(), ...more }
+  keep(); queue.add(k); foot(); push()
+}
+async function connect () {
+  try {
+    db = await window.claude.use('db')
+    if (!db) { dbState = 'none'; return foot() }
+    const got = await db.collection('answers').get()
+    for (const s of got.docs) { const v = s.data(), k = s.id; if (!S.ans[k] || S.ans[k].t < v.t) S.ans[k] = { ...v, up: 1 } }
+    dbState = 'ok'
+  } catch { dbState = db ? 'bad' : 'none' }
+  for (const [k, v] of Object.entries(S.ans)) if (!v.up) queue.add(k)
+  keep(); push(); tabs(); foot()
+  if (!touched) { S.at[slot()] = firstOpen(); draw() }
+}
+let touched = false
+const firstOpen = () => { const i = list().findIndex(p => !S.ans[doc(p.id)]); return i < 0 ? 0 : i }
+
+// ---- drawing (numbers only go into the pictures; every word is set as text)
+const path = pts => 'M' + pts.map(p => p[0] + ' ' + -p[1]).join('L')
+const HUE = { novice: '--blue', easy: '--blue', intermediate: '--red' }
+const KIND = { lift: ['Lift', '--lift'], ski: ['Skiing', '--track'], rise: ['Uphill on skis', '--rise'], stop: ['Stop', '--black'] }
+function arrows (pts, gap, size) { // small arrow heads along a line, pointing the way people ski
+  let d = '', left = gap / 2
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i], len = Math.hypot(bx - ax, by - ay)
+    if (len === 0) continue
+    while (left <= len) {
+      const x = ax + (bx - ax) * left / len, y = -(ay + (by - ay) * left / len), j = Math.min(i + 3, pts.length - 1), h = Math.max(i - 3, 0)
+      const a = Math.atan2(-(pts[j][1] - pts[h][1]), pts[j][0] - pts[h][0])
+      const q = t => (x + size * Math.cos(a + t)).toFixed(1) + ' ' + (y + size * Math.sin(a + t)).toFixed(1)
+      d += `M${q(2.5)}L${x.toFixed(1)} ${y.toFixed(1)}L${q(-2.5)}`
+      left += gap
+    }
+    left -= len
+  }
+  return d
+}
+function drawPlace (p) {
+  const h = wide ? 255 : 130, u = h / 130, q = p.pic
+  let s = ''
+  for (const r of q.r) s += `<path d="${path(r[2])}" stroke="var(${HUE[r[1]] || '--black'})" stroke-width="${12 * u}" opacity=".55"/>`
+  for (const l of q.l) s += `<path d="${path(l)}" stroke="var(--lift)" stroke-width="${2 * u}" stroke-dasharray="${7 * u} ${5 * u}"/>`
+  for (const t of q.t) s += `<path d="${path(t)}" stroke="var(--track)" stroke-width="${1.3 * u}" opacity=".75"/>`
+  // arrows on eight lines are enough to see the direction: the long ones through the circle first
+  const by = t => (t.some(c => Math.hypot(...c) < 45) ? 1e4 : 0) + t.length
+  for (const t of [...q.t].sort((a, b) => by(b) - by(a)).slice(0, 8)) s += `<path d="${arrows(t, 60 * u, 6.5 * u)}" stroke="var(--track)" stroke-width="${2 * u}"/>`
+  s += `<circle r="45" stroke="var(--ink)" stroke-width="${3 * u}"/>`
+  $('map').setAttribute('viewBox', `${-h} ${-h} ${2 * h} ${2 * h}`)
+  $('map').innerHTML = `<g fill="none" stroke-linejoin="round" stroke-linecap="round">${s}</g>`
+  $('zoom').textContent = wide ? 'Closer' : 'Wider'
+  const names = [...new Set(q.r.filter(r => r[0] && r[2].some(c => Math.hypot(...c) < 70)).map(r => r[0]))].slice(0, 3)
+  $('sub').textContent = p.resort + (names.length ? '. Official runs here: ' + names.join(', ') : '. No named run here')
+}
+const kindOf = (p, i) => (S.ans[doc(p.id)]?.fix || {})[i] || p.pic.parts[i].k
+const size = m => m >= 1000 ? (m / 1000).toFixed(1) + ' km' : m + ' m'
+function drawDay (p) {
+  const parts = p.pic.parts, one = fixing ? parts[sel] : null
+  const all = parts.flatMap(q => q.p), box = !one || wide ? all : one.p
+  const x = box.map(c => c[0]), y = box.map(c => -c[1]), x0 = Math.min(...x), y0 = Math.min(...y)
+  const w = Math.max(Math.max(...x) - x0, 200), hh = Math.max(Math.max(...y) - y0, 200), pad = Math.max(w, hh) * (one && !wide ? 0.25 : 0.05)
+  const u = (Math.max(w, hh) + 2 * pad) / 340
+  const order = ['stop', 'ski', 'lift', 'rise']
+  const lines = parts.map((q, i) => ({ q, i, k: kindOf(p, i) })).sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k))
+  let s = ''
+  if (one) s += `<path d="${path(one.p)}" stroke="var(--ink)" stroke-width="${11 * u}" opacity=".25"/>`
+  for (const { q, k } of lines) s += `<path d="${path(q.p)}" stroke="var(${KIND[k][1]})" stroke-width="${(k === 'rise' ? 5 : k === 'lift' ? 1.8 : 2.4) * u}" ${k === 'lift' ? `stroke-dasharray="${7 * u} ${5 * u}"` : ''} opacity="${one && q !== one ? 0.45 : 1}"/>`
+  if (one) s += `<path d="${arrows(one.p, Math.max(one.m / 4, 20), 9 * u)}" stroke="var(--ink)" stroke-width="${2.5 * u}"/>`
+  $('map').setAttribute('viewBox', `${x0 - pad} ${y0 - pad} ${w + 2 * pad} ${hh + 2 * pad}`)
+  $('map').innerHTML = `<g fill="none" stroke-linejoin="round" stroke-linecap="round">${s}</g>`
+  $('zoom').hidden = !one; $('zoom').textContent = wide ? 'Closer' : 'Whole day'
+  // the height over the day; a chosen stretch gets a band behind it
+  const W = $('profile').clientWidth || 340, H = 96, len = all[all.length - 1][3] || 1, z = all.map(c => c[2])
+  const lo = Math.min(...z), hi = Math.max(...z), X = d => (d / len * W).toFixed(1), Y = v => (H - 6 - (v - lo) / Math.max(hi - lo, 50) * (H - 14)).toFixed(1)
+  let g = ''
+  if (one) { const a = one.p[0][3], b = one.p[one.p.length - 1][3]; g += `<rect x="${X(a) - 4}" y="0" width="${+X(b) - X(a) + 8}" height="${H}" fill="var(--ink)" opacity=".16"/>` }
+  parts.forEach((q, i) => { const k = kindOf(p, i); g += `<path d="M${q.p.map(c => X(c[3]) + ' ' + Y(c[2])).join('L')}" fill="none" stroke="var(${KIND[k][1]})" stroke-width="${k === 'rise' ? 4 : 2}"/>` })
+  $('profile').setAttribute('viewBox', `0 0 ${W} ${H}`); $('profile').innerHTML = g
+  const n = k => parts.filter((q, i) => kindOf(p, i) === k).length
+  $('sub').textContent = `${p.place}. ${n('lift')} lift rides, ${n('rise')} uphill stretches`
+  if (one) {
+    const k = kindOf(p, sel), min = Math.round(one.s / 60)
+    $('part').textContent = `${sel + 1} of ${parts.length}: ${KIND[k][0].toLowerCase()}, ${size(one.m)}, ${one.z > 0 ? '+' : ''}${one.z} m, ${min || '<1'} min`
+    document.querySelectorAll('.kinds button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k))
+    $('prev').disabled = sel === 0; $('next').disabled = sel === parts.length - 1
+    $('doubt').disabled = !doubts(p).length
+  }
+}
+const doubts = p => p.pic.parts.map((q, i) => i).filter(i => p.pic.parts[i].k === 'rise' || !p.pic.parts[i].sure)
+function legend () {
+  const rows = S.tab === 'places' ? [['--track', 'Ski lines'], ['--blue', 'Easy run'], ['--red', 'Medium run'], ['--black', 'Hard or unknown run'], ['--lift', 'Lift', 1]]
+    : [['--track', 'Skiing'], ['--lift', 'Lift', 1], ['--rise', 'Uphill on skis'], ['--black', 'Stop']]
+  $('key').innerHTML = rows.map(r => `<span><i style="border-color:var(${r[0]});${r[2] ? 'border-top-style:dashed;border-top-width:2px' : ''}"></i>${r[1]}</span>`).join('')
+}
+function tabs () {
+  const pl = S.who === 'b' ? D.places.filter(p => p.two) : D.places
+  $('tabPlaces').textContent = `Places ${done(pl)}/${pl.length}`; $('tabDays').textContent = `Days ${done(D.days)}/${D.days.length}`
+  $('tabDays').hidden = S.who === 'b'
+  $('tabPlaces').setAttribute('aria-pressed', S.tab === 'places'); $('tabDays').setAttribute('aria-pressed', S.tab === 'days')
+  $('fill').style.width = 100 * done(list()) / list().length + '%'
+}
+function foot () {
+  const n = Object.keys(S.ans).length
+  $('saved').textContent = dbState === 'none' || dbState === 'bad' ? `${n} on this phone only` : queue.size ? `Saving ${queue.size}…` : `${n} saved`
+}
+function draw () {
+  const p = item(), a = S.ans[doc(p.id)]?.a
+  $('q').textContent = S.tab === 'places' ? 'Do ski lines join, split or cross in the circle?' : fixing ? 'Which stretch is wrong?' : 'Are the colours right?'
+  $('prof').hidden = S.tab !== 'days'; $('zoom').hidden = false
+  $('ans').hidden = fixing; $('fix').hidden = !fixing
+  for (const [id, v] of [['aYes', 'yes'], ['aNo', 'no'], ['aUnsure', 'unsure']]) $(id).setAttribute('aria-pressed', a === v)
+  $('back').disabled = idx() === 0; $('skip').disabled = idx() === list().length - 1
+  legend(); tabs(); foot()
+  S.tab === 'places' ? drawPlace(p) : drawDay(p)
+}
+function move (by) {
+  fixing = false; wide = false; touched = true
+  S.at[slot()] = Math.max(0, Math.min(list().length - 1, idx() + by)); keep(); draw()
+}
+let wait = false
+function answer (a) {
+  if (wait) return // one tap, one answer: the next picture must not catch a double tap
+  const p = item(); touched = true
+  if (S.tab === 'days' && a === 'no') { save(p.id, 'no', { fix: S.ans[doc(p.id)]?.fix || {} }); fixing = true; wide = false; sel = doubts(p)[0] ?? 0; return draw() }
+  save(p.id, a); tabs()
+  for (const [id, v] of [['aYes', 'yes'], ['aNo', 'no'], ['aUnsure', 'unsure']]) $(id).setAttribute('aria-pressed', a === v)
+  wait = true; setTimeout(() => { wait = false; idx() === list().length - 1 ? finish() : move(1) }, 250)
+}
+function finish () {
+  draw()
+  const left = list().length - done(list())
+  $('sTitle').textContent = left ? `${left} still open` : S.tab === 'places' ? 'All places are done' : 'All days are done'
+  $('sText').textContent = left ? 'Use Back to find the ones you skipped, or open the page again: it starts at the first open one.' : S.tab === 'places' && S.who === 'a' ? 'Thank you. Next: the Days tab, and 15 places for a second person (behind the ? button).' : 'Thank you. Nothing else to do here.'
+  $('dSaved').showModal()
+}
+const help = () => {
+  $('who').textContent = S.who === 'a' ? 'Two people should check the same 15 places. Hand the phone to someone, or do it for them later.' : 'You are now the second person. You see 15 places, without the first answers.'
+  $('second').textContent = S.who === 'a' ? 'I am the second person' : 'Back to the first person'
+  $('dHelp').showModal()
+}
+$('aYes').onclick = () => answer('yes'); $('aNo').onclick = () => answer('no'); $('aUnsure').onclick = () => answer('unsure')
+$('back').onclick = () => move(-1); $('skip').onclick = () => move(1)
+$('zoom').onclick = () => { wide = !wide; draw() }
+$('tabPlaces').onclick = () => { S.tab = 'places'; S.at[slot()] ??= firstOpen(); move(0) }
+$('tabDays').onclick = () => { S.tab = 'days'; S.at[slot()] ??= firstOpen(); move(0) }
+$('help').onclick = help; $('go').onclick = () => { S.seen = 1; keep(); $('dHelp').close() }
+$('second').onclick = () => { S.who = S.who === 'a' ? 'b' : 'a'; S.tab = 'places'; S.at[slot()] ??= firstOpen(); move(0); $('dHelp').close() }
+$('prev').onclick = () => { sel--; draw() }; $('next').onclick = () => { sel++; draw() }
+$('doubt').onclick = () => { const d = doubts(item()); sel = d.find(i => i > sel) ?? d[0]; draw() }
+document.querySelectorAll('.kinds button').forEach(b => { b.onclick = () => {
+  const p = item(), fix = { ...(S.ans[doc(p.id)]?.fix || {}) }
+  if (b.dataset.k === p.pic.parts[sel].k) delete fix[sel]; else fix[sel] = b.dataset.k
+  save(p.id, 'no', { fix }); draw()
+} })
+$('done').onclick = () => idx() === list().length - 1 ? (fixing = false, finish()) : move(1)
+$('profile').onclick = e => { // tap a stretch on the height picture to choose it
+  if (!fixing) return
+  const p = item(), r = $('profile').getBoundingClientRect(), all = p.pic.parts, last = all[all.length - 1].p
+  const d = (e.clientX - r.left) / r.width * last[last.length - 1][3]
+  const i = all.findIndex(q => q.p[0][3] <= d && q.p[q.p.length - 1][3] >= d); if (i >= 0) { sel = i; draw() }
+}
+$('saved').onclick = () => {
+  $('sTitle').textContent = `${Object.keys(S.ans).length} answers`
+  $('sText').textContent = dbState === 'ok' ? 'They are stored with this page. The next Claude session can read them.' : 'They are only on this phone for now. Copy them and paste them into the next Claude session.'
+  $('dSaved').showModal()
+}
+$('copy').onclick = async () => {
+  const s = JSON.stringify(Object.values(S.ans).map(({ up, t, ...v }) => v))
+  try { await navigator.clipboard.writeText(s); $('copy').textContent = 'Copied' } catch { $('text').hidden = false; $('text').value = s; $('text').select(); $('copy').textContent = 'Select all and copy' }
+  setTimeout(() => { $('copy').textContent = 'Copy my answers' }, 3000)
+}
+$('sClose').onclick = () => $('dSaved').close()
+S.at[slot()] = firstOpen(); draw(); if (!S.seen) help(); connect()
+const resized = new ResizeObserver(() => { if (S.tab === 'days') draw() }); resized.observe(document.body)
+}
+</script>
+</body>
+</html>

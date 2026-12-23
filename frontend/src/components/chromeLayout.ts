@@ -92,6 +92,22 @@ export function topBarStyle({ leftWidth, rightWidth, cardHeight, belowToolbar = 
   return Object.keys(style).length ? style : undefined
 }
 
+/** From the toolbar's right edge to the compass's left edge: padding, the account and More buttons with their
+ * gaps, and the compass (44 px, under the location button). The account button is counted even where there is none. */
+const COMPASS_REACH = 4 + 36 + 4 + 44 + 4 + 44
+/** The widest the status line gets from 640 px. */
+const STATUS_MAX = 420
+
+/** Whether the compass, hanging under the toolbar while the map is turned, would cover the status line: the line
+ * then goes below it. */
+export function statusBelowCompass({ leftWidth, rightWidth, toolbarOffset }: Pick<ChromeLayout, 'leftWidth' | 'rightWidth' | 'toolbarOffset'>,
+  { viewportWidth, wide, turned }: { viewportWidth: number; wide: boolean; turned: boolean }): boolean {
+  if (!wide || !turned) return false
+  const statusLeft = leftWidth > 0 ? leftWidth + BAR_GAP : 8
+  const statusRight = statusLeft + Math.min(STATUS_MAX, topBarWidth({ leftWidth, rightWidth, viewportWidth }))
+  return viewportWidth - (toolbarOffset || 8) - COMPASS_REACH < statusRight
+}
+
 /** The width the top bar has between the panels (its sides default to 8 px). */
 export function topBarWidth({ leftWidth, rightWidth, viewportWidth }: { leftWidth: number; rightWidth: number; viewportWidth: number }): number {
   const left = leftWidth > 0 ? leftWidth + BAR_GAP : 8

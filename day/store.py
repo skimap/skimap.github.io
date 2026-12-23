@@ -6,8 +6,8 @@ clear: a Google `sub`, a client IP and the fingerprints of an upload (its file h
 time-place keys, for the duplicate check) are kept only as HMACs with the server secret, a session
 token only as its sha256. Staff actions on reports are logged with an integer time (the action log); the
 log also holds account link and merge rows (visitors' too), likewise with an integer time. The one exception is an owner's web push endpoint, which must be kept
-as it is to be used; it is stored for owners only and dropped with their account. Dates are YYYY-MM-DD in UTC; no clock time is stored apart from the
-integer expiry of sessions and challenges.
+as it is to be used; it is stored for owners only and dropped with their account. What a push to such a device was about waits next to it for at most a day. Dates are YYYY-MM-DD in UTC; no clock time is stored
+apart from the integer expiry of sessions and challenges and the integer time of a waiting push note.
 """
 import base64
 import gzip
@@ -44,6 +44,13 @@ CHALLENGE_TTL_S = 300
 SESSION_TTL_S = 180 * 86400
 FRESH_SIGN_IN_S = 600  # linking a sign-in method needs a session this young
 SEGMENT_TARGET_MAX = 64
+GONE_TTL_S = 60 * 86400  # how long the id of a part deleted for good is told to the build
+# `day-<part id>` of every visitor part that is off the map: hidden, binned, hidden by its owner, or
+# deleted for good in the last GONE_TTL_S. Part ids only: the build and the public list both read it.
+OFF_MAP_PARTS = (
+    "select 'day-'||p.id from parts p join uploads u on u.id=p.upload left join tracks t on t.id='day-'||u.id "
+    "where p.hidden=1 or u.user_hidden=1 or coalesce(t.state,'map')!='map' "
+    "union select 'day-'||id from gone_parts where id not in (select id from parts)")
 DELETED = "deleted"  # reports of a deleted account are kept under this id
 REASONS = {
     "descent": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
@@ -76,10 +83,15 @@ create table if not exists reports(
   account text not null, kind text not null, target text not null, reason text not null,
   resolved integer not null default 0,
   primary key(account, kind, target));
+create table if not exists gone_parts(
+  id text primary key, at integer not null);
 create table if not exists hidden_tracks(
   name text primary key);
 create table if not exists push_subs(
   account text not null, endpoint text primary key);
+create table if not exists push_notes(
+  endpoint text not null, kind text not null, at integer not null);
+create index if not exists push_notes_endpoint on push_notes(endpoint);
 create table if not exists priority(
   pos integer primary key autoincrement, area text not null unique);
 create table if not exists log(
@@ -149,6 +161,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             with self._db:  # a former owner's devices are not pushed to (and not kept)
                 marks = ",".join("?" * len(self._owners))
                 self._db.execute("delete from push_subs where account not in (%s)" % marks, tuple(self._owners))
+                self._drop_orphan_notes()
         self.backfill_tracks()
 
     @property
@@ -186,6 +199,16 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def close(self):
         with self._lock:
             self._db.close()
+
+    @locked
+    def get_meta(self, key):
+        row = self._db.execute("select value from meta where key=?", (key,)).fetchone()
+        return row[0] if row else None
+
+    @locked
+    def set_meta(self, key, value):
+        with self._db:
+            self._db.execute("insert or replace into meta(key, value) values(?, ?)", (key, value))
 
     # accounts and sessions
     def _new_account(self, ip, google=None):
@@ -321,6 +344,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("delete from sessions where account=?", (account,))
             self._db.execute("delete from credentials where account=?", (account,))
             self._db.execute("delete from push_subs where account=?", (account,))
+            self._drop_orphan_notes()
             self._db.execute("delete from accounts where id=?", (account,))
         for uid in ids:
             self._remove_original(uid)
@@ -368,8 +392,15 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def _original_path(self, upload_id):
         return os.path.join(self._originals, upload_id + ".gpx.gz")
 
+    def _remember_gone(self, part_ids):
+        """Call in the transaction that deletes parts: keeps their ids and the time, nothing else, so the
+        next build knows the map is meant to lose them (the export's `removed`)."""
+        self._db.executemany("insert or replace into gone_parts(id, at) values(?,?)",
+                             [(i, self._now()) for i in part_ids])
+
     def _drop_upload_rows(self, upload_id):
         """Delete an upload's parts and every report (by anyone) that targets them."""
+        self._remember_gone([r[0] for r in self._db.execute("select id from parts where upload=?", (upload_id,))])
         self._db.execute("delete from reports where kind='descent' and target in "
                          "(select id from parts where upload=?)", (upload_id,))
         self._db.execute("delete from reports where kind='track' and target=?", ("day-" + upload_id,))
@@ -634,17 +665,14 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     # reading
     @locked
     def hidden_files(self):
-        rows = self._db.execute("select id from parts where hidden=1 order by rowid").fetchall()
-        archive = self._db.execute("select name from hidden_tracks order by rowid").fetchall()
-        binned = self._db.execute(
-            "select p.id from parts p join tracks t on t.id='day-'||p.upload "
-            "where t.state='bin' and p.hidden=0 order by p.rowid").fetchall()
-        archive_binned = self._db.execute(
-            "select id from tracks where source='archive' and state='bin' order by rowid").fetchall()
-        out = ["day-" + r[0] for r in rows] + [r[0] for r in archive]
-        out += ["day-" + r[0] for r in binned]
-        out += [r[0] for r in archive_binned if r[0] not in out]
-        return out
+        """The public list the app filters descents by, by the name the build knows them. The live build
+        may be older than a deletion or a hide (also after "Back to the previous map"), so it holds
+        everything that is off the map now. Unsorted archive tracks were never public: not listed."""
+        day = [r[0] for r in self._db.execute(OFF_MAP_PARTS + " order by 1")]
+        archive = [r[0] for r in self._db.execute("select name from hidden_tracks order by rowid")]
+        binned = [r[0] for r in self._db.execute(
+            "select id from tracks where source='archive' and state='bin' order by rowid")]
+        return day + archive + [name for name in binned if name not in archive]
 
     @locked
     def admin_view(self):
@@ -777,11 +805,13 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 "delete from push_subs where account=? and endpoint not in ("
                 "select endpoint from push_subs where account=? order by rowid desc limit ?)",
                 (account, account, self.MAX_PUSH_PER_OWNER))
+            self._drop_orphan_notes()
 
     @locked
     def remove_push(self, account, endpoint):
         with self._db:
             self._db.execute("delete from push_subs where account=? and endpoint=?", (account, endpoint))
+            self._drop_orphan_notes()
 
     @locked
     def push_endpoints(self):
@@ -793,6 +823,41 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def drop_push(self, endpoint):
         with self._db:
             self._db.execute("delete from push_subs where endpoint=?", (endpoint,))
+            self._drop_orphan_notes()
+
+    # A push carries no text: the device asks what it was about (push_notes).
+    MAX_NOTES_PER_DEVICE = 10
+    NOTE_TTL_S = 86400
+
+    def _drop_orphan_notes(self):
+        self._db.execute("delete from push_notes where endpoint not in (select endpoint from push_subs)")
+
+    def _drop_old_notes(self):
+        self._db.execute("delete from push_notes where at < ?", (self._now() - self.NOTE_TTL_S,))
+
+    @locked
+    def queue_push(self, kind):
+        """Note `kind` for every owner device; returns their endpoints."""
+        endpoints = self.push_endpoints()
+        with self._db:
+            for endpoint in endpoints:
+                self._db.execute("insert into push_notes(endpoint, kind, at) values(?,?,?)",
+                                 (endpoint, kind, self._now()))
+                self._db.execute(
+                    "delete from push_notes where endpoint=? and rowid not in ("
+                    "select rowid from push_notes where endpoint=? order by rowid desc limit ?)",
+                    (endpoint, endpoint, self.MAX_NOTES_PER_DEVICE))
+        return endpoints
+
+    @locked
+    def take_push(self, endpoint):
+        """The kinds waiting for this device, oldest first; they are removed."""
+        with self._db:
+            self._drop_old_notes()
+            kinds = [r[0] for r in self._db.execute(
+                "select kind from push_notes where endpoint=? order by rowid", (endpoint,))]
+            self._db.execute("delete from push_notes where endpoint=?", (endpoint,))
+        return kinds
 
     @locked
     def priority(self):
@@ -816,8 +881,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     EXPORT_BATCH = 25
 
     def export_stream(self):
-        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],"imported":bool,"missing":[ids],"off_map":int}`, built from the stored JSON text without
-        parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
+        """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],
+        "imported":bool,"missing":[ids],"off_map":int,"removed":[ids]}`, built from the stored JSON text
+        without parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
         taken per batch only."""
         yield b'{"priority":' + json.dumps(self.priority()).encode("utf-8") + b',"parts":['
         last, first = -1, True
@@ -841,6 +907,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         # edited days last: their stored parts are replayed through the instructions. Still one entry
         # (one file) per part; a cut makes extra pieces, which travel as "pieces" and become trksegs.
         after = ""
+        edited_out = []
         while True:
             with self._lock:
                 rows = self._db.execute(
@@ -854,6 +921,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                     for n, hidden, pieces in self.edited_parts(orig, json.loads(edits)):
                         if not hidden:
                             batch.append((ids[n], season, flags[n], pieces))
+                            del ids[n]
+                    edited_out.extend("day-" + i for i in ids.values())  # hidden, or trimmed away whole
             if not rows:
                 break
             after = rows[-1][0]
@@ -875,7 +944,20 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                 "select count(*) from tracks t where t.source='archive' and (t.state!='map' "
                 "or exists(select 1 from hidden_tracks h where h.name=t.id))").fetchone()[0]
         yield b',"imported":' + (b"true" if row and row[0] == "1" else b"false")
-        yield b',"missing":' + json.dumps(missing).encode("utf-8") + b',"off_map":%d}' % off_map
+        yield b',"missing":' + json.dumps(missing).encode("utf-8") + b',"off_map":%d' % off_map
+        removed = self._export_removed(edited_out)
+        yield b',"removed":' + json.dumps(removed, separators=(",", ":")).encode("utf-8") + b"}"
+
+    @locked
+    def _export_removed(self, edited_out):
+        """The tracks that are off the map on purpose, by the name the build knows them: archive tracks
+        binned, unsorted or hidden, and `day-<part id>` for parts hidden, binned or hidden by their owner
+        (`edited_out`: the parts of edited days that are not exported), and the parts deleted for good in
+        the last 60 days. The build does not count their leaving as a loss."""
+        rows = self._db.execute(
+            OFF_MAP_PARTS + " union select id from tracks where source='archive' and state!='map' "
+            "union select name from hidden_tracks").fetchall()
+        return sorted({r[0] for r in rows} | set(edited_out))
 
     def _export_decisions(self):
         """Active slope section decisions as the build reads them."""
@@ -922,8 +1004,10 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     @locked
     def sweep(self):
-        """Drop expired challenges and sessions and yesterday's limit counters."""
+        """Drop expired challenges, sessions, push notes and deleted parts' ids and yesterday's limit counters."""
         with self._db:
+            self._drop_old_notes()
+            self._db.execute("delete from gone_parts where at < ?", (self._now() - GONE_TTL_S,))
             self._db.execute("delete from challenges where expires <= ?", (self._now(),))
             self._db.execute("delete from sessions where expires <= ?", (self._now(),))
             self._purge_old_limits()

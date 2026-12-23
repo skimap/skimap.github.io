@@ -283,7 +283,7 @@ def test_delete_account_removes_everything(store):
     assert store.account_for_token(tok) is None
     assert store.credential(b"cid") is None
     assert store.uploads_of(a) == []
-    assert store.hidden_files() == []
+    assert store.hidden_files() == [f"day-{up['id']}-0", f"day-{up['id']}-1"]  # the live build may still hold them
     assert [p["id"] for p in store.export()] == [f"day-{keep['id']}-0"]
     view = store.admin_view()
     assert all(r["target"] != "k1" for r in view["reported"])
@@ -490,14 +490,15 @@ def test_export_stream_is_the_stored_text_and_valid_json(store):
     body = b"".join(store.export_stream())
     out = json.loads(body)
     assert out == {"priority": [], "parts": store.export(), "archive": [], "decisions": [], "imported": False,
-                   "missing": [], "off_map": 0}
+                   "missing": [], "off_map": 0, "removed": ["day-" + up["id"] + "-1"]}
     assert [p["id"] for p in out["parts"]] == ["day-" + up["id"] + "-0"]
     assert b"".join(store.export_stream()) == body
 
 
 def test_export_stream_empty(store):
     assert json.loads(b"".join(store.export_stream())) == {
-        "priority": [], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0}
+        "priority": [], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0,
+        "removed": []}
 
 
 def test_a_staff_members_own_binned_upload_leaves_their_days(tmp_path):
@@ -1092,3 +1093,81 @@ def test_status_follows_the_tracks_state_on_the_map(tmp_path, clock):
     with s._db:
         s._db.execute("update tracks set state='bin' where id=?", ("day-" + mine["id"],))
     assert s.uploads_of(visitor)[0]["status"] == "hidden"  # a visitor still lists it, and it is off the map
+
+
+def test_the_export_names_day_parts_that_left_the_map(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock)
+
+    def add(who, content):
+        return s.add_upload(who, "1.1.1.1", content, result(2))["id"]
+    visitor = s.create_account("1.1.1.1")
+    kept, binned, hidden, mine = add("owner1", b"a"), add("owner1", b"b"), add("owner1", b"c"), add(visitor, b"d")
+    edited = add("owner1", b"e")
+    assert s.export_all()["removed"] == []
+    s.track_action("owner1", "day-" + binned, "bin", {})
+    _hide_parts_like_the_studio(s, hidden)
+    s.set_user_hidden(mine, visitor, True)
+    pieces = s.track_points("day-" + edited)["pieces"]
+    first, total = len(pieces[0]), sum(map(len, pieces))
+    s.track_action("owner1", "day-" + edited, "edits", {"edits": {"keep": [first, total - 1]}})  # part 0 goes
+    gone = {f"day-{u}-{n}" for u in (binned, hidden, mine) for n in (0, 1)} | {f"day-{edited}-0"}
+    body = s.export_all()
+    assert set(body["removed"]) == gone and len(body["removed"]) == len(gone)
+    assert {p["id"] for p in body["parts"]} == {f"day-{kept}-0", f"day-{kept}-1", f"day-{edited}-1"}
+
+
+def _gone(store):
+    return sorted(r[0] for r in store._db.execute("select id from gone_parts"))
+
+
+def test_parts_deleted_for_good_stay_in_removed_for_60_days(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock, editors={"editor1"})
+    a, b = s.create_account("1.1.1.1"), s.create_account("1.1.1.1")
+
+    def add(who):
+        return s.add_upload(who, "1.1.1.1", fresh(), result(2))["id"]
+    own, account, staff, kept = add(a), add(b), add("editor1"), add(a)
+    s.delete_upload(own, a)
+    s.delete_account(b)
+    s.delete_upload(staff, "editor1")  # to the bin
+    s.empty_bin("owner1")              # and out of it
+    gone = sorted(f"day-{u}-{n}" for u in (own, account, staff) for n in (0, 1))
+    assert s.export_all()["removed"] == gone
+    assert ["day-" + i for i in _gone(s)] == gone
+    # nothing but the part's id and when
+    assert [r[1] for r in s._db.execute("pragma table_info(gone_parts)")] == ["id", "at"]
+    assert {r[0] for r in s._db.execute("select at from gone_parts")} == {int(clock.t)}
+    clock.t += 60 * DAY
+    s.sweep()
+    assert s.export_all()["removed"] == gone
+    clock.t += 1
+    s.sweep()
+    assert s.export_all()["removed"] == [] and _gone(s) == []
+    assert [p["id"] for p in s.export()] == [f"day-{kept}-0", f"day-{kept}-1"]
+
+
+def test_a_part_that_exists_again_on_the_map_is_not_removed(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock)
+    up = s.add_upload("owner1", "1.1.1.1", fresh(), result(2))["id"]
+    with s._db:
+        s._remember_gone([f"{up}-0", f"{up}-7"])
+    assert s.export_all()["removed"] == [f"day-{up}-7"]
+
+
+def test_deleted_and_self_hidden_days_are_listed_hidden(store):
+    """After "Back to the previous map" the live build may still hold them: the app filters by this list."""
+    a, b = store.create_account("1.1.1.1"), store.create_account("1.1.1.1")
+    ids = {name: store.add_upload(who, "1.1.1.1", name.encode(), result(2))["id"]
+           for name, who in [("kept", a), ("deleted", a), ("hidden", a), ("leaving", b)]}
+
+    def parts(*names):
+        return sorted(f"day-{ids[n]}-{i}" for n in names for i in (0, 1))
+    assert store.hidden_files() == []
+    store.delete_upload(ids["deleted"], a)
+    assert sorted(store.hidden_files()) == parts("deleted")
+    store.set_user_hidden(ids["hidden"], a, True)
+    assert sorted(store.hidden_files()) == parts("deleted", "hidden")
+    store.set_user_hidden(ids["hidden"], a, False)
+    assert sorted(store.hidden_files()) == parts("deleted")
+    store.delete_account(b)
+    assert sorted(store.hidden_files()) == parts("deleted", "leaving")  # part ids, nothing about the account

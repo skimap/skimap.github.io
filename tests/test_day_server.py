@@ -473,6 +473,7 @@ class FakeBuilds:
     def __init__(self):
         self.started = 0
         self.fail = None
+        self.undone = []
 
     def latest(self):
         if self.fail:
@@ -483,6 +484,43 @@ class FakeBuilds:
         if self.fail:
             raise self.fail
         self.started += 1
+
+    def undo(self, from_version):
+        if self.fail:
+            raise self.fail
+        self.undone.append(from_version)
+
+
+def test_putting_the_previous_map_back_is_for_staff(env, ec_k):
+    from day.builds import BuildError
+    api, store, server = env
+    t_own = signed_in(api, ec_k, b"cred-u1")
+    t_ed = signed_in(api, ec_k, b"cred-u2")
+    t_vis = signed_in(api, ec_k, b"cred-u3")
+    store._owners.add(store.account_for_token(t_own))
+    store._editors.add(store.account_for_token(t_ed))
+    fake = server.builds = FakeBuilds()
+    body = {"from": "20261222-0217-abcd123"}
+
+    def put_back(b, token):
+        return api.call("POST", "/day/studio/undo-map", b, token)[:2]
+
+    assert api.call("POST", "/day/studio/undo-map", body)[0] == 401
+    assert put_back(body, t_vis)[0] == 403
+    for bad in (None, 5, "", "latest", "20261222-0217", "20261222-0217-abc", "20261222-0217-ABCD",
+                "20261222-0217-abcd\n", " 20261222-0217-abcd", "20261222-0217-" + "a" * 41):
+        assert put_back({"from": bad}, t_own) == (400, {"error": "bad_request"}), bad
+    assert put_back({}, t_own) == (400, {"error": "bad_request"})
+    assert fake.undone == [] and store.log_entries()["entries"] == []
+    for token in (t_own, t_ed):
+        assert put_back(body, token) == (202, {})
+    assert fake.undone == [body["from"]] * 2
+    e = store.log_entries()["entries"][0]
+    assert (e["action"], e["kind"], e["role"], e["undoable"]) == ("undo_map", "build", "editor", False)
+    for status, code in ((409, "already_running"), (503, "no_token"), (502, "github_failed")):
+        fake.fail = BuildError(status, code)
+        assert put_back(body, t_own) == (status, {"error": code})
+    assert len(store.log_entries()["entries"]) == 2  # a refused one is not logged
 
 
 def test_build_endpoints_are_for_owners(env, ec_k, tmp_path):

@@ -1,0 +1,46 @@
+name: Back to the previous map
+
+# Writes the build before the live one into latest.json again and pauses automatic builds.
+# Docs: docs/setup-r2.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "The live version to take back (\"version\" in latest.json)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Not the builds' group: GitHub keeps only one waiting run per group, so a later build could cancel a
+# waiting undo. A build that is running meanwhile refuses to publish over it.
+concurrency:
+  group: tiles-undo
+  cancel-in-progress: false
+
+jobs:
+  undo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install boto3
+        run: pip install "$(grep '^boto3' requirements-tiles.txt)"
+
+      - name: Back to the previous map
+        env:
+          FROM: ${{ inputs.from }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: python -m tools.undo_build --from="$FROM"

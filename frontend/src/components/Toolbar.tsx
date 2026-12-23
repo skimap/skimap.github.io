@@ -14,6 +14,8 @@ interface ToolbarProps {
     onMore: () => void;
     /** The location control. */
     locate: ReactNode;
+    /** Hangs just under the location button. */
+    compass?: ReactNode;
     signedIn: boolean;
     initial: string | null;
     /** Set while sharing: the green dot and how many friends are on the map. */
@@ -29,7 +31,7 @@ interface ToolbarProps {
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
 
 /** From 640 px: the row at the top right. Below 1024 px its buttons are icons only, so it fits beside the search. */
-export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, signedIn, initial, sharing, offset = 0, groupRef, compact = false, searchHidden = false}: ToolbarProps) {
+export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, compass, signedIn, initial, sharing, offset = 0, groupRef, compact = false, searchHidden = false}: ToolbarProps) {
     const {t} = useLang();
     const label = (text: string, icon: ReactNode, onClick: () => void, testId: string, extra?: ReactNode, aria = text, ref?: RefObject<HTMLButtonElement>) => (
         <button type="button" aria-label={aria} title={aria} data-testid={testId} onClick={onClick} ref={ref} data-popover-anchor={ref ? '' : undefined}
@@ -51,7 +53,10 @@ export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, sign
             {onDay && label(t('more.day'), <UploadIcon size={20}/>, () => onDay(), 'toolbar-day')}
             {onGroup && label(t('live.title'), <GroupIcon size={20}/>, onGroup, 'toolbar-group', dot,
                 sharing ? `${t('live.title')} · ${format(t('live.sharingWith'), {n: sharing.count})}` : t('live.title'), groupRef)}
-            {locate}
+            <div className="relative flex">
+                {locate}
+                {compass && <div className="absolute left-0 top-full mt-3 glass rounded-btn shadow-control empty:hidden">{compass}</div>}
+            </div>
             <IconButton variant="map" label={t('more.title')} onClick={onMore} testId="more"><MoreIcon/></IconButton>
             {onAccount && <AccountButton signedIn={signedIn} initial={initial} onClick={onAccount}/>}
         </div>

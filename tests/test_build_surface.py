@@ -10,6 +10,7 @@ from pmtiles.reader import MmapSource, Reader
 from pmtiles.tile import TileType
 
 from tools import build_surface as bs
+from tools.clip_runs import Cover
 from tools.build_surface import build_surface
 from tools.build_vectors import DEFAULT_RENDERER
 from tools.tilemath import load_config
@@ -169,6 +170,13 @@ def test_build_surface_applies_decisions_and_writes_studio_json(tmp_path, monkey
     assert set(stats) == {'s2'}
     assert [json.loads(l)['properties']['id'] for l in sinks['segments'].splitlines()] == ['s2']
     assert seen['hidden'] == frozenset({'s1'})
+    # build-only, for the europe stage: the hidden segment is not in it, so its stretch is dashed there
+    drawn = tmp_path / 'out' / 'drawn_segments.geojsonl'
+    features = [json.loads(l) for l in drawn.read_text().splitlines()]
+    assert [f['properties']['id'] for f in features] == ['s2'] and drawn not in out.values()
+    cover = Cover(features)
+    assert [s.seg for s in cover.split([[9.999, 47.0005], [10.002, 47.0005]])] == [None]
+    assert 's2' in [s.seg for s in cover.split([[10.009, 47.0005], [10.012, 47.0005]])]
     studio = json.loads(out['studio'].read_text())
     assert studio['segments']['s1']['hidden'] is True and studio['segments']['s1']['stats']['passes'] == 5
     assert studio['segments']['s1']['shape']['type'] == 'Polygon'

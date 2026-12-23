@@ -33,6 +33,10 @@ export interface Manifest {
     glyphs: string;
     sprite: string;
     built: string;
+    /** The version "Back to the previous map" would go to; absent when there is none. */
+    previous?: string;
+    /** When an undo put this build back; automatic builds wait while it is set. */
+    paused?: string;
 }
 
 const REQUIRED = ['version', 'tracks', 'descents', 'glyphs', 'sprite'] as const;

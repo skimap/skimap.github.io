@@ -8,6 +8,9 @@ Data: OpenSkiData (https://openskidata.org), built from OpenStreetMap.
 (c) OpenStreetMap contributors, Open Database License (ODbL 1.0). The output file is a
 derived database under the same licence; keep json/lifts/README.md next to it.
 
+Lifts of the tracked areas listed in build/tracked_areas.json (written by fetch_runs.py --gpx) are
+kept too, so run fetch_runs.py first. A lift counts for its smallest ski area only.
+
     python tools/fetch_lifts.py [--km 12]
 """
 import argparse
@@ -19,8 +22,10 @@ import urllib.request
 
 try:  # run as a script (tools/ is on the path) or imported as tools.fetch_*
     from geojson_stream import iter_features
+    from tracked_areas import AREAS_FILE, wanted
 except ImportError:
     from tools.geojson_stream import iter_features
+    from tools.tracked_areas import AREAS_FILE, wanted
 
 URL = "https://tiles.openskimap.org/geojson/lifts.geojson"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +35,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--km", type=float, default=12, help="keep lifts within this distance of a ski area [12]")
     ap.add_argument("--out", default=os.path.join(ROOT, "json", "lifts", "lifts.geojson"))
+    ap.add_argument("--url", default=URL, help="OpenSkiData lifts.geojson (file:// for a downloaded copy)")
+    ap.add_argument("--areas", help="tracked areas from fetch_runs.py --gpx [build/tracked_areas.json]")
     args = ap.parse_args()
 
     areas = json.load(open(os.path.join(ROOT, "frontend", "public", "map_data.json"), encoding="utf-8"))["ski_areas"]
@@ -43,8 +50,14 @@ def main():
                 return True
         return False
 
+    areas_file = args.areas or os.path.join(ROOT, str(AREAS_FILE))
+    tracked = {"areas": {}, "runs": {}}
+    if os.path.exists(areas_file):
+        with open(areas_file, encoding="utf-8") as fi:
+            tracked = json.load(fi)
+
     kept, scanned = [], 0
-    req = urllib.request.Request(URL, headers={"User-Agent": "skimap-fetch-lifts/1.0"})
+    req = urllib.request.Request(args.url, headers={"User-Agent": "skimap-fetch-lifts/1.0"})
     with urllib.request.urlopen(req) as r:
         for f in iter_features(r):
             scanned += 1
@@ -53,7 +66,7 @@ def main():
             if g.get("type") != "LineString" or p.get("status") not in (None, "operating"):
                 continue
             c = g.get("coordinates") or []
-            if len(c) < 2 or not (near(*c[0][:2]) or near(*c[-1][:2])):
+            if len(c) < 2 or not (near(*c[0][:2]) or near(*c[-1][:2]) or (tracked["areas"] and wanted(p, c, tracked["areas"], tracked["runs"]))):
                 continue
             kept.append({"type": "Feature",
                          "properties": {"name": p.get("name"), "liftType": p.get("liftType"), "id": p.get("id")},

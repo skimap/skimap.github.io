@@ -220,6 +220,25 @@ def test_reclean_revert_restores_the_old_parts_and_edits_exactly(store, resorts)
     assert revert(store, got["run"], out=lambda s: None) == 0
 
 
+def test_reclean_and_revert_remember_the_parts_they_drop_for_good(store, resorts):
+    _, up = add(store)
+
+    def extra(n):  # a part the next rewrite of this day has no counterpart for
+        with store._db:
+            store._db.execute("insert into parts(id, upload, n, points) select ?, upload, ?, points from parts "
+                              "where id=?", (f"{up}-{n}", n, f"{up}-0"))
+
+    def gone():
+        return {r[0] for r in store._db.execute("select id from gone_parts")}
+    extra(90)
+    run = reclean(store, resorts, out=lambda s: None)["run"]
+    assert gone() == {f"{up}-90"}
+    extra(91)
+    revert(store, run, out=lambda s: None)
+    assert gone() == {f"{up}-90", f"{up}-91"}
+    assert store.export_all()["removed"] == [f"day-{up}-91"]  # 90 is back on the map
+
+
 def test_reclean_dry_run_changes_nothing(store, resorts):
     _, up = add(store)
     before = dump(store)

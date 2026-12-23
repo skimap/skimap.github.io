@@ -200,6 +200,8 @@ interface BodyProps {
     id: string | null;
     owner: boolean;
     token?: string | null;
+    /** The live map says automatic builds are paused (shown to owners). */
+    paused?: boolean;
     /** areas.json and europe-status.json for the owner's "Get these first" list. */
     areasUrl?: string;
     statusUrl?: string;
@@ -220,7 +222,7 @@ interface BodyProps {
 }
 
 /** The phone's account sheet: sign-in methods, your days, the owner's tools, your id, then leaving. */
-export function AccountBody({id, owner, token, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}}: BodyProps) {
+export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}}: BodyProps) {
     const {t} = useLang();
     return (
         <div className="flex flex-col gap-5 pb-2">
@@ -231,7 +233,7 @@ export function AccountBody({id, owner, token, areasUrl, statusUrl, reportCount,
             {owner && <>
                 <ListGroup label={t('account.ownerSection')}>
                     <ListRow testId="account-reports" icon={<FlagIcon/>} title={t('account.reports')} value={String(reportCount)} chevron onClick={onReports}/>
-                    {token && <OwnerTools token={token}/>}
+                    {token && <OwnerTools token={token} paused={paused}/>}
                 </ListGroup>
                 <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.reportsHint')}</p>
                 {token && <PriorityList token={token} areasUrl={areasUrl} statusUrl={statusUrl}/>}
@@ -244,7 +246,7 @@ export function AccountBody({id, owner, token, areasUrl, statusUrl, reportCount,
 }
 
 /** The profile tab of the account window: sign-in methods, your days, your id and the danger zone. */
-export function ProfileTab({a, onAddDay, onSeeAll, owner}: {a: AccountState; onAddDay: () => void; onSeeAll: () => void; owner?: {token: string; areasUrl?: string; statusUrl?: string}}) {
+export function ProfileTab({a, onAddDay, onSeeAll, owner}: {a: AccountState; onAddDay: () => void; onSeeAll: () => void; owner?: {token: string; paused?: boolean; areasUrl?: string; statusUrl?: string}}) {
     const {t} = useLang();
     return (
         <div data-testid="account-profile" className="flex flex-col gap-5 pb-2 max-w-[640px]">
@@ -257,7 +259,7 @@ export function ProfileTab({a, onAddDay, onSeeAll, owner}: {a: AccountState; onA
             </ListGroup>
             <AccountIdCard id={a.id}/>
             {owner && <>
-                <ListGroup label={t('account.ownerSection')}><OwnerTools token={owner.token}/></ListGroup>
+                <ListGroup label={t('account.ownerSection')}><OwnerTools token={owner.token} paused={owner.paused}/></ListGroup>
                 <PriorityList token={owner.token} areasUrl={owner.areasUrl} statusUrl={owner.statusUrl}/>
             </>}
             <DangerZone confirming={a.confirming} onAsk={() => a.setConfirming(true)} onConfirm={a.erase} onCancel={() => a.setConfirming(false)}/>
@@ -270,6 +272,8 @@ interface AccountSheetProps {
     onClose: () => void;
     token: string | null;
     owner: boolean;
+    /** The live map says automatic builds are paused (shown to owners). */
+    paused?: boolean;
     areasUrl?: string;
     statusUrl?: string;
     reportCount: number;
@@ -279,7 +283,7 @@ interface AccountSheetProps {
 }
 
 /** The account on a phone: a full-screen sheet. Signed out, the sign-in sheet opens instead. */
-export default function AccountSheet({open, onClose, token, owner, areasUrl, statusUrl, reportCount, onReports, onYourDays, onSignOut}: AccountSheetProps) {
+export default function AccountSheet({open, onClose, token, owner, paused, areasUrl, statusUrl, reportCount, onReports, onYourDays, onSignOut}: AccountSheetProps) {
     const {t} = useLang();
     useBackClose(open, onClose);
     const a = useAccountState({open, token, onClose});
@@ -288,7 +292,7 @@ export default function AccountSheet({open, onClose, token, owner, areasUrl, sta
             <div data-testid="account-sheet" className="flex flex-col gap-3">
                 <ActionNote error={a.error}/>
                 <MergedNote merged={a.merged}/>
-                <AccountBody id={a.id} owner={owner} token={token} areasUrl={areasUrl} statusUrl={statusUrl} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
+                <AccountBody id={a.id} owner={owner} token={token} paused={paused} areasUrl={areasUrl} statusUrl={statusUrl} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
                              confirming={a.confirming} onSignOut={() => void signOutAndClose({signOut: onSignOut}, onClose)} onAsk={() => a.setConfirming(true)}
                              onConfirm={a.erase} onCancel={() => a.setConfirming(false)}
                              methods={a.methods} linking={a.linking} googleSlot={a.showGoogle ? a.slot : null}

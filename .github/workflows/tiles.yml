@@ -13,16 +13,21 @@ on:
       - "requirements-tiles.txt"
       - ".github/workflows/tiles.yml"
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: "Also build new European sun (the nightly run)"
+        type: boolean
+        default: false
+      accept_changes:
+        description: "Reason, when the map is meant to lose slopes (public: name nobody)"
+        type: string
+        default: ""
+  # A fallback only: it starts hours late, so the day server starts the nightly (docs/setup-day.md).
   schedule:
     - cron: "17 2 * * *"
 
 permissions:
   contents: read
-
-# A newer run waits for the running one instead of racing it to latest.json.
-concurrency:
-  group: tiles
-  cancel-in-progress: false
 
 env:
   # Print progress as it happens; Python holds back output in CI otherwise.
@@ -31,25 +36,60 @@ env:
   PMTILES_VERSION: "1.31.2"
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Decide whether to build
+        id: gate
+        env:
+          NIGHTLY: ${{ inputs.nightly }}
+          ACCEPT_CHANGES: ${{ inputs.accept_changes }}
+        run: python3 -m tools.build_gate
+
   tiles:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
+    # A newer build waits for the running one instead of racing it to latest.json. On the job, not the
+    # workflow: GitHub keeps only one waiting run, and a run the gate skips must not replace it.
+    concurrency:
+      group: tiles
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Asked again: this job may have waited hours for its turn, and the map may have changed meanwhile.
+      - name: Decide again whether to build
+        id: gate
+        env:
+          NIGHTLY: ${{ inputs.nightly }}
+          ACCEPT_CHANGES: ${{ inputs.accept_changes }}
+        run: python3 -m tools.build_gate
+
       - name: Rust toolchain
+        if: steps.gate.outputs.go == 'true'
         uses: dtolnay/rust-toolchain@stable
 
       - name: Rust cache
+        if: steps.gate.outputs.go == 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: ski_renderer
 
       - name: Build the renderer
+        if: steps.gate.outputs.go == 'true'
         run: cargo build --release --manifest-path ski_renderer/Cargo.toml
 
       - name: Setup Python
+        if: steps.gate.outputs.go == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -59,9 +99,11 @@ jobs:
             requirements-tiles.txt
 
       - name: Install Python dependencies
+        if: steps.gate.outputs.go == 'true'
         run: pip install -r requirements-tiles.txt -r requirements.txt
 
       - name: Cache tippecanoe
+        if: steps.gate.outputs.go == 'true'
         id: tippecanoe-cache
         uses: actions/cache@v4
         with:
@@ -69,7 +111,7 @@ jobs:
           key: tippecanoe-${{ env.TIPPECANOE_TAG }}-${{ runner.os }}
 
       - name: Build tippecanoe
-        if: steps.tippecanoe-cache.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.go == 'true' && steps.tippecanoe-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update && sudo apt-get install -y libsqlite3-dev zlib1g-dev
           git clone --depth 1 --branch "$TIPPECANOE_TAG" https://github.com/felt/tippecanoe /tmp/tippecanoe
@@ -77,6 +119,7 @@ jobs:
           make -C /tmp/tippecanoe install PREFIX="$HOME/.local/tippecanoe"
 
       - name: Install go-pmtiles
+        if: steps.gate.outputs.go == 'true'
         run: |
           mkdir -p "$HOME/.local/bin"
           curl -sSL "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" \
@@ -85,6 +128,7 @@ jobs:
           echo "$HOME/.local/tippecanoe/bin" >> "$GITHUB_PATH"
 
       - name: Tests
+        if: steps.gate.outputs.go == 'true'
         run: |
           tippecanoe --version
           pmtiles version
@@ -93,6 +137,7 @@ jobs:
       # The last good day export is kept encrypted in the workflow's cache (never in the public bucket:
       # it holds visitors' tracks). A failed restore or decrypt just means there is no cached export.
       - name: Restore the last good day export
+        if: steps.gate.outputs.go == 'true'
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
@@ -101,6 +146,7 @@ jobs:
           restore-keys: day-export-
 
       - name: Decrypt the cached day export
+        if: steps.gate.outputs.go == 'true'
         env:
           DAY_EXPORT_TOKEN: ${{ secrets.DAY_EXPORT_TOKEN }}
         run: |
@@ -113,6 +159,7 @@ jobs:
           exit 0
 
       - name: Tracks from the day server (archive and visitors)
+        if: steps.gate.outputs.go == 'true'
         id: day
         env:
           DAY_URL: ${{ vars.DAY_URL }}
@@ -120,7 +167,7 @@ jobs:
         run: python -m tools.fetch_day
 
       - name: Encrypt the day export for the cache
-        if: steps.day.outputs.source == 'live'
+        if: steps.gate.outputs.go == 'true' && steps.day.outputs.source == 'live'
         env:
           DAY_EXPORT_TOKEN: ${{ secrets.DAY_EXPORT_TOKEN }}
         run: |
@@ -134,7 +181,7 @@ jobs:
           exit 0
 
       - name: Save the day export
-        if: steps.day.outputs.source == 'live' && hashFiles('build/day-export-cache.enc') != ''
+        if: steps.gate.outputs.go == 'true' && steps.day.outputs.source == 'live' && hashFiles('build/day-export-cache.enc') != ''
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
@@ -146,20 +193,38 @@ jobs:
         run: rm -f build/day-export-cache.json.gz
 
       - name: Resort list
+        if: steps.gate.outputs.go == 'true'
         env:
           SKIMAP_GPX_DIR: build/gpx
         run: python merge.py --html-only
 
+      # Runs first: they list the ski areas with a recorded descent, whose lifts are wanted too.
+      - name: Runs from OpenSkiData
+        if: steps.gate.outputs.go == 'true'
+        run: python tools/fetch_runs.py --gpx build/gpx
+
       - name: Lifts from OpenSkiData
+        if: steps.gate.outputs.go == 'true'
         run: python tools/fetch_lifts.py
 
-      - name: Runs from OpenSkiData
-        run: python tools/fetch_runs.py
-
       - name: Build and publish
+        if: steps.gate.outputs.go == 'true'
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: python -m tools.build_tiles --input build/gpx --decisions build/day/decisions.json
+          EU: ${{ steps.gate.outputs.eu }}
+          AUTOMATIC: ${{ steps.gate.outputs.automatic }}
+          ACCEPT_CHANGES: ${{ inputs.accept_changes }}
+        # New European sun and terrain shading only at night; other builds publish what is cached.
+        # An automatic run never publishes over a map that was put back. A build that loses slopes
+        # against the live map is not published unless a manual run says why (accept_changes).
+        run: |
+          budget=()
+          if [ "$EU" != "true" ]; then budget=(--eu-minutes 0); fi
+          auto=()
+          if [ "$AUTOMATIC" != "false" ]; then auto=(--automatic); fi
+          accept=()
+          if [ -n "${ACCEPT_CHANGES:-}" ]; then accept=(--accept-changes "$ACCEPT_CHANGES"); fi
+          python -m tools.build_tiles --input build/gpx --decisions build/day/decisions.json --removed build/day/removed.json "${budget[@]}" "${auto[@]}" "${accept[@]}"

@@ -109,7 +109,7 @@ export interface BuildInfo { state: BuildKind; started: string | null; finished:
 
 /** The owner's map build: the latest GitHub run, and starting a new one. */
 export const buildState = (token: string) => dayRequest<BuildInfo>('/day/admin/build', {}, token)
-export const startBuild = (token: string) => dayRequest<Record<string, never>>('/day/admin/build', {method: 'POST'}, token)
+export const startBuild = (token: string) => dayRequest<Record<string, never>>('/day/admin/build', {method: 'POST'}, token, 20_000)
 
 /** Upload notifications: the server's VAPID public key (base64url), and the phone's push subscription endpoint. */
 export const pushKey = (token: string) => dayRequest<{key: string}>('/day/push/key', {}, token)

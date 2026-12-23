@@ -20,7 +20,7 @@ ZOOM, LOW = 10, 8
 
 def eu_tiles_by_area(runs_geojsonl: Path, zoom: int = ZOOM, skip=frozenset(),
                      skip_zoom: int = 12) -> dict[str | None, set[tuple[int, int]]]:
-    """The tiles at `zoom` covering the bounds of each ski area's runs in eu_runs.geojsonl (None for runs
+    """The tiles at `zoom` covering the bounds of each ski area's runs in eu_all_runs.geojsonl (None for runs
     without an area), less any tile holding one of the `skip` tiles (at skip_zoom): there the track resorts'
     finer hillshade draws, and two would add up."""
     out: dict[str | None, set[tuple[int, int]]] = {}
@@ -41,7 +41,7 @@ def eu_tiles_by_area(runs_geojsonl: Path, zoom: int = ZOOM, skip=frozenset(),
 
 
 def eu_tiles(runs_geojsonl: Path, zoom: int = ZOOM, skip=frozenset(), skip_zoom: int = 12) -> set[tuple[int, int]]:
-    """The tiles at `zoom` covering the bounds of every run in eu_runs.geojsonl (see eu_tiles_by_area)."""
+    """The tiles at `zoom` covering the bounds of every run in eu_all_runs.geojsonl (see eu_tiles_by_area)."""
     return set().union(*eu_tiles_by_area(runs_geojsonl, zoom, skip, skip_zoom).values())
 
 

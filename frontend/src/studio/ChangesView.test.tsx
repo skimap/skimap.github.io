@@ -42,3 +42,8 @@ it('handles slope sections, account rows, unknown actions and visitors', () => {
 it('shows a problem line', () => {
   expect(list({entries: [], now: new Date(), problem: 'studio.err.gone'})).toContain('It no longer exists.')
 })
+
+it('names putting the map back, with no Undo', () => {
+  const h = list({entries: [e({action: 'undo_map', kind: 'build', target: '20261222-0217-beef123', undoable: false})], now: new Date()})
+  expect(h).toContain('>Put the previous map back<'); expect(h).not.toContain('data-testid="undo-')
+})

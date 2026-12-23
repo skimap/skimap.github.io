@@ -265,6 +265,9 @@ def _apply(store, run, plan):
                    (run, upload, _dump([list(r) for r in plan.rows]), plan.edits_text, _dump(extra)))
         db.execute("delete from reports where kind='descent' and target in (select id from parts where upload=?)",
                    (upload,))
+        stay = {f"{upload}-{n}" for n in range(len(plan.new_parts))}
+        store._remember_gone([r[0] for r in db.execute("select id from parts where upload=?", (upload,))
+                              if r[0] not in stay])
         db.execute("delete from parts where upload=?", (upload,))
         for n, (points, (official, hidden)) in enumerate(zip(plan.new_parts, plan.flags_of)):
             db.execute("insert into parts(id, upload, n, points, official, hidden) values(?,?,?,?,?,?)",
@@ -381,6 +384,9 @@ def revert(store, run, out=print):
                 db.execute("delete from reports where account=? and kind=? and target=?", (account, kind, target))
             db.execute("delete from reports where kind='descent' and target in (select id from parts where upload=?)",
                        (upload,))
+            back = {s[0] for s in saved}
+            store._remember_gone([r[0] for r in db.execute("select id from parts where upload=?", (upload,))
+                                  if r[0] not in back])
             db.execute("delete from parts where upload=?", (upload,))
             for pid, n, points, official, hidden in saved:
                 db.execute("insert into parts(id, upload, n, points, official, hidden) values(?,?,?,?,?,?)",

@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import maplibregl, {GeolocateControl, Marker} from 'maplibre-gl'
 import {StringKey, useLang} from '../i18n'
+import {turningNorth} from '../map/bearing'
 import {liftCorners} from '../map/corners'
 import {geoErrorKey, headingFrom, LocateMode, modeFor, OrientationLike, shouldRearm, triggersFor, WatchState} from '../map/locate'
 import {positionFeed} from '../map/position'
@@ -56,6 +57,8 @@ export default function LocateControl({map, want, bottomPadding}: {
         const control = new GeolocateControl({
             positionOptions: {enableHighAccuracy: true, timeout: 15000},
             trackUserLocation: true,
+            // The control's own fit keeps the turn; while the compass is bringing north back, it heads there too.
+            fitBoundsOptions: {maxZoom: 15, get bearing() { return turningNorth(map) ? 0 : map.getBearing(); }},
         });
         map.addControl(control, 'bottom-right');
         // Our own 44 px button drives it.

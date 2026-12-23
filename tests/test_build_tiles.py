@@ -1,3 +1,4 @@
+import itertools
 import json
 import re
 from datetime import date
@@ -8,7 +9,7 @@ import pytest
 from pmtiles.tile import Compression, TileType
 from pmtiles.writer import Writer
 
-from tools import build_tiles
+from tools import build_tiles, undo_build
 from tools.upload_r2 import LocalClient
 from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
@@ -66,13 +67,14 @@ def fake_builders(monkeypatch, tmp_path):
         out = {'surface': out_dir / 'surface.pmtiles', 'segments': out_dir / 'segments.pmtiles',
                'segstats': out_dir / 'segments.json', 'studio': out_dir / 'studio.json'}
         for p in out.values():
-            p.write_bytes(b'[]')
+            p.write_bytes(b'{}')
         tiny_archive(out['surface'])
         tiny_archive(out['segments'])
+        (out_dir / 'drawn_segments.geojsonl').write_text('')
         calls.append('surface')
         return out
 
-    def build_europe(out_dir, points_csv=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text('{"areas":[]}')
@@ -84,6 +86,8 @@ def fake_builders(monkeypatch, tmp_path):
         out.write_bytes(b'SKSN-eu')
         return out
 
+    builds = itertools.count(1)  # one version per build: real builds are minutes apart
+    monkeypatch.setattr(build_tiles, 'make_version', lambda sha: f'20261211-{next(builds):04d}-{sha}')
     monkeypatch.setattr(build_tiles, 'PRIORITY_FILE', tmp_path / 'no-priority.json')
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
     monkeypatch.setattr(build_tiles, 'build_eu_sun', build_eu_sun)
@@ -127,6 +131,40 @@ def test_lifts_are_passed_to_the_surface_stage(fake_builders, tmp_path, monkeypa
     assert seen[1] == build_tiles.LIFTS
 
 
+def europe_segments(monkeypatch):
+    """What each build hands the europe stage as the drawn segments."""
+    seen = []
+    inner = build_tiles.build_europe
+    monkeypatch.setattr(build_tiles, 'build_europe',
+                        lambda out_dir, segments=None, dem=None: (seen.append(segments), inner(out_dir))[1])
+    return seen
+
+
+def test_the_europe_stage_clips_against_this_builds_drawn_segments(fake_builders, tmp_path, monkeypatch):
+    seen = europe_segments(monkeypatch)
+    m = build_tiles.main(['--local', str(tmp_path / 'b'), '--work', str(tmp_path / 'w'), '--skip-basemap'])
+    assert seen == [tmp_path / 'w' / 'surface' / 'drawn_segments.geojsonl']
+    assert fake_builders.index('surface') < fake_builders.index('europe')
+    assert not any('drawn' in v for v in m.values() if isinstance(v, str))  # never published
+
+
+@pytest.mark.parametrize('surface', ['fails', 'empty'])
+def test_without_drawn_segments_the_europe_stage_gets_none(fake_builders, tmp_path, monkeypatch, surface):
+    stale = tmp_path / 'w' / 'surface' / 'drawn_segments.geojsonl'
+    stale.parent.mkdir(parents=True)
+    stale.write_text('left by an earlier local build\n')
+
+    def no_surface(*a, **k):
+        if surface == 'fails':
+            raise MemoryError('out of memory in the surface stage')
+        return {}
+
+    monkeypatch.setattr(build_tiles, 'build_surface', no_surface)
+    seen = europe_segments(monkeypatch)
+    build_tiles.main(['--local', str(tmp_path / 'b'), '--work', str(tmp_path / 'w'), '--skip-basemap'])
+    assert seen == [None]
+
+
 def test_decisions_and_export_time_reach_the_surface_stage(fake_builders, tmp_path, monkeypatch):
     seen = []
     inner = build_tiles.build_surface
@@ -152,7 +190,7 @@ def test_local_skip_basemap(fake_builders, tmp_path):
     assert 'basemap' not in m and 'hillshade' not in m
     assert (site / m['tracks']).exists() and (site / m['heat']).exists()
     assert (site / 'assets' / 'fonts' / 'Noto Sans Regular' / '0-255.pbf').exists()
-    assert fake_builders == ['vectors', 'europe', 'surface', 'fonts']
+    assert fake_builders == ['vectors', 'surface', 'europe', 'fonts']
     for k in ('surface', 'segments', 'segstats', 'studio'):
         assert (site / m[k]).exists()
 
@@ -210,15 +248,140 @@ def test_unavailable_basemap_first_time_publishes_the_tracks(fake_builders, tmp_
     assert 'basemap' not in m and (site / m['tracks']).exists()
 
 
-def test_previous_basemap_survives_one_change(fake_builders, tmp_path):
+def test_basemaps_stay_as_long_as_a_kept_build_uses_them(fake_builders, tmp_path):
     site, work = tmp_path / 'site', tmp_path / 'work'
-    k1 = build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1]
-    areas['detail'] = {(2300, 1500)}
-    k2 = build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1]
-    assert _bases(site) == sorted([k1, k2])
-    areas['detail'] = {(2400, 1500)}
-    k3 = build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1]
-    assert _bases(site) == sorted([k2, k3])
+    keys = []
+    for x in (2192, 2300, 2400):
+        areas['detail'] = {(x, 1500)}
+        keys.append(build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1])
+    assert _bases(site) == sorted(keys)
+    keys.append(build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1])
+    assert _bases(site) == sorted(set(keys[1:]))  # the first build is gone, and its basemap
+
+
+def fake_eu_routes(monkeypatch):
+    """Each build writes one European area file of its own."""
+    n = itertools.count(1)
+
+    def build_europe(out_dir, segments=None, dem=None):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for fn in ('areas.json', 'eu_route_runs.jsonl', 'eu_lifts.jsonl'):
+            (out_dir / fn).write_text('{"areas":[]}')
+        return {'areas': out_dir / 'areas.json'}
+
+    def build_eu_routes(runs, lifts, speed, skip, out_dir):
+        h = f'hash{next(n)}'
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f'{h}.json').write_text('{}')
+        (out_dir / 'routes-eu.json').write_text(json.dumps({'format': 1, 'areas': [['a', 0, 0, 1, 1, h]]}))
+        return out_dir / 'routes-eu.json', {h: out_dir / f'{h}.json'}
+
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'build_eu_routes', build_eu_routes)
+    monkeypatch.setattr(build_tiles, '_read_descents', lambda *a: [])
+    monkeypatch.setattr(build_tiles, 'speed_model', lambda d: None)
+
+
+def test_route_files_stay_as_long_as_a_kept_build_names_them(fake_builders, tmp_path, monkeypatch):
+    fake_eu_routes(monkeypatch)
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    have = lambda: sorted(p.stem for p in (site / 'routes' / 'eu').iterdir())
+    for _ in range(3):
+        build_tiles.main(args)
+    assert have() == ['hash1', 'hash2', 'hash3']
+    build_tiles.main(args)
+    assert have() == ['hash2', 'hash3', 'hash4']
+
+
+def _during_the_build(monkeypatch, act):
+    inner = build_tiles.build_surface
+    monkeypatch.setattr(build_tiles, 'build_surface', lambda *a, **k: (act(), inner(*a, **k))[1])
+
+
+def test_an_undo_during_a_build_is_not_published_over(fake_builders, tmp_path, monkeypatch):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    build_tiles.main(args)
+    second = build_tiles.main(args)
+    after_undo = []
+
+    def undo():
+        undo_build.main(['--from', second['version'], '--local', str(site)])
+        after_undo.append((site / 'latest.json').read_bytes())
+
+    _during_the_build(monkeypatch, undo)
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main(args)
+    assert 'Not published' in str(e.value.code)
+    assert (site / 'latest.json').read_bytes() == after_undo[0]
+
+
+def test_a_build_started_after_an_undo_publishes_and_clears_the_pause(fake_builders, tmp_path):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    first = build_tiles.main(args)
+    second = build_tiles.main(args)
+    undo_build.main(['--from', second['version'], '--local', str(site)])
+    third = build_tiles.main(args)
+    latest = json.loads((site / 'latest.json').read_text())
+    assert latest == third and 'paused' not in latest and latest['previous'] == first['version']
+
+
+def _tree(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob('*') if p.is_file()}
+
+
+def _paused_site(tmp_path):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    build_tiles.main(args)
+    second = build_tiles.main(args)
+    undo_build.main(['--from', second['version'], '--local', str(site)])
+    return site, args
+
+
+def test_an_automatic_build_does_not_publish_over_a_pause(fake_builders, tmp_path):
+    site, args = _paused_site(tmp_path)
+    before = _tree(site)
+    del fake_builders[:]
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main([*args, '--automatic'])
+    assert 'Not published' in str(e.value.code)
+    assert _tree(site) == before and fake_builders == []  # nothing uploaded, nothing built
+
+
+def test_an_automatic_build_publishes_when_not_paused(fake_builders, tmp_path):
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--automatic',
+                          '--work', str(tmp_path / 'w')])
+    assert m['version']
+
+
+def test_an_automatic_build_does_not_publish_over_an_undo_made_while_it_runs(fake_builders, tmp_path, monkeypatch):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--automatic', '--work', str(tmp_path / 'work')]
+    build_tiles.main(args)
+    second = build_tiles.main(args)
+    _during_the_build(monkeypatch, lambda: undo_build.main(['--from', second['version'], '--local', str(site)]))
+    with pytest.raises(SystemExit):
+        build_tiles.main(args)
+    assert 'paused' in json.loads((site / 'latest.json').read_text())
+
+
+@pytest.mark.parametrize('broken', ['prune', 'prune_area_routes'])
+def test_a_failed_prune_does_not_fail_the_run(fake_builders, tmp_path, monkeypatch, capsys, broken):
+    fake_eu_routes(monkeypatch)
+
+    def boom(*a, **k):
+        raise OSError('network down')
+
+    monkeypatch.setattr(build_tiles, broken, boom)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert json.loads((site / 'latest.json').read_text()) == m
+    lines = capsys.readouterr().out.splitlines()
+    warning, = [line for line in lines if line.startswith('::warning::')]
+    assert 'OSError' in warning and 'network down' not in warning  # botocore messages hold the endpoint
 
 
 def test_missing_hillshade_rebuilds_the_base(fake_builders, tmp_path):
@@ -470,7 +633,7 @@ def test_europe_sun_published(fake_builders, tmp_path, monkeypatch):
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert m['suneu'].endswith('/sun-eu.bin') and (site / m['suneu']).read_bytes() == b'SKSN-eu'
-    assert seen == [([], 'eu_runs.geojsonl', build_tiles.dem_heights, build_tiles.eth_canopy_heights,
+    assert seen == [([], 'eu_all_runs.geojsonl', build_tiles.dem_heights, build_tiles.eth_canopy_heights,
                      build_tiles.load_config()['eu_sun_minutes'] * 60)]
 
 
@@ -497,15 +660,7 @@ def test_europe_hillshade_template_in_manifest(fake_builders, tmp_path, monkeypa
     m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
     assert m['euhillshade'] == 'europe/hillshade/v1/{z}/{x}/{y}.png'
     cfg = build_tiles.load_config()
-    assert seen == [('eu_runs.geojsonl', cfg['eu_hillshade_minutes'] * 60, areas['detail'], cfg['detail_zoom'])]
-
-
-def test_europe_leaves_out_runs_the_tracks_cover(fake_builders, tmp_path, monkeypatch):
-    seen = []
-    inner = build_tiles.build_europe
-    monkeypatch.setattr(build_tiles, 'build_europe', lambda out, **kw: (seen.append(kw), inner(out, **kw))[1])
-    build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
-    assert seen == [{'points_csv': tmp_path / 'w' / 'tracks' / 'points.csv', 'dem': build_tiles.dem_heights}]
+    assert seen == [('eu_all_runs.geojsonl', cfg['eu_hillshade_minutes'] * 60, areas['detail'], cfg['detail_zoom'])]
 
 
 def test_europe_gets_the_dem_unless_no_dem(fake_builders, tmp_path, monkeypatch):
@@ -596,8 +751,8 @@ def _eu_inputs(monkeypatch, run_x=300):
     """The fake europe stage also writes the route inputs: runs in areas A and T, one lift in A."""
     inner = build_tiles.build_europe
 
-    def build_europe(out_dir, points_csv=None, dem=None):
-        out = inner(out_dir, points_csv, dem)
+    def build_europe(out_dir, segments=None, dem=None):
+        out = inner(out_dir, segments, dem)
         (out_dir / 'eu_route_runs.jsonl').write_text('\n'.join(json.dumps(
             {'id': i, 'name': None, 'ref': None, 'diff': 'easy', 'area': a,
              'c': [[12.69, 47.2 + x / 1000, 2000], [12.70, 47.19 + x / 1000, 1900]]})
@@ -634,7 +789,7 @@ def test_tracked_areas_get_no_area_file(fake_builders, tmp_path, monkeypatch):
     assert [r[0] for r in json.loads((tmp_path / 'site' / m['routeseu']).read_text())['areas']] == ['A']
 
 
-def test_prune_keeps_the_previous_index_files_for_one_more_build(fake_builders, tmp_path, monkeypatch):
+def test_route_files_of_an_earlier_index_stay_until_its_build_is_pruned(fake_builders, tmp_path, monkeypatch):
     site = tmp_path / 'site'
     argv = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
     _eu_inputs(monkeypatch, run_x=300)
@@ -647,8 +802,10 @@ def test_prune_keeps_the_previous_index_files_for_one_more_build(fake_builders, 
     assert old_t != new_t and first['areas'][0][5] == second['areas'][0][5]
     keys = _eu_keys(site)
     assert old_t in keys and new_t in keys and '0000000000000000' not in keys
-    _eu_inputs(monkeypatch, run_x=500)
-    build_tiles.main(argv)   # a third build no longer names the first one's file
+    for _ in range(2):  # the first build stays one more publish, then goes, and its own file with it
+        assert old_t in _eu_keys(site)
+        _eu_inputs(monkeypatch, run_x=500)
+        build_tiles.main(argv)
     assert old_t not in _eu_keys(site) and new_t in _eu_keys(site)
 
 
@@ -744,3 +901,77 @@ def test_jobs_reaches_the_surface_stage_and_must_be_positive(fake_builders, tmp_
     with pytest.raises(SystemExit):
         build_tiles.main(['--local', str(tmp_path / 's3'), '--work', str(tmp_path / 'w3'), '--jobs', '0'])
     assert '--jobs' in capsys.readouterr().err
+
+
+def _surface_with(monkeypatch, segments):
+    """The surface stage writes these {segment id: length in metres}, all at Kaprun."""
+    inner = build_tiles.build_surface
+
+    def build_surface(*a, **k):
+        out = inner(*a, **k)
+        out['segstats'].write_text(json.dumps({s: {'len': n, 'c': [12.69, 47.2], 'd': [1]}
+                                               for s, n in segments.items()}))
+        out['studio'].write_text(json.dumps({'segments': {s: {'resort': 'Kaprun', 'hidden': False}
+                                                          for s in segments}}))
+        return out
+    monkeypatch.setattr(build_tiles, 'build_surface', build_surface)
+
+
+def test_a_build_that_loses_slopes_is_stopped_unless_accepted(fake_builders, tmp_path, monkeypatch, capsys):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'w')]
+    original = build_tiles.build_surface
+    _surface_with(monkeypatch, {'a': 900})
+    build_tiles.main(args)  # the first publish into an empty folder passes
+    before, latest = _tree(site), (site / 'latest.json').read_bytes()
+    monkeypatch.setattr(build_tiles, 'build_surface', original)
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main(args)
+    assert 'Not published' in str(e.value) and 'Kaprun' in capsys.readouterr().out
+    assert (site / 'latest.json').read_bytes() == latest and _tree(site) == before
+    build_tiles.main(args + ['--accept-changes', 'the season was binned'])
+    assert (site / 'latest.json').read_bytes() != latest
+    assert 'the season was binned' in capsys.readouterr().out
+
+
+def test_removed_tracks_are_not_a_loss(fake_builders, tmp_path, monkeypatch):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'w')]
+    vectors = build_tiles.build_vectors
+
+    def with_descent(*a, **k):
+        out = vectors(*a, **k)
+        out['descents'].write_text('[{"id": 1, "file": "binned.gpx"}]')
+        return out
+    monkeypatch.setattr(build_tiles, 'build_vectors', with_descent)
+    original = build_tiles.build_surface
+    _surface_with(monkeypatch, {'a': 900})
+    build_tiles.main(args)
+    monkeypatch.setattr(build_tiles, 'build_surface', original)
+    monkeypatch.setattr(build_tiles, 'build_vectors', vectors)
+    removed = tmp_path / 'removed.json'
+    removed.write_text('["binned"]')
+    build_tiles.main(args + ['--removed', str(removed)])
+
+
+SECRET_URL = 'https://secret-account.r2.cloudflarestorage.com refused'
+
+
+def _refuse(*a, **kw):
+    raise ConnectionError(SECRET_URL)
+
+
+@pytest.mark.parametrize('broken, args, message', [
+    ('r2_client', [], 'Not published: could not read the live map from the bucket (ConnectionError).'),
+    ('read_manifest', ['--local'], 'Not published: could not read the live map from the bucket (ConnectionError).'),
+    ('_exists', ['--local'], 'Not published: could not read the bucket (ConnectionError).'),
+    ('publish', ['--local', '--skip-basemap'], 'Not published: could not publish to the bucket (ConnectionError).'),
+])
+def test_a_bucket_failure_is_told_without_naming_the_bucket(fake_builders, tmp_path, monkeypatch, broken, args, message):
+    monkeypatch.setattr(build_tiles, broken, _refuse)
+    if args[:1] == ['--local']:
+        args = ['--local', str(tmp_path / 'site'), *args[1:]]
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main([*args, '--work', str(tmp_path / 'work')])
+    assert str(e.value) == message
+    assert e.value.__suppress_context__  # no traceback with the endpoint in it

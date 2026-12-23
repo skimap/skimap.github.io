@@ -1,0 +1,311 @@
+# Junction-aware segments, uphill stretches, and partial slopes
+
+Status: decisions noted 2026-12-22 for the next session. The owner asked for a light brainstorm. The owner
+then approved the uphill look and the return of the dashed line, and added the travel direction rule.
+
+## What the owner asked
+1. A partly tracked slope must not lose the rest of its line on the map.
+2. Some slopes have stretches that go uphill. The automatic cleaning removes them.
+3. Segments must know about junctions: several roughly parallel ski lines going down, and another line coming in
+   from the side at a big angle, mean a junction.
+4. Segments must consider the direction of travel, except on flat parts such as the start of a lift, where several
+   directions come together.
+
+## What is wrong today (read from the code, main d154b0c)
+**Partial slopes.** `tools/europe.py` `uncovered_runs` decides per whole run: from 60 % covered (`COVER`) the run is
+dropped, its untracked part included. Below 60 % it is drawn whole, also on top of the tracks. Measured with a local
+`points.csv` and `runs.geojson` (both from early December, so the figures are approximate): of 6811 run lines, 2587
+are dropped, 460 of them with an untracked gap of 60 m or more. About 106 km of slope goes missing and about 247 km
+of estimate is drawn over tracks. It also tests raw points, so a stretch whose points never became a segment (too
+thin, uphill, hidden) counts as covered and shows nothing at all.
+
+**Uphill.** It is lost in three places:
+| Where | Rule | Effect |
+|---|---|---|
+| `day/clean.py` `_piece_parts` | "down" needs -3 % or steeper; a break over 40 m (`MERGE_GAP_M`) ends the part; parts under 30 m drop or 150 m length are dropped | flats and rises cut a run in two, and the short half can vanish |
+| `ski_renderer/src/main.rs` `classify` + `run_ranges` | over +3 % (`UPHILL_GRADIENT`) for 40 m or more is `UP`, the same class as a lift | the rise never reaches `points.csv` |
+| `tools/surface/grid.py` | cells below -2 % along the heading (`uphill_max`) are removed | a hole in the segment even when the points are there |
+
+**Junctions.**
+- `tools/surface/segments.py` finds forks from the *shape* of the skied area (its skeleton). Nothing looks at which
+  way people ski.
+- Each cell goes to the nearest skeleton branch, so where a side run joins, the side segment takes a bite out of
+  the main slope.
+- `_pass_stats` counts every pass within 6 m of any cell of a segment. In the owner's screenshots the side run says
+  "Few recorded runs (1-2)" and "Based on 10 recorded runs", and lists a day whose drawn track only passes the mouth
+  on the main slope. One wrong bite explains both, and those passes also bend its steepness.
+- The run-aware cuts from 2026-12-11 (`tools/surface/divide.py`) are **switched off** (`"divide": false`): stability
+  fell from 56 % to 38 %. So no official-run knowledge shapes the segments today.
+
+## Approaches for junctions
+- **A. Turn `divide` on and tune it.** Cheap, but it cuts where the piste map says, not where people merge. It
+  already failed the stability check, and unmapped joins stay wrong.
+- **B. Find junctions from the direction of the passes (chosen).** It is what the owner described and keeps phone
+  tracks as the source. Official runs only back it up. More work than A.
+- **C. Snap every pass to the official run network.** Clean graph, but trusts the piste map over the tracks.
+  Rejected on 2026-12-11 for the same reason.
+
+## Decisions: junctions
+```
+   | | |          trunk: near-parallel passes, one bundle
+   | | |    ___/  side arm: turns more than 35 degrees off the trunk
+   | | |___/
+ --+-+-+--        trunk cut across, at the junction
+   | | |<- the side arm ends at the trunk's EDGE, never inside it
+```
+1. **Heading over distance, not per point.** Use the chord over about 60 m of each pass. Turns and GPS wobble must
+   not look like a side line.
+2. **Bundles.** At each place, passes within 25 degrees of each other are one bundle. The trunk is the bundle with
+   the most passes; on a tie, the one that carries on straighter through the junction.
+3. **A junction** is where a second bundle, 35 degrees or more off the trunk, meets or leaves it **and** has at
+   least 60 m of its own outside the trunk's band. Between 25 and 35 degrees it needs an official run change to
+   count. The 60 m rule keeps carving and wide turns out.
+4. **How many passes.** Two side passes are enough. One is enough only on an official run, so one GPS jump cannot
+   make a junction.
+5. **Merge, split and crossing are one rule.** A line crossing the trunk gives two side arms and leaves the trunk whole
+   in width.
+6. **The trunk owns the shared ground.** Side arms are cut at the trunk's edge.
+7. **The trunk is cut across at a junction** when both halves keep `min_segment_m` (120 m). Otherwise record the
+   junction and leave the trunk in one piece: no crumbs. Junctions within 40 m of each other become one.
+8. **Parallel lines are not a junction.** The owner's earlier rule stands: they stay one segment while skiers cross
+   between them, and split along an uncrossed surface lift. Reuse `lift_strips` from `divide.py`, on its own switch.
+9. **A pass counts for a segment** only if it covers at least 50 % of the segment's length and heads within 45
+   degrees of it. Apply the same rule to the count, the ski-day list and the steepness fit, so the card cannot
+   contradict itself. If no pass reaches 50 %, count the longest one, so no segment says 0.
+10. **Official runs only vote** (decision 3) and name segments. `run_cuts` stays off. `trim_fringe` stays off in the
+    first round, then gets measured alone.
+
+## Decisions: travel direction
+1. **One segment, one direction of travel.** On sloping ground, passes 35 degrees or more apart never share a segment,
+   even where their tracks overlap or lie side by side. This is the bundle rule above, applied everywhere and not only
+   at junctions. The 25 to 35 degree band works as in junction decision 3.
+2. **Compared across, not along.** Passes are compared at the same place. A run that bends 90 degrees stays one
+   segment, because all its skiers bend with it.
+3. **Shared sloping ground** goes to the bundle with the most passes. The other bundle's segment stops at its edge and
+   carries on beyond it.
+4. **Flat hubs are the exception.** A hub is ground under 7 % (averaged over about 30 m) where two or more bundles meet.
+   It is one segment, whatever the directions, and it acts as a single junction: every run ends at its edge.
+5. **Flat alone is not a hub.** A flat track skied one way stays part of its run. A flat link skied both ways between
+   two places is one segment, marked as two-way.
+6. **Two-way links:** a pass counts when it heads within 45 degrees of either direction and covers 50 % of the length. The card
+   shows no left or right lean, because there is no single direction. Steepness is shown without a sign.
+7. **Counting in a hub:** the 45 degree limit and the 50 % rule do not apply. A pass counts when it covers at least 30 m
+   of the hub.
+8. **The card of a hub** says "Flat area" with no direction and no steepest part.
+9. **Steepness** of any other segment is measured along its own direction, using only its own passes.
+
+## Decisions: direction arrow (owner, 2026-12-22)
+1. **Every segment shows an arrow in the direction people ski it**, from zoom 15 up; a segment too small on the screen for its
+   arrow shows none. The selected segment always shows its arrow, larger and with a white edge.
+2. The arrow sits in the middle of the segment and follows its own direction **there**, so it also fits on a bend. Today's
+   `heading` in the segment statistics is one value for the whole segment: use the centre line, or the passes near the middle.
+3. The direction comes from the phone tracks (the bundle's direction of travel), never from the height.
+4. A flat hub has no arrow. A two-way link has an arrow with two heads. On an uphill stretch the chevrons are the arrow:
+   they point the way people travel.
+5. **It must not be confused with the side-tilt arrow (owner rule).** So an arrow on a segment means one thing only: the way
+   people ski.
+   - Today's tilt arrow (`tiltArrow` in `frontend/src/map/segments.ts`) goes away. Tilt is drawn without any arrowhead: short
+     ticks along the **low side** of the selected segment, like the slope marks on a hiking map, in their own colour.
+   - The card says it in words, seen in the direction of travel: "Leans to the left" or "Leans to the right", with the same tick mark as
+     its icon. The travel arrow has its own icon and the word "Direction".
+   - Tilt shows only on the selected segment, and only when the lean is worth mentioning (`level_tilt`), as now.
+   - If the ticks do not read well at 375 px, tilt stays on the card only. Two kinds of arrow are never the fallback.
+   - Check: a picture of a segment with both, shown to the owner on the phone before it goes live. A test makes sure that
+     no tilt layer draws an arrowhead.
+6. Drawn as a map symbol, so it turns with the map when the map is rotated. Dark on light shades, white on dark ones. The
+   Hochkar pictures show the arrows too.
+
+Part of task 6, because it needs one direction per segment.
+
+## Decisions: uphill stretches
+1. **A rise or flat between two downhill stretches of the same recording belongs to the run** when it is at most
+   600 m long, climbs at most 25 m, takes at most 6 minutes, and is not a lift.
+2. **Lift test:** the renderer's `lift_score` stays the judge, because the build has the lift lines and the day server
+   has not. The day server keeps the stretch when in doubt; the build throws a lift out. Magic carpets and short drag
+   lifts are the risk: each needs a test.
+3. **The drop and length limits apply to the joined run**, not to its halves.
+4. **Flat run-outs:** a run's end is extended over flat ground (up to +1 %) while the skier keeps moving, up to 600 m or
+   until the lift starts climbing. Measured on a real Hochkar day (below): one run-out is 560 m, so 300 m was too short.
+   The privacy trim runs before this and is not changed.
+5. **Renderer:** a rise inside a descent gets its own mark, not `UP`, and is exported to `points.csv`.
+6. **Surface:** `uphill_max` goes from -0.02 to -0.12. Steeper than that is still treated as an error.
+7. **Look (owner approved):** a rise is drawn in a neutral grey-blue with small chevrons pointing uphill. The card says
+   "Uphill stretch" with its length and climb in place of a steepness. It is never coloured as an easy blue.
+8. **Routing** uses the measured climb, so a run with a rise takes longer.
+9. **Old uploads come back:** the originals are kept, so one `day.reclean` after the deploy restores them. Archive
+   tracks come back with the next tile build.
+
+## Decisions: partial slopes
+1. **Clip, don't drop.** Along each official run, keep the untracked stretches as dashed estimate lines and drop only
+   the tracked ones. `COVER` goes away.
+2. **"Tracked" means a drawn segment is there**, not a raw point. So the `europe` stage must run after `surface` in
+   `tools/build_tiles.py`, and test against the segment shapes.
+3. **No confetti, and never under a segment.** A gap under 30 m counts as tracked (first 60 m; tuned on the archive: blank official line 72.5 km before clipping, 6.7 km at 60 m, 1.5 km at 30 m; dashes beside segments 71.7 km, 2.1 km, 14.1 km against a target of 10). A drawn segment always wins, however short: the
+   dashes stop at its edge on both sides and never run beneath it (this also covers side arms of 60 to 120 m).
+4. **No visible break:** a dashed stretch runs about 15 m into the segment it meets.
+5. **The card keeps the whole run's** name, difficulty, length and drop.
+6. **Hidden segments (owner approved):** when the studio hides or excludes a segment, the dashed official line comes back
+   there. A run excluded in the studio stays gone. So the build also ships the clipped-away stretches, marked with the
+   id of the segment that covers them and not drawn: then hiding a segment at once (build speed S9) can show the dashes at once.
+7. **One contract for `tools/europe.py`.** Three plans touch it: this clipping, the `names` layer, and the offline archive. Design the
+   layers and their properties once, in task 1, and build the `names` data there too. Names need the whole runs, not the clipped ones.
+
+## Decisions: ideas from the pasted ML list (owner, 2026-12-22)
+| Idea | Decision | Why |
+|---|---|---|
+| PELT change points for steepness bands | **Use the method** in place of the greedy `_cuts` | `_cuts` walks from the top, so one early bin moves every later cut. The best cuts over the whole profile depend less on that, which may help the 56 % stability. A run has only dozens of 20 m bins, so an exact search in numpy does it; `ruptures` is not needed. Input: the fitted steepness, weighted by passes, constant per piece, `min_segment_m` as the minimum |
+| HMM with Viterbi for ski / lift / flat / rise | **Plan B for the uphill task** | It fits flickering labels well. The simple rules come first. Switch if a hand check of about 20 archive days shows more than 1 in 20 stretches wrong |
+| HMM map matching to the official runs | No | It is approach C: it trusts the piste map over the tracks |
+| LightGBM / XGBoost for direction at junctions | Not now | There are no labels to train on, and the tracks show the direction directly. Studio decisions could become labels later |
+| Its `review_flag` | **Use the idea, without a model** | Unclear joins (25 to 35 degrees, or a single pass) are listed for the Studio instead of being guessed silently |
+| DBSCAN on stops and slow points | Not for splitting | People stop for views, falls and queues; that is not a junction. Could become a "queues here" feature later |
+| Graph neural networks, image models, TabPFN | No | Too heavy, and nothing to train on |
+
+## Decisions: experiments (owner, 2026-12-22: "It is time to experiment")
+The rules above are the baseline and what ships if nothing beats them. Methods below were picked from general
+knowledge, not a literature search. Experiments run offline in `experiments/segments/`, on the local archive, and
+touch neither the build nor its requirements. Tracks are never sent to an outside service.
+
+**E0. The test set comes first.** About 40 junctions in 4 resorts, plus about 30 places that look like one and are not
+(bends, wide carving, parallel lines), and 20 archive days with lift / ski / rise marked. The agent drafts it on a map
+page; the owner or the Studio editor corrects it. Two
+resorts are for tuning, two are kept back for the final score: splitting by place would let neighbours leak the answer.
+
+| # | Experiment | Question | How it could help |
+|---|---|---|---|
+| E1 | **Change of pass set.** Along a slope, compare which passes run through each 20 m slice (Jaccard overlap) | Junctions | Where a line joins or leaves, the set of passes changes. No angles needed, very cheap |
+| E2 | **Direction layers.** Lay the passes out in x, y *and* heading (12 layers of 30 degrees, neighbours joined), then find areas per layer | Junctions, direction | Lines that cross on the ground lie apart in the third dimension, so crossings and merges separate by themselves |
+| E3 | **HDBSCAN** on x, y and heading of 60 m pieces of each pass | Bundles | Finds how many bundles there are by itself, and marks stray passes as noise |
+| E4 | **TRACLUS** (cut each track into straight pieces, then group similar pieces) | Bundles | Made for tracks that share only part of their way |
+| E5 | **Kalman smoother** (forward and back) on position and height | GPS noise, uphill | Cleaner heading and gradient before any rule runs; it also finds jumps |
+| E6 | **Hierarchical height model**: true slope plus an offset and drift for each phone | Steepness | Gives each segment an honest margin, so the "about" sign is earned. Compare with `correct.py` |
+| E7 | **Boosted trees for lift or ski**, with labels taken from the known lift lines | Uphill | The labels are free here, unlike at junctions. Test on resorts left out of training |
+
+Second batch (owner asked for more, same day):
+
+| # | Experiment | Question | How it could help |
+|---|---|---|---|
+| E8 | **Vote over random halves.** Cut the segments about 30 times, each time from a random part of the passes, and keep the cuts that most rounds agree on | Stability | Goes straight at the 56 % figure and works on top of any other method. Gives every cut a confidence |
+| E9 | **Where do skiers go next.** Count, for each 20 m cell, which cell the passes come from and go to; a junction is where the next or previous step is uncertain (entropy) | Junctions | Uses choices, not angles, so it also finds gentle forks under 25 degrees |
+| E10 | **Centre lines** (principal curve per bundle) in place of the skeleton of the area | Segment shape | Length and "along" no longer depend on how wide or ragged the skied area is |
+| E11 | **Height quality per recording.** Tell barometer heights from GPS-only heights by how the noise looks, and weigh them | Steepness | Good recordings count more. Phone data only |
+| E12 | **Ask where methods disagree.** Send the Studio editor only the places where two methods give different answers | Labels | A few minutes of his time teach the most. Also grows the E0 set |
+| E13 | **Season against season.** Compare the bundles per winter | Old data | Finds slopes that moved or closed, so old tracks stop bending today's segments |
+
+**Phone data is never replaced (owner rule, applies to every experiment, E6 above all).** The phone tracks are the soul
+of the project.
+- E6 learns only from the phones: their recordings of the same slope are compared with each other. No terrain model
+  goes in, not even as a starting guess.
+- It may weigh recordings and line up their heights. It may not invent a steepness where no phone recorded one, and a
+  segment with one recording keeps that recording's own value, with a wide margin.
+- The segment's value must stay inside the range its phones measured. A test checks this.
+- E5 smooths a recording using that recording only. The original files are never changed.
+- If E6 cannot win within these limits, it is dropped.
+
+**Weak spots and what each experiment does about them.** These are part of the experiment, not extras. Numbers are
+starting values.
+
+| # | Weak spot | Solution |
+|---|---|---|
+| E0 | One person's opinion; few places | "Not sure" is a valid answer and is not scored. 15 places are marked by two people; where they differ, the place is dropped |
+| E1 | A recording that starts or stops mid-slope looks like a join | Only a pass with 60 m of its own track outside the slope, just before or after, counts as joining or leaving. Recording ends and gaps are ignored |
+| E2 | Wide turns spread one skier over several layers | Heading from the 60 m chord; layers overlap by half; an area counts as separate only with 60 m of ground of its own |
+| E3 | Thinly skied lines are called noise | A noise piece at least 60 m long and clear of every bundle becomes its own bundle, drawn as "few recorded runs" |
+| E4 | Sensitive to its settings | Distances are set in units of the measured GPS noise. Run three settings and keep what two agree on |
+| E5 | Flattens short steep parts | Noise level estimated per recording; position and height smoothed apart; never across a stop or gap. Test: the steepest 40 m keeps at least 95 % of its value on synthetic runs with known steepness |
+| E6 | Needs overlapping recordings | Without a second recording on the slope, the pass keeps its own value. Any bias all phones share cancels out, since steepness is a difference in height |
+| E7 | Lifts missing from the map teach wrong answers | Train only in resorts with well mapped lifts. Lift-like stretches with no lift nearby are left out of training. An unsure answer keeps the stretch and lists it for the Studio |
+| E8 | Slow; halves of 2 or 3 passes say nothing; nightly builds could flip | Fit the surface once and repeat only the cutting; three workers. Under 6 passes use the plain cuts, marked unsure. A fixed random seed per area. A new cut needs 70 % of the votes, an existing one stays down to 50 % |
+| E9 | Needs many passes | 40 m cells below 6 passes. A fork needs two passes each way, or E1's answer is used |
+| E10 | The line can cut a corner or stop short | Where it leaves its bundle or strays over 10 m from the densest track, the skeleton is used. Ends are extended to the edge of the segment |
+| E11 | Wrong guess about the phone; air pressure drifts | It only weighs, never excludes, by a factor of 3 at most. Unclear means equal weight. Drift over one run of a few minutes is small, and the existing correction handles it |
+| E12 | Two methods can agree and both be wrong; disputed places are not typical | One in five questions is a random place. Answers go to tuning, never to the final score |
+| E13 | Too few tracks in one winter | Compare blocks of winters with at least 6 passes each. It only flags a slope for the Studio; no track is dropped by itself |
+| Best cuts | Too many or too few, depending on the penalty | One penalty for the whole archive, chosen by stability on the tuning half. Pieces must still differ by `cut_delta` (6 points) |
+| HMM | Swallows short real changes | Switching costs less near a known lift station. A minimum length per state, shorter for magic carpets |
+
+**Order:** E0, then E1, E2 and E9 (most promising for junctions), E8 on top of the best of them, then E5 (it feeds everything), then E7. Run E3 and E4 only if
+E1, E2 and E9 all miss the target. E6 and E11 come after that, E10, E12 and E13
+last.
+
+**Scoring:** junctions found within 40 m (precision and recall), the stability figure from `check.py`, share of
+passes on the wrong segment, and run time over the archive.
+
+**A method is adopted only if**, on the kept-back half, it beats the baseline by 5 points or more on its own question,
+costs no more than 1 point of stability, adds under 2 minutes to the build, and its errors can be explained on a picture. A
+trained model must also ship as a small file with its training script. On a tie the simpler one wins.
+
+**Guard against a lucky winner.** With this many methods and about 70 places, one will look good by chance. So tuning
+uses only the first half, at most 3 methods per question reach the kept-back half, and each is scored there once.
+
+**Limits:** half a session per experiment. Write the figures down here either way, failures too. Partial slopes, the
+day-server uphill rules, rotation and names do not wait for any of this. Task 3 waits for E5 and E7, task 6 for E1, E2, E9 and E8.
+
+**Still not worth trying:** trajectory foundation models, graph networks, and image models on a picture of the tracks. They
+need far more data or a GPU, and the tracks already say more than their picture does.
+
+## How we will know it works
+- **Fixtures first** (synthetic passes, as in `tests/test_surface_segments.py`): T-merge, split, crossing, two parallel
+  lines with and without crossovers, wide carving on one slope, one GPS jump, a bend of 90
+  degrees, two directions crossing on a slope, a flat lift base with four arrivals, a two-way flat link, two junctions close together, a rise
+  between two descents, a magic carpet, a half-tracked run.
+- **The screenshot place** (near Latsch'n Alm): find its segment in the build. The side run must stop at the main
+  slope's edge, and the visitor day that only passes the mouth must leave its list.
+- **Figures before and after**, from the local archive: missing km (target under 5, from 106), estimate drawn over
+  tracks (target under 10, from 247), segments with a second bundle inside, descents regained and lifts wrongly kept.
+- **Stability gate:** `tools/surface/check.py` may fall by 3 points at most. `divide` failed here, so run it after the
+  junction task, before building anything on top.
+- Before the live build: before/after pictures of 3 resorts for the owner.
+
+## Hochkar: the owner's showcase (owner, 2026-12-22)
+The owner wants to **see** the difference in segmenting at Hochkar (47.717 N, 14.918 E).
+- **Before** is saved: `experiments/segments/hochkar/before.geojson`, from the live build 20261222-1524-d154b0c. 69 segments
+  from 76 recorded descents, median length 120 m, 51 of them under 150 m, 19 with one or two passes.
+- **The picture:** one colour per segment, dark outline, thin lines for the recorded tracks, a 500 m bar, the same
+  frame and size every time. Send a before/after pair after task 5 (pass counting), task 6 (junctions) and task 7 (lift
+  splits), and one for every experiment that reaches the final score. Put the counts above in the title. Send the images in
+  the session (PNGs cannot be pushed from there, Git LFS is blocked) and mark on them what changed.
+- **What to look for:** the side run from the right bites into the wide main slope; the yellow hook at the top joins two
+  directions in one segment; a stray dot belongs to a segment it does not touch; long single runs are cut into many
+  120 m pieces.
+- **The input:** Hochkar is not in the archive copy; its days are uploads on the server. Rebuild the passes from the public
+  map files (`tracks.pmtiles` for the lines, `descents.json` for the heights), and cut before **and** after from that same
+  input, so the difference is the method alone. Uphill stretches cannot be shown this way, because they are already
+  gone from the public files: that needs the reclean and a new build, or the owner's own GPX files in the session.
+- **A real day to test with:** the owner attached one Hochkar GPX (phone app, 4658 points, about 4 s apart). It is in the
+  upload folder of the 2026-12-22 session, file name ending `Day_1_-_2026-2027.gpx`. **Never commit it**; if the
+  container is gone, ask the owner for it again. Today's `clean_day` keeps 27 runs, 17.2 km, and the live map holds exactly
+  these. What it still loses, mostly near the lifts: five breaks inside runs (387 m in all, one of 230 m), run-outs of 560, 279, 157 and
+  139 m, and a 157 m stretch at the top of a run. No real climb is lost on this day, so uphill still needs another
+  day or the synthetic fixture. `clean_day` must be called with `load_resorts()`: without it the privacy trim cuts this day
+  to 10.8 km.
+- Hochkar is a tuning resort, never one of the two kept back for the final score.
+
+## Found at Hochkar: the resort list is frozen
+`tools/fetch_runs.py`, `tools/fetch_lifts.py` and `tools/offline_index.py` use the 35 resorts of `map_data.json`. Anywhere else
+with uploaded tracks there are no official runs (at Hochkar 0 of 69 segments know their run, so no names and no
+comparison with the official colour), no lift lines for the lift test, and no offline save. **Decision:** the tracked resorts are the 35 plus every
+OpenSkiMap area that has at least one recorded descent, worked out in the build. This is **task 0**: official runs vote on
+junctions, and the lift test needs the lift lines. A run or lift counts for its
+smallest ski area only (the fewest downhill runs in the whole feed, ties by the lower id), so one descent under a
+pass such as Dolomiti Superski does not pull in the whole pass (`tools/tracked_areas.py`).
+
+## Tasks, in order (each one reviewed)
+0. **Resort list from the tracks** (see above).
+1. **Partial slopes.** Small, visible, independent. `tools/europe.py`, stage order in `tools/build_tiles.py`.
+2. **Uphill in the day server.** `day/clean.py`. Tests on real days must pass `load_resorts()`; a helper does it, so the privacy trim cannot
+   hide a fault. The synthetic uphill day is written first, since no recorded climb is at hand yet.
+3. **Uphill in the renderer and the surface.** `ski_renderer/src/main.rs`, `tools/surface/grid.py`, export, card, routing.
+4. **Best cuts over the whole profile** instead of the greedy `_cuts`. Run the stability check before and after; keep it
+   only if stability does not fall.
+   Its penalty is provisional: set it again after task 6, when side passes no longer bend the steepness.
+5. **Pass counting** (junction decision 9). `_pass_stats` in `tools/surface/segments.py`.
+6. **Junctions, travel direction and flat hubs** behind a switch (`"junctions"` in the `surface` config): new `tools/surface/junctions.py`, used by
+   `cut_segments`. Then the stability gate and the pictures.
+7. **Lift splits** on their own switch, measured alone.
+
+## Risks
+- Segment shapes change, so studio decisions matched by overlap (`decision_match_iou` 0.5) can come loose. Count the
+  loose ones on a dry run before going live, list them for the Studio, and ask the owner before losing any.
+- The limits (35 degrees, 60 m, 50 %, 7 %, 600 m, 25 m) are starting values. Tune on the archive and record changes here.
+- Segment ids change once. Shared links to a segment may open the nearest one instead.

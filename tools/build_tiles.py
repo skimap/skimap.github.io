@@ -9,6 +9,9 @@ The basemap and hillshade cover the areas around the tracks (read from the heat 
 built only when the bucket has no copy for those areas and zooms, cut from a Protomaps build no older than
 basemap_max_age_days (see choose_build and basemap_key). If no Protomaps build can be found or extracted,
 the tracks are still published over the previous basemap.
+
+A build that loses slopes against the live map is not published (tools/publish_check.py), unless
+--accept-changes gives the reason.
 """
 import argparse
 import gzip
@@ -26,7 +29,7 @@ from pathlib import Path
 from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, choose_build, copy_fonts,
                                  track_areas)
 from tools.build_hillshade import build_hillshade, dem_heights
-from tools.build_surface import build_surface
+from tools.build_surface import DRAWN_SEGMENTS, build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
 from tools.build_sun import build_sun
 from tools.canopy import eth_canopy_heights
@@ -40,10 +43,12 @@ from tools.europe_routes import (build_eu_routes, index_hashes, prune_area_route
                                  upload_area_routes)
 from tools.routes import _read_descents, build_routes
 from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_source, write_offline_index
+from tools.publish_check import check, read_removed
 from tools.surface.decisions import load_decisions
 from tools.sun_format import sun_area_bytes
 from tools.tilemath import load_config
-from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client, read_manifest
+from tools.upload_r2 import (LocalClient, _exists, bucket_errors, kept_manifests, live_state, prune, publish,
+                             r2_client, read_manifest)
 
 REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
@@ -88,6 +93,16 @@ def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path
                                sun_sizes)
 
 
+def kept_route_hashes(client, bucket: str) -> set[str]:
+    """The area route files every kept build's index names."""
+    hashes: set[str] = set()
+    for manifest in kept_manifests(client, bucket).values():
+        if manifest.get('routeseu'):
+            body = client.get_object(Bucket=bucket, Key=manifest['routeseu'])['Body'].read()
+            hashes |= index_hashes(json.loads(body))
+    return hashes
+
+
 def _today() -> date:
     return datetime.now(timezone.utc).date()
 
@@ -126,6 +141,12 @@ def main(argv=None):
                          '(0: build nothing new, publish what is cached)')
     ap.add_argument('--jobs', type=int, metavar='N',
                     help='surface areas built in parallel (default: the cores, at most 3; 1: one after another)')
+    ap.add_argument('--automatic', action='store_true',
+                    help='not started by an owner: never publish while the live map is paused (put back)')
+    ap.add_argument('--accept-changes', metavar='REASON',
+                    help='publish although the map loses slopes, giving why it is meant to')
+    ap.add_argument('--removed', type=Path, metavar='PATH',
+                    help='tracks the owner took off the map (removed.json), no loss when compared with the live map')
     args = ap.parse_args(argv)
     if args.jobs is not None and args.jobs < 1:
         ap.error('--jobs must be a whole number, 1 or more')
@@ -135,22 +156,41 @@ def main(argv=None):
     cfg = load_config()
     if args.eu_minutes is not None:
         cfg = {**cfg, 'eu_sun_minutes': args.eu_minutes, 'eu_hillshade_minutes': args.eu_minutes}
-    if args.local:
-        client, bucket = LocalClient(args.local), 'local'
-    elif args.dry_run:
-        client, bucket = None, None
-    else:
-        client, bucket = r2_client(), os.environ['R2_BUCKET']
-
     work = args.work
+    with bucket_errors('Not published: could not read the live map from the bucket'):
+        if args.local:
+            client, bucket = LocalClient(args.local), 'local'
+        elif args.dry_run:
+            client, bucket = None, None
+        else:
+            client, bucket = r2_client(), os.environ['R2_BUCKET']
+        # The live map as this build found it: publish() refuses if it has changed by then (an undo).
+        live = read_manifest(client, bucket) if client is not None else None
+    # The gate asked about this long ago (toolchain, tests, fetches), so ask again: an undo since then
+    # must not look like a pause an owner's manual build may clear.
+    if args.automatic and live and live.get('paused'):
+        sys.exit('Not published: the map was put back and automatic builds are paused.')
     with stage('tracks'):
         files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
         region, detail = track_areas(files['heat'], cfg)
+    runs = RUNS
+    (work / 'surface' / DRAWN_SEGMENTS).unlink(missing_ok=True)  # never an earlier build's
+    try:
+        with stage('surface'):
+            files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
+                                       work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
+                                       lifts=LIFTS if LIFTS.exists() else None,
+                                       decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE), jobs=args.jobs))
+    except Exception as e:  # the surface keys are optional: the tracks still go out without them
+        print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
+              f'{type(e).__name__}: {e}', file=sys.stderr)
+    # after the surface stage: official runs are dashed only where no segment is drawn
+    drawn = work / 'surface' / DRAWN_SEGMENTS
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
-        # left out where tracks cover them: there they are the measure
         with stage('europe'):
             with gdal_env():
-                files.update(build_europe(work / 'europe', points_csv=work / 'tracks' / POINTS_NAME,
+                files.update(build_europe(work / 'europe',
+                                          segments=drawn if 'segments' in files and drawn.exists() else None,
                                           dem=None if args.no_dem else dem_heights))
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
@@ -162,7 +202,7 @@ def main(argv=None):
             with stage('eu sun'):
                 areas = json.loads(files['areas'].read_text())['areas']
                 with gdal_env():
-                    files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
+                    files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_all_runs.geojsonl', work / 'sun-eu.bin',
                                                   client, bucket, dem_heights, eth_canopy_heights,
                                                   cfg['eu_sun_minutes'] * 60, priority=priority, progress=progress)
         except Exception as e:
@@ -172,7 +212,7 @@ def main(argv=None):
     if 'areas' in files and client is not None and not args.no_dem and not args.skip_basemap:
         try:  # terrain shading under every European run, tiles cached in the bucket: optional
             with stage('eu hillshade'):
-                template = build_eu_hillshade(files['areas'].parent / 'eu_runs.geojsonl', client, bucket,
+                template = build_eu_hillshade(files['areas'].parent / 'eu_all_runs.geojsonl', client, bucket,
                                               cfg['eu_hillshade_minutes'] * 60, skip=detail, skip_zoom=cfg['detail_zoom'],
                                               priority=priority, progress=progress)
                 if template:
@@ -186,16 +226,6 @@ def main(argv=None):
         except Exception as e:
             print(f'warning: europe status failed, publishing without eustatus: {type(e).__name__}: {e}',
                   file=sys.stderr)
-    runs = RUNS
-    try:
-        with stage('surface'):
-            files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
-                                       work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
-                                       lifts=LIFTS if LIFTS.exists() else None,
-                                       decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE), jobs=args.jobs))
-    except Exception as e:  # the surface keys are optional: the tracks still go out without them
-        print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
-              f'{type(e).__name__}: {e}', file=sys.stderr)
     if not LIFTS.exists():
         print('warning: routes stage skipped: no lifts.geojson', file=sys.stderr)
     elif not runs.exists():
@@ -243,8 +273,7 @@ def main(argv=None):
             print(f'warning: europe routes stage failed, publishing without routeseu: {type(e).__name__}: {e}',
                   file=sys.stderr)
 
-    previous = read_manifest(client, bucket) if client is not None else None
-    prev_key = previous['basemap'].split('/')[1] if previous and 'basemap' in previous else None
+    prev_key = live['basemap'].split('/')[1] if live and 'basemap' in live else None
     base_files: dict[str, Path | None] = {'basemap': None, 'hillshade': None}
     key = prev_key or ''
     if not args.skip_basemap:
@@ -252,7 +281,9 @@ def main(argv=None):
             with stage('basemap'):
                 build_cfg = {**cfg, 'protomaps_build': choose_build(cfg, region, detail, prev_key, _today())}
                 key = basemap_key(region, detail, build_cfg)
-                have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in base_files)
+                with bucket_errors('Not published: could not read the bucket'):
+                    have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles')
+                                                           for n in base_files)
                 if not have_base:
                     base_dir = work / 'base' / key
                     base_dir.mkdir(parents=True, exist_ok=True)
@@ -277,6 +308,8 @@ def main(argv=None):
         print('dry run: nothing uploaded')
         return None
 
+    check(client, bucket, live, files, read_removed(args.removed), args.accept_changes)
+
     with stage('publish'):
         if client is not None:
             try:
@@ -289,9 +322,6 @@ def main(argv=None):
         if 'routeseu' in files:
             try:  # the area files first: the index must never name a file the bucket lacks
                 keep_eu = index_hashes(json.loads(files['routeseu'].read_text()))
-                if previous and previous.get('routeseu'):  # pages still open on the previous build use its files
-                    body = client.get_object(Bucket=bucket, Key=previous['routeseu'])['Body'].read()
-                    keep_eu |= index_hashes(json.loads(body))
                 print(f'uploaded {upload_area_routes(client, bucket, eu_files)} of {len(eu_files)} area route files')
             except Exception as e:
                 files.pop('routeseu')
@@ -300,17 +330,24 @@ def main(argv=None):
                       file=sys.stderr)
 
         version = make_version(git_sha())
-        manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
-                           assets_id=ASSETS_COMMIT[:12], links=links)
+        with bucket_errors('Not published: could not publish to the bucket'):
+            manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
+                               assets_id=ASSETS_COMMIT[:12], links=links, started=live_state(live))
+        print(f'published {version}')
+    # The new map is live, so a failure from here on must not fail the run (the owner would be told the
+    # update failed). What was not removed, the next build removes.
+    try:
         # The previous base stays one more build, for pages still open on the previous manifest.
         keep_base = {k for k in (key, prev_key) if k} if 'basemap' in manifest else None
-        deleted = prune(client, bucket, cfg['keep_track_builds'], keep_base=keep_base)
-        print(f'published {version}; removed {deleted or "nothing"}')
+        print(f'removed {prune(client, bucket, cfg["keep_track_builds"], keep_base=keep_base) or "nothing"}')
+    except Exception as e:
+        print(f'::warning::old builds not removed: {type(e).__name__}', flush=True)  # the text holds the endpoint
     if keep_eu is not None and 'routeseu' in manifest:
         try:
+            keep_eu |= kept_route_hashes(client, bucket)  # an undo, or an open page, may still use them
             print(f'removed {len(prune_area_routes(client, bucket, keep_eu))} stale area route files')
-        except Exception as e:  # stale files are harmless: the next build removes them
-            print(f'warning: area route files not pruned: {type(e).__name__}: {e}', file=sys.stderr)
+        except Exception as e:
+            print(f'::warning::area route files not pruned: {type(e).__name__}', flush=True)
 
     return manifest
 

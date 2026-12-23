@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {decide, emptyBin, studioBin, studioDecisions, studioLog, studioReports, studioResort, studioBatch, studioResorts, studioTrack, trackAction, undo} from './api'
+import {decide, emptyBin, studioBin, studioDecisions, studioLog, studioReports, studioResort, studioBatch, studioResorts, studioTrack, trackAction, undo, undoMap} from './api'
 
 let calls: {url: string; init?: RequestInit}[] = []
 beforeEach(() => {
@@ -41,4 +41,11 @@ it('sends many tracks as one batch call', async () => {
   expect(calls).toHaveLength(1)
   expect(calls[0].init?.method).toBe('POST'); expect(calls[0].url).toMatch(/\/day\/studio\/tracks$/)
   expect(JSON.parse(String(calls[0].init?.body))).toEqual({ids: ['a', 'b'], action: 'hide', body: {}})
+})
+
+it('asks to put the previous map back, naming the one on screen', async () => {
+  await undoMap('20261222-0217-beef123', 't')
+  expect(calls[0].url).toMatch(/\/day\/studio\/undo-map$/)
+  expect(calls[0].init?.method).toBe('POST')
+  expect(JSON.parse(String(calls[0].init?.body))).toEqual({from: '20261222-0217-beef123'})
 })

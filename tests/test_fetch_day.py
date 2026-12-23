@@ -473,7 +473,7 @@ def test_cache_dir_is_created_and_the_token_is_never_printed(rig, capsys):
 
 
 @pytest.mark.parametrize("body", [{"parts": "x"}, {"archive": {}}, {"imported": "yes"}, {"decisions": 3}, [1],
-                                  {"missing": "a"}, {"missing": [1]}, {"off_map": -1}, {"off_map": True}, {"off_map": 1.5}, {"off_map": "2"}])
+                                  {"missing": "a"}, {"missing": [1]}, {"removed": "a"}, {"removed": [1]}, {"off_map": -1}, {"off_map": True}, {"off_map": 1.5}, {"off_map": "2"}])
 def test_parse_export_rejects_wrong_types(body):
     with pytest.raises(ValueError):
         fetch_day.parse_export(json.dumps(body).encode())
@@ -481,9 +481,23 @@ def test_parse_export_rejects_wrong_types(body):
 
 def test_parse_export_defaults_and_priority():
     assert fetch_day.parse_export(b'{"priority":["a"]}') == {
-        "priority": ["a"], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0}
+        "priority": ["a"], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0,
+        "removed": []}
     with pytest.raises(ValueError):
         fetch_day.parse_export(b'{"parts":[')
+
+
+def test_removed_tracks_are_written_for_the_build(rig):
+    removed = rig.dec.with_name("removed.json")
+    rig.run(export(removed=["Old day", "day-abc_1-1"]))
+    assert json.loads(removed.read_text()) == ["Old day", "day-abc_1-1"]
+    assert rig.run(down) == "cached"  # the cached export keeps them
+    assert json.loads(removed.read_text()) == ["Old day", "day-abc_1-1"]
+    rig.run(export())  # a day server that is not updated yet
+    assert json.loads(removed.read_text()) == []
+    rig.cache.unlink()
+    (rig.legacy / "a.gpx").write_text("x")
+    assert rig.run(down) == "none" and not removed.exists()
 
 
 def archive_of(n):

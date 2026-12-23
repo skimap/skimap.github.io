@@ -107,6 +107,10 @@ export const studioBin = (token: string) => dayRequest<{tracks: TrackRow[]}>('/d
 export const emptyBin = (token: string): Promise<DayResult<{removed: number}>> => post('/day/studio/bin/empty', {}, token)
 export const studioDecisions = (token: string) => dayRequest<{decisions: DecisionRow[]}>('/day/studio/decisions', {}, token)
 export const decide = (body: DecideBody, token: string): Promise<DayResult<DecisionRow>> => post('/day/studio/decision', body, token)
+/** Puts the map before `from` back. The server makes three GitHub calls for it, so it gets more time. */
+export const undoMap = (from: string, token: string): Promise<DayResult<void>> =>
+  dayRequest<void>('/day/studio/undo-map', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({from})}, token, 20_000)
 export const studioLog = (before: number | null, token: string) =>
   dayRequest<{entries: LogEntry[]; more: boolean}>(before === null ? '/day/studio/log' : `/day/studio/log?before=${before}`, {}, token)
 export const undo = (id: number, token: string): Promise<DayResult<void>> => post('/day/studio/undo', {id}, token)

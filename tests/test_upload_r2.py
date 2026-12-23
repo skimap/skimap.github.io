@@ -82,10 +82,13 @@ def test_publish_order(files):
     assert {k for k in keys[:-1]} == {'v/20261206-1200-abc1234/tracks.pmtiles',
                                      'v/20261206-1200-abc1234/descents.json',
                                      'v/20261206-1200-abc1234/heat.pmtiles',
+                                     'v/20261206-1200-abc1234/manifest.json',
                                      f'base/{"k" * 12}/basemap.pmtiles', f'base/{"k" * 12}/hillshade.pmtiles'}
     latest = c.calls[-1][2]
     assert latest['CacheControl'] == 'public, max-age=60' and latest['ContentType'] == 'application/json'
-    for kind, key, extra in c.calls[:-1]:
+    assert keys[-2] == 'v/20261206-1200-abc1234/manifest.json'
+    assert c.calls[-2][2]['CacheControl'] == 'public, max-age=60'  # an undo rewrites it
+    for kind, key, extra in c.calls[:-2]:
         assert extra['CacheControl'] == IMMUTABLE
         assert extra['ContentType'] == ('application/json' if key.endswith('.json') else 'application/vnd.pmtiles')
     body = json.loads(c.objects['latest.json'][0])
@@ -141,7 +144,8 @@ def test_publish_assets_once(files, tmp_path):
 def test_prune_keeps_two():
     objs = {f'v/{v}/{f}': (b'', {}) for v in ('20261201-0000-a', '20261202-0000-b', '20261203-0000-c')
             for f in ('tracks.pmtiles', 'descents.json')}
-    objs.update({'base/k/basemap.pmtiles': (b'', {}), 'assets/fonts/x.pbf': (b'', {}), 'latest.json': (b'', {})})
+    objs.update({f'v/{v}/manifest.json': (b'{}', {}) for v in ('20261201-0000-a', '20261202-0000-b', '20261203-0000-c')})
+    objs.update({'base/k/basemap.pmtiles': (b'', {}), 'assets/fonts/x.pbf': (b'', {}), 'latest.json': (b'{}', {})})
     c = FakeClient(objs)
     deleted = prune(c, 'b', 2)
     assert deleted == ['v/20261201-0000-a/']
@@ -151,10 +155,10 @@ def test_prune_keeps_two():
 
 def test_prune_old_basemaps():
     objs = {'base/old/basemap.pmtiles': (b'', {}), 'base/new/basemap.pmtiles': (b'', {}),
-            'v/20261201-0000-a/tracks.pmtiles': (b'', {})}
+            'v/20261201-0000-a/manifest.json': (b'{}', {})}
     c = FakeClient(objs)
     assert prune(c, 'b', 2, keep_base={'new'}) == ['base/old/']
-    assert sorted(c.objects) == ['base/new/basemap.pmtiles', 'v/20261201-0000-a/tracks.pmtiles']
+    assert sorted(c.objects) == ['base/new/basemap.pmtiles', 'v/20261201-0000-a/manifest.json']
 
 
 def test_prune_keeps_every_base_named():
@@ -182,7 +186,8 @@ def test_local_client_publishes_a_tree(files, tmp_path):
     assert json.loads((root / 'latest.json').read_text())['tracks'] == 'v/v1/tracks.pmtiles'
     assert (root / 'v' / 'v1' / 'heat.pmtiles').exists()
     publish(c, 'b', 'v2', own, 'k' * 12, {'basemap': None, 'hillshade': None})
-    assert prune(c, 'b', 1) == ['v/v1/']
+    publish(c, 'b', 'v3', own, 'k' * 12, {'basemap': None, 'hillshade': None})
+    assert prune(c, 'b', 1) == ['v/v1/']  # v2 stays: it is where "back" goes from v3
     assert not (root / 'v' / 'v1').exists() and (root / 'base' / ('k' * 12)).exists()
 
 
@@ -212,3 +217,30 @@ def test_publish_links_set_manifest_entries_without_uploading(files):
     m = publish(c, 'b', 'v1', own, 'k' * 12, base, links={'euhillshade': 'europe/hillshade/v1/{z}/{x}/{y}.png'})
     assert m['euhillshade'] == 'europe/hillshade/v1/{z}/{x}/{y}.png'
     assert not any('europe/' in k for kind, k, _ in c.calls if kind == 'upload')
+
+
+def test_prune_never_deletes_the_live_build():
+    versions = ('20261201-0000-a', '20261202-0000-b', '20261203-0000-c', '20261204-0000-d')
+    objs = {f'v/{v}/manifest.json': (b'{}', {}) for v in versions}
+    objs['latest.json'] = (json.dumps({'version': versions[0]}).encode(), {})
+    c = FakeClient(objs)
+    assert prune(c, 'b', 2) == ['v/20261202-0000-b/']
+    assert 'v/20261201-0000-a/manifest.json' in c.objects
+
+
+def test_prune_keeps_the_basemaps_of_kept_builds():
+    objs = {f'base/{k}/basemap.pmtiles': (b'', {}) for k in ('gone', 'a', 'b', 'c')}
+    for v, base in [('1', 'gone'), ('2', 'a'), ('3', 'b'), ('4', 'c')]:
+        m = {'version': v, 'basemap': f'base/{base}/basemap.pmtiles'}
+        objs[f'v/{v}/manifest.json'] = (json.dumps(m).encode(), {})
+    c = FakeClient(objs)
+    assert prune(c, 'b', 3, keep_base={'c'}) == ['v/1/', 'base/gone/']
+
+
+def test_prune_counts_only_builds_with_a_manifest():
+    objs = {f'v/{v}/manifest.json': (b'{}', {}) for v in ('1', '2', '4')}
+    objs.update({f'v/{v}/tracks.pmtiles': (b'', {}) for v in ('0', '1', '2', '3', '4', '5')})
+    objs['latest.json'] = (json.dumps({'version': '0'}).encode(), {})  # live, published before manifests
+    c = FakeClient(objs)
+    assert prune(c, 'b', 3) == ['v/3/', 'v/5/']  # the failed uploads take none of the three places
+    assert {k.split('/')[1] for k in c.objects if k.startswith('v/')} == {'0', '1', '2', '4'}

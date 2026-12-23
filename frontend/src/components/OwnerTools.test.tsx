@@ -1,7 +1,7 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
-import {buildLine, OwnerToolsView, pollGuard, type BuildView} from './OwnerTools'
+import OwnerTools, {afterStart, buildLine, OwnerToolsView, polled, pollGuard, type BuildRow, type BuildView} from './OwnerTools'
 import {readProjectFile} from '../testSupport'
 
 const en = (k: StringKey) => STRINGS.en[k]
@@ -9,9 +9,9 @@ const hu = (k: StringKey) => STRINGS.hu[k]
 // Local time of these instants, whatever the machine's zone.
 const at = (h: number, m: number) => new Date(2026, 11, 11, h, m).toISOString()
 const NOW = new Date(2026, 11, 11, 16, 0)
-const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean; busy?: boolean} = {}) =>
+const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean; busy?: boolean; paused?: boolean; refused?: boolean} = {}) =>
   renderToStaticMarkup(<LangProvider><OwnerToolsView build={build} support={support} on={extra.on ?? false} blocked={extra.blocked ?? false}
-    serverOff={extra.serverOff ?? false} busy={extra.busy ?? false} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
+    serverOff={extra.serverOff ?? false} busy={extra.busy ?? false} paused={extra.paused} refused={extra.refused} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
 
 describe('buildLine', () => {
   it('says what the latest build is doing', () => {
@@ -47,11 +47,22 @@ describe('OwnerToolsView', () => {
   })
   it('has the notification switch, with its hints', () => {
     const b: BuildView = {state: 'none', started: null, finished: null}
-    expect(view(b)).toContain('Notify me of new uploads')
+    expect(view(b)).toContain('Notify me of new uploads and map problems')
     expect(view(b, 'install')).toContain('Add siterkep.hu to your Home Screen first')
     expect(view(b, 'unsupported')).toContain('Not available in this browser')
     expect(view(b, 'ok', {blocked: true})).toContain('Notifications are blocked for this site')
     expect(view(b, 'ok', {serverOff: true})).toContain(en('owner.pushServerOff'))
+  })
+  it('says when automatic updates are paused and that the button starts them again', () => {
+    const b: BuildView = {state: 'done', started: null, finished: at(14, 47)}
+    const line = 'Automatic updates are paused. This button starts them again.'
+    expect(view(b, 'ok', {paused: true})).toContain(line)
+    expect(view(b)).not.toContain(line)
+  })
+  it('says why a refused start did nothing, unless the build row already does', () => {
+    const line = 'A map update is running. Try again when it is done.'
+    expect(view({state: 'done', started: null, finished: at(14, 47)}, 'ok', {refused: true})).toContain(line)
+    expect(view({state: 'running', started: at(15, 2), finished: null}, 'ok', {refused: true})).not.toContain(line)
   })
   it('does not offer the switch where it cannot work', () => {
     const b: BuildView = {state: 'none', started: null, finished: null}
@@ -93,7 +104,7 @@ describe('push-sw.js notificationclick', () => {
     }
     new Function('self', readProjectFile('public/push-sw.js'))(self)
     let done: Promise<unknown> = Promise.resolve()
-    handlers.notificationclick({notification: {close() {}}, waitUntil: (p: Promise<unknown>) => { done = p }})
+    handlers.notificationclick({notification: {tag: 'day-upload', close() {}}, waitUntil: (p: Promise<unknown>) => { done = p }})
     await done
   }
   it('opens a new window when navigate() rejects for an uncontrolled client', async () => {
@@ -121,33 +132,169 @@ describe('no token and rebuild', () => {
     expect(buildLine('no_token', hu, NOW)).toBe('Nincs GitHub-token a szerveren')
     expect(buildLine('no_token', en, NOW)).not.toBe(buildLine('github_failed', en, NOW))
   })
-  it('queues at once after Rebuild is accepted', () => {
-    const src = readProjectFile('src/components/OwnerTools.tsx')
-    expect(src).toMatch(/setBuild\(\{state: 'queued'/)
-    expect(src).toContain("'no_token'")
-  })
 })
 
 describe('copy and files', () => {
   it('has Hungarian for every owner string', () => {
     for (const k of Object.keys(STRINGS.en).filter(k => k.startsWith('owner.')) as StringKey[]) expect(STRINGS.hu[k], k).toBeTruthy()
-    expect(STRINGS.hu['owner.push']).toBe('Értesíts az új feltöltésekről')
-  })
-  it('loads push-sw.js into the generated service worker', () => {
-    expect(readProjectFile('vite.config.ts')).toContain("importScripts: ['push-sw.js']")
-  })
-  it('push-sw.js shows both notices and opens the review on click', () => {
-    const sw = readProjectFile('public/push-sw.js')
-    expect(sw).toContain("addEventListener('push'")
-    expect(sw).toContain('showNotification')
-    expect(sw).toContain('siterkep.hu: someone added a day. Tap to review.')
-    expect(sw).toContain('siterkep.hu: valaki hozzáadott egy napot. Koppints az ellenőrzéshez.')
-    expect(sw).toContain("addEventListener('notificationclick'")
-    expect(sw).toContain('./?review=1')
+    expect(STRINGS.hu['owner.push']).toBe('Értesíts az új feltöltésekről és a térkép hibáiról')
   })
   it('SkiMap opens the reports for ?review=1 and keeps the hash', () => {
     const s = readProjectFile('src/components/SkiMap.tsx')
     expect(s).toContain('review')
     expect(s).toContain('replaceState')
+  })
+})
+
+/** public/push-sw.js run as the service worker would, with a fake `self` and `fetch`. */
+function worker(opts: {dayUrl?: string; answer?: () => Promise<Response>; lang?: string; endpoint?: string | null} = {}) {
+  const on: Record<string, (e: unknown) => void> = {}
+  const shown: [string, {tag: string}][] = []
+  const opened: string[] = []
+  const endpoint = opts.endpoint === undefined ? 'https://fcm.googleapis.com/x' : opts.endpoint
+  const self = {
+    SKIMAP_DAY_URL: opts.dayUrl ?? 'https://day.example/day',
+    navigator: {language: opts.lang ?? 'en-GB'},
+    registration: {
+      scope: 'https://site.example/',
+      pushManager: {getSubscription: async () => endpoint ? {endpoint} : null},
+      showNotification: async (title: string, o: {tag: string}) => { shown.push([title, o]) },
+    },
+    clients: {matchAll: async () => [], openWindow: async (url: string) => { opened.push(url) }},
+    addEventListener: (type: string, fn: (e: unknown) => void) => { on[type] = fn },
+  }
+  const fetchSpy = vi.fn((_url: string, _init: RequestInit) => (opts.answer ?? (async () => new Response('{"kinds":[]}')))())
+  new Function('self', 'fetch', readProjectFile('public/push-sw.js'))(self, fetchSpy)
+  const fire = async (type: string, event: object) => {
+    let done: Promise<unknown> = Promise.resolve()
+    on[type]({...event, waitUntil: (p: Promise<unknown>) => { done = p }})
+    await done
+  }
+  return {shown, opened, fetchSpy,
+    push: () => fire('push', {}),
+    click: (tag: string) => fire('notificationclick', {notification: {tag, close: () => {}}})}
+}
+const kinds = (...k: string[]) => async () => new Response(JSON.stringify({kinds: k}))
+const titles = (w: ReturnType<typeof worker>) => w.shown.map(([title, o]) => [title, o.tag])
+const UPLOAD = ['siterkep.hu: someone added a day. Tap to review.', 'day-upload']
+
+describe('the service worker on a push', () => {
+  it('asks the day server what it was about, with its own endpoint and a time limit', async () => {
+    const w = worker({answer: kinds('map_old')})
+    await w.push()
+    const [url, init] = w.fetchSpy.mock.calls[0]
+    expect(url).toBe('https://day.example/day/push/why')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual({endpoint: 'https://fcm.googleapis.com/x'})
+    expect(init.signal).toBeInstanceOf(AbortSignal)
+    expect(titles(w)).toEqual([['siterkep.hu: the map has not been updated for more than a day.', 'map-state']])
+  })
+  it('has every text in both languages', async () => {
+    const all = kinds('upload', 'map_failed', 'map_ok')
+    const e = worker({answer: all})
+    await e.push()
+    expect(titles(e)).toEqual([UPLOAD,
+      ['siterkep.hu: the last map update failed. The old map stays up.', 'map-state'],
+      ['siterkep.hu: the map updates again.', 'map-state']])
+    const h = worker({answer: kinds('map_old', 'map_failed', 'map_ok', 'upload'), lang: 'hu-HU'})
+    await h.push()
+    expect(h.shown.map(x => x[0])).toEqual([
+      'siterkep.hu: a térkép több mint egy napja nem frissült.',
+      'siterkep.hu: a legutóbbi térképfrissítés nem sikerült. A régi térkép marad fent.',
+      'siterkep.hu: a térkép újra frissül.',
+      'siterkep.hu: valaki hozzáadott egy napot. Koppints az ellenőrzéshez.'])
+  })
+  it('shows one notification per kind, the newest map news last', async () => {
+    const w = worker({answer: kinds('map_old', 'map_ok', 'upload', 'upload', 'map_old')})
+    await w.push()
+    expect(w.shown.map(x => x[1].tag)).toEqual(['map-state', 'day-upload', 'map-state'])
+    expect(w.shown[2][0]).toContain('more than a day')
+  })
+  it.each([
+    ['the request fails', {answer: async () => { throw new TypeError('offline') }}],
+    ['the server refuses', {answer: async () => new Response('{"error":"too_many_requests"}', {status: 429})}],
+    ['the day server is not updated yet', {answer: async () => new Response('{"error":"not_found"}', {status: 404})}],
+    ['the answer is not JSON', {answer: async () => new Response('<html>')}],
+    ['the answer has no list', {answer: async () => new Response('{}')}],
+    ['there is no subscription', {endpoint: null}],
+    ['there is no day server', {dayUrl: ''}],
+  ])('shows the upload text when %s', async (_, opts) => {
+    const w = worker(opts)
+    await w.push()
+    expect(titles(w)).toEqual([UPLOAD])
+  })
+  it.each([
+    ['nothing is waiting', kinds(), 'en-GB', 'siterkep.hu: there is news on the map.'],
+    ['nothing is waiting, in Hungarian', kinds(), 'hu', 'siterkep.hu: újdonság van a térképen.'],
+    ['the kind is unknown', kinds('toString'), 'en-GB', 'siterkep.hu: there is news on the map.'],
+  ])('shows a neutral notice that opens the map when %s', async (_, answer, lang, text) => {
+    const w = worker({answer, lang})
+    await w.push()
+    expect(titles(w)).toEqual([[text, 'map-news']])
+    await w.click(w.shown[0][1].tag)
+    expect(w.opened).toEqual(['https://site.example/'])
+  })
+  it('leaves a warning in place when a later push finds nothing', async () => {
+    const answers = [kinds('map_failed'), kinds()]
+    const w = worker({answer: () => answers.shift()!()})
+    await w.push()
+    await w.push()
+    // A notification replaces only one with its own tag.
+    const onScreen = new Map(w.shown.map(([title, o]) => [o.tag, title]))
+    expect(onScreen.get('map-state')).toBe('siterkep.hu: the last map update failed. The old map stays up.')
+    await w.click('map-news')
+    expect(w.opened).toEqual(['https://site.example/'])
+  })
+  it('sends nothing without a day server', async () => {
+    const w = worker({dayUrl: ''})
+    await w.push()
+    expect(w.fetchSpy).not.toHaveBeenCalled()
+  })
+  it('opens the reports from an upload notice and the map from a map notice', async () => {
+    const w = worker()
+    await w.click('day-upload')
+    await w.click('map-state')
+    expect(w.opened).toEqual(['https://site.example/?review=1', 'https://site.example/'])
+  })
+  it('gets the day server address from a file the build writes, imported first', () => {
+    const config = readProjectFile('vite.config.ts')
+    expect(config).toContain("importScripts: ['push-config.js', 'push-sw.js']")
+    expect(config).toContain('self.SKIMAP_DAY_URL = ')
+  })
+})
+
+describe('a start and the build row', () => {
+  const done: BuildView = {state: 'done', started: null, finished: at(14, 47)}
+  /** The row as the component keeps it, and a poll that finds `found`. */
+  const row = (found: BuildView = done) => {
+    const r = {now: {build: done, refused: false} as BuildRow,
+      set: (f: (s: BuildRow) => BuildRow) => { r.now = f(r.now) },
+      load: async () => { r.set(() => polled(found)) }}
+    return r
+  }
+  it('says a refused start is refused after asking again, until the next poll', async () => {
+    const r = row()
+    await afterStart({ok: false, status: 409, code: 'already_running'}, r.load, r.set)
+    expect(r.now).toEqual({build: done, refused: true})
+    await r.load() // the running build or undo has ended meanwhile
+    expect(r.now.refused).toBe(false)
+  })
+  it('shows other failures on the row itself', async () => {
+    for (const [status, code, shown] of [[503, 'no_token', 'no_token'], [502, 'github_failed', 'github_failed']] as const) {
+      const r = row()
+      await afterStart({ok: false, status, code}, r.load, r.set)
+      expect(r.now).toEqual({build: shown, refused: false})
+    }
+  })
+  it('remembers for the page that a successful start ended the pause, so reopening Account does not say it again', async () => {
+    const account = () => renderToStaticMarkup(<LangProvider><OwnerTools token="t" paused/></LangProvider>)
+    const line = 'Automatic updates are paused. This button starts them again.'
+    const refused = row()
+    await afterStart({ok: false, status: 409}, refused.load, refused.set)
+    expect(account()).toContain(line)
+    const r = row()
+    await afterStart({ok: true, data: {}}, r.load, r.set)
+    expect(r.now.build).toEqual({state: 'queued', started: null, finished: null})
+    expect(account()).not.toContain(line)
   })
 })

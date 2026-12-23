@@ -11,7 +11,7 @@ const ACTION_TEXT = {
   edits: 'studio.act.edits', report_hide: 'studio.act.report_hide', report_restore: 'studio.act.report_restore',
   report_official: 'studio.act.report_official', report_dismiss: 'studio.act.report_dismiss', decide: 'studio.act.decide',
   empty_bin: 'studio.act.empty_bin', import: 'studio.act.import', rebuild: 'studio.act.rebuild', undo: 'studio.act.undo',
-  link: 'studio.act.link', merge: 'studio.act.merge', priority: 'studio.act.priority',
+  link: 'studio.act.link', merge: 'studio.act.merge', priority: 'studio.act.priority', undo_map: 'studio.act.undo_map',
 } as const satisfies Record<string, StringKey>
 const ROLE_TEXT = {owner: 'studio.role.owner', editor: 'studio.role.editor', visitor: 'studio.role.visitor'} as const satisfies Record<string, StringKey>
 const UNDO_PROBLEM = {

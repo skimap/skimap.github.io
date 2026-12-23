@@ -70,10 +70,11 @@ def fake_builders(monkeypatch, tmp_path):
             p.write_bytes(b'{}')
         tiny_archive(out['surface'])
         tiny_archive(out['segments'])
+        (out_dir / 'drawn_segments.geojsonl').write_text('')
         calls.append('surface')
         return out
 
-    def build_europe(out_dir, points_csv=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text('{"areas":[]}')
@@ -130,6 +131,40 @@ def test_lifts_are_passed_to_the_surface_stage(fake_builders, tmp_path, monkeypa
     assert seen[1] == build_tiles.LIFTS
 
 
+def europe_segments(monkeypatch):
+    """What each build hands the europe stage as the drawn segments."""
+    seen = []
+    inner = build_tiles.build_europe
+    monkeypatch.setattr(build_tiles, 'build_europe',
+                        lambda out_dir, segments=None, dem=None: (seen.append(segments), inner(out_dir))[1])
+    return seen
+
+
+def test_the_europe_stage_clips_against_this_builds_drawn_segments(fake_builders, tmp_path, monkeypatch):
+    seen = europe_segments(monkeypatch)
+    m = build_tiles.main(['--local', str(tmp_path / 'b'), '--work', str(tmp_path / 'w'), '--skip-basemap'])
+    assert seen == [tmp_path / 'w' / 'surface' / 'drawn_segments.geojsonl']
+    assert fake_builders.index('surface') < fake_builders.index('europe')
+    assert not any('drawn' in v for v in m.values() if isinstance(v, str))  # never published
+
+
+@pytest.mark.parametrize('surface', ['fails', 'empty'])
+def test_without_drawn_segments_the_europe_stage_gets_none(fake_builders, tmp_path, monkeypatch, surface):
+    stale = tmp_path / 'w' / 'surface' / 'drawn_segments.geojsonl'
+    stale.parent.mkdir(parents=True)
+    stale.write_text('left by an earlier local build\n')
+
+    def no_surface(*a, **k):
+        if surface == 'fails':
+            raise MemoryError('out of memory in the surface stage')
+        return {}
+
+    monkeypatch.setattr(build_tiles, 'build_surface', no_surface)
+    seen = europe_segments(monkeypatch)
+    build_tiles.main(['--local', str(tmp_path / 'b'), '--work', str(tmp_path / 'w'), '--skip-basemap'])
+    assert seen == [None]
+
+
 def test_decisions_and_export_time_reach_the_surface_stage(fake_builders, tmp_path, monkeypatch):
     seen = []
     inner = build_tiles.build_surface
@@ -155,7 +190,7 @@ def test_local_skip_basemap(fake_builders, tmp_path):
     assert 'basemap' not in m and 'hillshade' not in m
     assert (site / m['tracks']).exists() and (site / m['heat']).exists()
     assert (site / 'assets' / 'fonts' / 'Noto Sans Regular' / '0-255.pbf').exists()
-    assert fake_builders == ['vectors', 'europe', 'surface', 'fonts']
+    assert fake_builders == ['vectors', 'surface', 'europe', 'fonts']
     for k in ('surface', 'segments', 'segstats', 'studio'):
         assert (site / m[k]).exists()
 
@@ -228,7 +263,7 @@ def fake_eu_routes(monkeypatch):
     """Each build writes one European area file of its own."""
     n = itertools.count(1)
 
-    def build_europe(out_dir, points_csv=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         for fn in ('areas.json', 'eu_route_runs.jsonl', 'eu_lifts.jsonl'):
             (out_dir / fn).write_text('{"areas":[]}')
@@ -598,7 +633,7 @@ def test_europe_sun_published(fake_builders, tmp_path, monkeypatch):
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert m['suneu'].endswith('/sun-eu.bin') and (site / m['suneu']).read_bytes() == b'SKSN-eu'
-    assert seen == [([], 'eu_runs.geojsonl', build_tiles.dem_heights, build_tiles.eth_canopy_heights,
+    assert seen == [([], 'eu_all_runs.geojsonl', build_tiles.dem_heights, build_tiles.eth_canopy_heights,
                      build_tiles.load_config()['eu_sun_minutes'] * 60)]
 
 
@@ -625,15 +660,7 @@ def test_europe_hillshade_template_in_manifest(fake_builders, tmp_path, monkeypa
     m = build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
     assert m['euhillshade'] == 'europe/hillshade/v1/{z}/{x}/{y}.png'
     cfg = build_tiles.load_config()
-    assert seen == [('eu_runs.geojsonl', cfg['eu_hillshade_minutes'] * 60, areas['detail'], cfg['detail_zoom'])]
-
-
-def test_europe_leaves_out_runs_the_tracks_cover(fake_builders, tmp_path, monkeypatch):
-    seen = []
-    inner = build_tiles.build_europe
-    monkeypatch.setattr(build_tiles, 'build_europe', lambda out, **kw: (seen.append(kw), inner(out, **kw))[1])
-    build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
-    assert seen == [{'points_csv': tmp_path / 'w' / 'tracks' / 'points.csv', 'dem': build_tiles.dem_heights}]
+    assert seen == [('eu_all_runs.geojsonl', cfg['eu_hillshade_minutes'] * 60, areas['detail'], cfg['detail_zoom'])]
 
 
 def test_europe_gets_the_dem_unless_no_dem(fake_builders, tmp_path, monkeypatch):
@@ -724,8 +751,8 @@ def _eu_inputs(monkeypatch, run_x=300):
     """The fake europe stage also writes the route inputs: runs in areas A and T, one lift in A."""
     inner = build_tiles.build_europe
 
-    def build_europe(out_dir, points_csv=None, dem=None):
-        out = inner(out_dir, points_csv, dem)
+    def build_europe(out_dir, segments=None, dem=None):
+        out = inner(out_dir, segments, dem)
         (out_dir / 'eu_route_runs.jsonl').write_text('\n'.join(json.dumps(
             {'id': i, 'name': None, 'ref': None, 'diff': 'easy', 'area': a,
              'c': [[12.69, 47.2 + x / 1000, 2000], [12.70, 47.19 + x / 1000, 1900]]})

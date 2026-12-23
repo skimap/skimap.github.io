@@ -1,20 +1,38 @@
 """Every OpenSkiData downhill run in Europe, with a steepness estimate from the terrain model, as
-europe.pmtiles: available everywhere, tracks or not. Phone tracks stay the measure wherever they exist;
-this is the fallback, and the app marks it "≈".
+europe.pmtiles: dashed wherever the phone tracks give no drawn segment. The tracks stay the measure
+wherever they exist; this is the fallback, and the app marks it "≈".
 
-    python -m tools.europe OUT_DIR
+    python -m tools.europe OUT_DIR [DRAWN_SEGMENTS]
+
+DRAWN_SEGMENTS is build_surface's drawn_segments.geojsonl; without it every run is kept whole.
 
 OpenSkiData's run coordinates carry heights taken from a terrain model (within about a metre of
 Copernicus GLO-30 on a 38,000-point sample); where a run has none, the heights come from the terrain
 model through the `dem` function build_europe is given (none without it). No tiles are fetched here
-beyond what `dem` does. A run the terrain model cannot give heights for is left out. A run is cut
-into pieces of about PIECE_M metres; a piece's grade is its height difference over its length.
-Layers: eu_runs (one line per run: name, difficulty, ski area, avg/max %, length, drop) from
-zoom 9, and eu_pieces (grade per piece) from zoom 12. Also writes areas.json, the ski areas
-that have runs (name, centre, middle height, country), for weather and sun anywhere.
+beyond what `dem` does. A run the terrain model cannot give heights for is left out (of the estimate;
+it still gets its name). A run is cut into pieces of about PIECE_M metres; a piece's grade is its
+height difference over its length.
+
+The layers of europe.pmtiles (the offline plan and build speed S9 rely on this):
+
+    layer       zooms     one feature is                              properties
+    eu_runs     9 to 14   one untracked stretch of an official run    the whole run's id, name, diff,
+                                                                      area, avg, max, len, drop
+    eu_pieces   12 to 14  about 100 m of an untracked stretch         id, g
+    eu_covered  12 to 14  about 100 m of a stretch a drawn segment    the whole run's properties, g,
+                          covers; not drawn                           seg (the segment's id)
+    names       runs 14,  a named run or lift, tracked or not;        kind (run or lift), name (name,
+                lifts 13  touching pieces with the same kind, name,   else number), diff (runs), id
+                to 14     difficulty and area are one line            (the first piece's)
+
+What counts as covered is tools/clip_runs.py. An untracked stretch reaches 15 m into the segment it
+meets; eu_covered keeps the exact stretch, to be drawn when its segment is hidden.
+
+Also writes areas.json, the ski areas that have runs (name, centre, middle height, country), for
+weather and sun anywhere, and eu_all_runs.geojsonl, every run whole, tracked or not, for the European
+sun and terrain shading.
 """
 import argparse
-import csv
 import json
 import math
 import subprocess
@@ -29,6 +47,8 @@ try:
     from geojson_stream import iter_features
 except ImportError:
     from tools.geojson_stream import iter_features
+from tools.clip_runs import Cover, line_between
+from tools.europe_names import name_features
 
 RUNS_URL = "https://tiles.openskimap.org/geojson/runs.geojson"
 LIFTS_URL = "https://tiles.openskimap.org/geojson/lifts.geojson"
@@ -36,10 +56,8 @@ AREAS_URL = "https://tiles.openskimap.org/geojson/ski_areas.geojson"
 AGENT = {"User-Agent": "skimap-fetch-runs/1.0"}
 EUROPE = (-25.0, 34.0, 45.0, 72.0)  # west, south, east, north
 PIECE_M = 100.0
+PIECE_MINZOOM = 12  # eu_pieces and eu_covered
 M_PER_DEG = 111_320.0
-COVER = 0.6  # share of a run's samples near a measured point for the run to be left out
-COVER_RADIUS_M = 25.0
-COVER_STEP_M = 20.0
 
 
 def in_europe(lon, lat) -> bool:
@@ -66,9 +84,8 @@ def keep_run(f):
             "area": area, "c": pts}
 
 
-def keep_lift(f):
-    """A lift to route on (id, name, type, ski area ids, [lon, lat] coordinates), or None: a European
-    operating line that belongs to at least one ski area."""
+def lift_line(f):
+    """A European operating lift line (id, name, ref, type, ski area ids, [lon, lat] coordinates), or None."""
     g = f.get("geometry") or {}
     p = f.get("properties") or {}
     if g.get("type") != "LineString" or p.get("status") not in (None, "operating"):
@@ -77,10 +94,16 @@ def keep_lift(f):
     if len(c) < 2 or not in_europe(c[0][0], c[0][1]):
         return None
     areas = [a for a in ((s.get("properties") or {}).get("id") for s in p.get("skiAreas") or []) if a]
-    if not areas:
+    return {"id": p.get("id"), "name": p.get("name"), "ref": p.get("ref"), "type": p.get("liftType"),
+            "areas": areas, "c": [[round(x[0], 6), round(x[1], 6)] for x in c]}
+
+
+def keep_lift(line):
+    """The lift_line to route on (id, name, type, areas, coordinates), or None: it must belong to at
+    least one ski area."""
+    if not line or not line["areas"]:
         return None
-    return {"id": p.get("id"), "name": p.get("name"), "type": p.get("liftType"), "areas": areas,
-            "c": [[round(x[0], 6), round(x[1], 6)] for x in c]}
+    return {k: line[k] for k in ("id", "name", "type", "areas", "c")}
 
 
 def write_route_inputs(runs, lifts, runs_path, lifts_path) -> tuple[int, int]:
@@ -127,8 +150,8 @@ def area_entry(f):
 
 
 def estimate(coords, piece_m=PIECE_M):
-    """avg and max grade (%), length and drop (m), and the pieces as ([[lon, lat], ...], grade %),
-    from a run's coordinates with heights; None when it has no heights or no length."""
+    """avg and max grade (%), length and drop (m), the pieces as ([[lon, lat], ...], grade %) and `at`,
+    where along the run each piece starts and the last one ends (m), from a run's coordinates with heights; None when it has no heights or no length."""
     if len(coords) < 2 or any(len(p) < 3 or p[2] is None for p in coords):
         return None
     a = np.asarray(coords, float)
@@ -151,14 +174,26 @@ def estimate(coords, piece_m=PIECE_M):
                 [round(float(lon[k + 1]), 6), round(float(lat[k + 1]), 6)]]
         pieces.append((line, round(float(grades[k]), 1)))
     return {"avg": round(float(grades.mean()), 1), "max": round(float(grades.max()), 1),
-            "len": int(round(total)), "drop": int(round(float(a[:, 2].max() - a[:, 2].min()))), "pieces": pieces}
+            "len": int(round(total)), "drop": int(round(float(a[:, 2].max() - a[:, 2].min()))), "pieces": pieces, "at": [float(v) for v in at]}
 
 
-def write_layers(runs, runs_path, pieces_path) -> int:
-    """GeoJSON lines for tippecanoe: one line per run with its numbers, one per piece with its grade.
-    Returns how many runs had heights (the rest are left out)."""
+def _line(coords, props, minzoom: int | None = None) -> str:
+    f = {"type": "Feature", "properties": props, "geometry": {"type": "LineString", "coordinates": coords}}
+    if minzoom:  # tippecanoe ignores a layer's zooms given with -L, so they go on the features
+        f["tippecanoe"] = {"minzoom": minzoom}
+    return json.dumps(f, ensure_ascii=False) + "\n"
+
+
+def write_layers(runs, out_dir: Path, cover: Cover | None = None) -> int:
+    """GeoJSON lines for tippecanoe: eu_runs, eu_pieces and eu_covered clipped by `cover` (see the module
+    docstring), and eu_all_runs with every run whole. The numbers and the grades always come from the
+    whole run. Returns how many runs had heights (the rest are left out)."""
+    out_dir = Path(out_dir)
+    cover = cover or Cover([])
     n = 0
-    with open(runs_path, "w", encoding="utf-8") as fr, open(pieces_path, "w", encoding="utf-8") as fp:
+    files = {k: open(out_dir / f"{k}.geojsonl", "w", encoding="utf-8")
+             for k in ("eu_runs", "eu_pieces", "eu_covered", "eu_all_runs")}
+    try:
         for r in runs:
             e = estimate(r["c"])
             if e is None:
@@ -166,11 +201,26 @@ def write_layers(runs, runs_path, pieces_path) -> int:
             n += 1
             props = {"id": r["id"], "name": r["name"] or r.get("ref"), "diff": r["diff"], "area": r["area"],
                      "avg": e["avg"], "max": e["max"], "len": e["len"], "drop": e["drop"]}
-            fr.write(json.dumps({"type": "Feature", "properties": props, "geometry": {
-                "type": "LineString", "coordinates": [p[:2] for p in r["c"]]}}, ensure_ascii=False) + "\n")
-            for line, g in e["pieces"]:
-                fp.write(json.dumps({"type": "Feature", "properties": {"id": r["id"], "g": g},
-                                     "geometry": {"type": "LineString", "coordinates": line}}) + "\n")
+            line = [p[:2] for p in r["c"]]
+            files["eu_all_runs"].write(_line(line, props))
+            stretches = cover.split(r["c"])
+            for st in stretches:
+                if st.seg is None:
+                    files["eu_runs"].write(_line(st.coords, props))
+                for (piece, g), a, b in zip(e["pieces"], e["at"], e["at"][1:]):
+                    lo, hi = max(a, st.start), min(b, st.end)
+                    if len(stretches) > 1:  # an uncut run keeps its pieces exactly
+                        if hi - lo < 0.5:
+                            continue
+                        piece = line_between(r["c"], lo, hi)
+                    if st.seg is None:
+                        files["eu_pieces"].write(_line(piece, {"id": r["id"], "g": g}, PIECE_MINZOOM))
+                    else:
+                        files["eu_covered"].write(_line(piece, {**props, "g": g, "seg": st.seg},
+                                                        PIECE_MINZOOM))
+    finally:
+        for f in files.values():
+            f.close()
     return n
 
 
@@ -215,119 +265,55 @@ def fill_heights(runs, dem) -> tuple[int, int]:
     return filled, len(missing) - filled
 
 
-def _cos(lat) -> float:
-    return max(math.cos(math.radians(lat)), 0.01)
-
-
-class _PointGrid:
-    """Descent points in a grid of about `radius_m` cells, to ask whether any lies within radius_m."""
-
-    def __init__(self, points_csv: Path, radius_m: float):
-        self.r = radius_m
-        self.dlat = radius_m / M_PER_DEG
-        self.cells: dict[tuple[int, int, int], list] = {}
-        with open(points_csv, newline="") as f:
-            rows = csv.reader(f)
-            head = next(rows, None)
-            if head is None:
-                return
-            i_lon, i_lat = head.index("lon"), head.index("lat")
-            for row in rows:
-                lon, lat = float(row[i_lon]), float(row[i_lat])
-                self.cells.setdefault(self._key(lon, lat), []).append((lon, lat))
-
-    def _key(self, lon, lat, band=None):
-        band = math.floor(lat) if band is None else band
-        dlon = self.r / (M_PER_DEG * _cos(band + 0.5))  # one cell width per 1-degree latitude band
-        return band, math.floor(lat / self.dlat), math.floor(lon / dlon)
-
-    def __bool__(self):
-        return bool(self.cells)
-
-    def near(self, lon, lat) -> bool:
-        kx = M_PER_DEG * _cos(lat)
-        for band in {math.floor(lat - self.dlat), math.floor(lat), math.floor(lat + self.dlat)}:
-            _, ilat, ilon = self._key(lon, lat, band)
-            for i in (ilat - 1, ilat, ilat + 1):
-                for j in (ilon - 1, ilon, ilon + 1):
-                    for plon, plat in self.cells.get((band, i, j), ()):
-                        if math.hypot((plon - lon) * kx, (plat - lat) * M_PER_DEG) <= self.r:
-                            return True
-        return False
-
-
-def _samples(coords, step_m):
-    """Points along the run's line every step_m metres, its start and end included."""
-    kx = M_PER_DEG * _cos(coords[0][1])
-    out = [(coords[0][0], coords[0][1])]
-    carry = 0.0  # distance walked since the last sample
-    for (x0, y0, *_), (x1, y1, *_) in zip(coords, coords[1:]):
-        seg = math.hypot((x1 - x0) * kx, (y1 - y0) * M_PER_DEG)
-        d = step_m - carry
-        while d <= seg and seg > 0:
-            t = d / seg
-            out.append((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t))
-            d += step_m
-        carry = (carry + seg) % step_m if seg > 0 else carry
-    out.append((coords[-1][0], coords[-1][1]))
-    return out
-
-
-def uncovered_runs(runs, points_csv: Path | None, cover: float = COVER, radius_m: float = COVER_RADIUS_M,
-                   step_m: float = COVER_STEP_M) -> list:
-    """The runs that measured descent points do not cover. A run is left out only when at least `cover`
-    of its samples, taken every `step_m`, have a point of `points_csv` within `radius_m`: there the phone
-    tracks are the measure, and an estimate beside them would only contradict them. Every other run is
-    kept, even inside a resort with tracks. Without points every run is kept."""
-    if points_csv is None:
-        return list(runs)
-    grid = _PointGrid(Path(points_csv), radius_m)
-    if not grid:
-        return list(runs)
-    kept = []
-    for r in runs:
-        s = _samples(r["c"], step_m)
-        if sum(grid.near(lon, lat) for lon, lat in s) < cover * len(s):
-            kept.append(r)
-    return kept
-
-
 def _stream(url):
     return iter_features(urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120))
 
 
-def build_europe(out_dir: Path, points_csv: Path | None = None, dem=None) -> dict[str, Path]:
-    """Fetch, estimate and tile; returns {"europe": europe.pmtiles, "areas": areas.json}. Runs that the
-    descent points in `points_csv` cover are left out; missing heights are filled from `dem`, if given."""
+def read_cover(segments: Path | None) -> Cover:
+    """The drawn segments of a line-delimited GeoJSON file; no file, no cover."""
+    if segments is None or not Path(segments).exists():
+        return Cover([])
+    with open(segments, encoding="utf-8") as f:
+        return Cover([json.loads(line) for line in f if line.strip()])
+
+
+def build_europe(out_dir: Path, segments: Path | None = None, dem=None) -> dict[str, Path]:
+    """Fetch, estimate and tile; returns {"europe": europe.pmtiles, "areas": areas.json}. Stretches that
+    the drawn segments in `segments` cover are not dashed; missing heights are filled from `dem`, if given."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    every_run = [k for k in map(keep_run, _stream(RUNS_URL)) if k]
-    runs = uncovered_runs(every_run, points_csv)
+    runs = [k for k in map(keep_run, _stream(RUNS_URL)) if k]
     if not runs:
         raise RuntimeError("no European runs in OpenSkiData's file")
     filled, unplaced = fill_heights(runs, dem) if dem is not None else (0, sum(not has_heights(r) for r in runs))
     with_runs = {r["area"] for r in runs if r["area"] and has_heights(r)}
     areas = [a for a in map(area_entry, _stream(AREAS_URL)) if a and a["id"] in with_runs]
     areas.sort(key=lambda a: a["id"])
-    try:  # the route files' input (optional): every run, also those the tracks cover, and the lifts
-        lifts = [k for k in map(keep_lift, _stream(LIFTS_URL)) if k]
-        n_runs, n_lifts = write_route_inputs(every_run, lifts, out_dir / "eu_route_runs.jsonl",
-                                             out_dir / "eu_lifts.jsonl")
+    lifts = []
+    try:  # for the names and the route files (both optional)
+        lifts = [k for k in map(lift_line, _stream(LIFTS_URL)) if k]
+        n_runs, n_lifts = write_route_inputs(runs, [k for k in map(keep_lift, lifts) if k],
+                                             out_dir / "eu_route_runs.jsonl", out_dir / "eu_lifts.jsonl")
         print(f"europe routes: {n_runs} runs and {n_lifts} lifts for the area route files")
     except Exception as e:
         for name in ("eu_route_runs.jsonl", "eu_lifts.jsonl"):
             (out_dir / name).unlink(missing_ok=True)
         print(f"warning: europe route inputs not written: {type(e).__name__}: {e}", file=sys.stderr)
     (out_dir / "areas.json").write_text(json.dumps({"areas": areas}, ensure_ascii=False, separators=(",", ":")))
-    n = write_layers(runs, out_dir / "eu_runs.geojsonl", out_dir / "eu_pieces.geojsonl")
+    start = time.monotonic()
+    cover = read_cover(segments)
+    n = write_layers(runs, out_dir, cover)
     print(f"europe: {len(runs)} runs ({n} with heights, {filled} filled from the terrain model, "
-          f"{unplaced} left out), {len(areas)} ski areas")
+          f"{unplaced} left out), {len(areas)} ski areas, clipped against {len(cover.ids)} segments "
+          f"in {time.monotonic() - start:.1f}s")
+    names = name_features(runs, lifts)
+    with open(out_dir / "names.geojsonl", "w", encoding="utf-8") as f:
+        for ft in names:
+            f.write(json.dumps(ft, ensure_ascii=False, separators=(",", ":")) + "\n")
     pm = out_dir / "europe.pmtiles"
-    subprocess.run(["tippecanoe", "-o", str(pm), "--force", "--read-parallel", "-q",
-                    "-L", json.dumps({"file": str(out_dir / "eu_runs.geojsonl"), "layer": "eu_runs",
-                                      "minzoom": 9, "maxzoom": 14}),
-                    "-L", json.dumps({"file": str(out_dir / "eu_pieces.geojsonl"), "layer": "eu_pieces",
-                                      "minzoom": 12, "maxzoom": 14}),
+    args = [a for layer in ("eu_runs", "eu_pieces", "eu_covered", "names")
+            for a in ("-L", json.dumps({"file": str(out_dir / f"{layer}.geojsonl"), "layer": layer}))]
+    subprocess.run(["tippecanoe", "-o", str(pm), "--force", "--read-parallel", "-q", *args,
                     "--minimum-zoom=9", "--maximum-zoom=14", "--no-tile-size-limit", "--no-feature-limit",
                     "--attribution=OpenSkiData © OpenStreetMap contributors"], check=True)
     return {"europe": pm, "areas": out_dir / "areas.json"}
@@ -336,8 +322,9 @@ def build_europe(out_dir: Path, points_csv: Path | None = None, dem=None) -> dic
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out_dir", type=Path)
+    ap.add_argument("segments", type=Path, nargs="?")
     args = ap.parse_args(argv)
-    for k, p in build_europe(args.out_dir).items():
+    for k, p in build_europe(args.out_dir, segments=args.segments).items():
         print(f"{k}: {p} {p.stat().st_size / 1e6:.1f} MB")
 
 

@@ -2,6 +2,9 @@
 and break lines (vector), and the numbers per segment.
 
     python -m tools.build_surface POINTS_CSV OUT_DIR [RUNS_GEOJSON]
+
+Also leaves OUT_DIR/drawn_segments.geojsonl, the drawn segments (hidden ones left out): the europe stage
+dashes official runs only where these are not. It is for the build and is never published.
 """
 import json
 import os
@@ -33,6 +36,9 @@ from tools.surface.officials import load_runs, match_segments, read_runs
 from tools.surface.segments import cut_segments
 from tools.surface.shape import streamline
 from tools.tilemath import load_config
+
+
+DRAWN_SEGMENTS = 'drawn_segments.geojsonl'
 
 
 def tippecanoe_cmd(contours: Path, breaks: Path, segments: Path, out: Path) -> list[str]:
@@ -173,6 +179,8 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
     out_dir.mkdir(parents=True, exist_ok=True)
     out = {'surface': out_dir / 'surface.pmtiles', 'segments': out_dir / 'segments.pmtiles',
            'segstats': out_dir / 'segments.json'}
+    drawn_segments = out_dir / DRAWN_SEGMENTS
+    drawn_segments.unlink(missing_ok=True)
     z0, z1 = cfg['wash_zooms']
     t_all = time.time()
     areas = split_areas(load_points(Path(points_csv)), cfg)
@@ -219,6 +227,7 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
         pack(tiles, out['surface'])
         subprocess.run(tippecanoe_cmd(sink.paths['contours'], sink.paths['breaks'], sink.paths['segments'],
                                       out['segments']), check=True)
+        shutil.copyfile(sink.paths['segments'], drawn_segments)
     out['segstats'].write_text(json.dumps(stats, separators=(',', ':')))
     out['studio'] = out_dir / 'studio.json'
     for d in decisions or []:  # a decision no area matched is lost, not missing

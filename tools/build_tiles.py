@@ -29,7 +29,7 @@ from pathlib import Path
 from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, basemap_key, build_basemap, choose_build, copy_fonts,
                                  track_areas)
 from tools.build_hillshade import build_hillshade, dem_heights
-from tools.build_surface import build_surface
+from tools.build_surface import DRAWN_SEGMENTS, build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
 from tools.build_sun import build_sun
 from tools.canopy import eth_canopy_heights
@@ -173,11 +173,24 @@ def main(argv=None):
     with stage('tracks'):
         files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
         region, detail = track_areas(files['heat'], cfg)
+    runs = RUNS
+    (work / 'surface' / DRAWN_SEGMENTS).unlink(missing_ok=True)  # never an earlier build's
+    try:
+        with stage('surface'):
+            files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
+                                       work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
+                                       lifts=LIFTS if LIFTS.exists() else None,
+                                       decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE), jobs=args.jobs))
+    except Exception as e:  # the surface keys are optional: the tracks still go out without them
+        print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
+              f'{type(e).__name__}: {e}', file=sys.stderr)
+    # after the surface stage: official runs are dashed only where no segment is drawn
+    drawn = work / 'surface' / DRAWN_SEGMENTS
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
-        # left out where tracks cover them: there they are the measure
         with stage('europe'):
             with gdal_env():
-                files.update(build_europe(work / 'europe', points_csv=work / 'tracks' / POINTS_NAME,
+                files.update(build_europe(work / 'europe',
+                                          segments=drawn if 'segments' in files and drawn.exists() else None,
                                           dem=None if args.no_dem else dem_heights))
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
@@ -189,7 +202,7 @@ def main(argv=None):
             with stage('eu sun'):
                 areas = json.loads(files['areas'].read_text())['areas']
                 with gdal_env():
-                    files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_runs.geojsonl', work / 'sun-eu.bin',
+                    files['suneu'] = build_eu_sun(areas, files['areas'].parent / 'eu_all_runs.geojsonl', work / 'sun-eu.bin',
                                                   client, bucket, dem_heights, eth_canopy_heights,
                                                   cfg['eu_sun_minutes'] * 60, priority=priority, progress=progress)
         except Exception as e:
@@ -199,7 +212,7 @@ def main(argv=None):
     if 'areas' in files and client is not None and not args.no_dem and not args.skip_basemap:
         try:  # terrain shading under every European run, tiles cached in the bucket: optional
             with stage('eu hillshade'):
-                template = build_eu_hillshade(files['areas'].parent / 'eu_runs.geojsonl', client, bucket,
+                template = build_eu_hillshade(files['areas'].parent / 'eu_all_runs.geojsonl', client, bucket,
                                               cfg['eu_hillshade_minutes'] * 60, skip=detail, skip_zoom=cfg['detail_zoom'],
                                               priority=priority, progress=progress)
                 if template:
@@ -213,16 +226,6 @@ def main(argv=None):
         except Exception as e:
             print(f'warning: europe status failed, publishing without eustatus: {type(e).__name__}: {e}',
                   file=sys.stderr)
-    runs = RUNS
-    try:
-        with stage('surface'):
-            files.update(build_surface(work / 'tracks' / POINTS_NAME, runs if runs.exists() else None,
-                                       work / 'surface', cfg['surface'], dem=None if args.no_dem else dem_heights,
-                                       lifts=LIFTS if LIFTS.exists() else None,
-                                       decisions=load_decisions(args.decisions), exported=read_exported(EXPORTED_FILE), jobs=args.jobs))
-    except Exception as e:  # the surface keys are optional: the tracks still go out without them
-        print(f'warning: surface stage failed, publishing without surface/segments/segstats: '
-              f'{type(e).__name__}: {e}', file=sys.stderr)
     if not LIFTS.exists():
         print('warning: routes stage skipped: no lifts.geojson', file=sys.stderr)
     elif not runs.exists():

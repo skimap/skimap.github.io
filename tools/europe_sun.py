@@ -57,7 +57,7 @@ def unique_names(areas: list[dict]) -> dict[str, str]:
 
 
 def edges_by_area(runs_geojsonl: Path) -> dict[str, list[SkiEdge]]:
-    """The runs of eu_runs.geojsonl grouped by ski area; an edge's index is its line in the file."""
+    """The runs of eu_all_runs.geojsonl grouped by ski area; an edge's index is its line in the file."""
     out: dict[str, list[SkiEdge]] = {}
     with open(runs_geojsonl, encoding="utf-8") as f:
         for i, line in enumerate(f):

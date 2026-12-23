@@ -1,13 +1,15 @@
 import json
 import math
+import shutil
+import subprocess
 
 import pytest
 
 import numpy as np
 
 from tools import europe
-from tools.europe import (EUROPE, area_entry, estimate, fill_heights, has_heights, in_europe, keep_run,
-                          uncovered_runs, write_layers)
+from tools.clip_runs import Cover
+from tools.europe import EUROPE, area_entry, estimate, fill_heights, has_heights, in_europe, keep_run, write_layers
 from tools.tilemath import tile_of
 
 M = 1 / 111_320  # degrees of latitude per metre
@@ -82,67 +84,52 @@ def test_area_entry_takes_name_centre_elevation_and_country():
     assert area_entry({**f, "properties": {**f["properties"], "viewportHint": None}})["lon"] == pytest.approx(10.05, abs=0.03)
 
 
+def read(path):
+    return [json.loads(x) for x in open(path)]
+
+
 def test_write_layers_gives_one_run_line_and_its_pieces(tmp_path):
     runs = [{"id": "r1", "name": "Hang", "ref": None, "diff": "easy", "area": "a1", "c": line(300, .2)},
             {"id": "r2", "name": None, "ref": None, "diff": None, "area": None, "c": [[11, 47], [11, 46.99]]}]
-    n = write_layers(runs, tmp_path / "runs.geojsonl", tmp_path / "pieces.geojsonl")
-    assert n == 1  # r2 has no heights
-    (r,) = [json.loads(x) for x in open(tmp_path / "runs.geojsonl")]
+    assert write_layers(runs, tmp_path) == 1  # r2 has no heights
+    (r,) = read(tmp_path / "eu_runs.geojsonl")
     assert r["properties"] == {"id": "r1", "name": "Hang", "diff": "easy", "area": "a1", "avg": 20.0, "max": 20.0,
                                "len": 300, "drop": 60}
-    pieces = [json.loads(x) for x in open(tmp_path / "pieces.geojsonl")]
-    assert pieces and all(p["properties"]["id"] == "r1" and p["properties"]["g"] == 20.0 for p in pieces)
+    pieces = read(tmp_path / "eu_pieces.geojsonl")
+    assert pieces and all(p["properties"] == {"id": "r1", "g": 20.0} for p in pieces)
     assert all(len(c) == 2 for p in pieces for c in p["geometry"]["coordinates"])  # heights dropped
+    assert read(tmp_path / "eu_covered.geojsonl") == []
+    assert read(tmp_path / "eu_all_runs.geojsonl") == [r]
 
 
-def points_along(run, every_m=10.0, d="1", skip_from=0.0, skip_to=1.0):
-    """Rows of a points.csv lying on the straight run, between the fractions skip_from and skip_to."""
-    (lon0, lat0), (lon1, lat1) = [c[:2] for c in (run["c"][0], run["c"][-1])]
-    n = int(math.hypot((lon1 - lon0) * 111_320 * math.cos(math.radians(lat0)), (lat1 - lat0) * 111_320) / every_m)
-    return [(d, lon0 + (lon1 - lon0) * i / n, lat0 + (lat1 - lat0) * i / n)
-            for i in range(n + 1) if skip_from <= i / n <= skip_to]
+def square(id, lat_top, lat_bottom, lon=11.0):
+    d = 0.001
+    ring = [[lon - d, lat_top], [lon + d, lat_top], [lon + d, lat_bottom], [lon - d, lat_bottom], [lon - d, lat_top]]
+    return {"type": "Feature", "properties": {"id": id}, "geometry": {"type": "Polygon", "coordinates": [ring]}}
 
 
-def write_points(path, rows):
-    path.write_text("d,lon,lat\n" + "".join(f"{d},{lon},{lat}\n" for d, lon, lat in rows))
-    return path
+def metres(features):
+    return sum(abs(f["geometry"]["coordinates"][0][1] - f["geometry"]["coordinates"][-1][1]) / M for f in features)
 
 
-def south_run(id, lon, length_m=1000):
-    return {"id": id, "c": [[lon, 47.0, 2000], [lon, 47.0 - length_m * M, 1800]]}
-
-
-def test_a_run_with_no_track_near_it_is_kept_inside_a_tracked_resort(tmp_path):
-    tracked, bare = south_run("a", 11.000), south_run("b", 11.010)  # ~750 m apart, same zoom-12 tile
-    assert tile_of(11.0, 46.995, 12) == tile_of(11.010, 46.995, 12)
-    pts = write_points(tmp_path / "points.csv", points_along(tracked))
-    assert [r["id"] for r in uncovered_runs([tracked, bare], pts)] == ["b"]
-
-
-def test_a_run_mostly_covered_by_tracks_is_left_out(tmp_path):
-    run = south_run("a", 11.0)
-    pts = write_points(tmp_path / "points.csv", points_along(run, skip_to=0.7))  # 70% covered
-    assert uncovered_runs([run], pts) == []
-
-
-def test_a_run_touched_by_a_track_at_one_end_is_kept(tmp_path):
-    run = south_run("a", 11.0)
-    pts = write_points(tmp_path / "points.csv", points_along(run, skip_to=0.2))  # 20% covered
-    assert [r["id"] for r in uncovered_runs([run], pts)] == ["a"]
-
-
-def test_a_track_beside_the_run_but_beyond_the_radius_does_not_cover_it(tmp_path):
-    run = south_run("a", 11.0)
-    beside = south_run("t", 11.0 + 60 / (111_320 * math.cos(math.radians(47))))  # 60 m east
-    pts = write_points(tmp_path / "points.csv", points_along(beside))
-    assert [r["id"] for r in uncovered_runs([run], pts)] == ["a"]
-
-
-def test_without_points_every_run_is_kept(tmp_path):
-    runs = [south_run("a", 11.0), south_run("b", 11.01)]
-    assert [r["id"] for r in uncovered_runs(runs, None)] == ["a", "b"]
-    empty = write_points(tmp_path / "points.csv", [])
-    assert [r["id"] for r in uncovered_runs(runs, empty)] == ["a", "b"]
+def test_a_clipped_run_keeps_the_whole_runs_numbers(tmp_path):
+    steep, flat = line(400, 0.4), line(400, 0.1, lat0=47.0 - 400 * M)
+    for p in flat:
+        p[2] -= 160  # continue from the bottom of the steep part
+    run = {"id": "r1", "name": None, "ref": "7", "diff": "easy", "area": "a1", "c": steep + flat[1:]}
+    write_layers([run], tmp_path, Cover([square("s1", 47.001, 47.0 - 400 * M)]))
+    whole = {"id": "r1", "name": "7", "diff": "easy", "area": "a1", "avg": 25.0, "max": 40.0, "len": 800,
+             "drop": 200}
+    (dashed,) = read(tmp_path / "eu_runs.geojsonl")
+    assert dashed["properties"] == whole and metres([dashed]) == pytest.approx(415, abs=5)
+    pieces = read(tmp_path / "eu_pieces.geojsonl")
+    assert metres(pieces) == pytest.approx(415, abs=5)
+    assert {p["properties"]["g"] for p in pieces} == {10.0, 40.0}  # the 15 m overlap keeps the steep grade
+    covered = read(tmp_path / "eu_covered.geojsonl")
+    assert metres(covered) == pytest.approx(400, abs=5)
+    assert all(c["properties"] == {**whole, "g": 40.0, "seg": "s1"} for c in covered)
+    (full,) = read(tmp_path / "eu_all_runs.geojsonl")
+    assert full["properties"] == whole and metres([full]) == pytest.approx(800, abs=2)
 
 
 def test_tile_of_matches_the_tile_math():
@@ -219,8 +206,9 @@ def _fake_europe(monkeypatch, with_heights_run=True):
     far = {**lift, "geometry": {"type": "LineString", "coordinates": [[-100.0, 40.0], [-100.0, 40.1]]},
            "properties": {**lift["properties"], "id": "far"}}
     closed = {**lift, "properties": {**lift["properties"], "id": "closed", "status": "abandoned"}}
+    loose = {**lift, "properties": {**lift["properties"], "id": "loose", "name": "Loose", "skiAreas": []}}
     feeds = {europe.RUNS_URL: [feat("r1", "A", True), feat("r2", "B", False)],
-             europe.AREAS_URL: [area("A"), area("B")], europe.LIFTS_URL: [lift, far, closed]}
+             europe.AREAS_URL: [area("A"), area("B")], europe.LIFTS_URL: [lift, far, closed, loose]}
     monkeypatch.setattr(europe, "_stream", lambda url: iter(feeds[url]))
     monkeypatch.setattr(europe.subprocess, "run", lambda *a, **k: None)
 
@@ -266,13 +254,58 @@ def test_fill_heights_keeps_other_cells_when_one_cell_fails(capsys):
 
 def test_build_europe_writes_route_inputs_for_every_run_and_the_european_lifts(monkeypatch, tmp_path):
     _fake_europe(monkeypatch)
-    pts = tmp_path / "points.csv"
-    pts.write_text("d,lon,lat,ele,t\n" + "".join(f"1,11.0,{46.99 + i * 0.0005},1900,{i}\n" for i in range(21)))
-    europe.build_europe(tmp_path / "a", points_csv=pts)
+    segments = tmp_path / "drawn_segments.geojsonl"
+    segments.write_text(json.dumps(square("s1", 47.001, 46.989)) + "\n")
+    europe.build_europe(tmp_path / "a", segments=segments)
     runs = [json.loads(line) for line in (tmp_path / "a" / "eu_route_runs.jsonl").read_text().splitlines()]
-    # r1 is covered by the tracks and so left out of the map layers, but its route file input is kept
+    # r1 is covered by a segment and so not drawn, but its route file input and its sun input are kept
+    assert read(tmp_path / "a" / "eu_runs.geojsonl") == []
+    assert read(tmp_path / "a" / "eu_covered.geojsonl")[0]["properties"]["seg"] == "s1"
+    assert [r["properties"]["id"] for r in read(tmp_path / "a" / "eu_all_runs.geojsonl")] == ["r1"]
+    assert [a["id"] for a in json.loads((tmp_path / "a" / "areas.json").read_text())["areas"]] == ["A"]
     assert [r["id"] for r in runs] == ["r1", "r2"]
     assert runs[0]["c"][0] == [11.0, 47.0, 2000.0] and runs[0]["area"] == "A"
     lifts = [json.loads(line) for line in (tmp_path / "a" / "eu_lifts.jsonl").read_text().splitlines()]
     assert [(lf["id"], lf["areas"], lf["type"]) for lf in lifts] == [("l1", ["A"], "chair_lift")]
     assert lifts[0]["c"] == [[11.0, 46.99], [11.0, 47.0]]
+    assert set(lifts[0]) == {"id", "name", "type", "areas", "c"}
+
+
+def test_build_europe_keeps_every_run_whole_without_a_segments_file(monkeypatch, tmp_path):
+    _fake_europe(monkeypatch)
+    europe.build_europe(tmp_path / "a", segments=tmp_path / "missing.geojsonl")
+    assert [r["properties"]["id"] for r in read(tmp_path / "a" / "eu_runs.geojsonl")] == ["r1"]
+    assert read(tmp_path / "a" / "eu_covered.geojsonl") == []
+
+
+def test_names_hold_every_named_european_line_also_without_a_ski_area(monkeypatch, tmp_path):
+    _fake_europe(monkeypatch)
+    europe.build_europe(tmp_path / "a")
+    names = read(tmp_path / "a" / "names.geojsonl")
+    assert sorted((n["properties"]["kind"], n["properties"]["name"]) for n in names) == [("lift", "Lift"),
+                                                                                       ("lift", "Loose")]
+
+
+def zooms_of(pm):
+    """{layer: the zooms at which europe.pmtiles has features of it}."""
+    from tools.tilemath import tile_of
+    out = {}
+    for z in range(9, 15):
+        x, y = tile_of(11.0, 46.995, z)
+        for layer in json.loads(subprocess.run(["tippecanoe-decode", str(pm), str(z), str(x), str(y)],
+                                               capture_output=True, text=True, check=True).stdout)["features"]:
+            out.setdefault(layer["properties"]["layer"], []).append(z)
+    return out
+
+
+@pytest.mark.skipif(not shutil.which("tippecanoe"), reason="needs tippecanoe")
+def test_europe_pmtiles_has_the_four_layers_at_their_zooms(monkeypatch, tmp_path):
+    real = europe.subprocess.run
+    _fake_europe(monkeypatch)
+    monkeypatch.setattr(europe.subprocess, "run", real)
+    segments = tmp_path / "drawn_segments.geojsonl"
+    segments.write_text(json.dumps(square("s1", 46.996, 46.994)) + "\n")
+    pm = europe.build_europe(tmp_path / "a", segments=segments)["europe"]
+    assert zooms_of(pm) == {"eu_runs": [9, 10, 11, 12, 13, 14], "eu_pieces": [12, 13, 14],
+                            "eu_covered": [12, 13, 14], "names": [13, 14]}
+    europe.build_europe(tmp_path / "b")  # an empty eu_covered layer must not stop tippecanoe

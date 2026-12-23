@@ -62,6 +62,15 @@ describe('an uphill segment', () => {
         expect(en(UP)).toContain('Climb');
         expect(en(UP)).toContain('Length');
     });
+    it('names the lower edge in the direction of travel, not looking downhill', () => {
+        const tilted = {...UP, tilt: 12, drop: 3, fall: 90} as SegmentStats; // falls to the right of travel
+        const h = html(tilted);
+        expect(h).toContain('Haladási irányban nézve a jobb széle kb. 3 méterrel mélyebben van, mint a bal.');
+        expect(h).not.toContain('Lefelé nézve');
+        expect(en(tilted)).toContain('In the direction of travel, the right edge sits about 3 m lower than the left.');
+        expect(en(tilted)).not.toContain('Looking downhill');
+        expect(html({...BASE, tilt: 12, drop: 3})).toContain('Lefelé nézve a jobb széle');
+    });
     it('is titled an uphill stretch, also on a named run', () => {
         const t = (k: StringKey) => STRINGS.hu[k];
         expect(segmentTitle(UP, t)).toBe('Emelkedő szakasz');

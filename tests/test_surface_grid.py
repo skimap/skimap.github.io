@@ -111,6 +111,7 @@ def test_a_climb_the_tracks_do_not_make_is_dropped():
     top = 300.0 - 20 * np.repeat(np.arange(25), 3 * 6)[:len(y)]
     c.z[:] = 2000 + 0.05 * (300.0 - top) - 0.02 * (top - y)
     s = fit_surface(a, c, CFG)
+    assert s.fitted.any()
     assert not np.nanmin(np.append(s.along, 0.0)) < -0.02
 
 

@@ -123,7 +123,7 @@ export function SegmentBody({s}: { s: SegmentStats }) {
                 <div className="min-w-0">
                     <p className="m-0 text-callout font-semibold leading-snug">{tiltSentence}</p>
                     {drop && <p className="m-0 mt-1 text-subhead text-ink-2">
-                        {format(t('seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
+                        {format(t(uphill ? 'seg.dropUp' : 'seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
                     </p>}
                 </div>
             </div>

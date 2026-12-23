@@ -689,7 +689,7 @@ fn render_piste(z: u8, tx: u32, ty: u32, runs: &[&Run]) -> Pixmap {
     let mut paint = Paint::default();
     paint.anti_alias = true;
     let mut sorted: Vec<&&Run> = runs.iter().collect();
-    sorted.sort_by_key(|r| if r.class == UP { -1 } else { r.class as i32 });
+    sorted.sort_by_key(|r| match r.class { UP => -2, RISE => -1, c => c as i32 }); // lifts, rises, shades
     let paths: Vec<Option<SkPath>> = sorted.iter().map(|r| run_path(r, z, tx, ty)).collect();
     let id = Transform::identity();
 
@@ -1039,6 +1039,17 @@ mod tests {
         let mut runs = vec![(0, 40, 1), (40, 80, UP), (80, p.len() - 1, 1)];
         mark_rises(&p, &mut runs, &vec![false; p.len()]);
         assert_eq!(runs[1].2, piste_class(0.12));
+    }
+
+    #[test]
+    fn a_rise_is_painted_under_a_steeper_run() {
+        // two lines crossing in the middle of tile 0/0/0
+        let across = Run { pts: vec![(0.2, 0.5), (0.8, 0.5)], class: RISE };
+        let down = Run { pts: vec![(0.5, 0.2), (0.5, 0.8)], class: 0 };
+        for runs in [[&across, &down], [&down, &across]] {
+            let c = render_piste(0, 0, 0, &runs).pixel(TILE / 2, TILE / 2).unwrap().demultiply();
+            assert_eq!(rgb(PISTE_COLORS[0], 255).to_color_u8(), c);
+        }
     }
 
     #[test]

@@ -198,7 +198,7 @@ Each with what it costs if wrong.
 - A run joined by `day.reclean` is hidden when any of its old parts was hidden. Cost: a visible part may vanish until it is shown again.
 - A rise is drawn from 2.5 m and 25 m; a short bump also needs other passes that climb there. Cost: a counter-slope skied once keeps the slope colour.
 - Average steepness is height lost along the segment's centre line, like the official figure. It was 1.3 points less steady than the mean over all cells (noise is about 2). Cost: one switch back.
-- Greedy cuts stay; best cuts and voting are off (see the spec). Cost: some dead code until Block C.
+- Greedy cuts stay; best cuts and voting were tried (see the spec) and deleted in Block C. Cost: none.
 - Flat hubs show only their average steepness and no direction; links show theirs without a sign. A cell is claimed less the less parallel a pass runs (owner's wish). Cost: thin side arms where a pass wanders off.
 - Splitting side-by-side slopes further was tried and left out: it split 0 of 1982, or broke "two lines with crossovers are one slope". Cost: two close lines with a strip under 20 m between them stay one segment.
 - A lift splits a slope when both sides are at least 12 m wide on average and skied for 120 m, one pass is enough. Cost: a thin one-track segment beside a lift.
@@ -208,9 +208,9 @@ Each with what it costs if wrong.
 
 Deferred minors:
 - **Day server:** a published part can end just under 30 m after its run-out. Copies of a track are found by exact position only.
-- **Segments:** ground skied both ways counts only passes in its own direction unless it is a link. A run's "of n" number includes its hubs. A segment whose counted passes give no steepness can still be flattened over a confirmed climb. The six-pass minimum of the vote is per stretch, not per bin. A large flat base with a crossing can take in a long flat two-way path beside it. Trunk cells in a junction can read up to 0.06 of sideways tilt too much. A pass that starts where a line ends counts as parallel.
+- **Segments:** ground skied both ways counts only passes in its own direction unless it is a link. A run's "of n" number includes its hubs. A segment whose counted passes give no steepness can still be flattened over a confirmed climb. A large flat base with a crossing can take in a long flat two-way path beside it. Trunk cells in a junction can read up to 0.06 of sideways tilt too much. A pass that starts where a line ends counts as parallel.
 - **Map:** a slope that turns inside a hook of over 30 m can keep its tilt ticks. Small uphill arrows pointing south-west look like an L. An app that has not updated yet shows a rise as an outline without colour.
-- **Tests:** best cuts with a climb and with pass weights, and the seed of `check.py`, have no test of their own. The card's wrap test only checks that "truncate" is gone. `test_fetch_day.py` sometimes fails to collect under xdist. The smoke's `day` part has a race in its dark round when the machine is busy.
+- **Tests:** the seed of `check.py` has no test of its own. The card's wrap test only checks that "truncate" is gone. `test_fetch_day.py` sometimes fails to collect under xdist. The smoke's `day` part has a race in its dark round when the machine is busy.
 - **Tools:** `loose.py` matches again for every loose decision (slow with thousands). `divide.py` measures the longest path of a piece again on every pass. `e5_kalman.py`'s comment "nan: not counted" is wrong.
 - **Day cleaning:** a Studio cut that reaches a run's edge is extended by `day.reclean` up to the next stored run, so nothing beside it is published; a cut beside a stored run that cannot be found again keeps the whole upload hidden. Both are listed in the dry run.
 - **Machine:** one test of the GPX reader (`test_two_concurrent_parses`) failed once while other heavy jobs ran, and passed alone. `tiles.yml` runs pytest before each build, so a very slow runner could stop one.

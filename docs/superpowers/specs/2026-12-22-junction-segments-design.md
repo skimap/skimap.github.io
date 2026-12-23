@@ -388,11 +388,11 @@ in brackets the number of cases; then segments and median length of the cut with
 - **It does not hold up.** Against the greedy rule: 8.1 points better on the tuning half (70.6 to 78.7 %), 0.3 worse on
   the kept-back half (73.9 to 73.6 %), 3.2 better over all four (72.5 to 75.7 %). The rule asks for 5. Over Hochkar,
   Kreischberg and Kaprun alone it is 7.1 better; Nassfeld, the largest kept-back resort, turns it. The kept cuts
-  themselves changed the figure in Kreischberg only; in Kaprun the whole difference is the vote's.
+  themselves changed the figure in Kreischberg only, of the three resorts run both ways; in Kaprun the whole difference is the vote's.
 - **Time** was no obstacle: keeping adds nothing to the vote, which costs about 3 s over the archive (above).
 - **Ruling:** the greedy rule stays. `best_cuts`, the vote, the per-pass profiles, their settings and tests are deleted;
   the greedy rule's segments are byte-identical before and after (Hochkar and Kreischberg, junctions on and off).
-- **Run again:** check out the commit "Surface: trial of vote_keep" (d37871e), then
+- **Run again:** check out the commit "Surface: trial of vote_keep" (f1d5fbd), then
   `python experiments/segments/stability.py WORK KEY` with `--keep`, `--set vote=true` or neither.
 
 ### Clip limits on the new segments (2026-12-23)

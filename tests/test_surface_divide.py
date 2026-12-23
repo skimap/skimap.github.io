@@ -3,6 +3,7 @@ import time
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from scipy import ndimage
 
 from tools.surface.area import to_lonlat
@@ -563,7 +564,10 @@ def test_fill_strips_without_labels_stays_empty():
 
 
 # ---- lift splits on their own switch (cfg['lift_splits'], divide off) ----
-def two_lines(ltype='t-bar', crossers=0, climb=False):
+BUNCHES = (-24, -18, -12, 12, 18, 24)
+
+
+def two_lines(ltype='t-bar', crossers=0, climb=False, xs=BUNCHES, lift=((0.0, -30.0), (0.0, 630.0))):
     """The segments of two bunches of runs, 24 m apart, with a lift between them, cut as the build cuts them
     (correction, grid, shape, divide, arms). crossers: passes that go from one side to the other half way down,
     or, with climb, up it."""
@@ -572,19 +576,19 @@ def two_lines(ltype='t-bar', crossers=0, climb=False):
     from tools.tilemath import load_config
     a0 = SimpleNamespace(lon0=LON0, lat0=LAT0)
     paths = []
-    for x in (-24, -18, -12, 12, 18, 24):
+    for x in xs:
         ys = np.arange(600.0, -1, -5)
         paths.append(np.stack([np.full(len(ys), float(x)), ys], axis=1))
     for i in range(crossers):
         ys = np.arange(600.0, -1, -5)
-        xs = np.interp(ys, [260 + 20 * i, 340 + 20 * i], [18.0, -18.0])
-        p = np.stack([xs, ys], axis=1)
+        side = np.interp(ys, [260 + 20 * i, 340 + 20 * i], [18.0, -18.0])
+        p = np.stack([side, ys], axis=1)
         paths.append(p[::-1] if climb else p)
     xy = np.concatenate(paths)
     d = np.concatenate([np.full(len(p), i) for i, p in enumerate(paths)])
     lon, lat = to_lonlat(a0, xy[:, 0], xy[:, 1])
     points = Points(d, lon, lat, 1500 + 0.2 * xy[:, 1], np.full(len(d), np.nan))
-    llon, llat = to_lonlat(a0, np.zeros(2), np.array([-30.0, 630.0]))
+    llon, llat = to_lonlat(a0, *np.asarray(lift, float).T)
     lifts = [{'type': ltype, 'lonlat': np.stack([llon, llat], axis=1)}]
     cfg = load_config()['surface']
     assert cfg['lift_splits'] and not cfg['divide']
@@ -640,3 +644,35 @@ def test_lift_splits_alone_neither_trims_nor_cuts_by_run():
     assert d.stats == {'run_cuts': 0, 'lift_cuts': 1, 'lift_parts_crossed': 0, 'trimmed_cells': 0}
     off = divide(a, c, s, SimpleNamespace(mask=mask), runs, lifts, dict(cfg, lift_splits=False))
     assert (off.mask == mask).all() and not off.strip.any()
+
+
+@pytest.mark.parametrize('x', [17.0, 24.0])  # just inside and just outside the outermost pass
+def test_a_lift_along_the_edge_splits_nothing(x):
+    _, segs = two_lines(xs=(-18, -12, -6, 0, 6, 12, 18), lift=((x, -30.0), (x, 630.0)))
+    assert len(segs) == 1
+
+
+def test_a_lift_that_ends_in_the_middle_splits_nothing():
+    _, segs = two_lines(lift=((0.0, 300.0), (0.0, 630.0)))
+    assert len(segs) == 1
+
+
+def one_pass_case(passes_xy):
+    """divide() with lift_splits alone on a 120 m wide slope with a drag lift down its middle."""
+    mask = wide()
+    a, c, lifts = lift_case(mask, passes_xy, [[CX, 60], [CX, 660]])
+    c.z = np.zeros(len(a.xy))
+    s = SimpleNamespace(x0=0.0, y0=0.0, cell=CELL)
+    return divide(a, c, s, SimpleNamespace(mask=mask), [], lifts, dict(DCFG, divide=False, lift_splits=True))
+
+
+def test_the_only_pass_of_an_area_crosses_for_two():
+    crossing = vpass(CX - 30, y1=360.0) + hop(360.0, CX - 30, CX + 30) + vpass(CX + 30, y0=370.0)
+    assert not one_pass_case([crossing]).strip.any()
+    assert one_pass_case([vpass(CX - 30), vpass(CX + 30)]).strip.any()
+    short = [[CX + 30, y] for y in (100.0, 110.0)]  # a second pass: now one crossing is too few
+    assert one_pass_case([crossing, short]).strip.any()
+
+
+def test_a_side_nobody_skis_along_is_no_slope():
+    assert not one_pass_case([vpass(CX - 30), vpass(CX + 30, y1=190.0)]).strip.any()

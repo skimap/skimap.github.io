@@ -289,7 +289,7 @@ def main(argv=None):
     ap.add_argument('points')
     ap.add_argument('--runs', type=Path)
     ap.add_argument('--lifts', type=Path, help='lifts.geojson: surface lifts cut segments when lift_splits or divide is on')
-    ap.add_argument('--no-divide', action='store_true', help='cfg divide off: the segments as they were')
+    ap.add_argument('--no-divide', action='store_true', help='cfg divide and lift_splits off: the segments as they were')
     ap.add_argument('--areas', type=int, default=10)
     ap.add_argument('--workers', type=int, default=1)
     ap.add_argument('--no-rescue', action='store_true', help='skip the run with the terrain-model rescue on')
@@ -298,7 +298,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     cfg = load_config()['surface']
     if args.no_divide:
-        cfg = dict(cfg, divide=False)
+        cfg = dict(cfg, divide=False, lift_splits=False)
     try:
         cfg = override(cfg, args.set)
     except ValueError as e:

@@ -3,6 +3,8 @@ import numpy as np
 from tests.test_surface_grid import CFG, OFFS, build, downhill_south, south_passes
 from tools.surface.area import Area
 from tools.surface.correct import Correction, correct_heights
+from tools.surface import segments
+from tools.surface.junctions import STEP, Arm, Arms
 from tools.surface.grid import Surface, fit_surface
 from tools.surface.segments import cut_segments
 from tools.surface.shape import Shaped, streamline
@@ -346,3 +348,30 @@ def test_a_climb_only_the_cells_have_is_flattened_when_no_pass_can_say():
     segs, _ = run((a, c, s, sh))
     assert len(segs) == 1 and segs[0].up is None
     assert np.nanmin(sh.steep) >= 0 and np.nanmin(s.along) >= 0
+
+
+def test_an_arm_takes_no_hub_name_from_across_a_cut(monkeypatch):
+    def two_sides(X, Y):
+        return (np.abs(X) >= 4.5) & (np.abs(X) <= 30) & (Y >= 60) & (Y <= 660)
+
+    a, c, s, sh = make(two_sides)
+    cells = np.flatnonzero(sh.mask)
+    x = cells % s.shape[1] * CELL + s.x0
+    y = cells // s.shape[1] * CELL + s.y0
+    hub = cells[(x > 0) & (y > 630)]
+    left = cells[x < 0]
+    ys = np.arange(660.0, 59.0, -STEP)
+    arms = [Arm(np.stack([np.full(len(ys), -12.0), ys], axis=1), cells=left,
+                at=660.0 - (left // s.shape[1] * CELL + s.y0)),
+            Arm(np.array([[12.0, 645.0]]), 'hub', cells=hub)]
+    monkeypatch.setattr(segments, 'find_arms', lambda *args: Arms(arms, _owner(s, arms), [], []))
+    segs, _ = cut_segments(a, c, s, sh, CFG)
+    hubs = {e for sg in segs if sg.kind == 'hub' for e in sg.ends}
+    assert hubs and not hubs & {e for sg in segs if sg.kind == 'run' for e in sg.ends}
+
+
+def _owner(s, arms):
+    owner = np.full(s.shape, -1, np.int32)
+    for k, g in enumerate(arms):
+        owner.ravel()[g.cells] = k
+    return owner

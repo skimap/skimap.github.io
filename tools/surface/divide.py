@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -180,11 +181,12 @@ def _piece_lengths(rest, cell, need):
     return lab, out
 
 
-def keep_long_cuts(mask, strip, cell, min_len_m):
+def keep_long_cuts(mask, strip, cell, min_len_m, fails=None):
     """The strip reduced to the cuts that leave every piece at least min_len_m long (longest skeleton
     path). A cut is one connected piece of strip. It is kept only if it separates the mask (it touches
     at least two pieces) and every piece it touches is long enough. Cuts that fail are dropped, their
-    cells rejoin the mask, and the rest are checked again against the merged pieces, until none fails."""
+    cells rejoin the mask, and the rest are checked again against the merged pieces, until none fails.
+    fails(piece grid, labels next to a cut): more pieces to treat as too short."""
     mask = np.asarray(mask, bool)
     strip = np.asarray(strip, bool) & mask
     if not strip.any():
@@ -207,7 +209,10 @@ def keep_long_cuts(mask, strip, cell, min_len_m):
         cut_of, piece_of = pairs // m, pairs % m
         need = {int(p): min_len_m for p in np.unique(piece_of)}
         _, length = _piece_lengths(mask & ~cuts, cell, need)
-        short = sorted(p for p, v in length.items() if v < min_len_m)
+        short = {p for p, v in length.items() if v < min_len_m}
+        if fails is not None:
+            short |= set(fails(lab, sorted(need)))
+        short = sorted(short)
         npieces = np.bincount(cut_of, minlength=ns + 1)
         bad = (npieces < 2) & alive
         # one cut per short piece: the one with the fewest strip cells (ties: lowest id), so the
@@ -294,6 +299,7 @@ LIFT_STEP_M = 1.0       # the lift line is sampled every metre (finer than half 
 CROSS_MAX_M = 60.0      # two consecutive points further apart than this are not a crossing
 CROSS_SKIP_M = 3.0      # points this close to the line are skipped, the next point decides
 CLIMB_HALF_M = 30.0     # a crossing pass is going up when it climbs from this far before to this far after
+SIDE_WIDTH_M = 12.0     # a side of a lift narrower than this on average (area / length) is no slope of its own
 CROSS = ndimage.generate_binary_structure(2, 1)
 
 
@@ -448,6 +454,26 @@ def lift_strips(mask, x0, y0, cell, a, c, lifts, cfg, stats=None, skip_climbs=Fa
     return strip
 
 
+def _no_slopes(a, x0, y0, cell, min_len_m, lab, ids):
+    """The pieces in ids (labels of lab) that are no slope of their own beside a lift: under SIDE_WIDTH_M wide on
+    average, or no pass runs min_len_m inside."""
+    xy = np.asarray(a.xy, float)
+    r = np.floor((xy[:, 1] - y0) / cell).astype(np.int64)
+    c = np.floor((xy[:, 0] - x0) / cell).astype(np.int64)
+    inside = (r >= 0) & (r < lab.shape[0]) & (c >= 0) & (c < lab.shape[1])
+    on = np.zeros(len(xy), np.int64)
+    on[inside] = lab[r[inside], c[inside]]
+    step = np.hypot(*np.diff(xy, axis=0).T)
+    pid = np.unique(a.pass_id, return_inverse=True)[1]
+    within = (np.diff(pid) == 0) & (on[1:] == on[:-1]) & (step <= CROSS_MAX_M)
+    n = int(lab.max()) + 1
+    key, at = np.unique(pid[1:][within] * n + on[1:][within], return_inverse=True)
+    skied = np.zeros(n, bool)
+    skied[key[np.bincount(at, weights=step[within]) >= min_len_m] % n] = True
+    area = np.bincount(lab.ravel(), minlength=n) * cell * cell
+    return [k for k in ids if not skied[k] or area[k] / longest_path_m(lab == k, cell) < SIDE_WIDTH_M]
+
+
 @dataclass
 class Divided:
     mask: np.ndarray      # the mask to segment: trimmed, with the strips cut out
@@ -464,16 +490,21 @@ def divide(a, c, s, sh, runs, lifts, cfg) -> Divided:
     where the run changes and along uncrossed surface lifts, keeping only cuts that leave no crumbs.
     runs: OfficialRun list of the area; lifts: read_lifts output (or empty). With cfg['divide'] false
     nothing is trimmed or cut by run: with cfg['lift_splits'] the mask is cut along uncrossed surface
-    lifts only, else it comes back unchanged. The run labels are computed once on the full mask (a cell's label
-    does not depend on the mask); the trim reads them for its link test, the cuts use the kept cells."""
+    lifts only, where both sides are slopes of their own (_no_slopes), else it comes back unchanged. The run
+    labels are computed once on the full mask (a cell's label does not depend on the mask); the trim reads
+    them for its link test, the cuts use the kept cells."""
     mask = np.asarray(sh.mask, bool)
     none = np.zeros(mask.shape, bool)
     if not cfg.get('divide'):
         if not (cfg.get('lift_splits') and lifts):
             return Divided(mask.copy(), none, none.copy(), dict(ZERO_STATS))
         lstats: dict = {}
-        strip = lift_strips(mask, s.x0, s.y0, s.cell, a, c, lifts, cfg, lstats, skip_climbs=True)
-        cuts = keep_long_cuts(mask, strip, s.cell, cfg['min_segment_m'])
+        # where fewer passes ski than it takes to cross, all of them crossing is enough
+        need = min(cfg['lift_cross_passes'], len(np.unique(a.pass_id)))
+        strip = lift_strips(mask, s.x0, s.y0, s.cell, a, c, lifts, dict(cfg, lift_cross_passes=need), lstats,
+                            skip_climbs=True)
+        cuts = keep_long_cuts(mask, strip, s.cell, cfg['min_segment_m'],
+                              partial(_no_slopes, a, s.x0, s.y0, s.cell, cfg['min_segment_m']))
         stats = dict(ZERO_STATS, lift_cuts=int(ndimage.label(cuts, N8)[1]),
                      lift_parts_crossed=int(lstats['parts_crossed']))
         return Divided(mask & ~cuts, cuts, none, stats)

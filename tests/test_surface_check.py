@@ -168,3 +168,14 @@ def test_set_and_seed_reach_the_check(monkeypatch):
     for wrong in ('best_cut=true', 'best_cuts', 'dem_rescue=true'):
         with pytest.raises(SystemExit):
             check.main(['p.csv', '--set', wrong])
+
+
+def test_no_divide_cuts_along_no_lift_either(monkeypatch):
+    seen = []
+    monkeypatch.setattr(check, 'load_points', lambda path: None)
+    monkeypatch.setattr(check, 'full_check', lambda points, runs, cfg, *a: seen.append(cfg) or {})
+    monkeypatch.setattr(check, 'summary', lambda r: dict.fromkeys(
+        ('stability', 'tilt', 'verdict'), None) | dict.fromkeys(
+        ('cases', 'lost', 'tilt_cases', 'verdict_runs', 'rescued', 'unreliable', 'passes'), 0))
+    check.main(['points.csv', '--no-divide', '--no-rescue'])
+    assert seen[0]['divide'] is False and seen[0]['lift_splits'] is False

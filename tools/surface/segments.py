@@ -373,10 +373,13 @@ def _along_arms(a, c, s, sh, cfg, official, unsure, q):
     hub_name = {k: f'{key}-j{n}' for n, k in enumerate(hubs)}
     hub_at = {k: cKDTree(_xy(s, *np.divmod(got.arms[k].cells, nx))) for k in hubs}
 
+    comp = ndimage.label(np.asarray(sh.mask, bool), N8)[0].ravel()
+    piece = [comp[g.cells[0]] if len(g.cells) else 0 for g in got.arms]  # a lift split: no name across it
+
     def end_name(k, arm, e):
         p = arm.path[-e]
         for h, tree in hub_at.items():
-            if np.isfinite(tree.query(p, distance_upper_bound=HUB_END_M)[0]):
+            if piece[h] == piece[k] and np.isfinite(tree.query(p, distance_upper_bound=HUB_END_M)[0]):
                 return hub_name[h]
         own = [(np.hypot(j.x - p[0], j.y - p[1]), name) for j, name in zip(got.junctions, names)
                if j.side == k and j.split == (e == 0)]

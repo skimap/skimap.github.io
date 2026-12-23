@@ -68,7 +68,7 @@ import AccountWindow, {ReportsDock, reportsTarget, type AccountTab} from './Acco
 import {DescentStats, loadDescentStats} from '../map/descents'
 import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
-import {loadSegmentStats, tiltArrow} from '../map/segments'
+import {loadSegmentStats, tiltTicks} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, openSheet, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice} from '../offline/update'
@@ -261,7 +261,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [highlight, setHighlight] = useState<number[]>([]);
     const visibleIds = useMemo(() => visibleHighlight(highlight, hidden), [highlight, hidden]);
     const [estimate, setEstimate] = useState<Estimate | null>(null);
-    const [fall, setFall] = useState<{ c: [number, number]; fall: number } | null>(null);
+    const [ticks, setTicks] = useState<ReturnType<typeof tiltTicks> | null>(null);
     const closeDescent = useCallback(() => hide('descent'), [hide]);
     const closeSegment = useCallback(() => hide('segment'), [hide]);
     const reportOn = useCallback((kind: ReportKind) => (target: string) => { setReporting({kind, target}); show('report'); }, [show]);
@@ -283,7 +283,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (!routeOpen(sheets, together)) setPicking(null);
         if (sheets.top !== 'meetSet') setMeetDraft(null);
     }, [sheets, together]);
-    const arrow = useMemo(() => fall ? tiltArrow(fall.c, fall.fall) : null, [fall]);
 
     // A shared pin: fly to it once the map exists.
     useEffect(() => {
@@ -481,13 +480,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const mapTurned = useBearing(map, turned);
 
     useEffect(() => {
-        setFall(null);
+        setTicks(null);
         if (segment === null || !manifest.segstats) return;
         let stale = false;
         loadSegmentStats(tileUrl(manifest, 'segstats')).then(all => {
             const s = all[segment];
-            if (!stale && s && s.fall !== null) setFall({c: s.c, fall: s.fall});
-        }).catch(() => { /* no arrow without stats */ });
+            if (!stale && s?.line && s.tilt !== null && !s.kind) setTicks(tiltTicks(s.line, s.tilt, s.width, s.heading));
+        }).catch(() => { /* no ticks without stats */ });
         return () => { stale = true; };
     }, [segment, manifest]);
 
@@ -496,7 +495,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
-                     segment={segment} arrow={arrow} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} highlight={visibleIds} dim={track.showingId !== null} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} ticks={ticks} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} highlight={visibleIds} dim={track.showingId !== null} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                     onOpenLayers={openLayers} lift={legendLift({barShown, barHeight, panelHeight: sunPanelShown ? panelHeight : 0, wide, bottomBar: chrome.bottomBar})}

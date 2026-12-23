@@ -49,6 +49,9 @@ export function pisteColor(pct: number): string {
 
 export const LIFT_COLOR = '#6b7280';
 
+/** An uphill stretch: neutral grey-blue. As RISE_COLOR in the renderer and RISE_RGB in tools/surface/colors.py. */
+export const RISE_COLOR = '#9aa8bd';
+
 /** The slope surfaces' contour lines, drawn dark on the (always light) map, and the key's ground for them. */
 export const CONTOUR_COLOR = '#1f2735';
 export const CONTOUR_KEY_GROUND = '#e8edf4';

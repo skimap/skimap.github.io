@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest'
-import {featureFilter} from '@maplibre/maplibre-gl-style-spec'
+import {createExpression, featureFilter, validateStyleMin} from '@maplibre/maplibre-gl-style-spec'
 import type {FillLayerSpecification, LayerSpecification, SourceSpecification} from 'maplibre-gl'
+import {RISE_COLOR} from '../legend'
+import {tiltTicks} from './segments'
 import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
@@ -89,9 +91,16 @@ describe('buildStyle, piste view', () => {
         }
     });
 
+    it('draws a rise in its own colour, not as a shade or a lift', () => {
+        for (const id of ['pieces-piste', 'highlight-piste']) {
+            const expr = layer(s, id).paint['line-color'];
+            expect(expr.slice(-3)).toEqual([9, RISE_COLOR, expr[3]]);
+        }
+    });
+
     it('splits lifts from pistes', () => {
         expect(layer(s, 'pieces-lifts').filter).toEqual(['==', ['get', 'c'], 8]);
-        expect(layer(s, 'pieces-piste').filter).toEqual(['<', ['get', 'c'], 8]);
+        expect(layer(s, 'pieces-piste').filter).toEqual(['!=', ['get', 'c'], 8]);
         expect(layer(s, 'pieces-lifts').paint['line-color']).toBe(LIFT_COLOR);
         expect(layer(s, 'pieces-lifts').paint['line-dasharray']).toEqual([2, 2]);
     });
@@ -129,7 +138,7 @@ describe('buildStyle, piste view', () => {
         }
         expect((hid.layers.find(l => l.id === 'pieces-casing') as any).filter).toEqual(notHidden);
         expect((hid.layers.find(l => l.id === 'pieces-piste') as any).filter)
-            .toEqual(['all', ['<', ['get', 'c'], 8], notHidden]);
+            .toEqual(['all', ['!=', ['get', 'c'], 8], notHidden]);
         expect('filter' in (none.layers.find(l => l.id === 'pieces-casing') as any)).toBe(false);
     });
 
@@ -195,7 +204,8 @@ describe('attribution', () => {
 
 const MS: Manifest = {...M, surface: 'v/v1/surface.pmtiles', segments: 'v/v1/segments.pmtiles', segstats: 'v/v1/segments.json'};
 const SURFACE_IDS = ['surface-wash', 'surface-contours', 'segment-breaks', 'segments-dim',
-    'segment-selected-casing', 'segment-selected', 'segment-arrow', 'segments-hit'];
+    'segment-selected-casing', 'segment-selected', 'segment-tilt-casing', 'segment-tilt', 'segment-way',
+    'segment-way-selected', 'segments-hit'];
 
 describe('buildStyle, segment surfaces', () => {
     const s = buildStyle(MS, 'piste', 'en');
@@ -213,7 +223,7 @@ describe('buildStyle, segment surfaces', () => {
         expect(url(s.sources.surface)).toBe(`pmtiles://${TILES_BASE}/${MS.surface}`);
         expect(url(s.sources.segments)).toBe(`pmtiles://${TILES_BASE}/${MS.segments}`);
         expect(s.sources.surface).toMatchObject({type: 'raster', tileSize: 512});
-        expect(s.sources['segment-arrow']).toMatchObject({type: 'geojson'});
+        expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
     });
 
     it('fills a slope section whose grade was set by hand in its grade colour, under the contours', () => {
@@ -278,7 +288,7 @@ describe('buildStyle, segment surfaces', () => {
     it('has no surface layers or sources without the manifest keys', () => {
         const p = buildStyle(M, 'piste', 'en');
         for (const id of SURFACE_IDS) expect(p.layers.some(l => l.id === id)).toBe(false);
-        for (const id of ['surface', 'segments', 'segment-arrow']) expect(p.sources[id]).toBeUndefined();
+        for (const id of ['surface', 'segments', 'segment-tilt']) expect(p.sources[id]).toBeUndefined();
     });
 
     it('dims all but the selected segment', () => {
@@ -293,6 +303,66 @@ describe('buildStyle, segment surfaces', () => {
         expect(layer(s, 'segment-selected').paint['line-color']).toBe('#ffffff');
         expect(layer(s, 'segment-selected').paint['line-width']).toBe(2);
         expect(layer(s, 'segment-selected-casing').paint['line-width']).toBe(5);
+    });
+
+    it('draws every tilt layer as plain lines, with no icon', () => {
+        const tilt = s.layers.filter(l => l.id.includes('tilt'));
+        expect(tilt.length).toBeGreaterThan(0);
+        for (const l of tilt) {
+            expect(l).toMatchObject({type: 'line', source: 'segment-tilt'});
+            expect(JSON.stringify(l)).not.toContain('icon');
+        }
+        expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
+        for (const f of tiltTicks([[12.69, 47.2], [12.69, 47.201]], 9, 30, 0).features) {
+            expect(f.geometry).toMatchObject({type: 'LineString'});
+            expect((f.geometry as {coordinates: unknown[]}).coordinates).toHaveLength(2);
+        }
+    });
+
+    it('draws the way people ski from the arrows tile layer, from zoom 15, turned with the map', () => {
+        expect(layer(s, 'segment-way')).toMatchObject({type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 15,
+            layout: {'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true}});
+        const image = () => createExpression(layer(s, 'segment-way').layout['icon-image'])
+            .value as {evaluate: (g: object, f: object) => unknown};
+        const name = (props: object) => String(image().evaluate({zoom: 15}, {type: 1, properties: props}));
+        expect(name({k: 'a'})).toBe('way-arrow-dark');
+        expect(name({k: 'a', w: 1})).toBe('way-arrow-white');
+        expect(name({k: '2', w: 1})).toBe('way-two-white');
+        expect(name({k: 'u'})).toBe('way-chevron-dark');
+    });
+
+    it('keeps every arrow dark while the shades are faded, so none is lost on the pale ground', () => {
+        for (const faded of [buildStyle(MS, 'piste', 'en', null, 'k-3'), buildStyle(MS, 'piste', 'en', null, null, null, [], [], true)]) {
+            const image = createExpression(layer(faded, 'segment-way').layout['icon-image'])
+                .value as {evaluate: (g: object, f: object) => unknown};
+            expect(String(image.evaluate({zoom: 15}, {type: 1, properties: {k: 'a', w: 1}}))).toBe('way-arrow-dark');
+        }
+    });
+
+    it('hides an arrow on a segment shorter on screen than 1.5 arrows, never a chevron', () => {
+        const keep = (props: object, zoom: number) => featureFilter(layer(s, 'segment-way').filter as never)
+            .filter({zoom}, {type: 1, properties: props} as never);
+        expect(keep({k: 'a', len: 30}, 15)).toBe(false);
+        expect(keep({k: 'a', len: 60}, 15)).toBe(true);
+        expect(keep({k: 'a', len: 30}, 16)).toBe(true);
+        expect(keep({k: '2', len: 12}, 17)).toBe(true);
+        expect(keep({k: 'u'}, 15)).toBe(true);
+        expect(keep({k: 'x', len: 500}, 15)).toBe(false); // hubs have no feature; unknown kinds draw nothing
+    });
+
+    it('shows the selected arrow larger, with its white edge, from zoom 14 and at any length', () => {
+        const sel = layer(buildStyle(MS, 'piste', 'en', null, 'k-3'), 'segment-way-selected');
+        expect(sel).toMatchObject({type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 14,
+            filter: ['==', ['get', 'id'], 'k-3']});
+        expect(JSON.stringify(sel.layout['icon-image'])).toContain('selected');
+        expect(sel.layout['icon-size']).toBeGreaterThan(1);
+        expect(layer(s, 'segment-way-selected').filter).toEqual(['==', ['get', 'id'], '']);
+    });
+
+    it('is a valid style', () => {
+        const got = validateStyleMin(buildStyle(MS, 'piste', 'en', null, 'k-3') as never)
+            .filter(e => /segment-(way|tilt)/.test(e.message));
+        expect(got).toEqual([]);
     });
 
     it('has an invisible fill to tap', () => {
@@ -313,7 +383,7 @@ describe('buildStyle, sun view', () => {
 
     it('shows the sun layers and the neutral runs, hides the piste colours and the taps for descents', () => {
         for (const id of ['sun-pieces', 'sun-casing', 'sun-hit', 'sun-selected', 'pieces-neutral']) expect(visibility(s, id)).toBe('visible');
-        for (const id of ['pieces-piste', 'descents-hit', 'descent-selected', 'surface-wash', 'segments-hit', 'segment-arrow']) {
+        for (const id of ['pieces-piste', 'descents-hit', 'descent-selected', 'surface-wash', 'segments-hit', 'segment-way']) {
             expect(visibility(s, id)).toBe('none');
         }
     });
@@ -434,17 +504,17 @@ describe('highlighted descents (a reported track shown on the map)', () => {
     it('changes nothing without a highlight (values taken before the feature)', () => {
         expect(trackFilters(null)).toEqual({
             'descent-selected': ['==', ['get', 'd'], -1], 'pieces-casing': undefined, 'pieces-lifts': ['==', ['get', 'c'], 8],
-            'pieces-piste': ['<', ['get', 'c'], 8], 'descents-hit': undefined, 'pieces-neutral': undefined,
+            'pieces-piste': ['!=', ['get', 'c'], 8], 'descents-hit': undefined, 'pieces-neutral': undefined,
             'highlight-casing': ['boolean', false], 'highlight-piste': ['boolean', false],
         });
         expect(trackFilters(7)['descent-selected']).toEqual(['==', ['get', 'd'], 7]);
         expect(trackFilters(7, [], [])).toEqual(trackFilters(7));
         expect(selectionPaint(null)).toEqual({'pieces-casing': 0.92, 'pieces-lifts': 1, 'pieces-piste': 1});
         expect(selectionPaint(7, [])).toEqual(selectionPaint(7));
-        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9]).layers))).toBe('3b2744c5');
-        expect(sha(old(buildStyle(M, 'piste', 'hu').layers))).toBe('4b3b69c1');
-        expect(sha(old(buildStyle(M, 'piste', 'hu', null, null, null, [4]).layers))).toBe('417c479a');
-        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9], []).layers))).toBe('3b2744c5');
+        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9]).layers))).toBe('efde32f4');
+        expect(sha(old(buildStyle(M, 'piste', 'hu').layers))).toBe('f2582bf2');
+        expect(sha(old(buildStyle(M, 'piste', 'hu', null, null, null, [4]).layers))).toBe('9991d083');
+        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9], []).layers))).toBe('efde32f4');
     });
     it('draws highlighted descents like a selected one', () => {
         expect(trackFilters(null, [], [3, 4])['descent-selected']).toEqual(IN);
@@ -454,7 +524,7 @@ describe('highlighted descents (a reported track shown on the map)', () => {
         const f = trackFilters(null, [4], [3, 4]);
         const notHidden = ['!', ['in', ['get', 'd'], ['literal', [4]]]];
         expect(f['descent-selected']).toEqual(['all', IN, notHidden]);
-        expect(f['pieces-piste']).toEqual(['all', ['<', ['get', 'c'], 8], notHidden]);
+        expect(f['pieces-piste']).toEqual(['all', ['!=', ['get', 'c'], 8], notHidden]);
     });
     it('dims every other descent with the same test', () => {
         expect(selectionPaint(null, [3, 4])['pieces-piste']).toEqual(['case', IN, 1, 0.3]);
@@ -479,6 +549,12 @@ describe('the track pieces, as MapLibre filters them', () => {
         for (const id of ['pieces-piste', 'highlight-piste']) expect([id, draws(f[id], LIFT)]).toEqual([id, false]);
         expect(draws(f['highlight-piste'], LOOSE)).toBe(false);
     });
+    it('draws a rise with its descent, also when it is the shown track, and never as a lift', () => {
+        const RISE = {c: 9, d: 3, s: 2024};
+        const f = trackFilters(null, [], [3]);
+        for (const id of ['pieces-piste', 'highlight-piste']) expect([id, draws(f[id], RISE)]).toEqual([id, true]);
+        expect(draws(f['pieces-lifts'], RISE)).toBe(false);
+    });
     it('never lights a lift ride or a loose piece on top, with a selection or a shown track', () => {
         for (const f of [trackFilters(3), trackFilters(null, [], [3]), trackFilters(7, [4], [3, 9])])
             for (const props of [LIFT, LOOSE]) expect([props, draws(f['highlight-piste'], props)]).toEqual([props, false]);
@@ -495,12 +571,12 @@ describe('buildStyle, a shown track on top', () => {
         expect(casing).toBeGreaterThan(-1);
         expect(piste).toBe(casing + 1);
         for (const id of ['pieces-piste', 'pieces-casing', 'pieces-lifts', 'surface-wash', 'surface-contours',
-            'segments-dim', 'segment-selected', 'segment-arrow']) expect(casing).toBeGreaterThan(ids.indexOf(id));
+            'segments-dim', 'segment-selected', 'segment-way']) expect(casing).toBeGreaterThan(ids.indexOf(id));
         expect(piste).toBeLessThan(ids.indexOf('places_locality'));
     });
     it('lights only the highlighted descents, without their lift rides, and never a hidden one', () => {
         expect(trackFilters(null, [], [3, 4])['highlight-casing']).toEqual(IN);
-        expect(trackFilters(7, [], [3, 4])['highlight-piste']).toEqual(['all', ['<', ['get', 'c'], 8], IN]);
+        expect(trackFilters(7, [], [3, 4])['highlight-piste']).toEqual(['all', ['!=', ['get', 'c'], 8], IN]);
         expect(trackFilters(7)['highlight-piste']).toEqual(['boolean', false]);
         const notHidden = ['!', ['in', ['get', 'd'], ['literal', [4]]]];
         expect(trackFilters(null, [4], [3, 4])['highlight-casing']).toEqual(['all', IN, notHidden]);

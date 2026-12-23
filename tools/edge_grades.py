@@ -41,15 +41,11 @@ def _percentile(values: list[float], share: float) -> float:
     return v[min(len(v) - 1, max(0, math.ceil(share * len(v) - 1e-9) - 1))]
 
 
-def grade_edge(edge: NetEdge, profiles: dict[str, list[float | None]], difficulty: dict[str, str | None],
-               heights: Heights | None) -> tuple[float | None, bool]:
-    """(typical grade %, estimated?) of a ski edge. None when no sample has any value."""
-    if not edge.spans:
-        return None, True
+def _along(edge: NetEdge, profiles: dict[str, list[float | None]]) -> tuple[np.ndarray, float, list]:
+    """The edge's sample points, its length, and the measured steepness (or None) at each."""
     pts = sample_along(edge.coords)
-    n = len(pts)
     length = _length_m(edge.coords)
-    t = np.minimum(np.arange(n) * SAMPLE_M, length)
+    t = np.minimum(np.arange(len(pts)) * SAMPLE_M, length)
     t[-1] = length
     span = edge.spans[0]
     d = span.d1 - t if edge.reverse else span.d0 + t
@@ -59,6 +55,25 @@ def grade_edge(edge: NetEdge, profiles: dict[str, list[float | None]], difficult
     for x in d:
         i = int(x // SAMPLE_M)
         measured.append(prof[i] if prof and i < len(prof) else None)
+    return pts, length, measured
+
+
+def climb_edge(edge: NetEdge, profiles: dict[str, list[float | None]]) -> float:
+    """Metres climbed along a ski edge, from the measured steepness where it is negative."""
+    if not edge.spans:
+        return 0.0
+    _, length, measured = _along(edge, profiles)
+    steps = np.diff(np.minimum(np.arange(len(measured)) * SAMPLE_M, length), append=length)
+    return float(sum(-m / 100 * s for m, s in zip(measured, steps) if m is not None and m < 0))
+
+
+def grade_edge(edge: NetEdge, profiles: dict[str, list[float | None]], difficulty: dict[str, str | None],
+               heights: Heights | None) -> tuple[float | None, bool]:
+    """(typical grade %, estimated?) of a ski edge. None when no sample has any value."""
+    if not edge.spans:
+        return None, True
+    pts, _, measured = _along(edge, profiles)
+    n = len(pts)
     floors = [SIGN_FLOOR[difficulty.get(s.piece)] for s in edge.spans if difficulty.get(s.piece) in SIGN_FLOOR]
     floor = max(floors) if floors else None
     dem = None
@@ -67,7 +82,7 @@ def grade_edge(edge: NetEdge, profiles: dict[str, list[float | None]], difficult
     values: list[float] = []
     for k, m in enumerate(measured):
         if m is not None:
-            values.append(float(m))
+            values.append(max(float(m), 0.0))  # a climb counts as flat
             continue
         g = float(dem[k]) if dem is not None and not math.isnan(dem[k]) else None
         if g is not None and floor is not None:

@@ -132,6 +132,17 @@ def test_dem_fill_without_overlap_has_no_height_and_no_contours():
         assert (to_xy(a, *np.array(f['geometry']['coordinates']).T)[:, 0] < 20).all()
 
 
+def test_the_terrain_model_never_says_uphill():
+    a, s, X, Y, right_core = _half_fitted()
+
+    def dem(lon, lat):  # rises to the south, the way the passes go
+        return 2000.0 - 0.2 * to_xy(a, lon, lat)[..., 1]
+
+    sh = streamline(s, CFG, dem, a)
+    assert sh.dem_fill[right_core].all()
+    assert (sh.steep[sh.dem_fill] >= 0).all()
+
+
 def test_dem_levelling_reads_a_bounded_sample(monkeypatch):
     from tools.surface import shape
     monkeypatch.setattr(shape, 'LEVEL_SAMPLE', 50)

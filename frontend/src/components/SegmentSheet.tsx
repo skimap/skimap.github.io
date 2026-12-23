@@ -1,8 +1,9 @@
 import {useEffect, useRef, useState} from 'react'
 import type {SegmentTrack} from '../day/reportState'
-import {countKey, format, useLang} from '../i18n'
-import {pisteColor} from '../legend'
-import {dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, tiltText, verdictKey} from '../map/segments'
+import {countKey, format, type StringKey, useLang} from '../i18n'
+import {pisteColor, RISE_COLOR} from '../legend'
+import {compassKey, dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, TILT_COLOR, tiltText,
+    verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
@@ -59,21 +60,42 @@ function Grade({label, grade}: { label: string; grade: 0 | 1 | 2 }) {
     );
 }
 
-/** A cross-section looking downhill: the edge the ground falls toward is drawn lower. The slope is
- * exaggerated so even a few percent can be seen, and capped so a steep one still fits. */
-function TiltGlyph({tilt, left, right, label}: { tilt: number; left: string; right: string; label: string }) {
-    const lift = Math.max(6, Math.min(Math.abs(tilt) / 25, 1) * 22);
-    const [yl, yr] = tilt > 0 ? [26 - lift / 2, 26 + lift / 2] : [26 + lift / 2, 26 - lift / 2];
+/** The map's tick mark: the way down the middle, ticks on the side the ground falls to. */
+function TickMark({side}: { side: 'left' | 'right' }) {
+    const x = side === 'right' ? 15 : 3;
+    const ticks = `M${x} 5h6M${x} 12h6M${x} 19h6`;
     return (
-        <svg data-testid="tilt-glyph" role="img" aria-label={label} viewBox="0 0 150 64" width="150" height="64" className="shrink-0">
-            <polygon points={`16,${yl} 134,${yr} 134,52 16,52`} className="fill-surface-2"/>
-            <line x1="16" y1={yl} x2="134" y2={yr} className="stroke-ink" strokeWidth="3" strokeLinecap="round"/>
-            <circle cx="16" cy={yl} r="4.5" className="fill-ink"/>
-            <circle cx="134" cy={yr} r="4.5" className="fill-ink"/>
-            <text x="16" y="63" textAnchor="middle" fontSize="13" fontWeight="700" className="fill-ink-2">{left}</text>
-            <text x="134" y="63" textAnchor="middle" fontSize="13" fontWeight="700" className="fill-ink-2">{right}</text>
+        <svg data-testid="tilt-mark" viewBox="0 0 24 24" width="28" height="28" className="shrink-0" aria-hidden="true" fill="none" strokeLinecap="round">
+            <path d="M12 3v18" className="stroke-ink" strokeWidth="2"/>
+            <path d={ticks} className="stroke-ink" strokeWidth="4.5"/>
+            <path d={ticks} stroke={TILT_COLOR} strokeWidth="2.5"/>
         </svg>
     );
+}
+
+/** The map's travel icon, turned to the compass word beside it (the nearest eighth of a turn). */
+function WayIcon({shape, heading}: { shape: WayShape; heading: number }) {
+    const turn = (Math.round(heading / 45) * 45) % 360;
+    return (
+        <svg data-testid={`way-${shape}`} viewBox={`0 0 ${WAY_SIZE} ${WAY_SIZE}`} width="28" height="28" className="shrink-0 fill-ink" aria-hidden="true" style={{transform: `rotate(${turn}deg)`}}>
+            <polygon points={WAY_SHAPES[shape].join(' ')}/>
+        </svg>
+    );
+}
+
+/** The card's title: an uphill stretch or a flat area says so, else the run's name. */
+export function segmentTitle(s: SegmentStats | null, t: (key: StringKey) => string): string {
+    if (s?.up !== undefined) return t('seg.uphill');
+    if (s?.kind === 'hub') return t('seg.flatArea');
+    return s?.run ?? t('seg.title');
+}
+
+/** The line under the title: the section's place in its run and its length; a flat area has no place. */
+export function segmentSubtitle(s: SegmentStats | null, t: (key: StringKey) => string): string | undefined {
+    if (!s) return undefined;
+    const len = format(t('seg.long'), {len: `${Math.round(s.len)} m`});
+    if (s.kind === 'hub' || s.k === null || s.n === null) return len;
+    return `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}`;
 }
 
 /** The numbers of one segment, below the title. */
@@ -82,16 +104,25 @@ export function SegmentBody({s}: { s: SegmentStats }) {
     const tilt = tiltText(s);
     const drop = dropText(s);
     const edge = (side: 'left' | 'right') => t(side === 'left' ? 'seg.leftEdge' : 'seg.rightEdge');
-    const tiltSentence = tilt?.key === 'seg.tilt'
-        ? format(t('seg.tilt'), {pct: tilt.pct!, side: t(tilt.side === 'left' ? 'seg.left' : 'seg.right')})
-        : null;
+    // An uphill stretch has no steepness to show and no grade to judge.
+    const uphill = s.up !== undefined;
+    const hub = s.kind === 'hub', link = s.kind === 'link';
+    // A link is skied both ways: its steepness has no sign.
+    const unsigned = (v: number | null) => link && v !== null ? Math.abs(v) : v;
+    const avg = unsigned(s.avg), max = unsigned(s.max);
+    const way: WayShape = link ? 'two' : uphill ? 'chevron' : 'arrow';
     return <>
-        <div className="grid grid-cols-2 gap-2.5">
-            <StatTile label={t('seg.avg')} value={percentText(s.avg, s.rough)} swatch={s.avg === null ? UNKNOWN_SWATCH : pisteColor(s.avg)}/>
-            <StatTile label={t('seg.max')} value={percentText(s.max, s.rough)} swatch={s.max === null ? UNKNOWN_SWATCH : pisteColor(s.max)}/>
+        <div className={`grid gap-2.5 ${hub && !uphill ? 'grid-cols-1' : 'grid-cols-2'}`}>
+            {uphill ? <>
+                <StatTile label={t('seg.length')} value={`${Math.round(s.len)} m`}/>
+                <StatTile label={t('seg.climb')} value={`${s.up} m`} swatch={RISE_COLOR}/>
+            </> : <>
+                <StatTile label={t('seg.avg')} value={percentText(avg, s.rough)} swatch={avg === null ? UNKNOWN_SWATCH : pisteColor(avg)}/>
+                {!hub && <StatTile label={t('seg.max')} value={percentText(max, s.rough)} swatch={max === null ? UNKNOWN_SWATCH : pisteColor(max)}/>}
+            </>}
         </div>
         {s.rough && <p className="m-0 text-subhead font-semibold text-warn">{t('seg.rough')}</p>}
-        {showVerdict(s) && (
+        {!uphill && showVerdict(s) && (
             <div className="flex items-center gap-3">
                 <div className="flex items-start gap-1 shrink-0">
                     {s.signed !== null && <>
@@ -103,19 +134,30 @@ export function SegmentBody({s}: { s: SegmentStats }) {
                 <p className="m-0 text-callout font-semibold leading-snug">{format(t(verdictKey(s)), {n: s.steps})}</p>
             </div>
         )}
-        {tilt?.key === 'seg.tilt' && (
-            <div className="flex items-center gap-3">
-                <TiltGlyph tilt={s.tilt!} left={edge('left')[0].toUpperCase()} right={edge('right')[0].toUpperCase()}
-                           label={tiltSentence!}/>
+        {!hub && Number.isFinite(s.heading) && (
+            <div className="flex items-center gap-3" data-testid="seg-direction">
+                <WayIcon shape={way} heading={s.heading}/>
                 <div className="min-w-0">
-                    <p className="m-0 text-callout font-semibold leading-snug">{tiltSentence}</p>
+                    <p className="m-0 text-footnote text-ink-2">{t('seg.direction')}</p>
+                    <p className="m-0 text-callout font-semibold leading-snug">{t(link ? 'seg.bothWays' : compassKey(s.heading))}</p>
+                </div>
+            </div>
+        )}
+        {tilt.key === 'seg.tilt' && (
+            <div className="flex items-center gap-3">
+                <TickMark side={tilt.side!}/>
+                <div className="min-w-0">
+                    <p className="m-0 text-callout font-semibold leading-snug">
+                        {t(tilt.side === 'left' ? 'seg.leanLeft' : 'seg.leanRight')}
+                        <span className="text-ink-2"> · {tilt.pct}%</span>
+                    </p>
                     {drop && <p className="m-0 mt-1 text-subhead text-ink-2">
-                        {format(t('seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
+                        {format(t(uphill ? 'seg.dropUp' : 'seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
                     </p>}
                 </div>
             </div>
         )}
-        {tilt?.key === 'seg.level' && <p className="m-0 text-callout font-semibold">{t('seg.level')}</p>}
+        {tilt.key === 'seg.level' && <p className="m-0 text-callout font-semibold">{t('seg.level')}</p>}
         {s.passes > 0 && <p data-testid="seg-passes" className="m-0 text-footnote text-ink-2">{format(t(countKey(s.passes, 'seg.passesOne', 'seg.passes')), {n: s.passes})}</p>}
     </>;
 }
@@ -205,10 +247,8 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
         onShowTrack?.(next.ids);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shownGone]);
-    const len = s ? format(t('seg.long'), {len: `${Math.round(s.len)} m`}) : null;
-    const sub = s && (s.k !== null && s.n !== null ? `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}` : len);
     return (
-        <BottomSheet open={id !== null} onClose={onClose} title={s?.run ?? t('seg.title')} subtitle={sub || undefined}>
+        <BottomSheet open={id !== null} onClose={onClose} title={segmentTitle(s, t)} subtitle={segmentSubtitle(s, t)}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}

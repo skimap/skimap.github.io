@@ -47,12 +47,40 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
    speed = (cum[b] - cum[a]) / (t[b] - t[a]) if b > a else 0. A point is downhill when
    grad <= -DOWN_GRAD and MIN_SPEED <= speed <= MAX_SPEED.
 5. Merge. Maximal runs of consecutive downhill points [s, e]. A run is merged into the previous
-   one when cum[s] - cum[previous e] < MERGE_GAP_M (the points in between join the part).
-6. Part filter. For a merged run [s, e]: drop = ele[s] - ele[e], length = cum[e] - cum[s]. Keep it
-   when drop >= MIN_PART_DROP_M and length >= MIN_PART_LEN_M.
-7. Road rule. Among the speeds of the part's points take the nearest-rank 95th percentile
-   (sorted ascending, index ceil(0.95 * m) - 1, in integers (95 * m + 99) // 100 - 1). A part
-   whose p95 > ROAD_P95_SPEED and drop / length < ROAD_MAX_GRAD is a road: left out ("road").
+   one when cum[s] - cum[previous e] < MERGE_GAP_M (the points in between join it): a downhill
+   stretch.
+   Join. Stretches are then taken in order into joined runs. With b = last point of the joined
+   run so far and c = first point of the next stretch, the stretch joins it (and the joined run
+   goes on joining) when all of these hold:
+   - cum[c] - cum[b] <= RISE_MAX_LEN_M and t[c] - t[b] <= RISE_MAX_S;
+   - climb <= RISE_MAX_CLIMB_M, where climb is the highest rise from an earlier point to a later
+     one among the points b..c;
+   - climb <= RISE_FREE_CLIMB_M, or climb is at most both the drop of the joined run so far
+     (ele of its first point - ele[b]) and the drop of the next stretch;
+   - b..c is not lift-like. The test looks at the climb alone, so that skiing at either end of
+     the gap does not count: b and c are first moved to the pair (lowest point so far, later
+     point) with the largest height gain among the points b..c (on a tie the latest lowest
+     point and the first highest one; no gain: not lift-like). Then, with
+     length = cum[c] - cum[b], secs = t[c] - t[b], net = ele[c] - ele[b], v = length / secs
+     (never lift-like when secs <= 0), it is lift-like when
+     net >= CARPET_MIN_NET_M, secs >= CARPET_MIN_S and v < CARPET_MAX_SPEED (magic carpet), or
+     net >= TOW_MIN_NET_M, secs >= TOW_MIN_S, TOW_MIN_SPEED <= v <= TOW_MAX_SPEED,
+     length <= TOW_MAX_DETOUR * distance(b, c) and the standard deviation of the point-to-point
+     speeds is <= TOW_MAX_SPEED_SPREAD times their mean (drag lift, chair: straight and steady;
+     the first and last step are left out of the spread when there are more than two).
+6. Part filter. For a joined run [s, e]: drop = ele[s] - ele[e], length = cum[e] - cum[s]. Keep
+   it when drop >= MIN_PART_DROP_M and length >= MIN_PART_LEN_M.
+7. Road rule. Among the speeds of the joined run's points take the nearest-rank 95th percentile
+   (sorted ascending, index ceil(0.95 * m) - 1, in integers (95 * m + 99) // 100 - 1). A run
+   is a road, left out ("road"), when p95 > ROAD_P95_SPEED and the gradient of its downhill
+   stretches (their drops summed / their lengths summed; the joined run's own drop / length
+   when those lengths sum to 0) is < ROAD_MAX_GRAD.
+   Run-out. A kept run then goes on from its end e, point by point, while the point is before the
+   next joined run's first point (or the piece's end), cum - cum[e] <= RUNOUT_MAX_M and
+   MIN_SPEED <= speed <= MAX_SPEED. With low the lowest height seen since e (and cum_low where it
+   was, the latest on a tie), over = ele - low - RUNOUT_GRAD * (cum - cum_low). Stop when over >
+   RUNOUT_STOP_M; the new end is the last point with over <= RUNOUT_KEEP_M. The part's drop,
+   length and points, and the lift / flat totals, use this final range.
 8. Output. Each part's times become integer seconds since its first point, floor(t - t0 + 0.5).
    left_out (always in the order lifts, road, flat, jumps): "lifts" / "flat" when the total of
    point steps cum[i] - cum[i-1] over points outside kept parts is >= MIN_PART_LEN_M, taken with
@@ -77,6 +105,23 @@ DOWN_GRAD = 0.03
 MIN_SPEED = 1.5
 MAX_SPEED = 35.0
 MERGE_GAP_M = 40.0
+RISE_MAX_LEN_M = 600.0  # a rise or a flat no longer than this stays in the run
+RISE_MAX_CLIMB_M = 25.0
+RISE_MAX_S = 360
+RISE_FREE_CLIMB_M = 5.0  # a higher climb needs as much descent on both sides
+CARPET_MIN_NET_M = 12.0  # magic carpet: a slow, long climb
+CARPET_MIN_S = 120
+CARPET_MAX_SPEED = 2.5  # m/s
+TOW_MIN_NET_M = 8.0  # short drag lift or chair: straight and steady
+TOW_MIN_S = 40
+TOW_MIN_SPEED = 1.5  # m/s
+TOW_MAX_SPEED = 6.0  # m/s
+TOW_MAX_DETOUR = 1.05  # track length over straight distance
+TOW_MAX_SPEED_SPREAD = 0.35  # standard deviation over mean of the step speeds
+RUNOUT_MAX_M = 600.0
+RUNOUT_GRAD = 0.01
+RUNOUT_STOP_M = 3.0
+RUNOUT_KEEP_M = 1.0
 MIN_PART_DROP_M = 30.0
 MIN_PART_LEN_M = 150.0
 ROAD_P95_SPEED = 25.0
@@ -202,12 +247,75 @@ def _p95(values):
     return s[(95 * len(s) + 99) // 100 - 1]
 
 
+def lift_like(pts, cum, b, c):
+    """Was the climb between points b and c ridden up on a lift?"""
+    low, gain = b, 0.0
+    for x in range(b, c + 1):
+        if pts[x][2] <= pts[low][2]:
+            low = x
+        elif pts[x][2] - pts[low][2] > gain:
+            gain, b, c = pts[x][2] - pts[low][2], low, x
+    if gain <= 0:
+        return False
+    length, secs, net = cum[c] - cum[b], pts[c][3] - pts[b][3], pts[c][2] - pts[b][2]
+    if secs <= 0:
+        return False
+    v = length / secs
+    if net >= CARPET_MIN_NET_M and secs >= CARPET_MIN_S and v < CARPET_MAX_SPEED:
+        return True
+    if (net >= TOW_MIN_NET_M and secs >= TOW_MIN_S and TOW_MIN_SPEED <= v <= TOW_MAX_SPEED
+            and length <= TOW_MAX_DETOUR * _dist(pts[b], pts[c])):
+        steps = [(cum[x + 1] - cum[x]) / (pts[x + 1][3] - pts[x][3]) for x in range(b, c) if pts[x + 1][3] > pts[x][3]]
+        if len(steps) > 2:
+            steps = steps[1:-1]  # the first and last step may still be partly skied
+        mean = var = 0.0
+        for q in steps:
+            mean += q
+        mean /= len(steps)
+        for q in steps:
+            var += (q - mean) * (q - mean)
+        return math.sqrt(var / len(steps)) <= TOW_MAX_SPEED_SPREAD * mean
+    return False
+
+
+def _joins(pts, cum, run, nxt):
+    """Does the downhill stretch `nxt` = [s, e] go on the joined run `run` = [s, e]?"""
+    b, c = run[1], nxt[0]
+    if cum[c] - cum[b] > RISE_MAX_LEN_M or pts[c][3] - pts[b][3] > RISE_MAX_S:
+        return False
+    low, climb = pts[b][2], 0.0
+    for x in range(b, c + 1):
+        low = min(low, pts[x][2])
+        climb = max(climb, pts[x][2] - low)
+    if climb > RISE_MAX_CLIMB_M:
+        return False
+    if climb > RISE_FREE_CLIMB_M and climb > min(pts[run[0]][2] - pts[b][2], pts[c][2] - pts[nxt[1]][2]):
+        return False
+    return not lift_like(pts, cum, b, c)
+
+
+def _runout(pts, cum, speed, end, limit):
+    """The run's end after the flat it still glides over; points from `limit` on are not its own."""
+    low, low_at = pts[end][2], end
+    x = good = end
+    while x + 1 < limit and cum[x + 1] - cum[end] <= RUNOUT_MAX_M and MIN_SPEED <= speed[x + 1] <= MAX_SPEED:
+        x += 1
+        if pts[x][2] <= low:
+            low, low_at = pts[x][2], x
+        over = pts[x][2] - low - RUNOUT_GRAD * (cum[x] - cum[low_at])
+        if over > RUNOUT_STOP_M:
+            break
+        if over <= RUNOUT_KEEP_M:
+            good = x
+    return good
+
+
 def _piece_parts(pts):
     """Ski parts of one trimmed piece: (parts, road_left_out, lift_m, flat_m)."""
     n = len(pts)
     cum, grad, speed = _analyse(pts)
     down = [grad[i] <= -DOWN_GRAD and MIN_SPEED <= speed[i] <= MAX_SPEED for i in range(n)]
-    runs = []
+    stretches = []
     i = 0
     while i < n:
         if not down[i]:
@@ -216,20 +324,36 @@ def _piece_parts(pts):
         s = i
         while i + 1 < n and down[i + 1]:
             i += 1
-        if runs and cum[s] - cum[runs[-1][1]] < MERGE_GAP_M:
-            runs[-1][1] = i
+        if stretches and cum[s] - cum[stretches[-1][1]] < MERGE_GAP_M:
+            stretches[-1][1] = i
         else:
-            runs.append([s, i])
+            stretches.append([s, i])
         i += 1
+    runs = []  # joined runs: ([s, e], their downhill stretches)
+    for st in stretches:
+        if runs and _joins(pts, cum, runs[-1][0], st):
+            runs[-1][0][1] = st[1]
+            runs[-1][1].append(st)
+        else:
+            runs.append((list(st), [st]))
     parts, road, in_part = [], False, [False] * n
-    for s, e in runs:
+    for k, ((s, e), downhill) in enumerate(runs):
         drop = pts[s][2] - pts[e][2]
         length = cum[e] - cum[s]
         if drop < MIN_PART_DROP_M or length < MIN_PART_LEN_M:
             continue
-        if _p95(speed[s:e + 1]) > ROAD_P95_SPEED and drop / length < ROAD_MAX_GRAD:
-            road = True
-            continue
+        if _p95(speed[s:e + 1]) > ROAD_P95_SPEED:
+            down_drop = down_length = 0.0
+            for a, b in downhill:
+                down_drop += pts[a][2] - pts[b][2]
+                down_length += cum[b] - cum[a]
+            # stretches of one point each have no length: then the whole run's gradient counts
+            if (down_drop / down_length if down_length > 0 else drop / length) < ROAD_MAX_GRAD:
+                road = True
+                continue
+        e = _runout(pts, cum, speed, e, runs[k + 1][0][0] if k + 1 < len(runs) else n)
+        drop = pts[s][2] - pts[e][2]
+        length = cum[e] - cum[s]
         t0 = pts[s][3]
         parts.append({
             "points": [(p[0], p[1], p[2], int(math.floor(p[3] - t0 + 0.5))) for p in pts[s:e + 1]],

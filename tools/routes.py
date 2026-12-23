@@ -6,7 +6,8 @@
 kind is 0 for a lift, 1 for a ski edge, 2 for a walk. typ is the edge's typical grade in % (see
 tools.edge_grades) and est is 1 when it is not measured by phones. run indexes `runs`: one entry per
 run group ([label, grade]), then one per lift ([name, null]); walks use -1 and have no geometry (-1).
-Ski times come from the speed model fitted to recorded descents; a flat ski edge takes 2 m/s.
+Ski times come from the speed model fitted to recorded descents; a flat ski edge takes 2 m/s. Every metre
+climbed on a ski edge adds 5 s.
 """
 import csv
 import json
@@ -28,6 +29,7 @@ from tools.rungroups import M_PER_DEG, _length_m, group_runs
 WALK_M = 150           # nodes this close are joined by walk edges
 WALK_SPEED = 1.0       # m/s
 BOARDING_S = 60
+RISE_S_PER_M = 5.0     # extra seconds per metre climbed on a ski edge
 SIMPLIFY_M = 3
 FLAT_SKI_SPEED = 2.0   # m/s on a flat ski edge: the walking-flat ski speed
 PASS_NEAR_M = 20       # a descent is on a run where it is this close...
@@ -220,7 +222,7 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
     """The routes.json document for these runs and lifts. `estimated` marks every ski edge as not
     measured by phones; `speed` (grade % -> m/s) replaces the model fitted to `descents`."""
     # imported here: edge_grades imports typical_grade from this module
-    from tools.edge_grades import grade_edge, speed_model
+    from tools.edge_grades import climb_edge, grade_edge, speed_model
 
     difficulty = {(f.get('properties') or {}).get('id') or f'_{n}': (f.get('properties') or {}).get('difficulty')
                   for n, f in enumerate(features)}
@@ -245,7 +247,7 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
             typ, est, run = None, 0, len(groups) + e.run
         else:
             typ, est = grade_edge(e, profiles, difficulty, safe)
-            t = length / (FLAT_SKI_SPEED if e.flat else speed(typ))
+            t = length / (FLAT_SKI_SPEED if e.flat else speed(typ)) + RISE_S_PER_M * climb_edge(e, profiles)
             est, run = int(est or estimated), e.run
             ski_pairs.add((e.a, e.b))
             node_runs.setdefault(e.a, set()).add(e.run)

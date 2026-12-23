@@ -3,11 +3,11 @@ import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'mapl
 import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
-import {buildStyle, selectionPaint, surfacePaint, trackFilters} from '../map/style'
+import {buildStyle, selectionPaint, surfacePaint, trackFilters, wayImage} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {pickDescent} from '../map/descents'
-import {pickSegment} from '../map/segments'
+import {pickSegment, wayIcon} from '../map/segments'
 import {Estimate, pickEstimate} from '../map/estimate'
 import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
@@ -31,8 +31,8 @@ interface MapViewProps {
     lang: Lang;
     selected: number | null;
     segment: string | null;
-    /** The tilt arrow of the selected segment, if it has a fall line. */
-    arrow: FeatureCollection<Geometry> | null;
+    /** The ticks on the low side of the selected segment, if it leans. */
+    ticks: FeatureCollection<Geometry> | null;
     /** Sun mode: the coloured runs, and the selected one (index into the block's edges). */
     sunFeatures: FeatureCollection | null;
     sunEdge: number | null;
@@ -69,8 +69,8 @@ function styleFor(p: MapViewProps): StyleSpecification {
     const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
-    const arrow = style.sources['segment-arrow'] as { data: unknown } | undefined;
-    if (arrow && p.arrow) arrow.data = p.arrow;
+    const ticks = style.sources['segment-tilt'] as { data: unknown } | undefined;
+    if (ticks && p.ticks) ticks.data = p.ticks;
     const sun = style.sources.sun as { data: unknown } | undefined;
     if (sun && p.sunFeatures) sun.data = p.sunFeatures;
     return style;
@@ -109,6 +109,11 @@ export default function MapView(props: MapViewProps) {
             return () => { for (const ev of ['movestart', 'click'] as const) map.off(ev, close); };
         });
         mapRef.current = map;
+        // The travel arrows' images: drawn here, when a style first asks for one.
+        map.on('styleimagemissing', e => {
+            const icon = map.hasImage(e.id) ? null : wayIcon(e.id);
+            if (icon) map.addImage(e.id, icon, {pixelRatio: 2});
+        });
         const p = latest.current;
         applied.current = [p.manifest, p.layer, p.lang, p.skiAreas];
         // Exposed for the end-to-end check (frontend/e2e/smoke.mjs).
@@ -251,9 +256,11 @@ export default function MapView(props: MapViewProps) {
         map.setPaintProperty('segments-dim', 'fill-opacity', props.segment === null ? 0 : 0.6);
         map.setFilter('segment-selected-casing', ['==', ['get', 'id'], mine]);
         map.setFilter('segment-selected', ['==', ['get', 'id'], mine]);
-        (map.getSource('segment-arrow') as GeoJSONSource | undefined)
-            ?.setData(props.segment !== null && props.arrow ? props.arrow : {type: 'FeatureCollection', features: []});
-    }, [props.segment, props.arrow]);
+        map.setLayoutProperty('segment-way', 'icon-image', wayImage(props.segment !== null || !!props.dim));
+        map.setFilter('segment-way-selected', ['==', ['get', 'id'], mine]);
+        (map.getSource('segment-tilt') as GeoJSONSource | undefined)
+            ?.setData(props.segment !== null && props.ticks ? props.ticks : {type: 'FeatureCollection', features: []});
+    }, [props.segment, props.ticks, props.dim]);
 
     return <div ref={container} className="absolute inset-0" data-testid="map"/>;
 }

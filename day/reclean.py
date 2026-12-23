@@ -13,14 +13,17 @@ What stays and what carries over:
 - Upload-level state stays: checked, bin/map state, date, resort, reports on the day, the owner.
 - Part flags (hidden, official) carry over by time: a new part takes the flags of the old part it
   overlaps most in time (a part's absolute time is found by matching its first and last point in
-  the original). A new part that overlaps no old part is hidden when any old part of that
+  the original), and is hidden as well when any old part it overlaps was hidden (two old runs can
+  become one). A new part that overlaps no old part is hidden when any old part of that
   upload was hidden (so a day the editor hid as a whole stays hidden) and is never official; with
   nothing hidden it gets the defaults.
 - A report on a run moves to the new part with the most overlap; with none it stays on the day, as
   a report on the whole track, and is listed.
 - Trims and cuts (tracks.edits) carry over by time: an edit index becomes the time of that point,
   then the new points by that time: a trim start snaps inward to the first new point at or after
-  it, a trim end to the last one at or before it, a cut covers the new points inside its span. An
+  it, a trim end to the last one at or before it, a cut covers the new points inside its span. A
+  cut that ran to an edge of an old part also covers the new points beyond that edge, as far as the
+  next old part, and is listed. An
   edit that cannot be placed at all is never dropped: the upload's new runs are all hidden and it is
   listed, so a trimmed track cannot go public untrimmed.
 - Before anything is replaced the old rows go into the table reclean_backup, one row per upload and
@@ -101,11 +104,16 @@ def _carry_edits(edits, old_parts, old_starts, new_parts, new_starts, say):
 
     Fails closed. The time of an edited point is looked up in the new points: a trim start snaps inward to
     the first new point at or after its time, a trim end to the last one at or before it, and a cut covers
-    the new points whose time lies inside its span. An edit that cannot be mapped (no time for the point,
-    or no new point inside its window) is not dropped: `unsafe` is True and the caller keeps the upload
-    hidden, because a dropped trim would publish the part the editor cut away."""
-    old_t = []
-    for pts, s in zip(old_parts, old_starts):
+    the new points whose time lies inside its span. A cut that leaves under 2 points (nothing apply_edits
+    would publish) before the end of an old part also covers every new point after it, up to where the next
+    old part starts; the same before a part's start. New points there were never seen by the editor, and they
+    lie right beside what was cut away. An edit that cannot be mapped (no time for the point or for the
+    neighbouring part, a trim with no new point inside its window, or new parts that overlap in time) is not
+    dropped: `unsafe` is True and the caller keeps the upload hidden, because a dropped trim would publish the
+    part the editor cut away."""
+    old_t, edges = [], []  # edges: (part, its first flat index, its last)
+    for k, (pts, s) in enumerate(zip(old_parts, old_starts)):
+        edges += [(k, len(old_t), len(old_t) + len(pts) - 1)] * len(pts)
         old_t += [None if s is None else s + p[3] for p in pts]
     new_t = [s + p[3] for pts, s in zip(new_parts, new_starts) for p in pts]
 
@@ -120,7 +128,26 @@ def _carry_edits(edits, old_parts, old_starts, new_parts, new_starts, say):
         a, b = bisect.bisect_left(new_t, ta), bisect.bisect_right(new_t, tb) - 1
         return (a, b) if a <= b else None
 
+    def widened(i, j):
+        """The new indices (a, b) a cut of the old points i..j takes, and those inside its time span; None when
+        a neighbouring old part that bounds it has no time."""
+        inside = a, b = bisect.bisect_left(new_t, time_of(i)), bisect.bisect_right(new_t, time_of(j)) - 1
+        k, first, _ = edges[i]
+        if i <= first + 1:
+            if k and old_starts[k - 1] is None:
+                return None
+            a = bisect.bisect_right(new_t, old_starts[k - 1] + old_parts[k - 1][-1][3]) if k else 0
+        k, _, final = edges[j]
+        if j >= final - 1:
+            if k + 1 < len(old_parts) and old_starts[k + 1] is None:
+                return None
+            b = bisect.bisect_left(new_t, old_starts[k + 1]) - 1 if k + 1 < len(old_parts) else total - 1
+        return (min(a, inside[0]), max(b, inside[1])), inside  # never less, also when the old parts touch or overlap
+
     total = len(new_t)
+    if any(b < a for a, b in zip(new_t, new_t[1:])):  # the lookups by time need them in order
+        say("the runs of the new track overlap in time: the upload is kept hidden")
+        return None, 0, True
     keep = edits.get("keep")
     new_keep = None
     if keep:
@@ -132,20 +159,22 @@ def _carry_edits(edits, old_parts, old_starts, new_parts, new_starts, say):
     lo, hi = new_keep if new_keep else (0, total - 1)
     cuts, last = [], -1
     for n, (ca, cb) in enumerate(sorted(edits.get("cuts") or [])):
-        if time_of(ca) is None or time_of(cb) is None:
+        w = None if time_of(ca) is None or time_of(cb) is None else widened(ca, cb)
+        if w is None:
             say(f"cut {n + 1} cannot be placed on the new track: the upload is kept hidden")
             return None, 0, True
-        w = window(ca, cb)
-        if w is None:
-            continue  # no new point lies inside the cut: nothing to cut
-        a, b = max(w[0], lo), min(w[1], hi)
+        (a, b), (ia, ib) = w
+        a, b = max(a, lo), min(b, hi)
         if a > b:
-            continue  # the cut lies outside the trim: it removes nothing
+            continue  # no new point to cut, or the cut lies outside the trim: it removes nothing
         a = max(a, last + 1)
         if a > b:
             continue  # covered by the cut before it
         cuts.append([a, b])
         last = b
+        beyond = b - a + 1 - max(0, min(b, ib) - max(a, ia) + 1)
+        if beyond:
+            say(f"cut {n + 1} ran to the edge of a stored run: extended over {beyond} new points beyond it")
     try:
         value = normalize_edits({"keep": new_keep, "cuts": cuts}, [len(p) for p in new_parts])
     except EditError:
@@ -203,18 +232,25 @@ def plan_upload(store, upload_id, resorts, secret=None):
             plan.say(f"stored run {r[1] + 1} was not found in the original: its flags and reports cannot move")
 
     plan.flags_of = []  # (official, hidden) per new part
-    taken = set()
+    taken, kept_hidden = set(), set()  # old parts whose flags went to a new one
     any_hidden = any(r[4] for r in rows)
     for span in new_spans:
         i = _best_overlap(span, old_spans)
         # A new run that overlaps no old run is hidden when any old run of the upload was (a day the editor hid
         # as a whole stays hidden), and never official: the safe side of both flags.
-        plan.flags_of.append((rows[i][3], rows[i][4]) if i is not None else (0, 1 if any_hidden else 0))
-        plan.flags += i is not None and bool(rows[i][3] or rows[i][4])
+        if i is None:
+            plan.flags_of.append((0, 1 if any_hidden else 0))
+        else:  # two old runs can become one: what was hidden in either stays hidden
+            hidden = [k for k, o in enumerate(old_spans) if rows[k][4] and _best_overlap(span, [o]) is not None]
+            kept_hidden.update(hidden)
+            plan.flags_of.append((rows[i][3], 1 if hidden else 0))
+            plan.flags += bool(rows[i][3] or hidden)
         taken.add(i)
     for k, r in enumerate(rows):
-        if (r[3] or r[4]) and k not in taken:
-            plan.say(f"stored run {r[1] + 1} (official or hidden) overlaps no new run: its flags are gone")
+        lost = [name for name, gone in (("official", r[3] and k not in taken),
+                                        ("hidden", r[4] and k not in taken and k not in kept_hidden)) if gone]
+        if lost:
+            plan.say(f"stored run {r[1] + 1}: its {' and '.join(lost)} flag is gone (no new run takes it over)")
 
     ids = {r[0]: k for k, r in enumerate(rows)}
     with store._lock:  # reports on the whole day already there stay as they are

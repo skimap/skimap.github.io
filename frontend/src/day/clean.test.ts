@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
-import {CleanError, cleanDay, dist, seasonOf, _pieceParts, type Pt, type ResortList, type Seg} from './clean'
+import {CleanError, cleanDay, dist, liftLike, seasonOf, _pieceParts, type Pt, type ResortList, type Seg} from './clean'
 
-interface Fixture { segments: Seg[]; resorts?: ResortList; expect: {error: string | null; parts?: number; drops?: number[]; dropped_jumps?: number; plain?: {parts: number; drops: number[]}} }
+interface Fixture { segments: Seg[]; resorts?: ResortList; expect: {error: string | null; parts?: number; drops?: number[]; lengths?: number[]; dropped_jumps?: number; plain?: {parts: number; drops: number[]}} }
 
 // The same files tests/test_day_clean.py runs: both languages must agree on them.
 const modules = import.meta.glob('../../../tests/fixtures/day/*.json', {eager: true, import: 'default'}) as Record<string, Fixture>
@@ -18,7 +18,8 @@ function codeOf(fn: () => unknown): string | null {
 
 it('has the whole fixture set', () => {
   for (const n of ['one_run', 'lift_and_runs', 'car_road', 'gps_jump', 'gap_split', 'flat_walk', 'two_days',
-    'loop_to_base', 'loop_glitch_start', 'loop_glitch_end', 'resort_base']) expect(NAMES).toContain(n)
+    'loop_to_base', 'loop_glitch_start', 'loop_glitch_end', 'resort_base',
+    'rise_in_run', 'long_climb', 'magic_carpet', 'drag_lift', 'run_out']) expect(NAMES).toContain(n)
 })
 
 describe.each(NAMES)('fixture %s', name => {
@@ -32,6 +33,7 @@ describe.each(NAMES)('fixture %s', name => {
     expect(want.error).toBeNull()
     expect(result.parts).toHaveLength(want.parts!)
     result.parts.forEach((part, i) => expect(Math.abs(part.drop - want.drops![i])).toBeLessThanOrEqual(2))
+    want.lengths?.forEach((m, i) => expect(Math.abs(result.parts[i].length - m)).toBeLessThanOrEqual(60))
     expect(result.season).toBe('2025-26')
     expect(result.droppedJumps).toBe(want.dropped_jumps ?? 0)
   })
@@ -53,6 +55,119 @@ describe.each(NAMES)('fixture %s', name => {
       }
     }
   })
+})
+
+// The same legs make_fixtures.py track() walks, without its noise and bends: (length m, drop m, speed m/s).
+function track(legs: [number, number, number][]): Seg {
+  const perDeg = (6371000 * Math.PI) / 180
+  const total = legs.reduce((n, l) => n + l[0], 0)
+  const out: Seg = []
+  let s = 0
+  let t = Date.UTC(2026, 1, 1, 10) / 1000
+  for (;;) {
+    let from = 0
+    let ele = 2200
+    let k = 0
+    while (k < legs.length - 1 && s >= from + legs[k][0]) {
+      from += legs[k][0]
+      ele -= legs[k][1]
+      k++
+    }
+    const [length, drop, speed] = legs[k]
+    out.push([47.2 + s / perDeg, 12.7, ele - drop * Math.min(1, (s - from) / length), t])
+    if (s >= total) return out
+    s += speed * 3
+    t += 3
+  }
+}
+const WALK: [number, number, number] = [300, 0, 1.3]
+
+it('keeps a short rise in the run', () => {
+  const {parts} = cleanDay(segs('rise_in_run'))
+  expect(parts).toHaveLength(1)
+  let low = Infinity
+  let rise = 0
+  for (const [, , ele] of parts[0].points) {
+    low = Math.min(low, ele)
+    rise = Math.max(rise, ele - low)
+  }
+  expect(rise).toBeGreaterThanOrEqual(12)
+})
+
+it('does not make a run of the noise on a lift', () => {
+  const ride: [number, number, number][] = []
+  for (let k = 0; k < 15; k++) ride.push([70, -(400 / 15 + 2), 4], [30, 2, 4])
+  expect(codeOf(() => cleanDay([track([WALK, ...ride, WALK])]))).toBe('no_skiing')
+})
+
+it('sees a lift in a tow reached at speed', () => {
+  // one point a second, on a straight line north: 100 m down at 12 m/s, 200 m and 18 m up at 2.5, down again
+  const pts: Seg = []
+  const cum: number[] = []
+  let s = 0
+  let ele = 2000
+  let t = 0
+  for (const [seconds, v, rise] of [[8, 12, -2.4], [80, 2.5, 0.225], [8, 12, -2.4]]) {
+    for (let i = 0; i < seconds; i++) {
+      pts.push([47.2 + s / 111194.93, 12.7, ele, t])
+      cum.push(s)
+      s += v
+      ele += rise
+      t += 1
+    }
+  }
+  expect(liftLike(pts, cum, 3, pts.length - 4)).toBe(true) // from a point still on the slope to one on the next
+  expect(liftLike(pts, cum, 0, 8)).toBe(false) // no climb at all
+})
+
+// One point a second on a straight line north, no noise; legs: [seconds, speed m/s, height step m].
+function line(legs: [number, number, number][]): Seg {
+  const pts: Seg = []
+  let s = 0
+  let ele = 2000
+  for (const [seconds, v, step] of legs) {
+    for (let i = 0; i < seconds; i++) {
+      pts.push([47.2 + s / 111194.93, 12.7, ele, pts.length])
+      s += v
+      ele += step
+    }
+  }
+  return pts
+}
+
+it('calls a fast run of single-point stretches a road', () => {
+  // points 54 m apart at 27 m/s, 4 m down on every other step: no downhill stretch has any length
+  const pts: Seg = Array.from({length: 40}, (_, i): Pt => [47.2 + (54 * i) / 111194.93, 12.7, 2000 - 4 * Math.floor(i / 2), 2 * i])
+  const r = _pieceParts(pts)
+  expect(r.parts).toEqual([])
+  expect(r.road).toBe(true)
+})
+
+const SLOPE: [number, number, number] = [75, 12, -2.4]
+
+it.each([[500, 1], [700, 2]])('splits on a flat over 600 m (%s m)', (flat, n) => {
+  expect(_pieceParts(line([SLOPE, [Math.floor(flat / 6), 6, 0], SLOPE])).parts).toHaveLength(n)
+})
+
+it('stops a run-out where the next run starts', () => {
+  // 570 m of flat in over 6 minutes: two runs, and the first one's run-out can reach the second
+  const {parts} = _pieceParts(line([SLOPE, [375, 1.52, 0], SLOPE]))
+  expect(parts).toHaveLength(2)
+  expect(parts[0].length).toBeGreaterThan(1300) // it did run out over the flat
+  expect(parts[0].points[parts[0].points.length - 1][0]).toBeLessThan(parts[1].points[0][0])
+})
+
+it('applies the road rule to the downhill stretches only', () => {
+  const down: [number, number, number] = [500, 40, 28]
+  const result = cleanDay([track([WALK, down, [400, 0, 28], down, WALK])])
+  expect(result.parts).toHaveLength(1)
+  expect(result.parts[0].drop / result.parts[0].length).toBeLessThan(0.06)
+  expect(result.leftOut).not.toContain('road')
+})
+
+it.each([[1.0, 1], [0.25, 2]])('splits on a break over six minutes (%s m/s)', (speed, n) => {
+  const slope: [number, number, number] = [900, 180, 12]
+  expect(cleanDay([track([WALK, slope, [150, 0, speed], slope, WALK])]).parts).toHaveLength(n)
 })
 
 it('leaves the gps_jump glitch points out of the part', () => {

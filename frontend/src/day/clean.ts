@@ -18,6 +18,23 @@ export const DOWN_GRAD = 0.03
 export const MIN_SPEED = 1.5
 export const MAX_SPEED = 35.0
 export const MERGE_GAP_M = 40.0
+export const RISE_MAX_LEN_M = 600.0 // a rise or a flat no longer than this stays in the run
+export const RISE_MAX_CLIMB_M = 25.0
+export const RISE_MAX_S = 360
+export const RISE_FREE_CLIMB_M = 5.0 // a higher climb needs as much descent on both sides
+export const CARPET_MIN_NET_M = 12.0 // magic carpet: a slow, long climb
+export const CARPET_MIN_S = 120
+export const CARPET_MAX_SPEED = 2.5 // m/s
+export const TOW_MIN_NET_M = 8.0 // short drag lift or chair: straight and steady
+export const TOW_MIN_S = 40
+export const TOW_MIN_SPEED = 1.5 // m/s
+export const TOW_MAX_SPEED = 6.0 // m/s
+export const TOW_MAX_DETOUR = 1.05 // track length over straight distance
+export const TOW_MAX_SPEED_SPREAD = 0.35 // standard deviation over mean of the step speeds
+export const RUNOUT_MAX_M = 600.0
+export const RUNOUT_GRAD = 0.01
+export const RUNOUT_STOP_M = 3.0
+export const RUNOUT_KEEP_M = 1.0
 export const MIN_PART_DROP_M = 30.0
 export const MIN_PART_LEN_M = 150.0
 export const ROAD_P95_SPEED = 25.0
@@ -133,31 +150,124 @@ function p95(values: number[]): number {
   return s[Math.floor((95 * s.length + 99) / 100) - 1]
 }
 
+/** Was the climb between points b and c ridden up on a lift? */
+export function liftLike(pts: Seg, cum: number[], from: number, to: number): boolean {
+  let low = from
+  let gain = 0.0
+  let b = from
+  let c = to
+  for (let x = from; x <= to; x++) {
+    if (pts[x][2] <= pts[low][2]) low = x
+    else if (pts[x][2] - pts[low][2] > gain) {
+      gain = pts[x][2] - pts[low][2]
+      b = low
+      c = x
+    }
+  }
+  if (gain <= 0) return false
+  const length = cum[c] - cum[b]
+  const secs = pts[c][3] - pts[b][3]
+  const net = pts[c][2] - pts[b][2]
+  if (secs <= 0) return false
+  const v = length / secs
+  if (net >= CARPET_MIN_NET_M && secs >= CARPET_MIN_S && v < CARPET_MAX_SPEED) return true
+  if (net >= TOW_MIN_NET_M && secs >= TOW_MIN_S && v >= TOW_MIN_SPEED && v <= TOW_MAX_SPEED
+      && length <= TOW_MAX_DETOUR * dist(pts[b], pts[c])) {
+    let steps: number[] = []
+    for (let x = b; x < c; x++) {
+      if (pts[x + 1][3] > pts[x][3]) steps.push((cum[x + 1] - cum[x]) / (pts[x + 1][3] - pts[x][3]))
+    }
+    if (steps.length > 2) steps = steps.slice(1, -1) // the first and last step may still be partly skied
+    let mean = 0.0
+    let variance = 0.0
+    for (const q of steps) mean += q
+    mean /= steps.length
+    for (const q of steps) variance += (q - mean) * (q - mean)
+    return Math.sqrt(variance / steps.length) <= TOW_MAX_SPEED_SPREAD * mean
+  }
+  return false
+}
+
+/** Does the downhill stretch `nxt` = [s, e] go on the joined run `run` = [s, e]? */
+function joins(pts: Seg, cum: number[], run: [number, number], nxt: [number, number]): boolean {
+  const b = run[1]
+  const c = nxt[0]
+  if (cum[c] - cum[b] > RISE_MAX_LEN_M || pts[c][3] - pts[b][3] > RISE_MAX_S) return false
+  let low = pts[b][2]
+  let climb = 0.0
+  for (let x = b; x <= c; x++) {
+    low = Math.min(low, pts[x][2])
+    climb = Math.max(climb, pts[x][2] - low)
+  }
+  if (climb > RISE_MAX_CLIMB_M) return false
+  if (climb > RISE_FREE_CLIMB_M && climb > Math.min(pts[run[0]][2] - pts[b][2], pts[c][2] - pts[nxt[1]][2])) return false
+  return !liftLike(pts, cum, b, c)
+}
+
+/** The run's end after the flat it still glides over; points from `limit` on are not its own. */
+function runout(pts: Seg, cum: number[], speed: number[], end: number, limit: number): number {
+  let low = pts[end][2]
+  let lowAt = end
+  let x = end
+  let good = end
+  while (x + 1 < limit && cum[x + 1] - cum[end] <= RUNOUT_MAX_M && speed[x + 1] >= MIN_SPEED && speed[x + 1] <= MAX_SPEED) {
+    x++
+    if (pts[x][2] <= low) {
+      low = pts[x][2]
+      lowAt = x
+    }
+    const over = pts[x][2] - low - RUNOUT_GRAD * (cum[x] - cum[lowAt])
+    if (over > RUNOUT_STOP_M) break
+    if (over <= RUNOUT_KEEP_M) good = x
+  }
+  return good
+}
+
 function pieceParts(pts: Seg): {parts: Part[]; road: boolean; liftM: number; flatM: number} {
   const n = pts.length
   const {cum, grad, speed} = analyse(pts)
   const down = pts.map((_, i) => grad[i] <= -DOWN_GRAD && speed[i] >= MIN_SPEED && speed[i] <= MAX_SPEED)
-  const runs: [number, number][] = []
+  const stretches: [number, number][] = []
   let i = 0
   while (i < n) {
     if (!down[i]) { i++; continue }
     const s = i
     while (i + 1 < n && down[i + 1]) i++
-    if (runs.length && cum[s] - cum[runs[runs.length - 1][1]] < MERGE_GAP_M) runs[runs.length - 1][1] = i
-    else runs.push([s, i])
+    if (stretches.length && cum[s] - cum[stretches[stretches.length - 1][1]] < MERGE_GAP_M) stretches[stretches.length - 1][1] = i
+    else stretches.push([s, i])
     i++
+  }
+  const runs: {range: [number, number]; downhill: [number, number][]}[] = []
+  for (const st of stretches) {
+    const last = runs[runs.length - 1]
+    if (last && joins(pts, cum, last.range, st)) {
+      last.range[1] = st[1]
+      last.downhill.push(st)
+    } else runs.push({range: [st[0], st[1]], downhill: [st]})
   }
   const parts: Part[] = []
   let road = false
   const inPart: boolean[] = new Array(n).fill(false)
-  for (const [s, e] of runs) {
+  for (let k = 0; k < runs.length; k++) {
+    const {range: [s, last], downhill} = runs[k]
+    if (pts[s][2] - pts[last][2] < MIN_PART_DROP_M || cum[last] - cum[s] < MIN_PART_LEN_M) continue
+    if (p95(speed.slice(s, last + 1)) > ROAD_P95_SPEED) {
+      let downDrop = 0.0
+      let downLength = 0.0
+      for (const [a, b] of downhill) {
+        downDrop += pts[a][2] - pts[b][2]
+        downLength += cum[b] - cum[a]
+      }
+      // stretches of one point each have no length: then the whole run's gradient counts
+      const grade = downLength > 0 ? downDrop / downLength : (pts[s][2] - pts[last][2]) / (cum[last] - cum[s])
+      if (grade < ROAD_MAX_GRAD) {
+        road = true
+        continue
+      }
+    }
+    const e = runout(pts, cum, speed, last, k + 1 < runs.length ? runs[k + 1].range[0] : n)
     const drop = pts[s][2] - pts[e][2]
     const length = cum[e] - cum[s]
-    if (drop < MIN_PART_DROP_M || length < MIN_PART_LEN_M) continue
-    if (p95(speed.slice(s, e + 1)) > ROAD_P95_SPEED && drop / length < ROAD_MAX_GRAD) {
-      road = true
-      continue
-    }
     const t0 = pts[s][3]
     parts.push({
       points: pts.slice(s, e + 1).map(p => [p[0], p[1], p[2], Math.floor(p[3] - t0 + 0.5)] as Pt),

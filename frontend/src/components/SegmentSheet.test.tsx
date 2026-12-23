@@ -1,8 +1,8 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {fullyHidden, SegmentBody, SegmentTracks, showStep} from './SegmentSheet'
+import {fullyHidden, SegmentBody, segmentSubtitle, segmentTitle, SegmentTracks, showStep} from './SegmentSheet'
 import {readProjectFile} from '../testSupport'
-import {LangProvider, STRINGS} from '../i18n'
+import {LangProvider, STRINGS, type StringKey} from '../i18n'
 import type {SegmentStats} from '../map/segments'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
@@ -41,6 +41,109 @@ describe('SegmentBody', () => {
     it('hides the passes line when there are none', () => {
         expect(html({...BASE, passes: 0})).not.toContain('seg-passes');
         expect(html(BASE)).toContain('seg-passes');
+    });
+});
+
+describe('an uphill segment', () => {
+    afterEach(() => { vi.unstubAllGlobals() })
+    const UP = {...BASE, avg: -5, max: -2, len: 140, up: 7, signed: 0, measured: 0, verdict: 'within'} as SegmentStats;
+    const en = (s: SegmentStats) => (vi.stubGlobal('navigator', {language: 'en'}),
+        renderToStaticMarkup(<LangProvider><SegmentBody s={s}/></LangProvider>));
+
+    it('shows its length and climb in place of a steepness, with no verdict', () => {
+        const h = html(UP);
+        expect(h).toContain('Hossz');
+        expect(h).toContain('140 m');
+        expect(h).toContain('Emelkedés');
+        expect(h).toContain('7 m');
+        expect(h).not.toContain('%');
+        expect(h).not.toContain(STRINGS.hu['seg.within']);
+        expect(h).not.toContain(STRINGS.hu['seg.measured']);
+        expect(en(UP)).toContain('Climb');
+        expect(en(UP)).toContain('Length');
+    });
+    it('names the lower edge in the direction of travel, not looking downhill', () => {
+        const tilted = {...UP, tilt: 12, drop: 3, fall: 90} as SegmentStats; // falls to the right of travel
+        const h = html(tilted);
+        expect(h).toContain('Haladási irányban nézve a jobb széle kb. 3 méterrel mélyebben van, mint a bal.');
+        expect(h).not.toContain('Lefelé nézve');
+        expect(en(tilted)).toContain('In the direction of travel, the right edge sits about 3 m lower than the left.');
+        expect(en(tilted)).not.toContain('Looking downhill');
+        expect(html({...BASE, tilt: 12, drop: 3})).toContain('Lefelé nézve a jobb széle');
+    });
+    it('is titled an uphill stretch, also on a named run', () => {
+        const t = (k: StringKey) => STRINGS.hu[k];
+        expect(segmentTitle(UP, t)).toBe('Emelkedő szakasz');
+        expect(STRINGS.en['seg.uphill']).toBe('Uphill stretch');
+        expect(segmentTitle(BASE, t)).toBe('Hang');
+        expect(segmentTitle({...BASE, run: null}, t)).toBe(STRINGS.hu['seg.title']);
+        expect(segmentTitle(null, t)).toBe(STRINGS.hu['seg.title']);
+    });
+});
+
+describe('direction, lean, flat areas and two-way links', () => {
+    afterEach(() => { vi.unstubAllGlobals() })
+    const t = (lang: 'hu' | 'en') => (k: StringKey) => STRINGS[lang][k];
+    const en = (s: SegmentStats) => (vi.stubGlobal('navigator', {language: 'en'}),
+        renderToStaticMarkup(<LangProvider><SegmentBody s={s}/></LangProvider>));
+
+    it('says which way the slope leans, with the tick mark and no cross-section', () => {
+        const right = {...BASE, tilt: 8, drop: 2} as SegmentStats;
+        expect(html(right)).toContain('Jobbra lejt');
+        expect(en(right)).toContain('Leans to the right');
+        expect(html({...right, tilt: -8})).toContain('Balra lejt');
+        expect(en({...right, tilt: -8})).toContain('Leans to the left');
+        expect(html(right)).toContain('tilt-mark');
+        expect(html(right)).not.toContain('tilt-glyph');
+    });
+    it('names the direction of travel by its compass word, with the travel arrow', () => {
+        const h = html({...BASE, heading: 44});
+        expect(h).toContain('Irány');
+        expect(h).toContain('északkelet');
+        expect(h).toContain('way-arrow');
+        expect(en({...BASE, heading: 350})).toContain('Direction');
+        expect(en({...BASE, heading: 350})).toMatch(/>north</);
+        expect(en({...BASE, heading: 225})).toContain('southwest');
+        expect(html({...BASE, up: 7})).toContain('way-chevron');
+    });
+    it('turns the travel icon to the heading, in eighths of a turn', () => {
+        const turn = (s: Partial<SegmentStats>) => html({...BASE, ...s}).match(/data-testid="way-\w+"[^>]*rotate\((\d+)deg\)/)?.[1];
+        expect(turn({heading: 225})).toBe('225');
+        expect(turn({heading: 44})).toBe('45');
+        expect(turn({heading: 350})).toBe('0');
+        expect(turn({heading: 100, kind: 'link'})).toBe('90');
+        expect(turn({heading: 182, up: 7})).toBe('180');
+    });
+    it('gives a flat area only its length under the title', () => {
+        const hub = {...BASE, kind: 'hub', k: 6, n: 6, len: 105} as SegmentStats;
+        expect(segmentSubtitle(hub, t('hu'))).toBe('105 m hosszú');
+        expect(segmentSubtitle(hub, t('en'))).toBe('105 m long');
+        expect(segmentSubtitle({...BASE, k: 1, n: 2}, t('en'))).toBe('Slope section 1 of 2 · 80 m long');
+        expect(segmentSubtitle(null, t('en'))).toBeUndefined();
+    });
+    it('lets a long stat label wrap instead of cutting it', () => {
+        expect(html(BASE)).not.toContain('truncate');
+    });
+    it('a flat area has no direction, no steepest part and no lean', () => {
+        const hub = {...BASE, kind: 'hub', avg: 4, max: null, tilt: null, heading: 0} as SegmentStats;
+        expect(segmentTitle(hub, t('hu'))).toBe('Sík terület');
+        expect(segmentTitle(hub, t('en'))).toBe('Flat area');
+        const h = html(hub);
+        expect(h).not.toContain('Irány');
+        expect(h).not.toContain(STRINGS.hu['seg.max']);
+        expect(h).not.toContain(STRINGS.hu['seg.level']);
+        expect(h).toContain('4%');
+    });
+    it('a two-way link says both ways, a steepness without a sign and no lean', () => {
+        const link = {...BASE, kind: 'link', avg: -3, max: -5, tilt: null} as SegmentStats;
+        const h = html(link);
+        expect(h).toContain('Mindkét irányban');
+        expect(h).toContain('way-two');
+        expect(h).toContain('>3%<');
+        expect(h).toContain('>5%<');
+        expect(h).not.toMatch(/>-\d/);
+        expect(h).not.toContain(STRINGS.hu['seg.level']);
+        expect(en(link)).toContain('Both ways');
     });
 });
 

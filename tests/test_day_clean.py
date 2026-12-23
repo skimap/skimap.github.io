@@ -7,8 +7,9 @@ from calendar import timegm
 
 import pytest
 
-from day.clean import CleanError, clean_day, season_of
+from day.clean import CleanError, clean_day, lift_like, season_of
 from day.gpx import GpxError, parse_gpx
+from day.resorts import load_resorts
 
 FIXDIR = os.path.join(os.path.dirname(__file__), "fixtures", "day")
 NAMES = sorted(f[:-5] for f in os.listdir(FIXDIR) if f.endswith(".json"))
@@ -40,9 +41,14 @@ def run(name):
         return fx["expect"], None, e.code
 
 
+def clean_real(segments):
+    """clean_day as the server calls it, for trying a real day by hand."""
+    return clean_day(segments, load_resorts())
+
+
 def test_fixture_set_is_complete():
     assert set(NAMES) >= {"one_run", "lift_and_runs", "car_road", "gps_jump", "gap_split", "flat_walk", "two_days",
-                          "resort_base"}
+                          "resort_base", "rise_in_run", "long_climb", "magic_carpet", "drag_lift", "run_out"}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -55,11 +61,102 @@ def test_fixture_expectations(name):
     assert len(result["parts"]) == expect["parts"]
     for part, want in zip(result["parts"], expect["drops"]):
         assert abs(part["drop"] - want) <= 2
+    for part, want in zip(result["parts"], expect.get("lengths", [])):
+        assert abs(part["length"] - want) <= 60
     assert result["season"] == "2025-26"
     if "dropped_jumps" in expect:
         assert result["dropped_jumps"] == expect["dropped_jumps"]
     else:
         assert result["dropped_jumps"] == 0
+
+
+def test_rise_goes_with_the_run():
+    (part,) = clean_day(load("rise_in_run")["segments"])["parts"]
+    ele = [p[2] for p in part["points"]]
+    rise, low = 0.0, ele[0]
+    for v in ele:
+        low = min(low, v)
+        rise = max(rise, v - low)
+    assert rise >= 12  # the low point of the dip and the higher points after it are both there
+
+
+def test_noise_on_a_lift_is_not_a_run():
+    gen = generator()
+    legs = [(300.0, 0.0, gen.FLAT)]
+    for _ in range(15):  # 1500 m, 400 m up in all, a 2 m dip in every 100 m
+        legs += [(70.0, -(400.0 / 15 + 2.0), 4.0), (30.0, 2.0, 4.0)]
+    legs.append((300.0, 0.0, gen.FLAT))
+    with pytest.raises(CleanError) as e:
+        clean_day([gen.track(legs, wiggle=0.0)])
+    assert e.value.code == "no_skiing"
+
+
+def test_tow_reached_at_speed_is_a_lift():
+    # one point a second, on a straight line north: 100 m down at 12 m/s, 200 m and 18 m up at 2.5, down again
+    pts, cum, s, ele, t = [], [], 0.0, 2000.0, 0
+    for seconds, v, rise in [(8, 12.0, -2.4), (80, 2.5, 0.225), (8, 12.0, -2.4)]:
+        for _ in range(seconds):
+            pts.append((47.2 + s / 111194.93, 12.7, ele, t))
+            cum.append(s)
+            s, ele, t = s + v, ele + rise, t + 1
+    assert lift_like(pts, cum, 3, len(pts) - 4)  # from a point still on the slope to one on the next
+    assert not lift_like(pts, cum, 0, 8)  # no climb at all
+
+
+def line(legs):
+    """One point a second on a straight line north, no noise; legs: (seconds, speed m/s, height step m)."""
+    pts, s, ele = [], 0.0, 2000.0
+    for seconds, v, step in legs:
+        for _ in range(seconds):
+            pts.append((47.2 + s / 111194.93, 12.7, ele, len(pts)))
+            s, ele = s + v, ele + step
+    return pts
+
+
+def test_road_of_single_point_stretches():
+    from day import clean
+
+    # points 54 m apart at 27 m/s, 4 m down on every other step: no downhill stretch has any length
+    pts = [(47.2 + 54 * i / 111194.93, 12.7, 2000.0 - 4 * (i // 2), 2 * i) for i in range(40)]
+    parts, road, _, _ = clean._piece_parts(pts)
+    assert parts == [] and road is True
+
+
+@pytest.mark.parametrize("flat,parts", [(500, 1), (700, 2)])  # metres, both ridden in under 2 minutes
+def test_flat_over_600_metres_splits(flat, parts):
+    from day import clean
+
+    slope = (75, 12.0, -2.4)
+    assert len(clean._piece_parts(line([slope, (flat // 6, 6.0, 0.0), slope]))[0]) == parts
+
+
+def test_run_out_stops_where_the_next_run_starts():
+    from day import clean
+
+    # 570 m of flat in over 6 minutes: two runs, and the first one's run-out can reach the second
+    slope = (75, 12.0, -2.4)
+    first, second = clean._piece_parts(line([slope, (375, 1.52, 0.0), slope]))[0]
+    assert first["length"] > 1300  # it did run out over the flat
+    assert first["points"][-1][0] < second["points"][0][0]
+
+
+def test_road_rule_uses_the_downhill_only():
+    gen = generator()
+    # fast enough for a road; 8 % where it goes down, but the flat in the middle makes the whole 5 %
+    down = (500.0, 40.0, 28.0)
+    legs = [(300.0, 0.0, gen.FLAT), down, (400.0, 0.0, 28.0), down, (300.0, 0.0, gen.FLAT)]
+    result = clean_day([gen.track(legs, wiggle=0.0)])
+    (part,) = result["parts"]
+    assert part["drop"] / part["length"] < 0.06
+    assert "road" not in result["left_out"]
+
+
+@pytest.mark.parametrize("speed,parts", [(1.0, 1), (0.25, 2)])  # 150 m in under 3 minutes, or in over 6
+def test_break_over_six_minutes_splits(speed, parts):
+    gen = generator()
+    slope = (900.0, 180.0, 12.0)
+    legs = [(300.0, 0.0, gen.FLAT), slope, (150.0, 0.0, speed), slope, (300.0, 0.0, gen.FLAT)]
+    assert len(clean_day([gen.track(legs)])["parts"]) == parts
 
 
 def test_gps_jump_points_are_not_in_the_part():

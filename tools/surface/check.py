@@ -2,6 +2,7 @@
 agreement with the signed runs, and the terrain-model rescue.
 
     python -m tools.surface.check POINTS_CSV [--runs PATH] [--lifts PATH] [--no-divide] [--areas N] [--workers N] [--no-rescue]
+                                           [--set NAME=VALUE]... [--seed N]
 
 Drop-one runs on a crop (the dropped pass's bounding box plus CROP_PAD_M) twice, with and without
 the pass, and compares every crop segment with enough passes that has a cell within NEAR_M of the
@@ -10,6 +11,7 @@ mapped to a full-area segment; the figures are per full-area segment, worst case
 from __future__ import annotations
 
 import argparse
+import json
 import multiprocessing as mp
 import time
 from dataclasses import replace
@@ -46,8 +48,9 @@ def chain(a, cfg, dem=None, runs=None, lifts=None):
     rl = load_runs(runs, a) if runs is not None else []
     d = divide(a, c, s, sh, rl, lifts or [], cfg)
     sh = replace(sh, mask=d.mask)
-    s.gx = s.gy = s.passes = s.covered = s.fitted = None
-    segs, labels = cut_segments(a, c, s, sh, cfg)
+    s.gx = s.gy = s.covered = s.fitted = None
+    segs, labels = cut_segments(a, c, s, sh, cfg, rl or None)
+    s.passes = None
     matches = match_segments(segs, labels, s, rl, cfg) if runs is not None and segs else {}
     return c, s, segs, matches
 
@@ -232,7 +235,7 @@ def largest_areas(points: Points, cfg, n: int):
     return areas[:n]
 
 
-def full_check(points: Points, runs, cfg, n_areas, dem=None, workers=1, lifts=None):
+def full_check(points: Points, runs, cfg, n_areas, dem=None, workers=1, lifts=None, seed=0):
     """Stability, tilt, verdict agreement and rescue counts over the n largest areas."""
     out = {'delta': [], 'flip': [], 'agree': [], 'unreliable': 0, 'rescued': 0, 'passes': 0, 'lost': 0}
     for a in largest_areas(points, cfg, n_areas):
@@ -252,7 +255,7 @@ def full_check(points: Points, runs, cfg, n_areas, dem=None, workers=1, lifts=No
                 np.isfinite(g.steepest) for g in group) else 0.0
             out['agree'].append(grade_of_steepness(top) == run.grade)
         cases = area_cases(a, cfg, dem, workers=workers, fsegs=_seg_dicts(a, s, segs, float(a.lat0)),
-                           runs=runs, lifts=lifts)
+                           runs=runs, lifts=lifts, seed=seed)
         out['delta'] += [x['delta'] for x in cases]
         out['flip'] += [x['flip'] for x in cases if x['flip'] is not None]
         out['lost'] += sum(x['lost'] for x in cases)
@@ -270,19 +273,38 @@ def summary(r: dict) -> dict:
             'rescued': r['rescued'], 'unreliable': r['unreliable'], 'passes': r['passes']}
 
 
+def override(cfg: dict, items) -> dict:
+    """cfg with NAME=VALUE items applied (VALUE is JSON); ValueError for a name cfg has not."""
+    out = dict(cfg)
+    for item in items:
+        name, eq, value = item.partition('=')
+        if not eq or name not in cfg:
+            raise ValueError(f'{item}: not NAME=VALUE with a surface setting')
+        out[name] = json.loads(value)
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('points')
     ap.add_argument('--runs', type=Path)
-    ap.add_argument('--lifts', type=Path, help='lifts.geojson: surface lifts cut segments when divide is on')
-    ap.add_argument('--no-divide', action='store_true', help='cfg divide off: the segments as they were')
+    ap.add_argument('--lifts', type=Path, help='lifts.geojson: surface lifts cut segments when lift_splits or divide is on')
+    ap.add_argument('--no-divide', action='store_true', help='cfg divide and lift_splits off: the segments as they were')
     ap.add_argument('--areas', type=int, default=10)
     ap.add_argument('--workers', type=int, default=1)
     ap.add_argument('--no-rescue', action='store_true', help='skip the run with the terrain-model rescue on')
+    ap.add_argument('--set', action='append', default=[], metavar='NAME=VALUE', help='change a surface setting')
+    ap.add_argument('--seed', type=int, default=0, help='picks the passes that are dropped')
     args = ap.parse_args(argv)
     cfg = load_config()['surface']
     if args.no_divide:
-        cfg = dict(cfg, divide=False)
+        cfg = dict(cfg, divide=False, lift_splits=False)
+    try:
+        cfg = override(cfg, args.set)
+    except ValueError as e:
+        ap.error(str(e))
+    if any(item.startswith('dem_rescue=') for item in args.set):
+        ap.error('dem_rescue is set by the check itself: see --no-rescue')
     points = load_points(Path(args.points))
     runs = read_runs(args.runs) if args.runs else None
     lifts = read_lifts(args.lifts) if args.lifts else None
@@ -292,7 +314,7 @@ def main(argv=None):
         modes.append(('rescue on', dict(cfg, dem_rescue=True), dem_heights))
     for name, c, dem in modes:
         t0 = time.time()
-        r = summary(full_check(points, runs, c, args.areas, dem, args.workers, lifts))
+        r = summary(full_check(points, runs, c, args.areas, dem, args.workers, lifts, args.seed))
         pct = lambda v: 'n/a' if v is None else f'{100 * v:.1f}%'  # noqa: E731
         print(f'{name}: stability {pct(r["stability"])} of {r["cases"]} segment cases '
               f'(vanished {r["lost"]}); tilt consistency {pct(r["tilt"])} of {r["tilt_cases"]}; '

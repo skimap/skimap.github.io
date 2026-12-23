@@ -2,12 +2,26 @@
 // descents in piste colours (or the heat map) and the clustered ski areas.
 import type {ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
-import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, SUN_COLORS} from '../legend'
+import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
-import {GRADE_COLORS} from './segments'
+import {GRADE_COLORS, TILT_COLOR} from './segments'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
+/** A descent piece by its class: the eight shades, or 9 for a rise. Class 8 (lifts) is filtered out. */
+const PIECE_COLOR = ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), 9, RISE_COLOR,
+    PISTE_COLORS[0]] as unknown as ExpressionSpecification;
+/** The travel icon of an arrows feature: `k` 'a' one way, '2' both ways, 'u' uphill. */
+const WAY_SHAPE: ExpressionSpecification = ['match', ['get', 'k'], '2', 'two', 'u', 'chevron', 'arrow'];
+/** The arrows' images: white on the dark shades, all dark while the shades are faded (a selected segment or
+ *  a shown day), where a white one would be lost. */
+export function wayImage(faded: boolean): ExpressionSpecification {
+    return ['concat', 'way-', WAY_SHAPE, faded ? '-dark' : ['case', ['==', ['get', 'w'], 1], '-white', '-dark']];
+}
+/** An arrow needs a segment 1.5 arrows long on the screen: metres, per zoom, at the Alps' latitude. Chevrons
+ *  follow their own spacing. */
+const WAY_FITS: FilterSpecification = ['all', ['match', ['get', 'k'], ['a', '2', 'u'], true, false],
+    ['any', ['==', ['get', 'k'], 'u'], ['>=', ['get', 'len'], ['step', ['zoom'], 40, 16, 20, 17, 10, 18, 5]]]];
 const SNOW = '#f6f8fb';
 const ICE = '#eef3f9';
 
@@ -110,12 +124,12 @@ export function trackFilters(selected: number | null, hidden: number[] = [], hig
         'descent-selected': (pickedTest(selected, highlight) ?? ['==', ['get', 'd'], -1]) as FilterSpecification,
         'pieces-casing': undefined,
         'pieces-lifts': ['==', ['get', 'c'], 8],
-        'pieces-piste': ['<', ['get', 'c'], 8],
+        'pieces-piste': ['!=', ['get', 'c'], 8],
         'descents-hit': undefined,
         'pieces-neutral': undefined,
         // A shown track (the segment card's Show) is drawn again on top of everything it would hide under.
         'highlight-casing': highlight.length ? ['in', ['get', 'd'], ['literal', highlight]] : NONE,
-        'highlight-piste': highlight.length ? ['all', ['<', ['get', 'c'], 8], ['in', ['get', 'd'], ['literal', highlight]]]
+        'highlight-piste': highlight.length ? ['all', ['!=', ['get', 'c'], 8], ['in', ['get', 'd'], ['literal', highlight]]]
             : NONE,
     };
     if (!hidden.length) return base;
@@ -171,7 +185,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     }
     if (m.segments) {
         sources.segments = {type: 'vector', url: tileUrl(m, 'segments')};
-        sources['segment-arrow'] = {type: 'geojson', data: {type: 'FeatureCollection', features: []}};
+        sources['segment-tilt'] = {type: 'geojson', data: {type: 'FeatureCollection', features: []}};
     }
     if (hasSun) {
         sources.sun = {type: 'geojson', data: {type: 'FeatureCollection', features: []}, attribution: ATTRIBUTION.sun};
@@ -231,7 +245,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             id: 'pieces-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
             filter: filters['pieces-piste'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
             paint: {
-                'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as unknown as ExpressionSpecification,
+                'line-color': PIECE_COLOR,
                 'line-width': lineWidth(),
                 'line-opacity': dim['pieces-piste'],
             },
@@ -318,12 +332,28 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 paint: {'line-color': '#ffffff', 'line-width': 2},
             },
             {
-                id: 'segment-arrow', type: 'line', source: 'segment-arrow', filter: ['==', ['geometry-type'], 'LineString'],
-                layout: {...visible(piste), 'line-cap': 'round'}, paint: {'line-color': '#141a26', 'line-width': 3},
+                // Ticks on the low side of the selected segment: lines only, never an arrowhead.
+                id: 'segment-tilt-casing', type: 'line', source: 'segment-tilt', layout: {...visible(piste), 'line-cap': 'round'},
+                paint: {'line-color': '#141a26', 'line-width': 5},
             },
             {
-                id: 'segment-arrow-head', type: 'fill', source: 'segment-arrow', filter: ['==', ['geometry-type'], 'Polygon'],
-                layout: visible(piste), paint: {'fill-color': '#141a26'},
+                id: 'segment-tilt', type: 'line', source: 'segment-tilt', layout: {...visible(piste), 'line-cap': 'round'},
+                paint: {'line-color': TILT_COLOR, 'line-width': 2.5},
+            },
+            {
+                // The way people ski; an archive of an older build has no `arrows` layer and draws none.
+                id: 'segment-way', type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 15,
+                filter: WAY_FITS,
+                layout: {...visible(piste), 'icon-image': wayImage(segment !== null || dimmed),
+                    'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
+                    'icon-ignore-placement': true},
+            },
+            {
+                id: 'segment-way-selected', type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 14,
+                filter: ['==', ['get', 'id'], mine],
+                layout: {...visible(piste), 'icon-image': ['concat', 'way-', WAY_SHAPE, '-selected'], 'icon-size': 1.4,
+                    'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
+                    'icon-ignore-placement': true},
             },
             {
                 // Invisible, so a finger finds a segment anywhere inside it.
@@ -387,7 +417,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             id: 'highlight-piste', type: 'line', source: 'tracks', 'source-layer': 'pieces',
             filter: filters['highlight-piste'], layout: {...visible(piste), 'line-cap': 'round', 'line-join': 'round'},
             paint: {
-                'line-color': ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => [i, col]), PISTE_COLORS[0]] as unknown as ExpressionSpecification,
+                'line-color': PIECE_COLOR,
                 'line-width': lineWidth(),
             },
         },

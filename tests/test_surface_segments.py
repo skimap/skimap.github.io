@@ -3,6 +3,8 @@ import numpy as np
 from tests.test_surface_grid import CFG, OFFS, build, downhill_south, south_passes
 from tools.surface.area import Area
 from tools.surface.correct import Correction, correct_heights
+from tools.surface import segments
+from tools.surface.junctions import STEP, Arm, Arms, Samples
 from tools.surface.grid import Surface, fit_surface
 from tools.surface.segments import cut_segments
 from tools.surface.shape import Shaped, streamline
@@ -46,7 +48,8 @@ def make(mask_fn, steep=((0, 0.2),), tilt=0.0, north=False, thin=False, ny=240, 
     al = np.concatenate(al)
     h = np.zeros_like(xy)
     h[:, 1] = 1.0 if north else -1.0
-    a = Area('t', 12.0, 47.0, xy, np.full(len(xy), 2000.0),
+    heights = 2000.0 - _integral(steep, (top - xy[:, 1]) if not north else (xy[:, 1] - top))
+    a = Area('t', 12.0, 47.0, xy, heights,
              al / 8.0 if times else np.full(len(xy), np.nan), np.concatenate(pid).astype(np.int64),
              h, al)
     c = Correction(a.z.copy(), np.ones(len(xy), bool), {}, 0.0)
@@ -113,8 +116,28 @@ def test_short_tail_folds():
     assert len(segs) == 1
 
 
+def run_best(args):
+    a, c, s, sh = args
+    return cut_segments(a, c, s, sh, dict(CFG, best_cuts=True))
+
+
+def test_the_greedy_rule_is_the_default():
+    assert CFG['best_cuts'] is False  # test_short_tail_folds above is its answer for a 60 m tail
+
+
+def test_best_cuts_fold_a_short_tail():
+    segs, _ = run_best(ribbon([(0, .15), (560, .30)]))  # 40 m at twice the steepness: too little for 6 points
+    assert len(segs) == 1
+
+
+def test_best_cuts_give_a_steep_tail_the_ground_above_it():
+    segs, _ = run_best(ribbon([(0, .15), (540, .30)]))  # 60 m: a 120 m piece still averages 6 points more
+    assert len(segs) == 2 and min(s.length_m for s in segs) >= 120
+
+
 def test_y_junction():
-    segs, _ = run(y_shape())
+    a, c, s, sh = y_shape()  # nobody skis its arms: the skeleton alone sees them
+    segs, _ = cut_segments(a, c, s, sh, dict(CFG, junctions=False))
     j = {e for s in segs for e in s.ends if '-j' in e}
     assert len(segs) == 3
     assert len(j) == 1
@@ -158,6 +181,7 @@ def test_thin_segment_is_rough_and_has_no_tilt():
 
 def test_segment_without_fitted_cells_is_kept_as_rough():
     a, c, s, sh = ribbon([(0, .20)], thin=True)
+    c.z[:] = np.nan  # no phone height either
     s.along[:] = np.nan
     s.cross[:] = np.nan
     sh.steep[:] = np.nan
@@ -169,6 +193,7 @@ def test_segment_without_fitted_cells_is_kept_as_rough():
 
 def test_segment_without_fitted_cells_takes_its_numbers_from_the_dem_fill():
     a, c, s, sh = ribbon([(0, .20)])
+    c.z[:] = np.nan
     s.along[:] = np.nan
     s.cross[:] = np.nan
     sh.steep[:, :] = np.where(sh.mask, np.linspace(.20, .30, sh.mask.shape[0])[:, None], np.nan)
@@ -261,3 +286,107 @@ def test_slanted_straight_ribbons_have_no_false_junctions():
                                    ny=300, nx=300))
                 assert len(segs) == 1, (deg, width, off)
                 assert not any('-j' in e for e in segs[0].ends), (deg, width, off)
+
+
+def test_a_60_m_rise_is_a_segment_of_its_own():
+    a, c, s, sh = ribbon([(0, .15), (300, -.06), (360, .15)])  # shorter than min_segment_m
+    segs, _ = run((a, c, s, sh))
+    assert len(segs) == 3
+    top, rise, bottom = sorted(segs, key=lambda g: -g.centre[1])
+    assert rise.length_m == 60 and rise.up is not None and 1.2 < rise.up <= 3.7  # its ends sit on 20 m bins
+    assert top.up is None and bottom.up is None
+
+
+def test_the_neighbours_of_a_rise_may_be_shorter_than_the_minimum():
+    segs, _ = run(ribbon([(0, .15), (60, -.06), (120, .15)]))
+    assert len(segs) == 3 and sorted(g.length_m for g in segs)[0] < CFG['min_segment_m']
+
+
+def test_a_40_m_rise_or_a_flat_is_not_cut_out():
+    # 40 m is under three bins: the ordinary rule may cut there, under its own minimum
+    segs, _ = run(ribbon([(0, .15), (300, -.06), (340, .15)]))
+    assert all(g.up is None and g.length_m >= CFG['min_segment_m'] for g in segs)
+    segs, _ = run(ribbon([(0, .04), (300, -.01), (360, .04)]))  # -1 % is flat, not a climb
+    assert len(segs) == 1 and segs[0].up is None
+
+
+def test_rise_without_timestamps():
+    segs, _ = run(ribbon([(0, .15), (300, -.06), (360, .15)], times=False))
+    assert len(segs) == 3 and all(g.time_s is None for g in segs)
+    assert [g.up for g in segs if g.up is not None] and all(np.isfinite(g.up) for g in segs if g.up is not None)
+
+
+def test_a_fitted_climb_the_passes_do_not_make_is_no_uphill_segment():
+    a, c, s, sh = ribbon([(0, .15), (300, -.06), (360, .15)])
+    c.z[:] = 2000.0 - 0.15 * (660.0 - a.xy[:, 1])  # every pass goes down all the way
+    segs, _ = run((a, c, s, sh))
+    # no climb anywhere: not cut there, not painted or profiled as one, and no card
+    assert len(segs) == 1 and segs[0].up is None and abs(segs[0].avg - .15) < .01
+    assert np.nanmin(sh.steep) > 0 and np.nanmin(s.along) > 0
+
+
+def test_a_climb_too_short_to_cut_is_put_to_the_passes_too():
+    for grade, climbs in ((.15, False), (-.06, True)):
+        a, c, s, sh = ribbon([(0, .15), (300, -.06), (340, .15)])
+        d = 660.0 - a.xy[:, 1]
+        c.z[:] = 2000.0 - 0.15 * d + (0.15 - grade) * np.clip(d - 300, 0, 40)
+        segs, _ = run((a, c, s, sh))
+        assert all(g.up is None for g in segs)
+        assert (np.nanmin(sh.steep) < -.02) == climbs and (np.nanmin(s.along) >= 0) != climbs
+
+
+def test_cells_flattened_under_passes_that_rise_a_little_are_no_climb_at_all():
+    a, c, s, sh = ribbon([(0, .15), (300, -.06), (360, .15)])
+    c.z[:] = 2000.0 + 0.01 * (660.0 - a.xy[:, 1])  # every pass rises 1 % all the way
+    run((a, c, s, sh))
+    assert np.nanmin(sh.steep[(sh.steep < .1)]) == 0
+
+
+def test_a_climb_only_the_cells_have_is_flattened_when_no_pass_can_say():
+    a, c, s, sh = ribbon([(0, -.06)])
+    c.z[:] = np.nan
+    segs, _ = run((a, c, s, sh))
+    assert len(segs) == 1 and segs[0].up is None
+    assert np.nanmin(sh.steep) >= 0 and np.nanmin(s.along) >= 0
+
+
+def test_an_arm_takes_no_hub_name_from_across_a_cut(monkeypatch):
+    def two_sides(X, Y):
+        return (np.abs(X) >= 4.5) & (np.abs(X) <= 30) & (Y >= 60) & (Y <= 660)
+
+    a, c, s, sh = make(two_sides)
+    cells = np.flatnonzero(sh.mask)
+    x = cells % s.shape[1] * CELL + s.x0
+    y = cells // s.shape[1] * CELL + s.y0
+    hub = cells[(x > 0) & (y > 630)]
+    left = cells[x < 0]
+    ys = np.arange(660.0, 59.0, -STEP)
+    arms = [Arm(np.stack([np.full(len(ys), -12.0), ys], axis=1), cells=left,
+                at=660.0 - (left // s.shape[1] * CELL + s.y0)),
+            Arm(np.array([[12.0, 645.0]]), 'hub', cells=hub)]
+    monkeypatch.setattr(segments, 'find_arms', lambda *args: Arms(arms, _owner(s, arms), [], [], Samples(a, c)))
+    segs, _ = cut_segments(a, c, s, sh, CFG)
+    hubs = {e for sg in segs if sg.kind == 'hub' for e in sg.ends}
+    assert hubs and not hubs & {e for sg in segs if sg.kind == 'run' for e in sg.ends}
+
+
+def _owner(s, arms):
+    owner = np.full(s.shape, -1, np.int32)
+    for k, g in enumerate(arms):
+        owner.ravel()[g.cells] = k
+    return owner
+
+
+def test_no_cut_leaves_less_than_a_bin_of_line():
+    # a climb of bins 10..15 and a flat end after it: under a bin of line, then a whole one
+    steep = np.r_[np.full(10, .2), np.full(5, -.06), 0.0]
+    tilt, weight = np.zeros(16), np.ones(16)
+    for length, cuts in ((300.0, [10]), (319.0, [10]), (320.0, [10, 15])):
+        assert segments._cuts(steep, tilt, weight, CFG, length) == cuts, length
+
+
+def test_a_segment_of_no_length_is_a_cell_long():
+    a, c, s, sh = ribbon([(0, .15)])
+    rr, cc = np.nonzero(sh.mask)
+    sg = segments._make(s, sh, 'k', 0, 0, rr[:5], cc[:5], 0.0, ('a', 'b'), ((0, 0), (0, -1)), CFG, 180.0)
+    assert sg.length_m == s.cell and sg.width_m == 5 * s.cell

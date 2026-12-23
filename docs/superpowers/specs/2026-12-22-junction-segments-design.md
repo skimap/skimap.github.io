@@ -57,6 +57,8 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
    not look like a side line.
 2. **Bundles.** At each place, passes within 25 degrees of each other are one bundle. The trunk is the bundle with
    the most passes; on a tie, the one that carries on straighter through the junction.
+   - Built: the busiest stream claims its ground first; a pass turning over `parallel_deg` (10) off it on a 120 m chord
+     must be the closer to it the more it turns, down to touching at `turn_deg`.
 3. **A junction** is where a second bundle, 35 degrees or more off the trunk, meets or leaves it **and** has at
    least 60 m of its own outside the trunk's band. Between 25 and 35 degrees it needs an official run change to
    count. The 60 m rule keeps carving and wide turns out.
@@ -69,6 +71,8 @@ thin, uphill, hidden) counts as covered and shows nothing at all.
    junction and leave the trunk in one piece: no crumbs. Junctions within 40 m of each other become one.
 8. **Parallel lines are not a junction.** The owner's earlier rule stands: they stay one segment while skiers cross
    between them, and split along an uncrossed surface lift. Reuse `lift_strips` from `divide.py`, on its own switch.
+   - Built: split by lifts only. A split by a 10 m strip nobody skis over 120 m was tried (2026-12-23): it split nothing
+     on the 35 areas, as every such strip had a pass changing sides within 120 m of it.
 9. **A pass counts for a segment** only if it covers at least 50 % of the segment's length and heads within 45
    degrees of it. Apply the same rule to the count, the ski-day list and the steepness fit, so the card cannot
    contradict itself. If no pass reaches 50 %, count the longest one, so no segment says 0.
@@ -120,6 +124,8 @@ Part of task 6, because it needs one direction per segment.
 ## Decisions: uphill stretches
 1. **A rise or flat between two downhill stretches of the same recording belongs to the run** when it is at most
    600 m long, climbs at most 25 m, takes at most 6 minutes, and is not a lift.
+   A falling stretch under a lift shorter than 200 m is skiing, not a ride down. A shorter counter-slope is a rise too
+   from 2.5 m of climb over 25 m (at most 12 %), when other passes over the same ground climb at least 1.5 m there.
 2. **Lift test:** the renderer's `lift_score` stays the judge, because the build has the lift lines and the day server
    has not. The day server keeps the stretch when in doubt; the build throws a lift out. Magic carpets and short drag
    lifts are the risk: each needs a test.
@@ -243,6 +249,170 @@ day-server uphill rules, rotation and names do not wait for any of this. Task 3 
 
 **Still not worth trying:** trajectory foundation models, graph networks, and image models on a picture of the tracks. They
 need far more data or a GPU, and the tracks already say more than their picture does.
+
+## Results: experiments
+Tuning days with a usable answer only (8 days). Km kept as ski, out of the km marked so: more is better for ski and rise,
+less for lift. Distances are those of the raw recording. "Baseline" is jump removal, gap split and `_piece_parts`
+(no privacy trim). The final half was not scored.
+
+| Experiment | Ski kept (of 378.75) | Rise kept (of 3.28) | Lift kept (of 256.18) | Parts | Run time, 8 days |
+|---|---|---|---|---|---|
+| Baseline | 358.47 | 0.91 | 4.70 | 209 | under 1 s |
+| E5 Kalman smoother, then baseline | 358.32 | 0.80 | 4.77 | 210 | about 1 s |
+| E7 trees as the lift test | 347.73 | 0.52 | 3.77 | 263 | about 20 s with training |
+| E7, and model-lift points cut out | 339.25 | 0.24 | 2.54 | - | same |
+| E7 without the gradient feature, as the lift test | 355.26 | 0.89 | 4.25 | 222 | about 17 s |
+| The same, and cut out | 339.71 | 0.85 | 3.42 | - | same |
+
+- **E5 does not help.** Every figure is the same or slightly worse. It smooths each recording before jump removal, so
+  a GPS jump is smeared into its neighbours before the rules can drop it. On synthetic runs (100 seeds, 1.5 m height
+  noise; the steepest 40 m is scored at its true place) the noise and freedom fitted per recording keep 89 % of it
+  (1 s points at 8 m/s), 94 % (1 s, 4 m/s) and 78 % (4 s, 8 m/s). With a floor on the height's freedom to change
+  (3 m2/s3, the smallest tried that keeps 95 % in all three) they keep 100, 100 and 97 %, leaving 53, 53 and 84 % of
+  the height error. Single runs still lose up to 16 % (5th percentile). Real days without the floor (`--no-floor`):
+  358.06 / 0.86 / 4.83 (`e5_kalman.py --synthetic` prints the synthetic figures).
+- **E7 does not help.** The pool is 91 archive recordings, without every final day and its surroundings; each day's model
+  used the 65 to 90 of them away from the scored resort. It calls 249 of 256 lift km "lift", but also 22 of 379 ski km and 2.9 of 3.3 rise km: the labels only
+  show climbing as lift and descending as ski, so the trees learn that a climb is a lift. As the lift test it then
+  refuses to join real rises and loses 10.7 km of skiing. Without the gradient it loses less (3.2 km) for 0.45 km less
+  lift, but calls only 206 of 256 lift km "lift". The label rule would need lifts and rises told apart by hand.
+- **Ruling:** the baseline rules ship. Neither E5 nor E7 goes to the final score.
+
+### Junctions: E1, E2 and E9 (2026-12-23)
+Tuning resorts only (Hochkar, Kreischberg): 17 places answered "yes", so **one place is 6 points**. Kaprun and Nassfeld
+were not scored. **The E0 drafts were made from pairs of passes, so methods that work from pairs or sets of passes are
+favoured.** A point counts for the nearest scored place within 40 m. Precision looks only at answered places: a point
+away from all of them counts for nothing, so the number of points is given too.
+
+| Method | Hochkar recall, precision | Kreischberg recall, precision | Both: found, precision | Points | Time per resort |
+|---|---|---|---|---|---|
+| Today's skeleton forks | 4/5, 4/5 | 10/12, 10/11 | 14/17, 14/16 | 45 + 159 | under 1 s |
+| Streams (the baseline rules) | 3/5, 3/4 | 10/12, 10/10 | 13/17, 13/14 | 12 + 47 | 0.4 and 1.9 s |
+| E1 change of pass set | 3/5, 3/3 | 5/12, 5/5 | 8/17, 8/8 | 7 + 37 | 0.5 and 2.0 s |
+| E2 direction layers | 1/5, 1/1 | 6/12, 6/6 | 7/17, 7/7 | 8 + 33 | 0.1 and 2.3 s |
+| E9 where skiers go next, with E1 for one-pass side lines | 5/5, 5/7 | 10/12, 10/10 | 15/17, 15/17 | 17 + 57 | 0.7 and 2.7 s |
+
+Each method got five settings; the one with the most places found, less wrong ones, is in the table. That choice is made
+on the places it is scored on, so the figures flatter E1, E2 and E9. One re-run also printed mixed settings outside the
+five (E9's reach 40 m, reach 100 m and link 35 m with entropy 0.8; E2's one and three layer passes with same share
+0.8); none would have changed a choice.
+
+Chosen values:
+- **E1:** 1 - Jaccard at least 0.2, at least 2 passes changing (20 m slices, 60 m of own track, 45 degrees).
+- **E2:** same pass-set share 0.8, 2 passes make ground in a layer.
+- **E9:** entropy at least 0.8 bits, 60 m on and back, spots within 25 m are one choice (20 m cells, two passes each
+  way). Its fallback, the weak-spot rule for a fork without two each way, is E1 with 0.2 and 1 pass, kept only where
+  a single side pass lies on an official run (junction decision 4).
+
+The fallback was added, and E1 corrected (skiing across on the slope no longer counts as time outside it), after the
+review. Only the chosen settings were run again, so the other figures below are from before; E1's row did not change.
+
+| Method | Found by it and not by streams | Found by streams and not by it | Both sets of points together |
+|---|---|---|---|
+| E1 | 1 (Kreischberg 13) | 6 | 14/17, 14/15 |
+| E2 | 0 | 6 | 13/17, 13/14 |
+| E9 | 3 (Hochkar 10, 14; Kreischberg 13) | 1 (Kreischberg 11) | 16/17, 16/19 |
+
+- **E1 does not help.** It is never wrong on a look-alike but misses half. It places the junction where a pass leaves the
+  stream's strip, which at a narrow angle is past the parting: five of its nine misses have a point 40 to 90 m away. The
+  threshold on the overlap hardly matters (0.1 to 0.35 give the same places); letting one pass count finds one more
+  place and two wrong ones.
+- **E2 does not help.** Lines up to about 60 degrees apart fall into the same or touching layers, so it rests on how much
+  the pass sets differ (0.4, 0.6 and 0.8 find 4, 5 and 7 places).
+- **E9 finds the most**, one more than today's forks with about a third of the points. Against streams it is two places
+  better in recall (+12 points) and one wrong place worse in precision (-5 points). Its two wrong places are Hochkar 07
+  (a bend) and 11 (parallel lines). The one-pass fallback adds one found place (Kreischberg 06) and no wrong one, but
+  also 19 points away from any answered place, which nothing here scores. It still misses Kreischberg 11, a side line
+  of one recording.
+- **Combining:** E9 takes under 3 s per tuning resort, the streams it needs for the fallback included. It gives points,
+  not arms: to cut a segment there, each point would have to be put on the nearest stream and given a distance along
+  it. That is not built or measured, and the union above counts points only.
+- **Run again:** `python experiments/segments/<file>.py WORK RUNS_GEOJSON OUT_DIR` (`score.py` for the two baseline
+  rows). `final.py` scores streams, E1, E2 and E9 on the kept-back resorts in one go. It was not run: the second person has
+  not answered.
+
+### Voting over random halves: E8 (2026-12-23)
+Each of 30 rounds takes a
+random half of the passes on a stretch between two climbs and runs best cuts on their mean profile; a cut that 70 % of
+the rounds place within one bin stays. A pass measures its own steepness in each 20 m bin and takes the tilt of the
+cells under its track. Under 6 passes the plain cuts stand. Stability is the share of segment cases whose steepness
+moves under 2 points when one pass is left out (`check.py`, 10 largest areas, seeds 0 and 1, rescue off).
+
+Measured on the new junctions (9a9a627), all rows on the same frozen code. Two runs of the same cutter differ by about
+2 points, so no row beats another:
+
+| Cuts | Stability, seed 0 / 1 | Both |
+|---|---|---|
+| Greedy rule (what ships) | 71.3 / 68.1 % | 69.7 % |
+| Best cuts, penalty 0.01 | 75.4 / 64.5 % | 70.0 % |
+| Best cuts, penalty 0.02 | 75.8 / 62.6 % | 69.2 % |
+| Best cuts, penalty 0.04 | 68.6 / 64.0 % | 66.3 % |
+| Best cuts, penalty 0.08 | not finished / 65.8 % | |
+| Best cuts 0.01, voted | 72.1 / 69.1 % | 70.6 % |
+
+The first run, while the junctions were still being written, is kept for the tuning resorts only. Its stability figures
+came from code that changed during the run and are withdrawn:
+
+| Cuts | Tuning resorts (`stability.py`): Hochkar, Kreischberg | Segments there, median |
+|---|---|---|
+| Greedy rule | 92.3 (of 13), 90.0 (of 50) % | 59 and 130, 152 and 160 m |
+| Best cuts, no vote | 100 (of 14), 85.7 (of 49) % | 52 and 127, 148 and 148 m |
+| Best cuts, voted | 100 (of 14), 82.0 (of 50) % | 60 and 129, 150 and 160 m |
+
+- **E8 does not help enough.** The voted cuts are 0.6 to 0.9 points better, inside the noise, and cost time. The
+  comparison does not isolate the vote: the voted cuts read per-pass grades, the others the surface profile.
+- **Best cuts are level with the greedy rule**, and longer pieces (a higher penalty) are not steadier.
+- **Few stretches reach 6 passes:** 129 of 295 on the four E0 resorts, 60 of 347 on the 3 largest areas (several small
+  areas each). The rest keep today's cuts.
+- **Time:** cutting takes about 3 s longer over the archive (35 areas), scaled by points from the 3 largest areas
+  (7.8 to 8.5 s).
+- **Not built:** "an existing cut stays down to 50 %" (`vote_keep`) needs the last build's cuts, which the build does
+  not read. Open for Block C, with build speed S5. Nothing shows the plain cuts as unsure yet, and the share of rounds
+  is not stored.
+- **Ruling:** the greedy rule ships; `best_cuts` and `vote` stay off. Both stay in the code until Block C has tried
+  `vote_keep`, and are deleted there if it does not help.
+- **Run again:** `python experiments/segments/stability.py WORK hochkar kreischberg --set vote=true`, and
+  `python -m tools.surface.check POINTS_CSV --areas 10 --no-rescue --set vote=true --seed N`.
+
+### Clip limits on the new segments (2026-12-23)
+`GAP_MIN_M` / `BETWEEN_MIN_M` of `tools/clip_runs.py`, on the 4336 segments of the local archive (junctions on, rescue
+off) and the 7311 official runs (4124 km) of the tracked areas, sampled every 2 m, the 15 m overlap left out. **Blank:**
+official line that is clipped away, outside every segment, with no track within 25 m. **Beside:** dashes within 25 m of
+a segment. The last two columns are a narrower count: blank only farther than 25 m from every segment (at 30 / 60 it gives
+1.6 km; Block A measured 1.5), dashes only where they stay beside for 40 m or more.
+
+| Gap / between, m | Blank, km | Beside, km | Blank, narrow | Beside, narrow |
+|---|---|---|---|---|
+| 20 / 45 | 65.8 | 124.7 | 1.0 | 11.1 |
+| 20 / 60 | 64.8 | 138.1 | 1.0 | 24.5 |
+| 20 / 80 | 63.4 | 150.8 | 1.0 | 37.0 |
+| 30 / 45 | 67.3 | 108.7 | 1.6 | 11.1 |
+| 30 / 60 (now) | 66.4 | 122.1 | 1.6 | 24.5 |
+| 30 / 80 | 64.9 | 134.7 | 1.6 | 37.0 |
+| 40 / 45 | 70.0 | 96.2 | 2.6 | 11.1 |
+| 40 / 60 | 69.1 | 109.6 | 2.6 | 24.5 |
+| 40 / 80 | 67.6 | 122.2 | 2.6 | 37.0 |
+
+- **Both limits stay (30 / 60).** To change one, the sum had to fall by over 10 % with neither figure worse. No pair does
+  that: whatever lowers one raises the other.
+- The narrow count would pass 30 / 45 and 20 / 45 (sum 12.7 and 12.1 km against 26.1). It was not used: it cannot see
+  what 45 m costs. A hole of 45 to 60 m between two segments would no longer be dashed, and 0.9 km more official line
+  that nobody skied would show nothing.
+
+### What shipped, in figures (2026-12-23)
+Local archive (35 areas, rescue off), final code 137b22a, greedy cuts, junctions on.
+
+| Question | Before Block B | Now |
+|---|---|---|
+| Stability, `check.py`, 10 largest areas, seeds 0 / 1 | 67.3 % (one seed) | 73.1 / 69.1 % |
+| Stability on the tuning resorts, Hochkar / Kreischberg | 92.3 / 90.0 % (cut in fewer cases) | 93.8 / 82.6 % |
+| E0 junctions found, Hochkar / Kreischberg | not cut at junctions | 3 of 5 / 10 of 12 |
+| Cuts at junctions that are right | | 3 of 4 / 10 of 10 |
+| Parts cut off from their segment | 18 | 0 |
+| Parts hanging on by a neck of 6 m or less | 380 | 90 |
+| Largest area: segment stage | | 10 s, adds 2.1 GB (the process peaks at 5.3 GB) |
+
+"Before" for the parts is the first version of the junctions (9a9a627). These E0 figures are from tuning, not the final score.
 
 ## How we will know it works
 - **Fixtures first** (synthetic passes, as in `tests/test_surface_segments.py`): T-merge, split, crossing, two parallel

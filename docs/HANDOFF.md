@@ -1,13 +1,28 @@
-# Handoff: branch claude/tender-gates-nhn0ao (2026-12-23)
+# Handoff: branch claude/optimistic-goldberg-xro4ak (2026-12-23)
 
-Pick up from here. Trust `git log` and this file over memory. **Block A is built, reviewed and pushed on this branch, and nothing of it is live**: it goes live when the branch is merged and the day server on the VM is updated (see "When you are back at a computer"). Next is Block B, at "Next steps".
+Pick up from here. Trust `git log` and this file over memory. **Blocks A and B are built, reviewed and pushed on this branch, and nothing of them is live**: they go live when the branch is merged and the day server on the VM is updated (see "When you are back at a computer"). Next is Block C, at "Next steps".
 
 ## State
-- Branch: main d154b0c, then the design notes of `claude/clever-gates-kci1fs`, then Block A. Plan: `docs/superpowers/plans/2026-12-23-block-a-quick-wins.md`.
-- Checks at the end of Block A: vitest 2169 passed, 1 skipped; tsc clean; pytest 1430 passed, 5 skipped, and the 2 known failures (`test_build_surface_on_real_tracks`, `test_build_vectors_smoke`: Mac binaries, "Exec format error"). Smoke on the small local site: viewport, rotate, top, chips, day, dayshow, polish, route, sequences, layout, routing and follow ran without a failure. Not run: sun, and offline beyond its first part, because it needs a second resort with tracks and that site holds only Kaprun.
-- Final review of the whole branch (opus): ready to merge once one thing was fixed, and it is: a map put back would have shown days deleted or hidden since.
-- Not tried for real, because it only works once merged: the workflows `tiles.yml` and `undo.yml` on GitHub, the nightly start from the VM, the map warnings on a phone, the publish check and the undo against the real bucket. They were tested locally with fakes and dry runs.
-- Not tried on real devices: turning the map on a phone, on Windows and on a Mac (tested in Chromium with touches and a right-drag).
+- Branch: main d154b0c, then the design notes, Block A (`claude/tender-gates-nhn0ao`, pull request 35), then Block B (pull request 36). **Pull request 36 holds both blocks**, so merging it alone is enough.
+- Block B's plan: `docs/superpowers/plans/2026-12-23-block-b-segments.md`. Design, results and figures: `docs/superpowers/specs/2026-12-22-junction-segments-design.md`.
+- Checks at the end of Block B: pytest 1663 passed, 5 skipped, and the 2 known failures (`test_build_surface_on_real_tracks`, `test_build_vectors_smoke`: Mac binaries, "Exec format error"); vitest 2215 passed, 1 skipped; tsc clean.
+- Smoke on the small local Kaprun site: viewport, chips, day, top, rotate, dayshow, polish, route, sequences, layout, routing and follow ran without a failure. Not run: sun, and offline beyond its first part (that site has only one resort).
+- Stability gate (`tools/surface/check.py`, may fall 3 points at most): 73.1 % and 69.1 % with two seeds, against 67.3 % before Block B.
+- Never tried for real, because it only works once merged: Block A's workflows, the nightly start from the VM, the map warnings on a phone, the undo against the real bucket; `day.reclean` with Block B's rules on the real days; a full tile build with Block B (a cloud container runs out of memory). Not tried on real devices: turning the map, the travel arrow.
+
+## What Block B built
+| Step | What it does now | Where |
+|---|---|---|
+| 7. Uphill in the day server | A run keeps its short rises, flat stretches and run-outs. Before, each small bump ended the run, and a short piece between two bumps was thrown away (the lone pair of segments at the top of Hochkar) | `day/clean.py` |
+| 7. Uphill on the map | Short climbs are drawn grey-blue with their own card text, and routes count them | `ski_renderer`, `tools/surface/*`, `tools/edge_grades.py`, `tools/routes.py`, `frontend/src/map/style.ts` |
+| 8. Pass counting | A segment counts the runs that really ski along it; steepness is height lost along its own line | `tools/surface/passes.py` |
+| 8. Best cuts | Built and measured, **off**: no steadier than today's cuts | `tools/surface/cuts.py`, `best_cuts` |
+| 9. Junctions | Segments are cut where runs meet or part, by where people ski and in which direction. A pass claims ground beside a line only as far as it runs parallel to it. Flat meeting places are "hubs" (average steepness only, no direction); a way skied in both directions is a "link" (steepness without a sign) | `tools/surface/junctions.py`, `segments.py` |
+| 9. Stray bits | Bits of a segment that hang on by a corner or a narrow neck go to the neighbour | `segments.py` |
+| 9. Direction | An arrow on the map and in the card shows the travel direction; ticks show the sideways tilt | `MapView`, the segment card, tile layer `arrows` |
+| 9. Lift splits | Two slopes on either side of a drag lift that nobody crosses are cut along the lift | `tools/surface/divide.py`, `lift_splits` |
+| 9. Studio count | Lists the Studio decisions that would no longer find their segment | `tools/surface/loose.py` |
+| 6-9. Experiments | E1, E2, E5, E7 and E8 do not beat the plain rules. E9 is kept for the final score as a second opinion | the spec, `experiments/segments/` |
 
 ## What Block A built
 | Step | What it does now | Where |
@@ -28,13 +43,39 @@ Pick up from here. Trust `git log` and this file over memory. **Block A is built
   1. A second person answers 15 places, on the owner's phone (the page is private): tap **?**, then "I am the second person".
   2. Days 10, 11, 16 and 17 are marked wrong without a marked stretch, and day 1 is "not sure". Tap the wrong stretches on the page, or leave them: such a day is not scored.
 - A session reads new answers with the tool `mcp__claude-artifacts__db_list` (slug `1f30d4ba-80c4-412b-8e83-ba631bd2b346`, collection `answers`), saves the listing to a file, and runs `python3 experiments/segments/e0/tally.py FILE`.
+- Block B read the answers and tuned on them, but did **not** run the final score: it can be done once only, and needs the second person's answers. `python experiments/segments/final.py` scores the shipped junctions and E1, E2, E9 in one go.
 - Tune on Hochkar and Kreischberg and the 10 "tune" days only. Kaprun, Nassfeld and the other 10 days are for the one final score.
 
 ## When you are back at a computer
-In this order. Steps 1 to 3 belong together.
+In this order. Steps 1 to 4 belong together.
 
-1. **Merge the pull request** of this branch on GitHub. The merge starts a map build. If that build stops at "Check before publishing", that is no harm: the old map stays, and step 3 runs it again.
-2. **Update the day server**, on the VM, only after the merge (it needs the new workflows on main):
+1. **Count the Studio decisions that would come loose, before merging.** The new segments are cut in other places, and a decision finds its segment by overlap. With a pretended "accept" on every live segment, 79 % would come loose; how many real decisions that means depends on what you have set. Nothing is deleted: such decisions stand as "lost" in the Studio. In the repo on this branch, in bash or zsh, with Rust, Python and tippecanoe; fill in the first line (`DAY_URL` is the repository variable on GitHub, `DAY_EXPORT_TOKEN` is in `/etc/skimap-day.env` on the VM). It uploads nothing and can take an hour or more:
+   ```
+   (
+     set -eo pipefail
+     export DAY_URL='PASTE_DAY_URL' DAY_EXPORT_TOKEN='PASTE_TOKEN'
+     pip install -r requirements-tiles.txt -r requirements.txt
+     CARGO_TARGET_DIR=/tmp/rtarget cargo build --release --manifest-path ski_renderer/Cargo.toml
+     mkdir -p build/old
+     rm -f build/fetch.out
+     GITHUB_OUTPUT=build/fetch.out python -m tools.fetch_day
+     grep -qx source=live build/fetch.out || { echo "STOP: no live day export"; exit 1; }
+     curl -sf -o build/old/latest.json https://tiles.siterkep.hu/latest.json
+     for k in studio:studio.json segstats:segments.json; do
+       p=$(python -c "import json,sys; print(json.load(open('build/old/latest.json'))[sys.argv[1]])" "${k%:*}")
+       curl -sf -o "build/old/${k#*:}" "https://tiles.siterkep.hu/$p"
+     done
+     SKIMAP_GPX_DIR=build/gpx python merge.py --html-only
+     python tools/fetch_runs.py --gpx build/gpx
+     python tools/fetch_lifts.py
+     python -m tools.build_tiles --input build/gpx --local build/local --work build/loose --skip-basemap --eu-minutes 0 --jobs 1 --renderer /tmp/rtarget/release/ski_renderer
+     python -m tools.surface.loose build/day/decisions.json build/old/studio.json build/loose/surface/drawn_segments.geojsonl > build/loose.txt
+     grep -v '^ ' build/loose.txt
+   )
+   ```
+   The printed lines give each resort and the total; `build/loose.txt` names every decision. If too much would be lost, do not merge: ask Claude for a rule that carries decisions over. `build/gpx` and `build/day` hold visitors' tracks: keep them on your computer. If `git status` shows `ski_renderer/Cargo.lock` changed, put it back with `git checkout -- ski_renderer/Cargo.lock`.
+2. **Merge pull request 36** on GitHub (it holds Block A too; then close 35 if GitHub has not). The merge starts a map build. If that build stops at "Check before publishing", that is no harm: the old map stays, and step 4 runs it again.
+3. **Update the day server**, on the VM, only after the merge (it needs the new workflows on main):
    ```
    sudo git -C /opt/skimap-src fetch --depth 1 origin main
    sudo git -C /opt/skimap-src reset --hard FETCH_HEAD
@@ -47,11 +88,17 @@ In this order. Steps 1 to 3 belong together.
    ```
    sudo grep -c '^DAY_GITHUB_TOKEN=.' /etc/skimap-day.env
    ```
-3. **Start one build**: siterkep.hu → Account → **Update the map now**. If it stops at the check, open the run on GitHub, look at the table of resorts, and if the losses are meant: Actions → *Build and publish tiles* → Run workflow, with a short reason in `accept_changes` (the reason is public: name nobody).
-4. **On your phone**: open the site, accept the app update, and see that Account → **Notify me of new uploads and map problems** is on. Without the update, a map warning would read "someone added a day".
-5. **Look at it** (5 minutes): turn the map with two fingers on the phone and with a right-drag on the laptop; Hochkar and one partly tracked resort (dashes only where nobody skied); in the Studio, "Map from …" and **Back to the previous map** above the list (there from the first build after the merge; no need to press it).
-6. **The next morning**: Account shows a build from about 02:17 UTC (03:17 at home in winter).
-7. **Backup restore test**, on the homeserver. It works on a copy and changes nothing:
+4. **Clean the stored days again, then start one build.** This joins runs that were cut at small bumps and brings back uphill stretches, run-outs and runs near the base, at Hochkar too. First the dry run, which changes nothing; then the real one:
+   ```
+   RUN='set -a; . /etc/skimap-day.env; set +a; cd /opt/skimap-live && sudo -E -u skimap python3 -m day.reclean'
+   sudo bash -c "$RUN --dry-run"
+   sudo bash -c "$RUN"
+   ```
+   Look through the lines it lists before the real run. The real run prints its number N; `sudo bash -c "$RUN --revert N"` puts everything back. Then siterkep.hu → Account → **Update the map now**: until that build is done, some re-cleaned runs are missing from the map. If it stops at the check, open the run on GitHub, look at the table of resorts, and if the losses are meant: Actions → *Build and publish tiles* → Run workflow, with a short reason in `accept_changes` (the reason is public: name nobody).
+5. **On your phone**: open the site, accept the app update, and see that Account → **Notify me of new uploads and map problems** is on. Without the update, a map warning would read "someone added a day".
+6. **Look at it** (5 minutes): the arrows and the joined runs at Hochkar; turn the map with two fingers on the phone and with a right-drag on the laptop; Hochkar and one partly tracked resort (dashes only where nobody skied); in the Studio, "Map from …" and **Back to the previous map** above the list (there from the first build after the merge; no need to press it).
+7. **The next morning**: Account shows a build from about 02:17 UTC (03:17 at home in winter).
+8. **Backup restore test**, on the homeserver. It works on a copy and changes nothing:
    ```
    T=$(sudo mktemp -d /srv/skimap-backups/.restore-test-XXXX)
    sudo cp -a /srv/skimap-backups/latest/. "$T"/
@@ -68,15 +115,7 @@ In this order. Steps 1 to 3 belong together.
    sudo rm -rf "$T"
    ```
    (Copy the block with the copy button on GitHub: with the indent, `PY` is not seen as the end.) Good: `database: ok`, the two upload numbers are equal, and both files have points.
-8. **In the Studio**: cut the GPS jump at the start of archive track `2023-12-09b.gpx` (descent 1896). It is why a lift looked like a light-blue run.
-9. **Wait with `day.reclean`** until Block B's step 7 (uphill in the day server) is merged and step 2 above was done again. One run then also restores the uphill stretches:
-   ```
-   RUN='set -a; . /etc/skimap-day.env; set +a; cd /opt/skimap-live && sudo -E -u skimap python3 -m day.reclean'
-   sudo bash -c "$RUN --dry-run"
-   sudo bash -c "$RUN"
-   ```
-   Then press **Update the map now**: until that build is done, some re-cleaned runs are missing from the map.
-
+9. **In the Studio**: go through the decisions marked "lost"; and cut the GPS jump at the start of archive track `2023-12-09b.gpx` (descent 1896). It is why a lift looked like a light-blue run.
 ## Built before (2026-12-20 to 22, all on main)
 - **Shown day disappears when the Account window closes.** The real cause was the Reports tab: its Show drew the track under the modal with its own `useTrackView`, which erased the track when the tab unmounted. Fix (313c4e6), designed with the owner from a mockup ("Dock beside the map"):
   - ReportsPanel/ReportsSheet share SkiMap's single `useTrackView`.
@@ -123,36 +162,59 @@ The tile build needs things a fresh container lacks:
 
 ## Next steps (in order)
 Approved by the owner on 2026-12-22. The owner expects a big day: about twice the usual limit and a limit reset. Still, finish, review and push each step before the next, so a stop at any point leaves the branch mergeable.
-Work on from branch `claude/tender-gates-nhn0ao`. The notes are in `docs/superpowers/specs/2026-12-22-*.md`; write a plan per block with writing-plans.
+Work on from branch `claude/optimistic-goldberg-xro4ak`. The notes are in `docs/superpowers/specs/2026-12-22-*.md`; write a plan per block with writing-plans.
 
-**Block A (steps 1 to 5) and the draft of E0 (step 6) are done**, see above. Do not wait for the merge: Block B builds on this branch.
-- Pictures (Hochkar) and questions must be readable on a phone, until the owner says they are back at a computer. Add new computer work to "When you are back at a computer", in order, with exact commands.
+**Blocks A (steps 1 to 5) and B (steps 6 to 9) are done**, see above. Do not wait for the merge: Block C builds on this branch.
+- Pictures and questions must be readable on a phone, until the owner says they are back at a computer. Add new computer work to "When you are back at a computer", in order, with exact commands.
 
-**Block B: segmenting** (`junction-segments`)
-6. E0, the test set: drafted and answered by the owner. Read the answers again before scoring (see "The E0 test set").
-7. Task 2, uphill in the day server. Then E5 and E7, then task 3.
-8. Task 4 (best cuts; its penalty is set again after task 6) and task 5 (pass counting). First Hochkar before/after picture.
-9. E1, E2, E9, then E8; then task 6 (junctions, direction, flat hubs) and task 7 (lift splits). Hochkar pictures after each. Stability gate before going live. Build speed S5 before E8 goes live.
-
-**Notes from Block A for Block B**
-- Hochkar has only its live segments and the owner's day as data here: the archive in `tracks/` holds no Hochkar file, and the public `tracks.pmtiles` on tiles.siterkep.hu holds its recorded runs.
-- New cuts change segment lengths. The publish check compares each resort's **length** and the number of descents, so longer, fewer segments pass; run `tools/publish_check.py` against the live build before going live.
-- `eu_covered` stores one segment id per covered stretch, also where two segments overlap.
-- The two limits in `tools/clip_runs.py` (30 and 60 m) were set on the old cuts: measure them again after task 4.
+**Notes from Block B for Block C**
+- Build speed S5 comes first among the build steps: Block B's junctions raised the largest worker's memory (4.6 to 5.3 GB measured), and E8's open half needs it.
+- E8's open half: "a cut that exists stays until under 50 % of the rounds want it" (`vote_keep`) needs the last build's cuts. It could keep segments, and with them Studio decisions, steady from build to build. If it does not help, delete `best_cuts` and `vote` from `cuts.py`.
+- Gate runs (`tools/surface/check.py`): only from a frozen worktree (`git worktree add --detach`), at most two at a time (about 6 GB each); two runs of the same code differ by about 2 points between seeds.
+- Hochkar has no archive file. `experiments/segments/hochkar/` has the scripts that cut and draw it from the public tiles.
+- The spec asks for before/after pictures of 3 resorts before the live build. The owner has seen Hochkar only.
+- At Hochkar, a gap of 143 m in the north east stays on every picture made here: it lies between parts 8 and 9 of one stored day that is only on the server. `day.reclean` should join them (a rebuilt flat like it joins in 9 of 9 tries).
+- One area that fails still stops the whole build (the old map stays, and the owner gets the push). Making a failed area keep its last segments would be safer.
+- `studio.json` carries `unsure` (possible junctions); the Studio does not show it yet.
+- The clip limits (30 and 60 m) were measured on the new segments and stay. The table is in the spec.
 
 **Block C: the rest**
 10. Offline for all of Europe and sun data. Notes: `offline-europe`. Build speed S4 first.
 11. Slope and lift names: drawing and the two switches (the data comes from step 4).
-12. Build speed S2, S3, S6, S7, S9 to S11. S12 only if many sun areas are still open.
+12. Build speed S5 (first), S2, S3, S6, S7, S9 to S11. S12 only if many sun areas are still open.
 13. "Your day is on the map" and freshness on the card. Remaining experiments (E3, E4 only if needed; E6, E11, E10, E12, E13).
 
-**What the owner has to do:** the list "When you are back at a computer"; the second person's 15 places in the E0 test set; optionally attach a few own Hochkar GPX files (never committed).
+**What the owner has to do:** the list "When you are back at a computer"; the second person's 15 places in the E0 test set, and the wrong stretches of days 10, 11, 16 and 17.
 
 Other candidates:
 - The deferred minors under Rulings.
 - Caching the surface per area: it depends on points, runs, lifts and decisions, so the key needs care.
 
 ## Rulings made on the owner's behalf
+### Block B (2026-12-23)
+Each with what it costs if wrong.
+- No final E0 score yet: no second answers, five days unusable. Cost: E9 stays an experiment.
+- The day server says "lift" only for a climb of 12 m or more that is slow for 2 minutes, or 8 m or more that is straight and steady for 40 s; otherwise it keeps the climb. Cost: a short magic carpet may look like skiing uphill.
+- A run joined by `day.reclean` is hidden when any of its old parts was hidden. Cost: a visible part may vanish until it is shown again.
+- A rise is drawn from 2.5 m and 25 m; a short bump also needs other passes that climb there. Cost: a counter-slope skied once keeps the slope colour.
+- Average steepness is height lost along the segment's centre line, like the official figure. It was 1.3 points less steady than the mean over all cells (noise is about 2). Cost: one switch back.
+- Greedy cuts stay; best cuts and voting are off (see the spec). Cost: some dead code until Block C.
+- Flat hubs show only their average steepness and no direction; links show theirs without a sign. A cell is claimed less the less parallel a pass runs (owner's wish). Cost: thin side arms where a pass wanders off.
+- Splitting side-by-side slopes further was tried and left out: it split 0 of 1982, or broke "two lines with crossovers are one slope". Cost: two close lines with a strip under 20 m between them stay one segment.
+- A lift splits a slope when both sides are at least 12 m wide on average and skied for 120 m, one pass is enough. Cost: a thin one-track segment beside a lift.
+- Bits whose neighbour touches them no more than their own neck stay: moving them only swaps who has the stray bit. Cost: a few remain.
+- Decisions keep the overlap rule (0.5 to match, 0.8 to stay accepted). Cost: accepts to redo, see step 1.
+- The Direction row also shows on old tiles. Cost: none.
+
+Deferred minors:
+- **Day server:** a published part can end just under 30 m after its run-out. Copies of a track are found by exact position only.
+- **Segments:** ground skied both ways counts only passes in its own direction unless it is a link. A run's "of n" number includes its hubs. A segment whose counted passes give no steepness can still be flattened over a confirmed climb. The six-pass minimum of the vote is per stretch, not per bin. A large flat base with a crossing can take in a long flat two-way path beside it. Trunk cells in a junction can read up to 0.06 of sideways tilt too much. A pass that starts where a line ends counts as parallel.
+- **Map:** a slope that turns inside a hook of over 30 m can keep its tilt ticks. Small uphill arrows pointing south-west look like an L. An app that has not updated yet shows a rise as an outline without colour.
+- **Tests:** best cuts with a climb and with pass weights, and the seed of `check.py`, have no test of their own. The card's wrap test only checks that "truncate" is gone. `test_fetch_day.py` sometimes fails to collect under xdist. The smoke's `day` part has a race in its dark round when the machine is busy.
+- **Tools:** `loose.py` matches again for every loose decision (slow with thousands). `divide.py` measures the longest path of a piece again on every pass. `e5_kalman.py`'s comment "nan: not counted" is wrong.
+- **Day cleaning:** a Studio cut that reaches a run's edge is extended by `day.reclean` up to the next stored run, so nothing beside it is published; a cut beside a stored run that cannot be found again keeps the whole upload hidden. Both are listed in the dry run.
+- **Machine:** one test of the GPX reader (`test_two_concurrent_parses`) failed once while other heavy jobs ran, and passed alone. `tiles.yml` runs pytest before each build, so a very slow runner could stop one.
+
 ### Block A (2026-12-23)
 Each with what it costs if wrong.
 - "The map is old" warns at 26 h, not 24: a nightly ten minutes later than the last would alarm. Cost: the warning comes two hours later.
@@ -260,18 +322,18 @@ Not skills, but needed:
 - The SDD templates `.superpowers/sdd/implementer-instructions.md` and `reviewer-instructions.md`, and the ledgers, are git-ignored. A fresh clone won't have them. Use the skill's own `implementer-prompt.md` and `task-reviewer-prompt.md` instead, and start a new ledger with `sdd-workspace`.
 - If a user skill is missing, the superpowers plugin has a skill of the same name (for example `superpowers:subagent-driven-development`). Use that one.
 
-## Master prompt for Block B (paste into a fresh session)
+## Master prompt for Block C (paste into a fresh session)
 
 ```
-First run: git fetch origin claude/tender-gates-nhn0ao
-Continue from that branch, not from main: Block A may not be merged yet.
-(If git log origin/main already holds "Studio: back to the previous map", start from main instead.)
+First run: git fetch origin claude/optimistic-goldberg-xro4ak
+Continue from that branch, not from main: Blocks A and B may not be merged yet.
+(If git log origin/main already holds "surface: count the studio decisions that would come loose", start from main instead.)
 If you must work on another branch, start it from that one.
 
-Read docs/HANDOFF.md first: it is the source of truth. Do ONLY Block B (steps 6 to 9 of "Next steps", design in docs/superpowers/specs/2026-12-22-junction-segments-design.md).
-Write a plan with writing-plans, then build it with subagent-driven-development: sonnet implementer and reviewer, haiku for small re-reviews, opus for the final review, one task review per task. Decide open questions yourself, write each ruling down, and do not stop between tasks.
-Start by reading my new E0 answers (HANDOFF, "The E0 test set").
-Unless I say I am at a computer, follow the phone rules: nothing goes live, no question that needs a computer, pictures and pages readable on a phone. Send me a Hochkar before/after picture after steps 8 and 9.
+Read docs/HANDOFF.md first: it is the source of truth. Do ONLY Block C (steps 10 to 13 of "Next steps", designs: docs/superpowers/specs/2026-12-22-{offline-europe,map-rotation-names,build-speed-round-2,safety-and-freshness,junction-segments}-design.md).
+Write a plan per step with writing-plans, then build it with subagent-driven-development: sonnet implementer and reviewer, haiku for small re-reviews, opus for the final review, one task review per task. Decide open questions yourself, write each ruling down, and do not stop between tasks.
+Start by reading my new E0 answers (HANDOFF, "The E0 test set"); if the second person has answered, run the final score once.
+Unless I say I am at a computer, follow the phone rules: nothing goes live, no question that needs a computer, pictures and pages readable on a phone. Send me a phone-size picture after each step I can see on the map.
 
 Rules:
 - Never commit a GPX file. Files I attach are only for testing.
@@ -283,5 +345,5 @@ Rules:
 - Commits end with the session trailer. Push only reviewed, green commits. Check `git merge-base --is-ancestor origin/main HEAD` before each push; if main moved, merge it in.
 - Checks: in frontend/ `./node_modules/.bin/vitest run` and `./node_modules/.bin/tsc --noEmit -p tsconfig.json`, then `rm -f tsconfig*.tsbuildinfo`; `python -m pytest -q` (2 known failures, Mac binaries, "Exec format error").
 
-When Block B is done: update docs/HANDOFF.md, push, and end with a short report (what changed, rulings, deferred minors, what I have to do) and the exact prompt for Block C, including the branch name.
+When Block C is done: update docs/HANDOFF.md, push, and end with a short report (what changed, rulings, deferred minors, what I have to do) and what is left, including the branch name.
 ```

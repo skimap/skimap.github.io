@@ -327,6 +327,32 @@ review. Only the chosen settings were run again, so the other figures below are 
   rows). `final.py` scores streams, E1, E2 and E9 on the kept-back resorts in one go. It was not run: the second person has
   not answered.
 
+### Voting over random halves: E8 (2026-12-23)
+Run on the cuts of today's skeleton branches (the streams and arms were not built yet). Each of 30 rounds takes a
+random half of the passes on a stretch between two climbs and runs best cuts on their mean profile; a cut that 70 % of
+the rounds place within one bin stays. A pass measures its own steepness in each 20 m bin and takes the tilt of the
+cells under its track. Under 6 passes the plain cuts stand. Stability is the share of segment cases whose steepness
+moves under 2 points when one pass is left out (`check.py`, 10 largest areas, seeds 0 and 1, rescue off).
+
+| Cuts | Stability, seed 0 / 1 | Tuning resorts (`stability.py`): Hochkar, Kreischberg | Segments there, median |
+|---|---|---|---|
+| Today's (greedy rule) | 72.8 / 67.3 % | 92.3 (of 13), 90.0 (of 50) % | 59 and 130, 152 and 160 m |
+| Best cuts, no vote | 75.4 / 64.5 % | 100 (of 14), 85.7 (of 49) % | 52 and 127, 148 and 148 m |
+| Best cuts, voted | 68.6 / 65.1 % | 100 (of 14), 82.0 (of 50) % | 60 and 129, 150 and 160 m |
+
+- **E8 does not help.** Against today's cuts it is 4.2 and 2.2 points worse; against the same cutter without the vote
+  6.8 points worse on one seed and level (0.6 better) on the other. Best cuts alone are level with today's on average.
+- **Few stretches reach 6 passes:** 129 of 295 on the four E0 resorts, 60 of 347 on the 3 largest areas (several small
+  areas each). The rest keep today's cuts.
+- **Time:** cutting takes about 3 s longer over the archive (35 areas), scaled by points from the 3 largest areas
+  (7.8 to 8.5 s).
+- **Not built:** "an existing cut stays down to 50 %" (`vote_keep`) needs the last build's cuts, which the build does
+  not read. Open for Block C, with build speed S5. Nothing shows the plain cuts as unsure yet, and the share of rounds
+  is not stored.
+- **Ruling:** `vote` stays off.
+- **Run again:** `python experiments/segments/stability.py WORK hochkar kreischberg --set vote=true`, and
+  `python -m tools.surface.check POINTS_CSV --areas 10 --no-rescue --set vote=true --seed N`.
+
 ## How we will know it works
 - **Fixtures first** (synthetic passes, as in `tests/test_surface_segments.py`): T-merge, split, crossing, two parallel
   lines with and without crossovers, wide carving on one slope, one GPS jump, a bend of 90

@@ -1114,3 +1114,41 @@ def test_the_export_names_day_parts_that_left_the_map(tmp_path, clock):
     body = s.export_all()
     assert set(body["removed"]) == gone and len(body["removed"]) == len(gone)
     assert {p["id"] for p in body["parts"]} == {f"day-{kept}-0", f"day-{kept}-1", f"day-{edited}-1"}
+
+
+def _gone(store):
+    return sorted(r[0] for r in store._db.execute("select id from gone_parts"))
+
+
+def test_parts_deleted_for_good_stay_in_removed_for_60_days(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock, editors={"editor1"})
+    a, b = s.create_account("1.1.1.1"), s.create_account("1.1.1.1")
+
+    def add(who):
+        return s.add_upload(who, "1.1.1.1", fresh(), result(2))["id"]
+    own, account, staff, kept = add(a), add(b), add("editor1"), add(a)
+    s.delete_upload(own, a)
+    s.delete_account(b)
+    s.delete_upload(staff, "editor1")  # to the bin
+    s.empty_bin("owner1")              # and out of it
+    gone = sorted(f"day-{u}-{n}" for u in (own, account, staff) for n in (0, 1))
+    assert s.export_all()["removed"] == gone
+    assert ["day-" + i for i in _gone(s)] == gone
+    # nothing but the part's id and when
+    assert [r[1] for r in s._db.execute("pragma table_info(gone_parts)")] == ["id", "at"]
+    assert {r[0] for r in s._db.execute("select at from gone_parts")} == {int(clock.t)}
+    clock.t += 60 * DAY
+    s.sweep()
+    assert s.export_all()["removed"] == gone
+    clock.t += 1
+    s.sweep()
+    assert s.export_all()["removed"] == [] and _gone(s) == []
+    assert [p["id"] for p in s.export()] == [f"day-{kept}-0", f"day-{kept}-1"]
+
+
+def test_a_part_that_exists_again_on_the_map_is_not_removed(tmp_path, clock):
+    s = DayStore(str(tmp_path / "d"), SECRET, {"owner1"}, clock=clock)
+    up = s.add_upload("owner1", "1.1.1.1", fresh(), result(2))["id"]
+    with s._db:
+        s._remember_gone([f"{up}-0", f"{up}-7"])
+    assert s.export_all()["removed"] == [f"day-{up}-7"]

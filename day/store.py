@@ -44,6 +44,7 @@ CHALLENGE_TTL_S = 300
 SESSION_TTL_S = 180 * 86400
 FRESH_SIGN_IN_S = 600  # linking a sign-in method needs a session this young
 SEGMENT_TARGET_MAX = 64
+GONE_TTL_S = 60 * 86400  # how long the id of a part deleted for good is told to the build
 DELETED = "deleted"  # reports of a deleted account are kept under this id
 REASONS = {
     "descent": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
@@ -76,6 +77,8 @@ create table if not exists reports(
   account text not null, kind text not null, target text not null, reason text not null,
   resolved integer not null default 0,
   primary key(account, kind, target));
+create table if not exists gone_parts(
+  id text primary key, at integer not null);
 create table if not exists hidden_tracks(
   name text primary key);
 create table if not exists push_subs(
@@ -383,8 +386,15 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def _original_path(self, upload_id):
         return os.path.join(self._originals, upload_id + ".gpx.gz")
 
+    def _remember_gone(self, part_ids):
+        """Call in the transaction that deletes parts: keeps their ids and the time, nothing else, so the
+        next build knows the map is meant to lose them (the export's `removed`)."""
+        self._db.executemany("insert or replace into gone_parts(id, at) values(?,?)",
+                             [(i, self._now()) for i in part_ids])
+
     def _drop_upload_rows(self, upload_id):
         """Delete an upload's parts and every report (by anyone) that targets them."""
+        self._remember_gone([r[0] for r in self._db.execute("select id from parts where upload=?", (upload_id,))])
         self._db.execute("delete from reports where kind='descent' and target in "
                          "(select id from parts where upload=?)", (upload_id,))
         self._db.execute("delete from reports where kind='track' and target=?", ("day-" + upload_id,))
@@ -939,14 +949,15 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def _export_removed(self, edited_out):
         """The tracks that are off the map on purpose, by the name the build knows them: archive tracks
         binned, unsorted or hidden, and `day-<part id>` for parts hidden, binned or hidden by their owner
-        (`edited_out`: the parts of edited days that are not exported). The build does not count their
-        leaving as a loss."""
+        (`edited_out`: the parts of edited days that are not exported), and the parts deleted for good in
+        the last 60 days. The build does not count their leaving as a loss."""
         rows = self._db.execute(
             "select 'day-'||p.id from parts p join uploads u on u.id=p.upload "
             "left join tracks t on t.id='day-'||u.id "
             "where p.hidden=1 or u.user_hidden=1 or coalesce(t.state,'map')!='map' "
             "union select id from tracks where source='archive' and state!='map' "
-            "union select name from hidden_tracks").fetchall()
+            "union select name from hidden_tracks "
+            "union select 'day-'||id from gone_parts where id not in (select id from parts)").fetchall()
         return sorted({r[0] for r in rows} | set(edited_out))
 
     def _export_decisions(self):
@@ -994,9 +1005,10 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     @locked
     def sweep(self):
-        """Drop expired challenges, sessions and push notes and yesterday's limit counters."""
+        """Drop expired challenges, sessions, push notes and deleted parts' ids and yesterday's limit counters."""
         with self._db:
             self._drop_old_notes()
+            self._db.execute("delete from gone_parts where at < ?", (self._now() - GONE_TTL_S,))
             self._db.execute("delete from challenges where expires <= ?", (self._now(),))
             self._db.execute("delete from sessions where expires <= ?", (self._now(),))
             self._purge_old_limits()

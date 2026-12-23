@@ -2,6 +2,8 @@ import json
 
 import pytest
 
+from day.store import DayStore
+from tests.test_day_store import result
 from tools import publish_check
 from tools.publish_check import Summary, compare, report, summarise
 from tools.upload_r2 import LocalClient
@@ -174,3 +176,20 @@ def test_the_first_publish_passes(live, tmp_path):
 def test_a_studio_file_on_one_side_only_compares_both_by_place(live, tmp_path):
     del live[1]['studio']
     check(live, build(tmp_path, {'a': seg(5000)}, studio(a='Hochkar'), [descent(1, 'x')]))
+
+
+def test_a_resorts_only_track_deleted_by_its_owner_does_not_stop_the_build(tmp_path, monkeypatch):
+    monkeypatch.delenv('GITHUB_STEP_SUMMARY', raising=False)
+    store = DayStore(str(tmp_path / 'd'), b's' * 32, set())
+    visitor = store.create_account('1.1.1.1')
+    up = store.add_upload(visitor, '1.1.1.1', b'<gpx>1</gpx>', result(1))['id']
+    site = tmp_path / 'site'
+    put(site, 'segments.json', {'a': seg(5000)})
+    put(site, 'studio.json', studio(a='Hochkar'))
+    put(site, 'descents.json', [descent(1, f'day-{up}-0')])
+    live = (LocalClient(site), {k: f'{n}.json' for k, n in (('segstats', 'segments'), ('studio', 'studio'),
+                                                            ('descents', 'descents'))})
+    store.delete_upload(up, visitor)
+    check(live, build(tmp_path, {}, {'segments': {}}), removed=frozenset(store.export_all()['removed']))
+    with pytest.raises(SystemExit):
+        check(live, build(tmp_path, {}, {'segments': {}}))

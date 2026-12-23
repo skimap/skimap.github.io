@@ -62,7 +62,8 @@ export const RISE_COLOR = '#9aa8bd';
 /** The slope surfaces' contour lines, drawn dark on the (always light) map, and the key's ground for them. */
 export const CONTOUR_COLOR = '#1f2735';
 export const CONTOUR_KEY_GROUND = '#e8edf4';
-/** Flat ground where slopes meet: pale snow that lets the map through, with small level dashes in slate. */
+/** Flat ground where slopes meet: pale snow that fades into the slopes (FLAT_RGB in tools/surface/colors.py), with
+ *  small level dashes in slate. */
 export const FLAT_COLOR = '#eef3f9';
 export const FLAT_DASH_COLOR = '#64748b';
 /** The thin-data stripes in the surface wash, as the key shows them. */

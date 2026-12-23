@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {FLAT_COLOR, FLAT_DASH_COLOR} from '../legend'
+import {FLAT_DASH_COLOR} from '../legend'
 import {dropText, flatPattern, GRADE_COLORS, loadSegmentStats, tiltText, tiltArrows, wayIcon, TILT_EVERY_M, verdictKey, type SegmentStats} from './segments'
 
 const ROW = {avg: 21.4, max: 30, tilt: null, drop: 12, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
@@ -98,15 +98,15 @@ describe('tiltArrows on a hooked or bent line', () => {
 });
 
 describe('flatPattern', () => {
-    it('draws level dashes in the key\'s colours, nothing for another name', () => {
+    it('draws level dashes in the key\'s colour with nothing between them, and nothing for another name', () => {
         const p = flatPattern('flat-ground')!;
         expect(p.data.length).toBe(p.width * p.height * 4);
-        const at = (x: number, y: number) => '#' + Array.from(p.data.slice((y * p.width + x) * 4, (y * p.width + x) * 4 + 3)).map(v => v.toString(16).padStart(2, '0')).join('');
-        expect(at(0, 0)).toBe(FLAT_COLOR);
-        expect(at(4, 8)).toBe(FLAT_DASH_COLOR);
-        expect(at(20, 24)).toBe(FLAT_DASH_COLOR); // the second row, shifted by half
-        expect(at(4, 24)).toBe(FLAT_COLOR);
-        expect(p.data[3]).toBeLessThan(255); // the wash shows through
+        const at = (x: number, y: number) => Array.from(p.data.slice((y * p.width + x) * 4, (y * p.width + x) * 4 + 4));
+        const dash = [1, 3, 5].map(i => parseInt(FLAT_DASH_COLOR.slice(i, i + 2), 16)).concat(255);
+        expect(at(4, 8)).toEqual(dash);
+        expect(at(20, 24)).toEqual(dash); // the second row, shifted by half
+        expect(at(4, 24)[3]).toBe(0);
+        expect(at(0, 0)[3]).toBe(0);
         expect(flatPattern('way-arrow-dark')).toBeNull();
     });
 });

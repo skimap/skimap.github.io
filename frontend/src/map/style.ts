@@ -2,7 +2,7 @@
 // descents in piste colours (or the heat map) and the clustered ski areas.
 import type {ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
-import {CONTOUR_COLOR, FLAT_DASH_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
+import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 import {FLAT_PATTERN, GRADE_COLORS} from './segments'
@@ -95,13 +95,12 @@ export function selectionPaint(selected: number | null, highlight: number[] = []
 
 /** The steepness wash and contours, faded far back while a recorded track is shown (the segment card's
  *  Show), so its lines stand out on a dark wash. [paint property, value] per layer, set live by the map. */
-export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours' | 'segment-grade' | 'segment-flat' | 'segment-flat-edge', [string, number | ExpressionSpecification]> {
+export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours' | 'segment-grade' | 'segment-flat', [string, number | ExpressionSpecification]> {
     return {
         'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, showing ? 0.15 : 1]],
         'surface-contours': ['line-opacity', showing ? 0.25 : 0.8],
         'segment-grade': ['fill-opacity', showing ? 0.25 : 0.82],
         'segment-flat': ['fill-opacity', showing ? 0.2 : 1],
-        'segment-flat-edge': ['line-opacity', showing ? 0.25 : 1],
     };
 }
 
@@ -157,7 +156,6 @@ export function segmentFilters(segment: string | null, hidden: string[] = []): R
         'segment-way-selected': mine,
         'segments-hit': undefined,
         'segment-flat': FLAT,
-        'segment-flat-edge': FLAT,
     };
     const covered: FilterSpecification = hidden.length ? ['in', ['get', 'seg'], ['literal', hidden]] : NONE;
     if (!hidden.length) return {...base, 'eu-covered': covered};
@@ -344,15 +342,10 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                     'fill-opacity': fade['segment-grade'][1]},
             },
             {
-                // Without its own look flat ground reads as an easy blue slope.
+                // Dashes on flat ground: its pale colour is in the wash and fades into the slopes around it.
                 id: 'segment-flat', type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
                 ...only('segment-flat'), layout: visible(piste),
                 paint: {'fill-pattern': FLAT_PATTERN, 'fill-opacity': fade['segment-flat'][1]},
-            },
-            {
-                id: 'segment-flat-edge', type: 'line', source: 'segments', 'source-layer': 'segments', minzoom: 14,
-                ...only('segment-flat-edge'), layout: {...visible(piste), 'line-join': 'round'},
-                paint: {'line-color': FLAT_DASH_COLOR, 'line-width': 1, 'line-opacity': fade['segment-flat-edge'][1]},
             },
             {
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white

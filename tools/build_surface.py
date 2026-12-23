@@ -32,8 +32,8 @@ from tools.surface.correct import correct_heights
 from tools.surface.decisions import (Decision, apply_to_features, apply_to_stats, match_decisions, merge_status,
                                     studio_segments)
 from tools.surface.divide import divide, fill_strips, read_lifts
-from tools.surface.export import (arrow_features, break_features, contour_features, merge_tiles,
-                                  segment_features, segment_stats, wash_tile, wash_tile_ids)
+from tools.surface.export import (arrow_features, break_features, contour_features, flat_share,
+                                  merge_tiles, segment_features, segment_stats, wash_tile, wash_tile_ids)
 from tools.surface.grid import fit_surface
 from tools.surface.profiles import blank_profiles, merge_profiles, run_profiles
 from tools.surface.officials import OfficialRun, load_runs, match_segments, read_runs
@@ -220,7 +220,8 @@ def _area_work(job: AreaJob, folder: Path) -> dict:
            'breaks': break_features(a, segs, drawn, sh, hidden=outcome.hidden if outcome else frozenset()),
            'contours': contour_features(a, sh, cfg), 'shape': s.shape, 'n_segs': len(segs), 'key': a.key}
     t1 = time.time()
-    _add_wash(folder, a, sh, *c['wash_zooms'])
+    hidden = outcome.hidden if outcome else frozenset()
+    _add_wash(folder, a, replace(sh, flat=flat_share(segs, drawn, sh.cell, hidden)), *c['wash_zooms'])
     res['t_area'], res['t_wash'] = time.time() - t0, time.time() - t1
     res['dem_gap'] = bool(gaps)
     return res

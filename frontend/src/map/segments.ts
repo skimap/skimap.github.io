@@ -2,7 +2,7 @@
 // ticks drawn on the low side of a tilted segment. An arrow always means the way people ski, never a tilt.
 import type {FeatureCollection, Point} from 'geojson'
 import type {StringKey} from '../i18n'
-import {FLAT_COLOR, FLAT_DASH_COLOR} from '../legend'
+import {FLAT_DASH_COLOR} from '../legend'
 
 export interface SegmentStats {
     /** % (null when there is no number to show) */
@@ -120,20 +120,19 @@ export function wayIcon(name: string): {width: number; height: number; data: Uin
     return {width: WAY_SIZE, height: WAY_SIZE, data};
 }
 
-/** The pattern on flat ground (flat-ground): small level dashes, every second row shifted by half. The
- *  ground between them lets the wash through. 32 px, as MapLibre wants a power of two for a seamless fill. */
+/** The pattern on flat ground (flat-ground): small level dashes, every second row shifted by half,
+ *  and nothing between them: the wash holds the ground's colour. 32 px, as MapLibre wants a power of two for a seamless fill. */
 export const FLAT_PATTERN = 'flat-ground';
 const FLAT_PX = 32, DASH_LEN = 10, DASH_H = 2, DASHES = [[7, 3], [23, 19]]; // [top, left] of each dash
-const GROUND_ALPHA = 190;
 export function flatPattern(name: string): {width: number; height: number; data: Uint8Array} | null {
     if (name !== FLAT_PATTERN) return null;
     const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-    const ground = [...rgb(FLAT_COLOR), GROUND_ALPHA], dash = [...rgb(FLAT_DASH_COLOR), 255];
+    const dash = [...rgb(FLAT_DASH_COLOR), 255];
     const data = new Uint8Array(FLAT_PX * FLAT_PX * 4);
     for (let y = 0; y < FLAT_PX; y++) {
         for (let x = 0; x < FLAT_PX; x++) {
             const on = DASHES.some(([top, left]) => y >= top && y < top + DASH_H && x >= left && x < left + DASH_LEN);
-            data.set(on ? dash : ground, (y * FLAT_PX + x) * 4);
+            if (on) data.set(dash, (y * FLAT_PX + x) * 4);
         }
     }
     return {width: FLAT_PX, height: FLAT_PX, data};

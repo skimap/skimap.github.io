@@ -105,7 +105,15 @@ function SurfaceKeys() {
             </span>
             <span className="flex items-center gap-2">
                 <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="shrink-0">
-                    <rect x="0.5" y="0.5" width="27" height="11" rx="2" fill={FLAT_COLOR} stroke={FLAT_DASH_COLOR}/>
+                    <defs>
+                        <linearGradient id="flat-fade">
+                            <stop offset="0" stopColor={PISTE_LEGEND[0].items[0].color}/>
+                            <stop offset="0.35" stopColor={FLAT_COLOR}/>
+                            <stop offset="0.65" stopColor={FLAT_COLOR}/>
+                            <stop offset="1" stopColor={PISTE_LEGEND[0].items[0].color}/>
+                        </linearGradient>
+                    </defs>
+                    <rect width="28" height="12" rx="2" fill="url(#flat-fade)"/>
                     <path d="M4 4.5h5M12 7.5h5M20 4.5h5" stroke={FLAT_DASH_COLOR}/>
                 </svg>
                 {t('seg.flatArea')}

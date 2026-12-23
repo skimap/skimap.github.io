@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {OfflineBody, type OfflineBodyProps, settleSave} from './OfflineSheet'
+import {OfflineBody, type OfflineBodyProps, savedView, settleSave} from './OfflineSheet'
+import type {AreaRecord} from '../offline/store'
 
 const noop = () => {};
 const BASE: OfflineBodyProps = {
@@ -179,5 +180,20 @@ describe('areas of all of Europe', () => {
         expect(html({area: {...area, noSun: true}})).toContain('Sun data is not ready for this area yet. It comes with a later update.');
         expect(html({area: {...area, noSun: true}}, true)).toContain('Ehhez a területhez még nincs napadat.');
         expect(html({area})).not.toContain('Sun data');
+    });
+});
+
+describe('a saved area without sun data', () => {
+    const row = {name: 'def', title: 'Are', bytes: 2e6, savedAt: 0, updateBytes: 0};
+    it('says so in its row', () => {
+        expect(html({area: null, saved: [{...row, noSun: true}]})).toContain('Sun data is not ready for this area yet.');
+        expect(html({area: null, saved: [{...row, noSun: true}]}, true)).toContain('Ehhez a területhez még nincs napadat.');
+        expect(html({area: null, saved: [row]})).not.toContain('Sun data');
+    });
+    it('is what a record with sun: false means, not an earlier record without the field', () => {
+        const rec = {name: 'a', bytes: 1, savedAt: 0} as AreaRecord;
+        expect(savedView({...rec, sun: false}, 0).noSun).toBe(true);
+        expect(savedView({...rec, sun: true}, 0).noSun).toBe(false);
+        expect(savedView(rec, 0).noSun).toBe(false);
     });
 });

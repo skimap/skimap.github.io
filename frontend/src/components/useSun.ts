@@ -10,10 +10,11 @@ import {tileStore} from '../offline/runtime'
 import {sunFeatures} from '../map/sunLayer'
 import {nowSlot, type Slot} from '../sun/clock'
 import {createLoadGuard} from './loadGuard'
-import {FORECAST_REUSE_MS, loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
+import {FORECAST_MAX_AGE_MS, FORECAST_REUSE_MS, loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
 import {blockWanted, pickArea} from '../sun/area'
 import {loadSunBlock, loadSunDirectory, type SunBlock, type SunDeps, type SunDirectory, type SunResortInfo} from '../sun/format'
 import {sampleStatesAt} from '../sun/strip'
+import {keepRecent, recentBlock, recentSuns, RECENT_CACHE, type RecentCache} from '../sun/recent'
 
 export interface SunModel {
     /** The manifest has sun data (track resorts, European areas or both). */
@@ -55,10 +56,88 @@ export function memoize<T>(store: Map<string, Promise<T>>, key: string, make: ()
     return p;
 }
 
-async function defaultDeps(): Promise<SunDeps> {
-    let cache: SunDeps['cache'];
-    try { cache = typeof caches !== 'undefined' ? await caches.open(ASSET_CACHE) : undefined; } catch { cache = undefined; }
-    return {fetch: (...args) => fetch(...args), cache};
+export interface SunSources {
+    url: string | null;
+    euUrl: string | null;
+    deps: SunDeps;
+    /** The blocks of the last resorts looked at. */
+    kept: RecentCache | undefined;
+    /** The sun.bin and sun-eu.bin URLs of the saved areas' builds, newest first. */
+    saved: () => Promise<{sun: string[]; suneu: string[]}>;
+    dirs: Map<string, Promise<SunDirectory>>;
+    blocks: Map<string, Promise<SunBlock>>;
+}
+
+export interface FoundSun {
+    dir: 'main' | 'eu';
+    info: SunResortInfo;
+    /** Names the block wanted: the same key is not loaded again. */
+    key: string;
+    /** Null when the area has no sun block yet. */
+    block: (() => Promise<SunBlock>) | null;
+}
+
+/** The resort at a point and how to get its block: from the network or this build's cache, else from a saved
+ *  area of an older build, else from the recently seen ones. Null when nothing knows the place. */
+export async function findSun(lat: number, lon: number, s: SunSources): Promise<FoundSun | null> {
+    const load = (u: string) => memoize(s.dirs, u, () => loadSunDirectory(u, s.deps));
+    // Offline, the manifest in use may be a newer build than the one an area was saved with.
+    const directory = async (current: string, file: 'sun' | 'suneu') => {
+        const tryUrl = async (url: string) => { try { return {url, dir: await load(url)}; } catch { return null; } };
+        let found = await tryUrl(current);
+        if (!found) for (const url of (await s.saved())[file]) if ((found = await tryUrl(url))) break;
+        return found;
+    };
+    // The track resorts first; the large European directory only where none is near.
+    const main = s.url ? await directory(s.url, 'sun') : null;
+    const mainMissing = !!s.url && !main;
+    let euMissing = false;
+    let picked = pickArea(main?.dir ?? null, null, lat, lon);
+    let eu: Awaited<ReturnType<typeof directory>> = null;
+    if (!picked && s.euUrl) {
+        eu = await directory(s.euUrl, 'suneu');
+        euMissing = !eu;
+        picked = pickArea(main?.dir ?? null, eu?.dir ?? null, lat, lon);
+    }
+
+    const keptNear = async (): Promise<FoundSun | null> => {
+        const kept = s.kept ? await recentSuns(s.kept).catch(() => []) : [];
+        const list = (track: boolean) => ({resorts: kept.filter(k => !!k.info.track === track).map(k => k.info), blocksStart: 0});
+        const near = pickArea(list(true), list(false), lat, lon);
+        const b = near && await recentBlock(near.info, s.kept!);
+        return b ? {dir: near.dir, info: b.info, key: `kept#${b.info.name}`, block: async () => b} : null;
+    };
+    if (!picked) return mainMissing || euMissing ? keptNear() : null;
+
+    const {info, dir: which} = picked;
+    const from = which === 'main' ? main! : eu!;
+    const key = `${from.url}#${info.name}`;
+    if (!blockWanted(info)) return (mainMissing && await keptNear()) || {dir: which, info, key, block: null};
+    const block = () => memoize(s.blocks, key, async () => {
+        try { return await loadSunBlock(from.url, from.dir, info.name, s.deps); } catch {
+            const others = (await s.saved())[which === 'main' ? 'sun' : 'suneu'];
+            return loadSunBlock(from.url, from.dir, info.name, s.deps, others);
+        }
+    // Outside the memo: the network is asked again next time.
+    }).catch(async err => {
+        const same = s.kept && await recentBlock(info, s.kept);
+        if (same) return same;
+        const near = mainMissing ? await keptNear() : null;
+        if (near) return near.block!();
+        throw err;
+    });
+    return {dir: which, info, key, block};
+}
+
+async function openCache(name: string): Promise<Cache | undefined> {
+    try { return typeof caches !== 'undefined' ? await caches.open(name) : undefined; } catch { return undefined; }
+}
+
+async function savedSunUrls(): Promise<{sun: string[]; suneu: string[]}> {
+    const records = await (await tileStore)?.listAreas().catch(() => []) ?? [];
+    const newest = [...records].sort((a, b) => b.savedAt - a.savedAt);
+    const of = (file: 'sun' | 'suneu') => [...new Set(newest.flatMap(r => (r.manifest[file] ? [tileUrl(r.manifest, file)] : [])))];
+    return {sun: of('sun'), suneu: of('suneu')};
 }
 
 function storage() {
@@ -107,7 +186,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
         loadForecast(info, {fetch: (...a) => fetch(...a), storage: storage(), now: Date.now})
             .then(f => {
                 if (token !== null && !guard.current.isCurrent(token)) return;
-                if (token === null && resortRef.current?.name !== info.name) return;
+                if (resortRef.current?.name !== info.name) return;
                 // A refresh that found nothing newer changes nothing (no recompute of the map).
                 if (token === null && (!f.forecast || f.forecast.fetchedAt === fcAt.current)) return;
                 fcAt.current = f.forecast?.fetchedAt ?? null;
@@ -128,56 +207,47 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
         const locate = async () => {
             let token: number | null = null;
             let pickedDir: 'main' | 'eu' | null = null;
-            try {
-                const deps = await defaultDeps();
-                const c = map.getCenter();
-                const load = (u: string) => memoize(dirs.current, u, () => loadSunDirectory(u, deps));
-                // The track resorts first; the large European directory only where none is near.
-                const main = url ? await load(url).catch(err => { if (!euUrl) throw err; return null; }) : null;
-                let picked = pickArea(main, null, c.lat, c.lng);
-                let eu: SunDirectory | null = null;
-                if (!picked && euUrl) {
-                    eu = await load(euUrl);
-                    picked = pickArea(main, eu, c.lat, c.lng);
-                }
-                if (!picked) {
-                    g.reset();
-                    resortRef.current = null; setResort(null); setBlock(null); setStatus('nodata');
-                    return;
-                }
-                const info = picked.info;
-                pickedDir = picked.dir;
-                const dirUrl = picked.dir === 'main' ? url! : euUrl!;
-                const dir = picked.dir === 'main' ? main! : eu!;
-                const key = `${dirUrl}#${info.name}`;
-                token = g.start(key);
-                if (token === null) return;
+            // The forecast is not waited for: the map shows terrain light until it arrives.
+            const show = (info: SunResortInfo, t: number) => {
                 resortRef.current = info;
                 fcAt.current = null;
                 fcTried.current = null;
                 setResort(info);
-                setBlock(null);
-                setEdge(null);
-                setStatus(blockWanted(info) ? 'loading' : 'nosun');
                 setSlotState(prev => nextSlot(prev, todayAt(info.tz), entered.current));
                 entered.current = true;
                 setFc({forecast: null, source: 'none', ageMs: 0});
-                // The forecast is not waited for: the map shows terrain light until it arrives.
-                fetchForecast(info, token);
-                if (!blockWanted(info)) return;
-                const b = await memoize(blocks.current, key, async () => {
-                    try { return await loadSunBlock(dirUrl, dir, info.name, deps); } catch (err) {
-                        if (picked.dir === 'eu') throw err;
-                        // Offline, the manifest in use may be a newer build than the one this area was saved with.
-                        const saved = await (await tileStore)?.listAreas().catch(() => []) ?? [];
-                        const others = saved.flatMap(r => (r.manifest.sun ? [tileUrl(r.manifest, 'sun')] : []));
-                        if (!others.length) throw err;
-                        return loadSunBlock(dirUrl, dir, info.name, deps, others);
-                    }
+                fetchForecast(info, t);
+            };
+            try {
+                const kept = await openCache(RECENT_CACHE);
+                const c = map.getCenter();
+                const found = await findSun(c.lat, c.lng, {
+                    url, euUrl, kept, saved: savedSunUrls, dirs: dirs.current, blocks: blocks.current,
+                    deps: {fetch: (...a) => fetch(...a), cache: await openCache(ASSET_CACHE)},
                 });
+                if (stale) return;
+                if (!found) {
+                    g.reset();
+                    resortRef.current = null; setResort(null); setBlock(null); setStatus('nodata');
+                    return;
+                }
+                pickedDir = found.dir;
+                token = g.start(found.key);
+                if (token === null) return;
+                setBlock(null);
+                setEdge(null);
+                setStatus(found.block ? 'loading' : 'nosun');
+                show(found.info, token);
+                if (!found.block) return;
+                const b = await found.block();
                 if (!g.isCurrent(token)) return;
+                // A recently seen block may stand in for a resort of another name.
+                if (b.info.name !== found.info.name) show(b.info, token);
                 setBlock(b);
                 setStatus('ready');
+                if (kept && b.gz) {
+                    void keepRecent({...b.info, track: b.info.track ?? found.dir === 'main'}, b.gz, kept, Date.now()).catch(() => {});
+                }
             } catch {
                 // A failure that is not the current load's concerns nobody. Without a token the directory
                 // itself failed to load: nothing is current, so there is no data for this area.
@@ -195,16 +265,21 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
 
     useEffect(() => { if (!active) setEdge(null); }, [active]);
 
+    // Counted now, not when it was loaded: a screen left open, or offline, shows an ageing forecast.
+    const ageMs = fc.forecast ? Date.now() - fc.forecast.fetchedAt : 0;
+    const expired = ageMs > FORECAST_MAX_AGE_MS;
+    const forecast = expired ? null : fc.forecast;
+
     // At most one recompute per animation frame while the slider is dragged.
     const out = useRef<Uint8Array>();
     useEffect(() => {
         if (!active || !block) { setFeatures(null); return; }
         const id = requestAnimationFrame(() => {
-            out.current = sampleStatesAt(block, slot.ymd, slot.minutes, fc.forecast, out.current);
+            out.current = sampleStatesAt(block, slot.ymd, slot.minutes, forecast, out.current);
             setFeatures(sunFeatures(block, out.current));
         });
         return () => cancelAnimationFrame(id);
-    }, [active, block, slot, fc.forecast]);
+    }, [active, block, slot, forecast]);
 
     const setSlot = useCallback((ymd: string, minutes: number) => { setSlotState({ymd, minutes}); refreshForecast(); }, [refreshForecast]);
     const now = useCallback(() => { setSlotState(todayAt(resort?.tz ?? 'Europe/Budapest')); refreshForecast(); }, [resort, refreshForecast]);
@@ -212,7 +287,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     return {
         available: !!(manifest.sun || manifest.suneu), resort, block, status: active && (url || euUrl) ? status : 'idle',
         ymd: slot.ymd, minutes: slot.minutes, setSlot, now,
-        forecast: fc.forecast, source: fc.source, ageMs: fc.ageMs,
+        forecast, source: expired ? 'none' : fc.source, ageMs,
         features, edge, selectEdge: setEdge,
     };
 }

@@ -5,6 +5,8 @@ import {DIRS} from './light'
 export interface SunResortInfo {
     name: string; lat: number; lon: number; elev: number; tz: string; trees: boolean;
     bbox: [number, number, number, number]; spacing: number; samples: number; offset: number; length: number;
+    /** Only on a kept recent block: it is a track resort's (sun.bin). */
+    track?: boolean;
 }
 export interface SunDirectory { resorts: SunResortInfo[]; blocksStart: number }
 /** A routes.json edge and its run of samples: samples [start, start + count) in the block. */
@@ -12,6 +14,8 @@ export interface SunEdge { id: number; name: string | null; start: number; count
 export interface SunBlock {
     info: SunResortInfo; edges: SunEdge[]; lon: Float64Array; lat: Float64Array;
     aspect: Uint8Array; horizon: Uint8Array; // horizon: n * DIRS half degrees, sample-major
+    /** The block as stored, for keeping it. */
+    gz?: Uint8Array;
 }
 
 const HEADER = 12;
@@ -64,7 +68,7 @@ export async function decodeBlock(gz: Uint8Array, info: SunResortInfo): Promise<
         start += count;
         return edge;
     });
-    return {info, edges, lon, lat, aspect, horizon};
+    return {info, edges, lon, lat, aspect, horizon, gz};
 }
 
 /** Aspect in degrees clockwise from north; null for flat ground. */

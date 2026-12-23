@@ -20,7 +20,7 @@ export type AreaState = 'new' | 'partial' | 'current' | 'outdated';
 /** `name` is the record key; `title` is what is shown ('' for an area without a name), the key when absent. */
 export interface AreaView { name: string; title?: string; bytes: number; state: AreaState; updateBytes: number; noSun?: boolean }
 
-export interface SavedView { name: string; title?: string; bytes: number; savedAt: number; updateBytes: number }
+export interface SavedView { name: string; title?: string; bytes: number; savedAt: number; updateBytes: number; noSun?: boolean }
 
 export type SaveFailure = Exclude<SaveResult, { status: 'done' } | { status: 'cancelled' }>;
 
@@ -58,6 +58,11 @@ export async function settleSave(save: () => Promise<SaveResult>): Promise<SaveR
     } catch (error) {
         return {status: 'error', error};
     }
+}
+
+/** A record's row in the saved list. Earlier saves have no `sun` field and are not said to lack it. */
+export function savedView(r: AreaRecord, updateBytes: number): SavedView {
+    return {name: r.name, title: r.title, bytes: r.bytes, savedAt: r.savedAt, updateBytes, noSun: r.sun === false};
 }
 
 /** What a saved record needs next, given the index entry for it. */
@@ -143,6 +148,7 @@ export function OfflineBody(p: OfflineBodyProps) {
                                     <b className="min-w-0 truncate">{shown(s)}</b>
                                     <span className="tabular-nums shrink-0">{mb(s.bytes)} MB · {new Date(s.savedAt).toLocaleDateString(p.lang)}</span>
                                 </div>
+                                {s.noSun && <span className="text-subhead text-ink-2">{t('offline.noSun')}</span>}
                                 {progressRow(s.name)}
                                 {failureText(s.name)}
                                 {p.confirming === s.name ? (
@@ -275,7 +281,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
             <OfflineBody
                 loading={store === undefined || index === undefined} available={store !== null}
                 offline={offline} lang={lang} area={areaView} running={progress} failure={result}
-                saved={records.map(r => ({name: r.name, title: r.title, bytes: r.bytes, savedAt: r.savedAt, updateBytes: needs(r)}))}
+                saved={records.map(r => savedView(r, needs(r)))}
                 confirming={confirming} usage={usage}
                 iosHint={isIosSafari(navigator.userAgent) && !isStandalone()} canInstall={install !== null}
                 onSave={target => { void run(target); }}

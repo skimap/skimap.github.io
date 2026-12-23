@@ -6,7 +6,7 @@ import type {SunResortInfo} from './format'
 export interface Hour { t: string; temp: number | null; cloud: number | null; snow: number | null }
 export interface Forecast { fetchedAt: number; hours: Hour[] }
 
-export const FORECAST_MAX_AGE_MS = 6 * 3600_000;
+export const FORECAST_MAX_AGE_MS = 3 * 24 * 3600_000;
 export const FORECAST_REUSE_MS = 30 * 60_000;
 const FETCH_TIMEOUT_MS = 8000;
 const CACHE_PREFIX = 'skimap-sun-forecast:';

@@ -120,6 +120,8 @@ Part of task 6, because it needs one direction per segment.
 ## Decisions: uphill stretches
 1. **A rise or flat between two downhill stretches of the same recording belongs to the run** when it is at most
    600 m long, climbs at most 25 m, takes at most 6 minutes, and is not a lift.
+   A falling stretch under a lift shorter than 200 m is skiing, not a ride down. A shorter counter-slope is a rise too
+   from 2.5 m of climb over 25 m (at most 12 %), when other passes over the same ground climb at least 1.5 m there.
 2. **Lift test:** the renderer's `lift_score` stays the judge, because the build has the lift lines and the day server
    has not. The day server keeps the stretch when in doubt; the build throws a lift out. Magic carpets and short drag
    lifts are the risk: each needs a test.

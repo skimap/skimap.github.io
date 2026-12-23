@@ -52,6 +52,18 @@ const RISE_MAX_LEN_M: f64 = 600.0;
 const RISE_MAX_CLIMB_M: f64 = 25.0;
 const RISE_MAX_S: f64 = 360.0;
 const RISE_FREE_CLIMB_M: f64 = 5.0; // a higher climb needs as much descent on both sides
+/// A falling stretch shorter than this is skiing under a lift, not a ride down: a ride goes from
+/// station to station.
+const RIDE_DOWN_MIN_M: f64 = 200.0;
+/// A counter-slope this high and long is a rise, also when it is shorter than MIN_RUN_M.
+const RISE_MIN_CLIMB_M: f64 = 2.5;
+const RISE_MIN_LEN_M: f64 = 25.0;
+const RISE_MAX_GRADE: f64 = 0.12; // steeper on so short a stretch is height noise
+const RISE_DIP_M: f64 = 0.5; // a climb goes on over a dip no deeper than this
+/// One recording cannot tell a counter-slope of a few metres from height noise, so the other passes
+/// within RISE_SEEN_NEAR_M of both its ends must climb RISE_SEEN_M there too (their median).
+const RISE_SEEN_M: f64 = 1.5;
+const RISE_SEEN_NEAR_M: f64 = 10.0;
 const CARPET_MIN_NET_M: f64 = 12.0; // magic carpet: a slow, long climb
 const CARPET_MIN_S: f64 = 120.0;
 const CARPET_MAX_SPEED: f64 = 2.5; // m/s
@@ -482,6 +494,11 @@ fn mark_rises(p: &[Point], runs: &mut [(usize, usize, u8)], lift: &[bool]) {
     for k in 1..runs.len().saturating_sub(1) {
         let (b, c, class) = runs[k];
         if class != UP || runs[k - 1].2 == UP || runs[k + 1].2 == UP { continue; }
+        let fall = (p[b].ele - p[c].ele) / (cum[c] - cum[b]);
+        if fall > UPHILL_GRADIENT && cum[c] - cum[b] < RIDE_DOWN_MIN_M {
+            runs[k].2 = piste_class(fall);
+            continue;
+        }
         if cum[c] - cum[b] > RISE_MAX_LEN_M { continue; }
         if seconds(&p[b], &p[c]).is_some_and(|s| s > RISE_MAX_S) { continue; }
         let (mut low, mut climb) = (p[b].ele, 0.0f64);
@@ -496,25 +513,136 @@ fn mark_rises(p: &[Point], runs: &mut [(usize, usize, u8)], lift: &[bool]) {
         if climb > RISE_FREE_CLIMB_M && climb > before.min(after) { continue; }
         if 2 * lift[b..=c].iter().filter(|&&l| l).count() >= c - b + 1 { continue; }
         if lift_like(p, &cum, b, c) { continue; }
-        let fall = (p[b].ele - p[c].ele) / (cum[c] - cum[b]);
         runs[k].2 = if fall > UPHILL_GRADIENT { piste_class(fall) } else { RISE };
     }
 }
 
-/// One track segment cut twice: into piste ranges (shades, climbs and rises) and into descent ranges
-/// (0 or UP; a rise is part of its descent). Also the gradient per point.
-fn cut_track(p: &[Point], lifts: &LiftDatabase, debug: &mut Option<fs::File>)
-    -> (Vec<(usize, usize, u8)>, Vec<(usize, usize, u8)>, Vec<f64>) {
-    let (cls, grads, lift) = classify(p, lifts, debug);
-    let mut down: Vec<u8> = cls.iter().map(|&c| if c == UP { UP } else { 0 }).collect();
-    let mut piste = run_ranges(p, cls);
-    let climbs: Vec<usize> = (0..piste.len()).filter(|&k| piste[k].2 == UP).collect();
-    mark_rises(p, &mut piste, &lift);
-    for (s, e, c) in climbs.into_iter().map(|k| piste[k]) {
-        if c != UP { down[s..e].fill(0); }
+/// Every climb of the track, as (lowest point, highest point after it).
+fn climbs(p: &[Point]) -> Vec<(usize, usize)> {
+    let (mut low, mut high, mut out) = (0, 0, vec![]);
+    for i in 1..p.len() {
+        if p[i].ele > p[high].ele {
+            high = i;
+        } else if high == low && p[i].ele <= p[low].ele {
+            (low, high) = (i, i);
+        } else if p[i].ele < p[high].ele - RISE_DIP_M || p[i].ele <= p[low].ele {
+            if high > low { out.push((low, high)); }
+            (low, high) = (i, i);
+        }
     }
-    let down = run_ranges(p, down);
-    (piste, down, grads)
+    if high > low { out.push((low, high)); }
+    out
+}
+
+/// The short counter-slopes that run_ranges folded into a shade, as (low, high) point ranges: downhill
+/// (no lift, climb or rise) around them, within the limits of mark_rises.
+fn bumps(p: &[Point], runs: &[(usize, usize, u8)], lift: &[bool]) -> Vec<(usize, usize)> {
+    let mut cum = vec![0.0; p.len()];
+    for i in 1..p.len() { cum[i] = cum[i - 1] + dist(&p[i - 1], &p[i]); }
+    climbs(p).into_iter().filter(|&(b, c)| {
+        let (climb, length) = (p[c].ele - p[b].ele, cum[c] - cum[b]);
+        b > 0 && c + 1 < p.len() && c - b >= 2
+            && (RISE_MIN_CLIMB_M..=RISE_MAX_CLIMB_M).contains(&climb)
+            && (RISE_MIN_LEN_M..=RISE_MAX_LEN_M).contains(&length) && climb <= RISE_MAX_GRADE * length
+            && !seconds(&p[b], &p[c]).is_some_and(|s| s > RISE_MAX_S)
+            && !runs.iter().any(|&(s, e, class)| s <= c && e >= b && (class == UP || class == RISE))
+            && 2 * lift[b..=c].iter().filter(|&&l| l).count() < c - b + 1
+            && !lift_like(p, &cum, b, c)
+    }).collect()
+}
+
+/// Cut the points b..c out of the piste ranges as a RISE, and keep them in the descent.
+fn add_rise(runs: &mut Vec<(usize, usize, u8)>, down: &mut [u8], b: usize, c: usize) {
+    let mut next = vec![];
+    for &(s, e, class) in runs.iter() {
+        if e <= b || s >= c { next.push((s, e, class)); continue; }
+        if s < b { next.push((s, b, class)); }
+        if s <= b { next.push((b, c, RISE)); }
+        if e > c { next.push((c, e, class)); }
+    }
+    *runs = next;
+    down[b..c].fill(0);
+}
+
+/// Every point of every track, by cell of about 22 x 15 m, to find the other passes over a place.
+struct PassIndex<'a> { tracks: Vec<&'a [Point]>, grid: HashMap<(i32, i32), Vec<(u32, u32)>> }
+
+fn cell(lat: f64, lon: f64) -> (i32, i32) { ((lat / 0.0002).floor() as i32, (lon / 0.0002).floor() as i32) }
+
+impl<'a> PassIndex<'a> {
+    fn new(tracks: Vec<&'a [Point]>) -> Self {
+        let mut grid: HashMap<(i32, i32), Vec<(u32, u32)>> = HashMap::new();
+        for (t, p) in tracks.iter().enumerate() {
+            for (i, q) in p.iter().enumerate() { grid.entry(cell(q.lat, q.lon)).or_default().push((t as u32, i as u32)); }
+        }
+        PassIndex { tracks, grid }
+    }
+
+    /// Do the other passes from the low to the high point of this bump climb too?
+    fn seen(&self, track: usize, b: usize, c: usize) -> bool {
+        let p = self.tracks[track];
+        let (low, high) = (&p[b], &p[c]);
+        let reach = 2.0 * (b..c).map(|i| dist(&p[i], &p[i + 1])).sum::<f64>() + RISE_SEEN_NEAR_M;
+        let (la, lo) = cell(low.lat, low.lon);
+        // this very visit, with the track just before and after it, is no other pass
+        let (mut from, mut to, mut before, mut after) = (b, c, 0.0, 0.0);
+        while from > 0 && before <= reach { before += dist(&p[from - 1], &p[from]); from -= 1; }
+        while to + 1 < p.len() && after <= reach { after += dist(&p[to], &p[to + 1]); to += 1; }
+        let mut near: Vec<(u32, u32)> = (-1..=1).flat_map(|i| (-1..=1).map(move |j| (la + i, lo + j)))
+            .filter_map(|k| self.grid.get(&k)).flatten().copied()
+            .filter(|&(t, i)| t as usize != track || (i as usize) < from || i as usize > to)
+            .filter(|&(t, i)| dist(&self.tracks[t as usize][i as usize], low) <= RISE_SEEN_NEAR_M)
+            .collect();
+        near.sort_unstable();
+        let mut climbed = vec![];
+        let mut at = 0;
+        while at < near.len() {
+            // one visit: neighbouring points of one track, from its point closest to the low end
+            let mut end = at + 1;
+            while end < near.len() && near[end].0 == near[at].0 && near[end].1 - near[end - 1].1 <= 3 { end += 1; }
+            let q = self.tracks[near[at].0 as usize];
+            let from = near[at..end].iter().map(|&(_, i)| i as usize)
+                .min_by(|&x, &y| dist(&q[x], low).total_cmp(&dist(&q[y], low))).unwrap();
+            at = end;
+            let (mut gone, mut best) = (0.0, (RISE_SEEN_NEAR_M, None));
+            for i in from + 1..q.len() {
+                gone += dist(&q[i - 1], &q[i]);
+                if gone > reach { break; }
+                let d = dist(&q[i], high);
+                if d <= best.0 { best = (d, Some(i)); }
+            }
+            if let Some(to) = best.1 { climbed.push(q[to].ele - q[from].ele); }
+        }
+        climbed.sort_unstable_by(f64::total_cmp);
+        !climbed.is_empty() && (climbed[(climbed.len() - 1) / 2] + climbed[climbed.len() / 2]) / 2.0 >= RISE_SEEN_M
+    }
+}
+
+/// One track segment cut twice: into piste ranges (shades, climbs and rises) and into descent ranges
+/// (0 or UP; a rise is part of its descent).
+struct Cut { piste: Vec<(usize, usize, u8)>, down: Vec<(usize, usize, u8)>, grads: Vec<f64> }
+
+/// Cut all track segments together: a short counter-slope needs the others to confirm it.
+fn cut_tracks(tracks: &[&[Point]], lifts: &LiftDatabase, debug: &mut [Option<fs::File>]) -> Vec<Cut> {
+    let first: Vec<_> = tracks.par_iter().zip(debug.par_iter_mut()).map(|(p, debug)| {
+        let (cls, grads, lift) = classify(p, lifts, debug);
+        let mut down: Vec<u8> = cls.iter().map(|&c| if c == UP { UP } else { 0 }).collect();
+        let mut piste = run_ranges(p, cls);
+        let ups: Vec<usize> = (0..piste.len()).filter(|&k| piste[k].2 == UP).collect();
+        mark_rises(p, &mut piste, &lift);
+        for (s, e, c) in ups.into_iter().map(|k| piste[k]) {
+            if c != UP { down[s..e].fill(0); }
+        }
+        let bumps = bumps(p, &piste, &lift);
+        (piste, down, grads, bumps)
+    }).collect();
+    let index = PassIndex::new(tracks.to_vec());
+    first.into_par_iter().enumerate().map(|(t, (mut piste, mut down, grads, bumps))| {
+        for (b, c) in bumps {
+            if index.seen(t, b, c) { add_rise(&mut piste, &mut down, b, c); }
+        }
+        Cut { piste, down: run_ranges(tracks[t], down), grads }
+    }).collect()
 }
 
 fn to_runs(p: &[Point], ranges: &[(usize, usize, u8)]) -> Vec<Run> {
@@ -899,25 +1027,28 @@ fn main() {
     if let Some(d) = &cfg.debug_dir { fs::create_dir_all(d).expect("create debug dir"); }
 
     // Per track: piste runs (8 shades + uphill) and heat runs (descents only, split only at climbs).
-    let per_file: Vec<(Vec<Run>, Vec<Run>, Export)> = paths.par_iter().map(|path| {
-        let mut debug = cfg.debug_dir.as_ref().and_then(|d| {
-            let mut f = fs::File::create(d.join(format!("{}.csv", path.file_stem()?.to_string_lossy()))).ok()?;
-            let _ = writeln!(f, "time,lat,lon,ele,gradient,nearest_lift_m,lift_score,class");
-            Some(f)
-        });
-        let (mut piste, mut heat, mut export) = (vec![], vec![], Export::default());
-        let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-        for pts in load_gpx(path) {
-            let (piste_r, down_r, grads) = cut_track(&pts, &lifts, &mut debug);
-            if cfg.export.is_some() { export_segment(&mut export, &file, &pts, &grads, &piste_r, &down_r); }
-            piste.extend(to_runs(&pts, &piste_r));
-            heat.extend(to_runs(&pts, &down_r).into_iter().filter(|r| r.class != UP));
-        }
-        (piste, heat, export)
-    }).collect();
-    let mut exports = vec![];
+    let names: Vec<String> = paths.iter().map(|p| p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()).collect();
+    let loaded: Vec<Vec<Vec<Point>>> = paths.par_iter().map(|path| load_gpx(path)).collect();
+    let tracks: Vec<(usize, &[Point])> = loaded.iter().enumerate()
+        .flat_map(|(f, segments)| segments.iter().map(move |p| (f, p.as_slice()))).collect();
+    let mut tracks_seen = HashSet::new();
+    let mut debug: Vec<Option<fs::File>> = tracks.iter().map(|&(f, _)| cfg.debug_dir.as_ref().and_then(|d| {
+        let csv = d.join(format!("{}.csv", paths[f].file_stem()?.to_string_lossy()));
+        let new = !tracks_seen.contains(&f);
+        tracks_seen.insert(f);
+        let mut out = fs::OpenOptions::new().create(true).write(true).append(!new).truncate(new).open(csv).ok()?;
+        if new { let _ = writeln!(out, "time,lat,lon,ele,gradient,nearest_lift_m,lift_score,class"); }
+        Some(out)
+    })).collect();
+    let points: Vec<&[Point]> = tracks.iter().map(|&(_, p)| p).collect();
+    let cuts = cut_tracks(&points, &lifts, &mut debug);
+    let mut exports: Vec<Export> = paths.iter().map(|_| Export::default()).collect();
     let (mut piste, mut heat) = (vec![], vec![]);
-    for (p, h, e) in per_file { piste.extend(p); heat.extend(h); exports.push(e); }
+    for (&(f, pts), cut) in tracks.iter().zip(&cuts) {
+        if cfg.export.is_some() { export_segment(&mut exports[f], &names[f], pts, &cut.grads, &cut.piste, &cut.down); }
+        piste.extend(to_runs(pts, &cut.piste));
+        heat.extend(to_runs(pts, &cut.down).into_iter().filter(|r| r.class != UP));
+    }
     if let Some(path) = &cfg.export { write_export(path, exports); }
     println!("Classified into {} piste runs and {} heat runs in {:.2?}.", piste.len(), heat.len(), start.elapsed());
 
@@ -967,12 +1098,16 @@ mod tests {
         track(&[(320.0, -0.10, 8.0), (length, gradient, speed), (320.0, -0.10, 8.0)], timed)
     }
 
-    fn descents(p: &[Point], lifts: &LiftDatabase) -> (Vec<u8>, Export) {
-        let (piste, down, grads) = cut_track(p, lifts, &mut None);
+    /// Cut the tracks together and export the first: its piste classes and the export.
+    fn cut_first(tracks: &[&[Point]], lifts: &LiftDatabase) -> (Vec<u8>, Export) {
+        let mut debug: Vec<Option<fs::File>> = tracks.iter().map(|_| None).collect();
+        let cut = cut_tracks(tracks, lifts, &mut debug).remove(0);
         let mut out = Export::default();
-        export_segment(&mut out, "a.gpx", p, &grads, &piste, &down);
-        (piste.iter().map(|r| r.2).collect(), out)
+        export_segment(&mut out, "a.gpx", tracks[0], &cut.grads, &cut.piste, &cut.down);
+        (cut.piste.iter().map(|r| r.2).collect(), out)
     }
+
+    fn descents(p: &[Point], lifts: &LiftDatabase) -> (Vec<u8>, Export) { cut_first(&[p], lifts) }
 
     #[test]
     fn a_short_rise_stays_in_the_descent() {
@@ -1039,6 +1174,80 @@ mod tests {
         let mut runs = vec![(0, 40, 1), (40, 80, UP), (80, p.len() - 1, 1)];
         mark_rises(&p, &mut runs, &vec![false; p.len()]);
         assert_eq!(runs[1].2, piste_class(0.12));
+    }
+
+    /// A straight lift line under the stretch of the track from `from` to `to` metres.
+    fn lift_under(from: f64, to: f64) -> LiftDatabase {
+        let mut lifts = LiftDatabase::new();
+        lifts.add_line(&[(LAT + from / 111195.0, LON), (LAT + to / 111195.0, LON)]);
+        lifts
+    }
+
+    #[test]
+    fn a_short_stretch_down_under_a_lift_is_skiing() {
+        let p = track(&[(320.0, -0.10, 8.0), (80.0, -0.07, 8.0), (320.0, -0.10, 8.0)], true);
+        let (classes, out) = descents(&p, &lift_under(320.0, 400.0));
+        assert!(!classes.contains(&UP) && !classes.contains(&RISE), "{:?}", classes);
+        assert_eq!(out.descents.len(), 1);
+        assert_eq!(out.points.len(), p.len());
+    }
+
+    #[test]
+    fn a_long_stretch_down_under_a_lift_is_a_ride() {
+        let p = track(&[(320.0, -0.10, 8.0), (400.0, -0.07, 8.0), (320.0, -0.10, 8.0)], true);
+        let (classes, out) = descents(&p, &lift_under(320.0, 720.0));
+        assert!(classes.contains(&UP), "{:?}", classes);
+        assert_eq!(out.descents.len(), 2);
+    }
+
+    /// Gentle downhill, a counter-slope, gentle downhill.
+    fn counter_slope(length: f64, gradient: f64, timed: bool) -> Vec<Point> {
+        track(&[(320.0, -0.06, 8.0), (length, gradient, 8.0), (320.0, -0.06, 8.0)], timed)
+    }
+
+    /// Length and climb of the rise in the first track, cut together with the second.
+    fn rise_of(p: &[Point], other: &[Point]) -> Option<(f64, f64)> {
+        let lifts = LiftDatabase::new();
+        let mut debug = [None, None];
+        let cut = cut_tracks(&[p, other], &lifts, &mut debug).remove(0);
+        cut.piste.iter().find(|r| r.2 == RISE).map(|&(s, e, _)| (dist(&p[s], &p[e]), p[e].ele - p[s].ele))
+    }
+
+    #[test]
+    fn a_counter_slope_of_50_m_is_a_rise() {
+        let p = counter_slope(48.0, 0.0625, true);
+        let (length, climb) = rise_of(&p, &p).expect("no rise");
+        assert!((length - 48.0).abs() < 1.0 && (climb - 3.0).abs() < 0.01, "{} {}", length, climb);
+        let (classes, out) = cut_first(&[&p, &p], &LiftDatabase::new());
+        assert!(!classes.contains(&UP), "{:?}", classes);
+        assert_eq!(out.descents.len(), 1);
+        assert_eq!(out.points.len(), p.len());
+    }
+
+    #[test]
+    fn a_counter_slope_only_one_pass_shows_stays_as_it_was() {
+        let p = counter_slope(48.0, 0.0625, true);
+        assert!(!descents(&p, &LiftDatabase::new()).0.contains(&RISE));
+        // the other pass goes down over the same ground
+        assert_eq!(rise_of(&p, &track(&[(688.0, -0.06, 8.0)], true)), None);
+    }
+
+    #[test]
+    fn a_bump_of_a_metre_and_a_half_is_not_a_rise() {
+        let p = counter_slope(48.0, 0.03125, true);
+        assert_eq!(rise_of(&p, &p), None);
+    }
+
+    #[test]
+    fn a_steep_spike_on_a_short_stretch_is_height_noise() {
+        let p = counter_slope(32.0, 0.15, true); // 4.8 m in 32 m
+        assert_eq!(rise_of(&p, &p), None);
+    }
+
+    #[test]
+    fn a_counter_slope_without_times_is_a_rise() {
+        let p = counter_slope(48.0, 0.0625, false);
+        assert!(rise_of(&p, &p).is_some());
     }
 
     #[test]

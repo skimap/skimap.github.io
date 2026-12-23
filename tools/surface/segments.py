@@ -3,6 +3,7 @@ and per-segment numbers. Pure geometry on the grid: nothing here reads official 
 from __future__ import annotations
 
 import warnings
+import zlib
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 
@@ -13,13 +14,12 @@ from scipy.sparse.csgraph import dijkstra
 from skimage.morphology import skeletonize
 
 from tools.surface.colors import RISE_BELOW
-from tools.surface.cuts import best_cuts
-from tools.surface.passes import covering_passes, piece_grade, read_passes
+from tools.surface.cuts import FULL_WEIGHT_PASSES, Profiles, best_cuts, vote_cuts
+from tools.surface.passes import covering_passes, pass_profiles, piece_grade, read_passes
 
 N8 = np.ones((3, 3), int)
 NEIGH = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 MIN_BIN_CELLS = 5
-FULL_WEIGHT_PASSES = 10  # a bin with this many passes, or more, weighs 1 in the cuts
 STEEPEST_PCT = 92
 RISE_MIN_BINS = 3  # a climb this long is a segment of its own, however short
 LINE_SMOOTH = 4  # pixels each side in the centre line's moving average
@@ -171,10 +171,10 @@ def _rises(steep, least=RISE_MIN_BINS):
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= least]
 
 
-def _cuts(steep, tilt, weight, cfg, length_m):
+def _cuts(steep, tilt, weight, cfg, length_m, votes=None, seed=0):
     """Bin indices where a new segment starts: both ends of every climb, and the cuts inside each stretch
     between them, by the greedy rule or, with cfg['best_cuts'], the best cuts (the minimum length holds
-    against those cuts only)."""
+    against those cuts only). votes: (steep, tilt) per pass, to vote on the cuts (cfg['vote'])."""
     nb, bin_m = len(steep), cfg['bin_m']
     bounds = [0, *(b for rise in _rises(steep) for b in rise), nb]
     cuts = []
@@ -185,8 +185,13 @@ def _cuts(steep, tilt, weight, cfg, length_m):
             cuts.append(a)
         if k % 2 == 0:  # between climbs
             length = (length_m if b == nb else b * bin_m) - a * bin_m
-            inner = best_cuts(steep[a:b], tilt[a:b], weight[a:b], cfg, length) if cfg['best_cuts'] \
-                else _band_cuts(steep[a:b], tilt[a:b], cfg, length)
+            voted = None if votes is None else vote_cuts(Profiles(votes[0][:, a:b], votes[1][:, a:b], length), cfg, seed)
+            if voted is not None:
+                inner = [c for c, _ in voted]
+            elif cfg['best_cuts']:
+                inner = best_cuts(steep[a:b], tilt[a:b], weight[a:b], cfg, length)
+            else:
+                inner = _band_cuts(steep[a:b], tilt[a:b], cfg, length)
             cuts += [a + c for c in inner]
     return cuts
 
@@ -387,7 +392,14 @@ def _component(key, mask, s, sh, cfg, counters, nseg0, q):
             if not rate < RISE_BELOW:  # no climb, and no cuts at its ends
                 around = (bins >= first_bin - 1) & (bins <= end_bin)  # its ragged edge too
                 _flatten(s, sh, r_[around], c_[around], rate if np.isfinite(rate) else 0.0)
-        cuts = _cuts(_profile(sh.steep[r_, c_], bins, nbins), _profile(ct, bins, nbins), weight, cfg, length_all)
+        votes = None
+        if cfg['vote']:
+            line = _centre_line(s, pix, d, 0.0, total)
+            top = (s.x0 + (pix[0, 1] + 0.5) * s.cell, s.y0 + (pix[0, 0] + 0.5) * s.cell)
+            backwards = np.hypot(*(line[-1] - top)) < np.hypot(*(line[0] - top))
+            votes = pass_profiles(q, s, r_, c_, ct, line, nbins, length_all, cfg, backwards)
+        cuts = _cuts(_profile(sh.steep[r_, c_], bins, nbins), _profile(ct, bins, nbins), weight, cfg, length_all,
+                     votes, zlib.crc32(key.encode()))
         bounds = [0.0] + [k * cfg['bin_m'] for k in cuts] + [length_all]
         which = np.searchsorted(np.array(cuts, int), bins, side='right')
         for k in range(len(cuts) + 1):

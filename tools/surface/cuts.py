@@ -1,8 +1,53 @@
 """Best cuts of a bin profile: the split into pieces with the least spread of steepness and tilt around each
-piece's mean, at a price per cut. An exact search over all splits."""
+piece's mean, at a price per cut. An exact search over all splits. The cuts can also be voted on over random
+halves of the passes."""
 from __future__ import annotations
 
+import warnings
+from typing import NamedTuple
+
 import numpy as np
+
+FULL_WEIGHT_PASSES = 10  # a bin with this many passes, or more, weighs 1 in the cuts
+
+
+class Profiles(NamedTuple):
+    """What each pass measures over the bins of one branch, both (passes, bins), NaN where it says nothing."""
+    steep: np.ndarray
+    tilt: np.ndarray
+    length_m: float
+
+
+def vote_cuts(profiles: Profiles, cfg, seed) -> list[tuple[int, float]] | None:
+    """[(bin, share of rounds)] of the cuts that vote_new of the rounds place within one bin. Each round runs
+    best_cuts on the mean profile of a random half of the passes. None under vote_min_passes: the caller's
+    plain cuts stand, unsure."""
+    steep, tilt, length_m = profiles
+    used = (np.isfinite(steep) | np.isfinite(tilt)).any(axis=1)
+    steep, tilt = steep[used], tilt[used]
+    n, nb = steep.shape
+    if n < cfg['vote_min_passes']:
+        return None
+    weight = np.minimum((np.isfinite(steep) | np.isfinite(tilt)).sum(axis=0), FULL_WEIGHT_PASSES) / FULL_WEIGHT_PASSES
+    rng = np.random.default_rng(seed)
+    rounds = int(cfg['vote_rounds'])
+    near, exact = np.zeros(nb + 2, int), np.zeros(nb + 2, int)
+    for _ in range(rounds):
+        half = rng.choice(n, (n + 1) // 2, replace=False)
+        with warnings.catch_warnings():  # a bin no pass of the half measures
+            warnings.simplefilter('ignore', RuntimeWarning)
+            mean = [np.nanmean(v[half], axis=0) for v in (steep, tilt)]
+        cuts = np.array(best_cuts(*mean, weight, cfg, length_m), int)
+        exact[cuts] += 1
+        near[np.unique(np.concatenate([cuts - 1, cuts, cuts + 1]))] += 1
+    share = near[:nb] / rounds
+    bin_m, min_len = cfg['bin_m'], cfg['min_segment_m']
+    chosen = []
+    for b in sorted(np.flatnonzero(share >= cfg['vote_new']), key=lambda b: (-share[b], -exact[b], b)):
+        if b * bin_m >= min_len and length_m - b * bin_m >= min_len \
+                and all(abs(b - c) * bin_m >= min_len for c, _ in chosen):
+            chosen.append((int(b), float(share[b])))
+    return sorted(chosen)
 
 
 def _sums(values, weight):

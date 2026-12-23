@@ -3,7 +3,7 @@ import type maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import type {Manifest} from '../map/manifest'
 import {defaultSaveDeps, deleteArea, pruneStaleAssets, saveArea, type SaveResult, updateBytes} from '../offline/areas'
-import {areaForView, loadOfflineIndex, type OfflineIndex} from '../offline/extents'
+import {areaBytes, areaForView, areaOfRecord, loadOfflineIndex, type OfflineIndex} from '../offline/extents'
 import {installPrompt, isIosSafari, isStandalone} from '../offline/install'
 import {savedAreas, tileStore} from '../offline/runtime'
 import {setSaving} from '../offline/saving'
@@ -208,14 +208,18 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
         if (!open) return;
         refreshUsage();
         if (!map || !index) { setName(null); return; }
-        const look = () => { const c = map.getCenter(); setName(areaForView(index, c.lat, c.lng)); };
+        const look = () => {
+            const c = map.getCenter();
+            const found = areaForView(index, c.lat, c.lng);
+            setName(found && (found.was ?? found.id));
+        };
         look();
         map.on('moveend', look);
         return () => { map.off('moveend', look); };
     }, [open, map, index, refreshUsage]);
 
     const run = async (target: string) => {
-        const area = index?.areas[target];
+        const area = index && areaOfRecord(index, target);
         if (!store || !index || !area || abort.current) return;
         const controller = new AbortController();
         abort.current = controller;
@@ -250,13 +254,13 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
 
     const records = savedAreas();
     const needs = (rec: AreaRecord) => {
-        const area = index?.areas[rec.name];
+        const area = index && areaOfRecord(index, rec.name);
         return area ? updateBytes(rec, area, manifest, index?.json) : 0;
     };
-    const current = name && index?.areas[name] ? index.areas[name] : null;
+    const current = name && index ? areaOfRecord(index, name) : null;
     const rec = name ? records.find(r => r.name === name) : undefined;
     const areaView: AreaView | null = name && current ? {
-        name, bytes: current.bytes, state: areaState(rec, rec ? needs(rec) : 0), updateBytes: rec ? needs(rec) : 0,
+        name, bytes: areaBytes(current, index!.json), state: areaState(rec, rec ? needs(rec) : 0), updateBytes: rec ? needs(rec) : 0,
     } : null;
     const install = installPrompt();
 

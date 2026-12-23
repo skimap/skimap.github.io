@@ -5,7 +5,7 @@ import type {Manifest} from '../map/manifest'
 
 export const AUTO_CAP_BYTES = 150 * 1024 * 1024;
 
-export type ArchiveKey = 'basemap' | 'hillshade' | 'tracks' | 'heat' | 'surface' | 'segments';
+export type ArchiveKey = 'basemap' | 'hillshade' | 'tracks' | 'heat' | 'surface' | 'segments' | 'europe';
 
 export const tileKey = (archiveUrl: string, z: number, x: number, y: number): string => `${archiveUrl}|${z}/${x}/${y}`;
 

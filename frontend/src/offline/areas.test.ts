@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import {tileIdToZxy} from 'pmtiles'
 import {describe, expect, it, vi} from 'vitest'
 import {FULL} from '../map/manifest.test'
 import {Manifest, TILES_BASE} from '../map/manifest'
@@ -6,7 +7,7 @@ import type {OfflineArea, OfflineIndex} from './extents'
 import {
     alternativeUrls, archiveUrls, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
 } from './areas'
-import {type AreaRecord, openTileStore, tileKey, type TileStore} from './store'
+import {type AreaRecord, type ArchiveKey, openTileStore, tileKey, type TileStore} from './store'
 
 let n = 0;
 async function fresh(): Promise<TileStore> {
@@ -19,12 +20,15 @@ const M1: Manifest = {...FULL, version: 'v1', tracks: 'v/1/tracks.pmtiles', desc
 const M2: Manifest = {...M1, version: 'v2', tracks: 'v/2/tracks.pmtiles', descents: 'v/2/descents.json'};
 const url = (m: Manifest, k: 'tracks' | 'basemap') => `${TILES_BASE}/${m[k]}`;
 
-// tracks: tile ids 1..4 (z1) and 5..8 (z2 start); basemap: tile id 0 (z0)
+// 10 000 bytes with the index's json files. Tiles: tracks ids 1..8, basemap id 0.
 const AREA: OfflineArea = {
-    point: [47, 19], bbox: [18.9, 46.9, 19.1, 47.1], bytes: 10_000,
-    archives: {tracks: {bytes: 6000, tiles: [1, 8]}, basemap: {bytes: 4000, tiles: [0, 1]}, heat: {bytes: 0, tiles: []}},
+    id: 'Alpha', name: 'Alpha', was: 'Alpha', point: [47, 19], bbox: [18.9, 46.9, 19.1, 47.1], sun: null, shade: 0,
+    bytes: {tracks: 6000, basemap: 3850, heat: 0},
 };
-const INDEX: OfflineIndex = {format: 1, json: {descents: 100, segstats: 50}, areas: {Alpha: AREA, Beta: AREA}};
+const INDEX: OfflineIndex = {json: {descents: 100, segstats: 50}, areas: [AREA]};
+const LISTED: Partial<Record<ArchiveKey, number[]>> = {tracks: [1, 2, 3, 4, 5, 6, 7, 8], basemap: [0]};
+const listTiles: SaveDeps['areaTiles'] = async (_url, key) =>
+    (LISTED[key] ?? []).map(id => { const [z, x, y] = tileIdToZxy(id); return {z, x, y, bytes: 100}; });
 const TOTAL = 9;
 
 const sig = () => new AbortController().signal;
@@ -36,6 +40,7 @@ function makeDeps(store: TileStore, over: Partial<SaveDeps> = {}) {
     let peak = 0;
     const deps: SaveDeps = {
         store,
+        areaTiles: listTiles,
         fetchTile: async (archiveUrl, z, x, y) => {
             calls.push(tileKey(archiveUrl, z, x, y));
             live++; peak = Math.max(peak, live);
@@ -85,6 +90,15 @@ describe('saveArea sun failure', () => {
 });
 
 describe('saveArea', () => {
+    it('writes nothing when the tiles cannot be listed', async () => {
+        const store = await fresh();
+        const boom = new Error('boom');
+        const {deps, calls} = makeDeps(store, {areaTiles: async () => { throw boom; }});
+        expect(await saveArea('Alpha', AREA, INDEX, M1, deps, {signal: sig(), onProgress: noop})).toEqual({status: 'error', error: boom});
+        expect(await store.getArea('Alpha')).toBeNull();
+        expect(calls).toHaveLength(0);
+    });
+
     it('saves every listed tile and records a complete area', async () => {
         const store = await fresh();
         const {deps, calls} = makeDeps(store);
@@ -323,7 +337,7 @@ describe('updateBytes', () => {
     it('adds the sun bytes when the sun.bin of the build changed or was not saved', () => {
         const S1: Manifest = {...M1, sun: 'v/1/sun.bin'};
         const S2: Manifest = {...S1, version: 'v2', sun: 'v/2/sun.bin'};
-        const withSun: OfflineArea = {...AREA, sun: 700};
+        const withSun: OfflineArea = {...AREA, sun: {file: 'sun', name: 'Alpha', bytes: 700}};
         expect(updateBytes(rec(S1), withSun, S1)).toBe(0);
         expect(updateBytes(rec(S1), withSun, S2)).toBe(700);
         expect(updateBytes(rec(M1), withSun, S1)).toBe(700);

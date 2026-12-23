@@ -1,11 +1,12 @@
 // Saving whole ski areas for offline use: save, resume, update, delete and sizes.
-import {tileIdToZxy} from 'pmtiles'
+import {PMTiles} from 'pmtiles'
 
 import {Manifest, TILES_BASE, tileUrl} from '../map/manifest'
-import {expandRuns, type OfflineArea, type OfflineIndex} from './extents'
+import {areaBytes, type OfflineArea, type OfflineIndex} from './extents'
 import {areaFileUrl, areasMeeting, parseIndex} from '../route/areaRoutes';
 import {saveSun} from '../sun/format'
 import {fetchTile, fetchTileJson} from './runtime'
+import {areaTiles, pmtilesDirectory, type TileRef} from './tiles'
 import {type AreaRecord, type ArchiveKey, tileKey, type TileStore} from './store'
 
 export const SAVE_PARALLELISM = 6;
@@ -18,6 +19,8 @@ export const ASSET_CACHE = 'skimap-assets';
 
 export interface SaveDeps {
     store: TileStore;
+    /** The tiles of the area's box that the archive has. */
+    areaTiles: (archiveUrl: string, key: ArchiveKey, area: OfflineArea) => Promise<TileRef[]>;
     fetchTile: (archiveUrl: string, z: number, x: number, y: number, signal: AbortSignal) => Promise<ArrayBuffer | null>;
     fetchTileJson: (archiveUrl: string) => Promise<unknown>;
     cacheAssets: (urls: string[]) => Promise<void>;
@@ -63,9 +66,9 @@ export function updateBytes(rec: AreaRecord, area: OfflineArea, m: Manifest, jso
     const current = archiveUrls(m);
     let bytes = 0;
     for (const key of ARCHIVE_KEYS) {
-        if (current[key] && current[key] !== rec.archives[key]) bytes += area.archives[key]?.bytes ?? 0;
+        if (current[key] && current[key] !== rec.archives[key]) bytes += area.bytes[key] ?? 0;
     }
-    if (m.sun && (!rec.manifest.sun || tileUrl(rec.manifest, 'sun') !== tileUrl(m, 'sun'))) bytes += area.sun ?? 0;
+    if (m.sun && (!rec.manifest.sun || tileUrl(rec.manifest, 'sun') !== tileUrl(m, 'sun'))) bytes += area.sun?.bytes ?? 0;
     if (rec.version !== m.version) bytes += (json.descents ?? 0) + (json.segstats ?? 0) + (json.routes ?? 0);
     return bytes;
 }
@@ -152,21 +155,25 @@ async function pool<T>(items: T[], limit: number, halt: () => boolean, fn: (item
 const isQuota = (err: unknown) => (err as {name?: string} | null)?.name === 'QuotaExceededError';
 
 export async function saveArea(
-    name: string, area: OfflineArea, _index: OfflineIndex, m: Manifest, deps: SaveDeps,
+    name: string, area: OfflineArea, index: OfflineIndex, m: Manifest, deps: SaveDeps,
     opts: {signal: AbortSignal; onProgress: (stored: number, total: number) => void},
 ): Promise<SaveResult> {
     const {store} = deps;
     const {signal} = opts;
     const urls = archiveUrls(m);
+    const size = areaBytes(area, index.json);
     const jobs: Job[] = [];
-    for (const key of ARCHIVE_KEYS) {
-        const url = urls[key];
-        const listed = area.archives[key];
-        if (!url || !listed) continue;
-        for (const id of expandRuns(listed.tiles)) {
-            const [z, x, y] = tileIdToZxy(id);
-            jobs.push({key: tileKey(url, z, x, y), url, z, x, y, state: 'absent'});
+    // Listing only reads directories: when it fails nothing has changed, so no record is written.
+    try {
+        for (const key of ARCHIVE_KEYS) {
+            const url = urls[key];
+            if (!url || area.bytes[key] === undefined) continue;
+            for (const {z, x, y} of await deps.areaTiles(url, key, area)) {
+                jobs.push({key: tileKey(url, z, x, y), url, z, x, y, state: 'absent'});
+            }
         }
+    } catch (error) {
+        return signal.aborted ? {status: 'cancelled'} : {status: 'error', error};
     }
     const total = jobs.length;
     let stored = 0;
@@ -177,7 +184,7 @@ export async function saveArea(
         return {
             name, version: m.version, manifest: m, archives: urls, total, stored,
             ...(complete ? {} : {previousArchives: previousUrls(old, urls)}),
-            bytes: complete ? area.bytes : Math.round(area.bytes * (total ? stored / total : 0)),
+            bytes: complete ? size : Math.round(size * (total ? stored / total : 0)),
             // An unfinished update keeps naming the earlier area files, so the prune does not drop them.
             ...(files ? {routeFiles: files} : {}),
             savedAt: Date.now(), complete,
@@ -195,13 +202,13 @@ export async function saveArea(
         if (signal.aborted) return {status: 'cancelled'};
 
         // Space: the area's size minus the share already stored, per archive.
-        let need = area.bytes;
+        let need = size;
         for (const key of ARCHIVE_KEYS) {
             const url = urls[key];
-            const listed = area.archives[key];
-            if (!url || !listed || !listed.bytes) continue;
+            const listed = area.bytes[key];
+            if (!url || !listed) continue;
             const mine = jobs.filter(j => j.url === url);
-            if (mine.length) need -= listed.bytes * mine.filter(j => j.state !== 'absent').length / mine.length;
+            if (mine.length) need -= listed * mine.filter(j => j.state !== 'absent').length / mine.length;
         }
         need = Math.round(need);
         const {quota, usage} = await deps.estimate();
@@ -285,6 +292,9 @@ export function defaultSaveDeps(store: TileStore): SaveDeps {
         store,
         fetchTile,
         fetchTileJson,
+        async areaTiles(url, key, area) {
+            return areaTiles(await pmtilesDirectory(new PMTiles(url)), key, area);
+        },
         async cacheAssets(urls) {
             const cache = await caches.open(ASSET_CACHE);
             for (const url of urls) {

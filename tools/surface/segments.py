@@ -207,6 +207,8 @@ def _cuts(steep, tilt, weight, cfg, length_m, votes=None, seed=0):
             else:
                 inner = _band_cuts(steep[a:b], tilt[a:b], cfg, length)
             cuts += [a + c for c in inner]
+    while cuts and length_m - cuts[-1] * bin_m < bin_m:  # a climb's end at the line's end: the tail is the climb's
+        cuts.pop()
     return cuts
 
 
@@ -910,6 +912,7 @@ def _make(s, sh, key, n, branch, rr, cc, length_m, ends, end_xy, cfg, heading=No
     """A segment of the cells (rows, cols). end_xy: metres of its two ends, top first. heading: degrees;
     None takes the mean skied direction of its cells."""
     cell = float(s.cell)
+    length_m = max(float(length_m), cell)  # nothing is shorter than a cell; the width divides by it
     avg, steepest, from_dem = _grades(sh, rr, cc, s.along[rr, cc])
     rough = bool(sh.thin[rr, cc].mean() > 0.5 or from_dem)
     tilt = _nan(np.median, s.cross[rr, cc])
@@ -925,6 +928,6 @@ def _make(s, sh, key, n, branch, rr, cc, length_m, ends, end_xy, cfg, heading=No
     xs, ys = s.x0 + (cc + 0.5) * cell, s.y0 + (rr + 0.5) * cell
     near = np.argmin((xs - xs.mean()) ** 2 + (ys - ys.mean()) ** 2)
     centre = (float(xs[near]), float(ys[near]))
-    return Segment(f'{key}-{n}', None, branch, float(length_m), float(len(rr) * cell * cell / length_m),
+    return Segment(f'{key}-{n}', None, branch, length_m, float(len(rr) * cell * cell / length_m),
                    avg, steepest, tilt, rough, 0, heading, fall, ends, None, centre,
                    tuple((float(x), float(y)) for x, y in end_xy))

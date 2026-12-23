@@ -576,3 +576,26 @@ def test_a_corridor_beside_a_hub_stays_a_link():
     corridor = two((30, 0), (330, 0))
     _, _, segs, _, _ = run(cross + corridor, flat)
     assert sorted(sg.kind for sg in segs if sg.length_m > 100) == ['link']
+
+
+def climb_then_flat(tail):
+    """200 m down, a 100 m climb, then `tail` m flat, starting 10 m further down than the bins would have it."""
+    def z(x, y):
+        d = np.asarray(-y, float)
+        return 2000 - 0.2 * np.minimum(d, 210) + 0.06 * np.clip(d - 210, 0, 100)
+    return run(bundle((0, 0), (0, -310 - tail), offs=tuple(range(-45, 46, 6))), z)
+
+
+def test_a_climb_with_less_than_a_bin_after_it_keeps_the_end():
+    # the climb's end fell on the last bin of the arm, 0 m of line after it: ZeroDivisionError
+    a, s, segs, labels, _ = climb_then_flat(20)
+    assert min(g.length_m for g in segs) >= CFG['bin_m']
+    top, climb = sorted(segs, key=lambda g: -g.centre[1])
+    assert climb.up is not None and top.up is None
+    segment_stats(a, segs, {})
+
+
+def test_a_flat_end_of_a_bin_or_more_stays_its_own_piece():
+    a, s, segs, labels, _ = climb_then_flat(60)
+    top, climb, end = sorted(segs, key=lambda g: -g.centre[1])
+    assert climb.up is not None and end.up is None and end.length_m >= CFG['bin_m']

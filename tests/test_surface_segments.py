@@ -375,3 +375,18 @@ def _owner(s, arms):
     for k, g in enumerate(arms):
         owner.ravel()[g.cells] = k
     return owner
+
+
+def test_no_cut_leaves_less_than_a_bin_of_line():
+    # a climb of bins 10..15 and a flat end after it: under a bin of line, then a whole one
+    steep = np.r_[np.full(10, .2), np.full(5, -.06), 0.0]
+    tilt, weight = np.zeros(16), np.ones(16)
+    for length, cuts in ((300.0, [10]), (319.0, [10]), (320.0, [10, 15])):
+        assert segments._cuts(steep, tilt, weight, CFG, length) == cuts, length
+
+
+def test_a_segment_of_no_length_is_a_cell_long():
+    a, c, s, sh = ribbon([(0, .15)])
+    rr, cc = np.nonzero(sh.mask)
+    sg = segments._make(s, sh, 'k', 0, 0, rr[:5], cc[:5], 0.0, ('a', 'b'), ((0, 0), (0, -1)), CFG, 180.0)
+    assert sg.length_m == s.cell and sg.width_m == 5 * s.cell

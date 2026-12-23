@@ -79,7 +79,7 @@ class Samples:
 
     def __init__(self, a, z):
         xy, h, g, w = [], [], [], []
-        starts = np.flatnonzero(np.r_[True, np.diff(a.pass_id) != 0])
+        starts = np.flatnonzero(np.r_[True, np.diff(a.pass_id) != 0][:len(a.pass_id)])
         for k, (s, e) in enumerate(zip(starts, np.r_[starts[1:], len(a.pass_id)])):
             got = resample(np.asarray(a.xy[s:e], float), np.asarray(z[s:e], float))
             if got is None:
@@ -91,6 +91,8 @@ class Samples:
             h.append(headings(q, HALF))
             g.append((zz[lo] - zz[hi]) / ((hi - lo) * STEP))
             w.append(np.full(len(q), k))
+        if not xy:
+            xy, h, g, w = [np.zeros((0, 2))], [np.zeros(0)], [np.zeros(0)], [np.zeros(0, int)]
         self.xy = np.vstack(xy)
         self.h, self.g, self.w = np.concatenate(h), np.concatenate(g), np.concatenate(w)
         self.ids = a.pass_id[starts]
@@ -123,6 +125,7 @@ class Piece:
         self.src = k
         self.xy, self.h, self.g, self.w, self.on = sm.xy[k], sm.h[k], sm.g[k], sm.w[k], on[k]
         brk = np.r_[True, (np.diff(k) != 1) | (np.diff(self.w) != 0)]
+        brk = brk[:len(k)]
         st = np.flatnonzero(brk)
         ln = np.cumsum(brk) - 1
         self.lo, self.hi = st[ln], np.r_[st[1:], len(k)][ln]   # the line each sample is on: [lo, hi)
@@ -131,6 +134,18 @@ class Piece:
         self.owner = np.full(n, -1, np.int32)
         self.dead = np.zeros(len(k), bool)
         self.arms: list[Arm] = []
+
+    def _longest(self):
+        """The longest line of a pass here; without one, the two cells farthest apart."""
+        if len(self.xy):
+            i = int(np.argmax(self.hi - self.lo))
+            path = self.xy[self.lo[i]:self.hi[i]]
+            if len(path) > 2:
+                return smooth(path)
+        d = self.cxy - self.cxy.mean(0)
+        a = self.cxy[np.argmax(np.hypot(*d.T))]
+        b = self.cxy[np.argmax(np.hypot(*(self.cxy - a).T))]
+        return np.stack([a, b])
 
     def _table(self, ci, cj, cid):
         """rows (cell, sample): the nearest sample of every pass within REACH of every cell"""
@@ -316,13 +331,7 @@ class Piece:
     def leftovers(self):
         """Ground no arm took goes to the arm beside it, one that heads the same way first."""
         if not any(g.kind == 'run' for g in self.arms) and not (self.owner >= 0).all():
-            ln = np.unique(np.stack([self.lo, self.hi], 1), axis=0) if len(self.lo) else np.zeros((0, 2), int)
-            if len(ln):
-                lo, hi = ln[np.argmax(ln[:, 1] - ln[:, 0])]
-                path = self.xy[lo:hi]
-            else:
-                path = self.cxy[[0, -1]]
-            self.arms.append(Arm(smooth(path) if len(path) > 2 else path))
+            self.arms.append(Arm(self._longest()))
             self.owner[self.owner < 0] = len(self.arms) - 1
             return
         for _ in range(3):
@@ -337,12 +346,13 @@ class Piece:
 
     def _give(self, free, have):
         run = np.array([g.kind == 'run' for g in self.arms])
-        have = have[run[self.owner[have]]]
+        near = have[run[self.owner[have]]]
+        have = near if len(near) else have   # only a hub has ground
         hh = np.zeros(len(self.cells))
         for k in np.unique(self.owner[have]):
             c = have[self.owner[have] == k]
             p = self.arms[k].path
-            hh[c] = headings(p)[cKDTree(p).query(self.cxy[c])[1]]
+            hh[c] = headings(p)[cKDTree(p).query(self.cxy[c])[1]] if len(p) > 1 else 0
         x = np.bincount(self.rc, weights=np.cos(self.h[self.rs]), minlength=len(self.cells))
         y = np.bincount(self.rc, weights=np.sin(self.h[self.rs]), minlength=len(self.cells))
         n = np.maximum(np.hypot(x, y), 1e-9)
@@ -472,18 +482,15 @@ class Piece:
                     groups[-1].append(p)
                 else:
                     groups.append([p])
-            on_run = change = None
+            sp = self.arms[side].path
+            mine = official(sp[:21] if split else sp[-21:]) if official is not None else None
             for g in groups:
                 n, ang = len({p[4] for p in g}), float(np.median([p[3] for p in g]))
                 at = float(np.median([p[0] for p in g]))
-                if official is not None and on_run is None:
-                    sp = self.arms[side].path
-                    mine = official(sp[:21] if split else sp[-21:])
-                    t = int(at / STEP)
-                    on_run = mine is not None
-                    change = on_run and mine != official(path[max(t - 10, 0):t + 11])
-                enough = n >= cfg['side_passes'] or bool(on_run)
-                ok = enough and (ang >= cfg['turn_deg'] or (ang >= cfg['turn_unsure_deg'] and bool(change)))
+                t = int(at / STEP)
+                change = mine is not None and mine != official(path[max(t - 10, 0):t + 11])
+                enough = n >= cfg['side_passes'] or mine is not None
+                ok = enough and (ang >= cfg['turn_deg'] or (ang >= cfg['turn_unsure_deg'] and change))
                 if ang >= cfg['turn_unsure_deg'] or ok:
                     x, y = np.mean([p[1:3] for p in g], axis=0)
                     out.append(Junction(float(x), float(y), trunk, side, n, ang, at, bool(ok)))

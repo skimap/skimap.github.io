@@ -272,6 +272,46 @@ less for lift. Distances are those of the raw recording. "Baseline" is jump remo
   lift, but calls only 206 of 256 lift km "lift". The label rule would need lifts and rises told apart by hand.
 - **Ruling:** the baseline rules ship. Neither E5 nor E7 goes to the final score.
 
+### Junctions: E1, E2 and E9 (2026-12-23)
+Tuning resorts only (Hochkar, Kreischberg): 17 places answered "yes", so **one place is 6 points**. Kaprun and Nassfeld
+were not scored. **The E0 drafts were made from pairs of passes, so methods that work from pairs or sets of passes are
+favoured.** A point counts for the nearest scored place within 40 m. Precision looks only at answered places: a point
+away from all of them counts for nothing, so the number of points is given too.
+
+| Method | Hochkar recall, precision | Kreischberg recall, precision | Both: found, precision | Points | Time per resort |
+|---|---|---|---|---|---|
+| Today's skeleton forks | 4/5, 4/5 | 10/12, 10/11 | 14/17, 14/16 | 45 + 159 | under 1 s |
+| Streams (the baseline rules) | 3/5, 3/4 | 10/12, 10/10 | 13/17, 13/14 | 12 + 47 | 0.4 and 1.9 s |
+| E1 change of pass set | 3/5, 3/3 | 5/12, 5/5 | 8/17, 8/8 | 7 + 37 | 0.5 and 2.0 s |
+| E2 direction layers | 1/5, 1/1 | 6/12, 6/6 | 7/17, 7/7 | 8 + 33 | 0.1 and 2.3 s |
+| E9 where skiers go next | 5/5, 5/7 | 9/12, 9/9 | 14/17, 14/16 | 13 + 42 | 0.2 and 0.7 s |
+
+Each method got five settings; the one with the most places found, less wrong ones, is in the table. That choice is made
+on the places it is scored on, so the figures flatter E1, E2 and E9.
+
+| Method | Found by it and not by streams | Found by streams and not by it | Both sets of points together |
+|---|---|---|---|
+| E1 | 1 (Kreischberg 13) | 6 | 14/17, 14/15 |
+| E2 | 0 | 6 | 13/17, 13/14 |
+| E9 | 3 (Hochkar 10, 14; Kreischberg 13) | 2 (Kreischberg 06, 11) | 16/17, 16/19 |
+
+- **E1 does not help.** It is never wrong on a look-alike but misses half. It places the junction where a pass leaves the
+  stream's strip, which at a narrow angle is past the parting: five of its nine misses have a point 40 to 90 m away. The
+  threshold on the overlap hardly matters (0.1 to 0.35 give the same places); letting one pass count finds one more
+  place and two wrong ones.
+- **E2 does not help.** Lines up to about 60 degrees apart fall into the same or touching layers, so it rests on how much
+  the pass sets differ (0.4, 0.6 and 0.8 find 4, 5 and 7 places).
+- **E9 finds as much as today's forks with a quarter of the points**, and the most that streams miss. Against streams it
+  is one place better in recall (+6 points) and one wrong place worse in precision (-5 points). Its two wrong places are
+  Hochkar 07 (a bend) and 11 (parallel lines). It needs two passes each way, so it misses a side line that one recording
+  skied (Kreischberg 11).
+- **Combining:** E9's compute adds under 1 s per tuning resort. It gives points, not arms: to cut a segment there, each
+  point would have to be put on the nearest stream and given a distance along it. That is not built or measured, and the
+  union above counts points only.
+- **Run again:** `python experiments/segments/<file>.py WORK RUNS_GEOJSON OUT_DIR` (`score.py` for the two baseline
+  rows). `final.py` scores streams, E1, E2 and E9 on the kept-back resorts in one go. It was not run: the second person has
+  not answered.
+
 ## How we will know it works
 - **Fixtures first** (synthetic passes, as in `tests/test_surface_segments.py`): T-merge, split, crossing, two parallel
   lines with and without crossovers, wide carving on one slope, one GPS jump, a bend of 90

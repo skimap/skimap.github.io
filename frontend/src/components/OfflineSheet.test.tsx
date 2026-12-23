@@ -19,6 +19,9 @@ describe('OfflineBody', () => {
         expect(h).toContain('Hochkönig');
         expect(h).toContain('Save for offline use · 23 MB');
     });
+    it('keeps the size on one line beside a long name', () => {
+        expect(html({})).toMatch(/<span class="[^"]*shrink-0[^"]*">23 MB<\/span>/);
+    });
     it('shows the progress and Cancel while saving', () => {
         const h = html({running: {name: 'Hochkönig', value: 0.41}});
         expect(h).toContain('Saving… 41%');

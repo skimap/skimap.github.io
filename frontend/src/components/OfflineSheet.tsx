@@ -125,7 +125,7 @@ export function OfflineBody(p: OfflineBodyProps) {
             {a && showHere && (
                 <div className="flex flex-col gap-2">
                     <div className="flex justify-between gap-3 text-body">
-                        <b>{shown(a)}</b><span className="tabular-nums">{mb(a.bytes)} MB</span>
+                        <b className="min-w-0">{shown(a)}</b><span className="tabular-nums shrink-0">{mb(a.bytes)} MB</span>
                     </div>
                     {a.noSun && <span className="text-subhead text-ink-2">{t('offline.noSun')}</span>}
                     {!listed && progressRow(a.name)}

@@ -263,9 +263,10 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
 
 
 def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, runs_geojson: Path,
-                 profiles_json: Path | None, out: Path, heights: Heights | None = None) -> Path:
+                 profiles_json: Path | None, out: Path, heights: Heights | None = None,
+                 speed: Callable[[float | None], float] | None = None) -> Path:
     profiles = json.loads(profiles_json.read_text()) if profiles_json and profiles_json.exists() else {}
     doc = routes_doc(_read_runs(runs_geojson), _read_lifts(lifts_geojson), _read_descents(points_csv, descents_json),
-                     profiles, heights)
+                     profiles, heights, speed=speed)
     out.write_text(json.dumps(doc, separators=(',', ':')))
     return out

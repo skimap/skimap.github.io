@@ -38,7 +38,7 @@ from tools.europe_hillshade import build_eu_hillshade
 from tools.europe_rollout import load_priority, write_status
 from tools.europe_sun import build_eu_sun
 from tools.fetch_day import EXPORTED_FILE
-from tools.edge_grades import speed_model
+from tools.edge_grades import keep_still, speed_model, speed_table, table_speed
 from tools.europe_routes import (build_eu_routes, index_hashes, prune_area_routes, tracked_areas,
                                  upload_area_routes)
 from tools.routes import _read_descents, build_routes
@@ -91,6 +91,17 @@ def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path
     sun_sizes = sun_area_bytes(files['sun']) if 'sun' in files else None
     return write_offline_index(work / 'tracks' / POINTS_NAME, load_resorts(), sources, sizes, work / 'offline.json',
                                sun_sizes)
+
+
+def published_speed(client, bucket: str, live: dict | None) -> dict | None:
+    """The live map's speed table; None when it has none or it cannot be read."""
+    if client is None or not (live and live.get('speed')):
+        return None
+    try:
+        return json.loads(client.get_object(Bucket=bucket, Key=live['speed'])['Body'].read())
+    except Exception as e:  # only the type: the text may hold the endpoint
+        print(f'warning: published speed table not read, taking the new speeds: {type(e).__name__}', file=sys.stderr)
+        return None
 
 
 def kept_route_hashes(client, bucket: str) -> set[str]:
@@ -226,6 +237,18 @@ def main(argv=None):
         except Exception as e:
             print(f'warning: europe status failed, publishing without eustatus: {type(e).__name__}: {e}',
                   file=sys.stderr)
+    # One model for both route stages, held to the published speeds: otherwise every new track changes
+    # nearly every route file, and every saved area downloads them again.
+    speed = None
+    try:
+        table = keep_still(speed_table(speed_model(_read_descents(work / 'tracks' / POINTS_NAME, files['descents']))),
+                           published_speed(client, bucket, live))
+        (work / 'speed.json').write_text(json.dumps(table, separators=(',', ':')))
+        files['speed'] = work / 'speed.json'
+        speed = table_speed(table)
+    except Exception as e:  # each route stage then fits its own model
+        print(f'warning: speed model not fitted, publishing without speed: {type(e).__name__}: {e}',
+              file=sys.stderr)
     if not LIFTS.exists():
         print('warning: routes stage skipped: no lifts.geojson', file=sys.stderr)
     elif not runs.exists():
@@ -236,7 +259,7 @@ def main(argv=None):
                 profiles = work / 'surface' / 'run_profiles.json'
                 files['routes'] = build_routes(work / 'tracks' / POINTS_NAME, files['descents'], LIFTS, runs,
                                                profiles if profiles.exists() else None, work / 'routes.json',
-                                               None if args.no_dem else dem_heights)
+                                               None if args.no_dem else dem_heights, speed=speed)
                 raw = files['routes'].read_bytes()
                 print(f'routes.json: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')
         except Exception as e:  # the router is optional: the map still goes out without it
@@ -262,9 +285,9 @@ def main(argv=None):
         try:  # a route file per European ski area, for planning where there are no tracks: optional
             with stage('eu routes'):
                 shutil.rmtree(work / 'routes-eu', ignore_errors=True)
-                speed = speed_model(_read_descents(work / 'tracks' / POINTS_NAME, files['descents']))
+                eu_speed = speed or speed_model(_read_descents(work / 'tracks' / POINTS_NAME, files['descents']))
                 files['routeseu'], eu_files = build_eu_routes(eu_dir / 'eu_route_runs.jsonl', eu_dir / 'eu_lifts.jsonl',
-                                                              speed, tracked_areas(runs) if runs.exists() else set(),
+                                                              eu_speed, tracked_areas(runs) if runs.exists() else set(),
                                                               work / 'routes-eu')
                 print(f'routes-eu.json: {len(eu_files)} area files, {files["routeseu"].stat().st_size} bytes index')
         except Exception as e:

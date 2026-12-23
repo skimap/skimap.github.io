@@ -13,6 +13,7 @@ from tools import build_tiles, undo_build
 from tools.upload_r2 import LocalClient
 from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
+from tests.test_edge_grades import descent
 
 
 def tiny_archive(path: Path, tile: bytes = b'tile') -> Path:
@@ -279,7 +280,6 @@ def fake_eu_routes(monkeypatch):
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
     monkeypatch.setattr(build_tiles, 'build_eu_routes', build_eu_routes)
     monkeypatch.setattr(build_tiles, '_read_descents', lambda *a: [])
-    monkeypatch.setattr(build_tiles, 'speed_model', lambda d: None)
 
 
 def test_route_files_stay_as_long_as_a_kept_build_names_them(fake_builders, tmp_path, monkeypatch):
@@ -467,8 +467,8 @@ def write_runs(path: Path):
 
 
 def fake_routes(monkeypatch, calls):
-    def build_routes(points, descents, lifts, runs, profiles, out, heights=None):
-        calls.append({'profiles': profiles, 'heights': heights, 'runs': runs})
+    def build_routes(points, descents, lifts, runs, profiles, out, heights=None, speed=None):
+        calls.append({'profiles': profiles, 'heights': heights, 'runs': runs, 'speed': speed})
         out.write_text(json.dumps({'format': 2, 'nodes': [[12.69, 47.2], [12.7, 47.21]], 'runs': [['Lift', None]],
                                    'edges': [[0, 1, 0, 120, None, 0, 0, 0]], 'geoms': [[[12.69, 47.2], [12.7, 47.21]]]}))
         return out
@@ -975,3 +975,82 @@ def test_a_bucket_failure_is_told_without_naming_the_bucket(fake_builders, tmp_p
         build_tiles.main([*args, '--work', str(tmp_path / 'work')])
     assert str(e.value) == message
     assert e.value.__suppress_context__  # no traceback with the endpoint in it
+
+
+def europe_with_one_area(monkeypatch):
+    """A europe stage writing one area with a run and a lift, for the real European route stage."""
+    def build_europe(out_dir, segments=None, dem=None):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / 'areas.json').write_text('{"areas":[]}')
+        run = {'id': 'r', 'name': 'Run', 'ref': None, 'diff': 'easy', 'area': 'a',
+               'c': [[13.0, 47.01, 1500], [13.0, 47.0, 1400]]}
+        lift = {'id': 'l', 'name': 'Lift', 'type': 'chair_lift', 'areas': ['a'], 'c': [[13.0, 47.0], [13.0, 47.01]]}
+        (out_dir / 'eu_route_runs.jsonl').write_text(json.dumps(run))
+        (out_dir / 'eu_lifts.jsonl').write_text(json.dumps(lift))
+        return {'areas': out_dir / 'areas.json'}
+
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+
+
+def recorded_speeds(monkeypatch, factor):
+    """The descents the speed model is fitted to, `factor` times as fast as the usual ones."""
+    found = descent(10, 8 * factor[0], 40) + descent(30, 12 * factor[0], 40)
+    monkeypatch.setattr(build_tiles, '_read_descents', lambda *a: found)
+
+
+def test_route_files_keep_still_while_the_speeds_barely_move(fake_builders, tmp_path, monkeypatch):
+    europe_with_one_area(monkeypatch)
+    write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
+    calls = []
+    fake_routes(monkeypatch, calls)
+    fake_sun(monkeypatch, [])
+    site, factor = tmp_path / 'site', [1.0]
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+
+    def build():
+        recorded_speeds(monkeypatch, factor)
+        m = build_tiles.main(args)
+        return (site / m['speed']).read_bytes(), json.loads((site / m['routeseu']).read_text())['areas']
+
+    speed, areas_ = build()
+    assert json.loads(speed)['overall'] > 8 and areas_
+    factor[0] = 1.02
+    assert build() == (speed, areas_)
+    assert calls[1]['speed'](10) == calls[0]['speed'](10) == 8.0  # both route stages get the stilled model
+    factor[0] = 1.2
+    moved_speed, moved_areas = build()
+    assert moved_speed != speed and moved_areas != areas_
+    assert calls[2]['speed'](10) == 9.6
+
+
+def test_an_unreadable_published_speed_file_only_warns(fake_builders, tmp_path, capsys):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    m = build_tiles.main(args)
+    (site / m['speed']).write_text('not json')
+    capsys.readouterr()
+    m = build_tiles.main(args)
+    assert json.loads((site / m['speed']).read_text())['format'] == 1
+    assert 'published speed table not read' in capsys.readouterr().err
+
+
+def test_a_speed_model_that_cannot_be_fitted_leaves_each_stage_its_own(fake_builders, tmp_path, monkeypatch, capsys):
+    europe_with_one_area(monkeypatch)
+    write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
+    calls = []
+    fake_routes(monkeypatch, calls)
+    fake_sun(monkeypatch, [])
+    reads = []
+
+    def read_descents(*a):
+        reads.append(a)
+        if len(reads) == 1:
+            raise OSError('no points')
+        return []
+
+    monkeypatch.setattr(build_tiles, '_read_descents', read_descents)
+    m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
+    assert 'speed' not in m and {'routes', 'routeseu'} <= set(m) and calls[0]['speed'] is None
+    assert 'speed model not fitted' in capsys.readouterr().err

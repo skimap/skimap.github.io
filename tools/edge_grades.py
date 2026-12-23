@@ -21,6 +21,7 @@ TYPICAL_SHARE = 0.8      # typical grade: the value this share of samples stays 
 BIN_PCT = 5.0
 MIN_PER_BIN = 20
 FALLBACK_MS = 6.0
+SPEED_BINS = 40          # bins of the published speed table: 0 to 200 %
 
 
 def dem_steepness(lon: np.ndarray, lat: np.ndarray, heights: Heights) -> np.ndarray:
@@ -127,5 +128,40 @@ def speed_model(descents: list[dict]) -> Callable[[float | None], float]:
                 r += 1
             cache[b] = statistics.median(pool) if pool else overall
         return cache[b]
+
+    return speed
+
+
+def speed_table(speed: Callable[[float | None], float]) -> dict:
+    """The model as published: the speed for an unknown grade, and at the middle of each bin."""
+    return {'format': 1, 'overall': round(speed(None), 3),
+            'bins': [round(speed(k * BIN_PCT + BIN_PCT / 2), 3) for k in range(SPEED_BINS)]}
+
+
+def _is_speed(v) -> bool:
+    return type(v) in (int, float) and math.isfinite(v) and v > 0
+
+
+def keep_still(new: dict, old: dict | None, tolerance: float = 0.05) -> dict:
+    """`new`, with each speed of the published table `old` kept while the time over the same distance
+    differs from it by `tolerance` or less: route files then change only when a time really moves.
+    Compared with what was published, not with the last fit, so slow drift still gets through."""
+    if not (isinstance(old, dict) and old.get('format') == 1 and isinstance(old.get('bins'), list)
+            and len(old['bins']) == SPEED_BINS and all(map(_is_speed, [old.get('overall'), *old['bins']]))):
+        return new
+
+    def still(n: float, o: float) -> float:
+        return o if abs(o / n - 1) <= tolerance + 1e-9 else n
+
+    return {'format': 1, 'overall': still(new['overall'], old['overall']),
+            'bins': [still(n, o) for n, o in zip(new['bins'], old['bins'])]}
+
+
+def table_speed(table: dict) -> Callable[[float | None], float]:
+    """The speed (m/s) for a typical grade, read from a speed table."""
+    def speed(grade: float | None) -> float:
+        if grade is None:
+            return table['overall']
+        return table['bins'][min(int(max(grade, 0.0) // BIN_PCT), SPEED_BINS - 1)]
 
     return speed

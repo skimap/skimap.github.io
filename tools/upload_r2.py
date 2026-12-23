@@ -38,6 +38,7 @@ class Manifest(TypedDict):
     segstats: NotRequired[str]
     routes: NotRequired[str]
     routeseu: NotRequired[str]
+    speed: NotRequired[str]
     sun: NotRequired[str]
     offline: NotRequired[str]
     basemap: NotRequired[str]

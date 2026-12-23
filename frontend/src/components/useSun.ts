@@ -68,13 +68,16 @@ export interface SunSources {
     blocks: Map<string, Promise<SunBlock>>;
 }
 
+/** stale: it comes from an older build's save or the kept ones, so it is worth asking again. */
+export type FoundBlock = SunBlock & {stale?: boolean};
+
 export interface FoundSun {
     dir: 'main' | 'eu';
     info: SunResortInfo;
     /** Names the block wanted: the same key is not loaded again. */
     key: string;
     /** Null when the area has no sun block yet. */
-    block: (() => Promise<SunBlock>) | null;
+    block: (() => Promise<FoundBlock>) | null;
 }
 
 /** The resort at a point and how to get its block: from the network or this build's cache, else from a saved
@@ -105,7 +108,7 @@ export async function findSun(lat: number, lon: number, s: SunSources): Promise<
         const list = (track: boolean) => ({resorts: kept.filter(k => !!k.info.track === track).map(k => k.info), blocksStart: 0});
         const near = pickArea(list(true), list(false), lat, lon);
         const b = near && await recentBlock(near.info, s.kept!);
-        return b ? {dir: near.dir, info: b.info, key: `kept#${b.info.name}`, block: async () => b} : null;
+        return b ? {dir: near.dir, info: b.info, key: `kept#${b.info.name}`, block: async () => ({...b, stale: true})} : null;
     };
     if (!picked) return mainMissing || euMissing ? keptNear() : null;
 
@@ -113,19 +116,24 @@ export async function findSun(lat: number, lon: number, s: SunSources): Promise<
     const from = which === 'main' ? main! : eu!;
     const key = `${from.url}#${info.name}`;
     if (!blockWanted(info)) return (mainMissing && await keptNear()) || {dir: which, info, key, block: null};
-    const block = () => memoize(s.blocks, key, async () => {
-        try { return await loadSunBlock(from.url, from.dir, info.name, s.deps); } catch {
-            const others = (await s.saved())[which === 'main' ? 'sun' : 'suneu'];
-            return loadSunBlock(from.url, from.dir, info.name, s.deps, others);
+    const current = which === 'main' ? s.url : s.euUrl;
+    const block = async (): Promise<FoundBlock> => {
+        try {
+            const b = await memoize(s.blocks, key, () => loadSunBlock(from.url, from.dir, info.name, s.deps));
+            return from.url === current ? b : {...b, stale: true};
+        } catch (err) {
+            // Outside the memo: the network is asked again next time.
+            const others = (await s.saved())[which === 'main' ? 'sun' : 'suneu'].filter(u => u !== from.url);
+            if (others.length) {
+                try { return {...await loadSunBlock(from.url, from.dir, info.name, s.deps, others), stale: true}; } catch { /* kept ones */ }
+            }
+            const same = s.kept && await recentBlock(info, s.kept);
+            if (same) return {...same, stale: true};
+            const near = mainMissing ? await keptNear() : null;
+            if (near) return near.block!();
+            throw err;
         }
-    // Outside the memo: the network is asked again next time.
-    }).catch(async err => {
-        const same = s.kept && await recentBlock(info, s.kept);
-        if (same) return same;
-        const near = mainMissing ? await keptNear() : null;
-        if (near) return near.block!();
-        throw err;
-    });
+    };
     return {dir: which, info, key, block};
 }
 
@@ -172,6 +180,8 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const blocks = useRef(new Map<string, Promise<SunBlock>>());
     const guard = useRef(createLoadGuard());
     const resortRef = useRef<SunResortInfo | null>(null);
+    // The key whose block on screen is stale: asked again without blanking the map.
+    const staleKey = useRef<string | null>(null);
     // When the forecast on screen was fetched (ms), and whether a refresh is under way.
     const fcAt = useRef<number | null>(null);
     const fcBusy = useRef(false);
@@ -228,21 +238,35 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 if (stale) return;
                 if (!found) {
                     g.reset();
+                    staleKey.current = null;
                     resortRef.current = null; setResort(null); setBlock(null); setStatus('nodata');
                     return;
                 }
                 pickedDir = found.dir;
                 token = g.start(found.key);
                 if (token === null) return;
-                setBlock(null);
-                setEdge(null);
-                setStatus(found.block ? 'loading' : 'nosun');
-                show(found.info, token);
+                const again = staleKey.current === found.key;
+                staleKey.current = null;
+                if (!again) {
+                    setBlock(null);
+                    setEdge(null);
+                    setStatus(found.block ? 'loading' : 'nosun');
+                    show(found.info, token);
+                } else if (fcAt.current === null) {
+                    // The new token dropped a forecast still on its way.
+                    fetchForecast(resortRef.current!, token);
+                }
                 if (!found.block) return;
                 const b = await found.block();
                 if (!g.isCurrent(token)) return;
+                if (b.stale) {
+                    g.release(token);
+                    staleKey.current = found.key;
+                    if (again) return;
+                }
                 // A recently seen block may stand in for a resort of another name.
-                if (b.info.name !== found.info.name) show(b.info, token);
+                if (b.info.name !== resortRef.current?.name) show(b.info, token);
+                setEdge(null);
                 setBlock(b);
                 setStatus('ready');
                 if (kept && b.gz) {
@@ -253,6 +277,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 // itself failed to load: nothing is current, so there is no data for this area.
                 if (token !== null && !g.fail(token)) return;
                 if (token === null) { if (stale) return; g.reset(); resortRef.current = null; setResort(null); }
+                staleKey.current = null;
                 setBlock(null);
                 setStatus(token !== null && pickedDir ? failedBlockStatus(pickedDir) : 'nodata');
             }

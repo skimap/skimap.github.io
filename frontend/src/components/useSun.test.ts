@@ -153,4 +153,29 @@ describe('findSun', () => {
         const {sources} = setup({stored: savedPart(OLD), saved: async () => ({sun: [OLD], suneu: []})});
         expect((await (await find(sources))!.block!()).info.name).toBe(berg.name);
     });
+    it('says a block from another build is stale, and takes the fresh one once the network is back', async () => {
+        let online = '';
+        const {sources} = setup({stored: [[sunKey(NEW, 'dir'), head], ...savedPart(OLD)], saved: async () => ({sun: [OLD], suneu: []})});
+        const offline = sources.deps.fetch;
+        sources.deps.fetch = (url, init) => (url === online ? setup({online}).sources.deps.fetch(url, init) : offline(url, init));
+        expect((await (await find(sources))!.block!()).stale).toBe(true);
+        online = NEW;
+        expect((await (await find(sources))!.block!()).stale).toBeFalsy();
+    });
+    it('says a block under a saved directory of an older build is stale', async () => {
+        const {sources} = setup({stored: savedPart(OLD), saved: async () => ({sun: [OLD], suneu: []})});
+        expect((await (await find(sources))!.block!()).stale).toBe(true);
+    });
+    it('says a kept block is stale', async () => {
+        const {sources, cache} = setup({stored: [[sunKey(NEW, 'dir'), head]]});
+        await keepRecent({...berg, track: true}, gz, cache, 1);
+        expect((await (await find(sources))!.block!()).stale).toBe(true);
+    });
+    it('does not repeat a failed block fetch when nothing is saved', async () => {
+        const {sources} = setup({stored: [[sunKey(NEW, 'dir'), head]]});
+        const fetchFn = vi.fn(sources.deps.fetch);
+        sources.deps.fetch = fetchFn;
+        await expect((await find(sources))!.block!()).rejects.toThrow('offline');
+        expect(fetchFn).toHaveBeenCalledTimes(1);
+    });
 });

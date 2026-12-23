@@ -43,4 +43,14 @@ describe('createLoadGuard', () => {
         g.reset();
         expect(g.fail(a)).toBe(false);
     });
+    it('a released key loads again, and its load stays current until then', () => {
+        const g = createLoadGuard();
+        const t = g.start('a')!;
+        g.release(t);
+        expect(g.isCurrent(t)).toBe(true);
+        const next = g.start('a')!;
+        expect(next).not.toBeNull();
+        g.release(t);
+        expect(g.start('a')).toBeNull();
+    });
 });

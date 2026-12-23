@@ -179,6 +179,19 @@ def test_putting_an_old_map_back_does_not_wake_an_old_failure(mp):
     assert mp.sent == []
 
 
+def test_a_put_back_map_does_not_end_a_failure(mp):
+    mp.manifest = built(10)
+    with_runs(mp, ended("failure", 3))
+    assert mp.tick() == "map_failed"
+    mp.manifest = built(20, paused=built(1)["built"])  # the older map is put back
+    assert mp.tick() is None
+    mp.manifest = built(5, paused=built(1)["built"])  # not old, and no failure since the pause
+    assert mp.tick() is None
+    mp.manifest = built(0.5)  # a real publish clears `paused`
+    assert mp.tick() == "map_ok"
+    assert mp.sent == ["map_failed", "map_ok"]
+
+
 def test_every_third_tick():
     ran = []
     job = day_server.every(3, lambda: ran.append(len(ran)))

@@ -51,7 +51,8 @@ async function showPushed() {
   for (const kind of kinds.length ? kinds : ['news']) {
     await self.registration.showNotification(COPY[kind][hu ? 'hu' : 'en'], {
       icon: 'icons/icon-192.png',
-      tag: kind === 'upload' ? 'day-upload' : 'map-state',
+      // its own tag for `news`: it must not replace a warning, which is sent only once
+      tag: kind === 'upload' ? 'day-upload' : kind === 'news' ? 'map-news' : 'map-state',
     })
   }
 }
@@ -62,7 +63,7 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  const path = event.notification.tag === 'map-state' ? './' : './?review=1'
+  const path = event.notification.tag === 'day-upload' ? './?review=1' : './'
   const url = new URL(path, self.registration.scope).href
   event.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(list => {
     // A window of this app, preferably one in scope. navigate() rejects for a client this worker does not control

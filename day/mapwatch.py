@@ -49,7 +49,9 @@ class MapWatch:
                 state = kind
             else:
                 # a failure is only over once GitHub can say none is newer than the map
-                if old or health == "failed" or (incident == "map_failed" and health != "ok"):
+                # and putting an older map back (`paused`) is not the map updating again
+                if old or health == "failed" or (
+                        incident == "map_failed" and (health != "ok" or manifest.get("paused"))):
                     return None
                 kind, state = "map_ok", ""
             self.store.set_meta(META, state)

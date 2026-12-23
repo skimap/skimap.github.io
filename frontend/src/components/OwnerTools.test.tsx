@@ -93,7 +93,7 @@ describe('push-sw.js notificationclick', () => {
     }
     new Function('self', readProjectFile('public/push-sw.js'))(self)
     let done: Promise<unknown> = Promise.resolve()
-    handlers.notificationclick({notification: {close() {}}, waitUntil: (p: Promise<unknown>) => { done = p }})
+    handlers.notificationclick({notification: {tag: 'day-upload', close() {}}, waitUntil: (p: Promise<unknown>) => { done = p }})
     await done
   }
   it('opens a new window when navigate() rejects for an uncontrolled client', async () => {
@@ -224,8 +224,19 @@ describe('the service worker on a push', () => {
   ])('shows a neutral notice that opens the map when %s', async (_, answer, lang, text) => {
     const w = worker({answer, lang})
     await w.push()
-    expect(titles(w)).toEqual([[text, 'map-state']])
+    expect(titles(w)).toEqual([[text, 'map-news']])
     await w.click(w.shown[0][1].tag)
+    expect(w.opened).toEqual(['https://site.example/'])
+  })
+  it('leaves a warning in place when a later push finds nothing', async () => {
+    const answers = [kinds('map_failed'), kinds()]
+    const w = worker({answer: () => answers.shift()!()})
+    await w.push()
+    await w.push()
+    // A notification replaces only one with its own tag.
+    const onScreen = new Map(w.shown.map(([title, o]) => [o.tag, title]))
+    expect(onScreen.get('map-state')).toBe('siterkep.hu: the last map update failed. The old map stays up.')
+    await w.click('map-news')
     expect(w.opened).toEqual(['https://site.example/'])
   })
   it('sends nothing without a day server', async () => {

@@ -952,3 +952,26 @@ def test_removed_tracks_are_not_a_loss(fake_builders, tmp_path, monkeypatch):
     removed = tmp_path / 'removed.json'
     removed.write_text('["binned"]')
     build_tiles.main(args + ['--removed', str(removed)])
+
+
+SECRET_URL = 'https://secret-account.r2.cloudflarestorage.com refused'
+
+
+def _refuse(*a, **kw):
+    raise ConnectionError(SECRET_URL)
+
+
+@pytest.mark.parametrize('broken, args, message', [
+    ('r2_client', [], 'Not published: could not read the live map from the bucket (ConnectionError).'),
+    ('read_manifest', ['--local'], 'Not published: could not read the live map from the bucket (ConnectionError).'),
+    ('_exists', ['--local'], 'Not published: could not read the bucket (ConnectionError).'),
+    ('publish', ['--local', '--skip-basemap'], 'Not published: could not publish to the bucket (ConnectionError).'),
+])
+def test_a_bucket_failure_is_told_without_naming_the_bucket(fake_builders, tmp_path, monkeypatch, broken, args, message):
+    monkeypatch.setattr(build_tiles, broken, _refuse)
+    if args[:1] == ['--local']:
+        args = ['--local', str(tmp_path / 'site'), *args[1:]]
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main([*args, '--work', str(tmp_path / 'work')])
+    assert str(e.value) == message
+    assert e.value.__suppress_context__  # no traceback with the endpoint in it

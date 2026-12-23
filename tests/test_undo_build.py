@@ -237,3 +237,17 @@ def test_the_changed_map_check_is_right_before_the_manifests(site, monkeypatch):
     with pytest.raises(SystemExit):
         publish(LocalClient(site), 'b', C, {'tracks': src}, 'k', {}, started=(B, None))
     assert latest(site)['paused'] and not (site / 'v' / C / 'manifest.json').exists()
+
+
+@pytest.mark.parametrize('broken', ['r2_client', 'read_manifest'])
+def test_a_bucket_failure_is_told_without_naming_the_bucket(monkeypatch, broken):
+    def refuse(*a, **kw):
+        raise ConnectionError('https://secret-account.r2.cloudflarestorage.com refused')
+
+    monkeypatch.setenv('R2_BUCKET', 'b')
+    monkeypatch.setattr(undo_build, 'r2_client', lambda: object())
+    monkeypatch.setattr(undo_build, broken, refuse)
+    with pytest.raises(SystemExit) as e:
+        undo_build.main(['--from', A])
+    assert str(e.value) == 'Not put back: could not work with the bucket (ConnectionError).'
+    assert e.value.__suppress_context__  # no traceback with the endpoint in it

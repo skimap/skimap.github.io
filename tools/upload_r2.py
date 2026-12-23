@@ -14,6 +14,7 @@ import io
 import json
 import os
 import shutil
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -64,6 +65,16 @@ def r2_client():
                         aws_access_key_id=os.environ['R2_ACCESS_KEY_ID'],
                         aws_secret_access_key=os.environ['R2_SECRET_ACCESS_KEY'],
                         region_name='auto', config=config)
+
+
+@contextmanager
+def bucket_errors(failed: str):
+    """Around work on the bucket: an error's text holds the endpoint and the workflow's log is public, so
+    exit with `failed` and only the error's type, without a traceback."""
+    try:
+        yield
+    except Exception as e:
+        raise SystemExit(f'{failed} ({type(e).__name__}).') from None
 
 
 def _content_type(path: Path | str) -> str:

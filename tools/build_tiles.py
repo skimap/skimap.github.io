@@ -47,8 +47,8 @@ from tools.publish_check import check, read_removed
 from tools.surface.decisions import load_decisions
 from tools.sun_format import sun_area_bytes
 from tools.tilemath import load_config
-from tools.upload_r2 import (LocalClient, _exists, kept_manifests, live_state, prune, publish, r2_client,
-                             read_manifest)
+from tools.upload_r2 import (LocalClient, _exists, bucket_errors, kept_manifests, live_state, prune, publish,
+                             r2_client, read_manifest)
 
 REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
@@ -156,16 +156,16 @@ def main(argv=None):
     cfg = load_config()
     if args.eu_minutes is not None:
         cfg = {**cfg, 'eu_sun_minutes': args.eu_minutes, 'eu_hillshade_minutes': args.eu_minutes}
-    if args.local:
-        client, bucket = LocalClient(args.local), 'local'
-    elif args.dry_run:
-        client, bucket = None, None
-    else:
-        client, bucket = r2_client(), os.environ['R2_BUCKET']
-
     work = args.work
-    # The live map as this build found it: publish() refuses if it has changed by then (an undo).
-    live = read_manifest(client, bucket) if client is not None else None
+    with bucket_errors('Not published: could not read the live map from the bucket'):
+        if args.local:
+            client, bucket = LocalClient(args.local), 'local'
+        elif args.dry_run:
+            client, bucket = None, None
+        else:
+            client, bucket = r2_client(), os.environ['R2_BUCKET']
+        # The live map as this build found it: publish() refuses if it has changed by then (an undo).
+        live = read_manifest(client, bucket) if client is not None else None
     # The gate asked about this long ago (toolchain, tests, fetches), so ask again: an undo since then
     # must not look like a pause an owner's manual build may clear.
     if args.automatic and live and live.get('paused'):
@@ -281,7 +281,9 @@ def main(argv=None):
             with stage('basemap'):
                 build_cfg = {**cfg, 'protomaps_build': choose_build(cfg, region, detail, prev_key, _today())}
                 key = basemap_key(region, detail, build_cfg)
-                have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in base_files)
+                with bucket_errors('Not published: could not read the bucket'):
+                    have_base = client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles')
+                                                           for n in base_files)
                 if not have_base:
                     base_dir = work / 'base' / key
                     base_dir.mkdir(parents=True, exist_ok=True)
@@ -328,8 +330,9 @@ def main(argv=None):
                       file=sys.stderr)
 
         version = make_version(git_sha())
-        manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
-                           assets_id=ASSETS_COMMIT[:12], links=links, started=live_state(live))
+        with bucket_errors('Not published: could not publish to the bucket'):
+            manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
+                               assets_id=ASSETS_COMMIT[:12], links=links, started=live_state(live))
         print(f'published {version}')
     # The new map is live, so a failure from here on must not fail the run (the owner would be told the
     # update failed). What was not removed, the next build removes.

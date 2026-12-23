@@ -90,6 +90,23 @@ describe('confirming', () => {
     expect(p.onSent).not.toHaveBeenCalled()
     expect(p.state()).toEqual({map: NEWER, step: 'confirm', problem: null})
   })
+  it('waits 5 s for a read that stalls, then sends the version on screen', async () => {
+    vi.useFakeTimers()
+    try {
+      const p = page(() => new Promise<Manifest>(() => {}))
+      p.undo.ask()
+      const confirmed = p.undo.confirm()
+      await vi.advanceTimersByTimeAsync(4999)
+      expect(p.send).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await confirmed
+      expect(p.send.mock.calls).toEqual([[MAP.version]])
+      expect(p.state().step).toBe('idle')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('keeps the map it has when it cannot be read again', async () => {
     const p = page(async () => { throw new Error('offline') })
     p.undo.ask()

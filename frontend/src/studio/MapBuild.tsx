@@ -65,6 +65,10 @@ export function MapBuildView({manifest, step, sent, problem, onAsk, onCancel, on
 
 export interface UndoState { map: Manifest; step: UndoStep; problem: StringKey | null }
 
+/** How long confirming waits for the map to be read again. A stalled read must not keep Yes and Cancel off:
+ * the version on screen is sent then, and the workflow refuses it when it is no longer the live one. */
+const REREAD_WAIT_MS = 5000
+
 interface UndoDeps {
   load: () => Promise<Manifest>
   send: (from: string) => Promise<DayResult<void>>
@@ -86,7 +90,9 @@ export function createUndo(first: Manifest, deps: UndoDeps) {
     async confirm() {
       const shown = state.map.version
       set({step: 'busy'})
-      await reading
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([reading, new Promise<void>(done => { timer = setTimeout(done, REREAD_WAIT_MS) })])
+      clearTimeout(timer)
       if (state.map.version !== shown) { set({step: 'confirm'}); return } // another map by now: ask again
       const r = await deps.send(shown)
       if (r.ok) deps.onSent(shown)

@@ -60,8 +60,9 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
 Before publishing, the build compares itself with the live map. It stops, changing nothing in the bucket, when a
 ski resort's slopes are all gone or over 20 % shorter (a loss under 300 m never counts), or when there are over
 10 % fewer descents. What was done on purpose in the studio does not count: hidden slopes, and tracks that were
-hidden or binned (the day server names them, so redeploy it to get this). The table of every resort, live and
-new, is in the run's log and summary page.
+hidden or binned (the day server names them, so redeploy it to get this). A track shortened in the studio
+(trimmed or cut, not hidden or binned) is not named, so it can still stop a build. The table of every resort,
+live and new, is in the run's log and summary page.
 
 If the loss is meant: Repository → Actions → *Build and publish tiles* → Run workflow, and give the reason in
 `accept_changes`. The reason is public (the run's log and summary page), so name nobody in it. Such a run counts

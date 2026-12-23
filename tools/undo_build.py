@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from tools.upload_r2 import (LocalClient, _exists, kept_manifests, own_key, r2_client, read_manifest,
+from tools.upload_r2 import (LocalClient, _exists, bucket_errors, kept_manifests, own_key, r2_client, read_manifest,
                              undo_target, utc_now, write_manifest)
 
 # Manifest entries that are not one file in the bucket. Templates (with "{") are not either.
@@ -55,11 +55,12 @@ def main(argv=None):
     ap.add_argument('--from', dest='version', required=True, metavar='VERSION', help='the live version to take back')
     ap.add_argument('--local', type=Path, metavar='DIR', help='work on DIR instead of R2')
     args = ap.parse_args(argv)
-    if args.local:
-        client, bucket = LocalClient(args.local), 'local'
-    else:
-        client, bucket = r2_client(), os.environ['R2_BUCKET']
-    target = undo(client, bucket, args.version)
+    with bucket_errors('Not put back: could not work with the bucket'):
+        if args.local:
+            client, bucket = LocalClient(args.local), 'local'
+        else:
+            client, bucket = r2_client(), os.environ['R2_BUCKET']
+        target = undo(client, bucket, args.version)
     print(f'{target} is the live map again ({args.version} taken back). Automatic builds are paused.')
 
 

@@ -200,9 +200,9 @@ interface BodyProps {
     id: string | null;
     owner: boolean;
     token?: string | null;
-    /** areas.json and europe-status.json for the owner's "Get these first" list. */
     /** The live map says automatic builds are paused (shown to owners). */
     paused?: boolean;
+    /** areas.json and europe-status.json for the owner's "Get these first" list. */
     areasUrl?: string;
     statusUrl?: string;
     reportCount: number;

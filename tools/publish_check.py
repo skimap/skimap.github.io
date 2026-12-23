@@ -13,7 +13,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.upload_r2 import _get_json
+from tools.upload_r2 import _get_json, bucket_errors
 
 PLACE_DEG = 0.2          # segments without a resort are grouped by places this far apart
 MIN_LOSS_M = 300         # a resort losing less than this is never a reason: segments change names at borders
@@ -119,10 +119,8 @@ def check(client, bucket: str, live: dict | None, files: dict[str, Path], remove
           accept: str | None):
     """Report the new build beside the live one (`live`: its manifest, None before the first publish) and
     exit when it loses slopes, unless `accept` gives the reason why it is meant to."""
-    try:
+    with bucket_errors('Not published: could not read the live build from the bucket'):
         old = (_live_files(client, bucket, live) if live else None) or {}  # nothing to compare with: all is new
-    except Exception as e:  # the error's text holds the endpoint: only its type may reach the public log
-        raise SystemExit(f'Not published: could not read the live build from the bucket ({type(e).__name__}).') from None
     stats = [old.get('segstats') or {}, _load(files.get('segstats')) or {}]
     studios = [old.get('studio'), _load(files.get('studio'))]
     if all(stats) and None in studios:

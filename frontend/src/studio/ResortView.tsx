@@ -17,7 +17,7 @@ import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, todoG
 import {SegmentPanelView, type SegChange} from './SegmentPanel'
 import {decisionFor, type SegTodoItem} from './segTodo'
 import {afterUndo, pushUndo} from './undoStack'
-import {decideBody, mapShapes, segState, statsFor} from './segTools'
+import {decideBody, hiddenSections, mapShapes, segState, statsFor} from './segTools'
 import {handleKey, type Action} from './shortcuts'
 import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, pruneSelection, visibleOrder, type Filter, type Row} from './listModel'
 import {ToolOptions, ToolRail, toolOf, type Tool} from './ToolRail'
@@ -464,6 +464,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   }
 
   const shapes = useMemo(() => mapShapes(data, decisions, manifest.version), [data, decisions, manifest.version])
+  const hiddenSegments = useMemo(() => hiddenSections(decisions, manifest.version), [decisions, manifest.version])
 
   // A section: its decision and its open report. After a change the decisions (and, for a report, the resort) are read again.
   const segEntry = selSeg !== null ? data.segments[selSeg] ?? null : null
@@ -537,7 +538,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
           onCancel={() => sel && setDraft(draftFor(sel.row.edits, total))}/>
       </div>
       <div className="relative min-h-[50vh] md:col-start-2 md:row-start-3 md:min-h-0">
-        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} preview={preview} focus={trackFocus ?? focus} scrub={scrubAt}
+        <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} hiddenSegments={hiddenSegments} preview={preview} focus={trackFocus ?? focus} scrub={scrubAt}
           hiddenShapes={shapes.hidden} editedShapes={shapes.edited} fit={fit}
           pick={tool === 'select'} trackOf={trackOf} hoverId={hoverId} onPick={onPick}
           onSegment={id => show(data.segments[id]?.shape ?? null, id)} onPoint={onPoint}/>

@@ -244,11 +244,15 @@ Editors and owners can upload without the daily limits that visitors have.
 
 **One-time step for the server owner.** The privacy trim used to erase too much at the start and end of a day, and now it only erases what lies outside every resort. After updating the server (see Updating), run `python -m day.reclean` once to fix the days already stored. The exact commands, `--dry-run` and `--revert` are under "Re-cleaning the stored days" below.
 
+### Hiding a slope section
+
+A hidden section leaves the map within a minute or so, without a build: the app reads the hidden section ids from the public `/day/hidden` when it opens and every 10 minutes (an open app can be that late), and draws the stretch as an official run where there is one. Only segment ids leave the server, by map version; nothing about tracks, people, notes or times. The steepness colours, contours and dividing lines are part of the map's files and stay until the next build, and so do trims and cuts.
+
 ## Updating
 
 When new server code is pushed (this also updates the live group server, which shares the checkout):
 
-Update the day server before the new website goes live: the new server works with the old app, but the old server has no "your day is on the map" notifications, so the new app hides them until the server is updated.
+Update the day server before the new website goes live: the new server works with the old app, but the old server has no "your day is on the map" notifications, so the new app hides them until the server is updated. The old server also lists no hidden sections, so those wait for the build until then.
 
 ```
 sudo git -C /opt/skimap-src fetch --depth 1 origin main

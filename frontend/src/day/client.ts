@@ -87,7 +87,8 @@ export const hideUpload = (token: string, id: string, hidden: boolean) =>
 export const report = (kind: 'descent' | 'segment' | 'track', target: string, reason: string, token: string) =>
   dayRequest<void>('/day/reports', json('POST', {kind, target, reason}), token)
 
-export const hiddenFiles = () => dayRequest<{files: string[]}>('/day/hidden')
+/** Descent files and, per map version, slope section ids that are off the map (an older server sends no sections). */
+export const hiddenFiles = () => dayRequest<{files: string[]; segments?: Record<string, string[]>}>('/day/hidden')
 
 export const admin = (token: string) => dayRequest<AdminView>('/day/admin', {}, token)
 /** The signed-in account's own id (an owner puts it in DAY_OWNERS) and whether it owns the site. */

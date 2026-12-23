@@ -17,6 +17,7 @@ SHAPE_POSITIONS_MAX = 2000
 RUN_MAX = 80
 VERSION = re.compile(r"[A-Za-z0-9_-]{1,40}")
 LEVELS = (0, 1, 2)
+HIDDEN_VERSIONS = 5  # phones still on an older map need the ids of theirs
 KEEP = ("shape", "resort", "seg", "version")  # an update that omits them keeps the stored value
 LOG_KEYS = ("shape", "resort", "seg", "version", "accept", "hide", "run", "signed", "grade", "active")
 COLS = "id, shape, resort, seg, version, accept, hide, run, signed, grade, active, changed"
@@ -147,6 +148,20 @@ class DecisionsMixin:
         with self._lock:
             return [self._decision_of(r) for r in self._db.execute(
                 f"select {COLS} from decisions where active=1 order by rowid")]
+
+    def hidden_segments(self):
+        """For the public hidden list: {map version: segment ids} of the active hides, the newest versions
+        only (a version starts with its build time). Ids differ between builds, hence by version; nothing
+        else about a decision is public."""
+        with self._lock:
+            rows = self._db.execute("select distinct version, seg from decisions where active=1 and hide=1 "
+                                    "and seg is not null and version is not null "
+                                    "order by version desc, seg").fetchall()
+        out = {}
+        for version, seg in rows:
+            if version in out or len(out) < HIDDEN_VERSIONS:
+                out.setdefault(version, []).append(seg)
+        return out
 
     def decide(self, account, body):
         """Create a decision, or replace the verdict of an existing one (`id`). The verdict (accept,

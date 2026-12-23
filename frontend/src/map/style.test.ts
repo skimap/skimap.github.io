@@ -3,7 +3,7 @@ import {createExpression, featureFilter, validateStyleMin} from '@maplibre/mapli
 import type {FillLayerSpecification, LayerSpecification, SourceSpecification} from 'maplibre-gl'
 import {RISE_COLOR} from '../legend'
 import {tiltTicks} from './segments'
-import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, trackFilters, visibleHighlight} from './style'
+import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, segmentFilters, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
@@ -658,5 +658,46 @@ describe('buildStyle, slope and lift names', () => {
     it('has none of the layers without the European archive', () => {
         const ids = buildStyle(M, 'piste', 'hu').layers.map(l => l.id);
         for (const id of NAME_IDS) expect(ids).not.toContain(id);
+    });
+});
+
+describe('hidden slope sections', () => {
+    const ME: Manifest = {...MS, europe: 'v/v1/europe.pmtiles'};
+    const passes = (filter: unknown, properties: Record<string, unknown>) =>
+        featureFilter(filter as never).filter({zoom: 15} as never, {type: 3, properties} as never);
+    const BY_ID = ['segment-grade', 'segments-dim', 'segment-selected-casing', 'segment-selected', 'segment-way',
+        'segment-way-selected', 'segments-hit'];
+    const drawn = {id: 'k-2', g: 1, k: 'a', len: 500};
+    const gone = {...drawn, id: 'k-1'};
+
+    it('filters a hidden id out of every layer of the segments that carries ids', () => {
+        for (const selected of [null, 'k-1', 'k-2']) {
+            const plain = buildStyle(ME, 'piste', 'en', null, selected);
+            const s = buildStyle(ME, 'piste', 'en', null, selected, null, [], [], false, undefined, ['k-1']);
+            for (const id of BY_ID) {
+                expect(passes(layer(s, id).filter ?? true, gone), id).toBe(false);
+                const before = layer(plain, id).filter;
+                expect(passes(layer(s, id).filter, drawn), id).toBe(before ? passes(before, drawn) : true);
+            }
+        }
+        expect(validateStyleMin(buildStyle(ME, 'piste', 'en', null, 'k-2', null, [], [], false, undefined, ['k-1']))).toEqual([]);
+    });
+
+    it('leaves every filter as it was with no ids', () => {
+        const plain = buildStyle(ME, 'piste', 'en');
+        const s = buildStyle(ME, 'piste', 'en', null, null, null, [], [], false, undefined, []);
+        for (const id of BY_ID) expect(layer(s, id).filter).toEqual(layer(plain, id).filter);
+        expect(layer(s, 'segments-hit').filter).toBeUndefined();
+        expect(segmentFilters(null)['segment-way']).toEqual(layer(plain, 'segment-way').filter);
+        expect(passes(layer(s, 'eu-covered').filter, {seg: 'k-1'})).toBe(false);
+    });
+
+    it('draws the hidden stretch as an official run, in the look of the estimates', () => {
+        const s = buildStyle(ME, 'piste', 'en', null, null, null, [], [], false, undefined, ['k-1']);
+        const covered = layer(s, 'eu-covered'), pieces = layer(s, 'eu-pieces');
+        expect(covered).toMatchObject({type: 'line', source: 'europe', 'source-layer': 'eu_covered', minzoom: 12});
+        expect(covered.filter).toEqual(['in', ['get', 'seg'], ['literal', ['k-1']]]);
+        expect(covered.paint).toEqual(pieces.paint);
+        expect(covered.layout).toEqual(pieces.layout);
     });
 });

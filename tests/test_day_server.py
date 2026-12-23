@@ -125,7 +125,7 @@ def test_full_flow(env, ec_k):
     assert api.call("POST", "/day/reports", {"kind": "descent", "target": part, "reason": "gps_error"}, t2)[0] == 409
 
     st, hid, h = api.call("GET", "/day/hidden")
-    assert hid == {"files": ["day-" + part]}
+    assert hid == {"files": ["day-" + part], "segments": {}}
     assert h["Cache-Control"] == "public, max-age=60"
     assert "added" not in json.dumps(hid)
 
@@ -142,7 +142,7 @@ def test_full_flow(env, ec_k):
     assert st == 200 and adm["reported"][0]["target"] == part
     assert api.call("POST", "/day/admin/" + part, {"action": "restore"}, t1)[0] == 204
     assert api.call("POST", "/day/admin/" + part, {"action": "bogus"}, t1)[0] == 400
-    assert api.call("GET", "/day/hidden")[1] == {"files": []}
+    assert api.call("GET", "/day/hidden")[1] == {"files": [], "segments": {}}
     st, ex, _ = api.call("GET", "/day/export", token=EXPORT)
     assert "day-" + part in [p["id"] for p in ex["parts"]]
     assert set(ex["parts"][0]) == {"id", "season", "official", "points"}
@@ -704,7 +704,7 @@ def test_track_report_and_owner_decision(env, ec_k):
     assert adm["reported"] == [{"kind": "track", "target": "Mátra 5", "reasons": {"wrong_place": 1},
                                 "hidden": False, "official": True, "archive": True}]
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "hide"}, t1)[0] == 204
-    assert api.call("GET", "/day/hidden")[1] == {"files": ["Mátra 5"]}
+    assert api.call("GET", "/day/hidden")[1] == {"files": ["Mátra 5"], "segments": {}}
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "nope"}, t1)[0] == 400
     assert api.call("POST", "/day/admin/track", {"target": "other", "action": "hide"}, t1)[0] == 404
     assert api.call("POST", "/day/admin/track", {"target": ["x"], "action": "hide"}, t1)[0] == 404
@@ -747,7 +747,7 @@ def test_editor_resolves_reports_but_is_not_the_owner(env, ec_k):
     st, log, _ = api.call("GET", "/day/studio/log", token=t_own)
     assert st == 200 and log["entries"][0]["action"] == "report_hide"
     assert api.call("POST", "/day/studio/undo", {"id": log["entries"][0]["id"]}, t_own)[0] == 204
-    assert api.call("GET", "/day/hidden")[1] == {"files": []}
+    assert api.call("GET", "/day/hidden")[1] == {"files": [], "segments": {}}
     assert api.call("POST", "/day/studio/undo", {"id": "x"}, t_own)[0] == 400
     assert api.call("GET", "/day/studio/reports", token=t_vis)[0] == 403
     assert api.call("GET", "/day/studio/log?before=abc", token=t_own)[0] == 400
@@ -854,6 +854,21 @@ def test_decision_endpoints_are_for_staff(env, ec_k):
     assert api.call("POST", "/day/studio/decision", {"shape": sq, "grade": 7}, t_ed)[:2] == (
         400, {"error": "bad_decision"})
     assert api.call("GET", "/day/export", token=EXPORT)[1]["decisions"][0]["id"] == d["id"]
+
+
+def test_hidden_names_the_hidden_segments_and_nothing_else(env, ec_k):
+    api, store, _ = env
+    token = signed_in(api, ec_k, b"ed")
+    store._editors.add(store.account_for_token(token))
+    sq = {"type": "Polygon", "coordinates": [[[12, 47], [12.001, 47], [12.001, 47.001], [12, 47.001], [12, 47]]]}
+    st, d, _ = api.call("POST", "/day/studio/decision",
+                        {"shape": sq, "resort": "Testberg", "seg": "k-1", "version": "v1", "hide": True}, token)
+    assert st == 200
+    st, hid, h = api.call("GET", "/day/hidden")  # no token: the route is public
+    assert (st, hid) == (200, {"files": [], "segments": {"v1": ["k-1"]}})
+    assert h["Cache-Control"] == "public, max-age=60"
+    assert api.call("POST", "/day/studio/decision", {"id": d["id"]}, token)[0] == 200  # withdrawn
+    assert api.call("GET", "/day/hidden")[1] == {"files": [], "segments": {}}
 
 
 def test_studio_tracks_batch_route(tmp_path, ec_k):

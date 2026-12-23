@@ -2612,7 +2612,7 @@ const DAY_TOKEN = 'smoke-token-not-real';
 const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer: Buffer.from(text, 'utf8')});
 
 /** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
-async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
+async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}, build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
     const seen = new Set(); // upload bodies already taken: the same day again is a duplicate
     let priority = ['0074cb1c4f19403be0ee5f830da0015c522e7509', 'x2']; // Högfjället (in the site's areas.json) and an id nothing knows // the owner's "Get these first" list
     await context.route(`${DAY_API}/**`, async route => {
@@ -2623,7 +2623,7 @@ async function fakeDay(context, {hidden = [], log = [], slow = {ms: 0}, build = 
         const p = new URL(req.url()).pathname;
         log.push({method: req.method(), path: p, headers: req.headers(), body: req.postDataBuffer()});
         const json = (status, body) => route.fulfill({status, contentType: 'application/json', headers: cors, body: JSON.stringify(body)});
-        if (p === '/day/hidden') return json(200, {files: hidden});
+        if (p === '/day/hidden') return json(200, {files: hidden, segments});
         if (p === '/day/uploads' && req.method() === 'POST') {
             if (slow.ms) await new Promise(r => setTimeout(r, slow.ms));
             const key = req.postDataBuffer()?.toString('utf8') ?? '';
@@ -2973,6 +2973,25 @@ async function dayHiddenScenario(browser) {
     await context.close();
 }
 
+/** A slope section in the hidden list of this map version is off the map and cannot be tapped. */
+async function daySectionHiddenScenario(browser) {
+    if (!segTarget) { console.log('  no segment in this site: the hidden section scenario is skipped'); return; }
+    step('day hidden: a hidden slope section is off the map');
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+    await fakeDay(context, {segments: {[manifest.version]: [segTarget.id]}});
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`${DAY_SITE}/#17/${segTarget.c[1]}/${segTarget.c[0]}`);
+    await mapReady(page);
+    await page.waitForFunction(id => JSON.stringify(window.__map.getFilter('segments-hit') ?? null).includes(id), segTarget.id);
+    await page.waitForFunction(() => window.__map.areTilesLoaded());
+    const drawn = await page.evaluate(() => window.__map.queryRenderedFeatures({layers: ['segments-hit']}).map(f => f.properties.id));
+    check(!drawn.includes(segTarget.id), `segment ${segTarget.id} is not among the tappable sections once hidden`);
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
 /** A track row of the segment card: Show puts that track's descents on the map like a selected one. */
 async function dayTrackShowScenario(browser) {
     if (!segTarget) { console.log('  no segment in this site: the track Show scenario is skipped'); return; }
@@ -3133,6 +3152,7 @@ async function dayScenario(browser) {
     await dayFlow(browser, 'light');
     await dayFlow(browser, 'dark');
     await dayHiddenScenario(browser);
+    await daySectionHiddenScenario(browser);
     await dayTrackShowScenario(browser);
     await dayOffScenario(browser);
     console.log(`OK add your day (screenshots in ${DAY_SHOTS})`);

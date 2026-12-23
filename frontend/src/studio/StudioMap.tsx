@@ -7,7 +7,7 @@ import type {Feature, FeatureCollection, MultiPolygon, Polygon} from 'geojson'
 import type {Lang} from '../i18n'
 import {pickSegment} from '../map/segments'
 import type {Manifest} from '../map/manifest'
-import {buildStyle, trackFilters, visibleHighlight} from '../map/style'
+import {buildStyle, segmentFilters, trackFilters, visibleHighlight} from '../map/style'
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
 import {CLIMB_CLASS} from './timelineModel'
 import {featureTrackId, pickAt, type LastClick} from './pickTracks'
@@ -49,9 +49,16 @@ const shapes = (list: (Polygon | MultiPolygon)[]): FeatureCollection => ({
   features: list.map((geometry): Feature => ({type: 'Feature', properties: {}, geometry})),
 })
 
+/** The section filters for this map: all but the hit layer's, so a hidden section can still be opened and shown again. */
+const studioSegmentFilters = (hidden: string[]) =>
+  Object.entries(segmentFilters(null, hidden)).filter(([id]) => id !== 'segments-hit')
+
 /** buildStyle's piste style with the studio sources and layers added on top. */
-export function studioStyle(m: Manifest, lang: Lang, hidden: number[], data: Partial<Record<typeof STUDIO_LAYERS[number], FeatureCollection>> = {}): StyleSpecification {
-  const style = buildStyle(m, 'piste', lang, null, null, null, hidden, [], false, {runs: false, lifts: false})
+export function studioStyle(m: Manifest, lang: Lang, hidden: number[], data: Partial<Record<typeof STUDIO_LAYERS[number], FeatureCollection>> = {},
+  hiddenSegments: string[] = []): StyleSpecification {
+  const style = buildStyle(m, 'piste', lang, null, null, null, hidden, [], false, {runs: false, lifts: false}, hiddenSegments)
+  const hit = style.layers.find(l => l.id === 'segments-hit') as {filter?: unknown} | undefined
+  if (hit) delete hit.filter
   for (const id of STUDIO_LAYERS) style.sources[id] = {type: 'geojson', data: data[id] ?? EMPTY}
   style.layers = [...style.layers, ...studioLayers()]
   return style
@@ -62,6 +69,8 @@ interface Props {
   lang: Lang
   /** published descents to leave out (their changes are drawn by `preview`) */
   hiddenDescents: number[]
+  /** section ids hidden since the build */
+  hiddenSegments: string[]
   preview: FeatureCollection
   /** the selected track or section: LineString and/or Polygon features */
   focus: FeatureCollection | null
@@ -100,7 +109,7 @@ export default function StudioMap(props: Props) {
   useEffect(() => {
     const p = latest.current
     const map = new maplibregl.Map({
-      container: container.current!, style: studioStyle(p.manifest, p.lang, p.hiddenDescents, dataOf(p)),
+      container: container.current!, style: studioStyle(p.manifest, p.lang, p.hiddenDescents, dataOf(p), p.hiddenSegments),
       center: [16.01, 47.85], zoom: 5, maxZoom: 18, dragRotate: false, pitchWithRotate: false,
       attributionControl: {compact: true},
     })
@@ -111,6 +120,7 @@ export default function StudioMap(props: Props) {
       const q = latest.current
       for (const [id, data] of Object.entries(dataOf(q))) (map.getSource(id) as GeoJSONSource | undefined)?.setData(data)
       applyHidden(map, q.hiddenDescents, litRef.current)
+      applySections(map, q.hiddenSegments)
     })
     map.on('click', (e: MapMouseEvent) => {
       const q = latest.current
@@ -136,7 +146,7 @@ export default function StudioMap(props: Props) {
     const map = mapRef.current
     if (!map || [props.manifest, props.lang].every((v, i) => v === applied.current[i])) return
     applied.current = [props.manifest, props.lang]
-    map.setStyle(studioStyle(props.manifest, props.lang, props.hiddenDescents, dataOf(props)), {diff: true})
+    map.setStyle(studioStyle(props.manifest, props.lang, props.hiddenDescents, dataOf(props), props.hiddenSegments), {diff: true})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.manifest, props.lang])
 
@@ -155,6 +165,12 @@ export default function StudioMap(props: Props) {
   useEffect(() => {
     if (mapRef.current) applyHidden(mapRef.current, props.hiddenDescents, lit)
   }, [props.hiddenDescents, lit])
+  const applySections = (map: maplibregl.Map, hidden: string[]) => {
+    for (const [id, filter] of studioSegmentFilters(hidden)) if (map.getLayer(id)) map.setFilter(id, filter ?? null)
+  }
+  useEffect(() => {
+    if (mapRef.current) applySections(mapRef.current, props.hiddenSegments)
+  }, [props.hiddenSegments])
   useEffect(() => {
     const map = mapRef.current
     if (!map?.getLayer('studio-preview')) return

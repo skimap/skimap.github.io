@@ -2,7 +2,7 @@ import {expect, it} from 'vitest'
 import type {Polygon} from 'geojson'
 import type {DecisionRow} from './api'
 import type {StudioData, StudioSegment} from './data'
-import {decideBody, formChange, mapShapes, segState} from './segTools'
+import {decideBody, formChange, hiddenSections, mapShapes, segState} from './segTools'
 
 const SQ: Polygon = {type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]]}
 const SQ2: Polygon = {type: 'Polygon', coordinates: [[[5, 5], [5, 6], [6, 6], [5, 5]]]}
@@ -51,4 +51,10 @@ it('stops drawing a build-hidden section once its decision is not a hide', () =>
   expect(mapShapes(data, [d({active: false})], 'v1').hidden).toEqual([])
   expect(mapShapes(data, [d({hide: true})], 'v1').hidden).toContain(SQ)
   expect(mapShapes(data, [], 'v1').hidden).toEqual([SQ])
+})
+
+it('lists the sections hidden on this map version since the build', () => {
+  const d = (p: Partial<DecisionRow>) => ({seg: 'a', active: true, version: 'v1', hide: true, ...p}) as DecisionRow
+  expect(hiddenSections([d({}), d({seg: 'b', version: 'v0'}), d({seg: 'c', active: false}), d({seg: 'e', hide: false}),
+    d({seg: null})], 'v1')).toEqual(['a'])
 })

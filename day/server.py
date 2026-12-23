@@ -249,7 +249,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["health"] and method == "GET":
             return self._send(200, b"ok", "text/plain")
         if parts == ["hidden"] and method == "GET":
-            return self._json(200, {"files": store.hidden_files()}, cache="public, max-age=60")
+            return self._json(200, {"files": store.hidden_files(), "segments": store.hidden_segments()},
+                              cache="public, max-age=60")
         if n == 3 and parts[0] == "passkey" and method == "POST":
             return self._passkey(parts[1], parts[2])
         if n == 4 and parts[:2] == ["link", "passkey"] and method == "POST":

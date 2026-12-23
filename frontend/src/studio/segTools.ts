@@ -46,6 +46,10 @@ export const clearChange: Change = {accept: false, hide: false, run: null, signe
 
 type Shape = Polygon | MultiPolygon
 
+/** The ids of this map version's sections hidden by a decision, which its map takes off at once. */
+export const hiddenSections = (decisions: DecisionRow[], version: string): string[] =>
+  decisions.flatMap(d => d.active && d.hide && d.version === version && d.seg !== null ? [d.seg] : [])
+
 /** The sections to draw as hidden (hidden on this build, or by a decision since) and as edited (a run, signed or grade set). */
 export function mapShapes(data: StudioData, decisions: DecisionRow[], version: string): {hidden: Shape[]; edited: Shape[]} {
   // A section the build hid stays hidden unless its current decision is something other than a hide.

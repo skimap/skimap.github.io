@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {DescentStats} from '../map/descents'
-import {hiddenDescentIds, REFRESH_MS, watchHidden} from './hidden'
+import {hiddenDescentIds, hiddenSegmentIds, REFRESH_MS, watchHidden} from './hidden'
 
 const stat = (id: number, file: string): DescentStats => ({id, file, date: null, len: 1, drop: 1, avg: 1, max: 1})
 
@@ -15,6 +15,18 @@ describe('hiddenDescentIds', () => {
   it('ignores unknown files and an empty list', () => {
     expect(hiddenDescentIds(['day-zzz-1', 'a-1'], stats)).toEqual([])
     expect(hiddenDescentIds([], stats)).toEqual([])
+  })
+})
+
+describe('hiddenSegmentIds', () => {
+  const segments = {'20261222-0300-aaa': ['k-1', 'k-2'], '20261223-0300-bbb': ['k-9']}
+  it('takes the ids of the map version shown, never those of another', () => {
+    expect(hiddenSegmentIds(segments, '20261222-0300-aaa')).toEqual(['k-1', 'k-2'])
+    expect(hiddenSegmentIds(segments, '20261221-0300-ccc')).toEqual([])
+  })
+  it('gives none for an older server or a broken answer', () => {
+    for (const bad of [undefined, null, 'x', 7, {v: 'k-1'}, {v: null}]) expect(hiddenSegmentIds(bad, 'v')).toEqual([])
+    expect(hiddenSegmentIds({v: ['k-1', 3, null]}, 'v')).toEqual(['k-1'])
   })
 })
 
@@ -53,6 +65,17 @@ describe('with the day server on', () => {
     stop()
     await vi.advanceTimersByTimeAsync(REFRESH_MS)
     expect(f).toHaveBeenCalledTimes(2)
+  })
+  it('hands on the segments beside the files, and none when the answer has none', async () => {
+    const answers = [{files: [], segments: {v1: ['k-1']}}, {files: []}]
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(answers.shift()), {status: 200})))
+    const got: unknown[] = []
+    for (let i = 0; i < 2; i++) {
+      const stop = watchHidden((_files, segments) => got.push(segments), true)
+      await new Promise(r => setTimeout(r, 0))
+      stop()
+    }
+    expect(got).toEqual([{v1: ['k-1']}, undefined])
   })
   it('keeps the old list when the server fails', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', {status: 500})))

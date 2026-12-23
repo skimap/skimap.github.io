@@ -3,7 +3,7 @@ import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'mapl
 import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
-import {buildStyle, selectionPaint, surfacePaint, trackFilters, wayImage} from '../map/style'
+import {buildStyle, segmentFilters, selectionPaint, surfacePaint, trackFilters, wayImage} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
@@ -39,6 +39,8 @@ interface MapViewProps {
     sunEdge: number | null;
     /** Descent ids to leave out (reported ones the owner hid). */
     hidden: number[];
+    /** Slope section ids to leave out (hidden since the build). */
+    hiddenSegments: string[];
     /** Descents drawn like the selected one (a reported track shown from the segment card). */
     highlight: number[];
     /** A day or track from the account is drawn on the map: every other track fades like behind a highlight. */
@@ -69,7 +71,8 @@ function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollec
 }
 
 function styleFor(p: MapViewProps): StyleSpecification {
-    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim, p.names);
+    const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim, p.names,
+        p.hiddenSegments);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
     const ticks = style.sources['segment-tilt'] as { data: unknown } | undefined;
@@ -77,6 +80,12 @@ function styleFor(p: MapViewProps): StyleSpecification {
     const sun = style.sources.sun as { data: unknown } | undefined;
     if (sun && p.sunFeatures) sun.data = p.sunFeatures;
     return style;
+}
+
+function applySegmentFilters(map: maplibregl.Map, segment: string | null, hidden: string[]) {
+    for (const [id, filter] of Object.entries(segmentFilters(segment, hidden))) {
+        if (map.getLayer(id)) map.setFilter(id, filter ?? null);
+    }
 }
 
 export function writeHash(map: maplibregl.Map, layer: LayerId) {
@@ -121,6 +130,9 @@ export default function MapView(props: MapViewProps) {
         applied.current = [p.manifest, p.layer, p.lang, p.skiAreas];
         // Exposed for the end-to-end check (frontend/e2e/smoke.mjs).
         (window as unknown as { __map?: maplibregl.Map }).__map = map;
+
+        // A hidden list that arrived before the style loaded found no layer to filter.
+        map.once('load', () => applySegmentFilters(map, latest.current.segment, latest.current.hiddenSegments));
 
         // Tiles an archive does not hold are expected (see map/protocol.ts); report anything else.
         map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });
@@ -269,16 +281,16 @@ export default function MapView(props: MapViewProps) {
     useEffect(() => {
         const map = mapRef.current;
         if (!map?.getLayer('segments-dim')) return;
-        const mine = props.segment ?? '';
-        map.setFilter('segments-dim', ['!=', ['get', 'id'], mine]);
         map.setPaintProperty('segments-dim', 'fill-opacity', props.segment === null ? 0 : 0.6);
-        map.setFilter('segment-selected-casing', ['==', ['get', 'id'], mine]);
-        map.setFilter('segment-selected', ['==', ['get', 'id'], mine]);
         map.setLayoutProperty('segment-way', 'icon-image', wayImage(props.segment !== null || !!props.dim));
-        map.setFilter('segment-way-selected', ['==', ['get', 'id'], mine]);
         (map.getSource('segment-tilt') as GeoJSONSource | undefined)
             ?.setData(props.segment !== null && props.ticks ? props.ticks : {type: 'FeatureCollection', features: []});
     }, [props.segment, props.ticks, props.dim]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (map) applySegmentFilters(map, props.segment, props.hiddenSegments);
+    }, [props.segment, props.hiddenSegments]);
 
     return <div ref={container} className="absolute inset-0" data-testid="map"/>;
 }

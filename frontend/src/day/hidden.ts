@@ -1,5 +1,6 @@
-// Descents the owner hid after reports: the server lists their files, the map filters them out.
-import {useCallback, useEffect, useState} from 'react'
+// What was hidden since the map was built: the server lists the descents' files and, per map version, the
+// slope section ids; the map filters them out.
+import {useCallback, useEffect, useMemo, useState} from 'react'
 import type {DescentStats} from '../map/descents'
 import {dayEnabled, hiddenFiles} from './client'
 
@@ -13,13 +14,22 @@ export function hiddenDescentIds(files: string[], stats: DescentStats[]): number
   return ids
 }
 
+/** The hidden section ids of the map version `version`; none for any other shape of answer. */
+export function hiddenSegmentIds(segments: unknown, version: string): string[] {
+  const ids: unknown = (segments as Record<string, unknown> | null | undefined)?.[version]
+  return Array.isArray(ids) ? ids.filter((s): s is string => typeof s === 'string') : []
+}
+
 /** Fetches the hidden files now and every REFRESH_MS; does nothing when the day server is off. */
-export function watchHidden(onFiles: (files: string[]) => void, enabled = dayEnabled()): () => void {
+export function watchHidden(onHidden: (files: string[], segments: unknown) => void,
+  enabled = dayEnabled()): () => void {
   if (!enabled) return () => {}
   let live = true
   const load = async () => {
     const r = await hiddenFiles()
-    if (live && r.ok && Array.isArray(r.data?.files)) onFiles(r.data.files.filter(f => typeof f === 'string'))
+    if (live && r.ok && Array.isArray(r.data?.files)) {
+      onHidden(r.data.files.filter(f => typeof f === 'string'), r.data.segments)
+    }
   }
   void load()
   const timer = setInterval(load, REFRESH_MS)
@@ -28,11 +38,17 @@ export function watchHidden(onFiles: (files: string[]) => void, enabled = dayEna
 
 const NONE: number[] = []
 
-/** Ids of the hidden descents among `stats` (empty while unknown), and a way to add one at once. */
-export function useHiddenSet(stats: DescentStats[] | null): {ids: number[]; add: (file: string) => void} {
+/** Ids of the hidden descents among `stats` (empty while unknown) with a way to add one at once, and the
+ *  hidden section ids of the map version shown. */
+export function useHiddenSet(stats: DescentStats[] | null, version = ''):
+  {ids: number[]; segments: string[]; add: (file: string) => void} {
   const [polled, setPolled] = useState<string[]>([])
+  const [sections, setSections] = useState<unknown>(undefined)
   const [added, setAdded] = useState<string[]>([])
-  useEffect(() => watchHidden(setPolled), [])
+  useEffect(() => watchHidden((files, segments) => { setPolled(files); setSections(segments) }), [])
+  // Keyed by its text, so a poll with the same answer keeps the same array and the map's filters stand.
+  const key = JSON.stringify(hiddenSegmentIds(sections, version))
+  const segments = useMemo(() => JSON.parse(key) as string[], [key])
   const add = useCallback((file: string) => setAdded(a => a.includes(file) ? a : [...a, file]), [])
   const [ids, setIds] = useState<number[]>(NONE)
   useEffect(() => {
@@ -40,7 +56,7 @@ export function useHiddenSet(stats: DescentStats[] | null): {ids: number[]; add:
     const next = stats && files.length ? hiddenDescentIds(files, stats) : NONE
     setIds(prev => prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next)
   }, [polled, added, stats])
-  return {ids, add}
+  return {ids, segments, add}
 }
 
 /** Ids of the hidden descents among `stats` (empty while unknown). */

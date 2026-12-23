@@ -461,8 +461,7 @@ passes or more. For "one pass out" the crop is cut again, so cuts move both line
 - 8 rounds were tried first: on wide ground the curve snakes (Kaprun: 7.6 km of curve for 6.3 km of line). 3 rounds
   and the kernel were picked on the tuning half, after that run had shown the fault on Kaprun.
 - **Ruling:** not adopted. The point was a length that no longer depends on the skied area, and with a pass left out it
-  holds no better than the skeleton's: under 10 m in 72 against 70 % of cases on Hochkar, the same 45 % on Kreischberg,
-  and fewer on Kaprun (38 against 50 %) and Nassfeld (58 against 61 %). The cuts decide the length, not the line. The
+  holds hardly better at best: under 10 m in 72 against 70 % of cases on Hochkar, the same 45 % on Kreischberg, and fewer on Kaprun (38 against 50 %) and Nassfeld (58 against 61 %). The cuts decide the length, not the line. The
   curve does lie closer to the tracks (which it was fitted to, so the figure favours it).
 - **Run again:** `python experiments/segments/e10_centre.py WORK KEY` (`--sigma`, `--rounds`; about a minute a resort).
 

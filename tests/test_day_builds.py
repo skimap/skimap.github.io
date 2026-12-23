@@ -2,6 +2,7 @@ import http.client
 import io
 import json
 import urllib.error
+from datetime import datetime, timezone
 
 import pytest
 
@@ -169,27 +170,35 @@ def test_a_running_run_is_reported_before_a_waiting_one():
     assert Builds("t", opener=f).latest()["state"] == "running"
 
 
+SINCE = datetime(2026, 12, 11, 9, 0, tzinfo=timezone.utc).timestamp()
+BEFORE, AFTER = "2026-12-11T08:00:00Z", "2026-12-11T10:05:00Z"
+
+
 @pytest.mark.parametrize("runs, health", [
     ([run("completed", "success")], "ok"),
     ([run("completed", "failure"), run("completed", "success")], "failed"),
     ([run("completed", "timed_out")], "failed"),
-    ([run("completed", "cancelled"), run("completed", "success")], "ok"),
-    ([run("in_progress"), run("completed", "skipped"), run("completed", "failure")], "failed"),
-    ([run("in_progress")], None),
-    ([run("completed", "cancelled")], None),
+    # a success proves nothing was published (the gate may have skipped): the failure stands
+    ([run("completed", "success"), run("completed", "failure")], "failed"),
+    # the map was published after it failed
+    ([run("completed", "failure", updated=BEFORE)], "ok"),
+    ([run("completed", "failure", updated="2026-12-11T09:00:00Z")], "ok"),
+    ([run("completed", "cancelled"), run("completed", "skipped")], "ok"),
+    ([run("in_progress")], "ok"),
     ([], None),
 ])
-def test_health_is_the_newest_run_that_succeeded_or_failed(runs, health):
+def test_health_is_a_failure_since_the_map_was_published(runs, health):
     f = Fake(runs)
-    assert Builds("t", opener=f).health() == health
+    assert Builds("t", opener=f).health(SINCE) == health
     (req,) = f.requests
     assert req.full_url == RUNS
 
 
 def test_health_errors_are_build_errors():
     with pytest.raises(BuildError) as e:
-        Builds("", opener=Fake()).health()
+        Builds("", opener=Fake()).health(SINCE)
     assert e.value.code == "no_token"
-    with pytest.raises(BuildError) as e:
-        Builds("t", opener=lambda req, timeout=None: Resp(b"<html>")).health()
-    assert e.value.code == "github_failed"
+    for opener in (lambda req, timeout=None: Resp(b"<html>"), Fake([run("completed", "failure", updated=None)])):
+        with pytest.raises(BuildError) as e:
+            Builds("t", opener=opener).health(SINCE)
+        assert e.value.code == "github_failed"

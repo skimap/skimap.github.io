@@ -13,9 +13,9 @@ META = "map_incident"  # empty, or the kind that opened the incident
 OLD_H = 26
 
 
-def _built(manifest: dict | None) -> float | None:
+def _time(manifest: dict | None, key: str) -> float | None:
     try:
-        at = datetime.strptime(manifest["built"], "%Y-%m-%dT%H:%M:%SZ")
+        at = datetime.strptime(manifest[key], "%Y-%m-%dT%H:%M:%SZ")
     except (KeyError, TypeError, ValueError):
         return None
     return at.replace(tzinfo=timezone.utc).timestamp()
@@ -31,12 +31,14 @@ class MapWatch:
     def tick(self) -> str | None:
         """The kind it sent, or None. Never raises."""
         try:
-            built = _built(self.manifest())
+            manifest = self.manifest()
+            built = _time(manifest, "built")
             if built is None:
                 return None  # unreadable: the network may be down, say nothing
             old = self.clock() - built > self.old_s
             try:
-                health = self.builds.health()
+                # a failure counts since the publish, or since a later undo put this map back
+                health = self.builds.health(max(built, _time(manifest, "paused") or built))
             except BuildError:
                 health = None  # judge by age only
             incident = self.store.get_meta(META) or ""
@@ -46,7 +48,7 @@ class MapWatch:
                     return None
                 state = kind
             else:
-                # a failure is only over once GitHub says a build succeeded
+                # a failure is only over once GitHub can say none is newer than the map
                 if old or health == "failed" or (incident == "map_failed" and health != "ok"):
                     return None
                 kind, state = "map_ok", ""

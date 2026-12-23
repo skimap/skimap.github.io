@@ -5,9 +5,10 @@ from datetime import datetime, timezone
 import pytest
 
 from day import server as day_server
-from day.builds import BuildError
+from day.builds import BuildError, Builds
 from day.mapwatch import MapWatch
 from day.store import DayStore
+from tests.test_day_builds import Fake, run
 from tests.test_day_server import EPUSH, FakePusher, ec_k, env, rsa_k  # noqa: F401 (fixtures)
 
 H = 3600
@@ -19,11 +20,12 @@ def built(hours_ago, **more):
     return {"built": at.strftime("%Y-%m-%dT%H:%M:%SZ"), **more}
 
 
-class Builds:
+class FakeHealth:
     def __init__(self):
-        self.state = "ok"
+        self.state, self.since = "ok", None
 
-    def health(self):
+    def health(self, since):
+        self.since = since
         if isinstance(self.state, Exception):
             raise self.state
         return self.state
@@ -33,7 +35,7 @@ class Map:
     """A watch over a manifest and build health that a test changes."""
 
     def __init__(self, store):
-        self.store, self.builds, self.manifest, self.sent = store, Builds(), built(1), []
+        self.store, self.builds, self.manifest, self.sent = store, FakeHealth(), built(1), []
 
     def watch(self):
         return MapWatch(self.store, self.builds, lambda: self.manifest, self.sent.append, clock=lambda: NOW)
@@ -137,6 +139,44 @@ def test_nothing_escapes_tick(mp, capsys):
     assert mp.tick() is None
     err = capsys.readouterr().err
     assert "RuntimeError" in err and "secret" not in err
+
+
+def test_health_is_asked_since_the_publish_or_the_later_pause(mp):
+    mp.manifest = built(5)
+    mp.tick()
+    assert mp.builds.since == NOW - 5 * H
+    mp.manifest = built(5, paused=built(2)["built"])
+    mp.tick()
+    assert mp.builds.since == NOW - 2 * H
+    mp.manifest = built(5, paused="soon")
+    mp.tick()
+    assert mp.builds.since == NOW - 5 * H
+
+
+def ended(conclusion, hours_ago):
+    return run("completed", conclusion, updated=built(hours_ago)["built"])
+
+
+def with_runs(mp, *runs):
+    mp.builds = Builds("t", opener=Fake(runs))
+
+
+def test_a_skipped_run_after_a_failure_is_not_a_recovery(mp):
+    mp.manifest = built(10)
+    with_runs(mp, ended("failure", 3))
+    assert mp.tick() == "map_failed"
+    with_runs(mp, ended("success", 1), ended("failure", 3))  # the gate skipped: same live map
+    assert mp.tick() is None
+    mp.manifest = built(0.5)  # now a build published
+    assert [mp.tick(), mp.tick()] == ["map_ok", None]
+    assert mp.sent == ["map_failed", "map_ok"]
+
+
+def test_putting_an_old_map_back_does_not_wake_an_old_failure(mp):
+    with_runs(mp, ended("success", 4), ended("failure", 8))
+    mp.manifest = built(20, paused=built(1)["built"])
+    assert mp.tick() is None
+    assert mp.sent == []
 
 
 def test_every_third_tick():

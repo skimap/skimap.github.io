@@ -9,6 +9,7 @@ import http.client
 import json
 import urllib.error
 import urllib.request
+from datetime import datetime
 
 TIMEOUT = 5  # seconds per GitHub call: starting a build makes two, and the client waits 8 s
 
@@ -52,14 +53,19 @@ class Builds:
         except (ValueError, KeyError, TypeError):
             raise BuildError(502, "github_failed") from None
 
-    def health(self) -> str | None:
-        """How the newest run that succeeded or failed ended: "ok" or "failed"; None when none did.
-        Cancelled, skipped and unfinished runs say nothing."""
-        ends = {"success": "ok", "failure": "failed", "timed_out": "failed"}
+    def health(self, since: float) -> str | None:
+        """"failed" when a run failed or timed out after `since` (epoch seconds, when the live map was
+        published), else "ok"; None when there are no runs. A success proves nothing: the gate may
+        have skipped the build, so only a newer map clears a failure."""
+        runs = self._runs()
+        if not runs:
+            return None
         try:
-            return next((ends[r["conclusion"]] for r in self._runs() if r.get("conclusion") in ends), None)
-        except (TypeError, AttributeError):
+            failed = any(datetime.fromisoformat(r["updated_at"].replace("Z", "+00:00")).timestamp() > since
+                         for r in runs if r.get("conclusion") in ("failure", "timed_out"))
+        except (KeyError, TypeError, ValueError, AttributeError):
             raise BuildError(502, "github_failed") from None
+        return "failed" if failed else "ok"
 
     def latest(self) -> dict:
         """The unfinished run if there is one (a running one first), else the newest. A run the gate

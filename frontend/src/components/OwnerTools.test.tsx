@@ -47,7 +47,7 @@ describe('OwnerToolsView', () => {
   })
   it('has the notification switch, with its hints', () => {
     const b: BuildView = {state: 'none', started: null, finished: null}
-    expect(view(b)).toContain('Notify me of new uploads')
+    expect(view(b)).toContain('Notify me of new uploads and map problems')
     expect(view(b, 'install')).toContain('Add siterkep.hu to your Home Screen first')
     expect(view(b, 'unsupported')).toContain('Not available in this browser')
     expect(view(b, 'ok', {blocked: true})).toContain('Notifications are blocked for this site')
@@ -131,7 +131,7 @@ describe('no token and rebuild', () => {
 describe('copy and files', () => {
   it('has Hungarian for every owner string', () => {
     for (const k of Object.keys(STRINGS.en).filter(k => k.startsWith('owner.')) as StringKey[]) expect(STRINGS.hu[k], k).toBeTruthy()
-    expect(STRINGS.hu['owner.push']).toBe('Értesíts az új feltöltésekről')
+    expect(STRINGS.hu['owner.push']).toBe('Értesíts az új feltöltésekről és a térkép hibáiról')
   })
   it('SkiMap opens the reports for ?review=1 and keeps the hash', () => {
     const s = readProjectFile('src/components/SkiMap.tsx')
@@ -207,15 +207,26 @@ describe('the service worker on a push', () => {
   it.each([
     ['the request fails', {answer: async () => { throw new TypeError('offline') }}],
     ['the server refuses', {answer: async () => new Response('{"error":"too_many_requests"}', {status: 429})}],
+    ['the day server is not updated yet', {answer: async () => new Response('{"error":"not_found"}', {status: 404})}],
     ['the answer is not JSON', {answer: async () => new Response('<html>')}],
-    ['nothing is queued', {answer: kinds()}],
-    ['the kind is unknown', {answer: kinds('toString')}],
+    ['the answer has no list', {answer: async () => new Response('{}')}],
     ['there is no subscription', {endpoint: null}],
     ['there is no day server', {dayUrl: ''}],
   ])('shows the upload text when %s', async (_, opts) => {
     const w = worker(opts)
     await w.push()
     expect(titles(w)).toEqual([UPLOAD])
+  })
+  it.each([
+    ['nothing is waiting', kinds(), 'en-GB', 'siterkep.hu: there is news on the map.'],
+    ['nothing is waiting, in Hungarian', kinds(), 'hu', 'siterkep.hu: újdonság van a térképen.'],
+    ['the kind is unknown', kinds('toString'), 'en-GB', 'siterkep.hu: there is news on the map.'],
+  ])('shows a neutral notice that opens the map when %s', async (_, answer, lang, text) => {
+    const w = worker({answer, lang})
+    await w.push()
+    expect(titles(w)).toEqual([[text, 'map-state']])
+    await w.click(w.shown[0][1].tag)
+    expect(w.opened).toEqual(['https://site.example/'])
   })
   it('sends nothing without a day server', async () => {
     const w = worker({dayUrl: ''})

@@ -5,6 +5,11 @@ const COPY = {
     en: 'siterkep.hu: someone added a day. Tap to review.',
     hu: 'siterkep.hu: valaki hozzáadott egy napot. Koppints az ellenőrzéshez.',
   },
+  // the server answered, but an earlier push already showed what was waiting
+  news: {
+    en: 'siterkep.hu: there is news on the map.',
+    hu: 'siterkep.hu: újdonság van a térképen.',
+  },
   map_old: {
     en: 'siterkep.hu: the map has not been updated for more than a day.',
     hu: 'siterkep.hu: a térkép több mint egy napja nem frissült.',
@@ -19,31 +24,31 @@ const COPY = {
   },
 }
 
-/** What waits for this device on the day server; empty when it cannot be asked. */
+/** What waits for this device on the day server; null when there is no answer. */
 async function pushedKinds() {
   try {
     // DAY_URL may end in /day, as in src/day/client.ts.
     const base = (self.SKIMAP_DAY_URL || '').replace(/\/+$/, '').replace(/\/day$/, '')
     const sub = base && await self.registration.pushManager.getSubscription()
-    if (!sub) return []
+    if (!sub) return null
     const res = await fetch(base + '/day/push/why', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({endpoint: sub.endpoint}),
       signal: AbortSignal.timeout(5000),
     })
-    if (!res.ok) return []
+    if (!res.ok) return null
     return (await res.json()).kinds.filter(kind => Object.hasOwn(COPY, kind))
-  } catch { return [] }
+  } catch { return null }
 }
 
 async function showPushed() {
   const hu = /^hu/i.test(self.navigator.language || '')
   const asked = await pushedKinds()
   // One notification per kind, in the order of each kind's newest note: map notices replace each other.
-  const kinds = asked.filter((kind, i) => asked.lastIndexOf(kind) === i)
+  const kinds = (asked ?? ['upload']).filter((kind, i, all) => all.lastIndexOf(kind) === i)
   // A push must always show something.
-  for (const kind of kinds.length ? kinds : ['upload']) {
+  for (const kind of kinds.length ? kinds : ['news']) {
     await self.registration.showNotification(COPY[kind][hu ? 'hu' : 'en'], {
       icon: 'icons/icon-192.png',
       tag: kind === 'upload' ? 'day-upload' : 'map-state',

@@ -5,6 +5,7 @@ import {isMissingTile, missingTile} from '../map/protocol'
 import {openTileStore, tileKey} from './store'
 import {cachingProtocol, parsePmtilesUrl, PRUNE_EVERY_MS, STALL_MS, type CachingDeps} from './protocol'
 import {isOffline, reportNetworkFailure, reportNetworkSuccess} from './status'
+import {foreignSections} from './foreign'
 
 const A = 'https://t/a.pmtiles';
 const B = 'https://t/b.pmtiles';
@@ -225,3 +226,14 @@ describe('status', () => {
         expect(isOffline()).toBe(false);
     });
 });
+
+describe('cachingProtocol, a tile from another saved version', () => {
+    it('notes it when the tile is a section archive', async () => {
+        const [asked, saved] = ['https://t/v/2/segments.pmtiles', 'https://t/v/1/segments.pmtiles']
+        const {store, deps} = await setup({online: () => false, alternatives: () => [saved]})
+        await store.keepTile(tileKey(saved, 3, 4, 5), bytes().buffer)
+        expect(foreignSections()).toBe(false)
+        await cachingProtocol(ok(bytes()), deps)({...tileParams, url: `pmtiles://${asked}/3/4/5`}, abort())
+        expect(foreignSections()).toBe(true)
+    })
+})

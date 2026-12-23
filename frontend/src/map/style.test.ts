@@ -3,7 +3,7 @@ import {createExpression, featureFilter, validateStyleMin} from '@maplibre/mapli
 import type {FillLayerSpecification, LayerSpecification, SourceSpecification} from 'maplibre-gl'
 import {RISE_COLOR} from '../legend'
 import {tiltTicks} from './segments'
-import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, segmentFilters, trackFilters, visibleHighlight} from './style'
+import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, applySegmentFilters, segmentFilters, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
@@ -699,5 +699,28 @@ describe('hidden slope sections', () => {
         expect(covered.filter).toEqual(['in', ['get', 'seg'], ['literal', ['k-1']]]);
         expect(covered.paint).toEqual(pieces.paint);
         expect(covered.layout).toEqual(pieces.layout);
+    });
+
+    it('draws the official line above the wash, contours and breaks, under the shown track and the names', () => {
+        const ids = buildStyle(ME, 'piste', 'en').layers.map(l => l.id);
+        const at = (id: string) => ids.indexOf(id);
+        for (const below of ['surface-wash', 'segment-grade', 'surface-contours', 'segment-breaks']) {
+            expect(at('eu-covered'), below).toBeGreaterThan(at(below));
+        }
+        for (const above of ['segments-dim', 'highlight-casing', 'highlight-piste', 'run-names', 'lift-names']) {
+            expect(at('eu-covered'), above).toBeLessThan(at(above));
+        }
+    });
+
+    it('updates the filters of the layers a live map has', () => {
+        const set: Record<string, unknown> = {};
+        const has = ['segments-hit', 'segment-selected', 'eu-covered'];
+        const map = {getLayer: (id: string) => has.includes(id) ? {} : undefined,
+            setFilter: (id: string, f: unknown) => { set[id] = f; }};
+        applySegmentFilters(map as never, 'k-2', ['k-1']);
+        expect(Object.keys(set).sort()).toEqual([...has].sort());
+        expect(set).toEqual(Object.fromEntries(has.map(id => [id, segmentFilters('k-2', ['k-1'])[id]])));
+        applySegmentFilters(map as never, null, []);
+        expect(set['segments-hit']).toBeNull();
     });
 });

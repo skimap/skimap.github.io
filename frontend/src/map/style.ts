@@ -1,6 +1,6 @@
 // One MapLibre style for the whole map: the self-hosted winter basemap, hillshading, the
 // descents in piste colours (or the heat map) and the clustered ski areas.
-import type {ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification} from 'maplibre-gl'
+import type {ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
 import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
@@ -157,6 +157,13 @@ export function segmentFilters(segment: string | null, hidden: string[] = []): R
     const notHidden: FilterSpecification = ['!', ['in', ['get', 'id'], ['literal', hidden]]];
     return {...Object.fromEntries(Object.entries(base).map(([id, f]) =>
         [id, f ? ['all', f, notHidden] as FilterSpecification : notHidden])), 'eu-covered': covered};
+}
+
+/** Puts segmentFilters on the layers a live map has. */
+export function applySegmentFilters(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, segment: string | null, hidden: string[]): void {
+    for (const [id, filter] of Object.entries(segmentFilters(segment, hidden))) {
+        if (map.getLayer(id)) map.setFilter(id, filter ?? null);
+    }
 }
 
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
@@ -340,6 +347,14 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 id: 'segment-breaks', type: 'line', source: 'segments', 'source-layer': 'breaks', layout: visible(piste),
                 paint: {'line-color': '#141a26', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [3, 2]},
             },
+            // The stretch of a section hidden since the build, drawn like an estimate until the next build makes
+            // it one. Above the wash and lines of the old build, which would hide it.
+            ...(m.europe ? [{
+                id: 'eu-covered', type: 'line', source: 'europe', 'source-layer': 'eu_covered', minzoom: 12,
+                filter: sections['eu-covered'], layout: {...visible(piste), 'line-join': 'round'},
+                paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': 0.9,
+                    'line-dasharray': [2, 1]},
+            } as LayerSpecification] : []),
             {
                 id: 'segments-dim', type: 'fill', source: 'segments', 'source-layer': 'segments',
                 ...only('segments-dim'), layout: visible(piste),
@@ -399,13 +414,6 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         {
             id: 'eu-pieces', type: 'line', source: 'europe', 'source-layer': 'eu_pieces', minzoom: 12,
             layout: {...visible(piste), 'line-join': 'round'},
-            paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': 0.9,
-                'line-dasharray': [2, 1]},
-        },
-        {
-            // The stretch of a section hidden since the build, drawn like an estimate; the next build makes it one.
-            id: 'eu-covered', type: 'line', source: 'europe', 'source-layer': 'eu_covered', minzoom: 12,
-            filter: sections['eu-covered'], layout: {...visible(piste), 'line-join': 'round'},
             paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': 0.9,
                 'line-dasharray': [2, 1]},
         },

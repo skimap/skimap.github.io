@@ -3,6 +3,7 @@
 // the network is down.
 import type {AddProtocolAction} from 'maplibre-gl'
 import {isMissingTile, missingTile} from '../map/protocol'
+import {noteTileFrom} from './foreign'
 import {tileKey, type TileStore} from './store'
 
 type Parsed = { archive: string; z: number; x: number; y: number } | { archive: string; json: true };
@@ -69,7 +70,10 @@ async function lookup(deps: CachingDeps, parsed: Parsed): Promise<Result | null>
                 if (meta) return {data: meta} as Result;
             } else {
                 const buf = await store.getTile(tileKey(archive, parsed.z, parsed.x, parsed.y));
-                if (buf) return {data: new Uint8Array(buf)} as Result;
+                if (buf) {
+                    noteTileFrom(parsed.archive, archive);
+                    return {data: new Uint8Array(buf)} as Result;
+                }
             }
         } catch { /* unreadable store: treat as not stored */ }
     }

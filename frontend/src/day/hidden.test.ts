@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {DescentStats} from '../map/descents'
-import {hiddenDescentIds, hiddenSegmentIds, REFRESH_MS, watchHidden} from './hidden'
+import {cardHidden, hiddenDescentIds, hiddenSegmentIds, REFRESH_MS, watchHidden} from './hidden'
 
 const stat = (id: number, file: string): DescentStats => ({id, file, date: null, len: 1, drop: 1, avg: 1, max: 1})
 
@@ -27,6 +27,21 @@ describe('hiddenSegmentIds', () => {
   it('gives none for an older server or a broken answer', () => {
     for (const bad of [undefined, null, 'x', 7, {v: 'k-1'}, {v: null}]) expect(hiddenSegmentIds(bad, 'v')).toEqual([])
     expect(hiddenSegmentIds({v: ['k-1', 3, null]}, 'v')).toEqual(['k-1'])
+  })
+})
+
+describe('with tiles of another map version on the map', () => {
+  it('gives no section ids, whatever the list says', () => {
+    expect(hiddenSegmentIds({v: ['k-1']}, 'v', true)).toEqual([])
+    expect(hiddenSegmentIds({v: ['k-1']}, 'v', false)).toEqual(['k-1'])
+  })
+})
+
+describe('cardHidden', () => {
+  it('closes the open card of a hidden id, and no other', () => {
+    expect(cardHidden('k-1', ['k-1'])).toBe(true)
+    expect(cardHidden('k-2', ['k-1'])).toBe(false)
+    expect(cardHidden(null, ['k-1'])).toBe(false)
   })
 })
 

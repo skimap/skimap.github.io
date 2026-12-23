@@ -37,7 +37,13 @@ describe('the offer', () => {
 })
 
 describe('the account switch', () => {
-  const row = (o: Partial<Tell> = {}) => wrap(<TellSwitchView tell={tell(o)}/>)
+  const row = (o: Partial<Tell> = {}, lang = 'en') => wrap(<TellSwitchView tell={tell(o)}/>, lang)
+  it('says a failed turn-off in both languages, and stays on', () => {
+    const h = row({status: 'on', problem: 'stillOn'})
+    expect(h).toContain('Could not turn it off. Try again.')
+    expect(h).toContain('aria-checked="true"')
+    expect(row({status: 'on', problem: 'stillOn'}, 'hu')).toContain('Most nem sikerült kikapcsolni.')
+  })
   it('is checked when on', () => {
     expect(row({status: 'on'})).toContain('aria-checked="true"')
     expect(row()).toContain('aria-checked="false"')

@@ -41,26 +41,44 @@ async function subscription(): Promise<PushSubscription | null> {
   try { return await (await registration())?.pushManager.getSubscription() ?? null } catch { return null }
 }
 
-/** null when the server did not say. */
-async function usesOf(sub: PushSubscription, token: string): Promise<PushUse[] | null> {
-  const r = await pushUses(sub.endpoint, token)
-  return r.ok && Array.isArray(r.data?.uses) ? r.data.uses : null
+/** 'old': the server from before the day switch (404), where push is the owners' only. null: it did not say. */
+async function usesOf(endpoint: string, token: string): Promise<PushUse[] | 'old' | null> {
+  const r = await pushUses(endpoint, token)
+  if (r.ok) return Array.isArray(r.data?.uses) ? r.data.uses : null
+  return r.status === 404 ? 'old' : null
 }
 
 /** Keeps the subscription unless the server says nothing else wants it. */
 async function unsubscribeIfUnused(sub: PushSubscription, token: string): Promise<void> {
-  if ((await usesOf(sub, token))?.length === 0) await sub.unsubscribe()
+  const uses = await usesOf(sub.endpoint, token)
+  if (uses === 'old' || uses?.length === 0) await sub.unsubscribe()
 }
 
-/** Whether this switch is on for this device. */
-export async function pushOn(token: string, use: PushUse): Promise<boolean> {
+/** Whether this switch is on for this device; null when the server did not say. */
+export async function pushOn(token: string, use: PushUse): Promise<boolean | null> {
   const sub = await subscription()
   if (!sub) return false
-  const uses = await usesOf(sub, token)
-  const on = uses?.includes(use) ?? false
-  if (use !== 'owner') return on
-  if (on) remember(true)
-  return on || remembered()
+  const uses = await usesOf(sub.endpoint, token)
+  if (uses === 'old') return use === 'owner' // there the subscription itself was the owner's switch
+  if (use !== 'owner') return uses ? uses.includes('day') : null
+  if (uses?.includes('owner')) { remember(true); return true }
+  return remembered() ? true : uses ? false : null
+}
+
+// No device has this address: a phone without a subscription asks it only whether the server knows the route.
+const NO_DEVICE = 'https://fcm.googleapis.com/none'
+// The sessions whose server was seen to keep the day switch, so that a tap on the offer asks for the permission
+// at once: after a request a browser may no longer count it as a tap.
+const keepsDays = new Set<string>()
+
+/** Whether the day switch can be offered at all, and then whether it is on; null when it cannot. */
+async function daySwitch(token: string): Promise<boolean | null> {
+  if (!(await pushKey(token)).ok) return null // also the server from before, which gives the key to owners only
+  const sub = await subscription()
+  const uses = await usesOf(sub?.endpoint ?? NO_DEVICE, token)
+  if (!Array.isArray(uses)) return null
+  keepsDays.add(token)
+  return !!sub && uses.includes('day')
 }
 
 export type DayPushState = 'hidden' | 'install' | 'off' | 'on'
@@ -68,15 +86,16 @@ export type DayPushState = 'hidden' | 'install' | 'off' | 'on'
 /** What to show for "tell me when my day is on the map": nothing where push cannot work. */
 export async function dayPushState(token: string, nav: Nav, win: object): Promise<DayPushState> {
   const support = pushSupport(nav, win)
-  if (support !== 'ok') return support === 'install' ? 'install' : 'hidden'
-  if (await pushOn(token, 'day')) return 'on'
-  const key = await pushKey(token)
-  return !key.ok && key.code === 'no_push' ? 'hidden' : 'off'
+  if (support === 'unsupported') return 'hidden'
+  const on = await daySwitch(token)
+  if (on === null) return 'hidden'
+  return support === 'install' ? 'install' : on ? 'on' : 'off'
 }
 
 /** Asks for the permission, so call it from a tap. */
 export async function enablePush(token: string, use: PushUse): Promise<'on' | 'denied' | 'failed'> {
   try {
+    if (use === 'day' && !keepsDays.has(token) && await daySwitch(token) === null) return 'failed'
     if (await Notification.requestPermission() !== 'granted') return 'denied'
     const reg = await registration()
     const key = await pushKey(token)
@@ -115,7 +134,7 @@ export async function resyncPush(token: string): Promise<void> {
 }
 
 /** Whether the owner switch is on; where it is, the server is told this phone again. */
-export async function ownerPushOn(token: string): Promise<boolean> {
+export async function ownerPushOn(token: string): Promise<boolean | null> {
   const on = await pushOn(token, 'owner')
   if (on) void resyncPush(token)
   return on

@@ -60,7 +60,8 @@ describe('resyncPush and the sign-out cleanup', () => {
 })
 
 /** A phone with its push subscription and a day server that keeps the uses, as day/server.py does. */
-const phone = async (o: {uses?: string[]; subscribed?: boolean; fail?: string[]; key?: number; down?: 'offline' | 401 | 500} = {}) => {
+const phone = async (o: {uses?: string[]; subscribed?: boolean; fail?: string[]; key?: number; down?: 'offline' | 401 | 500
+  /** the server before "your day is on the map": its push routes are the owners' only */ old?: 'visitor' | 'owner'} = {}) => {
   vi.stubEnv('VITE_DAY_URL', 'https://day.example')
   const store = new Map<string, string>()
   vi.stubGlobal('localStorage', {getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) }})
@@ -74,19 +75,24 @@ const phone = async (o: {uses?: string[]; subscribed?: boolean; fail?: string[];
     if (o.down === 'offline') throw new TypeError('offline')
     if (o.down) return new Response('{"error":"nope"}', {status: o.down})
     if (o.fail?.includes(call)) return new Response('{"error":"nope"}', {status: 500})
+    if (o.old) {
+      if (call.endsWith('/day/push/uses') || call.endsWith('/day/push/day')) return new Response('{"error":"not_found"}', {status: 404})
+      if (o.old === 'visitor') return new Response('{"error":"forbidden"}', {status: 403})
+    }
     if (call === 'POST /day/push/uses') return new Response(JSON.stringify({uses: [...uses]}))
     if (call === 'GET /day/push/key') return o.key ? new Response('{"error":"no_push"}', {status: o.key}) : new Response('{"key":"AAAA"}')
     const use = call.endsWith('/day/push/day') ? 'day' : 'owner'
     if (call.startsWith('DELETE')) uses.delete(use); else uses.add(use)
     return new Response(null, {status: 204})
   }))
-  vi.stubGlobal('Notification', {requestPermission: async () => 'granted'})
+  const ask = vi.fn(async () => { calls.push('ask'); return 'granted' })
+  vi.stubGlobal('Notification', {requestPermission: ask})
   vi.stubGlobal('navigator', {userAgent: ANDROID, serviceWorker: {getRegistration: async () => ({pushManager: {
     getSubscription: async () => state.subscribed ? sub : null,
     subscribe: async () => { state.subscribed = true; return sub },
   }})}})
   vi.resetModules()
-  return {calls, uses, state, store, push: await import('./push')}
+  return {calls, uses, state, store, ask, push: await import('./push')}
 }
 const WIN = {PushManager: class {}, Notification: class {}}
 
@@ -124,7 +130,14 @@ describe('two uses of one push address', () => {
   it('turns the day use on through its own route', async () => {
     const p = await phone()
     expect(await p.push.enablePush('t', 'day')).toBe('on')
-    expect(p.calls).toEqual(['GET /day/push/key', 'POST /day/push/day'])
+    expect(p.calls).toEqual(['GET /day/push/key', 'POST /day/push/uses', 'ask', 'GET /day/push/key', 'POST /day/push/day'])
+  })
+  it('asks for the permission first thing in the tap once the offer is shown', async () => {
+    const p = await phone()
+    expect(await p.push.dayPushState('t', {userAgent: ANDROID}, WIN)).toBe('off')
+    p.calls.length = 0
+    expect(await p.push.enablePush('t', 'day')).toBe('on')
+    expect(p.calls).toEqual(['ask', 'GET /day/push/key', 'POST /day/push/day'])
   })
   it('a failed turn-on drops only a subscription it made itself', async () => {
     const fresh = await phone({fail: ['POST /day/push/day']})
@@ -180,5 +193,46 @@ describe('dayPushState', () => {
     expect(await p.push.dayPushState('t', {userAgent: IPHONE, standalone: false}, {})).toBe('install')
     expect(await p.push.dayPushState('t', nav, {})).toBe('hidden')
     expect(await (await phone({key: 503})).push.dayPushState('t', nav, WIN)).toBe('hidden')
+  })
+})
+
+describe('a day server from before this app', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules() })
+  const nav = {userAgent: ANDROID}
+
+  it.each(['visitor', 'owner'] as const)('offers a %s nothing and asks no permission', async old => {
+    const p = await phone({old})
+    expect(await p.push.dayPushState('t', nav, WIN)).toBe('hidden')
+    expect(await p.push.dayPushState('t', {userAgent: IPHONE, standalone: false}, {})).toBe('hidden')
+    expect(await p.push.enablePush('t', 'day')).toBe('failed')
+    expect(p.ask).not.toHaveBeenCalled()
+    expect(p.state.subscribed).toBe(false)
+  })
+  it('leaves the owner switch working: on, off and on again', async () => {
+    const p = await phone({old: 'owner', subscribed: true}) // turned on by the old app: nothing remembered
+    expect(await p.push.dayPushState('t', nav, WIN)).toBe('hidden')
+    expect(await p.push.ownerPushOn('t')).toBe(true)
+    expect(await p.push.disablePush('t', 'owner')).toBe(true)
+    expect(p.state.subscribed).toBe(false)
+    expect(await p.push.ownerPushOn('t')).toBe(false)
+    expect(await p.push.enablePush('t', 'owner')).toBe('on')
+  })
+})
+
+describe('a server that does not answer', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules() })
+  const nav = {userAgent: ANDROID}
+  const USES = 'POST /day/push/uses'
+
+  it('hides the day offer and switch, subscribed or not', async () => {
+    for (const o of [{fail: [USES]}, {uses: ['day'], fail: [USES]}, {uses: ['day'], key: 500}, {down: 'offline' as const}])
+      expect(await (await phone(o)).push.dayPushState('t', nav, WIN)).toBe('hidden')
+  })
+  it('does not call a switch off when it cannot know', async () => {
+    const p = await phone({uses: ['day'], fail: [USES]})
+    expect(await p.push.pushOn('t', 'day')).toBeNull()
+    expect(await p.push.ownerPushOn('t')).toBeNull()
+    p.store.set('skimap.push.owner', '1')
+    expect(await p.push.ownerPushOn('t')).toBe(true)
   })
 })

@@ -1,8 +1,11 @@
 """The "your day is on the map" watch: what waits, what a new map version holds, and who is pushed."""
 import json
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
+from day import daywatch
 from day.daywatch import DayWatch
 from day.nightly import MAX_DESCENTS, fetch_descents
 from day.store import DayStore
@@ -11,12 +14,18 @@ from tests.test_day_store import SECRET, fresh, result
 A, B, C = ("https://fcm.googleapis.com/" + c for c in "abc")
 
 
+def local(month, hour, minute=0):
+    """A Hungarian wall-clock time of 2027, as the server's clock gives it."""
+    return datetime(2027, month, 15, hour, minute, tzinfo=ZoneInfo("Europe/Budapest")).timestamp()
+
+
 class Map:
     """A live map a test changes; records what the watch read and sent."""
 
     def __init__(self, store):
         self.store, self.version, self.names = store, "v1", []
         self.manifests, self.reads, self.sent = 0, [], []
+        self.now = local(1, 12)
 
     def manifest(self):
         self.manifests += 1
@@ -32,7 +41,7 @@ class Map:
 
     def tick(self):
         # a new watch every time: nothing may live outside the store
-        return DayWatch(self.store, self.manifest, self.descents, self.sent.append).tick()
+        return DayWatch(self.store, self.manifest, self.descents, self.sent.append, clock=lambda: self.now).tick()
 
 
 @pytest.fixture
@@ -173,6 +182,46 @@ def test_tick_never_raises_and_logs_the_type_only(store, mp, capsys):
     assert mp.tick() == 0
     err = capsys.readouterr().err
     assert "RuntimeError" in err and "secret" not in err
+
+
+@pytest.mark.parametrize("month", [1, 7])  # winter and summer time
+@pytest.mark.parametrize("hour,minute,pushes", [(7, 59, 0), (8, 0, 1), (20, 59, 1), (21, 0, 0)])
+def test_pushes_only_from_8_to_21_hungarian_time(store, mp, month, hour, minute, pushes):
+    up = upload(store, person(store, A))
+    mp.holds(up)
+    mp.now = local(month, hour, minute)
+    assert mp.tick() == pushes
+    if not pushes:
+        assert store.waiting_uploads() == [up["id"]] and store.get_meta("day_watch") is None
+        assert mp.manifests == 0 and mp.sent == []
+
+
+def test_a_night_build_is_announced_in_the_morning_once(store, mp):
+    up = upload(store, person(store, A))
+    mp.holds(up)
+    for mp.now, pushes in ((local(1, 4, 15), 0), (local(1, 8), 1), (local(1, 8, 15), 0)):
+        assert mp.tick() == pushes
+    assert mp.sent == [[A]]
+
+
+def test_without_time_zone_data_the_hours_are_utc_plus_1(monkeypatch):
+    def missing(name):
+        raise ZoneInfoNotFoundError(name)
+
+    monkeypatch.setattr(daywatch, "ZoneInfo", missing)
+    assert daywatch.hungarian_time() == timezone(timedelta(hours=1))
+
+
+def test_an_unreadable_descents_file_is_logged_once_a_map(store, mp, capsys):
+    upload(store, person(store, A))
+    mp.version, mp.names = "v2", None
+    watch = DayWatch(store, mp.manifest, mp.descents, mp.sent.append, clock=lambda: mp.now)
+    watch.tick()
+    watch.tick()
+    assert capsys.readouterr().err.splitlines() == ["day watch: descents.json is too big or cannot be read"]
+    mp.version = "v3"
+    watch.tick()
+    assert len(capsys.readouterr().err.splitlines()) == 1
 
 
 class Body:

@@ -7,7 +7,8 @@ import {SwitchRow} from '../ui/SwitchRow'
 /** "Tell me when my day is on the map" for this device, as the offer and the account switch see it. */
 export interface Tell {
   status: DayPushState
-  problem: 'denied' | 'failed' | null
+  /** stillOn: it could not be turned off. */
+  problem: 'denied' | 'failed' | 'stillOn' | null
   busy: boolean
   /** It was turned on just now, here. */
   turned: boolean
@@ -33,14 +34,14 @@ function useTellDays(token: string): Tell {
         else setProblem(r)
       } else if (await disablePush(token, 'day')) {
         setStatus('off'); setTurned(false)
-      }
+      } else setProblem('stillOn')
       setBusy(false)
     })()
   }
   return {status, problem, busy, turned, turn}
 }
 
-const PROBLEM = {denied: 'day.tellDenied', failed: 'day.tellFailed'} as const
+const PROBLEM = {denied: 'day.tellDenied', failed: 'day.tellFailed', stillOn: 'push.offFailed'} as const
 
 /** Under a day that was just added. */
 export function TellOfferView({tell}: {tell: Tell}) {

@@ -9,9 +9,9 @@ const hu = (k: StringKey) => STRINGS.hu[k]
 // Local time of these instants, whatever the machine's zone.
 const at = (h: number, m: number) => new Date(2026, 11, 11, h, m).toISOString()
 const NOW = new Date(2026, 11, 11, 16, 0)
-const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean; busy?: boolean; paused?: boolean; refused?: boolean} = {}) =>
+const view = (build: BuildView, support: 'ok' | 'unsupported' | 'install' = 'ok', extra: {on?: boolean; blocked?: boolean; serverOff?: boolean; busy?: boolean; paused?: boolean; refused?: boolean; unknown?: boolean; offFailed?: boolean} = {}) =>
   renderToStaticMarkup(<LangProvider><OwnerToolsView build={build} support={support} on={extra.on ?? false} blocked={extra.blocked ?? false}
-    serverOff={extra.serverOff ?? false} busy={extra.busy ?? false} paused={extra.paused} refused={extra.refused} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
+    serverOff={extra.serverOff ?? false} busy={extra.busy ?? false} paused={extra.paused} refused={extra.refused} unknown={extra.unknown} offFailed={extra.offFailed} onRebuild={() => {}} onPush={() => {}} now={NOW}/></LangProvider>)
 
 describe('buildLine', () => {
   it('says what the latest build is doing', () => {
@@ -73,6 +73,12 @@ describe('OwnerToolsView', () => {
 describe('the switch while busy', () => {
   const b: BuildView = {state: 'none', started: null, finished: null}
   const disabledSwitch = (h: string) => /role="switch"[^>]*disabled=""|disabled=""[^>]*role="switch"/.test(h)
+  it('is disabled while the server has not said what it is', () => {
+    expect(disabledSwitch(view(b, 'ok', {unknown: true}))).toBe(true)
+  })
+  it('says a failed turn-off, also where notifications are blocked', () => {
+    expect(view(b, 'ok', {on: true, offFailed: true, blocked: true})).toContain('Could not turn it off. Try again.')
+  })
   it('cannot be toggled again while a change is in progress, on or off', () => {
     expect(disabledSwitch(view(b, 'ok', {on: true, busy: true}))).toBe(true)
     expect(disabledSwitch(view(b, 'ok', {on: false, busy: true}))).toBe(true)

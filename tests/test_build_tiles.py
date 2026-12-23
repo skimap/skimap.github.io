@@ -1,20 +1,35 @@
+import hashlib
 import itertools
 import json
+import os
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from pmtiles.tile import Compression, TileType
 from pmtiles.writer import Writer
 
+from tools import build_surface as build_surface_module
 from tools import build_tiles, undo_build
+from tools.stage_cache import StageCache
 from tools.upload_r2 import LocalClient
 from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
+from tools.europe_routes import build_eu_routes
 from tools.sun_format import write_sun_blocks
 from tests.test_edge_grades import descent
+from tests.test_build_surface import SLOPES, _decision, _slope_lifts, _slope_points, _slope_runs, needs_tippecanoe
+from tests.test_osm_files import feed  # noqa: F401  (fixture)
+from tools import europe
+from shapely.geometry import mapping
+
+REAL_STAGES = {name: getattr(build_tiles, name) for name in ('build_surface', 'build_europe')}
 
 
 def tiny_archive(path: Path, tile: bytes = b'tile') -> Path:
@@ -30,6 +45,7 @@ def tiny_archive(path: Path, tile: bytes = b'tile') -> Path:
 @pytest.fixture
 def fake_builders(monkeypatch, tmp_path):
     calls = []
+    monkeypatch.delenv('SKIMAP_OSM_DIR', raising=False)
     monkeypatch.setattr(build_tiles, 'LIFTS', tmp_path / 'no-lifts' / 'lifts.geojson')
     monkeypatch.setattr(build_tiles, 'RUNS', tmp_path / 'no-runs' / 'runs.geojson')
 
@@ -76,7 +92,7 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('surface')
         return out
 
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text('{"areas":[]}')
@@ -137,7 +153,7 @@ def europe_segments(monkeypatch):
     seen = []
     inner = build_tiles.build_europe
     monkeypatch.setattr(build_tiles, 'build_europe',
-                        lambda out_dir, segments=None, dem=None: (seen.append(segments), inner(out_dir))[1])
+                        lambda out_dir, segments=None, **kw: (seen.append(segments), inner(out_dir))[1])
     return seen
 
 
@@ -264,7 +280,7 @@ def fake_eu_routes(monkeypatch):
     """Each build writes one European area file of its own."""
     n = itertools.count(1)
 
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         for fn in ('areas.json', 'eu_route_runs.jsonl', 'eu_lifts.jsonl'):
             (out_dir / fn).write_text('{"areas":[]}')
@@ -280,6 +296,8 @@ def fake_eu_routes(monkeypatch):
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
     monkeypatch.setattr(build_tiles, 'build_eu_routes', build_eu_routes)
     monkeypatch.setattr(build_tiles, '_read_descents', lambda *a: [])
+    # a thread for the worker: another process would not see these fakes
+    monkeypatch.setattr(build_tiles, 'eu_routes_pool', lambda: ThreadPoolExecutor(1))
 
 
 def test_route_files_stay_as_long_as_a_kept_build_names_them(fake_builders, tmp_path, monkeypatch):
@@ -434,7 +452,7 @@ def test_offline_index_published(fake_builders, tmp_path):
 
 
 def test_offline_index_lists_the_europe_stages_areas(fake_builders, tmp_path, monkeypatch):
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
         out['areas'].write_text(json.dumps({'areas': [{'id': '0a', 'name': 'Far', 'lat': 0.0, 'lon': 0.0}]}))
@@ -794,7 +812,7 @@ def _eu_inputs(monkeypatch, run_x=300):
     """The fake europe stage also writes the route inputs: runs in areas A and T, one lift in A."""
     inner = build_tiles.build_europe
 
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out = inner(out_dir, segments, dem)
         (out_dir / 'eu_route_runs.jsonl').write_text('\n'.join(json.dumps(
             {'id': i, 'name': None, 'ref': None, 'diff': 'easy', 'area': a,
@@ -867,11 +885,60 @@ def test_only_missing_area_files_are_uploaded(fake_builders, tmp_path, monkeypat
 
 def test_europe_routes_stage_failure_still_publishes(fake_builders, tmp_path, monkeypatch, capsys):
     _eu_inputs(monkeypatch)
-    monkeypatch.setattr(build_tiles, 'build_eu_routes', lambda *a, **k: (_ for _ in ()).throw(MemoryError('oom')))
+    inner = build_tiles.build_europe
+
+    def half_written(out_dir, segments=None, dem=None, osm_dir=None):
+        out = inner(out_dir, segments, dem)
+        (out_dir / 'eu_route_runs.jsonl').write_text('{"id": "r1", ')  # fails in the worker process
+        return out
+
+    monkeypatch.setattr(build_tiles, 'build_europe', half_written)
     m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
-    assert 'routeseu' not in m and 'europe' in m
+    assert 'routeseu' not in m and 'europe' in m and (tmp_path / 'site' / m['tracks']).exists()
     err = capsys.readouterr().err
-    assert 'europe routes stage failed, publishing without routeseu' in err and 'oom' in err
+    assert 'europe routes stage failed, publishing without routeseu: JSONDecodeError' in err
+
+
+def test_europe_routes_worker_is_another_process():
+    with build_tiles.eu_routes_pool() as pool:
+        assert pool.submit(os.getpid).result() != os.getpid()
+
+
+def test_europe_routes_from_the_worker_are_those_of_a_run_in_a_row(fake_builders, tmp_path, monkeypatch):
+    _eu_inputs(monkeypatch)
+    work, site = tmp_path / 'work', tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(work)])
+    speed = build_tiles.table_speed(json.loads((work / 'speed.json').read_text()))
+    index, files = build_eu_routes(work / 'europe' / 'eu_route_runs.jsonl', work / 'europe' / 'eu_lifts.jsonl',
+                                   speed, set(), tmp_path / 'in-a-row')
+    assert (site / m['routeseu']).read_bytes() == index.read_bytes()
+    assert _eu_keys(site) == sorted(files)
+    assert all((site / 'routes' / 'eu' / f'{h}.json').read_bytes() == p.read_bytes() for h, p in files.items())
+
+
+def test_europe_routes_are_built_beside_the_routes_and_sun_stages(fake_builders, tmp_path, monkeypatch, capsys):
+    fake_eu_routes(monkeypatch)
+    inner, routes_started, sun_done = build_tiles.build_eu_routes, threading.Event(), threading.Event()
+
+    def build_eu_routes(*a):
+        assert routes_started.wait(20), 'the routes stage did not start beside it'
+        assert sun_done.wait(20), 'the sun stage did not run beside it'
+        return inner(*a)
+
+    calls = []
+    fake_routes(monkeypatch, calls)
+    fake_sun(monkeypatch, [])
+    routes, sun = build_tiles.build_routes, build_tiles.build_sun
+    monkeypatch.setattr(build_tiles, 'build_routes', lambda *a, **k: (routes_started.set(), routes(*a, **k))[1])
+    monkeypatch.setattr(build_tiles, 'build_sun', lambda *a, **k: (sun(*a, **k), sun_done.set())[0])
+    monkeypatch.setattr(build_tiles, 'build_eu_routes', build_eu_routes)
+    write_lifts(build_tiles.LIFTS)
+    write_runs(build_tiles.RUNS)
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert {'routes', 'sun', 'routeseu'} <= set(m)
+    out = capsys.readouterr().out
+    for name in ('routes', 'sun', 'eu routes'):
+        assert re.search(rf'^stage {name}: \d+\.\ds$', out, re.M), name
 
 
 def test_europe_routes_upload_failure_publishes_without_the_index(fake_builders, tmp_path, monkeypatch, capsys):
@@ -1022,7 +1089,7 @@ def test_a_bucket_failure_is_told_without_naming_the_bucket(fake_builders, tmp_p
 
 def europe_with_one_area(monkeypatch):
     """A europe stage writing one area with a run and a lift, for the real European route stage."""
-    def build_europe(out_dir, segments=None, dem=None):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / 'areas.json').write_text('{"areas":[]}')
         run = {'id': 'r', 'name': 'Run', 'ref': None, 'diff': 'easy', 'area': 'a',
@@ -1073,8 +1140,8 @@ def test_an_unreadable_published_speed_file_only_warns(fake_builders, tmp_path, 
     m = build_tiles.main(args)
     (site / m['speed']).write_text('not json')
     capsys.readouterr()
-    m = build_tiles.main(args)
-    assert json.loads((site / m['speed']).read_text())['format'] == 1
+    build_tiles.main(args)
+    assert json.loads((tmp_path / 'work' / 'speed.json').read_text())['format'] == 1
     assert 'published speed table not read' in capsys.readouterr().err
 
 
@@ -1097,3 +1164,431 @@ def test_a_speed_model_that_cannot_be_fitted_leaves_each_stage_its_own(fake_buil
     m = build_tiles.main(['--local', str(tmp_path / 's'), '--skip-basemap', '--work', str(tmp_path / 'w')])
     assert 'speed' not in m and {'routes', 'routeseu'} <= set(m) and calls[0]['speed'] is None
     assert 'speed model not fitted' in capsys.readouterr().err
+
+
+def test_the_cache_reaches_the_surface_stage_and_is_swept(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_surface
+    monkeypatch.setattr(build_tiles, 'build_surface', lambda *a, **k: (seen.append(k.get('cache')), inner(*a, **k))[1])
+    StageCache(tmp_path / 'cache').put('surface', 'left-over', lambda d: None)
+    build_tiles.main(['--local', str(tmp_path / 'b'), '--skip-basemap', '--work', str(tmp_path / 'w1')])
+    assert seen == [None]                                      # no --cache: no cache
+    build_tiles.main(['--local', str(tmp_path / 'b'), '--skip-basemap', '--work', str(tmp_path / 'w2'),
+                      '--cache', str(tmp_path / 'cache')])
+    assert seen[1].root == tmp_path / 'cache' and not seen[1].compare
+    assert not (tmp_path / 'cache' / 'surface' / 'left-over').exists()
+
+
+@pytest.mark.parametrize('dry', [False, True])
+def test_a_cache_difference_fails_the_run_after_publishing(fake_builders, tmp_path, monkeypatch, dry):
+    published = []
+    real = build_tiles.publish
+    monkeypatch.setattr(build_tiles, 'publish', lambda *a, **k: (published.append(True), real(*a, **k))[1])
+    inner = build_tiles.build_surface
+
+    def differing(*a, **k):
+        assert k['cache'].compare
+        k['cache'].differences.append('surface Kaprun: result.json')
+        return inner(*a, **k)
+
+    monkeypatch.setattr(build_tiles, 'build_surface', differing)
+    where = ['--dry-run'] if dry else ['--local', str(tmp_path / 'b')]
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main([*where, '--skip-basemap', '--work', str(tmp_path / 'w'),
+                          '--cache', str(tmp_path / 'cache'), '--compare-cache'])
+    assert str(e.value.code) == 'Cached results differ from fresh ones: surface Kaprun: result.json'
+    assert published == ([] if dry else [True])
+
+
+def test_compare_cache_needs_a_cache(fake_builders, tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        build_tiles.main(['--local', str(tmp_path / 'b'), '--compare-cache'])
+    assert '--compare-cache needs --cache' in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- the cache: whole stages, built for real
+
+def _europe_feeds(feed):
+    """One European ski area beside each slope, its run over it with heights."""
+    def feature(props, coords):
+        return {'type': 'Feature', 'properties': props, 'geometry': {'type': 'LineString', 'coordinates': coords}}
+
+    runs, lifts, areas = [], [], []
+    for i, f in enumerate(_slope_runs()):
+        top, bottom = f['geometry']['coordinates']
+        area = [{'properties': {'id': f'a{i}'}}]
+        runs.append(feature({'id': f'e{i}', 'name': f'Run {i}', 'uses': ['downhill'], 'skiAreas': area},
+                            [[*top, 2000.0], [*bottom, 1880.0]]))
+        lifts.append(feature({'id': f'l{i}', 'liftType': 't-bar', 'skiAreas': area}, [bottom, top]))
+        areas.append({'type': 'Feature', 'properties': {'id': f'a{i}', 'name': f'a{i}', 'activities': ['downhill']},
+                      'geometry': {'type': 'Point', 'coordinates': top}})
+    for name, feats in (('runs.geojson', runs), ('ski_areas.geojson', areas), ('lifts.geojson', lifts)):
+        feed.files[name] = (json.dumps({'type': 'FeatureCollection', 'features': feats}).encode(), '"1"')
+
+
+@pytest.fixture
+def real_stages(fake_builders, feed, monkeypatch, tmp_path, capsys):
+    """Builds with the real surface, europe and route stages; returns build(*arguments) -> (files, log)."""
+    for name, stage in REAL_STAGES.items():
+        monkeypatch.setattr(build_tiles, name, stage)
+    fake = build_tiles.build_vectors
+
+    def build_vectors(out_dir, renderer, input_dir=None):
+        out = fake(out_dir, renderer)
+        (out_dir / 'points.csv').write_text(_slope_points())
+        out['descents'].write_text(json.dumps([{'id': d, 'dur': 100} for d in range(1, 13)]))
+        return out
+
+    monkeypatch.setattr(build_tiles, 'build_vectors', build_vectors)
+    monkeypatch.setattr(build_surface_module, 'dem_heights', None)  # no terrain model: --no-dem
+    monkeypatch.setattr(build_tiles, 'EXPORTED_FILE', tmp_path / 'no-export.json')
+    for name, path, feats in (('RUNS', 'runs.geojson', _slope_runs()), ('LIFTS', 'lifts.geojson', _slope_lifts())):
+        (tmp_path / path).write_text(json.dumps({'type': 'FeatureCollection', 'features': feats}))
+        monkeypatch.setattr(build_tiles, name, tmp_path / path)
+    _europe_feeds(feed)
+    for name, attr in (('runs.geojson', 'RUNS_URL'), ('ski_areas.geojson', 'AREAS_URL'), ('lifts.geojson', 'LIFTS_URL')):
+        monkeypatch.setattr(europe, attr, feed.url(name))
+    monkeypatch.setenv('SKIMAP_OSM_DIR', str(tmp_path / 'osm'))
+
+    def build(*args):
+        capsys.readouterr()
+        site = tmp_path / 'site'
+        m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work'), '--cache', str(tmp_path / 'cache'),
+                              '--skip-basemap', '--no-dem', '--jobs', '1', *args])
+        files = {k: (site / v).read_bytes() for k, v in m.items() if isinstance(v, str) and (site / v).is_file()}
+        out = capsys.readouterr()
+        assert 'failed' not in out.err and 'not kept' not in out.err, out.err
+        return files, out.out
+
+    return build
+
+
+WHOLE = ('surface-pack', 'europe', 'routes', 'eu-routes')
+
+
+def from_cache(log):
+    return [k for k in WHOLE if f'{k}: from the cache' in log]
+
+
+@needs_tippecanoe
+def test_a_second_build_takes_every_stage_from_the_cache(real_stages, feed):
+    first, log = real_stages()
+    assert from_cache(log) == [] and 'surface: 2 areas, 0 from the cache' in log
+    assert {'surface', 'segments', 'europe', 'routes', 'routeseu'} <= set(first)
+    second, log = real_stages()
+    assert from_cache(log) == list(WHOLE) and 'surface: 2 areas, 2 from the cache' in log
+    assert second.keys() == first.keys()
+    assert [k for k in first if first[k] != second[k]] == []
+    assert [status for _, status in feed.log[-3:]] == [304, 304, 304]
+
+
+@needs_tippecanoe
+def test_a_hide_decision_recomputes_one_area_and_europe_only(real_stages, tmp_path):
+    real_stages()
+    d = _decision('gone', *SLOPES[0], hide=True)
+    decisions = tmp_path / 'decisions.json'
+    decisions.write_text(json.dumps([{'id': d.id, 'shape': mapping(d.shape), 'accept': d.accept, 'hide': d.hide,
+                                      'run': d.run, 'signed': d.signed, 'grade': d.grade}]))
+    _, log = real_stages('--decisions', str(decisions), '--accept-changes', 'hidden on purpose')
+    assert 'surface: 2 areas, 1 from the cache' in log
+    assert from_cache(log) == ['routes', 'eu-routes']
+
+
+@needs_tippecanoe
+def test_a_changed_openskimap_recomputes_europe(real_stages, feed):
+    real_stages()
+    body, _ = feed.files['ski_areas.geojson']
+    feed.files['ski_areas.geojson'] = (body, '"2"')
+    _, log = real_stages()
+    assert from_cache(log) == ['surface-pack', 'routes', 'eu-routes']  # the same route inputs came out of it
+
+
+@needs_tippecanoe
+def test_the_sunday_compare_of_whole_stages_finds_no_difference(real_stages):
+    real_stages()
+    _, log = real_stages('--compare-cache')  # exits if anything came out otherwise
+    assert from_cache(log) == [] and 'surface: 2 areas, 0 from the cache' in log
+
+
+@needs_tippecanoe
+def test_a_failed_stage_keeps_its_entries(real_stages, monkeypatch, tmp_path):
+    real_stages()
+    entries = lambda kind: sorted(p.name for p in (tmp_path / 'cache' / kind).iterdir())
+    before = {k: entries(k) for k in ('surface', 'europe', 'routes')}
+
+    def boom(*a, **k):
+        raise MemoryError('out of memory')
+
+    monkeypatch.setattr(build_tiles, 'build_surface', boom)
+    monkeypatch.setattr(build_tiles, 'build_routes', boom)
+    monkeypatch.setattr(europe, 'RUNS_URL', europe.RUNS_URL + '.gone')  # europe: no ETag, then the fetch fails
+    lifts = tmp_path / 'lifts.geojson'  # other lifts: routes are not in the cache, so their stage runs and fails
+    lifts.write_text(json.dumps({'type': 'FeatureCollection', 'features': _slope_lifts()[:1]}))
+    with pytest.raises(AssertionError) as failed:
+        real_stages('--accept-changes', 'stages failed on purpose')
+    for name in ('surface', 'europe', 'routes'):
+        assert f'warning: {name} stage failed' in str(failed.value)
+    assert {k: entries(k) for k in before} == before
+
+
+@needs_tippecanoe
+def test_nothing_made_over_a_hole_in_the_terrain_model_is_kept(real_stages, feed, monkeypatch, tmp_path):
+    def sea(lon, lat):  # a cell the bucket denies looks like sea: no height
+        return np.full(np.shape(lon), np.nan)
+
+    def build_sun(routes, resorts, out, *a, **k):
+        return write_sun_blocks(out, [])
+
+    def asking(s, cfg, dem, a):  # every area asks the terrain model, whatever its phone heights
+        dem(np.array([a.lon0]), np.array([a.lat0]))
+        return streamline(s, cfg, dem, a)
+
+    streamline = build_surface_module.streamline
+    monkeypatch.setattr(build_surface_module, 'streamline', asking)
+    monkeypatch.setattr(build_tiles, 'dem_heights', sea)
+    monkeypatch.setattr(build_tiles, 'build_sun', build_sun)
+    body, etag = feed.files['runs.geojson']  # runs without heights, so the europe stage asks too
+    runs = json.loads(body)
+    for f in runs['features']:
+        f['geometry']['coordinates'] = [c[:2] for c in f['geometry']['coordinates']]
+    feed.files['runs.geojson'] = (json.dumps(runs).encode(), etag)
+
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--work', str(tmp_path / 'work'),
+                          '--cache', str(tmp_path / 'cache'), '--skip-basemap', '--jobs', '1'])
+    assert {'surface', 'segments', 'europe', 'routes'} <= set(m)  # built, only not kept
+    kept = {p.parent.name for p in (tmp_path / 'cache').glob('*/*')}
+    assert not kept & {'surface', 'surface-pack', 'europe', 'routes'}, kept
+
+
+def _publish_then(monkeypatch, site, act=lambda: None):
+    """Holds the basemap cut until the build has published; `seen` gets the manifest that was live then."""
+    published, seen = threading.Event(), {}
+    real_publish, real_basemap = build_tiles.publish, build_tiles.build_basemap
+
+    def publish(*a, **k):
+        manifest = real_publish(*a, **k)
+        seen['live'] = json.loads((site / 'latest.json').read_text())
+        act()
+        published.set()
+        return manifest
+
+    def build_basemap(*a, **k):
+        assert published.wait(20), 'the build waited for the cut before publishing'
+        return real_basemap(*a, **k)
+
+    monkeypatch.setattr(build_tiles, 'publish', publish)
+    monkeypatch.setattr(build_tiles, 'build_basemap', build_basemap)
+    return seen
+
+
+def _first_then_moved(tmp_path):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--work', str(tmp_path / 'work')]
+    first = build_tiles.main(args)
+    areas['detail'] = areas['detail'] | {(2300, 1500)}
+    return site, args, first
+
+
+def _area_of(site, manifest):
+    return json.loads((site / manifest['basemap']).with_name('area.json').read_text())
+
+
+def test_a_new_basemap_says_which_squares_it_holds(fake_builders, tmp_path):
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work')])
+    assert _area_of(site, m) == {'region': [[68, 44]], 'detail': [[2192, 1437]], 'zooms': [7, 12, 10, 15, 5]}
+
+
+def test_a_slow_cut_is_swapped_into_the_published_build(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+    seen = _publish_then(monkeypatch, site)
+    swapped_at_prune = []
+    real_prune = build_tiles.prune
+    monkeypatch.setattr(build_tiles, 'prune', lambda *a, **k: (swapped_at_prune.append(
+        json.loads((site / 'latest.json').read_text())['basemap']), real_prune(*a, **k))[1])
+    m = build_tiles.main(args)
+    live = json.loads((site / 'latest.json').read_text())
+    assert m == live and swapped_at_prune == [live['basemap']]
+    assert seen['live']['basemap'] == first['basemap'] and seen['live']['hillshade'] == first['hillshade']
+    assert live['basemap'] != first['basemap'] and live['hillshade'] != first['hillshade']
+    assert (live['version'], live['built']) == (seen['live']['version'], seen['live']['built'])
+    assert {k for k in live if live[k] != seen['live'][k]} == {'basemap', 'hillshade', 'offline'}
+    key = live['basemap'].split('/')[1]
+    assert live['offline'] == f'v/{live["version"]}/offline-{key}.json' and (site / live['offline']).is_file()
+    assert json.loads((site / 'v' / live['version'] / 'manifest.json').read_text()) == live
+    assert [2300, 1500] in _area_of(site, live)['detail'] and [2298, 1498] in _area_of(site, live)['detail']
+    hashes = json.loads((site / 'v' / live['version'] / 'hashes.json').read_text())
+    assert hashes['offline'] == hashlib.sha256((site / live['offline']).read_bytes()).hexdigest()
+
+
+def test_no_swap_after_an_undo(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+    after_undo = {}
+
+    def undo():
+        version = json.loads((site / 'latest.json').read_text())['version']
+        undo_build.main(['--from', version, '--local', str(site)])
+        after_undo['latest'] = (site / 'latest.json').read_bytes()
+        after_undo['own'] = (site / 'v' / version / 'manifest.json').read_bytes()
+        after_undo['path'] = site / 'v' / version / 'manifest.json'
+
+    _publish_then(monkeypatch, site, undo)
+    build_tiles.main(args)
+    assert (site / 'latest.json').read_bytes() == after_undo['latest']
+    assert after_undo['path'].read_bytes() == after_undo['own']
+
+
+def test_the_first_basemap_is_waited_for(fake_builders, tmp_path, monkeypatch):
+    real_basemap, real_publish, published = build_tiles.build_basemap, build_tiles.publish, []
+    monkeypatch.setattr(build_tiles, 'build_basemap', lambda *a, **k: (time.sleep(0.5), real_basemap(*a, **k))[1])
+    monkeypatch.setattr(build_tiles, 'publish', lambda *a, **k: published.append(real_publish(*a, **k)) or published[0])
+    build_tiles.main(['--local', str(tmp_path / 'site'), '--work', str(tmp_path / 'work')])
+    assert 'basemap' in published[0] and 'hillshade' in published[0]
+
+
+@pytest.mark.parametrize('failure', ['unavailable', 'error', 'too big'])
+def test_a_cut_that_fails_after_publishing_only_warns(fake_builders, tmp_path, monkeypatch, capsys, failure):
+    site, args, first = _first_then_moved(tmp_path)
+    inner = build_tiles.build_basemap
+
+    def broken(*a, **k):
+        if failure == 'unavailable':
+            raise BasemapUnavailable('the daily build is gone')
+        if failure == 'error':
+            raise OSError('https://secret-endpoint')
+        return inner(*a, **k)
+
+    monkeypatch.setattr(build_tiles, 'build_basemap', broken)
+    if failure == 'too big':
+        monkeypatch.setattr(build_tiles, 'MAX_BASEMAP_BYTES', 50)
+    _publish_then(monkeypatch, site)
+    m = build_tiles.main(args)
+    assert m['version'] != first['version'] and m['basemap'] == first['basemap']
+    assert json.loads((site / 'latest.json').read_text()) == m
+    out = capsys.readouterr()
+    assert 'basemap' in out.out + out.err and 'secret-endpoint' not in out.out + out.err
+    assert 'Nothing was published' not in out.out + out.err
+
+
+def test_the_surface_workers_are_not_forked_beside_the_cut(fake_builders, tmp_path, monkeypatch):
+    seen = []
+    inner = build_tiles.build_surface
+    monkeypatch.setattr(build_tiles, 'build_surface',
+                        lambda *a, **k: (seen.append(k.get('mp_context')), inner(*a, **k))[1])
+    build_tiles.main(['--local', str(tmp_path / 's'), '--work', str(tmp_path / 'w')])
+    build_tiles.main(['--local', str(tmp_path / 's2'), '--skip-basemap', '--work', str(tmp_path / 'w2')])
+    assert seen[0].get_start_method() != 'fork' and seen[1] is None
+
+
+def _while_swapping(monkeypatch, site, at, act):
+    """Runs act(put) in place of the first write of a key ending in `at` that follows the publish."""
+    armed = []
+    real_put = LocalClient.put_object
+
+    def put_object(self, Bucket, Key, Body, **kw):
+        if armed and Key.endswith(at):
+            armed.clear()
+            return act(lambda: real_put(self, Bucket, Key, Body, **kw))
+        return real_put(self, Bucket, Key, Body, **kw)
+
+    monkeypatch.setattr(LocalClient, 'put_object', put_object)
+    _publish_then(monkeypatch, site, lambda: armed.append(True))
+
+
+def test_a_swap_that_stops_half_way_does_not_keep_the_old_offline_index(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+    real_publish, real_basemap = build_tiles.publish, build_tiles.build_basemap
+
+    def bigger(region, detail, cfg, out):  # so that the new basemap's offline index differs from the old one's
+        real_basemap(region, detail, cfg, out)
+        return tiny_archive(out, b'B' * 500)
+
+    def fail(put):
+        raise ConnectionError('gone')
+
+    monkeypatch.setattr(build_tiles, 'build_basemap', bigger)
+    _while_swapping(monkeypatch, site, 'latest.json', fail)
+    second = build_tiles.main(args)
+    assert second['basemap'] == first['basemap']
+    monkeypatch.setattr(build_tiles, 'publish', real_publish)
+    fonts = build_tiles.copy_fonts
+    monkeypatch.setattr(build_tiles, 'copy_fonts', lambda work: (time.sleep(0.5), fonts(work))[1])  # the cut is done
+    third = build_tiles.main(args)
+    assert third['basemap'] != first['basemap']
+    key = third['basemap'].split('/')[1]
+    swapped = site / 'v' / second['version'] / f'offline-{key}.json'
+    assert (site / third['offline']).read_bytes() == swapped.read_bytes()
+
+
+def test_an_undo_between_the_uploads_and_the_manifest_writes_stays(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+    after = {}
+
+    def undo(put):
+        put()
+        version = json.loads((site / 'latest.json').read_text())['version']
+        undo_build.main(['--from', version, '--local', str(site)])
+        after.update({p: p.read_bytes() for p in (site / 'latest.json', site / 'v' / version / 'manifest.json')})
+
+    _while_swapping(monkeypatch, site, 'hashes.json', undo)
+    build_tiles.main(args)
+    assert after and {p: p.read_bytes() for p in after} == after
+
+
+def test_no_swap_into_a_build_an_undo_has_begun_to_take_back(fake_builders, tmp_path, monkeypatch):
+    site, args, first = _first_then_moved(tmp_path)
+
+    def mark():  # an undo marks the build before it switches latest.json
+        version = json.loads((site / 'latest.json').read_text())['version']
+        own = site / 'v' / version / 'manifest.json'
+        own.write_text(json.dumps({**json.loads(own.read_text()), 'undone': '2026-12-11T00:00:00Z'}))
+
+    _publish_then(monkeypatch, site, mark)
+    m = build_tiles.main(args)
+    live = json.loads((site / 'latest.json').read_text())
+    assert live['basemap'] == first['basemap'] == m['basemap']
+    assert json.loads((site / 'v' / live['version'] / 'manifest.json').read_text())['undone']
+
+
+def test_a_cut_too_big_with_the_kept_squares_is_cut_again_without_them(fake_builders, tmp_path, monkeypatch, capsys):
+    site, args, first = _first_then_moved(tmp_path)
+    areas['detail'] = {(2300, 1500)}  # the first build's square is wanted no more, but would be kept
+    inner, cuts = build_tiles.build_basemap, []
+
+    def by_size(region, detail, cfg, out):
+        cuts.append(set(detail))
+        inner(region, detail, cfg, out)
+        if len(detail) > 1:
+            out.write_bytes(b'x' * 5000)
+        return out
+
+    monkeypatch.setattr(build_tiles, 'build_basemap', by_size)
+    monkeypatch.setattr(build_tiles, 'MAX_BASEMAP_BYTES', 2000)
+    m = build_tiles.main(args)
+    assert len(cuts) == 2 and (2192, 1437) in cuts[0] and cuts[1] == {(2300, 1500)}
+    assert m['basemap'] != first['basemap'] and _area_of(site, m)['detail'] == [[2300, 1500]]
+    assert 'without the squares kept' in capsys.readouterr().out
+
+
+def _no_area(*a):
+    raise ConnectionError('https://secret-endpoint')
+
+
+def test_an_area_record_that_cannot_be_written_stops_the_first_publish(fake_builders, tmp_path, monkeypatch):
+    monkeypatch.setattr(build_tiles, 'put_area', _no_area)
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main(['--local', str(tmp_path / 'site'), '--work', str(tmp_path / 'work')])
+    assert str(e.value.code) == 'Not published: could not publish to the bucket (ConnectionError).'
+    assert not (tmp_path / 'site' / 'latest.json').exists()
+
+
+def test_an_area_record_that_cannot_be_written_after_publishing_only_warns(fake_builders, tmp_path, monkeypatch,
+                                                                           capsys):
+    site, args, first = _first_then_moved(tmp_path)
+    monkeypatch.setattr(build_tiles, 'put_area', _no_area)
+    _publish_then(monkeypatch, site)
+    m = build_tiles.main(args)
+    assert m['basemap'] == first['basemap'] and json.loads((site / 'latest.json').read_text()) == m
+    out = capsys.readouterr()
+    assert '::warning::basemap not swapped in: ConnectionError' in out.out
+    assert 'secret-endpoint' not in out.out + out.err

@@ -6,6 +6,7 @@ from tools import undo_build, upload_r2
 from tools.upload_r2 import LocalClient, kept_manifests, publish, prune, undo_target
 
 A, B, C, D = ('20261201-0000-a', '20261202-0000-b', '20261203-0000-c', '20261204-0000-d')
+E = '20261205-0000-e'
 
 
 @pytest.fixture
@@ -13,14 +14,16 @@ def site(tmp_path):
     return tmp_path / 'site'
 
 
-def build(site, version, base='k', **kw):
-    """One publish of a small build, as build_tiles does it."""
+def build(site, version, base='k', same=(), **kw):
+    """One publish of a small build, as build_tiles does it. `same` names files whose bytes every build
+    has alike."""
     src = site.parent / 'src' / version
     src.mkdir(parents=True, exist_ok=True)
     files = {}
-    for name, fn in [('tracks', 'tracks.pmtiles'), ('descents', 'descents.json')]:
+    for name, fn in [('tracks', 'tracks.pmtiles'), ('descents', 'descents.json'),
+                     *((n, f'{n}.json') for n in same)]:
         files[name] = src / fn
-        files[name].write_bytes(version.encode())
+        files[name].write_bytes(name.encode() if name in same else version.encode())
     base_file = src / 'basemap.pmtiles'
     base_file.write_bytes(b'b')
     m = publish(LocalClient(site), 'b', version, files, base, {'basemap': base_file},
@@ -251,3 +254,33 @@ def test_a_bucket_failure_is_told_without_naming_the_bucket(monkeypatch, broken)
         undo_build.main(['--from', A])
     assert str(e.value) == 'Not put back: could not work with the bucket (ConnectionError).'
     assert e.value.__suppress_context__  # no traceback with the endpoint in it
+
+
+def test_prune_keeps_an_old_file_still_named(site):
+    for v in (A, B, C, D, E):
+        build(site, v, same=('routes',))
+    assert latest(site)['routes'] == f'v/{A}/routes.json'
+    assert sorted(p.name for p in (site / 'v' / A).iterdir()) == ['routes.json']
+    assert not (site / 'v' / B).exists()
+    assert list(kept_manifests(LocalClient(site), 'b')) == [C, D, E]
+    assert prune(LocalClient(site), 'b', 3) == []  # nothing left to delete, nothing reported
+
+
+def test_undo_after_reuse_finds_every_file(site):
+    for v in (A, B, C, D):
+        build(site, v, same=('routes',))
+    undo(site, D)
+    m = latest(site)
+    assert m['version'] == C and m['routes'] == f'v/{A}/routes.json'
+    assert all((site / p).is_file() for p in upload_r2.named_files(m))
+    d = build(site, E, same=('routes',))  # compares with the build that was put back
+    assert d['routes'] == f'v/{A}/routes.json' and d['tracks'] == f'v/{E}/tracks.pmtiles'
+    undo(site, E)
+    assert latest(site)['version'] == C
+
+
+def test_a_reused_file_gone_from_the_bucket_is_uploaded_again(site):
+    build(site, A, same=('routes',))
+    (site / 'v' / A / 'routes.json').unlink()
+    assert build(site, B, same=('routes',))['routes'] == f'v/{B}/routes.json'
+    assert (site / 'v' / B / 'routes.json').read_bytes() == b'routes'

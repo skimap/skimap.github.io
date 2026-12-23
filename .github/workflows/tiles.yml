@@ -62,6 +62,11 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      # Runners differ in processor, and numpy and OpenBLAS pick their loops by processor: keep to AVX2, so
+      # that a result from the build cache is what this machine would have computed.
+      NPY_DISABLE_CPU_FEATURES: "X86_V4 AVX512_ICL AVX512_SPR"
+      OPENBLAS_CORETYPE: Haswell
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -127,12 +132,34 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/tippecanoe/bin" >> "$GITHUB_PATH"
 
-      - name: Tests
+      # A commit is tested once, not on every Studio and nightly build of it: an empty file in the cache says
+      # that it passed. Sundays' compare run tests again.
+      - name: Tests passed before
         if: steps.gate.outputs.go == 'true'
+        id: tests-passed
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: build/tests-passed
+          key: tests-passed-${{ github.sha }}
+          lookup-only: true
+
+      - name: Tests
+        if: steps.gate.outputs.go == 'true' && (steps.tests-passed.outputs.cache-hit != 'true' || steps.gate.outputs.compare == 'true')
         run: |
           tippecanoe --version
           pmtiles version
           pytest -q
+          mkdir -p build
+          : > build/tests-passed
+
+      - name: Remember that the tests passed
+        if: steps.gate.outputs.go == 'true' && steps.tests-passed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: build/tests-passed
+          key: tests-passed-${{ github.sha }}
 
       # The last good day export is kept encrypted in the workflow's cache (never in the public bucket:
       # it holds visitors' tracks). A failed restore or decrypt just means there is no cached export.
@@ -198,13 +225,30 @@ jobs:
           SKIMAP_GPX_DIR: build/gpx
         run: python merge.py --html-only
 
+      # What earlier builds computed (tools/stage_cache.py) and OpenSkiData's files (tools/osm_files.py).
+      # Without them the build computes and downloads everything.
+      - name: Restore the build cache
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: |
+            build/cache
+            build/osm
+          key: build-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: build-
+
       # Runs first: they list the ski areas with a recorded descent, whose lifts are wanted too.
       - name: Runs from OpenSkiData
         if: steps.gate.outputs.go == 'true'
+        env:
+          SKIMAP_OSM_DIR: build/osm
         run: python tools/fetch_runs.py --gpx build/gpx
 
       - name: Lifts from OpenSkiData
         if: steps.gate.outputs.go == 'true'
+        env:
+          SKIMAP_OSM_DIR: build/osm
         run: python tools/fetch_lifts.py
 
       - name: Build and publish
@@ -217,9 +261,12 @@ jobs:
           EU: ${{ steps.gate.outputs.eu }}
           AUTOMATIC: ${{ steps.gate.outputs.automatic }}
           ACCEPT_CHANGES: ${{ inputs.accept_changes }}
+          COMPARE: ${{ steps.gate.outputs.compare }}
+          SKIMAP_OSM_DIR: build/osm
         # New European sun and terrain shading only at night; other builds publish what is cached.
         # An automatic run never publishes over a map that was put back. A build that loses slopes
-        # against the live map is not published unless a manual run says why (accept_changes).
+        # against the live map is not published unless a manual run says why (accept_changes). Sundays'
+        # automatic builds compute everything again and fail, after publishing, where the cache was wrong.
         run: |
           budget=()
           if [ "$EU" != "true" ]; then budget=(--eu-minutes 0); fi
@@ -227,4 +274,17 @@ jobs:
           if [ "$AUTOMATIC" != "false" ]; then auto=(--automatic); fi
           accept=()
           if [ -n "${ACCEPT_CHANGES:-}" ]; then accept=(--accept-changes "$ACCEPT_CHANGES"); fi
-          python -m tools.build_tiles --input build/gpx --decisions build/day/decisions.json --removed build/day/removed.json "${budget[@]}" "${auto[@]}" "${accept[@]}"
+          compare=()
+          if [ "${COMPARE:-}" = "true" ]; then compare=(--compare-cache); fi
+          python -m tools.build_tiles --input build/gpx --cache build/cache --decisions build/day/decisions.json --removed build/day/removed.json "${budget[@]}" "${auto[@]}" "${compare[@]}" "${accept[@]}"
+
+      # Also after a failed build: what it computed still holds.
+      - name: Save the build cache
+        if: always() && steps.gate.outputs.go == 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            build/cache
+            build/osm
+          key: build-${{ github.run_id }}-${{ github.run_attempt }}

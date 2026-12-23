@@ -4,6 +4,9 @@ wherever they exist; this is the fallback, and the app marks it "≈".
 
     python -m tools.europe OUT_DIR [DRAWN_SEGMENTS]
 
+With SKIMAP_OSM_DIR set, OpenSkiData's files are kept in that folder and downloaded only when they
+changed (tools/osm_files.py).
+
 DRAWN_SEGMENTS is build_surface's drawn_segments.geojsonl; without it every run is kept whole.
 
 OpenSkiData's run coordinates carry heights taken from a terrain model (within about a metre of
@@ -49,6 +52,7 @@ try:
     from geojson_stream import iter_features
 except ImportError:
     from tools.geojson_stream import iter_features
+from tools import osm_files
 from tools.clip_runs import Cover, line_between
 from tools.europe_names import name_features
 
@@ -273,6 +277,25 @@ def _stream(url):
     return iter_features(urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120))
 
 
+def kept_etags(osm_dir: Path) -> list[str | None]:
+    """The ETags of the copies of build_europe's three files in `osm_dir`."""
+    return [osm_files.etag(url, osm_dir) for url in (RUNS_URL, AREAS_URL, LIFTS_URL)]
+
+
+def input_etags(osm_dir: Path) -> list[str | None]:
+    """Bring build_europe's three files in `osm_dir` up to date and give their ETags; None for one that
+    has none or could not be fetched (build_europe then says what that costs)."""
+    out = []
+    for url in (RUNS_URL, AREAS_URL, LIFTS_URL):
+        try:
+            osm_files.fetch(url, osm_dir)
+            out.append(osm_files.etag(url, osm_dir))
+        except Exception as e:
+            print(f"warning: {url} not fetched: {type(e).__name__}: {e}", file=sys.stderr)
+            out.append(None)
+    return out
+
+
 def read_cover(segments: Path | None) -> Cover:
     """The drawn segments of a line-delimited GeoJSON file; no file, no cover."""
     if segments is None or not Path(segments).exists():
@@ -281,21 +304,24 @@ def read_cover(segments: Path | None) -> Cover:
         return Cover([json.loads(line) for line in f if line.strip()])
 
 
-def build_europe(out_dir: Path, segments: Path | None = None, dem=None) -> dict[str, Path]:
+def build_europe(out_dir: Path, segments: Path | None = None, dem=None,
+                 osm_dir: Path | None = None) -> dict[str, Path]:
     """Fetch, estimate and tile; returns {"europe": europe.pmtiles, "areas": areas.json}. Stretches that
-    the drawn segments in `segments` cover are not dashed; missing heights are filled from `dem`, if given."""
+    the drawn segments in `segments` cover are not dashed; missing heights are filled from `dem`, if given.
+    With `osm_dir` the files are read through that folder."""
+    stream = _stream if osm_dir is None else lambda url: osm_files.open_features(osm_files.fetch(url, osm_dir))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    runs = [k for k in map(keep_run, _stream(RUNS_URL)) if k]
+    runs = [k for k in map(keep_run, stream(RUNS_URL)) if k]
     if not runs:
         raise RuntimeError("no European runs in OpenSkiData's file")
     filled, unplaced = fill_heights(runs, dem) if dem is not None else (0, sum(not has_heights(r) for r in runs))
     with_runs = {r["area"] for r in runs if r["area"] and has_heights(r)}
-    areas = [a for a in map(area_entry, _stream(AREAS_URL)) if a and a["id"] in with_runs]
+    areas = [a for a in map(area_entry, stream(AREAS_URL)) if a and a["id"] in with_runs]
     areas.sort(key=lambda a: a["id"])
     lifts = []
     try:  # for the names and the route files (both optional)
-        lifts = [k for k in map(lift_line, _stream(LIFTS_URL)) if k]
+        lifts = [k for k in map(lift_line, stream(LIFTS_URL)) if k]
         n_runs, n_lifts = write_route_inputs(runs, [k for k in map(keep_lift, lifts) if k],
                                              out_dir / "eu_route_runs.jsonl", out_dir / "eu_lifts.jsonl")
         print(f"europe routes: {n_runs} runs and {n_lifts} lifts for the area route files")
@@ -329,7 +355,7 @@ def main(argv=None):
     ap.add_argument("out_dir", type=Path)
     ap.add_argument("segments", type=Path, nargs="?")
     args = ap.parse_args(argv)
-    for k, p in build_europe(args.out_dir, segments=args.segments).items():
+    for k, p in build_europe(args.out_dir, segments=args.segments, osm_dir=osm_files.env_folder()).items():
         print(f"{k}: {p} {p.stat().st_size / 1e6:.1f} MB")
 
 

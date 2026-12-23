@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -82,6 +83,7 @@ def test_publish_order(files):
     assert {k for k in keys[:-1]} == {'v/20261206-1200-abc1234/tracks.pmtiles',
                                      'v/20261206-1200-abc1234/descents.json',
                                      'v/20261206-1200-abc1234/heat.pmtiles',
+                                     'v/20261206-1200-abc1234/hashes.json',
                                      'v/20261206-1200-abc1234/manifest.json',
                                      f'base/{"k" * 12}/basemap.pmtiles', f'base/{"k" * 12}/hillshade.pmtiles'}
     latest = c.calls[-1][2]
@@ -168,6 +170,17 @@ def test_prune_keeps_every_base_named():
     assert sorted(c.objects) == ['base/new/basemap.pmtiles', 'base/prev/basemap.pmtiles']
 
 
+def test_prune_drops_every_manifest_first():
+    """A prune that stops half way must leave no manifest naming a file it deleted."""
+    versions = ('20261201-0000-a', '20261202-0000-b', '20261203-0000-c', '20261204-0000-d')
+    objs = {f'v/{v}/{f}': (b'{}', {}) for v in versions for f in ('descents.json', 'manifest.json', 'tracks.pmtiles')}
+    c = FakeClient(objs)
+    prune(c, 'b', 2)
+    deleted = [k for kind, k, _ in c.calls if kind == 'delete']
+    assert sorted(deleted[:2]) == [f'v/{v}/manifest.json' for v in versions[:2]]
+    assert sorted(deleted[2:]) == [f'v/{v}/{f}' for v in versions[:2] for f in ('descents.json', 'tracks.pmtiles')]
+
+
 def test_read_manifest(tmp_path):
     assert read_manifest(FakeClient(), 'b') is None
     m = {'version': 'v1', 'basemap': 'base/k/basemap.pmtiles'}
@@ -188,7 +201,9 @@ def test_local_client_publishes_a_tree(files, tmp_path):
     publish(c, 'b', 'v2', own, 'k' * 12, {'basemap': None, 'hillshade': None})
     publish(c, 'b', 'v3', own, 'k' * 12, {'basemap': None, 'hillshade': None})
     assert prune(c, 'b', 1) == ['v/v1/']  # v2 stays: it is where "back" goes from v3
-    assert not (root / 'v' / 'v1').exists() and (root / 'base' / ('k' * 12)).exists()
+    # v3's files are v1's bytes, so v1's addresses stay, without its manifest
+    assert sorted(p.name for p in (root / 'v' / 'v1').iterdir()) == ['descents.json', 'heat.pmtiles', 'tracks.pmtiles']
+    assert (root / 'base' / ('k' * 12)).exists()
 
 
 def test_r2_client_sends_checksums_only_when_required(monkeypatch):
@@ -244,3 +259,47 @@ def test_prune_counts_only_builds_with_a_manifest():
     c = FakeClient(objs)
     assert prune(c, 'b', 3) == ['v/3/', 'v/5/']  # the failed uploads take none of the three places
     assert {k.split('/')[1] for k in c.objects if k.startswith('v/')} == {'0', '1', '2', '4'}
+
+
+def test_same_bytes_keep_the_live_address(files, capsys):
+    c = FakeClient()
+    files['routes'] = files['tracks'].with_name('routes.json')
+    files['routes'].write_bytes(b'{}')
+    own = {k: files[k] for k in ('tracks', 'descents', 'routes')}
+    none = {'basemap': None, 'hillshade': None}
+    publish(c, 'b', 'v1', own, 'k', none)
+    files['tracks'].write_bytes(b'new tracks')
+    n = len(c.calls)
+    m = publish(c, 'b', 'v2', own, 'k', none)
+    assert m['routes'] == 'v/v1/routes.json' and m['descents'] == 'v/v1/descents.json'
+    assert m['tracks'] == 'v/v2/tracks.pmtiles'
+    assert [k for kind, k, _ in c.calls[n:] if kind == 'upload'] == ['v/v2/tracks.pmtiles']
+    hashes = json.loads(c.objects['v/v2/hashes.json'][0])
+    assert hashes == {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in own.items()}
+    assert 'unchanged' in capsys.readouterr().out
+    n = len(c.calls)  # a reused file is reused again, at its first address
+    assert publish(c, 'b', 'v3', own, 'k', none)['routes'] == 'v/v1/routes.json'
+    assert not [k for kind, k, _ in c.calls[n:] if kind == 'upload']
+
+
+def test_a_live_build_without_hashes_is_uploaded_whole(files):
+    c = FakeClient()
+    own, _ = _split(files)
+    none = {'basemap': None, 'hillshade': None}
+    publish(c, 'b', 'v1', own, 'k', none)
+    del c.objects['v/v1/hashes.json']  # published before builds wrote their hashes
+    m = publish(c, 'b', 'v2', own, 'k', none)
+    assert m['tracks'] == 'v/v2/tracks.pmtiles' and m['heat'] == 'v/v2/heat.pmtiles'
+
+
+@pytest.mark.parametrize('body', [b'{"tracks": "ab', b'\xff\xfe', b'[]'])
+def test_hashes_that_do_not_parse_count_as_none(files, capsys, body):
+    c = FakeClient()
+    own, _ = _split(files)
+    none = {'basemap': None, 'hillshade': None}
+    publish(c, 'b', 'v1', own, 'k', none)
+    c.objects['v/v1/hashes.json'] = (body, {})
+    m = publish(c, 'b', 'v2', own, 'k', none)
+    assert m['tracks'] == 'v/v2/tracks.pmtiles' and m['heat'] == 'v/v2/heat.pmtiles'
+    assert 'warning: v/v1/hashes.json does not parse' in capsys.readouterr().err
+    assert json.loads(c.objects['v/v2/hashes.json'][0]).keys() == own.keys()

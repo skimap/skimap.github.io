@@ -44,18 +44,26 @@ class BasemapUnavailable(RuntimeError):
 Tiles = set[tuple[int, int]]
 
 
+def _zooms(cfg: dict) -> list[int]:
+    return [cfg['region_zoom'], cfg['detail_zoom'], cfg['region_max_zoom'], cfg['resort_max_zoom'],
+            cfg['world_max_zoom']]
+
+
 def area_key(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict) -> str:
     """Changes whenever the extracted area would change: the areas or the zooms.
     The areas are tile sets, so new tracks inside an area already covered keep the key."""
-    ident = {'region': sorted(region_tiles), 'detail': sorted(detail_tiles),
-             'zooms': [cfg['region_zoom'], cfg['detail_zoom'], cfg['region_max_zoom'], cfg['resort_max_zoom'],
-                       cfg['world_max_zoom']]}
+    ident = {'region': sorted(region_tiles), 'detail': sorted(detail_tiles), 'zooms': _zooms(cfg)}
     return hashlib.sha256(json.dumps(ident, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def area_record(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict) -> dict:
+    """What a basemap holds, kept beside it as base/<key>/area.json."""
+    return {'region': sorted(map(list, region_tiles)), 'detail': sorted(map(list, detail_tiles)), 'zooms': _zooms(cfg)}
 
 
 def basemap_key(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict) -> str:
     """The bucket folder of one basemap: its area key, then the Protomaps build (YYYYMMDD) it was cut from.
-    cfg["protomaps_build"] must already be a date here (see choose_build)."""
+    cfg["protomaps_build"] must already be a date here (see plan_base)."""
     return f'{area_key(region_tiles, detail_tiles, cfg)}-{cfg["protomaps_build"]}'
 
 
@@ -79,24 +87,56 @@ def newest_build(probe: Callable[[str], bool] | None = None, today: date | None 
                              f'(https://build.protomaps.com/YYYYMMDD.pmtiles)')
 
 
-def choose_build(cfg: dict, region_tiles: Tiles, detail_tiles: Tiles, prev_key: str | None, today: date,
-                 probe: Callable[[str], bool] | None = None) -> str:
-    """Which Protomaps build to cut the basemap from. A date in "protomaps_build" is used as it is. With
-    "latest", the previous basemap's build is kept while it covers the same area and is younger than
-    basemap_max_age_days, so the basemap is not cut and uploaded again every night; otherwise the
-    newest build. Raises BasemapUnavailable when the newest build cannot be found."""
+# Squares added around a newly missing one, so that tracks moving on a little do not cut the basemap again.
+DETAIL_MARGIN = 2
+REGION_MARGIN = 1
+
+
+def _age_days(build: str, today: date) -> int | None:
+    """Days since the daily build of that date (YYYYMMDD), None when it is no date."""
+    if not re.fullmatch(r'\d{8}', build):
+        return None
+    try:
+        return (today - date(int(build[:4]), int(build[4:6]), int(build[6:]))).days
+    except ValueError:
+        return None
+
+
+def _around(tiles: Tiles, r: int, z: int) -> Tiles:
+    """The zoom-z tiles within r tiles of any of these, themselves included."""
+    n = 2 ** z
+    return {(x + dx, y + dy) for x, y in tiles for dx in range(-r, r + 1) for dy in range(-r, r + 1)
+            if 0 <= x + dx < n and 0 <= y + dy < n}
+
+
+def plan_base(region: Tiles, detail: Tiles, cfg: dict, prev_key: str | None, prev_area: dict | None, today: date,
+              probe: Callable[[str], bool] | None = None) -> tuple[str, Tiles, Tiles, dict] | None:
+    """What to cut for the wanted squares: None while the live basemap (prev_key, holding prev_area) has
+    them all at the same zooms and is at most basemap_max_age_days old, else (key, region, detail, cfg with
+    the Protomaps build). A cut for missing squares keeps the live ones and takes a margin around the
+    missing ones; one for age or zooms takes the wanted squares alone, so old ones go. A date in
+    "protomaps_build" is used as it is and does not age. Without prev_area (a basemap from before it was
+    recorded) only the very same squares count as covered. Raises BasemapUnavailable when the newest
+    build cannot be found."""
     pinned = cfg['protomaps_build']
-    if pinned != 'latest':
-        return pinned
-    area, _, built = (prev_key or '').partition('-')
-    if area == area_key(region_tiles, detail_tiles, cfg) and re.fullmatch(r'\d{8}', built):
-        try:
-            age = (today - date(int(built[:4]), int(built[4:6]), int(built[6:]))).days
-        except ValueError:
-            age = None
-        if age is not None and 0 <= age <= cfg['basemap_max_age_days']:
-            return built
-    return newest_build(probe, today)
+    prev_hash, _, built = (prev_key or '').partition('-')
+    age = _age_days(built, today)
+    young = built == pinned if pinned != 'latest' else age is not None and 0 <= age <= cfg['basemap_max_age_days']
+    try:
+        old_region, old_detail = ({(x, y) for x, y in prev_area[k]} for k in ('region', 'detail'))
+        same_zooms = prev_area['zooms'] == _zooms(cfg)
+    except (KeyError, TypeError, ValueError):
+        if young and prev_hash == area_key(region, detail, cfg):
+            return None
+    else:
+        missing_region, missing_detail = region - old_region, detail - old_detail
+        if young and same_zooms and not missing_region and not missing_detail:
+            return None
+        if same_zooms and (young or pinned != 'latest'):
+            region = region | old_region | _around(missing_region, REGION_MARGIN, cfg['region_zoom'])
+            detail = detail | old_detail | _around(missing_detail, DETAIL_MARGIN, cfg['detail_zoom'])
+    cfg = {**cfg, 'protomaps_build': newest_build(probe, today) if pinned == 'latest' else pinned}
+    return basemap_key(region, detail, cfg), region, detail, cfg
 
 
 def footprint(heat: Path, z: int, pad: int) -> Tiles:
@@ -191,7 +231,7 @@ def merge_archives(parts: list[Path], out: Path) -> int:
 def _run(cmd: list[str], cfg: dict, capture: bool = False) -> subprocess.CompletedProcess:
     """Run a pmtiles command. Its output goes straight to the log, so a long download shows its
     progress as it happens (capture only for --dry-run, whose summary is printed afterwards)."""
-    print(f'$ {" ".join(cmd)}', flush=True)
+    print(f'basemap: $ {" ".join(cmd)}', flush=True)
     try:
         if capture:
             return subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -213,12 +253,12 @@ def build_basemap(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict, out: Path
         for cmd in cmds:
             res = _run(cmd + (['--dry-run'] if dry_run else []), cfg, capture=dry_run)
             if dry_run:
-                print(' '.join(cmd[3:]), '\n', (res.stdout + res.stderr).strip(), sep='')
+                print('basemap:', ' '.join(cmd[3:]), '\n', (res.stdout + res.stderr).strip(), sep='')
         if dry_run:
             return out
         out.parent.mkdir(parents=True, exist_ok=True)
         n = merge_archives([Path(c[3]) for c in cmds], out)
-        print(f'{out}: {n} tiles, {out.stat().st_size / 1e6:.1f} MB')
+        print(f'basemap: {out}: {n} tiles, {out.stat().st_size / 1e6:.1f} MB')
     return out
 
 

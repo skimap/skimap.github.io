@@ -10,7 +10,8 @@ import pytest
 from tools import build_gate
 from tools.build_gate import decide
 
-NOW = datetime(2026, 12, 23, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 23, 9, 0, tzinfo=timezone.utc)  # a Wednesday
+SUNDAY = datetime(2026, 12, 27, 2, 0, tzinfo=timezone.utc)
 WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "tiles.yml"
 
 
@@ -48,8 +49,26 @@ def test_a_run_with_accept_changes_is_the_owners_own(tmp_path, monkeypatch, nigh
     monkeypatch.setenv("NIGHTLY", str(nightly).lower())
     monkeypatch.setenv("ACCEPT_CHANGES", "old days binned")
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-    build_gate.main(fetch=lambda url: b'{"paused": "2026-12-22T10:00:00Z"}')
-    assert out.read_text() == f"go=true\neu={str(nightly).lower()}\nautomatic=false\n"
+    build_gate.main(fetch=lambda url: b'{"paused": "2026-12-22T10:00:00Z"}', now=SUNDAY)
+    assert out.read_text() == f"go=true\neu={str(nightly).lower()}\nautomatic=false\ncompare=false\n"
+
+
+@pytest.mark.parametrize("day, event, nightly, compare", [
+    (26, "workflow_dispatch", True, False),  # Saturday
+    (27, "workflow_dispatch", True, True),  # Sunday, the day server's nightly
+    (27, "schedule", False, True),
+    (27, "push", False, True),
+    (27, "workflow_dispatch", False, False),  # the owner's own start
+    (28, "schedule", False, False),  # Monday
+])
+def test_automatic_builds_on_a_sunday_compare_the_cache(tmp_path, monkeypatch, day, event, nightly, compare):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    monkeypatch.setenv("NIGHTLY", str(nightly).lower())
+    monkeypatch.delenv("ACCEPT_CHANGES", raising=False)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    build_gate.main(fetch=lambda url: b"{}", now=datetime(2026, 12, day, 23, 30, tzinfo=timezone.utc))
+    assert f"compare={str(compare).lower()}\n" in out.read_text()
 
 
 def test_main_writes_the_outputs(tmp_path, monkeypatch, capsys):
@@ -64,9 +83,9 @@ def test_main_writes_the_outputs(tmp_path, monkeypatch, capsys):
         asked.append(url)
         return json.dumps({"built": "2026-01-01T00:00:00Z"}).encode()
 
-    build_gate.main(fetch=fetch)
+    build_gate.main(fetch=fetch, now=NOW)
     assert asked == ["https://tiles.siterkep.hu/latest.json"]
-    assert out.read_text() == "other=1\ngo=true\neu=true\nautomatic=true\n"
+    assert out.read_text() == "other=1\ngo=true\neu=true\nautomatic=true\ncompare=false\n"
     assert capsys.readouterr().out.strip()
 
 
@@ -79,8 +98,8 @@ def test_main_builds_when_the_manifest_cannot_be_read(tmp_path, monkeypatch):
     def fetch(url):
         raise OSError("down")
 
-    build_gate.main(fetch=fetch)
-    assert out.read_text() == "go=true\neu=false\nautomatic=true\n"
+    build_gate.main(fetch=fetch, now=NOW)
+    assert out.read_text() == "go=true\neu=false\nautomatic=true\ncompare=false\n"
 
 
 def run_blocks(text):
@@ -155,7 +174,7 @@ def test_workflow_build_step_budgets_european_sun(tmp_path, eu, budget):
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "EU": eu, "AUTOMATIC": "false"}
     out = subprocess.run(["bash", "-euo", "pipefail", "-c", script.lstrip("|")], env=env,
                          capture_output=True, text=True, check=True).stdout.split()
-    assert out == ["-m", "tools.build_tiles", "--input", "build/gpx",
+    assert out == ["-m", "tools.build_tiles", "--input", "build/gpx", "--cache", "build/cache",
                    "--decisions", "build/day/decisions.json", "--removed", "build/day/removed.json", *budget]
 
 
@@ -199,3 +218,63 @@ def test_workflow_passes_the_reason_to_the_build(tmp_path, reason):
     out = subprocess.run(["bash", "-euo", "pipefail", "-c", script.lstrip("|")], env=env,
                          capture_output=True, text=True, check=True).stdout.splitlines()
     assert out[out.index("build/day/removed.json") + 1:] == (["--accept-changes", reason] if reason else [])
+
+
+@pytest.mark.parametrize("compare, flag", [("true", ["--compare-cache"]), ("false", []), ("", [])])
+def test_workflow_build_step_compares_the_cache_when_the_gate_says(tmp_path, compare, flag):
+    step = step_named("Build and publish")
+    assert "COMPARE: ${{ steps.gate.outputs.compare }}" in step
+    stub = tmp_path / "python"
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    stub.chmod(0o755)
+    script, = run_blocks(step)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "EU": "true", "AUTOMATIC": "false", "COMPARE": compare}
+    out = subprocess.run(["bash", "-euo", "pipefail", "-c", script.lstrip("|")], env=env,
+                         capture_output=True, text=True, check=True).stdout.split()
+    assert [a for a in out if a == "--compare-cache"] == flag
+
+
+def step_named(name):
+    step, = [s for s in steps("tiles") if s.startswith(f"name: {name}\n")]
+    return step
+
+
+def position(name):
+    return steps("tiles").index(step_named(name))
+
+
+def test_workflow_keeps_the_build_cache_between_runs():
+    restore, save = step_named("Restore the build cache"), step_named("Save the build cache")
+    assert "uses: actions/cache/restore@v4" in restore and "uses: actions/cache/save@v4" in save
+    for step in (restore, save):  # the same paths, or the saved entry is never found
+        assert "path: |\n            build/cache\n            build/osm\n" in step
+        # a run started again saves its own entry: a key that exists cannot be written
+        assert "key: build-${{ github.run_id }}-${{ github.run_attempt }}\n" in step
+        assert "continue-on-error: true\n" in step
+    assert "restore-keys: build-\n" in restore
+    assert "if: always() && steps.gate.outputs.go == 'true'\n" in save
+    assert position("Restore the build cache") < position("Runs from OpenSkiData")
+    assert position("Build and publish") < position("Save the build cache")
+    for name in ("Runs from OpenSkiData", "Lifts from OpenSkiData", "Build and publish"):
+        assert "SKIMAP_OSM_DIR: build/osm\n" in step_named(name)
+
+
+def test_workflow_tests_a_commit_once():
+    look, tests = step_named("Tests passed before"), step_named("Tests")
+    save = step_named("Remember that the tests passed")
+    for step in (look, save):
+        assert "path: build/tests-passed\n" in step and "key: tests-passed-${{ github.sha }}\n" in step
+        assert "continue-on-error: true\n" in step
+    assert "lookup-only: true\n" in look and "id: tests-passed\n" in look
+    assert ("if: steps.gate.outputs.go == 'true' && (steps.tests-passed.outputs.cache-hit != 'true'"
+            " || steps.gate.outputs.compare == 'true')\n") in tests
+    assert ": > build/tests-passed" in tests
+    assert "if: steps.gate.outputs.go == 'true' && steps.tests-passed.outputs.cache-hit != 'true'\n" in save
+    assert position("Tests passed before") < position("Tests") < position("Remember that the tests passed")
+
+
+def test_workflow_makes_numpy_compute_alike_on_every_runner():
+    tiles = job(WORKFLOW.read_text(), "tiles")
+    env = tiles.split("    steps:\n")[0]
+    assert '      NPY_DISABLE_CPU_FEATURES: "X86_V4 AVX512_ICL AVX512_SPR"\n' in env
+    assert "      OPENBLAS_CORETYPE: Haswell\n" in env

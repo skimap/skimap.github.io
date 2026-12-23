@@ -7,7 +7,7 @@ import pytest
 
 from day.builds import BuildError, Builds
 
-RUNS = "https://api.github.com/repos/skimap/skimap.github.io/actions/workflows/tiles.yml/runs?per_page=1"
+RUNS = "https://api.github.com/repos/skimap/skimap.github.io/actions/workflows/tiles.yml/runs?per_page=10"
 DISPATCH = "https://api.github.com/repos/skimap/skimap.github.io/actions/workflows/tiles.yml/dispatches"
 
 
@@ -148,3 +148,22 @@ def test_a_failure_leaves_nothing_stuck():
     assert b.latest()["state"] == "done"
     b.start()
     assert f.requests[-1].get_method() == "POST"
+
+
+@pytest.mark.parametrize("status, state", [
+    ("in_progress", "running"), ("queued", "queued"), ("pending", "queued"), ("waiting", "queued"),
+    ("requested", "queued"), ("some_new_status", "queued")])
+def test_an_older_unfinished_run_wins_over_a_newer_finished_one(status, state):
+    older = run(status, started="2026-12-11T09:00:00Z")
+    f = Fake([run("completed", "success"), older])
+    b = Builds("t", opener=f)
+    assert b.latest() == {"state": state, "started": "2026-12-11T09:00:00Z", "finished": None}
+    assert len(f.requests) == 1
+    with pytest.raises(BuildError) as e:
+        b.start()
+    assert e.value.code == "already_running"
+
+
+def test_a_running_run_is_reported_before_a_waiting_one():
+    f = Fake([run("pending"), run("in_progress")])
+    assert Builds("t", opener=f).latest()["state"] == "running"

@@ -10,7 +10,6 @@ import json
 import urllib.error
 import urllib.request
 
-QUEUED = {"queued", "waiting", "requested", "pending"}
 TIMEOUT = 5  # seconds per GitHub call: starting a build makes two, and the client waits 8 s
 
 
@@ -46,22 +45,23 @@ class Builds:
             raise BuildError(502, "github_failed") from None
 
     def latest(self) -> dict:
-        raw = self._call("GET", "runs?per_page=1")
+        """The unfinished run if there is one (a running one first), else the newest. A run the gate
+        skips finishes within a minute, so the newest one can hide an older one still building."""
+        raw = self._call("GET", "runs?per_page=10")
         try:
             runs = json.loads(raw)["workflow_runs"]
             if not runs:
                 return {"state": "none", "started": None, "finished": None}
-            run = runs[0]
-            status = run.get("status")
-            if status in QUEUED:
-                state = "queued"
-            elif status == "in_progress":
-                state = "running"
-            elif status == "completed":
+            unfinished = [r for r in runs if r["status"] != "completed"]
+            run = next((r for r in unfinished if r["status"] == "in_progress"),
+                       unfinished[0] if unfinished else runs[0])
+            finished = None
+            if run["status"] == "completed":
                 state = "done" if run.get("conclusion") == "success" else "failed"
+                finished = run.get("updated_at")
             else:
-                raise ValueError(status)
-            finished = run.get("updated_at") if status == "completed" else None
+                # queued, waiting, pending, or a status GitHub adds for a run waiting its turn
+                state = "running" if run["status"] == "in_progress" else "queued"
             return {"state": state, "started": run.get("run_started_at"), "finished": finished}
         except (ValueError, KeyError, TypeError, AttributeError):
             raise BuildError(502, "github_failed") from None

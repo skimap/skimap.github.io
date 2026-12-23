@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -110,3 +112,36 @@ def test_workflow_queues_only_runs_that_build():
     text = WORKFLOW.read_text()
     assert not re.search(r"^concurrency:", text, re.M)
     assert "    concurrency:\n      group: tiles\n      cancel-in-progress: false\n" in job(text, "tiles")
+
+
+def steps(name):
+    """The steps of a job, each as its text."""
+    text = job(WORKFLOW.read_text(), name)
+    return re.split(r"^      - ", text.split("    steps:\n", 1)[1], flags=re.M)[1:]
+
+
+def test_workflow_asks_the_gate_again_once_the_tiles_job_has_its_turn():
+    checkout, recheck, *later = steps("tiles")
+    assert "actions/checkout" in checkout
+    assert "id: gate\n" in recheck and "run: python3 -m tools.build_gate\n" in recheck
+    assert "NIGHTLY: ${{ inputs.nightly }}" in recheck
+    for step in later:
+        if "Remove the plaintext day export" in step:  # harmless cleanup, runs whatever happened
+            continue
+        assert re.search(r"^        if: .*steps\.gate\.outputs\.go == 'true'", step, re.M), step
+
+
+@pytest.mark.parametrize("eu, budget", [("true", []), ("false", ["--eu-minutes", "0"]),
+                                        ("", ["--eu-minutes", "0"])])
+def test_workflow_build_step_budgets_european_sun(tmp_path, eu, budget):
+    step, = [s for s in steps("tiles") if s.startswith("name: Build and publish\n")]
+    assert "EU: ${{ steps.gate.outputs.eu }}" in step
+    stub = tmp_path / "python"
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    stub.chmod(0o755)
+    script, = run_blocks(step)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "EU": eu}
+    out = subprocess.run(["bash", "-euo", "pipefail", "-c", script.lstrip("|")], env=env,
+                         capture_output=True, text=True, check=True).stdout.split()
+    assert out == ["-m", "tools.build_tiles", "--input", "build/gpx",
+                   "--decisions", "build/day/decisions.json", *budget]

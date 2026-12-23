@@ -187,7 +187,6 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         with self._lock:
             self._db.close()
 
-    # accounts and sessions
     @locked
     def get_meta(self, key):
         row = self._db.execute("select value from meta where key=?", (key,)).fetchone()
@@ -198,6 +197,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         with self._db:
             self._db.execute("insert or replace into meta(key, value) values(?, ?)", (key, value))
 
+    # accounts and sessions
     def _new_account(self, ip, google=None):
         ip_key = self._hmac(b"ip:", ip)
         if self._count("account", ip_key) >= ACCOUNTS_PER_IP:

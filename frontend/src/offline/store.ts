@@ -24,10 +24,15 @@ export interface AreaRecord {
     bytes: number;
     /** Only on an unfinished update: the manifest of the last complete save, whose files are still the phone's. */
     previousManifest?: Manifest;
+    /** The stored tile bytes per archive, and the shading bytes, that a complete save had in its box. */
+    tileSizes?: Partial<Record<ArchiveKey, number>>;
+    shadeSize?: number;
     /** URLs of the European area route files cached for this area (routes/eu/<hash>.json). */
     routeFiles?: string[];
     /** Whether the sun data was kept; absent on earlier saves. */
     sun?: boolean;
+    /** Which sun file that block is from; earlier saves lack it and kept sun.bin only. */
+    sunFile?: 'sun' | 'suneu';
     /** URLs of the terrain shading tiles cached for this area. */
     shadeFiles?: string[];
     savedAt: number;

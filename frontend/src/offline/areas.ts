@@ -84,21 +84,28 @@ export function assetUrls(m: Manifest, fontStacks: string[]): string[] {
     return urls;
 }
 
-/** Bytes an update would download: archives whose URL changed, the sun block when its file changed or the
- *  area has none yet, and the json files when the version changed. */
+/** Bytes an update would download: archives whose URL changed, what the box grew by in the others, the sun
+ *  block when its file changed or the area has none yet, and the json files whose address changed. */
 export function updateBytes(rec: AreaRecord, area: OfflineArea, m: Manifest, json: OfflineIndex['json'] = {}): number {
     const current = archiveUrls(m);
     let bytes = 0;
     for (const key of ARCHIVE_KEYS) {
-        if (current[key] && current[key] !== rec.archives[key]) bytes += area.bytes[key] ?? 0;
+        if (!current[key]) continue;
+        const listed = area.bytes[key] ?? 0;
+        if (current[key] !== rec.archives[key]) bytes += listed;
+        else if (rec.tileSizes) bytes += Math.max(0, listed - (rec.tileSizes[key] ?? 0));
     }
+    if (rec.tileSizes && m.euhillshade) bytes += Math.max(0, area.shade - (rec.shadeSize ?? 0));
     const sun = area.sun;
     if (sun && m[sun.file]) {
         // Saves from before `sun` was recorded only ever kept sun.bin.
-        const kept = (rec.sun ?? sun.file === 'sun') && rec.manifest[sun.file];
+        const kept = (rec.sun ?? sun.file === 'sun') && (rec.sunFile ?? sun.file) === sun.file && rec.manifest[sun.file];
         if (!kept || tileUrl(rec.manifest, sun.file) !== tileUrl(m, sun.file)) bytes += sun.bytes;
     }
-    if (rec.version !== m.version) bytes += Object.values(json).reduce((a, b) => a + b, 0);
+    // A build keeps the address of a file that did not change, and a stored address is not fetched again.
+    for (const [key, size] of Object.entries(json) as [keyof typeof json & string, number][]) {
+        if (m[key] && m[key] !== rec.manifest[key]) bytes += size;
+    }
     return bytes;
 }
 
@@ -236,21 +243,34 @@ export async function saveArea(
     const record = (complete: boolean): AreaRecord => {
         const before = old?.complete ? old.manifest : old?.previousManifest;
         const noBlock = old?.sun === false;
+        // The file the earlier block came from.
+        const oldSun = old?.sunFile ?? (old?.sun ? area.sun?.file : undefined) ?? 'sun';
         // As with the shading: a build that brought no sun block leaves the earlier one as it is.
-        const sunKept = complete && !sun && !noBlock && !!(before?.sun || before?.suneu);
-        const files = complete ? routeFiles : routeFiles ?? old?.routeFiles;
+        const sunKept = complete && !sun && !noBlock && !!before?.[oldSun];
+        const sunFile = sun ? area.sun!.file : sunKept ? oldSun : complete ? undefined : old?.sunFile;
+        // Area routes that could not be fetched: the earlier files stay, with the index that lists them.
+        const routesKept = complete && !routeFiles && !!old?.routeFiles?.length;
+        const manifest = {
+            ...m,
+            ...(sunKept ? {[oldSun]: before![oldSun]} : {}),
+            ...(routesKept && before?.routeseu ? {routeseu: before.routeseu} : {}),
+        };
+        // Until the save is complete both the earlier files and the new ones are named.
+        const files = routesKept ? old!.routeFiles : complete || !(routeFiles || old?.routeFiles) ? routeFiles
+            : [...new Set([...(old?.routeFiles ?? []), ...(routeFiles ?? [])])];
         // Until the save is complete, the record names both the earlier shading tiles and those on their way,
         // so a prune in between keeps them. A build without shading leaves the earlier ones as they are.
         const shaded = !m.euhillshade ? old?.shadeFiles ?? []
             : complete ? shadeFiles : [...new Set([...(old?.shadeFiles ?? []), ...shade])];
         return {
             name: key, title: area.was ?? area.name ?? '', version: m.version, archives: urls, total, stored,
-            manifest: sunKept ? {...m, sun: before!.sun ?? m.sun, suneu: before!.suneu ?? m.suneu} : m,
+            manifest,
             ...(complete ? {} : {previousArchives: previousUrls(old, urls), ...(before ? {previousManifest: before} : {})}),
             bytes: complete ? size : Math.round(size * (total ? stored / total : 0)),
-            // An unfinished update keeps naming the earlier area files, so the prune does not drop them.
             ...(files ? {routeFiles: files} : {}),
             shadeFiles: shaded,
+            ...(sunFile ? {sunFile} : {}),
+            ...(complete ? {tileSizes: area.bytes, shadeSize: m.euhillshade ? area.shade : old?.shadeSize} : {}),
             // An unfinished update of a save without a sun block still has none.
             ...(complete ? {sun: sun || sunKept} : noBlock ? {sun: false} : {}),
             savedAt: Date.now(), complete,
@@ -353,7 +373,9 @@ export async function deleteArea(name: string, store: TileStore): Promise<void> 
 }
 
 async function fetchJsonDefault(url: string): Promise<unknown> {
-    const res = await fetch(url);
+    // Asking the network again would download a stored file behind the service worker's back.
+    const held = typeof caches === 'undefined' ? undefined : await (await caches.open(ASSET_CACHE)).match(url);
+    const res = held ?? await fetch(url);
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     return res.json();
 }
@@ -384,6 +406,7 @@ export function defaultSaveDeps(store: TileStore): SaveDeps {
         store,
         fetchTile,
         fetchTileJson,
+        fetchJson: fetchJsonDefault,
         async areaTiles(url, key, area) {
             return areaTiles(await pmtilesDirectory(new PMTiles(url)), key, area);
         },

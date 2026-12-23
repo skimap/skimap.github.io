@@ -20,7 +20,7 @@ export type AreaState = 'new' | 'partial' | 'current' | 'outdated';
 /** `name` is the record key; `title` is what is shown ('' for an area without a name), the key when absent. */
 export interface AreaView { name: string; title?: string; bytes: number; state: AreaState; updateBytes: number; noSun?: boolean }
 
-export interface SavedView { name: string; title?: string; bytes: number; savedAt: number; updateBytes: number; noSun?: boolean }
+export interface SavedView { name: string; title?: string; bytes: number; savedAt: number; updateBytes: number; noSun?: boolean; partial?: boolean }
 
 export type SaveFailure = Exclude<SaveResult, { status: 'done' } | { status: 'cancelled' }>;
 
@@ -62,7 +62,7 @@ export async function settleSave(save: () => Promise<SaveResult>): Promise<SaveR
 
 /** A record's row in the saved list. Earlier saves have no `sun` field and are not said to lack it. */
 export function savedView(r: AreaRecord, updateBytes: number): SavedView {
-    return {name: r.name, title: r.title, bytes: r.bytes, savedAt: r.savedAt, updateBytes, noSun: r.sun === false};
+    return {name: r.name, title: r.title, bytes: r.bytes, savedAt: r.savedAt, updateBytes, noSun: r.sun === false, partial: r.complete === false};
 }
 
 /** What a saved record needs next, given the index entry for it. */
@@ -146,8 +146,9 @@ export function OfflineBody(p: OfflineBodyProps) {
                             <li key={s.name} className="flex flex-col gap-1">
                                 <div className="flex justify-between gap-3 text-body">
                                     <b className="min-w-0 truncate">{shown(s)}</b>
-                                    <span className="tabular-nums shrink-0">{mb(s.bytes)} MB · {new Date(s.savedAt).toLocaleDateString(p.lang)}</span>
+                                    <span className="tabular-nums shrink-0">{!(s.partial && !s.bytes) && `${mb(s.bytes)} MB · `}{new Date(s.savedAt).toLocaleDateString(p.lang)}</span>
                                 </div>
+                                {s.partial && <span className="text-subhead text-ink-2">{t('offline.partial')}</span>}
                                 {s.noSun && <span className="text-subhead text-ink-2">{t('offline.noSun')}</span>}
                                 {progressRow(s.name)}
                                 {failureText(s.name)}
@@ -161,7 +162,8 @@ export function OfflineBody(p: OfflineBodyProps) {
                                     </div>
                                 ) : (
                                     <div className="flex flex-col gap-2">
-                                        {here(s.name) && s.updateBytes > 0 && action(format(t('offline.update'), {mb: mb(s.updateBytes)}), () => p.onSave(s.name), 'secondary')}
+                                        {here(s.name) && s.partial && action(t('offline.resume'), () => p.onSave(s.name), 'secondary')}
+                                        {here(s.name) && !s.partial && s.updateBytes > 0 && action(format(t('offline.update'), {mb: mb(s.updateBytes)}), () => p.onSave(s.name), 'secondary')}
                                         <Button variant="destructive" full disabled={p.running?.name === s.name} onClick={() => p.onConfirm(s.name)}>{t('offline.delete')}</Button>
                                     </div>
                                 )}

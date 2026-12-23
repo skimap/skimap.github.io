@@ -20,6 +20,7 @@ import io
 import json
 import os
 import shutil
+import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -157,11 +158,23 @@ def _drop_never_live(client, bucket: str, live: dict | None):
         client.delete_objects(Bucket=bucket, Delete={'Objects': [{'Key': own_key(v)} for v in newer]})
 
 
+def _hashes(client, bucket: str, version: str) -> dict:
+    """That build's hashes.json; one that does not parse counts as none, so everything is uploaded."""
+    try:
+        hashes = _get_json(client, bucket, _hashes_key(version))
+        if hashes is None or isinstance(hashes, dict):
+            return hashes or {}
+    except ValueError:
+        pass
+    print(f'warning: {_hashes_key(version)} does not parse, counting it as empty', file=sys.stderr)
+    return {}
+
+
 def _upload_changed(client, bucket: str, version: str, files: dict[str, Path]) -> dict[str, str]:
     """name -> address for `files`: the live build's address where that holds the same bytes, else uploaded
     under this version. Writes this build's hashes.json for the next one to compare with."""
     live = read_manifest(client, bucket) or {}
-    known = (_get_json(client, bucket, _hashes_key(live['version'])) if live else None) or {}
+    known = _hashes(client, bucket, live['version']) if live else {}
     addresses, hashes = {}, {}
     for name, path in files.items():
         with open(path, 'rb') as f:
@@ -239,7 +252,7 @@ def swap_base(client, bucket: str, version: str, key: str, base_files: dict[str,
     if live_state(live) != (version, None):
         return False
     # the next build keeps the live index where its own is the same: by the hash of the one now linked
-    hashes = _get_json(client, bucket, _hashes_key(version)) or {}
+    hashes = _hashes(client, bucket, version)
     hashes['offline'] = hashlib.sha256(offline.read_bytes()).hexdigest()
     client.put_object(Bucket=bucket, Key=_hashes_key(version), Body=json.dumps(hashes).encode(),
                       ContentType='application/json', CacheControl=IMMUTABLE)
@@ -323,13 +336,17 @@ def prune(client, bucket: str, keep: int, keep_base: set[str] | None = None) -> 
     for v, m in manifests.items():
         if v in spared:
             named.update(named_files(m))
-    doomed = []
+    doomed, keys = [], []
     for v in _versions(client, bucket):
         if v not in spared:
-            keys = [k for k in _list(client, bucket, f'v/{v}/') if k not in named]
-            if keys:
-                _delete_keys(client, bucket, keys)
+            gone = [k for k in _list(client, bucket, f'v/{v}/') if k not in named]
+            if gone:
+                keys += gone
                 doomed.append(f'v/{v}/')
+    # every manifest first: a prune that stops half way leaves none naming a deleted file
+    first = {own_key(v) for v in manifests}
+    _delete_keys(client, bucket, [k for k in keys if k in first])
+    _delete_keys(client, bucket, [k for k in keys if k not in first])
     if keep_base is not None:
         bases = {m[k].split('/')[1] for v, m in manifests.items() if v in spared
                  for k in ('basemap', 'hillshade') if k in m}

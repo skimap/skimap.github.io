@@ -7,6 +7,7 @@ import time
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from pmtiles.tile import Compression, TileType
@@ -1267,9 +1268,42 @@ def test_a_failed_stage_keeps_its_entries(real_stages, monkeypatch, tmp_path):
     monkeypatch.setattr(build_tiles, 'build_surface', boom)
     monkeypatch.setattr(build_tiles, 'build_routes', boom)
     monkeypatch.setattr(europe, 'RUNS_URL', europe.RUNS_URL + '.gone')  # europe: no ETag, then the fetch fails
-    with pytest.raises(AssertionError, match='stage failed'):
+    lifts = tmp_path / 'lifts.geojson'  # other lifts: routes are not in the cache, so their stage runs and fails
+    lifts.write_text(json.dumps({'type': 'FeatureCollection', 'features': _slope_lifts()[:1]}))
+    with pytest.raises(AssertionError) as failed:
         real_stages('--accept-changes', 'stages failed on purpose')
+    for name in ('surface', 'europe', 'routes'):
+        assert f'warning: {name} stage failed' in str(failed.value)
     assert {k: entries(k) for k in before} == before
+
+
+@needs_tippecanoe
+def test_nothing_made_over_a_hole_in_the_terrain_model_is_kept(real_stages, feed, monkeypatch, tmp_path):
+    def sea(lon, lat):  # a cell the bucket denies looks like sea: no height
+        return np.full(np.shape(lon), np.nan)
+
+    def build_sun(routes, resorts, out, *a, **k):
+        return write_sun_blocks(out, [])
+
+    def asking(s, cfg, dem, a):  # every area asks the terrain model, whatever its phone heights
+        dem(np.array([a.lon0]), np.array([a.lat0]))
+        return streamline(s, cfg, dem, a)
+
+    streamline = build_surface_module.streamline
+    monkeypatch.setattr(build_surface_module, 'streamline', asking)
+    monkeypatch.setattr(build_tiles, 'dem_heights', sea)
+    monkeypatch.setattr(build_tiles, 'build_sun', build_sun)
+    body, etag = feed.files['runs.geojson']  # runs without heights, so the europe stage asks too
+    runs = json.loads(body)
+    for f in runs['features']:
+        f['geometry']['coordinates'] = [c[:2] for c in f['geometry']['coordinates']]
+    feed.files['runs.geojson'] = (json.dumps(runs).encode(), etag)
+
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--work', str(tmp_path / 'work'),
+                          '--cache', str(tmp_path / 'cache'), '--skip-basemap', '--jobs', '1'])
+    assert {'surface', 'segments', 'europe', 'routes'} <= set(m)  # built, only not kept
+    kept = {p.parent.name for p in (tmp_path / 'cache').glob('*/*')}
+    assert not kept & {'surface', 'surface-pack', 'europe', 'routes'}, kept
 
 
 def _publish_then(monkeypatch, site, act=lambda: None):

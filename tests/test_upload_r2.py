@@ -170,6 +170,17 @@ def test_prune_keeps_every_base_named():
     assert sorted(c.objects) == ['base/new/basemap.pmtiles', 'base/prev/basemap.pmtiles']
 
 
+def test_prune_drops_every_manifest_first():
+    """A prune that stops half way must leave no manifest naming a file it deleted."""
+    versions = ('20261201-0000-a', '20261202-0000-b', '20261203-0000-c', '20261204-0000-d')
+    objs = {f'v/{v}/{f}': (b'{}', {}) for v in versions for f in ('descents.json', 'manifest.json', 'tracks.pmtiles')}
+    c = FakeClient(objs)
+    prune(c, 'b', 2)
+    deleted = [k for kind, k, _ in c.calls if kind == 'delete']
+    assert sorted(deleted[:2]) == [f'v/{v}/manifest.json' for v in versions[:2]]
+    assert sorted(deleted[2:]) == [f'v/{v}/{f}' for v in versions[:2] for f in ('descents.json', 'tracks.pmtiles')]
+
+
 def test_read_manifest(tmp_path):
     assert read_manifest(FakeClient(), 'b') is None
     m = {'version': 'v1', 'basemap': 'base/k/basemap.pmtiles'}
@@ -279,3 +290,16 @@ def test_a_live_build_without_hashes_is_uploaded_whole(files):
     del c.objects['v/v1/hashes.json']  # published before builds wrote their hashes
     m = publish(c, 'b', 'v2', own, 'k', none)
     assert m['tracks'] == 'v/v2/tracks.pmtiles' and m['heat'] == 'v/v2/heat.pmtiles'
+
+
+@pytest.mark.parametrize('body', [b'{"tracks": "ab', b'\xff\xfe', b'[]'])
+def test_hashes_that_do_not_parse_count_as_none(files, capsys, body):
+    c = FakeClient()
+    own, _ = _split(files)
+    none = {'basemap': None, 'hillshade': None}
+    publish(c, 'b', 'v1', own, 'k', none)
+    c.objects['v/v1/hashes.json'] = (body, {})
+    m = publish(c, 'b', 'v2', own, 'k', none)
+    assert m['tracks'] == 'v/v2/tracks.pmtiles' and m['heat'] == 'v/v2/heat.pmtiles'
+    assert 'warning: v/v1/hashes.json does not parse' in capsys.readouterr().err
+    assert json.loads(c.objects['v/v2/hashes.json'][0]).keys() == own.keys()

@@ -73,8 +73,8 @@ def _whole(entry: Path) -> bool:
 
 
 def _content(path: Path):
-    """What two results are compared by: an archive's decoded tiles (tippecanoe writes its command line,
-    temp folders and all, into the file), otherwise the bytes."""
+    """What two results are compared by: an archive's decoded tiles (what it shows, whatever its metadata
+    and compression), otherwise the bytes."""
     if path.suffix == '.pmtiles':
         try:
             with open(path, 'rb') as f:

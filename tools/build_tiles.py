@@ -274,7 +274,7 @@ def cut_basemap(client, bucket: str | None, work: Path, cfg: dict, region, detai
         plan = plan_base(region, detail, cfg, prev_key, prev_area, _today())
         if plan is None:
             return prev_key, reused, None
-        key, cut_region, cut_detail, build_cfg = plan
+        _, cut_region, cut_detail, build_cfg = plan
         tries = [(cut_region, cut_detail)]
         if tries[0] != (region, detail):  # over the limit with the kept squares: once more without them
             tries.append((region, detail))
@@ -530,12 +530,12 @@ def main(argv=None):
         done, cut = cut, None
         try:
             key, base_files, area = done.result()
-        except BasemapUnavailable as e:
+        except (BasemapUnavailable, BasemapTooBig) as e:
+            if isinstance(e, BasemapTooBig) and not has_prev:  # nothing to show the map on
+                sys.exit(f'{e} Nothing was published.')
             print(f'warning: basemap not rebuilt, keeping the previous one ({prev_key or "none"}).\n{e}',
                   file=sys.stderr)
             return
-        except BasemapTooBig as e:
-            sys.exit(f'{e} Nothing was published.')
         if area is not None and client is not None:
             with bucket_errors('Not published: could not publish to the bucket'):
                 put_area(client, bucket, key, area)

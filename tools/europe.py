@@ -343,10 +343,11 @@ def build_europe(out_dir: Path, segments: Path | None = None, dem=None,
             f.write(json.dumps(ft, ensure_ascii=False, separators=(",", ":")) + "\n")
     pm = out_dir / "europe.pmtiles"
     args = [a for layer in ("eu_runs", "eu_pieces", "eu_covered", "names")
-            for a in ("-L", json.dumps({"file": str(out_dir / f"{layer}.geojsonl"), "layer": layer}))]
-    subprocess.run(["tippecanoe", "-o", str(pm), "--force", "--read-parallel", "-q", *args,
+            for a in ("-L", json.dumps({"file": f"{layer}.geojsonl", "layer": layer}))]
+    # relative names: the command line goes into the archive, and the folder must not change its bytes
+    subprocess.run(["tippecanoe", "-o", pm.name, "--force", "--read-parallel", "-q", *args,
                     "--minimum-zoom=9", "--maximum-zoom=14", "--no-tile-size-limit", "--no-feature-limit",
-                    "--attribution=OpenSkiData © OpenStreetMap contributors"], check=True)
+                    "--attribution=OpenSkiData © OpenStreetMap contributors"], cwd=out_dir, check=True)
     return {"europe": pm, "areas": out_dir / "areas.json"}
 
 

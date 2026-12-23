@@ -336,6 +336,16 @@ def test_europe_pmtiles_has_the_four_layers_at_their_zooms(monkeypatch, tmp_path
     europe.build_europe(tmp_path / "b")  # an empty eu_covered layer must not stop tippecanoe
 
 
+@pytest.mark.skipif(not shutil.which("tippecanoe"), reason="needs tippecanoe")
+def test_europe_pmtiles_does_not_depend_on_its_folder(monkeypatch, tmp_path):
+    real = europe.subprocess.run
+    _fake_europe(monkeypatch)
+    monkeypatch.setattr(europe.subprocess, "run", real)
+    first = europe.build_europe(tmp_path / "one")["europe"]
+    second = europe.build_europe(tmp_path / "two" / "deeper")["europe"]
+    assert first.read_bytes() == second.read_bytes()
+
+
 def _serve_europe(feed, monkeypatch):
     """The made-up OpenSkiData of _fake_europe on a local server, with ETags, read for real."""
     real = europe._stream, europe.subprocess.run

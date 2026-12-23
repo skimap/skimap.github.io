@@ -1470,6 +1470,34 @@ def test_a_cut_that_fails_after_publishing_only_warns(fake_builders, tmp_path, m
     assert 'Nothing was published' not in out.out + out.err
 
 
+def test_a_cut_over_the_limit_before_publishing_keeps_the_previous_basemap(fake_builders, tmp_path, monkeypatch,
+                                                                         capsys):
+    site, args, first = _first_then_moved(tmp_path)
+    cut_over = threading.Event()
+    inner, real_check = build_tiles.cut_basemap, build_tiles.check
+
+    def cut_basemap(*a):
+        try:
+            return inner(*a)
+        finally:
+            cut_over.set()
+
+    def check(*a):
+        assert cut_over.wait(20)
+        time.sleep(0.2)  # the future is done just after the cut returns
+        return real_check(*a)
+
+    monkeypatch.setattr(build_tiles, 'cut_basemap', cut_basemap)
+    monkeypatch.setattr(build_tiles, 'check', check)
+    monkeypatch.setattr(build_tiles, 'MAX_BASEMAP_BYTES', 50)
+    m = build_tiles.main(args)
+    assert m['version'] != first['version']
+    assert (m['basemap'], m['hillshade']) == (first['basemap'], first['hillshade'])
+    assert json.loads((site / 'latest.json').read_text()) == m
+    err = capsys.readouterr().err
+    assert 'warning: basemap not rebuilt, keeping the previous one' in err and 'over the' in err
+
+
 def test_the_surface_workers_are_not_forked_beside_the_cut(fake_builders, tmp_path, monkeypatch):
     seen = []
     inner = build_tiles.build_surface

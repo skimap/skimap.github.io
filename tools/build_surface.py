@@ -365,8 +365,10 @@ def build_surface(points_csv: Path, runs: Path | None, out_dir: Path, cfg: dict,
 
         def archives():
             pack(tiles, out['surface'])
-            subprocess.run(tippecanoe_cmd(sink.paths['contours'], sink.paths['breaks'], sink.paths['segments'],
-                                          sink.paths['arrows'], out['segments']), check=True)
+            # relative names: the command line goes into the archive, and no folder must change its bytes
+            layers = (Path(sink.paths[k].name) for k in ('contours', 'breaks', 'segments', 'arrows'))
+            subprocess.run(tippecanoe_cmd(*layers, Path(out['segments'].name)), cwd=tmp, check=True)
+            shutil.move(tmp / out['segments'].name, out['segments'])
 
         # the areas in their order say everything that goes into the archives
         cached_stage(cache, 'surface-pack', digest(*keys) if cache and not gapped else None, out_dir,

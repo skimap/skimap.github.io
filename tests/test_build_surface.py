@@ -53,6 +53,10 @@ def test_build_surface_on_real_tracks(tmp_path, monkeypatch):
     assert Reader(MmapSource(open(out['segments'], 'rb'))).header()['tile_type'] == TileType.MVT
 
 
+def _fake_tippecanoe(cmd, cwd, **_):
+    (Path(cwd) / cmd[cmd.index('-o') + 1]).write_bytes(b'archive')
+
+
 def _fake_wash(folder, *_):
     f = folder / '14' / '1' / '1.png'
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -99,7 +103,7 @@ def test_build_surface_writes_run_profiles_but_does_not_publish_them(tmp_path, m
     monkeypatch.setattr(bs, 'contour_features', lambda *_: [])
     monkeypatch.setattr(bs, '_add_wash', _fake_wash)
     monkeypatch.setattr(bs, 'pack', lambda *_: None)
-    monkeypatch.setattr(bs.subprocess, 'run', lambda *_, **__: None)
+    monkeypatch.setattr(bs.subprocess, 'run', _fake_tippecanoe)
     runs = tmp_path / 'runs.geojson'
     lon1 = 10.0 + 60.0 / (111320.0 * np.cos(np.radians(47.0)))
     lat = 47.0 + 50.0 / 111320.0
@@ -139,9 +143,10 @@ def _patched_two_square_segments(monkeypatch, tmp_path, seen=None):
     def fake_run(cmd, **kw):
         for arg in cmd:
             if arg.startswith('segments:'):
-                sinks['segments'] = Path(arg.split(':', 1)[1]).read_text()
+                sinks['segments'] = (Path(kw['cwd']) / arg.split(':', 1)[1]).read_text()
             if arg.startswith('breaks:') and seen is not None:
-                seen['breaks'] = Path(arg.split(':', 1)[1]).read_text()
+                seen['breaks'] = (Path(kw['cwd']) / arg.split(':', 1)[1]).read_text()
+        _fake_tippecanoe(cmd, **kw)
 
     def fake_breaks(*args, **kw):
         if seen is not None:
@@ -260,7 +265,8 @@ def _three_area_build(monkeypatch, fail_on=None, slow_first=0.0):
         for arg in cmd:
             for layer in ('contours', 'breaks', 'segments', 'arrows'):
                 if arg.startswith(layer + ':'):
-                    captured[layer] = Path(arg.split(':', 1)[1]).read_text()
+                    captured[layer] = (Path(kw['cwd']) / arg.split(':', 1)[1]).read_text()
+        _fake_tippecanoe(cmd, **kw)
 
     monkeypatch.setattr(bs.subprocess, 'run', fake_run)
     return captured
@@ -426,7 +432,7 @@ def _slope_build(folder, points=None, runs=None, lifts=None, decisions=None, **k
 
 
 def _tiles(path):
-    """Decompressed tiles of a pmtiles file by (z, x, y): tippecanoe's own metadata holds paths."""
+    """Decompressed tiles of a pmtiles file by (z, x, y)."""
     with open(path, 'rb') as f:
         src = MmapSource(f)
         return {zxy: gzip.decompress(data) if data[:2] == b'\x1f\x8b' else data for zxy, data in all_tiles(src)}
@@ -563,8 +569,15 @@ def _no_tippecanoe(monkeypatch):
 
 
 @needs_tippecanoe
+def test_the_same_input_gives_the_same_archives_from_any_folder(tmp_path):
+    _slope_build(tmp_path / 'one', jobs=1)
+    _slope_build(tmp_path / 'two' / 'deeper', jobs=1)
+    for name in ('surface.pmtiles', 'segments.pmtiles'):
+        assert (tmp_path / 'one' / 'out' / name).read_bytes() == (tmp_path / 'two' / 'deeper' / 'out' / name).read_bytes(), name
+
+
+@needs_tippecanoe
 def test_an_unchanged_surface_keeps_the_bytes_of_its_archives(tmp_path, monkeypatch, capsys):
-    """tippecanoe writes its temp folders into the file, so only a copy gives the same bytes."""
     _slope_build(tmp_path / 'first', jobs=1, cache=StageCache(tmp_path / 'cache'))
     _no_tippecanoe(monkeypatch)
     _slope_build(tmp_path / 'second', jobs=1, cache=StageCache(tmp_path / 'cache'), exported=5)

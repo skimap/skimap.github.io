@@ -1,14 +1,35 @@
-# Handoff: branch claude/optimistic-goldberg-xro4ak (2026-12-23)
+# Handoff: Block C, branch claude/upbeat-faraday-l8679q (2026-12-23)
 
-Pick up from here. Trust `git log` and this file over memory. **Blocks A and B are built, reviewed and pushed on this branch, and nothing of them is live**: they go live when the branch is merged and the day server on the VM is updated (see "When you are back at a computer"). Next is Block C, at "Next steps".
+Pick up from here. Trust `git log` and this file over memory. **Blocks A and B are merged. Block C (steps 10 to 13) is built, reviewed and pushed on this branch; nothing of it is live** until the pull request is merged and the day server on the VM is updated (see "When you are back at a computer").
 
 ## State
-- Branch: main d154b0c, then the design notes, Block A (`claude/tender-gates-nhn0ao`, pull request 35), then Block B (pull request 36). **Pull request 36 holds both blocks**, so merging it alone is enough.
-- Block B's plan: `docs/superpowers/plans/2026-12-23-block-b-segments.md`. Design, results and figures: `docs/superpowers/specs/2026-12-22-junction-segments-design.md`.
-- Checks at the end of Block B: pytest 1663 passed, 5 skipped, and the 2 known failures (`test_build_surface_on_real_tracks`, `test_build_vectors_smoke`: Mac binaries, "Exec format error"); vitest 2215 passed, 1 skipped; tsc clean.
-- Smoke on the small local Kaprun site: viewport, chips, day, top, rotate, dayshow, polish, route, sequences, layout, routing and follow ran without a failure. Not run: sun, and offline beyond its first part (that site has only one resort).
-- Stability gate (`tools/surface/check.py`, may fall 3 points at most): 73.1 % and 69.1 % with two seeds, against 67.3 % before Block B.
-- Never tried for real, because it only works once merged: Block A's workflows, the nightly start from the VM, the map warnings on a phone, the undo against the real bucket; `day.reclean` with Block B's rules on the real days; a full tile build with Block B (a cloud container runs out of memory). Not tried on real devices: turning the map, the travel arrow.
+- Branch: origin/main 02eed34 (Blocks A and B), then Block C. Plans: `docs/superpowers/plans/2026-12-23-block-c-{offline-europe,names,build-speed,your-day}.md`; the designs they argue from are in `docs/superpowers/specs/2026-12-22-*.md`.
+- Checks at the end of Block C: on a8c723c tsc is clean, vitest 2431 passed and 1 skipped, pytest 1847 passed and 5 skipped with only the 2 known failures (Mac binaries, "Exec format error"). The smoke test passed in all 15 parts on aae070d (Block C with main merged in); the run on a8c723c, with the wishes of 23 December, was still going when this was written.
+- **The first map build after the merge of Blocks A and B stopped at the publish check** (run 51426420518: "Cortina Tofane 4.4 km before, 2.5 km now"). It was no crash and no lost slope: all of that resort comes from one recording that rides the gondola "Cortina Skyline (Son dei Prade - Cianzopè)" down and back. The gondola is in the fresh lift data, and the new renderer takes the ride out. The owner started the build by hand with a reason in `accept_changes`; it went live as 20261223-2146-02eed34 after 33 minutes (run 51439445872).
+- Never tried for real, because it only works once merged: Block C's workflow changes (build cache, Sunday compare, tests skipped for a tested commit), a basemap cut beside the other stages, the push on a real phone, sun of a saved area that nobody tracked. No picture was made of a saved area with European sun: the local test site has none.
+
+## What Block C built
+| Step | What it does now | Where |
+|---|---|---|
+| 10. Offline everywhere | Any of about 3100 European ski areas can be saved, with dashed slopes, search by name, routes, sun and terrain shading. An update that breaks off leaves the old save usable. Old saves keep working | `tools/offline_index.py` (format 2), `frontend/src/offline/` |
+| 10. Sun without saving | The last ten resorts whose sun was shown stay on the phone. Offline the forecast says how old it is | `frontend/src/sun/`, `components/useSun.ts` |
+| 10. S4 | The speed model keeps its published value until it is over 5 % off, so route files change less | `tools/edge_grades.py` |
+| 11. Names | Slope names from zoom 14, lift names from 13, along the line; two switches under the map's layers | `frontend/src/map/names.ts`, `style.ts` |
+| 12. S5, S10 | A build computes only the areas and stages whose input changed. The cache is in GitHub's `actions/cache`. The whole archive took 853 s cold and 65 s with one new recording, with the same output | `tools/stage_cache.py`, `tools/build_surface.py` |
+| 12. European sun | The about 2500 finished sun blocks are read 16 at a time instead of one by one. That read took 8 minutes in every build | `tools/europe_sun.py` |
+| 12. S6, S7 | OpenSkiMap's files are fetched once per change; a file with the same bytes keeps its address, so phones do not load it again | `tools/osm_files.py`, `tools/upload_r2.py` |
+| 12. S2, S3, S11 | The basemap is cut beside the other stages and less often; the map goes out with the old one and gets the new one after. Europe's routes run beside the tracked ones | `tools/build_tiles.py`, `tools/build_basemap.py` |
+| 12. Sunday compare | Sunday's nightly computes everything again and ends red when the cache was wrong. The map it publishes is the fresh one | `tools/build_gate.py`, `tiles.yml` |
+| 12. S9 | A section hidden in the Studio leaves everybody's map within about 10 minutes, and shows the official line. Colours, contours and dividing lines follow with the next build | `day/decisions.py`, `/day/hidden`, `frontend/src/day/hidden.ts` |
+| 12. E8 | Keeping cuts from the last build was tried and left out; best cuts and voting are deleted | the junction spec |
+| 13. "Your day is on the map" | A person who adds a day can ask for one push when it is on the published map, between 8 and 21 Hungarian time | `day/daywatch.py`, `day/store.py`, `frontend/src/day/push.ts`, `components/TellDays.tsx` |
+| 13. Freshness | A slope section's card says in which winter it was last recorded, and warns when that is over 3 winters ago | `frontend/src/map/freshness.ts` |
+| Asked for on 23 December | **Flat areas** are pale, fade into the slopes around them and carry small slate dashes; they have an entry in the key and no dividing lines around them. Before, only the card said so. The fade is painted into the steepness tiles at the build, the dashes by the app. Yellow with an outline was tried and stood out too much | `tools/surface/export.py` (`flat_share`, `f`), `frontend/src/map/segments.ts` (`flatPattern`) |
+| Asked for on 23 December | **Tilt**: yellow arrows point to the low side of the chosen section, on the map and in its card; before, ticks | `tiltArrows` in `frontend/src/map/segments.ts`, layer `segment-tilt` |
+| Asked for on 23 December | **"Update the app"** under More looks for a new version and changes to it at once. The silent update stays | `frontend/src/offline/update.ts` (`updateNow`) |
+| Asked for on 23 December | **The search list** shows, before anything is typed, every ski area somebody recorded in, not only the 35 named by the archive. Resorts inside a larger area (Val Gardena, Reiteralm) were in no list at all, not even when typed; they are under `more` in `areas.json` | `mark_tracked` in `tools/build_tiles.py`, `frontend/src/map/euAreas.ts` |
+| Asked for on 23 December | **Spikes**: a thin sliver of a section along a flat area goes to the neighbour it borders most (Hochkar 10 to 0, Kreischberg 42 to 3; section ids stay) | `_slivers` in `tools/surface/segments.py` |
+| 13. Experiments | E6 and E11 (heights), E10 (centre line) and E13 (seasons): none beats today's rules. E12 left 154 places where the methods disagree | the junction spec, `experiments/segments/` |
 
 ## What Block B built
 | Step | What it does now | Where |
@@ -19,7 +40,7 @@ Pick up from here. Trust `git log` and this file over memory. **Blocks A and B a
 | 8. Best cuts | Built, measured and removed: no steadier than today's cuts | the spec, E8 |
 | 9. Junctions | Segments are cut where runs meet or part, by where people ski and in which direction. A pass claims ground beside a line only as far as it runs parallel to it. Flat meeting places are "hubs" (average steepness only, no direction); a way skied in both directions is a "link" (steepness without a sign) | `tools/surface/junctions.py`, `segments.py` |
 | 9. Stray bits | Bits of a segment that hang on by a corner or a narrow neck go to the neighbour | `segments.py` |
-| 9. Direction | An arrow on the map and in the card shows the travel direction; ticks show the sideways tilt | `MapView`, the segment card, tile layer `arrows` |
+| 9. Direction | An arrow on the map and in the card shows the travel direction; ticks showed the sideways tilt (arrows since 23 December) | `MapView`, the segment card, tile layer `arrows` |
 | 9. Lift splits | Two slopes on either side of a drag lift that nobody crosses are cut along the lift | `tools/surface/divide.py`, `lift_splits` |
 | 9. Studio count | Lists the Studio decisions that would no longer find their segment | `tools/surface/loose.py` |
 | 6-9. Experiments | E1, E2, E5, E7 and E8 do not beat the plain rules. E9 is kept for the final score as a second opinion | the spec, `experiments/segments/` |
@@ -32,7 +53,7 @@ Pick up from here. Trust `git log` and this file over memory. **Blocks A and B a
 | 2. Resort list from the tracks | A ski area is "tracked" when tracks lie on its runs. 53 areas instead of 35 circles; Hochkar joins by itself with its first track | `tools/tracked_areas.py` |
 | 3. Check before publishing | A build that loses a resort, over 20 % of a resort's slopes or over 10 % of the descents stops, and the old map stays. Hidden, binned and deleted tracks do not count. `accept_changes` lets it through | `tools/publish_check.py` |
 | 3b. Undo | Three builds are kept. "Back to the previous map" in the Studio (owner and editor), or the workflow of that name. Automatic builds pause until "Update the map now" | `tools/undo_build.py`, `undo.yml`, `day/builds.py`, `studio/MapBuild.tsx` |
-| 4. Partly tracked slopes | An official slope is dashed only where no track covers it. Nearly blank official line fell from 72.5 to 1.5 km. `europe.pmtiles` shrank from 67.6 to 38.9 MB. The `names` layer is in the tiles, not drawn yet (step 11) | `tools/clip_runs.py`, `tools/europe_names.py`; the layer contract is in the docstring of `tools/europe.py` |
+| 4. Partly tracked slopes | An official slope is dashed only where no track covers it. Nearly blank official line fell from 72.5 to 1.5 km. `europe.pmtiles` shrank from 67.6 to 38.9 MB. The `names` layer is in the tiles (drawn since step 11) | `tools/clip_runs.py`, `tools/europe_names.py`; the layer contract is in the docstring of `tools/europe.py` |
 | 5. Turning the map | Two fingers on a phone, right-drag or Ctrl-drag on a laptop; a compass turns it back | `map/bearing.ts`, `CompassButton.tsx` |
 | 6. E0 | See the next section | `experiments/segments/e0/` |
 
@@ -47,35 +68,8 @@ Pick up from here. Trust `git log` and this file over memory. **Blocks A and B a
 - Tune on Hochkar and Kreischberg and the 10 "tune" days only. Kaprun, Nassfeld and the other 10 days are for the one final score.
 
 ## When you are back at a computer
-In this order. Steps 1 to 4 belong together.
-
-1. **Count the Studio decisions that would come loose, before merging.** The new segments are cut in other places, and a decision finds its segment by overlap. With a pretended "accept" on every live segment, 79 % would come loose; how many real decisions that means depends on what you have set. Nothing is deleted: such decisions stand as "lost" in the Studio. In the repo on this branch, in bash or zsh, with Rust, Python and tippecanoe; fill in the first line (`DAY_URL` is the repository variable on GitHub, `DAY_EXPORT_TOKEN` is in `/etc/skimap-day.env` on the VM). It uploads nothing and can take an hour or more:
-   ```
-   (
-     set -eo pipefail
-     export DAY_URL='PASTE_DAY_URL' DAY_EXPORT_TOKEN='PASTE_TOKEN'
-     pip install -r requirements-tiles.txt -r requirements.txt
-     CARGO_TARGET_DIR=/tmp/rtarget cargo build --release --manifest-path ski_renderer/Cargo.toml
-     mkdir -p build/old
-     rm -f build/fetch.out
-     GITHUB_OUTPUT=build/fetch.out python -m tools.fetch_day
-     grep -qx source=live build/fetch.out || { echo "STOP: no live day export"; exit 1; }
-     curl -sf -o build/old/latest.json https://tiles.siterkep.hu/latest.json
-     for k in studio:studio.json segstats:segments.json; do
-       p=$(python -c "import json,sys; print(json.load(open('build/old/latest.json'))[sys.argv[1]])" "${k%:*}")
-       curl -sf -o "build/old/${k#*:}" "https://tiles.siterkep.hu/$p"
-     done
-     SKIMAP_GPX_DIR=build/gpx python merge.py --html-only
-     python tools/fetch_runs.py --gpx build/gpx
-     python tools/fetch_lifts.py
-     python -m tools.build_tiles --input build/gpx --local build/local --work build/loose --skip-basemap --eu-minutes 0 --jobs 1 --renderer /tmp/rtarget/release/ski_renderer
-     python -m tools.surface.loose build/day/decisions.json build/old/studio.json build/loose/surface/drawn_segments.geojsonl > build/loose.txt
-     grep -v '^ ' build/loose.txt
-   )
-   ```
-   The printed lines give each resort and the total; `build/loose.txt` names every decision. If too much would be lost, do not merge: ask Claude for a rule that carries decisions over. `build/gpx` and `build/day` hold visitors' tracks: keep them on your computer. If `git status` shows `ski_renderer/Cargo.lock` changed, put it back with `git checkout -- ski_renderer/Cargo.lock`.
-2. **Merge pull request 36** on GitHub (it holds Block A too; then close 35 if GitHub has not). The merge starts a map build. If that build stops at "Check before publishing", that is no harm: the old map stays, and step 4 runs it again.
-3. **Update the day server**, on the VM, only after the merge (it needs the new workflows on main):
+1. **Merge the pull request of this branch.** The merge starts a map build. Its first run fills the build cache, so it takes as long as before; the second one shows the gain.
+2. **Update the day server on the VM right after the merge** (needed for "Your day is on the map" and for hidden sections to show at once). Until then the app hides the new switch by itself:
    ```
    sudo git -C /opt/skimap-src fetch --depth 1 origin main
    sudo git -C /opt/skimap-src reset --hard FETCH_HEAD
@@ -84,21 +78,11 @@ In this order. Steps 1 to 4 belong together.
    sudo systemctl restart skimap-live skimap-day
    curl -s http://127.0.0.1:8787/health; echo; curl -s http://127.0.0.1:8788/day/health; echo
    ```
-   Both lines must print `ok`. Then check that the GitHub token is set (prints 1; 0 means follow "The build button" in `docs/setup-day.md`):
-   ```
-   sudo grep -c '^DAY_GITHUB_TOKEN=.' /etc/skimap-day.env
-   ```
-4. **Clean the stored days again, then start one build.** This joins runs that were cut at small bumps and brings back uphill stretches, run-outs and runs near the base, at Hochkar too. First the dry run, which changes nothing; then the real one:
-   ```
-   RUN='set -a; . /etc/skimap-day.env; set +a; cd /opt/skimap-live && sudo -E -u skimap python3 -m day.reclean'
-   sudo bash -c "$RUN --dry-run"
-   sudo bash -c "$RUN"
-   ```
-   Look through the lines it lists before the real run. The real run prints its number N; `sudo bash -c "$RUN --revert N"` puts everything back. Then siterkep.hu → Account → **Update the map now**: until that build is done, some re-cleaned runs are missing from the map. If it stops at the check, open the run on GitHub, look at the table of resorts, and if the losses are meant: Actions → *Build and publish tiles* → Run workflow, with a short reason in `accept_changes` (the reason is public: name nobody).
-5. **On your phone**: open the site, accept the app update, and see that Account → **Notify me of new uploads and map problems** is on. Without the update, a map warning would read "someone added a day".
-6. **Look at it** (5 minutes): the arrows and the joined runs at Hochkar; turn the map with two fingers on the phone and with a right-drag on the laptop; Hochkar and one partly tracked resort (dashes only where nobody skied); in the Studio, "Map from …" and **Back to the previous map** above the list (there from the first build after the merge; no need to press it).
-7. **The next morning**: Account shows a build from about 02:17 UTC (03:17 at home in winter).
-8. **Backup restore test**, on the homeserver. It works on a copy and changes nothing:
+   Both lines must print `ok`. No new settings are needed.
+3. **If a build stops at "Check before publishing"**, open the run on GitHub and look at the table of resorts. If the losses are meant: Actions → *Build and publish tiles* → Run workflow, with a short reason in `accept_changes` (public: name nobody). "Update the map now" in the app cannot pass a reason on.
+4. **On your phone**: More → "Update the app" (the first time the new version still comes by itself: leave the app for a moment and come back). Save an area where nobody recorded, switch the network off, and look at its dashed slopes, a search by name, a route and the sun. Turn on "tell me when my day is on the map" under your days. After the first new day: does the push come, and does a tap open that day?
+5. **The next morning** Account shows a build from about 02:17 UTC. On GitHub, look once at the size of the entry `build-…` under Actions → Caches (10 GB is the limit for all entries together), and on Sunday at the length of the compare run (the limit is 120 minutes).
+6. **Backup restore test**, on the homeserver. It works on a copy and changes nothing:
    ```
    T=$(sudo mktemp -d /srv/skimap-backups/.restore-test-XXXX)
    sudo cp -a /srv/skimap-backups/latest/. "$T"/
@@ -115,7 +99,8 @@ In this order. Steps 1 to 4 belong together.
    sudo rm -rf "$T"
    ```
    (Copy the block with the copy button on GitHub: with the indent, `PY` is not seen as the end.) Good: `database: ok`, the two upload numbers are equal, and both files have points.
-9. **In the Studio**: go through the decisions marked "lost"; and cut the GPS jump at the start of archive track `2023-12-09b.gpx` (descent 1896). It is why a lift looked like a light-blue run.
+7. **In the Studio**: go through the seven decisions (3 "lost" and 4 "drift" after the build of 23 December); cut the GPS jump at the start of archive track `2023-12-09b.gpx` (descent 1896); hide what is left of the gondola ride at Cortina Tofane (about 0.7 km between 12.063 and 12.072 E, 46.519 N).
+
 ## Built before (2026-12-20 to 22, all on main)
 - **Shown day disappears when the Account window closes.** The real cause was the Reports tab: its Show drew the track under the modal with its own `useTrackView`, which erased the track when the tab unmounted. Fix (313c4e6), designed with the owner from a mockup ("Dock beside the map"):
   - ReportsPanel/ReportsSheet share SkiMap's single `useTrackView`.
@@ -137,60 +122,93 @@ In this order. Steps 1 to 4 belong together.
 - **Older state, all DONE and on main:** Studio redesign, map UI overhaul, Europe-wide route planning, faster tile build.
 
 ## Tile build times
-Measured on the 4-core cloud container. Before this session a full local build took 50 min.
+On GitHub (3 workers), from the log of run 51439445872 on 23 December, the last build without Block C. No new European sun or shading was computed (`EU: false`). Whole run 33 minutes; the runs of the days before took 51 to 57.
 
-| stage | before | now |
+| stage | before Block C | with Block C |
 |---|---|---|
-| EU sun batch | 20 min (budget) | 0 with `--eu-minutes 0`; CI keeps the 20 min budget until every area is done |
-| surface (35 areas) | 12.6–15.5 min, one core | 5.1 min with the default 3 workers (`--jobs N`) |
-| sun.bin (tracked resorts) | 12 min, every build | only resorts whose runs changed; the rest come from `sun/v1/` in the bucket |
-| everything else | about 3 min | unchanged |
+| surface (39 connected pieces of skied ground) | 703 s | only the pieces with something new |
+| eu sun (0 computed, about 2500 blocks read) | 477 s | read 16 at a time, about 30 s by estimate |
+| publish | 180 s | files with the same bytes are not uploaded again |
+| tests | 134 s | skipped for a commit that is already tested |
+| routes, eu routes | 121 s, 63 s | skipped when nothing changed |
+| europe | 78 s | skipped when nothing changed |
+| sun, tracks | 38 s, 29 s | as before |
 
-- Each stage prints `stage <name>: <s>s`.
-- 4 surface workers peaked at 12.5 GB summed RSS, so the default is 3, which peaked at 10.8 GB with the largest single worker at 6 GB. On a smaller machine use `--jobs 1` or `--jobs 2`.
-- The surface outputs are byte-identical to the serial build on the real 35 areas. segments.pmtiles is the exception: tippecanoe writes different bytes for identical input on every run, while its decoded tiles are identical.
+- Measured here only: the whole archive 853 s cold and 65 s with one new recording; the small test map 3 min 52 s cold and 34 s with the cache. **On GitHub Block C is not measured yet.** The first build after the merge fills the cache, and so does every build after a change of any tool.
+- The nightly has 20 minutes for new European sun, counted from after the finished blocks are read: at most about 61 of the 120 minutes allowed, by estimate, until all areas are done.
+- Each stage prints `stage <name>: <s>s`. 4 surface workers peaked at 12.5 GB of memory, so the default is 3 (10.8 GB, the largest single worker 6 GB). On a smaller machine use `--jobs 1` or `--jobs 2`.
+- In the log, "35 listed", "56 tracked" and "39 areas" are three different things: ski areas named by the archive's recordings, ski areas somebody recorded a descent in, connected pieces of skied ground.
 
 ## Running the smoke test locally (cloud session)
 The tile build needs things a fresh container lacks:
-- `pip install -r requirements.txt -r requirements-tiles.txt`, and `apt-get install tippecanoe`.
+- `pip install -r requirements.txt -r requirements-tiles.txt`, and tippecanoe **2.79 built from source, as GitHub uses**: the one `apt-get` installs (2.49) drops slope and lift names, and the smoke test's `names` part then fails.
 - A Linux renderer: `cd ski_renderer && CARGO_TARGET_DIR=/tmp/rtarget cargo build --release`, passed with `--renderer`. The tracked `ski_renderer/target` holds Mac binaries; never stage it.
 - `python merge.py --html-only` (writes `frontend/public/map_data.json`), then `python tools/fetch_lifts.py` and `python tools/fetch_runs.py`.
 - `python -m tools.build_tiles --local DIR --skip-basemap --work WORK --renderer /tmp/rtarget/release/ski_renderer --eu-minutes 0` (`--eu-minutes 0` skips new European sun and terrain shading, about 20 min, and still publishes what DIR already caches; each stage prints its time).
 - `cd frontend && node e2e/smoke.mjs --site DIR [--only X]`, then `rm -rf /tmp/skimap-e2e-*`.
 - Never `--live`.
+- Two runs at once need their own copy of `smoke.mjs` with other port numbers and their own `TMPDIR`. In a network namespace the browser thinks it is offline, and many parts fail.
 - A full build may run out of memory in a cloud container. The compass was tested on a small site of 11 Kaprun tracks with the Europe stage left out.
 
-## Next steps (in order)
-Approved by the owner on 2026-12-22. The owner expects a big day: about twice the usual limit and a limit reset. Still, finish, review and push each step before the next, so a stop at any point leaves the branch mergeable.
-Work on from branch `claude/optimistic-goldberg-xro4ak`. The notes are in `docs/superpowers/specs/2026-12-22-*.md`; write a plan per block with writing-plans.
-
-**Blocks A (steps 1 to 5) and B (steps 6 to 9) are done**, see above. Do not wait for the merge: Block C builds on this branch.
-- Pictures and questions must be readable on a phone, until the owner says they are back at a computer. Add new computer work to "When you are back at a computer", in order, with exact commands.
-
-**Notes from Block B for Block C**
-- Build speed S5 comes first among the build steps: Block B's junctions raised the largest worker's memory (4.6 to 5.3 GB measured), and E8's open half needs it.
-- E8 is closed: `vote_keep` was tried in Block C, did not help on the kept-back resorts, and best cuts and the vote are deleted.
-- Gate runs (`tools/surface/check.py`): only from a frozen worktree (`git worktree add --detach`), at most two at a time (about 6 GB each); two runs of the same code differ by about 2 points between seeds.
-- Hochkar has no archive file. `experiments/segments/hochkar/` has the scripts that cut and draw it from the public tiles.
-- The spec asks for before/after pictures of 3 resorts before the live build. The owner has seen Hochkar only.
-- At Hochkar, a gap of 143 m in the north east stays on every picture made here: it lies between parts 8 and 9 of one stored day that is only on the server. `day.reclean` should join them (a rebuilt flat like it joins in 9 of 9 tries).
-- One area that fails still stops the whole build (the old map stays, and the owner gets the push). Making a failed area keep its last segments would be safer.
+## Next steps
+Blocks A, B and C are done. Nothing is planned in detail. Candidates, the most useful first:
+- **Circles for all recorded ski areas** on the zoomed-out map, not only the 35 of the archive (`areasGeoJSON` in `MapView.tsx` gets `map_data.json`; the marked areas are in `areas.json`).
+- **Areas of a run beyond its first.** `keep_run` in `tools/europe.py` keeps only the first ski area of a run. Taking all of them would give Val Gardena and the like their own sun and offline data; it changes the sun cache and the offline index.
+- **The final E0 score**: open until a second person has answered 15 places (see "The E0 test set").
+- **A lift ridden down, beside its line**: `riding_down` in `ski_renderer/src/main.rs` needs the recording within 5 m of the lift line. At Cortina Tofane it lies 5 to 8 m beside it, so the steep parts of the ride stay a slope. A ride could go on over such a part when the same lift is on both sides of it.
+- **E12's list**: 154 places where the methods disagree on a junction, ready as questions for the owner (`experiments/segments/e12_disagree.py` prints it again).
+- One area that fails still stops the whole build (the old map stays). Keeping that area's last segments would be safer; the build cache now holds them.
+- Section ids on the dividing lines, so that a hide in the Studio takes them away at once.
 - `studio.json` carries `unsure` (possible junctions); the Studio does not show it yet.
-- The clip limits (30 and 60 m) were measured on the new segments and stay. The table is in the spec.
-
-**Block C: the rest**
-10. Offline for all of Europe and sun data. Notes: `offline-europe`. Build speed S4 first.
-11. Slope and lift names: drawing and the two switches (the data comes from step 4).
-12. Build speed S5 (first), S2, S3, S6, S7, S9 to S11. S12 only if many sun areas are still open.
-13. "Your day is on the map" and freshness on the card. Remaining experiments (E3, E4 only if needed; E6, E11, E10, E12, E13).
-
-**What the owner has to do:** the list "When you are back at a computer"; the second person's 15 places in the E0 test set, and the wrong stretches of days 10, 11, 16 and 17.
-
-Other candidates:
+- Build speed S12 (several jobs for European sun) was not built: 3 to 5 nights finish the rest anyway.
 - The deferred minors under Rulings.
-- Caching the surface per area: it depends on points, runs, lifts and decisions, so the key needs care.
+
+**What the owner has to do:** the list "When you are back at a computer"; the second person's 15 places, and the wrong stretches of days 10, 11, 16 and 17.
 
 ## Rulings made on the owner's behalf
+### Block C (2026-12-23)
+Each with what it costs if wrong.
+- **Offline.** Speeds are kept still per 5 % steepness bin, not all or nothing. Cost: neighbouring bins may be from two builds, at most 5 % apart.
+- The offline index lists sizes, not tiles (format 2). Cost: an app that has not updated yet cannot save until it does.
+- A saved area keeps all of the build's shared json (about 10 MB). Cost: a small area shows about 12 MB.
+- Three areas whose point in OpenSkiMap is over 30 km from their slopes get a 5 km box. Cost: a save of those three holds the basemap only.
+- Within 40 km of a tracked resort the sun comes from that resort, also when a European area is nearer; the saved area's own sun is the first fallback offline. Cost: its block is not used online.
+- After an undo to a map with the old index, a resort saved by its id can be deleted, not updated. Cost: a second record, for a day.
+- **Names.** Only the first of several names joined by "," or ";" is written on the map. Cost: the second is only on the card.
+- **Build speed.** The cache's key holds the hash of all tool code: a change of any tool recomputes everything once. Cost: such builds take as long as before.
+- The build keeps numpy and OpenBLAS to AVX2, so that all of GitHub's machines compute the same. Cost: a little slower.
+- The nightly's 20 minutes for new European sun now start after the finished blocks are read. Cost: a nightly up to 8 minutes longer until all sun is done; about 61 of the 120 minutes allowed, by estimate.
+- Tracks are not cached (the renderer takes seconds). S12 is not built. Cost: none.
+- Kept basemap squares stay until the basemap is cut anew for its age. Cost: a larger basemap; when it would pass 3 GB they are dropped.
+- `vote_keep` (E8) is not adopted: 7.1 points better over the plan's three resorts, but 0.3 worse over the kept-back half and 3.2 better over all four (the rule asks for 5). Cost: segments stay as steady as now, not steadier.
+- Hidden sections: when a phone without signal falls back to tiles of an older saved map, the hidden list is dropped, not the tiles. Cost: a hidden section shows again until the app is restarted.
+- A slope hidden while a build runs stays hidden when that build left the sections as they were; when they were cut anew it shows until the next build. Cost: up to a day.
+- Hides of every map version count, from the one that cut the shown sections up to the live one. Cost: after an undone build in between, one wrong section may be hidden until the next build.
+- A basemap cut over 3 GB is only a warning while an older basemap is live. Cost: new places have no basemap until someone reads the warning.
+- **Flat areas** are only the ground where slopes meet that the junction step found flat (`hub`, 196 on the map of 23 December), not every stretch under 10 %. Cost: a long flat stretch inside a run still looks like an easy blue slope.
+- The colour of a flat area fades over 12 m on each side of its border, and the steepness shows through by a quarter. Cost: a flat area under about 20 m across is only a little paler.
+- A sliver is under 5 cells (15 m) wide and 6 to 60 cells large. Cost: longer thin strips stay.
+- The 35 resort circles on the zoomed-out map stay as they are; only the search list grew. Cost: Val Gardena or Arabba have no circle.
+- An area within 2 km of one of the 35 is not listed a second time under its other name. Cost: a real neighbour that close shows only when typed.
+- Areas under `more` can be found and flown to, but have no sun or offline data of their own, and the owner's "first" list leaves them out.
+- The update button does nothing during a save or a followed route and says so. Cost: one more tap later.
+- **Your day.** The server looks into the published map for the day, not at build times. A day in which no descent is found waits without end. Cost: one 4 MB read per new map.
+- One push per person and build, at most 5 devices, between 8 and 21 Hungarian time (builds end at about 4 in the morning). Cost: some hours' delay.
+- Without an answer from the server the push shows the general text. Cost: the owner taps once more to reach the reports.
+- On the card a winter starts on 1 September, in the renderer in August. Cost: none visible.
+- E3 and E4 were not run (the notes asked for them only if needed). Cost: none known.
+
+Deferred minors:
+- Update button: when a second deploy replaces the waiting version during a very long save or followed route, the newer one waits for the next tap or app start (`later` in `update.ts` keeps the first).
+- `flat_share` crops to one box around all flat areas of a piece of ground; with flat areas far apart that is most of the grid. Memory not measured on the largest piece.
+- A name or a low zoom can hide some of the tilt arrows.
+- **Offline:** tiles outside a box that shrank stay until the area is deleted. A failed download of the search list or the shading leaves the record "current". Offline without the sun directory, every map move reads the ten kept entries. Two sun views within milliseconds can drop the newer kept entry. After an offline start on the old build, "Resume" in the same session saves the old build. No test for exactly 5 %, for a failing `shade_sizes`, and the script behind `leaves.pmtiles.b64` is not committed. A json file stored for another saved area still counts in an update's size. A first save that never completed, tried again on a newer build whose route files fail, names a route index that is not stored.
+- **Names:** arrows do not make room for names. The thin lift line has no entry in the key.
+- **Build:** a commit counts as tested although the requirements are not pinned, until Sunday. A red Sunday compare also skips that run's site deploy. An undo that lands in the few calls before a new basemap is written into `latest.json` is overwritten. A compare run that meets a gap in the terrain data compares nothing for that stage. `build_sun.py --local` does not touch `hashes.json`.
+- **Your day:** each look at the push switch costs one hit of the limiter (60 per 10 minutes and address, shared behind one Wi-Fi). A push sent at 20:59 to a phone that is off can arrive in the night. Another account's sign-out on the same phone ends the owner's push there. Without a day server the card has no winter line. A tap on the push reloads an open window.
+- **Studio:** a hide made on an older map version shows again when the new build cut the sections anew, until the following build. A section hidden twice needs two presses to show again. A hidden section's official line cannot be tapped until the next build.
+- **Machine:** two smoke runs at once disturb each other (fixed ports, shared `/tmp/skimap-e2e-*`). Local tippecanoe 2.49 drops features with their own minzoom: use 2.79 as GitHub does.
+
 ### Block B (2026-12-23)
 Each with what it costs if wrong.
 - No final E0 score yet: no second answers, five days unusable. Cost: E9 stays an experiment.
@@ -248,7 +266,7 @@ Deferred minors:
 - Deferred minors from the final review: `uploads_of` recomputes km/sketch for every upload under the lock and ignores studio edits; DayTiles "Show again" is a no-op for editor-hidden days; chromeLayout: friends panel then Route hides the friends panel; Toolbar maxWidth may ignore the left panel at 640–670 px (unverified); GroupSheet has a redundant useBackClose; a 401 in the days tab may drop Account from `previous` (unverified); `_today()` is UTC where the plan says local date.
 - Deferred minors from the fix wave: re-docking via the chip does not refit; the chip label for a reported row is the plain date or target id.
 - Ruling (build speed): a sun block built without its canopy, because the source was unreachable or does not cover the place, is cached with a date and retried after 7 days, in both sun.bin and sun-eu.bin. This covers both cases at the cost of one retry a week. A failed retry keeps the old block. A stale block found after the EU budget is spent stays in the output. A run with no canopy at all reuses a terrain-only block whatever its age.
-- Ruling (build speed): the default is 3 surface workers, not 4 (memory, see "Tile build times"). The surface is not cached per area this round.
+- Ruling (build speed): the default is 3 surface workers, not 4 (memory, see "Tile build times"). The surface was not cached per area then; since Block C it is.
 - Deferred minors from build speed: a resort whose `build_resort` returns None is rebuilt every build (rare); a future-dated `terrain_only` marker counts as young; the `needs_fork` tests also run on macOS, where fork is available but not the default.
 - Deferred minors from Europe routes: a run in two areas lands in one area file only; one failed area file fails the whole graph (a partial graph would be kinder); `routes.json` failing fails everything (as before); offline prune deletes area files fetched online but never saved (refetched next time); the area files' size is not in the offline size estimate.
 
@@ -301,7 +319,7 @@ Task 7: minor (deferred): fallback anchor ignores an open right panel (unreachab
 - Process used: subagent-driven-development. Per task: sonnet implementer → sonnet review → fix rounds → haiku/sonnet re-review → push.
 
 ## Skills a fresh session needs
-Check first with `ls ~/.claude/skills/` and the session's skill list. The master prompt below relies on these.
+Check first with `ls ~/.claude/skills/` and the session's skill list. 
 
 | Skill | Used for | Where it comes from |
 |---|---|---|
@@ -321,29 +339,3 @@ Not skills, but needed:
 - Playwright and Chromium come pre-installed in cloud sessions. Don't run `playwright install`.
 - The SDD templates `.superpowers/sdd/implementer-instructions.md` and `reviewer-instructions.md`, and the ledgers, are git-ignored. A fresh clone won't have them. Use the skill's own `implementer-prompt.md` and `task-reviewer-prompt.md` instead, and start a new ledger with `sdd-workspace`.
 - If a user skill is missing, the superpowers plugin has a skill of the same name (for example `superpowers:subagent-driven-development`). Use that one.
-
-## Master prompt for Block C (paste into a fresh session)
-
-```
-First run: git fetch origin claude/optimistic-goldberg-xro4ak
-Continue from that branch, not from main: Blocks A and B may not be merged yet.
-(If git log origin/main already holds "surface: count the studio decisions that would come loose", start from main instead.)
-If you must work on another branch, start it from that one.
-
-Read docs/HANDOFF.md first: it is the source of truth. Do ONLY Block C (steps 10 to 13 of "Next steps", designs: docs/superpowers/specs/2026-12-22-{offline-europe,map-rotation-names,build-speed-round-2,safety-and-freshness,junction-segments}-design.md).
-Write a plan per step with writing-plans, then build it with subagent-driven-development: sonnet implementer and reviewer, haiku for small re-reviews, opus for the final review, one task review per task. Decide open questions yourself, write each ruling down, and do not stop between tasks.
-Start by reading my new E0 answers (HANDOFF, "The E0 test set"); if the second person has answered, run the final score once.
-Unless I say I am at a computer, follow the phone rules: nothing goes live, no question that needs a computer, pictures and pages readable on a phone. Send me a phone-size picture after each step I can see on the map.
-
-Rules:
-- Never commit a GPX file. Files I attach are only for testing.
-- Phones first (375 px); laptop from 640 px. Every user-facing string goes in hu and en in frontend/src/i18n.tsx. Colours come from tokens only. No new dependencies.
-- day/ must not import tools/.
-- Stage by explicit path. Never stage ski_renderer/target (restore it with `git checkout --`).
-- Never use R2 credentials or upload anything. Never run the smoke test with --live, and run `rm -rf /tmp/skimap-e2e-*` after every smoke run.
-- Never suggest stopping nginx on the VM.
-- Commits end with the session trailer. Push only reviewed, green commits. Check `git merge-base --is-ancestor origin/main HEAD` before each push; if main moved, merge it in.
-- Checks: in frontend/ `./node_modules/.bin/vitest run` and `./node_modules/.bin/tsc --noEmit -p tsconfig.json`, then `rm -f tsconfig*.tsbuildinfo`; `python -m pytest -q` (2 known failures, Mac binaries, "Exec format error").
-
-When Block C is done: update docs/HANDOFF.md, push, and end with a short report (what changed, rulings, deferred minors, what I have to do) and what is left, including the branch name.
-```

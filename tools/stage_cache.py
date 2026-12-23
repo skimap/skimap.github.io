@@ -145,6 +145,7 @@ class StageCache:
                         if n not in old or n not in new or _content(old[n]) != _content(new[n]))
         if differ:
             self.differences.append(f'{kind} {label}: {", ".join(differ)}')
+            print(f'cache differs: {self.differences[-1]}', file=sys.stderr, flush=True)
 
     def keep(self, kind: str, key: str, fill: Callable[[Path], None], label: str) -> None:
         """put, and with compare first hold the new result against the old entry. A disk that fails (full,

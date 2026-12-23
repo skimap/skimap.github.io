@@ -244,3 +244,11 @@ def test_code_key_holds_the_tippecanoe_version(monkeypatch):
         keys.append(code_key())
     code_key.cache_clear()
     assert keys[0] != keys[1]
+
+
+def test_compare_tells_each_difference_as_it_is_found(tmp_path, capsys):
+    """A build that is stopped half way has said by then what differed."""
+    StageCache(tmp_path / 'c').put('surface', 'k', lambda d: (d / 'x.json').write_text('1'))
+    c = StageCache(tmp_path / 'c', compare=True)
+    c.keep('surface', 'k', lambda d: (d / 'x.json').write_text('2'), 'Kaprun')
+    assert 'cache differs: surface Kaprun: x.json' in capsys.readouterr().err

@@ -248,7 +248,9 @@ def test_workflow_keeps_the_build_cache_between_runs():
     assert "uses: actions/cache/restore@v4" in restore and "uses: actions/cache/save@v4" in save
     for step in (restore, save):  # the same paths, or the saved entry is never found
         assert "path: |\n            build/cache\n            build/osm\n" in step
-        assert "key: build-${{ github.run_id }}\n" in step and "continue-on-error: true\n" in step
+        # a run started again saves its own entry: a key that exists cannot be written
+        assert "key: build-${{ github.run_id }}-${{ github.run_attempt }}\n" in step
+        assert "continue-on-error: true\n" in step
     assert "restore-keys: build-\n" in restore
     assert "if: always() && steps.gate.outputs.go == 'true'\n" in save
     assert position("Restore the build cache") < position("Runs from OpenSkiData")

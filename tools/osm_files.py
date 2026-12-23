@@ -1,7 +1,8 @@
 """OpenSkiMap's files kept in a folder and downloaded again only when they changed.
 
-FOLDER/<name>.gz is the file and FOLDER/<name>.etag the server's ETag for it, there only when the copy
-is known to be whole. The next request sends it, and a 304 keeps the copy."""
+FOLDER/<name>.gz is the file and FOLDER/<name>.etag holds its size and the server's ETag for it, there
+only when the copy is known to be whole. While the file has that size the next request sends the ETag,
+and a 304 keeps the copy."""
 import gzip
 import os
 import tempfile
@@ -28,9 +29,13 @@ def _paths(url: str, folder: Path) -> tuple[Path, Path]:
 
 
 def etag(url: str, folder: Path) -> str | None:
-    """The ETag of the copy in the folder; None when there is none."""
+    """The ETag of the copy in the folder; None when there is none, or the copy is not the size it was."""
     body, tag = _paths(url, folder)
-    return tag.read_text() if body.exists() and tag.exists() else None
+    try:
+        size, _, value = tag.read_text().partition('\n')
+        return value if value and size == str(body.stat().st_size) else None
+    except (OSError, ValueError):
+        return None
 
 
 def fetch(url: str, folder: Path, timeout=120) -> Path:
@@ -63,7 +68,7 @@ def fetch(url: str, folder: Path, timeout=120) -> Path:
             tag.unlink(missing_ok=True)  # never an old tag beside a new file
             tmp.replace(body)
             if new:
-                tag.write_text(new)
+                tag.write_text(f'{body.stat().st_size}\n{new}')
         finally:
             tmp.unlink(missing_ok=True)
     return body

@@ -94,6 +94,20 @@ def test_a_body_cut_off_leaves_the_old_copy_and_its_etag(feed, tmp_path, unsized
         assert osm_files.etag(feed.url('runs.geojson'), tmp_path) is None
 
 
+@pytest.mark.parametrize('damage', ['cut gz', 'no size kept'])
+def test_a_copy_that_is_not_the_size_it_was_is_downloaded_again(feed, tmp_path, damage):
+    feed.files['runs.geojson'] = (collection(1, 2), '"a"')
+    path = osm_files.fetch(feed.url('runs.geojson'), tmp_path)
+    if damage == 'cut gz':
+        path.write_bytes(path.read_bytes()[:-9])
+    else:
+        (tmp_path / 'runs.geojson.etag').write_text('"a"')
+    assert osm_files.etag(feed.url('runs.geojson'), tmp_path) is None
+    assert ids(osm_files.fetch(feed.url('runs.geojson'), tmp_path)) == [1, 2]
+    assert [s for _, s in feed.log] == [200, 200]
+    assert osm_files.etag(feed.url('runs.geojson'), tmp_path) == '"a"'
+
+
 def test_without_an_etag_it_downloads_every_time(feed, tmp_path):
     feed.files['runs.geojson'] = (collection(1), '"a"')
     osm_files.fetch(feed.url('runs.geojson'), tmp_path)

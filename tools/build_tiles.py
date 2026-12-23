@@ -43,7 +43,8 @@ from tools.offline_index import JSON_FILES, bucket_source, load_resorts, local_s
 from tools.surface.decisions import load_decisions
 from tools.sun_format import sun_area_bytes
 from tools.tilemath import load_config
-from tools.upload_r2 import LocalClient, _exists, prune, publish, r2_client, read_manifest
+from tools.upload_r2 import (LocalClient, _exists, kept_manifests, live_state, prune, publish, r2_client,
+                             read_manifest)
 
 REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
@@ -86,6 +87,16 @@ def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path
     sun_sizes = sun_area_bytes(files['sun']) if 'sun' in files else None
     return write_offline_index(work / 'tracks' / POINTS_NAME, load_resorts(), sources, sizes, work / 'offline.json',
                                sun_sizes)
+
+
+def kept_route_hashes(client, bucket: str) -> set[str]:
+    """The area route files every kept build's index names."""
+    hashes: set[str] = set()
+    for manifest in kept_manifests(client, bucket).values():
+        if manifest.get('routeseu'):
+            body = client.get_object(Bucket=bucket, Key=manifest['routeseu'])['Body'].read()
+            hashes |= index_hashes(json.loads(body))
+    return hashes
 
 
 def _today() -> date:
@@ -143,6 +154,8 @@ def main(argv=None):
         client, bucket = r2_client(), os.environ['R2_BUCKET']
 
     work = args.work
+    # The live map as this build found it: publish() refuses if it has changed by then (an undo).
+    live = read_manifest(client, bucket) if client is not None else None
     with stage('tracks'):
         files = build_vectors(work / 'tracks', args.renderer, input_dir=args.input)
         region, detail = track_areas(files['heat'], cfg)
@@ -243,8 +256,7 @@ def main(argv=None):
             print(f'warning: europe routes stage failed, publishing without routeseu: {type(e).__name__}: {e}',
                   file=sys.stderr)
 
-    previous = read_manifest(client, bucket) if client is not None else None
-    prev_key = previous['basemap'].split('/')[1] if previous and 'basemap' in previous else None
+    prev_key = live['basemap'].split('/')[1] if live and 'basemap' in live else None
     base_files: dict[str, Path | None] = {'basemap': None, 'hillshade': None}
     key = prev_key or ''
     if not args.skip_basemap:
@@ -289,9 +301,6 @@ def main(argv=None):
         if 'routeseu' in files:
             try:  # the area files first: the index must never name a file the bucket lacks
                 keep_eu = index_hashes(json.loads(files['routeseu'].read_text()))
-                if previous and previous.get('routeseu'):  # pages still open on the previous build use its files
-                    body = client.get_object(Bucket=bucket, Key=previous['routeseu'])['Body'].read()
-                    keep_eu |= index_hashes(json.loads(body))
                 print(f'uploaded {upload_area_routes(client, bucket, eu_files)} of {len(eu_files)} area route files')
             except Exception as e:
                 files.pop('routeseu')
@@ -301,16 +310,22 @@ def main(argv=None):
 
         version = make_version(git_sha())
         manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,
-                           assets_id=ASSETS_COMMIT[:12], links=links)
+                           assets_id=ASSETS_COMMIT[:12], links=links, started=live_state(live))
+        print(f'published {version}')
+    # The new map is live, so a failure from here on must not fail the run (the owner would be told the
+    # update failed). What was not removed, the next build removes.
+    try:
         # The previous base stays one more build, for pages still open on the previous manifest.
         keep_base = {k for k in (key, prev_key) if k} if 'basemap' in manifest else None
-        deleted = prune(client, bucket, cfg['keep_track_builds'], keep_base=keep_base)
-        print(f'published {version}; removed {deleted or "nothing"}')
+        print(f'removed {prune(client, bucket, cfg["keep_track_builds"], keep_base=keep_base) or "nothing"}')
+    except Exception as e:
+        print(f'::warning::old builds not removed: {type(e).__name__}: {e}', flush=True)
     if keep_eu is not None and 'routeseu' in manifest:
         try:
+            keep_eu |= kept_route_hashes(client, bucket)  # an undo, or an open page, may still use them
             print(f'removed {len(prune_area_routes(client, bucket, keep_eu))} stale area route files')
-        except Exception as e:  # stale files are harmless: the next build removes them
-            print(f'warning: area route files not pruned: {type(e).__name__}: {e}', file=sys.stderr)
+        except Exception as e:
+            print(f'::warning::area route files not pruned: {type(e).__name__}: {e}', flush=True)
 
     return manifest
 

@@ -3,9 +3,12 @@
 Layout in the bucket:
     v/<version>/tracks.pmtiles, descents.json, heat.pmtiles   one folder per track build
     routes/eu/<hash>.json                                     per-area route files, content-addressed, pruned by build_tiles
+    v/<version>/manifest.json                                 that build's own manifest: what an undo writes back
     base/<area>-<build>/basemap.pmtiles, hillshade.pmtiles    reused until the areas or zooms change or it ages out
     assets/fonts/..., assets/sprites/v4/light*                glyphs and icons for the style
     latest.json                                               the manifest, written last
+The manifest's optional `previous` names the build an undo would go back to, `paused` is the time of the
+undo that put this build back, and `undone` (only in a build's own manifest) the time it was taken back.
 """
 import io
 import json
@@ -43,6 +46,13 @@ class Manifest(TypedDict):
     glyphs: str
     sprite: str
     built: str
+    previous: NotRequired[str]
+    paused: NotRequired[str]
+    undone: NotRequired[str]
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
 def r2_client():
@@ -71,6 +81,37 @@ def _exists(client, bucket: str, key: str) -> bool:
         raise
 
 
+def _get_json(client, bucket: str, key: str) -> dict | None:
+    """The JSON object at key, or None when there is none."""
+    try:
+        body = client.get_object(Bucket=bucket, Key=key)['Body'].read()
+    except Exception as e:  # botocore ClientError, or LocalClient's NotFound
+        if getattr(e, 'response', {}).get('Error', {}).get('Code') in ('404', 'NoSuchKey', 'NotFound'):
+            return None
+        raise
+    return json.loads(body)
+
+
+def write_manifest(client, bucket: str, key: str, manifest: dict):
+    client.put_object(Bucket=bucket, Key=key, Body=json.dumps(manifest, indent=1).encode(),
+                      ContentType='application/json', CacheControl=MANIFEST_CACHE)
+
+
+def own_key(version: str) -> str:
+    return f'v/{version}/manifest.json'
+
+
+def live_state(manifest: dict | None) -> tuple[str | None, str | None]:
+    """What tells a running build whether the live map changed under it: (version, paused)."""
+    return (manifest or {}).get('version'), (manifest or {}).get('paused')
+
+
+def _stop_if_changed(client, bucket: str, started: tuple[str | None, str | None] | None):
+    if started is not None and live_state(read_manifest(client, bucket)) != started:
+        raise SystemExit('Not published: the live map changed while this build was running (put back with '
+                         '"Back to the previous map", or another build). latest.json is as it was.')
+
+
 def _upload(client, bucket: str, path: Path, key: str, cache: str = IMMUTABLE, quiet: bool = False):
     if not quiet:
         print(f'uploading {key} ({path.stat().st_size / 1e6:.1f} MB)', flush=True)
@@ -80,10 +121,13 @@ def _upload(client, bucket: str, path: Path, key: str, cache: str = IMMUTABLE, q
 
 def publish(client, bucket: str, version: str, files: dict[str, Path], base_key: str,
             base_files: dict[str, Path | None], assets_dir: Path | None = None,
-            assets_id: str | None = None, links: dict[str, str] | None = None) -> Manifest:
+            assets_id: str | None = None, links: dict[str, str] | None = None,
+            started: tuple[str | None, str | None] | None = None) -> Manifest:
     """Upload everything, then switch latest.json. Any failed upload raises before the switch,
     so a partial build is never visible. `links` are manifest entries naming what is already in the
-    bucket (the European hillshade tile template)."""
+    bucket (the European hillshade tile template). With `started` (live_state() when the build began),
+    nothing is switched if the live map has changed since."""
+    _stop_if_changed(client, bucket, started)
     manifest: dict = {'version': version}
     for name, path in files.items():
         key = f'v/{version}/{path.name}'
@@ -105,10 +149,16 @@ def publish(client, bucket: str, version: str, files: dict[str, Path], base_key:
                 _upload(client, bucket, f, f'assets/{f.relative_to(assets_dir).as_posix()}', ASSETS_CACHE, quiet=True)
             client.put_object(Bucket=bucket, Key=marker, Body=b'', ContentType='text/plain')
     manifest.update(links or {})
-    manifest.update({'glyphs': GLYPHS, 'sprite': SPRITE,
-                     'built': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})
-    client.put_object(Bucket=bucket, Key='latest.json', Body=json.dumps(manifest, indent=1).encode(),
-                      ContentType='application/json', CacheControl=MANIFEST_CACHE)
+    manifest.update({'glyphs': GLYPHS, 'sprite': SPRITE, 'built': utc_now()})
+    _stop_if_changed(client, bucket, started)  # again: the uploads take minutes
+    live = read_manifest(client, bucket)
+    if live and _get_json(client, bucket, own_key(live['version'])) is None:
+        write_manifest(client, bucket, own_key(live['version']), live)  # published before builds kept their own
+    back = undo_target(kept_manifests(client, bucket), version)
+    if back:
+        manifest['previous'] = back
+    write_manifest(client, bucket, own_key(version), manifest)
+    write_manifest(client, bucket, 'latest.json', manifest)
     return manifest
 
 
@@ -136,22 +186,43 @@ def _delete_prefix(client, bucket: str, prefix: str):
 
 def read_manifest(client, bucket: str) -> dict | None:
     """The live latest.json, or None before the first publish."""
-    try:
-        body = client.get_object(Bucket=bucket, Key='latest.json')['Body'].read()
-    except Exception as e:  # botocore ClientError, or LocalClient's NotFound
-        if getattr(e, 'response', {}).get('Error', {}).get('Code') in ('404', 'NoSuchKey', 'NotFound'):
-            return None
-        raise
-    return json.loads(body)
+    return _get_json(client, bucket, 'latest.json')
+
+
+def _versions(client, bucket: str) -> list[str]:
+    """Every build folder, oldest first (versions start with a UTC timestamp)."""
+    return sorted(p.split('/')[1] for p in _list(client, bucket, 'v/', '/'))
+
+
+def kept_manifests(client, bucket: str) -> dict[str, dict]:
+    """version -> that build's own manifest, oldest first; builds without one are left out."""
+    out = {}
+    for version in _versions(client, bucket):
+        manifest = _get_json(client, bucket, own_key(version))
+        if manifest is not None:
+            out[version] = manifest
+    return out
+
+
+def undo_target(manifests: dict[str, dict], live: str) -> str | None:
+    """The newest build older than `live` that was not itself taken back."""
+    return max((v for v, m in manifests.items() if v < live and not m.get('undone')), default=None)
 
 
 def prune(client, bucket: str, keep: int, keep_base: set[str] | None = None) -> list[str]:
-    """Delete all but the newest `keep` track builds (versions start with a UTC timestamp, so
-    they sort by build time), and with keep_base every basemap build not named in it."""
-    versions = sorted(_list(client, bucket, 'v/', '/'))
-    doomed = versions[:-keep] if keep > 0 else versions
+    """Delete all but the newest `keep` track builds, the live build and the one an undo of it would go
+    back to. With keep_base, also every basemap build that neither it nor a remaining build names."""
+    versions = _versions(client, bucket)
+    spared = set(versions[-keep:] if keep > 0 else [])
+    manifests = kept_manifests(client, bucket)
+    live = (read_manifest(client, bucket) or {}).get('version')
+    if live:
+        spared |= {live, undo_target(manifests, live)}
+    doomed = [f'v/{v}/' for v in versions if v not in spared]
     if keep_base is not None:
-        kept = {f'base/{k}/' for k in keep_base}
+        named = {m[k].split('/')[1] for v, m in manifests.items() if v in spared
+                 for k in ('basemap', 'hillshade') if k in m}
+        kept = {f'base/{k}/' for k in keep_base | named}
         doomed += [p for p in sorted(_list(client, bucket, 'base/', '/')) if p not in kept]
     for prefix in doomed:
         _delete_prefix(client, bucket, prefix)
@@ -163,7 +234,7 @@ class _NotFound(Exception):
 
 
 class LocalClient:
-    """The subset of the boto3 S3 client publish() and prune() use, writing to a folder.
+    """The subset of the boto3 S3 client publish(), prune() and tools.undo_build use, writing to a folder.
     Used by `build_tiles --local DIR` for local runs and the end-to-end check."""
 
     def __init__(self, root: Path):

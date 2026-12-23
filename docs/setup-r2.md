@@ -47,12 +47,21 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
 
 - `latest.json`: the manifest the site reads first (cached for 60 s). It is written last, only
   after every file of a build uploaded, so a failed build never shows.
-- `v/<version>/`: descent vectors, stats and heat for one build. The two newest are kept.
+- `v/<version>/`: descent vectors, stats and heat for one build, and `manifest.json`, that build's own copy
+  of `latest.json`. The three newest builds are kept, and always the live one and the one before it.
 - `base/<area>-<YYYYMMDD>/`: basemap and hillshade around the tracks, cut from the Protomaps build of
   that date. Rebuilt from the newest Protomaps build when tracks reach a new area, when the zooms in
-  `tools/tiles_config.json` change, or when it is older than `basemap_max_age_days` (90); the current
-  and the previous one are kept, older ones are deleted.
+  `tools/tiles_config.json` change, or when it is older than `basemap_max_age_days` (90); those a kept
+  build uses stay, older ones are deleted.
 - `assets/`: fonts and map icons.
+
+## Back to the previous map
+
+If a build published a broken map: Repository → Actions → *Back to the previous map* → Run workflow, and give
+the `version` that `https://tiles.siterkep.hu/latest.json` shows now (the run refuses if that is no longer the
+live one). It writes the previous build's manifest back as `latest.json` and pauses automatic builds. A build
+you start by hand (*Build and publish tiles* → Run workflow) publishes as usual and ends the pause; a build
+that was already running when you went back publishes nothing.
 
 `protomaps_build` in `tools/tiles_config.json` is `"latest"`: when a rebuild is due, the run checks
 Protomaps' daily files (https://build.protomaps.com/YYYYMMDD.pmtiles) from today back 14 days with

@@ -1,3 +1,4 @@
+import itertools
 import json
 import re
 from datetime import date
@@ -8,7 +9,7 @@ import pytest
 from pmtiles.tile import Compression, TileType
 from pmtiles.writer import Writer
 
-from tools import build_tiles
+from tools import build_tiles, undo_build
 from tools.upload_r2 import LocalClient
 from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
@@ -84,6 +85,8 @@ def fake_builders(monkeypatch, tmp_path):
         out.write_bytes(b'SKSN-eu')
         return out
 
+    builds = itertools.count(1)  # one version per build: real builds are minutes apart
+    monkeypatch.setattr(build_tiles, 'make_version', lambda sha: f'20261211-{next(builds):04d}-{sha}')
     monkeypatch.setattr(build_tiles, 'PRIORITY_FILE', tmp_path / 'no-priority.json')
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
     monkeypatch.setattr(build_tiles, 'build_eu_sun', build_eu_sun)
@@ -210,15 +213,99 @@ def test_unavailable_basemap_first_time_publishes_the_tracks(fake_builders, tmp_
     assert 'basemap' not in m and (site / m['tracks']).exists()
 
 
-def test_previous_basemap_survives_one_change(fake_builders, tmp_path):
+def test_basemaps_stay_as_long_as_a_kept_build_uses_them(fake_builders, tmp_path):
     site, work = tmp_path / 'site', tmp_path / 'work'
-    k1 = build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1]
-    areas['detail'] = {(2300, 1500)}
-    k2 = build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1]
-    assert _bases(site) == sorted([k1, k2])
-    areas['detail'] = {(2400, 1500)}
-    k3 = build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1]
-    assert _bases(site) == sorted([k2, k3])
+    keys = []
+    for x in (2192, 2300, 2400):
+        areas['detail'] = {(x, 1500)}
+        keys.append(build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1])
+    assert _bases(site) == sorted(keys)
+    keys.append(build_tiles.main(['--local', str(site), '--work', str(work)])['basemap'].split('/')[1])
+    assert _bases(site) == sorted(set(keys[1:]))  # the first build is gone, and its basemap
+
+
+def fake_eu_routes(monkeypatch):
+    """Each build writes one European area file of its own."""
+    n = itertools.count(1)
+
+    def build_europe(out_dir, points_csv=None, dem=None):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for fn in ('areas.json', 'eu_route_runs.jsonl', 'eu_lifts.jsonl'):
+            (out_dir / fn).write_text('{"areas":[]}')
+        return {'areas': out_dir / 'areas.json'}
+
+    def build_eu_routes(runs, lifts, speed, skip, out_dir):
+        h = f'hash{next(n)}'
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f'{h}.json').write_text('{}')
+        (out_dir / 'routes-eu.json').write_text(json.dumps({'format': 1, 'areas': [['a', 0, 0, 1, 1, h]]}))
+        return out_dir / 'routes-eu.json', {h: out_dir / f'{h}.json'}
+
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'build_eu_routes', build_eu_routes)
+    monkeypatch.setattr(build_tiles, '_read_descents', lambda *a: [])
+    monkeypatch.setattr(build_tiles, 'speed_model', lambda d: None)
+
+
+def test_route_files_stay_as_long_as_a_kept_build_names_them(fake_builders, tmp_path, monkeypatch):
+    fake_eu_routes(monkeypatch)
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    have = lambda: sorted(p.stem for p in (site / 'routes' / 'eu').iterdir())
+    for _ in range(3):
+        build_tiles.main(args)
+    assert have() == ['hash1', 'hash2', 'hash3']
+    build_tiles.main(args)
+    assert have() == ['hash2', 'hash3', 'hash4']
+
+
+def _during_the_build(monkeypatch, act):
+    inner = build_tiles.build_surface
+    monkeypatch.setattr(build_tiles, 'build_surface', lambda *a, **k: (act(), inner(*a, **k))[1])
+
+
+def test_an_undo_during_a_build_is_not_published_over(fake_builders, tmp_path, monkeypatch):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    build_tiles.main(args)
+    second = build_tiles.main(args)
+    after_undo = []
+
+    def undo():
+        undo_build.main(['--from', second['version'], '--local', str(site)])
+        after_undo.append((site / 'latest.json').read_bytes())
+
+    _during_the_build(monkeypatch, undo)
+    with pytest.raises(SystemExit) as e:
+        build_tiles.main(args)
+    assert 'Not published' in str(e.value.code)
+    assert (site / 'latest.json').read_bytes() == after_undo[0]
+
+
+def test_a_build_started_after_an_undo_publishes_and_clears_the_pause(fake_builders, tmp_path):
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
+    first = build_tiles.main(args)
+    second = build_tiles.main(args)
+    undo_build.main(['--from', second['version'], '--local', str(site)])
+    third = build_tiles.main(args)
+    latest = json.loads((site / 'latest.json').read_text())
+    assert latest == third and 'paused' not in latest and latest['previous'] == first['version']
+
+
+@pytest.mark.parametrize('broken', ['prune', 'prune_area_routes'])
+def test_a_failed_prune_does_not_fail_the_run(fake_builders, tmp_path, monkeypatch, capsys, broken):
+    fake_eu_routes(monkeypatch)
+
+    def boom(*a, **k):
+        raise OSError('network down')
+
+    monkeypatch.setattr(build_tiles, broken, boom)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert json.loads((site / 'latest.json').read_text()) == m
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.startswith('::warning::') and 'network down' in line for line in lines)
 
 
 def test_missing_hillshade_rebuilds_the_base(fake_builders, tmp_path):
@@ -634,7 +721,7 @@ def test_tracked_areas_get_no_area_file(fake_builders, tmp_path, monkeypatch):
     assert [r[0] for r in json.loads((tmp_path / 'site' / m['routeseu']).read_text())['areas']] == ['A']
 
 
-def test_prune_keeps_the_previous_index_files_for_one_more_build(fake_builders, tmp_path, monkeypatch):
+def test_route_files_of_an_earlier_index_stay_until_its_build_is_pruned(fake_builders, tmp_path, monkeypatch):
     site = tmp_path / 'site'
     argv = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')]
     _eu_inputs(monkeypatch, run_x=300)
@@ -647,8 +734,10 @@ def test_prune_keeps_the_previous_index_files_for_one_more_build(fake_builders, 
     assert old_t != new_t and first['areas'][0][5] == second['areas'][0][5]
     keys = _eu_keys(site)
     assert old_t in keys and new_t in keys and '0000000000000000' not in keys
-    _eu_inputs(monkeypatch, run_x=500)
-    build_tiles.main(argv)   # a third build no longer names the first one's file
+    for _ in range(2):  # the first build stays one more publish, then goes, and its own file with it
+        assert old_t in _eu_keys(site)
+        _eu_inputs(monkeypatch, run_x=500)
+        build_tiles.main(argv)
     assert old_t not in _eu_keys(site) and new_t in _eu_keys(site)
 
 

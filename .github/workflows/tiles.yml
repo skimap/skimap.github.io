@@ -25,11 +25,6 @@ on:
 permissions:
   contents: read
 
-# A newer run waits for the running one instead of racing it to latest.json.
-concurrency:
-  group: tiles
-  cancel-in-progress: false
-
 env:
   # Print progress as it happens; Python holds back output in CI otherwise.
   PYTHONUNBUFFERED: "1"
@@ -56,6 +51,11 @@ jobs:
   tiles:
     needs: gate
     if: needs.gate.outputs.go == 'true'
+    # A newer build waits for the running one instead of racing it to latest.json. On the job, not the
+    # workflow: GitHub keeps only one waiting run, and a run the gate skips must not replace it.
+    concurrency:
+      group: tiles
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

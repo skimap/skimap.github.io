@@ -104,3 +104,9 @@ def test_workflow_tiles_job_waits_for_the_gate():
     tiles = job(WORKFLOW.read_text(), "tiles")
     assert "    needs: gate\n" in tiles
     assert "    if: needs.gate.outputs.go == 'true'\n" in tiles
+
+
+def test_workflow_queues_only_runs_that_build():
+    text = WORKFLOW.read_text()
+    assert not re.search(r"^concurrency:", text, re.M)
+    assert "    concurrency:\n      group: tiles\n      cancel-in-progress: false\n" in job(text, "tiles")

@@ -1639,29 +1639,14 @@ async function viewport(browser, name, size, phone) {
         else check(box.x + box.width > vp.width - 20 && box.y > vp.height / 3, `on desktop the sheet floats bottom-right (got ${JSON.stringify(box)})`);
         await shot('segment');
 
-        if (manifest.routes) {
-            step('segment: Route here');
-            // The card's main button plans the way to the tapped point; closing the plan brings the card back.
-            const here = card.getByRole('button', {name: 'Route here'});
-            check((await here.boundingBox()).height >= 44, 'Route here is at least 44 px high');
-            await here.click();
-            await page.getByText('Plan a route').first().waitFor({timeout: 10000});
-            await seg.waitFor({state: 'detached', timeout: 5000});
-            const end = await page.waitForFunction(async () => {
-                const ends = (await window.__map.getSource('pins')?.getData())?.features ?? [];
-                return ends.find(f => f.properties.label === 'B')?.geometry.coordinates ?? null;
-            }, null, {timeout: 10000}).then(h => h.jsonValue());
-            check(metres(tappedAt, [end[1], end[0]]) < 30, `the route ends at the tapped point (${metres(tappedAt, [end[1], end[0]]).toFixed(0)} m away)`);
-            await page.keyboard.press('Escape');
-            await seg.getByText('Average steepness').waitFor({timeout: 10000});
-            check(await filterIs(segTarget.id), 'closing the route shows the slope card again, with its section outlined');
-        }
-
         step('segment back');
         const hashBefore = await page.evaluate(() => location.hash);
         await page.goBack();
         await seg.waitFor({state: 'detached', timeout: 5000});
-        check(await page.evaluate(() => location.hash) === hashBefore, 'back keeps the address');
+        // Back pops the address from before the tap; the app then writes the map's position again (hashchange comes a moment later).
+        await page.waitForFunction(h => location.hash === h, hashBefore, {timeout: 2000}).catch(() => {});
+        const hashAfter = await page.evaluate(() => location.hash);
+        check(hashAfter === hashBefore, `back keeps the address (got ${hashAfter}, wanted ${hashBefore})`);
         check(await filterIs(''), 'back clears the outline');
         await mapReady(page); // still the map page, not the one before it
 
@@ -1702,6 +1687,32 @@ async function viewport(browser, name, size, phone) {
             const h = await page.evaluate(() => location.hash);
             const m = /^#16\/(-?[\d.]+)\/(-?[\d.]+)/.exec(h);
             check(m && Math.abs(+m[1] - target[0]) < 1e-4 && Math.abs(+m[2] - target[1]) < 1e-4, `${how} after a pan leaves the new position in the address (got ${h})`);
+        }
+
+        if (manifest.routes) {
+            step('segment: Route here');
+            await page.goto(`${SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
+            await mapReady(page);
+            const from = await placeAt(page, spot);
+            await tap(page, phone, spot.x, spot.y);
+            await seg.getByText('Average steepness').waitFor({timeout: 10000});
+            // The card's main button plans the way to the tapped point; closing the plan brings the card back.
+            const here = card.getByRole('button', {name: 'Route here'});
+            check((await here.boundingBox()).height >= 44, 'Route here is at least 44 px high');
+            await here.click();
+            await page.getByText('Plan a route').first().waitFor({timeout: 10000});
+            await seg.waitFor({state: 'detached', timeout: 5000});
+            const end = await page.waitForFunction(async () => {
+                const ends = (await window.__map.getSource('pins')?.getData())?.features ?? [];
+                return ends.find(f => f.properties.label === 'B')?.geometry.coordinates ?? null;
+            }, null, {timeout: 10000}).then(h => h.jsonValue());
+            check(metres(from, [end[1], end[0]]) < 30, `the route ends at the tapped point (${metres(from, [end[1], end[0]]).toFixed(0)} m away)`);
+            await page.keyboard.press('Escape');
+            await seg.getByText('Average steepness').waitFor({timeout: 10000});
+            check(await filterIs(segTarget.id), 'closing the route shows the slope card again, with its section outlined');
+            await page.goBack();
+            await seg.waitFor({state: 'detached', timeout: 5000});
+            await clearRouteBar(page);
         }
 
         if (roughTarget) {

@@ -2,13 +2,18 @@ import {useEffect, useRef, useState} from 'react'
 import type {SegmentTrack} from '../day/reportState'
 import {countKey, format, type StringKey, useLang} from '../i18n'
 import {pisteColor, RISE_COLOR} from '../legend'
+import {formatDate} from '../map/descents'
 import {isOld, winterName} from '../map/freshness'
+import type {SheetBox} from '../map/keepInView'
+import {runTitle} from '../map/runTitle'
 import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, roughKey, SegmentStats, showVerdict, stretchOf, TILT_COLOR,
     tiltText, verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
 import {Button} from '../ui/Button'
+import {ChevronIcon} from '../ui/icons'
 import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
+import {cardFooter} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 
 interface SegmentSheetProps {
@@ -28,6 +33,9 @@ interface SegmentSheetProps {
     hidden?: number[];
     /** The latest winter among a segment's descent ids; absent while the descent stats are loading. */
     lastWinterFor?: (ids: number[]) => number | null;
+    /** Plans the way to the tapped point; absent on a map without routes. */
+    onRouteHere?: () => void;
+    onBox?: (box: SheetBox | null) => void;
 }
 
 /** True when a row has descents and every one is hidden (reported). A row without ids is not. */
@@ -92,7 +100,7 @@ function WayIcon({shape, heading}: { shape: WayShape; heading: number }) {
 export function segmentTitle(s: SegmentStats | null, t: (key: StringKey) => string): string {
     if (s?.up !== undefined) return t('seg.uphill');
     if (s?.kind === 'hub') return t('seg.flatArea');
-    return s?.run ?? t('seg.title');
+    return s?.run ? runTitle(s.run, t) : t('seg.title');
 }
 
 /** The line under the title: the section's place in its run and its length; a flat area has no place. */
@@ -176,23 +184,33 @@ export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentSt
     </>;
 }
 
-/** The tracks a segment is made of, each with its own Report button: a bad track is reported
+/** Whether the list of ski days stays open: not for another section, but under the report window, and as long as one
+ *  of its tracks is shown on the map. */
+export const keepsOpen = (o: {sameSection: boolean; kept: boolean; showing: boolean}) => o.sameSection || o.kept || o.showing;
+
+/** The ski days a segment is made of, in a row that opens. Each has its own Report button: a bad track is reported
  * whole, which takes it out of every segment it crosses. */
-export function SegmentTracks({tracks, onReport, showing = null, onShow, hidden = []}: {
-    tracks: SegmentTrack[]; onReport?: (track: string) => void;
+export function SegmentTracks({tracks, open, onOpen, onReport, showing = null, onShow, hidden = []}: {
+    tracks: SegmentTrack[]; open: boolean; onOpen: (open: boolean) => void; onReport?: (track: string) => void;
     showing?: string | null; onShow?: (track: string | null) => void;
     hidden?: number[];
 }) {
-    const {t} = useLang();
+    const {lang, t} = useLang();
     if (tracks.length === 0) return null;
     const shown = tracks.slice(0, MAX_TRACKS);
-    const label = (r: SegmentTrack) => r.date ?? t('seg.trackUndated');
+    const label = (r: SegmentTrack) => formatDate(r.date, lang) ?? t('seg.trackUndated');
     // Rows that would read the same get a short id from their track name, so the owner can tell them apart.
     const same = (r: SegmentTrack) => tracks.filter(o => label(o) === label(r)).length > 1;
     return (
         <div data-testid="seg-tracks" className="flex flex-col gap-1">
-            <ListGroup label={t('seg.tracks')}>
-                {shown.map(r => (
+            <ListGroup>
+                <button type="button" aria-expanded={open} onClick={() => onOpen(!open)}
+                        className="w-full min-h-[44px] flex items-center gap-3 px-4 py-2 text-left text-ink active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
+                    <span className="flex-1 min-w-0 break-words text-body font-semibold">{t('seg.daysHere')}</span>
+                    <span className="shrink-0 text-body text-ink-2 tabular-nums">{tracks.length}</span>
+                    <span className={`shrink-0 text-ink-3 flex items-center ${open ? 'rotate-90' : ''}`}><ChevronIcon size={18}/></span>
+                </button>
+                {open && shown.map(r => (
                     <div key={r.track} className="min-h-[44px] flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-1.5">
                         <span className="flex-1 min-w-[8rem]">
                             <span className="block text-body font-semibold truncate">{same(r) ? `${label(r)} · ${shortId(r.track)}` : label(r)}</span>
@@ -205,16 +223,17 @@ export function SegmentTracks({tracks, onReport, showing = null, onShow, hidden 
                     </div>
                 ))}
             </ListGroup>
-            {tracks.length > MAX_TRACKS && <p className="m-0 px-4 text-footnote text-ink-2">{format(t('seg.trackMore'), {n: tracks.length - MAX_TRACKS})}</p>}
+            {open && tracks.length > MAX_TRACKS && <p className="m-0 px-4 text-footnote text-ink-2">{format(t('seg.trackMore'), {n: tracks.length - MAX_TRACKS})}</p>}
         </div>
     );
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, onBox}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
+    const [daysOpen, setDaysOpen] = useState(false);
     // The id effect must read the current shown track without re-running when it changes.
     const shownRef = useRef(shown);
     shownRef.current = shown;
@@ -226,13 +245,17 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
     // Another segment, or the card closed: nothing stays highlighted. Covered by the report sheet it stays.
     const lastId = useRef<string | null>(null);
     useEffect(() => {
-        if (id === null && kept) return;
+        const covered = id === null && kept;
         const same = id !== null && id === lastId.current;
-        lastId.current = id;
-        if (same || shownRef.current.showing === null) return;
-        const next = showStep(shownRef.current, {kind: 'reset'});
-        setShown(next);
-        onShowTrack?.(next.ids);
+        let showing = shownRef.current.showing !== null;
+        if (!covered) lastId.current = id;
+        if (!covered && !same && showing) {
+            const next = showStep(shownRef.current, {kind: 'reset'});
+            setShown(next);
+            onShowTrack?.(next.ids);
+            showing = false;
+        }
+        if (!keepsOpen({sameSection: same, kept: covered, showing})) setDaysOpen(false);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [id, kept]);
     useBackClose(id !== null, onClose);
@@ -261,13 +284,19 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
         onShowTrack?.(next.ids);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shownGone]);
+    // Closing the list by hand takes its shown track off the map: no track is left there without its Hide button.
+    const openDays = (open: boolean) => {
+        if (!open && shown.showing !== null) step({kind: 'reset'});
+        setDaysOpen(open);
+    };
     return (
-        <BottomSheet open={id !== null} onClose={onClose} title={segmentTitle(s, t)} subtitle={segmentSubtitle(s, t)}>
+        <BottomSheet open={id !== null} onClose={onClose} onBox={onBox} title={segmentTitle(s, t)} subtitle={segmentSubtitle(s, t)}
+                     footer={cardFooter(s !== null, onRouteHere)}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
                 {s && <SegmentBody s={s} winter={s.d && lastWinterFor ? lastWinterFor(s.d) : null}/>}
-                {list && <SegmentTracks tracks={list} onReport={onReport} showing={shown.showing} hidden={hidden}
+                {list && <SegmentTracks tracks={list} open={daysOpen} onOpen={openDays} onReport={onReport} showing={shown.showing} hidden={hidden}
                                         onShow={onShowTrack ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>}
             </div>
         </BottomSheet>

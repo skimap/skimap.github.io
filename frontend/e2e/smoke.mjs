@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|layout|offline|routing|follow|sun|names|basemap-retry] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|basemap-retry] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -218,6 +218,13 @@ const routeField = (page, which) => page.locator('[data-testid=route-card], asid
 async function openAccount(page) {
     await page.getByTestId('account-button').click();
 }
+
+/** Metres between two [lat, lon] points close to each other. */
+const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * Math.cos(a[0] * Math.PI / 180));
+
+/** The place on the ground at a screen point, and where such a place is on the screen now: a tapped slope's map slides. */
+const placeAt = (page, {x, y}) => page.evaluate(([sx, sy]) => { const p = window.__map.unproject([sx, sy]); return [p.lat, p.lng]; }, [x, y]);
+const spotOf = (page, [lat, lon]) => page.evaluate(([la, lo]) => { const p = window.__map.project([lo, la]); return {x: p.x, y: p.y}; }, [lat, lon]);
 
 async function tap(page, phone, x, y) {
     if (phone) await page.touchscreen.tap(x, y);
@@ -704,6 +711,116 @@ async function planRoute(page, phone, pair) {
             `tapping the map while picking ${which} opens no descent or segment card`);
     }
     return sheet;
+}
+
+/** The tapped slope stays in sight: the map slides it clear of its card, once, and never against the person. */
+async function inViewScenario(browser, name, size, phone) {
+    if (!segTarget) { console.log('  no segment in this site: the in-view scenario is skipped'); return; }
+    step(`in view ${name}: a low tap slides clear of the card`);
+    // Without a service worker, which would answer the card's request before the gate below sees it.
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US', serviceWorkers: 'block'});
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    // The card's numbers wait for `release`, so the map can be moved while the card is loading.
+    let release = () => {};
+    let gate = Promise.resolve();
+    await page.route(`**/${manifest.segstats}`, async route => { await gate; await route.continue(); });
+    const [slon, slat] = segTarget.c;
+    const seg = page.getByTestId('segment-sheet');
+    const card = seg.locator('xpath=ancestor::section');
+    const still = () => page.waitForFunction(() => !window.__map.isMoving(), null, {timeout: 5000});
+    let place; // the tapped place, [lat, lon]
+    const where = () => spotOf(page, place);
+    /** Loads the map afresh with the section at (x, y) on the screen, and taps it there. */
+    const tapAt = async (x, y) => {
+        await page.goto('about:blank');
+        await page.goto(`${SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
+        await mapReady(page);
+        const spot = await segmentSpot(page, segTarget);
+        check(spot, `segment ${segTarget.id} is tappable`);
+        place = await placeAt(page, spot);
+        await page.evaluate(([dx, dy]) => window.__map.panBy([dx, dy], {animate: false}), [spot.x - x, spot.y - y]);
+        await mapReady(page);
+        await tap(page, phone, x, y);
+        await seg.waitFor({timeout: 10000});
+    };
+    const sideways = size.height < 400;
+    const [x, y] = phone ? [size.width / 2, size.height * 0.75] : [size.width - 150, size.height - 150];
+    await tapAt(x, y);
+    await seg.getByText('Average steepness').waitFor({timeout: 10000});
+    await page.waitForTimeout(700); // the card slides in for 300 ms, the map for 250 ms
+    await still();
+    let p = await where(), box = await card.boundingBox();
+    if (sideways) check(p.y > 0 && p.y < box.y, `the tapped point shows above the card (y ${p.y.toFixed(0)}, card from ${box.y.toFixed(0)})`);
+    else if (phone) check(p.y <= box.y - 70 && p.y > 120, `the tapped point is clear above the card (y ${p.y.toFixed(0)}, card from ${box.y.toFixed(0)})`);
+    else check(p.x <= box.x - 70 && p.x > box.x - 90, `the tapped point is just left of the card (x ${p.x.toFixed(0)}, card from ${box.x.toFixed(0)})`);
+    await page.screenshot({path: path.join(out, `inview-${name}.png`)});
+    const before = await center(page);
+    await page.waitForTimeout(500);
+    const later = await center(page);
+    check(metres(before, later) < 0.5, 'the map rests after its slide');
+    await page.goBack();
+    await seg.waitFor({state: 'detached', timeout: 5000});
+    await page.waitForTimeout(400);
+    check(metres(before, await center(page)) < 0.5, 'closing the card does not move the map back');
+
+    if (!sideways) {
+        step(`in view ${name}: a map moved while the card loads stays there`);
+        gate = new Promise(r => { release = r; });
+        await tapAt(x, y);
+        await page.waitForTimeout(700);
+        await still();
+        const low = (await card.boundingBox()).height;
+        if (phone) await touchDrag(page, size.width / 2, 220, 150, 400);
+        else {
+            await page.mouse.move(400, 250);
+            await page.mouse.down();
+            await page.mouse.move(480, 330, {steps: 6});
+            await page.mouse.move(550, 400, {steps: 6});
+            await page.mouse.up();
+        }
+        await page.waitForTimeout(600);
+        await still();
+        const moved = await center(page);
+        p = await where();
+        release();
+        await seg.getByText('Average steepness').waitFor({timeout: 10000});
+        await page.waitForTimeout(600);
+        box = await card.boundingBox();
+        check(box.height > low + 40, `the card grew once its numbers came (${low.toFixed(0)} to ${box.height.toFixed(0)} px)`);
+        check(phone ? p.y > box.y - 72 : p.x > box.x - 72, `the check bites: the place lies where the map would have slid for it (${JSON.stringify(p)})`);
+        check(metres(moved, await center(page)) < 0.5, 'the map stays where the person left it');
+    }
+    if (phone && !sideways) {
+        step(`in view ${name}: a double tap on a slope zooms in on that slope`);
+        await tapAt(x, y); // from here on the numbers are there at once, and so is the full card
+        await seg.getByText('Average steepness').waitFor({timeout: 10000});
+        await page.goBack();
+        await seg.waitFor({state: 'detached', timeout: 5000});
+        await page.waitForTimeout(400);
+        const high = 150; // above where the card will be, and high enough for the map to slide
+        p = await where();
+        await page.evaluate(([dx, dy]) => window.__map.panBy([dx, dy], {animate: false}), [p.x - x, p.y - high]);
+        await mapReady(page);
+        const zoom = await page.evaluate(() => window.__map.getZoom());
+        await tap(page, phone, x, high);
+        await page.waitForTimeout(180);
+        await tap(page, phone, x, high);
+        await page.waitForTimeout(1200);
+        const zoomed = await page.evaluate(() => window.__map.getZoom());
+        check(zoomed > zoom + 0.5, `the map zoomed in (${zoom.toFixed(2)} to ${zoomed.toFixed(2)})`);
+        p = await where();
+        check(Math.hypot(p.x - x, p.y - high) < 10, `the tapped place is still under the finger (${p.x.toFixed(0)}, ${p.y.toFixed(0)})`);
+    }
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
+async function allInView(browser) {
+    await inViewScenario(browser, 'phone', {width: 390, height: 844}, true);
+    await inViewScenario(browser, 'phone sideways', {width: 568, height: 320}, true);
+    await inViewScenario(browser, 'desktop', {width: 1280, height: 800}, false);
 }
 
 /** Closing and reopening the route sheet keeps the view the person moved to: the route is fitted once. */
@@ -1521,6 +1638,7 @@ async function viewport(browser, name, size, phone) {
         const seg = page.getByTestId('segment-sheet');
         const filterIs = async id => await page.evaluate(() => JSON.stringify(window.__map.getFilter('segment-selected')))
             === JSON.stringify(['==', ['get', 'id'], id]);
+        const tappedAt = await placeAt(page, spot);
         await tap(page, phone, spot.x, spot.y);
         await seg.getByText('Average steepness').waitFor({timeout: 10000});
         const segText = await seg.innerText();
@@ -1546,12 +1664,16 @@ async function viewport(browser, name, size, phone) {
         const hashBefore = await page.evaluate(() => location.hash);
         await page.goBack();
         await seg.waitFor({state: 'detached', timeout: 5000});
-        check(await page.evaluate(() => location.hash) === hashBefore, 'back keeps the address');
+        // Back pops the address from before the tap; the app then writes the map's position again (hashchange comes a moment later).
+        await page.waitForFunction(h => location.hash === h, hashBefore, {timeout: 2000}).catch(() => {});
+        const hashAfter = await page.evaluate(() => location.hash);
+        check(hashAfter === hashBefore, `back keeps the address (got ${hashAfter}, wanted ${hashBefore})`);
         check(await filterIs(''), 'back clears the outline');
         await mapReady(page); // still the map page, not the one before it
 
         step('segment close');
-        await tap(page, phone, spot.x, spot.y);
+        const again = await spotOf(page, tappedAt);
+        await tap(page, phone, again.x, again.y);
         await seg.getByText('Average steepness').waitFor({timeout: 10000});
         if (phone) {
             const b = await seg.boundingBox();
@@ -1586,6 +1708,32 @@ async function viewport(browser, name, size, phone) {
             const h = await page.evaluate(() => location.hash);
             const m = /^#16\/(-?[\d.]+)\/(-?[\d.]+)/.exec(h);
             check(m && Math.abs(+m[1] - target[0]) < 1e-4 && Math.abs(+m[2] - target[1]) < 1e-4, `${how} after a pan leaves the new position in the address (got ${h})`);
+        }
+
+        if (manifest.routes) {
+            step('segment: Route here');
+            await page.goto(`${SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
+            await mapReady(page);
+            const from = await placeAt(page, spot);
+            await tap(page, phone, spot.x, spot.y);
+            await seg.getByText('Average steepness').waitFor({timeout: 10000});
+            // The card's main button plans the way to the tapped point; closing the plan brings the card back.
+            const here = card.getByRole('button', {name: 'Route here'});
+            check((await here.boundingBox()).height >= 44, 'Route here is at least 44 px high');
+            await here.click();
+            await page.getByText('Plan a route').first().waitFor({timeout: 10000});
+            await seg.waitFor({state: 'detached', timeout: 5000});
+            const end = await page.waitForFunction(async () => {
+                const ends = (await window.__map.getSource('pins')?.getData())?.features ?? [];
+                return ends.find(f => f.properties.label === 'B')?.geometry.coordinates ?? null;
+            }, null, {timeout: 10000}).then(h => h.jsonValue());
+            check(metres(from, [end[1], end[0]]) < 30, `the route ends at the tapped point (${metres(from, [end[1], end[0]]).toFixed(0)} m away)`);
+            await page.keyboard.press('Escape');
+            await seg.getByText('Average steepness').waitFor({timeout: 10000});
+            check(await filterIs(segTarget.id), 'closing the route shows the slope card again, with its section outlined');
+            await page.goBack();
+            await seg.waitFor({state: 'detached', timeout: 5000});
+            await clearRouteBar(page);
         }
 
         if (roughTarget) {
@@ -3201,7 +3349,10 @@ async function dayTrackShowScenario(browser) {
     check(spot, `segment ${segTarget.id} is tappable`);
     const seg = page.getByTestId('segment-sheet');
     const rows = seg.getByTestId('seg-tracks');
-    const open = async () => { await tap(page, true, spot.x, spot.y); await seg.getByText('Average steepness').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
+    const tapped = await placeAt(page, spot);
+    const open = async () => { const p = await spotOf(page, tapped); await tap(page, true, p.x, p.y); await seg.getByText('Average steepness').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
+    const daysRow = rows.getByRole('button', {name: /^Ski days here/});
+    const unfolded = async () => await daysRow.getAttribute('aria-expanded') === 'true';
     const filter = () => page.evaluate(() => window.__map.getFilter('descent-selected'));
     const none = ['==', ['get', 'd'], -1];
     // With reported descents the filter is wrapped as ['all', test, notHidden]; the test itself must be the empty one.
@@ -3210,6 +3361,18 @@ async function dayTrackShowScenario(browser) {
     const showBtn = rows.getByRole('button', {name: 'Show', exact: true});
     await open();
     check(JSON.stringify(await filter()) === JSON.stringify(none), 'nothing is highlighted before Show');
+    check(!(await unfolded()) && await showBtn.count() === 0, 'the ski days start in one closed row');
+    check((await daysRow.boundingBox()).height >= 44, 'the row is at least 44 px high');
+    // The person moved the map: a card that then grows (the row opens) leaves it there.
+    await page.waitForTimeout(700);
+    await touchDrag(page, 187, 200, 90, 300);
+    await page.waitForTimeout(600);
+    const moved = await center(page);
+    await daysRow.click();
+    await showBtn.first().waitFor({timeout: 5000});
+    await page.waitForTimeout(500);
+    check(metres(moved, await center(page)) < 0.5, 'opening the row leaves a map the person moved where it is');
+    check(await unfolded() && new RegExp(`${await showBtn.count()}$`).test((await daysRow.innerText()).trim()), 'the row counts its ski days');
     const nRows = await showBtn.count();
     check(nRows >= 1, 'every track row has a Show button');
     check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'every track row still has Report');
@@ -3245,6 +3408,7 @@ async function dayTrackShowScenario(browser) {
     await page.getByTestId('report-sheet').waitFor({state: 'detached', timeout: 5000});
     await hideBtn.first().waitFor({timeout: 5000});
     check((await filter())[0] === 'in', 'back on the card the track is still shown');
+    check(await unfolded(), 'back on the card the row is still open');
     await hideBtn.first().click();
     await showBtn.first().waitFor({timeout: 5000});
     check(JSON.stringify(await filter()) === JSON.stringify(none), 'Hide clears the highlight');
@@ -3278,11 +3442,18 @@ async function dayTrackShowScenario(browser) {
     check(isNone(await filter()), 'closing the card after a report: no highlight');
     check(!(await dimmed()), 'closing the card after a report: nothing dimmed');
     await open();
+    check(!(await unfolded()), 'a card opened anew starts with the row closed');
+    await daysRow.click();
     check(await hideBtn.count() === 0, 'reopened, no row is shown');
     check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'the reported row still lists Report');
     check(await showBtn.count() === nRows - 1, 'the reported row (all descents hidden) has no Show button');
     check(!(await dimmed()), 'nothing is dimmed with the card reopened');
     if (nRows > 1) {
+        await showBtn.first().click();
+        await hideBtn.first().waitFor({timeout: 5000});
+        await daysRow.click();
+        check(isNone(await filter()) && !(await unfolded()), 'closing the row takes its track off the map');
+        await daysRow.click();
         await showBtn.first().click();
         await hideBtn.first().waitFor({timeout: 5000});
         { const f2 = await filter(); check((f2[0] === 'all' ? f2[1] : f2)[0] === 'in', `another row still shows (got ${JSON.stringify(f2)})`); };
@@ -3612,7 +3783,7 @@ try {
     await new Promise(r => setTimeout(r, 1500));
     await liveScenario(browser);
   } else {
-    if (ONLY === 'viewport') { await viewport(browser, 'phone', {width: 375, height: 812}, true); }
+    if (ONLY === 'viewport') { await viewport(browser, 'phone', {width: 375, height: 812}, true); await viewport(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'rotate') { await rotateScenario(browser, 'phone', {width: 390, height: 844}, true); await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'top') { await topAreaScenario(browser); }
     else if (ONLY === 'polish') { await polishScenario(browser, 'phone', {width: 390, height: 844}, true); await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
@@ -3624,6 +3795,7 @@ try {
     else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
+    else if (ONLY === 'inview') { await allInView(browser); }
     else if (ONLY === 'layout') { await layoutScenario(browser); }
     else if (ONLY === 'route') { await routeViewScenario(browser); }
     else if (ONLY === 'sequences') { await sequencesScenario(browser); }
@@ -3655,6 +3827,7 @@ try {
         console.log('skipped routing: the site has no routes');
     }
     await sequencesScenario(browser);
+    await allInView(browser);
     await layoutScenario(browser);
     if (manifest.routes) {
         await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png'));

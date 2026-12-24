@@ -1,6 +1,7 @@
 import type {Lang} from '../i18n'
 import {STRINGS, StringKey, useLang} from '../i18n'
 import type {LatLon, Mode} from '../route/graph'
+import type {SheetBox} from '../map/keepInView'
 import type {SharedLink} from '../route/share'
 import {Button} from '../ui/Button'
 import {fieldClass} from '../ui/field'
@@ -72,13 +73,14 @@ export function PinActions(p: Omit<PinBodyProps, 'label' | 'time' | 'onLabel' | 
 
 interface PinCardProps extends Omit<PinBodyProps, 'lang'> {
     open: boolean;
+    onBox?: (box: SheetBox | null) => void;
 }
 
-export default function PinCard({open, ...body}: PinCardProps) {
+export default function PinCard({open, onBox, ...body}: PinCardProps) {
     const {t, lang} = useLang();
     useBackClose(open, body.onClose);
     return (
-        <BottomSheet open={open} onClose={body.onClose} kind={body.editable ? 'task' : 'info'} title={t('pin.title')}
+        <BottomSheet open={open} onBox={onBox} onClose={body.onClose} kind={body.editable ? 'task' : 'info'} title={t('pin.title')}
                      footer={<PinActions lang={lang} editable={body.editable} onRouteHere={body.onRouteHere} onShare={body.onShare} onMeetHere={body.onMeetHere}/>}>
             <PinBody lang={lang} {...body}/>
         </BottomSheet>

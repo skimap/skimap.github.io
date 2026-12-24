@@ -1,19 +1,19 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A is built and waits in its pull request; the others are not started.** The owner has said that
+Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A is merged. UX B is built and waits in pull request 40; C, D and E are not started.** The owner has said that
 each block gets its own session.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Check that the pull request of UX A is merged, then branch from `main`. UX B changes the same slope card, so it cannot start before.
+1. Check that pull request 40 (UX B) is merged, then branch from `main`.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
 | Order | Block | Plan in `docs/superpowers/plans/` | How to run it | Stops for the owner |
 |---|---|---|---|---|
 | 1 | UX A. Make it trustworthy. **Built**, except task 6, step 3 | `2026-12-24-ux-a-trust.md` | one session, one review at the end | reads the privacy draft (task 6) |
-| 2 | UX B. A better slope card | `2026-12-24-ux-b-slope-card.md` | the same | no |
+| 2 | UX B. A better slope card. **Built** | `2026-12-24-ux-b-slope-card.md` | the same | no |
 | 3 | UX C. A first screen that explains itself | `2026-12-24-ux-c-first-screen.md` | the same | no |
 | 4 | UX D, tasks 1 and 2. The calmer map | `2026-12-24-ux-d-calmer-map.md` | the same | looks at the pictures in the pull request |
 | 5 | UX E. The showcase video, in Hungarian | `2026-12-24-ux-e-video.md` | one session that can talk to the owner | seven times, marked **OWNER** |
@@ -22,7 +22,7 @@ The names repeat: "Block A, B, C" further down are the map engine's blocks, done
 A prompt for the next session:
 
 ```
-Read docs/HANDOFF.md and build UX Block B from docs/superpowers/plans/2026-12-24-ux-b-slope-card.md.
+Read docs/HANDOFF.md and build UX Block C from docs/superpowers/plans/2026-12-24-ux-c-first-screen.md.
 Use the executing-plans skill. Open a pull request when it is done; do not merge it.
 ```
 
@@ -42,7 +42,12 @@ the project: what could look better is improved in the app first, and filmed aft
 - For the video: new graphical ideas are welcome, the project must not be misrepresented, and what could look better is improved before it is filmed.
 
 ## State
-- **UX A is built** (tasks 1 to 5, and the draft of task 6: `docs/privacy/2026-12-24-draft.md`). Left of it: the owner answers the draft's ten "Owner to decide" questions, then task 6, step 3, puts the text on the site. Until then the old notice stays, and UX E must not ask strangers for recordings.
+- **UX A is merged** (pull request 39; tasks 1 to 5, and the draft of task 6: `docs/privacy/2026-12-24-draft.md`). Left of it: the owner answers the draft's ten "Owner to decide" questions, then task 6, step 3, puts the text on the site. Until then the old notice stays, and UX E must not ask strangers for recordings.
+- **UX B is built**, all five tasks. What a later session should know:
+  - `SkiMap` keeps the tapped point of each slope card (`taps`), not one for all as the plan said: with one, Back from a second card would have led "Route here" to the wrong slope.
+  - The slide that keeps the tapped slope in view is `createKeeper` in `frontend/src/map/keepInView.ts`. It waits 300 ms after the tap, because sliding sooner would put a double tap's zoom in the wrong place. It runs for one tap, while that card stays on top, and ends for good at the person's first move of the map or when the app flies or jumps elsewhere.
+  - A tap on a slope now moves the map, so a smoke step that taps the same slope twice must ask where it is (`placeAt`, `spotOf`).
+  - Closing "Ski days here" by hand also takes the shown track off the map, so none is left there without its Hide button.
 - Before UX A, `main` was d1e59ac: the map engine's Block C is merged (pull request 37), and the live map is build `20261223-2301-d1e59ac`. **Not known from here:** whether the day server on the VM was updated after that merge (step 2 of "When you are back at a computer"). UX E needs it.
 - The review is a private page of the owner: https://claude.ai/artifact/SL1NGKP9ixdKKp9R2SpsqA (13 findings with pictures).
 
@@ -59,7 +64,7 @@ the project: what could look better is improved in the app first, and filmed aft
 - How to run the smoke test is below, under "Running the smoke test locally".
 
 ## What only the owner can do
-1. Merge each block's pull request (38, the plans, is merged).
+1. Merge each block's pull request (38, the plans, and 39, UX A, are merged).
 2. Update the day server, if it has not been done since 23 December (below, "When you are back at a computer", step 2).
 3. UX A, task 6: read the privacy draft (`docs/privacy/2026-12-24-draft.md`) and answer its "Owner to decide" lines.
 4. UX E: say how the archive's Ski Tracks and Samsung files were exported; try the link inside the Facebook app on a real phone; choose the improvements, the storyline and the music; name a recording of your own for the film; post it.

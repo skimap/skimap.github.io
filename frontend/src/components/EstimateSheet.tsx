@@ -2,12 +2,15 @@ import {format, StringKey, useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {formatLength} from '../map/descents'
 import {diffGroup, Estimate} from '../map/estimate'
+import type {SheetBox} from '../map/keepInView'
+import {runTitle} from '../map/runTitle'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
+import {cardFooter} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 
 export function estimateTitle(e: Estimate, t: (k: StringKey) => string): string {
-    return e.name ?? t('est.unnamed');
+    return e.name ? runTitle(e.name, t) : t('est.unnamed');
 }
 
 /** The numbers of one European run, estimated from the terrain model: always marked ≈, never shown as measured. */
@@ -27,11 +30,17 @@ export function EstimateBody({e}: { e: Estimate }) {
 }
 
 /** A tapped European run without tracks: its terrain-model estimate. */
-export default function EstimateSheet({estimate, onClose}: { estimate: Estimate | null; onClose: () => void }) {
+export default function EstimateSheet({estimate, onClose, onRouteHere, onBox}: {
+    estimate: Estimate | null; onClose: () => void;
+    /** Plans the way to the tapped point; absent on a map without routes. */
+    onRouteHere?: () => void;
+    onBox?: (box: SheetBox | null) => void;
+}) {
     const {t} = useLang();
     useBackClose(estimate !== null, onClose);
     return (
-        <BottomSheet open={estimate !== null} onClose={onClose} title={estimate ? estimateTitle(estimate, t) : ''}>
+        <BottomSheet open={estimate !== null} onClose={onClose} onBox={onBox} title={estimate ? estimateTitle(estimate, t) : ''}
+                     footer={cardFooter(estimate !== null, onRouteHere)}>
             <div className="flex flex-col gap-3" data-testid="estimate-sheet">
                 {estimate && <EstimateBody e={estimate}/>}
             </div>

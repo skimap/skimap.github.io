@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import Legend, {availableLayers, LayersSheet} from './Legend'
 import {STRINGS} from '../i18n'
+import {SWATCH_RING} from '../ui/StatTile'
 import {CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, SUN_COLORS, THIN_HATCH} from '../legend'
 
 const noop = () => {};
@@ -28,6 +29,23 @@ describe('Legend on a phone', () => {
         expect(h).not.toContain('role="dialog"');
         expect(h).toContain(STRINGS.hu['layer.piste']);
         expect(h).toContain('h-11');
+    });
+});
+
+describe('colour samples', () => {
+    const rings = (h: string) => h.split(SWATCH_RING).length - 1;
+    it('each of the eight steepness colours has a ring, in the sheet and in the laptop key', () => {
+        expect(rings(renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat={false} onLayerChange={noop} onClose={noop}/>))).toBe(8);
+        expect(rings(html({layer: 'piste', hasHeat: false}))).toBe(8);
+    });
+    it('the sheet leaves a pixel at both ends of the bar, or its scrolling body would cut the outer rings off', () => {
+        const h = renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat={false} onLayerChange={noop} onClose={noop}/>);
+        expect(h).toMatch(/class="grid grid-cols-8 [^"]*\bpx-px\b[^"]*"><div [^>]*class="shadow-/);
+    });
+    it('so do the small strips in the phone\'s key bar', () => {
+        vi.stubGlobal('window', {matchMedia: () => ({matches: false, addEventListener: noop, removeEventListener: noop})});
+        expect(rings(html({layer: 'piste', hasHeat: false}))).toBe(1);
+        expect(rings(html({layer: 'sun', hasHeat: false, hasSun: true}))).toBe(3);
     });
 });
 

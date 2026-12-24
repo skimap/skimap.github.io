@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Button, IconButton, buttonClass } from './Button';
 import { Segmented } from './Segmented';
 import { SwitchRow } from './SwitchRow';
-import { StatTile } from './StatTile';
+import { StatTile, SWATCH_RING } from './StatTile';
 import { ListGroup, ListRow } from './List';
 import { fieldClass } from './field';
 import * as icons from './icons';
@@ -103,6 +103,11 @@ describe('shared parts', () => {
     });
     it('StatTile swatch is an inline background', () => {
         expect(renderToStaticMarkup(<StatTile label="a" value="1" swatch="#123456" />)).toMatch(/style="background:[^"]*#123456/);
+    });
+    it('a StatTile sample has a thin ring, so black shows on the dark cards', () => {
+        expect(SWATCH_RING).toBe('shadow-[0_0_0_1px_var(--field-border)]');
+        expect(renderToStaticMarkup(<StatTile label="a" value="1" swatch="#000000" />)).toContain(SWATCH_RING);
+        expect(renderToStaticMarkup(<StatTile label="a" value="1" />)).not.toContain(SWATCH_RING);
     });
     it('field is 16px at least and follows the text scale', () => {
         expect(fieldClass).toContain('text-[length:max(16px,calc(var(--ts)*16px))]');

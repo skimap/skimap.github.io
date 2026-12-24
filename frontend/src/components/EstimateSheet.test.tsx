@@ -39,6 +39,7 @@ describe('estimateTitle', () => {
         expect(estimateTitle({...E, name: null}, k => STRINGS.en[k])).toBe('Unnamed run');
         expect(STRINGS.hu['est.unnamed']).toBe('Névtelen pálya');
         expect(estimateTitle(E, k => STRINGS.en[k])).toBe('Hahnenkamm');
+        expect(estimateTitle({...E, name: '2'}, k => STRINGS.en[k])).toBe('Run 2');
     });
 });
 

@@ -197,7 +197,7 @@ describe('names (UX sequences naming pass)', () => {
     ['report.track', 'Report this ski day', 'Síelős nap jelentése'],
     ['report.done.track', 'Thanks. The whole ski day is hidden from the map now.', 'Köszönjük. Az egész síelős nap most már nem látszik a térképen.'],
     ['report.done.trackQueued', 'Thanks. The site owner will check this ski day.', 'Köszönjük. Az oldal tulajdonosa megnézi ezt a síelős napot.'],
-    ['seg.tracks', 'Ski days on this slope section', 'Síelős napok ezen a pályaszakaszon'],
+    ['seg.daysHere', 'Ski days here', 'Síelős napok itt'],
     ['seg.trackUndated', `A visitor's ski day`, 'Egy látogató síelős napja'],
     ['reports.track', 'Ski day', 'Síelős nap'],
     ['day.stopShowing', 'Stop showing', 'Megjelenítés vége'],

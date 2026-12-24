@@ -25,6 +25,9 @@ describe('parsePastedLink', () => {
         expect(parsePastedLink('#15/47.20500/12.69000')).toEqual({kind: 'view', hash: '#15/47.20500/12.69000'});
         expect(parsePastedLink('https://siterkep.hu/#14/47.2/12.69/heat')).toEqual({kind: 'view', hash: '#14/47.2/12.69/heat'});
     });
+    it('reads the address of a ski area\'s page', () => {
+        expect(parsePastedLink('Nézd: https://siterkep.hu/?terep=hochkar')).toEqual({kind: 'resort', slug: 'hochkar'});
+    });
     it('prefers an invite over a hash', () => {
         expect(parsePastedLink(`https://siterkep.hu/?group=${ID}#14/47.2/12.69`)?.kind).toBe('invite');
     });

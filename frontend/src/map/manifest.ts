@@ -28,6 +28,8 @@ export interface Manifest {
     euhillshade?: string;
     /** europe-status.json: which European areas have sun and terrain shading built. */
     eustatus?: string;
+    /** resorts.json: what the page of each recorded ski area shows (tools/resorts.py). */
+    resorts?: string;
     /** studio.json: the hand-set slope grades the phone map fills in their grade colour. */
     studio?: string;
     glyphs: string;
@@ -100,7 +102,7 @@ export function ofShownSections(made: string | null | undefined, version: string
     return made === version || (!!made && cut !== null && cut <= made && made <= version);
 }
 
-export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'routeseu' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'studio' | 'glyphs' | 'sprite';
+export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'routeseu' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'resorts' | 'studio' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {
     const path = m[key];

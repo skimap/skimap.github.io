@@ -17,7 +17,7 @@ describe('shouldWelcome', () => {
   })
   it('never greets somebody who opened a link', () => {
     expect(shouldWelcome(null, {search: '?pin=47.2,12.69', hash: ''})).toBe(false)
-    for (const search of ['?from=47.2,12.6&to=47.1,12.7', '?group=abc', '?day=u1', '?days=1', '?add=1', '?add=1&fbclid=x', '?review=1', '?fbclid=x&pin=47.2,12.69'])
+    for (const search of ['?from=47.2,12.6&to=47.1,12.7', '?group=abc', '?day=u1', '?days=1', '?add=1', '?add=1&fbclid=x', '?review=1', '?terep=hochkar', '?fbclid=x&pin=47.2,12.69'])
       expect(shouldWelcome(null, {search, hash: ''}), search).toBe(false)
     expect(shouldWelcome(null, {search: '', hash: '#14/47.2/12.69'})).toBe(false)
   })

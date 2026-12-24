@@ -5,7 +5,8 @@
         "recordings": tracks with a descent there, "last"?: the latest winter (the year it ends in),
         "marked": how many marked runs the ski area has,
         "runs": [{"name", "signed": 0..2 or null, "len", "avg", "max",     metres, %, %
-                  "sections", "steeper": how many of them are steeper than marked,
+                  "sections", "steeper": how many of them are steeper than marked (not judged on few
+                  recordings, as on the slope cards),
                   "rec": tracks, "rough"?: true,
                   "at": the id of its steepest section, "c": where that is}]}]}
 
@@ -73,7 +74,7 @@ def _run(name: str, sections: list[tuple[str, dict]], tracks) -> dict:
     return {'name': name, 'signed': max(signed, key=lambda g: (signed[g], g is not None, g or 0)),
             'len': round(sum(s['len'] for _, s in sections)), 'avg': round(sum(s['avg'] * s['len'] for _, s in used) / metres),
             'max': round(steepest['max']), 'sections': len(sections),
-            'steeper': sum(s.get('verdict') == 'steeper' for _, s in sections), 'rec': len(tracks),
+            'steeper': sum(s.get('verdict') == 'steeper' for _, s in even), 'rec': len(tracks),
             **({} if even else {'rough': True}), 'at': at, 'c': steepest['c']}
 
 

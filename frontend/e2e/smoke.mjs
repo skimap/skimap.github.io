@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|names|start|welcome|meetname|basemap-retry|calm] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|start|welcome|meetname|basemap-retry|calm] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -2708,6 +2708,70 @@ async function openSun(browser, size, phone, forecast) {
     return {context, page, errors};
 }
 
+/** A resorts.json of one area made of the site's own sections, for a site built before there were pages. */
+function resortStub() {
+    const all = Object.entries(JSON.parse(fs.readFileSync(path.join(site, manifest.segstats), 'utf8')))
+        .filter(([, s]) => s.run && !s.kind && !s.rough && s.up === undefined && s.avg !== null && s.max !== null
+            && Math.abs(s.c[1] - KAPRUN[0]) < 0.03 && Math.abs(s.c[0] - KAPRUN[1]) < 0.03);
+    const runs = new Map();
+    for (const [id, s] of all) if (!runs.has(s.run)) runs.set(s.run, {name: s.run, signed: s.signed, len: Math.round(s.len), avg: Math.round(s.avg), max: Math.round(s.max),
+        sections: 1, steeper: s.verdict === 'steeper' ? 1 : 0, rec: 2, at: id, c: s.c.slice(0, 2)});
+    return {format: 1, resorts: [{id: 'smoke-kaprun', slug: 'kaprun', name: 'Kaprun', country: 'AT',
+        box: [KAPRUN[1] - 0.05, KAPRUN[0] - 0.05, KAPRUN[1] + 0.05, KAPRUN[0] + 0.05], recordings: 3, last: 2027, marked: runs.size + 4, runs: [...runs.values()]}]};
+}
+
+/** The page of a ski area: by its address, a run's card over it and back, the line that offers it, and an unknown address. */
+async function resortScenario(browser) {
+    const stub = resortStub();
+    check(stub.resorts[0].runs.length >= 3, 'the site has measured runs with names');
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+    await context.route('**/latest.json', route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
+        body: JSON.stringify({...manifest, resorts: 'v/smoke/resorts.json'})}));
+    await context.route('**/v/smoke/resorts.json', route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(stub)}));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const sheet = page.getByTestId('resort-sheet'), chip = page.getByTestId('resort-chip'), rows = page.getByTestId('resort-run');
+
+    step('resort: its address opens the page over the area');
+    await page.goto(`${SITE}/?terep=kaprun`);
+    await sheet.waitFor({timeout: 20000});
+    check(await rows.count() === stub.resorts[0].runs.length, 'every measured run has a row');
+    check((await rows.first().boundingBox()).height >= 44, 'a row is a 44 px target');
+    check(!page.url().includes('terep'), 'the address is clean again');
+    await mapReady(page);
+    await page.waitForTimeout(3500); // the flight
+    const c = await page.evaluate(() => window.__map.getBounds().toArray().flat());
+    check(c[0] < KAPRUN[1] && c[2] > KAPRUN[1] && c[1] < KAPRUN[0] && c[3] > KAPRUN[0], 'the map shows the area');
+    await page.screenshot({path: path.join(out, 'resort-phone.png')});
+
+    step('resort: a run opens its slope card, Back returns to the page');
+    await rows.first().click();
+    await page.getByTestId('segment-sheet').waitFor({timeout: 10000});
+    await page.goBack();
+    await sheet.waitFor({timeout: 5000});
+
+    step('resort: the line offers the page until the map leaves the area');
+    await page.goBack();
+    await chip.waitFor({timeout: 5000});
+    check(/Kaprun · \d+ measured runs/.test(await chip.innerText()), `the line names the area (${await chip.innerText()})`);
+    await chip.click();
+    await sheet.waitFor({timeout: 5000});
+    await page.goBack();
+    await chip.waitFor({timeout: 5000});
+    await page.evaluate(() => window.__map.jumpTo({center: [14.9, 47.7], zoom: 12}));
+    await chip.waitFor({state: 'detached', timeout: 5000});
+
+    step('resort: an address without a page says so');
+    await page.goto('about:blank');
+    await page.goto(`${SITE}/?terep=nowhere`);
+    await page.getByText('There is no page for this ski area yet').waitFor({timeout: 20000});
+    check(await sheet.count() === 0, 'no empty page opens');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK resort');
+}
+
 /** The planner's switch for sunny slopes: from a link, by hand, remembered, and off without a word about the sun. */
 async function sunnyScenario(browser) {
     const pair = routePair();
@@ -4147,6 +4211,7 @@ try {
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sunny') { await sunnyScenario(browser); }
+    else if (ONLY === 'resort') { await resortScenario(browser); }
     else if (ONLY === 'names') { await namesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
@@ -4174,6 +4239,7 @@ try {
     await dayScenario(browser);
     if (manifest.sun) await sunDayHungarianScenario(browser);
     if (manifest.sun && manifest.routes) await sunnyScenario(browser);
+    if (manifest.segstats) await resortScenario(browser);
     await lookScenario(browser);
     if (manifest.offline) {
         await offlineScenario(browser, 'phone', {width: 375, height: 812}, true);

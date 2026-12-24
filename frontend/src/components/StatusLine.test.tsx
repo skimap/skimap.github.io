@@ -22,6 +22,11 @@ describe('pickStatus', () => {
     it('carries the toast variables', () => {
         expect(pickStatus({...none, toast: {key: 'area.showing', vars: {resort: 'Kaprun'}}})).toEqual({kind: 'toast', key: 'area.showing', vars: {resort: 'Kaprun'}});
     });
+    it('says the picked ski area under a shown day and over being offline', () => {
+        const s = {toast: null, meet: false, invite: false, group: false, offline: true, resort: true};
+        expect(pickStatus(s)).toEqual({kind: 'resort'});
+        expect(pickStatus({...s, day: true})).toEqual({kind: 'day'});
+    });
     it('is null when nothing is going on', () => {
         expect(pickStatus(none)).toBeNull();
     });

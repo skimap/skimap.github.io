@@ -69,11 +69,13 @@ def test_what_is_no_slope_does_not_count(tmp_path):
 
 def test_rough_sections_count_only_where_there_is_nothing_better(tmp_path):
     runs = [piece('p1', 0, 'Tal'), piece('p2', 500, 'Berg')]
-    got = build(tmp_path, runs, {'a': section(0, 100, 'Tal', 10, 12), 'b': section(0, 400, 'Tal', 40, 60, rough=True),
-                                 'c': section(500, 400, 'Berg', 30, 35, rough=True)}, {'p1': 'hoch', 'p2': 'hoch'})
+    got = build(tmp_path, runs, {'a': section(0, 100, 'Tal', 10, 12), 'b': section(0, 400, 'Tal', 40, 60, rough=True, verdict='steeper'),
+                                 'c': section(500, 400, 'Berg', 30, 35, rough=True, verdict='steeper')}, {'p1': 'hoch', 'p2': 'hoch'})
     by = {r['name']: r for r in got['hoch']['runs']}
     assert (by['Tal']['max'], 'rough' in by['Tal']) == (12, False)
     assert (by['Berg']['max'], by['Berg']['rough']) == (35, True)
+    # the map gives no verdict on them either (showVerdict in the app)
+    assert (by['Tal']['steeper'], by['Berg']['steeper']) == (0, 0)
 
 
 def test_a_run_of_no_tracked_area_has_no_page(tmp_path):

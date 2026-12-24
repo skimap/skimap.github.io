@@ -28,7 +28,7 @@ import {useViewportWidth} from './useViewportWidth'
 import {useKeepInView} from './useKeepInView'
 import type {SheetBox} from '../map/keepInView'
 import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
-import StatusLine, {InviteChip, pickStatus, ToastText, WelcomeLine, type Toast} from './StatusLine'
+import StatusLine, {InviteChip, pickStatus, ResortChip, ToastText, WelcomeLine, type Toast} from './StatusLine'
 import {markWelcomed, seenWelcome, shouldWelcome} from '../welcome'
 import {savedAreas} from '../offline/runtime'
 import GroupChip from './GroupChip'
@@ -62,6 +62,9 @@ import {findDay, readDayLink} from '../day/dayLink';
 import DaySheet from './DaySheet'
 import {useTrackView} from './useTrackView'
 import ShownDayChip from './ShownDayChip'
+import ResortSheet from './ResortSheet'
+import {parseResortLink, resortUrl, type ResortRun} from '../resort/resorts'
+import {useResort} from '../resort/useResort'
 import SignInSheet from './SignInSheet'
 import {cardHidden, useHiddenSet} from '../day/hidden'
 import {visibleHighlight} from '../map/style'
@@ -138,8 +141,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         const badInvite = inviteProblem(window.location.search, LIVE_URL !== '');
         // A "your day is on the map" notification opens "./?day=<id>" or "./?days=1"; a post opens "./?add=1".
         const day = readDayLink(window.location.search);
+        const resort = parseResortLink(window.location.search);
         clearShared();
-        return {...link, invite, review, badInvite, day, welcome};
+        return {...link, invite, review, badInvite, day, resort, welcome};
     });
     const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route ? routeFromLink(opening.route) : {key: 'default'});
@@ -331,6 +335,23 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (!held(sheets, 'meetSet')) setMeetDraft(null);
     }, [sheets, together]);
 
+    // The page of a ski area: offered after a pick in the search, or opened by its address.
+    const {resort, pick: pickResort, openSlug: openResort, flyToRun} = useResort({
+        map, url: manifest.resorts ? tileUrl(manifest, 'resorts') : undefined, wide, open: held(sheets, 'resort'),
+        onOpen: useCallback(() => show('resort'), [show]), onUnknown: useCallback(() => showToast('resort.unknown'), [showToast]),
+    });
+    const resortAsked = useRef(opening.resort);
+    useEffect(() => {
+        if (!map || !resortAsked.current) return;
+        openResort(resortAsked.current);
+        resortAsked.current = null;
+    }, [map, openResort]);
+    const showRun = (run: ResortRun) => {
+        if (activeLayer !== 'piste') setLayer('piste');
+        if (!hiddenSegments.includes(run.at)) selectSegment(run.at, [run.c[1], run.c[0]]);
+        flyToRun(run);
+    };
+
     // A shared pin: fly to it once the map exists.
     useEffect(() => {
         if (map && opening.pin) map.flyTo({center: [opening.pin.at[1], opening.pin.at[0]], zoom: PIN_ZOOM});
@@ -461,6 +482,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             if (v.layer) setLayer(v.layer);
             return;
         }
+        if (l.kind === 'resort') { hide('link'); openResort(l.slug); return; }
         // The same handling as a link in the address at page load.
         const o = initialFromLink(l.link);
         if (o.pin) {
@@ -472,7 +494,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             setRouteStart(routeFromLink(o.route, `:${Date.now()}`));
             show('route');
         }
-    }, [live.startJoin, map, manifest, show, setLayer, currentHash, activeLayer, showToast, tapped]);
+    }, [live.startJoin, map, manifest, show, setLayer, currentHash, activeLayer, showToast, tapped, hide, openResort]);
 
     const onMoreRow = useCallback((id: MoreRowId) => {
         if (id === 'update') {
@@ -551,6 +573,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         invite: live.enabled && joining && sheets.top !== 'join',
         group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
         day: track.showingId !== null,
+        resort: resort !== null && !held(sheets, 'resort'),
         offline,
         welcome,
     });
@@ -596,7 +619,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     <SkiAreaSelector areas={skiAreas}
                                      euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                      onRoute={wide && hasRoutes(manifest) ? openRoute : undefined}
-                                     onSelect={([lat, lon], name) => { map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); if (welcome) endWelcome(); }}/>
+                                     onSelect={([lat, lon], name, id) => { pickResort({id, name, at: [lat, lon]}); map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); if (welcome) endWelcome(); }}/>
                 </SearchRow>}
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:
                     the search field and the map controls (a row, centred on the field) share the first line, the
@@ -612,6 +635,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                             <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
                                        meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
                         {status?.kind === 'day' && <ShownDayChip label={shownLabel} from={shownFrom} onBack={backToShown} onClear={() => setTrackOn(false)}/>}
+                        {status?.kind === 'resort' && resort && <ResortChip resort={resort} onClick={() => show('resort')}/>}
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline}/>}
                         {status?.kind === 'welcome' && <WelcomeLine text={t('welcome.text')} onClose={endWelcome}/>}
                     </StatusLine>
@@ -699,6 +723,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
+            <ResortSheet resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onAddDay={dayEnabled() ? openDay : undefined}
+                         onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort.slug), format(t('resort.shareText'), {name: resort.name}))
+                             .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} onBox={setCardBox}/>
             <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} onBox={setCardBox}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} onBox={setCardBox}/>}

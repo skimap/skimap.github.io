@@ -55,21 +55,21 @@ The film should show skiers what the map gives them (sun, friends, their own ski
 
 ```
  Hochkar                                      ×
- 17 mért pálya a 21 kitáblázottból
- 5 felvétel · legutóbb 2026/27
- ┌ Kitáblázva és mérve ───────────────────────┐
- │ 14 a jelölésén belül · 3 meredekebb rajta  │
- └────────────────────────────────────────────┘
+ A 26 jelölt pályából 17 pályáról van felvétel
+ 114 felvétel · legutóbb 2026/27 telén
+ 11 pálya nem meredekebb a kitáblázottnál
+ 2 pályának van meredekebb szakasza
+ 4 pályáról még kevés a felvétel
  Mind   Kék   Piros   Fekete
- ● Draxler        átl. 22%   legm. 31%        ›
- ● Hochkarabfahrt átl. 24%   legm. 38%        ›
-   2 szakasza meredekebb a kitáblázottnál
- [ Oldal megosztása ]   [ Síelős nap hozzáadása ]
+ ● 3 · Skiweg Luderweg   átlag 11% · legfeljebb 20%    ›
+ ● Standardabfahrt       átlag 25% · legfeljebb 47%    ›
+   1 szakasza meredekebb a kitáblázottnál
+ [ Megosztás ]   [ Síelős nap hozzáadása ]
 ```
 
 - **Official and measured side by side,** one row per marked run: the marked colour, the average, the steepest part, and on how many of its sections the slope is steeper than marked. Gentlest first. A tap flies there and opens the card of the steepest section, where the details are.
-- **At the top:** how many of the marked runs have a recording, how many recordings there are and from which winter the last one is. This is where one sees what is still missing. A run known from one recording has `≈` and says `egy felvétel alapján`.
-- **How to get there:** pick a ski area in the search, and the line under the search field says `Hochkar · 17 mért pálya ›` until the map leaves the area; a tap opens the page. It also opens from a row of "Síterepeim", and by its own address, `siterkep.hu/?terep=hochkar`, which `Oldal megosztása` shares.
+- **At the top:** how many of the marked runs have a recording, how many recordings there are and from which winter the last one is. This is where one sees what is still missing. A run known from one recording or few descents has `≈` and says so. **As on the slope cards, nothing is judged on few recordings:** found while building, 528 of the 606 sections "steeper than marked" on the live map are of that kind, so such runs count as `még kevés a felvétel`, not as steeper.
+- **How to get there:** pick a ski area in the search, and the line under the search field says `Hochkar · 17 mért pálya ›` until the map leaves the area; a tap opens the page. It also opens from a row of "Síterepeim", and by its own address, `siterkep.hu/?terep=hochkar`, which `Megosztás` shares.
 - **Numbers:** the nightly map build writes them in one small file, from the same sections the map shows. A run belongs to its smallest ski area, as everywhere in the build (so Ski amadé shows as Flachau, Wagrain, Planai and the others). Nothing is worked out on the phone. Until the first build after the merge the pages are simply not offered.
 - No ranking of ski areas against each other, no blame: "steeper than marked" is said of a section, with the same words as on the slope card.
 

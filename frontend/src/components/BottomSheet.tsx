@@ -183,7 +183,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                         <span className="block w-9 h-[5px] rounded-full bg-separator group-active:bg-ink-2" aria-hidden="true"/>
                     </button>
                 )}
-                <div className={`flex ${kind === 'task' ? 'items-center' : 'items-start'} gap-2 min-h-[44px] pb-2 ${resizable ? '' : 'pt-3'}`}>
+                <div className={`flex ${kind === 'task' ? 'items-center' : 'items-start'} gap-2 min-h-[44px] pb-2 ${resizable ? 'sm:pt-3' : 'pt-3'}`}>
                     {kind === 'task' ? (
                         <>
                             <button type="button" onClick={onClose} className={`${buttonClass('plain', {small: true})} shrink-0 -ml-3`}>

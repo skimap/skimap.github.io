@@ -7,7 +7,7 @@ RUNS is the europe stage's eu_all_runs.geojsonl; without it only the resorts of 
 
 Format 2, sizes in bytes:
     {"format": 2,
-     "json": {"descents": n, "segstats": n, "routes": n, "routeseu": n, "areas": n},    only what exists
+     "json": {"descents": n, "segstats": n, "routes": n, "routeseu": n, "areas": n, "resorts": n},    only what exists
      "archives": ["basemap", "hillshade", "tracks", "heat", "surface", "segments", "europe"],
      "areas": [[id, name, was, lat, lon, west, south, east, north, sunFile, sunName, sunBytes, shadeBytes,
                 [bytes per archive]], ...]}                                             sorted by id
@@ -42,7 +42,7 @@ REGION_MAX_ZOOM = 10   # ... up to this zoom
 
 KM_PER_DEG = 111.195
 ARCHIVES = ('basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments', 'europe')
-JSON_FILES = ('descents', 'segstats', 'routes', 'routeseu', 'areas')
+JSON_FILES = ('descents', 'segstats', 'routes', 'routeseu', 'areas', 'resorts')
 BATCH = 256  # areas looked up at once: bounds the memory the tile IDs take
 
 ByteSource = Callable[[int, int], bytes]  # (offset, length) -> bytes

@@ -1,6 +1,6 @@
-import {describe, expect, it} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {LatLon} from '../route/graph'
-import {createKeeper, KEEP_MARGIN, panFor, type KeepMap, type SheetBox} from './keepInView'
+import {createKeeper, DOUBLE_TAP_MS, KEEP_MARGIN, panFor, type KeepMap, type SheetBox} from './keepInView'
 
 const phone = {w: 390, h: 844}, card = {left: 0, top: 338, width: 390};
 const wide = {w: 1280, h: 800}, side = {left: 892, top: 300, width: 380};
@@ -57,9 +57,14 @@ const box = (top: number): SheetBox => ({left: 0, top, width: 390});
 const ready = {topInset: 120, off: false};
 
 describe('createKeeper', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const wait = () => { vi.advanceTimersByTime(DOUBLE_TAP_MS); };
+
     it('slides for a tap once its card is there, and again when the card grows', () => {
         const m = fakeMap(), k = createKeeper(m.map), p = at(200, 398);
         k.update(p, null, ready);
+        wait();
         expect(m.pans).toEqual([]);
         k.update(p, box(600), ready); // loading: a low card
         expect(m.pans).toEqual([]);
@@ -68,18 +73,46 @@ describe('createKeeper', () => {
         k.update(p, box(338), ready);
         expect(m.pans).toHaveLength(1);
     });
+    it('leaves the map still until a second tap can no longer follow, then slides for the card as it is by then', () => {
+        const m = fakeMap(), k = createKeeper(m.map), p = at(200, 398);
+        k.update(p, box(300), ready); // still the card before this one
+        k.update(p, box(338), ready);
+        vi.advanceTimersByTime(DOUBLE_TAP_MS - 1);
+        expect(m.pans).toEqual([]);
+        vi.advanceTimersByTime(1);
+        expect(m.pans).toEqual([[0, 132]]);
+    });
+    it('a second touch in that time (a double tap to zoom) ends it', () => {
+        const m = fakeMap(), k = createKeeper(m.map), p = at(200, 398);
+        k.update(p, box(338), ready);
+        m.fire('touchstart', {originalEvent: {}});
+        wait();
+        k.update(p, box(300), ready);
+        expect(m.pans).toEqual([]);
+    });
+    it('a touch later on does not: only moving the map does', () => {
+        const m = fakeMap(), k = createKeeper(m.map), p = at(200, 398);
+        k.update(p, box(338), ready);
+        wait();
+        m.fire('touchstart', {originalEvent: {}});
+        k.update(p, box(300), ready);
+        expect(m.pans).toHaveLength(2);
+    });
     it.each(['dragstart', 'zoomstart', 'rotatestart'])('stops at the person\'s first %s, also while the card is loading', ev => {
         const m = fakeMap(), k = createKeeper(m.map), p = at(200, 398);
         k.update(p, box(600), ready);
         m.fire(ev, {originalEvent: {}});
         k.update(p, box(338), ready);
+        wait();
         expect(m.pans).toEqual([]);
         k.update(at(200, 398), box(338), ready); // a new tap
+        wait();
         expect(m.pans).toHaveLength(1);
     });
     it('its own slide, and a map that only changed its size, do not stop it', () => {
         const m = fakeMap(), k = createKeeper(m.map), p = at(200, 398);
         k.update(p, box(338), ready);
+        wait();
         m.fire('movestart'); // resize: not moving
         m.fire('zoomstart');
         k.update(p, box(300), ready);
@@ -88,6 +121,7 @@ describe('createKeeper', () => {
     it('does not pull the map back from where the app flew to (a search, the own position)', () => {
         const m = fakeMap(), k = createKeeper(m.map), p = at(200, 398);
         k.update(p, box(600), ready);
+        wait();
         m.fly();
         k.update(p, box(338), ready);
         expect(m.pans).toEqual([]);
@@ -97,22 +131,29 @@ describe('createKeeper', () => {
         k.update(a, box(600), ready);
         k.update(null, null, ready);
         k.update(a, box(338), ready);
+        wait();
         expect(m.pans).toEqual([]);
         k.update(b, box(338), ready);
+        wait();
         expect(m.pans).toHaveLength(1);
         k.update(a, box(338), ready); // Back to the card underneath
+        wait();
         expect(m.pans).toHaveLength(1);
     });
     it('never slides while a route is followed, nor for that tap afterwards', () => {
         const m = fakeMap(), k = createKeeper(m.map), p = at(200, 398);
         k.update(p, box(338), {...ready, off: true});
         k.update(p, box(338), ready);
+        wait();
         expect(m.pans).toEqual([]);
     });
-    it('takes its listeners off the map', () => {
+    it('takes its listeners off the map, and a waiting slide with them', () => {
         const m = fakeMap(), k = createKeeper(m.map);
         expect(m.listeners()).toBeGreaterThan(0);
+        k.update(at(200, 398), box(338), ready);
         k.stop();
+        wait();
         expect(m.listeners()).toBe(0);
+        expect(m.pans).toEqual([]);
     });
 });

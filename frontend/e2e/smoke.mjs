@@ -792,6 +792,27 @@ async function inViewScenario(browser, name, size, phone) {
         check(phone ? p.y > box.y - 72 : p.x > box.x - 72, `the check bites: the place lies where the map would have slid for it (${JSON.stringify(p)})`);
         check(metres(moved, await center(page)) < 0.5, 'the map stays where the person left it');
     }
+    if (phone && !sideways) {
+        step(`in view ${name}: a double tap on a slope zooms in on that slope`);
+        await tapAt(x, y); // from here on the numbers are there at once, and so is the full card
+        await seg.getByText('Average steepness').waitFor({timeout: 10000});
+        await page.goBack();
+        await seg.waitFor({state: 'detached', timeout: 5000});
+        await page.waitForTimeout(400);
+        const high = 150; // above where the card will be, and high enough for the map to slide
+        p = await where();
+        await page.evaluate(([dx, dy]) => window.__map.panBy([dx, dy], {animate: false}), [p.x - x, p.y - high]);
+        await mapReady(page);
+        const zoom = await page.evaluate(() => window.__map.getZoom());
+        await tap(page, phone, x, high);
+        await page.waitForTimeout(180);
+        await tap(page, phone, x, high);
+        await page.waitForTimeout(1200);
+        const zoomed = await page.evaluate(() => window.__map.getZoom());
+        check(zoomed > zoom + 0.5, `the map zoomed in (${zoom.toFixed(2)} to ${zoomed.toFixed(2)})`);
+        p = await where();
+        check(Math.hypot(p.x - x, p.y - high) < 10, `the tapped place is still under the finger (${p.x.toFixed(0)}, ${p.y.toFixed(0)})`);
+    }
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
 }

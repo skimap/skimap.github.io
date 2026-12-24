@@ -492,6 +492,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [trackOn, setTrackOn] = useState(false);
     // Where the shown day came from, so the chip can lead back there (Your days or Reports).
     const [shownFrom, setShownFrom] = useState<'days' | 'reports'>('days');
+    /** The day being added is on the map: like a shown day, it needs the map to step back. */
+    const [dayDrawn, setDayDrawn] = useState(false);
     const track = useTrackView(trackOn, map, daySession.token, chrome.rightPanel === 'reports' ? chrome.rightWidth : 0);
     const daysOpen = isOpen(sheets, 'day') || (isOpen(sheets, 'account') && accountTab === 'days');
     useEffect(() => { if (daysOpen) setTrackOn(false); }, [daysOpen]);
@@ -578,7 +580,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null} names={names} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn} names={names} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                     hasNames={!!manifest.europe} names={names} onNames={setNames}
@@ -640,7 +642,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             {dayEnabled() && <>
                 <DaySheet open={isOpen(sheets, 'day')} kept={held(sheets, 'day')} linkGone={linkGone} onClose={() => { setLinkGone(false); hide('day'); }} token={daySession.token} map={map} resorts={skiAreas}
-                          onNeedSignIn={needDaySignIn} wide={wide} onShowDay={showDay}
+                          onNeedSignIn={needDaySignIn} wide={wide} onShowDay={showDay} onDrawn={setDayDrawn}
                           signingIn={wide && isOpen(sheets, 'signIn') && signInFor.current === 'day'}
                           onSignedIn={() => setSheets(s => closeSheet(s, 'signIn'))} onCloseSignIn={() => hide('signIn')}/>
                 <SignInSheet open={isOpen(sheets, 'signIn') && chrome.modal === null} plain={signInFor.current === 'account' || signInFor.current === 'link'}
@@ -656,7 +658,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 <AccountWindow open={chrome.modal === 'account' && (isOpen(sheets, 'account') && daySession.signedIn || isOpen(sheets, 'signIn'))}
                                onClose={() => hide(isOpen(sheets, 'signIn') ? 'signIn' : 'account')} session={daySession} tab={accountTab} onTab={setAccountTab}
                                onSignedIn={() => setSheets(s => replaceTop(s, 'account'))}
-                               onAddDay={() => show('day')} onNeedSignIn={needDaySignIn} onShowDay={showDay} resorts={skiAreas} map={map} reportsTrack={reportsTrack}
+                               onAddDay={() => show('day')} onNeedSignIn={needDaySignIn} onShowDay={showDay} onDayDrawn={setDayDrawn} resorts={skiAreas} map={map} reportsTrack={reportsTrack}
                                paused={!!manifest.paused}
                                areasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                statusUrl={manifest.eustatus ? tileUrl(manifest, 'eustatus') : undefined}/>

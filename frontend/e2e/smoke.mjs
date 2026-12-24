@@ -3093,6 +3093,11 @@ async function dayFlow(browser, scheme) {
     const text = (await sheet.textContent()).replace(/\s+/g, ' ');
     check(/Descents\s*1(?!\d)/i.test(text), `the preview shows 1 descent (got ${JSON.stringify(text)})`);
     check(await page.evaluate(() => !!window.__map.getLayer('day-preview-line') && !!window.__map.getSource('day-preview')), 'the preview is drawn on the map (day-preview-line)');
+    // The day is in the steepness colours, like the runs under it, so the map steps back while it is shown.
+    const mapFades = () => page.evaluate(() => window.__map.getPaintProperty('pieces-piste', 'line-opacity'));
+    check(await mapFades() === 0.3, `the map's own runs fade behind the preview (${await mapFades()})`);
+    const dayColours = await page.evaluate(() => [...new Set(window.__map.querySourceFeatures('day-preview').map(f => f.properties.color))]);
+    check(dayColours.length > 0 && dayColours.every(c => /^#[0-9a-f]{6}$/.test(c)), `the day is in steepness colours (${dayColours.join(' ')})`);
     check(posts().length === 0, 'nothing is sent before Add to the map');
     await page.waitForTimeout(600);
     await shot('preview');
@@ -3145,6 +3150,7 @@ async function dayFlow(browser, scheme) {
     await sendFile(gpxFile('evil.gpx', '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]><gpx version="1.1"><trk><trkseg><trkpt lat="47.2" lon="12.7"><ele>2000</ele><time>2026-02-01T10:00:00Z</time></trkpt></trkseg></trk></gpx>'));
     await sheet.getByText('This file has parts we do not accept for safety.').waitFor({timeout: 5000});
     check(await page.evaluate(() => !window.__map.getLayer('day-preview-line')), 'a rejected file leaves no preview on the map');
+    check(await mapFades() === 1, `and the map's own runs are back (${await mapFades()})`);
     await sendFile(gpxFile('junk.gpx', 'this is not xml <<<'));
     await sheet.getByText("We can't read this as a GPX track with times.").waitFor({timeout: 5000});
     await sendFile(gpxFile('other.gpx', '<?xml version="1.0"?><html><body/></html>'));

@@ -1,7 +1,7 @@
 // The ski day and the planned route draw themselves: what they hand to growLines, and what the map shows meanwhile.
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import type {GrowOptions} from './growLine'
-import {CASING_LAYER, LAYER, showPreview} from '../day/preview'
+import {CASING_LAYER, LAYER, showPreview, SOURCE} from '../day/preview'
 import {setRoute} from './routeLayer'
 import type {RouteResult} from '../route/graph'
 
@@ -33,11 +33,23 @@ describe('a shown ski day', () => {
     it('grows run after run, from the top, and then the map shows it', () => {
         const m = fakeMap()
         showPreview(m as never, parts)
-        expect(run().o.lines.map(l => l.coords[0])).toEqual([[12.7, 47.2], [12.7, 47.2]])
+        const lines = run().o.lines
+        expect(lines[0].coords[0]).toEqual([12.7, 47.2])
+        expect(lines[lines.length - 1].coords.slice(-1)).toEqual([[12.72, 47.18]])
         expect([run().o.width, run().o.casing]).toEqual([4, 8])
         expect([m.opacity(LAYER), m.opacity(CASING_LAYER)]).toEqual([0, 0])
         run().o.done()
         expect([m.opacity(LAYER), m.opacity(CASING_LAYER)]).toEqual([1, 1])
+    })
+    it('grows in the steepness colours the map then shows', () => {
+        const m = fakeMap()
+        // 1112 m of 10 % and then 1112 m of 45 %, in steps of 111 m
+        const points = Array.from({length: 21}, (_, i) => [47 - i / 1000, 13, 2000 - (i <= 10 ? i * 13 : 130 + (i - 10) * 50), i * 20])
+        showPreview(m as never, [{points}] as never)
+        const {features} = m.sources.get(SOURCE)!.data as {features: {properties: {color: string}; geometry: {coordinates: unknown}}[]}
+        expect(features.map(f => f.properties.color)).toEqual(['#2f86e0', '#4b4b4b'])
+        expect(run().o.lines.map(l => [l.color, l.coords])).toEqual(features.map(f => [f.properties.color, f.geometry.coordinates]))
+        expect(m.layers.get(LAYER)!['line-color']).toEqual(['get', 'color'])
     })
     it('takes no longer than 2.6 seconds, however many runs it has', () => {
         showPreview(fakeMap() as never, Array.from({length: 40}, () => (parts as unknown[])[0]) as never)

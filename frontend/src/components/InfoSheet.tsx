@@ -34,7 +34,7 @@ const TEXT = {
     mapData: 'Map', mapDataText: 'The basemap is built from OpenStreetMap data (© OpenStreetMap contributors, ODbL) with Protomaps; lifts come from OpenSkiData (ODbL). Hillshading is derived from Copernicus DEM GLO-30 (© DLR e.V. 2010–2014 and © Airbus 2014–2018, provided under COPERNICUS by the European Union and ESA).',
     forecast: 'Forecast', forecastLicence: ' (CC BY 4.0)',
     trees: 'Tree heights', treesText: 'ETH Zurich Global Canopy Height 2020 (Lang et al.), CC BY 4.0',
-    source: 'The source code is open, available on ', sourceLink: 'GitHub', privacy: 'Privacy notice (Hungarian)',
+    source: 'The source code is open, available on ', sourceLink: 'GitHub', privacy: 'Privacy notice',
   },
 };
 

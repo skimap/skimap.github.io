@@ -242,6 +242,10 @@ def test_fetch_runs_lists_the_smallest_area_of_every_kept_run(tmp_path, monkeypa
     feed.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
         run('a', ['u', 'x'], line(LON, LAT)), run('b', ['u'], line(LON + 0.01, LAT)), run('c', [], line(LON, LAT)),
         run('far', ['y'], line(LON + 9, LAT))]}), encoding='utf-8')
+    # map_data.json is written by merge.py and is not in the repository
+    (tmp_path / 'frontend' / 'public').mkdir(parents=True)
+    (tmp_path / 'frontend' / 'public' / 'map_data.json').write_text(json.dumps({'ski_areas': {'far away': [10.0, 10.0]}}))
+    monkeypatch.setattr(fetch_runs, 'ROOT', str(tmp_path))
     out, areas = tmp_path / 'runs.geojson', tmp_path / 'tracked.json'
     monkeypatch.delenv('SKIMAP_OSM_DIR', raising=False)
     monkeypatch.setattr('sys.argv', ['fetch_runs.py', '--gpx', str(gpx(tmp_path, down())), '--out', str(out),

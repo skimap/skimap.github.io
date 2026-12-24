@@ -3,144 +3,160 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Adatkezelési Tájékoztató - siterkep.hu</title>
+    <title>Adatkezelési tájékoztató - siterkep.hu</title>
     <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            line-height: 1.6;
-            color: #333;
-            background-color: #f9f9f9;
-            margin: 0;
-            padding: 20px;
+        :root { color-scheme: light dark; --page: #eef1f6; --card: #ffffff; --ink: #141a26; --ink-2: #4a5263; --line: #dfe4ec; --link: #0062ce; }
+        @media (prefers-color-scheme: dark) {
+            :root { --page: #121722; --card: #1c2331; --ink: #e8ecf3; --ink-2: #a7b0c0; --line: #333c4d; --link: #6db3ff; }
         }
-        .container {
-            max-width: 800px;
-            margin: 40px auto;
-            background: #fff;
-            padding: 40px;
-            border-radius: 8px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-        }
-        h1 {
-            color: #2c3e50;
-            border-bottom: 2px solid #eee;
-            padding-bottom: 10px;
-        }
-        h2 {
-            color: #34495e;
-            margin-top: 30px;
-            font-size: 1.2rem;
-            border-left: 4px solid #f39c12; /* AdSense sárga jelölés */
-            padding-left: 10px;
-        }
-        h3 {
-            font-size: 1.1rem;
-            margin-top: 20px;
-        }
-        p {
-            margin-bottom: 15px;
-        }
-        ul {
-            margin-bottom: 15px;
-        }
-        li {
-            margin-bottom: 5px;
-        }
-        .contact-box {
-            background-color: #f0f4f8;
-            padding: 15px;
-            border-radius: 5px;
-            border-left: 4px solid #3498db;
-        }
-        .adsense-box {
-            background-color: #fff8e1;
-            padding: 15px;
-            border-radius: 5px;
-            border: 1px solid #ffe0b2;
-            font-size: 0.95rem;
-        }
-        a {
-            color: #3498db;
-            text-decoration: none;
-        }
-        a:hover {
-            text-decoration: underline;
-        }
-        .back-link {
-            display: inline-block;
-            margin-top: 30px;
-            font-weight: bold;
-        }
-        footer {
-            margin-top: 40px;
-            font-size: 0.8rem;
-            color: #888;
-            text-align: center;
-            border-top: 1px solid #eee;
-            padding-top: 20px;
-        }
+        body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.6; color: var(--ink); background: var(--page); margin: 0; }
+        main { max-width: 720px; margin: 0 auto; padding: 24px 20px 40px; background: var(--card); }
+        h1 { font-size: 1.6rem; line-height: 1.25; margin: 12px 0; }
+        h2 { font-size: 1.25rem; line-height: 1.3; margin: 36px 0 8px; }
+        h3 { font-size: 1rem; margin: 20px 0 2px; }
+        p { margin: 0 0 12px; }
+        .keep { color: var(--ink-2); padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+        a { color: var(--link); }
+        .nav { display: inline-block; padding: 10px 0; font-weight: 600; }
+        section + section { margin-top: 56px; border-top: 4px solid var(--line); padding-top: 16px; }
+        @media (min-width: 760px) { body { padding: 32px 0; } main { padding: 32px 48px 48px; border-radius: 16px; } }
     </style>
 </head>
 <body>
-
-    <div class="container">
-        <h1>Adatkezelési Tájékoztató</h1>
-        <p><strong>Hatályos:</strong> 2025. évtől visszavonásig</p>
-
-        <p>A <strong>siterkep.hu</strong> weboldal (továbbiakban: Weboldal) üzemeltetője elkötelezett a felhasználók személyes adatainak védelme mellett. Jelen tájékoztató részletezi az adatkezelési gyakorlatot, különös tekintettel a weboldalon megjelenő hirdetésekre.</p>
-
-        <h2>1. Az Adatkezelő adatai</h2>
-        <div class="contact-box">
-            <p><strong>Név:</strong> Zsély Bence<br>
-            <strong>Cím:</strong>Budapest, Lenvirág utca 47.<br>
-            <strong>E-mail:</strong> <a href="mailto:info@siterkep.hu">info@siterkep.hu</a><br>
-            <strong>Weboldal:</strong> siterkep.hu</p>
-        </div>
-
-        <h2>2. Hirdetések és Cookie-k (Sütik) - Google AdSense</h2>
-        <p>A Weboldal látogatása ingyenes, azonban az oldal fenntartása érdekében harmadik féltől származó hirdetéseket (Google AdSense) jelenítünk meg.</p>
-        
-        <div class="adsense-box">
-            <h3>Hogyan működnek a hirdetések?</h3>
-            <p>A Google mint külső szállító cookie-kat (sütiket) használ hirdetések megjelenítésére a Weboldalon.</p>
-            <ul>
-                <li>A Google által használt hirdetési cookie-k teszik lehetővé, hogy a Google és partnerei a felhasználók számára a Weboldalon és az internet egyéb helyein végzett látogatásaik alapján releváns hirdetéseket jelenítsenek meg.</li>
-                <li>Az adatok gyűjtése automatizált módon történik a böngészője segítségével.</li>
-            </ul>
-        </div>
-
-        <h3>A felhasználók jogai és a személyre szabás kikapcsolása</h3>
-        <p>A felhasználók (Ön) bármikor dönthetnek úgy, hogy kikapcsolják a személyre szabott hirdetéseket. Ezt a következő módokon teheti meg:</p>
-        <ul>
-            <li>A Google Hirdetési beállításaiban: <a href="https://www.google.com/settings/ads" target="_blank">Google Hirdetési Beállítások</a></li>
-            <li>Az „aboutads.info” webhelyen keresztül letilthatja a külső szolgáltatók cookie-jait: <a href="http://www.aboutads.info/choices/" target="_blank">aboutads.info choices</a></li>
-        </ul>
-
-        <h2>3. Kapcsolatfelvétel során kezelt adatok</h2>
-        <p>A hirdetési adatoktól függetlenül, amennyiben Ön közvetlenül e-mailben (info@siterkep.hu) keres meg minket:</p>
-        <ul>
-            <li><strong>Kezelt adatok:</strong> Név, e-mail cím, üzenet tartalma.</li>
-            <li><strong>Cél:</strong> Kizárólag a válaszadás.</li>
-            <li><strong>Tárolás:</strong> Az üzeneteket a válaszadást követően nem őrizzük meg adatbázisépítési céllal, és az e-mail címét nem adjuk át harmadik félnek marketing célokra.</li>
-        </ul>
-
-        <h2>4. Értesítés a térképre került síelős napokról</h2>
-        <p>Bejelentkezett felhasználóként kérheti, hogy a készüléke értesítést kapjon, amikor egy hozzáadott síelős napja a térképre kerül. Csak akkor kezeljük az alábbi adatot, ha ezt bekapcsolja.</p>
-        <ul>
-            <li><strong>Kezelt adat:</strong> a készülék böngészőjének értesítési (push) címe, a fiók véletlen azonosítójához kötve. Az értesítés a böngésző szolgáltatóján (pl. Google, Apple, Mozilla) keresztül érkezik, és nem tartalmaz szöveget.</li>
-            <li><strong>Cél:</strong> kizárólag ez az értesítés.</li>
-            <li><strong>Törlés:</strong> amikor kikapcsolja, kijelentkezik az adott készüléken, törli a fiókját, vagy a böngésző szolgáltatója jelzi, hogy a cím már nem él. Fiókonként legfeljebb 5 készülék címét tároljuk.</li>
-        </ul>
-
-        <h2>5. Jogorvoslati lehetőség</h2>
-        <p>Adatvédelmi panasszal a Nemzeti Adatvédelmi és Információszabadság Hatóságnál (NAIH) lehet élni (http://naih.hu).</p>
-
-        <a href="/" class="back-link">&larr; Vissza a főoldalra</a>
-
-        <footer>
-            &copy; 2025 siterkep.hu - Minden jog fenntartva.
-        </footer>
-    </div>
-
+<main>
+    <section>
+        <a href="#english" class="nav" lang="en">English</a>
+        <h1>Adatkezelési tájékoztató</h1>
+        <p><strong>Hatályos:</strong> 2026. december 24-től</p>
+        <p>A siterkep.hu a sípályák meredekségét mutatja: síelőktől kapott felvételekből, ahol pedig nincs felvétel, becslésből. A térképet név és fiók nélkül is lehet használni. Hirdetés nincs az oldalon.</p>
+        <h2>1. Ki felel az adatokért</h2>
+        <p><strong>Név:</strong> Zsély Bence<br>
+        <strong>Cím:</strong> Budapest, Lenvirág utca 47.<br>
+        <strong>E-mail:</strong> <a href="mailto:info@siterkep.hu">info@siterkep.hu</a><br>
+        <strong>Weboldal:</strong> siterkep.hu</p>
+        <p>Kérdéssel vagy kéréssel ezen az e-mail-címen kereshet minket.</p>
+        <h2>2. Mit tárolunk, és meddig</h2>
+        <h3>Fiók</h3>
+        <p>Egy véletlen azonosító és a létrehozás napja. Nevet és e-mail-címet nem tárolunk.</p>
+        <p class="keep"><strong>Meddig:</strong> amíg nem törli a fiókját.</p>
+        <h3>Belépés</h3>
+        <p>Hozzáférési kulcsnál a kulcs nyilvános fele és egy számláló. Google-belépésnél a Google-azonosítója, csak titkos kulccsal készült lenyomatként.</p>
+        <p class="keep"><strong>Meddig:</strong> a fiókkal együtt törlődik. Egy belépés legfeljebb 180 napig él.</p>
+        <h3>Hozzáadott síelős nap</h3>
+        <p>Az eredeti GPX-fájl úgy, ahogy elküldte (dátummal, pontos idővel, a teljes útvonallal); a belőle kivágott lesiklások; a síelés napja és a szezon; a hozzáadás napja; lenyomatok, amelyekből felismerjük, ha ugyanaz a nap még egyszer érkezik.</p>
+        <p class="keep"><strong>Meddig:</strong> amíg nem törli a napot vagy a fiókját.</p>
+        <h3>Hibajelzés</h3>
+        <p>Mit jelzett, milyen okkal, és melyik fiókból.</p>
+        <p class="keep"><strong>Meddig:</strong> ha egy hozzáadott síelős napról szól, azzal együtt törlődik; más esetben a fiókja törléséig megmarad. Ha a fiókját törli, a lesiklásokról és síelős napokról szóló jelzései „törölt” név alatt megmaradnak, a többi törlődik.</p>
+        <h3>Az üzemeltetők naplója</h3>
+        <p>Az üzemeltetők és szerkesztők lépései a térképen, időponttal és véletlen fiókazonosítóval. Ide kerül az is, ha valaki két belépési módot vagy két fiókot összekapcsol. Ebből látjuk, ki mit változtatott a térképen.</p>
+        <p class="keep"><strong>Meddig:</strong> nincs lejárata.</p>
+        <h3>Értesítés</h3>
+        <p>Csak ha kéri: a böngészője értesítési címe, a fiókjához kötve, legfeljebb 5 készüléké. Hogy miről szólt egy értesítés, legfeljebb egy napig marad meg.</p>
+        <p class="keep"><strong>Meddig:</strong> amíg ki nem kapcsolja, ki nem jelentkezik azon a készüléken, vagy nem törli a fiókját; vagy ha a böngésző szolgáltatója jelzi, hogy a cím megszűnt.</p>
+        <h3>IP-cím a síelős napoknál</h3>
+        <p>Naponta számolt, titkos kulccsal készült lenyomatként tároljuk, a visszaélések elleni korlátokhoz. Belépéskor rövid ideig a szerver memóriájában is ott van, ugyanezért. Hozzáférési naplót nem vezetünk.</p>
+        <p class="keep"><strong>Meddig:</strong> a következő napon törlődik.</p>
+        <h3>Helymegosztás a barátokkal</h3>
+        <p>Csak ha elindítja: a megadott neve, a helye, a várható érkezése és a csoport találkozóhelye. A csoport tagjai látják. Csak a szerver memóriájában van, lemezre nem kerül. Aki csoportot indít, annak az IP-címe egy óráig szintén a memóriában marad, a korlátokhoz.</p>
+        <p class="keep"><strong>Meddig:</strong> a hely 10 perccel az utolsó frissítés után törlődik, a találkozóhely 3 óra, az egész csoport 12 órával az utolsó használata után.</p>
+        <h3>A saját készülékén</h3>
+        <p>A mentett térképek és a megnézett térképrészek, a nyelv, a választott réteg és a feliratok, az útvonaltervező beállításai, az előrejelzés, a belépése, a csoportja és a beírt neve, valamint a már hozzáadott fájlok neve, mérete és dátuma. Ezeket a készülék magának tartja meg; a belépést és a csoport adatait csak akkor küldi el, amikor ezeket használja. A síterepeiről készült kép is a készülékén készül, és csak oda jut el, ahova Ön küldi.</p>
+        <p class="keep"><strong>Meddig:</strong> amíg nem törli a böngészőben a siterkep.hu adatait.</p>
+        <h2>3. Mi látszik a térképen a síelős napjából</h2>
+        <p>A térképre csak a lesiklások kerülnek, a szezonnal együtt: dátum, pontos idő, név és fiók nélkül. A nap első és utolsó 300 méterét levágjuk. Az eredeti fájl nem kerül nyilvánosságra.</p>
+        <p>Az egy naphoz tartozó lesiklások összetartoznak: bárki láthatja, melyek származnak ugyanabból a síelős napból, de azt nem, hogy kié és melyik nap volt. A lesiklás hossza és tartama megmarad, ezért a sebessége kiszámítható.</p>
+        <p>Ezek a térképfájlok bárki számára letölthetők, és a mentett térképekben más készülékére is eljutnak.</p>
+        <p><strong>Régebbi felvételek:</strong> a térkép olyan felvételekből is készül, amelyeket nem fiókon keresztül adtak hozzá, hanem a készítőik beleegyezésével kerültek ide. Ezek a fájlok, némelyik dátummal, a projekt nyilvános GitHub-tárolójában is megtalálhatók. Ha a sajátját szeretné levetetni, írjon nekünk.</p>
+        <h2>4. Ki kap még adatot</h2>
+        <p><strong>GitHub</strong> (az oldal kiszolgálása): mint minden webszerver, látja az IP-címét és a kért oldalt. A térkép is itt készül, a dátum nélküli lesiklásokból; ezekből minden frissítéskor egy titkosított másolat kerül a GitHub gyorsítótárába.</p>
+        <p><strong>Cloudflare</strong> (az oldal és a térképfájlok továbbítása): látja az IP-címét és azt, melyik térképrészt nézi. Az oldalba egy robotokat kiszűrő programot tesz.</p>
+        <p><strong>Oracle Cloud</strong> (a síelős napok és a helymegosztás szervere): a 2. pontban leírt adatok ezen a bérelt gépen vannak. Itt van a legutóbbi éjszakai biztonsági másolat is; a korábbiak az üzemeltető saját gépén vannak.</p>
+        <p><strong>Open-Meteo</strong> (időjárás): a nap és árnyék rétegnél és a napos útvonalnál a síterep helyét kapja meg, nem az Önét, és látja az IP-címét.</p>
+        <p><strong>Google</strong> (csak a belépésnél): a Google gombja akkor töltődik be, amikor megnyitja a belépés ablakát, tehát a Google ekkor már látja az IP-címét, akkor is, ha végül mással lép be.</p>
+        <p><strong>A böngészője értesítési szolgáltatója</strong> (például Google, Apple, Mozilla): csak ha értesítést kér. Az értesítésben nincs szöveg.</p>
+        <p><strong>Megosztott linkek:</strong> egy megosztott pont, útvonal vagy csoport linkjében benne van a hely, a pont neve és időpontja, illetve a csoport kulcsa. Akinek elküldi, az látja, és megnyitáskor a GitHub és a Cloudflare is. A csoport linkjével bárki beléphet a csoportba.</p>
+        <h2>5. Mi történik törléskor</h2>
+        <p>Egy síelős nap törlésekor az eredeti fájl, a lesiklások és a lenyomatok azonnal törlődnek az élő adatok közül. A lesiklások véletlen azonosítója 60 napig megmarad, hogy a térkép tudja, mit kell kivennie. A fiók törlésekor minden síelős napja így törlődik, a belépéseivel és az értesítési címeivel együtt. Az üzemeltetők és szerkesztők saját napjai előbb a lomtárba kerülnek.</p>
+        <p>A nyilvános térképről a következő térképfrissítéskor tűnik el, ez általában a következő éjszaka. A térkép néhány korábbi változata még elérhető marad, amíg újabbak nem váltják fel. Más készülékére mentett térképből akkor tűnik el, amikor ott frissítik.</p>
+        <p><strong>Biztonsági másolatok:</strong> a síelős napok szervere minden éjjel másolatot készít az összes adatáról: a fájlokról, a fiókokról, a belépésekről, az értesítési címekről, a hibajelzésekről, a naplóról és az IP-címek lenyomatairól is. A szerveren lévő másolatból a törölt adat a következő éjszakai mentéskor tűnik el, az üzemeltető saját gépén lévőkből akkor, amikor a másolat sorra kerül: legfeljebb 30 éjszakai másolatot őrzünk. A 2. pontban írt határidők az élő adatokra vonatkoznak.</p>
+        <p><strong>A GitHub gyorsítótára:</strong> a lesiklások titkosított másolataiban a törölt nap addig marad meg, amíg a GitHub a régi másolatokat ki nem törli.</p>
+        <h2>6. Az Ön jogai</h2>
+        <p><strong>Törlés és elrejtés:</strong> a síelős napjait és a fiókját bármikor maga törölheti az alkalmazásban. Egy napját törlés nélkül is leveheti a nyilvános térképről.</p>
+        <p><strong>Hozzáférés, másolat, helyesbítés, korlátozás, tiltakozás:</strong> írjon az <a href="mailto:info@siterkep.hu">info@siterkep.hu</a> címre. Mivel a fiókjához nem tartozik név vagy e-mail-cím, ehhez be kell bizonyítania, hogy az Öné, például belépve.</p>
+        <p><strong>Jogalap:</strong> a fióknál, a síelős napoknál, a helymegosztásnál és az értesítésnél az Ön által kért szolgáltatás teljesítése (GDPR 6. cikk (1) bekezdés b) pont). A visszaélések elleni korlátoknál, a hibajelzéseknél, az üzemeltetők naplójánál, a biztonsági másolatoknál és az Ön leveleinél a jogos érdek (f) pont): hogy az oldal működjön, a térkép helyes legyen, és válaszolni tudjunk.</p>
+        <h2>7. Ha e-mailt ír nekünk</h2>
+        <p>A nevét, az e-mail-címét és az üzenetét csak a válaszhoz használjuk, és addig őrizzük, amíg az ügyhöz szükség van rájuk. Adatbázist nem építünk belőlük, és a címét nem adjuk át másnak marketingcélra.</p>
+        <h2>8. Panasz</h2>
+        <p>Panasszal a Nemzeti Adatvédelmi és Információszabadság Hatósághoz (NAIH) fordulhat: <a href="https://naih.hu">naih.hu</a>.</p>
+        <a href="/" class="nav">&larr; Vissza a térképre</a>
+    </section>
+    <section id="english" lang="en">
+        <h1>Privacy notice</h1>
+        <p><strong>Valid from:</strong> 24 December 2026</p>
+        <p>siterkep.hu shows how steep ski slopes are: from recordings that skiers gave, and from estimates where there is none. The map can be used without a name or an account. There are no ads on the site. The Hungarian text above is the original.</p>
+        <h2>1. Who is responsible</h2>
+        <p><strong>Name:</strong> Zsély Bence<br>
+        <strong>Address:</strong> Budapest, Lenvirág utca 47.<br>
+        <strong>E-mail:</strong> <a href="mailto:info@siterkep.hu">info@siterkep.hu</a><br>
+        <strong>Website:</strong> siterkep.hu</p>
+        <p>Write to this email address with questions and requests.</p>
+        <h2>2. What we keep, and how long</h2>
+        <h3>Account</h3>
+        <p>A random id and the day it was made. We store no name and no email address.</p>
+        <p class="keep"><strong>How long:</strong> until you delete your account.</p>
+        <h3>Sign-in</h3>
+        <p>With a passkey: the public half of the key and a counter. With Google: your Google id, only as a hash made with a secret key.</p>
+        <p class="keep"><strong>How long:</strong> deleted with the account. One sign-in lasts at most 180 days.</p>
+        <h3>An added ski day</h3>
+        <p>The original GPX file as you sent it (with its date, clock times and whole route); the ski runs cut out of it; the date of the ski day and the season; the day you added it; hashes that tell us when the same day arrives twice.</p>
+        <p class="keep"><strong>How long:</strong> until you delete the day or your account.</p>
+        <h3>A report</h3>
+        <p>What you reported, the reason, and the account it came from.</p>
+        <p class="keep"><strong>How long:</strong> a report about an added ski day is deleted with that day; any other stays until you delete your account. When you delete your account, your reports on runs and ski days stay under the name “deleted”; the others go.</p>
+        <h3>Staff action log</h3>
+        <p>What the site’s owners and editors did on the map, with the time and a random account id. Linking two ways to sign in, or two accounts, is written here too. It tells us who changed what on the map.</p>
+        <p class="keep"><strong>How long:</strong> it has no end date.</p>
+        <h3>Notification</h3>
+        <p>Only if you ask for it: your browser’s notification address, tied to your account, for at most 5 devices. What a notification was about is kept for at most a day.</p>
+        <p class="keep"><strong>How long:</strong> until you switch it off, sign out on that device or delete your account; or when the browser’s provider says the address is gone.</p>
+        <h3>IP address, ski days</h3>
+        <p>Stored as a hash made with a secret key, in a daily count, for the limits against abuse. At sign-in it is also in the server’s memory for a short time, for the same reason. We keep no access log.</p>
+        <p class="keep"><strong>How long:</strong> deleted the next day.</p>
+        <h3>Sharing your position with friends</h3>
+        <p>Only if you start it: the name you type, your position, your expected arrival and the group’s meeting point. The group’s members see it. It is only in the server’s memory, never on disk. The IP address of a person who starts a group stays in memory for an hour too, for the limits.</p>
+        <p class="keep"><strong>How long:</strong> the position goes 10 minutes after its last update, the meeting point after 3 hours, the whole group 12 hours after it was last used.</p>
+        <h3>On your own device</h3>
+        <p>Saved maps and the map pieces you looked at, the language, the chosen layer and labels, the route planner’s settings, the forecast, your sign-in, your group and the name you typed, and the name, size and date of files you already added. Your device keeps these for itself; it sends the sign-in and the group’s data only when you use them. The picture of your ski areas is made on your device too, and goes only where you send it.</p>
+        <p class="keep"><strong>How long:</strong> until you clear siterkep.hu’s data in your browser.</p>
+        <h2>3. What the map shows of your ski day</h2>
+        <p>Only the ski runs go on the map, with the season: no date, no clock time, no name and no account. The first and last 300 m of the day are cut off. The original file is never published.</p>
+        <p>The runs of one day belong together: anyone can see which ones come from the same ski day, but not whose it is or which day it was. The length and duration of a run are kept, so its speed can be worked out.</p>
+        <p>Anyone can download these map files, and saved maps carry them to other people’s devices.</p>
+        <p><strong>Older recordings:</strong> the map is also made from recordings that were not added through an account, but came here with the agreement of the people who made them. These files, some with dates, are in the project’s public GitHub repository too. If you want yours taken down, write to us.</p>
+        <h2>4. Who else gets data</h2>
+        <p><strong>GitHub</strong> (serves the site): like any web server it sees your IP address and the page you ask for. The map is built there too, from the runs without dates; each update puts an encrypted copy of those in GitHub’s cache.</p>
+        <p><strong>Cloudflare</strong> (passes on the site and the map files): it sees your IP address and which part of the map you look at. It adds a script to the page that filters out bots.</p>
+        <p><strong>Oracle Cloud</strong> (the server for ski days and sharing a position): the data in section 2 is on this rented machine. So is the latest nightly backup; the earlier ones are on the owner’s own machine.</p>
+        <p><strong>Open-Meteo</strong> (weather): on the sun and shade layer and for sunny routes it gets the ski area’s place, not yours, and sees your IP address.</p>
+        <p><strong>Google</strong> (only at sign-in): Google’s button loads when you open the sign-in window, so Google sees your IP address then, even if you sign in another way.</p>
+        <p><strong>Your browser’s notification provider</strong> (such as Google, Apple, Mozilla): only if you ask for a notification. The notification carries no text.</p>
+        <p><strong>Shared links:</strong> the link to a shared pin, route or group holds the place, the pin’s name and time, or the group’s key. The person you send it to sees it, and so do GitHub and Cloudflare when it is opened. Anyone with a group’s link can join the group.</p>
+        <h2>5. What happens when you delete</h2>
+        <p>When you delete a ski day, the original file, its runs and its hashes leave the live data at once. The runs’ random ids stay for 60 days, so that the map knows what to take out. When you delete your account, all your ski days go the same way, with your sign-ins and notification addresses. The owners’ and editors’ own days go to a bin first.</p>
+        <p>It leaves the public map with the next map update, usually the next night. A few earlier versions of the map stay reachable until newer ones replace them. It leaves a map saved on somebody’s device when that is updated.</p>
+        <p><strong>Backups:</strong> each night the ski day server copies all its data: the files, the accounts, the sign-ins, the notification addresses, the reports, the log and the hashes of IP addresses too. What was deleted leaves the copy on the server at the next nightly copy, and the copies on the owner’s own machine when their turn comes: at most 30 nightly copies are kept. The times in section 2 are about the live data.</p>
+        <p><strong>GitHub’s cache:</strong> a deleted day stays in the encrypted copies of the runs until GitHub removes the old copies.</p>
+        <h2>6. Your rights</h2>
+        <p><strong>Delete and hide:</strong> you can delete your ski days and your account yourself in the app at any time. You can also take a day off the public map without deleting it.</p>
+        <p><strong>See, get a copy, correct, restrict, object:</strong> write to <a href="mailto:info@siterkep.hu">info@siterkep.hu</a>. As your account has no name or email address, you will need to show that it is yours, for example by signing in.</p>
+        <p><strong>Legal basis:</strong> for the account, ski days, sharing a position and notifications, performing the service you asked for (GDPR Article 6(1)(b)). For the limits against abuse, reports, the staff action log, backups and your emails, legitimate interest (point (f)): that the site works, the map is right and we can answer you.</p>
+        <h2>7. If you write us an email</h2>
+        <p>We use your name, email address and message only to answer, and keep them as long as the matter needs. We build no database from them, and do not pass your address on for marketing.</p>
+        <h2>8. Complaints</h2>
+        <p>You can complain to the Hungarian data protection authority (NAIH): <a href="https://naih.hu">naih.hu</a>.</p>
+        <a href="/" class="nav">&larr; Back to the map</a>
+    </section>
+</main>
 </body>
 </html>

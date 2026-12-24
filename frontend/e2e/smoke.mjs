@@ -3747,7 +3747,7 @@ async function startScenario(browser) {
 
 /** The sentence for a newcomer: there on the first visit, clear of the controls, gone for good with its X, never with a link. */
 async function welcomeScenario(browser) {
-    for (const size of [{width: 390, height: 844}, {width: 844, height: 390}, {width: 1280, height: 800}]) {
+    for (const size of [{width: 375, height: 812}, {width: 390, height: 844}, {width: 844, height: 390}, {width: 1280, height: 800}]) {
         const phone = size.width < 640, tag = `${size.width}x${size.height}`;
         for (const locale of ['hu-HU', 'en-US']) {
             step(`welcome ${tag} ${locale}`);
@@ -3841,6 +3841,7 @@ async function namesScenario(browser) {
             await page.screenshot({path: path.join(out, `start-route-${tag}.png`)});
         }
             if (phone) {
+        await page.goto('about:blank'); // a fresh opening: in the open app the address goes back to whole zooms
                 await page.keyboard.press('Escape');
                 await where.waitFor({state: 'detached', timeout: 5000});
             }

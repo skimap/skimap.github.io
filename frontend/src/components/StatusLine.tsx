@@ -55,9 +55,10 @@ export function ToastText({text}: {text: string}) {
 export function WelcomeLine({text, onClose}: {text: string; onClose: () => void}) {
     const {t} = useLang();
     return (
-        <div data-testid="welcome" className="w-full pl-3 flex items-start gap-1 text-subhead text-ink">
-            <p className="m-0 py-2.5 flex-1 min-w-0 break-words">{text}</p>
-            <IconButton variant="map" label={t('sheet.close')} onClick={onClose}><CloseIcon size={18}/></IconButton>
+        <div data-testid="welcome" className="w-full px-3 text-subhead text-ink">
+            {/* The text runs on under the button, so the Hungarian sentence stays at three lines on a 375 px phone. */}
+            <span className="float-right -mr-3"><IconButton variant="map" label={t('sheet.close')} onClick={onClose}><CloseIcon size={18}/></IconButton></span>
+            <p className="m-0 py-2.5 break-words">{text}</p>
         </div>
     );
 }

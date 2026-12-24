@@ -36,7 +36,7 @@ export function DescentBody({stats, onReport}: { stats: DescentStats; onReport?:
             <StatTile label={t('sheet.length')} value={formatLength(stats.len)}/>
             <StatTile label={t('sheet.drop')} value={`${Math.round(stats.drop)} m`}/>
         </div>
-        {target !== null && <Button variant="secondary" full onClick={() => onReport!(target)}>{t('report.track')}</Button>}
+        {target !== null && <Button variant="plain" full onClick={() => onReport!(target)}>{t('report.track')}</Button>}
     </>);
 }
 

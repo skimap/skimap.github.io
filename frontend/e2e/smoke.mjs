@@ -222,6 +222,10 @@ async function openAccount(page) {
 /** Metres between two [lat, lon] points close to each other. */
 const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * Math.cos(a[0] * Math.PI / 180));
 
+/** The place on the ground at a screen point, and where such a place is on the screen now: a tapped slope's map slides. */
+const placeAt = (page, {x, y}) => page.evaluate(([sx, sy]) => { const p = window.__map.unproject([sx, sy]); return [p.lat, p.lng]; }, [x, y]);
+const spotOf = (page, [lat, lon]) => page.evaluate(([la, lo]) => { const p = window.__map.project([lo, la]); return {x: p.x, y: p.y}; }, [lat, lon]);
+
 async function tap(page, phone, x, y) {
     if (phone) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
@@ -727,7 +731,7 @@ async function inViewScenario(browser, name, size, phone) {
     const card = seg.locator('xpath=ancestor::section');
     const still = () => page.waitForFunction(() => !window.__map.isMoving(), null, {timeout: 5000});
     let place; // the tapped place, [lat, lon]
-    const where = () => page.evaluate(([lat, lon]) => { const p = window.__map.project([lon, lat]); return {x: p.x, y: p.y}; }, place);
+    const where = () => spotOf(page, place);
     /** Loads the map afresh with the section at (x, y) on the screen, and taps it there. */
     const tapAt = async (x, y) => {
         await page.goto('about:blank');
@@ -735,7 +739,7 @@ async function inViewScenario(browser, name, size, phone) {
         await mapReady(page);
         const spot = await segmentSpot(page, segTarget);
         check(spot, `segment ${segTarget.id} is tappable`);
-        place = await page.evaluate(([sx, sy]) => { const p = window.__map.unproject([sx, sy]); return [p.lat, p.lng]; }, [spot.x, spot.y]);
+        place = await placeAt(page, spot);
         await page.evaluate(([dx, dy]) => window.__map.panBy([dx, dy], {animate: false}), [spot.x - x, spot.y - y]);
         await mapReady(page);
         await tap(page, phone, x, y);
@@ -1613,6 +1617,7 @@ async function viewport(browser, name, size, phone) {
         const seg = page.getByTestId('segment-sheet');
         const filterIs = async id => await page.evaluate(() => JSON.stringify(window.__map.getFilter('segment-selected')))
             === JSON.stringify(['==', ['get', 'id'], id]);
+        const tappedAt = await placeAt(page, spot);
         await tap(page, phone, spot.x, spot.y);
         await seg.getByText('Average steepness').waitFor({timeout: 10000});
         const segText = await seg.innerText();
@@ -1637,7 +1642,6 @@ async function viewport(browser, name, size, phone) {
         if (manifest.routes) {
             step('segment: Route here');
             // The card's main button plans the way to the tapped point; closing the plan brings the card back.
-            const tappedAt = await page.evaluate(([x, y]) => { const p = window.__map.unproject([x, y]); return [p.lat, p.lng]; }, [spot.x, spot.y]);
             const here = card.getByRole('button', {name: 'Route here'});
             check((await here.boundingBox()).height >= 44, 'Route here is at least 44 px high');
             await here.click();
@@ -1662,7 +1666,8 @@ async function viewport(browser, name, size, phone) {
         await mapReady(page); // still the map page, not the one before it
 
         step('segment close');
-        await tap(page, phone, spot.x, spot.y);
+        const again = await spotOf(page, tappedAt);
+        await tap(page, phone, again.x, again.y);
         await seg.getByText('Average steepness').waitFor({timeout: 10000});
         if (phone) {
             const b = await seg.boundingBox();
@@ -3312,7 +3317,10 @@ async function dayTrackShowScenario(browser) {
     check(spot, `segment ${segTarget.id} is tappable`);
     const seg = page.getByTestId('segment-sheet');
     const rows = seg.getByTestId('seg-tracks');
-    const open = async () => { await tap(page, true, spot.x, spot.y); await seg.getByText('Average steepness').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
+    const tapped = await placeAt(page, spot);
+    const open = async () => { const p = await spotOf(page, tapped); await tap(page, true, p.x, p.y); await seg.getByText('Average steepness').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
+    const daysRow = rows.getByRole('button', {name: /^Ski days here/});
+    const unfolded = async () => await daysRow.getAttribute('aria-expanded') === 'true';
     const filter = () => page.evaluate(() => window.__map.getFilter('descent-selected'));
     const none = ['==', ['get', 'd'], -1];
     // With reported descents the filter is wrapped as ['all', test, notHidden]; the test itself must be the empty one.
@@ -3321,6 +3329,18 @@ async function dayTrackShowScenario(browser) {
     const showBtn = rows.getByRole('button', {name: 'Show', exact: true});
     await open();
     check(JSON.stringify(await filter()) === JSON.stringify(none), 'nothing is highlighted before Show');
+    check(!(await unfolded()) && await showBtn.count() === 0, 'the ski days start in one closed row');
+    check((await daysRow.boundingBox()).height >= 44, 'the row is at least 44 px high');
+    // The person moved the map: a card that then grows (the row opens) leaves it there.
+    await page.waitForTimeout(700);
+    await touchDrag(page, 187, 200, 90, 300);
+    await page.waitForTimeout(600);
+    const moved = await center(page);
+    await daysRow.click();
+    await showBtn.first().waitFor({timeout: 5000});
+    await page.waitForTimeout(500);
+    check(metres(moved, await center(page)) < 0.5, 'opening the row leaves a map the person moved where it is');
+    check(await unfolded() && new RegExp(`${await showBtn.count()}$`).test((await daysRow.innerText()).trim()), 'the row counts its ski days');
     const nRows = await showBtn.count();
     check(nRows >= 1, 'every track row has a Show button');
     check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'every track row still has Report');
@@ -3356,6 +3376,7 @@ async function dayTrackShowScenario(browser) {
     await page.getByTestId('report-sheet').waitFor({state: 'detached', timeout: 5000});
     await hideBtn.first().waitFor({timeout: 5000});
     check((await filter())[0] === 'in', 'back on the card the track is still shown');
+    check(await unfolded(), 'back on the card the row is still open');
     await hideBtn.first().click();
     await showBtn.first().waitFor({timeout: 5000});
     check(JSON.stringify(await filter()) === JSON.stringify(none), 'Hide clears the highlight');
@@ -3389,11 +3410,18 @@ async function dayTrackShowScenario(browser) {
     check(isNone(await filter()), 'closing the card after a report: no highlight');
     check(!(await dimmed()), 'closing the card after a report: nothing dimmed');
     await open();
+    check(!(await unfolded()), 'a card opened anew starts with the row closed');
+    await daysRow.click();
     check(await hideBtn.count() === 0, 'reopened, no row is shown');
     check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'the reported row still lists Report');
     check(await showBtn.count() === nRows - 1, 'the reported row (all descents hidden) has no Show button');
     check(!(await dimmed()), 'nothing is dimmed with the card reopened');
     if (nRows > 1) {
+        await showBtn.first().click();
+        await hideBtn.first().waitFor({timeout: 5000});
+        await daysRow.click();
+        check(isNone(await filter()) && !(await unfolded()), 'closing the row takes its track off the map');
+        await daysRow.click();
         await showBtn.first().click();
         await hideBtn.first().waitFor({timeout: 5000});
         { const f2 = await filter(); check((f2[0] === 'all' ? f2[1] : f2)[0] === 'in', `another row still shows (got ${JSON.stringify(f2)})`); };

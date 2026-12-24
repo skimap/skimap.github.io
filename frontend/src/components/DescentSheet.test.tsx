@@ -32,6 +32,10 @@ describe('DescentBody Report button', () => {
         expect(wrap(day, t => { got = t })).toContain('>Report this ski day<')
         void got
     })
+    it('is a plain button below everything else', () => {
+        const h = wrap(day, () => {})
+        expect(h).toMatch(/<button[^>]*bg-transparent[^>]*>Report this ski day<\/button>$/)
+    })
     it('reports archive tracks too', () => {
         expect(wrap(archive, () => {})).toContain('>Report this ski day<')
     })

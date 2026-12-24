@@ -1,8 +1,9 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {fullyHidden, SegmentBody, segmentSubtitle, segmentTitle, SegmentTracks, showStep} from './SegmentSheet'
+import {fullyHidden, keepsOpen, SegmentBody, segmentSubtitle, segmentTitle, SegmentTracks, showStep} from './SegmentSheet'
 import {readProjectFile} from '../testSupport'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
+import type {SegmentTrack} from '../day/reportState'
 import {GRADE_COLORS, type SegmentStats} from '../map/segments'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
@@ -180,10 +181,10 @@ describe('SegmentTracks', () => {
     afterEach(() => { vi.unstubAllGlobals() })
     const rows = [{track: 'a', date: '2024-03-03', descents: 2, ids: [1, 2]}, {track: 'day-u1', date: null, descents: 1, ids: [3]}]
     const tracks = (onReport?: (t: string) => void, list = rows) =>
-        (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={onReport}/></LangProvider>))
+        (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={onReport} open onOpen={() => {}}/></LangProvider>))
     it('lists each track with its date or as a visitor day, and how many descents it adds', () => {
         const h = tracks(() => {})
-        expect(h).toContain('Ski days on this slope section')
+        expect(h).toContain('Ski days here')
         expect(h).toContain('3 March 2024')
         expect(h).not.toContain('2024-03-03')
         expect(h).toContain('2 descents')
@@ -206,7 +207,7 @@ describe('SegmentTracks', () => {
 
 describe('SegmentTracks labels', () => {
     const render = (list: {track: string; date: string | null; descents: number; ids: number[]}[]) =>
-        (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={() => {}}/></LangProvider>))
+        (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={() => {}} open onOpen={() => {}}/></LangProvider>))
     it('tells visitor rows with the same label apart by a short id', () => {
         const h = render([{track: 'day-aaaaaa111', date: null, descents: 1, ids: [1]}, {track: 'day-bbbbbb222', date: null, descents: 3, ids: [2, 3, 4]}])
         expect(h).toContain('A visitor&#x27;s ski day · aaaaaa')
@@ -244,7 +245,7 @@ describe('SegmentTracks show toggle', () => {
     const rows = [{track: 'a', date: '2024-03-03', descents: 2, ids: [1, 2]}, {track: 'b', date: '2024-03-02', descents: 1, ids: []}]
     const render = (props: Record<string, unknown>) =>
         (vi.stubGlobal('navigator', {language: 'en'}),
-         renderToStaticMarkup(<LangProvider><SegmentTracks tracks={rows} onReport={() => {}} {...props}/></LangProvider>))
+         renderToStaticMarkup(<LangProvider><SegmentTracks tracks={rows} onReport={() => {}} open onOpen={() => {}} {...props}/></LangProvider>))
     it('has Show only when onShow is given', () => {
         expect(render({})).not.toContain('>Show<')
         expect(render({onShow: () => {}}).match(/>Show</g)?.length).toBe(2)
@@ -261,6 +262,49 @@ describe('SegmentTracks show toggle', () => {
         expect(STRINGS.hu['seg.trackHide']).toBe('Elrejt')
         expect(STRINGS.en['seg.trackShow']).toBe('Show')
         expect(STRINGS.en['seg.trackHide']).toBe('Hide')
+    })
+})
+
+describe('the closed "Ski days here" row', () => {
+    const rows = ['a', 'b', 'c'].map((track, i) => ({track, date: `2024-03-0${i + 1}`, descents: 1, ids: [i]}))
+    const render = (open: boolean, tracks: SegmentTrack[] = rows) => renderToStaticMarkup(
+        <SegmentTracks tracks={tracks} onReport={() => {}} onShow={() => {}} open={open} onOpen={() => {}}/>)
+    const button = (h: string) => /<button[^>]*aria-expanded[\s\S]*?<\/button>/.exec(h)![0]
+    it('closed: says what it holds and how many, and nothing more', () => {
+        const h = render(false)
+        expect(button(h)).toContain('Síelős napok itt')
+        expect(button(h)).toMatch(/>3</)
+        expect(button(h)).toContain('aria-expanded="false"')
+        expect(button(h)).toContain('min-h-[44px]')
+        expect(button(h)).not.toContain('rotate-90')
+        expect(h.match(/<button/g)).toHaveLength(1)
+        expect(h).not.toContain(STRINGS.hu['seg.trackShow'])
+    })
+    it('open: the arrow points down and every day has Show and Report', () => {
+        const h = render(true)
+        expect(button(h)).toContain('aria-expanded="true"')
+        expect(button(h)).toContain('rotate-90')
+        expect(h.split(`>${STRINGS.hu['seg.trackShow']}<`)).toHaveLength(4)
+        expect(h.split(`>${STRINGS.hu['report.button']}<`)).toHaveLength(4)
+    })
+    it('counts all the days, also those past the 20 listed', () => {
+        const many = Array.from({length: 23}, (_, i) => ({track: `t${i}`, date: null, descents: 1, ids: [i]}))
+        expect(button(render(false, many))).toMatch(/>23</)
+        expect(render(false, many)).not.toContain(STRINGS.hu['seg.trackMore'].replace('{n}', '3'))
+    })
+    it('is not there without a ski day', () => {
+        expect(render(false, [])).toBe('')
+    })
+})
+
+describe('keepsOpen', () => {
+    it('closes for another section, and for a closed card', () => {
+        expect(keepsOpen({sameSection: false, kept: false, showing: false})).toBe(false)
+    })
+    it('stays open on the same section, under the report window, and while a track of it is on the map', () => {
+        expect(keepsOpen({sameSection: true, kept: false, showing: false})).toBe(true)
+        expect(keepsOpen({sameSection: false, kept: true, showing: false})).toBe(true)
+        expect(keepsOpen({sameSection: false, kept: false, showing: true})).toBe(true)
     })
 })
 
@@ -301,7 +345,7 @@ describe('rows whose descents are all reported', () => {
                   {track: 'e', date: null, descents: 0, ids: []}]
     const render = (hidden: number[]) =>
         (vi.stubGlobal('navigator', {language: 'en'}),
-         renderToStaticMarkup(<LangProvider><SegmentTracks tracks={rows} onReport={() => {}} onShow={() => {}} hidden={hidden}/></LangProvider>))
+         renderToStaticMarkup(<LangProvider><SegmentTracks tracks={rows} onReport={() => {}} onShow={() => {}} hidden={hidden} open onOpen={() => {}}/></LangProvider>))
     it('knows when every id is hidden (never for a row without ids)', () => {
         expect(fullyHidden([1, 2], [1, 2, 9])).toBe(true)
         expect(fullyHidden([1, 2], [1])).toBe(false)

@@ -9,6 +9,7 @@ import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {pickDescent} from '../map/descents'
 import {flatPattern, pickSegment, wayIcon} from '../map/segments'
+import type {LatLon} from '../route/graph'
 import {Estimate, pickEstimate} from '../map/estimate'
 import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
@@ -55,10 +56,11 @@ interface MapViewProps {
     /** A long press (500 ms) or a right-click: drop a pin there. Not while picking. */
     onDrop: (at: [number, number]) => void;
     onMap: (m: maplibregl.Map) => void;
-    onDescent: (id: number | null) => void;
-    onSegment: (id: string | null) => void;
+    /** What was tapped and where ([lat, lon]); both null for a tap beside it. */
+    onDescent: (id: number | null, at: LatLon | null) => void;
+    onSegment: (id: string | null, at: LatLon | null) => void;
     /** A tapped European run with no tracks (its terrain-model estimate), or null. */
-    onEstimate?: (e: Estimate | null) => void;
+    onEstimate?: (e: Estimate | null, at: LatLon | null) => void;
     onLayer: (l: LayerId) => void;
 }
 
@@ -176,20 +178,21 @@ export default function MapView(props: MapViewProps) {
                 return;
             }
             if (latest.current.layer !== 'piste') return;
+            const at: LatLon = [e.lngLat.lat, e.lngLat.lng];
             const segment = map.getLayer('segments-hit')
                 ? pickSegment(map.queryRenderedFeatures(e.point, {layers: ['segments-hit']})) : null;
             if (segment !== null) {
-                latest.current.onSegment(segment);
+                latest.current.onSegment(segment, at);
                 return;
             }
             const descent = pickDescent(map.queryRenderedFeatures(e.point, {layers: ['descents-hit']}));
-            latest.current.onDescent(descent);
+            latest.current.onDescent(descent, descent === null ? null : at);
             if (descent !== null) return;
-            latest.current.onSegment(null);
+            latest.current.onSegment(null, null);
             // Measured data wins: an estimated run is only asked for where no segment or descent is.
             const estimate = map.getLayer('eu-runs-hit')
                 ? pickEstimate(map.queryRenderedFeatures(e.point, {layers: ['eu-runs-hit']})) : null;
-            latest.current.onEstimate?.(estimate);
+            latest.current.onEstimate?.(estimate, estimate === null ? null : at);
         });
         const hover = ['segments-hit', 'descents-hit', 'eu-runs-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points'];
         map.on('mousemove', e => {

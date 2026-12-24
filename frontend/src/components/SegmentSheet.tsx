@@ -11,6 +11,7 @@ import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
+import {cardFooter} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 
 interface SegmentSheetProps {
@@ -30,6 +31,8 @@ interface SegmentSheetProps {
     hidden?: number[];
     /** The latest winter among a segment's descent ids; absent while the descent stats are loading. */
     lastWinterFor?: (ids: number[]) => number | null;
+    /** Plans the way to the tapped point; absent on a map without routes. */
+    onRouteHere?: () => void;
 }
 
 /** True when a row has descents and every one is hidden (reported). A row without ids is not. */
@@ -213,7 +216,7 @@ export function SegmentTracks({tracks, onReport, showing = null, onShow, hidden 
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
@@ -264,7 +267,8 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shownGone]);
     return (
-        <BottomSheet open={id !== null} onClose={onClose} title={segmentTitle(s, t)} subtitle={segmentSubtitle(s, t)}>
+        <BottomSheet open={id !== null} onClose={onClose} title={segmentTitle(s, t)} subtitle={segmentSubtitle(s, t)}
+                     footer={cardFooter(s !== null, onRouteHere)}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}

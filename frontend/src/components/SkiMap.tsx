@@ -285,6 +285,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const visibleIds = useMemo(() => visibleHighlight(highlight, hidden), [highlight, hidden]);
     const [estimate, setEstimate] = useState<Estimate | null>(null);
     const [tilt, setTilt] = useState<ReturnType<typeof tiltArrows> | null>(null);
+    // Where each card's tap was: "Route here" leads there. One point per card, because a card opened over another
+    // gives way to it again on Back.
+    const [taps, setTaps] = useState<Partial<Record<SheetId, LatLon | null>>>({});
+    const tapped = useCallback((id: 'segment' | 'descent' | 'estimate' | 'pin', at: LatLon | null) => setTaps(p => ({...p, [id]: at})), []);
     const closeDescent = useCallback(() => hide('descent'), [hide]);
     const closeSegment = useCallback(() => hide('segment'), [hide]);
     const reportOn = useCallback((kind: ReportKind) => (target: string) => { setReporting({kind, target}); show('report'); }, [show]);
@@ -296,11 +300,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return (ids: number[]) => segmentTracks(ids, byId);
     }, [allStats]);
     const lastWinterFor = useMemo(() => allStats ? (ids: number[]) => lastWinter(ids, allStats) : undefined, [allStats]);
-    const selectDescent = useCallback((id: number | null) => { setSelected(id); if (id !== null) show('descent'); else hide('descent'); }, [show, hide]);
-    const selectSegment = useCallback((id: string | null) => { setSegment(id); if (id !== null) show('segment'); else hide('segment'); }, [show, hide]);
+    const selectDescent = useCallback((id: number | null, at: LatLon | null) => { setSelected(id); tapped('descent', at); if (id !== null) show('descent'); else hide('descent'); }, [show, hide, tapped]);
+    const selectSegment = useCallback((id: string | null, at: LatLon | null) => { setSegment(id); tapped('segment', at); if (id !== null) show('segment'); else hide('segment'); }, [show, hide, tapped]);
     // A section hidden while its card is open: the card closes with it.
-    useEffect(() => { if (cardHidden(segment, hiddenSegments)) selectSegment(null); }, [segment, hiddenSegments, selectSegment]);
-    const selectEstimate = useCallback((e: Estimate | null) => { setEstimate(e); if (e !== null) show('estimate'); else hide('estimate'); }, [show, hide]);
+    useEffect(() => { if (cardHidden(segment, hiddenSegments)) selectSegment(null, null); }, [segment, hiddenSegments, selectSegment]);
+    const selectEstimate = useCallback((e: Estimate | null, at: LatLon | null) => { setEstimate(e); tapped('estimate', at); if (e !== null) show('estimate'); else hide('estimate'); }, [show, hide, tapped]);
     useEffect(() => {
         if (!held(sheets, 'descent')) setSelected(null);
         if (!held(sheets, 'segment')) { setSegment(null); setHighlight(h => h.length ? [] : h); }
@@ -334,13 +338,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [show]);
     const dropPin = useCallback((at: LatLon) => {
         setPin({at, label: null, time: null, mine: true});
+        tapped('pin', at);
         show('pin');
-    }, [show]);
-    const routeFromMe = useCallback(() => {
-        if (!pin) return;
-        setRouteStart({key: `pin:${pin.at}:${Date.now()}`, initial: {to: pin.at}});
+    }, [show, tapped]);
+    const routeTo = useCallback((at: LatLon) => {
+        setRouteStart({key: `pin:${at}:${Date.now()}`, initial: {to: at}});
         show('route');
-    }, [pin, show]);
+    }, [show]);
+    const routeFromMe = useCallback(() => { if (pin) routeTo(pin.at); }, [pin, routeTo]);
+    const routeHere = (id: 'segment' | 'descent' | 'estimate') => {
+        const at = taps[id];
+        return hasRoutes(manifest) && at ? () => routeTo(at) : undefined;
+    };
     const share = useCallback(async (link: SharedLink) => {
         const base = window.location.origin + window.location.pathname;
         const c = map?.getCenter();
@@ -664,9 +673,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
-            <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack}/>
-            <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')}/>
-            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden}/>}
+            <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')}/>
+            <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')}/>
+            {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')}/>}
         </div>
     )
 }

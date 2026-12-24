@@ -6,6 +6,7 @@ import {DescentStats, formatDate, formatLength, loadDescentStats} from '../map/d
 import {Button} from '../ui/Button'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
+import {cardFooter} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 
 interface DescentSheetProps {
@@ -15,6 +16,8 @@ interface DescentSheetProps {
     onClose: () => void;
     /** Given only while the day server is on: opens the report sheet for this descent's whole track. */
     onReport?: (target: string) => void;
+    /** Plans the way to the tapped point; absent on a map without routes. */
+    onRouteHere?: () => void;
 }
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; stats: DescentStats };
@@ -36,7 +39,7 @@ export function DescentBody({stats, onReport}: { stats: DescentStats; onReport?:
 }
 
 /** Numbers for one tapped descent. Project 2's segment sheet replaces it. */
-export default function DescentSheet({statsUrl, id, onClose, onReport}: DescentSheetProps) {
+export default function DescentSheet({statsUrl, id, onClose, onReport, onRouteHere}: DescentSheetProps) {
     const {lang, t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     useBackClose(id !== null, onClose);
@@ -55,7 +58,8 @@ export default function DescentSheet({statsUrl, id, onClose, onReport}: DescentS
 
     const date = state.status === 'ready' ? formatDate(state.stats.date, lang) : null;
     return (
-        <BottomSheet open={id !== null} onClose={onClose} title={t('sheet.title')} subtitle={date}>
+        <BottomSheet open={id !== null} onClose={onClose} title={t('sheet.title')} subtitle={date}
+                     footer={cardFooter(state.status === 'ready', onRouteHere)}>
             <div className="flex flex-col gap-3" data-testid="descent-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}

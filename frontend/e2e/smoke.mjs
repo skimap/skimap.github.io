@@ -219,6 +219,9 @@ async function openAccount(page) {
     await page.getByTestId('account-button').click();
 }
 
+/** Metres between two [lat, lon] points close to each other. */
+const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * Math.cos(a[0] * Math.PI / 180));
+
 async function tap(page, phone, x, y) {
     if (phone) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
@@ -1541,6 +1544,25 @@ async function viewport(browser, name, size, phone) {
         if (phone) check(box.width >= vp.width - 1 && box.y + box.height >= vp.height - 1, `on a phone the sheet is a full-width bottom sheet (got ${JSON.stringify(box)})`);
         else check(box.x + box.width > vp.width - 20 && box.y > vp.height / 3, `on desktop the sheet floats bottom-right (got ${JSON.stringify(box)})`);
         await shot('segment');
+
+        if (manifest.routes) {
+            step('segment: Route here');
+            // The card's main button plans the way to the tapped point; closing the plan brings the card back.
+            const tappedAt = await page.evaluate(([x, y]) => { const p = window.__map.unproject([x, y]); return [p.lat, p.lng]; }, [spot.x, spot.y]);
+            const here = card.getByRole('button', {name: 'Route here'});
+            check((await here.boundingBox()).height >= 44, 'Route here is at least 44 px high');
+            await here.click();
+            await page.getByText('Plan a route').first().waitFor({timeout: 10000});
+            await seg.waitFor({state: 'detached', timeout: 5000});
+            const end = await page.waitForFunction(async () => {
+                const ends = (await window.__map.getSource('pins')?.getData())?.features ?? [];
+                return ends.find(f => f.properties.label === 'B')?.geometry.coordinates ?? null;
+            }, null, {timeout: 10000}).then(h => h.jsonValue());
+            check(metres(tappedAt, [end[1], end[0]]) < 30, `the route ends at the tapped point (${metres(tappedAt, [end[1], end[0]]).toFixed(0)} m away)`);
+            await page.keyboard.press('Escape');
+            await seg.getByText('Average steepness').waitFor({timeout: 10000});
+            check(await filterIs(segTarget.id), 'closing the route shows the slope card again, with its section outlined');
+        }
 
         step('segment back');
         const hashBefore = await page.evaluate(() => location.hash);
@@ -3612,7 +3634,7 @@ try {
     await new Promise(r => setTimeout(r, 1500));
     await liveScenario(browser);
   } else {
-    if (ONLY === 'viewport') { await viewport(browser, 'phone', {width: 375, height: 812}, true); }
+    if (ONLY === 'viewport') { await viewport(browser, 'phone', {width: 375, height: 812}, true); await viewport(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'rotate') { await rotateScenario(browser, 'phone', {width: 390, height: 844}, true); await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'top') { await topAreaScenario(browser); }
     else if (ONLY === 'polish') { await polishScenario(browser, 'phone', {width: 390, height: 844}, true); await polishScenario(browser, 'desktop', {width: 1280, height: 800}, false); }

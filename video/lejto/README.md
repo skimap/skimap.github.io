@@ -24,7 +24,7 @@ Scenes 5 to 10 (`film2.js`) are written in the film's own seconds, by bars of th
 | 62–73 | Nincs térerő? / Mentsd el előre. / Utána internet nélkül is megy. | `offline`: saved, then the network of the filming browser is switched off and the map is moved | what is on the screen comes from the saved area; the app says "Offline · mentett térkép" |
 | 73–84 | Hol lehet Peti? A nevek kitaláltak. / Koppints: itt találkozunk. / Mindenki látja, mikor értek oda. | `friends`, on a server on this machine | made-up names and places |
 | 84–86 | Ha bezárod, nem követ. Csak nyitott appból küldi a helyedet. | drawn: the app closes, and the dot over the skier goes out | posting stops while the page is hidden (`useLive.ts`); a web page has no location in the background |
-| 86–97 | A Hochkaron 26 jelölt pálya van. / 17-ről már van felvétel. / 9 még hiányzik. / Ehhez te kellesz. | `resort`, then 26 drawn slopes | "A 26 jelölt pályából 17 pályáról van felvétel", in the picture; which of the drawn ones are missing means nothing |
+| 86–97 | A Hochkaron 25 jelölt pálya van. / 17-ről már van felvétel. / 8 még hiányzik. / Ehhez te kellesz. | `resort`, then 25 drawn slopes | "A 25 jelölt pályából 17 pályáról van felvétel", in the picture. **The live map says so only after a map build with this version of `tools/resorts.py`** (before it: 26 and 9, one run was counted twice): film `resort` again then, without `--resorts`; which of the drawn ones are missing means nothing |
 | 97–113 | 1. Töltsd le a síelésed. GPX fájlként, abból az appból, ami felvette. / 2. Válaszd ki a fájlt. siterkep.hu, Új nap. Belépés is kell hozzá. / 3. Nézd meg, és tedd fel. / Ennyi volt. Az esti frissítés után a térképen van, név és dátum nélkül. | drawn: the line of the day becomes a file; `add`, the owner's own day, with their yes | the app's own words; no app is named, on the owner's wish; "dátum, pontos idő, név és fiók nélkül" is in the privacy page |
 | 113–119 | A te síterepeid egy térképen. | `areas`, the owner's own days, with their yes | names and totals only |
 | 119–132 | Ha szeretnéd, app is lehet. / iPhone-on: Megosztás, Főképernyőhöz adás, Hozzáadás. / Androidon: Menü, Offline térképek, és lent a gomb. | drawn: the two signs of the iPhone's menu; `install` | the words of `offline.iosHint` and `offline.install`. The button is the app's own; it is there only in browsers that offer to install (Chrome does), and the filming browser's offer is given by `shots.mjs` |
@@ -36,17 +36,21 @@ Scenes 5 to 10 (`film2.js`) are written in the film's own seconds, by bars of th
 
 **The sun scenes have a date.** Under clouds the app says so and does not plan by the sun, so they are filmed for a day with sun in the real forecast. Film them again near the day of posting, and read the numbers again.
 
+**It runs in a loop.** The last slope is the first one: words, skier, music and grooves run over the end into the beginning without a cut (the owner said yes to it on 24 December). A player that does not loop ends on "Kék pálya. Könnyű.", two seconds after the address.
+
+**`kit.js`** has what the film shares with the four short clips (`../clips/`): the windows, the sweeping slope, words, cameras and touch marks.
+
 Drawn things never look like the app, and nothing is drawn on the app's picture but a light on the black stretch.
 
 **The skier** leans with the slope, never back: on steeper snow lower, square to the slope, hands forward (the owner, 24 December).
 
-**The music** (`score.py`) is one tune of our own, played by a few recorded instruments (VSCO 2 Community Edition, CC0): harp and violins have the tune, a marimba moves under it, low strings push on softly. The tune comes in when the map opens, the harp has it alone at "Honnan tudja?", and it waits for the tap on "Kékig". It breaks off with the signal, stops for the nine missing slopes, and comes back whole for "Töltsd le a síelésed". A bar is 2.7 s, and the scenes change on the bars (`BARS` in `film.js`). What the owner refused on 24 December: computed strings without a steady beat; mallets; and an orchestra with big drums, cymbals, horn and rushing strings ("overexaggerated"). Keep it calm.
+**The music** (`score.py`) is one tune of our own, played by a few recorded instruments (VSCO 2 Community Edition, CC0): harp and violins have the tune, a marimba moves under it, low strings push on softly. The tune comes in when the map opens, the harp has it alone at "Honnan tudja?", and it waits for the tap on "Kékig". It breaks off with the signal, stops for the eight missing slopes, and comes back whole for "Töltsd le a síelésed". A bar is 2.7 s, and the scenes change on the bars (`BARS` in `film.js`). What the owner refused on 24 December: computed strings without a steady beat; mallets; and an orchestra with big drums, cymbals, horn and rushing strings ("overexaggerated"). Keep it calm.
 
 ## Making it again
 
 ```
 node video/film.mjs --shot dive --size 1620x2880 --keep      # the same for ride, offline, install
-node video/film.mjs --shot route --size 1620x3240 --keep     # the same for sun, sunny (--site http://localhost:5199 until the new line is live); resort: 1620x4050
+node video/film.mjs --shot route --size 1620x3240 --keep     # the same for sun, sunny (--site http://localhost:5199 until the new line is live); resort: 1620x4050, with --resorts FILE until the map is built
 node video/film.mjs --shot friends --size 1620x2880 --keep --site http://localhost:5199
 node video/film.mjs --shot add --size 1620x2880 --keep --site http://localhost:5199 --token T --gpx FILE
 node video/film.mjs --shot areas --size 1620x2880 --keep --site http://localhost:5199 --token T

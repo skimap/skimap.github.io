@@ -41,17 +41,8 @@ const moved = async ({page, wait}, post) => {
   for (let i = 0; i < 200 && await drawn() === before; i++) { await wait(0.1); await page.waitForTimeout(60) }
 }
 
-/** Saves the area on the map to the phone, then takes the network away; nothing of it is filmed. */
-const saved = async ({page, wait}) => {
-  await page.getByTestId('bottom-more').click()
-  await wait(0.6)
-  await page.getByTestId('more-offline').click()
-  await wait(1)
-  await page.getByRole('button', {name: /^Mentés offline/}).click()
-  for (let i = 0; i < 400 && !await page.getByRole('button', {name: 'Törlés'}).count(); i++) { await page.waitForTimeout(200); await wait(0.1) }
-  await page.context().setOffline(true)
-  for (let i = 0; i < 3 && await page.getByRole('dialog').count(); i++) { await page.getByRole('dialog').first().getByRole('button', {name: 'Bezárás'}).click(); await wait(0.6) }
-}
+/** From here on the phone has no network. The area was saved before, see save-area.mjs. */
+const away = async ({page, wait}) => { await page.context().setOffline(true); await wait(1) }
 
 /** The browser's own made-up place drops out while the clock stands still; with this one the page is told where it is. */
 const ownPlace = () => {
@@ -336,9 +327,9 @@ export const SHOTS = {
     },
   },
   nosignal: { // an area that was saved before; then without a network: a slope and its card
-    open: '/#14.6/47.1985/12.6825',
+    open: '/#14.6/47.1985/12.6825', saved: true,
     film: async ({page, roll, wait, tapAt, spot}) => {
-      await saved({page, wait})
+      await away({page, wait})
       await page.evaluate(() => window.__map.jumpTo({center: [12.6785, 47.1968], zoom: 15.4}))
       await wait(3)
       await roll(1.2)
@@ -358,13 +349,10 @@ export const SHOTS = {
     },
   },
 }
-// The same way without a network: the area is saved first, and the way on blue is found after the network has gone.
-SHOTS.rideoff = {...SHOTS.ride, open: SHOTS.ride.open.replace('mode=blue', 'mode=fastest'), film: async s => {
-  const {page, wait} = s
-  await saved(s)
-  await page.evaluate(() => { history.pushState(null, '', '/?from=47.40089,12.64633&to=47.39038,12.63523&mode=fastest'); dispatchEvent(new PopStateEvent('popstate')) })
-  await wait(2)
-  await page.getByRole('radio', {name: 'Kékig', exact: true}).click()
-  await wait(2)
+// The same way without a network: the app is opened, the network goes, and only then the way on blue is found.
+SHOTS.rideoff = {...SHOTS.ride, saved: true, open: SHOTS.ride.open.replace('mode=blue', 'mode=fastest'), film: async s => {
+  await away(s)
+  await s.page.getByRole('radio', {name: 'Kékig', exact: true}).click()
+  await s.wait(2)
   await SHOTS.ride.film(s)
 }}

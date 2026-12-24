@@ -18,6 +18,7 @@ import BatchList from './BatchList'
 import BottomSheet from './BottomSheet'
 import DayDateField from './DayDateField'
 import GpxHelp from './GpxHelp'
+import InAppNote from './InAppNote'
 import {useOffline} from './OfflineChip'
 import {REJECT_KEY} from './rejectKey'
 import {DaysList} from './DayTiles'
@@ -381,6 +382,7 @@ export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter
         <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
             <input ref={flow.input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file"
                    onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void flow.takeFiles(files); }}/>
+            <InAppNote/>
             {linkGone && <p role="alert" className="m-0 text-body font-semibold text-warn">{t('day.linkGone')}</p>}
             <DropZone onFiles={files => void flow.takeFiles(files)} locked={!!batch}>
                 {batch ? <BatchList snapshot={batch} onRetry={flow.retry} onDay={flow.setBatchDay}/> : <DayBody view={view} onChoose={flow.choose} onDay={flow.setDay}/>}

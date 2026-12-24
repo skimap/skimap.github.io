@@ -1,15 +1,20 @@
-// The addresses a "your day is on the map" notification opens: ./?day=<id> and ./?days=1.
+// The addresses that open the ski days: a "your day is on the map" notification's ./?day=<id> and ./?days=1,
+// and ./?add=1, the one to give people who may add a day.
 import type {Lang} from '../i18n'
 import {myUploads} from './client'
 import {dayLabel} from './daysModel'
 
-export type DayLink = {kind: 'day'; id: string} | {kind: 'days'}
+export type DayLink = {kind: 'day'; id: string} | {kind: 'days'} | {kind: 'add'}
+
+/** What people are asked to open in posts, and what "Copy link" copies. */
+export const ADD_DAY_URL = 'https://siterkep.hu/?add=1'
 
 export function readDayLink(search: string): DayLink | null {
   const q = new URLSearchParams(search)
   const id = q.get('day')
   if (id) return {kind: 'day', id}
-  return q.get('days') === '1' ? {kind: 'days'} : null
+  if (q.get('days') === '1') return {kind: 'days'}
+  return q.get('add') === '1' ? {kind: 'add'} : null
 }
 
 /** 'list' is a failed read: the list of days says so itself. */

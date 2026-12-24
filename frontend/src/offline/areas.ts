@@ -7,6 +7,7 @@ import {areaFileUrl, areasMeeting, parseIndex} from '../route/areaRoutes';
 import {saveSun} from '../sun/format'
 import {fetchTile, fetchTileJson} from './runtime'
 import {areaTiles, boxTiles, pmtilesDirectory, type TileRef} from './tiles'
+import {WholeSource} from './source'
 import {type AreaRecord, type ArchiveKey, tileKey, type TileStore} from './store'
 
 export const SAVE_PARALLELISM = 6;
@@ -408,7 +409,7 @@ export function defaultSaveDeps(store: TileStore): SaveDeps {
         fetchTileJson,
         fetchJson: fetchJsonDefault,
         async areaTiles(url, key, area) {
-            return areaTiles(await pmtilesDirectory(new PMTiles(url)), key, area);
+            return areaTiles(await pmtilesDirectory(new PMTiles(new WholeSource(url))), key, area);
         },
         async cacheAssets(urls) {
             const cache = await caches.open(ASSET_CACHE);

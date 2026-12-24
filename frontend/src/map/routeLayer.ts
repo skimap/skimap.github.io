@@ -3,11 +3,19 @@ import type maplibregl from 'maplibre-gl'
 import type {GeoJSONSource} from 'maplibre-gl'
 import type {Feature, FeatureCollection, LineString, Point} from 'geojson'
 import {GRADE_LIMIT, type LatLon, type RouteResult, type Step} from '../route/graph'
+import {canGrow, growLines, type GrowLine, type LonLat} from './growLine'
 import {GRADE_COLORS} from './segments'
 
 const UNKNOWN_GRADE = '#6b7280'
 const LIFT_COLOR = '#141a26'
 const PIN_COLOR = '#1d73d8'
+const WIDTH = 6
+const CASING_WIDTH = 10
+/** In line widths, as MapLibre counts them. */
+const LIFT_DASH = [2, 1.2]
+const WALK_DASH = [0.1, 2]
+const LINE_LAYERS = ['route-casing', 'route-ski', 'route-lift', 'route-walk']
+const GROW_MS = 1500
 
 /** 0 blue, 1 red, 2 black: the site's grade limits. */
 export function gradeOf(max: number): 0 | 1 | 2 {
@@ -41,21 +49,42 @@ function pinFeatures(pins: {at: LatLon; label: string | null}[]): FeatureCollect
 
 const EMPTY: FeatureCollection = {type: 'FeatureCollection', features: []}
 
+/** What the map shows of a route now. The layers are `hidden` while the line draws itself; `stop` takes that drawing off,
+ *  also in the moment it still covers the layers. */
+interface Drawn { result: RouteResult | null; hidden: boolean; stop: (() => void) | null }
+const drawn = new WeakMap<maplibregl.Map, Drawn>()
+
+const inPx = (dash: number[]) => dash.map(d => Math.round(d * WIDTH * 10) / 10)
+
+/** The steps as they grow, looking like the map's own layers below. */
+function growSteps(r: RouteResult | null): GrowLine[] {
+    return r && r.ok ? r.steps.map(s => ({
+        coords: s.coords as LonLat[],
+        color: s.kind === 'lift' ? LIFT_COLOR : stepColor(s),
+        ...(s.kind === 'lift' ? {dash: inPx(LIFT_DASH)} : s.kind === 'walk' ? {dash: inPx(WALK_DASH), round: true} : {}),
+    })) : []
+}
+
+function seen(map: maplibregl.Map, yes: boolean) {
+    for (const id of LINE_LAYERS) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', yes ? 1 : 0)
+}
+
 /** The sources and layers, added once and kept above the map's own layers. */
 function ensure(map: maplibregl.Map) {
     if (map.getSource('route')) return
     map.addSource('route', {type: 'geojson', data: EMPTY})
     map.addSource('pins', {type: 'geojson', data: EMPTY})
     const cap = {'line-cap': 'butt' as const, 'line-join': 'round' as const}
+    const opacity = {'line-opacity': drawn.get(map)?.hidden ? 0 : 1, 'line-opacity-transition': {duration: 0}}
     map.addLayer({id: 'route-casing', type: 'line', source: 'route', layout: {...cap, 'line-cap': 'round'},
-        paint: {'line-color': '#ffffff', 'line-width': 10}})
+        paint: {'line-color': '#ffffff', 'line-width': CASING_WIDTH, ...opacity}})
     map.addLayer({id: 'route-ski', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'ski'], layout: cap,
-        paint: {'line-color': ['get', 'color'], 'line-width': 6}})
+        paint: {'line-color': ['get', 'color'], 'line-width': WIDTH, ...opacity}})
     map.addLayer({id: 'route-lift', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'lift'], layout: cap,
-        paint: {'line-color': LIFT_COLOR, 'line-width': 6, 'line-dasharray': [2, 1.2]}})
+        paint: {'line-color': LIFT_COLOR, 'line-width': WIDTH, 'line-dasharray': LIFT_DASH, ...opacity}})
     map.addLayer({id: 'route-walk', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'walk'],
         layout: {...cap, 'line-cap': 'round'},
-        paint: {'line-color': UNKNOWN_GRADE, 'line-width': 6, 'line-dasharray': [0.1, 2]}})
+        paint: {'line-color': UNKNOWN_GRADE, 'line-width': WIDTH, 'line-dasharray': WALK_DASH, ...opacity}})
     map.addLayer({id: 'pins-circle', type: 'circle', source: 'pins',
         paint: {'circle-radius': 11, 'circle-color': PIN_COLOR, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3}})
     map.addLayer({id: 'pins-label', type: 'symbol', source: 'pins',
@@ -63,10 +92,27 @@ function ensure(map: maplibregl.Map) {
         paint: {'text-color': '#ffffff'}})
 }
 
-/** Draws the route (ski steps by grade colour, lifts dashed, walks dotted); null clears it. */
-export function setRoute(map: maplibregl.Map, result: RouteResult | null) {
+/** Draws the route (ski steps by grade colour, lifts dashed, walks dotted); null clears it. With `ends` (the places of
+ *  A and B, whose markers stay on top) a new route draws itself from A to B. */
+export function setRoute(map: maplibregl.Map, result: RouteResult | null, ends?: LonLat[]) {
     if (!result && !map.getSource('route')) return
-    ensure(map);
+    ensure(map)
+    const was = drawn.get(map)
+    const now: Drawn = was && was.result === result ? was : {result, hidden: false, stop: null}
+    if (now !== was) {
+        was?.stop?.()
+        drawn.set(map, now)
+        const lines = growSteps(result)
+        const grows = !!ends && lines.length > 0 && canGrow()
+        now.hidden = grows
+        seen(map, !grows)
+        if (grows) now.stop = growLines(map, {
+            lines, before: growSteps(was?.result ?? null), markers: ends, width: WIDTH, casing: CASING_WIDTH, ms: GROW_MS,
+            ready: () => !!map.getSource('route') && map.isSourceLoaded('route'),
+            done: () => { now.hidden = false; seen(map, true) },
+            over: () => { now.stop = null },
+        })
+    }
     (map.getSource('route') as GeoJSONSource).setData(routeFeatures(result))
 }
 

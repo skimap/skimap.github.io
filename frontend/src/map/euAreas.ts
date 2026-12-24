@@ -61,40 +61,63 @@ export function fold(s: string): string {
     return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[øđðłßæœ]/g, c => EXTRA[c]);
 }
 
-const SAME_PLACE_KM = 2;
+const SAME_NAME_KM = 15; // a recorded resort is the European area of the same name this close, as in tools/offline_index.py ...
+const SAME_PLACE_KM = 2; // ... else the nearest one this close: the archive's names differ ("Skigebiet Stuhleck - Semmering")
 
-/** The archive's names differ from OpenSkiData's ("Skigebiet Stuhleck - Semmering"), so a place counts too. */
-function isResort(a: EuArea, track: Record<string, [number, number]>): boolean {
-    const kLon = 111.2 * Math.cos(a.lat * Math.PI / 180);
-    return a.name in track || Object.values(track).some(([lat, lon]) =>
-        Math.hypot((lat - a.lat) * 111.2, (lon - a.lon) * kLon) <= SAME_PLACE_KM);
+/** The European area each recorded resort is, by the resort's name: at most one each, and none given twice.
+ *  Exact names go first, for all resorts, then the nearest pairs. */
+function sameAreas(track: Record<string, [number, number]>, eu: EuArea[]): Map<string, EuArea> {
+    const pairs: {name: string; area: EuArea; exact: boolean; km: number}[] = [];
+    for (const [name, [lat, lon]] of Object.entries(track)) {
+        const kLon = 111.2 * Math.cos(lat * Math.PI / 180);
+        for (const area of eu) {
+            const km = Math.hypot((area.lat - lat) * 111.2, (area.lon - lon) * kLon);
+            const exact = area.name === name;
+            if (km <= (exact ? SAME_NAME_KM : SAME_PLACE_KM)) pairs.push({name, area, exact, km});
+        }
+    }
+    pairs.sort((a, b) => Number(b.exact) - Number(a.exact) || a.km - b.km);
+    const found = new Map<string, EuArea>(), taken = new Set<EuArea>();
+    for (const {name, area} of pairs) {
+        if (found.has(name) || taken.has(area)) continue;
+        found.set(name, area);
+        taken.add(area);
+    }
+    return found;
 }
 
-/** Track resorts first (as before), then the European areas; a repeated name gets its country. */
+/** Each resort once: the recorded ones first, joined with the European area they are, then the other areas; a
+ *  repeated name gets its country. */
 export function searchOptions(track: Record<string, [number, number]>, eu: EuArea[]): Option[] {
+    const same = sameAreas(track, eu);
+    const taken = new Set(same.values());
+    const others = eu.filter(a => !taken.has(a));
     const counts = new Map<string, number>();
-    for (const n of Object.keys(track)) counts.set(n, (counts.get(n) ?? 0) + 1);
-    for (const a of eu) counts.set(a.name, (counts.get(a.name) ?? 0) + 1);
+    for (const n of [...Object.keys(track), ...others.map(a => a.name)]) counts.set(n, (counts.get(n) ?? 0) + 1);
     const own: Option[] = Object.entries(track)
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, coords]) => ({value: name, label: name, coords, key: fold(name)}));
-    const europe: Option[] = eu.map(a => {
+        .map(([name, coords]) => {
+            const area = same.get(name);
+            return {value: name, label: name, coords, recorded: true, keys: [...new Set([name, area?.name ?? name].map(fold))],
+                ...(area ? {id: area.id} : {}), ...(area?.country ? {country: area.country} : {})};
+        });
+    const europe: Option[] = others.map(a => {
         const label = (counts.get(a.name) ?? 0) > 1 && a.country ? `${a.name} (${a.country})` : a.name;
-        return {value: `eu:${a.id}`, label, id: a.id, coords: [a.lat, a.lon] as [number, number], key: fold(label),
-            ...(a.tracked && !isResort(a, track) ? {listed: true as const} : {})};
+        return {value: `eu:${a.id}`, label, id: a.id, coords: [a.lat, a.lon], keys: [fold(label)],
+            ...(a.country ? {country: a.country} : {}), ...(a.tracked ? {recorded: true as const} : {})};
     });
     return own.concat(europe);
 }
 
-/** The options for a query: none typed gives the track resorts and the European areas somebody recorded in; else the matches, prefix first, at most cap. */
+/** The options for a query: none typed gives the places somebody recorded in; else the matches on any name, prefix first, at most cap. */
 export function matchOptions(options: Option[], query: string, cap = 50): Option[] {
     const q = fold(query.trim());
-    if (!q) return options.filter(o => !o.id || o.listed).sort((a, b) => a.label.localeCompare(b.label));
+    if (!q) return options.filter(o => o.recorded).sort((a, b) => a.label.localeCompare(b.label));
     const prefix: Option[] = [], rest: Option[] = [];
     for (const o of options) {
-        const k = o.key ?? fold(o.label);
-        if (k.startsWith(q)) { if (prefix.length < cap) prefix.push(o); }
-        else if (prefix.length + rest.length < cap && k.includes(q)) rest.push(o);
+        const keys = o.keys ?? [fold(o.label)];
+        if (keys.some(k => k.startsWith(q))) { if (prefix.length < cap) prefix.push(o); }
+        else if (prefix.length + rest.length < cap && keys.some(k => k.includes(q))) rest.push(o);
     }
     return prefix.concat(rest).slice(0, cap);
 }

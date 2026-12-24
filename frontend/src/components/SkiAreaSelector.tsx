@@ -1,6 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import Select, { SingleValue, StylesConfig } from 'react-select';
-import { useLang } from '../i18n';
+import { type Lang, useLang } from '../i18n';
 import {IconButton} from '../ui/Button';
 import {RouteIcon} from '../ui/icons';
 import {createEuAreasLoader, EuArea, matchOptions, searchOptions} from '../map/euAreas';
@@ -23,12 +23,14 @@ export interface Option {
   value: string;
   label: string;
   coords: [number, number];
-  /** European areas only: the areas.json id. */
+  /** The areas.json id; a recorded resort has it when it is one of the European areas. */
   id?: string;
-  /** A European area that is listed before anything is typed. */
-  listed?: true;
-  /** The label folded for matching (see euAreas.fold). */
-  key?: string;
+  /** The country's code from areas.json. */
+  country?: string;
+  /** Somebody recorded a ski day there: it is listed before anything is typed. */
+  recorded?: true;
+  /** Every name it is found by, folded for matching (see euAreas.fold). */
+  keys?: string[];
 }
 
 /** 16 px at least, so iOS does not zoom on focus; it grows with the text scale. */
@@ -97,8 +99,17 @@ export function noOptionsText(input: string, t: (key: 'search.none' | 'search.ty
   return t(input.trim() ? 'search.none' : 'search.type');
 }
 
+/** The second line of an option in the list: its country, and whether somebody recorded there. */
+export function optionNote(o: Option, lang: Lang, t: (key: 'search.recorded') => string): string {
+  let country = o.country;
+  if (country) {
+    try { country = new Intl.DisplayNames([lang], {type: 'region'}).of(country) ?? country; } catch { /* the code itself */ }
+  }
+  return [country, o.recorded && t('search.recorded')].filter(Boolean).join(' · ');
+}
+
 const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, computedOnly = false, placeholder, menuPlacement = 'bottom', onRoute }) => {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const loader = useMemo(() => createEuAreasLoader(euAreasUrl), [euAreasUrl]);
   const [eu, setEu] = useState<EuArea[]>([]);
   const [input, setInput] = useState('');
@@ -120,6 +131,10 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
         inputValue={input}
         onInputChange={(v) => setInput(v)}
         filterOption={null}
+        formatOptionLabel={(o, {context}) => {
+          const note = context === 'menu' ? optionNote(o, lang, t) : '';
+          return note ? <span className="block min-w-0"><span className="block">{o.label}</span><span className="block text-footnote text-ink-2">{note}</span></span> : o.label;
+        }}
         onMenuOpen={loadOnOpen}
         noOptionsMessage={({inputValue}) => noOptionsText(inputValue, t)}
         placeholder={placeholder ?? t('search')}

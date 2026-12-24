@@ -389,6 +389,9 @@ describe('buildStyle, slope sections on the public map', () => {
     const draws = (x: StyleSpecification, id: string, type: number, properties: Record<string, unknown>) =>
         featureFilter(layer(x, id).filter ?? true).filter({zoom: 15} as never, {type, properties} as never);
 
+    it('the veil over the other sections has no soft edges: they would lie twice where two meet, as white seams', () => {
+        expect(layer(buildStyle(MS, 'piste', 'hu', null, 'k-3'), 'segments-dim').paint).toMatchObject({'fill-opacity': 0.6, 'fill-antialias': false});
+    });
     it('covers the recorded lines behind a section, and draws no dividing lines or arrows', () => {
         for (const id of ['segment-breaks', 'segment-way']) expect(ids(s)).not.toContain(id);
         for (const id of ['segment-flat', 'segment-tilt', 'segment-way-selected', 'segment-selected']) expect(ids(s)).toContain(id);

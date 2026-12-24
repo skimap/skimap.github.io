@@ -387,7 +387,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             {
                 id: 'segments-dim', type: 'fill', source: 'segments', 'source-layer': 'segments',
                 ...only('segments-dim'), layout: visible(piste),
-                paint: {'fill-color': '#f6f8fc', 'fill-opacity': segment === null ? 0 : 0.6},
+                // Soft edges would lie twice where two sections or two tiles meet: thin white seams.
+                paint: {'fill-color': '#f6f8fc', 'fill-opacity': segment === null ? 0 : 0.6, 'fill-antialias': false},
             },
             {
                 id: 'segment-selected-casing', type: 'line', source: 'segments', 'source-layer': 'segments',

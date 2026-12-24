@@ -40,8 +40,11 @@ export function myAreas(uploads: MyUpload[], centres: ResortList): MyAreas {
 /** The order in which the dots appear: the oldest first. */
 export const byFirst = (areas: MyArea[]): MyArea[] => [...areas].sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : 0))
 
-/** The first of an area's names: "Val Gardena, Gröden, Gherdëina" is too long for a label. */
-export const shortName = (name: string): string => name.split(',')[0].trim() || name
+/** An area's name for a label: the first of several, without "Skigebiet", and a long one only up to its first place. */
+export function shortName(name: string): string {
+  const first = name.split(',')[0].trim().replace(/^(skigebiet|ski ?area)\s+/i, '')
+  return (first.length > 20 ? first.split(/ [-–] |\//)[0].trim() : first) || name
+}
 
 /** west, south, east, north of all dots. */
 export function boundsOf(areas: Pick<MyArea, 'at'>[]): [number, number, number, number] | null {

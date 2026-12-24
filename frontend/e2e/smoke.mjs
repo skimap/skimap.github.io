@@ -4091,6 +4091,13 @@ async function meetNameScenario(browser) {
     step('meet name: a held finger that drifts a little still drops a pin');
     await iosHold(page, 190, 420);
     await page.getByRole('dialog', {name: 'Dropped pin'}).waitFor({timeout: 5000});
+    step('meet name: set from that pin, the map is free again');
+    await page.getByRole('button', {name: 'Meet here', exact: true}).click();
+    await card.waitFor({timeout: 5000});
+    await card.getByRole('button', {name: 'Set meeting point', exact: true}).click();
+    await card.waitFor({state: 'detached', timeout: 5000});
+    await page.waitForTimeout(400);
+    check(await page.getByRole('dialog').count() === 0, "the pin's card does not come back over the flag");
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
     console.log('OK meet name');

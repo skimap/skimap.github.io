@@ -1,0 +1,39 @@
+<!-- 8-14 s: the light comes over the slopes, from 8:00 to 12:10 -->
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <div id="root" data-composition-id="sun" data-width="1080" data-height="1920">
+    <div class="stage">
+      <div class="head">
+        <h1 class="line" id="sun-line"><span class="row" data-layout-allow-overflow><span>Hol süt</span></span><span class="row" data-layout-allow-overflow><span>a nap?</span></span></h1>
+      </div>
+      <div class="head" id="sun-time">
+        <div class="num">12:10</div>
+        <div class="label">Sárga: napos, ha derült az ég. Becslés.</div>
+      </div>
+      <div class="card" data-layout-allow-overflow id="sun-card">
+        <div class="cam" id="sun-cam">
+          <video id="sun-clip" class="clip tall" data-start="0" data-duration="6" data-track-index="1" src="assets/made/sun.mp4" muted playsinline data-hf-media-start-basis="local"></video>
+          <div class="finger" id="sun-finger" style="left: 72px; top: 1732px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const cam = (top, scale, left = 0) => ({ scale, x: -left * scale, y: -top * scale });
+      const feed = false; // make-roots.mjs says true in the lower shape: down to the slider
+      const tl = gsap.timeline({ paused: true });
+      gsap.set("#sun-cam", { transformOrigin: "0 0", ...cam(feed ? 650 : 330, 0.8889) });
+      gsap.set("#sun-time", { opacity: 0 });
+      tl.fromTo("#sun-card", { x: 1120 }, { x: 0, duration: 0.7, ease: "expo.out" }, 0)
+        .fromTo("#sun-line .row > span", { yPercent: 118 }, { yPercent: 0, duration: 0.6, ease: "expo.out", stagger: 0.08 }, 0.1)
+        .fromTo("#sun-finger", { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "none" }, 0.25)
+        .to("#sun-finger", { x: 426, duration: 4, ease: "power1.out" }, 0.5)
+        .to("#sun-finger", { opacity: 0, scale: 1.15, duration: 0.3, ease: "power2.out" }, 4.5)
+        .to("#sun-line .row > span", { yPercent: -118, duration: 0.3, ease: "power3.in", stagger: 0.05 }, 3.3)
+        .to("#sun-time", { opacity: 1, duration: 0.25, ease: "none" }, 4.1)
+        .to("#sun-time", { opacity: 0, duration: 0.2, ease: "power2.in" }, 5.75);
+      window.__timelines["sun"] = tl;
+    })();
+  </script>
+</template>

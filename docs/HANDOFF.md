@@ -1,11 +1,11 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2) and the look pass for the film are merged (pull requests 39 to 44). UX E is under way:** a first cut of the film exists, and the owner asked for three more things in the app before the final one. They are built and wait in pull request 45. UX D, tasks 3 and 4, are not started.
+Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2), the look pass and the three things the owner asked for on 24 December are merged (pull requests 39 to 48). UX E is under way:** the second cut of the film (44 s) is with the owner. UX D, tasks 3 and 4, are not started.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Pull requests 45 and 46 are merged; the new privacy notice is live. Check that the map has been built since (`latest.json` names `resorts`), then branch from `main`.
+1. Pull requests 45 to 48 are merged; the new privacy notice is live. Merge 49 before the film is posted: it shows the shorter names from there. Check that the map has been built since (`latest.json` names `resorts`), then branch from `main`.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
@@ -43,9 +43,10 @@ the project: what could look better is improved in the app first, and filmed aft
 ## State
 - **UX E, after the first cut** (the entry about its beginning is below):
   - The first cut, "Kéknek jelölik" (36 s, two shapes), was sent to the owner. The project is in `video/`; footage, recordings and rendered files are never committed.
-  - The owner then asked for the recorded ski areas, the sun and the group features in the film, and for new things: **a switch that prefers sunny slopes** in the route planner, **a page for every recorded ski area**, and **"Síterepeim"**, a map of one's own ski areas with a picture to share. Design: `docs/superpowers/specs/2026-12-24-sunny-routes-ski-areas-design.md`; plan: `docs/superpowers/plans/2026-12-24-sunny-routes-ski-areas.md`. All three are built, in pull request 45.
+  - The owner then asked for the recorded ski areas, the sun and the group features in the film, and for new things: **a switch that prefers sunny slopes** in the route planner, **a page for every recorded ski area**, and **"Síterepeim"**, a map of one's own ski areas with a picture to share. Design: `docs/superpowers/specs/2026-12-24-sunny-routes-ski-areas-design.md`; plan: `docs/superpowers/plans/2026-12-24-sunny-routes-ski-areas.md`. All three are merged with pull request 45.
   - The pages need `resorts.json`, a new file of the map build (`tools/resorts.py`). Until a build has run after the merge, no page is offered and nothing else changes.
-  - **Next:** after the merge and the build, film the new scenes on the live site and cut the final film (about 42 s, part 4 of the design). Places where the switch shows well, measured on 24 December and to be measured again on the day: Nassfeld at noon, `46.5599,13.2746` to `46.5675,13.2547`; Obertauern at ten, `47.2499,13.5572` to `47.2687,13.5464`; Turracher Höhe at noon, `46.9156,13.8559` to `46.9237,13.8713`.
+  - **The second cut is made** (44 s, two shapes): the sun, the sunny way, a meeting point, "Síterepeim" and the names of the recorded areas came in; the blue-only route went out. `video/SPEC.md` has the scenes, `video/REVIEW.md` the truth check. The weather service refused the filming machine that day, so the app says "Nincs előrejelzés" in the sun scenes; filmed again on another day they could show a forecast, and then `Open-Meteo` joins the credits.
+  - **A meeting point is set with a tap** since pull request 48 (Barátok, "Találkozó kiválasztása a térképen"). Chromium does not send the small moves of a finger that an iPhone does; `iosHold` and `iosTap` in `frontend/e2e/smoke.mjs` do.
   - The owner gave recordings from five ski areas (Hochkar, Fanningberg, Piancavallo, Kitzsteinhorn, Klippitztörl) and said they may be shown. They stay out of the repository.
 - **UX A is merged** (pull request 39). Its last step, the privacy notice, is live with pull request 46: the owner answered the ten questions on 24 December (`docs/privacy/2026-12-24-draft.md` lists the answers).
 - **UX E is under way** (pull requests 43 and 44 are merged). Tasks 1 to 5 are done; the owner picked the story "Kéknek jelölik" on 24 December. **The film is cut in both shapes** (`video/SPEC.md` says how it looks and how to make it again, `video/REVIEW.md` checks it against the live map, `video/POST.md` has the texts). Left: the owner watches the draft and says yes, also to Hochkar being named in it; the new privacy notice goes live; then the numbers are read again on the day of posting, and the owner posts.

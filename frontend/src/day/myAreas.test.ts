@@ -35,6 +35,16 @@ describe('myAreas', () => {
     });
 });
 
+describe('shortName', () => {
+    it('leaves out what a small map has no room for', () => {
+        expect(['Skigebiet Fanningberg', 'Skiarea San Domenico', 'Ski Area Alpe Lusia', 'Kaprun - Kitzsteinhorn/Maiskogel', 'Val Gardena, Gröden, Gherdëina'].map(shortName))
+            .toEqual(['Fanningberg', 'San Domenico', 'Alpe Lusia', 'Kaprun', 'Val Gardena']);
+    });
+    it('keeps a name that is short already, and one that is nothing else', () => {
+        expect(['Damüls-Mellau', 'Annaberg - Reith', 'Skigebiet'].map(shortName)).toEqual(['Damüls-Mellau', 'Annaberg - Reith', 'Skigebiet']);
+    });
+});
+
 describe('isNear', () => {
     it('is the normal map once a ski area fills the screen, and the overview further out', () => {
         expect([7, 9.5, 11, 12, 14].map(isNear)).toEqual([false, false, false, true, true]);

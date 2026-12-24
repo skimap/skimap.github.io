@@ -17,6 +17,7 @@
 .card { position: absolute; left: 60px; top: 560px; width: 960px; height: 1440px; border-radius: 44px; overflow: hidden; background: #fff; box-shadow: 0 -6px 70px rgba(27, 44, 85, 0.16), 0 0 0 1.5px rgba(27, 44, 85, 0.09); }
 .cam { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
 .cam video, .cam img { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+.cam video.tall { height: 2160px; } /* filmed on a taller phone */
 /* A light on one row of the app: all around it steps back. */
 .spot { position: absolute; border-radius: 40px; box-shadow: 0 0 0 2400px rgba(246, 248, 251, 0.68); opacity: 0; }
 /* A finger: ink, see-through. */

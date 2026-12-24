@@ -12,11 +12,11 @@ for (const x of ['compositions', 'assets', 'hyperframes.json']) fs.cpSync(path.j
 
 for (const x of fs.readdirSync(path.join(here, 'feed/compositions'))) {
   const p = path.join(here, 'feed/compositions', x)
-  fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('data-height="1920"', 'data-height="1350"'))
+  fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('data-height="1920"', 'data-height="1350"').replace('const feed = false', 'const feed = true'))
 }
 
-const LENGTH = 36
-const SCENES = [['hook', 0, 10], ['route', 10, 6], ['missing', 16, 4], ['day', 20, 12], ['end', 32, 4]]
+const LENGTH = 44
+const SCENES = [['hook', 0, 8], ['sun', 8, 6], ['sunny', 14, 5], ['friends', 19, 7], ['areas', 26, 5], ['names', 31, 5], ['day', 36, 4], ['end', 40, 4]]
 for (const [file, H] of [['index.html', 1920], ['feed/index.html', 1350]]) {
   fs.writeFileSync(path.join(here, file), `<!doctype html>
 <!-- made by make-roots.mjs -->
@@ -25,6 +25,7 @@ for (const [file, H] of [['index.html', 1920], ['feed/index.html', 1350]]) {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1080, height=${H}" />
     <script src="assets/made/gsap.min.js"></script>
+    <script src="assets/made/names.js"></script>
     <style>
       html, body { margin: 0; width: 1080px; height: ${H}px; overflow: hidden; background: #f6f8fb; }
       #ground { position: absolute; left: 0; top: 0; width: 1080px; height: ${H}px; }

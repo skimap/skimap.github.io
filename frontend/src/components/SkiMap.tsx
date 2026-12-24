@@ -746,7 +746,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                               if (!meetDraft || settingRef.current) return;
                                               settingRef.current = true; setSetting(true);
                                               void live.setMeet({lat: meetDraft.at[0], lon: meetDraft.at[1], label: cleanLabel(meetDraft.label), mode: meetDraft.mode, noLifts: meetDraft.noLifts})
-                                                  .then(r => r === 'ok' ? hide('meetSet') : showToast(r === 'busy' ? 'live.busy' : 'live.offline'))
+                                                  .then(r => r === 'ok' ? (hide('pin'), hide('meetSet')) : showToast(r === 'busy' ? 'live.busy' : 'live.offline'))
                                                   .finally(() => { settingRef.current = false; setSetting(false); });
                                           }}/>}
             {hasRoutes(manifest) && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets, together)} onTop={sheets.top === 'route'} onClose={closeRoute}

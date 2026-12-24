@@ -1,6 +1,6 @@
 # Changes after the design review of 24 December
 
-Status: written 2026-12-24 for the owner to read. The owner asked for a plan of all four blocks. Nothing is built.
+Status: written 2026-12-24 for the owner to read. The owner asked for a plan of all four blocks, and later the same day for a video (E). Nothing is built.
 
 The review looked at the live site (build `20261223-2301-d1e59ac`) on a phone, a phone held sideways, a tablet and a laptop, in
 light and dark, in Hungarian and English. This page says what changes and why. Each block has its own plan and its own pull
@@ -12,8 +12,10 @@ request, and is useful without the others:
 | B. A better slope card | `2026-12-24-ux-b-slope-card.md` | no |
 | C. A first screen that explains itself | `2026-12-24-ux-c-first-screen.md` | no |
 | D. A calmer map | `2026-12-24-ux-d-calmer-map.md` | only for the background map in two files |
+| E. Showcase video | `2026-12-24-ux-e-video.md` | no |
 
-Order: A, B, C, D. A and B change the same card, so B starts from A.
+Order: A, B, C, the look of D (tasks 1 and 2), then E. A and B change the same card, so B starts from A. E films the finished app, so it comes after them. The
+background map in two files (D, tasks 3 and 4) can go in beside anything, and E does not wait for it.
 
 ## A. Make it trustworthy
 
@@ -75,6 +77,8 @@ Zoomed out to whole slopes, the map draws the recorded lines, the shading, conto
 other. Three looks were drawn on the live map at Kitzsteinhorn. Two were first ideas: fewer lines, and one flat colour per section. **The owner chose a third on
 24 December: "preserve the original segment coloring, but hide the runs behind them, remove height lines, etc."**
 
+The picture the owner chose from: `2026-12-24-calm-map-chosen.webp`, beside this file.
+
 - **Stays, at every zoom:** the steepness colours inside each slope section exactly as now, pale and striped where recordings are few; names, lifts, dashed official
   runs; the pale flat areas and their small dashes (asked for on 23 December).
 - **Goes, at every zoom:** the recorded lines behind a slope section, the height lines, the dividing lines between sections, and the direction arrows.
@@ -90,6 +94,32 @@ comes from the far end every time. Measured on the live file: zooms 0–10 are 3
 understand two files **at least a week before** the build makes them, or phones with an old app lose the background when zoomed out.
 Saved areas keep working and fetch the background again on their next update, as after any new background map.
 
+## E. A video that asks for ski days
+
+The owner wants a Hungarian video for social media and Facebook groups that shows what the site can do and brings in more recorded ski days, made with
+HyperFrames. Two wishes come with it: new graphical ideas are welcome, and **the video must not misrepresent the project**. What could look better is improved in the
+app first and filmed after.
+
+**One film, two shapes.** 30 to 40 seconds, upright (1080x1920) for Reels, Stories and TikTok, and 4:5 (1080x1350) for the Facebook feed and groups. It works without sound: every
+statement is text on screen. A cover picture and the Hungarian post text come with it. The owner posts it; no session ever does.
+
+**What it says.** One thing to remember: *the marked colour does not tell you how steep a slope is, recorded ski days do, and yours is missing.* The opening is a real case: run 1 at
+Kitzsteinhorn is marked blue, and 16 recorded runs show a stretch of it that averages 33.5 %, which is red. The honest reason to ask: 45 % of the slope sections rest on one single
+recorded run.
+
+**Truth rules.**
+- Everything that looks like the app is the app: filmed from the live version, with real data. Nothing is drawn to look like a screen.
+- An animation inside the app's picture exists in the app. An idea that comes up while making the video is built and live first, or it stays out. Titles and cuts around the app's picture are free.
+- Every number comes from the live map on the day of the render, with its source written down.
+- What is an estimate is called one (sun, snow, times of runs nobody recorded). What has a condition says so (friends are seen while the app is open; a new day is on the map after the nightly update).
+- No other person's ski day, name or position is shown. Friends in the film have made-up names on a test server.
+
+**Ready for the people it brings.** Four gaps would waste the campaign, so they close first:
+- A link to the site shows no picture and no description when posted.
+- The app asks for a GPX file and nowhere says how to get one out of a ski app.
+- Links tapped inside Facebook open in Facebook's own browser. Google refuses to sign people in inside such browsers ([its announcement](https://developers.googleblog.com/2021/06/upcoming-security-changes-to-googles-oauth-2.0-authorization-endpoint.html?m=1)), and passkeys are reported not to work reliably there. Adding a day needs a sign-in.
+- The privacy notice does not describe what adding a day stores (A6). It must be right before strangers are asked for their recordings.
+
 ## Approaches weighed
 
 - **White map:** only splitting the file (fewer bad answers, but still no second try), or only trying again. Trying again comes first: small, works for
@@ -101,6 +131,9 @@ Saved areas keep working and fetch the background again on their next update, as
 - **Search:** removing double entries in the build would leave older `areas.json` files wrong. Done in the app.
 - **Hiding the recorded lines:** the lines do not know which section they lie in, so they cannot be filtered out without a build. A snow-coloured ground under the shading,
   in the shape of the sections, covers exactly those that lie behind one.
+
+- **The video:** a plain screen recording (honest, but slow and unreadable on a phone), a drawn explainer (pretty, but shows an app that does not exist), or the real app filmed and cut with large
+  text. The last.
 
 ## Left out on purpose
 

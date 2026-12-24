@@ -3832,6 +3832,14 @@ async function namesScenario(browser) {
             const sw = where.getByRole('switch', {name: label, exact: true});
             await sw.click();
             check(await sw.getAttribute('aria-checked') === String(on), `the ${label} switch reads ${on ? 'on' : 'off'}`);
+        step(`start ${tag}: one way to the route planner`);
+        check(await page.getByTestId('search-route').count() === (phone ? 0 : 1), `${tag}: ${phone ? 'no route button in the search bar' : 'the route button is in the search bar'}`);
+        if (phone) {
+            await page.getByTestId('bottom-route').click();
+            await page.getByRole('dialog', {name: 'Plan a route'}).waitFor({timeout: 5000});
+            check(true, `${tag}: Route in the bottom bar opens the planner`);
+            await page.screenshot({path: path.join(out, `start-route-${tag}.png`)});
+        }
             if (phone) {
                 await page.keyboard.press('Escape');
                 await where.waitFor({state: 'detached', timeout: 5000});

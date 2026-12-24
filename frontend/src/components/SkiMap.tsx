@@ -591,7 +591,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 {!chrome.searchHidden && <SearchRow account={!wide && dayEnabled() ? <AccountButton signedIn={daySession.signedIn} initial={null} size="phone" onClick={openAccount}/> : undefined}>
                     <SkiAreaSelector areas={skiAreas}
                                      euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
-                                     onRoute={hasRoutes(manifest) ? openRoute : undefined}
+                                     onRoute={wide && hasRoutes(manifest) ? openRoute : undefined}
                                      onSelect={([lat, lon], name) => { map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); if (welcome) endWelcome(); }}/>
                 </SearchRow>}
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:

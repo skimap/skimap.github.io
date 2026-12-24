@@ -427,6 +427,27 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
     return {ok: true, steps, total: t, lifts, steepest, steepestEst}
 }
 
+/** Seconds from a place to every node (Infinity: no way there); null when the place is off the network. */
+export function timesFrom(g: RouteGraph, from: LatLon, mode: Mode, noLifts = false): Float64Array | null {
+    const a = snap(g, from, mode)
+    const near = nearestUsable(g, from, mode, noLifts, true)
+    if (!a && !near) return null
+    const dist = new Float64Array(g.nodes.length).fill(Infinity)
+    const heap = new Heap()
+    const reach = (node: number, t: number) => { if (t < dist[node]) { dist[node] = t; heap.push(t, node) } }
+    if (a && 'edge' in a) reach(g.edges[a.edge].to, g.edges[a.edge].time * (1 - a.frac))
+    if (a && 'node' in a) reach(a.node, a.dist / WALK_MPS)
+    if (near) reach(near.node, near.dist / WALK_MPS)
+    while (heap.size) {
+        const [d, u] = heap.pop()
+        if (d > dist[u]) continue
+        for (let k = g.outStart[u]; k < g.outStart[u + 1]; k++) {
+            if (allowed(g, g.out[k], mode, noLifts)) reach(g.edges[g.out[k]].to, d + g.edges[g.out[k]].time)
+        }
+    }
+    return dist
+}
+
 /** When each lift step is boarded, for a departure time. */
 export function boardings(r: RouteResult & {ok: true}, depart: Date): {step: number; at: Date}[] {
     const out: {step: number; at: Date}[] = []

@@ -124,3 +124,20 @@ describe('a planned route', () => {
         expect(m.opacity(SKI)).toBe(1)
     })
 })
+
+describe('the way not taken', () => {
+    const way = (name: string): RouteResult => ({ok: true, total: 60, lifts: 0, steepest: 20, steepestEst: false,
+        steps: [{kind: 'ski', name, time: 60, grade: 20, coords: [[12, 47], [12.01, 47.01]], startOffset: 0, est: false, run: -1, runGrade: null}]})
+    const count = (m: ReturnType<typeof fakeMap>) => (m.sources.get('route-other')!.data as {features: unknown[]}).features.length
+    it('lies under the route, and goes with it', () => {
+        const m = fakeMap()
+        setRoute(m as never, way('Sun'), undefined, way('Shade'))
+        expect(count(m)).toBe(1)
+        expect([...m.layers.keys()].indexOf('route-other')).toBeLessThan([...m.layers.keys()].indexOf('route-casing'))
+        setRoute(m as never, way('Sun'))
+        expect(count(m)).toBe(0)
+        setRoute(m as never, way('Sun'), undefined, way('Shade'))
+        setRoute(m as never, null)
+        expect(count(m)).toBe(0)
+    })
+})

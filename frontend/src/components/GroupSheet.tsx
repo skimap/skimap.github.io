@@ -62,6 +62,9 @@ export interface GroupBodyProps {
     onMeetHere?: () => void;
     /** Closes the sheet and takes the next tap on the map as the meeting point. */
     onMeetOnMap?: () => void;
+    /** Looks for the place that everyone reaches soonest. Absent while no friend can be seen. */
+    onSuggestMeet?: () => void;
+    suggesting?: boolean;
     /** The shared meeting point; null or undefined when there is none. */
     meet?: Meet | null;
     onRouteMeetMe?: () => void;
@@ -164,7 +167,8 @@ export function GroupBody(p: GroupBodyProps) {
                 {row(mine, true)}
                 {others.map(m => row(m, false))}
             </ul>
-            {p.onMeetOnMap && <Button variant="secondary" full className="mt-3" onClick={p.onMeetOnMap}>{t('meet.onMap')}</Button>}
+            {p.onSuggestMeet && <Button variant="secondary" full className="mt-3" disabled={p.suggesting} onClick={p.onSuggestMeet}>{t(p.suggesting ? 'meet.suggesting' : 'meet.suggest')}</Button>}
+            {p.onMeetOnMap && <Button variant="secondary" full className={p.onSuggestMeet ? 'mt-2' : 'mt-3'} onClick={p.onMeetOnMap}>{t('meet.onMap')}</Button>}
             {p.onMeetHere && <Button variant="secondary" full className="mt-2" onClick={p.onMeetHere}>{t('meet.mine')}</Button>}
             <Button variant="secondary" full className="mt-2" onClick={p.onInvite}>{t('live.invite')}</Button>
             <p className="m-0 mt-2 text-subhead text-ink-2">{t('live.pauses')}</p>
@@ -220,6 +224,9 @@ export interface GroupSheetProps {
     onOpenLink?: (l: PastedLink) => void;
     onMeetHere?: () => void;
     onMeetOnMap?: () => void;
+    /** Looks for the place that everyone reaches soonest. Absent while no friend can be seen. */
+    onSuggestMeet?: () => void;
+    suggesting?: boolean;
     /** The shared meeting point; null or undefined when there is none. */
     meet?: Meet | null;
     onRouteMeetMe?: () => void;
@@ -268,6 +275,7 @@ export default function GroupSheet(p: GroupSheetProps) {
                    starting={starting} error={error} onName={setName} onStart={() => void start()}
                    onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}
                    onOpenLink={shell === 'popover' ? openLink : undefined} onMeetHere={p.onMeetHere} onMeetOnMap={p.onMeetOnMap}
+                   onSuggestMeet={p.onSuggestMeet} suggesting={p.suggesting}
                    meet={p.meet} onRouteMeetMe={p.onRouteMeetMe} onClearMeet={p.onClearMeet}/>
     );
     if (shell === 'popover') return <Popover open={p.open} anchor={p.anchor ?? null} onClose={close} title={t('live.title')}>{body}</Popover>;

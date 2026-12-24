@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider, STRINGS} from '../i18n'
-import type {Resort, ResortRun} from '../resort/resorts'
+import type {MissingRun, Resort, ResortRun} from '../resort/resorts'
 import {ResortBody} from './ResortSheet'
 import {ResortChip} from './StatusLine'
 
@@ -53,6 +53,41 @@ describe('ResortBody', () => {
         for (const lang of ['hu', 'en'] as const) for (const [k, s] of Object.entries(STRINGS[lang])) {
             if (k.startsWith('resort.')) expect(s).not.toMatch(/hivatalos|pontos|biztonság|official|exact|safe|wrong|rossz/i);
         }
+    });
+});
+
+describe('the runs that are still missing', () => {
+    const gone = (n: number): MissingRun[] => Array.from({length: n}, (_, i) => ({name: `${i + 1}a`, signed: 1, c: [14.9, 47.7]}));
+    const body = (missing: MissingRun[] | undefined, lang = 'hu', picture = {url: null as string | null, busy: false, onMake: () => {}, onShare: () => {}}) => (vi.stubGlobal('navigator', {language: lang}),
+        renderToStaticMarkup(<LangProvider><ResortBody resort={{...resort([run()]), missing}} onRun={() => {}} picture={picture}/></LangProvider>));
+    it('are named, with their marked colour', () => {
+        const h = text(body([{name: '9a · Leckerplan', signed: 1, c: [0, 0]}, {name: 'Zufahrt', signed: null, c: [0, 0]}]));
+        expect(h).toContain('2 pálya még hiányzik');
+        expect(h).toMatch(/Kitáblázva: Piros .*9a · Leckerplan .*Zufahrt/);
+        expect(text(body(gone(1)))).toContain('1 pálya még hiányzik Erről még senki');
+    });
+    it('are shown a few at a time where there are many', () => {
+        const h = text(body(gone(20), 'en'));
+        expect(h).toContain('20 runs are still missing');
+        expect(h).toContain('Run 8a');
+        expect(h).not.toContain('Run 9a');
+        expect(h).toContain('Show all 20');
+        expect(text(body(gone(8), 'en'))).not.toContain('Show all');
+    });
+    it('can be made into a picture, which is seen before it is shared', () => {
+        expect(text(body(gone(2)))).toContain('Kép készítése');
+        expect(body(gone(2), 'hu', {url: null, busy: true, onMake: () => {}, onShare: () => {}})).toMatch(/<button[^>]*disabled[^>]*>Készül a kép…</);
+        const h = body(gone(2), 'hu', {url: 'blob:x', busy: false, onMake: () => {}, onShare: () => {}});
+        expect(h).toMatch(/<img[^>]*src="blob:x"/);
+        expect(text(h)).toContain('Kép megosztása');
+        expect(text(h)).not.toContain('Kép készítése');
+    });
+    it('are what the first line leaves out', () => {
+        expect(text(body(gone(2)))).toContain('A 21 jelölt pályából 19 pályáról van felvétel');
+    });
+    it('are none where every run is known, and not spoken of where the map does not say', () => {
+        expect(text(body([]))).toContain('Minden jelölt pályáról van felvétel');
+        expect(text(body(undefined))).not.toMatch(/hiányzik|Minden jelölt/);
     });
 });
 

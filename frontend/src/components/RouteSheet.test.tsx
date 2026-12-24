@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, RouteCard, RoutePoints, routeBarSummary, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, RouteCard, RoutePoints, routeBarSummary, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps, liftsStopped} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteOk} from '../route/follow'
 import type {RouteResult} from '../route/graph'
@@ -518,6 +518,7 @@ describe('routeFitPadding', () => {
 });
 
 describe('the sunny switch', () => {
+    const PLAIN = {ok: true as const, steps: [], total: 60, lifts: 0, steepest: null, steepestEst: false};
     const line = (sun: RouteBodyProps['sun'], over: Partial<RouteBodyProps> = {}) => html({lang: 'hu', sunny: true, onSunny: noop, sun, ...over});
     const morning = new Date(2026, 11, 8, 10, 0, 0);
     it('is a switch in a row of its own, and only on a map with sun data', () => {
@@ -527,8 +528,12 @@ describe('the sunny switch', () => {
         expect(html()).not.toContain('role="switch"');
     });
     it('says how sunny the way is and what it costs', () => {
-        expect(line({kind: 'sunnier', share: 0.97, plain: 0.41, extra: 70, day: null, forecast: true})).toContain('≈95% napon ≈40% helyett · 1 perccel hosszabb · becslés<');
-        expect(line({kind: 'sunnier', share: 0.8, plain: 0, extra: 10, day: null, forecast: true})).toContain('≈80% napon ≈0% helyett, ugyanannyi idő alatt · becslés<');
+        expect(line({kind: 'sunnier', share: 0.97, plain: 0.41, instead: PLAIN, extra: 70, day: null, forecast: true})).toContain('≈95% napon ≈40% helyett · 1 perccel hosszabb · becslés<');
+        expect(line({kind: 'sunnier', share: 0.8, plain: 0, instead: PLAIN, extra: 10, day: null, forecast: true})).toContain('≈80% napon ≈0% helyett, ugyanannyi idő alatt · becslés<');
+    });
+    it('says what the grey line on the map is, only beside a sunnier way', () => {
+        expect(line({kind: 'sunnier', share: 0.8, plain: 0, extra: 90, day: null, forecast: true, instead: PLAIN})).toContain('Szürke vonal: a gyorsabb út');
+        expect(line({kind: 'same', share: 0.62, day: null, forecast: true})).not.toContain('Szürke vonal');
     });
     it('says that there is no much sunnier way', () => {
         expect(line({kind: 'same', share: 0.62, day: null, forecast: false})).toContain('≈60% napon, nincs jóval naposabb út · becslés előrejelzés nélkül<');
@@ -554,5 +559,13 @@ describe('the sunny switch', () => {
         const key = routeFit(null, r);
         expect(routeFit(key, {...r, sunnier: false})).toBeNull();
         expect(routeFit(key, {...r, sunnier: true})).not.toBeNull();
+    });
+});
+
+describe('the lifts have stopped', () => {
+    it('from the closing time on', () => {
+        expect(liftsStopped(new Date(2026, 11, 26, 15, 59), '16:00')).toBe(false);
+        expect(liftsStopped(new Date(2026, 11, 26, 16, 0), '16:00')).toBe(true);
+        expect(liftsStopped(new Date(2026, 11, 26, 16, 10), '16:30')).toBe(false);
     });
 });

@@ -19,6 +19,13 @@ export interface ResortRun {
     at: string; c: [number, number];
 }
 
+/** A marked run that nobody has recorded yet. */
+export interface MissingRun {
+    name: string; signed: Grade | null;
+    /** The middle of its line ([lon, lat]). */
+    c: [number, number];
+}
+
 export interface Resort {
     id: string; slug: string; name: string; country?: string;
     /** west, south, east, north */
@@ -29,6 +36,10 @@ export interface Resort {
     /** How many marked runs the area has. */
     marked: number;
     runs: ResortRun[];
+    /** The marked runs that nobody has recorded; absent in files of older map builds. */
+    missing?: MissingRun[];
+    /** The colours of the marked runs recorded under the name of a run beside them. */
+    beside?: Grade[];
 }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -38,8 +49,15 @@ const nums = (v: unknown, n: number): boolean => Array.isArray(v) && v.length ==
 function parseRun(v: unknown): ResortRun[] {
     const r = (v ?? {}) as Record<string, unknown>
     const ok = text(r.name) && text(r.at) && nums(r.c, 2) && [r.len, r.avg, r.max, r.sections, r.steeper, r.rec].every(num)
-        && (r.signed === null || r.signed === 0 || r.signed === 1 || r.signed === 2)
+        && graded(r.signed)
     return ok ? [v as ResortRun] : []
+}
+
+const graded = (v: unknown): v is Grade | null => v === null || v === 0 || v === 1 || v === 2
+
+function parseMissing(v: unknown): MissingRun[] {
+    const r = (v ?? {}) as Record<string, unknown>
+    return text(r.name) && nums(r.c, 2) && graded(r.signed) ? [v as MissingRun] : []
 }
 
 /** The areas a page can be shown for; a row that is not whole is left out. */
@@ -50,9 +68,12 @@ export function parseResorts(json: unknown): Resort[] {
         const r = (v ?? {}) as Record<string, unknown>
         if (!text(r.id) || !text(r.slug) || !text(r.name) || !nums(r.box, 4) || !num(r.recordings) || !num(r.marked) || !Array.isArray(r.runs)) return []
         const runs = r.runs.flatMap(parseRun)
-        return runs.length ? [{...v as Resort, runs}] : []
+        return runs.length ? [{...v as Resort, runs, ...(Array.isArray(r.missing) ? {missing: r.missing.flatMap(parseMissing), beside: Array.isArray(r.beside) ? r.beside.filter((g): g is Grade => graded(g) && g !== null) : []} : {})}] : []
     })
 }
+
+/** How many of the marked runs somebody has recorded. */
+export const knownRuns = (r: Resort): number => r.missing ? r.marked - r.missing.length : r.runs.length
 
 const loads = new Map<string, Promise<Resort[]>>()
 

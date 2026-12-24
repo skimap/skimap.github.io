@@ -48,3 +48,19 @@ describe('MeetSetBody', () => {
         expect(action()).not.toContain('disabled=""');
     });
 });
+
+describe('a suggested place', () => {
+    const reach = [{id: 'b', name: 'Bence', seconds: 340}, {id: 'me', name: 'Anna', seconds: 20}];
+    it('says when everybody could be there, and each of them', () => {
+        const h = html({lang: 'hu', label: 'Gipfelbahn teteje', suggestion: {reach, without: []}});
+        expect(h).toContain('Mindenki ≈6 perc alatt ott lehet');
+        expect(h).toMatch(/Bence.*≈6 perc.*Anna.*≈1 perc/);
+        expect(h).not.toContain('nélkül');
+    });
+    it('says who is not counted', () => {
+        const h = html({suggestion: {reach, without: ['Cili', '<b>Dani</b>']}});
+        expect(h).toContain('Without Cili, &lt;b&gt;Dani&lt;/b&gt;: not seen near a slope just now');
+        expect(h).toContain('These 2 could be there in ≈6 min');
+    });
+    it('is not there for a place somebody chose', () => { expect(html()).not.toContain('≈'); });
+});

@@ -32,7 +32,7 @@ export function pictureTexts(mine: MyAreas, lang: Lang): PictureTexts {
 export interface MapShot { image: HTMLCanvasElement; dots: {x: number; y: number; days: number; name: string}[] }
 
 /** `text`, shortened with "…" until it is at most `room` wide. */
-function fitText(c: CanvasRenderingContext2D, text: string, room: number): string {
+export function fitText(c: CanvasRenderingContext2D, text: string, room: number): string {
   if (c.measureText(text).width <= room) return text
   let s = text
   while (s.length > 1 && c.measureText(`${s}…`).width > room) s = s.slice(0, -1)

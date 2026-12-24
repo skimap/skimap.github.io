@@ -4,7 +4,7 @@ import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
 import type {Manifest} from '../map/manifest'
 import {fitOptions} from '../map/bearing'
-import {setPins, setRoute, stepColor} from '../map/routeLayer'
+import {OTHER_COLOR, setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
 import {useRouteSun} from '../route/useRouteSun'
@@ -53,6 +53,11 @@ function readClose(): string {
         const v = localStorage.getItem(CLOSE_KEY);
         return v && /^\d{2}:\d{2}$/.test(v) ? v : DEFAULT_CLOSE;
     } catch { return DEFAULT_CLOSE; }
+}
+
+/** The lifts have stopped, by the closing time set in the route window. */
+export function liftsStopped(now: Date, close = readClose()): boolean {
+    return hhmm(now) >= close;
 }
 
 function readSunny(): boolean {
@@ -206,6 +211,9 @@ function RouteSunny(p: Pick<RouteBodyProps, 'lang' | 'sunny' | 'onSunny'>) {
     return <SwitchRow label={STRINGS[p.lang]['route.sunny']} checked={!!p.sunny} onChange={p.onSunny}/>;
 }
 
+/** The way that a sunny one is compared with, else null. */
+export const insteadOf = (sun: RouteSun | null | undefined): RouteOk | null => sun && typeof sun === 'object' && sun.kind === 'sunnier' ? sun.instead : null;
+
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 /** What the sun does on the way, in one sentence. The share is an estimate, so it is rounded to 5 %. */
@@ -262,6 +270,7 @@ export function RouteSteps(p: StepsProps) {
                         {routeSummary(r, p.depart, t)}
                     </p>
                     {p.sunny && p.sun && <p data-testid="route-sun" className="m-0 text-subhead text-ink-2">{sunText(p.sun, p.depart, t)}</p>}
+                    {p.sunny && insteadOf(p.sun) && <p className="m-0 text-subhead text-ink-2"><i aria-hidden="true" className="inline-block w-5 h-1 mr-2 rounded-full align-middle" style={{background: OTHER_COLOR}}/>{t('route.sun.other')}</p>}
                     {r.steepest !== null && (
                         <p className="m-0 text-subhead text-ink-2">
                             {format(t('route.steepest'), {n: `${r.steepestEst ? '≈' : ''}${Math.round(r.steepest)}`})}
@@ -527,7 +536,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         if (open && to) pins.push({at: to, label: 'B'});
         // A route link can be here before the map's style is, on a slow phone or in a tab in the background.
         try {
-            setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends);
+            setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends, following ? null : insteadOf(computed?.sun));
             setPins(map, pins);
         } catch { /* style not ready: styledata comes */ }
     }, [map, open, computed, following, from.at, to]);
@@ -548,7 +557,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         if (key === null) return;
         fitted.current = key;
         const b = new maplibregl.LngLatBounds();
-        for (const s of computed.result.steps) for (const c of s.coords) b.extend(c);
+        for (const s of [...computed.result.steps, ...insteadOf(computed.sun)?.steps ?? []]) for (const c of s.coords) b.extend(c);
         const phone = window.innerWidth < 640;
         const pad = routeFitPadding({wide: !phone, height: window.innerHeight - safeAreaTop(), cardHeight: cardHeight.current || 150, sheetHeight: Math.round(window.innerHeight * 0.5), leftWidth});
         map.fitBounds(b, fitOptions(map, {

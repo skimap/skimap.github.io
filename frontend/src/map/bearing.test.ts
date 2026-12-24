@@ -44,8 +44,8 @@ describe('fitOptions', () => {
     it('is used by every fit the map app makes (fitBounds alone would turn back to north)', () => {
         const calls = projectFiles('src')
             .filter(([p]) => !p.startsWith('src/studio/') && !/\.test\./.test(p))
-            .flatMap(([p, text]) => [...text.matchAll(/\.fitBounds\([^;]*;/g)].map(m => [p, m[0]]));
-        expect(calls.map(c => c[0]).sort()).toEqual(['src/components/RouteSheet.tsx', 'src/components/useMyAreas.ts', 'src/day/preview.ts']);
+            .flatMap(([p, text]) => [...text.matchAll(/\.fitBounds\([^;\n]*(\n[^;\n]*)?/g)].map(m => [p, m[0]]));
+        expect(calls.map(c => c[0]).sort()).toEqual(['src/components/RouteSheet.tsx', 'src/components/SkiMap.tsx', 'src/components/useMyAreas.ts', 'src/day/preview.ts', 'src/resort/useResort.ts']);
         for (const [, call] of calls) expect(call).toContain('fitOptions(map,');
     });
 });

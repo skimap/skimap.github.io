@@ -21,7 +21,15 @@ def section(x, y, run, avg=20.0, top=25.0, **over):
 DESCENTS = [{'id': 0, 'file': 'a.gpx', 'season': 2025}, {'id': 1, 'file': 'b.gpx', 'season': 2027}, {'id': 2, 'file': 'b.gpx'}]
 
 
-def build(tmp_path, pieces, sections, own, areas=None, countries=None):
+def drawn(x, top, bottom):
+    """A drawn stretch of slope, 20 m wide, x metres east."""
+    w, e = (LON + (x + d) * M / 0.682 for d in (-10, 10))
+    s, n = LAT - bottom * M, LAT - top * M
+    return {'type': 'Feature', 'properties': {'id': f'd{x}-{top}'},
+            'geometry': {'type': 'Polygon', 'coordinates': [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}}
+
+
+def build(tmp_path, pieces, sections, own, areas=None, countries=None, slopes=()):
     def put(name, doc):
         p = tmp_path / name
         p.write_text(json.dumps(doc), encoding='utf-8')
@@ -30,10 +38,19 @@ def build(tmp_path, pieces, sections, own, areas=None, countries=None):
     out = build_resorts(
         put('segments.json', sections), put('runs.geojson', {'features': pieces}), put('descents.json', DESCENTS),
         put('tracked.json', {'areas': {a: {'name': n, 'bbox': [0, 0, 1, 1]} for a, n in names.items()}, 'runs': {}, 'own': own}),
-        put('areas.json', {'areas': [{'id': a, 'country': c} for a, c in (countries or {}).items()]}), tmp_path / 'resorts.json')
+        put('areas.json', {'areas': [{'id': a, 'country': c} for a, c in (countries or {}).items()]}), tmp_path / 'resorts.json',
+        put_lines(tmp_path, slopes))
     doc = json.loads(out.read_text(encoding='utf-8'))
     assert doc['format'] == 1
     return {r['id']: r for r in doc['resorts']}
+
+
+def put_lines(tmp_path, features):
+    if features is None:
+        return None
+    p = tmp_path / 'drawn.geojsonl'
+    p.write_text(''.join(json.dumps(f) + '\n' for f in features), encoding='utf-8')
+    return p
 
 
 def test_a_run_of_a_resort_from_its_sections(tmp_path):
@@ -47,6 +64,9 @@ def test_a_run_of_a_resort_from_its_sections(tmp_path):
     assert (r['recordings'], r['last']) == (2, 2027)
     assert r['runs'] == [{'name': '1 · Blaue', 'signed': 0, 'len': 400, 'avg': 23, 'max': 38, 'sections': 2,
                           'steeper': 1, 'rec': 2, 'at': 's2', 'c': section(5, 600, '')['c']}]
+    x, y = r['missing'][0].pop('c')              # the middle of its line
+    assert abs(x - (LON + 500 * M / 0.682)) < 1e-5 and abs(y - (LAT - 500 * M)) < 1e-5
+    assert r['missing'] == [{'name': 'Rote', 'signed': 1}]
     w, s, e, n = r['box']
     assert w < LON < e and s < LAT - 600 * M and n > LAT - 200 * M
 
@@ -76,6 +96,37 @@ def test_rough_sections_count_only_where_there_is_nothing_better(tmp_path):
     assert (by['Berg']['max'], by['Berg']['rough']) == (35, True)
     # the map gives no verdict on them either (showVerdict in the app)
     assert (by['Tal']['steeper'], by['Berg']['steeper']) == (0, 0)
+
+
+def test_the_missing_runs_and_the_recorded_ones_are_the_marked_ones(tmp_path):
+    pieces = [piece('p1', 0, 'Tal', ref='2'), piece('p2', 500, 'Zirbe', ref='10'), piece('p3', 900, 'Alm', ref='9'),
+              piece('p4', 1300, 'Alm', ref='9'), piece('p5', 1700, None), piece('p6', 5000, 'Fern')]
+    got = build(tmp_path, pieces, {'a': section(0, 100, '2 · Tal')}, {f'p{i}': 'hoch' for i in range(1, 6)} | {'p6': 'west'})
+    r = got['hoch']
+    assert [m['name'] for m in r['missing']] == ['9 · Alm', '10 · Zirbe']     # in the order of the numbers, once each
+    assert r['marked'] == len(r['runs']) + len(r['missing']) + len(r['beside'])
+
+
+def test_a_run_that_is_mostly_under_a_drawn_slope_is_not_missing(tmp_path):
+    """Its sections may carry the name of the run beside it; somebody has recorded it all the same."""
+    pieces = [piece(f'p{x}', x, f'Hang {x}') for x in (0, 500, 1000, 1500)]
+    got = build(tmp_path, pieces, {'a': section(0, 100, 'Hang 0')}, {f'p{x}': 'hoch' for x in (0, 500, 1000, 1500)},
+                slopes=[drawn(500, 0, 1000), drawn(1000, 0, 600), drawn(1500, 0, 400)])
+    assert [m['name'] for m in got['hoch']['missing']] == ['Hang 1500']
+    assert got['hoch']['marked'] == 4
+    assert got['hoch']['beside'] == [0, 0]       # their colours
+
+
+def test_a_way_without_a_colour_is_no_marked_run_unless_it_is_recorded(tmp_path):
+    pieces = [piece('p1', 0, 'Tal'), piece('p2', 500, 'Parkplatzzufahrt', None), piece('p3', 900, 'Skiweg', None)]
+    r = build(tmp_path, pieces, {'a': section(0, 100, 'Tal'), 'b': section(900, 100, 'Skiweg', signed=None)}, {f'p{i}': 'hoch' for i in (1, 2, 3)})['hoch']
+    assert (r['marked'], r['missing'], len(r['runs'])) == (2, [], 2)
+
+
+def test_nothing_is_called_missing_without_the_drawn_slopes(tmp_path):
+    got = build(tmp_path, [piece('p1', 0, 'Tal'), piece('p2', 500, 'Berg')], {'a': section(0, 100, 'Tal')},
+                {'p1': 'hoch', 'p2': 'hoch'}, slopes=None)
+    assert 'missing' not in got['hoch']
 
 
 def test_a_run_of_no_tracked_area_has_no_page(tmp_path):

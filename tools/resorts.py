@@ -3,15 +3,22 @@
     {"format": 1, "resorts": [{
         "id", "slug", "name", "country"?, "box": [w, s, e, n],
         "recordings": tracks with a descent there, "last"?: the latest winter (the year it ends in),
-        "marked": how many marked runs the ski area has,
+        "marked": how many runs the ski area has that are marked with a colour or recorded,
         "runs": [{"name", "signed": 0..2 or null, "len", "avg", "max",     metres, %, %
                   "sections", "steeper": how many of them are steeper than marked (not judged on few
                   recordings, as on the slope cards),
                   "rec": tracks, "rough"?: true,
-                  "at": the id of its steepest section, "c": where that is}]}]}
+                  "at": the id of its steepest section, "c": where that is}],
+        "missing": [{"name", "signed", "c": the middle of its unrecorded part}]   marked runs that nobody has recorded
+        "beside": [0..2]     the colours of the other marked runs: recorded, under the name of a run beside them
+    }]}
 
 A section belongs to the ski area of the nearest official run of its name, and a run to its smallest ski area
 (tools/tracked_areas.py), so a pass such as Ski amadé shows as its resorts. Links, flat areas and climbs are no slopes.
+
+A marked run counts as missing when it has no section of its own and less than half of its line is under the drawn
+slopes (tools/clip_runs.py): a recording may carry the name of the run beside it. Without the drawn slopes no run is
+called missing.
 """
 from __future__ import annotations
 
@@ -24,10 +31,12 @@ from pathlib import Path
 
 import numpy as np
 
+from tools.clip_runs import Cover, line_between
 from tools.rungroups import M_PER_DEG, group_runs
 
 NEAR_M = 150      # a section's middle is at most this far from the line of its run
 PAD_M = 500
+RECORDED_SHARE = 0.5
 PLAIN = str.maketrans({'ø': 'o', 'đ': 'd', 'ð': 'd', 'ł': 'l', 'ß': 'ss', 'æ': 'ae', 'œ': 'oe'})
 
 
@@ -78,7 +87,23 @@ def _run(name: str, sections: list[tuple[str, dict]], tracks) -> dict:
             **({} if even else {'rough': True}), 'at': at, 'c': steepest['c']}
 
 
-def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, areas: Path, out: Path) -> Path:
+def _unrecorded(lines: list, cover: Cover) -> list | None:
+    """The middle of the run's longest stretch that is not under the drawn slopes; None when at least half of the run is."""
+    parts = [p for line in lines for p in cover.split(line)]
+    known = sum(p.end - p.start for p in parts if p.seg)
+    if known >= RECORDED_SHARE * sum(p.end - p.start for p in parts):
+        return None
+    longest = max((p for p in parts if not p.seg), key=lambda p: p.end - p.start)
+    return [round(v, 5) for v in line_between(longest.coords, 0, (longest.end - longest.start) / 2)[-1]]
+
+
+def _by_number(name: str) -> list:
+    """Sorts "9 · Alm" before "10 · Zirbe"."""
+    return [(0, int(p), '') if p.isdigit() else (1, 0, p.lower()) for p in re.split(r'(\d+)', name) if p]
+
+
+def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, areas: Path, out: Path,
+                  drawn: Path | None = None) -> Path:
     def read(path: Path):
         return json.loads(Path(path).read_text(encoding='utf-8'))
 
@@ -86,7 +111,7 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
     own = {rid: aid for rid, aid in known.get('own', {}).items() if aid in known['areas']}
     features = read(runs)['features']
     groups, piece_groups = group_runs(features)
-    marked = defaultdict(set)     # area id -> labels of its marked runs
+    marked = defaultdict(dict)    # area id -> label of a marked run -> its colour
     pieces = defaultdict(list)    # label -> [(area id, line)]
     for f in features:
         rid = f['properties'].get('id')
@@ -95,7 +120,7 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
             if label:
                 pieces[label].append((own.get(rid), f['geometry']['coordinates']))
                 if rid in own:
-                    marked[own[rid]].add(label)
+                    marked[own[rid]].setdefault(label, groups[g].grade)
 
     found = defaultdict(lambda: defaultdict(list))  # area id -> run -> its sections
     for sid, s in read(segstats).items():
@@ -108,10 +133,19 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
     rows = {d['id']: d for d in read(descents)}
     country = {a['id']: a.get('country') for a in read(areas)['areas']}
     slug = slugs({aid: (known['areas'][aid].get('name') or '', country.get(aid)) for aid in found})
+    cover = Cover([json.loads(row) for row in Path(drawn).read_text(encoding='utf-8').splitlines() if row]) if drawn else None
     resorts = []
     for aid in sorted(found, key=lambda a: slug[a]):
         def tracks(sections):
             return {rows[i]['file'] for _, s in sections for i in s.get('d') or [] if i in rows}
+
+        runs_of = {n: grade for n, grade in marked[aid].items() if grade is not None or n in found[aid]}
+        rest = {}
+        if cover:
+            left = [(n, grade, _unrecorded([line for a, line in pieces[n] if a == aid], cover))
+                    for n, grade in sorted(runs_of.items(), key=lambda m: _by_number(m[0])) if n not in found[aid]]
+            rest = {'missing': [{'name': n, 'signed': grade, 'c': c} for n, grade, c in left if c],
+                    'beside': sorted(grade for _, grade, c in left if not c)}
 
         every = [x for sections in found[aid].values() for x in sections]
         lons, lats = [s['c'][0] for _, s in every], [s['c'][1] for _, s in every]
@@ -122,7 +156,8 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
             'id': aid, 'slug': slug[aid], 'name': known['areas'][aid].get('name') or slug[aid],
             **({'country': country[aid]} if country.get(aid) else {}),
             'box': [round(v, 5) for v in (min(lons) - dx, min(lats) - dy, max(lons) + dx, max(lats) + dy)],
-            'recordings': len(tracks(every)), **({'last': last} if last else {}), 'marked': len(marked[aid]),
-            'runs': [_run(name, sections, tracks(sections)) for name, sections in sorted(found[aid].items())]})
+            'recordings': len(tracks(every)), **({'last': last} if last else {}), 'marked': len(runs_of),
+            'runs': [_run(name, sections, tracks(sections)) for name, sections in sorted(found[aid].items())],
+            **rest})
     out.write_text(json.dumps({'format': 1, 'resorts': resorts}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     return out

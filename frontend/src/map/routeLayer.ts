@@ -14,6 +14,8 @@ const CASING_WIDTH = 10
 /** In line widths, as MapLibre counts them. */
 const LIFT_DASH = [2, 1.2]
 const WALK_DASH = [0.1, 2]
+/** The faster way beside a sunny one: there to compare, not to follow. */
+export const OTHER_COLOR = '#7b8494'
 const LINE_LAYERS = ['route-casing', 'route-ski', 'route-lift', 'route-walk']
 const GROW_MS = 1500
 
@@ -74,8 +76,12 @@ function ensure(map: maplibregl.Map) {
     if (map.getSource('route')) return
     map.addSource('route', {type: 'geojson', data: EMPTY})
     map.addSource('pins', {type: 'geojson', data: EMPTY})
+    map.addSource('route-other', {type: 'geojson', data: EMPTY})
     const cap = {'line-cap': 'butt' as const, 'line-join': 'round' as const}
     const opacity = {'line-opacity': drawn.get(map)?.hidden ? 0 : 1, 'line-opacity-transition': {duration: 0}}
+    const round = {'line-cap': 'round' as const, 'line-join': 'round' as const}
+    map.addLayer({id: 'route-other-casing', type: 'line', source: 'route-other', layout: round, paint: {'line-color': '#ffffff', 'line-width': 7}})
+    map.addLayer({id: 'route-other', type: 'line', source: 'route-other', layout: round, paint: {'line-color': OTHER_COLOR, 'line-width': 4}})
     map.addLayer({id: 'route-casing', type: 'line', source: 'route', layout: {...cap, 'line-cap': 'round'},
         paint: {'line-color': '#ffffff', 'line-width': CASING_WIDTH, ...opacity}})
     map.addLayer({id: 'route-ski', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'ski'], layout: cap,
@@ -93,8 +99,9 @@ function ensure(map: maplibregl.Map) {
 }
 
 /** Draws the route (ski steps by grade colour, lifts dashed, walks dotted); null clears it. With `ends` (the places of
- *  A and B, whose markers stay on top) a new route draws itself from A to B. */
-export function setRoute(map: maplibregl.Map, result: RouteResult | null, ends?: LonLat[]) {
+ *  A and B, whose markers stay on top) a new route draws itself from A to B. `other`: a way to compare it with, thin
+ *  and grey under it. */
+export function setRoute(map: maplibregl.Map, result: RouteResult | null, ends?: LonLat[], other?: RouteResult | null) {
     if (!result && !map.getSource('route')) return
     ensure(map)
     const was = drawn.get(map)
@@ -113,7 +120,8 @@ export function setRoute(map: maplibregl.Map, result: RouteResult | null, ends?:
             over: () => { now.stop = null },
         })
     }
-    (map.getSource('route') as GeoJSONSource).setData(routeFeatures(result))
+    (map.getSource('route') as GeoJSONSource).setData(routeFeatures(result));
+    (map.getSource('route-other') as GeoJSONSource).setData(routeFeatures(result && other ? other : null))
 }
 
 /** Draws the markers; an empty list clears them. */

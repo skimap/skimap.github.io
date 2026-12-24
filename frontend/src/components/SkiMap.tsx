@@ -35,7 +35,7 @@ import GroupChip from './GroupChip'
 import {Button} from '../ui/Button'
 import GroupSheet, {JoinCard} from './GroupSheet'
 import LinkSheet from './LinkSheet'
-import RouteSheet, {type Which} from './RouteSheet'
+import RouteSheet, {liftsStopped, type Which} from './RouteSheet'
 import FollowLayer from './FollowLayer'
 import RouteBar from './RouteBar'
 import {useBackClose} from './useBackClose'
@@ -43,6 +43,8 @@ import PinCard, {initialFromLink} from './PinCard'
 import MeetSetCard from './MeetSetCard'
 import MeetBanner from './MeetBanner'
 import {useMeet} from './useMeet'
+import {useSuggestMeet} from './useSuggestMeet'
+import type {Suggestion} from '../live/suggest'
 import {hasRoutes} from '../route/areaRoutes'
 import {useMeetMarker} from './useMeetMarker'
 import {useSun} from './useSun'
@@ -67,8 +69,10 @@ import ResortSheet from './ResortSheet'
 import MyAreasSheet from './MyAreasSheet'
 import {useMyAreas} from './useMyAreas'
 import type {MyArea} from '../day/myAreas'
+import {useMissingPicture} from '../resort/useMissingPicture'
 import {parseResortLink, resortUrl, type ResortRun} from '../resort/resorts'
-import {useResort} from '../resort/useResort'
+import {fitOptions} from '../map/bearing'
+import {fitPadding, useResort} from '../resort/useResort'
 import SignInSheet from './SignInSheet'
 import {cardHidden, useHiddenSet} from '../day/hidden'
 import {visibleHighlight} from '../map/style'
@@ -119,7 +123,7 @@ const PIN_ZOOM = 15;
 /** From this zoom (as the address counts it) a ski area fills the screen: a newcomer has found one. */
 const FOUND_ZOOM = 10;
 /** The meeting point being named before it is sent to the group. */
-interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean }
+interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean; suggestion?: Suggestion }
 
 /** The route sheet's starting values from a shared route, shown as the friend saw it (their choice of the sun, not this
  *  phone's); a new `nonce` makes the sheet start afresh for a link opened again. */
@@ -346,6 +350,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         openResort(resortAsked.current);
         resortAsked.current = null;
     }, [map, openResort]);
+    const missingPicture = useMissingPicture({map, resort, lang, toast: showToast, before: useCallback(() => { if (activeLayer !== 'piste') setLayer('piste'); }, [activeLayer, setLayer])});
     const showRun = (run: ResortRun) => {
         if (activeLayer !== 'piste') setLayer('piste');
         if (!hiddenSegments.includes(run.at)) selectSegment(run.at, [run.c[1], run.c[0]]);
@@ -463,6 +468,20 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // already running (it is then re-planned in place, and never started or stopped here).
     const progress = useRef<{timeLeft: number; at: number} | null>(null);
     useEffect(() => { if (!following) progress.current = null; }, [following]);
+    // "Where shall we meet?": the answer is a place to set, with everybody and the place on the map above the card.
+    const suggest = useSuggestMeet({
+        live, manifest, open: sheets.top === 'group', noLifts: () => liftsStopped(new Date()),
+        onFound: (s, noLifts) => {
+            setMeetDraft({at: s.at, label: cleanLabel(format(t(s.end === 'top' ? 'meet.top' : 'meet.bottom'), {lift: s.lift})), mode: 'fastest', noLifts, suggestion: s});
+            show('meetSet');
+            if (!map) return;
+            const {clientWidth: w, clientHeight: h} = map.getContainer();
+            const all: LatLon[] = [s.at, ...live.members.flatMap((m): LatLon[] => m.lat !== null && m.lon !== null && s.reach.some(r => r.id === m.id) ? [[m.lat, m.lon]] : [])];
+            const lats = all.map(p => p[0]), lons = all.map(p => p[1]);
+            map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], fitOptions(map, {padding: fitPadding(w, h, wide), maxZoom: PIN_ZOOM}));
+        },
+        onNone: failed => showToast(failed ? 'route.loadFailed' : 'meet.suggestNone'),
+    });
     const {banner, dismissBanner} = useMeet({live, manifest, following, followTo: planned?.to ?? null, progress});
     // One-shot, and tied to the sheet that "Route me there" opened: only that sheet's first settled result counts.
     const [pendingGo, setPendingGo] = useState<PendingGo | null>(null);
@@ -694,6 +713,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                          onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}
                                          meet={live.meet} wide={wide} anchor={groupAnchor} rightWidth={chrome.rightWidth} count={live.count}
                                          onOpenLink={applyPastedLink} onMeetHere={meetHere} onMeetOnMap={live.canMeet ? meetOnMap : undefined}
+                                         onSuggestMeet={hasRoutes(manifest) ? suggest.ask : undefined} suggesting={suggest.asking}
                                          onRouteMeetMe={hasRoutes(manifest) && live.meet ? () => routeToMeet(live.meet!) : undefined}
                                          onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
             <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}
@@ -740,7 +760,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                              onRouteHere={routeFromMe} onBox={setCardBox}
                              onMeetHere={live.canMeet ? () => openMeetSet(pin.at, cleanLabel(pin.label), 'fastest', false) : undefined}
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
-            {live.enabled && <MeetSetCard open={isOpen(sheets, 'meetSet')} label={meetDraft?.label ?? ''}
+            {live.enabled && <MeetSetCard open={isOpen(sheets, 'meetSet')} label={meetDraft?.label ?? ''} suggestion={meetDraft?.suggestion}
                                           onLabel={v => setMeetDraft(d => d && {...d, label: v})} onCancel={() => hide('meetSet')}
                                           busy={setting} onSet={() => {
                                               if (!meetDraft || settingRef.current) return;
@@ -760,7 +780,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
-            <ResortSheet resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onAddDay={dayEnabled() ? openDay : undefined}
+            <ResortSheet resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
                          onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort.slug), format(t('resort.shareText'), {name: resort.name}))
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
             <MyAreasSheet mine={ownAreas.mine} open={isOpen(sheets, 'areas')} onClose={() => hide('areas')} onArea={showArea} onShare={() => void ownAreas.share()} busy={ownAreas.busy}/>

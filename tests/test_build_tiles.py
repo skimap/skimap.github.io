@@ -1659,8 +1659,8 @@ def test_the_pages_of_the_ski_areas_are_published(fake_builders, tmp_path, monke
     tracked = _resort_inputs(tmp_path, monkeypatch)
     seen = []
 
-    def build_resorts(*paths):
-        seen.append(paths)
+    def build_resorts(*paths, drawn):
+        seen.append((*paths, drawn))
         paths[-1].write_text('{"format":1,"resorts":[]}')
         return paths[-1]
     monkeypatch.setattr(build_tiles, 'build_resorts', build_resorts)
@@ -1668,13 +1668,14 @@ def test_the_pages_of_the_ski_areas_are_published(fake_builders, tmp_path, monke
     m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert m['resorts'] == f'v/{m["version"]}/resorts.json'
     assert json.loads((site / m['resorts']).read_text()) == {'format': 1, 'resorts': []}
-    assert [p.name for p in seen[0]] == ['segments.json', 'runs.geojson', 'descents.json', tracked.name, 'areas.json', 'resorts.json']
+    assert [p.name for p in seen[0]] == ['segments.json', 'runs.geojson', 'descents.json', tracked.name, 'areas.json', 'resorts.json',
+                                         'drawn_segments.geojsonl']
 
 
 def test_a_failed_page_file_does_not_stop_the_map(fake_builders, tmp_path, monkeypatch, capsys):
     _resort_inputs(tmp_path, monkeypatch)
 
-    def broken(*paths):
+    def broken(*paths, **_):
         raise ValueError('no')
     monkeypatch.setattr(build_tiles, 'build_resorts', broken)
     m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])

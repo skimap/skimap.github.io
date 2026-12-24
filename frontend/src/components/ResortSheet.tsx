@@ -4,7 +4,8 @@ import {pisteColor} from '../legend'
 import {winterName} from '../map/freshness'
 import {runTitle} from '../map/runTitle'
 import {GRADE_COLORS} from '../map/segments'
-import {filterRuns, type Grade, gradesOf, type Resort, type ResortRun, summary} from '../resort/resorts'
+import {filterRuns, type Grade, gradesOf, knownRuns, type MissingRun, type Resort, type ResortRun, summary} from '../resort/resorts'
+import type {MissingPicture} from '../resort/useMissingPicture'
 import {Button} from '../ui/Button'
 import {ChevronIcon} from '../ui/icons'
 import {Segmented} from '../ui/Segmented'
@@ -45,8 +46,42 @@ function RunRow({run, onClick}: {run: ResortRun; onClick: () => void}) {
     )
 }
 
+const FEW = 8
+
+/** The marked runs that nobody has recorded, and the picture that asks for them. */
+function Missing({name, runs, picture}: {name: string; runs: MissingRun[]; picture?: MissingPicture}) {
+    const {t} = useLang()
+    const [all, setAll] = useState(false)
+    const n = runs.length
+    if (n === 0) return <p className="m-0 text-subhead">{t('resort.missingNone')}</p>
+    const title = format(t(countKey(n, 'resort.missingOne', 'resort.missing')), {n})
+    return (
+        <section className="bg-surface-2 rounded-tile p-4" data-testid="resort-missing">
+            <h3 className="m-0 text-callout font-semibold">{title}</h3>
+            <p className="m-0 mt-0.5 text-subhead text-ink-2">{t(countKey(n, 'resort.missingHintOne', 'resort.missingHint'))}</p>
+            <ul className="list-none m-0 mt-2 p-0 flex flex-col gap-1">
+                {(all || n <= FEW ? runs : runs.slice(0, FEW)).map(r => (
+                    <li key={r.name} className="flex items-baseline gap-2 text-subhead">
+                        <span className="shrink-0 w-3 h-3 rounded-full border-2 border-field-border relative top-0.5" style={r.signed === null ? undefined : {borderColor: GRADE_COLORS[r.signed]}}>
+                            <span className="sr-only">{r.signed === null ? t('seg.ungraded') : format(t('resort.marked'), {colour: t(COLOUR[r.signed])})}</span>
+                        </span>
+                        <span className="min-w-0 break-words">{runTitle(r.name, t)}</span>
+                    </li>
+                ))}
+            </ul>
+            {!all && n > FEW && <Button variant="plain" small className="mt-1 !px-0" onClick={() => setAll(true)}>{format(t('resort.missingAll'), {n})}</Button>}
+            {picture && (picture.url
+                ? <>
+                    <img src={picture.url} alt={format(t('resort.pictureOf'), {name, title})} className="block w-full mt-3 rounded-btn border border-separator"/>
+                    <Button variant="secondary" full className="mt-3 !bg-surface" onClick={picture.onShare}>{t('areas.share')}</Button>
+                </>
+                : <Button variant="secondary" full className="mt-3 !bg-surface" disabled={picture.busy} onClick={picture.onMake}>{t(picture.busy ? 'areas.making' : 'resort.makePicture')}</Button>)}
+        </section>
+    )
+}
+
 /** What is known of one ski area: how much of it was recorded, and every measured run beside its marked colour. */
-export function ResortBody({resort, onRun}: {resort: Resort; onRun: (run: ResortRun) => void}) {
+export function ResortBody({resort, onRun, picture}: {resort: Resort; onRun: (run: ResortRun) => void; picture?: MissingPicture}) {
     const {t} = useLang()
     const [grade, setGrade] = useState<Grade | 'all'>('all')
     const grades = gradesOf(resort.runs)
@@ -54,7 +89,7 @@ export function ResortBody({resort, onRun}: {resort: Resort; onRun: (run: Resort
     const n = resort.recordings
     return <>
         <div>
-            <p className="m-0 text-callout font-semibold">{format(t('resort.count'), {n: resort.runs.length, marked: resort.marked})}</p>
+            <p className="m-0 text-callout font-semibold">{format(t('resort.count'), {n: knownRuns(resort), marked: resort.marked})}</p>
             <p className="m-0 mt-0.5 text-subhead text-ink-2">
                 {format(t(countKey(n, 'resort.recordingsOne', 'resort.recordings')), {n})}
                 {resort.last ? ` · ${format(t('resort.last'), {winter: winterName(resort.last)})}` : ''}
@@ -65,6 +100,7 @@ export function ResortBody({resort, onRun}: {resort: Resort; onRun: (run: Resort
             {steeper > 0 && <p className="m-0">{format(t(countKey(steeper, 'resort.steeperOne', 'resort.steeper')), {n: steeper})}</p>}
             {few > 0 && <p className="m-0 text-ink-2">{format(t(countKey(few, 'resort.tooFewOne', 'resort.tooFew')), {n: few})}</p>}
         </div>}
+        {resort.missing && <Missing name={resort.name} runs={resort.missing} picture={picture}/>}
         {grades.length > 1 && <Segmented label={t('resort.colour')} value={String(grade)} onChange={v => setGrade(v === 'all' ? 'all' : Number(v) as Grade)}
                                         options={[{value: 'all', label: t('resort.all')}, ...grades.map(g => ({value: String(g), label: t(COLOUR[g])}))]}/>}
         <div className="bg-surface-2 rounded-tile overflow-hidden divide-y divide-separator">
@@ -74,10 +110,11 @@ export function ResortBody({resort, onRun}: {resort: Resort; onRun: (run: Resort
 }
 
 /** The page of a ski area. A run opens the card of its steepest section over it, and Back returns here. */
-export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay}: {
+export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay, picture}: {
     resort: Resort | null; onClose: () => void; onRun: (run: ResortRun) => void; onShare: () => void;
     /** Absent while the day server is off. */
     onAddDay?: () => void;
+    picture?: MissingPicture;
 }) {
     const {t} = useLang()
     useBackClose(resort !== null, onClose)
@@ -88,7 +125,7 @@ export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay}:
                          {onAddDay && <Button className="flex-1" onClick={onAddDay}>{t('resort.addDay')}</Button>}
                      </div>}>
             <div className="flex flex-col gap-3 pb-3" data-testid="resort-sheet">
-                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun}/>}
+                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun} picture={picture}/>}
             </div>
         </BottomSheet>
     )

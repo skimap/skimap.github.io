@@ -91,20 +91,20 @@ def music(sec):
     for c in range(home + 1):
         at = c * 2.0
         bass, notes = CHORDS[0 if c == home else c % 4]
-        m.add(pad(notes, 2.9), at, 0.11)
-        m.add(pad([bass], 2.6), at, 0.13)
+        m.add(pad(notes, 2.9), at, 0.075)
+        m.add(pad([bass], 2.6), at, 0.06)
         for k in range(8):  # eighth notes up and down the chord
             if c == home and k > 4 or c == 0 and k % 2:
                 continue
             n = notes[(0, 1, 2, 1, 2, 0, 1, 2)[k]] + (12 if k in (2, 4, 7) else 0)
-            m.add(pluck(n), at + k * 0.25, 0.13 if k % 4 else 0.18, (-0.35, 0.35)[k % 2])
+            m.add(pluck(n), at + k * 0.25, 0.17 if k % 4 else 0.23, (-0.35, 0.35)[k % 2])
         if 0 < c < home:
             for k in range(4):
                 if k % 2 == 0:
-                    beats.add(kick(), at + k * 0.5, 0.42)
+                    beats.add(kick(), at + k * 0.5, 0.26)
                 beats.add(shaker(), at + k * 0.5 + 0.25, 0.05, 0.25)
     if home > 0:
-        beats.add(kick(), home * 2.0, 0.42)
+        beats.add(kick(), home * 2.0, 0.26)
     return echo(m.x) + beats.x
 
 

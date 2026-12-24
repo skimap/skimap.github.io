@@ -4,7 +4,12 @@
 
 /** The grade limit. "No lifts" is a separate option (RouteOptions), so it keeps the limit. */
 export type Mode = 'fastest' | 'blue' | 'red'
-export interface RouteOptions { noLifts?: boolean }
+export interface RouteOptions {
+    noLifts?: boolean
+    /** How many times its time a slope counts in the search (at least 1), for the moment the skier gets to it, in
+     *  seconds from departure. The answer still tells the true times. */
+    factor?: (edge: number, startOffset: number) => number
+}
 /** % max steepness, the site's limits: above red is black. */
 export const GRADE_LIMIT = {blue: 25, red: 40}
 
@@ -302,10 +307,14 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
     const dist = new Float64Array(n).fill(Infinity)
     const prev = new Int32Array(n).fill(-1)
     const heap = new Heap()
+    /** true seconds from departure at each node; the same as `dist` without a factor */
+    const clock = opts.factor ? new Float64Array(n) : dist
+    const cost = (ei: number, seconds: number, startOffset: number) =>
+        opts.factor && g.edges[ei].kind === SKI ? seconds * Math.max(1, opts.factor(ei, startOffset)) : seconds
 
     // Several ways in and out: a point snapped onto a descent may start by riding it to its end (or be
     // reached from its start), and a node close by may serve as well; the cheapest total wins.
-    interface Seed {node: number; cost: number; piece: Piece | null; walk?: [number, number][]}
+    interface Seed {node: number; cost: number; time?: number; piece: Piece | null; walk?: [number, number][]}
     const sources = new Map<number, Seed>()
     const targets = new Map<number, Seed>()
     const offer = (m: Map<number, Seed>, s: Seed) => {
@@ -314,7 +323,7 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
     }
     if ('edge' in a && allowed(g, a.edge, mode)) {
         const e = g.edges[a.edge]
-        offer(sources, {node: e.to, cost: e.time * (1 - a.frac), piece: {edge: a.edge, f0: a.frac, f1: 1}})
+        offer(sources, {node: e.to, cost: cost(a.edge, e.time * (1 - a.frac), 0), time: e.time * (1 - a.frac), piece: {edge: a.edge, f0: a.frac, f1: 1}})
     }
     if ('edge' in b && allowed(g, b.edge, mode)) {
         const e = g.edges[b.edge]
@@ -332,24 +341,27 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
     let direct: Piece | null = null, directCost = Infinity
     if ('edge' in a && 'edge' in b && a.edge === b.edge && a.frac <= b.frac && allowed(g, a.edge, mode)) {
         direct = {edge: a.edge, f0: a.frac, f1: b.frac}
-        directCost = g.edges[a.edge].time * (b.frac - a.frac)
+        directCost = cost(a.edge, g.edges[a.edge].time * (b.frac - a.frac), 0)
     }
 
     let viaCost = Infinity, target = -1
     if (sources.size && targets.size) {
-        for (const s of sources.values()) { dist[s.node] = s.cost; heap.push(s.cost, s.node) }
+        for (const s of sources.values()) { dist[s.node] = s.cost; clock[s.node] = s.time ?? s.cost; heap.push(s.cost, s.node) }
         while (heap.size) {
             const [d, u] = heap.pop()
             if (d > dist[u]) continue
             if (d >= viaCost) break
             const t = targets.get(u)
-            if (t && d + t.cost < viaCost) { viaCost = d + t.cost; target = u }
+            if (t) {
+                const last = t.piece ? cost(t.piece.edge, t.cost, clock[u]) : t.cost
+                if (d + last < viaCost) { viaCost = d + last; target = u }
+            }
             for (let k = g.outStart[u]; k < g.outStart[u + 1]; k++) {
                 const ei = g.out[k]
                 if (!allowed(g, ei, mode, noLifts)) continue
                 const e = g.edges[ei]
-                const nd = d + e.time
-                if (nd < dist[e.to]) { dist[e.to] = nd; prev[e.to] = ei; heap.push(nd, e.to) }
+                const nd = d + cost(ei, e.time, clock[u])
+                if (nd < dist[e.to]) { const at = clock[u] + e.time; dist[e.to] = nd; clock[e.to] = at; prev[e.to] = ei; heap.push(nd, e.to) }
             }
         }
     }

@@ -1,0 +1,187 @@
+// The sun on a planned way. The planner's network and the sun data are matched by place, because only the
+// recorded areas number their stretches the same in both. A way is planned plain and with the shade counting more;
+// the sunnier one is taken when it is clearly sunnier and not much longer.
+import {route, type LatLon, type Mode, type RouteGraph, type RouteOptions, type RouteResult} from '../route/graph'
+import type {RouteOk} from '../route/follow'
+import {addDays, localParts, localToDate} from './clock'
+import {hourAt, type Forecast} from './forecast'
+import type {SunBlock, SunResortInfo} from './format'
+import {isSunlit} from './light'
+import {sunPosition, type SunPos} from './position'
+
+/** The sunnier way has at least this much more of its slopes in the sun ... */
+export const MIN_GAIN = 0.1
+/** ... and takes at most this much longer, in seconds. */
+export const MAX_EXTRA_S = 600
+/** How many times a minute in the shade counts; the sunniest way within the two limits is taken. */
+const WEIGHTS = [2, 4, 8]
+/** With the sun down the way is chosen for this time, in minutes since midnight. */
+const MORNING = 600
+/** Over this cloud cover (%) nothing is called sunny, as in light.ts. */
+const THICK_CLOUD = 80
+
+const NEAR_M = 60, STEP_M = 40, SLOT_MS = 600_000
+const M_PER_DEG = 6371008.8 * Math.PI / 180
+
+type LonLat = [number, number]
+
+export interface SunField {
+    info: SunResortInfo
+    /** The nearest sun point within 60 m, or -1. */
+    near(p: LonLat): number
+    /** The sun reaches that point over the skyline then; clouds are not in this. */
+    lit(sample: number, when: Date): boolean
+    /** Cloud cover in %, null without a forecast for that hour. */
+    cloud(when: Date): number | null
+    /** The sun is over the horizon there. */
+    up(when: Date): boolean
+}
+
+export function sunField(block: SunBlock, forecast: Forecast | null): SunField {
+    const {info, lon, lat, horizon} = block
+    const kLon = M_PER_DEG * Math.cos(info.lat * Math.PI / 180)
+    // cells of 60 m: a point within 60 m is always in one of the nine around
+    const cell = (x: number, y: number) => x * 0x100000 + y
+    const cells = new Map<number, number[]>()
+    const X = new Float64Array(lon.length), Y = new Float64Array(lon.length)
+    for (let i = 0; i < lon.length; i++) {
+        X[i] = (lon[i] - info.bbox[0]) * kLon
+        Y[i] = (lat[i] - info.bbox[1]) * M_PER_DEG
+        const key = cell(Math.floor(X[i] / NEAR_M), Math.floor(Y[i] / NEAR_M))
+        const list = cells.get(key)
+        if (list) list.push(i); else cells.set(key, [i])
+    }
+    const suns = new Map<number, SunPos>()
+    const sun = (when: Date) => {
+        const slot = Math.floor(when.getTime() / SLOT_MS)
+        let pos = suns.get(slot)
+        if (!pos) { pos = sunPosition(new Date(slot * SLOT_MS), info.lat, info.lon); suns.set(slot, pos) }
+        return pos
+    }
+    return {
+        info,
+        near([x0, y0]) {
+            const x = (x0 - info.bbox[0]) * kLon, y = (y0 - info.bbox[1]) * M_PER_DEG
+            const cx = Math.floor(x / NEAR_M), cy = Math.floor(y / NEAR_M)
+            let best = -1, bestD = NEAR_M * NEAR_M
+            for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) for (const s of cells.get(cell(i, j)) ?? []) {
+                const d = (X[s] - x) ** 2 + (Y[s] - y) ** 2
+                if (d <= bestD) { bestD = d; best = s }
+            }
+            return best
+        },
+        lit: (sample, when) => isSunlit(horizon, sample, sun(when)),
+        cloud: when => {
+            const {ymd, minutes} = localParts(when, info.tz)
+            return hourAt(forecast, ymd, minutes)?.cloud ?? null
+        },
+        up: when => sun(when).elevation > 0,
+    }
+}
+
+const metres = (a: LonLat, b: LonLat) =>
+    Math.hypot((b[0] - a[0]) * Math.cos((a[1] + b[1]) / 2 * Math.PI / 180), b[1] - a[1]) * M_PER_DEG
+
+/** A line as the middles of its pieces of at most 40 m, each with its length. */
+function pieces(coords: LonLat[]): {at: LonLat; m: number}[] {
+    const out: {at: LonLat; m: number}[] = []
+    for (let i = 1; i < coords.length; i++) {
+        const [a, b] = [coords[i - 1], coords[i]]
+        const len = metres(a, b), n = Math.max(1, Math.ceil(len / STEP_M))
+        for (let k = 0; k < n; k++) {
+            const f = (k + 0.5) / n
+            out.push({at: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], m: len / n})
+        }
+    }
+    return out
+}
+
+/** The metres of the slopes, those the sun data knows, and those in the sun when the skier gets there. */
+function measure(r: RouteOk, field: SunField, depart: Date): {all: number; known: number; lit: number} {
+    let all = 0, known = 0, lit = 0
+    for (const s of r.steps) {
+        if (s.kind !== 'ski') continue
+        const ps = pieces(s.coords)
+        const total = ps.reduce((n, p) => n + p.m, 0)
+        let done = 0
+        for (const p of ps) {
+            const when = new Date(depart.getTime() + (s.startOffset + (total > 0 ? (done + p.m / 2) / total : 0) * s.time) * 1000)
+            done += p.m
+            const sample = field.near(p.at)
+            if (sample < 0) continue
+            known += p.m
+            if (field.lit(sample, when) && (field.cloud(when) ?? 0) <= THICK_CLOUD) lit += p.m
+        }
+        all += total
+    }
+    return {all, known, lit}
+}
+
+/** How much of the way's slopes is in the sun, 0 to 1; null when the sun data knows less than half of them. */
+export function litShare(r: RouteOk, field: SunField, depart: Date): number | null {
+    const {all, known, lit} = measure(r, field, depart)
+    return known > 0 && known * 2 >= all ? lit / known : null
+}
+
+/** `day`: the time the way was chosen for when the sun is down now. `share`: 0 to 1. `extra`: seconds. */
+export type SunAnswer =
+    | {kind: 'sunnier'; share: number; extra: number; day: Date | null}
+    | {kind: 'same'; share: number; day: Date | null}
+    | {kind: 'cloud'; day: Date | null}
+    | {kind: 'unknown'}
+
+/** The time the sun counts for: now, or ten in the morning of the next day with sun. */
+function sunTime(field: SunField, depart: Date): {when: Date; day: Date | null} {
+    if (field.up(depart)) return {when: depart, day: null}
+    const {ymd, minutes} = localParts(depart, field.info.tz)
+    const day = localToDate(field.info.tz, minutes < MORNING ? ymd : addDays(ymd, 1), MORNING)
+    return {when: day, day}
+}
+
+/** How much more a slope counts than its time: 1 in the sun, `weight` in the shade, half way where nothing is known. */
+function shadeFactor(g: RouteGraph, field: SunField, when: Date, weight: number, samples: Map<number, number[]>) {
+    const memo = new Map<string, number>()
+    return (edge: number, startOffset: number): number => {
+        const t = when.getTime() + startOffset * 1000
+        const key = `${edge}:${Math.floor(t / SLOT_MS)}`
+        let f = memo.get(key)
+        if (f === undefined) {
+            let near = samples.get(edge)
+            if (!near) {
+                const e = g.edges[edge]
+                near = e.geom < 0 ? [] : pieces(g.geoms[e.geom]).map(p => field.near(p.at)).filter(s => s >= 0)
+                samples.set(edge, near)
+            }
+            const at = new Date(t)
+            const shade = near.length ? near.filter(s => !field.lit(s, at)).length / near.length : 0.5
+            f = 1 + (weight - 1) * shade
+            memo.set(key, f)
+        }
+        return f
+    }
+}
+
+/** The way that prefers sunny slopes, and what to say about it; the plain way when there is no better one. */
+export function sunRoute(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOptions, field: SunField, depart: Date):
+    {result: RouteResult; sun: SunAnswer | null} {
+    const plain = route(g, from, to, mode, opts)
+    if (!plain.ok || !plain.steps.some(s => s.kind === 'ski')) return {result: plain, sun: null}
+    const {when, day} = sunTime(field, depart)
+    const share = litShare(plain, field, when)
+    if (share === null) return {result: plain, sun: {kind: 'unknown'}}
+    const slopes = plain.steps.filter(s => s.kind === 'ski')
+    if (slopes.every(s => (field.cloud(new Date(when.getTime() + (s.startOffset + s.time / 2) * 1000)) ?? 0) > THICK_CLOUD)) {
+        return {result: plain, sun: {kind: 'cloud', day}}
+    }
+    let best: {result: RouteOk; share: number} | null = null
+    const samples = new Map<number, number[]>()
+    for (const weight of WEIGHTS) {
+        const r = route(g, from, to, mode, {...opts, factor: shadeFactor(g, field, when, weight, samples)})
+        if (!r.ok || r.total > plain.total + MAX_EXTRA_S) continue
+        const s = litShare(r, field, when)
+        if (s === null || s < share + MIN_GAIN) continue
+        if (!best || s > best.share || (s === best.share && r.total < best.result.total)) best = {result: r, share: s}
+    }
+    if (!best) return {result: plain, sun: {kind: 'same', share, day}}
+    return {result: best.result, sun: {kind: 'sunnier', share: best.share, extra: Math.max(0, best.result.total - plain.total), day}}
+}

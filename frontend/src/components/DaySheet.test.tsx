@@ -196,6 +196,11 @@ describe('the day sheet and the More row', () => {
     expect(h).toContain('>Choose files<')
     expect(h).not.toContain('role="tablist"')
   })
+  it('says under the file button where a GPX file comes from', async () => {
+    const h = await sheet('https://day.example')
+    expect(h.indexOf('Where do I get a GPX file?')).toBeGreaterThan(h.indexOf('>Choose GPX files<'))
+    expect(await sheet('https://day.example', {wide: true})).toContain('Where do I get a GPX file?')
+  })
   it('signed out with no day to add: a sign-in prompt instead of the tiles, on both layouts', async () => {
     for (const wide of [false, true]) {
       const h = await sheet('https://day.example', {wide})

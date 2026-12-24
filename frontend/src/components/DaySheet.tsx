@@ -17,6 +17,7 @@ import {StatTile} from '../ui/StatTile'
 import BatchList from './BatchList'
 import BottomSheet from './BottomSheet'
 import DayDateField from './DayDateField'
+import GpxHelp from './GpxHelp'
 import {useOffline} from './OfflineChip'
 import {REJECT_KEY} from './rejectKey'
 import {DaysList} from './DayTiles'
@@ -386,6 +387,7 @@ export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter
                 <ActionNote error={flow.actionError}/>
                 {inlineFooter && flow.footer}
             </DropZone>
+            {!busy && <GpxHelp/>}
             {token ? (
                 <>
                     {mine.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}

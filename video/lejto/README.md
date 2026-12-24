@@ -1,6 +1,6 @@
 # The third cut: "A lejtő" (the slope)
 
-One long film of about 90 seconds for people who have never seen the app. The owner approved its storyboard on 24 December, without the drawn hand: a button goes down by itself. **Scenes 1 to 4 are made (38.4 s, 1080x1920) and are with the owner.** Scenes 5 to 10 follow: sun, on the way, friends, what is missing, add your day, what you get and where. When the film is whole it takes the place of the second cut (`../SPEC.md`), and the lower shape is made too.
+One long film of about 90 seconds for people who have never seen the app. The owner approved its storyboard on 24 December, without the drawn hand: a button goes down by itself. **Scenes 1 to 4 are made (38.4 s, 1080x1920) and are approved, music included.** Scenes 5 to 10 follow: sun, on the way, friends, what is missing, add your day, what you get and where. When the film is whole it takes the place of the second cut (`../SPEC.md`), and the lower shape is made too.
 
 **One idea leads it.** The line of a slope opens, and the app is inside; it closes, and is a slope again. There are no other changes between scenes.
 

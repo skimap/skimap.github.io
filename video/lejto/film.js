@@ -130,9 +130,9 @@
     .to('#dive .cam', { x: -30, y: TOP - 300, scale: 1.056, duration: 1.0, ease: 'power2.inOut' }, onBar(16.3))
     .fromTo('#route-cam', at(500, 1.7, 215), { ...at(500, 1.7, 215), duration: 0.1 }, 27.4)
     .to('#light', { opacity: 1, duration: 0.35, ease: 'none' }, onBar(29.0)).to('#light', { opacity: 0, duration: 0.3, ease: 'none' }, onBar(30.2))
-    .to('#route-cam', { ...at(318, 1.6, 180), duration: 0.95, ease: 'power2.inOut' }, onBar(30.35))
-    .to('#route-cam', { ...at(323, 1.57, 187), duration: 0.09, ease: 'power2.in' }, onBar(31.7) - 0.09)
-    .to('#route-cam', { ...at(318, 1.28, 118), duration: 1.0, ease: 'power2.inOut' }, onBar(31.7) + 0.1);
+    .to('#route-cam', { ...at(323.5, 1.6, 180), duration: 0.95, ease: 'power2.inOut' }, onBar(30.35))
+    .to('#route-cam', { ...at(325.5, 1.57, 187), duration: 0.09, ease: 'power2.in' }, onBar(31.7) - 0.09)
+    .to('#route-cam', { ...at(323.5, 1.28, 118), duration: 1.0, ease: 'power2.inOut' }, onBar(31.7) + 0.1);
   gsap.set('#facts-cam', at(1678, 1.25, 26));
   tl.fromTo('#facts', { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, onBar(28.95));
   draw();

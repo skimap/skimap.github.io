@@ -358,16 +358,14 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // All the ski areas of the person's own days, over the map ("Síterepeim").
     const [areaDays, setAreaDays] = useState<MyUpload[] | null>(null);
     const areasHeld = held(sheets, 'areas');
-    // The overview is about the dots: the map stands back and the legend leaves, until a row flies to its area.
-    const [areaChosen, setAreaChosen] = useState(false);
-    const areasOverview = areasHeld && !areaChosen;
     const ownAreas = useMyAreas({map, uploads: areaDays, open: areasHeld, wide, lang, toast: showToast});
-    const openAreas = useCallback((days: MyUpload[]) => { setAreaDays(days); setAreaChosen(false); setDocked(false); show('areas'); }, [show]);
+    // The overview is about the dots: the map stands back and the legend leaves, until the map is zoomed in.
+    const areasOverview = ownAreas.overview;
+    const openAreas = useCallback((days: MyUpload[]) => { setAreaDays(days); setDocked(false); show('areas'); }, [show]);
     useEffect(() => { if (!areasHeld) setAreaDays(null); }, [areasHeld]);
     const showArea = (a: MyArea) => {
         if (!map || !a.at) return;
         ownAreas.leave();
-        setAreaChosen(true);
         hide('day'); // closing the card now leaves the person at the area, not under the list they came from
         hide('account');
         pickResort({name: a.name, at: a.at});

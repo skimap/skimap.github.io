@@ -3334,6 +3334,14 @@ async function dayFlow(browser, scheme) {
         await open.click();
         await page.getByTestId('my-areas').getByRole('button', {name: /Kaprun/}).click();
         await page.waitForFunction(() => window.__map.getZoom() > 12 && !window.__map.isMoving(), null, {timeout: 10000});
+        await page.waitForTimeout(400);
+        const dotSeen = () => page.evaluate(() => getComputedStyle(document.querySelector('.area-dot-mark')).opacity);
+        check(await dotSeen() === '0', 'zoomed in the dots are gone');
+        check(await mapFades() === 1, `and the slopes have their full colours (${await mapFades()})`);
+        await page.evaluate(() => window.__map.jumpTo({zoom: 9}));
+        await page.waitForTimeout(400);
+        check(await dotSeen() === '1' && await mapFades() < 1, 'zooming out brings the overview back');
+        await page.evaluate(() => window.__map.jumpTo({zoom: 14}));
         await page.keyboard.press('Escape');
         await totals.waitFor({state: 'detached', timeout: 5000});
         await page.waitForTimeout(800);

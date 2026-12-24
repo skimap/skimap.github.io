@@ -86,10 +86,13 @@ body {
     text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff;
     animation: area-name-in 300ms ease-out backwards;
 }
+/* Zoomed in, the middle of one's days says nothing, and the slopes are what counts. */
+.area-dot > * { transition: opacity 200ms ease-out; }
+.area-dot-near > * { opacity: 0; }
 @keyframes area-dot-in { from { transform: scale(0); } to { transform: scale(1); } }
 @keyframes area-name-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-    .area-dot-mark, .area-dot-name { animation: none; }
+    .area-dot-mark, .area-dot-name { animation: none; transition: none; }
 }
 
 /* iOS 26+ blurs whatever lies under the status bar of a Home Screen web app, unless a full-width,

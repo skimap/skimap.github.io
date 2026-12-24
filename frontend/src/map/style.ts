@@ -93,16 +93,19 @@ export function selectionPaint(selected: number | null, highlight: number[] = []
     return out;
 }
 
-/** The steepness wash and contours, faded far back while a recorded track is shown (a tapped one, or the
+/** The steepness wash, the contours and the dashed estimates, faded far back while a recorded track is shown (a tapped one, or the
  *  segment card's Show), so its lines stand out on a dark wash. [paint property, value] per layer, set live by
  *  the map. `detail`: the Studio's look, where the wash fades in over the recorded lines. */
-export function surfacePaint(showing: boolean, detail = false): Record<'surface-wash' | 'surface-contours' | 'segment-grade' | 'segment-flat', [string, number | ExpressionSpecification]> {
+export function surfacePaint(showing: boolean, detail = false): Record<'surface-wash' | 'surface-contours' | 'segment-grade' | 'segment-flat' | 'eu-runs' | 'eu-pieces' | 'eu-covered', [string, number | ExpressionSpecification]> {
     const wash = showing ? 0.15 : 1;
     return {
         'surface-wash': ['raster-opacity', detail ? ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, wash] : wash],
         'surface-contours': ['line-opacity', showing ? 0.25 : 0.8],
         'segment-grade': ['fill-opacity', showing ? 0.25 : 0.82],
         'segment-flat': ['fill-opacity', showing ? 0.2 : 1],
+        'eu-runs': ['line-opacity', showing ? 0.3 : 0.85],
+        'eu-pieces': ['line-opacity', showing ? 0.3 : 0.9],
+        'eu-covered': ['line-opacity', showing ? 0.3 : 0.9],
     };
 }
 
@@ -381,7 +384,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             ...(m.europe ? [{
                 id: 'eu-covered', type: 'line', source: 'europe', 'source-layer': 'eu_covered', minzoom: 12,
                 filter: sections['eu-covered'], layout: {...visible(piste), 'line-join': 'round'},
-                paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': 0.9,
+                paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': fade['eu-covered'][1],
                     'line-dasharray': [2, 1]},
             } as LayerSpecification] : []),
             {
@@ -436,13 +439,13 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         {
             id: 'eu-runs', type: 'line', source: 'europe', 'source-layer': 'eu_runs', maxzoom: 12,
             layout: {...visible(piste), 'line-join': 'round'},
-            paint: {'line-color': estimateColor('avg'), 'line-width': lineWidth(0.8), 'line-opacity': 0.85,
+            paint: {'line-color': estimateColor('avg'), 'line-width': lineWidth(0.8), 'line-opacity': fade['eu-runs'][1],
                 'line-dasharray': [2, 1]},
         },
         {
             id: 'eu-pieces', type: 'line', source: 'europe', 'source-layer': 'eu_pieces', minzoom: 12,
             layout: {...visible(piste), 'line-join': 'round'},
-            paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': 0.9,
+            paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': fade['eu-pieces'][1],
                 'line-dasharray': [2, 1]},
         },
         {

@@ -51,6 +51,10 @@ export function boundsOf(areas: Pick<MyArea, 'at'>[]): [number, number, number, 
   return [Math.min(...lon), Math.min(...lat), Math.max(...lon), Math.max(...lat)]
 }
 
+/** From this zoom one ski area fills the screen: the map is the normal one there, without the dots. */
+const NEAR_ZOOM = 11.5
+export const isNear = (zoom: number): boolean => zoom >= NEAR_ZOOM
+
 /** The size of a dot: it grows with the days, slowly. */
 export const dotRadius = (days: number): number => Math.min(22, 13 + 2 * Math.sqrt(days - 1))
 

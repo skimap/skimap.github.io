@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {MyUpload} from './client'
-import {boundsOf, byFirst, cropFor, myAreas, placeLabels, shortName} from './myAreas'
+import {boundsOf, byFirst, cropFor, isNear, myAreas, placeLabels, shortName} from './myAreas'
 
 const day = (over: Partial<MyUpload>): MyUpload =>
     ({id: 'u', added: '2026-12-20', season: '2026/27', parts: 5, resort: 'Hochkar', date: '2026-12-19', km: 20.4, status: 'map', sketch: [[14.9, 47.7], [14.92, 47.72]], ...over});
@@ -32,6 +32,12 @@ describe('myAreas', () => {
     });
     it('is empty without days', () => {
         expect(myAreas([], [])).toEqual({areas: [], days: 0, km: 0, unnamed: 0});
+    });
+});
+
+describe('isNear', () => {
+    it('is the normal map once a ski area fills the screen, and the overview further out', () => {
+        expect([7, 9.5, 11, 12, 14].map(isNear)).toEqual([false, false, false, true, true]);
     });
 });
 

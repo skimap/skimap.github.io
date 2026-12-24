@@ -274,12 +274,18 @@ describe('buildStyle, segment surfaces with every mark (the Studio)', () => {
             'surface-contours': ['line-opacity', 0.25],
             'segment-grade': ['fill-opacity', 0.25],
             'segment-flat': ['fill-opacity', 0.2],
+            'eu-runs': ['line-opacity', 0.3],
+            'eu-pieces': ['line-opacity', 0.3],
+            'eu-covered': ['line-opacity', 0.3],
         });
         expect(surfacePaint(false, true)).toEqual({
             'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1]],
             'surface-contours': ['line-opacity', 0.8],
             'segment-grade': ['fill-opacity', 0.82],
             'segment-flat': ['fill-opacity', 1],
+            'eu-runs': ['line-opacity', 0.85],
+            'eu-pieces': ['line-opacity', 0.9],
+            'eu-covered': ['line-opacity', 0.9],
         });
     });
 

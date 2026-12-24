@@ -2,7 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import maplibregl from 'maplibre-gl'
 import {drawPicture, type MapShot, MAP_PART, sharePicture} from '../day/areasPicture'
 import type {MyUpload} from '../day/client'
-import {boundsOf, byFirst, cropFor, dotRadius, labelCorner, myAreas, type MyArea, type MyAreas, placeLabels, shortName} from '../day/myAreas'
+import {boundsOf, byFirst, cropFor, dotRadius, isNear, labelCorner, myAreas, type MyArea, type MyAreas, placeLabels, shortName} from '../day/myAreas'
 import {loadResortCentres} from '../day/resortCentres'
 import type {Lang, StringKey} from '../i18n'
 import {fitOptions} from '../map/bearing'
@@ -50,6 +50,8 @@ function showDots(map: maplibregl.Map, mine: MyAreas, wide: boolean, moved: {cur
     // measured once: a name's size does not change while the map moves
     const sizes = dots.map(d => ({r: dotRadius(d.area.days), w: d.label.offsetWidth, h: d.label.offsetHeight}))
     const names = () => {
+        const near = isNear(map.getZoom())
+        for (const d of dots) d.root.classList.toggle('area-dot-near', near)
         const at = dots.map((d, i) => ({...map.project([d.area.at![1], d.area.at![0]]), ...sizes[i]}))
         const sides = placeLabels(at, map.getContainer().clientWidth)
         dots.forEach((d, i) => {
@@ -123,6 +125,7 @@ export function useMyAreas({map, uploads, open, wide, lang, toast}: {
 }) {
     const [mine, setMine] = useState<MyAreas | null>(null)
     const [busy, setBusy] = useState(false)
+    const [near, setNear] = useState(false)
     const moved = useRef(false)
     // Taken as soon as the map with all dots is drawn: sharing has to follow the tap at once.
     const shot = useRef<MapShot | null>(null)
@@ -147,6 +150,15 @@ export function useMyAreas({map, uploads, open, wide, lang, toast}: {
         return () => { live = false; remove() }
     }, [map, mine, open])
 
+    // The overview ends where the person zooms in, and comes back when they zoom out.
+    useEffect(() => {
+        if (!map || !open) return
+        const check = () => setNear(isNear(map.getZoom()))
+        check()
+        map.on('zoom', check)
+        return () => { map.off('zoom', check); setNear(false) }
+    }, [map, open])
+
     /** The map stays where the person went. */
     const leave = useCallback(() => { moved.current = true }, [])
 
@@ -170,5 +182,8 @@ export function useMyAreas({map, uploads, open, wide, lang, toast}: {
         }
     }, [map, mine, busy, lang, toast])
 
-    return {mine, busy, share, leave}
+    /** The dots are what the map shows: it stands back behind them. */
+    const overview = open && !near
+
+    return {mine, overview, busy, share, leave}
 }

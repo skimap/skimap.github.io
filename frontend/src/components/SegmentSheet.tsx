@@ -2,7 +2,9 @@ import {useEffect, useRef, useState} from 'react'
 import type {SegmentTrack} from '../day/reportState'
 import {countKey, format, type StringKey, useLang} from '../i18n'
 import {pisteColor, RISE_COLOR} from '../legend'
+import {formatDate} from '../map/descents'
 import {isOld, winterName} from '../map/freshness'
+import {runTitle} from '../map/runTitle'
 import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, roughKey, SegmentStats, showVerdict, stretchOf, TILT_COLOR,
     tiltText, verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
 import {Button} from '../ui/Button'
@@ -92,7 +94,7 @@ function WayIcon({shape, heading}: { shape: WayShape; heading: number }) {
 export function segmentTitle(s: SegmentStats | null, t: (key: StringKey) => string): string {
     if (s?.up !== undefined) return t('seg.uphill');
     if (s?.kind === 'hub') return t('seg.flatArea');
-    return s?.run ?? t('seg.title');
+    return s?.run ? runTitle(s.run, t) : t('seg.title');
 }
 
 /** The line under the title: the section's place in its run and its length; a flat area has no place. */
@@ -183,10 +185,10 @@ export function SegmentTracks({tracks, onReport, showing = null, onShow, hidden 
     showing?: string | null; onShow?: (track: string | null) => void;
     hidden?: number[];
 }) {
-    const {t} = useLang();
+    const {lang, t} = useLang();
     if (tracks.length === 0) return null;
     const shown = tracks.slice(0, MAX_TRACKS);
-    const label = (r: SegmentTrack) => r.date ?? t('seg.trackUndated');
+    const label = (r: SegmentTrack) => formatDate(r.date, lang) ?? t('seg.trackUndated');
     // Rows that would read the same get a short id from their track name, so the owner can tell them apart.
     const same = (r: SegmentTrack) => tracks.filter(o => label(o) === label(r)).length > 1;
     return (

@@ -97,6 +97,10 @@ describe('an uphill segment', () => {
         expect(segmentTitle({...BASE, run: null}, t)).toBe(STRINGS.hu['seg.title']);
         expect(segmentTitle(null, t)).toBe(STRINGS.hu['seg.title']);
     });
+    it('calls a run that has only a number by it', () => {
+        expect(segmentTitle({...BASE, run: '2'}, k => STRINGS.hu[k])).toBe('2. pálya');
+        expect(segmentTitle({...BASE, run: '8b'}, k => STRINGS.en[k])).toBe('Run 8b');
+    });
 });
 
 describe('direction, lean, flat areas and two-way links', () => {
@@ -180,7 +184,8 @@ describe('SegmentTracks', () => {
     it('lists each track with its date or as a visitor day, and how many descents it adds', () => {
         const h = tracks(() => {})
         expect(h).toContain('Ski days on this slope section')
-        expect(h).toContain('2024-03-03')
+        expect(h).toContain('3 March 2024')
+        expect(h).not.toContain('2024-03-03')
         expect(h).toContain('2 descents')
         expect(h).toContain('A visitor&#x27;s ski day')
         expect(h.match(/>Report a problem</g)?.length).toBe(2)
@@ -206,6 +211,14 @@ describe('SegmentTracks labels', () => {
         const h = render([{track: 'day-aaaaaa111', date: null, descents: 1, ids: [1]}, {track: 'day-bbbbbb222', date: null, descents: 3, ids: [2, 3, 4]}])
         expect(h).toContain('A visitor&#x27;s ski day · aaaaaa')
         expect(h).toContain('A visitor&#x27;s ski day · bbbbbb')
+    })
+    it('writes dates out, and tells two tracks of one date apart by their short ids', () => {
+        const one = render([{track: 'aaaaaa1', date: '2025-02-14', descents: 1, ids: [1]}])
+        expect(one).toContain('>14 February 2025<')
+        expect(one).not.toContain('2025-02-14')
+        const two = render([{track: 'aaaaaa1', date: '2025-02-14', descents: 1, ids: [1]}, {track: 'bbbbbb2', date: '2025-02-14', descents: 1, ids: [2]}])
+        expect(two).toContain('14 February 2025 · aaaaaa')
+        expect(two).toContain('14 February 2025 · bbbbbb')
     })
     it('leaves a unique label alone', () => {
         const h = render([{track: 'a', date: '2024-03-03', descents: 2, ids: [1, 2]}, {track: 'day-u1', date: null, descents: 1, ids: [3]}])

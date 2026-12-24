@@ -2,12 +2,13 @@ import {format, StringKey, useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {formatLength} from '../map/descents'
 import {diffGroup, Estimate} from '../map/estimate'
+import {runTitle} from '../map/runTitle'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
 export function estimateTitle(e: Estimate, t: (k: StringKey) => string): string {
-    return e.name ?? t('est.unnamed');
+    return e.name ? runTitle(e.name, t) : t('est.unnamed');
 }
 
 /** The numbers of one European run, estimated from the terrain model: always marked ≈, never shown as measured. */

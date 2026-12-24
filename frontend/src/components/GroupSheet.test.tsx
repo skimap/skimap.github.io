@@ -278,3 +278,15 @@ describe('the group window changes shell, not window, when sharing starts', () =
         expect(groupSheetSize(true)).toBe('resizable');
     });
 });
+
+describe('where shall we meet', () => {
+    it('is offered while sharing with somebody who can be seen, first of the ways to meet', () => {
+        const h = html({status: 'sharing', lang: 'hu', onSuggestMeet: noop, onMeetOnMap: noop});
+        expect(h).toContain('>Hol találkozzunk?<');
+        expect(h.indexOf('Hol találkozzunk?')).toBeLessThan(h.indexOf(STRINGS.hu['meet.onMap']));
+        expect(html({status: 'sharing', onMeetOnMap: noop})).not.toContain('Where shall we meet?');
+    });
+    it('says that it is looking', () => {
+        expect(html({status: 'sharing', onSuggestMeet: noop, suggesting: true})).toMatch(/<button[^>]*disabled[^>]*>Looking for a place…</);
+    });
+});

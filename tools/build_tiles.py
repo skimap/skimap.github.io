@@ -456,7 +456,7 @@ def main(argv=None):
         try:  # what the page of each recorded ski area shows: optional
             with stage('resorts'):
                 files['resorts'] = build_resorts(files['segstats'], runs, files['descents'], TRACKED, files['areas'],
-                                                 work / 'resorts.json')
+                                                 work / 'resorts.json', drawn=drawn if drawn.exists() else None)
         except Exception as e:
             print(f'warning: resorts stage failed, publishing without resorts: {type(e).__name__}: {e}',
                   file=sys.stderr)

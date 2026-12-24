@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
+import {fitOptions} from '../map/bearing'
 import type {LatLon} from '../route/graph'
 import {inSight, loadResorts, resortBy, type Resort, type ResortRun} from './resorts'
 
@@ -40,7 +41,7 @@ export function useResort({map, url, wide, open, onOpen, onUnknown}: {
             if (!map) return
             const {clientWidth: w, clientHeight: h} = map.getContainer()
             const [west, south, east, north] = found.box
-            map.fitBounds([[west, south], [east, north]], {padding: fitPadding(w, h, wide), maxZoom: RUN_ZOOM})
+            map.fitBounds([[west, south], [east, north]], fitOptions(map, {padding: fitPadding(w, h, wide), maxZoom: RUN_ZOOM}))
         }).catch(() => { if (asked.current === n) onUnknown() })
     }, [url, map, wide, onOpen, onUnknown])
 

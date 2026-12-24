@@ -3,9 +3,11 @@ import {Protocol} from 'pmtiles'
 
 import {isMissingTile} from '../map/protocol'
 import {alternativeUrls} from './areas'
+import {readers} from './source'
 import {type AreaRecord, openTileStore, type TileStore} from './store'
 
 export const tileProtocol = new Protocol();
+tileProtocol.tiles = readers();
 
 // In-memory copy of the saved areas, so alternatives can be looked up synchronously. It is
 // refreshed after every write of an area record (save, resume, update) and every delete.

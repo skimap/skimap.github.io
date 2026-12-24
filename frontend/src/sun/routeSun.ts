@@ -131,9 +131,10 @@ export function litShare(r: RouteOk, field: SunField, depart: Date): number | nu
 const shareOf = ({all, known, lit}: ReturnType<typeof measure>) => known > 0 && known * 2 >= all ? lit / known : null
 const walked = (r: RouteOk) => r.steps.reduce((n, s) => s.kind === 'walk' ? n + s.time : n, 0)
 
-/** `day`: the time the way was chosen for when the sun is down now. `share`: 0 to 1. `extra`: seconds. */
+/** `day`: the time the way was chosen for when the sun is down now. `share`: 0 to 1; `plain`: the same
+ *  on the way without the switch, and `instead` is that way. `extra`: seconds. */
 export type SunAnswer =
-    | {kind: 'sunnier'; share: number; extra: number; day: Date | null}
+    | {kind: 'sunnier'; share: number; plain: number; instead: RouteOk; extra: number; day: Date | null}
     | {kind: 'same'; share: number; day: Date | null}
     | {kind: 'cloud'; day: Date | null}
     | {kind: 'unknown'}
@@ -194,5 +195,5 @@ export function sunRoute(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, op
         if (!best || worth > best.worth) best = {result: r, share: s, worth}
     }
     if (!best) return {result: plain, sun: {kind: 'same', share, day}}
-    return {result: best.result, sun: {kind: 'sunnier', share: best.share, extra: Math.max(0, best.result.total - plain.total), day}}
+    return {result: best.result, sun: {kind: 'sunnier', share: best.share, plain: share, instead: plain, extra: Math.max(0, best.result.total - plain.total), day}}
 }

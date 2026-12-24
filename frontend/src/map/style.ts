@@ -93,18 +93,23 @@ export function selectionPaint(selected: number | null, highlight: number[] = []
     return out;
 }
 
+const isEstimate = (id: string): ExpressionSpecification => ['==', ['get', 'id'], id];
+
 /** The steepness wash, the contours and the dashed estimates, faded far back while a recorded track is shown (a tapped one, or the
  *  segment card's Show), so its lines stand out on a dark wash. [paint property, value] per layer, set live by
- *  the map. `detail`: the Studio's look, where the wash fades in over the recorded lines. */
-export function surfacePaint(showing: boolean, detail = false): Record<'surface-wash' | 'surface-contours' | 'segment-grade' | 'segment-flat' | 'eu-runs' | 'eu-pieces' | 'eu-covered', [string, number | ExpressionSpecification]> {
+ *  the map. `detail`: the Studio's look, where the wash fades in over the recorded lines. `estimate`: a tapped run without
+ *  recordings, which stays while the other estimates fade. */
+export function surfacePaint(showing: boolean, detail = false, estimate: string | null = null): Record<'surface-wash' | 'surface-contours' | 'segment-grade' | 'segment-flat' | 'eu-runs' | 'eu-pieces' | 'eu-covered', [string, number | ExpressionSpecification]> {
     const wash = showing ? 0.15 : 1;
+    const estimated = (base: number): number | ExpressionSpecification =>
+        estimate === null ? (showing ? 0.3 : base) : ['case', isEstimate(estimate), base, showing ? 0.3 : 0.35];
     return {
         'surface-wash': ['raster-opacity', detail ? ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, wash] : wash],
         'surface-contours': ['line-opacity', showing ? 0.25 : 0.8],
         'segment-grade': ['fill-opacity', showing ? 0.25 : 0.82],
         'segment-flat': ['fill-opacity', showing ? 0.2 : 1],
-        'eu-runs': ['line-opacity', showing ? 0.3 : 0.85],
-        'eu-pieces': ['line-opacity', showing ? 0.3 : 0.9],
+        'eu-runs': ['line-opacity', estimated(0.85)],
+        'eu-pieces': ['line-opacity', estimated(0.9)],
         'eu-covered': ['line-opacity', showing ? 0.3 : 0.9],
     };
 }
@@ -177,12 +182,19 @@ export function applySegmentFilters(map: Pick<MapLibreMap, 'getLayer' | 'setFilt
     }
 }
 
+const estimateFilter = (id: string | null): FilterSpecification => id === null ? NONE : isEstimate(id) as FilterSpecification;
+
+/** Marks the tapped run without recordings on a live map; surfacePaint fades the others. */
+export function applyEstimate(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, id: string | null): void {
+    for (const l of ['eu-selected-casing', 'eu-selected']) if (map.getLayer(l)) map.setFilter(l, estimateFilter(id));
+}
+
 /** `detail`: the Studio's look, with dividing lines, travel arrows and the recorded lines on every slope section.
  *  The public map shows only the steepness colours and the height lines there. */
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = [], highlight: number[] = [], dimmed = false,
-                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false): StyleSpecification {
+                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false, estimate: string | null = null): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -334,7 +346,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const surface: LayerSpecification[] = [];
     const sections = segmentFilters(segment, hiddenSegments);
     const only = (id: string) => sections[id] ? {filter: sections[id]} : {};
-    const fade = surfacePaint(selected !== null || highlight.length > 0 || dimmed, detail);
+    const fade = surfacePaint(selected !== null || highlight.length > 0 || dimmed, detail, estimate);
     const covers = !!(m.surface && m.segments && !detail);
     if (covers) {
         surface.push({
@@ -436,6 +448,13 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     // Terrain-model estimates for the European runs: dashed, so they never pass for measured, and under
     // every measured layer. One line per run up to z12, then ~100 m pieces coloured by their own grade.
     const euLayers: LayerSpecification[] = m.europe ? [
+        // The tapped run: a dark and a white band under its dashes, like the outline of a tapped slope section.
+        // Nothing is tapped this way in the Studio.
+        ...(detail ? [] : [['eu-selected-casing', '#141a26', 2.4], ['eu-selected', '#ffffff', 1.8]] as [string, string, number][]).map(([id, color, width]): LayerSpecification => ({
+            id, type: 'line', source: 'europe', 'source-layer': 'eu_runs', filter: estimateFilter(estimate),
+            layout: {...visible(piste), 'line-join': 'round', 'line-cap': 'round'},
+            paint: {'line-color': color, 'line-width': lineWidth(width)},
+        })),
         {
             id: 'eu-runs', type: 'line', source: 'europe', 'source-layer': 'eu_runs', maxzoom: 12,
             layout: {...visible(piste), 'line-join': 'round'},

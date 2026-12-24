@@ -6,14 +6,13 @@ import {boundsOf, byFirst, cropFor, dotRadius, isNear, labelCorner, myAreas, typ
 import {loadResortCentres} from '../day/resortCentres'
 import type {Lang, StringKey} from '../i18n'
 import {fitOptions} from '../map/bearing'
+import {AREA_BUBBLES, settled, snapshot} from '../map/snapshot'
 import {fitPadding} from '../resort/useResort'
 
 const FAR_ZOOM = 9.5
 /** The dots light up one after another in this time at most. */
 const LIGHT_MS = 2400
 const STEP_MS = 260
-/** The map's own bubbles for ski areas would stand among the dots. */
-const BUBBLES = ['ski-areas-clusters', 'ski-areas-count', 'ski-areas-points']
 
 const still = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -64,7 +63,8 @@ function showDots(map: maplibregl.Map, mine: MyAreas, wide: boolean, moved: {cur
         })
     }
     const bubbles = (seen: boolean) => {
-        for (const id of BUBBLES) if (map.getLayer(id) && (map.getLayoutProperty(id, 'visibility') !== 'none') !== seen) map.setLayoutProperty(id, 'visibility', seen ? 'visible' : 'none')
+        // they would stand among the dots
+        for (const id of AREA_BUBBLES) if (map.getLayer(id) && (map.getLayoutProperty(id, 'visibility') !== 'none') !== seen) map.setLayoutProperty(id, 'visibility', seen ? 'visible' : 'none')
     }
     const hideBubbles = () => { try { bubbles(false) } catch { /* the style is loading: styledata comes */ } }
     const before = {center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing()}
@@ -93,31 +93,17 @@ function fitAll(map: maplibregl.Map, areas: MyArea[], wide: boolean, animate: bo
 }
 
 /** The map as it is drawn now, cut to the picture's shape around the dots; null when a dot is not on the screen. */
-function shoot(map: maplibregl.Map, areas: MyArea[]): Promise<MapShot | null> {
-    return new Promise(done => {
-        // The canvas can be read only in the frame that draws it.
-        map.once('render', () => {
-            const source = map.getCanvas(), w = map.getContainer().clientWidth, h = map.getContainer().clientHeight
-            const at = areas.map(a => map.project([a.at![1], a.at![0]]))
-            const cut = cropFor(at.map(p => [p.x, p.y]), {w, h}, MAP_PART.w / MAP_PART.h)
-            const inside = at.length > 0 && at.every(p => p.x >= cut.x && p.x <= cut.x + cut.w && p.y >= cut.y && p.y <= cut.y + cut.h)
-            const image = document.createElement('canvas')
-            image.width = MAP_PART.w; image.height = MAP_PART.h
-            const c = image.getContext('2d')
-            if (!inside || !c) { done(null); return }
-            const px = source.width / w, k = MAP_PART.w / cut.w
-            c.imageSmoothingQuality = 'high'
-            c.drawImage(source, cut.x * px, cut.y * px, cut.w * px, cut.h * px, 0, 0, image.width, image.height)
-            done({image, dots: areas.map((a, i) => ({x: (at[i].x - cut.x) * k, y: (at[i].y - cut.y) * k, days: a.days, name: shortName(a.name)}))})
-        })
-        map.triggerRepaint()
+async function shoot(map: maplibregl.Map, areas: MyArea[]): Promise<MapShot | null> {
+    let dots: MapShot['dots'] = []
+    const image = await snapshot(map, MAP_PART, () => {
+        const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight
+        const at = areas.map(a => map.project([a.at![1], a.at![0]]))
+        const cut = cropFor(at.map(p => [p.x, p.y]), {w, h}, MAP_PART.w / MAP_PART.h), k = MAP_PART.w / cut.w
+        dots = areas.map((a, i) => ({x: (at[i].x - cut.x) * k, y: (at[i].y - cut.y) * k, days: a.days, name: shortName(a.name)}))
+        return at.length > 0 && at.every(p => p.x >= cut.x && p.x <= cut.x + cut.w && p.y >= cut.y && p.y <= cut.y + cut.h) ? cut : null
     })
+    return image && {image, dots}
 }
-
-const settled = (map: maplibregl.Map, ms: number) => new Promise<void>(done => {
-    const timer = window.setTimeout(done, ms)
-    map.once('idle', () => { window.clearTimeout(timer); done() })
-})
 
 /** "Síterepeim": the person's ski areas on the map while `open`, and the picture of them. */
 export function useMyAreas({map, uploads, open, wide, lang, toast}: {

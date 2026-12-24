@@ -1,5 +1,5 @@
 // The route graph for the points in play: routes.json (tracked resorts) plus the area files of the
-// European areas the two points are in, merged. Nothing loads until `enabled`.
+// European areas the two points (and any more) are in, merged. Nothing loads until `enabled`.
 import {useEffect, useMemo, useState} from 'react'
 import {areaFileUrl, areasAt, mergeGraphs, parseIndex, type AreaIndex} from './areaRoutes'
 import {loadRoutes, type LatLon, type RouteGraph} from './graph'
@@ -29,7 +29,7 @@ function hashAt(index: AreaIndex | null, p: LatLon | null): string | null {
     return index && p ? areasAt(index, p)[0]?.hash ?? null : null
 }
 
-export function useRouteGraph(manifest: Manifest, enabled: boolean, a: LatLon | null, b: LatLon | null):
+export function useRouteGraph(manifest: Manifest, enabled: boolean, a: LatLon | null, b: LatLon | null, more: LatLon[] = []):
     {graph: RouteGraph | null; loading: boolean; failed: boolean} {
     const [base, setBase] = useState<Base | null>(null)
     const [loaded, setLoaded] = useState<Loaded | null>(null)
@@ -37,6 +37,9 @@ export function useRouteGraph(manifest: Manifest, enabled: boolean, a: LatLon | 
     useEffect(() => {
         if (!enabled || (!manifest.routes && !manifest.routeseu)) return
         let stale = false
+        // asked again after a failure: it is loading, not failed
+        setBase(x => x?.failed ? null : x)
+        setLoaded(x => x?.failed ? null : x)
         const routes = manifest.routes ? loadRoutes(tileUrl(manifest, 'routes')) : Promise.resolve(null)
         const index = manifest.routeseu ? loadIndex(tileUrl(manifest, 'routeseu')) : Promise.resolve(null)
         Promise.allSettled([routes, index]).then(([r, i]) => {
@@ -52,7 +55,7 @@ export function useRouteGraph(manifest: Manifest, enabled: boolean, a: LatLon | 
 
     // Keyed on the joined hashes, so a point moving inside its area (each GPS fix) neither reloads nor re-merges.
     const index = base?.index ?? null
-    const key = [...new Set([hashAt(index, a), hashAt(index, b)].filter((x): x is string => !!x))].join(',')
+    const key = [...new Set([a, b, ...more].map(p => hashAt(index, p)).filter((x): x is string => !!x))].join(',')
     const hashes = useMemo(() => key ? key.split(',') : [], [key])
 
     useEffect(() => {

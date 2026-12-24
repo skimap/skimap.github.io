@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest'
-import {filterRuns, gradesOf, inSight, loadResorts, parseResortLink, parseResorts, resortBy, resortUrl, summary, type Resort, type ResortRun} from './resorts'
+import {filterRuns, gradesOf, inSight, knownRuns, loadResorts, parseResortLink, parseResorts, resortBy, resortUrl, summary, type Resort, type ResortRun} from './resorts'
 
 const run = (over: Partial<ResortRun> = {}): ResortRun =>
     ({name: '1 · Blaue', signed: 0, len: 400, avg: 23, max: 38, sections: 2, steeper: 0, rec: 3, at: 's1', c: [14.9, 47.7], ...over});
@@ -13,6 +13,12 @@ describe('parseResorts', () => {
         const bare = {...resort({runs: [run({signed: null, rough: true})]}), country: undefined, last: undefined};
         expect(parseResorts(doc(bare))[0].runs[0]).toMatchObject({signed: null, rough: true});
     });
+    it('reads the runs that nobody has recorded yet; files without them have none to tell', () => {
+        const missing = [{name: '9a', signed: 1, c: [14.9, 47.7]}, {name: 'Zufahrt', signed: null, c: [14.9, 47.7]}];
+        expect(parseResorts(doc({...resort(), missing}))[0].missing).toEqual(missing);
+        expect(parseResorts(doc({...resort(), missing: [...missing, {name: 'x'}, null]}))[0].missing).toEqual(missing);
+        expect(parseResorts(doc(resort()))[0].missing).toBeUndefined();
+    });
     it('leaves out what it cannot show, and keeps the rest', () => {
         const bad = [null, 3, {...resort(), slug: ''}, {...resort(), box: [1, 2, 3]}, {...resort(), runs: 'x'}, {...resort(), box: [1, 2, 3, NaN]}];
         expect(parseResorts(doc(...bad, resort()))).toHaveLength(1);
@@ -22,6 +28,21 @@ describe('parseResorts', () => {
     });
     it('reads no other format', () => {
         for (const json of [null, [], {format: 2, resorts: [resort()]}, {format: 1}]) expect(parseResorts(json)).toEqual([]);
+    });
+});
+
+describe('knownRuns', () => {
+    it('are the marked runs that are not missing: some are recorded under the name of the run beside them', () => {
+        const missing = [{name: 'x', signed: 1 as const, c: [14, 47] as [number, number]}];
+        expect(knownRuns(resort({marked: 4, missing, beside: [0, 2]}))).toBe(3);
+        expect(knownRuns(resort({marked: 21}))).toBe(1); // files of older builds do not say
+    });
+    it('reads that a page is a pass', () => {
+        expect(parseResorts(doc({...resort(), pass: true}))[0].pass).toBe(true);
+        expect(parseResorts(doc(resort()))[0].pass).toBeUndefined();
+    });
+    it('reads their colours', () => {
+        expect(parseResorts(doc({...resort(), missing: [], beside: [0, 7, 'x', 2]}))[0].beside).toEqual([0, 2]);
     });
 });
 

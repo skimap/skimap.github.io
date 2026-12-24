@@ -6,9 +6,10 @@ const HOOK = [47.197463, 12.678307] // section 7d11b96438-36, see FACTS.md
 const LIVE = 'http://localhost:8787'
 const id = () => crypto.randomUUID().replaceAll('-', '').slice(0, 22)
 /** Drags a finger from one point to another, slowing down at the end. */
-const drag = async ({page, roll}, [x0, y0], [x1, y1], seconds, fps) => {
+const drag = async ({page, roll, mark}, [x0, y0], [x1, y1], seconds, fps) => {
   const cdp = await page.context().newCDPSession(page)
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points})
+  mark(x0, y0)
   await touch('touchStart', [{x: x0, y: y0}])
   const n = Math.round(seconds * fps)
   for (let i = 1; i <= n; i++) {
@@ -17,6 +18,7 @@ const drag = async ({page, roll}, [x0, y0], [x1, y1], seconds, fps) => {
     await roll(1 / fps)
   }
   await touch('touchEnd', [])
+  mark(x1, y1)
 }
 
 export const SHOTS = {
@@ -53,13 +55,14 @@ export const SHOTS = {
       await s.roll(2)
     },
   },
-  sun: { // Turracher Höhe, from 8:00 to noon; `sunny` goes on at the same place and hour
-    open: '/#13.9/46.9185/13.8650/sun',
-    at: '2026-12-24T08:00:00+01:00',
+  sun: { // Piancavallo, from 8:00 to 11:00; `sunny` goes on at the same place and hour. `at` is a day with sun in the real
+    // forecast on the day of filming: under clouds the app says so, and does not plan by the sun
+    open: '/#14.8/46.1022/12.5063/sun',
+    at: '2026-12-26T08:00:00+01:00',
     film: async s => {
       await s.roll(0.5)
       const b = await s.page.getByTestId('sun-slider').boundingBox()
-      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + 14 + (b.width - 28) * 0.455, b.y + b.height / 2], 4, s.fps)
+      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + 14 + (b.width - 28) * 0.33, b.y + b.height / 2], 4, s.fps)
       await s.roll(1.5)
     },
   },
@@ -72,14 +75,73 @@ export const SHOTS = {
       await roll(2.5)
     },
   },
+  ride: { // the way on blue from `route`, started, then a time-lapse of the skiing; the place comes from this file, not from a skier
+    open: '/?from=47.40089,12.64633&to=47.39038,12.63523&mode=blue',
+    at: '2026-12-24T10:00:00+01:00',
+    context: {geolocation: {latitude: 47.40089, longitude: 12.64633, accuracy: 6}, permissions: ['geolocation']},
+    init: () => { // the browser's own made-up place drops out while the clock stands still; this one is told where it is
+      const heard = new Map(); let here = [12.64633, 47.40089], n = 0
+      const position = () => ({coords: {longitude: here[0], latitude: here[1], accuracy: 6, altitude: null, altitudeAccuracy: null, heading: null, speed: null}, timestamp: Date.now()})
+      window.__place = p => { here = p; for (const f of heard.values()) f(position()) }
+      Object.defineProperty(navigator, 'geolocation', {value: {
+        getCurrentPosition: ok => { setTimeout(() => ok(position()), 20) },
+        watchPosition: ok => { heard.set(++n, ok); setTimeout(() => ok(position()), 20); return n },
+        clearWatch: i => { heard.delete(i) },
+      }})
+    },
+    film: async ({page, roll, wait, tap}) => {
+      const lines = await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.filter(f => f.geometry.type === 'LineString').map(f => f.geometry.coordinates))
+      const way = lines.sort((a, b) => b.length - a.length)[0]
+      const far = ([x0, y0], [x1, y1]) => Math.hypot((x1 - x0) * 75300, (y1 - y0) * 111200)
+      const place = d => { for (let i = 1; i < way.length; i++) { const l = far(way[i - 1], way[i]); if (d <= l) return way[i - 1].map((v, k) => v + (way[i][k] - v) * d / l); d -= l } return way.at(-1) }
+      const move = d => page.evaluate(p => window.__place(p), place(d))
+      await roll(0.8)
+      await tap(page.getByTestId('go'))
+      await roll(1.4)
+      for (let d = 40; d <= 450; d += 30) { await move(d); await wait(1) } // not filmed: the first 450 metres
+      for (let i = 0; i < 6; i++) { await move(470 + i * 26); await roll(1) }
+    },
+  },
+  resort: { // the page of a ski area with fewer recordings than runs
+    open: '/?terep=hochkar',
+    film: async ({roll, wait}) => { await wait(3); await roll(0.2) },
+  },
   offline: {
     open: '/#13/47.2000/12.6830',
-    film: async ({page, roll, tap}) => {
+    film: async ({page, roll, wait, tap, fps}) => {
       await roll(0.4)
       await tap(page.getByTestId('bottom-more'))
       await roll(0.8)
       await tap(page.getByTestId('more-offline'))
-      await roll(1.8)
+      await roll(1.4)
+      await tap(page.getByRole('button', {name: /^Mentés offline/}))
+      // The download runs in real time: a picture every so often, until it is there.
+      for (let i = 0; i < 150 && (await page.getByText(/^Mentés…/).count() || !await page.getByRole('button', {name: 'Törlés'}).count()); i++) { await page.waitForTimeout(300); await roll(1 / fps) }
+      await roll(1.2)
+      await page.context().setOffline(true) // from here on without a network
+      for (let i = 0; i < 3 && await page.getByRole('dialog').count(); i++) { await page.getByRole('dialog').first().getByRole('button', {name: 'Bezárás'}).click(); await wait(0.6) }
+      await page.evaluate(() => window.__map.flyTo({center: [12.6825, 47.1985], zoom: 14.6, duration: 2600}))
+      await roll(4)
+    },
+  },
+  install: { // the app's own button, there in the browsers that can put a page on the home screen; the browser's own word for
+    // that never comes without a screen, so it is given here. What the button opens is the browser's, and is not filmed
+    open: '/#13/47.2000/12.6830',
+    film: async ({page, roll, wait, tap}) => {
+      await page.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', {cancelable: true}), {prompt: async () => {}, userChoice: new Promise(() => {})})))
+      await wait(0.5)
+      await roll(0.4)
+      await tap(page.getByTestId('bottom-more'))
+      await roll(0.8)
+      await tap(page.getByTestId('more-offline'))
+      await roll(1.4)
+      for (let i = 0; i < 12; i++) { // the sheet scrolls down to it
+        await page.getByTestId('offline-install').evaluate((el, k) => { let p = el; while (p.scrollHeight <= p.clientHeight + 1) p = p.parentElement; p.__end ??= p.scrollHeight - p.clientHeight; p.scrollTop = p.__end * k }, (i + 1) / 12)
+        await roll(1 / 30)
+      }
+      await roll(0.8)
+      await tap(page.getByRole('button', {name: 'Alkalmazás telepítése', exact: true}))
+      await roll(1.2)
     },
   },
   missing: { // the west of the Glemm valley: 39 of 40 sections rest on one recorded run
@@ -98,12 +160,14 @@ export const SHOTS = {
       await roll(3)
     },
   },
-  sunny: { // the switch for sunny slopes; another way, and what it costs, in the app's own words
-    open: '/?from=46.9156,13.8559&to=46.9237,13.8713&mode=fastest#14/46.92/13.86/sun',
-    at: '2026-12-24T12:00:00+01:00',
-    film: async ({page, roll, tap}) => {
+  sunny: { // two runs side by side, one top and one bottom: the switch takes the other one, and the app says what it brings
+    open: '/?from=46.10331,12.50155&to=46.1052,12.5107&mode=fastest#15/46.1046/12.5063/sun',
+    at: '2026-12-26T11:00:00+01:00',
+    film: async ({page, roll, wait, tapAt}) => {
+      await wait(3) // the forecast arrives
       await roll(1)
-      await tap(page.getByRole('switch', {name: 'Inkább napos úton'}))
+      const b = await page.getByRole('switch', {name: 'Inkább napos úton'}).boundingBox()
+      await tapAt(b.x + b.width - 26, b.y + b.height / 2)
       await roll(3.5)
     },
   },

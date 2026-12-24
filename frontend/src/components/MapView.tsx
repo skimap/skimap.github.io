@@ -3,7 +3,7 @@ import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'mapl
 import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
-import {applySegmentFilters, buildStyle, selectionPaint, surfacePaint, trackFilters} from '../map/style'
+import {applyEstimate, applySegmentFilters, buildStyle, selectionPaint, surfacePaint, trackFilters} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
@@ -36,6 +36,8 @@ interface MapViewProps {
     lang: Lang;
     selected: number | null;
     segment: string | null;
+    /** The tapped run without recordings (its id). */
+    estimate: string | null;
     /** The arrows to the low side of the selected segment, if it leans. */
     tilt: FeatureCollection<Geometry> | null;
     /** Sun mode: the coloured runs, and the selected one (index into the block's edges). */
@@ -77,7 +79,7 @@ function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollec
 
 function styleFor(p: MapViewProps): StyleSpecification {
     const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim, p.names,
-        p.hiddenSegments);
+        p.hiddenSegments, false, p.estimate);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
     const tilt = style.sources['segment-tilt'] as { data: unknown } | undefined;
@@ -249,10 +251,12 @@ export default function MapView(props: MapViewProps) {
             if (map.getLayer(id)) map.setFilter(id, filter ?? null);
         }
         for (const [id, opacity] of Object.entries(selectionPaint(props.selected, props.highlight, props.dim))) map.setPaintProperty(id, 'line-opacity', opacity);
-        for (const [id, [prop, value]] of Object.entries(surfacePaint(props.selected !== null || props.highlight.length > 0 || !!props.dim))) {
+        const showing = props.selected !== null || props.highlight.length > 0 || !!props.dim;
+        for (const [id, [prop, value]] of Object.entries(surfacePaint(showing, false, props.estimate))) {
             if (map.getLayer(id)) map.setPaintProperty(id, prop, value);
         }
-    }, [props.selected, props.hidden, props.highlight, props.dim]);
+        applyEstimate(map, props.estimate);
+    }, [props.estimate, props.selected, props.hidden, props.highlight, props.dim]);
 
     useEffect(() => {
         const map = mapRef.current;

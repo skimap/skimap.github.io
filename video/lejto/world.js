@@ -10,14 +10,15 @@
   const colour = pct => (pct <= 25 ? C.blue : pct <= 40 ? C.red : C.black);
   const slope = pct => pct / 100;
 
-  // ---- the skier: feet at 0,0, looking right, about 200 high. p: 0 at ease, 1 leaning back in fright.
+  // ---- the skier: feet at 0,0, looking right, about 200 high. p: 0 at ease, 1 on a steep slope:
+  // lower, the body square to the slope and the hands forward, never leaning back.
   const JACKETS = { sun: ['#f5a623', '#d98608'], green: ['#1f9d63', '#157a4b'], plum: ['#8a4fc4', '#6b37a0'], sky: ['#3aa6d8', '#2484b3'], rose: ['#e2688f', '#bd4a70'] };
   function skier(g, x, y, angle, { p = 0, s = 1, coat = 'sun', phone = false, sway = 0, alpha = 1 } = {}) {
     const [jack, dark] = JACKETS[coat];
     const j = (a, b) => [mix(a[0], b[0], p), mix(a[1], b[1], p)];
-    const ankle = [0, -18], knee = j([27, -58], [31, -52]), hip = j([-20, -88], [-42, -66]);
-    const neck = j([14, -150], [-52, -138]), head = [neck[0] + mix(13, 2, p), neck[1] - 25];
-    const elbow = j([40, -112], [-6, -118]), hand = j([62, -96], [34, -150]), back = j([28, -108], [-22, -98]), hand2 = j([44, -84], [16, -122]);
+    const ankle = [0, -18], knee = j([27, -58], [35, -52]), hip = j([-20, -88], [-24, -77]);
+    const neck = j([14, -150], [25, -134]), head = [neck[0] + mix(13, 17, p), neck[1] - mix(25, 22, p)];
+    const elbow = j([40, -112], [49, -96]), hand = j([62, -96], [76, -86]), back = j([28, -108], [37, -92]), hand2 = j([44, -84], [58, -76]);
     const line = (pts, w, c) => { g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q))); g.lineWidth = w; g.strokeStyle = c; g.stroke(); };
     const limb = (a, b, w0, w1, c) => { // a tapered limb with round ends
       const n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / n, ny = (b[0] - a[0]) / n;
@@ -30,8 +31,8 @@
     // skis: the far one a little ahead
     const ski = (dx, c) => { g.beginPath(); g.moveTo(-92 + dx, -5); g.quadraticCurveTo(0 + dx, -3, 84 + dx, -5); g.quadraticCurveTo(104 + dx, -7, 114 + dx, -24); g.lineWidth = 8; g.strokeStyle = c; g.stroke(); };
     ski(13, '#5b6579');
-    g.rotate(-angle * mix(0.55, 0.3, p) + sway * 0.03);
-    line([hand2, [hand2[0] - mix(74, 100, p), hand2[1] + mix(66, 14, p)]], 4, '#8b94a5');
+    g.rotate(-angle * mix(0.4, 0.08, p) + sway * 0.03);
+    line([hand2, [hand2[0] - mix(74, 88, p), hand2[1] + mix(66, 46, p)]], 4, '#8b94a5');
     limb(back, hand2, 10, 8, dark); limb([neck[0] - 2, neck[1] + 12], back, 12, 10, dark);
     limb([knee[0] + 9, knee[1] - 1], [ankle[0] + 10, ankle[1] + 2], 13, 11, '#1c2334'); limb(hip, [knee[0] + 9, knee[1] - 1], 18, 13, '#1c2334');
     limb([10, -24], [14, -10], 13, 12, '#3b4357');
@@ -48,14 +49,13 @@
       g.fillStyle = '#fff'; g.beginPath(); g.roundRect(-15, -25, 30, 50, 7); g.fill(); g.fillStyle = C.ink; g.beginPath(); g.roundRect(-12, -22, 24, 44, 5); g.fill();
       g.fillStyle = '#7db4ff'; g.beginPath(); g.arc(0, -4, 5.5, 0, 7); g.fill(); g.restore();
     }
-    line([hand, [hand[0] - mix(84, 104, p), hand[1] + mix(76, 6, p)]], 4.5, '#5b6579');
+    line([hand, [hand[0] - mix(84, 100, p), hand[1] + mix(76, 48, p)]], 4.5, '#5b6579');
     const sh = at(0.86, 2); limb(sh, elbow, 14, 11, dark); limb(sh, elbow, 12, 9.5, jack); limb(elbow, hand, 10.5, 8.5, jack); limb(hand, hand, 10, 10, C.ink);
     // helmet, face, goggles
     g.beginPath(); g.arc(head[0] + 4, head[1] + 7, 15, 0, 7); g.fillStyle = '#f0c3a0'; g.fill();
     g.beginPath(); g.arc(head[0], head[1], 23, Math.PI * 0.72, Math.PI * 2.02); g.quadraticCurveTo(head[0] + 6, head[1] + 2, head[0] - 4, head[1] + 19); g.closePath(); g.fillStyle = '#fbfcfe'; g.fill(); g.lineWidth = 4; g.strokeStyle = C.ink; g.stroke();
     line([[head[0] - 21, head[1] + 3], [head[0] + 8, head[1] - 1]], 5, C.ink);
     g.save(); g.translate(head[0] + 14, head[1]); g.rotate(-0.06); g.fillStyle = C.ink; g.beginPath(); g.roundRect(-8, -9, 20, 19, 7); g.fill(); g.fillStyle = '#7db4ff'; g.beginPath(); g.roundRect(-2, -5, 11, 10, 4); g.fill(); g.restore();
-    if (p > 0.4) { g.beginPath(); g.ellipse(head[0] + 15, head[1] + 17, 3.2 * p, 4.2 * p, 0, 0, 7); g.fillStyle = C.ink; g.fill(); }
     g.restore();
   }
 

@@ -1,11 +1,11 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2), the look pass and the three things the owner asked for on 24 December are merged (pull requests 39 to 48). UX E is under way:** the owner asked for a third cut, one long film that shows everything; scenes 1 to 4 of it are with the owner (`video/lejto/README.md`). UX D, tasks 3 and 4, are not started.
+Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2), the look pass and the three things the owner asked for on 24 December are merged (pull requests 39 to 48). UX E is under way:** the owner asked for a third cut, one long film that shows everything; scenes 1 to 4 are approved, and the whole film (2 min 20 s) is with the owner (`video/lejto/README.md`). UX D, tasks 3 and 4, are not started.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Pull requests 45 to 49 are merged; the new privacy notice is live. Pull request 49 (shorter names on "Síterepeim", shown in the film) is merged too. The map has been built since (`20261224-1737-511b12e`), so the ski area pages are live. Branch from `main`.
+1. Pull requests 43 to 51 are merged. **Pull request 52 is open** (`claude/dreamy-hypatia-o1h32h`): the whole third cut, "Hol találkozzunk?", the way not taken in grey, the missing runs on every ski area's page, the end of a false "Offline", and a tapped slope without recordings outlined on the map. **The long film is the only video**: the owner saw four short clips on 24 December ("These weren't as good. Just keep the big film") and dropped them, and the pictures for the groups too. **After it is merged a map build is needed** (`tools/resorts.py` changed): only then do the pages list what is missing. Then: film `resort` again without `--resorts`, read the numbers again, render, and post. Before that the film says things (Hochkar 25, 17, 8) that the live map does not say yet.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 

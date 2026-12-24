@@ -2,20 +2,11 @@
 // film.js draws scenes 1 to 4 and hands over what is needed here in window.FILM.
 (() => {
   const { C, clamp, mix, io, out, span, skier, fir, snow, rnd } = window.WORLD;
-  const { tl, el, back, front, band, show, stroke, sayAt, at, W, H, TOP } = window.FILM;
+  const { hill, line1, END, tl, ALL, el, back, front, band, show, stroke, slit, sweep, sayAt, at, cam, touch, W, H, TOP } = window.FILM;
   const B = (bar, beat = 0) => 0.45 + 2.7 * bar + 0.675 * beat;
   const SUN = '#f2a93b', SHADE = '#2f5fa8', MISS = '#8496b3'; // the app's own colours for sun and shade (legend.ts)
-  const ALL = band(() => TOP, () => H), line = (y, s) => x => y + (x - 540) * s;
+  const line = (y, s) => x => y + (x - 540) * s;
   const angle = Math.atan;
-  /** The window as a line that is k open: 0 is the slope, 1 the whole picture. */
-  const slit = (y, k) => band(x => y(x) - 7 - 1000 * k, x => y(x) + 7 + 1100 * k);
-  /** A slope that sweeps over the picture and leaves the next place behind it. `up`: from below, else from above. */
-  const sweep = (t, from, was, is, who, c, up = true) => {
-    const k = clamp((t - from) / 1.25), y = x => (up ? mix(2290, 330, k) : mix(330, 2290, k)) + (x - 540) * 0.25;
-    if (was) show(was, up ? band(() => TOP, y) : band(y, () => H)); show(is, up ? band(y, () => H) : band(() => TOP, y));
-    front.save(); front.beginPath(); front.rect(0, TOP, W, H); front.clip(); stroke(front, y, -10, W + 10, c, 18); front.restore();
-    who.forEach(([dx, s, coat]) => { const x = mix(-60, 1560, k) + dx; skier(front, x, y(x) - 9, angle(0.25), { s, coat, sway: Math.sin(t * 5 + dx) }); });
-  };
   const box = (x, y, w, h) => `M${x},${y}h${w}v${h}h${-w}Z`;
   const mark = (g, x, y, k) => { // "here I am": a dot with a ring that goes out
     if (k <= 0) return; g.save(); g.globalAlpha = k; g.beginPath(); g.arc(x, y, 34 + 10 * k, 0, 7); g.fillStyle = 'rgba(31,111,224,0.2)'; g.fill();
@@ -103,18 +94,18 @@
     show('friends', c > 0 ? slit(y7, c) : ''); if (o > 0) show('resort', slit(y7, o));
   };
 
-  // ---- 8: twenty-six slopes, nine of them without a recording
-  const NONE = [3, 6, 8, 11, 14, 17, 19, 22, 25], ONE = 11; // which of the strokes: free, only their number is told
-  const cell = i => { const col = i % 2, row = i >> 1; return { x0: col * 540, x1: col * 540 + 540, top: TOP + row * 101.6, sx: 120 + col * 450, y: 660 + row * 94 }; };
+  // ---- 8: twenty-five slopes, eight of them without a recording
+  const RUNS = 25, NONE = [3, 6, 8, 11, 14, 17, 20, 23], ONE = 11; // which of the strokes: free, only their number is told
+  const cell = i => { const col = i % 2, row = i >> 1; return { x0: col * 540, x1: i === RUNS - 1 ? W : col * 540 + 540, top: TOP + row * 101.6, sx: 120 + col * 450, y: 660 + row * 94 }; };
   const run = i => x => cell(i).y + (x - cell(i).sx) * 0.12, LEN = 390;
   const y8 = line(1200, 0.2);
   const eight = t => {
     if (t < B(33)) return show('resort', ALL);
     const c = 1 - span(t, B(33), B(33) + 0.85), few = span(t, B(34), B(34) + 0.4), big = span(t, B(35), B(35) + 0.8);
-    show('resort', c > 0 ? Array.from({ length: 26 }, (_, i) => { const q = cell(i); return band(x => mix(run(i)(x) - 6, q.top, c), x => mix(run(i)(x) + 6, q.top + 102, c), mix(q.sx, q.x0, c), mix(q.sx + LEN, q.x1, c)); }).join('') : '');
+    show('resort', c > 0 ? Array.from({ length: RUNS }, (_, i) => { const q = cell(i); return band(x => mix(run(i)(x) - 6, q.top, c), x => mix(run(i)(x) + 6, q.top + 102, c), mix(q.sx, q.x0, c), mix(q.sx + LEN, q.x1, c)); }).join('') : '');
     const dash = (y, x0, x1, w, a) => { front.save(); front.setLineDash([w * 1.7, w * 1.9]); stroke(front, y, x0, x1, C.ink, w, a); front.restore(); };
     let n = 0;
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < RUNS; i++) {
       const q = cell(i), none = NONE.includes(i), a = (1 - clamp(c * 4)) * (i === ONE ? 1 : 1 - clamp(big * 3));
       if (none) {
         if (i === ONE && big > 0) dash(x => mix(run(i)(x), y8(x), big), mix(q.sx, -10, big), mix(q.sx + LEN, W + 10, big), mix(12, 18, big), 1);
@@ -158,7 +149,7 @@
   }
 
   // ---- 10: how it gets on the home screen, for those who want it; then one slope, and the name stays
-  const yTop = line(1240, 0.18), y10 = line(1330, 0.18);
+  const yTop = line(1240, 0.18), y10 = line1(0); // the slope of the first picture: the end runs into the beginning
   const ten = t => {
     if (t < B(42) + 1.25) return sweep(t, B(42), 'add', 'areas', [[0, 1.6, 'sun']], C.blue);
     if (t < B(44)) return show('areas', ALL);
@@ -176,10 +167,10 @@
     }
     if (t < B(47) + 0.9) return show('install', slit(line(1240, 0.18), span(t, B(47), B(47) + 0.9)));
     if (t < B(49)) return show('install', ALL);
-    const c = 1 - span(t, B(49), B(49) + 0.95), a = 1 - clamp(c * 4), x = mix(-270, 330, out((t - B(49, 0.6)) / 2.4));
-    for (const [fx, h] of [[905, 260], [1010, 190]]) fir(back, fx, y10(fx) - 4, h, a);
-    snow(back, H, y10, 0, 0, a); stroke(front, y10, -10, W + 10, C.blue, 18, a);
-    skier(front, x, y10(x) - 9, angle(0.18), { s: 1.9, sway: Math.sin(t * 2) * 0.6, alpha: a });
+    const c = 1 - span(t, B(49), B(49) + 0.95), a = 1 - clamp(c * 4), x = mix(-270, 400, out((t - B(49, 0.6)) / 2.4));
+    const to = t - END, go = clamp(to + 2), far = to < -1 ? -450 + 150 * go * go : 300 * to; // two seconds before the end it sets off, and is at the speed and the place of the first picture
+    hill(y10, far, a, true); stroke(front, y10, -10, W + 10, C.blue, 18, a);
+    skier(front, x, y10(x) - 9 + Math.sin(to * 9) * 2.2 * go, angle(0.18), { s: 1.75, sway: Math.sin(to * 3) * mix(0.4, 1, go), alpha: a });
     show('install', c > 0 ? slit(y10, c) : '');
   };
   const STOP = k => 860 + 330 * k;
@@ -205,14 +196,14 @@
     ['u11', B(27, 0.8), B(28)], ['u12', B(28), B(29)], ['u13', B(29), B(31)], ['u14', B(31, 0.7), B(32, 0.5)],
     ['u15', B(32, 0.6), B(33)], ['u16', B(33, 0.4), B(34)], ['u17', B(34), B(35)], ['u18', B(35, 0.3), B(36)],
     ['u19', B(36, 0.3), B(38)], ['u20', B(38, 0.3), B(39)], ['u21', B(39), B(40, 2)], ['u22', B(40, 2), B(42)],
-    ['u23', B(42, 0.8), B(44)], ['u24', B(44, 0.8), B(45)], ['u25', B(45, 0.3), B(47)], ['u26', B(47, 0.6), B(49)], ['u27', B(49, 0.8), 0]];
+    ['u23', B(42, 0.8), B(44)], ['u24', B(44, 0.8), B(45)], ['u25', B(45, 0.3), B(47)], ['u26', B(47, 0.6), B(49)], ['u27', B(49, 0.8), END - 1]];
   out13.forEach(w => sayAt(...w));
-  tl.fromTo('#home', { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, B(50, 1));
+  tl.fromTo('#home', { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, B(50)).to('#home', { opacity: 0, duration: 0.26, ease: 'power2.in' }, END - 1.32);
+  sayAt('t1', END - 0.85, 0, true); // the first words again, in their place when the film starts over
   [0, 1, 2].forEach(k => tl.fromTo(`#stop${k}`, { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.45, ease: 'power3.out' }, B(45, 0.8 + 1.7 * k)).to(`#stop${k}`, { opacity: 0, duration: 0.25 }, B(47) - 0.3));
   tl.fromTo('#icon', { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'back.out(1.6)' }, B(45, 4.0)).to('#icon', { opacity: 0, duration: 0.25 }, B(47) - 0.3);
 
-  // ---- cameras: `at(row, size, left)`, rows and columns of the app's picture, 1080 wide
-  const cam = (id, ...steps) => steps.forEach(([when, sec, to], i) => (i ? tl.to(`#${id} .cam`, { ...to, duration: sec, ease: 'power2.inOut' }, when) : tl.fromTo(`#${id} .cam`, to, { ...to, duration: 0.05 }, when)));
+  // ---- cameras
   cam('sun', [B(14), 0, at(650, 1, 0)]);
   cam('sunny', [B(17) - 0.05, 0, at(505, 1, 0)], [B(18) - 0.15, 0.8, at(570, 1, 0)]);
   tl.fromTo('#lit', { opacity: 0 }, { opacity: 1, duration: 0.35, ease: 'none' }, B(18, 2));
@@ -223,17 +214,7 @@
   cam('add', [B(38) - 0.05, 0, at(0, 1, 0)], [B(39) - 0.02, 0.02, at(372, 1, 0)], [B(40, 1) + 0.25, 0.02, at(30, 1, 0)]);
   cam('areas', [B(42) - 0.05, 0, at(195, 1, 0)]);
   cam('install', [B(47) - 0.05, 0, at(590, 1, 0)]);
-  // ---- where the screen is touched: a small, soft dot, and one faint ring. No finger, no hand; quiet, on the owner's wish.
-  // The places and the moments are the takes' own (prepare.mjs writes them).
-  for (const [id, when, x, y, x1, y1, sec] of window.TOUCHES) {
-    const dot = document.createElement('div'); dot.className = 'touch'; dot.innerHTML = '<i></i><b></b>'; dot.style.left = `${x}px`; dot.style.top = `${y}px`;
-    el(id).querySelector('.cam').append(dot);
-    const [ring, knob] = dot.children, off = when + (sec || 0);
-    tl.fromTo(knob, { opacity: 0, scale: 1.3 }, { opacity: 1, scale: 1, duration: 0.42, ease: 'power2.out' }, when - 0.5).to(knob, { scale: 0.82, duration: 0.09, ease: 'power2.in' }, when - 0.08);
-    if (sec) tl.to(dot, { x: x1 - x, y: y1 - y, duration: sec, ease: 'power1.out' }, when);
-    tl.to(knob, { scale: 1.05, opacity: 0, duration: 0.3, ease: 'power1.out' }, off + 0.12).fromTo(ring, { opacity: 0, scale: 0.7 }, { opacity: 0, scale: 0.7, duration: 0.01 }, 0)
-      .to(ring, { opacity: 0.6, duration: 0.03 }, when).to(ring, { scale: 1.75, duration: 0.5, ease: 'power2.out' }, when).to(ring, { opacity: 0, duration: 0.38, ease: 'power1.in' }, when + 0.12);
-  }
+  window.TOUCHES.forEach(touch);
   tl.fromTo('#press', { opacity: 0 }, { opacity: 1, duration: 0.35, ease: 'none' }, B(48, 0.9));
   tl.fromTo('#where', { opacity: 0 }, { opacity: 1, duration: 0.35, ease: 'none' }, B(27) + 1.3).to('#where', { opacity: 0, duration: 0.25, ease: 'none' }, B(28) - 0.1);
 })();

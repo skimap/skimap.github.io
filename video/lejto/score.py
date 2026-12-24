@@ -1,6 +1,8 @@
 """The music of the third cut: one tune of our own, played by a few recorded instruments. Calm on purpose: no drum rolls, no crashes.
 
-  python3 video/lejto/score.py SAMPLES OUT.wav      (needs numpy and ffmpeg)
+  python3 video/lejto/score.py SAMPLES OUT.wav [CLIP]     (needs numpy and ffmpeg)
+
+CLIP is one of the four clips (CLIPS below): seven bars of the same tune that run into each other, also the last into the first.
 
 SAMPLES is a checkout of VSCO 2 Community Edition (github.com/sgossner/VSCO-2-CE, CC0; prepare.mjs fetches it).
 A bar lasts 2.7 s (four beats, 88.9 a minute) and the first full one begins at 0.45 s: the scenes change on the bars.
@@ -20,7 +22,9 @@ BEAT, FIRST = 0.675, 0.45
 rng = np.random.default_rng(5)
 NOTE = {n: i for i, n in enumerate("C C# D D# E F F# G G# A A# B".split())}
 midi = lambda n: NOTE[n[:-1]] + 12 * (int(n[-1]) + 1)
-at = lambda bar, beat=0.0: FIRST + BEAT * (4 * bar + beat)
+PLACE = {}  # for a clip: bar of the film -> bar of the clip
+at = lambda bar, beat=0.0: FIRST + BEAT * (4 * PLACE.get(bar, bar) + beat)
+played = lambda bar: not PLACE or bar in PLACE
 times = lambda sec: np.arange(int(sec * R)) / R
 
 # ---- the tune: (bar, beat, beats long, note)
@@ -60,7 +64,7 @@ HARMONY = [(0, 0, 4, "D3", "A3 D4 F#4"), (1, 0, 4, "B2", "B3 D4 F#4"), (2, 0, 4,
            (32, 0, 4, "E2", "B3 E4 G4"), (33, 0, 2, "C3", "C4 E4 G4"), (33, 2, 2, "B2", "B3 D4 F#4"), (34, 0, 4, "E2", "B3 E4 G4"), (35, 0, 4, "A2", "A3 C#4 E4"),
            (36, 0, 4, "D3", "A3 D4 F#4"), (37, 0, 4, "G2", "B3 D4 G4"), (38, 0, 4, "A2", "A3 C#4 E4"), (39, 0, 4, "B2", "B3 D4 F#4"), (40, 0, 1, "E2", "B3 E4 G4"), (40, 1, 3, "A2", "C#4 E4 A4"), (41, 0, 2, "G2", "B3 D4 G4"), (41, 2, 2, "A2", "C#4 E4 A4"),
            (42, 0, 4, "D3", "A3 D4 F#4"), (43, 0, 2, "G2", "B3 D4 G4"), (43, 2, 2, "B2", "B3 D4 F#4"), (44, 0, 2, "E2", "B3 E4 G4"), (44, 2, 2, "A2", "C#4 E4 A4"), (45, 0, 4, "G2", "B3 D4 G4"), (46, 0, 4, "A2", "A3 C#4 E4"),
-           (47, 0, 4, "D3", "A3 D4 F#4"), (48, 0, 4, "B2", "B3 D4 F#4"), (49, 0, 2, "G2", "B3 D4 G4"), (49, 2, 2, "A2", "C#4 E4 A4"), (50, 0, 2, "D3", "A3 D4 F#4"), (50, 2, 2, "A2", "A3 C#4 E4"), (51, 0, 3.3, "D3", "A3 D4 F#4")]
+           (47, 0, 4, "D3", "A3 D4 F#4"), (48, 0, 4, "B2", "B3 D4 F#4"), (49, 0, 2, "G2", "B3 D4 G4"), (49, 2, 2, "A2", "C#4 E4 A4"), (50, 0, 2, "D3", "A3 D4 F#4"), (50, 2, 2, "A2", "A3 C#4 E4"), (51, 0, 4, "D3", "A3 D4 F#4")]
 #        easy  tips  opens three  all  dive  34%  how?  lines MAP  child waits blue  end
 FORCE = [0.42, 0.60, 0.62, 0.58, 0.66, 0.72, 0.42, 0.44, 0.66, 0.84, 0.50, 0.50, 0.78, 0.58,
          # dawn  blue  gold  ask  other  shade  sun  go  guides  none  save  works  friends  meet  when  -  closed
@@ -72,7 +76,7 @@ PUSH = (1, 2, 3, 4, 5, 8, 9, 12, 16, 17, 18, 20, 21, 22, 25, 26, 28, 29, 30, 35,
 
 ALONE = (7, 10, 11, 23, 24, 31, 32, 34, 45, 46)  # the harp has the tune alone
 DEEP = (5, 8, 9, 12, 13, 16, 18, 20, 22, 26, 30, 36, 37, 39, 42, 43, 44, 47, 49, 50, 51)  # the double bass joins
-THIN = (7, 10, 14, 24, 31, 32, 45)  # the marimba plays every other note
+THIN = (7, 10, 14, 24, 31, 32, 45, 51)  # the marimba plays every other note
 TAPS = [(6, 0), (11, 3), (17, 3), (21, 3), (24, 1.3), (24, 2), (25, 0), (28, 1), (28, 3), (29, 3.6), (40, 1), (47, 1.6), (47, 3.2), (48, 2.6)]
 
 
@@ -153,9 +157,16 @@ class Mix:
         return x
 
 
+# ---- the clips: which bars of the film, and where the screen is touched (bar and beat of the clip)
+CLIPS = {"sun": ((14, 15, 16, 17, 18, 19, 20), [(1, 0), (3, 0), (4, 3)]),
+         "friends": ((26, 27, 28, 29, 30, 31, 25), [(1, 1), (2, 3), (3, 1.6), (4, 3)]),
+         "signal": ((22, 23, 24, 25, 26, 28, 29), [(0, 3.9), (1, 0.8), (1, 1.8), (3, 0), (4, 3)]),
+         "day": ((36, 37, 38, 39, 43, 40, 41), [(5, 0)])}
+
+
 def compose(m):
     human = lambda: float(rng.uniform(-0.007, 0.007))
-    for bar, beat, long, bass, chord in HARMONY:  # held chords, soft bows
+    for bar, beat, long, bass, chord in filter(lambda e: played(e[0]), HARMONY):  # held chords, soft bows
         f, sec, att = FORCE[bar], long * BEAT + 0.6, 0.22 if bar in PUSH else 0.4
         for k, n in enumerate(chord.split()):
             m.add(play(("violas", "violas", "violins")[k], n, sec, False, att, 0.6), at(bar, beat) - 0.10, 0.022 * f, (-0.25, 0.3, -0.4)[k], 0.45)
@@ -164,13 +175,13 @@ def compose(m):
             low = bass[:-1] + str(int(bass[-1]) - 1)
             if bar in DEEP and midi(low) >= midi("E1"):
                 m.add(play("basses", low, sec, False, att, 0.6), at(bar, beat) - 0.08, 0.040 * f, 0.1, 0.25)
-    for bar, beat, long, n in TUNE:  # the tune: the harp has it, the violins join where the map is on the screen
+    for bar, beat, long, n in filter(lambda e: played(e[0]), TUNE):  # the tune: the harp has it, the violins join where the map is on the screen
         f = FORCE[bar]
         m.add(play("harp", n, 3.0, release=0.8), at(bar, beat), 0.085 * (0.45 + 0.6 * f), 0.12, 0.5)
         if bar not in ALONE:
             m.add(play("violins", n, long * BEAT + 0.22, bar in (9, 12, 16, 20, 26, 42, 43, 49), 0.09, 0.22), at(bar, beat) - 0.07, 0.036 * f, -0.3, 0.5)
-    for bar in range(51):  # the marimba under it: up and down the chord, never the same way in two bars that follow each other
-        if bar in (6, 34):  # it waits for a tap; it stops for what is missing
+    for bar in range(52):  # the marimba under it: up and down the chord, never the same way in two bars that follow each other
+        if bar in (6, 34) or not played(bar):  # it waits for a tap; it stops for what is missing
             continue
         way = [(0, 2, 1, 2, 3, 2, 1, 2), (0, 1, 2, 3, 2, 1, 2, 1), (3, 2, 1, 0, 1, 2, 3, 2)][bar % 3]
         for k in range(8):
@@ -179,28 +190,36 @@ def compose(m):
             tones = chord_at(bar, k / 2)[4].split()
             n = (tones + [tones[0][:-1] + str(int(tones[0][-1]) + 1)])[way[k]]
             m.add(play("marimba", n, 1.6, release=0.4), at(bar, k / 2) + human(), 0.040 * (0.5 + 0.6 * FORCE[bar]) * (1.2 if k % 4 == 0 else 1), (-0.35, 0.35)[k % 2], 0.35)
-    for bar in PUSH:
+    for bar in filter(played, PUSH):
         for k in range(8):
             bass = chord_at(bar, k / 2)[3]
             m.add(play("cello strokes", bass, 0.5, False, release=0.2), at(bar, k / 2) + human(), 0.052 * FORCE[bar] * (1.3 if k % 4 == 0 else 1), 0.2, 0.3)
     drum = os.path.join("VSCO 1 Percussion/drums/bass", "bdrum_mp_1.wav")
-    for bar, beat, g in [(1, 0, 1.0), (2, 0, 0.7), (4, 0, 0.7), (5, 0, 0.6), (5, 2, 0.5), (9, 0, 1.0), (9, 2, 0.5), (12, 0, 0.9), (12, 2, 0.4), (16, 0, 0.9), (18, 0, 0.6), (20, 0, 0.7), (21, 0, 0.6), (22, 0, 0.8), (26, 0, 0.9), (28, 0, 0.6), (30, 0, 0.6),
-                         (35, 0, 0.5), (36, 0, 0.8), (37, 0, 0.6), (39, 0, 0.7), (42, 0, 1.0), (42, 2, 0.4), (43, 0, 0.7), (47, 0, 0.6), (49, 0, 0.8), (50, 0, 0.5), (51, 0, 0.7)]:  # a soft, low drum
+    for bar, beat, g in [e for e in [(1, 0, 1.0), (2, 0, 0.7), (4, 0, 0.7), (5, 0, 0.6), (5, 2, 0.5), (9, 0, 1.0), (9, 2, 0.5), (12, 0, 0.9), (12, 2, 0.4), (16, 0, 0.9), (18, 0, 0.6), (20, 0, 0.7), (21, 0, 0.6), (22, 0, 0.8), (26, 0, 0.9), (28, 0, 0.6), (30, 0, 0.6),
+                         (35, 0, 0.5), (36, 0, 0.8), (37, 0, 0.6), (39, 0, 0.7), (42, 0, 1.0), (42, 2, 0.4), (43, 0, 0.7), (47, 0, 0.6), (49, 0, 0.8), (50, 0, 0.5), (51, 0, 0.7)] if played(e[0])]:  # a soft, low drum
         m.add(hit(drum, 2.0), at(bar, beat), 0.095 * g, 0, 0.35)
     # the picture's own: a finger on the glass; and a low note for each slope that fills
     t = times(0.09)
     tap = np.sin(2 * np.pi * 1150 * t) * np.exp(-75 * t) + 0.5 * air(0.09, 1800, 5000) * np.exp(-160 * t)
     for bar, beat in TAPS:
-        m.add(tap[:, None].repeat(2, 1), at(bar, beat), 0.07 if bar < 14 else 0.055, 0, 0.1)
+        m.add(tap[:, None].repeat(2, 1), FIRST + BEAT * (4 * bar + beat), 0.07 if bar < 14 and not PLACE else 0.055, 0, 0.1)
+    if PLACE:
+        return
     for i, n in enumerate("E4 G4 A4 B4 D5 E5 G5 A5 B5 A5 G5 E5 D5 B4 D5 E5 G5".split()):  # seventeen
         m.add(play("marimba", n, 1.2, release=0.4), at(33) + 0.8 + 0.055 * i, 0.022, 0.3 * (-1) ** i, 0.4)
 
 
-def main(out):
+def main(out, clip=None):
+    global LENGTH, TAPS
+    if clip:
+        bars, TAPS = CLIPS[clip]
+        PLACE.update({bar: i for i, bar in enumerate(bars)})
+        LENGTH = 2.7 * len(bars)
     m = Mix()
     compose(m)
-    x = m.out()[:int(LENGTH * R)]
-    x[-int(1.1 * R):] *= np.linspace(1, 0, int(1.1 * R))[:, None] ** 1.5
+    x, n = m.out(), int(LENGTH * R)
+    x[:len(x) - n] += x[n:]  # it runs on without a cut: what still rings at the end rings on over the beginning
+    x = x[:n]
     x = np.tanh(x / np.abs(x).max() * 0.9)  # only the highest peaks are rounded off
     x *= 0.68 / np.abs(x).max()
     with wave.open(out, "wb") as w:
@@ -212,4 +231,4 @@ def main(out):
 
 if __name__ == "__main__":
     SAMPLES = sys.argv[1]
-    main(sys.argv[2])
+    main(*sys.argv[2:])

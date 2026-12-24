@@ -15,7 +15,7 @@ The lines are starts, not the film: the storyline (plan, task 5) picks, orders a
 | `offline` | It works without signal, once saved | `/#13/47.2000/12.6830` | `Menü`, `Offline térképek` | `Térerő nélkül is, ha előre mented.` | the sheet: `Mentés offline használatra · 22 MB` |
 | `friends` | A tap sets the meeting point, everybody comes | a group on this machine, made-up names | `Barátok`, `Találkozó kiválasztása a térképen`, the map | `Találkozzunk itt!` | the group's card: `Mindenki ott lesz kb. 7 perc múlva` |
 | `areas` | All the ski areas you skied in, on one map | `/?add=1`, a server on this machine with the owner's files | `Síterepeim` | `A te síterepeid.` | `day/myAreas.ts` counts them from the recordings |
-| `missing` | Many places rest on one recording | `/#15/47.3490/12.5680` | nothing | `Sok pályáról csak egy felvételünk van.` | FACTS.md: 4,248 of 9,404 sections (45 %); 39 of the 40 sections around this place |
+| `missing` | Many places rest on one recording | `/#15/47.3490/12.5680` | nothing | `Sok pályáról csak egy felvételünk van.` | FACTS.md: 4,235 of 9,431 sections (45 %); 39 of the 40 sections around this place |
 | `add` | Adding a day is a file and two taps | `/?add=1`, a server on this machine | the file, `Felteszem a térképre` | `Add hozzá a te síelős napodat!` | `DaySheet.tsx`; the file is checked on the phone first; signing in is needed; on the map after the nightly update |
 | `flight` | One name brings you to your ski area | `/#6.2/47.2/12.6` | the search, `Kaprun` | `Keresd meg a síterepedet!` | 56 ski areas with recorded days |
 | end | Where to go | none: a title card, not the app | none | `siterkep.hu` | |

@@ -5,7 +5,7 @@ Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Pull requests 45 to 48 are merged; the new privacy notice is live. Merge 49 before the film is posted: it shows the shorter names from there. Check that the map has been built since (`latest.json` names `resorts`), then branch from `main`.
+1. Pull requests 45 to 49 are merged; the new privacy notice is live. Pull request 49 (shorter names on "Síterepeim", shown in the film) is merged too. The map has been built since (`20261224-1737-511b12e`), so the ski area pages are live. Branch from `main`.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
@@ -44,7 +44,7 @@ the project: what could look better is improved in the app first, and filmed aft
 - **UX E, after the first cut** (the entry about its beginning is below):
   - The first cut, "Kéknek jelölik" (36 s, two shapes), was sent to the owner. The project is in `video/`; footage, recordings and rendered files are never committed.
   - The owner then asked for the recorded ski areas, the sun and the group features in the film, and for new things: **a switch that prefers sunny slopes** in the route planner, **a page for every recorded ski area**, and **"Síterepeim"**, a map of one's own ski areas with a picture to share. Design: `docs/superpowers/specs/2026-12-24-sunny-routes-ski-areas-design.md`; plan: `docs/superpowers/plans/2026-12-24-sunny-routes-ski-areas.md`. All three are merged with pull request 45.
-  - The pages need `resorts.json`, a new file of the map build (`tools/resorts.py`). Until a build has run after the merge, no page is offered and nothing else changes.
+  - The pages need `resorts.json`, a new file of the map build (`tools/resorts.py`). The first build with it ran on 24 December; 55 areas have a page.
   - **The second cut is made** (44 s, two shapes): the sun, the sunny way, a meeting point, "Síterepeim" and the names of the recorded areas came in; the blue-only route went out. `video/SPEC.md` has the scenes, `video/REVIEW.md` the truth check. The weather service refused the filming machine that day, so the app says "Nincs előrejelzés" in the sun scenes; filmed again on another day they could show a forecast, and then `Open-Meteo` joins the credits.
   - **A meeting point is set with a tap** since pull request 48 (Barátok, "Találkozó kiválasztása a térképen"). Chromium does not send the small moves of a finger that an iPhone does; `iosHold` and `iosTap` in `frontend/e2e/smoke.mjs` do.
   - The owner gave recordings from five ski areas (Hochkar, Fanningberg, Piancavallo, Kitzsteinhorn, Klippitztörl) and said they may be shown. They stay out of the repository.

@@ -1,6 +1,6 @@
 # Texts for posting
 
-The new privacy notice is live since 24 December. **Do not post before pull request 49 is live** (the film shows its shorter names). On the day of posting run `node video/facts.mjs` again: the film says 16 recorded runs, marked blue, red on average.
+The new privacy notice is live since 24 December. Pull request 49, whose shorter names the film shows, is merged. On the day of posting run `node video/facts.mjs` again: the film says 16 recorded runs, marked blue, red on average.
 
 ## For ski groups
 
@@ -36,7 +36,6 @@ The new privacy notice is live since 24 December. **Do not post before pull requ
 
 ## Before posting
 
-- Pull request 49 is live.
 - The day server on the VM runs today's code, and last night's map update was green.
 - `https://siterkep.hu/?add=1` opened once from the Facebook app on a phone.
 - Facebook's Sharing Debugger: "Scrape again" for `https://siterkep.hu/` and `https://siterkep.hu/?add=1`.

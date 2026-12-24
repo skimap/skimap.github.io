@@ -11,7 +11,7 @@ Every picture of the app was filmed from the app itself. Labels and numbers of o
 | friends | ≈7 minutes | the app's own words; the friends and their times are made up, said on the screen | yes |
 | areas | 5 ski areas, 5 days, 95 km | the app counted them from the owner's files | yes |
 | names | the recorded ski areas | `areas.json`, read by `prepare.mjs` on the day of the render; no count shown | yes |
-| missing | "sok pályáról csak egy" | `segments.json`: 4,248 of 9,404 sections (45 %); the number itself is not shown | yes |
+| missing | "sok pályáról csak egy" | `segments.json`: 4,235 of 9,431 sections (45 %); the number itself is not shown | yes |
 | day | 19 runs, Hochkar | the app read them from the owner's file | yes |
 | end | credits | `InfoSheet.tsx` | yes |
 

@@ -20,7 +20,8 @@ async function setup(over: Partial<CachingDeps> = {}) {
     const store = await openTileStore(`proto-${++n}`);
     const deps = {
         store: Promise.resolve(store), online: () => true, onNetworkFailure: vi.fn(), onNetworkSuccess: vi.fn(),
-        alternatives: () => [] as string[], onArchiveFailure: vi.fn(), ...over,
+        alternatives: () => [] as string[], onArchiveFailure: vi.fn(),
+        wait: vi.fn(async (_ms: number) => {}), ...over,
     };
     return {store: store!, deps};
 }
@@ -140,15 +141,59 @@ describe('cachingProtocol', () => {
     });
 });
 
+describe('cachingProtocol: a second try', () => {
+    it('asks again for a description that failed, and forgets the archive each time', async () => {
+        const {deps} = await setup();
+        const inner = vi.fn().mockRejectedValueOnce(new Error('x')).mockRejectedValueOnce(new Error('x')).mockResolvedValue({data: {a: 1}});
+        expect((await cachingProtocol(inner, deps)(jsonParams, abort())).data).toEqual({a: 1});
+        expect(vi.mocked(deps.wait).mock.calls).toEqual([[400], [1500]]);
+        expect(deps.onArchiveFailure).toHaveBeenCalledTimes(2);
+        expect(deps.onNetworkSuccess).toHaveBeenCalledTimes(1);
+    });
+    it('asks once more for a tile, then marks it missing', async () => {
+        const {deps} = await setup();
+        const inner = vi.fn().mockRejectedValue(new Error('x'));
+        await expect(cachingProtocol(inner, deps)(tileParams, abort())).rejects.toSatisfy(isMissingTile);
+        expect(inner).toHaveBeenCalledTimes(2);
+    });
+    it('answers from the phone without waiting', async () => {
+        const {store, deps} = await setup();
+        await store.keepTile(tileKey(A, 3, 4, 5), bytes().buffer);
+        await cachingProtocol(vi.fn().mockRejectedValue(new Error('x')), deps)(tileParams, abort());
+        expect(deps.wait).not.toHaveBeenCalled();
+    });
+    it('stops when the person moved on while it waited', async () => {
+        const c = abort();
+        const {deps} = await setup({wait: async () => c.abort()});
+        const inner = vi.fn().mockRejectedValue(new Error('x'));
+        await expect(cachingProtocol(inner, deps)(jsonParams, c)).rejects.toThrow();
+        expect(inner).toHaveBeenCalledTimes(1);
+    });
+    it('stops when the connection went away while it waited', async () => {
+        let online = true;
+        const {deps} = await setup({online: () => online, wait: async () => { online = false; }});
+        const inner = vi.fn().mockRejectedValue(new Error('x'));
+        await expect(cachingProtocol(inner, deps)(jsonParams, abort())).rejects.toSatisfy(isMissingTile);
+        expect(inner).toHaveBeenCalledTimes(1);
+    });
+    it('never asks again for a tile the archive does not hold', async () => {
+        const {deps} = await setup();
+        const inner = vi.fn().mockRejectedValue(missingTile(tileUrl));
+        await expect(cachingProtocol(inner, deps)(tileParams, abort())).rejects.toSatisfy(isMissingTile);
+        expect(inner).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('cachingProtocol: archive failure', () => {
     it('forgets the archive on a network failure, so the next online call reaches inner again', async () => {
         const {deps} = await setup();
-        const inner = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({data: bytes()});
+        const failed = new TypeError('Failed to fetch'); // the first try and its one repeat
+        const inner = vi.fn().mockRejectedValueOnce(failed).mockRejectedValueOnce(failed).mockResolvedValue({data: bytes()});
         const p = cachingProtocol(inner as unknown as AddProtocolAction, deps);
         expect(isMissingTile(await p(tileParams, abort()).catch(e => e))).toBe(true);
         expect(deps.onArchiveFailure).toHaveBeenCalledWith(A);
         expect((await p(tileParams, abort())).data).toEqual(bytes());
-        expect(inner).toHaveBeenCalledTimes(2);
+        expect(inner).toHaveBeenCalledTimes(3);
     });
     it('does not forget the archive for a missing tile or an abort', async () => {
         const {deps} = await setup();

@@ -52,7 +52,7 @@
         front.globalAlpha = p * (1 - life) * (1 - clamp(go * 2)); front.fillStyle = '#a9c0e2'; front.beginPath(); front.arc(dx, y(dx) - 14 + dy, 5 + 9 * rnd(i + 2) * (1 - life), 0, 7); front.fill();
       }
       front.globalAlpha = 1;
-      skier(front, x, y(x) - 9 + Math.sin(t * 9) * 2.2 * (1 - p), ang, { p, s: 1.75, sway: Math.sin(t * 3) + p * Math.sin(t * 15) * 0.8 });
+      skier(front, x, y(x) - 9 + Math.sin(t * 9) * 2.2 * (1 - p), ang, { p, s: 1.75, sway: Math.sin(t * 3) + p * Math.sin(t * 11) * 0.3 });
       show('near', o1 > 0 ? band(x => y(x) - 9 - 900 * o1, x => y(x) + 9 + 1000 * o1) : '');
     }
 

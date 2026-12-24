@@ -1193,6 +1193,26 @@ async function routingScenario(browser, name, size, phone) {
         await ctx.close();
     }
 
+    step('shared route link while the map is late');
+    {
+        // The map's style is ready an animation frame after the map: late on a slow phone, or in a tab in the background.
+        const ctx = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US'});
+        await ctx.addInitScript(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = f => setTimeout(() => raf(f), 400); });
+        const pg = await ctx.newPage();
+        const errs = [];
+        pg.on('pageerror', e => errs.push(String(e)));
+        await pg.goto(`${SITE}/?from=${pair.from.map(v => v.toFixed(5))}&to=${pair.to.map(v => v.toFixed(5))}&mode=fastest#15/${pair.to[0]}/${pair.to[1]}`);
+        // Asked again and again: a waitForFunction with an async function does not wait for its answer.
+        let drawn = false;
+        for (let i = 0; i < 40 && !drawn && !errs.length; i++) {
+            await pg.waitForTimeout(500);
+            drawn = await pg.evaluate(async () => { try { return (await window.__map.getSource('route').getData()).features.length > 0; } catch { return false; } });
+        }
+        check(errs.length === 0, `no page errors (got ${JSON.stringify(errs)})`);
+        check(drawn, 'the route is on the map');
+        await ctx.close();
+    }
+
     step('bad link');
     ({context, page, errors} = await open(`${SITE}/?pin=999,abc#14/47.2/12.69`));
     check(await page.getByRole('dialog', {name: 'Dropped pin'}).count() === 0, 'a bad pin link opens no pin card');

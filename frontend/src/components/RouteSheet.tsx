@@ -466,14 +466,17 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         if (!map) return;
         // Following redraws the route on the way: that one is just there. A planned one draws itself from A to B.
         const ends = !following && from.at && to ? [from.at, to].map(([lat, lon]): [number, number] => [lon, lat]) : undefined;
-        setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends);
         const pins: {at: LatLon; label: string | null}[] = [];
         if (open && from.at) pins.push({at: from.at, label: 'A'});
         if (open && to) pins.push({at: to, label: 'B'});
-        setPins(map, pins);
+        // A route link can be here before the map's style is, on a slow phone or in a tab in the background.
+        try {
+            setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends);
+            setPins(map, pins);
+        } catch { /* style not ready: styledata comes */ }
     }, [map, open, computed, following, from.at, to]);
     useEffect(draw, [draw]);
-    // A style change (language, layer) can drop the layers; put them back.
+    // A style change (language, layer) can drop the layers, and the style may still be loading: draw then.
     useEffect(() => {
         if (!map || !open) return;
         const again = () => { if (!map.getSource('route')) draw(); };

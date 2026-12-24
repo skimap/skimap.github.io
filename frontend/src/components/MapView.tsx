@@ -3,7 +3,7 @@ import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'mapl
 import type {FeatureCollection, Geometry, Point} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
-import {applySegmentFilters, buildStyle, selectionPaint, surfacePaint, trackFilters, wayImage} from '../map/style'
+import {applySegmentFilters, buildStyle, selectionPaint, surfacePaint, trackFilters} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
@@ -248,7 +248,7 @@ export default function MapView(props: MapViewProps) {
             if (map.getLayer(id)) map.setFilter(id, filter ?? null);
         }
         for (const [id, opacity] of Object.entries(selectionPaint(props.selected, props.highlight, props.dim))) map.setPaintProperty(id, 'line-opacity', opacity);
-        for (const [id, [prop, value]] of Object.entries(surfacePaint(props.highlight.length > 0 || !!props.dim))) {
+        for (const [id, [prop, value]] of Object.entries(surfacePaint(props.selected !== null || props.highlight.length > 0 || !!props.dim))) {
             if (map.getLayer(id)) map.setPaintProperty(id, prop, value);
         }
     }, [props.selected, props.hidden, props.highlight, props.dim]);
@@ -284,10 +284,9 @@ export default function MapView(props: MapViewProps) {
         const map = mapRef.current;
         if (!map?.getLayer('segments-dim')) return;
         map.setPaintProperty('segments-dim', 'fill-opacity', props.segment === null ? 0 : 0.6);
-        map.setLayoutProperty('segment-way', 'icon-image', wayImage(props.segment !== null || !!props.dim));
         (map.getSource('segment-tilt') as GeoJSONSource | undefined)
             ?.setData(props.segment !== null && props.tilt ? props.tilt : {type: 'FeatureCollection', features: []});
-    }, [props.segment, props.tilt, props.dim]);
+    }, [props.segment, props.tilt]);
 
     useEffect(() => {
         const map = mapRef.current;

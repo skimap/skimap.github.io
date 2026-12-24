@@ -7,7 +7,7 @@ import {studioStyle} from './StudioMap'
 const manifest = {version: 'v', tracks: 't', descents: 'd', glyphs: 'g', sprite: 's', built: 'b', segments: 'seg', basemap: 'b'} as Manifest
 const FOCUS = ['studio-focus-outline', 'studio-focus-line']
 it('puts the studio layers above every map layer, the focus outline then its line, then the scrub dot last', () => {
-  const base = buildStyle(manifest, 'piste', 'en', null, null, null, [])
+  const base = buildStyle(manifest, 'piste', 'en', null, null, null, [], [], false, undefined, [], true)
   const style = studioStyle(manifest, 'en', [])
   const ids = style.layers.map(l => l.id)
   expect(ids.slice(-6)).toEqual(['studio-preview', 'studio-hidden', 'studio-edited', ...FOCUS, 'studio-scrub'])
@@ -35,6 +35,12 @@ it('no paint property of the focus makes the line one solid colour', () => {
   const line = focusLayer('studio-focus-line').paint
   expect(typeof line['line-color']).not.toBe('string')
   expect(JSON.stringify(line['line-color'])).toContain('["get","c"]')
+})
+
+it('keeps the height lines, dividing lines and arrows, and the recorded lines behind a section', () => {
+  const ids = studioStyle({...manifest, surface: 'sur'}, 'en', []).layers.map(l => l.id)
+  for (const id of ['surface-contours', 'segment-breaks', 'segment-way']) expect(ids).toContain(id)
+  expect(ids).not.toContain('segment-ground')
 })
 
 it('takes a section hidden since the build off the map at once, but leaves it clickable', () => {

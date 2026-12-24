@@ -11,6 +11,7 @@ import {
   backTarget,
   dropUnavailable,
   held,
+  litDescent,
   replaceTop,
   leaveRoute,
   clearRoute,
@@ -18,6 +19,28 @@ import {
   settleRoute,
   type Sheets,
 } from './sheets'
+
+describe('the recorded run lit on the map', () => {
+  const run = openSheet(NO_SHEETS, 'descent')
+
+  it('is the tapped one while its card is open, also under a report', () => {
+    expect(litDescent(run, 7, [])).toBe(7)
+    expect(litDescent(openSheet(run, 'report'), 7, [])).toBe(7)
+    expect(litDescent(NO_SHEETS, null, [])).toBeNull()
+  })
+
+  it('gives way to a slope section opened over it, and comes back with its card', () => {
+    const over = openSheet(run, 'segment')
+    expect(litDescent(over, 7, [])).toBeNull()
+    expect(litDescent(closeSheet(over, 'segment'), 7, [])).toBe(7)
+    expect(litDescent(openSheet(openSheet(NO_SHEETS, 'segment'), 'descent'), 7, [])).toBe(7)
+  })
+
+  it('is none once the run is hidden, so nothing fades for a run that is not drawn', () => {
+    expect(litDescent(run, 7, [7])).toBeNull()
+    expect(litDescent(run, 7, [8])).toBe(7)
+  })
+})
 
 describe('sheets state', () => {
   const routeOnTop: Sheets = { top: 'route', previous: null, route: true, follow: false }

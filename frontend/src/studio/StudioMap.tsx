@@ -56,7 +56,7 @@ const studioSegmentFilters = (hidden: string[]) =>
 /** buildStyle's piste style with the studio sources and layers added on top. */
 export function studioStyle(m: Manifest, lang: Lang, hidden: number[], data: Partial<Record<typeof STUDIO_LAYERS[number], FeatureCollection>> = {},
   hiddenSegments: string[] = []): StyleSpecification {
-  const style = buildStyle(m, 'piste', lang, null, null, null, hidden, [], false, {runs: false, lifts: false}, hiddenSegments)
+  const style = buildStyle(m, 'piste', lang, null, null, null, hidden, [], false, {runs: false, lifts: false}, hiddenSegments, true)
   const hit = style.layers.find(l => l.id === 'segments-hit') as {filter?: unknown} | undefined
   if (hit) delete hit.filter
   for (const id of STUDIO_LAYERS) style.sources[id] = {type: 'geojson', data: data[id] ?? EMPTY}

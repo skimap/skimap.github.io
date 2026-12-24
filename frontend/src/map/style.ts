@@ -16,7 +16,7 @@ const PIECE_COLOR = ['match', ['get', 'c'], ...PISTE_COLORS.flatMap((col, i) => 
 const WAY_SHAPE: ExpressionSpecification = ['match', ['get', 'k'], '2', 'two', 'u', 'chevron', 'arrow'];
 /** The arrows' images: white on the dark shades, all dark while the shades are faded (a selected segment or
  *  a shown day), where a white one would be lost. */
-export function wayImage(faded: boolean): ExpressionSpecification {
+function wayImage(faded: boolean): ExpressionSpecification {
     return ['concat', 'way-', WAY_SHAPE, faded ? '-dark' : ['case', ['==', ['get', 'w'], 1], '-white', '-dark']];
 }
 /** An arrow needs a segment 1.5 arrows long on the screen: metres, per zoom, at the Alps' latitude. Chevrons
@@ -93,11 +93,13 @@ export function selectionPaint(selected: number | null, highlight: number[] = []
     return out;
 }
 
-/** The steepness wash and contours, faded far back while a recorded track is shown (the segment card's
- *  Show), so its lines stand out on a dark wash. [paint property, value] per layer, set live by the map. */
-export function surfacePaint(showing: boolean): Record<'surface-wash' | 'surface-contours' | 'segment-grade' | 'segment-flat', [string, number | ExpressionSpecification]> {
+/** The steepness wash and contours, faded far back while a recorded track is shown (a tapped one, or the
+ *  segment card's Show), so its lines stand out on a dark wash. [paint property, value] per layer, set live by
+ *  the map. `detail`: the Studio's look, where the wash fades in over the recorded lines. */
+export function surfacePaint(showing: boolean, detail = false): Record<'surface-wash' | 'surface-contours' | 'segment-grade' | 'segment-flat', [string, number | ExpressionSpecification]> {
+    const wash = showing ? 0.15 : 1;
     return {
-        'surface-wash': ['raster-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, showing ? 0.15 : 1]],
+        'surface-wash': ['raster-opacity', detail ? ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, wash] : wash],
         'surface-contours': ['line-opacity', showing ? 0.25 : 0.8],
         'segment-grade': ['fill-opacity', showing ? 0.25 : 0.82],
         'segment-flat': ['fill-opacity', showing ? 0.2 : 1],
@@ -122,17 +124,17 @@ const NONE: FilterSpecification = ['boolean', false];
 /** The filters of the layers that draw descents, with the hidden descents (reported ones, see day/hidden.ts)
  *  taken out. Without any hidden descent they are exactly the layers' own filters. */
 export function trackFilters(selected: number | null, hidden: number[] = [], highlight: number[] = []): Record<string, FilterSpecification | undefined> {
+    const picked = pickedTest(selected, highlight);
     const base: Record<string, FilterSpecification | undefined> = {
-        'descent-selected': (pickedTest(selected, highlight) ?? ['==', ['get', 'd'], -1]) as FilterSpecification,
+        'descent-selected': (picked ?? ['==', ['get', 'd'], -1]) as FilterSpecification,
         'pieces-casing': undefined,
         'pieces-lifts': ['==', ['get', 'c'], 8],
         'pieces-piste': ['!=', ['get', 'c'], 8],
         'descents-hit': undefined,
         'pieces-neutral': undefined,
-        // A shown track (the segment card's Show) is drawn again on top of everything it would hide under.
-        'highlight-casing': highlight.length ? ['in', ['get', 'd'], ['literal', highlight]] : NONE,
-        'highlight-piste': highlight.length ? ['all', ['!=', ['get', 'c'], 8], ['in', ['get', 'd'], ['literal', highlight]]]
-            : NONE,
+        // A tapped or shown track (the segment card's Show) is drawn again on top of everything it would hide under.
+        'highlight-casing': picked ? picked as FilterSpecification : NONE,
+        'highlight-piste': picked ? ['all', ['!=', ['get', 'c'], 8], picked] as FilterSpecification : NONE,
     };
     if (!hidden.length) return base;
     const notHidden: FilterSpecification = ['!', ['in', ['get', 'd'], ['literal', hidden]]];
@@ -148,6 +150,7 @@ const FLAT: FilterSpecification = ['==', ['get', 'f'], 1];
 export function segmentFilters(segment: string | null, hidden: string[] = []): Record<string, FilterSpecification | undefined> {
     const mine: FilterSpecification = ['==', ['get', 'id'], segment ?? ''];
     const base: Record<string, FilterSpecification | undefined> = {
+        'segment-ground': undefined,
         'segment-grade': ['has', 'g'],
         'segments-dim': ['!=', ['get', 'id'], segment ?? ''],
         'segment-selected-casing': mine,
@@ -171,10 +174,12 @@ export function applySegmentFilters(map: Pick<MapLibreMap, 'getLayer' | 'setFilt
     }
 }
 
+/** `detail`: the Studio's look, with height lines, dividing lines, travel arrows and the recorded lines on every
+ *  slope section. The public map shows only the steepness colours there. */
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = [], highlight: number[] = [], dimmed = false,
-                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = []): StyleSpecification {
+                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -324,7 +329,15 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const surface: LayerSpecification[] = [];
     const sections = segmentFilters(segment, hiddenSegments);
     const only = (id: string) => sections[id] ? {filter: sections[id]} : {};
-    const fade = surfacePaint(highlight.length > 0 || dimmed);
+    const fade = surfacePaint(selected !== null || highlight.length > 0 || dimmed, detail);
+    if (m.surface && m.segments && !detail) {
+        surface.push({
+            // Covers the recorded lines behind a slope section, so only its colours show.
+            id: 'segment-ground', type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
+            ...only('segment-ground'), layout: visible(piste),
+            paint: {'fill-color': SNOW, 'fill-opacity': 1, 'fill-antialias': false},
+        });
+    }
     if (m.surface) {
         surface.push({
             id: 'surface-wash', type: 'raster', source: 'surface', minzoom: 14, layout: visible(piste),
@@ -347,7 +360,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 ...only('segment-flat'), layout: visible(piste),
                 paint: {'fill-pattern': FLAT_PATTERN, 'fill-opacity': fade['segment-flat'][1]},
             },
-            {
+            ...(detail ? [{
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
                 // stripes, and white contours ran together with it.
                 id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
@@ -357,7 +370,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             {
                 id: 'segment-breaks', type: 'line', source: 'segments', 'source-layer': 'breaks', layout: visible(piste),
                 paint: {'line-color': '#141a26', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [3, 2]},
-            },
+            }] as LayerSpecification[] : []),
             // The stretch of a section hidden since the build, drawn like an estimate until the next build makes
             // it one. Above the wash and lines of the old build, which would hide it.
             ...(m.europe ? [{
@@ -388,14 +401,14 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 layout: {...visible(piste), 'icon-image': 'way-arrow-tilt', 'icon-size': 0.75, 'icon-anchor': 'top',
                     'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-padding': 0},
             },
-            {
+            ...(detail ? [{
                 // The way people ski; an archive of an older build has no `arrows` layer and draws none.
                 id: 'segment-way', type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 15,
                 ...only('segment-way'),
                 layout: {...visible(piste), 'icon-image': wayImage(segment !== null || dimmed),
                     'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
                     'icon-ignore-placement': true},
-            },
+            } as LayerSpecification] : []),
             {
                 id: 'segment-way-selected', type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 14,
                 ...only('segment-way-selected'),
@@ -454,8 +467,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         },
     ];
 
-    // The shown track again, above the other tracks and the slope section shading, so it never hides
-    // behind them; both layers draw nothing without a highlight.
+    // The tapped or shown track again, above the other tracks and the slope section shading, so it never hides
+    // behind them; both layers draw nothing without one.
     const shown: LayerSpecification[] = [
         {
             id: 'highlight-casing', type: 'line', source: 'tracks', 'source-layer': 'descents',

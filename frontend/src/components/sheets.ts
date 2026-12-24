@@ -100,6 +100,13 @@ export function held(s: Sheets, id: SheetId): boolean {
   return s.top === id || s.previous === id
 }
 
+// The recorded run drawn on top of the map, with everything else faded: the tapped one while its card is open.
+// Not under a slope section's card, whose section it would cover, nor once the run is hidden and not drawn.
+export function litDescent(s: Sheets, selected: number | null, hidden: readonly number[]): number | null {
+  if (selected === null || hidden.includes(selected)) return null
+  return s.top === 'segment' && s.previous === 'descent' ? null : selected
+}
+
 // Drop sheets that can no longer be shown (the account sheet after sign-out).
 export function dropUnavailable(s: Sheets, available: (id: SheetId) => boolean): Sheets {
   let { top, previous } = s

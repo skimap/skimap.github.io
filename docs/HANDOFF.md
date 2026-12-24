@@ -1,12 +1,11 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A, B and C are merged. The calmer map (UX D, tasks 1 and 2) is built and waits in pull request 42; the rest of D and E are not started.** The owner has said that
-each block gets its own session.
+Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2) and the look pass for the film are merged (pull requests 39 to 44). UX E is under way:** a first cut of the film exists, and the owner asked for three more things in the app before the final one. They are built and wait in pull request 45. UX D, tasks 3 and 4, are not started.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Check that pull request 42 (UX D, tasks 1 and 2) is merged, then branch from `main`.
+1. Check that pull request 45 is merged and the map has been built after it (`latest.json` names `resorts`), then branch from `main`.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
@@ -16,7 +15,7 @@ The names repeat: "Block A, B, C" further down are the map engine's blocks, done
 | 2 | UX B. A better slope card. **Built** | `2026-12-24-ux-b-slope-card.md` | the same | no |
 | 3 | UX C. A first screen that explains itself. **Built** | `2026-12-24-ux-c-first-screen.md` | the same | no |
 | 4 | UX D, tasks 1 and 2. The calmer map. **Built** | `2026-12-24-ux-d-calmer-map.md` | the same | looks at the pictures in the pull request |
-| 5 | UX E. The showcase video, in Hungarian | `2026-12-24-ux-e-video.md` | one session that can talk to the owner | seven times, marked **OWNER** |
+| 5 | UX E. The showcase video, in Hungarian. **Under way**, see State | `2026-12-24-ux-e-video.md` | one session that can talk to the owner | seven times, marked **OWNER** |
 | any time | UX D, task 3; then task 4 at least 7 days after task 3 is live | the same as 4 | task 4 changes the map build: a review after every task | no |
 
 A prompt for the background map in two files (its first half, any time):
@@ -42,13 +41,20 @@ the project: what could look better is improved in the app first, and filmed aft
 - For the video: new graphical ideas are welcome, the project must not be misrepresented, and what could look better is improved before it is filmed.
 
 ## State
+- **UX E, after the first cut** (the entry about its beginning is below):
+  - The first cut, "Kéknek jelölik" (36 s, two shapes), was sent to the owner. The project is in `video/`; footage, recordings and rendered files are never committed.
+  - The owner then asked for the recorded ski areas, the sun and the group features in the film, and for new things: **a switch that prefers sunny slopes** in the route planner, **a page for every recorded ski area**, and **"Síterepeim"**, a map of one's own ski areas with a picture to share. Design: `docs/superpowers/specs/2026-12-24-sunny-routes-ski-areas-design.md`; plan: `docs/superpowers/plans/2026-12-24-sunny-routes-ski-areas.md`. All three are built, in pull request 45.
+  - The pages need `resorts.json`, a new file of the map build (`tools/resorts.py`). Until a build has run after the merge, no page is offered and nothing else changes.
+  - **Next:** after the merge and the build, film the new scenes on the live site and cut the final film (about 42 s, part 4 of the design). Places where the switch shows well, measured on 24 December and to be measured again on the day: Nassfeld at noon, `46.5599,13.2746` to `46.5675,13.2547`; Obertauern at ten, `47.2499,13.5572` to `47.2687,13.5464`; Turracher Höhe at noon, `46.9156,13.8559` to `46.9237,13.8713`.
+  - Waits for the owner: recordings from about five of their own ski areas for the "Síterepeim" scene (without them it shows one area or is left out), the privacy questions before any post, and the posting itself.
 - **UX A is merged** (pull request 39; tasks 1 to 5, and the draft of task 6: `docs/privacy/2026-12-24-draft.md`). Left of it: the owner answers the draft's ten "Owner to decide" questions, then task 6, step 3, puts the text on the site. Until then the old notice stays, and UX E must not ask strangers for recordings.
-- **UX E is under way** (pull request 43 is merged; the day in steepness colours and the sound are in the next one). Tasks 1 to 3 are done: the link preview, the GPX help, `/?add=1` and the note inside Facebook's browser; `video/FACTS.md` and `video/SHOTS.md`. Task 4:
-  - The owner picked the first eight of `docs/ux/2026-12-24-look-pass.md`; they are live (pull request 43), how is at the end of that file. Next: **the owner tries the site on a real phone and merges the pull request with the steepness colours**; then film again from the live site.
+- **UX E is under way** (pull requests 43 and 44 are merged). Tasks 1 to 5 are done; the owner picked the story "Kéknek jelölik" on 24 December. **The film is cut in both shapes** (`video/SPEC.md` says how it looks and how to make it again, `video/REVIEW.md` checks it against the live map, `video/POST.md` has the texts). Left: the owner watches the draft and says yes, also to Hochkar being named in it; the new privacy notice goes live; then the numbers are read again on the day of posting, and the owner posts.
+  - **Pull request 45 mends a blank page**: a shared route link broke the site when the map's style came late (`RouteSheet.tsx`). Merge it before anybody shares the film.
+  - The owner picked the first eight of `docs/ux/2026-12-24-look-pass.md`; they are live, how is at the end of that file.
   - **The style of the film: a presentation, in the manner of umbrelOS 2.0's launch but not a copy of it** (the owner, 24 December); what that means for us is in `video/SHOTS.md`, with the sound: music and sounds are made by `video/sound.py`, no licence needed.
   - **A ski day is drawn in the steepness colours of the map** (the owner, 24 December), and the map steps back behind it, also before the day is added (`frontend/src/day/steepness.ts`; keep it in step with `classify` and `run_ranges` of the renderer).
   - `video/film.mjs` films a shot frame by frame with the page's clock stopped; `video/shots.mjs` says what each opens and taps. The shots `friends` and `add` need a build against the servers that `video/local_servers.py` starts on this machine (its first lines say how), so nothing reaches the live ones.
-  - The owner gave a recording of their own for the `add` shot (Hochkar, 23 December); it stays out of the repository. Still needed: may its place and date show in the film; one GPX file exported from Slopes, so that Slopes can join the help; the privacy draft's answers, before any post.
+  - The owner gave a recording of their own for the `add` shot (Hochkar, 23 December); it stays out of the repository. Still needed: a clear yes that its place may show in the film (the date does not); one GPX file exported from Slopes, so that Slopes can join the help; the privacy draft's answers, before any post.
   - The smoke test of two phones in a group (`node e2e/smoke.mjs --live`) stops at "Bence joins", on `main` (528b0f4) too: it taps the bottom bar while the join card lies over it, and later steps are out of date as well. Not repaired.
 - **The calmer map is built** (pull request 42; UX D, tasks 1 and 2). Pictures against the live tiles: `docs/superpowers/specs/2026-12-24-calm-map-built.webp`. What a later session should know:
   - `segment-ground`, a snow-coloured fill in the shape of the slope sections, lies right under the steepness colours and covers **everything** below it: the recorded runs, and the recorded lift rides (the wide grey dashes) too.
@@ -82,7 +88,7 @@ the project: what could look better is improved in the app first, and filmed aft
 - How to run the smoke test is below, under "Running the smoke test locally".
 
 ## What only the owner can do
-1. Merge each block's pull request (38, the plans, and 39 to 41, UX A to C, are merged; 42, the calmer map, waits: look at its pictures first).
+1. Merge pull request 45 after trying it on a phone (38 to 44 are merged).
 2. Update the day server, now that pull request 41 is merged (below, "When you are back at a computer", step 2). Until then a corrected date of a ski day is not kept, and the app says so.
 3. UX A, task 6: read the privacy draft (`docs/privacy/2026-12-24-draft.md`) and answer its "Owner to decide" lines.
 4. UX E: say how the archive's Ski Tracks and Samsung files were exported; try the link inside the Facebook app on a real phone; choose the improvements, the storyline and the music; name a recording of your own for the film; post it.

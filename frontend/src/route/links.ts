@@ -1,10 +1,12 @@
 import {parseInvite} from '../live/invite'
 import {parseHash} from '../map/hash'
+import {parseResortLink} from '../resort/resorts'
 import {parseShared, type SharedLink} from './share'
 
 export type PastedLink =
     | {kind: 'invite'; group: string}
     | {kind: 'shared'; link: SharedLink}
+    | {kind: 'resort'; slug: string}
     | {kind: 'view'; hash: string}
 
 /** Splits pasted text into its query and hash: a full URL on any origin, one without a scheme, or a bare `?…` / `#…`. */
@@ -30,7 +32,7 @@ function firstLink(text: string): {search: string; hash: string} | null {
     return split((m[1] ?? m[0]).replace(/[).,;!]+$/, ''));
 }
 
-/** What a pasted siterkep.hu link asks for: an invite, else a shared pin or route, else a map view. */
+/** What a pasted siterkep.hu link asks for: an invite, else a shared pin or route, else a ski area's page, else a map view. */
 export function parsePastedLink(text: string): PastedLink | null {
     const whole = text.trim();
     // Pasted from a chat, the link comes with the message around it: take the first link in the text.
@@ -40,6 +42,8 @@ export function parsePastedLink(text: string): PastedLink | null {
     if (group) return {kind: 'invite', group};
     const link = parseShared(s.search);
     if (link) return {kind: 'shared', link};
+    const slug = parseResortLink(s.search);
+    if (slug) return {kind: 'resort', slug};
     if (parseHash(s.hash)) return {kind: 'view', hash: s.hash};
     return null;
 }

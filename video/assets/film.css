@@ -1,0 +1,27 @@
+/* The look of the film: SPEC.md. Upright 1080x1920 first; the feed's 1080x1350 at the end, laid out again. */
+@font-face { font-family: 'Film'; src: url('fonts/inter-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; unicode-range: U+0000-00FF, U+2000-206F, U+2190-21FF, U+2212; }
+@font-face { font-family: 'Film'; src: url('fonts/inter-latin-ext-wght-normal.woff2') format('woff2'); font-weight: 100 900; unicode-range: U+0100-02BA; }
+.stage { position: absolute; inset: 0; container-type: size; font-family: 'Film', sans-serif; color: #141a26; overflow: hidden; }
+/* The slot at the top: one line, or one number. */
+.head { position: absolute; left: 120px; top: 292px; width: 768px; }
+.line { font-size: 100px; line-height: 1.06; font-weight: 720; letter-spacing: -0.04em; white-space: nowrap; margin: 0; }
+.line.three { font-size: 80px; line-height: 1; }
+.row { display: block; overflow: hidden; padding-bottom: 0.17em; margin-bottom: -0.17em; }
+.row > span, .word { display: inline-block; }
+.num { font-size: 184px; line-height: 184px; height: 184px; font-weight: 760; letter-spacing: -0.055em; white-space: nowrap; }
+.num small { font-size: 0.42em; letter-spacing: -0.02em; font-weight: 680; margin-left: 0.1em; }
+.label { font-size: 42px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #4a5263; margin-top: 12px; }
+.roll { position: relative; overflow: hidden; }
+.roll b { position: absolute; left: 0; top: 0; font-weight: inherit; }
+/* The app, straight and large. .cam is the app's own picture, 1080 x 1920; the camera moves it. */
+.card { position: absolute; left: 60px; top: 560px; width: 960px; height: 1440px; border-radius: 44px; overflow: hidden; background: #fff; box-shadow: 0 -6px 70px rgba(27, 44, 85, 0.16), 0 0 0 1.5px rgba(27, 44, 85, 0.09); }
+.cam { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+.cam video, .cam img { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+/* A light on one row of the app: all around it steps back. */
+.spot { position: absolute; border-radius: 40px; box-shadow: 0 0 0 2400px rgba(246, 248, 251, 0.68); opacity: 0; }
+/* A finger: ink, see-through. */
+.finger { position: absolute; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 50%; background: rgba(20, 26, 38, 0.34); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85); opacity: 0; }
+@container (max-height: 1400px) {
+  .head { left: 72px; top: 66px; width: 936px; }
+  .card { top: 336px; height: 1080px; }
+}

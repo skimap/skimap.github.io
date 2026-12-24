@@ -124,9 +124,11 @@ export const SHOTS = {
       await page.getByTestId('day-file').setInputFiles(file ?? fileURLToPath(new URL('../tests/fixtures/day/one_run.gpx', import.meta.url)))
       const send = page.getByRole('button', {name: 'Felteszem a térképre', exact: true})
       for (let i = 0; i < 20 && !await send.count(); i++) { await page.waitForTimeout(200); await wait(0.1) }
-      await roll(2.5)
+      await roll(3.5) // the day draws itself, and rests
       await tap(send)
       await page.waitForTimeout(1500)
+      // A server that has the day already answers with an error: start local_servers.py again before each take.
+      if (!await page.getByText('Köszönjük, megvan').count()) throw new Error('the day was not taken: ' + await page.getByRole('dialog').first().innerText())
       await roll(1.5)
     },
   },

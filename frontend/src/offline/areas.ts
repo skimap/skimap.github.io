@@ -148,10 +148,10 @@ export function jsonUrls(m: Manifest): string[] {
     return [tileUrl(m, 'descents'), ...(m.segstats ? [tileUrl(m, 'segstats')] : []), ...(m.routes ? [tileUrl(m, 'routes')] : []), ...(m.routeseu ? [tileUrl(m, 'routeseu')] : [])];
 }
 
-/** areas.json, which the search needs offline; optional, unlike jsonUrls. */
-const areasUrls = (m: Manifest): string[] => (m.areas ? [tileUrl(m, 'areas')] : []);
+/** areas.json for the search and resorts.json for the pages of the ski areas; optional, unlike jsonUrls. */
+const areasUrls = (m: Manifest): string[] => (['areas', 'resorts'] as const).flatMap(k => (m[k] ? [tileUrl(m, k)] : []));
 
-const PRUNABLE = /\/(descents|segments|routes|routes-eu|areas)\.json$|\/routes\/eu\/[^/]+\.json$|\/sun(-eu)?\.bin$|\/europe\/hillshade\/v1\/\d+\/\d+\/\d+\.png$/;
+const PRUNABLE = /\/(descents|segments|routes|routes-eu|areas|resorts)\.json$|\/routes\/eu\/[^/]+\.json$|\/sun(-eu)?\.bin$|\/europe\/hillshade\/v1\/\d+\/\d+\/\d+\.png$/;
 
 /** Deletes cached json, sun.bin parts (per-build files) and terrain shading tiles not in `keepUrls`;
  *  glyphs and sprites stay. */

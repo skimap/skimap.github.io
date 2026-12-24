@@ -22,6 +22,7 @@ import InAppNote from './InAppNote'
 import {useOffline} from './OfflineChip'
 import {REJECT_KEY} from './rejectKey'
 import {DaysList} from './DayTiles'
+import {MyAreasButton} from './MyAreasSheet'
 import {TellOffer} from './TellDays'
 import {SignInBody} from './SignInSheet'
 import {useBackClose} from './useBackClose'
@@ -375,8 +376,10 @@ export function DropZone({onFiles, locked, children}: {onFiles: (files: File[]) 
 }
 
 /** The window's, tab's and phone sheet's body: the drop zone with the add flow in it, then the filters and the day tiles. */
-export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter, linkGone = false}: {
+export function YourDaysBody({flow, token, onShowDay, onAreas, onNeedSignIn, inlineFooter, linkGone = false}: {
     flow: DayFlow; token: string | null; onShowDay: (id: string, label: string) => void; onNeedSignIn: () => void;
+    /** Shows all their ski areas on the map; not while a day is being added. */
+    onAreas?: (days: MyUpload[]) => void;
     /** A notification's link named a day that is not there any more. */
     linkGone?: boolean;
     /** The add and discard buttons sit in the drop zone (a window); otherwise the sheet pins them. */
@@ -401,6 +404,7 @@ export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter
                 <>
                     {mine.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                     {mine.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('day.mineError')}</p>}
+                    {mine.status === 'ready' && onAreas && !batch && !hasPreview(view) && <MyAreasButton days={mine.uploads} onClick={() => onAreas(mine.uploads)}/>}
                     {mine.status === 'ready' && (
                         <DaysList days={mine.uploads} confirmId={flow.confirmId} menuId={flow.menuId} onShow={onShowDay} onMenu={flow.setMenuId}
                                   onHide={flow.hide} onAsk={flow.setConfirmId} onDelete={flow.remove} onCancel={() => flow.setConfirmId(null)}/>
@@ -417,12 +421,12 @@ export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter
 }
 
 /** The ski days as a tab of the account window: the same body, with its own flow. */
-export function DaysPanel({active, token, map, resorts, onNeedSignIn, onShowDay, onDrawn}: {
+export function DaysPanel({active, token, map, resorts, onNeedSignIn, onShowDay, onAreas, onDrawn}: {
     active: boolean; token: string | null; map: maplibregl.Map | null; resorts: Record<string, [number, number]>;
-    onNeedSignIn: () => void; onShowDay: (id: string, label: string) => void; onDrawn?: (drawn: boolean) => void;
+    onNeedSignIn: () => void; onShowDay: (id: string, label: string) => void; onAreas?: (days: MyUpload[]) => void; onDrawn?: (drawn: boolean) => void;
 }) {
     const flow = useDayFlow({open: active, token, onNeedSignIn, onClose: noop, map, resorts, onDrawn});
-    return <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onNeedSignIn={onNeedSignIn} inlineFooter/>;
+    return <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onAreas={onAreas} onNeedSignIn={onNeedSignIn} inlineFooter/>;
 }
 const noop = () => {};
 
@@ -445,6 +449,8 @@ interface DaySheetProps {
     onCloseSignIn?: () => void;
     /** A tile was chosen: the window closes and the day is drawn on the map. */
     onShowDay?: (id: string, label: string) => void;
+    /** All their ski areas on the map. */
+    onAreas?: (days: MyUpload[]) => void;
     /** A notification's link named a day that is not there any more. */
     linkGone?: boolean;
     /** The day being added is drawn on the map (true) or gone from it. */
@@ -452,12 +458,12 @@ interface DaySheetProps {
 }
 
 /** Your ski days: add a day (pick a GPX, see it on the map from this phone alone, then add it) and see the days added. */
-export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts, wide = false, signingIn = false, onSignedIn = noop, onCloseSignIn = noop, onShowDay = noop, linkGone, onDrawn}: DaySheetProps) {
+export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts, wide = false, signingIn = false, onSignedIn = noop, onCloseSignIn = noop, onShowDay = noop, onAreas, linkGone, onDrawn}: DaySheetProps) {
     const {t} = useLang();
     const flow = useDayFlow({open, kept, token, onNeedSignIn, onClose, map, resorts, onDrawn});
     // The window and the sheet each own their Back entry.
     useBackClose(open && !wide, flow.close);
-    const body = <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onNeedSignIn={onNeedSignIn} inlineFooter={wide} linkGone={linkGone}/>;
+    const body = <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onAreas={onAreas} onNeedSignIn={onNeedSignIn} inlineFooter={wide} linkGone={linkGone}/>;
     if (wide) {
         return (
             <Modal open={open || signingIn} onClose={signingIn ? onCloseSignIn : flow.close} title={signingIn ? t('day.signIn.title') : t('day.mine')} testId="day-window">

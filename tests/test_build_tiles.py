@@ -1645,3 +1645,38 @@ def test_tracked_areas_are_marked_in_the_list_of_areas(fake_builders, tmp_path, 
     monkeypatch.setattr(build_tiles, 'TRACKED', tracked)
     build_tiles.main(['--local', str(tmp_path / 'site'), '--input', str(gpx), '--work', str(tmp_path / 'w'), '--skip-basemap'])
     assert seen == [('areas.json', tracked)]
+
+
+def _resort_inputs(tmp_path, monkeypatch):
+    write_runs(build_tiles.RUNS)
+    tracked = tmp_path / 'tracked_areas.json'
+    tracked.write_text(json.dumps({'areas': {}, 'runs': {}, 'own': {}}))
+    monkeypatch.setattr(build_tiles, 'TRACKED', tracked)
+    return tracked
+
+
+def test_the_pages_of_the_ski_areas_are_published(fake_builders, tmp_path, monkeypatch):
+    tracked = _resort_inputs(tmp_path, monkeypatch)
+    seen = []
+
+    def build_resorts(*paths):
+        seen.append(paths)
+        paths[-1].write_text('{"format":1,"resorts":[]}')
+        return paths[-1]
+    monkeypatch.setattr(build_tiles, 'build_resorts', build_resorts)
+    site = tmp_path / 'site'
+    m = build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert m['resorts'] == f'v/{m["version"]}/resorts.json'
+    assert json.loads((site / m['resorts']).read_text()) == {'format': 1, 'resorts': []}
+    assert [p.name for p in seen[0]] == ['segments.json', 'runs.geojson', 'descents.json', tracked.name, 'areas.json', 'resorts.json']
+
+
+def test_a_failed_page_file_does_not_stop_the_map(fake_builders, tmp_path, monkeypatch, capsys):
+    _resort_inputs(tmp_path, monkeypatch)
+
+    def broken(*paths):
+        raise ValueError('no')
+    monkeypatch.setattr(build_tiles, 'build_resorts', broken)
+    m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
+    assert 'resorts' not in m and 'segstats' in m
+    assert 'publishing without resorts' in capsys.readouterr().err

@@ -73,7 +73,7 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url }) => url.origin !== self.location.origin &&
-              (/\/(descents|segments|routes|routes-eu|areas)\.json$/.test(url.pathname) || /\/routes\/eu\/[^/]+\.json$/.test(url.pathname) || /\/assets\/(fonts|sprites)\//.test(url.pathname)),
+              (/\/(descents|segments|routes|routes-eu|areas|resorts)\.json$/.test(url.pathname) || /\/routes\/eu\/[^/]+\.json$/.test(url.pathname) || /\/assets\/(fonts|sprites)\//.test(url.pathname)),
             handler: 'StaleWhileRevalidate',
             // No expiry by age: saved areas need their files. The app prunes old per-build json itself.
             options: { cacheName: 'skimap-assets' },

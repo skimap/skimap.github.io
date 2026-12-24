@@ -1,5 +1,5 @@
 // Films the real app, one picture per frame, so that slow drawing on this machine never shows:
-//   node video/film.mjs --shot hook [--site https://siterkep.hu] [--size 1080x1920] [--rough] [--token T] [--gpx FILE]
+//   node video/film.mjs --shot hook [--site https://siterkep.hu] [--size 1080x1920] [--fps 60] [--rough] [--token T] [--gpx FILE]
 // Writes video/footage/<shot>.mp4 and <shot>.json (where and when the screen was tapped).
 //
 // The page's clock is stopped and moved on by one frame at a time. MapLibre, timers and requestAnimationFrame all read
@@ -21,7 +21,7 @@ const rough = process.argv.includes('--rough')
 const site = arg('--site', 'https://siterkep.hu').replace(/\/$/, '')
 const [W, H] = arg('--size', '1080x1920').split('x').map(Number)
 const PHONE = 360 // the width of the phone, in CSS pixels
-const FPS = rough ? 10 : 30
+const FPS = rough ? 10 : +arg('--fps', '30') // 60 for a moment that the film plays at half speed
 const scale = W / PHONE / (rough ? 2 : 1)
 
 const footage = fileURLToPath(new URL('footage/', import.meta.url))
@@ -32,7 +32,7 @@ fs.mkdirSync(frames, {recursive: true})
 const token = arg('--token')
 if (shot.local && !/localhost|127\.0\.0\.1/.test(site)) { console.error('this shot adds something: film it on this machine, see local_servers.py'); process.exit(2) }
 
-const browser = await chromium.launch({args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist']})
+const browser = await chromium.launch({env: {...process.env, LANG: 'hu_HU.UTF-8', LANGUAGE: 'hu'}, args: ['--lang=hu-HU', '--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist']})
 const context = await browser.newContext({
   viewport: {width: PHONE, height: Math.round(H * PHONE / W)}, deviceScaleFactor: scale, isMobile: true, hasTouch: true,
   locale: 'hu-HU', timezoneId: 'Europe/Budapest', colorScheme: 'light', serviceWorkers: 'block', ...shot.context,

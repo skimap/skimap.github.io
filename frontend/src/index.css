@@ -73,6 +73,25 @@ body {
     .sheet-enter { animation: none; }
 }
 
+/* "Síterepeim": the dots light up one after another. On the map, which is always light. */
+.area-dot { pointer-events: none; }
+.area-dot-mark {
+    display: grid; place-items: center; border-radius: 9999px; border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .35); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+    animation: area-dot-in 420ms cubic-bezier(.2, 1.6, .4, 1) backwards;
+}
+.area-dot-name {
+    position: absolute; white-space: nowrap; padding: 0 4px;
+    color: #141a26; font-size: 13px; line-height: 18px; font-weight: 700;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff;
+    animation: area-name-in 300ms ease-out backwards;
+}
+@keyframes area-dot-in { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes area-name-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+    .area-dot-mark, .area-dot-name { animation: none; }
+}
+
 /* iOS 26+ blurs whatever lies under the status bar of a Home Screen web app, unless a full-width,
    opaque, fixed box at the top centre gives WebKit a colour to fill the bar with. This strip is that box:
    it declares the surface colour but paints nothing (background-clip: text on an empty box), takes no

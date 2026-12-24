@@ -2,7 +2,7 @@ import type {LatLon, Mode} from './graph'
 import {format} from '../i18n'
 
 export interface PinLink { kind: 'pin'; at: LatLon; label: string | null; time: string | null }
-export interface RouteLink { kind: 'route'; from: LatLon; to: LatLon; mode: Mode; noLifts: boolean }
+export interface RouteLink { kind: 'route'; from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; /** Prefers sunny slopes. */ sunny?: true }
 export type SharedLink = PinLink | RouteLink
 
 const MODES: readonly Mode[] = ['fastest', 'blue', 'red']
@@ -43,7 +43,7 @@ export function parseShared(search: string): SharedLink | null {
     const old = raw === 'nolifts'
     const mode = old ? 'fastest' : raw as Mode | null
     if (!from || !to || !mode || !MODES.includes(mode)) return null
-    return {kind: 'route', from, to, mode, noLifts: old || q.get('nolifts') === '1'}
+    return {kind: 'route', from, to, mode, noLifts: old || q.get('nolifts') === '1', ...(q.get('sun') === '1' ? {sunny: true as const} : {})}
   }
   return null
 }
@@ -60,6 +60,7 @@ export function sharedUrl(base: string, link: SharedLink, hash: string): string 
     q.set('to', fmt(link.to))
     q.set('mode', link.mode)
     if (link.noLifts) q.set('nolifts', '1')
+    if (link.sunny) q.set('sun', '1')
   }
   return `${base}?${q.toString()}${hash}`
 }

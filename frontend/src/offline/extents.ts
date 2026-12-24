@@ -3,7 +3,7 @@
 import {Manifest, tileUrl} from '../map/manifest'
 import type {ArchiveKey} from './store'
 
-export type JsonKey = 'descents' | 'segstats' | 'routes' | 'routeseu' | 'areas';
+export type JsonKey = 'descents' | 'segstats' | 'routes' | 'routeseu' | 'areas' | 'resorts';
 
 export interface OfflineArea {
     id: string;
@@ -24,7 +24,7 @@ export interface OfflineIndex {
 }
 
 const ARCHIVES: string[] = ['basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments', 'europe'] satisfies ArchiveKey[];
-const JSON_FILES: JsonKey[] = ['descents', 'segstats', 'routes', 'routeseu', 'areas'];
+const JSON_FILES: JsonKey[] = ['descents', 'segstats', 'routes', 'routeseu', 'areas', 'resorts'];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);

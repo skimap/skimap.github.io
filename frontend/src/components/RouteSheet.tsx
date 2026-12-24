@@ -7,9 +7,12 @@ import {fitOptions} from '../map/bearing'
 import {setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
+import {useRouteSun} from '../route/useRouteSun'
+import {sunRoute, type SunAnswer} from '../sun/routeSun'
 import {liftsCloseFlag, route, nearestName, type LatLon, type Mode, type RouteResult, type Step} from '../route/graph'
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
+import {SwitchRow} from '../ui/SwitchRow'
 import {fieldClass} from '../ui/field'
 import {BackIcon, LocateIcon, SwapIcon} from '../ui/icons'
 import SidePanel from '../ui/SidePanel'
@@ -18,6 +21,7 @@ import {useBackClose} from './useBackClose'
 
 const CLOSE_KEY = 'skimap-lifts-close'
 const DEFAULT_CLOSE = '16:00'
+const SUNNY_KEY = 'skimap.sunny'
 const MODES: {mode: Mode; key: StringKey}[] = [
     {mode: 'fastest', key: 'route.fastest'}, {mode: 'blue', key: 'route.blue'}, {mode: 'red', key: 'route.red'},
 ]
@@ -51,13 +55,17 @@ function readClose(): string {
     } catch { return DEFAULT_CLOSE; }
 }
 
+function readSunny(): boolean {
+    try { return localStorage.getItem(SUNNY_KEY) === '1'; } catch { return false; }
+}
+
 /** What to draw on the map: the computed route, but while following a re-route with no way keeps the last good one. */
 /** Which route the map was last fitted to. Returns the new key when the map should be fitted to this route
  *  (a new start, destination, mode or lift choice), or null when it already was: reopening the sheet keeps
  *  the view the person left. Points are compared to about 10 m, so GPS jitter on "from me" does not refit. */
-export function routeFit(last: string | null, r: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}): string | null {
+export function routeFit(last: string | null, r: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunnier?: boolean}): string | null {
     const p = (a: LatLon) => `${a[0].toFixed(4)},${a[1].toFixed(4)}`;
-    const key = `${p(r.from)}|${p(r.to)}|${r.mode}|${r.noLifts ? 1 : 0}`;
+    const key = `${p(r.from)}|${p(r.to)}|${r.mode}|${r.noLifts ? 1 : 0}${r.sunnier ? '|sun' : ''}`;
     return key === last ? null : key;
 }
 
@@ -89,6 +97,9 @@ export function routeToDraw(open: boolean, computed: {result: RouteResult} | nul
     return following && !computed.result.ok && lastOk ? lastOk : computed.result;
 }
 
+/** `forecast`: the clouds are in it. */
+export type RouteSun = (SunAnswer & {forecast: boolean}) | 'loading' | 'none' | 'failed'
+
 export interface RouteBodyProps {
     lang: Lang;
     from: FromPoint;
@@ -96,6 +107,12 @@ export interface RouteBodyProps {
     mode: Mode;
     /** Leave lifts out; the grade limit of `mode` still holds. */
     noLifts: boolean;
+    /** Prefer sunny slopes. */
+    sunny?: boolean;
+    /** Absent on a map without sun data: the switch is then not shown. */
+    onSunny?: (v: boolean) => void;
+    /** What the sun does on the way (with the switch on). */
+    sun?: RouteSun | null;
     /** Lifts-close time, "HH:MM". */
     close: string;
     result: RouteResult | null;
@@ -130,7 +147,7 @@ type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 
     onSwap?: () => void;
 };
 type ModesProps = Pick<RouteBodyProps, 'lang' | 'mode' | 'noLifts' | 'onMode' | 'onNoLifts'>;
-type StepsProps = Pick<RouteBodyProps, 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
+type StepsProps = Pick<RouteBodyProps, 'sun' | 'sunny' | 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
     & {onWithoutLifts?: () => void; onShowFastest?: () => void};
 
 /** From and To with the swap button, and the hints about a missing position. */
@@ -183,6 +200,29 @@ export function RouteModes(p: ModesProps) {
     );
 }
 
+/** The switch for sunny slopes, in a row of its own so that it is not hidden at the end of the chips. */
+function RouteSunny(p: Pick<RouteBodyProps, 'lang' | 'sunny' | 'onSunny'>) {
+    if (!p.onSunny) return null;
+    return <SwitchRow label={STRINGS[p.lang]['route.sunny']} checked={!!p.sunny} onChange={p.onSunny}/>;
+}
+
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+/** What the sun does on the way, in one sentence. The share is an estimate, so it is rounded to 5 %. */
+export function sunText(sun: RouteSun, depart: Date, t: (k: StringKey) => string): string {
+    if (sun === 'loading') return '…';
+    if (sun === 'none') return t('route.sun.none');
+    if (sun === 'failed') return t('route.sun.failed');
+    if (sun.kind === 'unknown') return t('route.sun.unknown');
+    if (sun.kind === 'cloud') return t('route.sun.cloud');
+    const n = `≈${Math.round(sun.share * 20) * 5}`;
+    const said = sun.kind === 'same' ? format(t('route.sun.same'), {n})
+        : sun.extra < 30 ? format(t('route.sun.sunnierFree'), {n})
+        : format(t('route.sun.sunnier'), {n, m: minutes(sun.extra)});
+    const when = sun.day ? `${format(t(sameDay(sun.day, depart) ? 'route.sun.today' : 'route.sun.tomorrow'), {time: hhmm(sun.day)})} ` : '';
+    return `${when}${said} · ${t(sun.forecast ? 'route.sun.estimate' : 'route.sun.noForecast')}`;
+}
+
 function RouteCloseTime(p: Pick<RouteBodyProps, 'lang' | 'close' | 'onClose'>) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
@@ -220,6 +260,7 @@ export function RouteSteps(p: StepsProps) {
                     <p className="m-0 text-headline font-bold">
                         {routeSummary(r, p.depart, t)}
                     </p>
+                    {p.sunny && p.sun && <p data-testid="route-sun" className="m-0 text-subhead text-ink-2">{sunText(p.sun, p.depart, t)}</p>}
                     {r.steepest !== null && (
                         <p className="m-0 text-subhead text-ink-2">
                             {format(t('route.steepest'), {n: `${r.steepestEst ? '≈' : ''}${Math.round(r.steepest)}`})}
@@ -272,6 +313,7 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
         <>
             <div className="mt-3"><RoutePoints {...p}/></div>
             <div className="mt-4"><RouteModes {...p}/></div>
+            <RouteSunny {...p}/>
             <RouteCloseTime {...p}/>
             <RouteSteps {...p}/>
         </>
@@ -329,7 +371,7 @@ export interface RouteSheetProps {
     /** The route is the top sheet. On a laptop it stays beside the friends panel, a pin or a segment card, which then hold the back-button entry instead. */
     onTop?: boolean;
     onClose: () => void;
-    initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean};
+    initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean};
     /** Which point the next map tap sets (held by SkiMap, which gives it to the map). */
     picking: Which | null;
     onPicking: (which: Which | null) => void;
@@ -376,9 +418,14 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const [to, setTo] = useState<LatLon | null>(initial?.to ?? null);
     const [mode, setMode] = useState<Mode>(initial?.mode ?? 'fastest');
     const [noLifts, setNoLifts] = useState(initial?.noLifts ?? false);
+    const [sunny, setSunnyState] = useState(() => initial?.sunny ?? readSunny());
+    const setSunny = (v: boolean) => {
+        setSunnyState(v);
+        try { localStorage.setItem(SUNNY_KEY, v ? '1' : '0'); } catch { /* private mode */ }
+    };
     const [close, setCloseState] = useState(readClose);
     const [noLocation, setNoLocation] = useState<false | 'hint' | 'failed'>(false);
-    const [computed, setComputed] = useState<{result: RouteResult; depart: Date; for: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}} | null>(null);
+    const [computed, setComputed] = useState<{result: RouteResult; sun: RouteSun | null; depart: Date; for: Parameters<typeof routeFit>[1]} | null>(null);
 
     const setClose = (v: string) => {
         setCloseState(v);
@@ -387,6 +434,9 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
 
     // The router's data loads when the sheet first opens: routes.json and the area files of the From and To points.
     const {graph, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to);
+
+    const hasSun = !!(manifest.sun || manifest.suneu);
+    const {status: sunStatus, field} = useRouteSun({manifest, enabled: open && sunny && hasSun, at: from.at});
 
     // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
     // start the person tapped meanwhile alone.
@@ -441,8 +491,13 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     // The route follows its inputs.
     useEffect(() => {
         if (!open || !graph || !from.at || !to) { setComputed(null); return; }
-        setComputed({result: route(graph, from.at, to, mode, {noLifts}), depart: new Date(), for: {from: from.at, to, mode, noLifts}});
-    }, [open, graph, from.at, to, mode, noLifts]);
+        const depart = new Date();
+        // Until the sun data is here, and where there is none, the plain route shows.
+        const r = field ? sunRoute(graph, from.at, to, mode, {noLifts}, field, depart) : {result: route(graph, from.at, to, mode, {noLifts}), sun: null};
+        const sun: RouteSun | null = r.sun && field ? {...r.sun, forecast: field.cloud(('day' in r.sun && r.sun.day) || depart) !== null}
+            : sunStatus === 'loading' || sunStatus === 'none' || sunStatus === 'failed' ? sunStatus : null;
+        setComputed({result: r.result, sun, depart, for: {from: from.at, to, mode, noLifts, sunnier: r.sun?.kind === 'sunnier'}});
+    }, [open, graph, from.at, to, mode, noLifts, field, sunStatus]);
 
     const toRef = useRef(to);
     toRef.current = to;
@@ -466,14 +521,17 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         if (!map) return;
         // Following redraws the route on the way: that one is just there. A planned one draws itself from A to B.
         const ends = !following && from.at && to ? [from.at, to].map(([lat, lon]): [number, number] => [lon, lat]) : undefined;
-        setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends);
         const pins: {at: LatLon; label: string | null}[] = [];
         if (open && from.at) pins.push({at: from.at, label: 'A'});
         if (open && to) pins.push({at: to, label: 'B'});
-        setPins(map, pins);
+        // A route link can be here before the map's style is, on a slow phone or in a tab in the background.
+        try {
+            setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends);
+            setPins(map, pins);
+        } catch { /* style not ready: styledata comes */ }
     }, [map, open, computed, following, from.at, to]);
     useEffect(draw, [draw]);
-    // A style change (language, layer) can drop the layers; put them back.
+    // A style change (language, layer) can drop the layers, and the style may still be loading: draw then.
     useEffect(() => {
         if (!map || !open) return;
         const again = () => { if (!map.getSource('route')) draw(); };
@@ -500,7 +558,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
 
     const nameOf = useCallback((at: LatLon) => (graph && nearestName(graph, at)) ?? t('route.pointOnMap'), [graph, t]);
 
-    const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode, noLifts}) : undefined;
+    const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode, noLifts, ...(sunny ? {sunny: true as const} : {})}) : undefined;
     const shareArrival = to && computed && computed.result.ok ? () => {
         const r = computed.result;
         if (!r.ok) return;
@@ -536,7 +594,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     }, [cardShown, onCardHeight]);
 
     const body = {
-        lang, from, to, mode, noLifts, close,
+        lang, from, to, mode, noLifts, close, sunny, onSunny: hasSun ? setSunny : undefined, sun: computed?.sun ?? null,
         result: computed?.result ?? null, depart: computed?.depart ?? new Date(), closed,
         noLocation, nameOf, loadFailed, loading: !graph && !loadFailed,
         onPick: onPicking, onLocation: useLocation, onMode: setMode, onNoLifts: setNoLifts, onClose: setClose,
@@ -562,6 +620,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                 <>
                     {cardShown && <RouteCard {...body} cardRef={card} onBack={onClose}/>}
                     <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go}>
+                        <RouteSunny lang={lang} sunny={sunny} onSunny={body.onSunny}/>
                         <RouteCloseTime lang={lang} close={close} onClose={setClose}/>
                         <RouteSteps {...body}/>
                     </BottomSheet>

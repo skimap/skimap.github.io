@@ -27,6 +27,8 @@ export type SheetId =
   | 'report'
   | 'reports'
   | 'account'
+  | 'resort'
+  | 'areas'
 
 export interface Sheets {
   top: SheetId | null

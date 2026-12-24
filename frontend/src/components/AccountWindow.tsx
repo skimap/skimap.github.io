@@ -1,4 +1,5 @@
 import type maplibregl from 'maplibre-gl'
+import type {MyUpload} from '../day/client'
 import {useLang, type StringKey} from '../i18n'
 import {Button} from '../ui/Button'
 import Modal, {type ModalTab} from '../ui/Modal'
@@ -60,6 +61,8 @@ interface Props {
     onNeedSignIn: () => void;
     /** A day tile was chosen: the window closes and the day is drawn on the map. */
     onShowDay: (id: string, label: string) => void;
+    /** All their ski areas on the map: the window closes for it. */
+    onAreas?: (days: MyUpload[]) => void;
     /** A day being added is drawn on the map (true) or gone from it. */
     onDayDrawn?: (drawn: boolean) => void;
     /** Ski areas by name, as [lat, lon], to name the days being added. */
@@ -74,7 +77,7 @@ interface Props {
 }
 
 /** The account as a window from 640 px. Signed out it holds the sign-in; signed in, the tabs. */
-export default function AccountWindow({open, onClose, session, tab, onTab, onSignedIn, onAddDay, onNeedSignIn, onShowDay, onDayDrawn, resorts, paused, areasUrl, statusUrl, map = null, reportsTrack}: Props) {
+export default function AccountWindow({open, onClose, session, tab, onTab, onSignedIn, onAddDay, onNeedSignIn, onShowDay, onAreas, onDayDrawn, resorts, paused, areasUrl, statusUrl, map = null, reportsTrack}: Props) {
     const {t} = useLang();
     const account = useAccountState({open: open && session.signedIn, token: session.token, onClose});
     if (!session.signedIn) {
@@ -93,7 +96,7 @@ export default function AccountWindow({open, onClose, session, tab, onTab, onSig
             <div role="tabpanel" aria-label={label} data-testid={`account-tab-${active}`} className="flex flex-col gap-4">
                 {active === 'profile' && <ProfileCards a={account} token={session.token} onAddDay={onAddDay} onSeeAll={() => onTab('days')}
                                                        owner={session.owner && session.token ? {token: session.token, paused, areasUrl, statusUrl} : undefined}/>}
-                {active === 'days' && <DaysTab session={session} map={map} resorts={resorts} onNeedSignIn={onNeedSignIn} onShowDay={onShowDay} onDrawn={onDayDrawn}/>}
+                {active === 'days' && <DaysTab session={session} map={map} resorts={resorts} onNeedSignIn={onNeedSignIn} onShowDay={onShowDay} onAreas={onAreas} onDrawn={onDayDrawn}/>}
                 {active === 'reports' && session.owner && <ReportsTab token={session.token} track={reportsTrack}/>}
             </div>
         </Modal>
@@ -101,13 +104,13 @@ export default function AccountWindow({open, onClose, session, tab, onTab, onSig
 }
 
 /** The person's ski days: the same body as the ski day window. */
-function DaysTab({session, map, resorts, onNeedSignIn, onShowDay, onDrawn}: {
+function DaysTab({session, map, resorts, onNeedSignIn, onShowDay, onAreas, onDrawn}: {
     session: WindowSession; map: maplibregl.Map | null; resorts: Record<string, [number, number]>; onNeedSignIn: () => void; onShowDay: (id: string, label: string) => void;
-    onDrawn?: (drawn: boolean) => void;
+    onAreas?: (days: MyUpload[]) => void; onDrawn?: (drawn: boolean) => void;
 }) {
     return (
         <div data-testid="account-days-tab">
-            <DaysPanel active token={session.token} map={map} resorts={resorts} onNeedSignIn={onNeedSignIn} onShowDay={onShowDay} onDrawn={onDrawn}/>
+            <DaysPanel active token={session.token} map={map} resorts={resorts} onNeedSignIn={onNeedSignIn} onShowDay={onShowDay} onAreas={onAreas} onDrawn={onDrawn}/>
         </div>
     );
 }

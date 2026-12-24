@@ -1,21 +1,23 @@
 import type {ReactNode} from 'react'
-import {useLang, type StringKey} from '../i18n'
+import {countKey, format, useLang, type StringKey} from '../i18n'
+import type {Resort} from '../resort/resorts'
 import {IconButton} from '../ui/Button'
-import {CloseIcon} from '../ui/icons'
+import {ChevronIcon, CloseIcon} from '../ui/icons'
 
 export type Toast = {key: StringKey; vars?: Record<string, string | number>};
 
 export type StatusItem =
-    | {kind: 'meet'} | {kind: 'invite'} | {kind: 'group'} | {kind: 'day'} | {kind: 'offline'} | {kind: 'welcome'} | {kind: 'toast'; key: StringKey; vars?: Record<string, string | number>};
+    | {kind: 'meet'} | {kind: 'invite'} | {kind: 'group'} | {kind: 'day'} | {kind: 'resort'} | {kind: 'offline'} | {kind: 'welcome'} | {kind: 'toast'; key: StringKey; vars?: Record<string, string | number>};
 
 /** The one thing the status line says: a toast first, then a meeting point, a waiting invite, the group, a shown day,
- * offline, and last the sentence that greets a newcomer. */
-export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; group: boolean; day?: boolean; offline: boolean; welcome?: boolean}): StatusItem | null {
+ * the ski area that was picked, offline, and last the sentence that greets a newcomer. */
+export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; group: boolean; day?: boolean; resort?: boolean; offline: boolean; welcome?: boolean}): StatusItem | null {
     if (s.toast) return {kind: 'toast', ...s.toast};
     if (s.meet) return {kind: 'meet'};
     if (s.invite) return {kind: 'invite'};
     if (s.group) return {kind: 'group'};
     if (s.day) return {kind: 'day'};
+    if (s.resort) return {kind: 'resort'};
     if (s.offline) return {kind: 'offline'};
     if (s.welcome) return {kind: 'welcome'};
     return null;
@@ -42,6 +44,19 @@ export function InviteChip({label, onClick}: {label: string; onClick: () => void
                 className={`${BODY} active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text`}>
             <span aria-hidden="true" className="shrink-0 w-2 h-2 rounded-full bg-accent"/>
             <span className="min-w-0 line-clamp-2 break-words">{label}</span>
+        </button>
+    );
+}
+
+/** The body for the ski area that was picked in the search: a tap opens its page. */
+export function ResortChip({resort, onClick}: {resort: Resort; onClick: () => void}) {
+    const {t} = useLang();
+    const n = resort.runs.length;
+    return (
+        <button type="button" onClick={onClick} data-testid="resort-chip"
+                className={`${BODY} active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text`}>
+            <span className="min-w-0 line-clamp-2 break-words">{format(t(countKey(n, 'resort.chipOne', 'resort.chip')), {name: resort.name, n})}</span>
+            <span className="shrink-0 text-ink-3 flex items-center"><ChevronIcon size={18}/></span>
         </button>
     );
 }

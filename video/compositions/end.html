@@ -1,0 +1,45 @@
+<!-- 32-36 s: where to go -->
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <style>
+    #end-mark { position: absolute; left: 120px; top: 560px; width: 208px; height: 208px; border-radius: 48px; overflow: hidden; }
+    #end-mark img { width: 208px; height: 208px; display: block; }
+    #end-text { position: absolute; left: 120px; top: 800px; width: 768px; }
+    #end-name { font-size: 142px; line-height: 1.08; font-weight: 760; letter-spacing: -0.05em; color: #1d73d8; margin: 0; white-space: nowrap; }
+    #end-ask { font-size: 56px; line-height: 1.12; font-weight: 660; letter-spacing: -0.025em; margin-top: 14px; }
+    #end-credits { font-size: 28px; line-height: 1.35; font-weight: 540; color: #4a5263; margin-top: 34px; }
+    @container (max-height: 1400px) {
+      #end-mark { left: 72px; top: 330px; }
+      #end-text { left: 72px; top: 570px; width: 936px; }
+    }
+  </style>
+  <div id="root" data-composition-id="end" data-width="1080" data-height="1920">
+    <div class="stage">
+      <div class="card" data-layout-allow-overflow id="end-card"><div class="cam" id="end-cam"><img id="end-still" src="assets/made/end.jpg" alt="" /></div></div>
+      <div id="end-mark"><img src="assets/icon.svg" alt="" /></div>
+      <div id="end-text">
+        <h1 id="end-name" class="row" data-layout-allow-overflow><span>siterkep.hu</span></h1>
+        <div id="end-ask">Add hozzá a síelős napodat!</div>
+        <div id="end-credits">© OpenStreetMap közreműködők<br />OpenSkiMap · Protomaps · Copernicus</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const tl = gsap.timeline({ paused: true });
+      const card = document.getElementById("end-card"), mark = document.getElementById("end-mark");
+      // The card becomes the app's icon: it shrinks onto the place where the icon stands.
+      const c = { x: card.offsetLeft, y: card.offsetTop, w: card.offsetWidth, h: card.offsetHeight };
+      const m = { x: mark.offsetLeft, y: mark.offsetTop, w: mark.offsetWidth };
+      gsap.set("#end-cam", { transformOrigin: "0 0", scale: 0.8889, x: 0, y: -225 * 0.8889 });
+      gsap.set("#end-mark", { opacity: 0 });
+      tl.fromTo("#end-card", { x: 0, y: 0, scaleX: 1, scaleY: 1, transformOrigin: "0 0" }, { x: m.x - c.x, y: m.y - c.y, scaleX: m.w / c.w, scaleY: m.w / c.h, duration: 0.6, ease: "power3.inOut" }, 0)
+        .to("#end-mark", { opacity: 1, duration: 0.16, ease: "none" }, 0.42)
+        .to("#end-card", { opacity: 0, duration: 0.05 }, 0.6)
+        .fromTo("#end-name span", { yPercent: 118 }, { yPercent: 0, duration: 0.6, ease: "expo.out" }, 0.5)
+        .fromTo("#end-ask", { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "none" }, 0.8)
+        .fromTo("#end-credits", { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "none" }, 0.95);
+      window.__timelines["end"] = tl;
+    })();
+  </script>
+</template>

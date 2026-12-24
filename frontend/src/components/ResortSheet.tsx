@@ -1,0 +1,95 @@
+import {useState} from 'react'
+import {countKey, format, type StringKey, useLang} from '../i18n'
+import {pisteColor} from '../legend'
+import {winterName} from '../map/freshness'
+import {runTitle} from '../map/runTitle'
+import {GRADE_COLORS} from '../map/segments'
+import {filterRuns, type Grade, gradesOf, type Resort, type ResortRun, summary} from '../resort/resorts'
+import {Button} from '../ui/Button'
+import {ChevronIcon} from '../ui/icons'
+import {Segmented} from '../ui/Segmented'
+import {SWATCH_RING} from '../ui/StatTile'
+import BottomSheet from './BottomSheet'
+import {useBackClose} from './useBackClose'
+
+const COLOUR = ['resort.blue', 'resort.red', 'resort.black'] as const satisfies readonly StringKey[]
+
+const Swatch = ({pct}: {pct: number}) =>
+    <i aria-hidden="true" className={`inline-block w-2.5 h-2.5 mr-1 rounded-sm align-baseline ${SWATCH_RING}`} style={{background: pisteColor(pct)}}/>
+
+/** One marked run: its colour on the signs, and the steepness that was measured. */
+function RunRow({run, onClick}: {run: ResortRun; onClick: () => void}) {
+    const {t} = useLang()
+    const about = run.rough || run.rec === 1 ? '≈' : ''
+    const note = run.rec === 1 ? 'resort.oneRec' : run.rough ? 'resort.few' : null
+    return (
+        <button type="button" onClick={onClick} data-testid="resort-run"
+                className="w-full min-h-[44px] flex items-center gap-3 px-4 py-2 text-left text-ink active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
+            <span className={`shrink-0 w-5 h-5 rounded-full ${run.signed === null ? 'border-2 border-dashed border-field-border' : 'shadow-[0_0_0_1px_var(--separator)]'}`}
+                  style={run.signed === null ? undefined : {background: GRADE_COLORS[run.signed]}}>
+                <span className="sr-only">{run.signed === null ? t('seg.ungraded') : format(t('resort.marked'), {colour: t(COLOUR[run.signed])})}</span>
+            </span>
+            <span className="flex-1 min-w-0">
+                <span className="block break-words text-body font-semibold">{runTitle(run.name, t)}</span>
+                <span className="block text-subhead text-ink-2 tabular-nums">
+                    <span className="whitespace-nowrap"><Swatch pct={run.avg}/>{t('resort.avg')} {about}{run.avg}%</span>
+                    {' · '}
+                    <span className="whitespace-nowrap"><Swatch pct={run.max}/>{t('resort.max')} {about}{run.max}%</span>
+                </span>
+                {run.signed !== null && run.steeper > 0 &&
+                    <span className="block text-footnote font-semibold text-ink">{format(t(countKey(run.steeper, 'resort.sectionsOne', 'resort.sections')), {n: run.steeper})}</span>}
+                {note && <span className="block text-footnote text-ink-2">{t(note)}</span>}
+            </span>
+            <span className="shrink-0 text-ink-3 flex items-center"><ChevronIcon size={18}/></span>
+        </button>
+    )
+}
+
+/** What is known of one ski area: how much of it was recorded, and every measured run beside its marked colour. */
+export function ResortBody({resort, onRun}: {resort: Resort; onRun: (run: ResortRun) => void}) {
+    const {t} = useLang()
+    const [grade, setGrade] = useState<Grade | 'all'>('all')
+    const grades = gradesOf(resort.runs)
+    const {within, steeper, few} = summary(resort.runs)
+    const n = resort.recordings
+    return <>
+        <div>
+            <p className="m-0 text-callout font-semibold">{format(t('resort.count'), {n: resort.runs.length, marked: resort.marked})}</p>
+            <p className="m-0 mt-0.5 text-subhead text-ink-2">
+                {format(t(countKey(n, 'resort.recordingsOne', 'resort.recordings')), {n})}
+                {resort.last ? ` · ${format(t('resort.last'), {winter: winterName(resort.last)})}` : ''}
+            </p>
+        </div>
+        {within + steeper + few > 0 && <div className="text-subhead" data-testid="resort-summary">
+            {within > 0 && <p className="m-0">{format(t(countKey(within, 'resort.withinOne', 'resort.within')), {n: within})}</p>}
+            {steeper > 0 && <p className="m-0">{format(t(countKey(steeper, 'resort.steeperOne', 'resort.steeper')), {n: steeper})}</p>}
+            {few > 0 && <p className="m-0 text-ink-2">{format(t(countKey(few, 'resort.tooFewOne', 'resort.tooFew')), {n: few})}</p>}
+        </div>}
+        {grades.length > 1 && <Segmented label={t('resort.colour')} value={String(grade)} onChange={v => setGrade(v === 'all' ? 'all' : Number(v) as Grade)}
+                                        options={[{value: 'all', label: t('resort.all')}, ...grades.map(g => ({value: String(g), label: t(COLOUR[g])}))]}/>}
+        <div className="bg-surface-2 rounded-tile overflow-hidden divide-y divide-separator">
+            {filterRuns(resort.runs, grade).map(r => <RunRow key={r.name} run={r} onClick={() => onRun(r)}/>)}
+        </div>
+    </>
+}
+
+/** The page of a ski area. A run opens the card of its steepest section over it, and Back returns here. */
+export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay}: {
+    resort: Resort | null; onClose: () => void; onRun: (run: ResortRun) => void; onShare: () => void;
+    /** Absent while the day server is off. */
+    onAddDay?: () => void;
+}) {
+    const {t} = useLang()
+    useBackClose(resort !== null, onClose)
+    return (
+        <BottomSheet open={resort !== null} onClose={onClose} title={resort?.name ?? ''} size="resizable" memory={resort ? `resort:${resort.slug}` : undefined}
+                     footer={<div className="flex gap-2 [&>button]:px-3">
+                         <Button variant="secondary" onClick={onShare}>{t('resort.share')}</Button>
+                         {onAddDay && <Button className="flex-1" onClick={onAddDay}>{t('resort.addDay')}</Button>}
+                     </div>}>
+            <div className="flex flex-col gap-3 pb-3" data-testid="resort-sheet">
+                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun}/>}
+            </div>
+        </BottomSheet>
+    )
+}

@@ -516,3 +516,43 @@ describe('routeFitPadding', () => {
         expect(room(routeFitPadding({wide: true, height: 200, cardHeight: 0, sheetHeight: 0, leftWidth: 420}), 200)).toBeGreaterThanOrEqual(120);
     });
 });
+
+describe('the sunny switch', () => {
+    const line = (sun: RouteBodyProps['sun'], over: Partial<RouteBodyProps> = {}) => html({lang: 'hu', sunny: true, onSunny: noop, sun, ...over});
+    const morning = new Date(2026, 11, 8, 10, 0, 0);
+    it('is a switch in a row of its own, and only on a map with sun data', () => {
+        expect(html({lang: 'hu', sunny: true, onSunny: noop})).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*min-h-\[44px\]/);
+        expect(html({lang: 'hu', sunny: true, onSunny: noop})).toContain('Inkább napos úton');
+        expect(html({onSunny: noop})).toContain('Prefer sunny slopes');
+        expect(html()).not.toContain('role="switch"');
+    });
+    it('says how sunny the way is and what it costs', () => {
+        expect(line({kind: 'sunnier', share: 0.97, extra: 70, day: null, forecast: true})).toContain('≈95% napon · 1 perccel hosszabb · becslés<');
+        expect(line({kind: 'sunnier', share: 0.8, extra: 10, day: null, forecast: true})).toContain('≈80% napon, ugyanannyi idő alatt · becslés<');
+    });
+    it('says that there is no much sunnier way', () => {
+        expect(line({kind: 'same', share: 0.62, day: null, forecast: false})).toContain('≈60% napon, nincs jóval naposabb út · becslés előrejelzés nélkül<');
+    });
+    it('names the time it is for when the sun is down', () => {
+        expect(line({kind: 'same', share: 0.62, day: morning, forecast: true})).toContain('Most nem süt a nap. Holnap 10:00-kor: ≈60% napon, nincs jóval naposabb út');
+        expect(line({kind: 'same', share: 0.62, day: morning, forecast: true}, {depart: new Date(2026, 11, 8, 5, 0, 0)})).toContain('Ma 10:00-kor: ≈60% napon');
+    });
+    it('does not promise sun under cloud, nor where nothing is known', () => {
+        expect(line({kind: 'cloud', day: null, forecast: true})).toContain('Felhős idő várható, a napot nem számoltuk<');
+        expect(line({kind: 'unknown', forecast: false})).toContain('Erre az útra nincs napadat<');
+        expect(line('none')).toContain('Erre a területre még nincs napadat<');
+        expect(line('failed')).toContain('A napadat most nem érhető el<');
+    });
+    it('shows the route while the sun data loads, and nothing about the sun when off', () => {
+        const h = line('loading');
+        expect(h).toContain('18 perc');
+        expect(h).toMatch(/data-testid="route-sun"[^>]*>…</);
+        expect(html({lang: 'hu', sunny: false, onSunny: noop, sun: null})).not.toContain('route-sun');
+    });
+    it('frames a sunnier way anew, but not the same way with the switch on', () => {
+        const r = {from: [47, 12] as [number, number], to: [47.1, 12.1] as [number, number], mode: 'fastest' as const, noLifts: false};
+        const key = routeFit(null, r);
+        expect(routeFit(key, {...r, sunnier: false})).toBeNull();
+        expect(routeFit(key, {...r, sunnier: true})).not.toBeNull();
+    });
+});

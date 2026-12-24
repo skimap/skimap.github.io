@@ -76,21 +76,6 @@ export function aspectDeg(v: number): number | null {
     return v === FLAT_ASPECT ? null : v * 360 / 255;
 }
 
-const rad = (d: number) => d * Math.PI / 180;
-
-/** The resort whose centre is nearest to the point, if within maxKm. */
-export function pickResort(dir: SunDirectory, lat: number, lon: number, maxKm = 40): SunResortInfo | null {
-    let best: SunResortInfo | null = null;
-    let bestKm = maxKm;
-    for (const r of dir.resorts) {
-        const a = Math.sin(rad(r.lat - lat) / 2) ** 2
-            + Math.cos(rad(lat)) * Math.cos(rad(r.lat)) * Math.sin(rad(r.lon - lon) / 2) ** 2;
-        const km = 2 * 6371 * Math.asin(Math.sqrt(a));
-        if (km <= bestKm) { best = r; bestKm = km; }
-    }
-    return best;
-}
-
 /** Cache key of a part: the directory or one resort's block. */
 export function sunKey(url: string, part: 'dir' | string): string {
     return part === 'dir' ? `${url}?part=dir` : `${url}?part=${encodeURIComponent(part)}`;

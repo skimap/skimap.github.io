@@ -2,9 +2,10 @@
 import {useEffect, useRef, useState} from 'react'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {ASSET_CACHE} from '../offline/areas'
+import {holds} from '../sun/area'
 import {findSun, type FoundBlock, type FoundSun} from '../sun/findSun'
 import {loadForecast} from '../sun/forecast'
-import type {SunBlock, SunDirectory, SunResortInfo} from '../sun/format'
+import type {SunBlock, SunDirectory} from '../sun/format'
 import {RECENT_CACHE} from '../sun/recent'
 import {sunField, type SunField} from '../sun/routeSun'
 import {forecastDeps, openCache, savedSuns} from '../sun/sources'
@@ -12,15 +13,6 @@ import type {LatLon} from './graph'
 
 /** none: the place has no sun data; failed: it could not be loaded. */
 export type RouteSunStatus = 'off' | 'loading' | 'ready' | 'none' | 'failed'
-
-const PAD_M = 500, M_PER_DEG = 111_195
-
-/** The point is in the area's box, or within half a kilometre of it. */
-export function holds(info: Pick<SunResortInfo, 'bbox'>, [lat, lon]: LatLon): boolean {
-    const [w, s, e, n] = info.bbox
-    const dLat = PAD_M / M_PER_DEG, dLon = dLat / Math.max(0.01, Math.cos(lat * Math.PI / 180))
-    return lon >= w - dLon && lon <= e + dLon && lat >= s - dLat && lat <= n + dLat
-}
 
 /** The block of the area holding the point. The recorded resort nearest to it can be another valley's: then the
  *  European ski area there. Null when none has sun data. */

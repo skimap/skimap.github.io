@@ -142,4 +142,28 @@ describe('findSun', () => {
         expect(block.info.track).toBe(false); // so it is not kept as a track resort's
         expect(block.stale).toBe(true);
     });
+
+    it('takes the European area with slopes at the centre, not a recorded one 25 km away', async () => {
+        const directory = (name: string, km: number) => {
+            const d = km / 111.2, near = 2 / 111.2;
+            const json = new TextEncoder().encode(JSON.stringify({resorts: [{...berg, name, lat: berg.lat + d,
+                bbox: [berg.lon - near, berg.lat + d - near, berg.lon + near, berg.lat + d + near]}]}));
+            const out = new Uint8Array(12 + json.length);
+            out.set(bytes.subarray(0, 8));
+            new DataView(out.buffer).setUint32(8, json.length, true);
+            out.set(json, 12);
+            return out;
+        };
+        const {sources} = setup({euUrl: NEW_EU, stored: [[sunKey(NEW, 'dir'), directory('Ischgl', 25)], [sunKey(NEW_EU, 'dir'), directory('Arlberg', 0)]]});
+        expect(await find(sources)).toMatchObject({dir: 'eu', info: {name: 'Arlberg'}});
+        // without the European file there is only the recorded one, as before
+        const {sources: alone} = setup({euUrl: NEW_EU, stored: [[sunKey(NEW, 'dir'), directory('Ischgl', 25)]]});
+        expect(await find(alone)).toMatchObject({dir: 'main', info: {name: 'Ischgl'}});
+        // and at Ischgl itself the large European file is not even asked for
+        const {sources: there} = setup({euUrl: NEW_EU, stored: [[sunKey(NEW, 'dir'), directory('Ischgl', 0)]]});
+        const fetchFn = vi.fn(there.deps.fetch);
+        there.deps.fetch = fetchFn;
+        expect(await find(there)).toMatchObject({dir: 'main', info: {name: 'Ischgl'}});
+        expect(fetchFn).not.toHaveBeenCalled();
+    });
 });

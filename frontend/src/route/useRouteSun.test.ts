@@ -1,6 +1,7 @@
 import {describe, expect, it, vi} from 'vitest'
+import {holds} from '../sun/area'
 import type {FoundSun} from '../sun/findSun'
-import {blockFor, holds} from './useRouteSun'
+import {blockFor} from './useRouteSun'
 
 const info = (name: string, bbox: [number, number, number, number]) => ({name, bbox, lat: 47, lon: 12, elev: 0, tz: 'Europe/Vienna', trees: false, spacing: 20, samples: 0, offset: 0, length: 1})
 const found = (dir: 'main' | 'eu', i: ReturnType<typeof info>, block: unknown = {info: i}) => ({dir, info: i, key: i.name, block: block ? async () => block : null}) as unknown as FoundSun

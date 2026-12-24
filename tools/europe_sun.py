@@ -3,7 +3,7 @@
 sun-eu.bin uses the sun.bin container (tools/sun_format.py) and lists every area in areas.json, so the app
 has a point, a height and a time zone for the weather everywhere. Each area's block is computed once, cached
 in the bucket under europe/sun/v1/<area id>.bin, and reused (a failed area is marked with the date and tried
-again after 7 days); a build computes new blocks until its time
+again after 7 days, and an area whose runs have changed much is computed again); a build computes new blocks until its time
 budget runs out (largest areas first), and lists the rest with length 0 ("sun data coming soon").
 
 Bump CACHE_PREFIX whenever encode_block or build_resort output changes: older objects are then ignored.
@@ -28,6 +28,7 @@ READ_WORKERS = 16  # cached blocks read at once: about 3000 of them, one round t
 MAX_CONSECUTIVE_RAISES = 3  # this many builds raising in a row: the terrain model is unreachable
 NO_NAME = "Ski area"
 SPACING_M = 20.0
+CHANGED = 0.2  # an area whose runs are this much longer or shorter than its block's is computed again
 MAX_SAMPLES = 16000  # about 31 gzip bytes a sample: keeps a block near the 500 kB the track resorts are held to
 
 
@@ -79,6 +80,15 @@ def run_metres(edges: list[SkiEdge]) -> float:
         for (x0, y0), (x1, y1) in zip(e.coords, e.coords[1:]):
             total += math.hypot((x1 - x0) * M_PER_DEG * math.cos(math.radians((y0 + y1) / 2)), (y1 - y0) * M_PER_DEG)
     return total
+
+
+def runs_changed(info: dict, metres: float) -> bool:
+    """Whether a block was computed for clearly other runs than the area has now. One from before `metres` was
+    kept with it is judged by its samples, and only for runs it lacks: until 23 December 2026 the recorded
+    slopes were left out."""
+    if "metres" in info:
+        return abs(metres - info["metres"]) > CHANGED * info["metres"]
+    return info.get("samples", 0) * info.get("spacing", 0) < (1 - CHANGED) * metres
 
 
 def _default_tz():
@@ -137,6 +147,7 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
     start = clock()
     for a, key in todo:
         aid = a["id"]
+        metres = run_metres(edges[aid])
         cached = reads[key].result()
         stale = None
         if cached is not None:
@@ -147,6 +158,8 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
                     made = terrain_only_on(info)
                     if made is None or today - made >= timedelta(days=RETRY_DAYS):
                         stale = (info, block)  # retry the canopy; this one stays if the budget runs out first
+                elif block and runs_changed(info, metres):
+                    stale = (info, block)
                 elif block or (failed is not None and today - failed < timedelta(days=RETRY_DAYS)):
                     found[aid] = (info, block)
                     continue
@@ -160,7 +173,7 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
                 found[aid] = stale
             continue
         tz = tz_of(a["lat"], a["lon"])
-        spacing = max(SPACING_M, run_metres(edges[aid]) / MAX_SAMPLES)
+        spacing = max(SPACING_M, metres / MAX_SAMPLES)
         try:
             r = build_resort(names[aid], [a["lat"], a["lon"]], edges[aid], dem, canopy, tz, spacing_m=spacing)
         except Exception as e:
@@ -180,7 +193,7 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
             found[aid] = stale  # the retry failed: the terrain-only block keeps serving and is tried again next build
             continue
         found[aid] = ({"failed": today.isoformat()}, b"") if r is None \
-            else (_info(r), gzip.compress(encode_block(r), 9, mtime=0))
+            else ({**_info(r), "metres": round(metres)}, gzip.compress(encode_block(r), 9, mtime=0))
         if r is not None and canopy is not None and not r.trees:
             # built without the canopy it asked for: kept dated, retried after RETRY_DAYS
             print(f"warning: {names[aid]} built without canopy, retried in {RETRY_DAYS} days", file=sys.stderr)
@@ -199,7 +212,7 @@ def build_eu_sun(areas: list[dict], runs_geojsonl: Path, out: Path, client, buck
             lat, lon = round(float(a["lat"]), 5), round(float(a["lon"]), 5)
             info = {"lat": lat, "lon": lon, "elev": int(a.get("elev") or 0), "tz": tz_of(a["lat"], a["lon"]),
                     "trees": False, "bbox": [lon, lat, lon, lat], "spacing": 0, "samples": 0}
-        entries.append(({"name": names[a["id"]], **{k: v for k, v in info.items() if k != "terrain_only"}}, block))
+        entries.append(({"name": names[a["id"]], **{k: v for k, v in info.items() if k not in ("terrain_only", "metres")}}, block))
     with_sun = sum(1 for _, b in entries if b)
     print(f"sun-eu.bin: {len(entries)} areas, {with_sun} with sun data ({new} computed this build)")
     return write_sun_blocks(Path(out), entries)

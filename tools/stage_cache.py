@@ -2,9 +2,11 @@
 
 An entry is ROOT/kind/key with its files and, written last, `done`, which lists them with their sizes. An
 entry without it, or whose files do not agree with it, is a miss. Nothing in it is a pickle."""
+import ast
 import functools
 import gzip
 import hashlib
+import inspect
 import json
 import os
 import shutil
@@ -20,7 +22,6 @@ from pmtiles.reader import MmapSource, all_tiles
 
 REPO = Path(__file__).resolve().parent.parent
 DONE = 'done'
-SOURCES = ('tools/**/*.py', 'day/resorts.*', 'ski_renderer/src/**/*', 'ski_renderer/Cargo.toml')
 ARITHMETIC = ('NPY_DISABLE_CPU_FEATURES', 'OPENBLAS_CORETYPE')  # which loops numpy and OpenBLAS pick
 
 
@@ -48,14 +49,55 @@ def tippecanoe_version() -> str | None:
         return None
 
 
+def _module_file(name: str) -> Path | None:
+    """The file of a module of this repository; None for any other."""
+    p = REPO.joinpath(*name.split('.'))
+    return next((f for f in (p.with_suffix('.py'), p / '__init__.py') if f.is_file()), None)
+
+
+def _imported(tree: ast.AST, package: str) -> set[str]:
+    """Every module name an import anywhere in the file can mean; `from a import b` gives a and a.b."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ''
+            if node.level:
+                up = package.split('.')[:len(package.split('.')) - node.level + 1]
+                base = '.'.join([*up, *filter(None, [base])])
+            names.update([base, *(f'{base}.{a.name}' for a in node.names)])
+    return names
+
+
+def sources_of(*modules: str) -> list[Path]:
+    """The repository's files that these modules run: they, what they import however far down, the packages
+    around those, and the .json of the same name beside one (day/resorts.json)."""
+    found: dict[str, Path] = {}
+    todo = list(modules)
+    while todo:
+        name = todo.pop()
+        file = _module_file(name)
+        if file is None or name in found:
+            if file is None and name in modules:
+                raise ModuleNotFoundError(name)
+            continue
+        found[name] = file
+        package = name if file.name == '__init__.py' else name.rpartition('.')[0]
+        todo += filter(None, [name.rpartition('.')[0], *_imported(ast.parse(file.read_bytes()), package)])
+    beside = {f.with_suffix('.json') for f in found.values()}
+    return sorted({*found.values(), *(f for f in beside if f.is_file())})
+
+
 @functools.lru_cache(maxsize=None)
-def code_key() -> str:
-    """Everything that could make the same input come out otherwise: the code, the installed packages,
-    Python, tippecanoe and the arithmetic settings."""
-    files = sorted({f for pattern in SOURCES for f in REPO.glob(pattern) if f.is_file() and f.suffix != '.pyc'})
+def code_key(*parts_of: str | Callable) -> str:
+    """Everything that could make the same input of a stage come out otherwise: the files that the modules
+    named here run, the text of the functions given here, the installed packages, Python, tippecanoe and the
+    arithmetic settings. What a stage is handed (the terrain model, say) is not found by its imports: name it."""
     parts = [list(sys.version_info[:2]), [os.environ.get(k) for k in ARITHMETIC], tippecanoe_version(),
-             sorted(f'{d.metadata["Name"]}=={d.version}' for d in metadata.distributions())]
-    for f in files:
+             sorted(f'{d.metadata["Name"]}=={d.version}' for d in metadata.distributions()),
+             [inspect.getsource(f) for f in parts_of if callable(f)]]
+    for f in sources_of(*(m for m in parts_of if isinstance(m, str))):
         parts += [f.relative_to(REPO).as_posix(), f.read_bytes()]
     return digest(*parts)
 

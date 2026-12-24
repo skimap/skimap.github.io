@@ -169,7 +169,7 @@ def area_key(job: AreaJob, ctx: dict) -> str:
     """The fingerprint of everything the area's result is made from."""
     a = job.a
     return digest(
-        code_key(), ctx['cfg'], ctx['resorts'],
+        code_key('tools.build_surface'), ctx['cfg'], ctx['resorts'],
         [ctx['dem'] is not None, ctx['rescue_dem'] is not None],
         [a.key, a.lon0, a.lat0], a.xy, a.z, a.t, a.pass_id, job.runs,
         *_by_order(job.officials),

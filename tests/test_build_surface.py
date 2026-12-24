@@ -673,7 +673,7 @@ def test_the_area_key_changes_with_everything_the_area_is_made_from(tmp_path, mo
     changed['decision'] = _key(tmp_path, decisions=[_decision('d1', lon, lat, grade=1)])
     changed['decision gone'] = _key(tmp_path, decisions=[])
     changed['resorts'] = _key(tmp_path, resorts=[('There', 47.0, 10.0)])
-    monkeypatch.setattr(bs, 'code_key', lambda: 'other code')
+    monkeypatch.setattr(bs, 'code_key', lambda *_: 'other code')
     changed['code'] = _key(tmp_path)
     assert [name for name, key in changed.items() if key == base] == []
     assert len(set(changed.values())) == len(changed)

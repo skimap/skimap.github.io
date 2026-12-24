@@ -5,7 +5,7 @@ Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Pull requests 43 to 52 are merged. Number 52 (24 December) brought the whole third cut, "Hol találkozzunk?", the way not taken in grey, the missing runs on every ski area's page, the end of a false "Offline", and a tapped slope without recordings outlined on the map. **The long film is approved ("The big film is good") and the only video**: the owner saw four short clips on 24 December ("These weren't as good. Just keep the big film") and dropped them, and the pictures for the groups too. The map build started with the merge; when it is done the pages list what is missing. Then: film `resort` again without `--resorts`, read the numbers again, render, and post. Before that the film says things (Hochkar 25, 17, 8) that the live map does not say yet.
+1. Pull requests 43 to 52 are merged. Number 52 (24 December) brought the whole third cut, "Hol találkozzunk?", the way not taken in grey, the missing runs on every ski area's page, the end of a false "Offline", and a tapped slope without recordings outlined on the map. **The long film is approved ("The big film is good") and the only video**: the owner saw four short clips on 24 December ("These weren't as good. Just keep the big film") and dropped them, and the pictures for the groups too. The map build of 24 December is out, and the live page of Hochkar says what the film says (25, 17, 8); `resort` was filmed again from it (`--size 1620x4050`).
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
@@ -222,6 +222,16 @@ Written before the merge of Block C, which has happened since. The lists of what
 - **Studio "Cut this jump"** now cuts at once and shows "Stretch cut out." with Undo (7ea5120). Before, it only marked the range, and the button stayed.
 - **Older state, all DONE and on main:** Studio redesign, map UI overhaul, Europe-wide route planning, faster tile build.
 
+## One list of recorded ski areas, and what a build computes again (24 December)
+The owner asked why a build takes 40 minutes, and for one list of the ski areas with tracks. What was found, from the logs of runs 51629482412 (42 min) and 51685714936 (20 min):
+- **Any change in `tools/` threw away every kept stage**, also one of a tool a stage never uses. A stage's key now holds the files its module imports, however far down (`code_key` and `sources_of` in `tools/stage_cache.py`). What a stage is handed and does not import must be named in the key, as the terrain model is.
+- **The sun of the archive's 35 resorts was computed again for nothing**: every build rounds a few points of the routes to the other side, about a metre. A kept block now holds its slopes and stays while each is within 2 m (`same_slopes` in `tools/build_sun.py`). Held against the maps of 23 and 24 December: 34 of 39 blocks stay, before none.
+- **Recorded areas over 16 km from the archive's get a sun block of their own** (`sun_points`): Hochkar, Simonhöhe, Klippitztörl, Kotelnica. A nearer one shares its neighbour's, so that a route across valleys knows the sun all the way.
+- **354 ski areas had sun data that the app never showed** (Ski Arlberg, Livigno, Kronplatz): it took the nearest of the 35 within 40 km, slopes there or not. `pickArea` in `frontend/src/sun/area.ts` now takes the area whose slopes are at the point.
+- **The European sun of recorded areas lacked their recorded slopes** (Kreischberg had 6 % of its own). An area whose runs differ by over a fifth from its block's is computed again, within the nightly's 20 minutes.
+- The circles of the zoomed-out map are the recorded areas of `resorts.json` (`frontend/src/resort/circles.ts`).
+- **The first build after the merge computes everything once more.** After it, a change of one small tool should take 10 minutes or less, by estimate: tests 3 min, lists and runs 1 min, publish and the rest. Read the log of the second build and write the measured time here.
+
 ## Tile build times
 On GitHub (3 workers), from the log of run 51439445872 on 23 December, the last build without Block C. No new European sun or shading was computed (`EU: false`). Whole run 33 minutes; the runs of the days before took 51 to 57.
 
@@ -253,7 +263,6 @@ The tile build needs things a fresh container lacks:
 
 ## Next steps
 Blocks A, B and C are done. Nothing is planned in detail. Candidates, the most useful first:
-- **Circles for all recorded ski areas** on the zoomed-out map, not only the 35 of the archive (`areasGeoJSON` in `MapView.tsx` gets `map_data.json`; the marked areas are in `areas.json`).
 - **Areas of a run beyond its first.** `keep_run` in `tools/europe.py` keeps only the first ski area of a run. Taking all of them would give Val Gardena and the like their own sun and offline data; it changes the sun cache and the offline index.
 - **The final E0 score**: open until a second person has answered 15 places (see "The E0 test set").
 - **A lift ridden down, beside its line**: `riding_down` in `ski_renderer/src/main.rs` needs the recording within 5 m of the lift line. At Cortina Tofane it lies 5 to 8 m beside it, so the steep parts of the ride stay a slope. A ride could go on over such a part when the same lift is on both sides of it.

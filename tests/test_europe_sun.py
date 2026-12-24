@@ -546,3 +546,54 @@ def test_the_r2_client_has_a_connection_for_every_reader(monkeypatch):
     for name in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"):
         monkeypatch.setenv(name, "x")
     assert r2_client().meta.config.max_pool_connections >= eu.READ_WORKERS
+
+
+def _longer(tmp_path, times):
+    """The runs of _setup, with area A's repeated beside themselves."""
+    lines = (tmp_path / "r.geojsonl").read_text().splitlines()
+    of_a = [x for x in lines if json.loads(x)["properties"]["area"] == "A"]
+    out = tmp_path / "longer.geojsonl"
+    out.write_text("\n".join(lines + of_a * times) + "\n")
+    return out
+
+
+def _cached_info(client, aid):
+    return unpack_cached(client.get_object(Bucket="b", Key=f"{eu.CACHE_PREFIX}{aid}.bin")["Body"].read())
+
+
+def test_an_area_with_many_more_runs_is_computed_again(tmp_path, monkeypatch):
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    day = date(2026, 12, 1)
+    out = _eu(tmp_path, "1.bin", runs, client, None, day)
+    assert b"metres" not in out.read_bytes()
+    calls.clear()
+    _eu(tmp_path, "2.bin", runs, client, None, day)
+    assert calls == []
+    before = out.read_bytes()
+    kept = _eu(tmp_path, "3.bin", _longer(tmp_path, 1), client, None, day, budget_s=0)
+    assert calls == [] and [r["length"] for r in _dir(kept)[1]["resorts"]] == [r["length"] for r in _dir(out)[1]["resorts"]]
+    _eu(tmp_path, "4.bin", _longer(tmp_path, 1), client, None, day)
+    assert len(calls) == 1
+    calls.clear()
+    _eu(tmp_path, "5.bin", _longer(tmp_path, 1), client, None, day)
+    assert calls == [] and before
+
+
+def test_a_block_from_before_the_runs_were_counted_is_judged_by_its_samples(tmp_path, monkeypatch):
+    """Until 23 December the recorded slopes were left out of an area's runs: Kreischberg had 6 % of its own."""
+    runs, client = _setup(tmp_path)
+    calls = []
+    monkeypatch.setattr(eu, "build_resort", _fake_builder(calls))
+    day = date(2026, 12, 1)
+    _eu(tmp_path, "1.bin", runs, client, None, day)
+    metres = eu.run_metres(edges_by_area(runs)["A"])
+    for share, again in ((1.0, 0), (0.3, 1)):
+        info, block = _cached_info(client, "A")
+        info.pop("metres", None)
+        client.put_object(Bucket="b", Key=f"{eu.CACHE_PREFIX}A.bin",
+                          Body=pack_cached({**info, "samples": int(metres * share / info["spacing"]) + 1}, block))
+        calls.clear()
+        _eu(tmp_path, "2.bin", runs, client, None, day)
+        assert len(calls) == again, share

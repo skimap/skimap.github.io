@@ -7,6 +7,7 @@ import {useViewportWidth} from './useViewportWidth'
 import BottomSheet from './BottomSheet'
 import {IconButton} from '../ui/Button'
 import {Segmented} from '../ui/Segmented'
+import {SWATCH_RING} from '../ui/StatTile'
 import {SwitchRow} from '../ui/SwitchRow'
 import {drawsNames, NAMES_ON, NamesShown} from '../map/names'
 import {ChevronIcon, InfoIcon} from '../ui/icons'
@@ -75,7 +76,7 @@ function PisteBar() {
         <div>
             <div className="grid grid-cols-8 gap-[2px] h-[14px]">
                 {colours.map((c, i) => <div key={c} style={{background: c}}
-                                            className={i === 0 ? 'rounded-l-[2px]' : i === colours.length - 1 ? 'rounded-r-[2px]' : ''}/>)}
+                                            className={`${SWATCH_RING} ${i === 0 ? 'rounded-l-[2px]' : i === colours.length - 1 ? 'rounded-r-[2px]' : ''}`}/>)}
             </div>
             <div className="grid grid-cols-8 gap-[2px] text-footnote text-ink-2 mt-[3px] tabular-nums">
                 {labels.map((l, i) => <span key={l}>{l}{i === 2 || i === 5 ? '%' : ''}</span>)}
@@ -167,11 +168,11 @@ function LayerKey({layer, hasSurface}: {layer: LayerId; hasSurface: boolean}) {
 function MiniStrip({layer}: {layer: LayerId}) {
     if (layer === 'sun') {
         return <span aria-hidden="true" className="shrink-0 flex gap-[2px]">
-            {SUN_KEY.map(k => <span key={k.state} className="w-3 h-[6px] rounded-[2px]" style={{background: SUN_COLORS[k.state]}}/>)}
+            {SUN_KEY.map(k => <span key={k.state} className={`w-3 h-[6px] rounded-[2px] ${SWATCH_RING}`} style={{background: SUN_COLORS[k.state]}}/>)}
         </span>;
     }
     const background = layer === 'heat' ? HEAT_GRADIENT : `linear-gradient(90deg, ${PISTE_LEGEND.flatMap(g => g.items.map(i => i.color)).join(', ')})`;
-    return <span aria-hidden="true" className="shrink-0 w-12 h-[6px] rounded-[2px]" style={{background}}/>;
+    return <span aria-hidden="true" className={`shrink-0 w-12 h-[6px] rounded-[2px] ${SWATCH_RING}`} style={{background}}/>;
 }
 
 /** The switches for the slope and lift names, in the views that draw them. */
@@ -237,7 +238,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
                             <div className="flex flex-wrap gap-x-3 gap-y-1">
                                 {group.items.map(item => (
                                     <span key={item.label} className="flex items-center gap-1 whitespace-nowrap">
-                                        <span className="inline-block w-5 h-[5px] rounded-[2px]" style={{background: item.color}}/>
+                                        <span className={`inline-block w-5 h-[5px] rounded-[2px] ${SWATCH_RING}`} style={{background: item.color}}/>
                                         {item.label}
                                     </span>
                                 ))}

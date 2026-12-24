@@ -60,6 +60,8 @@ export interface GroupBodyProps {
     onOpenLink?: (l: PastedLink) => void;
     /** Sets the meeting point where I am. Shown only while sharing. */
     onMeetHere?: () => void;
+    /** Closes the sheet and takes the next tap on the map as the meeting point. */
+    onMeetOnMap?: () => void;
     /** The shared meeting point; null or undefined when there is none. */
     meet?: Meet | null;
     onRouteMeetMe?: () => void;
@@ -102,6 +104,7 @@ export function GroupBody(p: GroupBodyProps) {
         return (
             <>
                 <p className="m-0 mt-2 text-body">{t('live.explain')}</p>
+                <p className="m-0 mt-1 text-subhead text-ink-2">{t('meet.hint')}</p>
                 <p className="m-0 mt-1 text-subhead text-ink-2">{t('live.pauses')}</p>
                 <label className="flex flex-col gap-1 mt-3 text-footnote font-semibold uppercase text-ink-2">
                     {t('live.name')}
@@ -161,7 +164,8 @@ export function GroupBody(p: GroupBodyProps) {
                 {row(mine, true)}
                 {others.map(m => row(m, false))}
             </ul>
-            {p.onMeetHere && <Button variant="secondary" full className="mt-3" onClick={p.onMeetHere}>{t('meet.here')}</Button>}
+            {p.onMeetOnMap && <Button variant="secondary" full className="mt-3" onClick={p.onMeetOnMap}>{t('meet.onMap')}</Button>}
+            {p.onMeetHere && <Button variant="secondary" full className="mt-2" onClick={p.onMeetHere}>{t('meet.mine')}</Button>}
             <Button variant="secondary" full className="mt-2" onClick={p.onInvite}>{t('live.invite')}</Button>
             <p className="m-0 mt-2 text-subhead text-ink-2">{t('live.pauses')}</p>
             <Button variant="destructive" full className="mt-3" onClick={p.onStop}>{t('live.stop')}</Button>
@@ -215,6 +219,7 @@ export interface GroupSheetProps {
     onPasteInvite?: () => void;
     onOpenLink?: (l: PastedLink) => void;
     onMeetHere?: () => void;
+    onMeetOnMap?: () => void;
     /** The shared meeting point; null or undefined when there is none. */
     meet?: Meet | null;
     onRouteMeetMe?: () => void;
@@ -262,7 +267,7 @@ export default function GroupSheet(p: GroupSheetProps) {
         <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} noPosition={p.noPosition} elapsed={p.elapsed}
                    starting={starting} error={error} onName={setName} onStart={() => void start()}
                    onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}
-                   onOpenLink={shell === 'popover' ? openLink : undefined} onMeetHere={p.onMeetHere}
+                   onOpenLink={shell === 'popover' ? openLink : undefined} onMeetHere={p.onMeetHere} onMeetOnMap={p.onMeetOnMap}
                    meet={p.meet} onRouteMeetMe={p.onRouteMeetMe} onClearMeet={p.onClearMeet}/>
     );
     if (shell === 'popover') return <Popover open={p.open} anchor={p.anchor ?? null} onClose={close} title={t('live.title')}>{body}</Popover>;

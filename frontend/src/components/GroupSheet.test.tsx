@@ -239,14 +239,23 @@ describe('GroupSheet on a laptop', () => {
         expect(h).toContain('Sharing with 3');
         expect(h).toContain('Route me there');
         expect(h).toContain('Bea');
-        expect(h).toContain('Meet here');
+        expect(h).toContain('Meet where I am');
         expect(h).toContain('Invite friends');
         expect(h).toContain('Stop sharing');
         expect(h).toContain('width:420px');
         expect(h).not.toContain('>or<');
     });
-    it('sharing without a position offers no Meet here', () => {
-        expect(sheet({status: 'sharing', count: 1, onMeetHere: undefined})).not.toContain('Meet here');
+    it('sharing without a position offers no Meet where I am', () => {
+        expect(sheet({status: 'sharing', count: 1, onMeetHere: undefined})).not.toContain('Meet where I am');
+    });
+    it('sharing: a meeting point can be chosen on the map, before the one where I am', () => {
+        const h = sheet({status: 'sharing', count: 2, onMeetOnMap: noop});
+        expect(h).toContain('Choose a meeting point on the map');
+        expect(h.indexOf('Choose a meeting point on the map')).toBeLessThan(h.indexOf('Meet where I am'));
+        expect(sheet({status: 'sharing', count: 2, onMeetOnMap: undefined})).not.toContain('on the map');
+    });
+    it('before sharing it says that a meeting point comes with it', () => {
+        expect(sheet({status: 'idle', count: 0})).toContain('Once you share, you can set a meeting point on the map.');
     });
 });
 

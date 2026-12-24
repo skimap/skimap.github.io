@@ -32,6 +32,7 @@ import StatusLine, {InviteChip, pickStatus, ResortChip, ToastText, WelcomeLine, 
 import {markWelcomed, seenWelcome, shouldWelcome} from '../welcome'
 import {savedAreas} from '../offline/runtime'
 import GroupChip from './GroupChip'
+import {Button} from '../ui/Button'
 import GroupSheet, {JoinCard} from './GroupSheet'
 import LinkSheet from './LinkSheet'
 import RouteSheet, {type Which} from './RouteSheet'
@@ -298,10 +299,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const minimised = routeMinimised(sheets) && planned !== null;
     const barShown = followBarShown || minimised;
     useBackClose(followBarShown, useCallback(() => { setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s); }, []));
-    const onPick = useCallback((at: LatLon) => {
-        if (picking) setPicked({which: picking, at});
-        setPicking(null);
-    }, [picking]);
     const [segment, setSegment] = useState<string | null>(null);
     // The descents of the track shown from the segment card; kept while a report sheet covers the card.
     const [highlight, setHighlight] = useState<number[]>([]);
@@ -377,23 +374,35 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (map && opening.pin) map.flyTo({center: [opening.pin.at[1], opening.pin.at[0]], zoom: PIN_ZOOM});
     }, [map, opening]);
 
-    // The pin's marker. A style change can drop it, and the style may still be loading: try again on styledata.
+    const [meetDraft, setMeetDraft] = useState<MeetDraft | null>(null);
+    // The pin's marker, or the place chosen for the meeting. A style change can drop it, and the style may still be loading: try again on styledata.
+    const marked = useMemo(() => pin ?? (meetDraft && {at: meetDraft.at, label: null}), [pin, meetDraft]);
     useEffect(() => {
         if (!map) return;
-        const draw = () => { try { setMarker(map, pin); } catch { /* style not ready: styledata comes */ } };
-        const again = () => { if (pin && !map.getSource('marker')) draw(); };
+        const draw = () => { try { setMarker(map, marked); } catch { /* style not ready: styledata comes */ } };
+        const again = () => { if (marked && !map.getSource('marker')) draw(); };
         draw();
         map.on('styledata', again);
         return () => { map.off('styledata', again); };
-    }, [map, pin]);
+    }, [map, marked]);
 
-    const [meetDraft, setMeetDraft] = useState<MeetDraft | null>(null);
     const [setting, setSetting] = useState(false);
     const settingRef = useRef(false);
     const openMeetSet = useCallback((at: LatLon, label: string, mode: Mode, noLifts: boolean) => {
         setMeetDraft({at, label, mode, noLifts});
         show('meetSet');
     }, [show]);
+    // The next tap on the map is the meeting point; any window that opens ends the wait.
+    const [meetPicking, setMeetPicking] = useState(false);
+    const stopMeetPicking = useCallback(() => setMeetPicking(false), []);
+    useBackClose(meetPicking, stopMeetPicking);
+    useEffect(() => { if (sheets.top !== null && sheets.top !== 'route') setMeetPicking(false); }, [sheets.top]);
+    const meetOnMap = useCallback(() => { hide('group'); setMeetPicking(true); }, [hide]);
+    const onPick = useCallback((at: LatLon) => {
+        if (meetPicking) { setMeetPicking(false); openMeetSet(at, '', 'fastest', false); return; }
+        if (picking) setPicked({which: picking, at});
+        setPicking(null);
+    }, [picking, meetPicking, openMeetSet]);
     const dropPin = useCallback((at: LatLon) => {
         setPin({at, label: null, time: null, mine: true});
         tapped('pin', at);
@@ -624,9 +633,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
-            <div className={areasOverview ? 'hidden' : 'contents'}>
+            <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                     hasNames={!!manifest.europe} names={names} onNames={setNames}
                     onOpenLayers={openLayers} lift={legendLift({barShown, barHeight, panelHeight: sunPanelShown ? panelHeight : 0, wide, bottomBar: chrome.bottomBar})}
@@ -669,16 +678,22 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {wide && <Toolbar onDay={dayEnabled() ? openDay : undefined} onGroup={live.enabled ? toggleGroup : undefined} groupRef={groupButton} onAccount={dayEnabled() ? openAccount : undefined}
                               onMore={openMore} locate={locate} compass={compass} signedIn={daySession.signedIn} initial={null}
                               sharing={live.sharing ? {count: live.count} : null} offset={chrome.toolbarOffset} compact={chrome.toolbarCompact} searchHidden={chrome.searchHidden}/>}
-            <BottomBar visible={chrome.bottomBar} onRoute={hasRoutes(manifest) ? openRoute : undefined} onDay={dayEnabled() ? openDay : undefined}
+            <BottomBar visible={chrome.bottomBar && !meetPicking} onRoute={hasRoutes(manifest) ? openRoute : undefined} onDay={dayEnabled() ? openDay : undefined}
                        onGroup={live.enabled ? openGroup : undefined} onMore={openMore} sharingCount={live.sharing ? live.count : null}/>
 
+            {meetPicking && (
+                <div role="status" data-testid="meet-pick" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:w-[380px] flex items-center gap-3 rounded-sheet glass text-ink p-2 pl-4 shadow-control mb-[env(safe-area-inset-bottom)]">
+                    <span className="flex-1 min-w-0 text-body font-semibold">{t('meet.tapMap')}</span>
+                    <Button variant="plain" small className="shrink-0" onClick={stopMeetPicking}>{t('route.cancel')}</Button>
+                </div>
+            )}
             {live.enabled && <JoinCard open={isOpen(sheets, 'join')} name={live.joinName} onName={live.setJoinName}
                                        onJoin={live.join} onCancel={live.dismissJoin}/>}
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
                                          sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
                                          onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}
                                          meet={live.meet} wide={wide} anchor={groupAnchor} rightWidth={chrome.rightWidth} count={live.count}
-                                         onOpenLink={applyPastedLink} onMeetHere={meetHere}
+                                         onOpenLink={applyPastedLink} onMeetHere={meetHere} onMeetOnMap={live.canMeet ? meetOnMap : undefined}
                                          onRouteMeetMe={hasRoutes(manifest) && live.meet ? () => routeToMeet(live.meet!) : undefined}
                                          onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
             <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}

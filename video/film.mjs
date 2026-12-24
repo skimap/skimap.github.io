@@ -96,7 +96,8 @@ const cut = s => {
 }
 /** Lets this many seconds pass without filming. */
 const wait = async s => { for (let i = 0; i < s * 10; i++) { await step(100); if (i % 5 === 4) await settle(1500) } await settle(15000) }
-const tapAt = async (x, y) => { taps.push({frame: n, x: x * W / PHONE, y: y * W / PHONE}); await page.touchscreen.tap(x, y) }
+const mark = (x, y) => taps.push({frame: n, x: x * W / PHONE, y: y * W / PHONE})
+const tapAt = async (x, y) => { mark(x, y); await page.touchscreen.tap(x, y) }
 const tap = async locator => { const b = await locator.boundingBox({timeout: 5000}); await tapAt(b.x + b.width / 2, b.y + b.height / 2) }
 const spot = (lat, lon) => page.evaluate(([la, lo]) => window.__map.project([lo, la]), [lat, lon])
 
@@ -104,7 +105,7 @@ try {
   await page.goto(site + shot.open)
   await hold()
   await wait(3)
-  await shot.film({page, roll, wait, cut, tap, tapAt, spot, fps: FPS, file: arg('--gpx')})
+  await shot.film({page, roll, wait, cut, tap, tapAt, mark, spot, fps: FPS, file: arg('--gpx')})
 } catch (e) {
   await page.screenshot({path: path.join(footage, `${name}-failed.png`)}).catch(() => {})
   throw e

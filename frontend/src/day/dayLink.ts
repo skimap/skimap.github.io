@@ -1,4 +1,5 @@
 // The addresses a "your day is on the map" notification opens: ./?day=<id> and ./?days=1.
+import type {Lang} from '../i18n'
 import {myUploads} from './client'
 import {dayLabel} from './daysModel'
 
@@ -14,9 +15,9 @@ export function readDayLink(search: string): DayLink | null {
 /** 'list' is a failed read: the list of days says so itself. */
 export type FoundDay = {kind: 'show'; id: string; label: string} | {kind: 'gone'} | {kind: 'signIn'} | {kind: 'list'}
 
-export async function findDay(id: string, token: string): Promise<FoundDay> {
+export async function findDay(id: string, token: string, lang: Lang): Promise<FoundDay> {
   const r = await myUploads(token)
   if (!r.ok) return {kind: r.status === 401 ? 'signIn' : 'list'}
   const day = r.data.uploads.find(u => u.id === id)
-  return day ? {kind: 'show', id, label: dayLabel(day)} : {kind: 'gone'}
+  return day ? {kind: 'show', id, label: dayLabel(day, lang)} : {kind: 'gone'}
 }

@@ -22,12 +22,17 @@ export type PreviewView = {
   unconfirmed: boolean
   /** the server failed in a way we have no message for: nothing was added */
   serverError: boolean
+  /** the date of the ski day as the field holds it: the file's, or what the person set */
+  day: string
+  /** the date read from the times in the file */
+  detected: string | null
 }
 export type DayView =
   | {kind: 'pick'}
   | {kind: 'checking'}
   | PreviewView
-  | {kind: 'done'; parts: number}
+  /** `dateLost`: the person corrected the date and the server did not take it */
+  | {kind: 'done'; parts: number; dateLost?: boolean}
   | {kind: 'rejected'; code: RejectCode}
   | {kind: 'error'}
 
@@ -45,7 +50,7 @@ export interface UploadOutcome { view: DayView; refresh: boolean; clearToken: bo
 /** The sheet's next view after an upload answered. */
 export function afterUpload(sent: PreviewView, r: DayResult<UploadOk>): UploadOutcome {
   const rest = {refresh: false, clearToken: false, needSignIn: false}
-  if (r.ok) return {...rest, view: {kind: 'done', parts: r.data.parts}, refresh: true}
+  if (r.ok) return {...rest, view: {kind: 'done', parts: r.data.parts, dateLost: sent.day !== sent.detected && r.data.date !== sent.day}, refresh: true}
   const back = {...sent, sending: false, unconfirmed: false, serverError: false}
   // It may have arrived: say so, look at the list, let the person decide.
   if (r.status === 'offline') return {...rest, view: {...back, unconfirmed: true}, refresh: true}

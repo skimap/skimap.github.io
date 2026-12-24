@@ -8,7 +8,7 @@ waypoints, routes and metadata are ignored.
 import math
 import re
 from calendar import timegm
-from datetime import datetime
+from datetime import datetime, timezone
 from xml.parsers import expat
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -212,6 +212,11 @@ def parse_gpx(data):
     if not segments:
         raise GpxError("no_time" if untimed else "not_gpx")
     return segments
+
+
+def first_day(segments):
+    """The UTC day (YYYY-MM-DD) of the earliest time in `parse_gpx`'s segments; as firstDate in the app."""
+    return datetime.fromtimestamp(min(p[3] for seg in segments for p in seg), timezone.utc).strftime("%Y-%m-%d")
 
 
 def parse_points(data):

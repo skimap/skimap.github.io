@@ -5,6 +5,12 @@ describe('parseHash', () => {
     it('parses a heat view', () => {
         expect(parseHash('#13/47.20500/12.69000/heat')).toEqual({zoom: 13, center: [47.205, 12.69], layer: 'heat'});
     });
+    it('keeps a zoom with decimals', () => {
+        expect(parseHash('#12.5/47.2/12.69')).toEqual({zoom: 12.5, center: [47.2, 12.69], layer: undefined});
+    });
+    it.each(['#12.5.3/47.2/12.69', '#25/47.2/12.69', '#19.5/47.2/12.69', '#/47.2/12.69'])('refuses the broken zoom of %s', hash => {
+        expect(parseHash(hash)).toBeNull();
+    });
     it('leaves the layer out of an old link', () => {
         expect(parseHash('#13/47.2/12.7')).toEqual({zoom: 13, center: [47.2, 12.7], layer: undefined});
     });

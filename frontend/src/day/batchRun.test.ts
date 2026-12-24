@@ -275,3 +275,47 @@ describe('batchRun, the phone situations', () => {
     expect(refreshAfter(null, snap(false, it('added')))).toBe(false)
   })
 })
+
+describe('batchRun, the date of a day', () => {
+  function dated(token: string | null = 'T') {
+    const sent: string[] = []
+    const run = createBatchRun({
+      upload: async (f, _t, day) => { sent.push(`${(f as File).name}:${day}`); return ok }, sleep: async () => {}, clearToken: () => {},
+      check: async f => ({...await check(f), date: '2025-02-14'}), getToken: () => token, remembered: {has: () => false, add: () => {}},
+    })
+    return {run, sent}
+  }
+  it('sends the date read from the file, or the one the person set', async () => {
+    const {run, sent} = dated()
+    await run.start([file('a.gpx'), file('b.gpx')], {})
+    run.setDay(1, '2025-02-13')
+    await run.resume('T')
+    expect(sent).toEqual(['a.gpx:2025-02-14', 'b.gpx:2025-02-13'])
+  })
+  it('sends nothing while a date is not possible, and waits for a new Add', async () => {
+    const {run, sent} = dated()
+    await run.start([file('a.gpx'), file('b.gpx')], {})
+    run.setDay(1, '')
+    await run.resume('T')
+    expect(sent).toEqual([])
+    expect(run.getSnapshot()).toMatchObject({running: false, stop: null})
+    run.setDay(1, '2025-02-13')
+    expect(sent).toEqual([])
+    await run.resume('T')
+    expect(sent).toHaveLength(2)
+  })
+  it('the date of a row that is not waiting cannot change', async () => {
+    const {run} = dated()
+    await run.start([file('a.gpx')], {})
+    await run.resume('T')
+    run.setDay(0, '2025-02-13')
+    expect(run.getSnapshot()?.items[0].day).toBeUndefined()
+  })
+  it('marks a day whose corrected date the server did not take', async () => {
+    const {run} = dated()
+    await run.start([file('a.gpx'), file('b.gpx')], {})
+    run.setDay(1, '2025-02-13')
+    await run.resume('T')
+    expect(run.getSnapshot()?.items.map(i => !!i.dateLost)).toEqual([false, true])
+  })
+})

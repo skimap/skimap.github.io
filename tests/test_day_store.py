@@ -184,7 +184,7 @@ def test_upload_roundtrip_and_original_file(store, clock):
     assert gzip.decompress(open(f, "rb").read()) == b"<gpx>data</gpx>"
     assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     assert store.uploads_of(a) == [
-        {"id": up["id"], "added": "2027-01-15", "season": "2026-27", "parts": 2, "resort": None,
+        {"id": up["id"], "added": "2027-01-15", "date": None, "season": "2026-27", "parts": 2, "resort": None,
          "km": 0.0, "status": "tonight", "sketch": store.uploads_of(a)[0]["sketch"]}]
     sketch = store.uploads_of(a)[0]["sketch"]  # lon, lat: first part's first point, last part's last point
     assert len(sketch) <= 48 and sketch[0] == [12.0, 47.0] and sketch[-1] == [12.0, 48.0]
@@ -1255,3 +1255,59 @@ def test_pruning_former_owners_keeps_day_devices(tmp_path, clock):
     assert _day_endpoints(second) == [_ep("x")]
     assert second.take_push(_ep("x")) == ["map_old"]
     second.close()
+
+
+# ---------------- the date of the ski day ----------------
+
+def test_the_date_is_kept_for_its_own_account_and_sets_the_season(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1), date="2025-02-14")
+    assert up["season"] == "2024-25"
+    (mine,) = store.uploads_of(a)
+    assert (mine["date"], mine["added"], mine["season"]) == ("2025-02-14", "2027-01-15", "2024-25")
+
+
+def test_the_date_goes_nowhere_else(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(1), date="2025-02-14")
+    elsewhere = repr((store.export(), store.hidden_files(), store.admin_view(), store.upload_track(up["id"], a),
+                      store.track_row("day-" + up["id"])))
+    assert "2025-02-14" not in elsewhere
+    assert b"2025-02-14" not in b"".join(store.export_stream())
+
+
+@pytest.mark.parametrize("value, ok", [
+    ("2000-01-01", True), ("1999-12-31", False), ("2027-01-15", True), ("2027-01-16", True), ("2027-01-17", False),
+    ("2026-02-30", False), ("2026-2-3", False), ("", False), ("2026-02-03T10:00", False), ("２０26-02-03", False)])
+def test_which_dates_are_taken(store, value, ok):  # the clock says 2027-01-15; a phone in the east is a day ahead
+    if ok:
+        assert store.ski_date(value) == value
+        return
+    with pytest.raises(StoreError) as e:
+        store.ski_date(value)
+    assert code(e) == (400, "bad_date")
+
+
+def test_dates_of_older_uploads_come_from_their_originals(tmp_path, clock, caplog):
+    from day.clean import clean_day
+    from day.gpx import parse_gpx
+    gpx = open(os.path.join(os.path.dirname(__file__), "fixtures", "day", "one_run.gpx"), "rb").read()
+    path = str(tmp_path / "data")
+    s = DayStore(path, SECRET, set(), clock=clock)
+    a = s.create_account("1.1.1.1")
+    s.add_upload(a, "1.1.1.1", gpx, clean_day(parse_gpx(gpx)))
+    s.add_upload(a, "1.1.1.1", b"<gpx>nothing</gpx>", result(1))
+    s.add_upload(a, "1.1.1.1", fresh(), result(1), date="2025-03-01")
+    s._db.execute("update uploads set date=null where date!='2025-03-01'")
+    s._db.commit()
+    with caplog.at_level("WARNING", logger="day.store"):
+        assert s.backfill_dates() == 1
+    assert "skipped" in caplog.text
+    assert [u["date"] for u in s.uploads_of(a)] == ["2026-02-01", None, "2025-03-01"]
+    # a database made before the date was kept
+    s._db.execute("alter table uploads drop column date")
+    s._db.commit()
+    s._db.close()
+    again = DayStore(path, SECRET, set(), clock=clock)
+    assert [u["date"] for u in again.uploads_of(a)] == [None, None, None]
+    assert again.backfill_dates() == 1

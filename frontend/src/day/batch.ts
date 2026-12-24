@@ -2,6 +2,7 @@
 import {cleanDay, type CleanResult, type ResortList, type Seg} from './clean'
 import type {DayResult, UploadOk} from './client'
 import {afterRead, rejectCode, type RejectCode} from './dayState'
+import {dayOk} from './dayDate'
 import {domParser, MAX_BYTES, parseGpx, type XmlParser} from './gpx'
 import {nearestResort, summarize, type DaySummary} from './summary'
 
@@ -24,6 +25,10 @@ export interface BatchItem {
   tries: number
   /** the track's own first timestamp as YYYY-MM-DD (UTC), when it has one */
   date?: string | null
+  /** the date the person set instead, as the field holds it ('' while it is being typed) */
+  day?: string
+  /** added, but the server did not take the date the person set */
+  dateLost?: boolean
   /** a failure that sending again cannot mend (the server turned the file away) */
   final?: boolean
 }
@@ -71,16 +76,29 @@ export const nextToSend = (items: BatchItem[]): number => items.findIndex(i => i
 const put = (items: BatchItem[], i: number, next: Partial<BatchItem>): BatchItem[] =>
   items.map((it, k) => k === i ? {...it, ...next} : it)
 
+/** The date a day goes out with. */
+export const dayOf = (it: BatchItem): string | null => it.day ?? it.date ?? null
+
+/** A day still to send has a date that cannot be right: nothing is sent until the person corrects it. */
+export const anyBadDay = (items: BatchItem[], today: string): boolean =>
+  items.some(it => { const day = dayOf(it); return it.status === 'ready' && day !== null && !dayOk(day, today) })
+
+/** The person corrects the date of a day that is still waiting. */
+export const setItemDay = (items: BatchItem[], i: number, day: string): BatchItem[] =>
+  items[i]?.status === 'ready' ? put(items, i, {day}) : items
+
 export type BatchStop = 'limit' | 'sign_in' | 'offline' | 'full'
 export interface BatchStep { items: BatchItem[]; stop: BatchStop | null; retryInS: number | null }
 
 /** A file the phone remembers adding: listed as already on the map, never sent. */
 export const knownItem = (file: File): BatchItem => ({...base(file), status: 'duplicate', code: 'duplicate'})
 
+const corrected = (it: BatchItem) => it.day !== undefined && it.day !== (it.date ?? null)
+
 /** The list after the upload of item i answered. */
 export function afterBatchUpload(items: BatchItem[], i: number, r: DayResult<UploadOk>): BatchStep {
   const same = {stop: null, retryInS: null}
-  if (r.ok) return {...same, items: put(items, i, {status: 'added', parts: r.data.parts, file: null})}
+  if (r.ok) return {...same, items: put(items, i, {status: 'added', parts: r.data.parts, file: null, dateLost: corrected(items[i]) && r.data.date !== items[i].day})}
   if (r.status === 401) return {...same, items: put(items, i, {status: 'ready'}), stop: 'sign_in'}
   if (r.status === 409 && r.code === 'duplicate') return {...same, items: put(items, i, {status: 'duplicate', code: 'duplicate', file: null})}
   if (r.status === 429) {

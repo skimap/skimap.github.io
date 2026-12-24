@@ -1,11 +1,12 @@
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {setToken} from '../day/auth'
-import {batchCounts, readDay} from '../day/batch'
+import {anyBadDay, batchCounts, readDay} from '../day/batch'
 import {loadResortCentres} from '../day/resortCentres'
 import {rememberSent} from '../day/sentMemory'
 import {batchRun, refreshAfter, shouldAutoResume, type BatchSnapshot} from '../day/batchRun'
 import {deleteUpload, hideUpload, me, myUploads, upload, type MyUpload} from '../day/client'
+import {dayOk, localToday} from '../day/dayDate'
 import {afterDelete, afterHide, afterUpload, closeAction, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
 import {MAX_BYTES} from '../day/gpx'
 import {showPreview} from '../day/preview'
@@ -15,6 +16,7 @@ import Modal from '../ui/Modal'
 import {StatTile} from '../ui/StatTile'
 import BatchList from './BatchList'
 import BottomSheet from './BottomSheet'
+import DayDateField from './DayDateField'
 import {useOffline} from './OfflineChip'
 import {REJECT_KEY} from './rejectKey'
 import {DaysList} from './DayTiles'
@@ -34,7 +36,7 @@ const PICK: DayView = {kind: 'pick'};
 const hasPreview = (v: DayView): v is PreviewView => v.kind === 'preview';
 
 /** The main part of the sheet, one state at a time. */
-export function DayBody({view, onChoose}: {view: DayView; onChoose: () => void}) {
+export function DayBody({view, onChoose, onDay = noop}: {view: DayView; onChoose: () => void; onDay?: (day: string) => void}) {
     const {t} = useLang();
     switch (view.kind) {
         case 'pick':
@@ -57,6 +59,7 @@ export function DayBody({view, onChoose}: {view: DayView; onChoose: () => void})
                     <h3 className="m-0 text-headline font-bold break-words">
                         {s.resort ? format(t('day.previewAt'), {resort: s.resort}) : t('day.preview')}
                     </h3>
+                    <DayDateField day={view.day} detected={view.detected} today={localToday()} locked={view.sending} onChange={onDay}/>
                     <div className="grid grid-cols-2 gap-2.5">
                         <StatTile label={t('day.stat.descents')} value={String(s.descents)}/>
                         <StatTile label={t('day.stat.drop')} value={String(s.totalDrop)} unit="m"/>
@@ -79,6 +82,7 @@ export function DayBody({view, onChoose}: {view: DayView; onChoose: () => void})
                     <h3 className="m-0 text-headline font-bold">{t('day.done')}</h3>
                     <p data-testid="day-added" className="m-0 text-body font-semibold">{format(t(countKey(view.parts, 'day.addedOne', 'day.addedN')), {n: view.parts})}</p>
                     <p className="m-0 text-body text-ink-2">{t('day.doneSub')}</p>
+                    {view.dateLost && <p role="alert" className="m-0 text-subhead font-semibold text-warn">{t('day.dateLost')}</p>}
                 </div>
             );
         case 'rejected':
@@ -116,13 +120,15 @@ export function DayFooter({view, batch, offline, asking = false, onAdd, onChoose
         const total = batch.items.length - c.leftOut;
         const n = Math.min(total, c.added + c.duplicate + c.failed + c.limit + 1);
         const canAdd = c.ready > 0 && !batch.running && (!batch.stop || batch.stop === 'offline');
+        const badDay = canAdd && anyBadDay(batch.items, localToday());
         return (
             <div className="flex flex-col gap-2">
+                {badDay && <p role="alert" className="m-0 text-subhead font-semibold text-danger">{t('day.dateBad')}</p>}
                 {offline && (canAdd || batch.running) && <p data-testid="day-needs-net" className="m-0 text-subhead text-ink-2">{t('day.needNet')}</p>}
                 {batch.checking ? <Button full disabled>{t('day.checking')}</Button>
                     : batch.running ? <Button full disabled>{format(t('day.batch.addingN'), {n, total})}</Button>
                     : batch.stop === 'sign_in' ? <Button full onClick={onSignIn}>{t('day.batch.signIn')}</Button>
-                    : canAdd ? <Button full disabled={offline} onClick={onAdd}>{format(t(countKey(c.ready, 'day.batch.addOne', 'day.batch.addN')), {n: c.ready})}</Button>
+                    : canAdd ? <Button full disabled={offline || badDay} onClick={onAdd}>{format(t(countKey(c.ready, 'day.batch.addOne', 'day.batch.addN')), {n: c.ready})}</Button>
                     : <>
                         <Button full onClick={onDone}>{t('day.finish')}</Button>
                         <Button variant="secondary" full onClick={onMore}>{t('day.batch.more')}</Button>
@@ -153,7 +159,7 @@ export function DayFooter({view, batch, offline, asking = false, onAdd, onChoose
     return (
         <div className="flex flex-col gap-2">
             {offline && <p data-testid="day-needs-net" className="m-0 text-subhead text-ink-2">{t('day.needNet')}</p>}
-            <Button full disabled={offline || view.sending} onClick={onAdd}>{view.sending ? t('day.sending') : t('day.add')}</Button>
+            <Button full disabled={offline || view.sending || !dayOk(view.day, localToday())} onClick={onAdd}>{view.sending ? t('day.sending') : t('day.add')}</Button>
             <Button variant="secondary" full disabled={view.sending} onClick={onChoose}>{t('day.another')}</Button>
         </div>
     );
@@ -262,7 +268,8 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
         const read = await readDay(file, resorts, undefined, await loadResortCentres());
         if (!fresh()) return;
         if (!read.ok) { setView({kind: 'rejected', code: read.code}); return; }
-        setView({kind: 'preview', file, result: read.result, summary: read.summary, sending: false, unconfirmed: false, serverError: false});
+        setView({kind: 'preview', file, result: read.result, summary: read.summary, sending: false, unconfirmed: false, serverError: false,
+            day: read.date ?? '', detected: read.date});
     };
 
     // The sign-in opens when the batch itself asks for it (a 401, or Add while signed out); the batch carries on
@@ -285,13 +292,13 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
     const another = () => { if (batchRun.clear()) choose(); };
 
     const add = () => {
-        if (!hasPreview(view) || view.sending) return;
+        if (!hasPreview(view) || view.sending || !dayOk(view.day, localToday())) return;
         if (!token) { onNeedSignIn(); return; }
         const sent = view;
         void guard.current.run(async () => {
             const mark = life.current.begin();
             setView({...sent, sending: true, unconfirmed: false, serverError: false});
-            const r = await upload(sent.file, token);
+            const r = await upload(sent.file, token, sent.day);
             if (r.ok || (r.status === 409 && r.code === 'duplicate')) rememberSent(account, sent.file);
             if (!life.current.current(mark)) return;
             const o = afterUpload(sent, r);
@@ -301,6 +308,9 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
             if (o.needSignIn) onNeedSignIn();
         });
     };
+
+    /** The person corrects the date of the day being added. */
+    const setDay = (day: string) => setView(v => hasPreview(v) && !v.sending ? {...v, day} : v);
 
     const settle = (o: {actionError: ActionError; clearToken: boolean; refresh: boolean}) => {
         setActionError(o.actionError);
@@ -333,7 +343,7 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
                      offer={token ? <TellOffer token={token}/> : undefined}/>
         : undefined;
     return {view, batch, mine, actionError, confirmId, setConfirmId, menuId, setMenuId, input, close, takeFiles, choose, footer, finished,
-        remove, hide, retry: (i: number) => void batchRun.retry(i, token)};
+        remove, hide, setDay, setBatchDay: batchRun.setDay, retry: (i: number) => void batchRun.retry(i, token)};
 }
 export type DayFlow = ReturnType<typeof useDayFlow>;
 
@@ -372,7 +382,7 @@ export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter
                    onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void flow.takeFiles(files); }}/>
             {linkGone && <p role="alert" className="m-0 text-body font-semibold text-warn">{t('day.linkGone')}</p>}
             <DropZone onFiles={files => void flow.takeFiles(files)} locked={!!batch}>
-                {batch ? <BatchList snapshot={batch} onRetry={flow.retry}/> : <DayBody view={view} onChoose={flow.choose}/>}
+                {batch ? <BatchList snapshot={batch} onRetry={flow.retry} onDay={flow.setBatchDay}/> : <DayBody view={view} onChoose={flow.choose} onDay={flow.setDay}/>}
                 <ActionNote error={flow.actionError}/>
                 {inlineFooter && flow.footer}
             </DropZone>

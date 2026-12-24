@@ -20,7 +20,7 @@ const item = (name: string, status: BatchItem['status'], extra: Partial<BatchIte
 const snap = (items: BatchItem[], extra: Partial<BatchSnapshot> = {}): BatchSnapshot =>
   ({items, cut: false, checking: false, running: false, stop: null, asked: false, ...extra})
 const noop = () => {}
-const list = (s: BatchSnapshot, lang = 'en') => wrap(<BatchList snapshot={s} onRetry={noop}/>, lang)
+const list = (s: BatchSnapshot, lang = 'en') => wrap(<BatchList snapshot={s} onRetry={noop} onDay={noop}/>, lang)
 
 describe('BatchList', () => {
   it('ready and sending rows: date and resort as the title, run count, status text', () => {
@@ -31,6 +31,18 @@ describe('BatchList', () => {
     expect(h).toContain('1 run<')
     expect(h).toContain('Ready')
     expect(h).toContain('Adding…')
+  })
+  it('a ready row has its date to correct; what is being sent or done has not', () => {
+    const items = [item('a.gpx', 'ready', {summary, date: '2026-02-01', day: '2025-02-01'}), item('b.gpx', 'ready', {summary, date: '2026-02-02'}), item('c.gpx', 'added', {summary, date: '2026-02-03'})]
+    const h = list(snap(items))
+    expect(h).toContain('1 February 2025 · Kaprun')
+    expect(h.match(/type="date"/g)?.length).toBe(2)
+    expect(h).toContain('The file says 1 February 2026.')
+    expect(h.match(/Read from the times in the file/g)?.length).toBe(1)
+    expect(list(snap(items, {running: true}))).not.toContain('type="date"')
+  })
+  it('an added row whose corrected date was not taken says so', () => {
+    expect(list(snap([item('a.gpx', 'added', {summary, date: '2026-02-01', day: '2025-02-01', dateLost: true})]))).toContain('The date you set was not saved')
   })
   it('without a timestamp the title falls back to the file name', () => {
     expect(list(snap([item('a.gpx', 'ready', {summary, date: null})]))).toContain('a.gpx · Kaprun')
@@ -96,6 +108,12 @@ describe('DayFooter with a batch', () => {
     wrap(<DayFooter view={{kind: 'pick'}} batch={s} offline={offline} onAdd={noop} onChoose={noop} onMore={noop} onSignIn={noop}/>)
   it('Add N days while ready and idle', () => {
     expect(foot(snap([item('a', 'ready'), item('b', 'ready'), item('c', 'added')]))).toContain('Add 2 ski days')
+  })
+  it('Add waits until every ready day has a possible date, and says so', () => {
+    const h = foot(snap([item('a', 'ready', {date: '2026-02-01', day: ''}), item('b', 'ready', {date: '2026-02-02'})]))
+    expect(h).toContain('Choose a day between 2000 and today.')
+    expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Add 2 ski days/)
+    expect(foot(snap([item('a', 'added', {date: '2026-02-01', day: ''}), item('b', 'ready', {date: '2026-02-02'})]))).not.toContain('disabled=""')
   })
   it('Adding n of N, disabled, while sending', () => {
     const h = foot(snap([item('a', 'added'), item('b', 'sending'), item('c', 'ready'), item('d', 'left_out')], {running: true}))

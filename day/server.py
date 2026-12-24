@@ -24,7 +24,7 @@ from .webpush import Pusher, valid_endpoint
 from .clean import CleanError, clean_day
 from .daywatch import DayWatch
 from .google import GoogleError, KeyCache, verify_id_token
-from .gpx import GpxError, parse_gpx
+from .gpx import GpxError, first_day, parse_gpx
 from .mapwatch import MapWatch
 from .nightly import Nightly, fetch_descents, fetch_manifest, parse_at
 from .passkey import PasskeyError
@@ -551,6 +551,8 @@ class Handler(BaseHTTPRequestHandler):
         server, store = self.server, self.server.store
         account, ip = self._account(), self._client_ip()
         store.check_upload_allowed(account, ip)  # 429 before anything is read
+        asked = parse_qs(self.path.partition("?")[2], keep_blank_values=True).get("date")
+        date = store.ski_date(asked[0]) if asked else None  # what the person says, against the file's own times
         if not server.parse_slots.acquire(blocking=False):
             raise ApiError(503, "busy", 5)  # at most MAX_PARSES bodies are in memory
         try:
@@ -559,12 +561,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "not_gpx")
             store.count_upload_attempt(account, ip)  # failed attempts count too
             try:
-                result = clean_day(parse_gpx(data), store.resorts)
+                segments = parse_gpx(data)
+                result = clean_day(segments, store.resorts)
             except GpxError as e:
                 raise ApiError(413 if e.code == "too_large" else 400, e.code) from None
             except CleanError as e:
                 raise ApiError(422, e.code) from None
-            out = store.add_upload(account, ip, data, result, counted=True)
+            out = store.add_upload(account, ip, data, result, counted=True, date=date or first_day(segments))
             server.notify_upload()  # returns at once; the push goes out in the background
             self._json(201, out)
         finally:
@@ -737,6 +740,7 @@ def main() -> None:
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
     threading.Thread(target=store.backfill_fingerprints,
                      args=(lambda b: clean_day(parse_gpx(b), store.resorts),), daemon=True).start()
+    threading.Thread(target=store.backfill_dates, daemon=True).start()
     jobs = []
     tiles = env.get("DAY_TILES", "").strip().rstrip("/") or DEFAULT_TILES
     def manifest():

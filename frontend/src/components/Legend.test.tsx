@@ -9,8 +9,11 @@ const noop = () => {};
 const html = (p: {layer: 'piste' | 'heat' | 'sun'; hasHeat: boolean; hasSun?: boolean}) =>
     renderToStaticMarkup(<Legend {...p} onLayerChange={noop} onOpenLayers={noop}/>);
 
-// No jsdom: a wide screen, where the panel renders open from the first render.
-beforeEach(() => { vi.stubGlobal('window', {matchMedia: () => ({matches: true, addEventListener: noop, removeEventListener: noop})}); });
+const screen = (innerWidth: number, innerHeight: number) =>
+    vi.stubGlobal('window', {innerWidth, innerHeight, matchMedia: () => ({matches: innerWidth >= 640, addEventListener: noop, removeEventListener: noop})});
+
+// No jsdom: a laptop's screen, where the panel renders open from the first render.
+beforeEach(() => { screen(1440, 900); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('availableLayers', () => {
@@ -57,6 +60,26 @@ describe('LayersSheet', () => {
         expect(h).toContain(STRINGS.hu['layers.title']);
         expect(h).toContain('role="radiogroup"');
         expect(h).toContain(STRINGS.hu['heat.rare']);
+    });
+});
+
+describe('the key panel from 640 px', () => {
+    const panel = (layer: 'piste' | 'heat' | 'sun' = 'piste') => renderToStaticMarkup(
+        <Legend layer={layer} hasHeat hasSun hasSurface onLayerChange={noop} onOpenLayers={noop}/>);
+    it('starts open on a laptop', () => {
+        expect(panel()).toContain(STRINGS.hu['legend.contours']);
+        expect(panel()).toContain(`aria-label="${STRINGS.hu['legend.hide']}"`);
+    });
+    it.each([[844, 390], [768, 1024], [1280, 600]])('starts closed at %dx%d, with the colour strip in the button that opens it', (w, h) => {
+        screen(w, h);
+        const html = panel();
+        expect(html).not.toContain(STRINGS.hu['legend.contours']);
+        const button = html.slice(html.indexOf(`<button type="button" aria-label="${STRINGS.hu['legend.show']}"`));
+        expect(button).toMatch(/^<button[^>]*class="[^"]*\bmin-w-11 h-11\b[^>]*><span aria-hidden="true" class="[^"]*w-12 h-\[6px\]/);
+    });
+    it('shows the strip of the chosen layer', () => {
+        screen(844, 390);
+        expect(panel('sun').split(SWATCH_RING).length - 1).toBe(3);
     });
 });
 

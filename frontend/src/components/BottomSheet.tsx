@@ -2,7 +2,7 @@ import {CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState} 
 import {useLang} from '../i18n'
 import {buttonClass, IconButton} from '../ui/Button'
 import {CloseIcon} from '../ui/icons'
-import {Detent, detentAfterDrag, releaseCloses} from '../ui/sheetDrag'
+import {Detent, detentAfterDrag, dragBegins, inField, releaseCloses} from '../ui/sheetDrag'
 import {restoreTarget} from '../ui/sheetFocus'
 import {recall, remember} from '../ui/sheetMemory'
 import type {SheetBox} from '../map/keepInView'
@@ -91,6 +91,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
         if (!open || !el) return;
         let start: { y: number; t: number } | null = null;
         let handle = false;
+        let dragging = false;
         let last = {y: 0, t: 0};
         let prev = {y: 0, t: 0};
         const move = (dy: number) => {
@@ -98,15 +99,18 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             el.style.transform = dy > 0 ? `translateY(${dy}px)` : '';
         };
         const onStart = (e: TouchEvent) => {
-            if (full || e.touches.length !== 1 || window.matchMedia('(min-width: 640px)').matches) return;
+            if (full || e.touches.length !== 1 || window.matchMedia('(min-width: 640px)').matches || inField(e.target)) return;
             handle = !(body.current?.contains(e.target as Node) ?? false);
             if (!handle && (body.current?.scrollTop ?? 0) > 0) return;
             start = {y: e.touches[0].clientY, t: e.timeStamp};
             last = prev = start;
+            dragging = false;
         };
         const onMove = (e: TouchEvent) => {
             if (!start) return;
             const dy = e.touches[0].clientY - start.y;
+            if (!dragging && !dragBegins(dy)) return; // still a tap
+            dragging = true;
             if (dy < 0 && el.style.transform === '' && !handle) {
                 start = null; // an upward move on the body: let the content scroll
                 return;

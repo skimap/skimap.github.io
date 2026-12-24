@@ -117,6 +117,12 @@ describe('the calls', () => {
     expect(f.mock.calls[0][1].method).toBe('POST')
     expect(JSON.parse(f.mock.calls[0][1].body as string)).toEqual({target: 'Mátra 5', action: 'hide'})
   })
+  it('upload sends the date of the ski day in the address', async () => {
+    const c = await load()
+    const f = stub(async () => reply(201, {id: 'abc', parts: 2, season: '2024-25'}))
+    await c.upload(new Blob(['<gpx/>']), 't', '2025-02-14')
+    expect(f.mock.calls[0][0]).toBe('https://day.example/day/uploads?date=2025-02-14')
+  })
   it('upload sends the raw gpx', async () => {
     const c = await load()
     const f = stub(async () => reply(201, {id: 'abc', parts: 2, season: '2025-26'}))

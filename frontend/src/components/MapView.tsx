@@ -18,11 +18,13 @@ import {reviveSources} from '../map/reviveSources'
 import {TURN_OPTIONS} from '../map/bearing'
 import {sheetPopRecently} from './useBackClose'
 import {startCollapsed} from '../map/attribution'
+import {openingPadding} from './barLayout'
 
 // Share links count zoom like the old site and most web maps (256 px tiles). MapLibre draws 512 px
 // tiles, so the same scale is one zoom level lower. Old links keep their scale this way.
 export const HASH_ZOOM_OFFSET = 1;
-const DEFAULT_VIEW = {center: [16.01, 47.85] as [number, number], zoom: 5};
+/** The first view without a link: the Alpine resorts with recorded ski days (24 of the 35), as [[west, south], [east, north]]. */
+const OPENING_BOUNDS: [[number, number], [number, number]] = [[9.7, 46.4], [14.2, 47.6]];
 export const AREA_ZOOM = 13;
 /** A finger is wider than a run: a tap finds runs within this many px. */
 const SUN_TAP_PAD = 12;
@@ -106,8 +108,8 @@ export default function MapView(props: MapViewProps) {
         const map = new maplibregl.Map({
             container: container.current!,
             style: styleFor(latest.current),
-            center: view ? [view.center[1], view.center[0]] : DEFAULT_VIEW.center,
-            zoom: view ? view.zoom - HASH_ZOOM_OFFSET : DEFAULT_VIEW.zoom,
+            ...(view ? {center: [view.center[1], view.center[0]] as [number, number], zoom: view.zoom - HASH_ZOOM_OFFSET}
+                : {bounds: OPENING_BOUNDS, fitBoundsOptions: {maxZoom: 6.5, padding: openingPadding(window.innerWidth, window.innerHeight)}}),
             maxZoom: 18,
             attributionControl: {compact: true},
             ...TURN_OPTIONS,

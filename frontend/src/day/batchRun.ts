@@ -3,8 +3,9 @@
 import {getToken, setToken} from './auth'
 import type {ResortList} from './clean'
 import type {XmlParser} from './gpx'
-import {afterBatchUpload, checkFile, knownItem, MAX_BATCH, nextToSend, retryItem, type BatchItem, type BatchStop} from './batch'
+import {afterBatchUpload, anyBadDay, checkFile, dayOf, knownItem, MAX_BATCH, nextToSend, retryItem, setItemDay, type BatchItem, type BatchStop} from './batch'
 import {upload, type DayResult, type UploadOk} from './client'
+import {localToday} from './dayDate'
 import {rememberSent, wasSent} from './sentMemory'
 
 export interface BatchSnapshot {
@@ -21,7 +22,7 @@ export interface BatchSnapshot {
 }
 
 export interface BatchDeps {
-  upload: (file: Blob, token: string) => Promise<DayResult<UploadOk>>
+  upload: (file: Blob, token: string, day?: string) => Promise<DayResult<UploadOk>>
   sleep: (seconds: number) => Promise<void>
   check: (file: File, resorts: Record<string, [number, number]>, parse?: XmlParser, centres?: ResortList) => Promise<BatchItem>
   /** a 401: this token is no good any more (called only while it is still the stored one) */
@@ -53,6 +54,8 @@ export function createBatchRun(deps: BatchDeps) {
   /** Send every ready item, one at a time, until none is left or something stops the batch. */
   async function drive(token: string | null): Promise<void> {
     if (!snap) return
+    // A date that cannot be right is corrected first, and then the person taps Add again.
+    if (anyBadDay(snap.items, localToday())) { patch({running: false, checking: false, stop: null}); return }
     if (!token) { patch({running: false, checking: false, stop: 'sign_in', asked: true}); return }
     patch({running: true, stop: null})
     for (;;) {
@@ -63,7 +66,7 @@ export function createBatchRun(deps: BatchDeps) {
       const file = s.items[i].file
       if (!file) break
       patch({items: s.items.map((it, k) => k === i ? {...it, status: 'sending' as const} : it)})
-      const step = afterBatchUpload(snap.items, i, await deps.upload(file, token))
+      const step = afterBatchUpload(snap.items, i, await deps.upload(file, token, dayOf(s.items[i]) ?? undefined))
       patch({items: step.items, stop: step.stop})
       if (step.items[i].status === 'added' || step.items[i].status === 'duplicate') deps.remembered.add(account, file)
       if (step.stop === 'sign_in') {
@@ -100,6 +103,8 @@ export function createBatchRun(deps: BatchDeps) {
     },
     /** The person tapped "Sign in to go on": the batch may then carry on by itself once a token is back. */
     askSignIn() { if (snap?.stop === 'sign_in' && !snap.asked) patch({asked: true}) },
+    /** The person corrects the date of a day that is not sent yet. */
+    setDay(i: number, day: string) { if (snap && !snap.running) patch({items: setItemDay(snap.items, i, day)}) },
     /** Send a failed file again. */
     async retry(i: number, token: string | null): Promise<void> {
       if (!snap) return

@@ -1,19 +1,23 @@
 import type {ReactNode} from 'react'
-import type {StringKey} from '../i18n'
+import {useLang, type StringKey} from '../i18n'
+import {IconButton} from '../ui/Button'
+import {CloseIcon} from '../ui/icons'
 
 export type Toast = {key: StringKey; vars?: Record<string, string | number>};
 
 export type StatusItem =
-    | {kind: 'meet'} | {kind: 'invite'} | {kind: 'group'} | {kind: 'day'} | {kind: 'offline'} | {kind: 'toast'; key: StringKey; vars?: Record<string, string | number>};
+    | {kind: 'meet'} | {kind: 'invite'} | {kind: 'group'} | {kind: 'day'} | {kind: 'offline'} | {kind: 'welcome'} | {kind: 'toast'; key: StringKey; vars?: Record<string, string | number>};
 
-/** The one thing the status line says: a toast first, then a meeting point, a waiting invite, the group, offline. */
-export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; group: boolean; day?: boolean; offline: boolean}): StatusItem | null {
+/** The one thing the status line says: a toast first, then a meeting point, a waiting invite, the group, a shown day,
+ * offline, and last the sentence that greets a newcomer. */
+export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; group: boolean; day?: boolean; offline: boolean; welcome?: boolean}): StatusItem | null {
     if (s.toast) return {kind: 'toast', ...s.toast};
     if (s.meet) return {kind: 'meet'};
     if (s.invite) return {kind: 'invite'};
     if (s.group) return {kind: 'group'};
     if (s.day) return {kind: 'day'};
     if (s.offline) return {kind: 'offline'};
+    if (s.welcome) return {kind: 'welcome'};
     return null;
 }
 
@@ -45,4 +49,16 @@ export function InviteChip({label, onClick}: {label: string; onClick: () => void
 /** The body for a toast. */
 export function ToastText({text}: {text: string}) {
     return <span role="status" className={`${BODY} min-w-0`}><span className="min-w-0 line-clamp-2 break-words">{text}</span></span>;
+}
+
+/** The body that greets a newcomer. The sentence is never cut: with large text it takes more lines. */
+export function WelcomeLine({text, onClose}: {text: string; onClose: () => void}) {
+    const {t} = useLang();
+    return (
+        <div data-testid="welcome" className="w-full px-3 text-subhead text-ink">
+            {/* The text runs on under the button, so the Hungarian sentence stays at three lines on a 375 px phone. */}
+            <span className="float-right -mr-3"><IconButton variant="map" label={t('sheet.close')} onClick={onClose}><CloseIcon size={18}/></IconButton></span>
+            <p className="m-0 py-2.5 break-words">{text}</p>
+        </div>
+    );
 }

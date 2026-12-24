@@ -25,13 +25,14 @@ import sqlite3
 import threading
 import time
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+from .clean import season_of
 from .consts import AREA_ID, PRIORITY_MAX, SAFE_ORIG, SEGMENT_TARGET, TRACK_TARGET
 from .decisions import DecisionsMixin
 from .errors import StoreError
 from .fingerprint import fingerprint
-from .gpx import GpxError
+from .gpx import GpxError, first_day, parse_gpx
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
 
@@ -60,6 +61,8 @@ REASONS = {
     "segment": {"wrong_steepness", "not_a_run", "other"},
     "track": {"not_skiing", "gps_error", "wrong_place", "duplicate"},
 }
+SKI_DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+SKI_DATE_MIN = "2000-01-01"  # MIN_DAY in the app (frontend/src/day/dayDate.ts)
 TRACK_ACTIONS = ("hide", "restore", "official", "dismiss")
 
 
@@ -73,7 +76,8 @@ create table if not exists credentials(
 create table if not exists challenges(
   hash text primary key, kind text not null, expires integer not null);
 create table if not exists uploads(
-  id text primary key, account text not null, added text not null, season text not null, user_hidden integer not null default 0);
+  id text primary key, account text not null, added text not null, season text not null, user_hidden integer not null default 0,
+  date text);
 create table if not exists parts(
   id text primary key, upload text not null, n integer not null, points text not null,
   official integer not null default 0, hidden integer not null default 0);
@@ -162,6 +166,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not any(r[1] == "user_hidden" for r in self._db.execute("pragma table_info(uploads)")):
             with self._db:  # a database made before people could hide their own day
                 self._db.execute("alter table uploads add column user_hidden integer not null default 0")
+        if not any(r[1] == "date" for r in self._db.execute("pragma table_info(uploads)")):
+            with self._db:  # a database made before the date of the ski day was kept: backfill_dates fills it
+                self._db.execute("alter table uploads add column date text")
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
         if prune_push:
@@ -488,6 +495,29 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             log.warning("fingerprint backfill: skipped %d upload(s): %s", len(skipped), ", ".join(skipped))
         return added
 
+    def backfill_dates(self):
+        """The ski day's date for uploads stored before it was kept, from their originals. Reading happens without
+        the store lock, one upload at a time; one that cannot be read keeps none. Returns how many got a date."""
+        with self._lock:
+            ids = [r[0] for r in self._db.execute("select id from uploads where date is null")]
+        filled, skipped = 0, []
+        for upload_id in ids:
+            try:
+                with open(self._original_path(upload_id), "rb") as f:
+                    day = first_day(parse_gpx(gzip.decompress(f.read())))
+            except FileNotFoundError:  # deleted meanwhile
+                continue
+            except Exception as e:
+                skipped.append(upload_id)
+                log.warning("date backfill: upload %s skipped (%s)", upload_id, type(e).__name__)
+                continue
+            with self._lock, self._db:
+                filled += self._db.execute("update uploads set date=? where id=? and date is null",
+                                           (day, upload_id)).rowcount
+        if skipped:
+            log.warning("date backfill: skipped %d upload(s)", len(skipped))
+        return filled
+
     def _remove_original(self, upload_id):
         if not SAFE_ORIG.fullmatch(upload_id):  # never a path outside originals/
             return
@@ -517,10 +547,24 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._bump("upload_account", account)
             self._bump("upload_ip", ip_key)
 
+    def ski_date(self, value):
+        """The date a person gave for their ski day, checked: 2000 to tomorrow in UTC (their today may be ahead)."""
+        latest = datetime.fromtimestamp(self._now(), timezone.utc) + timedelta(days=1)
+        try:
+            if not SKI_DATE.fullmatch(value):
+                raise ValueError
+            datetime.strptime(value, "%Y-%m-%d")
+            if not SKI_DATE_MIN <= value <= latest.strftime("%Y-%m-%d"):
+                raise ValueError
+        except ValueError:
+            raise StoreError(400, "bad_date") from None
+        return value
+
     @locked
-    def add_upload(self, account, ip, original, result, counted=False):
+    def add_upload(self, account, ip, original, result, counted=False, date=None):
         """Store a cleaned upload. With counted=True the caller already checked the limits and
-        counted this attempt (check_upload_allowed, count_upload_attempt)."""
+        counted this attempt (check_upload_allowed, count_upload_attempt). `date` is the ski day (YYYY-MM-DD):
+        the season follows it. Only the person who added the day is ever told it."""
         ip_key = self._hmac(b"ip:", ip)
         if not counted and self._upload_limits_hit(account, ip_key):
             raise StoreError(429, "upload_limit")
@@ -536,13 +580,16 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         with open(tmp, "wb") as f:
             f.write(gzip.compress(original, mtime=0))
         os.replace(tmp, final)
+        season = result["season"]
+        if date:
+            season = season_of(datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
         parts = result["parts"]
         pieces = [[list(p) for p in part["points"]] for part in parts]
         try:
             with self._db:
                 self._purge_old_limits()
-                self._db.execute("insert into uploads(id, account, added, season) values(?,?,?,?)",
-                                 (upload_id, account, self._today(), result["season"]))
+                self._db.execute("insert into uploads(id, account, added, season, date) values(?,?,?,?,?)",
+                                 (upload_id, account, self._today(), season, date))
                 for n, part in enumerate(parts):
                     points = [list(p) for p in part["points"]]
                     self._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",
@@ -557,7 +604,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         except BaseException:
             self._remove_original(upload_id)
             raise
-        return {"id": upload_id, "parts": len(parts), "season": result["season"]}
+        return {"id": upload_id, "parts": len(parts), "season": season, "date": date}
 
     @locked
     def uploads_of(self, account):
@@ -565,16 +612,16 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
             "(select resort from tracks t where t.id='day-'||u.id), u.user_hidden, "
             "(select min(p.hidden) from parts p where p.upload=u.id), "
-            "(select state from tracks t where t.id='day-'||u.id) "
+            "(select state from tracks t where t.id='day-'||u.id), u.date "
             "from uploads u where u.account=? "
             "and (? or not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin')) "
             "order by u.rowid", (account, 0 if account in self._owners or account in self._editors else 1)).fetchall()
         today, out = self._today(), []
-        for uid, added, season, count, resort, user_hidden, all_hidden, state in rows:
+        for uid, added, season, count, resort, user_hidden, all_hidden, state, date in rows:
             pieces = [json.loads(p[0]) for p in self._db.execute(
                 "select points from parts where upload=? order by n", (uid,))]
             status = "hidden" if user_hidden or all_hidden or state not in (None, "map") else "tonight" if added == today else "map"
-            out.append({"id": uid, "added": added, "season": season, "parts": count, "resort": resort,
+            out.append({"id": uid, "added": added, "date": date, "season": season, "parts": count, "resort": resort,
                         "km": round(sum(track_km([piece]) for piece in pieces), 1), "status": status,
                         "sketch": self._sketch(pieces)})
         return out

@@ -1,6 +1,6 @@
 # Setting up the live group server
 
-This puts the small "live group dots" server on your Oracle Cloud VM, so friends can see each other on the map. It is optional: until you finish step 9, the website does not show any group feature.
+This puts the small "live group dots" server on your Oracle Cloud VM, so friends can see each other on the map. The same server hands out the weather forecast of the sun view: it asks Open-Meteo once an hour per ski area, for everyone. It is optional: until you finish step 9, the website does not show any group feature.
 
 What you will have at the end: a tiny Python program (no extra packages) that listens only on the VM itself, and Caddy in front of it, which gets a free HTTPS certificate automatically. The site's address for it will be `https://live.siterkep.hu`.
 
@@ -79,7 +79,7 @@ On your computer, in the project folder (replace `ubuntu@VM_IP` with your login 
 scp -r live ubuntu@VM_IP:/opt/skimap-live/
 ```
 
-Check (on the VM): `ls /opt/skimap-live/live` lists `__init__.py`, `server.py` and `deploy`.
+Check (on the VM): `ls /opt/skimap-live/live` lists `__init__.py`, `errors.py`, `forecast.py`, `server.py` and `deploy`.
 
 ## 6. Install and start the service (on the VM)
 
@@ -150,12 +150,24 @@ Repository, Actions, "Deploy to GitHub Pages", Run workflow. When it finishes, t
 After the server code changes, on your computer, in the project folder:
 
 ```
-scp live/server.py ubuntu@VM_IP:/opt/skimap-live/live/server.py
+scp live/*.py ubuntu@VM_IP:/opt/skimap-live/live/
 ```
 
-Then on the VM: `sudo systemctl restart skimap-live`. Then check from your computer that `curl https://live.siterkep.hu/health` prints `ok`. The meeting-point feature stays hidden in the site until this update is done, because older servers do not know it. If you also changed the unit file or the Caddyfile, use the `scp -r live ubuntu@VM_IP:/opt/skimap-live/` form, copy that file again (steps 6 and 7) and run `sudo systemctl daemon-reload && sudo systemctl restart skimap-live` or `sudo systemctl reload caddy`. Restarting forgets all running groups and the meeting point in memory, but the phones carry on by themselves: within about 15 seconds their next update recreates the group under the same invite link, and everyone reappears (a meeting point has to be set again). (This works for 12 hours after a server start; after that, an unknown group really has ended.)
+Then on the VM: `sudo systemctl restart skimap-live`. Then check from your computer that `curl https://live.siterkep.hu/health` prints `ok`. Always copy all the `.py` files: `server.py` alone does not start without the others. The meeting-point feature stays hidden in the site until this update is done, because older servers do not know it. If you also changed the unit file or the Caddyfile, use the `scp -r live ubuntu@VM_IP:/opt/skimap-live/` form, copy that file again (steps 6 and 7) and run `sudo systemctl daemon-reload && sudo systemctl restart skimap-live` or `sudo systemctl reload caddy`. Restarting forgets all running groups and the meeting point in memory, but the phones carry on by themselves: within about 15 seconds their next update recreates the group under the same invite link, and everyone reappears (a meeting point has to be set again). (This works for 12 hours after a server start; after that, an unknown group really has ended.)
 
 If the site is ever served from another address, edit `Environment=LIVE_ORIGINS=...` in `/etc/systemd/system/skimap-live.service` (comma-separated), then `sudo systemctl daemon-reload && sudo systemctl restart skimap-live`.
+
+## The shared forecast
+
+Check it from your computer:
+
+```
+curl "https://live.siterkep.hu/forecast?lat=47.2&lon=12.7&elev=1800" | head -c 80
+```
+
+It should start with `{"age":`. The VM must be able to reach `api.open-meteo.com` on port 443. If it answers `no_forecast`, Open-Meteo did not answer or a limit is reached; the server tries again after five minutes, and until then the phones ask Open-Meteo themselves. Until this server is updated the phones do that too, so nothing breaks in the meantime.
+
+The server stops itself at 300 new forecasts a minute, 4,000 an hour and 9,000 a day, which is below Open-Meteo's free limits (also the 300,000 a month), and at 120 an hour for one internet address. Asking again for an area someone already looked at in the last hour costs nothing. The free use is for sites without advertising or subscriptions, and it needs the credit the app shows.
 
 ## Removing it
 
@@ -171,7 +183,7 @@ Then delete the `LIVE_URL` variable on GitHub and re-run the deploy workflow, so
 
 ## What is stored
 
-Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. A meeting point and each member's ETA (in seconds) live in memory too; the point is forgotten 3 hours after it was set. The server writes no access log. Caddy writes no access log by default either, but it does log proxy errors (for example while the app restarts), and those lines hold the request path (which includes the group id) and the client IP. The supplied Caddyfile sets `log { output discard }` for the site. That certainly discards the site's access log; whether it also silences the proxy-error lines could not be checked here, because Caddy was not available to test with. So check it once after installing:
+Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. A meeting point and each member's ETA (in seconds) live in memory too; the point is forgotten 3 hours after it was set. Forecasts are in memory for 6 hours, and the internet address that asked for a new one for an hour. The server writes no access log. Caddy writes no access log by default either, but it does log proxy errors (for example while the app restarts), and those lines hold the request path (which includes the group id) and the client IP. The supplied Caddyfile sets `log { output discard }` for the site. That certainly discards the site's access log; whether it also silences the proxy-error lines could not be checked here, because Caddy was not available to test with. So check it once after installing:
 
 ```
 sudo systemctl stop skimap-live; curl -s -o /dev/null -X POST https://live.siterkep.hu/g/AAAAAAAAAAAAAAAAAAAAAA; sudo systemctl start skimap-live

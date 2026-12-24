@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- The third cut, scenes 1 to 4. One idea leads it: the line of a slope opens and the app is inside; it closes and is a slope again. -->
+<html lang="hu">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="assets/made/gsap.min.js"></script>
+    <script src="world.js"></script>
+    <style>
+      @font-face { font-family: 'Film'; src: url('assets/fonts/inter-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; unicode-range: U+0000-00FF, U+2000-206F, U+2190-21FF, U+2212; }
+      @font-face { font-family: 'Film'; src: url('assets/fonts/inter-latin-ext-wght-normal.woff2') format('woff2'); font-weight: 100 900; unicode-range: U+0100-02BA; }
+      html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #f6f8fb; }
+      #root { position: absolute; inset: 0; font-family: 'Film', sans-serif; color: #141a26; }
+      canvas, .app { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+      .app { overflow: hidden; clip-path: inset(100% 0 0 0); }
+      /* The app's own picture, 1080 x 1920; the camera moves it. */
+      .cam { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; }
+      .cam img, .cam video { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+      .say { position: absolute; left: 120px; top: 292px; width: 860px; }
+      .line { font-size: 100px; line-height: 1.06; font-weight: 720; letter-spacing: -0.04em; white-space: nowrap; margin: 0; }
+      .row { display: block; overflow: hidden; padding: 0 0.1em 0.2em 0; margin-bottom: -0.2em; }
+      .row > span { display: inline-block; }
+      .num { font-size: 200px; line-height: 184px; font-weight: 760; letter-spacing: -0.055em; white-space: nowrap; color: #d7262b; }
+      .label { font-size: 44px; line-height: 1.18; font-weight: 600; letter-spacing: -0.015em; color: #4a5263; margin-top: 14px; }
+      .key { position: absolute; left: 580px; } .key b { display: block; font-size: 76px; line-height: 1; font-weight: 740; letter-spacing: -0.04em; } .key span { font-size: 42px; font-weight: 600; color: #4a5263; letter-spacing: -0.015em; }
+      #route .win { position: absolute; left: 0; top: 600px; width: 1080px; height: 960px; overflow: hidden; }
+      #route video { height: 2160px; }
+      #facts { position: absolute; left: 120px; top: 1610px; width: 760px; height: 172px; overflow: hidden; border-radius: 28px; background: #fff; box-shadow: 0 0 0 1.5px rgba(27, 44, 85, 0.12), 0 14px 50px rgba(27, 44, 85, 0.12); }
+      #light { position: absolute; left: 522px; top: 542px; width: 138px; height: 350px; border-radius: 70px; transform: rotate(24deg); box-shadow: 0 0 0 2400px rgba(246, 248, 251, 0.62); opacity: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="37.5" data-width="1080" data-height="1920">
+      <canvas id="back" width="1080" height="1920" data-layout-ignore></canvas>
+      <div class="app" id="near" data-layout-allow-overflow><div class="cam"><img src="assets/made/near.jpg" alt="" /></div></div>
+      <div class="app" id="dive" data-layout-allow-overflow><div class="cam"><video id="dive-clip" class="clip" data-start="11.2" data-duration="8.4" data-track-index="1" src="assets/made/dive.mp4" muted playsinline></video></div></div>
+      <div class="app" id="area" data-layout-allow-overflow><div class="cam"><img src="assets/made/area.jpg" alt="" /></div></div>
+      <div id="route" class="app" data-layout-allow-overflow>
+        <div class="win"><div class="cam" id="route-cam"><video id="route-clip" class="clip" data-start="27.3" data-duration="10.2" data-track-index="2" src="assets/made/route.mp4" muted playsinline></video><div id="light"></div></div></div>
+        <div id="facts"><div class="cam" id="facts-cam"><video id="facts-clip" class="clip" data-start="27.3" data-duration="10.2" data-track-index="3" src="assets/made/route.mp4" muted playsinline></video></div></div>
+      </div>
+      <canvas id="front" width="1080" height="1920" data-layout-ignore></canvas>
+
+      <div class="say" id="t1"><h1 class="line" style="color: #0d4fb0"><span class="row"><span>Kék pálya.</span></span><span class="row"><span>Könnyű.</span></span></h1></div>
+      <div class="say" id="t2"><h1 class="line" style="color: #d7262b"><span class="row"><span>Aztán hirtelen</span></span><span class="row"><span>nem.</span></span></h1></div>
+      <div class="say" id="t3"><h1 class="line"><span class="row"><span>Ez a térkép</span></span><span class="row"><span>előre szól.</span></span></h1></div>
+      <div class="say" id="t4"><h1 class="line"><span class="row"><span>Három szín.</span></span></h1></div>
+      <div class="say" id="t5"><h1 class="line"><span class="row"><span>Így van</span></span><span class="row"><span>színezve minden.</span></span></h1></div>
+      <div class="say" id="t6"><h1 class="line"><span class="row"><span>Koppints</span></span><span class="row"><span>egy szakaszra.</span></span></h1></div>
+      <div class="say" id="t7"><div class="num">34 %</div><div class="label">meredek itt, átlagosan. Kéknek jelölik.</div></div>
+      <div class="say" id="t8"><h1 class="line"><span class="row"><span>Honnan tudja?</span></span></h1></div>
+      <div class="say" id="t9"><h1 class="line"><span class="row"><span>Síelők telefonja</span></span><span class="row"><span>felvette az útjukat.</span></span></h1></div>
+      <div class="say" id="t10"><h1 class="line"><span class="row"><span>Ezekből lett</span></span><span class="row"><span>a térkép.</span></span></h1></div>
+      <div class="say" id="t11"><h1 class="line"><span class="row"><span>Gyerekkel</span></span><span class="row"><span>mennél le?</span></span></h1><div class="label" id="t11b">A leggyorsabb út itt fekete.</div></div>
+      <div class="say" id="t12"><h1 class="line"><span class="row"><span>Kérj csak</span></span><span class="row"><span>kék utat.</span></span></h1></div>
+      <div class="say" id="t13"><h1 class="line" style="color: #0d4fb0"><span class="row"><span>Végig kéken.</span></span></h1><div class="label">3 perccel hosszabb, és sehol sem<br />meredekebb 22 %-nál.</div></div>
+      <div class="key" id="k1" style="top: 775px"><b style="color: #1f6fe0">Kék</b><span>lankás</span></div>
+      <div class="key" id="k2" style="top: 1100px"><b style="color: #d7262b">Piros</b><span>meredek</span></div>
+      <div class="key" id="k3" style="top: 1445px"><b style="color: #16181d">Fekete</b><span>nagyon meredek</span></div>
+      <audio id="sound" class="clip" data-start="0" data-duration="37.5" data-track-index="9" data-volume="1" src="assets/made/sound.wav"></audio>
+    </div>
+    <script src="film.js"></script>
+  </body>
+</html>

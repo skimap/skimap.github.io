@@ -96,6 +96,48 @@ describe('hourAt and snowLast24h', () => {
   });
 });
 
+describe('loadForecast through the shared server', () => {
+  const SHARED = 'https://live.example';
+  /** Answers per host; a missing one fails. */
+  const net = (by: {shared?: unknown; direct?: unknown}) => vi.fn(async (u: string | URL | Request) => {
+    const body = String(u).startsWith(SHARED) ? by.shared : by.direct;
+    if (body === undefined) throw new Error('offline');
+    return {ok: true, json: async () => body} as Response;
+  }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+  const load = (fetch: typeof globalThis.fetch, s = store(), at = NOW) => loadForecast(info, {fetch, storage: s, now: () => at, shared: SHARED});
+
+  it('asks it first, for the ski area, and says how old the forecast is', async () => {
+    const s = store(), fetch = net({shared: {age: 1200, ...canned()}});
+    const r = await load(fetch, s);
+    expect(fetch.mock.calls.map(c => c[0])).toEqual([`${SHARED}/forecast?lat=47.2000&lon=12.7000&elev=1800`]);
+    expect(r).toMatchObject({source: 'network', ageMs: 1200_000});
+    expect(r.forecast!.fetchedAt).toBe(NOW - 1200_000);
+    expect(JSON.parse(s.m.get(KEY)!).t).toBe(NOW - 1200_000);
+  });
+  it('asks the weather service itself when the server is down, old or answers nonsense', async () => {
+    for (const shared of [undefined, {error: 'not_found'}, canned(), {age: -5, ...canned()}, {age: 'x', ...canned()}]) {
+      const fetch = net({shared, direct: canned()});
+      expect(await load(fetch)).toMatchObject({source: 'network', ageMs: 0});
+      expect(String(fetch.mock.calls[1][0])).toBe(forecastUrl(47.2, 12.7, 1800));
+    }
+  });
+  it('looks for a newer one when the shared one is over an hour old, and keeps the old one without', async () => {
+    const old = {age: 3 * 3600, ...canned()};
+    expect((await load(net({shared: old, direct: canned()}))).ageMs).toBe(0);
+    expect(await load(net({shared: old}))).toMatchObject({source: 'network', ageMs: 3 * 3600_000});
+  });
+  it('keeps the phone\'s own forecast when it is newer than the old shared one', async () => {
+    const s = store();
+    await load(net({shared: {age: 0, ...canned()}}), s);
+    expect(await load(net({shared: {age: 5 * 3600, ...canned()}}), s, NOW + 2 * 3600_000)).toMatchObject({source: 'cache-offline', ageMs: 2 * 3600_000});
+  });
+  it('without a server only the weather service is asked', async () => {
+    const fetch = net({direct: canned()});
+    await loadForecast(info, {fetch, storage: store(), now: () => NOW, shared: ''});
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('loadForecast', () => {
   it('fetches, stores and returns network', async () => {
     const s = store(), fetch = okFetch(canned());

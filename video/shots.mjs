@@ -29,6 +29,18 @@ export const SHOTS = {
       await roll(2.5)
     },
   },
+  dive: { // the whole ski area, then down to the section of the opening case, and a tap on it: one take
+    open: '/#13.55/47.2005/12.6800',
+    film: async ({page, roll, tapAt, spot, wait}) => {
+      await wait(1)
+      await roll(2)
+      await page.evaluate(([lat, lon]) => window.__map.easeTo({center: [lon, lat], zoom: 16.2, duration: 2200}), [47.1968, 12.6785])
+      await roll(2.7)
+      const p = await spot(...HOOK)
+      await tapAt(p.x, p.y)
+      await roll(3)
+    },
+  },
   known: { // the same card, pulled up to the number of recorded runs
     open: '/#16.2/47.1968/12.6785',
     film: async s => {

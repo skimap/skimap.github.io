@@ -14,7 +14,7 @@ import {findSun} from '../sun/findSun'
 import type {SunBlock, SunDirectory, SunResortInfo} from '../sun/format'
 import {sampleStatesAt} from '../sun/strip'
 import {keepRecent, RECENT_CACHE} from '../sun/recent'
-import {forecastStorage, openCache, savedSuns} from '../sun/sources'
+import {forecastDeps, openCache, savedSuns} from '../sun/sources'
 
 export interface SunModel {
     /** The manifest has sun data (track resorts, European areas or both). */
@@ -86,7 +86,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const fetchForecast = useCallback((info: SunResortInfo, token: number | null) => {
         fcBusy.current = true;
         fcTried.current = Date.now();
-        loadForecast(info, {fetch: (...a) => fetch(...a), storage: forecastStorage(), now: Date.now})
+        loadForecast(info, forecastDeps())
             .then(f => {
                 if (token !== null && !guard.current.isCurrent(token)) return;
                 if (resortRef.current?.name !== info.name) return;

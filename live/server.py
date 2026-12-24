@@ -1,4 +1,4 @@
-"""Live group positions for a small group of skiers. Standard library only.
+"""Live group positions for a small group of skiers, and the weather forecast they share. Standard library only.
 
 State lives in memory: nothing is written to disk and no access log is kept.
 Run it with `python3 -m live.server` behind a TLS-terminating proxy (see docs/setup-live.md).
@@ -17,6 +17,9 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
+from live.errors import LiveError
+from live.forecast import Forecasts
+
 MAX_BODY = 1024
 MAX_MEMBERS = 30
 MAX_GROUPS = 5000
@@ -33,14 +36,6 @@ MODES = ("fastest", "blue", "red")
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{22}")
 DEFAULT_ORIGINS = "https://siterkep.hu,https://www.siterkep.hu"
-
-
-class LiveError(Exception):
-    def __init__(self, status: int, code: str, retry_after: int | None = None):
-        super().__init__(f"{status} {code}")
-        self.status = status
-        self.code = code
-        self.retry_after = retry_after
 
 
 def _is_id(value: object) -> bool:
@@ -320,6 +315,11 @@ class Handler(BaseHTTPRequestHandler):
         store: Store = self.server.store
         if parts == ["health"] and method == "GET":
             return self._send(200, b"ok", "text/plain")
+        if parts == ["forecast"] and method == "GET":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            if any(len(v) != 1 for v in query.values()):
+                raise LiveError(400, "bad_request")
+            return self._json(200, self.server.forecasts.get({k: v[0] for k, v in query.items()}, self._client_ip()))
         if parts == ["g"] and method == "POST":
             self._read_body()
             return self._json(201, {"group": store.create(self._client_ip())})
@@ -369,25 +369,28 @@ class LiveServer(ThreadingHTTPServer):
         pass
 
 
-def make_server(port: int, origins, store: Store, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+def make_server(port: int, origins, store: Store, host: str = "127.0.0.1",
+                forecasts: Forecasts | None = None) -> ThreadingHTTPServer:
     server = LiveServer((host, port), Handler)
     server.origins = frozenset(origins)
     server.store = store
+    server.forecasts = forecasts or Forecasts()
     return server
 
 
-def _sweep_forever(store: Store) -> None:
+def _sweep_forever(*kept) -> None:
     while True:
         time.sleep(SWEEP_EVERY)
-        store.sweep()
+        for k in kept:
+            k.sweep()
 
 
 def main() -> None:
     port = int(os.environ.get("LIVE_PORT", "8787"))
     origins = [o.strip() for o in os.environ.get("LIVE_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
-    store = Store()
-    threading.Thread(target=_sweep_forever, args=(store,), daemon=True).start()
-    make_server(port, origins, store).serve_forever()
+    store, forecasts = Store(), Forecasts()
+    threading.Thread(target=_sweep_forever, args=(store, forecasts), daemon=True).start()
+    make_server(port, origins, store, forecasts=forecasts).serve_forever()
 
 
 if __name__ == "__main__":

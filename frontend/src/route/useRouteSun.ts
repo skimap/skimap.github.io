@@ -7,7 +7,7 @@ import {loadForecast} from '../sun/forecast'
 import type {SunBlock, SunDirectory, SunResortInfo} from '../sun/format'
 import {RECENT_CACHE} from '../sun/recent'
 import {sunField, type SunField} from '../sun/routeSun'
-import {forecastStorage, openCache, savedSuns} from '../sun/sources'
+import {forecastDeps, openCache, savedSuns} from '../sun/sources'
 import type {LatLon} from './graph'
 
 /** none: the place has no sun data; failed: it could not be loaded. */
@@ -62,7 +62,7 @@ export function useRouteSun({manifest, enabled, at}: {manifest: Manifest; enable
             if (!block) { setState({status: 'none', field: null}); return }
             // Without waiting for the forecast: the terrain alone already tells most of it.
             setState({status: 'ready', field: sunField(block, null)})
-            const f = await loadForecast(block.info, {fetch: net, storage: forecastStorage(), now: Date.now}).catch(() => null)
+            const f = await loadForecast(block.info, forecastDeps()).catch(() => null)
             if (!stale && f?.forecast) setState({status: 'ready', field: sunField(block, f.forecast)})
         }
         load().catch(() => { if (!stale) setState({status: 'failed', field: null}) })

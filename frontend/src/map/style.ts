@@ -2,7 +2,7 @@
 // descents in piste colours (or the heat map) and the clustered ski areas.
 import type {ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, StyleSpecification} from 'maplibre-gl'
 import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
-import {CONTOUR_COLOR, LayerId, LIFT_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
+import {CONTOUR_COLOR, LayerId, LIFT_COLOR, LIFT_NAME_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 import {FLAT_PATTERN, GRADE_COLORS} from './segments'
@@ -330,7 +330,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const sections = segmentFilters(segment, hiddenSegments);
     const only = (id: string) => sections[id] ? {filter: sections[id]} : {};
     const fade = surfacePaint(selected !== null || highlight.length > 0 || dimmed, detail);
-    if (m.surface && m.segments && !detail) {
+    const covers = !!(m.surface && m.segments && !detail);
+    if (covers) {
         surface.push({
             // Covers the recorded lines behind a slope section, so only its colours show.
             id: 'segment-ground', type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
@@ -487,6 +488,14 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     // The lift lines go under every estimate and track, so a ridden lift keeps its dashes; the names go over them
     // all and under the basemap's labels, which win a place where both want it.
     const [liftLines, ...nameLabels] = m.europe ? nameLayers(names, light, namesDimmed(dimmed, highlight, segment)) : [];
+    // The ground would break a lift's line off at every slope it crosses: there it goes above the colours, dark
+    // enough to read on them, and under the selected section's outline. The recorded rides (`pieces-lifts`) stay
+    // behind the sections, like the runs.
+    if (covers && liftLines) {
+        surface.splice(surface.findIndex(l => l.id === 'segment-selected-casing'), 0,
+            {...liftLines, paint: {...liftLines.paint, 'line-color': LIFT_NAME_COLOR,
+                'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 13, 0.8, 14, 1.5, 18, 3.5]}} as LayerSpecification);
+    }
     // The surface sits right after the piste lines and below the basemap labels.
     const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;
     tracks.splice(at, 0, neutral, ...surface, ...shown);
@@ -499,6 +508,6 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sources,
         layers: [...groundLayers.filter(l => l.type === 'background'), ...lowGround,
             ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers,
-            ...(liftLines ? [liftLines] : []), ...euLayers, ...tracks, ...nameLabels, ...lowLabels, ...labels, ...areas],
+            ...(liftLines && !covers ? [liftLines] : []), ...euLayers, ...tracks, ...nameLabels, ...lowLabels, ...labels, ...areas],
     };
 }

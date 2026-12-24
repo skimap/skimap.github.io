@@ -6,7 +6,7 @@ import {type LayerId, RISE_COLOR} from '../legend'
 import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, applySegmentFilters, segmentFilters, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
-import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
+import {LIFT_COLOR, LIFT_LINE_COLOR, LIFT_NAME_COLOR, PISTE_LEGEND} from '../legend'
 import {GRADE_COLORS} from './segments'
 
 const M: Manifest = {
@@ -397,6 +397,23 @@ describe('buildStyle, slope sections on the public map', () => {
         expect(layer(s, 'segment-ground')).toMatchObject({type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
             paint: {'fill-color': '#f6f8fb', 'fill-opacity': 1, 'fill-antialias': false}});
     });
+    it('keeps a lift line in one piece where it crosses a section, and its recorded rides behind it', () => {
+        const order = ids(buildStyle({...MS, europe: 'v/v1/europe.pmtiles'}, 'piste', 'hu'));
+        expect(order.filter(id => id === 'lift-lines')).toHaveLength(1);
+        for (const below of ['segment-ground', 'surface-wash', 'segment-grade', 'segment-flat', 'segments-dim']) {
+            expect(order.indexOf('lift-lines'), `over ${below}`).toBeGreaterThan(order.indexOf(below));
+        }
+        for (const above of ['segment-selected-casing', 'segment-way-selected', 'highlight-casing', 'run-names', 'lift-names']) {
+            expect(order.indexOf('lift-lines'), `under ${above}`).toBeLessThan(order.indexOf(above));
+        }
+        expect(order.indexOf('pieces-lifts')).toBeLessThan(order.indexOf('segment-ground'));
+    });
+    it('draws a lift line dark enough to read on the slope colours, and as before in the Studio', () => {
+        const eu = {...MS, europe: 'v/v1/europe.pmtiles'};
+        expect(layer(buildStyle(eu, 'piste', 'hu'), 'lift-lines').paint['line-color']).toBe(LIFT_NAME_COLOR);
+        expect(layer(detailed(eu), 'lift-lines').paint['line-color']).toBe(LIFT_LINE_COLOR);
+        expect(layer(buildStyle(eu, 'piste', 'hu', null, 'k-3'), 'lift-lines').paint['line-opacity']).toBe(0.35);
+    });
     it('shows the colours in full, and fades them under a shown track', () => {
         expect(surfacePaint(false)['surface-wash']).toEqual(['raster-opacity', 1]);
         expect(surfacePaint(true)['surface-wash']).toEqual(['raster-opacity', 0.15]);
@@ -696,7 +713,9 @@ describe('buildStyle, slope and lift names', () => {
     it('is a valid style', () => {
         expect(validateStyleMin(s)).toEqual([]);
     });
-    it('puts the lift lines under the estimate lines and every track', () => {
+    it('puts the lift lines under the estimate lines and every track where no section covers them (the Studio)', () => {
+        const order = detailed(eu).layers.map(l => l.id);
+        const index = (id: string) => order.indexOf(id);
         expect(index('lift-lines')).toBeGreaterThan(index('heat'));
         expect(index('lift-lines')).toBeLessThan(index('eu-runs'));
         expect(index('lift-lines')).toBeLessThan(index('descent-selected'));

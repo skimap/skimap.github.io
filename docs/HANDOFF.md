@@ -44,7 +44,8 @@ the project: what could look better is improved in the app first, and filmed aft
 ## State
 - **UX A is merged** (pull request 39; tasks 1 to 5, and the draft of task 6: `docs/privacy/2026-12-24-draft.md`). Left of it: the owner answers the draft's ten "Owner to decide" questions, then task 6, step 3, puts the text on the site. Until then the old notice stays, and UX E must not ask strangers for recordings.
 - **The calmer map is built** (pull request 42; UX D, tasks 1 and 2). Pictures against the live tiles: `docs/superpowers/specs/2026-12-24-calm-map-built.webp`. What a later session should know:
-  - `segment-ground`, a snow-coloured fill in the shape of the slope sections, lies right under the steepness colours and covers **everything** below it: recorded lines, and also a lift's line where it crosses a slope. The picture the owner chose shows it so. The lift's name stays.
+  - `segment-ground`, a snow-coloured fill in the shape of the slope sections, lies right under the steepness colours and covers **everything** below it: the recorded runs, and the recorded lift rides (the wide grey dashes) too.
+  - **A lift's line stays in one piece across the slopes** (the owner, 24 December: "The lift line should definitely stay"). On the public map `lift-lines` lies above the steepness colours, darker and a little wider than in the Studio, so that it reads on them.
   - `buildStyle(..., detail = true)` gives the old look with height lines, dividing lines and arrows. Only the Studio asks for it; a snapshot (`map/__snapshots__/style.test.ts.snap`) holds it still.
   - A tapped recorded run is now drawn on top of the sections, and their colours fade. When a slope section is opened over the run's card, the run steps back until that card returns (`litDescent` in `components/sheets.ts`).
   - The white stripes where recordings are few stand out more now, as expected. Whether they stay is still the owner's to decide.

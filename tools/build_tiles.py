@@ -59,6 +59,7 @@ from tools.offline_index import (JSON_FILES, bucket_source, load_resorts, local_
                                  write_offline_index)
 from tools.osm_files import env_folder
 from tools.publish_check import check, read_removed
+from tools.resorts import build_resorts
 from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
 from tools.surface.decisions import load_decisions
 from tools.tilemath import load_config
@@ -451,6 +452,14 @@ def main(argv=None):
         except Exception as e:
             print(f'warning: the tracked ski areas are not marked, the search lists only the named resorts: '
                   f'{type(e).__name__}: {e}', file=sys.stderr)
+    if all(k in files for k in ('areas', 'segstats')) and TRACKED.exists() and runs.exists():
+        try:  # what the page of each recorded ski area shows: optional
+            with stage('resorts'):
+                files['resorts'] = build_resorts(files['segstats'], runs, files['descents'], TRACKED, files['areas'],
+                                                 work / 'resorts.json')
+        except Exception as e:
+            print(f'warning: resorts stage failed, publishing without resorts: {type(e).__name__}: {e}',
+                  file=sys.stderr)
     priority = load_priority(PRIORITY_FILE)  # the owner's listed areas go first; the budgets are unchanged
     progress: dict = {}
     if 'areas' in files and client is not None and not args.no_dem:

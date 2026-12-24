@@ -7,7 +7,8 @@ only through the runs that have no smaller area, and one descent does not pull i
 fetch_runs.py puts every official run through an AreaTracker and writes build/tracked_areas.json:
 
     {"areas": {area id: {"name", "bbox": [w, s, e, n]}},   the tracked areas
-     "runs":  {area id: n}}                                 run count of every area in the feed
+     "runs":  {area id: n},                                 run count of every area in the feed
+     "own":   {run id: area id}}                            the smallest area of every run kept
 
 It and fetch_lifts.py then keep the tracked areas' runs and lifts, wherever in Europe they are.
 """

@@ -235,3 +235,16 @@ def test_the_workflow_fetches_runs_from_the_tracks_before_lifts():
     text = (tracked_areas.REPO / '.github/workflows/tiles.yml').read_text()
     assert 'run: python tools/fetch_runs.py --gpx build/gpx\n' in text
     assert text.index('python tools/fetch_runs.py') < text.index('python tools/fetch_lifts.py')
+
+
+def test_fetch_runs_lists_the_smallest_area_of_every_kept_run(tmp_path, monkeypatch):
+    feed = tmp_path / 'feed.geojson'
+    feed.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        run('a', ['u', 'x'], line(LON, LAT)), run('b', ['u'], line(LON + 0.01, LAT)), run('c', [], line(LON, LAT)),
+        run('far', ['y'], line(LON + 9, LAT))]}), encoding='utf-8')
+    out, areas = tmp_path / 'runs.geojson', tmp_path / 'tracked.json'
+    monkeypatch.delenv('SKIMAP_OSM_DIR', raising=False)
+    monkeypatch.setattr('sys.argv', ['fetch_runs.py', '--gpx', str(gpx(tmp_path, down())), '--out', str(out),
+                                     '--url', feed.as_uri(), '--areas', str(areas), '--km', '3'])
+    fetch_runs.main()
+    assert json.loads(areas.read_text(encoding='utf-8'))['own'] == {'a': 'x'}

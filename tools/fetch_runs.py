@@ -85,7 +85,7 @@ def main():
     areas_file = args.areas or os.path.join(ROOT, str(AREAS_FILE))
     points = descent_points(args.gpx) if args.gpx else []
     tracker = AreaTracker(points) if len(points) else None
-    tracked, counts = {}, {}
+    tracked, counts, own = {}, {}, {}  # own: the smallest ski area of every kept run
 
     kept, scanned = [], 0
     # Which areas are tracked is known only after the last run, and a tracked area's runs can come anywhere
@@ -103,7 +103,14 @@ def main():
         if tracker is not None:
             tracked, counts = tracker.areas(), tracker.run_counts()
             aside.seek(0)
-            kept = [k for line in aside if (k := keep_feature(json.loads(line), near, tracked, counts))]
+            for line in aside:
+                f = json.loads(line)
+                k = keep_feature(f, near, tracked, counts)
+                if k:
+                    kept.append(k)
+                    ids = ski_area_ids(f["properties"])
+                    if ids and f["properties"].get("id"):
+                        own[f["properties"]["id"]] = smallest(ids, counts)
     if scanned == 0 or not kept:
         sys.exit(f"Aborting: scanned {scanned} runs, kept {len(kept)} (upstream format or filter mismatch)")
     kept.sort(key=lambda f: f["properties"]["id"] or "")
@@ -115,7 +122,7 @@ def main():
     if args.gpx:
         os.makedirs(os.path.dirname(areas_file), exist_ok=True)
         with open(areas_file, "w", encoding="utf-8") as fo:
-            json.dump({"areas": tracked, "runs": counts}, fo, ensure_ascii=False)
+            json.dump({"areas": tracked, "runs": counts, "own": dict(sorted(own.items()))}, fo, ensure_ascii=False)
         print(f"Tracked: {len(tracked)} ski areas with a recorded descent -> {areas_file}")
     elif os.path.exists(areas_file):
         os.remove(areas_file)  # an earlier run's list must not reach fetch_lifts

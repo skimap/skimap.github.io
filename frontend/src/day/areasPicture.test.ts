@@ -17,11 +17,12 @@ describe('pictureTexts', () => {
         expect(x.names).toEqual(['Hochkar', 'Val Gardena']);
         expect(x.site).toBe('siterkep.hu');
     });
-    it('names twelve and counts the rest', () => {
+    it('has room for twelve names and counts the rest', () => {
         const x = texts(Array.from({length: 15}, (_, i) => area(`T${i}`)));
+        // twelve places in the picture: the last one says how many are left out
         expect(x.names).toHaveLength(12);
-        expect(x.more).toBe('és még 3');
-        expect(texts([area('a')]).more).toBeNull();
+        expect(x.names.slice(-2)).toEqual(['T10', 'és még 4']);
+        expect(texts(Array.from({length: 12}, (_, i) => area(`T${i}`))).names[11]).toBe('T11');
     });
     it('holds no date: neither of the days nor of the winters', () => {
         for (const lang of ['hu', 'en'] as const) expect(JSON.stringify(texts([area('Hochkar')], lang))).not.toMatch(/20\d\d|\d\d?[./-]\d\d/);

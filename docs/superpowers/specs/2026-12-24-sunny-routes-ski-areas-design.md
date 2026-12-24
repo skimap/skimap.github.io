@@ -49,7 +49,7 @@ The film should show skiers what the map gives them (sun, friends, their own ski
 - **What happens:** the window closes, the map flies out until all their areas fit, and steps back. The areas light up one after another, oldest first: a dot with the number of days, and the name. With "reduce motion" all are there at once.
 - **The card:** `7 síterep · 23 nap · 612 km`, under it the list (name, days, km), the most days first. A tap on a row flies there. Closing the card gives the map back as it was.
 - **What counts:** all of the person's days, also the ones waiting for tonight and the ones they hid. A day without a named area counts in days and km, not in areas. An area's dot stands in the middle of the days skied there.
-- **The picture:** `Kép megosztása` makes a 1080x1350 picture on the phone: the map with the dots, `A síterepeim`, the three totals, the names (up to 12, then `és még {n}`), `siterkep.hu` and the map's credits. **No dates and no tracks.** It goes to the phone's share window, or is saved as a file where there is none. Nothing is sent to a server.
+- **The picture:** `Kép megosztása` makes a 1080x1350 picture on the phone: the map with the dots, `A síterepeim`, the three totals, the names (twelve places; with more areas the last one says `és még {n}`), `siterkep.hu` and the map's credits. **No dates and no tracks.** It goes to the phone's share window, or is saved as a file where there is none. Nothing is sent to a server.
 
 ## 3. A page for every recorded ski area
 

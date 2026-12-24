@@ -6,22 +6,23 @@ import {dotRadius, labelCorner, type MyAreas, placeLabels, shortName} from './my
 export const PICTURE = {w: 1080, h: 1350}
 /** The map's part of the picture. */
 export const MAP_PART = {w: 1080, h: 720}
+/** The places for names; with more areas the last one says how many are left out. */
 const MAX_NAMES = 12
 /** The light theme's colours (index.css): the picture looks the same whatever the phone's theme is. */
 const INK = '#141a26', INK_2 = '#4a5263', ACCENT = '#1d73d8', PAPER = '#ffffff', LINE = '#dfe4ec'
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 
-export interface PictureTexts { title: string; totals: [string, string][]; names: string[]; more: string | null; site: string; credits: string }
+export interface PictureTexts { title: string; totals: [string, string][]; names: string[]; site: string; credits: string }
 
 const whole = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === 'hu' ? 'hu-HU' : 'en-GB')
 
 export function pictureTexts(mine: MyAreas, lang: Lang): PictureTexts {
   const t = STRINGS[lang], n = mine.areas.length
+  const kept = n > MAX_NAMES ? MAX_NAMES - 1 : n
   return {
     title: t['areas.pictureTitle'],
     totals: [[whole(n, lang), t[countKey(n, 'areas.wordOne', 'areas.word')]], [whole(mine.days, lang), t[countKey(mine.days, 'areas.dayWordOne', 'areas.dayWord')]], [whole(mine.km, lang), 'km']],
-    names: mine.areas.slice(0, MAX_NAMES).map(a => shortName(a.name)),
-    more: n > MAX_NAMES ? format(t['areas.more'], {n: n - MAX_NAMES}) : null,
+    names: [...mine.areas.slice(0, kept).map(a => shortName(a.name)), ...(kept < n ? [format(t['areas.more'], {n: n - kept})] : [])],
     site: 'siterkep.hu',
     credits: `${t['areas.map']}: Protomaps · © OpenStreetMap · OpenSkiData · Copernicus DEM © DLR, Airbus`,
   }
@@ -85,9 +86,8 @@ export function drawPicture(shot: MapShot, mine: MyAreas, lang: Lang): Promise<B
   c.fillStyle = LINE; c.fillRect(PAD, under + 164, PICTURE.w - 2 * PAD, 2)
 
   // the names, in two columns read downwards; few of them stand bigger
-  const names = x.more ? [...x.names.slice(0, MAX_NAMES - 1), format(STRINGS[lang]['areas.more'], {n: mine.areas.length - MAX_NAMES + 1})] : x.names
-  const big = names.length <= 6, rows = big ? 3 : 6, step = big ? 58 : 34, size = big ? 36 : 27
-  names.forEach((name, i) => {
+  const big = x.names.length <= 6, rows = big ? 3 : 6, step = big ? 58 : 34, size = big ? 36 : 27
+  x.names.forEach((name, i) => {
     c.fillStyle = INK; font(size, 600)
     c.fillText(fitText(c, name, (PICTURE.w - 3 * PAD) / 2), PAD + Math.floor(i / rows) * (PICTURE.w - PAD) / 2, under + (big ? 222 : 208) + (i % rows) * step)
   })

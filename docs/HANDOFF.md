@@ -1,12 +1,11 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A, B and C are merged. The calmer map (UX D, tasks 1 and 2) is built and waits in pull request 42; the rest of D and E are not started.** The owner has said that
-each block gets its own session.
+Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2) and the look pass for the film are merged (pull requests 39 to 44). UX E is under way:** a first cut of the film exists, and the owner asked for three more things in the app before the final one. They are built and wait in pull request 45. UX D, tasks 3 and 4, are not started.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Check that pull request 42 (UX D, tasks 1 and 2) is merged, then branch from `main`.
+1. Check that pull request 45 is merged and the map has been built after it (`latest.json` names `resorts`), then branch from `main`.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
@@ -16,7 +15,7 @@ The names repeat: "Block A, B, C" further down are the map engine's blocks, done
 | 2 | UX B. A better slope card. **Built** | `2026-12-24-ux-b-slope-card.md` | the same | no |
 | 3 | UX C. A first screen that explains itself. **Built** | `2026-12-24-ux-c-first-screen.md` | the same | no |
 | 4 | UX D, tasks 1 and 2. The calmer map. **Built** | `2026-12-24-ux-d-calmer-map.md` | the same | looks at the pictures in the pull request |
-| 5 | UX E. The showcase video, in Hungarian | `2026-12-24-ux-e-video.md` | one session that can talk to the owner | seven times, marked **OWNER** |
+| 5 | UX E. The showcase video, in Hungarian. **Under way**, see State | `2026-12-24-ux-e-video.md` | one session that can talk to the owner | seven times, marked **OWNER** |
 | any time | UX D, task 3; then task 4 at least 7 days after task 3 is live | the same as 4 | task 4 changes the map build: a review after every task | no |
 
 A prompt for the background map in two files (its first half, any time):
@@ -42,6 +41,12 @@ the project: what could look better is improved in the app first, and filmed aft
 - For the video: new graphical ideas are welcome, the project must not be misrepresented, and what could look better is improved before it is filmed.
 
 ## State
+- **UX E, after the first cut** (the entry about its beginning is below):
+  - The first cut, "Kéknek jelölik" (36 s, two shapes), was sent to the owner. The project is in `video/`; footage, recordings and rendered files are never committed.
+  - The owner then asked for the recorded ski areas, the sun and the group features in the film, and for new things: **a switch that prefers sunny slopes** in the route planner, **a page for every recorded ski area**, and **"Síterepeim"**, a map of one's own ski areas with a picture to share. Design: `docs/superpowers/specs/2026-12-24-sunny-routes-ski-areas-design.md`; plan: `docs/superpowers/plans/2026-12-24-sunny-routes-ski-areas.md`. All three are built, in pull request 45.
+  - The pages need `resorts.json`, a new file of the map build (`tools/resorts.py`). Until a build has run after the merge, no page is offered and nothing else changes.
+  - **Next:** after the merge and the build, film the new scenes on the live site and cut the final film (about 42 s, part 4 of the design). Places where the switch shows well, measured on 24 December and to be measured again on the day: Nassfeld at noon, `46.5599,13.2746` to `46.5675,13.2547`; Obertauern at ten, `47.2499,13.5572` to `47.2687,13.5464`; Turracher Höhe at noon, `46.9156,13.8559` to `46.9237,13.8713`.
+  - Waits for the owner: recordings from about five of their own ski areas for the "Síterepeim" scene (without them it shows one area or is left out), the privacy questions before any post, and the posting itself.
 - **UX A is merged** (pull request 39; tasks 1 to 5, and the draft of task 6: `docs/privacy/2026-12-24-draft.md`). Left of it: the owner answers the draft's ten "Owner to decide" questions, then task 6, step 3, puts the text on the site. Until then the old notice stays, and UX E must not ask strangers for recordings.
 - **UX E is under way** (pull requests 43 and 44 are merged). Tasks 1 to 5 are done; the owner picked the story "Kéknek jelölik" on 24 December. **The film is cut in both shapes** (`video/SPEC.md` says how it looks and how to make it again, `video/REVIEW.md` checks it against the live map, `video/POST.md` has the texts). Left: the owner watches the draft and says yes, also to Hochkar being named in it; the new privacy notice goes live; then the numbers are read again on the day of posting, and the owner posts.
   - **Pull request 45 mends a blank page**: a shared route link broke the site when the map's style came late (`RouteSheet.tsx`). Merge it before anybody shares the film.
@@ -83,7 +88,7 @@ the project: what could look better is improved in the app first, and filmed aft
 - How to run the smoke test is below, under "Running the smoke test locally".
 
 ## What only the owner can do
-1. Merge each block's pull request (38, the plans, and 39 to 41, UX A to C, are merged; 42, the calmer map, waits: look at its pictures first).
+1. Merge pull request 45 after trying it on a phone (38 to 44 are merged).
 2. Update the day server, now that pull request 41 is merged (below, "When you are back at a computer", step 2). Until then a corrected date of a ski day is not kept, and the app says so.
 3. UX A, task 6: read the privacy draft (`docs/privacy/2026-12-24-draft.md`) and answer its "Owner to decide" lines.
 4. UX E: say how the archive's Ski Tracks and Samsung files were exported; try the link inside the Facebook app on a real phone; choose the improvements, the storyline and the music; name a recording of your own for the film; post it.

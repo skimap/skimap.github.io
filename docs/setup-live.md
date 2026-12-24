@@ -167,7 +167,7 @@ curl "https://live.siterkep.hu/forecast?lat=47.2&lon=12.7&elev=1800" | head -c 8
 
 It should start with `{"age":`. The VM must be able to reach `api.open-meteo.com` on port 443. If it answers `no_forecast`, Open-Meteo did not answer or a limit is reached; the server tries again after five minutes, and until then the phones ask Open-Meteo themselves. Until this server is updated the phones do that too, so nothing breaks in the meantime.
 
-The server stops itself at 300 new forecasts a minute, 4,000 an hour and 9,000 a day, which is below Open-Meteo's free limits, and at 120 an hour for one internet address. Asking again for an area someone already looked at in the last hour costs nothing.
+The server stops itself at 300 new forecasts a minute, 4,000 an hour and 9,000 a day, which is below Open-Meteo's free limits (also the 300,000 a month), and at 120 an hour for one internet address. Asking again for an area someone already looked at in the last hour costs nothing. The free use is for sites without advertising or subscriptions, and it needs the credit the app shows.
 
 ## Removing it
 

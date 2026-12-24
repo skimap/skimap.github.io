@@ -21,7 +21,8 @@ from live.errors import LiveError
 AREA_TTL = 3600          # one ask an hour per area
 STALE_MAX = 6 * 3600     # an older one stands in this long while the service cannot be asked
 PAUSE = 300              # after a failed ask the service is left alone
-# Below the service's free limits (600 a minute, 5000 an hour, 10000 a day), in windows that roll.
+# Below the service's free limits (600 a minute, 5000 an hour, 10000 a day, 300000 a month), in windows that roll.
+# One ask here is one of its calls (open-meteo.com/en/pricing). Passing the data on is allowed with credit (CC BY 4.0).
 PER_MINUTE, PER_HOUR, PER_DAY = 300, 4000, 9000
 IP_PER_HOUR = 120        # new areas one address can have fetched
 TIMEOUT = 4

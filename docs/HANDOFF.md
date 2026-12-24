@@ -1,6 +1,6 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2), the look pass and the three things the owner asked for on 24 December are merged (pull requests 39 to 48). UX E is under way:** the second cut of the film (44 s) is with the owner. UX D, tasks 3 and 4, are not started.
+Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2), the look pass and the three things the owner asked for on 24 December are merged (pull requests 39 to 48). UX E is under way:** the owner asked for a third cut, one long film that shows everything; scenes 1 to 4 of it are with the owner (`video/lejto/README.md`). UX D, tasks 3 and 4, are not started.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
@@ -46,6 +46,7 @@ the project: what could look better is improved in the app first, and filmed aft
   - The owner then asked for the recorded ski areas, the sun and the group features in the film, and for new things: **a switch that prefers sunny slopes** in the route planner, **a page for every recorded ski area**, and **"Síterepeim"**, a map of one's own ski areas with a picture to share. Design: `docs/superpowers/specs/2026-12-24-sunny-routes-ski-areas-design.md`; plan: `docs/superpowers/plans/2026-12-24-sunny-routes-ski-areas.md`. All three are merged with pull request 45.
   - The pages need `resorts.json`, a new file of the map build (`tools/resorts.py`). The first build with it ran on 24 December; 55 areas have a page.
   - **The second cut is made** (44 s, two shapes): the sun, the sunny way, a meeting point, "Síterepeim" and the names of the recorded areas came in; the blue-only route went out. `video/SPEC.md` has the scenes, `video/REVIEW.md` the truth check. The weather service refused the filming machine that day, so the app says "Nincs előrejelzés" in the sun scenes; filmed again on another day they could show a forecast, and then `Open-Meteo` joins the credits.
+  - **The forecast comes from our own server** (`live/forecast.py`): one ask per ski area an hour for everyone, at every ski area; phones ask Open-Meteo themselves when it cannot answer. It works only after the owner has updated the server (`docs/setup-live.md`, "Updating the server": all `.py` files, not just `server.py`).
   - **A meeting point is set with a tap** since pull request 48 (Barátok, "Találkozó kiválasztása a térképen"). Chromium does not send the small moves of a finger that an iPhone does; `iosHold` and `iosTap` in `frontend/e2e/smoke.mjs` do.
   - The owner gave recordings from five ski areas (Hochkar, Fanningberg, Piancavallo, Kitzsteinhorn, Klippitztörl) and said they may be shown. They stay out of the repository.
 - **UX A is merged** (pull request 39). Its last step, the privacy notice, is live with pull request 46: the owner answered the ten questions on 24 December (`docs/privacy/2026-12-24-draft.md` lists the answers).

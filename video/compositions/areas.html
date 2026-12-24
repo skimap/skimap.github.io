@@ -1,0 +1,36 @@
+<!-- 26-31 s: the owner's own ski areas light up -->
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <div id="root" data-composition-id="areas" data-width="1080" data-height="1920">
+    <div class="stage">
+      <div class="head">
+        <h1 class="line" id="areas-line"><span class="row" data-layout-allow-overflow><span>A te</span></span><span class="row" data-layout-allow-overflow><span>síterepeid.</span></span></h1>
+      </div>
+      <div class="head" id="areas-num">
+        <div class="num" id="areas-5">5<small>síterep</small></div>
+        <div class="label">5 síelős nap, 95 km</div>
+      </div>
+      <div class="card" data-layout-allow-overflow id="areas-card">
+        <div class="cam" id="areas-cam">
+          <video id="areas-clip" class="clip" data-start="0" data-duration="5" data-track-index="1" src="assets/made/areas.mp4" muted playsinline data-hf-media-start-basis="local"></video>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const cam = (top, scale, left = 0) => ({ scale, x: -left * scale, y: -top * scale });
+      const tl = gsap.timeline({ paused: true });
+      gsap.set("#areas-cam", { transformOrigin: "0 0", ...cam(60, 0.8889) });
+      gsap.set("#areas-num", { opacity: 0 });
+      tl.fromTo("#areas-card", { x: 1120 }, { x: 0, duration: 0.7, ease: "expo.out" }, 0)
+        .fromTo("#areas-line .row > span", { yPercent: 118 }, { yPercent: 0, duration: 0.6, ease: "expo.out", stagger: 0.08 }, 0.1)
+        .to("#areas-line .row > span", { yPercent: -118, duration: 0.3, ease: "power3.in", stagger: 0.05 }, 2.7)
+        .to("#areas-num", { opacity: 1, duration: 0.01 }, 3.1)
+        .fromTo("#areas-num", { scale: 1.2, transformOrigin: "0 80%" }, { scale: 1, duration: 0.45, ease: "expo.out" }, 3.1)
+        .to("#areas-num", { opacity: 0, duration: 0.2, ease: "power2.in" }, 4.75)
+        .to("#areas-card", { opacity: 0, duration: 0.3, ease: "power1.in" }, 4.7);
+      window.__timelines["areas"] = tl;
+    })();
+  </script>
+</template>

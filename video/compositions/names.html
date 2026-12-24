@@ -1,0 +1,46 @@
+<!-- 31-36 s, quiet: where somebody recorded already; many places rest on one recording -->
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <style>
+    #names-window { position: absolute; left: 120px; top: 600px; width: 900px; height: 1130px; overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
+    #names-list { position: absolute; left: 0; top: 0; font-size: 62px; line-height: 92px; font-weight: 640; letter-spacing: -0.03em; color: #141a26; width: 100%; }
+    #names-list div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    @container (max-height: 1400px) { #names-window { left: 72px; top: 330px; height: 960px; } }
+  </style>
+  <div id="root" data-composition-id="names" data-width="1080" data-height="1920">
+    <div class="stage">
+      <div class="head" id="names-count">
+        <h2 class="line">Innen már<br />van felvételünk</h2>
+      </div>
+      <div id="names-window" data-layout-allow-overflow><div id="names-list" data-layout-allow-overflow></div></div>
+      <div class="head">
+        <h1 class="line three" id="names-line"><span class="word">Sok</span> <span class="word">pályáról</span><br /><span class="word">csak</span> <span class="word">egy</span><br /><span class="word">felvételünk</span> <span class="word">van.</span></h1>
+      </div>
+      <div class="card" data-layout-allow-overflow id="names-card">
+        <div class="cam" id="names-cam">
+          <video id="names-clip" class="clip" data-start="2" data-duration="3" data-track-index="1" src="assets/made/missing.mp4" muted playsinline data-hf-media-start-basis="local"></video>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const cam = (top, scale, left = 0) => ({ scale, x: -left * scale, y: -top * scale });
+      const tl = gsap.timeline({ paused: true }), list = document.getElementById("names-list");
+      // FILM_NAMES: the recorded ski areas of the live map, written by prepare.mjs. No count: wide regions stand beside the areas in them.
+      for (const n of window.FILM_NAMES) { const d = document.createElement("div"); d.textContent = n; list.append(d); }
+      gsap.set("#names-cam", { transformOrigin: "0 0", ...cam(190, 0.8889) });
+      gsap.set("#names-line .word, #names-card", { opacity: 0 });
+      tl.fromTo("#names-count", { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "none" }, 0.05)
+        .fromTo("#names-window", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "none" }, 0.05)
+        .fromTo(list, { y: 500 }, { y: () => -(window.FILM_NAMES.length * 92 - 900), duration: 2.6, ease: "power1.inOut" }, 0)
+        .to("#names-count, #names-window", { opacity: 0, duration: 0.25, ease: "power1.in" }, 2.15)
+        .to("#names-card", { opacity: 1, duration: 0.4, ease: "power1.out" }, 2.3)
+        .to("#names-line .word", { opacity: 1, duration: 0.18, ease: "none", stagger: 0.09 }, 2.4)
+        .to("#names-cam", { ...cam(250, 1.35, 140), duration: 1.6, ease: "power2.inOut" }, 3.0)
+        .to("#names-line", { opacity: 0, duration: 0.2, ease: "power2.in" }, 4.78)
+        .to("#names-card", { opacity: 0, duration: 0.25, ease: "power1.in" }, 4.72);
+      window.__timelines["names"] = tl;
+    })();
+  </script>
+</template>

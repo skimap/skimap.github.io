@@ -1,0 +1,40 @@
+<!-- 14-19 s: the switch for sunny slopes, at the same place and hour; the app's own numbers -->
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <div id="root" data-composition-id="sunny" data-width="1080" data-height="1920">
+    <div class="stage">
+      <div class="head">
+        <h1 class="line" id="sunny-line"><span class="row" data-layout-allow-overflow><span>Inkább</span></span><span class="row" data-layout-allow-overflow><span>napos úton?</span></span></h1>
+      </div>
+      <div class="head" id="sunny-num">
+        <div class="num" id="sunny-85"><small style="margin: 0 0.06em 0 0">≈</small>85<small>%</small></div>
+        <div class="label">napon, ugyanannyi idő alatt. Becslés.</div>
+      </div>
+      <div class="card" data-layout-allow-overflow id="sunny-card">
+        <div class="cam" id="sunny-cam">
+          <video id="sunny-clip" class="clip tall" data-start="0" data-duration="5" data-track-index="1" src="assets/made/sunny.mp4" muted playsinline data-hf-media-start-basis="local"></video>
+          <div class="finger" id="sunny-finger" style="left: 540px; top: 1440px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const cam = (top, scale, left = 0) => ({ scale, x: -left * scale, y: -top * scale });
+      const tl = gsap.timeline({ paused: true });
+      gsap.set("#sunny-cam", { transformOrigin: "0 0", ...cam(470, 0.8889) });
+      gsap.set("#sunny-num", { opacity: 0 });
+      tl.fromTo("#sunny-card", { opacity: 0 }, { opacity: 1, duration: 0.35, ease: "none" }, 0)
+        .fromTo("#sunny-line .row > span", { yPercent: 118 }, { yPercent: 0, duration: 0.6, ease: "expo.out", stagger: 0.08 }, 0.05)
+        .fromTo("#sunny-finger", { opacity: 0, scale: 1.5 }, { opacity: 1, scale: 1, duration: 0.3, ease: "power2.out" }, 1.08)
+        .to("#sunny-finger", { scale: 0.8, duration: 0.08, ease: "power2.in" }, 1.42)
+        .to("#sunny-finger", { opacity: 0, scale: 1.15, duration: 0.3, ease: "power2.out" }, 1.54)
+        .to("#sunny-line .row > span", { yPercent: -118, duration: 0.3, ease: "power3.in", stagger: 0.05 }, 2.35)
+        .to("#sunny-num", { opacity: 1, duration: 0.01 }, 2.75)
+        .fromTo("#sunny-num", { scale: 1.2, transformOrigin: "0 80%" }, { scale: 1, duration: 0.45, ease: "expo.out" }, 2.75)
+        .to("#sunny-num", { opacity: 0, duration: 0.2, ease: "power2.in" }, 4.75)
+        .to("#sunny-card", { y: 1440, duration: 0.36, ease: "power3.in" }, 4.62);
+      window.__timelines["sunny"] = tl;
+    })();
+  </script>
+</template>

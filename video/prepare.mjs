@@ -23,16 +23,24 @@ function clip(out, shot, seconds, {from = 0, hold = 0, to = count(shot) - 1, ste
     '-c:v', 'libx264', '-crf', '12', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-g', '15', path.join(made, `${out}.mp4`)])
   fs.rmSync(txt)
 }
-const [hookTap] = taps('hook'), [routeTap] = taps('route'), [addTap] = taps('add')
-clip('hook', 'hook', 6, {hold: 2 - hookTap / 30}) // the finger lands at 2.0
-clip('known', 'known', 4, {hold: 0.4})
-clip('route', 'route', 6, {hold: 2 - routeTap / 30})
-clip('missing', 'missing', 4, {})
-// `add` is filmed with --fps 60: the day draws itself at half speed, the rest is at true speed.
-clip('day', 'add', 8, {from: 82, hold: 0.4, to: addTap - 1})
-clip('add', 'add', 4, {from: addTap - 6, hold: 0.9, step: 2})
-fs.copyFileSync(frame('add', count('add') - 1), path.join(made, 'end.jpg'))
-execFileSync('python3', [path.join(here, 'sound.py'), path.join(made, 'sound.wav'), '36', path.join(here, 'cues.json')])
+const [hookTap] = taps('hook'), [sunnyTap] = taps('sunny'), [areasTap] = taps('areas'), [addTap] = taps('add')
+clip('hook', 'hook', 5, {hold: 1.5 - hookTap / 30}) // the finger lands at 1.5
+clip('known', 'known', 3, {hold: 0.1})
+clip('sun', 'sun', 6, {})
+clip('sunny', 'sunny', 5, {hold: 1.5 - sunnyTap / 30})
+clip('friends', 'friends', 7, {})
+clip('areas', 'areas', 5, {from: areasTap + 3}) // from the tap on
+clip('missing', 'missing', 3, {})
+clip('day', 'add', 4, {from: 82, to: addTap - 1, step: 2}) // `add` is filmed with --fps 60
+fs.copyFileSync(frame('add', addTap - 1), path.join(made, 'end.jpg'))
+execFileSync('python3', [path.join(here, 'sound.py'), path.join(made, 'sound.wav'), '44', path.join(here, 'cues.json')])
+
+// The names of the recorded ski areas, from the live map, short as the app writes them on a small map (day/myAreas.ts).
+const BASE = 'https://tiles.siterkep.hu/', get = async p => (await fetch(BASE + p)).json()
+const areas = await get((await get('latest.json')).areas)
+const short = n => { const a = n.split(',')[0].trim().replace(/^(skigebiet|ski ?area)\s+/i, ''); return (a.length > 20 ? a.split(/ [-–] |\//)[0].trim() : a) || n }
+const names = [...new Set([...areas.areas, ...(areas.more ?? [])].filter(a => a.tracked).map(a => short(a.name)))].sort((a, b) => a.localeCompare(b, 'hu'))
+fs.writeFileSync(path.join(made, 'names.js'), `window.FILM_NAMES = ${JSON.stringify(names)};\n`)
 if (!fs.existsSync(path.join(made, 'gsap.min.js'))) {
   execFileSync('npm', ['pack', 'gsap@3.15.0', '--silent'], {cwd: made})
   execFileSync('tar', ['xzf', 'gsap-3.15.0.tgz', 'package/dist/gsap.min.js'], {cwd: made})

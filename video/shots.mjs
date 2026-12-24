@@ -41,14 +41,14 @@ export const SHOTS = {
       await s.roll(2)
     },
   },
-  sun: {
-    open: '/#14.4/47.2000/12.6830/sun',
+  sun: { // Turracher Höhe, from 8:00 to noon; `sunny` goes on at the same place and hour
+    open: '/#13.9/46.9185/13.8650/sun',
     at: '2026-12-24T08:00:00+01:00',
     film: async s => {
       await s.roll(0.5)
       const b = await s.page.getByTestId('sun-slider').boundingBox()
-      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + b.width - 14, b.y + b.height / 2], 3, s.fps)
-      await s.roll(0.7)
+      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + 14 + (b.width - 28) * 0.455, b.y + b.height / 2], 4, s.fps)
+      await s.roll(1.5)
     },
   },
   route: { // from the top of the Kohlmaisbahn to the valley, first the fastest way, then on blue only
@@ -87,7 +87,7 @@ export const SHOTS = {
     },
   },
   sunny: { // the switch for sunny slopes; another way, and what it costs, in the app's own words
-    open: '/?from=46.5599,13.2746&to=46.5675,13.2547&mode=fastest',
+    open: '/?from=46.9156,13.8559&to=46.9237,13.8713&mode=fastest#14/46.92/13.86/sun',
     at: '2026-12-24T12:00:00+01:00',
     film: async ({page, roll, tap}) => {
       await roll(1)
@@ -110,7 +110,7 @@ export const SHOTS = {
     open: '/#15/47.1985/12.6835',
     context: {geolocation: {latitude: 47.1962, longitude: 12.6838, accuracy: 8}, permissions: ['geolocation']},
     film: async s => {
-      const {page, roll, wait, tap, spot} = s
+      const {page, roll, wait, tap, tapAt, spot} = s
       const {group} = await (await fetch(LIVE + '/g', {method: 'POST'})).json()
       const others = [['Anna', 47.2030, 12.6805, 420], ['Peti', 47.2012, 12.6868, 300]].map(([name, lat, lon, eta]) => ({member: id(), name, lat, lon, acc: 8, eta: null, soon: eta}))
       const post = () => Promise.all(others.map(({soon, ...o}) => fetch(`${LIVE}/g/${group}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o)})))
@@ -126,19 +126,19 @@ export const SHOTS = {
       await wait(1)
       await page.evaluate(() => window.__map.jumpTo({center: [12.6835, 47.1985], zoom: 15}))
       await wait(1)
-      await roll(0.4)
-      // a finger held on the slope drops a pin
-      const p = await spot(47.1992, 12.6832), cdp = await page.context().newCDPSession(page)
-      s.mark(p.x, p.y)
-      await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: p.x, y: p.y}]})
-      await roll(0.7)
-      await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []})
-      await roll(0.7)
-      await tap(page.getByRole('button', {name: 'Találkozó itt', exact: true}))
-      await roll(0.6)
+      await page.getByTestId('group-chip').click()
+      await wait(0.6)
+      await page.getByRole('button', {name: 'Találkozó kiválasztása a térképen', exact: true}).click()
+      await wait(0.6)
+      await page.waitForTimeout(3000) // the server lets a phone speak only every few seconds
+      await roll(0.8)
+      const p = await spot(47.1992, 12.6832)
+      await tapAt(p.x, p.y)
+      await roll(1.1)
       await tap(page.getByRole('button', {name: 'Találkozó kijelölése', exact: true}))
       await page.waitForTimeout(800)
-      await roll(1.2)
+      if (await page.getByRole('dialog').count()) await wait(0.3)
+      await roll(1)
       for (const o of others) { o.lat += (47.1992 - o.lat) * 0.45; o.lon += (12.6832 - o.lon) * 0.45; o.eta = o.soon }
       await post()
       // The app asks for the places every 15 seconds: the wait in between is not filmed.
@@ -146,8 +146,8 @@ export const SHOTS = {
       const before = await drawn()
       for (let i = 0; i < 200 && await drawn() === before; i++) { await wait(0.1); await page.waitForTimeout(60) }
       await roll(1.8)
-      await tap(page.getByTestId('bottom-group'))
-      await roll(2)
+      await tap(page.getByTestId('group-chip'))
+      await roll(2.5)
     },
   },
   add: { // rough takes use the made-up file of the tests; the film needs a recording its owner agreed to

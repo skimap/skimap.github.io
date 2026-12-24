@@ -6,14 +6,19 @@ Every picture of the app was filmed from the app itself. Labels and numbers of o
 |---|---|---|---|
 | hook | marked blue, average red | `segments.json`, section `7d11b96438-36`: signed blue, 33.5 % average; the app rounds to 34 % | yes |
 | hook | 16 recorded runs | `segments.json`, `passes` 16 | yes |
-| route | 41 % and 11 minutes, then 22 % and 14 minutes | siterkep.hu, the same link opened again in the afternoon: 11 perc, 41 %; 14 perc, 22 % | yes |
-| missing | 45 % on one recorded run | 4,248 of 9,404 | yes |
-| day | colour key 25 and 40 % | `frontend/src/legend.ts` | yes |
+| sun | 8:00 to 12:10, yellow = sunny when the sky is clear | the app's own layer on siterkep.hu, 24 December | yes |
+| sunny | ≈85 %, no longer | siterkep.hu, the same link at 12:00: 9 perc before and after, "≈85% napon, ugyanannyi idő alatt · becslés előrejelzés nélkül" | yes |
+| friends | ≈7 minutes | the app's own words; the friends and their times are made up, said on the screen | yes |
+| areas | 5 ski areas, 5 days, 95 km | the app counted them from the owner's files | yes |
+| names | the recorded ski areas | `areas.json`, read by `prepare.mjs` on the day of the render; no count shown | yes |
+| missing | "sok pályáról csak egy" | `segments.json`: 4,248 of 9,404 sections (45 %); the number itself is not shown | yes |
 | day | 19 runs, Hochkar | the app read them from the owner's file | yes |
 | end | credits | `InfoSheet.tsx` | yes |
 
-Where the pictures come from: `hook`, `known`, `missing` from siterkep.hu. `route` from a build of the live code with the fix of pull request 45: on the slow filming machine the live page went blank, which that fix ends. `add` from a build of the live code with the servers of `local_servers.py`, so that nothing was sent to the real ones. Both show the live map's data.
+Where the pictures come from: `hook`, `known`, `sun`, `sunny`, `missing` from siterkep.hu. `friends`, `areas` and `add` from a build with the servers of `local_servers.py`, so that nothing was sent to the real ones; all show the live map's data. **`areas` shows the shorter names of pull request 49 ("Kaprun", "Fanningberg"): the film is posted only when that is live.**
 
-Said in the film: the route's time is an estimate; a file and signing in are needed; a new day is on the map after the nightly update. Not in it: anybody's position, name or face, anybody else's ski day, words like exact, official, safe.
+Said in the film: times and sun are estimates; the friends are made up; a file and signing in are needed. Not in it: a real person's position, name or face, anybody else's ski day, words like exact, official, safe. Seen in it and true: the sunny way is a little steeper than the fastest one; the film does not say otherwise and does not say easier.
+
+The 24 December film shows the sun without a forecast, because the weather service refused this machine that day; the app says so on the screen.
 
 Known and accepted: for YouTube Shorts and TikTok some words stand too near the edge. The film is made for Facebook.

@@ -9,6 +9,10 @@ import {createRequire} from 'node:module'
 import {fileURLToPath} from 'node:url'
 
 const {chromium} = createRequire(import.meta.url)('playwright')
+
+// --site http://localhost:4173: from a build on this machine, for a look that is not live yet
+const at = process.argv.indexOf('--site')
+const site = at > 0 ? process.argv[at + 1] : 'https://siterkep.hu'
 const OUT = fileURLToPath(new URL('../public/share.jpg', import.meta.url))
 const SIZE = {width: 1200, height: 630}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skimap-share-'))
@@ -18,7 +22,7 @@ const browser = await chromium.launch({args: ['--use-gl=swiftshader', '--enable-
 try {
   const page = await (await browser.newContext({viewport: SIZE, deviceScaleFactor: 2, locale: 'hu-HU', serviceWorkers: 'block'})).newPage()
   await page.route('**/*', r => r.request().method() === 'GET' ? r.continue() : r.abort())
-  await page.goto('https://siterkep.hu/#15.3/47.1982/12.6755')
+  await page.goto(site + '/#15.3/47.1982/12.6755')
   await page.waitForFunction(() => window.__map?.getLayer('segment-ground') && window.__map.areTilesLoaded() && !window.__map.isMoving(), null, {timeout: 90000})
   await page.waitForTimeout(3000) // names fade in
   await page.evaluate(() => {

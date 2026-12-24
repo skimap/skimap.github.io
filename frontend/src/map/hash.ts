@@ -9,7 +9,7 @@ export interface HashView {
     layer?: LayerId;
 }
 
-const HASH = /^#(\d{1,2})\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)(?:\/(piste|heat|sun))?$/;
+const HASH = /^#(\d{1,2}(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)(?:\/(piste|heat|sun))?$/;
 
 export function parseHash(hash: string): HashView | null {
     const m = HASH.exec(hash);

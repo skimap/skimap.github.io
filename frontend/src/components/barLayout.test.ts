@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { attributionBottom, barBottom, legendForm, legendLift, locatePadding, attributionRight } from './barLayout'
+import { attributionBottom, barBottom, legendForm, legendStartsOpen, legendLift, locatePadding, openingPadding, attributionRight } from './barLayout'
 
 describe('barLayout', () => {
   it('leaves the bar in place without a panel', () => {
@@ -58,5 +58,14 @@ describe('barLayout', () => {
   it('moves the credits button clear of a right panel', () => {
     expect(attributionRight(0)).toBeUndefined()
     expect(attributionRight(420)).toBe('420px')
+  })
+})
+
+describe('the first view', () => {
+  it.each([[1440, 900, true], [1024, 768, true], [844, 390, false], [768, 1024, false], [1280, 600, false], [390, 844, false]])(
+    'at %dx%d the key starts open: %s', (w, h, open) => expect(legendStartsOpen(w, h)).toBe(open))
+  it('leaves room for the key only where it starts open', () => {
+    expect(openingPadding(1440, 900)).toEqual({top: 60, right: 20, bottom: 40, left: 300})
+    expect(openingPadding(390, 844)).toEqual({top: 60, right: 10, bottom: 80, left: 10})
   })
 })

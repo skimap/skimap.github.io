@@ -49,3 +49,11 @@ export function legendForm(wide: boolean, viewportWidth: number, layersOffset: n
 export function attributionRight(rightWidth: number): string | undefined {
   return rightWidth > 0 ? `${rightWidth}px` : undefined
 }
+
+/** Whether the map key starts open: only where it leaves most of the map free. */
+export const legendStartsOpen = (w: number, h: number): boolean => w >= 1024 && h >= 700
+
+/** What the first view leaves free round the edges: the top bar, the bottom bar, and the key where it starts open. */
+export function openingPadding(w: number, h: number): {top: number; right: number; bottom: number; left: number} {
+  return legendStartsOpen(w, h) ? {top: 60, right: 20, bottom: 40, left: 300} : {top: 60, right: 10, bottom: 80, left: 10}
+}

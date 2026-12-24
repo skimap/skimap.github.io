@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|basemap-retry] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|start|basemap-retry] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -3716,6 +3716,35 @@ async function layoutScenario(browser) {
     check(surveyFails.length === 0, `${surveyFails.length} layout checks failed`);
 }
 
+/** The first screen without a link: the recorded Alpine resorts are in view, clear of the key where it starts open. */
+async function startScenario(browser) {
+    for (const size of [{width: 390, height: 844}, {width: 1280, height: 800}]) {
+        const phone = size.width < 640, tag = `${size.width}x${size.height}`;
+        step(`start ${tag}: opens on the recorded Alpine resorts`);
+        const {context, page, errors} = await freshContext(browser, size, phone);
+        await page.goto(`${SITE}/`);
+        await mapReady(page);
+        const at = await page.evaluate(() => {
+            const m = window.__map, key = document.querySelector('[data-testid=legend]').getBoundingClientRect();
+            return {key: key.right, w: innerWidth, h: innerHeight, zoom: m.getZoom(),
+                spots: [[12.69, 47.2], [10.32, 46.98]].map(c => { const p = m.project(c); return [p.x, p.y]; })};
+        });
+        await page.screenshot({path: path.join(out, `start-${tag}.png`)});
+        for (const [x, y] of at.spots) {
+            check(x > (phone ? 0 : at.key) && x < at.w && y > 0 && y < at.h, `${tag}: Kaprun and Ischgl are in view${phone ? '' : ', right of the key'} (${JSON.stringify(at)})`);
+        }
+        step(`start ${tag}: a link with a zoom like 12.5`);
+        await page.goto(`${SITE}/#12.5/47.2/12.69`);
+        await page.reload();
+        await mapReady(page);
+        const linked = await page.evaluate(() => { const m = window.__map, c = m.getCenter(); return [m.getZoom() + 1, c.lat, c.lng]; });
+        check(Math.abs(linked[0] - 12.5) < 0.01 && metres([linked[1], linked[2]], [47.2, 12.69]) < 50, `${tag}: #12.5/47.2/12.69 opens there (got ${linked})`);
+        check(errors.length === 0, `${tag}: no page errors (${errors.join(' | ')})`);
+        await context.close();
+    }
+    console.log('OK start');
+}
+
 /** Slope and lift names: drawn, still there on a turned map, and each kind has a switch that is remembered. */
 async function namesScenario(browser) {
     const {PMTiles} = createRequire(import.meta.url)('pmtiles');
@@ -3792,6 +3821,7 @@ try {
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'names') { await namesScenario(browser); }
+    else if (ONLY === 'start') { await startScenario(browser); }
     else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
@@ -3826,6 +3856,7 @@ try {
     } else {
         console.log('skipped routing: the site has no routes');
     }
+    await startScenario(browser);
     await sequencesScenario(browser);
     await allInView(browser);
     await layoutScenario(browser);

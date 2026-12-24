@@ -1,8 +1,9 @@
 """The music of the third cut: one tune of our own, played by a few recorded instruments. Calm on purpose: no drum rolls, no crashes.
 
-  python3 video/lejto/score.py SAMPLES OUT.wav [CLIP]     (needs numpy and ffmpeg)
+  python3 video/lejto/score.py SAMPLES OUT.wav [BARS TAPS]     (needs numpy and ffmpeg)
 
-CLIP is one of the four clips (CLIPS below): seven bars of the same tune that run into each other, also the last into the first.
+BARS (14,15,16) and TAPS (beats, 5.5,12) are for the four clips (clips/build.mjs gives them): some bars of the same tune that
+run into each other, also the last into the first.
 
 SAMPLES is a checkout of VSCO 2 Community Edition (github.com/sgossner/VSCO-2-CE, CC0; prepare.mjs fetches it).
 A bar lasts 2.7 s (four beats, 88.9 a minute) and the first full one begins at 0.45 s: the scenes change on the bars.
@@ -158,10 +159,6 @@ class Mix:
 
 
 # ---- the clips: which bars of the film, and where the screen is touched (bar and beat of the clip)
-CLIPS = {"sun": ((14, 15, 16, 17, 18, 19, 20), [(1, 0), (3, 0), (4, 3)]),
-         "friends": ((26, 27, 28, 29, 30, 31, 25), [(1, 1), (2, 3), (3, 2.2)]),
-         "signal": ((22, 23, 24, 25, 26, 28, 29), [(0, 3.9), (1, 0.8), (1, 1.8), (3, 0), (4, 3)]),
-         "day": ((36, 37, 38, 39, 43, 40, 41), [(5, 0)])}
 
 
 def compose(m):
@@ -209,10 +206,11 @@ def compose(m):
         m.add(play("marimba", n, 1.2, release=0.4), at(33) + 0.8 + 0.055 * i, 0.022, 0.3 * (-1) ** i, 0.4)
 
 
-def main(out, clip=None):
+def main(out, clip=None, taps=""):
     global LENGTH, TAPS
     if clip:
-        bars, TAPS = CLIPS[clip]
+        bars = [int(b) for b in clip.split(",")]
+        TAPS = [divmod(float(b), 4) for b in taps.split(",")]
         PLACE.update({bar: i for i, bar in enumerate(bars)})
         LENGTH = 2.7 * len(bars)
     m = Mix()

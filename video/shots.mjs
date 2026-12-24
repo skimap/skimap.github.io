@@ -115,7 +115,7 @@ export const SHOTS = {
     at: '2026-12-24T10:00:00+01:00',
     context: {geolocation: {latitude: 47.40089, longitude: 12.64633, accuracy: 6}, permissions: ['geolocation']},
     init: ownPlace,
-    film: async ({page, roll, wait, tap}) => {
+    film: async ({page, roll, wait, tap}, saved = false) => {
       const lines = await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.filter(f => f.geometry.type === 'LineString').map(f => f.geometry.coordinates))
       const way = lines.sort((a, b) => b.length - a.length)[0]
       const far = ([x0, y0], [x1, y1]) => Math.hypot((x1 - x0) * 75300, (y1 - y0) * 111200)
@@ -124,7 +124,8 @@ export const SHOTS = {
       await roll(0.8)
       await tap(page.getByTestId('go'))
       await roll(1.4)
-      for (let d = 40; d <= 450; d += 30) { await move(d); await wait(1) } // not filmed: the first 450 metres
+      // Not filmed: the first 450 metres. Without a network each step is slow to draw, so there are fewer of them.
+      for (let d = 40; d <= 450; d += saved ? 82 : 30) { await move(d); await wait(saved ? 0.3 : 1) }
       for (let i = 0; i < 6; i++) { await move(470 + i * 26); await roll(1) }
     },
   },
@@ -289,6 +290,39 @@ export const SHOTS = {
       await roll(2.4)
     },
   },
+  sundays: { // the same slider for tomorrow and the day after, each with its own forecast
+    open: '/#14.8/46.1022/12.5063/sun',
+    at: '2026-12-24T12:00:00+01:00',
+    film: async ({page, roll, wait, tap}) => {
+      const day = i => page.getByRole('radio', {name: /^(Ma|Holnap|[A-Zé][a-zéöőüűáíóú]+)$/}).nth(i)
+      await roll(0.8)
+      await tap(day(1))
+      await wait(0.1)
+      await roll(1.6)
+      await tap(day(2))
+      await wait(0.1)
+      await roll(1.8)
+    },
+  },
+  invite: { // a group begins: a name, then the link for the others
+    local: true,
+    open: '/#15/47.1985/12.6835',
+    context: {geolocation: {latitude: 47.1962, longitude: 12.6838, accuracy: 8}, permissions: ['geolocation']},
+    init: ownPlace,
+    film: async ({page, roll, wait, tap}) => {
+      await page.evaluate(() => window.__place([12.6838, 47.1962]))
+      await page.getByTestId('bottom-group').click()
+      await wait(1)
+      await page.getByLabel('A neved').fill('Anna')
+      await roll(0.8)
+      await tap(page.getByRole('button', {name: 'Helyzetem megosztása', exact: true}))
+      await page.waitForTimeout(1200)
+      await wait(0.2)
+      await roll(1.4)
+      await tap(page.getByRole('button', {name: 'Barátok meghívása', exact: true}))
+      await roll(1.4)
+    },
+  },
   meet: { // an invitation, then the app finds the place that everybody reaches soonest
     local: true,
     open: '/#15/47.1985/12.6835',
@@ -324,6 +358,10 @@ export const SHOTS = {
       await roll(1)
       await tap(page.getByTestId('group-chip'))
       await roll(2.2)
+      await tap(page.getByRole('button', {name: 'Útvonal oda', exact: true}))
+      await page.waitForTimeout(1500)
+      await wait(0.2)
+      await roll(3)
     },
   },
   nosignal: { // an area that was saved before; then without a network: a slope and its card
@@ -338,6 +376,24 @@ export const SHOTS = {
       await roll(2.4)
     },
   },
+  addmore: { // what the app found in the file, and what it left out; without the row that shows the date
+    local: true,
+    open: '/?add=1',
+    film: async ({page, roll, wait, tap, file}) => {
+      await roll(0.6)
+      await tap(page.getByRole('button', {name: 'GPX-fájlok választása'}))
+      await roll(0.6)
+      await page.getByTestId('day-file').setInputFiles(file)
+      const send = page.getByRole('button', {name: 'Felteszem a térképre', exact: true})
+      for (let i = 0; i < 40 && !await send.count(); i++) { await page.waitForTimeout(200); await wait(0.1) }
+      await wait(4)
+      await page.getByText('Leghosszabb', {exact: true}).evaluate(el => { let p = el; while (p.scrollHeight <= p.clientHeight + 1) p = p.parentElement; p.scrollTop += el.getBoundingClientRect().top - p.getBoundingClientRect().top - 88; window.__sheet = p; p.__from = p.scrollTop })
+      await wait(0.5)
+      await roll(1.2)
+      for (let i = 1; i <= 45; i++) { await page.evaluate(k => { const p = window.__sheet; p.scrollTop = p.__from + (p.scrollHeight - p.clientHeight - p.__from) * k * k * (3 - 2 * k) }, i / 45); await roll(1 / 30) }
+      await roll(1.2)
+    },
+  },
   gaps: { // what is missing at one ski area
     open: '/?terep=hochkar',
     film: async ({page, roll, wait}) => {
@@ -349,10 +405,11 @@ export const SHOTS = {
     },
   },
 }
-// The same way without a network: the app is opened, the network goes, and only then the way on blue is found.
+// The same way without a network: the app is opened, the network goes, and only then the way on blue is asked for and found.
 SHOTS.rideoff = {...SHOTS.ride, saved: true, open: SHOTS.ride.open.replace('mode=blue', 'mode=fastest'), film: async s => {
   await away(s)
-  await s.page.getByRole('radio', {name: 'Kékig', exact: true}).click()
-  await s.wait(2)
-  await SHOTS.ride.film(s)
+  await s.roll(1)
+  await s.tap(s.page.getByRole('radio', {name: 'Kékig', exact: true}))
+  await s.roll(1.6)
+  await SHOTS.ride.film(s, true)
 }}

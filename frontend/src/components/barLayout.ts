@@ -36,13 +36,15 @@ export function attributionBottom(o: {panelHeight: number; wide: boolean; bottom
 
 /** The key card's width: the layer switch (200 px), the key button and padding, and 8 px of margin each side. */
 const LEGEND_CARD = 272
+/** What the colour strip adds to a closed card's button. */
+const LEGEND_STRIP = 64
 
 /** The map key as a card (from 640 px) or as the compact bar that opens the layers sheet. A left panel pushes the
  * card right by `layersOffset` and a right panel takes `rightOffset` off the other side; when the card no longer
  * fits between them, the compact bar takes its place. */
-export function legendForm(wide: boolean, viewportWidth: number, layersOffset: number, rightOffset = 0): 'card' | 'bar' {
+export function legendForm(wide: boolean, viewportWidth: number, layersOffset: number, rightOffset = 0, closed = false): 'card' | 'bar' {
   if (!wide) return 'bar'
-  return Number.isFinite(viewportWidth) && viewportWidth - layersOffset - rightOffset < LEGEND_CARD ? 'bar' : 'card'
+  return Number.isFinite(viewportWidth) && viewportWidth - layersOffset - rightOffset < LEGEND_CARD + (closed ? LEGEND_STRIP : 0) ? 'bar' : 'card'
 }
 
 /** CSS `right` of the map's credits button: clear of a right panel; undefined keeps its own place. */

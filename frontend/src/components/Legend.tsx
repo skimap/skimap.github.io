@@ -2,10 +2,9 @@ import {useEffect, useState} from 'react'
 import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {useBackClose} from './useBackClose'
-import {legendForm} from './barLayout'
+import {legendForm, legendStartsOpen} from './barLayout'
 import {useViewportWidth} from './useViewportWidth'
 import BottomSheet from './BottomSheet'
-import {IconButton} from '../ui/Button'
 import {Segmented} from '../ui/Segmented'
 import {SWATCH_RING} from '../ui/StatTile'
 import {SwitchRow} from '../ui/SwitchRow'
@@ -205,11 +204,12 @@ export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSu
 export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
     const wide = useWide();
     const viewportWidth = useViewportWidth();
-    const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches);
+    // Only the first screen decides: from then on the key stays as the person left it, whatever the window's size.
+    const [open, setOpen] = useState(() => legendStartsOpen(window.innerWidth, window.innerHeight));
     const {t} = useLang();
     const layers = availableLayers(hasHeat, hasSun);
 
-    if (legendForm(wide, viewportWidth, layersOffset, rightOffset) === 'bar') {
+    if (legendForm(wide, viewportWidth, layersOffset, rightOffset, !open) === 'bar') {
         return (
             <button type="button" onClick={onOpenLayers} data-testid="legend"
                     className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100%-1rem)] glass rounded-btn shadow-control h-11 px-3 flex items-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
@@ -225,9 +225,10 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
              className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100vw-1rem)] glass rounded-btn shadow-control text-subhead text-ink">
             <div className="flex items-center gap-1 p-1">
                 {layers.length > 1 && <div className="min-w-[200px]"><LayerSwitch layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
-                <IconButton variant="map" label={open ? t('legend.hide') : t('legend.show')} onClick={() => setOpen(o => !o)}>
-                    {open ? <span className="rotate-90 flex"><ChevronIcon/></span> : <InfoIcon/>}
-                </IconButton>
+                <button type="button" aria-label={open ? t('legend.hide') : t('legend.show')} title={open ? t('legend.hide') : t('legend.show')} aria-expanded={open} onClick={() => setOpen(o => !o)}
+                        className={`min-w-11 h-11 shrink-0 flex items-center justify-center gap-2 ${open ? '' : 'px-3'} rounded-btn bg-transparent active:bg-surface-2 text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text`}>
+                    {open ? <span className="rotate-90 flex"><ChevronIcon/></span> : <><MiniStrip layer={layer}/><InfoIcon/></>}
+                </button>
             </div>
             {/* The piste key scrolls on a short screen (a phone held sideways), so the panel's top stays on it. */}
             {open && layer === 'piste' && (

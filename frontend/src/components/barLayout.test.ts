@@ -55,6 +55,11 @@ describe('barLayout', () => {
     expect(legendForm(true, 640, 0, 436)).toBe('bar')
     expect(legendForm(true, 1024, 0, 436)).toBe('card')
   })
+  it('a closed card is wider by its colour strip', () => {
+    expect(legendForm(true, 720, 436, 0, true)).toBe('bar')
+    expect(legendForm(true, 780, 436, 0, true)).toBe('card')
+    expect(legendForm(true, 640, 0, 0, true)).toBe('card')
+  })
   it('moves the credits button clear of a right panel', () => {
     expect(attributionRight(0)).toBeUndefined()
     expect(attributionRight(420)).toBe('420px')

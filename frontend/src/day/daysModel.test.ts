@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {MyUpload} from './client'
-import {dayCounts, filterDays, resortsOf, seasonsOf, type DayFilter} from './daysModel'
+import {dayCounts, dayLabel, dayText, filterDays, resortsOf, seasonsOf, type DayFilter} from './daysModel'
 
 const d = (id: string, added: string, o: Partial<MyUpload> = {}): MyUpload =>
   ({id, added, season: '2025-26', parts: 3, resort: 'Kaprun', km: 12.3, status: 'map', sketch: [], ...o})
@@ -36,10 +36,31 @@ describe('filterDays', () => {
     expect(ids({query: '2026-01'})).toEqual(['a'])
     expect(ids({query: 'nothing'})).toEqual([])
   })
+  it('goes by the day of skiing, not the day of adding, where the server knows it', () => {
+    const mixed = [d('late', '2026-12-24', {date: '2025-02-14'}), d('early', '2026-12-01', {date: '2026-01-10'}), d('old', '2025-12-05')]
+    expect(filterDays(mixed, all).map(x => x.id)).toEqual(['early', 'old', 'late'])
+    expect(filterDays(mixed, {...all, sort: 'old'}).map(x => x.id)).toEqual(['late', 'old', 'early'])
+    for (const query of ['2025-02', '14 february', 'február 14'])
+      expect(filterDays(mixed, {...all, query}).map(x => x.id), query).toEqual(['late'])
+    expect(filterDays(mixed, {...all, query: '2026-12-24'})).toEqual([])
+  })
   it('does not change its input', () => {
     const copy = days.map(x => x.id)
     filterDays(days, {...all, sort: 'old'})
     expect(days.map(x => x.id)).toEqual(copy)
+  })
+})
+
+describe('dayText and dayLabel', () => {
+  it('write the day of skiing out, in the person\'s language', () => {
+    expect(dayText(d('a', '2026-12-24', {date: '2025-02-14'}), 'en')).toBe('14 February 2025')
+    expect(dayText(d('a', '2026-12-24', {date: '2025-02-14'}), 'hu')).toBe('2025. február 14.')
+    expect(dayLabel(d('a', '2026-12-24', {date: '2025-02-14'}), 'en')).toBe('14 February 2025 · Kaprun')
+  })
+  it('say Added when only the day of adding is known, so nobody takes it for the day of skiing', () => {
+    expect(dayText(d('a', '2026-12-24'), 'en')).toBe('Added 24 December 2026')
+    expect(dayText(d('a', '2026-12-24', {date: null}), 'hu')).toBe('Hozzáadva: 2026. december 24.')
+    expect(dayLabel(d('a', '2026-12-24', {resort: null}), 'en')).toBe('Added 24 December 2026')
   })
 })
 

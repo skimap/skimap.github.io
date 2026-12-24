@@ -16,14 +16,14 @@ describe('findDay', () => {
     vi.stubEnv('VITE_DAY_URL', 'https://day.example')
     vi.stubGlobal('fetch', vi.fn(answer))
     vi.resetModules()
-    return (await import('./dayLink')).findDay(id, 't')
+    return (await import('./dayLink')).findDay(id, 't', 'en')
   }
   const list = async () => new Response(JSON.stringify({uploads: [
-    {id: 'a', added: '2026-12-20', resort: 'Kaprun'}, {id: 'b', added: '2026-12-21', resort: null}]}))
+    {id: 'a', added: '2026-12-20', date: '2025-02-14', resort: 'Kaprun'}, {id: 'b', added: '2026-12-21', resort: null}]}))
 
   it('shows the day with the label the list uses', async () => {
-    expect(await find(list)).toEqual({kind: 'show', id: 'a', label: '2026-12-20 · Kaprun'})
-    expect(await find(list, 'b')).toEqual({kind: 'show', id: 'b', label: '2026-12-21'})
+    expect(await find(list)).toEqual({kind: 'show', id: 'a', label: '14 February 2025 · Kaprun'})
+    expect(await find(list, 'b')).toEqual({kind: 'show', id: 'b', label: 'Added 21 December 2026'})
   })
   it('says a day that is not among the person\'s days is gone', async () => {
     expect(await find(list, 'deleted')).toEqual({kind: 'gone'})

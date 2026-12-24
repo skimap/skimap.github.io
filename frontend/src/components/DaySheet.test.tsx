@@ -19,7 +19,7 @@ const result: CleanResult = {
   parts: [{points: [[47.2, 12.7, 2000, 0], [47.19, 12.7, 1900, 0]], drop: 120, length: 900}],
 }
 const preview = (o: Partial<Extract<DayView, {kind: 'preview'}>> = {}): DayView =>
-  ({kind: 'preview', file: {} as File, result, summary: summarize(result, 'Kaprun'), sending: false, unconfirmed: false, serverError: false, ...o})
+  ({kind: 'preview', file: {} as File, result, summary: summarize(result, 'Kaprun'), sending: false, unconfirmed: false, serverError: false, day: '2025-02-14', detected: '2025-02-14', ...o})
 
 describe('DayBody', () => {
   it('pick: a primary button and the checked-on-the-phone line', () => {
@@ -36,6 +36,13 @@ describe('DayBody', () => {
     for (const l of ['Descents', 'Vertical skied', 'Longest', 'Steepest run (average)']) expect(h).toContain(l)
     expect(h).toContain('Left out: lift rides, GPS jumps.')
     expect(h).not.toContain('confirm that')
+  })
+  it('preview: the date of the ski day comes first, and can be changed', () => {
+    const h = wrap(<DayBody view={preview({day: '2025-02-13'})} onChoose={() => {}}/>)
+    expect(h).toMatch(/type="date"[^>]*value="2025-02-13"/)
+    expect(h).toContain('The file says 14 February 2025.')
+    expect(h.indexOf('type="date"')).toBeLessThan(h.indexOf('Descents'))
+    expect(wrap(<DayBody view={preview({sending: true})} onChoose={() => {}}/>)).toMatch(/type="date"[^>]*disabled=""|disabled=""[^>]*type="date"/)
   })
   it('preview without a resort says Your ski day; an offline upload says we could not confirm', () => {
     const h = wrap(<DayBody view={preview({summary: summarize(result, null), unconfirmed: true})} onChoose={() => {}}/>)
@@ -86,6 +93,11 @@ describe('rejectCode', () => {
 })
 
 describe('DayFooter', () => {
+  it('Add waits for a possible date', () => {
+    const foot = (day: string) => wrap(<DayFooter view={preview({day})} offline={false} onAdd={() => {}} onChoose={() => {}}/>)
+    expect(foot('2025-02-13')).not.toContain('disabled=""')
+    for (const day of ['', '2999-01-01']) expect(foot(day), day).toMatch(/<button[^>]*disabled=""[^>]*>Add to the map/)
+  })
   it('has Add to the map only with a preview, disabled offline with the reason', () => {
     expect(wrap(<DayFooter view={{kind: 'pick'}} offline={false} onAdd={() => {}} onChoose={() => {}}/>)).toBe('')
     const on = wrap(<DayFooter view={preview()} offline={false} onAdd={() => {}} onChoose={() => {}}/>)

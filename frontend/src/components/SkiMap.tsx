@@ -517,7 +517,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         const signIn = () => { signInFor.current = 'link'; show('signIn'); };
         if (!token) { signIn(); return; }
         dayAsked.current = null;
-        void findDay(ask.id, token).then(found => {
+        void findDay(ask.id, token, lang).then(found => {
             if (found.kind === 'show') { showDay(found.id, found.label); return; }
             if (found.kind === 'signIn') { dayAsked.current = ask; setToken(null); return; }
             setLinkGone(found.kind === 'gone');

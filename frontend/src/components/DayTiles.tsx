@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
 import type {MyUpload} from '../day/client'
-import {chipCounts, dayLabel, filterDays, NO_FILTER, resortsOf, seasonsOf, type DayFilter, type StatusFilter} from '../day/daysModel'
+import {chipCounts, dayLabel, dayText, filterDays, NO_FILTER, resortsOf, seasonsOf, type DayFilter, type StatusFilter} from '../day/daysModel'
 import {countKey, format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {MoreIcon} from '../ui/icons'
@@ -100,10 +100,10 @@ function DayTile({day, ...p}: TilesProps & {day: MyUpload}) {
     const item = 'w-full min-h-[44px] sm:min-h-[32px] px-3 text-left text-callout font-semibold bg-transparent border-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text active:bg-surface-2';
     return (
         <li data-testid="day-tile" className="relative flex flex-col bg-surface-2 rounded-tile min-w-0">
-            <button type="button" onClick={() => p.onShow(day.id, dayLabel(day))}
+            <button type="button" onClick={() => p.onShow(day.id, dayLabel(day, lang))}
                     className="flex flex-col gap-2 p-3 pr-12 text-left bg-transparent border-none cursor-pointer text-ink rounded-tile min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
                 <span className="block w-full aspect-[4/3] bg-surface rounded-sm overflow-hidden"><TrackSketch sketch={day.sketch} size={96}/></span>
-                <span className="text-footnote text-ink-2">{day.added}</span>
+                <span className="text-footnote text-ink-2">{dayText(day, lang)}</span>
                 <span className="text-body font-semibold break-words">{day.resort ?? t('day.preview')}</span>
                 <span className="text-subhead text-ink-2">{format(t(countKey(day.parts, 'day.descentsOne', 'day.descentsN')), {n: day.parts})} · {format(t('day.km'), {km})}</span>
             </button>

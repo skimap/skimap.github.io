@@ -22,6 +22,10 @@ export type PreviewView = {
   unconfirmed: boolean
   /** the server failed in a way we have no message for: nothing was added */
   serverError: boolean
+  /** the date of the ski day as the field holds it: the file's, or what the person set */
+  day: string
+  /** the date read from the times in the file */
+  detected: string | null
 }
 export type DayView =
   | {kind: 'pick'}

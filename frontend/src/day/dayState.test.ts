@@ -8,7 +8,7 @@ import {STRINGS} from '../i18n'
 
 const result: CleanResult = {season: '2025-26', droppedJumps: 0, leftOut: [], parts: [{points: [[47.2, 12.7, 2000, 0], [47.19, 12.7, 1900, 0]], drop: 120, length: 900}]}
 const preview = (o: object = {}): Extract<DayView, {kind: 'preview'}> =>
-  ({kind: 'preview', file: {} as File, result, summary: summarize(result, null), sending: true, unconfirmed: false, serverError: false, ...o})
+  ({kind: 'preview', file: {} as File, result, summary: summarize(result, null), sending: true, unconfirmed: false, serverError: false, day: '2025-02-13', detected: '2025-02-14', ...o})
 
 describe('afterRead', () => {
   it('turns a GpxError or CleanError into its reject, anything else into the generic error', () => {
@@ -26,6 +26,9 @@ describe('afterUpload', () => {
     const o = afterUpload(preview(), {ok: false, status: 'offline'})
     expect(o.view).toMatchObject({kind: 'preview', sending: false, unconfirmed: true, serverError: false})
     expect(o.refresh).toBe(true)
+  })
+  it('keeps a corrected date when the upload has to be tried again', () => {
+    expect(afterUpload(preview(), {ok: false, status: 'offline'}).view).toMatchObject({day: '2025-02-13', detected: '2025-02-14'})
   })
   it('an unknown-code server failure keeps the preview and shows the server line', () => {
     for (const r of [{ok: false as const, status: 500}, {ok: false as const, status: 502, code: 'weird'}]) {
@@ -120,7 +123,7 @@ describe('duplicate reject', () => {
 
 describe('closeAction', () => {
   const prev = (o: Partial<Extract<DayView, {kind: 'preview'}>> = {}): DayView =>
-    ({kind: 'preview', file: {} as File, result: {season: 's', droppedJumps: 0, leftOut: [], parts: []}, summary: {} as never, sending: false, unconfirmed: false, serverError: false, ...o})
+    ({kind: 'preview', file: {} as File, result: {season: 's', droppedJumps: 0, leftOut: [], parts: []}, summary: {} as never, sending: false, unconfirmed: false, serverError: false, day: '2025-02-14', detected: '2025-02-14', ...o})
   const free = {batch: false, asking: false}
   it('asks before throwing a preview away', () => {
     expect(closeAction(prev(), free)).toBe('ask')

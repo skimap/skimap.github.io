@@ -18,13 +18,17 @@ const tiles = (days: MyUpload[], o: Record<string, unknown> = {}, lang = 'en') =
 
 describe('DayTiles', () => {
   it('a tile has the date, resort, descents and km, a sketch and a status pill', () => {
-    const h = tiles([day()])
-    expect(h).toContain('2026-01-10')
+    const h = tiles([day({added: '2026-12-24', date: '2026-01-10'})])
+    expect(h).toContain('>10 January 2026<')
+    expect(h).not.toContain('December')
     expect(h).toContain('Kaprun')
     expect(h).toContain('7 descents · 31.5 km')
     expect(h).toContain('<svg')
     expect(h).toContain('data-testid="day-tile-pill"')
     expect(h).toContain('>On the map<')
+  })
+  it('says Added when the server does not know the day of skiing', () => {
+    expect(tiles([day()])).toContain('>Added 10 January 2026<')
   })
   it('the pill follows the status, in both languages', () => {
     expect(tiles([day({status: 'tonight'})])).toContain('>Tonight<')

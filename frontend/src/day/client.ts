@@ -14,6 +14,8 @@ export interface UploadOk { id: string; parts: number; season: string }
 export type DayStatus = 'map' | 'tonight' | 'hidden'
 export interface MyUpload {
   id: string; added: string; season: string; parts: number; resort: string | null
+  /** The day it was skied, YYYY-MM-DD; missing from an older day server, null where the file is gone. */
+  date?: string | null
   /** Distance skied, km. */
   km: number
   /** On the public map, going there at tonight's build, or hidden (by the person or an editor). */
@@ -69,8 +71,9 @@ const json = (method: string, body: unknown): RequestInit => ({
   method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
 })
 
-export const upload = (file: Blob, token: string) =>
-  dayRequest<UploadOk>('/day/uploads', {method: 'POST', headers: {'Content-Type': 'application/gpx+xml'}, body: file}, token, UPLOAD_TIMEOUT_MS)
+/** `day` is the date of the ski day as the person left it (an older day server ignores it). */
+export const upload = (file: Blob, token: string, day?: string) =>
+  dayRequest<UploadOk>(`/day/uploads${day ? `?date=${encodeURIComponent(day)}` : ''}`, {method: 'POST', headers: {'Content-Type': 'application/gpx+xml'}, body: file}, token, UPLOAD_TIMEOUT_MS)
 
 export const myUploads = (token: string) => dayRequest<{uploads: MyUpload[]}>('/day/uploads', {}, token)
 /** One upload's cleaned parts ([lat, lon, …] points), for the person who added it or a site owner. A part id works too. */

@@ -2938,11 +2938,13 @@ async function sunScenario(browser, name, size, phone) {
 }
 
 const GPX_ONE_RUN = path.join(REPO, 'tests', 'fixtures', 'day', 'one_run.gpx');
+const FILE_DAY = '2026-02-01'; // the day its times say
 const DAY_TOKEN = 'smoke-token-not-real';
 const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer: Buffer.from(text, 'utf8')});
 
 /** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
 async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}, build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
+    const uploads = []; // what GET /day/uploads lists
     const seen = new Set(); // upload bodies already taken: the same day again is a duplicate
     let priority = ['0074cb1c4f19403be0ee5f830da0015c522e7509', 'x2']; // Högfjället (in the site's areas.json) and an id nothing knows // the owner's "Get these first" list
     await context.route(`${DAY_API}/**`, async route => {
@@ -2951,7 +2953,7 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS'};
         if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
         const p = new URL(req.url()).pathname;
-        log.push({method: req.method(), path: p, headers: req.headers(), body: req.postDataBuffer()});
+        log.push({method: req.method(), path: p, query: new URL(req.url()).search, headers: req.headers(), body: req.postDataBuffer()});
         const json = (status, body) => route.fulfill({status, contentType: 'application/json', headers: cors, body: JSON.stringify(body)});
         if (p === '/day/hidden') return json(200, {files: hidden, segments});
         if (p === '/day/uploads' && req.method() === 'POST') {
@@ -2959,9 +2961,10 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
             const key = req.postDataBuffer()?.toString('utf8') ?? '';
             if (seen.has(key)) return json(409, {error: 'duplicate'});
             seen.add(key);
+            uploads.push({id: 'u1', added: '2026-12-24', date: new URL(req.url()).searchParams.get('date'), season: '2026-27', parts: 1, resort: 'Kaprun', km: 1.2, status: 'tonight', sketch: [[12.68, 47.2], [12.7, 47.22]]});
             return json(200, {id: 'u1', parts: 1, season: '2026-27'});
         }
-        if (p === '/day/uploads') return json(200, {uploads: []});
+        if (p === '/day/uploads') return json(200, {uploads});
         // The owner's Show on a reports row fetches the upload's cleaned parts.
         if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.2, 12.68], [47.21, 12.69], [47.22, 12.7]]}]});
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
@@ -3059,6 +3062,30 @@ async function dayFlow(browser, scheme) {
     await page.waitForTimeout(600);
     await shot('preview');
 
+    step(`day ${scheme}: the date of the ski day is shown, and can be corrected`);
+    const date = page.getByLabel('Date of the ski day', {exact: true});
+    const addBtn = page.getByRole('button', {name: 'Add to the map', exact: true});
+    check(await date.inputValue() === FILE_DAY, `the field holds the date of the file (${await date.inputValue()})`);
+    await sheet.getByText('Read from the times in the file. If it is wrong, change it here.').waitFor({timeout: 5000});
+    await page.setViewportSize({width: 375, height: 812});
+    await page.waitForTimeout(400);
+    {
+        const b = await date.boundingBox(), foot = await addBtn.boundingBox();
+        check(b.height >= 44 && b.x >= 0 && b.x + b.width <= 375 && b.y + b.height <= foot.y, `at 375 px the field is a whole touch target, seen without scrolling (${JSON.stringify([b, foot])})`);
+        check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the date does not scroll the page sideways');
+    }
+    await shot('date-375');
+    await date.fill('2025-02-13');
+    await sheet.getByText('The file says 1 February 2026.').waitFor({timeout: 5000});
+    await shot('date-changed-375');
+    await date.fill('');
+    await sheet.getByText('Choose a day between 2000 and today.').waitFor({timeout: 5000});
+    check(await addBtn.isDisabled(), 'no date, no Add');
+    await shot('date-bad-375');
+    await sheet.getByRole('button', {name: "Use the file's date", exact: true}).click();
+    check(await date.inputValue() === FILE_DAY && await addBtn.isEnabled(), "the file's date is one tap away");
+    await page.setViewportSize(size);
+
     step(`day ${scheme}: Add without a token asks to sign in`);
     await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
     await page.getByText('Sign in to add your ski day', {exact: true}).waitFor({timeout: 5000});
@@ -3096,8 +3123,14 @@ async function dayFlow(browser, scheme) {
     await openDay(page);
     await sheet.waitFor({timeout: 5000});
     await sendFile(GPX_ONE_RUN);
+    await page.getByLabel('Date of the ski day', {exact: true}).fill('2025-02-13');
     await page.getByRole('button', {name: 'Add to the map', exact: true}).click();
     await sheet.getByText("Thanks, it's in").waitFor({timeout: 10000});
+    check(posts()[0].query === '?date=2025-02-13', `the corrected date goes out with the file (${posts()[0].query})`);
+    await page.getByTestId('day-tile').getByText('13 February 2025', {exact: true}).waitFor({timeout: 5000});
+    check(true, 'the tile shows the day of skiing');
+    await page.getByTestId('day-tile').scrollIntoViewIfNeeded();
+    await shot('tile');
     check(await sheet.getByTestId('day-added').innerText() === '1 descent added', 'the done text says 1 descent added');
     check(await page.getByRole('button', {name: 'Cancel', exact: true}).count() === 0, 'after success no button reads Cancel');
     check(await page.getByRole('button', {name: 'Done', exact: true}).first().isVisible() && await page.getByRole('button', {name: 'Add another ski day', exact: true}).isVisible(), 'the footer offers Done and Add another ski day');
@@ -3124,6 +3157,8 @@ async function dayFlow(browser, scheme) {
         await addDays.waitFor({timeout: 10000});
         check(posts().length === before, 'nothing is sent before Add 2 ski days');
         check(/2026/.test(await rows.first().innerText()) && /1 run/.test(await rows.first().innerText()), `a row shows the date and the runs (${JSON.stringify(await rows.first().innerText())})`);
+        await page.getByLabel('Date of the ski day, d2.gpx', {exact: true}).fill('2025-02-12');
+        await shot('batch-ready');
         await addDays.click();
         await page.getByRole('button', {name: /^Adding \d of 2$/}).waitFor({timeout: 5000});
         await shot('batch-running');
@@ -3139,6 +3174,7 @@ async function dayFlow(browser, scheme) {
         check(rowText.includes('Added') && rowText.includes('Already on the map') && rowText.includes('Left out'), `the rows say so (${rowText})`);
         check(await sheet.getByTestId('batch-summary').innerText() === '1 added, 1 already on the map, 1 left out', 'the summary line counts them');
         check(posts().length - before === 2, `two files were sent, the unreadable one was not (${posts().length - before})`);
+        check(posts().at(-2).query === `?date=${FILE_DAY}` && posts().at(-1).query === '?date=2025-02-12', `each file goes with its own date (${posts().slice(-2).map(q => q.query)})`);
         check(await page.getByRole('button', {name: 'Add more ski days', exact: true}).isVisible(), 'the footer offers Add more');
         check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the batch does not scroll the page sideways');
         await shot('batch-done');
@@ -3722,42 +3758,6 @@ async function layoutScenario(browser) {
 }
 
 /** The first screen without a link: the recorded Alpine resorts are in view, clear of the key where it starts open. */
-async function startScenario(browser) {
-    for (const size of [{width: 390, height: 844}, {width: 1280, height: 800}]) {
-        const phone = size.width < 640, tag = `${size.width}x${size.height}`;
-        step(`start ${tag}: opens on the recorded Alpine resorts`);
-        const {context, page, errors} = await freshContext(browser, size, phone);
-        await page.goto(`${SITE}/`);
-        await mapReady(page);
-        const at = await page.evaluate(() => {
-            const m = window.__map, key = document.querySelector('[data-testid=legend]').getBoundingClientRect();
-            return {key: key.right, w: innerWidth, h: innerHeight, zoom: m.getZoom(),
-                spots: [[12.69, 47.2], [10.32, 46.98]].map(c => { const p = m.project(c); return [p.x, p.y]; })};
-        });
-        await page.screenshot({path: path.join(out, `start-${tag}.png`)});
-        for (const [x, y] of at.spots) {
-            check(x > (phone ? 0 : at.key) && x < at.w && y > 0 && y < at.h, `${tag}: Kaprun and Ischgl are in view${phone ? '' : ', right of the key'} (${JSON.stringify(at)})`);
-        }
-        step(`start ${tag}: a link with a zoom like 12.5`);
-        await page.goto(`${SITE}/#12.5/47.2/12.69`);
-        await page.reload();
-        await mapReady(page);
-        const linked = await page.evaluate(() => { const m = window.__map, c = m.getCenter(); return [m.getZoom() + 1, c.lat, c.lng]; });
-        check(Math.abs(linked[0] - 12.5) < 0.01 && metres([linked[1], linked[2]], [47.2, 12.69]) < 50, `${tag}: #12.5/47.2/12.69 opens there (got ${linked})`);
-        check(errors.length === 0, `${tag}: no page errors (${errors.join(' | ')})`);
-        await context.close();
-    }
-    console.log('OK start');
-}
-
-/** The sentence for a newcomer: there on the first visit, clear of the controls, gone for good with its X, never with a link. */
-async function welcomeScenario(browser) {
-    for (const size of [{width: 375, height: 812}, {width: 390, height: 844}, {width: 844, height: 390}, {width: 1280, height: 800}]) {
-        const phone = size.width < 640, tag = `${size.width}x${size.height}`;
-        for (const locale of ['hu-HU', 'en-US']) {
-            step(`welcome ${tag} ${locale}`);
-            const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale});
-            const page = await context.newPage();
 /** A tap as an iPhone sends it: the finger rolls a pixel or two, every such move reaches the page, and a page that
  *  cancels one gets no click, so a field stays without focus. (Chromium keeps moves this small to itself.) */
 async function iosTap(page, locator, roll = 2) {
@@ -3816,6 +3816,50 @@ async function meetNameScenario(browser) {
     console.log('OK meet name');
 }
 
+async function startScenario(browser) {
+    for (const size of [{width: 390, height: 844}, {width: 1280, height: 800}]) {
+        const phone = size.width < 640, tag = `${size.width}x${size.height}`;
+        step(`start ${tag}: opens on the recorded Alpine resorts`);
+        const {context, page, errors} = await freshContext(browser, size, phone);
+        await page.goto(`${SITE}/`);
+        await mapReady(page);
+        const at = await page.evaluate(() => {
+            const m = window.__map, key = document.querySelector('[data-testid=legend]').getBoundingClientRect();
+            return {key: key.right, w: innerWidth, h: innerHeight, zoom: m.getZoom(),
+                spots: [[12.69, 47.2], [10.32, 46.98]].map(c => { const p = m.project(c); return [p.x, p.y]; })};
+        });
+        await page.screenshot({path: path.join(out, `start-${tag}.png`)});
+        for (const [x, y] of at.spots) {
+            check(x > (phone ? 0 : at.key) && x < at.w && y > 0 && y < at.h, `${tag}: Kaprun and Ischgl are in view${phone ? '' : ', right of the key'} (${JSON.stringify(at)})`);
+        }
+        step(`start ${tag}: one way to the route planner`);
+        check(await page.getByTestId('search-route').count() === (phone ? 0 : 1), `${tag}: ${phone ? 'no route button in the search bar' : 'the route button is in the search bar'}`);
+        if (phone) {
+            await page.getByTestId('bottom-route').click();
+            await page.getByRole('dialog', {name: 'Plan a route'}).waitFor({timeout: 5000});
+            check(true, `${tag}: Route in the bottom bar opens the planner`);
+            await page.screenshot({path: path.join(out, `start-route-${tag}.png`)});
+        }
+        step(`start ${tag}: a link with a zoom like 12.5`);
+        await page.goto('about:blank'); // a fresh opening: in the open app the address goes back to whole zooms
+        await page.goto(`${SITE}/#12.5/47.2/12.69`);
+        await mapReady(page);
+        const linked = await page.evaluate(() => { const m = window.__map, c = m.getCenter(); return [m.getZoom() + 1, c.lat, c.lng]; });
+        check(Math.abs(linked[0] - 12.5) < 0.01 && metres([linked[1], linked[2]], [47.2, 12.69]) < 50, `${tag}: #12.5/47.2/12.69 opens there (got ${linked})`);
+        check(errors.length === 0, `${tag}: no page errors (${errors.join(' | ')})`);
+        await context.close();
+    }
+    console.log('OK start');
+}
+
+/** The sentence for a newcomer: there on the first visit, clear of the controls, gone for good with its X, never with a link. */
+async function welcomeScenario(browser) {
+    for (const size of [{width: 375, height: 812}, {width: 390, height: 844}, {width: 844, height: 390}, {width: 1280, height: 800}]) {
+        const phone = size.width < 640, tag = `${size.width}x${size.height}`;
+        for (const locale of ['hu-HU', 'en-US']) {
+            step(`welcome ${tag} ${locale}`);
+            const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale});
+            const page = await context.newPage();
             const errors = [];
             page.on('pageerror', e => errors.push(String(e)));
             await page.goto(`${SITE}/`);
@@ -3895,16 +3939,7 @@ async function namesScenario(browser) {
             const sw = where.getByRole('switch', {name: label, exact: true});
             await sw.click();
             check(await sw.getAttribute('aria-checked') === String(on), `the ${label} switch reads ${on ? 'on' : 'off'}`);
-        step(`start ${tag}: one way to the route planner`);
-        check(await page.getByTestId('search-route').count() === (phone ? 0 : 1), `${tag}: ${phone ? 'no route button in the search bar' : 'the route button is in the search bar'}`);
-        if (phone) {
-            await page.getByTestId('bottom-route').click();
-            await page.getByRole('dialog', {name: 'Plan a route'}).waitFor({timeout: 5000});
-            check(true, `${tag}: Route in the bottom bar opens the planner`);
-            await page.screenshot({path: path.join(out, `start-route-${tag}.png`)});
-        }
             if (phone) {
-        await page.goto('about:blank'); // a fresh opening: in the open app the address goes back to whole zooms
                 await page.keyboard.press('Escape');
                 await where.waitFor({state: 'detached', timeout: 5000});
             }
@@ -3949,6 +3984,7 @@ try {
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'names') { await namesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
+    else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     else if (ONLY === 'welcome') { await welcomeScenario(browser); }
     else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
@@ -3984,9 +4020,9 @@ try {
     } else {
         console.log('skipped routing: the site has no routes');
     }
-    else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     await startScenario(browser);
     await welcomeScenario(browser);
+    await meetNameScenario(browser);
     await sequencesScenario(browser);
     await allInView(browser);
     await layoutScenario(browser);
@@ -4018,4 +4054,3 @@ try {
     servers.forEach(s => s.close());
 }
 process.exit(code);
-    await meetNameScenario(browser);

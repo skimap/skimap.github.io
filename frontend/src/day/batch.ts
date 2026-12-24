@@ -2,6 +2,7 @@
 import {cleanDay, type CleanResult, type ResortList, type Seg} from './clean'
 import type {DayResult, UploadOk} from './client'
 import {afterRead, rejectCode, type RejectCode} from './dayState'
+import {dayOk} from './dayDate'
 import {domParser, MAX_BYTES, parseGpx, type XmlParser} from './gpx'
 import {nearestResort, summarize, type DaySummary} from './summary'
 
@@ -24,6 +25,8 @@ export interface BatchItem {
   tries: number
   /** the track's own first timestamp as YYYY-MM-DD (UTC), when it has one */
   date?: string | null
+  /** the date the person set instead, as the field holds it ('' while it is being typed) */
+  day?: string
   /** a failure that sending again cannot mend (the server turned the file away) */
   final?: boolean
 }
@@ -70,6 +73,17 @@ export const nextToSend = (items: BatchItem[]): number => items.findIndex(i => i
 
 const put = (items: BatchItem[], i: number, next: Partial<BatchItem>): BatchItem[] =>
   items.map((it, k) => k === i ? {...it, ...next} : it)
+
+/** The date a day goes out with. */
+export const dayOf = (it: BatchItem): string | null => it.day ?? it.date ?? null
+
+/** A day still to send has a date that cannot be right: nothing is sent until the person corrects it. */
+export const anyBadDay = (items: BatchItem[], today: string): boolean =>
+  items.some(it => { const day = dayOf(it); return it.status === 'ready' && day !== null && !dayOk(day, today) })
+
+/** The person corrects the date of a day that is still waiting. */
+export const setItemDay = (items: BatchItem[], i: number, day: string): BatchItem[] =>
+  items[i]?.status === 'ready' ? put(items, i, {day}) : items
 
 export type BatchStop = 'limit' | 'sign_in' | 'offline' | 'full'
 export interface BatchStep { items: BatchItem[]; stop: BatchStop | null; retryInS: number | null }

@@ -3987,6 +3987,21 @@ async function iosTap(page, locator, roll = 2) {
     }, roll);
 }
 
+/** A finger held on the map as an iPhone sends it: it drifts a few pixels, and every such move reaches the page. */
+async function iosHold(page, x, y, drift = 6) {
+    await page.evaluate(async ([x, y, drift]) => {
+        const target = document.elementFromPoint(x, y);
+        const send = (type, d) => {
+            const at = new Touch({identifier: 1, target, clientX: x + d, clientY: y}), live = type === 'touchend' ? [] : [at];
+            target.dispatchEvent(new TouchEvent(type, {bubbles: true, cancelable: true, touches: live, targetTouches: live, changedTouches: [at]}));
+        };
+        send('touchstart', 0);
+        for (let d = 1; d <= drift; d++) { await new Promise(r => setTimeout(r, 60)); send('touchmove', d); }
+        await new Promise(r => setTimeout(r, 400));
+        send('touchend', drift);
+    }, [x, y, drift]);
+}
+
 /** Naming the group's meeting point on a phone: the field takes the tap, and what is typed stays while the group updates. */
 async function meetNameScenario(browser) {
     const GROUP = 'AAAAAAAAAAAAAAAAAAAAAA';
@@ -4003,7 +4018,7 @@ async function meetNameScenario(browser) {
     await join.getByRole('textbox').fill('Bela');
     await join.getByRole('button', {name: 'Join', exact: true}).click();
     await page.getByTestId('group-chip').click();
-    await page.getByRole('button', {name: 'Meet here', exact: true}).click();
+    await page.getByRole('button', {name: 'Meet where I am', exact: true}).click();
     const card = page.getByRole('dialog', {name: 'Meet here'});
     await card.waitFor({timeout: 10000});
     await page.waitForTimeout(500); // the sheet has slid in
@@ -4033,12 +4048,49 @@ async function meetNameScenario(browser) {
     await card.waitFor({state: 'detached', timeout: 5000});
     step('meet name: Set sends the name');
     await page.getByTestId('group-chip').click();
-    await page.getByRole('button', {name: 'Meet here', exact: true}).click();
+    await page.getByRole('button', {name: 'Meet where I am', exact: true}).click();
     await field.fill('Gipfelbahn');
     const sent = page.waitForRequest(r => r.url().endsWith('/meet') && r.method() !== 'OPTIONS', {timeout: 10000});
     await card.getByRole('button', {name: 'Set meeting point', exact: true}).click();
     const label = (await sent).postDataJSON().label;
     check(label === 'Gipfelbahn', `the group gets the name (${label})`);
+    await card.waitFor({state: 'detached', timeout: 5000});
+    step('meet name: a tap on the map chooses the place');
+    const chip = page.getByTestId('group-chip'), hint = page.getByTestId('meet-pick');
+    const onMap = page.getByRole('button', {name: 'Choose a meeting point on the map', exact: true});
+    await chip.click();
+    await onMap.click();
+    await hint.waitFor({timeout: 5000});
+    await page.waitForTimeout(400);
+    await page.screenshot({path: path.join(out, 'meet-pick.png')});
+    await hint.getByRole('button', {name: 'Cancel', exact: true}).click();
+    check(await hint.count() === 0, 'Cancel ends the wait');
+    check(await page.getByTestId('bottom-bar').isVisible(), 'and the bottom bar is back');
+    await chip.click();
+    await onMap.click();
+    await hint.waitFor({timeout: 5000});
+    const slope = await page.evaluate(() => { // a tap here would open a slope's card
+        const m = window.__map;
+        for (let y = 200; y < 440; y += 6) for (let x = 60; x < 320; x += 6) if (m.queryRenderedFeatures([x, y], {layers: ['descents-hit']}).length) return {x, y, at: m.unproject([x, y]).toArray()};
+        return null;
+    });
+    check(slope, 'a slope is on the screen');
+    await page.touchscreen.tap(slope.x, slope.y);
+    await card.waitFor({timeout: 5000});
+    check(await hint.count() === 0, 'the hint leaves with the tap');
+    check(await page.getByRole('dialog').count() === 1, 'the tap opens no slope card');
+    await page.waitForFunction(() => window.__map.querySourceFeatures('marker').length > 0, null, {timeout: 5000}); // the place is marked
+    await page.waitForTimeout(400);
+    await page.screenshot({path: path.join(out, 'meet-picked.png')});
+    const chosen = page.waitForRequest(r => r.url().endsWith('/meet') && r.method() !== 'OPTIONS', {timeout: 10000});
+    await card.getByRole('button', {name: 'Set meeting point', exact: true}).click();
+    const to = (await chosen).postDataJSON();
+    check(Math.abs(to.lon - slope.at[0]) < 1e-4 && Math.abs(to.lat - slope.at[1]) < 1e-4, `the group gets the tapped place (${to.lat}, ${to.lon})`);
+    await card.waitFor({state: 'detached', timeout: 5000});
+    check(await page.evaluate(async () => (await window.__map.getSource('marker').getData()).features.length) === 0, 'the mark leaves with the card');
+    step('meet name: a held finger that drifts a little still drops a pin');
+    await iosHold(page, 190, 420);
+    await page.getByRole('dialog', {name: 'Dropped pin'}).waitFor({timeout: 5000});
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
     console.log('OK meet name');

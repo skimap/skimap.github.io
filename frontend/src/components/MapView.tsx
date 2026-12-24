@@ -150,7 +150,8 @@ export default function MapView(props: MapViewProps) {
             if (e.points.length === 1) press.start(e.point.x, e.point.y, [e.lngLat.lat, e.lngLat.lng]); else press.cancel();
         });
         map.on('touchmove', e => press.move(e.point.x, e.point.y));
-        for (const ev of ['touchend', 'touchcancel', 'movestart', 'zoomstart'] as const) map.on(ev, press.cancel);
+        // Not on movestart: the map pans from the third pixel on, and a finger held still drifts further than that.
+        for (const ev of ['touchend', 'touchcancel'] as const) map.on(ev, press.cancel);
         map.on('contextmenu', e => {
             e.originalEvent.preventDefault();
             drop([e.lngLat.lat, e.lngLat.lng]);

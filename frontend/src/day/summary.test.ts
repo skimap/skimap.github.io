@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {CleanResult, Pt} from './clean'
-import {nearestResort, summarize} from './summary'
+import {nearestResort, onlyResortNear, summarize} from './summary'
 
 const pt = (lat: number, lon: number): Pt => [lat, lon, 2000, 0]
 const result: CleanResult = {
@@ -27,5 +27,16 @@ describe('nearestResort', () => {
   })
   it('gives none when all are farther than 15 km', () => {
     expect(nearestResort(result, {Far: [48.5, 14]})).toBeNull()
+  })
+})
+
+describe('onlyResortNear', () => {
+  it('names an area nobody has recorded yet, when it is the only one within 4 km', () => {
+    expect(onlyResortNear(result, [['Hochkar', 47.21, 12.7], ['Hochkar', 47.2, 12.72], ['Far', 47.25, 12.7]])).toBe('Hochkar')
+  })
+  it('gives none when two names are near, or none is: a wrong name is worse than no name', () => {
+    expect(onlyResortNear(result, [['One', 47.21, 12.7], ['Two', 47.2, 12.72]])).toBeNull()
+    expect(onlyResortNear(result, [['Far', 47.25, 12.7]])).toBeNull()
+    expect(onlyResortNear({...result, parts: []}, [['One', 47.2, 12.7]])).toBeNull()
   })
 })

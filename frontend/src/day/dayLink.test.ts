@@ -8,6 +8,12 @@ describe('readDayLink', () => {
     expect(readDayLink('?review=1')).toBeNull()
     expect(readDayLink('?day=')).toBeNull()
   })
+  it('reads the address a post gives to people who may add a day', () => {
+    expect(readDayLink('?add=1')).toEqual({kind: 'add'})
+    expect(readDayLink('?add=1&fbclid=abc')).toEqual({kind: 'add'}) // Facebook adds its own mark
+    expect(readDayLink('?add=0')).toBeNull()
+    expect(readDayLink('?day=x&add=1')).toEqual({kind: 'day', id: 'x'})
+  })
 })
 
 describe('findDay', () => {

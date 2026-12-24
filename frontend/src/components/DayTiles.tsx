@@ -136,12 +136,12 @@ function DayTile({day, ...p}: TilesProps & {day: MyUpload}) {
     );
 }
 
-/** Filters and tiles over the person's days. The filter is the list's own state. */
+/** Filters and tiles over the person's days; before the first day only the hint. The filter is the list's own state. */
 export function DaysList(p: Omit<TilesProps, 'days' | 'total'> & {days: MyUpload[]}) {
     const [filter, setFilter] = useState<DayFilter>(NO_FILTER);
     return (
         <div data-testid="day-mine" className="flex flex-col gap-3">
-            <DayFilters filter={filter} counts={chipCounts(p.days, filter)} seasons={seasonsOf(p.days)} resorts={resortsOf(p.days)} onChange={setFilter}/>
+            {p.days.length > 0 && <DayFilters filter={filter} counts={chipCounts(p.days, filter)} seasons={seasonsOf(p.days)} resorts={resortsOf(p.days)} onChange={setFilter}/>}
             <DayTiles {...p} days={filterDays(p.days, filter)} total={p.days.length}/>
         </div>
     );

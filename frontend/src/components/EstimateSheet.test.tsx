@@ -21,7 +21,7 @@ describe('EstimateBody', () => {
     });
     it('says where the numbers come from', () => {
         expect(en(E)).toContain('Rough estimate from the terrain. No recorded runs here yet.');
-        expect(STRINGS.hu['est.note']).toBe('Becslés a domborzatból. Itt még nincs rögzített lesiklás.');
+        expect(STRINGS.hu['est.note']).toBe('Becslés a domborzatból. Itt még nincs felvett lesiklás.');
     });
     it('names the official difficulty with the legend names', () => {
         expect(en(E)).toContain(STRINGS.en['group.black']);

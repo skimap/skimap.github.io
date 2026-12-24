@@ -135,7 +135,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         // The owner's upload notification opens "./?review=1": the reports, once we know this is the owner.
         const review = new URLSearchParams(window.location.search).get('review') === '1';
         const badInvite = inviteProblem(window.location.search, LIVE_URL !== '');
-        // A "your day is on the map" notification opens "./?day=<id>" or "./?days=1".
+        // A "your day is on the map" notification opens "./?day=<id>" or "./?days=1"; a post opens "./?add=1".
         const day = readDayLink(window.location.search);
         clearShared();
         return {...link, invite, review, badInvite, day, welcome};
@@ -513,7 +513,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     useEffect(() => {
         const ask = dayAsked.current;
         if (!ask || !dayEnabled()) return;
-        if (ask.kind === 'days') { dayAsked.current = null; show('day'); return; }
+        if (ask.kind !== 'day') { dayAsked.current = null; show('day'); return; }
         const token = daySession.token;
         const signIn = () => { signInFor.current = 'link'; show('signIn'); };
         if (!token) { signIn(); return; }

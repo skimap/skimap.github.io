@@ -174,8 +174,8 @@ export function applySegmentFilters(map: Pick<MapLibreMap, 'getLayer' | 'setFilt
     }
 }
 
-/** `detail`: the Studio's look, with height lines, dividing lines, travel arrows and the recorded lines on every
- *  slope section. The public map shows only the steepness colours there. */
+/** `detail`: the Studio's look, with dividing lines, travel arrows and the recorded lines on every slope section.
+ *  The public map shows only the steepness colours and the height lines there. */
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = [], highlight: number[] = [], dimmed = false,
@@ -246,6 +246,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             paint: {'fill-color': ICE, 'fill-opacity': 0.8},
         });
     }
+    /** The thicker height lines: every 25 m among the Studio's 5 m lines, every 50 m among the public map's 10 m ones. */
+    const thickLine: ExpressionSpecification = detail ? ['==', ['get', 'm'], 1] : ['==', ['%', ['get', 'e'], 50], 0];
     const shade = (id: string, source: string): LayerSpecification => ({
         id, type: 'hillshade', source,
         // The 30 m DEM's shading blurs into stripes up close; where the measured surface draws
@@ -333,7 +335,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const covers = !!(m.surface && m.segments && !detail);
     if (covers) {
         surface.push({
-            // Covers the recorded lines behind a slope section, so only its colours show.
+            // Covers the recorded lines behind a slope section, so only its colours and height lines show.
             id: 'segment-ground', type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
             ...only('segment-ground'), layout: visible(piste),
             paint: {'fill-color': SNOW, 'fill-opacity': 1, 'fill-antialias': false},
@@ -361,14 +363,16 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 ...only('segment-flat'), layout: visible(piste),
                 paint: {'fill-pattern': FLAT_PATTERN, 'fill-opacity': fade['segment-flat'][1]},
             },
-            ...(detail ? [{
+            {
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
                 // stripes, and white contours ran together with it.
+                // The build has a line every 5 m; the public map draws every second one.
                 id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
+                ...(detail ? {} : {filter: ['==', ['%', ['get', 'e'], 10], 0] as FilterSpecification}),
                 paint: {'line-color': CONTOUR_COLOR, 'line-opacity': fade['surface-contours'][1], 'line-width': ['interpolate', ['linear'], ['zoom'],
-                    14, ['case', ['==', ['get', 'm'], 1], 1.4, 0.9], 17, ['case', ['==', ['get', 'm'], 1], 2.4, 1.4]]},
+                    14, ['case', thickLine, 1.4, 0.9], 17, ['case', thickLine, 2.4, 1.4]]},
             },
-            {
+            ...(detail ? [{
                 id: 'segment-breaks', type: 'line', source: 'segments', 'source-layer': 'breaks', layout: visible(piste),
                 paint: {'line-color': '#141a26', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [3, 2]},
             }] as LayerSpecification[] : []),
@@ -383,7 +387,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             {
                 id: 'segments-dim', type: 'fill', source: 'segments', 'source-layer': 'segments',
                 ...only('segments-dim'), layout: visible(piste),
-                paint: {'fill-color': '#f6f8fc', 'fill-opacity': segment === null ? 0 : 0.6},
+                // Soft edges would lie twice where two sections or two tiles meet: thin white seams.
+                paint: {'fill-color': '#f6f8fc', 'fill-opacity': segment === null ? 0 : 0.6, 'fill-antialias': false},
             },
             {
                 id: 'segment-selected-casing', type: 'line', source: 'segments', 'source-layer': 'segments',

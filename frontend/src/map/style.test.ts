@@ -20,7 +20,7 @@ const layer = (s: ReturnType<typeof buildStyle>, id: string) => {
     if (!l) throw new Error(`no layer ${id}`);
     return l as LayerSpecification & { paint?: any; layout?: any; filter?: any };
 };
-/** The style with the Studio's marks (height lines, dividing lines, arrows) on it. */
+/** The style with the Studio's marks (dividing lines, arrows) on it. */
 const detailed = (m: Manifest, view: LayerId = 'piste', o: {segment?: string; highlight?: number[]; dimmed?: boolean;
     hidden?: number[]; hiddenSegments?: string[]} = {}) => buildStyle(m, view, 'en', null, o.segment ?? null, null, o.hidden ?? [],
     o.highlight ?? [], o.dimmed ?? false, undefined, o.hiddenSegments ?? [], true);
@@ -389,13 +389,35 @@ describe('buildStyle, slope sections on the public map', () => {
     const draws = (x: StyleSpecification, id: string, type: number, properties: Record<string, unknown>) =>
         featureFilter(layer(x, id).filter ?? true).filter({zoom: 15} as never, {type, properties} as never);
 
-    it('covers the recorded lines behind a section, and draws no height lines, dividing lines or arrows', () => {
-        for (const id of ['surface-contours', 'segment-breaks', 'segment-way']) expect(ids(s)).not.toContain(id);
+    it('the veil over the other sections has no soft edges: they would lie twice where two meet, as white seams', () => {
+        expect(layer(buildStyle(MS, 'piste', 'hu', null, 'k-3'), 'segments-dim').paint).toMatchObject({'fill-opacity': 0.6, 'fill-antialias': false});
+    });
+    it('covers the recorded lines behind a section, and draws no dividing lines or arrows', () => {
+        for (const id of ['segment-breaks', 'segment-way']) expect(ids(s)).not.toContain(id);
         for (const id of ['segment-flat', 'segment-tilt', 'segment-way-selected', 'segment-selected']) expect(ids(s)).toContain(id);
         expect(ids(s).indexOf('segment-ground')).toBeGreaterThan(ids(s).indexOf('pieces-piste'));
         expect(ids(s).indexOf('segment-ground')).toBe(ids(s).indexOf('surface-wash') - 1);
         expect(layer(s, 'segment-ground')).toMatchObject({type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
             paint: {'fill-color': '#f6f8fb', 'fill-opacity': 1, 'fill-antialias': false}});
+    });
+    it('draws a height line every 10 m, over the colours and under a lift line and the selection', () => {
+        const order = ids(buildStyle({...MS, europe: 'v/v1/europe.pmtiles'}, 'piste', 'hu'));
+        const lines = [2400, 2405, 2410, 2425, 2450].filter(e => draws(s, 'surface-contours', 2, {e, m: e % 25 === 0 ? 1 : 0}));
+        expect(lines).toEqual([2400, 2410, 2450]);
+        // every fifth one is thicker, so that the lines can be counted
+        const thick = ['==', ['%', ['get', 'e'], 50], 0];
+        expect(layer(s, 'surface-contours').paint['line-width']).toEqual(['interpolate', ['linear'], ['zoom'],
+            14, ['case', thick, 1.4, 0.9], 17, ['case', thick, 2.4, 1.4]]);
+        expect(layer(s, 'surface-contours').paint['line-color']).toBe('#1f2735');
+        expect(layer(detailed(MS), 'surface-contours').filter).toBeUndefined();
+        for (const below of ['segment-ground', 'surface-wash', 'segment-grade', 'segment-flat']) {
+            expect(order.indexOf('surface-contours'), `over ${below}`).toBeGreaterThan(order.indexOf(below));
+        }
+        for (const above of ['segments-dim', 'lift-lines', 'segment-selected-casing', 'highlight-casing']) {
+            expect(order.indexOf('surface-contours'), `under ${above}`).toBeLessThan(order.indexOf(above));
+        }
+        expect(visibility(buildStyle(MS, 'heat', 'hu'), 'surface-contours')).toBe('none');
+        expect(layer(buildStyle(MS, 'piste', 'hu', 7), 'surface-contours').paint['line-opacity']).toBe(0.25);
     });
     it('keeps a lift line in one piece where it crosses a section, and its recorded rides behind it', () => {
         const order = ids(buildStyle({...MS, europe: 'v/v1/europe.pmtiles'}, 'piste', 'hu'));

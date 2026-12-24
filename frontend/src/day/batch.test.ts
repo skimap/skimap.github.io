@@ -183,4 +183,14 @@ describe('readDay: the resort centres of the server', () => {
     expect(nearStart(withServerList as never)).toBeGreaterThan(0)
     expect(nearStart(withoutResort as never)).toBe(0)
   })
+
+  it('names the day after a ski area nobody has recorded yet', async () => {
+    const f = new File(['<gpx/>'], 'a.gpx')
+    const at = (await readDay(f, {}, parse, [])) as {result: {parts: {points: number[][]}[]}}
+    const [lat, lon] = at.result.parts[0].points[0]
+    const named = async (areas: Record<string, [number, number]>) =>
+      ((await readDay(f, areas, parse, [['Hochkar', lat + 0.01, lon]])) as {summary: {resort: string | null}}).summary.resort
+    expect(await named({Elsewhere: [46, 10]})).toBe('Hochkar')
+    expect(await named({'On the map': [lat, lon]})).toBe('On the map')
+  })
 })

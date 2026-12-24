@@ -1,5 +1,5 @@
-import {describe, expect, it} from 'vitest'
-import {liveFeatures, memberColor} from './liveLayer'
+import {describe, expect, it, vi} from 'vitest'
+import {glide, liveFeatures, memberColor, moved, setMembers} from './liveLayer'
 import type {Member} from '../live/client'
 
 const m = (id: string, over: Partial<Member> = {}): Member =>
@@ -40,5 +40,45 @@ describe('liveFeatures', () => {
     it('keeps a hostile name as plain text', () => {
         const name = '<img src=x onerror=alert(1)>';
         expect(liveFeatures([m('a', {name})], 'me').features[0].properties?.name).toBe(name);
+    });
+});
+
+describe('friends glide to their new place', () => {
+    const at = (fc: ReturnType<typeof liveFeatures>) => Object.fromEntries(fc.features.map(f => [f.properties!.id, f.geometry.coordinates]));
+    const from = new Map<string, [number, number]>([['a', [12, 47]], ['far', [10, 47]]]);
+    const to = liveFeatures([m('a', {lat: 47.01, lon: 12.02}), m('far', {lat: 47, lon: 12}), m('new', {lat: 47, lon: 12})], 'me');
+    it('is between the two places on the way, and there at the end', () => {
+        expect(at(glide(to, from, 0)).a).toEqual([12, 47]);
+        expect(at(glide(to, from, 0.5)).a[0]).toBeCloseTo(12.01, 6);
+        expect(at(glide(to, from, 1))).toEqual(at(to));
+    });
+    it('does not cross the country, and somebody new is just there', () => {
+        const half = at(glide(to, from, 0.5));
+        expect(half.far).toEqual([12, 47]);
+        expect(half.new).toEqual([12, 47]);
+    });
+    it('needs no movement when nobody moved', () => {
+        expect(moved(to, from)).toBe(true);
+        expect(moved(liveFeatures([m('a')], 'me'), from)).toBe(false);
+    });
+    it('moves frame by frame, and at once for people who asked for less motion', () => {
+        const run = (reduced: boolean) => {
+            const frames: ((t: number) => void)[] = [], data: number[] = [];
+            vi.stubGlobal('window', {matchMedia: () => ({matches: reduced})});
+            vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => frames.push(f));
+            vi.stubGlobal('cancelAnimationFrame', vi.fn());
+            const src = {setData: (d: ReturnType<typeof liveFeatures>) => { data.push(d.features[0].geometry.coordinates[0]) }};
+            const map = {getSource: () => src} as never;
+            setMembers(map, [m('a')], 'me');
+            setMembers(map, [m('a', {lon: 12.01})], 'me');
+            for (let t = 0; frames.length && t < 2000; t += 100) frames.shift()!(t);
+            vi.unstubAllGlobals();
+            return data;
+        };
+        const smooth = run(false);
+        expect(smooth.length).toBeGreaterThan(5);
+        expect(smooth).toEqual([...smooth].sort((a, b) => a - b));
+        expect(smooth[smooth.length - 1]).toBe(12.01);
+        expect(run(true)).toEqual([12, 12.01]);
     });
 });

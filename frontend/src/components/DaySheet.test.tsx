@@ -42,7 +42,16 @@ describe('DayBody', () => {
     expect(h).toMatch(/type="date"[^>]*value="2025-02-13"/)
     expect(h).toContain('The file says 14 February 2025.')
     expect(h.indexOf('type="date"')).toBeLessThan(h.indexOf('Descents'))
+    // the good news stands right under the name of the ski area, above the date
+    const found = h.indexOf('data-testid="day-found"')
+    expect(h.indexOf('Your ski day at Kaprun')).toBeLessThan(found)
+    expect(found).toBeLessThan(h.indexOf('type="date"'))
     expect(wrap(<DayBody view={preview({sending: true})} onChoose={() => {}}/>)).toMatch(/type="date"[^>]*disabled=""|disabled=""[^>]*type="date"/)
+  })
+  it('preview: says how many descents were found', () => {
+    const found = (descents: number, lang?: string) =>
+      /data-testid="day-found"[^>]*>([^<]*)</.exec(wrap(<DayBody view={preview({summary: {...summarize(result, null), descents}})} onChoose={() => {}}/>, lang))?.[1]
+    expect([found(1), found(9), found(9, 'hu')]).toEqual(['We found 1 descent', 'We found 9 descents', '9 lesiklást találtunk benne'])
   })
   it('preview without a resort says Your ski day; an offline upload says we could not confirm', () => {
     const h = wrap(<DayBody view={preview({summary: summarize(result, null), unconfirmed: true})} onChoose={() => {}}/>)
@@ -195,6 +204,11 @@ describe('the day sheet and the More row', () => {
     expect(h).toContain('Drop GPX files here, up to 100 at once, or')
     expect(h).toContain('>Choose files<')
     expect(h).not.toContain('role="tablist"')
+  })
+  it('says under the file button where a GPX file comes from', async () => {
+    const h = await sheet('https://day.example')
+    expect(h.indexOf('Where do I get a GPX file?')).toBeGreaterThan(h.indexOf('>Choose GPX files<'))
+    expect(await sheet('https://day.example', {wide: true})).toContain('Where do I get a GPX file?')
   })
   it('signed out with no day to add: a sign-in prompt instead of the tiles, on both layouts', async () => {
     for (const wide of [false, true]) {

@@ -1,7 +1,9 @@
 // The numbers shown on the day preview, worked out on the phone from the cleaned parts.
-import {dist, type CleanResult, type Pt} from './clean'
+import {dist, type CleanResult, type Pt, type ResortList} from './clean'
 
 export const RESORT_RADIUS_M = 15_000
+/** The long list also holds single lifts, so a name from it must be this near, and the only one. */
+const ONLY_RADIUS_M = 4_000
 
 export interface DaySummary {
   resort: string | null
@@ -43,4 +45,13 @@ export function nearestResort(result: CleanResult, resorts: Record<string, [numb
     if (d <= bestD) { best = name; bestD = d }
   }
   return best
+}
+
+/** The one name of the long resort list (day/resorts.json) near the first point: for a day in an area that is not on the
+ *  map yet. Null when none is near, or when it could be more than one. */
+export function onlyResortNear(result: CleanResult, centres: ResortList): string | null {
+  const first = result.parts[0]?.points[0]
+  if (!first) return null
+  const near = new Set(centres.filter(([, lat, lon]) => dist(first, [lat, lon, 0, 0] as Pt) <= ONLY_RADIUS_M).map(([name]) => name))
+  return near.size === 1 ? [...near][0] : null
 }

@@ -4,7 +4,7 @@ export const WELCOMED_KEY = 'skimap.welcomed'
 
 /** The parts of an address that open something (route/share, live/invite, day/dayLink, the owner's review link).
  *  Anything else, like Facebook's fbclid, is another site's mark on the plain address. */
-const OPENS = ['pin', 'from', 'to', 'group', 'day', 'days', 'review'];
+const OPENS = ['pin', 'from', 'to', 'group', 'day', 'days', 'add', 'review'];
 
 /** Only for somebody new who came to the plain address: a link already says what it opens. */
 export const shouldWelcome = (seen: string | null, url: {search: string; hash: string}): boolean =>

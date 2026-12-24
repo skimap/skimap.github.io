@@ -17,6 +17,8 @@ import {StatTile} from '../ui/StatTile'
 import BatchList from './BatchList'
 import BottomSheet from './BottomSheet'
 import DayDateField from './DayDateField'
+import GpxHelp from './GpxHelp'
+import InAppNote from './InAppNote'
 import {useOffline} from './OfflineChip'
 import {REJECT_KEY} from './rejectKey'
 import {DaysList} from './DayTiles'
@@ -56,9 +58,12 @@ export function DayBody({view, onChoose, onDay = noop}: {view: DayView; onChoose
             const s = view.summary;
             return (
                 <div className="flex flex-col gap-3">
-                    <h3 className="m-0 text-headline font-bold break-words">
-                        {s.resort ? format(t('day.previewAt'), {resort: s.resort}) : t('day.preview')}
-                    </h3>
+                    <div className="flex flex-col gap-1">
+                        <h3 className="m-0 text-headline font-bold break-words">
+                            {s.resort ? format(t('day.previewAt'), {resort: s.resort}) : t('day.preview')}
+                        </h3>
+                        <p data-testid="day-found" className="m-0 text-body font-semibold text-accent-text">{format(t(countKey(s.descents, 'day.foundOne', 'day.foundN')), {n: s.descents})}</p>
+                    </div>
                     <DayDateField day={view.day} detected={view.detected} today={localToday()} locked={view.sending} onChange={onDay}/>
                     <div className="grid grid-cols-2 gap-2.5">
                         <StatTile label={t('day.stat.descents')} value={String(s.descents)}/>
@@ -380,12 +385,14 @@ export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter
         <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
             <input ref={flow.input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file"
                    onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void flow.takeFiles(files); }}/>
+            <InAppNote/>
             {linkGone && <p role="alert" className="m-0 text-body font-semibold text-warn">{t('day.linkGone')}</p>}
             <DropZone onFiles={files => void flow.takeFiles(files)} locked={!!batch}>
                 {batch ? <BatchList snapshot={batch} onRetry={flow.retry} onDay={flow.setBatchDay}/> : <DayBody view={view} onChoose={flow.choose} onDay={flow.setDay}/>}
                 <ActionNote error={flow.actionError}/>
                 {inlineFooter && flow.footer}
             </DropZone>
+            {!busy && <GpxHelp/>}
             {token ? (
                 <>
                     {mine.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}

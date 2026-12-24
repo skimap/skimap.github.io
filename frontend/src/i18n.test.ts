@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {format, STRINGS} from './i18n'
-import {projectFiles} from './testSupport'
+import {projectFiles, readProjectFile} from './testSupport'
 
 describe('format', () => {
     it('fills placeholders', () => expect(format('Segment {k} of {n}', {k: 3, n: 6})).toBe('Segment 3 of 6'));
@@ -134,8 +134,8 @@ describe('names (UX sequences naming pass)', () => {
     ['day.signIn.create', 'Create a passkey (Face ID, fingerprint or screen lock)', 'Hozzáférési kulcs létrehozása (arc, ujjlenyomat vagy képernyőzár)'],
     ['day.signIn.unsupported', 'This browser does not support passkeys.', 'Ez a böngésző nem támogatja a hozzáférési kulcsot.'],
     ['day.signIn.noKey', 'No passkey found on this device. Create one.', 'Ezen az eszközön nincs hozzáférési kulcsod. Hozz létre egyet.'],
-    ['sheet.title', 'Recorded run', 'Rögzített lesiklás'],
-    ['sheet.error', `Could not load this recorded run's numbers.`, 'Nem sikerült betölteni a rögzített lesiklás adatait.'],
+    ['sheet.title', 'Recorded run', 'Felvett lesiklás'],
+    ['sheet.error', `Could not load this recorded run's numbers.`, 'Nem sikerült betölteni a felvett lesiklás adatait.'],
     ['sheet.avg', 'Average steepness', 'Átlagos meredekség'],
     ['seg.avg', 'Average steepness', 'Átlagos meredekség'],
     ['sheet.max', 'Steepest part', 'Legmeredekebb rész'],
@@ -149,16 +149,16 @@ describe('names (UX sequences naming pass)', () => {
     ['seg.edge', 'On the edge of its marked colour', 'A kitáblázott színe határán van'],
     ['seg.easier', 'Easier than marked', 'Könnyebb a kitáblázottnál'],
     ['seg.onAverage', 'On average', 'Átlagosan'],
-    ['seg.stretch0', 'It has a blue stretch of {pct}%', 'Van benne egy {pct}%-os kék rész'],
-    ['seg.stretch1', 'It has a red stretch of {pct}%', 'Van benne egy {pct}%-os piros rész'],
-    ['seg.stretch2', 'It has a black stretch of {pct}%', 'Van benne egy {pct}%-os fekete rész'],
+    ['seg.stretch0', 'It has a blue stretch of {pct}%', 'Van benne egy {pct}%\u2011os kék rész'],
+    ['seg.stretch1', 'It has a red stretch of {pct}%', 'Van benne egy {pct}%\u2011os piros rész'],
+    ['seg.stretch2', 'It has a black stretch of {pct}%', 'Van benne egy {pct}%\u2011os fekete rész'],
     ['seg.steeper', '1 colour steeper than marked', '1 színnel meredekebb a kitáblázottnál'],
     ['seg.steeper2', '{n} colours steeper than marked', '{n} színnel meredekebb a kitáblázottnál'],
     ['seg.ungraded', 'No marked grade', 'Nincs kitáblázott besorolás'],
-    ['seg.passes', 'Based on {n} recorded runs', '{n} rögzített lesiklás alapján'],
+    ['seg.passes', 'Based on {n} recorded runs', '{n} felvett lesiklás alapján'],
     ['legend.thin', 'Few or partial recordings', 'Kevés vagy hiányos felvétel'],
     ['seg.roughPart', 'The recordings cover only part of it', 'A felvételek csak egy részét fedik le'],
-    ['seg.rough', 'Few recorded runs (1–2)', 'Kevés rögzített lesiklás (1–2)'],
+    ['seg.rough', 'Few recorded runs (1–2)', 'Kevés felvett lesiklás (1–2)'],
     ['route.blue', 'Up to blue', 'Kékig'],
     ['route.red', 'Up to red', 'Pirosig'],
     ['route.nolifts', 'Avoid lifts', 'Felvonók nélkül'],
@@ -205,8 +205,8 @@ describe('names (UX sequences naming pass)', () => {
     ['reports.undock', 'Back to the full window', 'Vissza a teljes ablakhoz'],
     ['reports.archive', 'Archive ski day', 'Archív síelős nap'],
     ['reports.segment', 'Slope section', 'Pályaszakasz'],
-    ['reports.descent', 'Recorded run', 'Rögzített lesiklás'],
-    ['est.note', 'Rough estimate from the terrain. No recorded runs here yet.', 'Becslés a domborzatból. Itt még nincs rögzített lesiklás.'],
+    ['reports.descent', 'Recorded run', 'Felvett lesiklás'],
+    ['est.note', 'Rough estimate from the terrain. No recorded runs here yet.', 'Becslés a domborzatból. Itt még nincs felvett lesiklás.'],
     ['route.estimated', '≈ estimated from the terrain and the marked grade', '≈ becsült érték: a terep és a kitáblázott nehézség alapján'],
     ['seg.trackDescentsOne', '1 descent', '1 lesiklás'],
   ]
@@ -222,4 +222,14 @@ describe('names (UX sequences naming pass)', () => {
       expect(S['more.offline']).toBe(S['offline.title'])
     }
   })
+})
+
+describe('one word for a recorded run in Hungarian', () => {
+    it('is "felvett", in every text and in the help', () => {
+        const all = Object.values(STRINGS.hu).join('\n') + readProjectFile('src/components/InfoSheet.tsx')
+        expect(all).not.toMatch(/rögzített/i)
+    })
+    it('keeps a number and its ending on one line', () => {
+        expect(Object.values(STRINGS.hu).filter(t => /%-/.test(t))).toEqual([])
+    })
 })

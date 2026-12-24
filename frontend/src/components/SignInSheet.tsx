@@ -4,6 +4,7 @@ import {useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {PasskeyIcon} from '../ui/icons'
 import BottomSheet from './BottomSheet'
+import InAppNote from './InAppNote'
 import {useBackClose} from './useBackClose'
 
 type Problem = 'unsupported' | 'offline' | 'failed' | 'noKey' | null
@@ -68,6 +69,7 @@ export function SignInBody({onSignedIn}: {onSignedIn: (token: string) => void}) 
 
     return (
         <>
+            <InAppNote/>
             <Button full className="mt-3 py-3" disabled={busy} onClick={offerCreate ? create : signIn}>
                 <span className="inline-flex items-center justify-center gap-2"><PasskeyIcon size={20}/>{offerCreate ? t('day.signIn.create') : t('day.signIn.passkey')}</span>
             </Button>

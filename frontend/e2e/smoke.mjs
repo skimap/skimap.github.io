@@ -665,9 +665,9 @@ function routePair(file = manifest.routes, centre = KAPRUN) {
     found.sort((a, b) => Math.abs(a.d - 600) - Math.abs(b.d - 600));
     return found[0] ? {from: [found[0].from[1], found[0].from[0]], to: [found[0].to[1], found[0].to[0]]} : null; // [lat, lon]
 }
-const ROUTE_SUMMARY = /\d+ min · \d+ lifts? · arrive \d\d:\d\d/;
+const ROUTE_SUMMARY = /\d+ min · (\d+ lifts? · )?arrive \d\d:\d\d/;
 // the minimised bar leaves the arrival out: it would go stale
-const BAR_SUMMARY = /^\d+ min · \d+ lifts?$/;
+const BAR_SUMMARY = /^\d+ min( · \d+ lifts?)?$/;
 
 /** Screen points of two [lat, lon] spots with both in view, clear of the top bar and the bottom bar. */
 async function screenPair(page, a, b) {
@@ -1353,8 +1353,8 @@ async function followScenario(browser, name, size, phone, shot) {
     console.log(`OK follow ${name}`);
 }
 
-/** A slope section shows only its steepness colours: a ground covers the recorded lines behind it, with no height
- *  lines, dividing lines or arrows; a tap brings its direction arrow. */
+/** A slope section shows only its steepness colours and height lines: a ground covers the recorded lines behind it,
+ *  with no dividing lines or arrows; a tap brings its direction arrow. */
 async function calmScenario(browser) {
     if (!segTarget) { console.log('skipped calm: the site has no slope sections'); return; }
     const drawn = (page, ids) => page.evaluate(layers => window.__map.queryRenderedFeatures({layers}).length, ids);
@@ -1367,8 +1367,9 @@ async function calmScenario(browser) {
             check(spot, `segment ${segTarget.id} is tappable at #${zoom}`);
             const at = await page.evaluate(({x, y}) => window.__map.queryRenderedFeatures([x, y], {layers: ['segment-ground']}).map(f => f.properties.id), spot);
             check(at.includes(segTarget.id), `the ground lies under the section (got ${JSON.stringify(at)})`);
-            const marks = await page.evaluate(() => ['surface-contours', 'segment-breaks', 'segment-way'].filter(id => window.__map.getLayer(id)));
-            check(marks.length === 0, `no height lines, dividing lines or arrows on the map (got ${marks})`);
+            const marks = await page.evaluate(() => ['segment-breaks', 'segment-way'].filter(id => window.__map.getLayer(id)));
+            check(marks.length === 0, `no dividing lines or arrows on the map (got ${marks})`);
+            check(await drawn(page, ['surface-contours']) > 0, 'height lines are drawn on the sections');
             check(await drawn(page, ['segment-way-selected']) === 0, 'no arrow before a tap');
             await page.screenshot({path: path.join(out, `calm-${name}-${zoom}.png`)});
             await tap(page, phone, spot.x, spot.y);
@@ -3904,6 +3905,49 @@ async function startScenario(browser) {
     console.log('OK start');
 }
 
+/** The address a post gives (/?add=1): it opens the add sheet, and inside Facebook's own browser a note leads out. */
+async function addLinkScenario(browser) {
+    const facebook = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 [FBAN/FBIOS;FBAV/450.0.0.38.108]';
+    for (const size of [{width: 375, height: 812}, {width: 1280, height: 800}]) {
+        const phone = size.width < 640, tag = `${size.width}x${size.height}`;
+        for (const userAgent of [undefined, facebook]) {
+            const where = `addlink ${tag}${userAgent ? ' in Facebook' : ''}`;
+            step(where);
+            const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'hu-HU', serviceWorkers: 'block', userAgent});
+            await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin: DAY_SITE});
+            await fakeDay(context, {log: [], slow: {ms: 0}});
+            const page = await context.newPage();
+            const errors = [];
+            page.on('pageerror', e => errors.push(String(e)));
+            await page.goto(`${DAY_SITE}/?add=1&fbclid=x`);
+            const sheet = page.getByTestId('day-sheet');
+            await sheet.waitFor({timeout: 15000});
+            check(new URL(page.url()).search === '', `${where}: the address is cleaned (${page.url()})`);
+            check(await page.getByTestId('welcome').count() === 0, `${where}: no welcome sentence beside it`);
+            const note = sheet.getByTestId('in-app-note');
+            check(await note.count() === (userAgent ? 1 : 0), `${where}: the note is there only inside Facebook`);
+            if (userAgent) {
+                // both measured in one go: the sheet is still sliding up
+                check(await note.evaluate(n => n.getBoundingClientRect().top < n.closest('[role=dialog]').querySelector('[data-testid="day-drop"]').getBoundingClientRect().top), `${where}: the note is above the file button`);
+                await note.getByRole('button', {name: 'Link másolása', exact: true}).click();
+                await note.getByText('Link másolva', {exact: true}).waitFor({timeout: 5000});
+                check(await page.evaluate(() => navigator.clipboard.readText()) === 'https://siterkep.hu/?add=1', `${where}: the address is copied`);
+            }
+            await sheet.getByRole('button', {name: 'Honnan lesz GPX-fájlom?', exact: true}).click();
+            await sheet.getByText('Olyan fájl kell, amelyben az időpontok is benne vannak.', {exact: true}).waitFor({timeout: 5000});
+            await page.screenshot({path: path.join(out, `addlink-${tag}${userAgent ? '-facebook' : ''}.png`)});
+            await sheet.getByRole('button', {name: 'Bejelentkezés', exact: true}).click();
+            await page.getByRole('button', {name: /Folytatás hozzáférési kulccsal/}).waitFor({timeout: 5000});
+            check(await page.getByTestId('in-app-note').filter({visible: true}).count() >= (userAgent ? 1 : 0), `${where}: the sign-in says it too`);
+            await page.waitForTimeout(400);
+            await page.screenshot({path: path.join(out, `addlink-signin-${tag}${userAgent ? '-facebook' : ''}.png`)});
+            check(errors.length === 0, `${where}: no page errors (${errors.join(' | ')})`);
+            await context.close();
+        }
+    }
+    console.log('OK addlink');
+}
+
 /** The sentence for a newcomer: there on the first visit, clear of the controls, gone for good with its X, never with a link. */
 async function welcomeScenario(browser) {
     for (const size of [{width: 375, height: 812}, {width: 390, height: 844}, {width: 844, height: 390}, {width: 1280, height: 800}]) {
@@ -4037,6 +4081,7 @@ try {
     else if (ONLY === 'names') { await namesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
+    else if (ONLY === 'addlink') { await addLinkScenario(browser); }
     else if (ONLY === 'welcome') { await welcomeScenario(browser); }
     else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
     else if (ONLY === 'calm') { await calmScenario(browser); }
@@ -4075,6 +4120,7 @@ try {
     }
     await startScenario(browser);
     await welcomeScenario(browser);
+    await addLinkScenario(browser);
     await meetNameScenario(browser);
     await sequencesScenario(browser);
     await allInView(browser);

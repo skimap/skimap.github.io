@@ -3,6 +3,8 @@ import type maplibregl from 'maplibre-gl'
 import type {GeoJSONSource} from 'maplibre-gl'
 import type {Feature, FeatureCollection, Point} from 'geojson'
 import type {Member} from '../live/client'
+import {reducedMotion} from '../ui/motion'
+import {ease} from './growLine'
 
 export type Staleness = 'fresh' | 'old' | 'lost'
 
@@ -31,7 +33,7 @@ export function liveFeatures(members: Member[], myId: string, elapsed = 0): Feat
         const stale = stalenessOf(m.age + elapsed)
         features.push({
             type: 'Feature',
-            properties: {name: m.name, color: memberColor(m.id), stale, label: stale === 'lost' ? `${m.name}?` : m.name},
+            properties: {id: m.id, name: m.name, color: memberColor(m.id), stale, label: stale === 'lost' ? `${m.name}?` : m.name},
             geometry: {type: 'Point', coordinates: [m.lon, m.lat]},
         })
     }
@@ -54,10 +56,68 @@ function ensure(map: maplibregl.Map) {
         paint: {'text-color': '#141a26', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6, 'text-opacity': OPACITY}})
 }
 
-/** Draws the other members; an empty list clears them. Throws while the style is loading. */
+const GLIDE_MS = 500
+/** Farther than this (degrees of latitude, about 2 km) a dot is just at its new place: nobody skied there. */
+const GLIDE_MAX = 0.02
+
+type Places = Map<string, [number, number]>
+
+const placesOf = (fc: FeatureCollection<Point>): Places =>
+    new Map(fc.features.map(f => [f.properties!.id as string, f.geometry.coordinates as [number, number]]))
+
+/** Where a dot glides from: its last drawn place, when it was drawn and that is near. */
+function startOf(f: Feature<Point>, from: Places): [number, number] | null {
+    const at = from.get(f.properties!.id as string)
+    if (!at) return null
+    const [lon, lat] = f.geometry.coordinates
+    return Math.hypot((lon - at[0]) * Math.cos(lat * Math.PI / 180), lat - at[1]) <= GLIDE_MAX ? at : null
+}
+
+/** Somebody has a way to glide. */
+export function moved(to: FeatureCollection<Point>, from: Places): boolean {
+    return to.features.some(f => {
+        const at = startOf(f, from)
+        return at !== null && (at[0] !== f.geometry.coordinates[0] || at[1] !== f.geometry.coordinates[1])
+    })
+}
+
+/** The members on their way from their last drawn places: `t` 0 is there, 1 is the new place. */
+export function glide(to: FeatureCollection<Point>, from: Places, t: number): FeatureCollection<Point> {
+    if (t >= 1) return to
+    const k = ease(t)
+    return {type: 'FeatureCollection', features: to.features.map(f => {
+        const at = startOf(f, from)
+        if (!at) return f
+        const [lon, lat] = f.geometry.coordinates
+        return {...f, geometry: {type: 'Point', coordinates: [at[0] + (lon - at[0]) * k, at[1] + (lat - at[1]) * k]}}
+    })}
+}
+
+/** What is drawn now, and the frame that moves it on. */
+const shown = new WeakMap<maplibregl.Map, {at: Places; frame: number | null}>()
+
+/** Draws the other members; those who moved glide to their new place. An empty list clears them. Throws while the style
+ *  is loading. */
 export function setMembers(map: maplibregl.Map, members: Member[], myId: string, elapsed = 0) {
     const data = liveFeatures(members, myId, elapsed)
-    if (!data.features.length && !map.getSource('live')) return
-    ensure(map);
-    (map.getSource('live') as GeoJSONSource).setData(data)
+    const now = shown.get(map) ?? {at: new Map(), frame: null}
+    shown.set(map, now)
+    if (now.frame !== null) { cancelAnimationFrame(now.frame); now.frame = null }
+    if (!data.features.length && !map.getSource('live')) { now.at = new Map(); return }
+    ensure(map)
+    const draw = (fc: FeatureCollection<Point>) => {
+        const src = map.getSource('live') as GeoJSONSource | undefined
+        src?.setData(fc)
+        now.at = placesOf(fc)
+        return !!src
+    }
+    const from = now.at
+    if (!moved(data, from) || reducedMotion() || typeof requestAnimationFrame !== 'function') { draw(data); return }
+    let began: number | null = null
+    const step = (time: number) => {
+        began ??= time
+        const t = (time - began) / GLIDE_MS
+        now.frame = draw(glide(data, from, t)) && t < 1 ? requestAnimationFrame(step) : null
+    }
+    now.frame = requestAnimationFrame(step)
 }

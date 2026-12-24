@@ -1,7 +1,8 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, RouteCard, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
+import RouteSheet, {RouteBody, RouteCard, RoutePoints, routeBarSummary, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
+import type {RouteOk} from '../route/follow'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
 import {useBackClose} from './useBackClose'
@@ -178,9 +179,17 @@ describe('RouteBody summary and sharing', () => {
         expect(html({result: one})).not.toContain('1 lifts');
         expect(html({result: one, lang: 'hu'})).toContain('18 perc · 1 felvonó · érkezés 14:22');
     });
-    it('keeps the plural summary for none or several lifts', () => {
-        expect(html({result: {...OK, lifts: 0} as RouteResult})).toContain('0 lifts');
+    it('counts several lifts, and does not speak of lifts when there are none', () => {
         expect(html()).toContain('2 lifts');
+        const none = {...OK, lifts: 0} as RouteOk;
+        expect(html({result: none})).toContain('18 min · arrive 14:22');
+        expect(html({result: none, lang: 'hu'})).toContain('18 perc · érkezés 14:22');
+        expect(routeBarSummary(none, k => STRINGS.hu[k])).toBe('18 perc');
+        expect(routeBarSummary({...none, lifts: 2}, k => STRINGS.hu[k])).toBe('18 perc · 2 felvonó');
+    });
+    it('leaves room for the whole word HONNAN in the card over the map', () => {
+        const h = renderToStaticMarkup(<RoutePoints {...base} lang="hu" compact/>);
+        expect(h.match(/ w-16 shrink-0/g)).toHaveLength(2); // 64 px; the word takes 58
     });
     it('offers Share route and Share my arrival with a route, in both languages', () => {
         const h = html({onShareRoute: noop, onShareArrival: noop});

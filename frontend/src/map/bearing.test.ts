@@ -45,7 +45,7 @@ describe('fitOptions', () => {
         const calls = projectFiles('src')
             .filter(([p]) => !p.startsWith('src/studio/') && !/\.test\./.test(p))
             .flatMap(([p, text]) => [...text.matchAll(/\.fitBounds\([^;]*;/g)].map(m => [p, m[0]]));
-        expect(calls.map(c => c[0]).sort()).toEqual(['src/components/RouteSheet.tsx', 'src/day/preview.ts']);
+        expect(calls.map(c => c[0]).sort()).toEqual(['src/components/RouteSheet.tsx', 'src/components/useMyAreas.ts', 'src/day/preview.ts']);
         for (const [, call] of calls) expect(call).toContain('fitOptions(map,');
     });
 });

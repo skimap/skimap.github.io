@@ -3305,6 +3305,40 @@ async function dayFlow(browser, scheme) {
     const up = posts()[0];
     check(up.headers['authorization'] === `Bearer ${DAY_TOKEN}` && up.headers['content-type'] === 'application/gpx+xml' && up.body && up.body.length > 200,
         `the upload carries the token and the file (${up.headers['content-type']}, ${up.body?.length} bytes)`);
+
+    step(`day ${scheme}: all my ski areas on the map, and a picture of them`);
+    {
+        const open = page.getByTestId('my-areas-open');
+        check((await open.boundingBox()).height >= 44, 'the way to my ski areas is a whole touch target');
+        await open.click();
+        const totals = page.getByTestId('my-areas-totals');
+        await totals.waitFor({timeout: 5000});
+        check(await totals.innerText() === '1 ski area · 1 ski day · 1 km', `the card has the totals (${await totals.innerText()})`);
+        await page.getByTestId('area-dot').waitFor({timeout: 5000});
+        check(await page.getByTestId('area-dot').innerText().then(s => s.replace(/\s+/g, ' ').trim()) === '1 Kaprun', 'a dot on the map has the days and the name');
+        await page.waitForTimeout(2500);
+        await shot('areas');
+        const sent = log.length;
+        const [file] = await Promise.all([page.waitForEvent('download', {timeout: 15000}), page.getByRole('button', {name: 'Share picture', exact: true}).click()]);
+        check(file.suggestedFilename() === 'my-ski-areas.png' && fs.statSync(await file.path()).size > 20000, `where pictures cannot be shared the picture is saved (${file.suggestedFilename()})`);
+        await file.saveAs(path.join(DAY_SHOTS, `${scheme}-areas-picture.png`));
+        check(log.length === sent, 'nothing goes to the server for the picture');
+        await page.keyboard.press('Escape');
+        await totals.waitFor({state: 'detached', timeout: 5000});
+        check(await page.getByTestId('area-dot').count() === 0, 'the dots leave with the card');
+        await sheet.waitFor({timeout: 5000});
+        check(true, 'closing the card goes back to my ski days');
+
+        await open.click();
+        await page.getByTestId('my-areas').getByRole('button', {name: /Kaprun/}).click();
+        await page.waitForFunction(() => window.__map.getZoom() > 12 && !window.__map.isMoving(), null, {timeout: 10000});
+        await page.keyboard.press('Escape');
+        await totals.waitFor({state: 'detached', timeout: 5000});
+        await page.waitForTimeout(800);
+        check(await page.evaluate(() => window.__map.getZoom()) > 12 && await sheet.count() === 0, 'after a row the map stays at that ski area');
+        await openDay(page);
+        await sheet.waitFor({timeout: 5000});
+    }
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});
 

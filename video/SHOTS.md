@@ -28,11 +28,11 @@ The lines are starts, not the film: the storyline (plan, task 5) picks, orders a
 
 ## The style
 
-The owner, 24 December: it should fit "the showcase style like for umbrelOS 2.0". Read off umbrel.com/umbrelos and the clips on it; the launch trailer itself was not watched, only its page opened.
+The owner, 24 December: "the showcase style like for umbrelOS 2.0", and after a first sample: "Doesn't have to be this direct of a copy, more like presentation". So their way of presenting, our own look. (Read off umbrel.com/umbrelos and its clips; the launch trailer itself was not watched, only its page opened.)
 
-- **One idea per scene**: a large, calm headline, one grey line under it with the number, then the app doing it.
-- **The app floats** as one object: rounded, a thin light edge, a deep soft shadow, slightly turned in space, and it moves the whole time, slowly, until it faces the viewer.
-- **Behind it a mountain evening, out of focus**: dark blue with a warm horizon. Drawn by us, not a photo, and never something that could be taken for the app.
-- **Movement**: things arrive fast and settle slowly, words one after the other out of a blur. No bounces, no flashes, no spinning.
-- **Close-ups** on the part that matters, because the film is watched on a phone.
-- We take the manner, not their pictures, fonts, colours or words. What is inside the phone stays the app as filmed.
+- **One idea per scene**: a big, calm line alone on the screen; it moves up, the app comes in under it and proves it; then the one or two numbers, large.
+- **Our look**: snow white, quiet height lines behind everything, the app's ink and blue. The height lines are drawing, not a real place. No tilted phones, no evening mountains.
+- **The app is cut to the part that matters** and shown straight and large, because the film is watched on a phone.
+- **Numbers change in front of the viewer**, from what the app said before to what it says after, never through values it did not show.
+- **Movement**: things arrive fast and settle slowly. No bounces, no flashes, no spinning.
+- What is inside the frame stays the app as filmed.

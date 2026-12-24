@@ -3927,7 +3927,8 @@ async function addLinkScenario(browser) {
             const note = sheet.getByTestId('in-app-note');
             check(await note.count() === (userAgent ? 1 : 0), `${where}: the note is there only inside Facebook`);
             if (userAgent) {
-                check((await note.boundingBox()).y < (await sheet.getByTestId('day-drop').boundingBox()).y, `${where}: the note is above the file button`);
+                // both measured in one go: the sheet is still sliding up
+                check(await note.evaluate(n => n.getBoundingClientRect().top < n.closest('[role=dialog]').querySelector('[data-testid="day-drop"]').getBoundingClientRect().top), `${where}: the note is above the file button`);
                 await note.getByRole('button', {name: 'Link másolása', exact: true}).click();
                 await note.getByText('Link másolva', {exact: true}).waitFor({timeout: 5000});
                 check(await page.evaluate(() => navigator.clipboard.readText()) === 'https://siterkep.hu/?add=1', `${where}: the address is copied`);

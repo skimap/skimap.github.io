@@ -27,7 +27,6 @@ describe('day preview layer', () => {
     expect(m.sources.has(SOURCE) && m.layers.has(LAYER)).toBe(true)
     expect(m.fitBounds).toHaveBeenCalled()
     expect((m.fitBounds.mock.calls[0] as unknown as [unknown, {bearing: number}])[1].bearing).toBe(40) // the turn is kept
-    expect((m.addLayer.mock.calls[0][0] as unknown as {paint: Record<string, string>}).paint['line-color']).toMatch(/^#[0-9a-f]{6}$/i)
     remove()
     expect(m.sources.size + m.layers.size).toBe(0)
     expect(m.off).toHaveBeenCalled()

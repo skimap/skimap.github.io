@@ -1,39 +1,28 @@
 // The visitor's own day drawn on the map before anything is sent. Source `day-preview`, layer
-// `day-preview-line`. It is a plain map layer, so a pinch or drag on it reaches only the map.
+// `day-preview-line`, in the steepness colours (steepness.ts). It is a plain map layer, so a pinch or drag on it reaches only the map.
 import type maplibregl from 'maplibre-gl'
 import type {Feature, FeatureCollection, LineString} from 'geojson'
 import type {Part} from './clean'
+import {steepRuns} from './steepness'
 import {PANEL_GAP} from '../components/chromeLayout'
 import {fitOptions} from '../map/bearing'
-import {canGrow, growLines, type LonLat} from '../map/growLine'
+import {canGrow, growLines} from '../map/growLine'
 
 export const SOURCE = 'day-preview'
 export const LAYER = 'day-preview-line'
-/** A white band under the line, so it never blends into a blue run. */
+/** A white band under the line, so it never blends into the runs of the map. */
 export const CASING_LAYER = 'day-preview-casing'
-/** MapLibre paint cannot read CSS variables, so the casing is a literal white (like accentHex). */
+/** MapLibre paint cannot read CSS variables, so the casing is a literal white. */
 const CASING_COLOR = '#ffffff'
-const FALLBACK = '#1d73d8'
 const WIDTH = 4
 const CASING_WIDTH = 8
 /** A day draws itself in this time: more runs take longer, a full day still ends soon. */
 const growMs = (runs: number) => Math.min(2600, 1000 + 200 * runs)
 
-/** The accent colour as a hex string: MapLibre cannot read CSS variables. */
-export function accentHex(): string {
-  if (typeof document === 'undefined') return FALLBACK
-  const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
-  if (/^#[0-9a-f]{6}$/i.test(v)) return v
-  if (/^#[0-9a-f]{3}$/i.test(v)) return '#' + [...v.slice(1)].map(c => c + c).join('')
-  const m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(v)
-  if (m) return '#' + [m[1], m[2], m[3]].map(n => Math.min(255, Number(n)).toString(16).padStart(2, '0')).join('')
-  return FALLBACK
-}
-
 export function partsGeoJSON(parts: Part[]): FeatureCollection<LineString> {
-  const features: Feature<LineString>[] = parts.map(p => ({
-    type: 'Feature', properties: {},
-    geometry: {type: 'LineString', coordinates: p.points.map(pt => [pt[1], pt[0]])},
+  const features: Feature<LineString>[] = parts.flatMap(p => steepRuns(p.points)).map(r => ({
+    type: 'Feature', properties: {color: r.color},
+    geometry: {type: 'LineString', coordinates: r.coords},
   }))
   return {type: 'FeatureCollection', features}
 }
@@ -48,7 +37,7 @@ function draw(map: maplibregl.Map, parts: Part[], shown: boolean) {
     paint: {'line-color': CASING_COLOR, 'line-width': CASING_WIDTH, ...seen}})
   map.addLayer({id: LAYER, type: 'line', source: SOURCE,
     layout: {'line-cap': 'round', 'line-join': 'round'},
-    paint: {'line-color': accentHex(), 'line-width': WIDTH, ...seen}})
+    paint: {'line-color': ['get', 'color'], 'line-width': WIDTH, ...seen}})
 }
 
 function erase(map: maplibregl.Map) {
@@ -86,7 +75,7 @@ export function showPreview(map: maplibregl.Map, parts: Part[], rightPanel = 0):
     } catch { /* a map that cannot fit stays where it is */ }
   }
   const stop = shown ? null : growLines(map, {
-    lines: parts.map(p => ({coords: p.points.map((pt): LonLat => [pt[1], pt[0]]), color: accentHex(), round: true})),
+    lines: parts.flatMap(p => steepRuns(p.points)).map(r => ({...r, round: true})),
     width: WIDTH, casing: CASING_WIDTH, ms: growMs(parts.length), done: show,
     ready: () => !!map.getSource(SOURCE) && map.isSourceLoaded(SOURCE),
   })

@@ -36,3 +36,10 @@ The owner, 24 December: "the showcase style like for umbrelOS 2.0", and after a 
 - **Numbers change in front of the viewer**, from what the app said before to what it says after, never through values it did not show.
 - **Movement**: things arrive fast and settle slowly. No bounces, no flashes, no spinning.
 - What is inside the frame stays the app as filmed.
+
+## The sound
+
+The owner, 24 December: "Could add some sounds and music." Both are made by `sound.py`, from sine waves and noise, so no licence is needed. The film must still work without sound: a sound never says something the picture does not.
+
+- **Music**: calm mallets over soft chords, 120 beats a minute, so a cut on a whole second is on the beat. The beat comes in with the first picture of the app and stops for the last two seconds.
+- **Sounds** only where something happens on the screen: a picture comes in, a finger taps, a line draws itself, a number changes. They are quieter than the music.

@@ -194,10 +194,12 @@ interface FlowProps {
     map: maplibregl.Map | null;
     /** Ski areas by name, as [lat, lon]. */
     resorts: Record<string, [number, number]>;
+    /** The day being added is drawn on the map (true) or gone from it, so the map can step back behind it. */
+    onDrawn?: (drawn: boolean) => void;
 }
 
 /** Everything the pick, check, preview and add flow and the list of days hold, for a sheet, a window or a tab to show. */
-export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, map, resorts}: FlowProps) {
+export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, map, resorts, onDrawn = noop}: FlowProps) {
     const offline = useOffline();
     const [view, setView] = useState<DayView>(PICK);
     const batch = useSyncExternalStore(batchRun.subscribe, batchRun.getSnapshot, () => null);
@@ -232,8 +234,10 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
     const visible = open || kept;
     useEffect(() => {
         if (!visible || !map || !shown) return;
-        return showPreview(map, shown);
-    }, [visible, map, shown]);
+        const remove = showPreview(map, shown);
+        onDrawn(true);
+        return () => { remove(); onDrawn(false); };
+    }, [visible, map, shown, onDrawn]);
 
     // Who the files are added for, so this phone can remember which of them are already on the map.
     const [account, setAccount] = useState<string | null>(null);
@@ -413,11 +417,11 @@ export function YourDaysBody({flow, token, onShowDay, onNeedSignIn, inlineFooter
 }
 
 /** The ski days as a tab of the account window: the same body, with its own flow. */
-export function DaysPanel({active, token, map, resorts, onNeedSignIn, onShowDay}: {
+export function DaysPanel({active, token, map, resorts, onNeedSignIn, onShowDay, onDrawn}: {
     active: boolean; token: string | null; map: maplibregl.Map | null; resorts: Record<string, [number, number]>;
-    onNeedSignIn: () => void; onShowDay: (id: string, label: string) => void;
+    onNeedSignIn: () => void; onShowDay: (id: string, label: string) => void; onDrawn?: (drawn: boolean) => void;
 }) {
-    const flow = useDayFlow({open: active, token, onNeedSignIn, onClose: noop, map, resorts});
+    const flow = useDayFlow({open: active, token, onNeedSignIn, onClose: noop, map, resorts, onDrawn});
     return <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onNeedSignIn={onNeedSignIn} inlineFooter/>;
 }
 const noop = () => {};
@@ -443,12 +447,14 @@ interface DaySheetProps {
     onShowDay?: (id: string, label: string) => void;
     /** A notification's link named a day that is not there any more. */
     linkGone?: boolean;
+    /** The day being added is drawn on the map (true) or gone from it. */
+    onDrawn?: (drawn: boolean) => void;
 }
 
 /** Your ski days: add a day (pick a GPX, see it on the map from this phone alone, then add it) and see the days added. */
-export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts, wide = false, signingIn = false, onSignedIn = noop, onCloseSignIn = noop, onShowDay = noop, linkGone}: DaySheetProps) {
+export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts, wide = false, signingIn = false, onSignedIn = noop, onCloseSignIn = noop, onShowDay = noop, linkGone, onDrawn}: DaySheetProps) {
     const {t} = useLang();
-    const flow = useDayFlow({open, kept, token, onNeedSignIn, onClose, map, resorts});
+    const flow = useDayFlow({open, kept, token, onNeedSignIn, onClose, map, resorts, onDrawn});
     // The window and the sheet each own their Back entry.
     useBackClose(open && !wide, flow.close);
     const body = <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onNeedSignIn={onNeedSignIn} inlineFooter={wide} linkGone={linkGone}/>;

@@ -500,7 +500,7 @@ async function offlineScenario(browser, name, size, phone) {
         const spot = await segmentSpot(page, segTarget);
         check(spot, 'the saved segment is tappable with no network');
         await tap(page, phone, spot.x, spot.y);
-        await page.getByTestId('segment-sheet').getByText('Average').waitFor({timeout: 10000});
+        await page.getByTestId('segment-sheet').getByText('Average steepness').waitFor({timeout: 10000});
         await page.goBack();
         await page.getByTestId('segment-sheet').waitFor({state: 'detached', timeout: 5000});
     }
@@ -798,7 +798,7 @@ async function sequencesScenario(browser) {
         check(spot, `segment ${segTarget.id} is tappable beside the run card`);
         await tap(page, true, spot.x, spot.y);
         const seg = page.getByTestId('segment-sheet');
-        await seg.getByText('Average').waitFor({timeout: 10000});
+        await seg.getByText('Average steepness').waitFor({timeout: 10000});
         await page.goBack();
         await seg.waitFor({state: 'detached', timeout: 5000});
         await descent.waitFor({timeout: 5000});
@@ -1522,7 +1522,7 @@ async function viewport(browser, name, size, phone) {
         const filterIs = async id => await page.evaluate(() => JSON.stringify(window.__map.getFilter('segment-selected')))
             === JSON.stringify(['==', ['get', 'id'], id]);
         await tap(page, phone, spot.x, spot.y);
-        await seg.getByText('Average').waitFor({timeout: 10000});
+        await seg.getByText('Average steepness').waitFor({timeout: 10000});
         const segText = await seg.innerText();
         check(/Steepest/.test(segText) && /\d+%/.test(segText) && /recorded runs/.test(segText),
             `the segment sheet shows numbers (got ${JSON.stringify(segText)})`);
@@ -1552,7 +1552,7 @@ async function viewport(browser, name, size, phone) {
 
         step('segment close');
         await tap(page, phone, spot.x, spot.y);
-        await seg.getByText('Average').waitFor({timeout: 10000});
+        await seg.getByText('Average steepness').waitFor({timeout: 10000});
         if (phone) {
             const b = await seg.boundingBox();
             await touchDrag(page, b.x + b.width / 2, b.y + 30, 260, 300);
@@ -1572,7 +1572,7 @@ async function viewport(browser, name, size, phone) {
             await page.goto(`${SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
             await mapReady(page);
             await tap(page, phone, spot.x, spot.y);
-            await seg.getByText('Average').waitFor({timeout: 10000});
+            await seg.getByText('Average steepness').waitFor({timeout: 10000});
             const target = [slat + 0.004, slon + 0.004];
             await page.evaluate(([la, lo]) => window.__map.jumpTo({center: [lo, la]}), target);
             await mapReady(page);
@@ -1596,11 +1596,11 @@ async function viewport(browser, name, size, phone) {
             const rspot = await segmentSpot(page, roughTarget);
             check(rspot, `rough segment ${roughTarget.id} is tappable`);
             await tap(page, phone, rspot.x, rspot.y);
-            await seg.getByText('Average').waitFor({timeout: 10000});
+            await seg.getByText('Average steepness').waitFor({timeout: 10000});
             const rt = await seg.innerText();
             check(/≈\d+%/.test(rt), `a rough segment's numbers carry ≈ (got ${JSON.stringify(rt)})`);
             check(/Few recorded runs/.test(rt), 'a rough segment says so');
-            check(!/steeper than marked|Within its grade|Not on a marked piste|No marked grade/.test(rt), `a rough segment has no verdict (got ${JSON.stringify(rt)})`);
+            check(!/than marked|marked colour|Not on a marked piste|No marked grade/.test(rt), `a rough segment has no verdict (got ${JSON.stringify(rt)})`);
             check(!/Based on/.test(rt) || rt.indexOf('Few recorded runs') < rt.indexOf('Based on'), 'the rough label sits above the passes line');
             await shot('segment-rough');
             await page.goBack();
@@ -3200,7 +3200,7 @@ async function dayTrackShowScenario(browser) {
     check(spot, `segment ${segTarget.id} is tappable`);
     const seg = page.getByTestId('segment-sheet');
     const rows = seg.getByTestId('seg-tracks');
-    const open = async () => { await tap(page, true, spot.x, spot.y); await seg.getByText('Average').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
+    const open = async () => { await tap(page, true, spot.x, spot.y); await seg.getByText('Average steepness').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
     const filter = () => page.evaluate(() => window.__map.getFilter('descent-selected'));
     const none = ['==', ['get', 'd'], -1];
     // With reported descents the filter is wrapped as ['all', test, notHidden]; the test itself must be the empty one.

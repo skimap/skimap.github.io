@@ -3,12 +3,15 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {fullyHidden, SegmentBody, segmentSubtitle, segmentTitle, SegmentTracks, showStep} from './SegmentSheet'
 import {readProjectFile} from '../testSupport'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
-import type {SegmentStats} from '../map/segments'
+import {GRADE_COLORS, type SegmentStats} from '../map/segments'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
     heading: 180, fall: null, run: 'Hang', signed: 0, measured: 1, verdict: 'steeper', steps: 1, k: 1, n: 2, ends: ['a', 'b'],
     time_s: 30} as unknown as SegmentStats;
 const html = (s: SegmentStats) => renderToStaticMarkup(<SegmentBody s={s}/>);
+
+/** The colours of the round grade marks, in order. */
+const circles = (h: string) => [...h.matchAll(/class="w-9 h-9 rounded-full[^>]*background:(#[0-9a-f]{6})/g)].map(m => m[1]);
 
 describe('SegmentBody', () => {
     it('shows plain numbers and the verdict for a well-covered segment', () => {
@@ -31,7 +34,17 @@ describe('SegmentBody', () => {
         expect(h).not.toContain('0%');
         expect(h).toContain('–');
         expect(h).not.toContain(STRINGS.hu['seg.within']);
-        expect(h).not.toContain(STRINGS.hu['seg.measured']);
+        expect(h).not.toContain(STRINGS.hu['seg.onAverage']);
+    });
+    it('shows the average beside the marked colour, and the steep stretch in words', () => {
+        const h = html({...BASE, signed: 0, measured: 1, avg: 20, max: 39, verdict: 'within', steps: 0});
+        expect(h).toContain(STRINGS.hu['seg.onAverage']);
+        expect(h).toContain(STRINGS.hu['seg.within']);
+        expect(h).toContain('Van benne egy 39%-os piros rész');
+        expect(circles(h)).toEqual([GRADE_COLORS[0], GRADE_COLORS[0]]);
+    });
+    it('has no stretch sentence when the average has the steepest part\'s colour', () => {
+        expect(html({...BASE, measured: 1, avg: 27, max: 33})).not.toContain('Van benne egy');
     });
     it('says the grade is not signed for a matched run without one', () => {
         const h = html({...BASE, signed: null, verdict: null, steps: 0});
@@ -58,7 +71,7 @@ describe('an uphill segment', () => {
         expect(h).toContain('7 m');
         expect(h).not.toContain('%');
         expect(h).not.toContain(STRINGS.hu['seg.within']);
-        expect(h).not.toContain(STRINGS.hu['seg.measured']);
+        expect(h).not.toContain(STRINGS.hu['seg.onAverage']);
         expect(en(UP)).toContain('Climb');
         expect(en(UP)).toContain('Length');
     });

@@ -1,8 +1,78 @@
-# Handoff: Block C, branch claude/upbeat-faraday-l8679q (2026-12-23)
+# Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **Blocks A and B are merged. Block C (steps 10 to 13) is built, reviewed and pushed on this branch; nothing of it is live** until the pull request is merged and the day server on the VM is updated (see "When you are back at a computer").
+Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. Nothing of them is built.** The owner has said that
+another session does the building; the session that planned them stops here.
+
+The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
+
+## Start here
+1. The plans came in with [pull request 38](https://github.com/skimap/skimap.github.io/pull/38), which is documents only. If it is not merged yet, ask the owner to merge it, then branch from `main`.
+2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
+3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
+
+| Order | Block | Plan in `docs/superpowers/plans/` | How to run it | Stops for the owner |
+|---|---|---|---|---|
+| 1 | UX A. Make it trustworthy | `2026-12-24-ux-a-trust.md` | one session, one review at the end | reads the privacy draft (task 6) |
+| 2 | UX B. A better slope card | `2026-12-24-ux-b-slope-card.md` | the same | no |
+| 3 | UX C. A first screen that explains itself | `2026-12-24-ux-c-first-screen.md` | the same | no |
+| 4 | UX D, tasks 1 and 2. The calmer map | `2026-12-24-ux-d-calmer-map.md` | the same | looks at the pictures in the pull request |
+| 5 | UX E. The showcase video, in Hungarian | `2026-12-24-ux-e-video.md` | one session that can talk to the owner | seven times, marked **OWNER** |
+| any time | UX D, task 3; then task 4 at least 7 days after task 3 is live | the same as 4 | task 4 changes the map build: a review after every task | no |
+
+A prompt for the next session:
+
+```
+Read docs/HANDOFF.md and build UX Block A from docs/superpowers/plans/2026-12-24-ux-a-trust.md.
+Use the executing-plans skill. Open a pull request when it is done; do not merge it.
+```
+
+For the others change the letter and the file. For UX E use this one:
+
+```
+Read docs/HANDOFF.md and run UX Block E from docs/superpowers/plans/2026-12-24-ux-e-video.md with me.
+Check first that UX A, B, C and the calmer map are live. Use the HyperFrames skill for the video.
+New graphical ideas are welcome, animations too: put them on the list of task 4. Never misrepresent
+the project: what could look better is improved in the app first, and filmed after.
+```
+
+## What the owner decided (24 December)
+- All four review blocks are wanted, and after them the video for social media and Facebook groups, to gather more recorded ski days.
+- **The calmer map**, in the owner's words: "preserve the original segment coloring, but hide the runs behind them, remove height lines, etc." The picture it was judged by is `docs/superpowers/specs/2026-12-24-calm-map-chosen.webp`. The "etc." was read as: dividing lines and direction arrows go too; flat dashes, names, lifts and official lines stay. The owner has seen the picture and raised no objection, but has not said "yes" to each of these.
+- The white stripes on slopes with few recordings stay for now. Without the lines they stand out more. Taking them out needs a map build (`tools/surface/export.py`, `STRIPE_*`); the owner has not decided.
+- For the video: new graphical ideas are welcome, the project must not be misrepresented, and what could look better is improved before it is filmed.
 
 ## State
+- `main` is d1e59ac: the map engine's Block C is merged (pull request 37), and the live map is build `20261223-2301-d1e59ac`. **Not known from here:** whether the day server on the VM was updated after that merge (step 2 of "When you are back at a computer"). UX E needs it.
+- No app or build code changed on 24 December, so no tests were run.
+- The review is a private page of the owner: https://claude.ai/artifact/SL1NGKP9ixdKKp9R2SpsqA (13 findings with pictures).
+
+## Found on the way
+- **The white map is the worst of the findings.** 3 of about 150 requests for a piece of the background map got the whole 712 MB file; one such answer to the first request leaves the map white until a reload. UX A, task 1.
+- The live page has no description and no preview picture for shared links, the app never says how to get a GPX file, and signing in is likely to fail in Facebook's own browser (Google refuses it there; for passkeys there are only reports, not tried by us). UX E, tasks 1 and 2, before the video is posted.
+- A link with a zoom like `#15.5/…` opens the whole of Europe (UX C, task 1). Use whole numbers when you take pictures of today's site.
+- Zooms in the style are one less than in the address bar.
+
+## Traps for a cloud session
+- Reachable: siterkep.hu, tiles.siterkep.hu, GitHub, npm, Google Fonts. **Refused on 24 December:** live.siterkep.hu (friends and ski days), api.open-meteo.com (the forecast), slopes.helpscoutdocs.com and support.strava.com (help on GPX files). UX E needs the last three: the owner can allow them in the environment's settings, or the session asks.
+- Pictures of the live site: Playwright with `--use-gl=swiftshader --enable-webgl --ignore-gpu-blocklist`, service workers blocked, and every request other than GET refused, so nothing is ever sent. The map is at `window.__map`. Wait 6 to 9 seconds.
+- The HyperFrames skill was not installed in the planning session and is in neither the owner's skills nor the plugin list. UX E, task 5, says how to get it. Its files were read on GitHub on 24 December (version 0.10.67); nothing was run.
+- How to run the smoke test is below, under "Running the smoke test locally".
+
+## What only the owner can do
+1. Merge pull request 38, then each block's.
+2. Update the day server, if it has not been done since 23 December (below, "When you are back at a computer", step 2).
+3. UX A, task 6: read the privacy draft and answer its "Owner to decide" lines.
+4. UX E: say how the archive's Ski Tracks and Samsung files were exported; try the link inside the Facebook app on a real phone; choose the improvements, the storyline and the music; name a recording of your own for the film; post it.
+
+---
+
+# Earlier: the map engine's Blocks A to C (2026-12-23)
+
+Written before the merge of Block C, which has happened since. The lists of what only the owner can do still hold where the owner has not done them.
+
+**Blocks A and B are merged. Block C (steps 10 to 13) is built, reviewed and pushed on this branch; nothing of it is live** until the pull request is merged and the day server on the VM is updated (see "When you are back at a computer").
+
+## State on 23 December
 - Branch: origin/main 02eed34 (Blocks A and B), then Block C. Plans: `docs/superpowers/plans/2026-12-23-block-c-{offline-europe,names,build-speed,your-day}.md`; the designs they argue from are in `docs/superpowers/specs/2026-12-22-*.md`.
 - Checks at the end of Block C: on a8c723c tsc is clean, vitest 2431 passed and 1 skipped, pytest 1847 passed and 5 skipped with only the 2 known failures (Mac binaries, "Exec format error"). The smoke test passed in every part on a8c723c (15 with `--only`, and the Hungarian sun day, the look check and the basemap step), on a small test map of Hochkar, Kreischberg and Kaprun.
 - **The first map build after the merge of Blocks A and B stopped at the publish check** (run 51426420518: "Cortina Tofane 4.4 km before, 2.5 km now"). It was no crash and no lost slope: all of that resort comes from one recording that rides the gondola "Cortina Skyline (Son dei Prade - Cianzopè)" down and back. The gondola is in the fresh lift data, and the new renderer takes the ride out. The owner started the build by hand with a reason in `accept_changes`; it went live as 20261223-2146-02eed34 after 33 minutes (run 51439445872).

@@ -69,14 +69,14 @@ export function shouldAskLocation(o: {visible: boolean; fromKind: 'location' | '
 
 /** "18 min · 2 lifts · arrive 14:22", for the sheet and the minimised bar. */
 export function routeSummary(r: RouteOk, depart: Date, t: (k: StringKey) => string): string {
-    return format(t(r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
+    return format(t(r.lifts === 0 ? 'route.summaryNone' : r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
         min: minutes(r.total), lifts: r.lifts, time: hhmm(new Date(depart.getTime() + r.total * 1000)),
     });
 }
 
 /** "18 min · 2 lifts", for the minimised bar: no arrival time, which would be stale by the time it is read. */
 export function routeBarSummary(r: RouteOk, t: (k: StringKey) => string): string {
-    return format(t(r.lifts === 1 ? 'route.bar.summaryOne' : 'route.bar.summary'), {min: minutes(r.total), lifts: r.lifts});
+    return format(t(r.lifts === 0 ? 'route.bar.summaryNone' : r.lifts === 1 ? 'route.bar.summaryOne' : 'route.bar.summary'), {min: minutes(r.total), lifts: r.lifts});
 }
 
 /** A kept route that becomes visible again leaves from now: its clock is refreshed, its start point is not. */
@@ -142,14 +142,14 @@ export function RoutePoints(p: PointsProps) {
         <>
             <div className={`flex flex-col ${p.compact ? 'gap-1' : 'gap-3'}`}>
                 <div className={`flex ${p.compact ? '' : 'flex-wrap '}items-center gap-x-2 gap-y-1`}>
-                    <span className={LABEL + (p.compact ? ' w-14 shrink-0 truncate' : ' basis-full')}>{t('route.from')}</span>
+                    <span className={LABEL + (p.compact ? ' w-16 shrink-0 truncate' : ' basis-full')}>{t('route.from')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('from')}>{fromText}</button>
                     <IconButton label={t('route.myLocation')} pressed={p.from.kind === 'location'} onClick={p.onLocation}>
                         <LocateIcon size={20}/>
                     </IconButton>
                 </div>
                 <div className={`flex ${p.compact ? '' : 'flex-wrap '}items-center gap-x-2 gap-y-1`}>
-                    <span className={LABEL + (p.compact ? ' w-14 shrink-0 truncate' : ' basis-full')}>{t('route.to')}</span>
+                    <span className={LABEL + (p.compact ? ' w-16 shrink-0 truncate' : ' basis-full')}>{t('route.to')}</span>
                     <button type="button" className={SELECT} onClick={() => p.onPick('to')}>{point(p.to)}</button>
                     <IconButton label={t('route.swap')} onClick={p.onSwap} disabled={!p.onSwap || !canSwap(p.from, p.to)}>
                         <SwapIcon size={20}/>
@@ -464,7 +464,9 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     else if (computed && computed.result.ok) lastOk.current = computed.result;
     const draw = useCallback(() => {
         if (!map) return;
-        setRoute(map, routeToDraw(open, computed, following, lastOk.current));
+        // Following redraws the route on the way: that one is just there. A planned one draws itself from A to B.
+        const ends = !following && from.at && to ? [from.at, to].map(([lat, lon]): [number, number] => [lon, lat]) : undefined;
+        setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends);
         const pins: {at: LatLon; label: string | null}[] = [];
         if (open && from.at) pins.push({at: from.at, label: 'A'});
         if (open && to) pins.push({at: to, label: 'B'});

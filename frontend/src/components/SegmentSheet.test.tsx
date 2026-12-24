@@ -46,7 +46,7 @@ describe('SegmentBody', () => {
         const h = html({...BASE, signed: 0, measured: 1, avg: 20, max: 39, verdict: 'within', steps: 0});
         expect(h).toContain(STRINGS.hu['seg.onAverage']);
         expect(h).toContain(STRINGS.hu['seg.within']);
-        expect(h).toContain('Van benne egy 39%-os piros rész');
+        expect(h).toContain('Van benne egy 39%\u2011os piros rész');
         expect(circles(h)).toEqual([GRADE_COLORS[0], GRADE_COLORS[0]]);
     });
     it('has no stretch sentence when the average has the steepest part\'s colour', () => {
@@ -234,9 +234,9 @@ describe('SegmentTracks labels', () => {
 describe('passes line plural', () => {
     it('says 1 recorded run for one pass and N recorded runs otherwise (hu has the same text)', () => {
         expect(html({...BASE, passes: 1})).toContain(STRINGS.hu['seg.passesOne']);
-        expect(html({...BASE, passes: 3})).toContain('3 rögzített lesiklás alapján');
+        expect(html({...BASE, passes: 3})).toContain('3 felvett lesiklás alapján');
         expect(STRINGS.en['seg.passesOne']).toBe('Based on 1 recorded run');
-        expect(STRINGS.hu['seg.passesOne']).toBe('1 rögzített lesiklás alapján');
+        expect(STRINGS.hu['seg.passesOne']).toBe('1 felvett lesiklás alapján');
     });
 });
 

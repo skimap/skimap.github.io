@@ -13,10 +13,10 @@ const TEXT = {
   hu: {
     lead: 'Sípályák valódi meredekségének vizualizációja valós GPS nyomvonalak alapján.',
     howTitle: 'Hogyan működik?',
-    how: 'Síelők által rögzített valós GPS nyomvonalakat dolgozunk fel a pályák tényleges meredekségének kiszámításához. A térképen látható színek a lejtő dőlésszögét jelölik, ami pontosabb képet ad a nehézségről, mint a hagyományos jelölések.',
+    how: 'Síelők által felvett valós GPS nyomvonalakat dolgozunk fel a pályák tényleges meredekségének kiszámításához. A térképen látható színek a lejtő dőlésszögét jelölik, ami pontosabb képet ad a nehézségről, mint a hagyományos jelölések.',
     keyTitle: 'Színmagyarázat',
     key: 'A színek az európai pályajelölést követik (kék 25%-ig, piros 25–40%, fekete 40% felett), mindegyik árnyalatokra bontva. A meredekséget 60 méteres szakaszokra átlagoljuk.',
-    heatBefore: 'A ', heatName: 'Népszerű pályák', heatAfter: ' nézet azt mutatja, merre síelnek a legtöbben: minél világosabb a vonal, annál több rögzített lesiklás halad ott.',
+    heatBefore: 'A ', heatName: 'Népszerű pályák', heatAfter: ' nézet azt mutatja, merre síelnek a legtöbben: minél világosabb a vonal, annál több felvett lesiklás halad ott.',
     creditsTitle: 'Készítők', idea: 'Ötlet', dev: 'Fejlesztés', data: 'Adatok', dataText: 'OpenSkiMap.org és közösségi beküldések',
     mapData: 'Térkép', mapDataText: 'Az alaptérkép az OpenStreetMap adataiból készül (© OpenStreetMap közreműködők, ODbL) a Protomaps segítségével; a felvonók az OpenSkiData adatai (ODbL). A domborzatárnyékolás a Copernicus DEM GLO-30 alapján készül (© DLR e.V. 2010–2014 és © Airbus 2014–2018, a Copernicus program keretében az Európai Unió és az ESA biztosítja).',
     forecast: 'Előrejelzés', forecastLicence: ' (CC BY 4.0)',

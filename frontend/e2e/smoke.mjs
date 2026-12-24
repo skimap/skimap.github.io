@@ -665,9 +665,9 @@ function routePair(file = manifest.routes, centre = KAPRUN) {
     found.sort((a, b) => Math.abs(a.d - 600) - Math.abs(b.d - 600));
     return found[0] ? {from: [found[0].from[1], found[0].from[0]], to: [found[0].to[1], found[0].to[0]]} : null; // [lat, lon]
 }
-const ROUTE_SUMMARY = /\d+ min · \d+ lifts? · arrive \d\d:\d\d/;
+const ROUTE_SUMMARY = /\d+ min · (\d+ lifts? · )?arrive \d\d:\d\d/;
 // the minimised bar leaves the arrival out: it would go stale
-const BAR_SUMMARY = /^\d+ min · \d+ lifts?$/;
+const BAR_SUMMARY = /^\d+ min( · \d+ lifts?)?$/;
 
 /** Screen points of two [lat, lon] spots with both in view, clear of the top bar and the bottom bar. */
 async function screenPair(page, a, b) {

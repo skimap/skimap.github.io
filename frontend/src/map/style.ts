@@ -246,6 +246,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             paint: {'fill-color': ICE, 'fill-opacity': 0.8},
         });
     }
+    /** The thicker height lines: every 25 m among the Studio's 5 m lines, every 50 m among the public map's 10 m ones. */
+    const thickLine: ExpressionSpecification = detail ? ['==', ['get', 'm'], 1] : ['==', ['%', ['get', 'e'], 50], 0];
     const shade = (id: string, source: string): LayerSpecification => ({
         id, type: 'hillshade', source,
         // The 30 m DEM's shading blurs into stripes up close; where the measured surface draws
@@ -364,9 +366,11 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             {
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
                 // stripes, and white contours ran together with it.
+                // The build has a line every 5 m; the public map draws every second one.
                 id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
+                ...(detail ? {} : {filter: ['==', ['%', ['get', 'e'], 10], 0] as FilterSpecification}),
                 paint: {'line-color': CONTOUR_COLOR, 'line-opacity': fade['surface-contours'][1], 'line-width': ['interpolate', ['linear'], ['zoom'],
-                    14, ['case', ['==', ['get', 'm'], 1], 1.4, 0.9], 17, ['case', ['==', ['get', 'm'], 1], 2.4, 1.4]]},
+                    14, ['case', thickLine, 1.4, 0.9], 17, ['case', thickLine, 2.4, 1.4]]},
             },
             ...(detail ? [{
                 id: 'segment-breaks', type: 'line', source: 'segments', 'source-layer': 'breaks', layout: visible(piste),

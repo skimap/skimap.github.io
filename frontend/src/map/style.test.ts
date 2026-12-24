@@ -397,9 +397,16 @@ describe('buildStyle, slope sections on the public map', () => {
         expect(layer(s, 'segment-ground')).toMatchObject({type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
             paint: {'fill-color': '#f6f8fb', 'fill-opacity': 1, 'fill-antialias': false}});
     });
-    it('draws the height lines over the colours, as in the Studio, and under a lift line and the selection', () => {
+    it('draws a height line every 10 m, over the colours and under a lift line and the selection', () => {
         const order = ids(buildStyle({...MS, europe: 'v/v1/europe.pmtiles'}, 'piste', 'hu'));
-        expect(layer(s, 'surface-contours')).toEqual(layer(detailed(MS), 'surface-contours'));
+        const lines = [2400, 2405, 2410, 2425, 2450].filter(e => draws(s, 'surface-contours', 2, {e, m: e % 25 === 0 ? 1 : 0}));
+        expect(lines).toEqual([2400, 2410, 2450]);
+        // every fifth one is thicker, so that the lines can be counted
+        const thick = ['==', ['%', ['get', 'e'], 50], 0];
+        expect(layer(s, 'surface-contours').paint['line-width']).toEqual(['interpolate', ['linear'], ['zoom'],
+            14, ['case', thick, 1.4, 0.9], 17, ['case', thick, 2.4, 1.4]]);
+        expect(layer(s, 'surface-contours').paint['line-color']).toBe('#1f2735');
+        expect(layer(detailed(MS), 'surface-contours').filter).toBeUndefined();
         for (const below of ['segment-ground', 'surface-wash', 'segment-grade', 'segment-flat']) {
             expect(order.indexOf('surface-contours'), `over ${below}`).toBeGreaterThan(order.indexOf(below));
         }

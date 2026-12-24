@@ -201,7 +201,7 @@ export function pickSegment(features: { properties: Record<string, unknown> | nu
     return null;
 }
 
-/** Piste grade colours for the signed and measured circles: blue, red, black. */
+/** Piste grade colours for the marked and average circles: blue, red, black. */
 export const GRADE_COLORS = ['#0d4fb0', '#d7262b', '#141a26'] as const;
 
 export interface TiltText {
@@ -231,11 +231,23 @@ export function dropText(s: SegmentStats): { side: 'left' | 'right'; other: 'lef
     return {side: right ? 'right' : 'left', other: right ? 'left' : 'right', m: Math.round(s.drop)};
 }
 
-/** The sentence beside the signed and measured circles. */
+/** The piste grade of a steepness in %: a limit belongs to the grade below it (GRADE_TOPS in tools/surface/colors.py). */
+export const gradeOf = (pct: number): 0 | 1 | 2 => (pct <= 25 ? 0 : pct <= 40 ? 1 : 2);
+
+/** The sentence beside the circles: the average against the marked colour. */
 export function verdictKey(s: SegmentStats): StringKey {
     if (s.signed === null) return s.k === null ? 'seg.offPiste' : 'seg.ungraded';
     if (s.verdict === 'steeper') return s.steps >= 2 ? 'seg.steeper2' : 'seg.steeper';
-    return 'seg.within';
+    if (s.avg !== null && gradeOf(Math.abs(s.avg)) > s.signed) return 'seg.edge';
+    return s.measured !== null && s.measured < s.signed ? 'seg.easier' : 'seg.within';
+}
+
+/** The steepest part, when its colour is harder than the average's. Null for a section without one direction
+ *  (its numbers have no sign), an uphill stretch and a rough section. */
+export function stretchOf(s: SegmentStats): {grade: 0 | 1 | 2; pct: number} | null {
+    if (s.kind || s.up !== undefined || s.rough) return null;
+    if (s.avg === null || s.max === null || s.measured === null) return null;
+    return s.measured > gradeOf(s.avg) ? {grade: s.measured, pct: Math.round(s.max)} : null;
 }
 
 /** A whole-percent steepness; "–" when there is none, and "≈" ahead of a rough one. */
@@ -244,7 +256,13 @@ export function percentText(v: number | null, rough: boolean): string {
     return `${rough ? '≈' : ''}${Math.round(v)}%`;
 }
 
-/** The verdict row (signed → measured and the sentence) is for well-covered segments with a measurement only. */
+/** Why the numbers of a rough section are rough: one or two runs, or runs that cover only part of it. */
+export function roughKey(s: SegmentStats): 'seg.rough' | 'seg.roughPart' | null {
+    if (!s.rough) return null;
+    return s.passes <= 2 ? 'seg.rough' : 'seg.roughPart';
+}
+
+/** The verdict row (marked → average and the sentence) is for well-covered segments with a measurement only. */
 export function showVerdict(s: SegmentStats): boolean {
-    return !s.rough && s.measured !== null;
+    return !s.rough && s.measured !== null && s.avg !== null;
 }

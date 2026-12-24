@@ -25,12 +25,19 @@ export interface CachingDeps {
     onArchiveFailure: (archiveUrl: string) => void;
     /** Cap for the automatic keeping; the store's default when absent. */
     autoCapBytes?: number;
+    /** The pause before a failed request is asked again; setTimeout when absent. */
+    wait?: (ms: number) => Promise<void>;
 }
 
 /** A request the network has not answered after this long is served from the store, if it holds the tile. */
 export const STALL_MS = 6000;
 /** Automatic keeps are pruned to the cap at most this often. */
 export const PRUNE_EVERY_MS = 10_000;
+
+/** The pauses before a failed request is asked again: without its description an archive draws nothing at all,
+ *  one tile is only a gap. */
+export const RETRY_JSON_MS = [400, 1500, 4000];
+export const RETRY_TILE_MS = [400];
 
 type Result = Awaited<ReturnType<AddProtocolAction>>;
 
@@ -82,41 +89,70 @@ async function lookup(deps: CachingDeps, parsed: Parsed): Promise<Result | null>
 
 const STALLED = Symbol('stalled');
 
+const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
+
+/** Waits, but no longer than the request is wanted: rejects as soon as it is aborted. */
+async function pause(deps: CachingDeps, ms: number, signal: AbortSignal): Promise<void> {
+    let onAbort = () => { /* set below */ };
+    const aborted = new Promise<never>((_, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, {once: true});
+    });
+    try {
+        await Promise.race([(deps.wait ?? sleep)(ms), aborted]);
+        signal.throwIfAborted();
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
+}
+
+/** One try over the network. Null when it failed (reported to deps); a missing tile and an abort are thrown. */
+async function ask(inner: AddProtocolAction, deps: CachingDeps, parsed: Parsed,
+                   params: Parameters<AddProtocolAction>[0], abort: AbortController): Promise<Result | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        const pending = inner(params, abort);
+        const stall = new Promise<typeof STALLED>(resolve => { timer = setTimeout(() => resolve(STALLED), STALL_MS); });
+        const first = await Promise.race([pending, stall]);
+        if (first === STALLED) {
+            // Slow, not failed (weak signal): answer from the store when it has the tile, and
+            // keep whatever the network still delivers.
+            const found = abort.signal.aborted ? null : await lookup(deps, parsed);
+            if (found) {
+                deps.onNetworkFailure();
+                pending.then(res => { deps.onNetworkSuccess(); keep(deps, parsed, res.data); }, err => {
+                    if (!isMissingTile(err) && !abort.signal.aborted) deps.onArchiveFailure(parsed.archive);
+                });
+                return found;
+            }
+        }
+        const res = first === STALLED ? await pending : first;
+        deps.onNetworkSuccess();
+        keep(deps, parsed, res.data);
+        return res;
+    } catch (err) {
+        if (isMissingTile(err) || abort.signal.aborted) throw err;
+        deps.onArchiveFailure(parsed.archive);
+        deps.onNetworkFailure();
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 export function cachingProtocol(inner: AddProtocolAction, deps: CachingDeps): AddProtocolAction {
     return async (params, abort) => {
         const parsed = parsePmtilesUrl(params.url);
-        if (deps.online()) {
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            try {
-                const pending = inner(params, abort);
-                const stall = new Promise<typeof STALLED>(resolve => { timer = setTimeout(() => resolve(STALLED), STALL_MS); });
-                const first = await Promise.race([pending, stall]);
-                if (first === STALLED) {
-                    // Slow, not failed (weak signal): answer from the store when it has the tile, and
-                    // keep whatever the network still delivers.
-                    const found = abort.signal.aborted ? null : await lookup(deps, parsed);
-                    if (found) {
-                        deps.onNetworkFailure();
-                        pending.then(res => { deps.onNetworkSuccess(); keep(deps, parsed, res.data); }, err => {
-                            if (!isMissingTile(err) && !abort.signal.aborted) deps.onArchiveFailure(parsed.archive);
-                        });
-                        return found;
-                    }
-                }
-                const res = first === STALLED ? await pending : first;
-                deps.onNetworkSuccess();
-                keep(deps, parsed, res.data);
-                return res;
-            } catch (err) {
-                if (isMissingTile(err) || abort.signal.aborted) throw err;
-                deps.onArchiveFailure(parsed.archive);
-                deps.onNetworkFailure();
-            } finally {
-                clearTimeout(timer);
-            }
+        const delays = 'json' in parsed ? RETRY_JSON_MS : RETRY_TILE_MS;
+        for (let tries = 0; ; tries++) {
+            const res = deps.online() ? await ask(inner, deps, parsed, params, abort) : null;
+            if (res) return res;
+            // The phone first: a stored answer never waits for another try.
+            const found = await lookup(deps, parsed);
+            if (found) return found;
+            if (tries >= delays.length || !deps.online()) throw missingTile(params.url);
+            abort.signal.throwIfAborted();
+            await pause(deps, delays[tries], abort.signal);
         }
-        const found = await lookup(deps, parsed);
-        if (found) return found;
-        throw missingTile(params.url);
     };
 }

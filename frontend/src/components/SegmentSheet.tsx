@@ -3,8 +3,8 @@ import type {SegmentTrack} from '../day/reportState'
 import {countKey, format, type StringKey, useLang} from '../i18n'
 import {pisteColor, RISE_COLOR} from '../legend'
 import {isOld, winterName} from '../map/freshness'
-import {compassKey, dropText, GRADE_COLORS, loadSegmentStats, percentText, SegmentStats, showVerdict, TILT_COLOR, tiltText,
-    verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
+import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, roughKey, SegmentStats, showVerdict, stretchOf, TILT_COLOR,
+    tiltText, verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
@@ -44,6 +44,8 @@ export function showStep(state: ShowState, e: ShowEvent): ShowState {
     if (e.kind === 'reset' || e.track === null || e.track === state.showing) return NOTHING;
     return {showing: e.track, ids: e.tracks.find(r => r.track === e.track)?.ids ?? []};
 }
+
+const STRETCH_KEYS = ['seg.stretch0', 'seg.stretch1', 'seg.stretch2'] as const
 
 const MAX_TRACKS = 20
 /** A short, stable tag from a track name ("day-3f9a2c..." gives "3f9a2c"). */
@@ -106,6 +108,8 @@ export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentSt
     const {t} = useLang();
     const tilt = tiltText(s);
     const drop = dropText(s);
+    const stretch = stretchOf(s);
+    const rough = roughKey(s);
     const edge = (side: 'left' | 'right') => t(side === 'left' ? 'seg.leftEdge' : 'seg.rightEdge');
     // An uphill stretch has no steepness to show and no grade to judge.
     const uphill = s.up !== undefined;
@@ -124,7 +128,7 @@ export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentSt
                 {!hub && <StatTile label={t('seg.max')} value={percentText(max, s.rough)} swatch={max === null ? UNKNOWN_SWATCH : pisteColor(max)}/>}
             </>}
         </div>
-        {s.rough && <p className="m-0 text-subhead font-semibold text-warn">{t('seg.rough')}</p>}
+        {rough && <p className="m-0 text-subhead font-semibold text-warn">{t(rough)}</p>}
         {!uphill && showVerdict(s) && (
             <div className="flex items-center gap-3">
                 <div className="flex items-start gap-1 shrink-0">
@@ -132,9 +136,12 @@ export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentSt
                         <Grade label={t('seg.signed')} grade={s.signed}/>
                         <span className="mt-1.5 text-metric-sm text-ink-2" aria-hidden="true">→</span>
                     </>}
-                    <Grade label={t('seg.measured')} grade={s.measured!}/>
+                    <Grade label={t('seg.onAverage')} grade={gradeOf(Math.abs(s.avg!))}/>
                 </div>
-                <p className="m-0 text-callout font-semibold leading-snug">{format(t(verdictKey(s)), {n: s.steps})}</p>
+                <div className="min-w-0">
+                    <p className="m-0 text-callout font-semibold leading-snug">{format(t(verdictKey(s)), {n: s.steps})}</p>
+                    {stretch && <p className="m-0 mt-1 text-subhead text-ink-2">{format(t(STRETCH_KEYS[stretch.grade]), {pct: stretch.pct})}</p>}
+                </div>
             </div>
         )}
         {!hub && Number.isFinite(s.heading) && (

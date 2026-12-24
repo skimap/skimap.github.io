@@ -92,8 +92,43 @@ describe('searchOptions', () => {
         expect(o.map(x => x.label)).toEqual(['Alpe', 'Alpe']);
     });
     it('gives each option a folded key', () => {
-        expect(searchOptions({'Zöldmező': [1, 2]}, [])[0].key).toBe('zoldmezo');
+        expect(searchOptions({'Zöldmező': [1, 2]}, [])[0].keys).toEqual(['zoldmezo']);
     });
+});
+
+describe('searchOptions: each resort once', () => {
+    const kap = {Kaprun: [47.2, 12.69] as [number, number]};
+    it('lists a recorded resort once, found by both names', () => {
+        const o = searchOptions(kap, [area('k', 'Kitzsteinhorn', 'AT', 47.201, 12.691)]);
+        expect(o).toHaveLength(1);
+        expect(o[0]).toMatchObject({value: 'Kaprun', label: 'Kaprun', id: 'k', country: 'AT', recorded: true});
+        expect(matchOptions(o, 'kitz')).toHaveLength(1);
+        expect(matchOptions(o, 'kapr')).toHaveLength(1);
+    });
+    it('keeps a resort of the same name far away', () =>
+        expect(searchOptions(kap, [area('x', 'Kaprun', 'PL', 50, 20)]).map(o => o.label)).toEqual(['Kaprun', 'Kaprun (PL)']));
+    it('gives an area between two resorts to one of them', () => {
+        const two = {A: [47.2, 12.69], B: [47.21, 12.69]} as Record<string, [number, number]>;
+        const o = searchOptions(two, [area('m', 'Middle', 'AT', 47.202, 12.69)]);
+        expect(o.map(x => [x.label, x.id])).toEqual([['A', 'm'], ['B', undefined]]);
+    });
+    it('without recorded resorts every area keeps its id', () =>   // the owner's sun list
+        expect(searchOptions({}, [area('k', 'Kaprun', 'AT')])[0]).toMatchObject({value: 'eu:k', id: 'k'}));
+    it('prefers the exact name up to 15 km away to a nearer area of another name, which stays in the list', () => {
+        const o = searchOptions(kap, [area('n', 'Maiskogel', 'AT', 47.205, 12.69), area('k', 'Kaprun', 'AT', 47.25, 12.69)]);
+        expect(o.map(x => [x.label, x.id])).toEqual([['Kaprun', 'k'], ['Maiskogel', 'n']]);
+    });
+    it('matches exact names for all resorts before nearness', () => {
+        const two = {A: [47.2, 12.69], Berg: [47.21, 12.69]} as Record<string, [number, number]>;
+        const o = searchOptions(two, [area('b', 'Berg', 'AT', 47.2, 12.69)]);
+        expect(o.map(x => [x.label, x.id])).toEqual([['A', undefined], ['Berg', 'b']]);
+    });
+    it('of two areas with the exact name takes the nearer one, and tells the other apart by its country', () => {
+        const o = searchOptions({Pleso: [49.12, 20.06]}, [area('far', 'Pleso', 'SK', 49.127, 20.06), area('near', 'Pleso', 'SK', 49.122, 20.06)]);
+        expect(o.map(x => [x.label, x.id])).toEqual([['Pleso', 'near'], ['Pleso (SK)', 'far']]);
+    });
+    it('leaves out a country that is not known', () =>
+        expect(searchOptions(kap, [area('k', 'Kitzsteinhorn', null, 47.2, 12.69)])[0].country).toBeUndefined());
 });
 
 describe('matchOptions', () => {
@@ -104,15 +139,15 @@ describe('matchOptions', () => {
     });
     it('adds the tracked European areas to an empty query, in one alphabet, without a listed name twice', () => {
         const eu = [{...area('1', 'Arabba', 'IT'), tracked: true}, {...area('2', 'Kaprun', 'AT'), tracked: true}, area('3', 'Hogfjall', 'SE')];
-        const all = searchOptions({Kaprun: [1, 2], 'Zell am See': [3, 4]}, eu);
+        const all = searchOptions({Kaprun: [47, 12], 'Zell am See': [3, 4]}, eu);
         expect(matchOptions(all, '').map(o => o.label)).toEqual(['Arabba', 'Kaprun', 'Zell am See']);
-        expect(matchOptions(all, 'kaprun').map(o => o.label)).toEqual(['Kaprun', 'Kaprun (AT)']);
+        expect(matchOptions(all, 'kaprun').map(o => o.label)).toEqual(['Kaprun']);
     });
     it('does not list a resort again under the name OpenSkiData gives it', () => {
         const eu = [{...area('1', 'Stuhleck - Semmering', 'AT', 47.5723, 15.7893), tracked: true}, {...area('2', 'Arabba', 'IT', 46.4958, 11.8748), tracked: true}];
         const all = searchOptions({'Skigebiet Stuhleck - Semmering': [47.5768, 15.7890]}, eu);
         expect(matchOptions(all, '').map(o => o.label)).toEqual(['Arabba', 'Skigebiet Stuhleck - Semmering']);
-        expect(matchOptions(all, 'stuhl').length).toBe(2);
+        expect(matchOptions(all, 'stuhl').map(o => o.label)).toEqual(['Skigebiet Stuhleck - Semmering']);
     });
     it('ignores accents and case', () => {
         expect(matchOptions(opts, 'zoldmezo').map(o => o.label)).toEqual(['Zöldmező']);

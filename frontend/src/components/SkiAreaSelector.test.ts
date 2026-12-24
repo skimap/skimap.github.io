@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest'
-import {noOptionsText, pickArea, selectStyles} from './SkiAreaSelector'
+import {STRINGS, type StringKey} from '../i18n'
+import {noOptionsText, optionNote, pickArea, selectStyles} from './SkiAreaSelector'
 
 const call = (key: 'option' | 'control' | 'input' | 'placeholder', state: object = {}) =>
     (selectStyles[key] as (b: object, s: object) => Record<string, any>)({}, state)
@@ -31,6 +32,22 @@ describe('pickArea', () => {
         pickArea({value: 'eu:x', label: 'Alpe (AT)', coords: [47, 12], id: 'x'}, (...a) => calls.push(a));
         expect(calls).toEqual([[[47, 12], 'Alpe (AT)', 'x']]);
     });
+});
+
+describe('optionNote', () => {
+    const base = {value: 'x', label: 'X', coords: [47, 12] as [number, number]};
+    const t = (lang: 'hu' | 'en') => (k: StringKey) => STRINGS[lang][k];
+    it('names the country, then says that it has recorded ski days', () => {
+        expect(optionNote({...base, country: 'AT', recorded: true}, 'hu', t('hu'))).toBe('Ausztria · felvett síelős napok');
+        expect(optionNote({...base, country: 'AT', recorded: true}, 'en', t('en'))).toBe('Austria · recorded ski days');
+    });
+    it('leaves out what is missing', () => {
+        expect(optionNote({...base, country: 'AT'}, 'en', t('en'))).toBe('Austria');
+        expect(optionNote({...base, recorded: true}, 'en', t('en'))).toBe('recorded ski days');
+        expect(optionNote(base, 'hu', t('hu'))).toBe('');
+    });
+    it('shows a code it cannot name as it is', () =>
+        expect(optionNote({...base, country: '??'}, 'en', t('en'))).toBe('??'));
 });
 
 describe('noOptions', () => {

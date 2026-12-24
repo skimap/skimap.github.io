@@ -13,6 +13,7 @@ import {Estimate, pickEstimate} from '../map/estimate'
 import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
+import {reviveSources} from '../map/reviveSources'
 import {TURN_OPTIONS} from '../map/bearing'
 import {sheetPopRecently} from './useBackClose'
 import {startCollapsed} from '../map/attribution'
@@ -130,6 +131,7 @@ export default function MapView(props: MapViewProps) {
 
         // Tiles an archive does not hold are expected (see map/protocol.ts); report anything else.
         map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });
+        const stopReviving = reviveSources(map);
         map.on('moveend', () => writeHash(map, pendingLayer.current ?? latest.current.layer));
         // Long press (touch) and right-click (desktop) drop a pin. A click right after a drop is the
         // same gesture ending and must not select what lies under the finger.
@@ -214,6 +216,7 @@ export default function MapView(props: MapViewProps) {
         props.onMap(map);
         return () => {
             window.removeEventListener('hashchange', onHash);
+            stopReviving();
             map.remove();
             mapRef.current = null;
         };

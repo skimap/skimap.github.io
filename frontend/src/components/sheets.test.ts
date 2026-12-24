@@ -36,6 +36,12 @@ describe('the recorded run lit on the map', () => {
     expect(litDescent(openSheet(openSheet(NO_SHEETS, 'segment'), 'descent'), 7, [])).toBe(7)
   })
 
+  it.each(['route', 'pin', 'group', 'layers'] as const)('gives way to %s opened from it, whose own things it would cover', id => {
+    const over = openSheet(run, id)
+    expect(litDescent(over, 7, [])).toBeNull()
+    expect(litDescent(closeSheet(over, id), 7, [])).toBe(7)
+  })
+
   it('is none once the run is hidden, so nothing fades for a run that is not drawn', () => {
     expect(litDescent(run, 7, [7])).toBeNull()
     expect(litDescent(run, 7, [8])).toBe(7)

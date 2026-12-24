@@ -120,3 +120,10 @@ Added on 24 December at the owner's request: a person said the site took their r
 | `day.addedOn` | Hozzáadva: {date} | Added {date} |
 
 - [ ] **Step 1: Failing tests.** **Step 2:** See them fail. **Step 3:** Implement. **Step 4:** Smoke part `day`: the preview shows the file's date, a changed date goes out with the upload, and the tile shows it; look at it at 375 px. Full checks. **Step 5: Commit** (`Your ski days: shows the day you skied, and lets you correct it`).
+
+### Task 7: The meeting point's name on the iPhone (asked for by the owner on 24 December, during the work)
+
+"You can't type the meeting point name on iOS." A bottom sheet cancelled every touch that moved, even by a pixel, to follow the finger. Safari on the iPhone reports such moves and gives no click, and a field no focus, once one is cancelled; Chrome on Android keeps them to itself. This touches every field and button in a sheet, and the meeting point's sheet is hardly more than its field.
+
+- [x] **Step 1:** Smoke part `meetname`: a tap that rolls 2 px leaves the field with the keyboard, what is typed stays while the group updates, and a pull still closes the sheet. It failed at the tap.
+- [x] **Step 2:** `dragBegins` (8 px) and `inField` in `frontend/src/ui/sheetDrag.ts`, tested; `BottomSheet` uses both.

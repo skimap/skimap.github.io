@@ -5,7 +5,7 @@ Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Pull request 45 is merged, but the map build after it stopped at a test; pull request 46 fixes that and puts the privacy notice on the site. Check that 46 is merged and the map has been built after it (`latest.json` names `resorts`), then branch from `main`.
+1. Pull requests 45 and 46 are merged; the new privacy notice is live. Check that the map has been built since (`latest.json` names `resorts`), then branch from `main`.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
@@ -47,7 +47,7 @@ the project: what could look better is improved in the app first, and filmed aft
   - The pages need `resorts.json`, a new file of the map build (`tools/resorts.py`). Until a build has run after the merge, no page is offered and nothing else changes.
   - **Next:** after the merge and the build, film the new scenes on the live site and cut the final film (about 42 s, part 4 of the design). Places where the switch shows well, measured on 24 December and to be measured again on the day: Nassfeld at noon, `46.5599,13.2746` to `46.5675,13.2547`; Obertauern at ten, `47.2499,13.5572` to `47.2687,13.5464`; Turracher Höhe at noon, `46.9156,13.8559` to `46.9237,13.8713`.
   - The owner gave recordings from five ski areas (Hochkar, Fanningberg, Piancavallo, Kitzsteinhorn, Klippitztörl) and said they may be shown. They stay out of the repository.
-- **UX A is merged** (pull request 39). Its last step, the privacy notice, is in pull request 46: the owner answered the ten questions on 24 December (`docs/privacy/2026-12-24-draft.md` lists the answers).
+- **UX A is merged** (pull request 39). Its last step, the privacy notice, is live with pull request 46: the owner answered the ten questions on 24 December (`docs/privacy/2026-12-24-draft.md` lists the answers).
 - **UX E is under way** (pull requests 43 and 44 are merged). Tasks 1 to 5 are done; the owner picked the story "Kéknek jelölik" on 24 December. **The film is cut in both shapes** (`video/SPEC.md` says how it looks and how to make it again, `video/REVIEW.md` checks it against the live map, `video/POST.md` has the texts). Left: the owner watches the draft and says yes, also to Hochkar being named in it; the new privacy notice goes live; then the numbers are read again on the day of posting, and the owner posts.
   - **Pull request 45 mends a blank page**: a shared route link broke the site when the map's style came late (`RouteSheet.tsx`). Merge it before anybody shares the film.
   - The owner picked the first eight of `docs/ux/2026-12-24-look-pass.md`; they are live, how is at the end of that file.
@@ -88,9 +88,9 @@ the project: what could look better is improved in the app first, and filmed aft
 - How to run the smoke test is below, under "Running the smoke test locally".
 
 ## What only the owner can do
-1. Merge pull request 46 (38 to 45 are merged). The notice says that it holds from 24 December: change the date if it is merged later.
+1. Start "Build and publish tiles" on `main` (Run workflow, not Re-run of the failed one): pull request 46 changed only a test, which starts no build. 38 to 46 are merged.
 2. Update the day server, now that pull request 41 is merged (below, "When you are back at a computer", step 2). Until then a corrected date of a ski day is not kept, and the app says so.
-3. Privacy: done with pull request 46. Look in Cloudflare whether Web Analytics is on; if so, the notice needs a sentence about it.
+3. Privacy: done with pull request 46. Cloudflare's visit counter (Web Analytics) is on; the notice names it. Whoever switches it off takes the sentence out.
 4. UX E: say how the archive's Ski Tracks and Samsung files were exported; try the link inside the Facebook app on a real phone; choose the improvements, the storyline and the music; name a recording of your own for the film; post it.
 
 ---

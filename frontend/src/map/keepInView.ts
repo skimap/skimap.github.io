@@ -30,6 +30,7 @@ export interface KeepMap {
     project(lngLat: [number, number]): {x: number; y: number};
     getContainer(): {clientWidth: number; clientHeight: number};
     isMoving(): boolean;
+    getCenter(): {lng: number; lat: number};
     panBy(offset: [number, number], options: {duration: number}, tag: object): unknown;
 }
 
@@ -40,22 +41,30 @@ const GESTURES = ['dragstart', 'zoomstart', 'rotatestart'];
 export function createKeeper(map: KeepMap) {
     let last: LatLon | null = null;
     let armed = false;
+    let centre = map.getCenter(); // where the tap, or the slide after it, left the map
     let waiting: ReturnType<typeof setTimeout> | null = null;
     let slide = () => {};
     const stopWaiting = () => { if (waiting !== null) { clearTimeout(waiting); waiting = null; } };
     const seen = new WeakSet<LatLon>();
     const onGesture = (e: MoveEvent) => { if (e.originalEvent) armed = false; };
-    // A map that only changed its size also fires movestart, but is not moving.
-    const onMove = (e: MoveEvent) => { if (!e.keepInView && map.isMoving()) armed = false; };
+    // A map that only changed its size also fires movestart, but is not moving and keeps its centre; a jump does not.
+    const onMove = (e: MoveEvent) => {
+        if (e.keepInView) return;
+        const c = map.getCenter();
+        if (map.isMoving() || Math.abs(c.lng - centre.lng) > 1e-7 || Math.abs(c.lat - centre.lat) > 1e-7) armed = false;
+    };
+    const onEnd = (e: MoveEvent) => { if (e.keepInView) centre = map.getCenter(); };
     const onTouch = () => { if (waiting !== null) armed = false; };
     for (const ev of GESTURES) map.on(ev, onGesture);
     map.on('movestart', onMove);
+    map.on('moveend', onEnd);
     map.on('touchstart', onTouch);
     return {
         /** `at`: the tapped place of the card on top; the same array for the same tap. */
         update(at: LatLon | null, box: SheetBox | null, o: {topInset: number; off: boolean}) {
             if (at !== last) {
                 armed = at !== null && !seen.has(at);
+                centre = map.getCenter();
                 stopWaiting();
                 if (armed) waiting = setTimeout(() => { waiting = null; slide(); }, DOUBLE_TAP_MS);
             }
@@ -73,6 +82,7 @@ export function createKeeper(map: KeepMap) {
         stop() {
             for (const ev of GESTURES) map.off(ev, onGesture);
             map.off('movestart', onMove);
+            map.off('moveend', onEnd);
             map.off('touchstart', onTouch);
             stopWaiting();
         },

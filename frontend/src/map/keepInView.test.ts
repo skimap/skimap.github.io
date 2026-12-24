@@ -40,6 +40,7 @@ function fakeMap(size = phone) {
         project: ([lon, lat]) => ({x: lon * 1000 - shift[0], y: lat * 1000 - shift[1]}),
         getContainer: () => ({clientWidth: size.w, clientHeight: size.h}),
         isMoving: () => moving,
+        getCenter: () => ({lng: (shift[0] + size.w / 2) / 1000, lat: (shift[1] + size.h / 2) / 1000}),
         panBy: (offset, options, tag) => {
             expect(options).toEqual({duration: 250});
             moving = true;
@@ -47,10 +48,12 @@ function fakeMap(size = phone) {
             moving = false;
             shift = [shift[0] + offset[0], shift[1] + offset[1]];
             pans.push(offset);
+            fire('moveend', tag);
         },
     };
     const fire = (ev: string, e: object = {}) => (on[ev] ?? []).forEach(f => f(e));
-    return {map, pans, fire, listeners: () => Object.values(on).flat().length, fly: () => { moving = true; fire('movestart'); moving = false; }};
+    return {map, pans, fire, listeners: () => Object.values(on).flat().length, fly: () => { moving = true; fire('movestart'); moving = false; },
+        jump: () => { shift = [shift[0] + 5, shift[1]]; fire('movestart'); fire('moveend'); }};
 }
 const at = (x: number, y: number): LatLon => [y / 1000, x / 1000];
 const box = (top: number): SheetBox => ({left: 0, top, width: 390});
@@ -123,6 +126,15 @@ describe('createKeeper', () => {
         k.update(p, box(600), ready);
         wait();
         m.fly();
+        k.update(p, box(338), ready);
+        expect(m.pans).toEqual([]);
+    });
+    it.each([0, DOUBLE_TAP_MS])('nor from where it jumped to (a link pasted into the address), %i ms after the tap', ms => {
+        const m = fakeMap(), k = createKeeper(m.map), p = at(200, 398);
+        k.update(p, box(600), ready);
+        vi.advanceTimersByTime(ms);
+        m.jump();
+        wait();
         k.update(p, box(338), ready);
         expect(m.pans).toEqual([]);
     });

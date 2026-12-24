@@ -55,7 +55,7 @@
         <p>Csak ha kéri: a böngészője értesítési címe, a fiókjához kötve, legfeljebb 5 készüléké. Hogy miről szólt egy értesítés, legfeljebb egy napig marad meg.</p>
         <p class="keep"><strong>Meddig:</strong> amíg ki nem kapcsolja, ki nem jelentkezik azon a készüléken, vagy nem törli a fiókját; vagy ha a böngésző szolgáltatója jelzi, hogy a cím megszűnt.</p>
         <h3>IP-cím a síelős napoknál</h3>
-        <p>Naponta számolt, titkos kulccsal készült lenyomatként tároljuk, a visszaélések elleni korlátokhoz. Belépéskor rövid ideig a szerver memóriájában is ott van, ugyanezért. Hozzáférési naplót nem vezetünk.</p>
+        <p>Naponta számolt, titkos kulccsal készült lenyomatként tároljuk, a visszaélések elleni korlátokhoz. Belépéskor rövid ideig a szerver memóriájában is ott van, ugyanezért, és ha a készüléke időjárást kér tőle, legfeljebb egy óráig akkor is. Hozzáférési naplót nem vezetünk.</p>
         <p class="keep"><strong>Meddig:</strong> a következő napon törlődik.</p>
         <h3>Helymegosztás a barátokkal</h3>
         <p>Csak ha elindítja: a megadott neve, a helye, a várható érkezése és a csoport találkozóhelye. A csoport tagjai látják. Csak a szerver memóriájában van, lemezre nem kerül. Aki csoportot indít, annak az IP-címe egy óráig szintén a memóriában marad, a korlátokhoz.</p>
@@ -71,8 +71,8 @@
         <h2>4. Ki kap még adatot</h2>
         <p><strong>GitHub</strong> (az oldal kiszolgálása): mint minden webszerver, látja az IP-címét és a kért oldalt. A térkép is itt készül, a dátum nélküli lesiklásokból; ezekből minden frissítéskor egy titkosított másolat kerül a GitHub gyorsítótárába.</p>
         <p><strong>Cloudflare</strong> (az oldal és a térképfájlok továbbítása): látja az IP-címét és azt, melyik térképrészt nézi. Az oldalba egy robotokat kiszűrő és egy látogatásokat számoló programot tesz.</p>
-        <p><strong>Oracle Cloud</strong> (a síelős napok és a helymegosztás szervere): a 2. pontban leírt adatok ezen a bérelt gépen vannak. Itt van a legutóbbi éjszakai biztonsági másolat is; a korábbiak az üzemeltető saját gépén vannak.</p>
-        <p><strong>Open-Meteo</strong> (időjárás): a nap és árnyék rétegnél és a napos útvonalnál a síterep helyét kapja meg, nem az Önét, és látja az IP-címét.</p>
+        <p><strong>Oracle Cloud</strong> (a síelős napok, a helymegosztás és az időjárás szervere): a 2. pontban leírt adatok ezen a bérelt gépen vannak. Itt van a legutóbbi éjszakai biztonsági másolat is; a korábbiak az üzemeltető saját gépén vannak.</p>
+        <p><strong>Open-Meteo</strong> (időjárás): a nap és árnyék rétegnél és a napos útvonalnál a síterep helyét kapja meg, nem az Önét. Általában a mi szerverünk kérdezi meg, ezért az Ön IP-címét nem látja. Ha a szerverünk nem tud válaszolni, az Ön készüléke kérdezi meg, és ekkor látja az IP-címét.</p>
         <p><strong>Google</strong> (csak a belépésnél): a Google gombja akkor töltődik be, amikor megnyitja a belépés ablakát, tehát a Google ekkor már látja az IP-címét, akkor is, ha végül mással lép be.</p>
         <p><strong>A böngészője értesítési szolgáltatója</strong> (például Google, Apple, Mozilla): csak ha értesítést kér. Az értesítésben nincs szöveg.</p>
         <p><strong>Megosztott linkek:</strong> egy megosztott pont, útvonal vagy csoport linkjében benne van a hely, a pont neve és időpontja, illetve a csoport kulcsa. Akinek elküldi, az látja, és megnyitáskor a GitHub és a Cloudflare is. A csoport linkjével bárki beléphet a csoportba.</p>
@@ -121,7 +121,7 @@
         <p>Only if you ask for it: your browser’s notification address, tied to your account, for at most 5 devices. What a notification was about is kept for at most a day.</p>
         <p class="keep"><strong>How long:</strong> until you switch it off, sign out on that device or delete your account; or when the browser’s provider says the address is gone.</p>
         <h3>IP address, ski days</h3>
-        <p>Stored as a hash made with a secret key, in a daily count, for the limits against abuse. At sign-in it is also in the server’s memory for a short time, for the same reason. We keep no access log.</p>
+        <p>Stored as a hash made with a secret key, in a daily count, for the limits against abuse. At sign-in it is also in the server’s memory for a short time, for the same reason, and for up to an hour when your device asks it for the weather. We keep no access log.</p>
         <p class="keep"><strong>How long:</strong> deleted the next day.</p>
         <h3>Sharing your position with friends</h3>
         <p>Only if you start it: the name you type, your position, your expected arrival and the group’s meeting point. The group’s members see it. It is only in the server’s memory, never on disk. The IP address of a person who starts a group stays in memory for an hour too, for the limits.</p>
@@ -137,8 +137,8 @@
         <h2>4. Who else gets data</h2>
         <p><strong>GitHub</strong> (serves the site): like any web server it sees your IP address and the page you ask for. The map is built there too, from the runs without dates; each update puts an encrypted copy of those in GitHub’s cache.</p>
         <p><strong>Cloudflare</strong> (passes on the site and the map files): it sees your IP address and which part of the map you look at. It adds two scripts to the page: one filters out bots, one counts visits.</p>
-        <p><strong>Oracle Cloud</strong> (the server for ski days and sharing a position): the data in section 2 is on this rented machine. So is the latest nightly backup; the earlier ones are on the owner’s own machine.</p>
-        <p><strong>Open-Meteo</strong> (weather): on the sun and shade layer and for sunny routes it gets the ski area’s place, not yours, and sees your IP address.</p>
+        <p><strong>Oracle Cloud</strong> (the server for ski days, sharing a position and the weather): the data in section 2 is on this rented machine. So is the latest nightly backup; the earlier ones are on the owner’s own machine.</p>
+        <p><strong>Open-Meteo</strong> (weather): on the sun and shade layer and for sunny routes it gets the ski area’s place, not yours. Our own server usually asks it, so it does not see your IP address. When our server cannot answer, your device asks, and then it sees your IP address.</p>
         <p><strong>Google</strong> (only at sign-in): Google’s button loads when you open the sign-in window, so Google sees your IP address then, even if you sign in another way.</p>
         <p><strong>Your browser’s notification provider</strong> (such as Google, Apple, Mozilla): only if you ask for a notification. The notification carries no text.</p>
         <p><strong>Shared links:</strong> the link to a shared pin, route or group holds the place, the pin’s name and time, or the group’s key. The person you send it to sees it, and so do GitHub and Cloudflare when it is opened. Anyone with a group’s link can join the group.</p>

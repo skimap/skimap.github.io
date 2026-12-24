@@ -1,4 +1,5 @@
 // Open-Meteo hourly forecast: cloud (low + mid), temperature and snowfall around a resort.
+// Our own server hands out one forecast per area to everyone; the phone asks Open-Meteo itself when it cannot.
 // Anything missing or odd becomes null, and a null cloud means "no forecast" for that hour.
 import {addDays} from './clock'
 import type {SunResortInfo} from './format'
@@ -9,6 +10,9 @@ export interface Forecast { fetchedAt: number; hours: Hour[] }
 export const FORECAST_MAX_AGE_MS = 3 * 24 * 3600_000;
 export const FORECAST_REUSE_MS = 30 * 60_000;
 const FETCH_TIMEOUT_MS = 8000;
+const SHARED_TIMEOUT_MS = 5000;
+/** A shared forecast older than this is only used when Open-Meteo gives none. The server asks once an hour. */
+const SHARED_FRESH_MS = 3700_000;
 const CACHE_PREFIX = 'skimap-sun-forecast:';
 const HOUR_T = /^\d{4}-\d{2}-\d{2}T\d{2}:00$/;
 
@@ -98,26 +102,49 @@ function readCache(info: SunResortInfo, storage: ForecastStorage | undefined, no
     }
 }
 
-export async function loadForecast(
-    info: SunResortInfo,
-    deps: {fetch: typeof fetch; storage: ForecastStorage | undefined; now: () => number},
-): Promise<{forecast: Forecast | null; source: ForecastSource; ageMs: number}> {
+export interface ForecastDeps {
+    fetch: typeof fetch;
+    storage: ForecastStorage | undefined;
+    now: () => number;
+    /** Address of the server that shares forecasts; without one the phone asks Open-Meteo itself. */
+    shared?: string;
+}
+
+async function ask(url: string, timeoutMs: number, deps: ForecastDeps, fetchedAt: (json: unknown) => number): Promise<Forecast | null> {
+    try {
+        const res = await deps.fetch(url, {signal: AbortSignal.timeout(timeoutMs)});
+        if (!res.ok) return null;
+        const json: unknown = await res.json();
+        const at = fetchedAt(json);
+        return Number.isFinite(at) ? parseForecast(json, at) : null;
+    } catch {
+        return null;
+    }
+}
+
+function askShared(info: SunResortInfo, deps: ForecastDeps, now: number): Promise<Forecast | null> {
+    const url = `${deps.shared}/forecast?lat=${info.lat.toFixed(4)}&lon=${info.lon.toFixed(4)}&elev=${Math.round(info.elev)}`;
+    return ask(url, SHARED_TIMEOUT_MS, deps, json => {
+        const age = num((json as {age?: unknown} | null)?.age);
+        return age === null || age < 0 ? NaN : now - age * 1000;
+    });
+}
+
+export async function loadForecast(info: SunResortInfo, deps: ForecastDeps): Promise<{forecast: Forecast | null; source: ForecastSource; ageMs: number}> {
     const now = deps.now();
     const cached = readCache(info, deps.storage, now);
     if (cached && now - cached.fetchedAt < FORECAST_REUSE_MS) {
         return {forecast: cached, source: 'cache', ageMs: now - cached.fetchedAt};
     }
-    try {
-        const res = await deps.fetch(forecastUrl(info.lat, info.lon, info.elev), {signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)});
-        if (!res.ok) throw new Error(`forecast: HTTP ${res.status}`);
-        const forecast = parseForecast(await res.json(), now);
-        if (!forecast) throw new Error('forecast: unusable response');
+    const shared = deps.shared ? await askShared(info, deps, now) : null;
+    const forecast = shared && now - shared.fetchedAt <= SHARED_FRESH_MS ? shared
+        : await ask(forecastUrl(info.lat, info.lon, info.elev), FETCH_TIMEOUT_MS, deps, () => now) ?? shared;
+    if (forecast && (!cached || forecast.fetchedAt >= cached.fetchedAt)) {
         try {
-            deps.storage?.setItem(CACHE_PREFIX + info.name, JSON.stringify({t: now, name: info.name, forecast} satisfies Stored));
+            deps.storage?.setItem(CACHE_PREFIX + info.name, JSON.stringify({t: forecast.fetchedAt, name: info.name, forecast} satisfies Stored));
         } catch { /* storage full or denied: the forecast still works */ }
-        return {forecast, source: 'network', ageMs: 0};
-    } catch {
-        if (cached) return {forecast: cached, source: 'cache-offline', ageMs: now - cached.fetchedAt};
-        return {forecast: null, source: 'none', ageMs: 0};
+        return {forecast, source: 'network', ageMs: now - forecast.fetchedAt};
     }
+    if (cached) return {forecast: cached, source: 'cache-offline', ageMs: now - cached.fetchedAt};
+    return {forecast: null, source: 'none', ageMs: 0};
 }

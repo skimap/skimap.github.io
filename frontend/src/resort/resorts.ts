@@ -40,6 +40,8 @@ export interface Resort {
     missing?: MissingRun[];
     /** The colours of the marked runs recorded under the name of a run beside them. */
     beside?: Grade[];
+    /** A lift pass over many ski areas: most of its runs are on their pages, so its own are not counted. */
+    pass?: true;
 }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)

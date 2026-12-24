@@ -11,6 +11,7 @@
                   "at": the id of its steepest section, "c": where that is}],
         "missing": [{"name", "signed", "c": the middle of its unrecorded part}]   marked runs that nobody has recorded
         "beside": [0..2]     the colours of the other marked runs: recorded, under the name of a run beside them
+        "pass": true         instead of these two: a lift pass, most of its runs belong to its resorts
     }]}
 
 A section belongs to the ski area of the nearest official run of its name, and a run to its smallest ski area
@@ -131,6 +132,7 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
             found[near[1]][s['run']].append((sid, s))
 
     rows = {d['id']: d for d in read(descents)}
+    owned = Counter(own.values())
     country = {a['id']: a.get('country') for a in read(areas)['areas']}
     slug = slugs({aid: (known['areas'][aid].get('name') or '', country.get(aid)) for aid in found})
     cover = Cover([json.loads(row) for row in Path(drawn).read_text(encoding='utf-8').splitlines() if row]) if drawn else None
@@ -140,8 +142,10 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
             return {rows[i]['file'] for _, s in sections for i in s.get('d') or [] if i in rows}
 
         runs_of = {n: grade for n, grade in marked[aid].items() if grade is not None or n in found[aid]}
-        rest = {}
-        if cover:
+        # a lift pass over many ski areas: its runs are on their pages, and what is left says nothing about the whole
+        many = 2 * owned[aid] < known.get('runs', {}).get(aid, 0)
+        rest = {'pass': True} if many else {}
+        if cover and not many:
             left = [(n, grade, _unrecorded([line for a, line in pieces[n] if a == aid], cover))
                     for n, grade in sorted(runs_of.items(), key=lambda m: _by_number(m[0])) if n not in found[aid]]
             rest = {'missing': [{'name': n, 'signed': grade, 'c': c} for n, grade, c in left if c],

@@ -29,7 +29,7 @@ def drawn(x, top, bottom):
             'geometry': {'type': 'Polygon', 'coordinates': [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}}
 
 
-def build(tmp_path, pieces, sections, own, areas=None, countries=None, slopes=()):
+def build(tmp_path, pieces, sections, own, areas=None, countries=None, slopes=(), runs=None):
     def put(name, doc):
         p = tmp_path / name
         p.write_text(json.dumps(doc), encoding='utf-8')
@@ -37,7 +37,7 @@ def build(tmp_path, pieces, sections, own, areas=None, countries=None, slopes=()
     names = areas or {a: a.title() for a in own.values()}
     out = build_resorts(
         put('segments.json', sections), put('runs.geojson', {'features': pieces}), put('descents.json', DESCENTS),
-        put('tracked.json', {'areas': {a: {'name': n, 'bbox': [0, 0, 1, 1]} for a, n in names.items()}, 'runs': {}, 'own': own}),
+        put('tracked.json', {'areas': {a: {'name': n, 'bbox': [0, 0, 1, 1]} for a, n in names.items()}, 'runs': runs or {}, 'own': own}),
         put('areas.json', {'areas': [{'id': a, 'country': c} for a, c in (countries or {}).items()]}), tmp_path / 'resorts.json',
         put_lines(tmp_path, slopes))
     doc = json.loads(out.read_text(encoding='utf-8'))
@@ -121,6 +121,14 @@ def test_a_way_without_a_colour_is_no_marked_run_unless_it_is_recorded(tmp_path)
     pieces = [piece('p1', 0, 'Tal'), piece('p2', 500, 'Parkplatzzufahrt', None), piece('p3', 900, 'Skiweg', None)]
     r = build(tmp_path, pieces, {'a': section(0, 100, 'Tal'), 'b': section(900, 100, 'Skiweg', signed=None)}, {f'p{i}': 'hoch' for i in (1, 2, 3)})['hoch']
     assert (r['marked'], r['missing'], len(r['runs'])) == (2, [], 2)
+
+
+def test_a_pass_is_not_said_to_miss_anything(tmp_path):
+    """Most of its runs belong to its resorts: what is left says nothing about the whole."""
+    pieces, sections = [piece('p1', 0, 'Blaue'), piece('p2', 500, 'Rote')], {'s': section(0, 200, 'Blaue')}
+    assert 'pass' not in (r := build(tmp_path, pieces, sections, {'p1': 'hoch', 'p2': 'hoch'}, runs={'hoch': 3})['hoch']) and len(r['missing']) == 1
+    r = build(tmp_path, pieces, sections, {'p1': 'hoch', 'p2': 'hoch'}, runs={'hoch': 40})['hoch']
+    assert r['pass'] is True and 'missing' not in r and 'beside' not in r and len(r['runs']) == 1
 
 
 def test_nothing_is_called_missing_without_the_drawn_slopes(tmp_path):

@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {ATTRIBUTION} from '../map/style'
-import {missingTexts, pictureBox} from './missingPicture'
+import {missingTexts, pictureBox, sizeFor} from './missingPicture'
 import type {MissingRun, Resort, ResortRun} from './resorts'
 
 const run = {name: '1', signed: 0, len: 400, avg: 23, max: 38, sections: 2, steeper: 0, rec: 3, at: 's', c: [14.9, 47.7]} as ResortRun
@@ -36,6 +36,13 @@ describe('missingTexts', () => {
             expect(map).toContain(who)
             expect(missingTexts(area(gone(1)), 'hu').credits).toContain(who)
         }
+    })
+})
+
+describe('sizeFor', () => {
+    it('keeps the size where there is room, and makes the text smaller where there is not: half an address leads nowhere', () => {
+        expect(sizeFor(900, 968, 34)).toBe(34)
+        expect(sizeFor(1200, 968, 34)).toBe(27)
     })
 })
 

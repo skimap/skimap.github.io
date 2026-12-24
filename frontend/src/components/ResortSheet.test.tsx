@@ -82,6 +82,11 @@ describe('the runs that are still missing', () => {
         expect(text(h)).toContain('Kép megosztása');
         expect(text(h)).not.toContain('Kép készítése');
     });
+    it('a lift pass over many ski areas is not counted: most of its runs are on their pages', () => {
+        const h = renderToStaticMarkup(<LangProvider><ResortBody resort={{...resort([run()]), pass: true}} onRun={() => {}}/></LangProvider>);
+        expect(h).toContain('1 · Blaue');
+        expect(text(h)).not.toContain('jelölt pályából');
+    });
     it('are what the first line leaves out', () => {
         expect(text(body(gone(2)))).toContain('A 21 jelölt pályából 19 pályáról van felvétel');
     });

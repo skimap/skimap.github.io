@@ -47,6 +47,9 @@ export function pictureBox({box: [w, s, e, n], missing = []}: Resort): Resort['b
 
 const colour = (g: Grade | null | undefined) => g === null || g === undefined ? NONE : GRADE_COLORS[g]
 
+/** The size at which a text that is `width` wide at `px` fits in `room`. */
+export const sizeFor = (width: number, room: number, px: number): number => width <= room ? px : Math.floor(px * room / width)
+
 /** `dots`: where the missing runs lie on `map`, in the picture's px. */
 export function drawMissing(map: HTMLCanvasElement, dots: {x: number; y: number; signed: Grade | null}[], resort: Resort, lang: Lang): Promise<Blob | null> {
     const x = missingTexts(resort, lang), canvas = document.createElement('canvas')
@@ -57,6 +60,10 @@ export function drawMissing(map: HTMLCanvasElement, dots: {x: number; y: number;
     const font = (px: number, weight = 600) => { c.font = `${weight} ${px}px ${FONT}` }
     const say = (text: string, px: number, weight: number, fill: string, left: number, y: number, room = wide) => {
         font(px, weight); c.fillStyle = fill; c.fillText(fitText(c, text, room), left, y)
+    }
+    /** The same, but smaller where there is no room, instead of cut. */
+    const whole = (text: string, px: number, weight: number, fill: string, y: number) => {
+        font(px, weight); say(text, sizeFor(c.measureText(text).width, wide, px), weight, fill, PAD, y)
     }
     c.fillStyle = PAPER
     c.fillRect(0, 0, PICTURE.w, PICTURE.h)
@@ -77,7 +84,7 @@ export function drawMissing(map: HTMLCanvasElement, dots: {x: number; y: number;
     }
     c.textAlign = 'left'; c.textBaseline = 'alphabetic'
 
-    say(x.area, 42, 700, ACCENT, PAD, 694)
+    whole(x.area, 42, 700, ACCENT, 694)
     say(x.title, 78, 800, INK, PAD, 776)
 
     // one mark for every marked run: full where it is known, hollow where it is not
@@ -107,7 +114,7 @@ export function drawMissing(map: HTMLCanvasElement, dots: {x: number; y: number;
     })
 
     say(x.ask, 36, 700, INK, PAD, 1250)
-    say(x.site, 34, 800, ACCENT, PAD, 1298)
+    whole(x.site, 34, 800, ACCENT, 1298)
     say(x.credits, 17, 400, INK_2, PAD, 1330)
     return new Promise(done => canvas.toBlob(done, 'image/png'))
 }

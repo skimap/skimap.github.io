@@ -89,7 +89,7 @@ export function ResortBody({resort, onRun, picture}: {resort: Resort; onRun: (ru
     const n = resort.recordings
     return <>
         <div>
-            <p className="m-0 text-callout font-semibold">{format(t('resort.count'), {n: knownRuns(resort), marked: resort.marked})}</p>
+            {!resort.pass && <p className="m-0 text-callout font-semibold">{format(t('resort.count'), {n: knownRuns(resort), marked: resort.marked})}</p>}
             <p className="m-0 mt-0.5 text-subhead text-ink-2">
                 {format(t(countKey(n, 'resort.recordingsOne', 'resort.recordings')), {n})}
                 {resort.last ? ` · ${format(t('resort.last'), {winter: winterName(resort.last)})}` : ''}
@@ -120,7 +120,7 @@ export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay, 
     useBackClose(resort !== null, onClose)
     return (
         <BottomSheet open={resort !== null} onClose={onClose} title={resort?.name ?? ''} size="resizable" memory={resort ? `resort:${resort.slug}` : undefined}
-                     footer={<div className="flex gap-2 [&>button]:px-3">
+                     footer={<div className="flex gap-2 [&>button]:px-2">
                          <Button variant="secondary" onClick={onShare}>{t('resort.share')}</Button>
                          {onAddDay && <Button className="flex-1" onClick={onAddDay}>{t('resort.addDay')}</Button>}
                      </div>}>

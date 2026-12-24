@@ -37,6 +37,10 @@ describe('knownRuns', () => {
         expect(knownRuns(resort({marked: 4, missing, beside: [0, 2]}))).toBe(3);
         expect(knownRuns(resort({marked: 21}))).toBe(1); // files of older builds do not say
     });
+    it('reads that a page is a pass', () => {
+        expect(parseResorts(doc({...resort(), pass: true}))[0].pass).toBe(true);
+        expect(parseResorts(doc(resort()))[0].pass).toBeUndefined();
+    });
     it('reads their colours', () => {
         expect(parseResorts(doc({...resort(), missing: [], beside: [0, 7, 'x', 2]}))[0].beside).toEqual([0, 2]);
     });

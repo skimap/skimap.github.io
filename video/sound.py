@@ -3,7 +3,8 @@
   python3 video/sound.py OUT.wav SECONDS cues.json      (needs numpy)
 
 cues.json: [{"t": 1.45, "s": "slide"}, {"t": 2.0, "s": "draw", "len": 2.6}, ...]
-Sounds: slide (a picture comes in), tap (a finger), count (a number changes), draw (a line draws itself).
+Sounds: slide (a picture comes in), tap (a finger), count (a number changes), draw (a line draws itself),
+quiet (no beat for `len` seconds, half the notes).
 The music is 120 beats a minute, so a cut on a whole second is on the beat. It ends on its home chord.
 """
 import json
@@ -85,7 +86,7 @@ def echo(x, wet=0.22):
     return out
 
 
-def music(sec):
+def music(sec, quiet=()):
     m, beats = Mix(sec), Mix(sec)
     home = int(np.ceil(sec / 2)) - 1  # the last two seconds stand on the first chord
     for c in range(home + 1):
@@ -94,11 +95,12 @@ def music(sec):
         m.add(pad(notes, 2.9), at, 0.075)
         m.add(pad([bass], 2.6), at, 0.06)
         for k in range(8):  # eighth notes up and down the chord
-            if c == home and k > 4 or c == 0 and k % 2:
+            hushed = any(a <= at + k * 0.25 < b for a, b in quiet)
+            if c == home and k > 4 or (c == 0 or hushed) and k % 2:
                 continue
             n = notes[(0, 1, 2, 1, 2, 0, 1, 2)[k]] + (12 if k in (2, 4, 7) else 0)
             m.add(pluck(n), at + k * 0.25, 0.17 if k % 4 else 0.23, (-0.35, 0.35)[k % 2])
-        if 0 < c < home:
+        if 0 < c < home and not any(a <= at < b for a, b in quiet):
             for k in range(4):
                 if k % 2 == 0:
                     beats.add(kick(), at + k * 0.5, 0.26)
@@ -130,8 +132,10 @@ def cue(kind, length=None):
 
 
 def main(out, sec, cues):
-    x = music(sec)
+    x = music(sec, [(c["t"], c["t"] + c["len"]) for c in cues if c["s"] == "quiet"])
     for c in cues:
+        if c["s"] == "quiet":
+            continue
         s, gain = cue(c["s"], c.get("len"))
         m = Mix(sec)
         m.add(s, c["t"], gain * 1.4)

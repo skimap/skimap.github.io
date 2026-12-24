@@ -25,6 +25,14 @@ function clip(out, shot, seconds, key, at) {
 const [dive] = taps('dive'), [route] = taps('route')
 fs.copyFileSync(frame('dive', 0), path.join(made, 'area.jpg'))
 fs.copyFileSync(frame('dive', dive - 1), path.join(made, 'near.jpg'))
-clip('dive', 'dive', 8.4, dive, 16.1 - 11.2) // the finger lands at 16.1
-clip('route', 'route', 10.2, route, 31.7 - 27.3)
-execFileSync('python3', [path.join(here, 'score.py'), path.join(made, 'sound.wav')])
+clip('dive', 'dive', 9.1, dive, 16.65 - 11.2) // the finger lands on the bar
+clip('route', 'route', 11, route, 32.17 - 27.4)
+// The recorded instruments: VSCO 2 Community Edition, CC0. Only the folders that the music uses.
+const vsco = path.join(video, 'footage/vsco'), git = (...a) => execFileSync('git', ['-C', vsco, ...a], {stdio: 'inherit'})
+if (!fs.existsSync(vsco)) {
+  execFileSync('git', ['clone', '--depth', '1', '--filter=blob:none', '--no-checkout', 'https://github.com/sgossner/VSCO-2-CE', vsco], {stdio: 'inherit'})
+  git('sparse-checkout', 'set', '--no-cone', ...['Strings/Violin Section/susVib', 'Strings/Viola Section/susvib', 'Strings/Viola Section/spic', 'Strings/Cello Section/susvib', 'Strings/Cello Section/spic',
+    'Strings/Solo Contrabass/SusVib', 'Strings/Solo Contrabass/Pizz', 'Strings/Harp', 'Percussion/Marimba', 'Brass/F Horn/sus', 'VSCO 1 Percussion/drums/bass', 'VSCO 1 Percussion/drums/tenor/tenor_lower', 'VSCO 1 Percussion/varMetal/Cymbals/susp'].map(d => `/${d}/`))
+  git('checkout')
+}
+execFileSync('python3', [path.join(here, 'score.py'), vsco, path.join(made, 'sound.wav'), process.argv[2] ?? 'orchestra'])

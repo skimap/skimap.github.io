@@ -81,7 +81,8 @@ The picture the owner chose from: `2026-12-24-calm-map-chosen.webp`, beside this
 
 - **Stays, at every zoom:** the steepness colours inside each slope section exactly as now, pale and striped where recordings are few; names, lifts, dashed official
   runs; the pale flat areas and their small dashes (asked for on 23 December).
-- **Goes, at every zoom:** the recorded lines behind a slope section, the height lines, the dividing lines between sections, and the direction arrows.
+- **Goes, at every zoom:** the recorded lines behind a slope section, the dividing lines between sections, and the direction arrows. The height lines went too, and came
+  back the same day (the owner: "I want the height lines back").
 - **Comes back on a tap:** the tapped section shows its outline, its direction arrow and the yellow tilt arrows, as now. A tapped recorded run, or a shown ski day, is drawn on top.
 - Recorded lines outside every slope section stay, or those places would be empty. So do the lines when zoomed out further (up to 14 in the address bar), where sections are not
   drawn.

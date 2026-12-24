@@ -37,7 +37,7 @@ the project: what could look better is improved in the app first, and filmed aft
 
 ## What the owner decided (24 December)
 - All four review blocks are wanted, and after them the video for social media and Facebook groups, to gather more recorded ski days.
-- **The calmer map**, in the owner's words: "preserve the original segment coloring, but hide the runs behind them, remove height lines, etc." The picture it was judged by is `docs/superpowers/specs/2026-12-24-calm-map-chosen.webp`. The "etc." was read as: dividing lines and direction arrows go too; flat dashes, names, lifts and official lines stay. The owner has seen the picture and raised no objection, but has not said "yes" to each of these.
+- **The calmer map**, in the owner's words: "preserve the original segment coloring, but hide the runs behind them, remove height lines, etc." The picture it was judged by is `docs/superpowers/specs/2026-12-24-calm-map-chosen.webp`. The "etc." was read as: dividing lines and direction arrows go too; flat dashes, names, lifts and official lines stay. The owner has seen the picture and raised no objection, but has not said "yes" to each of these. **Later the same day: "I want the height lines back"**, after using the live map. They are on the public map again, with their line in the colour key; the dividing lines, the arrows and the recorded lines behind a section stay off.
 - The white stripes on slopes with few recordings stay for now. Without the lines they stand out more. Taking them out needs a map build (`tools/surface/export.py`, `STRIPE_*`); the owner has not decided.
 - For the video: new graphical ideas are welcome, the project must not be misrepresented, and what could look better is improved before it is filmed.
 
@@ -46,7 +46,7 @@ the project: what could look better is improved in the app first, and filmed aft
 - **The calmer map is built** (pull request 42; UX D, tasks 1 and 2). Pictures against the live tiles: `docs/superpowers/specs/2026-12-24-calm-map-built.webp`. What a later session should know:
   - `segment-ground`, a snow-coloured fill in the shape of the slope sections, lies right under the steepness colours and covers **everything** below it: the recorded runs, and the recorded lift rides (the wide grey dashes) too.
   - **A lift's line stays in one piece across the slopes** (the owner, 24 December: "The lift line should definitely stay"). On the public map `lift-lines` lies above the steepness colours, darker and a little wider than in the Studio, so that it reads on them.
-  - `buildStyle(..., detail = true)` gives the old look with height lines, dividing lines and arrows. Only the Studio asks for it; a snapshot (`map/__snapshots__/style.test.ts.snap`) holds it still.
+  - `buildStyle(..., detail = true)` gives the old look with dividing lines, arrows and the recorded lines. Only the Studio asks for it; a snapshot (`map/__snapshots__/style.test.ts.snap`) holds it still.
   - A tapped recorded run is now drawn on top of the sections, and their colours fade. When a slope section is opened over the run's card, the run steps back until that card returns (`litDescent` in `components/sheets.ts`).
   - The white stripes where recordings are few stand out more now, as expected. Whether they stay is still the owner's to decide.
 - **UX C is merged** (pull request 41): the opening view, the closed colour key, the welcome sentence and one route button on phones. The date of a ski day came with it, asked for by the owner. What a later session should know:

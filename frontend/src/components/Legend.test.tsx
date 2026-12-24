@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import Legend, {availableLayers, LayersSheet} from './Legend'
 import {STRINGS} from '../i18n'
 import {SWATCH_RING} from '../ui/StatTile'
-import {FLAT_COLOR, FLAT_DASH_COLOR, SUN_COLORS, THIN_HATCH} from '../legend'
+import {CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, SUN_COLORS, THIN_HATCH} from '../legend'
 
 const noop = () => {};
 const html = (p: {layer: 'piste' | 'heat' | 'sun'; hasHeat: boolean; hasSun?: boolean}) =>
@@ -109,10 +109,12 @@ describe('Legend', () => {
 
 describe('map-data keys use the fixed map colours, not appearance tokens', () => {
     const h = renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat={false} hasSurface onLayerChange={noop} onClose={noop}/>);
-    it('explains what a slope section shows, and no height lines, which only the Studio draws', () => {
-        for (const key of ['seg.flatArea', 'legend.thin', 'legend.tapSegment'] as const) expect(h).toContain(STRINGS.hu[key]);
-        expect(h).not.toMatch(/szintvonal/i);
-        for (const lang of ['hu', 'en'] as const) expect(Object.keys(STRINGS[lang])).not.toContain('legend.contours');
+    it('explains what a slope section shows', () => {
+        for (const key of ['legend.contours', 'seg.flatArea', 'legend.thin', 'legend.tapSegment'] as const) expect(h).toContain(STRINGS.hu[key]);
+    });
+    it('draws the height line key with the map line colour on the map ground', () => {
+        expect(h).toContain(`stroke="${CONTOUR_COLOR}"`);
+        expect(h).toContain(CONTOUR_KEY_GROUND);
     });
     it('explains flat areas in the colours the map uses', () => {
         expect(h).toContain(STRINGS.hu['seg.flatArea']);

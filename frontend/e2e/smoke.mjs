@@ -1353,8 +1353,8 @@ async function followScenario(browser, name, size, phone, shot) {
     console.log(`OK follow ${name}`);
 }
 
-/** A slope section shows only its steepness colours: a ground covers the recorded lines behind it, with no height
- *  lines, dividing lines or arrows; a tap brings its direction arrow. */
+/** A slope section shows only its steepness colours and height lines: a ground covers the recorded lines behind it,
+ *  with no dividing lines or arrows; a tap brings its direction arrow. */
 async function calmScenario(browser) {
     if (!segTarget) { console.log('skipped calm: the site has no slope sections'); return; }
     const drawn = (page, ids) => page.evaluate(layers => window.__map.queryRenderedFeatures({layers}).length, ids);
@@ -1367,8 +1367,9 @@ async function calmScenario(browser) {
             check(spot, `segment ${segTarget.id} is tappable at #${zoom}`);
             const at = await page.evaluate(({x, y}) => window.__map.queryRenderedFeatures([x, y], {layers: ['segment-ground']}).map(f => f.properties.id), spot);
             check(at.includes(segTarget.id), `the ground lies under the section (got ${JSON.stringify(at)})`);
-            const marks = await page.evaluate(() => ['surface-contours', 'segment-breaks', 'segment-way'].filter(id => window.__map.getLayer(id)));
-            check(marks.length === 0, `no height lines, dividing lines or arrows on the map (got ${marks})`);
+            const marks = await page.evaluate(() => ['segment-breaks', 'segment-way'].filter(id => window.__map.getLayer(id)));
+            check(marks.length === 0, `no dividing lines or arrows on the map (got ${marks})`);
+            check(await drawn(page, ['surface-contours']) > 0, 'height lines are drawn on the sections');
             check(await drawn(page, ['segment-way-selected']) === 0, 'no arrow before a tap');
             await page.screenshot({path: path.join(out, `calm-${name}-${zoom}.png`)});
             await tap(page, phone, spot.x, spot.y);

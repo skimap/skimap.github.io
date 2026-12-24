@@ -174,8 +174,8 @@ export function applySegmentFilters(map: Pick<MapLibreMap, 'getLayer' | 'setFilt
     }
 }
 
-/** `detail`: the Studio's look, with height lines, dividing lines, travel arrows and the recorded lines on every
- *  slope section. The public map shows only the steepness colours there. */
+/** `detail`: the Studio's look, with dividing lines, travel arrows and the recorded lines on every slope section.
+ *  The public map shows only the steepness colours and the height lines there. */
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = [], highlight: number[] = [], dimmed = false,
@@ -333,7 +333,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const covers = !!(m.surface && m.segments && !detail);
     if (covers) {
         surface.push({
-            // Covers the recorded lines behind a slope section, so only its colours show.
+            // Covers the recorded lines behind a slope section, so only its colours and height lines show.
             id: 'segment-ground', type: 'fill', source: 'segments', 'source-layer': 'segments', minzoom: 14,
             ...only('segment-ground'), layout: visible(piste),
             paint: {'fill-color': SNOW, 'fill-opacity': 1, 'fill-antialias': false},
@@ -361,14 +361,14 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 ...only('segment-flat'), layout: visible(piste),
                 paint: {'fill-pattern': FLAT_PATTERN, 'fill-opacity': fade['segment-flat'][1]},
             },
-            ...(detail ? [{
+            {
                 // Thin and dark with no white casing: the thin-data hatching in the wash is white
                 // stripes, and white contours ran together with it.
                 id: 'surface-contours', type: 'line', source: 'segments', 'source-layer': 'contours', layout: visible(piste),
                 paint: {'line-color': CONTOUR_COLOR, 'line-opacity': fade['surface-contours'][1], 'line-width': ['interpolate', ['linear'], ['zoom'],
                     14, ['case', ['==', ['get', 'm'], 1], 1.4, 0.9], 17, ['case', ['==', ['get', 'm'], 1], 2.4, 1.4]]},
             },
-            {
+            ...(detail ? [{
                 id: 'segment-breaks', type: 'line', source: 'segments', 'source-layer': 'breaks', layout: visible(piste),
                 paint: {'line-color': '#141a26', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [3, 2]},
             }] as LayerSpecification[] : []),

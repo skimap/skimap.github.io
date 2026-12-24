@@ -38,7 +38,7 @@ Scenes 5 to 10 (`film2.js`) are written in the film's own seconds, by bars of th
 
 **It runs in a loop.** The last slope is the first one: words, skier, music and grooves run over the end into the beginning without a cut (the owner said yes to it on 24 December). A player that does not loop ends on "Kék pálya. Könnyű.", two seconds after the address.
 
-**`kit.js`** has what the film shares with the four short clips (`../clips/`): the windows, the sweeping slope, words, cameras and touch marks.
+**`kit.js`** has what both halves of the film use: the windows, the sweeping slope, words, cameras and touch marks.
 
 Drawn things never look like the app, and nothing is drawn on the app's picture but a light on the black stretch.
 

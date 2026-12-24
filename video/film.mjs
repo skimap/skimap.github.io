@@ -1,6 +1,5 @@
 // Films the real app, one picture per frame, so that slow drawing on this machine never shows:
 //   node video/film.mjs --shot hook [--site https://siterkep.hu] [--size 1080x1920] [--fps 60] [--rough] [--token T] [--gpx FILE]
-//   --profile DIR: a browser that already saved the area, made by video/save-area.mjs; the shots without a network need it
 //   --resorts FILE: the ski areas from this file, for a map build that is not out yet; film again when it is
 // Writes video/footage/<shot>.mp4 and <shot>.json (where and when the screen was tapped).
 //
@@ -34,14 +33,12 @@ fs.mkdirSync(frames, {recursive: true})
 const token = arg('--token')
 if (shot.local && !/localhost|127\.0\.0\.1/.test(site)) { console.error('this shot adds something: film it on this machine, see local_servers.py'); process.exit(2) }
 
-const launch = {env: {...process.env, LANG: 'hu_HU.UTF-8', LANGUAGE: 'hu'}, args: ['--lang=hu-HU', '--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist']}
-const look = {
+const browser = await chromium.launch({env: {...process.env, LANG: 'hu_HU.UTF-8', LANGUAGE: 'hu'}, args: ['--lang=hu-HU', '--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist']})
+const context = await browser.newContext({
   viewport: {width: PHONE, height: Math.round(H * PHONE / W)}, deviceScaleFactor: scale, isMobile: true, hasTouch: true,
-  locale: 'hu-HU', timezoneId: 'Europe/Budapest', colorScheme: 'light', serviceWorkers: shot.saved ? 'allow' : 'block', ...shot.context,
-}
-if (shot.saved && !arg('--profile')) { console.error('this shot needs an area saved before: video/save-area.mjs, then --profile DIR'); process.exit(2) }
-const browser = arg('--profile') ? null : await chromium.launch(launch)
-const context = browser ? await browser.newContext(look) : await chromium.launchPersistentContext(arg('--profile'), {...launch, ...look})
+  locale: 'hu-HU', timezoneId: 'Europe/Budapest', colorScheme: 'light', serviceWorkers: 'block', ...shot.context,
+})
+if (arg('--resorts')) await context.route(/\/resorts\.json$/, r => r.fulfill({path: arg('--resorts'), headers: {'access-control-allow-origin': '*', 'content-type': 'application/json'}}))
 const local = u => ['localhost', '127.0.0.1'].includes(new URL(u).hostname)
 await context.route('**/*', r => r.request().method() === 'GET' || local(r.request().url()) ? r.continue() : r.abort())
 // A site on this machine gets the same forecast as the live one.
@@ -49,7 +46,6 @@ await context.route(u => local(u.href) && u.pathname === '/forecast', async r =>
   const u = new URL(r.request().url())
   await r.fulfill({response: await r.fetch({url: `https://live.siterkep.hu/forecast${u.search}`, headers: {}}), headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}})
 })
-if (arg('--resorts')) await context.route(/\/resorts\.json$/, r => r.fulfill({path: arg('--resorts'), headers: {'access-control-allow-origin': '*', 'content-type': 'application/json'}}))
 await context.addInitScript(() => { try { if (!location.search.includes('first')) localStorage.setItem('skimap.welcomed', '1') } catch { /* fine */ } })
 if (shot.init) await context.addInitScript(shot.init)
 if (token) await context.addInitScript(t => localStorage.setItem('skimap.day.token', t), token)
@@ -73,8 +69,7 @@ const hold = async () => {
 }
 /** Lets the network and the map's workers catch up while the page's clock stands still. */
 const settle = async (ms = 6000) => {
-  // Without a network, tiles beyond the saved area never come: what is on the phone is there at once.
-  const until = Date.now() + (shot.saved ? Math.min(ms, 900) : ms)
+  const until = Date.now() + ms
   while (Date.now() < until) {
     if (await page.evaluate(() => { try { return !window.__map || window.__map.areTilesLoaded() } catch { return false } })) return
     await page.waitForTimeout(40)
@@ -122,7 +117,7 @@ try {
 } catch (e) {
   await page.screenshot({path: path.join(footage, `${name}-failed.png`)}).catch(() => {})
   throw e
-} finally { await (browser ?? context).close() }
+} finally { await browser.close() }
 
 const out = path.join(footage, `${name}.mp4`)
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(frames, '%05d.jpg'),

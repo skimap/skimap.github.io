@@ -1,4 +1,4 @@
-// What the long film and the four clips share: windows into the app, the slope they begin and end on, words, cameras, touches.
+// What film.js and film2.js share: windows into the app, the slope they begin and end on, words, cameras, touches.
 // KIT(timeline) needs the canvases #back and #front; world.js comes first.
 window.KIT = tl => {
   const { C, clamp, mix, fir, skier, snow, rnd } = window.WORLD;

@@ -449,8 +449,8 @@ async function offlineScenario(browser, name, size, phone) {
     const [slat, slon] = second.point;
     const kaprun = areas.find(a => a.was === kaprunName);
     check(kaprun, 'the offline index has Kaprun');
-    // an area nobody has tracked: European runs, no track tiles
-    const bare = areas.filter(a => a.name && a.bytes.europe > 0 && a.bytes.tracks === 0)
+    // an area nobody has tracked: European runs, no track tiles; more than a single lift, so that there is a route to plan
+    const bare = areas.filter(a => a.name && a.bytes.europe > 30000 && a.bytes.tracks === 0)
         .sort((a, b) => kmBetween(a.point, KAPRUN) - kmBetween(b.point, KAPRUN))[0];
     if (!manifest.europe) console.log('skipped offline without tracks and dashed slopes: the site has no European runs');
     else check(bare, 'the offline index has an area without tracks');
@@ -604,6 +604,8 @@ async function offlineWithoutTracks(page, name, phone, area) {
         const pair = row && routePair(`routes/eu/${row[5]}.json`, area.point);
         check(pair, `${area.name} has a route file with a pair to plan`);
         await view(page, 14, lat, lon);
+        // the open legend would lie over the start
+        if (!phone) await page.getByRole('button', {name: 'Hide legend', exact: true}).click();
         const sheet = await planRoute(page, phone, pair);
         await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
         await page.screenshot({path: path.join(out, `${name}-offline-no-tracks-route.png`)});

@@ -43,6 +43,10 @@ the project: what could look better is improved in the app first, and filmed aft
 
 ## State
 - **UX A is merged** (pull request 39; tasks 1 to 5, and the draft of task 6: `docs/privacy/2026-12-24-draft.md`). Left of it: the owner answers the draft's ten "Owner to decide" questions, then task 6, step 3, puts the text on the site. Until then the old notice stays, and UX E must not ask strangers for recordings.
+- **UX E is under way** (pull request 43). Tasks 1 to 3 are done: the link preview, the GPX help, `/?add=1` and the note inside Facebook's browser; `video/FACTS.md` and `video/SHOTS.md`. Task 4 waits for the owner:
+  - The list is `docs/ux/2026-12-24-look-pass.md`, with pictures. **The owner picks** what is improved now, later or not at all; then build, merge, and film again from the live site.
+  - `video/film.mjs` films a shot frame by frame with the page's clock stopped; `video/shots.mjs` says what each opens and taps. The shots `friends` and `add` need a build against the servers that `video/local_servers.py` starts on this machine (its first lines say how), so nothing reaches the live ones.
+  - Still needed from the owner: a recording of their own for the `add` shot; one GPX file exported from Slopes, so that Slopes can join the help; the privacy draft's answers, before any post.
 - **The calmer map is built** (pull request 42; UX D, tasks 1 and 2). Pictures against the live tiles: `docs/superpowers/specs/2026-12-24-calm-map-built.webp`. What a later session should know:
   - `segment-ground`, a snow-coloured fill in the shape of the slope sections, lies right under the steepness colours and covers **everything** below it: the recorded runs, and the recorded lift rides (the wide grey dashes) too.
   - **A lift's line stays in one piece across the slopes** (the owner, 24 December: "The lift line should definitely stay"). On the public map `lift-lines` lies above the steepness colours, darker and a little wider than in the Studio, so that it reads on them.

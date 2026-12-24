@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|start|basemap-retry] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|start|welcome|basemap-retry] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -3745,6 +3745,61 @@ async function startScenario(browser) {
     console.log('OK start');
 }
 
+/** The sentence for a newcomer: there on the first visit, clear of the controls, gone for good with its X, never with a link. */
+async function welcomeScenario(browser) {
+    for (const size of [{width: 390, height: 844}, {width: 844, height: 390}, {width: 1280, height: 800}]) {
+        const phone = size.width < 640, tag = `${size.width}x${size.height}`;
+        for (const locale of ['hu-HU', 'en-US']) {
+            step(`welcome ${tag} ${locale}`);
+            const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale});
+            const page = await context.newPage();
+            const errors = [];
+            page.on('pageerror', e => errors.push(String(e)));
+            await page.goto(`${SITE}/`);
+            await mapReady(page);
+            const line = page.getByTestId('welcome');
+            await line.waitFor({timeout: 5000});
+            await page.screenshot({path: path.join(out, `welcome-${tag}-${locale}.png`)});
+            const text = await line.locator('p').evaluate(e => { const c = getComputedStyle(e); return {lines: Math.round((e.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom)) / parseFloat(c.lineHeight)), cut: e.scrollHeight > e.clientHeight + 1}; });
+            check(text.lines <= 3 && !text.cut, `${tag} ${locale}: the sentence is whole, on at most three lines (${JSON.stringify(text)})`);
+            await layoutCheck(page, `${tag} ${locale} welcome`);
+            const hits = await page.evaluate(() => {
+                const box = s => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); };
+                const a = box('[data-testid=status-line]');
+                return ['[data-testid=map-controls]', '[data-testid=toolbar]', '[data-testid=legend]', '[data-testid=bottom-bar]'].filter(s => {
+                    const b = box(s);
+                    return b && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+                });
+            });
+            check(hits.length === 0, `${tag} ${locale}: the sentence covers no control (${hits})`);
+            await line.getByRole('button').click();
+            await line.waitFor({state: 'detached', timeout: 5000});
+            await page.goto(`${SITE}/`);
+            await page.reload();
+            await mapReady(page);
+            check(await line.count() === 0, `${tag} ${locale}: it stays away after a reload`);
+            check(errors.length === 0, `${tag} ${locale}: no page errors (${errors.join(' | ')})`);
+            await context.close();
+        }
+        step(`welcome ${tag}: a link, and a ski area reached`);
+        const {context, page} = await freshContext(browser, size, phone);
+        await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await mapReady(page);
+        check(await page.getByTestId('welcome').count() === 0, `${tag}: a link opens without the sentence`);
+        await page.goto('about:blank');
+        await page.goto(`${SITE}/`);
+        await mapReady(page);
+        await page.getByTestId('welcome').waitFor({timeout: 5000});
+        await moveTo(page, 8, KAPRUN);
+        check(await page.getByTestId('welcome').count() === 1, `${tag}: it stays while no ski area is reached`);
+        await moveTo(page, 13, KAPRUN);
+        await page.getByTestId('welcome').waitFor({state: 'detached', timeout: 5000});
+        check(await page.evaluate(() => localStorage.getItem('skimap.welcomed')) === '1', `${tag}: reaching a ski area ends it for good`);
+        await context.close();
+    }
+    console.log('OK welcome');
+}
+
 /** Slope and lift names: drawn, still there on a turned map, and each kind has a switch that is remembered. */
 async function namesScenario(browser) {
     const {PMTiles} = createRequire(import.meta.url)('pmtiles');
@@ -3822,6 +3877,7 @@ try {
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'names') { await namesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
+    else if (ONLY === 'welcome') { await welcomeScenario(browser); }
     else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
@@ -3857,6 +3913,7 @@ try {
         console.log('skipped routing: the site has no routes');
     }
     await startScenario(browser);
+    await welcomeScenario(browser);
     await sequencesScenario(browser);
     await allInView(browser);
     await layoutScenario(browser);

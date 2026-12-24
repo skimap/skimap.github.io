@@ -1,0 +1,16 @@
+// The one sentence a first visit shows: what the map is, and where to start. Shown until it did its job, then never again.
+
+export const WELCOMED_KEY = 'skimap.welcomed'
+
+/** Only for somebody new who came to the plain address: a link already says what it opens. */
+export const shouldWelcome = (seen: string | null, url: {search: string; hash: string}): boolean =>
+  seen === null && url.search === '' && url.hash === ''
+
+/** What this browser remembers of the greeting; null also when the storage is blocked. */
+export function seenWelcome(): string | null {
+  try { return localStorage.getItem(WELCOMED_KEY) } catch { return null }
+}
+
+export function markWelcomed(): void {
+  try { localStorage.setItem(WELCOMED_KEY, '1') } catch { /* private mode: it stays away for this visit */ }
+}

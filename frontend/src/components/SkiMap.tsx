@@ -28,7 +28,8 @@ import {useViewportWidth} from './useViewportWidth'
 import {useKeepInView} from './useKeepInView'
 import type {SheetBox} from '../map/keepInView'
 import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
-import StatusLine, {InviteChip, pickStatus, ToastText, type Toast} from './StatusLine'
+import StatusLine, {InviteChip, pickStatus, ToastText, WelcomeLine, type Toast} from './StatusLine'
+import {markWelcomed, seenWelcome, shouldWelcome} from '../welcome'
 import {savedAreas} from '../offline/runtime'
 import GroupChip from './GroupChip'
 import GroupSheet, {JoinCard} from './GroupSheet'
@@ -108,6 +109,8 @@ function loadNames(): NamesShown {
 interface PinState { at: LatLon; label: string | null; time: string | null; mine: boolean }
 interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean} }
 const PIN_ZOOM = 15;
+/** From this zoom (as the address counts it) a ski area fills the screen: a newcomer has found one. */
+const FOUND_ZOOM = 10;
 /** The meeting point being named before it is sent to the group. */
 interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean }
 
@@ -126,6 +129,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // entry, so that closing a sheet cannot return to an address that still holds the link.
     // An invite link is read in the same step, before the address is cleaned.
     const [opening] = useState(() => {
+        const welcome = shouldWelcome(seenWelcome(), window.location);
         const link = initialFromLink(parseShared(window.location.search));
         const invite = LIVE_URL !== '' ? parseInvite(window.location.search) : null;
         // The owner's upload notification opens "./?review=1": the reports, once we know this is the owner.
@@ -134,7 +138,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         // A "your day is on the map" notification opens "./?day=<id>" or "./?days=1".
         const day = readDayLink(window.location.search);
         clearShared();
-        return {...link, invite, review, badInvite, day};
+        return {...link, invite, review, badInvite, day, welcome};
     });
     const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route ? routeFromLink(opening.route) : {key: 'default'});
@@ -162,6 +166,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         try { localStorage.setItem(NAMES_STORAGE_KEY, JSON.stringify(n)); } catch { /* private mode */ }
     }, []);
     const [map, setMap] = useState<maplibregl.Map | null>(null);
+    // The sentence for a newcomer goes for good with its X, or once they have reached a ski area.
+    const [welcome, setWelcome] = useState(opening.welcome);
+    const endWelcome = useCallback(() => { setWelcome(false); markWelcomed(); }, []);
+    useEffect(() => {
+        if (!map || !welcome) return;
+        const onMove = () => { if (map.getZoom() + HASH_ZOOM_OFFSET >= FOUND_ZOOM) endWelcome(); };
+        map.on('moveend', onMove);
+        return () => { map.off('moveend', onMove); };
+    }, [map, welcome, endWelcome]);
     const sun = useSun({manifest, map, active: activeLayer === 'sun'});
     const wide = useWide();
     const viewportWidth = useViewportWidth();
@@ -535,6 +548,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
         day: track.showingId !== null,
         offline,
+        welcome,
     });
     const openAccount = useCallback(() => {
         setAccountTab('profile');
@@ -578,7 +592,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     <SkiAreaSelector areas={skiAreas}
                                      euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                      onRoute={hasRoutes(manifest) ? openRoute : undefined}
-                                     onSelect={([lat, lon], name) => { map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); }}/>
+                                     onSelect={([lat, lon], name) => { map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); if (welcome) endWelcome(); }}/>
                 </SearchRow>}
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:
                     the search field and the map controls (a row, centred on the field) share the first line, the
@@ -595,6 +609,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                        meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
                         {status?.kind === 'day' && <ShownDayChip label={shownLabel} from={shownFrom} onBack={backToShown} onClear={() => setTrackOn(false)}/>}
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline}/>}
+                        {status?.kind === 'welcome' && <WelcomeLine text={t('welcome.text')} onClose={endWelcome}/>}
                     </StatusLine>
                     </div>
                     {!wide && <div className="ml-auto"><MapControls locate={locate} compass={compass}/></div>}

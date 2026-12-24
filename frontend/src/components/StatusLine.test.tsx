@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import StatusLine, {InviteChip, pickStatus, ToastText} from './StatusLine'
+import StatusLine, {InviteChip, pickStatus, ToastText, WelcomeLine} from './StatusLine'
 import {format, STRINGS} from '../i18n'
 import GroupChip from './GroupChip'
 import OfflineChip from './OfflineChip'
@@ -89,5 +89,19 @@ describe('the shown day in the status line', () => {
     it('says the same in Hungarian', () => {
         expect(STRINGS.hu['day.backDays']).toBe('Napjaim');
         expect(STRINGS.hu['day.backReports']).toBe('Jelentések');
+    });
+});
+
+describe('the welcome sentence', () => {
+    it('comes after everything else', () => {
+        expect(pickStatus({...none, welcome: true})).toEqual({kind: 'welcome'});
+        expect(pickStatus({...none, offline: true, welcome: true})).toEqual({kind: 'offline'});
+    });
+    it('says the whole sentence and has a close button', () => {
+        const h = renderToStaticMarkup(<WelcomeLine text={STRINGS.hu['welcome.text']} onClose={() => {}}/>);
+        expect(h).toContain(STRINGS.hu['welcome.text']);
+        expect(h).toContain(`aria-label="${STRINGS.hu['sheet.close']}"`);
+        expect(h).not.toContain('truncate');
+        expect(h).not.toContain('line-clamp');
     });
 });

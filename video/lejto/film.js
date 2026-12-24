@@ -3,7 +3,7 @@
   const { C, clamp, mix, io, out, span, colour, skier, fir, snow, rnd } = window.WORLD;
   const W = 1080, H = 1920, TOP = 600, film = { t: 0 };
   // The scenes are written in the storyboard's seconds; BARS sets their changes on the bars of the music (score.py).
-  const BARS = [[0, 0], [3.15, 3.15], [5.85, 5.85], [8.6, 8.55], [11.25, 11.25], [12.1, 12.1], [13.4, 13.95], [16.1, 16.65], [18.6, 19.35], [21.5, 22.05], [24.25, 24.75], [27.2, 27.45], [30.35, 30.15], [31.7, 32.17], [32.5, 32.85], [37.5, 38.4]];
+  const BARS = [[0, 0], [3.15, 3.15], [5.85, 5.85], [8.6, 8.55], [11.25, 11.25], [12.1, 12.1], [13.4, 13.95], [16.1, 16.65], [18.6, 19.35], [21.5, 22.05], [24.25, 24.75], [27.2, 27.45], [30.35, 30.15], [31.7, 32.17], [32.5, 32.85], [37.5, 38.25]];
   const warp = (from, to) => v => { const i = Math.min(BARS.length - 2, Math.max(0, BARS.findIndex(b => b[from] > v) - 1 + (v >= BARS[BARS.length - 1][from] ? BARS.length : 0))), a = BARS[i], b = BARS[i + 1]; return a[to] + (v - a[from]) * (b[to] - a[to]) / (b[from] - a[from]); };
   const onBar = warp(0, 1), told = warp(1, 0);
   const el = id => document.getElementById(id), back = el('back').getContext('2d'), front = el('front').getContext('2d');
@@ -105,6 +105,7 @@
       front.save(); front.beginPath(); front.rect(0, TOP, W, H); front.clip(); stroke(front, edge, -10, W + 10, C.blue, 18); front.restore();
       [[0, 1.6, 'sun'], [-265, 0.95, 'rose']].forEach(([dx, s, coat]) => { const x = mix(-60, 1500, sweep) + dx; skier(front, x, edge(x) - 9, Math.atan(0.25), { s, coat, sway: Math.sin(t * 5 + dx) }); });
     } else show('route', t >= 28.6 ? band(() => TOP, () => H) : '');
+    window.FILM?.later?.(film.t);
     el('area').firstElementChild.style.transform = cam(190, 1 + 0.05 * span(t, 24.3, 28.6, k => clamp(k)));
   };
   /** The app's row `top` at the top of the window, at this size, from the app's column `left` on. */
@@ -112,16 +113,17 @@
   const at = (top, s, left) => ({ scale: s, x: -left * s, y: -top * s });
 
   const tl = gsap.timeline({ paused: true });
-  tl.to(film, { t: 38.4, duration: 38.4, ease: 'none', onUpdate: draw }, 0);
-  const words = (id, a, b) => {
-    const from = onBar(a), to = b && onBar(b);
+  const END = +el('root').dataset.duration;
+  tl.to(film, { t: END, duration: END, ease: 'none', onUpdate: draw }, 0);
+  const words = (id, a, b) => sayAt(id, onBar(a), b && onBar(b));
+  const sayAt = (id, from, to) => {
     const r = `#${id} .row > span, #${id} .num, #${id} .label`;
     tl.set(`#${id}`, { visibility: 'visible' }, from);
     if (from > 0) tl.fromTo(r.replace(`#${id} .label`, `#${id} .label:not(#t11b)`), { yPercent: 112, opacity: 0 }, { yPercent: 0, opacity: 1, duration: 0.55, ease: 'expo.out', stagger: 0.07 }, from);
     if (to) tl.to(r, { yPercent: -60, opacity: 0, duration: 0.26, ease: 'power2.in', stagger: 0.03 }, to - 0.32);
   };
   gsap.set('.say, .key', { visibility: 'hidden' }); gsap.set('#t1', { visibility: 'visible' });
-  [['t1', 0, 3.4], ['t2', 3.45, 6.1], ['t3', 6.4, 8.75], ['t4', 9.05, 11.4], ['t5', 11.75, 13.75], ['t6', 13.8, 16.45], ['t7', 16.5, 18.8], ['t8', 19.2, 21.45], ['t9', 21.5, 24.45], ['t10', 24.75, 27.55], ['t11', 27.95, 30.6], ['t12', 30.65, 32.45], ['t13', 32.5, 0]].forEach(w => words(...w));
+  [['t1', 0, 3.4], ['t2', 3.45, 6.1], ['t3', 6.4, 8.75], ['t4', 9.05, 11.4], ['t5', 11.75, 13.75], ['t6', 13.8, 16.45], ['t7', 16.5, 18.8], ['t8', 19.2, 21.45], ['t9', 21.5, 24.45], ['t10', 24.75, 27.55], ['t11', 27.95, 30.6], ['t12', 30.65, 32.45], ['t13', 32.5, 37.5]].forEach(w => words(...w));
   tl.fromTo('#t11b', { opacity: 0 }, { opacity: 1, duration: 0.3 }, onBar(29.0)); gsap.set('#t11b', { opacity: 0 });
   ['k1', 'k2', 'k3'].forEach((k, i) => tl.set('#' + k, { visibility: 'visible' }, 9.5625 + i * 0.3375).fromTo('#' + k, { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, ease: 'power3.out' }, 9.5625 + i * 0.3375).to('#' + k, { opacity: 0, duration: 0.22 }, 11.1));
   // cameras: the near map drifts; the dive ends on the card; the route pulls back to the buttons
@@ -135,7 +137,9 @@
     .to('#route-cam', { ...at(323.5, 1.28, 118), duration: 1.0, ease: 'power2.inOut' }, onBar(31.7) + 0.1);
   gsap.set('#facts-cam', at(1678, 1.25, 26));
   tl.fromTo('#facts', { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, onBar(28.95));
+  window.FILM = { tl, el, back, front, band, show, stroke, sayAt, at, W, H, TOP };
+  window.redraw = draw;
   draw();
-  document.fonts.load('760 74px Film').then(draw);
+  document.fonts.load('760 74px Film').then(() => window.redraw());
   window.__timelines = window.__timelines || {}; window.__timelines['main'] = tl;
 })();

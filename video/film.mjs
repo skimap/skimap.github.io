@@ -40,6 +40,7 @@ const context = await browser.newContext({
 const local = u => ['localhost', '127.0.0.1'].includes(new URL(u).hostname)
 await context.route('**/*', r => r.request().method() === 'GET' || local(r.request().url()) ? r.continue() : r.abort())
 await context.addInitScript(() => { try { if (!location.search.includes('first')) localStorage.setItem('skimap.welcomed', '1') } catch { /* fine */ } })
+if (shot.init) await context.addInitScript(shot.init)
 if (token) await context.addInitScript(t => localStorage.setItem('skimap.day.token', t), token)
 const page = await context.newPage()
 // CSS movements have a timeline of their own, in real time: it stands still, and step() moves each one on.

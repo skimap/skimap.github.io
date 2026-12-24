@@ -1,6 +1,6 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2), the look pass and the three things the owner asked for on 24 December are merged (pull requests 39 to 48). UX E is under way:** the owner asked for a third cut, one long film that shows everything; scenes 1 to 4 of it are with the owner (`video/lejto/README.md`). UX D, tasks 3 and 4, are not started.
+Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2), the look pass and the three things the owner asked for on 24 December are merged (pull requests 39 to 48). UX E is under way:** the owner asked for a third cut, one long film that shows everything; scenes 1 to 4 are approved, and the whole film (2 min 15 s) is with the owner (`video/lejto/README.md`). UX D, tasks 3 and 4, are not started.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 

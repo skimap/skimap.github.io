@@ -1,12 +1,12 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A is merged. UX B is built and waits in its pull request; C, D and E are not started.** The owner has said that
+Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A is merged. UX B is built and waits in pull request 40; C, D and E are not started.** The owner has said that
 each block gets its own session.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Check that the pull request of UX B is merged, then branch from `main`.
+1. Check that pull request 40 (UX B) is merged, then branch from `main`.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 

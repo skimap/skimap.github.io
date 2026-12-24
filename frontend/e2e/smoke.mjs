@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|layout|offline|routing|follow|sun|names] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|layout|offline|routing|follow|sun|names|basemap-retry] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -1232,6 +1232,26 @@ async function followScenario(browser, name, size, phone, shot) {
 }
 
 /** The basemap still draws away from the ski areas: 30 km from Kaprun at zoom 12 it has features. Needs a site with a basemap. */
+/** The recorded runs' file answers with an error until the map's own quick tries are used up: the map must still get
+ *  it, with nobody reloading. Every source goes this way, the background map too. */
+async function basemapRetryScenario(browser) {
+    step('a map file that failed comes back');
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+    const page = await context.newPage();
+    let asked = 0;
+    await page.route('**/tracks.pmtiles', route => (++asked <= 4
+        ? route.fulfill({status: 503, headers: {'Access-Control-Allow-Origin': '*'}, body: 'busy'}) : route.continue()));
+    const start = Date.now();
+    await page.goto(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await page.waitForFunction(layers => {
+        const m = window.__map;
+        return !!m && layers.every(l => m.getLayer(l)) && m.queryRenderedFeatures({layers}).length > 0;
+    }, TRACK_LAYERS, {timeout: 25000}).catch(() => check(false, `the runs of Kaprun are drawn within 25 s without a reload (${asked} requests)`));
+    check(asked > 4, `the file was asked for again after four errors (got ${asked} requests)`);
+    await context.close();
+    console.log(`OK basemap-retry (drawn after ${((Date.now() - start) / 1000).toFixed(1)} s, ${asked} requests)`);
+}
+
 async function basemapStep(browser) {
     step('basemap away from Kaprun');
     const {context, page, errors} = await freshContext(browser, {width: 375, height: 812}, true);
@@ -3600,6 +3620,7 @@ try {
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'names') { await namesScenario(browser); }
+    else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
     else if (ONLY === 'layout') { await layoutScenario(browser); }
@@ -3647,6 +3668,7 @@ try {
     } else {
         console.log('skipped sun: the site has no sun data');
     }
+    await basemapRetryScenario(browser);
     if (manifest.basemap) await basemapStep(browser);
     else console.log('skipped: no basemap');
     }

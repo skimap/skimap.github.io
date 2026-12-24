@@ -652,7 +652,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}

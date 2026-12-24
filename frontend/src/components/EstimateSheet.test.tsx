@@ -57,5 +57,7 @@ describe('tap order', () => {
         const src = readProjectFile('src/components/SkiMap.tsx');
         expect(src).toContain('onEstimate={selectEstimate}');
         expect(src).toContain("<EstimateSheet");
+        // and marks the run on the map
+        expect(src).toContain('estimate={estimate?.id ?? null}');
     });
 });

@@ -3,7 +3,7 @@ import {createExpression, featureFilter, validateStyleMin} from '@maplibre/mapli
 import type {FillLayerSpecification, LayerSpecification, SourceSpecification, StyleSpecification} from 'maplibre-gl'
 import {type LayerId, RISE_COLOR} from '../legend'
 
-import {ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, applySegmentFilters, segmentFilters, trackFilters, visibleHighlight} from './style'
+import {applyEstimate, ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, applySegmentFilters, segmentFilters, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, LIFT_LINE_COLOR, LIFT_NAME_COLOR, PISTE_LEGEND} from '../legend'
@@ -587,11 +587,55 @@ describe('buildStyle, European estimates', () => {
         for (const id of EU_LAYERS) expect(index(id)).toBeLessThan(Math.min(...measured));
     });
 
+    describe('a tapped run', () => {
+        const style = (estimate: string | null) => buildStyle(EU, 'piste', 'en', null, null, null, [], [], false, undefined, [], false, estimate);
+        const HALO = ['eu-selected-casing', 'eu-selected'];
+        const mine = ['==', ['get', 'id'], 'way/7'];
+
+        it('gets a dark and white band under its dashes, like a tapped slope section', () => {
+            const s = style('way/7');
+            const index = (id: string) => s.layers.findIndex(l => l.id === id);
+            for (const id of HALO) {
+                expect(layer(s, id)).toMatchObject({source: 'europe', 'source-layer': 'eu_runs', filter: mine});
+                expect(layer(s, id).paint['line-dasharray']).toBeUndefined();
+            }
+            expect(HALO.map(id => layer(s, id).paint['line-color'])).toEqual(['#141a26', '#ffffff']);
+            expect(index(HALO[0])).toBeLessThan(index(HALO[1]));
+            expect(index(HALO[1])).toBeLessThan(index('eu-runs'));
+            expect(index(HALO[1])).toBeLessThan(index('eu-pieces'));
+        });
+
+        it('keeps its own dashes full and fades the other estimates', () => {
+            const s = style('way/7');
+            expect(layer(s, 'eu-runs').paint['line-opacity']).toEqual(['case', mine, 0.85, 0.35]);
+            expect(layer(s, 'eu-pieces').paint['line-opacity']).toEqual(['case', mine, 0.9, 0.35]);
+        });
+
+        it('leaves the map as it is when none is tapped', () => {
+            const s = style(null);
+            for (const id of HALO) expect(layer(s, id).filter).toEqual(['boolean', false]);
+            expect(layer(s, 'eu-pieces').paint['line-opacity']).toBe(0.9);
+        });
+
+        it('is set on a live map with the same values', () => {
+            const set: unknown[] = [];
+            const map = {getLayer: (id: string) => ({id}), setFilter: (id: string, f: unknown) => set.push([id, f])};
+            applyEstimate(map as never, 'way/7');
+            const s = style('way/7');
+            expect(set).toEqual(HALO.map(id => [id, layer(s, id).filter]));
+            for (const id of ['eu-runs', 'eu-pieces'] as const) expect(surfacePaint(false, false, 'way/7')[id]).toEqual(['line-opacity', layer(s, id).paint['line-opacity']]);
+        });
+
+        it('is hidden with the estimates in the other views', () => {
+            for (const id of HALO) expect(visibility(buildStyle(EU, 'heat', 'en'), id)).toBe('none');
+        });
+    });
+
     it('has no europe source or layer without the manifest key', () => {
         const s = buildStyle(M, 'piste', 'en');
         expect(s.sources.europe).toBeUndefined();
         expect(s.sources.euhillshade).toBeUndefined();
-        for (const id of [...EU_LAYERS, 'eu-hillshade']) expect(s.layers.some(l => l.id === id)).toBe(false);
+        for (const id of [...EU_LAYERS, 'eu-selected-casing', 'eu-selected', 'eu-hillshade']) expect(s.layers.some(l => l.id === id)).toBe(false);
     });
 
     it('shades the European terrain from the tile template, under the resorts\u2019 finer hillshade', () => {

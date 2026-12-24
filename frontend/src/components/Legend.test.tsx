@@ -38,6 +38,10 @@ describe('colour samples', () => {
         expect(rings(renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat={false} onLayerChange={noop} onClose={noop}/>))).toBe(8);
         expect(rings(html({layer: 'piste', hasHeat: false}))).toBe(8);
     });
+    it('the sheet leaves a pixel at both ends of the bar, or its scrolling body would cut the outer rings off', () => {
+        const h = renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat={false} onLayerChange={noop} onClose={noop}/>);
+        expect(h).toMatch(/class="grid grid-cols-8 [^"]*\bpx-px\b[^"]*"><div [^>]*class="shadow-/);
+    });
     it('so do the small strips in the phone\'s key bar', () => {
         vi.stubGlobal('window', {matchMedia: () => ({matches: false, addEventListener: noop, removeEventListener: noop})});
         expect(rings(html({layer: 'piste', hasHeat: false}))).toBe(1);

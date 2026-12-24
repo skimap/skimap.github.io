@@ -74,7 +74,7 @@ function PisteBar() {
     const labels = [`<${PISTE_LIMITS[0]}`, ...PISTE_LIMITS.slice(1).map(String), `>${PISTE_LIMITS[PISTE_LIMITS.length - 1]}`];
     return (
         <div>
-            <div className="grid grid-cols-8 gap-[2px] h-[14px]">
+            <div className="grid grid-cols-8 gap-[2px] h-[14px] px-px">
                 {colours.map((c, i) => <div key={c} style={{background: c}}
                                             className={`${SWATCH_RING} ${i === 0 ? 'rounded-l-[2px]' : i === colours.length - 1 ? 'rounded-r-[2px]' : ''}`}/>)}
             </div>

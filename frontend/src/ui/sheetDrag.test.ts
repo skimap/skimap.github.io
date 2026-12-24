@@ -1,5 +1,23 @@
 import {describe, expect, it} from 'vitest'
-import {detentAfterDrag, releaseCloses} from './sheetDrag'
+import {detentAfterDrag, dragBegins, inField, releaseCloses} from './sheetDrag'
+
+describe('dragBegins', () => {
+    it('leaves a tap with a rolling finger to the browser: an iPhone drops the tap once a move is cancelled', () => {
+        for (const dy of [0, 1, -3, 7, -7]) expect(dragBegins(dy), String(dy)).toBe(false);
+    });
+    it('takes a pull before the phone starts to scroll by itself, at about 10 px', () => {
+        for (const dy of [8, -8, 40]) expect(dragBegins(dy), String(dy)).toBe(true);
+    });
+});
+
+describe('inField', () => {
+    const at = (inside: boolean) => ({closest: (s: string) => inside && s.includes('input') ? {} : null}) as unknown as EventTarget;
+    it('knows a touch in a field, where moving the finger moves the cursor', () => {
+        expect(inField(at(true))).toBe(true);
+        expect(inField(at(false))).toBe(false);
+        expect(inField(null)).toBe(false);
+    });
+});
 
 describe('releaseCloses', () => {
     it('closes after a long pull', () => {

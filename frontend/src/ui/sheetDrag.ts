@@ -1,4 +1,17 @@
-// When a pulled-down bottom sheet closes on release.
+// When a bottom sheet starts to follow the finger, and when a pulled-down one closes on release.
+
+/** A finger that rolls this little is a tap. Safari on the iPhone reports every such move to the page and gives no
+ *  click, and a field no focus, once the page cancels one. Below the 10 px or so where the phone scrolls by itself. */
+const SLOP_PX = 8;
+
+/** Whether a touch that moved this far is a drag of the sheet (dy < 0 is up). */
+export const dragBegins = (dy: number): boolean => Math.abs(dy) >= SLOP_PX;
+
+/** A touch in a field belongs to the field: moving the finger there moves the cursor. */
+export function inField(target: EventTarget | null): boolean {
+    const el = target as {closest?: (s: string) => unknown} | null;
+    return !!el && typeof el.closest === 'function' && !!el.closest('input, select, textarea');
+}
 
 /** A pull of a quarter of the sheet's height closes it (at most 120 px, so tall sheets need no
  *  long reach), and so does a quick downward flick. */

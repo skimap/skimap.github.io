@@ -2176,6 +2176,11 @@ async function fakeLive(context, group, meet) {
         const headers = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS'};
         if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
         const url = new URL(req.url());
+        if (req.method() === 'POST' && url.pathname === `/g/${group}`) { // my own position comes back with the others
+            const {member: id, name, lat = null, lon = null} = req.postDataJSON();
+            if (!members.some(m => m.id === id)) members.push({id, name, acc: 10, age: 0, eta: null});
+            Object.assign(members.find(m => m.id === id), {lat, lon});
+        }
         const body = req.method() === 'POST' && url.pathname === '/g' ? {group} : req.method() === 'DELETE' ? {} : {members, meet};
         return route.fulfill({status: 200, contentType: 'application/json', headers, body: JSON.stringify(body)});
     });
@@ -3753,6 +3758,64 @@ async function welcomeScenario(browser) {
             step(`welcome ${tag} ${locale}`);
             const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale});
             const page = await context.newPage();
+/** A tap as an iPhone sends it: the finger rolls a pixel or two, every such move reaches the page, and a page that
+ *  cancels one gets no click, so a field stays without focus. (Chromium keeps moves this small to itself.) */
+async function iosTap(page, locator, roll = 2) {
+    return locator.evaluate((el, roll) => {
+        const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const target = document.elementFromPoint(x, y);
+        const send = (type, dy) => {
+            const at = new Touch({identifier: 1, target, clientX: x, clientY: y + dy});
+            const live = type === 'touchend' ? [] : [at];
+            return target.dispatchEvent(new TouchEvent(type, {bubbles: true, cancelable: true, touches: live, targetTouches: live, changedTouches: [at]}));
+        };
+        let click = send('touchstart', 0);
+        for (let d = 1; d <= roll; d++) click = send('touchmove', d) && click;
+        click = send('touchend', roll) && click;
+        if (click) { target.focus(); target.click(); }
+        return {click, hit: el === target || el.contains(target)};
+    }, roll);
+}
+
+/** Naming the group's meeting point on a phone: the field takes the tap, and what is typed stays while the group updates. */
+async function meetNameScenario(browser) {
+    const GROUP = 'AAAAAAAAAAAAAAAAAAAAAA';
+    step('meet name: a finger that rolls a little still taps the field');
+    const context = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block',
+        permissions: ['geolocation'], geolocation: {latitude: KAPRUN[0], longitude: KAPRUN[1], accuracy: 10}});
+    await fakeLive(context, GROUP, null);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`${FAKE_LIVE_SITE}/?group=${GROUP}#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+    await mapReady(page);
+    const join = page.getByRole('dialog').first();
+    await join.getByRole('textbox').fill('Bela');
+    await join.getByRole('button', {name: 'Join', exact: true}).click();
+    await page.getByTestId('group-chip').click();
+    await page.getByRole('button', {name: 'Meet here', exact: true}).click();
+    const card = page.getByRole('dialog', {name: 'Meet here'});
+    await card.waitFor({timeout: 10000});
+    await page.waitForTimeout(500); // the sheet has slid in
+    const field = card.getByRole('textbox');
+    const tapped = await iosTap(page, field);
+    check(tapped.hit, 'nothing lies over the name field');
+    check(tapped.click, 'the sheet leaves such a tap alone');
+    check(await field.evaluate(el => el === document.activeElement), 'the field has the keyboard');
+    await page.keyboard.type('Gipfel');
+    await page.waitForResponse(r => r.url().endsWith(`/g/${GROUP}`), {timeout: 20000}); // the group answers meanwhile
+    await page.waitForTimeout(300);
+    await page.keyboard.type('bahn');
+    check(await field.inputValue() === 'Gipfelbahn', `the whole name is there (${await field.inputValue()})`);
+    await page.screenshot({path: path.join(out, 'meet-name.png')});
+    step('meet name: the sheet still closes when it is pulled down');
+    await iosTap(page, card.getByRole('heading', {name: 'Meet here'}), 200);
+    await card.waitFor({state: 'detached', timeout: 5000});
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK meet name');
+}
+
             const errors = [];
             page.on('pageerror', e => errors.push(String(e)));
             await page.goto(`${SITE}/`);
@@ -3921,6 +3984,7 @@ try {
     } else {
         console.log('skipped routing: the site has no routes');
     }
+    else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     await startScenario(browser);
     await welcomeScenario(browser);
     await sequencesScenario(browser);
@@ -3954,3 +4018,4 @@ try {
     servers.forEach(s => s.close());
 }
 process.exit(code);
+    await meetNameScenario(browser);

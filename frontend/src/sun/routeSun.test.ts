@@ -117,3 +117,36 @@ describe('litShare', () => {
         expect(f(block([{from: TOP, to: little, lit: true}]))).toBeNull()
     })
 })
+
+describe('what a sunnier way has to be worth', () => {
+    const LIFT = 0, WALK = 2
+    // the shady slope, or round: `by` leads to EAST, from there the sunny slope of `m` metres ends at the bottom
+    const round = (by: number, bySeconds: number, from: [number, number]) => {
+        const nodes = [TOP, from, DOWN]
+        const g = parseRoutes({format: 2, nodes: nodes.map(([x, y]) => pt(x, y)), ids: ['t', 'e', 'd'], runs: [['Shade', 0], ['Sun', 0]],
+            edges: [[0, 2, SKI, 200, 20, 0, 0, 0], [0, 1, by, bySeconds, null, 0, -1, 1], [1, 2, SKI, 60, 20, 0, 1, 2]],
+            geoms: [[TOP, DOWN], [TOP, from], [from, DOWN]].map(l => l.map(([x, y]) => pt(x, y)))})
+        return plan(g, at('11:00'), null, block([{from: TOP, to: DOWN, lit: false}, {from, to: DOWN, lit: true}]))
+    }
+    it('takes a lift to a long sunny slope', () => {
+        expect(round(LIFT, 300, [1500, 0]).sun).toMatchObject({kind: 'sunnier'})
+    })
+    it('does not call a way sunny that mostly rides a lift instead of skiing', () => {
+        expect(round(LIFT, 300, [1000, -500]).sun).toMatchObject({kind: 'same', share: 0})
+    })
+    it('does not send anybody walking for the sun', () => {
+        expect(round(WALK, 180, [1500, 0]).sun).toMatchObject({kind: 'same', share: 0})
+    })
+    it('takes a nearly as sunny way that is much shorter', () => {
+        const NEAR: [number, number] = [900, -200], FAR: [number, number] = [2000, -200]
+        const lines: [number, number][][] = [[TOP, DOWN], [TOP, NEAR], [NEAR, DOWN], [TOP, FAR], [FAR, DOWN]]
+        const g = parseRoutes({format: 2, nodes: [TOP, NEAR, FAR, DOWN].map(([x, y]) => pt(x, y)), ids: ['t', 'n', 'f', 'd'], runs: [['Shade', 0], ['Near', 0], ['Far', 0]],
+            edges: [[0, 3, SKI, 500, 20, 0, 0, 0], [0, 1, SKI, 130, 20, 0, 1, 1], [1, 3, SKI, 430, 20, 0, 1, 2], [0, 2, SKI, 430, 20, 0, 2, 3], [2, 3, SKI, 430, 20, 0, 2, 4]],
+            geoms: lines.map(l => l.map(([x, y]) => pt(x, y)))})
+        const b = block([{from: TOP, to: DOWN, lit: false}, {from: TOP, to: NEAR, lit: true}, {from: NEAR, to: [990, -870], lit: true}, {from: [990, -870], to: DOWN, lit: false},
+            {from: TOP, to: FAR, lit: true}, {from: FAR, to: DOWN, lit: true}])
+        const {result, sun} = plan(g, at('11:00'), null, b)
+        expect(names(result)).toEqual(['Near'])
+        expect(sun).toMatchObject({kind: 'sunnier', extra: 60})
+    })
+})

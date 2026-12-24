@@ -132,3 +132,18 @@ describe('clearShared', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('a route that prefers sunny slopes', () => {
+  const link: SharedLink = {kind: 'route', from: [47.1, 12.1], to: [47.2, 12.2], mode: 'red', noLifts: false, sunny: true}
+  it('travels as sun=1', () => {
+    const url = sharedUrl('https://x/', link, '')
+    expect(url).toContain('sun=1')
+    expect(parseShared(new URL(url).search)).toEqual(link)
+  })
+  it('is not in a link without it', () => {
+    const {sunny: _, ...plain} = link
+    const url = sharedUrl('https://x/', plain, '')
+    expect(url).not.toContain('sun')
+    expect(parseShared(new URL(url).search)).toStrictEqual(plain)
+  })
+})

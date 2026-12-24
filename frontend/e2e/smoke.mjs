@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|start|welcome|meetname|basemap-retry|calm] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|names|start|welcome|meetname|basemap-retry|calm] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -2708,6 +2708,48 @@ async function openSun(browser, size, phone, forecast) {
     return {context, page, errors};
 }
 
+/** The planner's switch for sunny slopes: from a link, by hand, remembered, and off without a word about the sun. */
+async function sunnyScenario(browser) {
+    const pair = routePair();
+    check(pair, 'routes.json has a route pair');
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US'});
+    await context.route('https://api.open-meteo.com/**', route => route.fulfill({status: 200, contentType: 'application/json',
+        headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(forecastStub('Europe/Vienna', 10, -1))}));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const query = `?from=${pair.from.join(',')}&to=${pair.to.join(',')}&mode=fastest`;
+    const sheet = page.getByRole('dialog', {name: 'Plan a route'});
+    const sw = sheet.getByRole('switch', {name: 'Prefer sunny slopes'});
+    const line = sheet.getByTestId('route-sun');
+
+    step('sunny: a shared link turns it on');
+    await page.goto(`${SITE}/${query}&sun=1`);
+    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 30000});
+    check(await sw.getAttribute('aria-checked') === 'true', 'the switch is on for a link with sun=1');
+    await line.filter({hasText: /≈\d+% in the sun.* · estimate$/}).waitFor({timeout: 15000});
+    const box = await sw.boundingBox();
+    check(box.height >= 44 && box.x + box.width <= 375, `the switch is a 44 px target inside the screen (${box.height})`);
+    await page.screenshot({path: path.join(out, 'sunny-phone.png')});
+
+    step('sunny: off says nothing about the sun');
+    await sw.click();
+    await line.waitFor({state: 'detached', timeout: 5000});
+    check(await sheet.getByText(ROUTE_SUMMARY).count() === 1, 'the plain route shows');
+
+    step('sunny: the choice stays, but a link shows the route as it was sent');
+    await sw.click();
+    await line.waitFor({timeout: 15000});
+    check(await page.evaluate(() => localStorage.getItem('skimap.sunny')) === '1', 'the choice is kept on the phone');
+    await page.goto('about:blank');
+    await page.goto(`${SITE}/${query}`);
+    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 30000});
+    check(await sw.getAttribute('aria-checked') === 'false', 'a link without sun=1 shows the plain route');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK sunny');
+}
+
 /** The map has drawn what it has (a repaint, then idle), so screenshots and feature queries are settled. */
 const idle = page => page.evaluate(() => new Promise(r => {
     const m = window.__map;
@@ -4104,6 +4146,7 @@ try {
     else if (ONLY === 'routing') { await routingScenario(browser, 'phone', {width: 375, height: 812}, true); await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'sunny') { await sunnyScenario(browser); }
     else if (ONLY === 'names') { await namesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
@@ -4130,6 +4173,7 @@ try {
     await liveChipsScenario(browser);
     await dayScenario(browser);
     if (manifest.sun) await sunDayHungarianScenario(browser);
+    if (manifest.sun && manifest.routes) await sunnyScenario(browser);
     await lookScenario(browser);
     if (manifest.offline) {
         await offlineScenario(browser, 'phone', {width: 375, height: 812}, true);

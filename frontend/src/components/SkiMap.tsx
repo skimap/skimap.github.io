@@ -107,16 +107,17 @@ function loadNames(): NamesShown {
 
 /** The pin card: a pin a friend shared (read-only) or one the person dropped (label and time to fill in). */
 interface PinState { at: LatLon; label: string | null; time: string | null; mine: boolean }
-interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean} }
+interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean} }
 const PIN_ZOOM = 15;
 /** From this zoom (as the address counts it) a ski area fills the screen: a newcomer has found one. */
 const FOUND_ZOOM = 10;
 /** The meeting point being named before it is sent to the group. */
 interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean }
 
-/** The route sheet's starting values from a shared route; a new `nonce` makes the sheet start afresh for a link opened again. */
-function routeFromLink(route: NonNullable<RouteStart['initial']> & {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean}, nonce = ''): RouteStart {
-    return {key: `link:${route.from}:${route.to}:${route.mode}:${route.noLifts}${nonce}`, initial: route};
+/** The route sheet's starting values from a shared route, shown as the friend saw it (their choice of the sun, not this
+ *  phone's); a new `nonce` makes the sheet start afresh for a link opened again. */
+function routeFromLink(route: NonNullable<RouteStart['initial']> & {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunny?: boolean}, nonce = ''): RouteStart {
+    return {key: `link:${route.from}:${route.to}:${route.mode}:${route.noLifts}:${!!route.sunny}${nonce}`, initial: {...route, sunny: !!route.sunny}};
 }
 
 const UPDATE_TEXT: Record<UpdateResult, StringKey> = {

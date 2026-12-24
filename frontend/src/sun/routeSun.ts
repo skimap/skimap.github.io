@@ -13,8 +13,14 @@ import {sunPosition, type SunPos} from './position'
 export const MIN_GAIN = 0.1
 /** ... and takes at most this much longer, in seconds. */
 export const MAX_EXTRA_S = 600
-/** How many times a minute in the shade counts; the sunniest way within the two limits is taken. */
-const WEIGHTS = [2, 4, 8]
+/** ... and is not sunny only because it hardly skis: it has at least this much of the plain way's slopes, more sunny
+ *  metres than it, and at most this much more walking, in seconds. */
+const MIN_SKIED = 0.75
+const MAX_WALK_S = 60
+/** Of several such ways: a minute longer has to bring this much more sun. */
+const PER_MINUTE = 0.02
+/** How many times a minute in the shade counts, to look for such ways. */
+const WEIGHTS = [2, 3, 5, 8]
 /** With the sun down the way is chosen for this time, in minutes since midnight. */
 const MORNING = 600
 /** Over this cloud cover (%) nothing is called sunny, as in light.ts. */
@@ -119,9 +125,11 @@ function measure(r: RouteOk, field: SunField, depart: Date): {all: number; known
 
 /** How much of the way's slopes is in the sun, 0 to 1; null when the sun data knows less than half of them. */
 export function litShare(r: RouteOk, field: SunField, depart: Date): number | null {
-    const {all, known, lit} = measure(r, field, depart)
-    return known > 0 && known * 2 >= all ? lit / known : null
+    return shareOf(measure(r, field, depart))
 }
+
+const shareOf = ({all, known, lit}: ReturnType<typeof measure>) => known > 0 && known * 2 >= all ? lit / known : null
+const walked = (r: RouteOk) => r.steps.reduce((n, s) => s.kind === 'walk' ? n + s.time : n, 0)
 
 /** `day`: the time the way was chosen for when the sun is down now. `share`: 0 to 1. `extra`: seconds. */
 export type SunAnswer =
@@ -167,20 +175,23 @@ export function sunRoute(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, op
     const plain = route(g, from, to, mode, opts)
     if (!plain.ok || !plain.steps.some(s => s.kind === 'ski')) return {result: plain, sun: null}
     const {when, day} = sunTime(field, depart)
-    const share = litShare(plain, field, when)
+    const has = measure(plain, field, when)
+    const share = shareOf(has)
     if (share === null) return {result: plain, sun: {kind: 'unknown'}}
     const slopes = plain.steps.filter(s => s.kind === 'ski')
     if (slopes.every(s => (field.cloud(new Date(when.getTime() + (s.startOffset + s.time / 2) * 1000)) ?? 0) > THICK_CLOUD)) {
         return {result: plain, sun: {kind: 'cloud', day}}
     }
-    let best: {result: RouteOk; share: number} | null = null
+    let best: {result: RouteOk; share: number; worth: number} | null = null
     const samples = new Map<number, number[]>()
     for (const weight of WEIGHTS) {
         const r = route(g, from, to, mode, {...opts, factor: shadeFactor(g, field, when, weight, samples)})
         if (!r.ok || r.total > plain.total + MAX_EXTRA_S) continue
-        const s = litShare(r, field, when)
-        if (s === null || s < share + MIN_GAIN) continue
-        if (!best || s > best.share || (s === best.share && r.total < best.result.total)) best = {result: r, share: s}
+        if (walked(r) > walked(plain) + MAX_WALK_S) continue
+        const m = measure(r, field, when), s = shareOf(m)
+        if (s === null || s < share + MIN_GAIN || m.all < has.all * MIN_SKIED || m.lit <= has.lit) continue
+        const worth = s - PER_MINUTE * (r.total - plain.total) / 60
+        if (!best || worth > best.worth) best = {result: r, share: s, worth}
     }
     if (!best) return {result: plain, sun: {kind: 'same', share, day}}
     return {result: best.result, sun: {kind: 'sunnier', share: best.share, extra: Math.max(0, best.result.total - plain.total), day}}

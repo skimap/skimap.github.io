@@ -5,8 +5,7 @@ import type maplibregl from 'maplibre-gl'
 import type {FeatureCollection} from 'geojson'
 import type {Manifest} from '../map/manifest'
 import {tileUrl} from '../map/manifest'
-import {ASSET_CACHE, savedSunUrls} from '../offline/areas'
-import {tileStore} from '../offline/runtime'
+import {ASSET_CACHE} from '../offline/areas'
 import {sunFeatures} from '../map/sunLayer'
 import {nowSlot, type Slot} from '../sun/clock'
 import {createLoadGuard} from './loadGuard'
@@ -15,6 +14,7 @@ import {findSun} from '../sun/findSun'
 import type {SunBlock, SunDirectory, SunResortInfo} from '../sun/format'
 import {sampleStatesAt} from '../sun/strip'
 import {keepRecent, RECENT_CACHE} from '../sun/recent'
+import {forecastStorage, openCache, savedSuns} from '../sun/sources'
 
 export interface SunModel {
     /** The manifest has sun data (track resorts, European areas or both). */
@@ -43,18 +43,6 @@ const MOVE_DEBOUNCE_MS = 400;
 export function forecastDue(loadedAt: number | null, lastTry: number | null, now: number): boolean {
     if (lastTry !== null && now - lastTry < FORECAST_REUSE_MS) return false; // no retry storm while offline
     return loadedAt === null || now - loadedAt >= FORECAST_REUSE_MS;
-}
-
-async function openCache(name: string): Promise<Cache | undefined> {
-    try { return typeof caches !== 'undefined' ? await caches.open(name) : undefined; } catch { return undefined; }
-}
-
-async function savedSuns() {
-    return savedSunUrls(await (await tileStore)?.listAreas().catch(() => []) ?? []);
-}
-
-function storage() {
-    try { return window.localStorage; } catch { return undefined; }
 }
 
 const todayAt = (tz: string) => nowSlot(new Date(), tz);
@@ -98,7 +86,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const fetchForecast = useCallback((info: SunResortInfo, token: number | null) => {
         fcBusy.current = true;
         fcTried.current = Date.now();
-        loadForecast(info, {fetch: (...a) => fetch(...a), storage: storage(), now: Date.now})
+        loadForecast(info, {fetch: (...a) => fetch(...a), storage: forecastStorage(), now: Date.now})
             .then(f => {
                 if (token !== null && !guard.current.isCurrent(token)) return;
                 if (resortRef.current?.name !== info.name) return;

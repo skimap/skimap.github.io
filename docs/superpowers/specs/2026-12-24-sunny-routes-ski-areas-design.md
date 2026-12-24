@@ -32,13 +32,13 @@ The film should show skiers what the map gives them (sun, friends, their own ski
 ```
 
 - A switch in a row of its own (en: `Prefer sunny slopes`), so it is not hidden at the end of the chips on a phone. It works together with Leggyorsabb, Kékig, Pirosig and Felvonók nélkül. Off at first; the choice is kept on the device. Where the area has no sun data, the line says `Erre a területre még nincs napadat` (whether there is any is only known once a start is chosen).
-- **The way:** time in the shade counts more than time in the sun, at the hour the skier gets there. The sunnier way is taken when it has at least 10 points more sun and is at most 10 minutes longer. A limit on steepness always holds first.
+- **The way:** time in the shade counts more than time in the sun, at the hour the skier gets there. The sunnier way is taken when it has at least 10 points more sun and is at most 10 minutes longer. It must also have more sunny metres than the plain way, at least three quarters of its slopes and at most a minute more walking (else a lift ride counted as "100% sunny"), and of several such ways each extra minute has to bring 2 points. Measured this way on 235 random trips in eight areas: 27 (11 %) got a sunnier way, typically 1 to 4 minutes longer. A limit on steepness always holds first.
 - **What it says,** under the summary, whenever the switch is on:
-  - a sunnier way: `{n}% napon · {m} perccel hosszabb · becslés`
-  - the same way: `{n}% napon, naposabb út most nincs · becslés`
-  - thick cloud in the forecast: `Felhős idő: a nap most nem számít`
+  - a sunnier way: `≈{n}% napon · {m} perccel hosszabb · becslés` (rounded to 5 %)
+  - the same way: `≈{n}% napon, nincs jóval naposabb út · becslés`
+  - thick cloud in the forecast: `Felhős idő várható, a napot nem számoltuk`
   - before sunrise and after sunset: the way is chosen for 10:00 of the next day with sun, and the line says so: `Most nem süt a nap. Holnap 10:00-kor: {n}% napon · becslés` (added while planning: without it the switch would do nothing for somebody planning in the evening)
-- **Sun** is what the sun view already knows: the skyline with mountains and trees, and the forecast when there is one. Stretches it knows nothing about count as neither, and are left out of the percentage. With no forecast the line ends in `becslés, előrejelzés nélkül`.
+- **Sun** is what the sun view already knows: the skyline with mountains and trees, and the forecast when there is one. Stretches it knows nothing about count as neither, and are left out of the percentage. With no forecast the line ends in `becslés előrejelzés nélkül`.
 - It stays on while a route is followed and planned again on the way. A shared route link carries it (`sun=1`); older links work as before. In a group everybody uses their own switch.
 - Works offline where the area is saved.
 - The sun data and the planner's network are matched **by place** (the nearest sun point within 60 m), because only the recorded areas use the same numbers for their stretches in both.
@@ -92,7 +92,7 @@ One film, about 42 seconds, both shapes, in the look and sound that are done. It
 - The scene with the names of recorded areas can show a page of a ski area for a moment.
 - All rules of truth from `2026-12-24-ux-review-changes-design.md`, part E, hold. The friends have made-up names on a test server. The ski areas are the owner's own days, on a test server, from files the owner gives; without them this scene shows the owner's one day or is left out.
 - The number of ski areas is only said after counting without overlaps (the list has 56 entries, among them Ski amadé and its parts).
-- The sunny way in the film is a real case. Found so far: near Kaprun on a late December morning at 10:00, from 38 % to 100 % sun for about one minute more.
+- The sunny way in the film is a real case. Found so far: near Nassfeld on a late December day at 12:00, 97 % in the sun for two minutes more. (The Kaprun case named here before was mostly a lift ride and a walk.)
 - **Not posted before** the new privacy notice is on the site.
 
 ## Constraints

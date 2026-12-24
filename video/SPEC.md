@@ -35,5 +35,5 @@ Changes between scenes: the card leaves left, falls, fades, opens like a lens, s
 ## Making it again
 
 1. `node video/facts.mjs --write`; changed numbers go into the scenes.
-2. The takes, `node video/film.mjs --shot hook --size 1620x2880 --keep`, the same for `known`; `missing` and `route` without `--size`; `add` with `--fps 60` and the servers of `local_servers.py`.
+2. The takes, `node video/film.mjs --shot hook --size 1620x2880 --keep`, the same for `known`; `missing` and `route` without `--size`; `add` with `--fps 60` and the servers of `local_servers.py`, started again before each take.
 3. `node video/prepare.mjs`, `node video/make-roots.mjs`, then HyperFrames 0.10.68 in `video/` and in `video/feed/`: `check`, `render --quality delivery`. Set `HYPERFRAMES_NO_TELEMETRY=1`.

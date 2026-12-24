@@ -127,6 +127,8 @@ export const SHOTS = {
       await roll(3.5) // the day draws itself, and rests
       await tap(send)
       await page.waitForTimeout(1500)
+      // A server that has the day already answers with an error: start local_servers.py again before each take.
+      if (!await page.getByText('Köszönjük, megvan').count()) throw new Error('the day was not taken: ' + await page.getByRole('dialog').first().innerText())
       await roll(1.5)
     },
   },

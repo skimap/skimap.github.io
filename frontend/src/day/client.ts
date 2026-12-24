@@ -10,7 +10,11 @@ export function dayEnabled(): boolean {
 
 export type DayResult<T> = {ok: true; data: T} | {ok: false; status: number | 'offline'; code?: string}
 
-export interface UploadOk { id: string; parts: number; season: string }
+export interface UploadOk {
+  id: string; parts: number; season: string
+  /** The date the server keeps for the day; missing from a server that does not know dates yet. */
+  date?: string | null
+}
 export type DayStatus = 'map' | 'tonight' | 'hidden'
 export interface MyUpload {
   id: string; added: string; season: string; parts: number; resort: string | null

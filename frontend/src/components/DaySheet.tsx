@@ -82,6 +82,7 @@ export function DayBody({view, onChoose, onDay = noop}: {view: DayView; onChoose
                     <h3 className="m-0 text-headline font-bold">{t('day.done')}</h3>
                     <p data-testid="day-added" className="m-0 text-body font-semibold">{format(t(countKey(view.parts, 'day.addedOne', 'day.addedN')), {n: view.parts})}</p>
                     <p className="m-0 text-body text-ink-2">{t('day.doneSub')}</p>
+                    {view.dateLost && <p role="alert" className="m-0 text-subhead font-semibold text-warn">{t('day.dateLost')}</p>}
                 </div>
             );
         case 'rejected':

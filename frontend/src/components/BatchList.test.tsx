@@ -41,6 +41,9 @@ describe('BatchList', () => {
     expect(h.match(/Read from the times in the file/g)?.length).toBe(1)
     expect(list(snap(items, {running: true}))).not.toContain('type="date"')
   })
+  it('an added row whose corrected date was not taken says so', () => {
+    expect(list(snap([item('a.gpx', 'added', {summary, date: '2026-02-01', day: '2025-02-01', dateLost: true})]))).toContain('The date you set was not saved')
+  })
   it('without a timestamp the title falls back to the file name', () => {
     expect(list(snap([item('a.gpx', 'ready', {summary, date: null})]))).toContain('a.gpx · Kaprun')
   })

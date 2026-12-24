@@ -22,6 +22,12 @@ describe('afterUpload', () => {
   it('ok: done, list refreshed', () => {
     expect(afterUpload(preview(), {ok: true, data: {id: 'a', parts: 1, season: 's'}})).toMatchObject({view: {kind: 'done', parts: 1}, refresh: true})
   })
+  it('says when a corrected date was not taken: a day server from before the dates ignores it', () => {
+    const done = (o: object, date?: string) => afterUpload(preview(o), {ok: true, data: {id: 'a', parts: 1, season: 's', date}}).view
+    expect(done({})).toMatchObject({kind: 'done', dateLost: true})
+    expect(done({}, '2025-02-13')).toMatchObject({dateLost: false})
+    expect(done({day: '2025-02-14'})).toMatchObject({dateLost: false})
+  })
   it('offline: keeps the preview, says unconfirmed, refreshes the list, no sign-in', () => {
     const o = afterUpload(preview(), {ok: false, status: 'offline'})
     expect(o.view).toMatchObject({kind: 'preview', sending: false, unconfirmed: true, serverError: false})

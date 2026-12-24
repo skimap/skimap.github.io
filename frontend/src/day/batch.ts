@@ -27,6 +27,8 @@ export interface BatchItem {
   date?: string | null
   /** the date the person set instead, as the field holds it ('' while it is being typed) */
   day?: string
+  /** added, but the server did not take the date the person set */
+  dateLost?: boolean
   /** a failure that sending again cannot mend (the server turned the file away) */
   final?: boolean
 }
@@ -91,10 +93,12 @@ export interface BatchStep { items: BatchItem[]; stop: BatchStop | null; retryIn
 /** A file the phone remembers adding: listed as already on the map, never sent. */
 export const knownItem = (file: File): BatchItem => ({...base(file), status: 'duplicate', code: 'duplicate'})
 
+const corrected = (it: BatchItem) => it.day !== undefined && it.day !== (it.date ?? null)
+
 /** The list after the upload of item i answered. */
 export function afterBatchUpload(items: BatchItem[], i: number, r: DayResult<UploadOk>): BatchStep {
   const same = {stop: null, retryInS: null}
-  if (r.ok) return {...same, items: put(items, i, {status: 'added', parts: r.data.parts, file: null})}
+  if (r.ok) return {...same, items: put(items, i, {status: 'added', parts: r.data.parts, file: null, dateLost: corrected(items[i]) && r.data.date !== items[i].day})}
   if (r.status === 401) return {...same, items: put(items, i, {status: 'ready'}), stop: 'sign_in'}
   if (r.status === 409 && r.code === 'duplicate') return {...same, items: put(items, i, {status: 'duplicate', code: 'duplicate', file: null})}
   if (r.status === 429) {

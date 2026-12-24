@@ -970,7 +970,7 @@ def test_an_upload_carries_the_date_the_person_gave(env, ec_k):
     api, _, _ = env
     t = signed_in(api, ec_k, b"c1")
     st, up, _ = api.call("POST", "/day/uploads?date=2025-03-02", token=t, raw=GPX)
-    assert st == 201 and up["season"] == "2024-25"
+    assert st == 201 and (up["season"], up["date"]) == ("2024-25", "2025-03-02")
     (mine,) = api.call("GET", "/day/uploads", token=t)[1]["uploads"]
     assert (mine["date"], mine["season"]) == ("2025-03-02", "2024-25")
 

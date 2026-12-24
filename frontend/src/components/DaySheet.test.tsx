@@ -55,6 +55,10 @@ describe('DayBody', () => {
     expect(h).toContain('3 descents added')
     expect(h).toContain('after tonight&#x27;s update')
   })
+  it('done, but the corrected date was not taken: says so', () => {
+    expect(wrap(<DayBody view={{kind: 'done', parts: 3, dateLost: true}} onChoose={() => {}}/>)).toContain('The date you set was not saved')
+    expect(wrap(<DayBody view={{kind: 'done', parts: 3}} onChoose={() => {}}/>)).not.toContain('was not saved')
+  })
   it('error: a plain failure, never a crash', () => {
     expect(wrap(<DayBody view={{kind: 'error'}} onChoose={() => {}}/>)).toContain('Something went wrong')
   })

@@ -2962,7 +2962,7 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
             if (seen.has(key)) return json(409, {error: 'duplicate'});
             seen.add(key);
             uploads.push({id: 'u1', added: '2026-12-24', date: new URL(req.url()).searchParams.get('date'), season: '2026-27', parts: 1, resort: 'Kaprun', km: 1.2, status: 'tonight', sketch: [[12.68, 47.2], [12.7, 47.22]]});
-            return json(200, {id: 'u1', parts: 1, season: '2026-27'});
+            return json(200, {id: 'u1', parts: 1, season: '2026-27', date: new URL(req.url()).searchParams.get('date')});
         }
         if (p === '/day/uploads') return json(200, {uploads});
         // The owner's Show on a reports row fetches the upload's cleaned parts.
@@ -3820,11 +3820,20 @@ async function meetNameScenario(browser) {
     step('meet name: the sheet still closes when it is pulled down');
     await iosTap(page, card.getByRole('heading', {name: 'Meet here'}), 200);
     await card.waitFor({state: 'detached', timeout: 5000});
+    step('meet name: Set sends the name');
+    await page.getByTestId('group-chip').click();
+    await page.getByRole('button', {name: 'Meet here', exact: true}).click();
+    await field.fill('Gipfelbahn');
+    const sent = page.waitForRequest(r => r.url().endsWith('/meet') && r.method() !== 'OPTIONS', {timeout: 10000});
+    await card.getByRole('button', {name: 'Set meeting point', exact: true}).click();
+    const label = (await sent).postDataJSON().label;
+    check(label === 'Gipfelbahn', `the group gets the name (${label})`);
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
     console.log('OK meet name');
 }
 
+/** The first screen without a link: the recorded Alpine resorts are in view, clear of the key where it starts open. */
 async function startScenario(browser) {
     for (const size of [{width: 390, height: 844}, {width: 1280, height: 800}]) {
         const phone = size.width < 640, tag = `${size.width}x${size.height}`;
@@ -3833,7 +3842,6 @@ async function startScenario(browser) {
         await page.goto(`${SITE}/`);
         await mapReady(page);
         const at = await page.evaluate(() => {
-/** The first screen without a link: the recorded Alpine resorts are in view, clear of the key where it starts open. */
             const m = window.__map, key = document.querySelector('[data-testid=legend]').getBoundingClientRect();
             return {key: key.right, w: innerWidth, h: innerHeight, zoom: m.getZoom(),
                 spots: [[12.69, 47.2], [10.32, 46.98]].map(c => { const p = m.project(c); return [p.x, p.y]; })};

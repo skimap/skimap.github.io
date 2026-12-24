@@ -40,6 +40,7 @@ export default function BatchList({snapshot, onRetry, onDay}: {snapshot: BatchSn
                         <div key={it.key} data-testid="batch-row" data-status={it.status}>
                             <ListRow title={title(it)} value={value(it)} tone={it.status === 'failed' ? 'danger' : 'default'}/>
                             {note(it) && <p data-testid="batch-note" className="m-0 px-4 pb-2 -mt-1 text-subhead text-ink-2 break-words">{note(it)}</p>}
+                            {it.dateLost && <p role="alert" className="m-0 px-4 pb-2 text-subhead font-semibold text-warn">{t('day.dateLost')}</p>}
                             {dated(it) && <div className="px-4 pb-3"><DayDateField day={dayOf(it) ?? ''} detected={it.date ?? null} today={today} name={it.name} onChange={day => onDay(i, day)}/></div>}
                             {it.status === 'failed' && !it.final && (
                                 <div className="px-4 pb-2">

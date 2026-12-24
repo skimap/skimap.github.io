@@ -604,7 +604,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         except BaseException:
             self._remove_original(upload_id)
             raise
-        return {"id": upload_id, "parts": len(parts), "season": season}
+        return {"id": upload_id, "parts": len(parts), "season": season, "date": date}
 
     @locked
     def uploads_of(self, account):

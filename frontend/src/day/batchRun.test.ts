@@ -311,4 +311,11 @@ describe('batchRun, the date of a day', () => {
     run.setDay(0, '2025-02-13')
     expect(run.getSnapshot()?.items[0].day).toBeUndefined()
   })
+  it('marks a day whose corrected date the server did not take', async () => {
+    const {run} = dated()
+    await run.start([file('a.gpx'), file('b.gpx')], {})
+    run.setDay(1, '2025-02-13')
+    await run.resume('T')
+    expect(run.getSnapshot()?.items.map(i => !!i.dateLost)).toEqual([false, true])
+  })
 })

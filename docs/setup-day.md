@@ -254,7 +254,7 @@ A hide made against an older map version (while a newer one was already being bu
 
 When new server code is pushed (this also updates the live group server, which shares the checkout):
 
-Update the day server before the new website goes live: the new server works with the old app, but the old server has no "your day is on the map" notifications, so the new app hides them until the server is updated. The old server also lists no hidden sections, so those wait for the build until then.
+Update the day server before the new website goes live: the new server works with the old app, but the old server has no "your day is on the map" notifications, so the new app hides them until the server is updated. The old server also lists no hidden sections, so those wait for the build until then. The old server ignores a date the person corrected and gives none back, so the app then shows when a day was added, and says so. After the update the server reads the missing dates from the stored originals by itself.
 
 ```
 sudo git -C /opt/skimap-src fetch --depth 1 origin main
@@ -310,7 +310,7 @@ On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` us
 
 - the originals: each upload's full GPX file as the visitor sent it, gzipped, under `originals/` with a random name. They keep the real dates, clock times and positions, including the start and end of the day. They never leave the VM;
 - accounts: a random id and the date the account was created (no name, no email);
-- uploads: the date each was added, its season and its cleaned parts;
+- uploads: the date each was added, the date of the ski day (from the file, or as the person corrected it; only their own account is told it), its season and its cleaned parts;
 - sessions, as hashes (the token itself is not stored);
 - IPs, as keyed hashes (keyed with `DAY_SECRET`), in the daily counters that enforce the upload and sign-up limits;
 - passkey public keys;

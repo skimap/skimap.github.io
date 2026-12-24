@@ -127,3 +127,4 @@ Added on 24 December at the owner's request: a person said the site took their r
 
 - [x] **Step 1:** Smoke part `meetname`: a tap that rolls 2 px leaves the field with the keyboard, what is typed stays while the group updates, and a pull still closes the sheet. It failed at the tap.
 - [x] **Step 2:** `dragBegins` (8 px) and `inField` in `frontend/src/ui/sheetDrag.ts`, tested; `BottomSheet` uses both.
+- [x] **Step 3 (from the review):** A second cause, for every phone: a run or the group chip tapped beside the sheet opens another sheet over it, and the draft was thrown away, so the sheet that came back took no letters. `SkiMap` now keeps the draft while the sheet is held.

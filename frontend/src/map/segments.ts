@@ -256,6 +256,12 @@ export function percentText(v: number | null, rough: boolean): string {
     return `${rough ? '≈' : ''}${Math.round(v)}%`;
 }
 
+/** Why the numbers of a rough section are rough: one or two runs, or runs that cover only part of it. */
+export function roughKey(s: SegmentStats): 'seg.rough' | 'seg.roughPart' | null {
+    if (!s.rough) return null;
+    return s.passes <= 2 ? 'seg.rough' : 'seg.roughPart';
+}
+
 /** The verdict row (marked → average and the sentence) is for well-covered segments with a measurement only. */
 export function showVerdict(s: SegmentStats): boolean {
     return !s.rough && s.measured !== null && s.avg !== null;

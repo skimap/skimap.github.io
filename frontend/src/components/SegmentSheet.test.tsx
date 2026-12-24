@@ -21,13 +21,18 @@ describe('SegmentBody', () => {
         expect(h).toContain(STRINGS.hu['seg.steeper']);
     });
     it('marks a rough segment with ≈, shows the rough label and no verdict', () => {
-        const h = html({...BASE, rough: true});
+        const h = html({...BASE, rough: true, passes: 2});
         expect(h).toContain('≈27%');
         expect(h).toContain('≈33%');
         expect(h).toContain(STRINGS.hu['seg.rough']);
         expect(h).not.toContain(STRINGS.hu['seg.steeper']);
         expect(h).not.toContain(STRINGS.hu['seg.within']);
         expect(h.indexOf(STRINGS.hu['seg.rough'])).toBeLessThan(h.indexOf('seg-passes') < 0 ? Infinity : h.indexOf('seg-passes'));
+    });
+    it('blames the cover, not the count, for a rough segment with three or more runs', () => {
+        const h = html({...BASE, rough: true, passes: 3});
+        expect(h).toContain(STRINGS.hu['seg.roughPart']);
+        expect(h).not.toContain(STRINGS.hu['seg.rough']);
     });
     it('shows a dash and no verdict or grade circles when there are no numbers', () => {
         const h = html({...BASE, avg: null, max: null, measured: null, verdict: null, steps: 0});

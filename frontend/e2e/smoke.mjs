@@ -1599,9 +1599,10 @@ async function viewport(browser, name, size, phone) {
             await seg.getByText('Average steepness').waitFor({timeout: 10000});
             const rt = await seg.innerText();
             check(/≈\d+%/.test(rt), `a rough segment's numbers carry ≈ (got ${JSON.stringify(rt)})`);
-            check(/Few recorded runs/.test(rt), 'a rough segment says so');
+            const why = roughTarget.passes <= 2 ? 'Few recorded runs' : 'The recordings cover only part of it';
+            check(rt.includes(why), `a rough segment with ${roughTarget.passes} runs says why`);
             check(!/than marked|marked colour|Not on a marked piste|No marked grade/.test(rt), `a rough segment has no verdict (got ${JSON.stringify(rt)})`);
-            check(!/Based on/.test(rt) || rt.indexOf('Few recorded runs') < rt.indexOf('Based on'), 'the rough label sits above the passes line');
+            check(!/Based on/.test(rt) || rt.indexOf(why) < rt.indexOf('Based on'), 'the rough label sits above the passes line');
             await shot('segment-rough');
             await page.goBack();
             await seg.waitFor({state: 'detached', timeout: 5000});

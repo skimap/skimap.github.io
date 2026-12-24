@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {FLAT_DASH_COLOR} from '../legend'
-import {dropText, flatPattern, GRADE_COLORS, gradeOf, loadSegmentStats, showVerdict, stretchOf, tiltText, tiltArrows, wayIcon, TILT_EVERY_M, verdictKey, type SegmentStats} from './segments'
+import {dropText, flatPattern, GRADE_COLORS, gradeOf, loadSegmentStats, roughKey, showVerdict, stretchOf, tiltText, tiltArrows, wayIcon, TILT_EVERY_M, verdictKey, type SegmentStats} from './segments'
 
 const ROW = {avg: 21.4, max: 30, tilt: null, drop: 12, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
     heading: 180, fall: 180, run: null, signed: 1, measured: 2, verdict: 'within', steps: 1, k: 2, n: 5, ends: ['a', 'b'], time_s: 30};
@@ -219,6 +219,12 @@ describe('the average against the marked colour, and the steep stretch', () => {
         expect(showVerdict({...PLAIN, measured: 1, avg: 20})).toBe(true);
         expect(showVerdict({...PLAIN, measured: 1, avg: null})).toBe(false);
     });
+});
+
+describe('roughKey', () => {
+    it.each([
+        [{rough: true, passes: 2}, 'seg.rough'], [{rough: true, passes: 3}, 'seg.roughPart'], [{rough: false, passes: 1}, null],
+    ])('%o gives %s', (over, key) => expect(roughKey({...S, ...over} as SegmentStats)).toBe(key));
 });
 
 describe('GRADE_COLORS', () => {

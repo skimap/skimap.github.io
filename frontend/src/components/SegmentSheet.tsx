@@ -3,7 +3,7 @@ import type {SegmentTrack} from '../day/reportState'
 import {countKey, format, type StringKey, useLang} from '../i18n'
 import {pisteColor, RISE_COLOR} from '../legend'
 import {isOld, winterName} from '../map/freshness'
-import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, SegmentStats, showVerdict, stretchOf, TILT_COLOR,
+import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, roughKey, SegmentStats, showVerdict, stretchOf, TILT_COLOR,
     tiltText, verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
@@ -109,6 +109,7 @@ export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentSt
     const tilt = tiltText(s);
     const drop = dropText(s);
     const stretch = stretchOf(s);
+    const rough = roughKey(s);
     const edge = (side: 'left' | 'right') => t(side === 'left' ? 'seg.leftEdge' : 'seg.rightEdge');
     // An uphill stretch has no steepness to show and no grade to judge.
     const uphill = s.up !== undefined;
@@ -127,7 +128,7 @@ export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentSt
                 {!hub && <StatTile label={t('seg.max')} value={percentText(max, s.rough)} swatch={max === null ? UNKNOWN_SWATCH : pisteColor(max)}/>}
             </>}
         </div>
-        {s.rough && <p className="m-0 text-subhead font-semibold text-warn">{t('seg.rough')}</p>}
+        {rough && <p className="m-0 text-subhead font-semibold text-warn">{t(rough)}</p>}
         {!uphill && showVerdict(s) && (
             <div className="flex items-center gap-3">
                 <div className="flex items-start gap-1 shrink-0">

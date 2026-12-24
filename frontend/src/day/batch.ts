@@ -4,7 +4,7 @@ import type {DayResult, UploadOk} from './client'
 import {afterRead, rejectCode, type RejectCode} from './dayState'
 import {dayOk} from './dayDate'
 import {domParser, MAX_BYTES, parseGpx, type XmlParser} from './gpx'
-import {nearestResort, summarize, type DaySummary} from './summary'
+import {nearestResort, onlyResortNear, summarize, type DaySummary} from './summary'
 
 export const MAX_BATCH = 100
 /** A 503 busy is tried again this many times (after 5 s each) before the file counts as failed. */
@@ -56,7 +56,8 @@ export async function readDay(file: File, resorts: Record<string, [number, numbe
     try { text = new TextDecoder('utf-8', {fatal: true}).decode(buf) } catch { return {ok: false, code: 'not_gpx'} }
     const segments = parseGpx(text, parse)
     const result = cleanDay(segments, centres ?? Object.entries(resorts).map(([name, [lat, lon]]) => [name, lat, lon]))
-    return {ok: true, result, summary: summarize(result, nearestResort(result, resorts)), date: firstDate(segments)}
+    const resort = nearestResort(result, resorts) ?? onlyResortNear(result, centres ?? [])
+    return {ok: true, result, summary: summarize(result, resort), date: firstDate(segments)}
   } catch (err) {
     const v = afterRead({err})
     return {ok: false, code: v.kind === 'rejected' ? v.code : 'not_gpx'}

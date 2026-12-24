@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider} from '../i18n'
 import type {MyUpload} from '../day/client'
-import {DAY_GRID, DayFilters, DayTiles} from './DayTiles'
+import {DAY_GRID, DayFilters, DaysList, DayTiles} from './DayTiles'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
 afterEach(() => { vi.unstubAllGlobals() })
@@ -111,5 +111,17 @@ describe('sizing to the window, not the screen', () => {
     const h = tiles([day()], {menuId: 'a'})
     expect(h).toContain('aria-expanded="true"')
     expect(h).toContain('data-first-item')
+  })
+})
+
+describe('DaysList', () => {
+  const list = (days: MyUpload[]) =>
+    wrap(<DaysList days={days} confirmId={null} menuId={null} onShow={() => {}} onMenu={() => {}} onHide={() => {}} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}}/>)
+  it('before the first day there is nothing to search: only the hint', () => {
+    expect(list([])).not.toContain('data-testid="day-filters"')
+    expect(list([])).toContain('Nothing added yet.')
+  })
+  it('has the search from the first day on', () => {
+    expect(list([day()])).toContain('data-testid="day-filters"')
   })
 })

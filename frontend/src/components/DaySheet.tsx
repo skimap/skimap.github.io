@@ -58,9 +58,12 @@ export function DayBody({view, onChoose, onDay = noop}: {view: DayView; onChoose
             const s = view.summary;
             return (
                 <div className="flex flex-col gap-3">
-                    <h3 className="m-0 text-headline font-bold break-words">
-                        {s.resort ? format(t('day.previewAt'), {resort: s.resort}) : t('day.preview')}
-                    </h3>
+                    <div className="flex flex-col gap-1">
+                        <h3 className="m-0 text-headline font-bold break-words">
+                            {s.resort ? format(t('day.previewAt'), {resort: s.resort}) : t('day.preview')}
+                        </h3>
+                        <p data-testid="day-found" className="m-0 text-body font-semibold text-accent-text">{format(t(countKey(s.descents, 'day.foundOne', 'day.foundN')), {n: s.descents})}</p>
+                    </div>
                     <DayDateField day={view.day} detected={view.detected} today={localToday()} locked={view.sending} onChange={onDay}/>
                     <div className="grid grid-cols-2 gap-2.5">
                         <StatTile label={t('day.stat.descents')} value={String(s.descents)}/>

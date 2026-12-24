@@ -8,11 +8,17 @@ describe('shouldWelcome', () => {
   it('greets a first visit to the plain address', () => {
     expect(shouldWelcome(null, plain)).toBe(true)
   })
+  it('greets somebody who came from a post: the marks other sites add to an address open nothing', () => {
+    expect(shouldWelcome(null, {search: '?fbclid=IwAR0x', hash: ''})).toBe(true)
+    expect(shouldWelcome(null, {search: '?utm_source=facebook', hash: ''})).toBe(true)
+  })
   it('greets once', () => {
     expect(shouldWelcome('1', plain)).toBe(false)
   })
   it('never greets somebody who opened a link', () => {
     expect(shouldWelcome(null, {search: '?pin=47.2,12.69', hash: ''})).toBe(false)
+    for (const search of ['?from=47.2,12.6&to=47.1,12.7', '?group=abc', '?day=u1', '?days=1', '?review=1', '?fbclid=x&pin=47.2,12.69'])
+      expect(shouldWelcome(null, {search, hash: ''}), search).toBe(false)
     expect(shouldWelcome(null, {search: '', hash: '#14/47.2/12.69'})).toBe(false)
   })
 })

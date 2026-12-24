@@ -39,6 +39,11 @@ const context = await browser.newContext({
 })
 const local = u => ['localhost', '127.0.0.1'].includes(new URL(u).hostname)
 await context.route('**/*', r => r.request().method() === 'GET' || local(r.request().url()) ? r.continue() : r.abort())
+// A site on this machine gets the same forecast as the live one.
+await context.route(u => local(u.href) && u.pathname === '/forecast', async r => {
+  const u = new URL(r.request().url())
+  await r.fulfill({response: await r.fetch({url: `https://live.siterkep.hu/forecast${u.search}`, headers: {}}), headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}})
+})
 await context.addInitScript(() => { try { if (!location.search.includes('first')) localStorage.setItem('skimap.welcomed', '1') } catch { /* fine */ } })
 if (shot.init) await context.addInitScript(shot.init)
 if (token) await context.addInitScript(t => localStorage.setItem('skimap.day.token', t), token)

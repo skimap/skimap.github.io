@@ -527,8 +527,8 @@ describe('the sunny switch', () => {
         expect(html()).not.toContain('role="switch"');
     });
     it('says how sunny the way is and what it costs', () => {
-        expect(line({kind: 'sunnier', share: 0.97, extra: 70, day: null, forecast: true})).toContain('≈95% napon · 1 perccel hosszabb · becslés<');
-        expect(line({kind: 'sunnier', share: 0.8, extra: 10, day: null, forecast: true})).toContain('≈80% napon, ugyanannyi idő alatt · becslés<');
+        expect(line({kind: 'sunnier', share: 0.97, plain: 0.41, extra: 70, day: null, forecast: true})).toContain('≈95% napon ≈40% helyett · 1 perccel hosszabb · becslés<');
+        expect(line({kind: 'sunnier', share: 0.8, plain: 0, extra: 10, day: null, forecast: true})).toContain('≈80% napon ≈0% helyett, ugyanannyi idő alatt · becslés<');
     });
     it('says that there is no much sunnier way', () => {
         expect(line({kind: 'same', share: 0.62, day: null, forecast: false})).toContain('≈60% napon, nincs jóval naposabb út · becslés előrejelzés nélkül<');

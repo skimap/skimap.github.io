@@ -66,6 +66,7 @@ describe('sunRoute', () => {
         expect(names(result)).toEqual(['Sun'])
         expect(sun).toMatchObject({kind: 'sunnier', extra: 60, day: null})
         expect(sun && 'share' in sun && sun.share).toBeCloseTo(1, 1)
+        expect(sun?.kind === 'sunnier' && sun.plain).toBeCloseTo(0, 1)
     })
     it('keeps the plain way when the sunny one is more than ten minutes longer', () => {
         expect(MAX_EXTRA_S).toBe(600)

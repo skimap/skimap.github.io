@@ -215,10 +215,11 @@ export function sunText(sun: RouteSun, depart: Date, t: (k: StringKey) => string
     if (sun === 'failed') return t('route.sun.failed');
     if (sun.kind === 'unknown') return t('route.sun.unknown');
     if (sun.kind === 'cloud') return t('route.sun.cloud');
-    const n = `≈${Math.round(sun.share * 20) * 5}`;
+    const about = (share: number) => `≈${Math.round(share * 20) * 5}`;
+    const n = about(sun.share);
     const said = sun.kind === 'same' ? format(t('route.sun.same'), {n})
-        : sun.extra < 30 ? format(t('route.sun.sunnierFree'), {n})
-        : format(t('route.sun.sunnier'), {n, m: minutes(sun.extra)});
+        : sun.extra < 30 ? format(t('route.sun.sunnierFree'), {n, p: about(sun.plain)})
+        : format(t('route.sun.sunnier'), {n, p: about(sun.plain), m: minutes(sun.extra)});
     const when = sun.day ? `${format(t(sameDay(sun.day, depart) ? 'route.sun.today' : 'route.sun.tomorrow'), {time: hhmm(sun.day)})} ` : '';
     return `${when}${said} · ${t(sun.forecast ? 'route.sun.estimate' : 'route.sun.noForecast')}`;
 }

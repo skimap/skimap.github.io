@@ -6,9 +6,10 @@ const HOOK = [47.197463, 12.678307] // section 7d11b96438-36, see FACTS.md
 const LIVE = 'http://localhost:8787'
 const id = () => crypto.randomUUID().replaceAll('-', '').slice(0, 22)
 /** Drags a finger from one point to another, slowing down at the end. */
-const drag = async ({page, roll}, [x0, y0], [x1, y1], seconds, fps) => {
+const drag = async ({page, roll, mark}, [x0, y0], [x1, y1], seconds, fps) => {
   const cdp = await page.context().newCDPSession(page)
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points})
+  mark(x0, y0)
   await touch('touchStart', [{x: x0, y: y0}])
   const n = Math.round(seconds * fps)
   for (let i = 1; i <= n; i++) {
@@ -17,6 +18,7 @@ const drag = async ({page, roll}, [x0, y0], [x1, y1], seconds, fps) => {
     await roll(1 / fps)
   }
   await touch('touchEnd', [])
+  mark(x1, y1)
 }
 
 export const SHOTS = {
@@ -53,14 +55,14 @@ export const SHOTS = {
       await s.roll(2)
     },
   },
-  sun: { // Nassfeld, from 8:00 to noon; `sunny` goes on at the same place and hour. `at` is a day with sun in the real
+  sun: { // Piancavallo, from 8:00 to 11:00; `sunny` goes on at the same place and hour. `at` is a day with sun in the real
     // forecast on the day of filming: under clouds the app says so, and does not plan by the sun
-    open: '/#13.7/46.5665/13.2700/sun',
+    open: '/#14.8/46.1022/12.5063/sun',
     at: '2026-12-26T08:00:00+01:00',
     film: async s => {
       await s.roll(0.5)
       const b = await s.page.getByTestId('sun-slider').boundingBox()
-      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + 14 + (b.width - 28) * 0.455, b.y + b.height / 2], 4, s.fps)
+      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + 14 + (b.width - 28) * 0.33, b.y + b.height / 2], 4, s.fps)
       await s.roll(1.5)
     },
   },
@@ -158,13 +160,14 @@ export const SHOTS = {
       await roll(3)
     },
   },
-  sunny: { // the switch for sunny slopes; another way, and what it costs, in the app's own words
-    open: '/?from=46.5653,13.2761&to=46.5668,13.2838&mode=fastest#14/46.565/13.262/sun',
-    at: '2026-12-26T12:00:00+01:00',
-    film: async ({page, roll, wait, tap}) => {
+  sunny: { // two runs side by side, one top and one bottom: the switch takes the other one, and the app says what it brings
+    open: '/?from=46.10331,12.50155&to=46.1052,12.5107&mode=fastest#15/46.1046/12.5063/sun',
+    at: '2026-12-26T11:00:00+01:00',
+    film: async ({page, roll, wait, tapAt}) => {
       await wait(3) // the forecast arrives
       await roll(1)
-      await tap(page.getByRole('switch', {name: 'Inkább napos úton'}))
+      const b = await page.getByRole('switch', {name: 'Inkább napos úton'}).boundingBox()
+      await tapAt(b.x + b.width - 26, b.y + b.height / 2)
       await roll(3.5)
     },
   },

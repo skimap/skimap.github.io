@@ -1,6 +1,6 @@
 # The third cut: "A lejtő" (the slope)
 
-One long film (2 min 15 s, 1080x1920) for people who have never seen the app. The owner approved its storyboard on 24 December, without the drawn hand: a button goes down by itself. Scenes 1 to 4 are approved, music included. **Scenes 5 to 10 are made and wait for the owner's word.** When the film is approved it takes the place of the second cut (`../SPEC.md`), and the lower shape is made too.
+One long film (2 min 20 s, 1080x1920) for people who have never seen the app. The owner approved its storyboard on 24 December, without the drawn hand: a button goes down by itself. Scenes 1 to 4 are approved, music included. **Scenes 5 to 10 are made and wait for the owner's word.** When the film is approved it takes the place of the second cut (`../SPEC.md`), and the lower shape is made too.
 
 **One idea leads it.** The line of a slope opens, and the app is inside; it closes, and is a slope again. There are no other changes between scenes, but one: where the signal is lost, the picture closes into the four bars of a phone's signal.
 
@@ -17,17 +17,22 @@ Scenes 5 to 10 (`film2.js`) are written in the film's own seconds, by bars of th
 
 | Film s | Words | Picture | True because |
 |---|---|---|---|
-| 38–46 | Hol süt a nap? / Kék: még árnyékban. / Sárga: itt már süt. Nassfeld, a december 26-i előrejelzéssel. | drawn: the sun comes over a slope; take `sun`, 8:00 to noon | the app's own colours; the real forecast for that day, fetched on 24 December: 3 °C, 12 % cloud, in the picture |
-| 46–52 | Kérj odáig napos utat. / ≈80 % napon, és csak 1 perccel hosszabb. | `sunny` | the app's own line, in the picture: "≈80% napon · 1 perccel hosszabb · becslés" (13 and 14 minutes) |
-| 52–57 | Indulsz? Egy gomb. / Megmondja, merre tovább. Lent látod, mi jön, és mennyi van hátra. | `ride`: "Indítás", then a time-lapse on the same way as in scene 4 | the app's own bar; the place is given by `shots.mjs`, it is nobody's position |
-| 57–68 | Nincs térerő? / Mentsd el előre. / Utána internet nélkül is megy. | `offline`: saved, then the network of the filming browser is switched off and the map is moved | what is on the screen comes from the saved area; the app says "Offline · mentett térkép" |
-| 68–79 | Hol lehet Peti? A nevek kitaláltak. / Koppints: itt találkozunk. / Mindenki látja, mikor értek oda. | `friends`, on a server on this machine | made-up names and places |
-| 79–81 | Ha bezárod, nem követ. Csak nyitott appból küldi a helyedet. | drawn: the app closes, and the dot over the skier goes out | posting stops while the page is hidden (`useLive.ts`); a web page has no location in the background |
-| 81–92 | A Hochkaron 26 jelölt pálya van. / 17-ről már van felvétel. / 9 még hiányzik. / Ehhez te kellesz. | `resort`, then 26 drawn slopes | "A 26 jelölt pályából 17 pályáról van felvétel", in the picture; which of the drawn ones are missing means nothing |
-| 92–108 | 1. Töltsd le a síelésed. GPX fájlként, abból az appból, ami felvette. / 2. Válaszd ki a fájlt. siterkep.hu, Új nap. Belépés is kell hozzá. / 3. Nézd meg, és tedd fel. / Ennyi volt. Az esti frissítés után a térképen van, név és dátum nélkül. | drawn: the line of the day becomes a file; `add`, the owner's own day, with their yes | the app's own words; no app is named, on the owner's wish; "dátum, pontos idő, név és fiók nélkül" is in the privacy page |
-| 108–114 | A te síterepeid egy térképen. | `areas`, the owner's own days, with their yes | names and totals only |
-| 114–127 | Ha szeretnéd, app is lehet. / iPhone-on: Megosztás, Főképernyőhöz adás, Hozzáadás. / Androidon: Menü, Offline térképek, és lent a gomb. | drawn: the two signs of the iPhone's menu; `install` | the words of `offline.iosHint` and `offline.install`. The button is the app's own; it is there only in browsers that offer to install (Chrome does), and the filming browser's offer is given by `shots.mjs` |
-| 127–135 | siterkep.hu. Ingyenes. Telepíteni nem muszáj. / Keresd meg a síterepedet, és tedd fel az első napod. | drawn | |
+| 38–46 | Hol süt a nap? / Kék: még árnyékban. / Sárga: itt már süt. Piancavallo, a december 26-i előrejelzéssel. | drawn: the sun comes over a slope; take `sun`, 8:00 to 11:00 | the app's own colours; the real forecast for that day, fetched on 24 December: 7 °C, 0 % cloud, in the picture |
+| 46–52 | Kérj odáig napos utat. / Másik pálya, ugyanoda. | `sunny`: the same top and bottom, two runs side by side | the app's own line, in the picture: "≈95% napon ≈25% helyett · 1 perccel hosszabb · becslés" |
+| 52–57 | A gyorsabb út javarészt árnyék. / A napos csak egy perccel hosszabb. | drawn: both runs, one skier on each. The colours along them are those that the app's code finds piece by piece for 11:00, and the skiers keep to the app's times | Nazionale Bassa 26 %, 273 s; Tublat 95 %, 308 s (`frontend/src/sun/routeSun.ts` with the live data). Drawn as straight lines; the shares are called estimates |
+| 57–62 | Indulsz? Egy gomb. / Megmondja, merre tovább. Lent látod, mi jön, és mennyi van hátra. | `ride`: "Indítás", then a time-lapse on the same way as in scene 4 | the app's own bar; the place is given by `shots.mjs`, it is nobody's position |
+| 62–73 | Nincs térerő? / Mentsd el előre. / Utána internet nélkül is megy. | `offline`: saved, then the network of the filming browser is switched off and the map is moved | what is on the screen comes from the saved area; the app says "Offline · mentett térkép" |
+| 73–84 | Hol lehet Peti? A nevek kitaláltak. / Koppints: itt találkozunk. / Mindenki látja, mikor értek oda. | `friends`, on a server on this machine | made-up names and places |
+| 84–86 | Ha bezárod, nem követ. Csak nyitott appból küldi a helyedet. | drawn: the app closes, and the dot over the skier goes out | posting stops while the page is hidden (`useLive.ts`); a web page has no location in the background |
+| 86–97 | A Hochkaron 26 jelölt pálya van. / 17-ről már van felvétel. / 9 még hiányzik. / Ehhez te kellesz. | `resort`, then 26 drawn slopes | "A 26 jelölt pályából 17 pályáról van felvétel", in the picture; which of the drawn ones are missing means nothing |
+| 97–113 | 1. Töltsd le a síelésed. GPX fájlként, abból az appból, ami felvette. / 2. Válaszd ki a fájlt. siterkep.hu, Új nap. Belépés is kell hozzá. / 3. Nézd meg, és tedd fel. / Ennyi volt. Az esti frissítés után a térképen van, név és dátum nélkül. | drawn: the line of the day becomes a file; `add`, the owner's own day, with their yes | the app's own words; no app is named, on the owner's wish; "dátum, pontos idő, név és fiók nélkül" is in the privacy page |
+| 113–119 | A te síterepeid egy térképen. | `areas`, the owner's own days, with their yes | names and totals only |
+| 119–132 | Ha szeretnéd, app is lehet. / iPhone-on: Megosztás, Főképernyőhöz adás, Hozzáadás. / Androidon: Menü, Offline térképek, és lent a gomb. | drawn: the two signs of the iPhone's menu; `install` | the words of `offline.iosHint` and `offline.install`. The button is the app's own; it is there only in browsers that offer to install (Chrome does), and the filming browser's offer is given by `shots.mjs` |
+| 132–140 | siterkep.hu. Ingyenes. Telepíteni nem muszáj. / Keresd meg a síterepedet, és tedd fel az első napod. | drawn | |
+
+**Touch marks.** Wherever the app is touched, a small, soft dot comes down on the place and one faint ring goes out (the owner: "more subtle"). Place and moment are those of the takes: `prepare.mjs` writes them to `assets/made/touches.js`.
+
+**The sunny line needs the app of the same day.** "≈25% helyett" is new in the app (24 December): the film may only be posted once that version is live.
 
 **The sun scenes have a date.** Under clouds the app says so and does not plan by the sun, so they are filmed for a day with sun in the real forecast. Film them again near the day of posting, and read the numbers again.
 
@@ -41,12 +46,12 @@ Drawn things never look like the app, and nothing is drawn on the app's picture 
 
 ```
 node video/film.mjs --shot dive --size 1620x2880 --keep      # the same for ride, offline, install
-node video/film.mjs --shot route --size 1620x3240 --keep     # the same for sun, sunny; resort: 1620x4050
+node video/film.mjs --shot route --size 1620x3240 --keep     # the same for sun, sunny (--site http://localhost:5199 until the new line is live); resort: 1620x4050
 node video/film.mjs --shot friends --size 1620x2880 --keep --site http://localhost:5199
 node video/film.mjs --shot add --size 1620x2880 --keep --site http://localhost:5199 --token T --gpx FILE
 node video/film.mjs --shot areas --size 1620x2880 --keep --site http://localhost:5199 --token T
 node video/prepare.mjs          # once: it fetches GSAP
-node video/lejto/prepare.mjs    # needs python3 with numpy; two minutes
+node video/lejto/prepare.mjs    # needs python3 with numpy; two minutes; or name the clips: sun sunny sound
 ```
 
 `friends`, `add` and `areas` need `local_servers.py`: for `add` with an empty account, for `areas` started with the owner's files.

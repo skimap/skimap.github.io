@@ -326,7 +326,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (!held(sheets, 'estimate')) setEstimate(null);
         if (!held(sheets, 'pin') && !sheets.route) setPin(null);
         if (!routeOpen(sheets, together)) setPicking(null);
-        if (sheets.top !== 'meetSet') setMeetDraft(null);
+        // Held, not on top: a run tapped beside the sheet opens over it, and without its draft the sheet that comes back takes no letters.
+        if (!held(sheets, 'meetSet')) setMeetDraft(null);
     }, [sheets, together]);
 
     // A shared pin: fly to it once the map exists.

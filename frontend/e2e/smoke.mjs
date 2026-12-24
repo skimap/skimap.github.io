@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|start|welcome|basemap-retry] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|start|welcome|meetname|basemap-retry] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -3757,7 +3757,6 @@ async function layoutScenario(browser) {
     check(surveyFails.length === 0, `${surveyFails.length} layout checks failed`);
 }
 
-/** The first screen without a link: the recorded Alpine resorts are in view, clear of the key where it starts open. */
 /** A tap as an iPhone sends it: the finger rolls a pixel or two, every such move reaches the page, and a page that
  *  cancels one gets no click, so a field stays without focus. (Chromium keeps moves this small to itself.) */
 async function iosTap(page, locator, roll = 2) {
@@ -3808,6 +3807,16 @@ async function meetNameScenario(browser) {
     await page.keyboard.type('bahn');
     check(await field.inputValue() === 'Gipfelbahn', `the whole name is there (${await field.inputValue()})`);
     await page.screenshot({path: path.join(out, 'meet-name.png')});
+    // A tap beside the sheet, to put the keyboard away, can open another sheet over this one.
+    step('meet name: another sheet over it, and back');
+    await page.getByTestId('group-chip').click();
+    await card.waitFor({state: 'detached', timeout: 5000});
+    await page.getByRole('dialog').getByRole('button', {name: 'Close', exact: true}).click();
+    await card.waitFor({timeout: 5000});
+    await field.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' top');
+    check(await field.inputValue() === 'Gipfelbahn top', `the name is kept and can be typed on (${JSON.stringify(await field.inputValue())})`);
     step('meet name: the sheet still closes when it is pulled down');
     await iosTap(page, card.getByRole('heading', {name: 'Meet here'}), 200);
     await card.waitFor({state: 'detached', timeout: 5000});
@@ -3824,6 +3833,7 @@ async function startScenario(browser) {
         await page.goto(`${SITE}/`);
         await mapReady(page);
         const at = await page.evaluate(() => {
+/** The first screen without a link: the recorded Alpine resorts are in view, clear of the key where it starts open. */
             const m = window.__map, key = document.querySelector('[data-testid=legend]').getBoundingClientRect();
             return {key: key.right, w: innerWidth, h: innerHeight, zoom: m.getZoom(),
                 spots: [[12.69, 47.2], [10.32, 46.98]].map(c => { const p = m.project(c); return [p.x, p.y]; })};

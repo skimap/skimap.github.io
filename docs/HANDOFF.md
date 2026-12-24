@@ -1,18 +1,18 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. Nothing of them is built.** The owner has said that
-another session does the building; the session that planned them stops here.
+Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A is built and waits in its pull request; the others are not started.** The owner has said that
+each block gets its own session.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. The plans came in with [pull request 38](https://github.com/skimap/skimap.github.io/pull/38), which is documents only. If it is not merged yet, ask the owner to merge it, then branch from `main`.
+1. Check that the pull request of UX A is merged, then branch from `main`. UX B changes the same slope card, so it cannot start before.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
 | Order | Block | Plan in `docs/superpowers/plans/` | How to run it | Stops for the owner |
 |---|---|---|---|---|
-| 1 | UX A. Make it trustworthy | `2026-12-24-ux-a-trust.md` | one session, one review at the end | reads the privacy draft (task 6) |
+| 1 | UX A. Make it trustworthy. **Built**, except task 6, step 3 | `2026-12-24-ux-a-trust.md` | one session, one review at the end | reads the privacy draft (task 6) |
 | 2 | UX B. A better slope card | `2026-12-24-ux-b-slope-card.md` | the same | no |
 | 3 | UX C. A first screen that explains itself | `2026-12-24-ux-c-first-screen.md` | the same | no |
 | 4 | UX D, tasks 1 and 2. The calmer map | `2026-12-24-ux-d-calmer-map.md` | the same | looks at the pictures in the pull request |
@@ -22,7 +22,7 @@ The names repeat: "Block A, B, C" further down are the map engine's blocks, done
 A prompt for the next session:
 
 ```
-Read docs/HANDOFF.md and build UX Block A from docs/superpowers/plans/2026-12-24-ux-a-trust.md.
+Read docs/HANDOFF.md and build UX Block B from docs/superpowers/plans/2026-12-24-ux-b-slope-card.md.
 Use the executing-plans skill. Open a pull request when it is done; do not merge it.
 ```
 
@@ -42,12 +42,12 @@ the project: what could look better is improved in the app first, and filmed aft
 - For the video: new graphical ideas are welcome, the project must not be misrepresented, and what could look better is improved before it is filmed.
 
 ## State
-- `main` is d1e59ac: the map engine's Block C is merged (pull request 37), and the live map is build `20261223-2301-d1e59ac`. **Not known from here:** whether the day server on the VM was updated after that merge (step 2 of "When you are back at a computer"). UX E needs it.
-- No app or build code changed on 24 December, so no tests were run.
+- **UX A is built** (tasks 1 to 5, and the draft of task 6: `docs/privacy/2026-12-24-draft.md`). Left of it: the owner answers the draft's ten "Owner to decide" questions, then task 6, step 3, puts the text on the site. Until then the old notice stays, and UX E must not ask strangers for recordings.
+- Before UX A, `main` was d1e59ac: the map engine's Block C is merged (pull request 37), and the live map is build `20261223-2301-d1e59ac`. **Not known from here:** whether the day server on the VM was updated after that merge (step 2 of "When you are back at a computer"). UX E needs it.
 - The review is a private page of the owner: https://claude.ai/artifact/SL1NGKP9ixdKKp9R2SpsqA (13 findings with pictures).
 
 ## Found on the way
-- **The white map is the worst of the findings.** 3 of about 150 requests for a piece of the background map got the whole 712 MB file; one such answer to the first request leaves the map white until a reload. UX A, task 1.
+- **The white map is the worst of the findings.** 3 of about 150 requests for a piece of the background map got the whole 712 MB file; one such answer to the first request left the map white until a reload. UX A asks again; the file in two parts (UX D, tasks 3 and 4) is the cure.
 - The live page has no description and no preview picture for shared links, the app never says how to get a GPX file, and signing in is likely to fail in Facebook's own browser (Google refuses it there; for passkeys there are only reports, not tried by us). UX E, tasks 1 and 2, before the video is posted.
 - A link with a zoom like `#15.5/…` opens the whole of Europe (UX C, task 1). Use whole numbers when you take pictures of today's site.
 - Zooms in the style are one less than in the address bar.
@@ -59,9 +59,9 @@ the project: what could look better is improved in the app first, and filmed aft
 - How to run the smoke test is below, under "Running the smoke test locally".
 
 ## What only the owner can do
-1. Merge pull request 38, then each block's.
+1. Merge each block's pull request (38, the plans, is merged).
 2. Update the day server, if it has not been done since 23 December (below, "When you are back at a computer", step 2).
-3. UX A, task 6: read the privacy draft and answer its "Owner to decide" lines.
+3. UX A, task 6: read the privacy draft (`docs/privacy/2026-12-24-draft.md`) and answer its "Owner to decide" lines.
 4. UX E: say how the archive's Ski Tracks and Samsung files were exported; try the link inside the Facebook app on a real phone; choose the improvements, the storyline and the music; name a recording of your own for the film; post it.
 
 ---

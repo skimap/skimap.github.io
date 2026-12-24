@@ -1231,7 +1231,6 @@ async function followScenario(browser, name, size, phone, shot) {
     console.log(`OK follow ${name}`);
 }
 
-/** The basemap still draws away from the ski areas: 30 km from Kaprun at zoom 12 it has features. Needs a site with a basemap. */
 /** The recorded runs' file answers with an error until the map's own quick tries are used up: the map must still get
  *  it, with nobody reloading. Every source goes this way, the background map too. */
 async function basemapRetryScenario(browser) {
@@ -1252,6 +1251,7 @@ async function basemapRetryScenario(browser) {
     console.log(`OK basemap-retry (drawn after ${((Date.now() - start) / 1000).toFixed(1)} s, ${asked} requests)`);
 }
 
+/** The basemap still draws away from the ski areas: 30 km from Kaprun at zoom 12 it has features. Needs a site with a basemap. */
 async function basemapStep(browser) {
     step('basemap away from Kaprun');
     const {context, page, errors} = await freshContext(browser, {width: 375, height: 812}, true);

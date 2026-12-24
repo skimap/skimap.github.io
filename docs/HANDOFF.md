@@ -1,12 +1,12 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A, B and C are merged. The calmer map (UX D, tasks 1 and 2) is built and waits in the pull request of `claude/determined-fermi-fqbzwa`; the rest of D and E are not started.** The owner has said that
+Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A, B and C are merged. The calmer map (UX D, tasks 1 and 2) is built and waits in pull request 42; the rest of D and E are not started.** The owner has said that
 each block gets its own session.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Check that the pull request of `claude/determined-fermi-fqbzwa` (UX D, tasks 1 and 2) is merged, then branch from `main`.
+1. Check that pull request 42 (UX D, tasks 1 and 2) is merged, then branch from `main`.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
@@ -43,7 +43,7 @@ the project: what could look better is improved in the app first, and filmed aft
 
 ## State
 - **UX A is merged** (pull request 39; tasks 1 to 5, and the draft of task 6: `docs/privacy/2026-12-24-draft.md`). Left of it: the owner answers the draft's ten "Owner to decide" questions, then task 6, step 3, puts the text on the site. Until then the old notice stays, and UX E must not ask strangers for recordings.
-- **The calmer map is built** (the pull request of `claude/determined-fermi-fqbzwa`; UX D, tasks 1 and 2). Pictures against the live tiles: `docs/superpowers/specs/2026-12-24-calm-map-built.webp`. What a later session should know:
+- **The calmer map is built** (pull request 42; UX D, tasks 1 and 2). Pictures against the live tiles: `docs/superpowers/specs/2026-12-24-calm-map-built.webp`. What a later session should know:
   - `segment-ground`, a snow-coloured fill in the shape of the slope sections, lies right under the steepness colours and covers **everything** below it: recorded lines, and also a lift's line where it crosses a slope. The picture the owner chose shows it so. The lift's name stays.
   - `buildStyle(..., detail = true)` gives the old look with height lines, dividing lines and arrows. Only the Studio asks for it; a snapshot (`map/__snapshots__/style.test.ts.snap`) holds it still.
   - A tapped recorded run is now drawn on top of the sections, and their colours fade. When a slope section is opened over the run's card, the run steps back until that card returns (`litDescent` in `components/sheets.ts`).
@@ -74,7 +74,7 @@ the project: what could look better is improved in the app first, and filmed aft
 - How to run the smoke test is below, under "Running the smoke test locally".
 
 ## What only the owner can do
-1. Merge each block's pull request (38, the plans, and 39 to 41, UX A to C, are merged; the calmer map waits: look at its pictures first).
+1. Merge each block's pull request (38, the plans, and 39 to 41, UX A to C, are merged; 42, the calmer map, waits: look at its pictures first).
 2. Update the day server, now that pull request 41 is merged (below, "When you are back at a computer", step 2). Until then a corrected date of a ski day is not kept, and the app says so.
 3. UX A, task 6: read the privacy draft (`docs/privacy/2026-12-24-draft.md`) and answer its "Owner to decide" lines.
 4. UX E: say how the archive's Ski Tracks and Samsung files were exported; try the link inside the Facebook app on a real phone; choose the improvements, the storyline and the music; name a recording of your own for the film; post it.

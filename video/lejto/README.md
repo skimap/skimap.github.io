@@ -28,7 +28,7 @@ Scenes 5 to 10 (`film2.js`) are written in the film's own seconds, by bars of th
 | 97–113 | 1. Töltsd le a síelésed. GPX fájlként, abból az appból, ami felvette. / 2. Válaszd ki a fájlt. siterkep.hu, Új nap. Belépés is kell hozzá. / 3. Nézd meg, és tedd fel. / Ennyi volt. Az esti frissítés után a térképen van, név és dátum nélkül. | drawn: the line of the day becomes a file; `add`, the owner's own day, with their yes | the app's own words; no app is named, on the owner's wish; "dátum, pontos idő, név és fiók nélkül" is in the privacy page |
 | 113–119 | A te síterepeid egy térképen. | `areas`, the owner's own days, with their yes | names and totals only |
 | 119–132 | Ha szeretnéd, app is lehet. / iPhone-on: Megosztás, Főképernyőhöz adás, Hozzáadás. / Androidon: Menü, Offline térképek, és lent a gomb. | drawn: the two signs of the iPhone's menu; `install` | the words of `offline.iosHint` and `offline.install`. The button is the app's own; it is there only in browsers that offer to install (Chrome does), and the filming browser's offer is given by `shots.mjs` |
-| 132–140 | siterkep.hu. Ingyenes. Telepíteni nem muszáj. / Keresd meg a síterepedet, és tedd fel az első napod. | drawn | |
+| 132–140 | siterkep.hu. Síelők rajzolják, síelőknek. / Keresd meg a síterepedet, és tedd fel az első napod. | drawn | the slopes in colour come from the ski days people added; the owner asked for another line than "Ingyenes. Telepíteni nem muszáj." (24 December) |
 
 **Touch marks.** Wherever the app is touched, a small, soft dot comes down on the place and one faint ring goes out (the owner: "more subtle"). Place and moment are those of the takes: `prepare.mjs` writes them to `assets/made/touches.js`.
 

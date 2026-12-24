@@ -55,7 +55,8 @@ const taps = []
 /** The page loads by itself; from here on its clock moves only when step() says so. */
 const hold = async () => {
   await page.waitForFunction(() => window.__map?.isStyleLoaded(), null, {timeout: 40000})
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 500)
+  // Far enough ahead that a busy machine is not past it when the call arrives.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 5000)
   await cdp.send('Animation.setPlaybackRate', {playbackRate: 0})
 }
 /** Lets the network and the map's workers catch up while the page's clock stands still. */
@@ -87,6 +88,12 @@ const roll = async s => {
     await page.screenshot({path: path.join(frames, `${String(n++).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 95})
   }
 }
+/** Keeps only the last seconds of what was filmed so far: for a wait whose end nobody knows. */
+const cut = s => {
+  const drop = Math.max(0, n - Math.round(s * FPS)), file = i => path.join(frames, `${String(i).padStart(5, '0')}.jpg`)
+  for (let i = 0; i < n; i++) i < drop ? fs.rmSync(file(i)) : fs.renameSync(file(i), file(i - drop))
+  n -= drop
+}
 /** Lets this many seconds pass without filming. */
 const wait = async s => { for (let i = 0; i < s * 10; i++) { await step(100); if (i % 5 === 4) await settle(1500) } await settle(15000) }
 const tapAt = async (x, y) => { taps.push({frame: n, x: x * W / PHONE, y: y * W / PHONE}); await page.touchscreen.tap(x, y) }
@@ -97,7 +104,7 @@ try {
   await page.goto(site + shot.open)
   await hold()
   await wait(3)
-  await shot.film({page, roll, wait, tap, tapAt, spot, fps: FPS, file: arg('--gpx')})
+  await shot.film({page, roll, wait, cut, tap, tapAt, spot, fps: FPS, file: arg('--gpx')})
 } catch (e) {
   await page.screenshot({path: path.join(footage, `${name}-failed.png`)}).catch(() => {})
   throw e

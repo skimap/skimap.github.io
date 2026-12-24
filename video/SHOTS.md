@@ -20,8 +20,19 @@ The lines are starts, not the film: the storyline (plan, task 5) picks, orders a
 
 ## Before the final takes
 
-- **`add` needs a recording whose owner said yes.** The rough take uses the made-up file of the tests (`tests/fixtures/day/one_run.gpx`), which is nobody's ski day and lies where there is no slope. It must not be in the film.
+- **`add` uses the owner's own ski day** (Hochkar, 23 December 2026; `--gpx FILE`, never committed). It shows the name of the ski area and, further down, the date: ask the owner before the film shows them. Without `--gpx` the shot uses the made-up file of the tests, which must not be in the film.
 - **`known` shows the total only.** The runs under the opening section were recorded by other people, so the single runs are not shown.
 - **`sun`** said `Nincs előrejelzés` in the rough take: the weather service refused this network that day. Film it when the forecast loads.
 - `route` shows the closing time in the 12-hour form (`04:00 PM`) because of the browser that films. Film it with a Hungarian system, or leave that part of the card out of the frame.
 - `friends`: the positions are sent by the script, so the film may show that friends appear on the map, not claim a true day.
+
+## The style
+
+The owner, 24 December: it should fit "the showcase style like for umbrelOS 2.0". Read off umbrel.com/umbrelos and the clips on it; the launch trailer itself was not watched, only its page opened.
+
+- **One idea per scene**: a large, calm headline, one grey line under it with the number, then the app doing it.
+- **The app floats** as one object: rounded, a thin light edge, a deep soft shadow, slightly turned in space, and it moves the whole time, slowly, until it faces the viewer.
+- **Behind it a mountain evening, out of focus**: dark blue with a warm horizon. Drawn by us, not a photo, and never something that could be taken for the app.
+- **Movement**: things arrive fast and settle slowly, words one after the other out of a blur. No bounces, no flashes, no spinning.
+- **Close-ups** on the part that matters, because the film is watched on a phone.
+- We take the manner, not their pictures, fonts, colours or words. What is inside the phone stays the app as filmed.

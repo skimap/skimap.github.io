@@ -159,7 +159,6 @@ describe('names (UX sequences naming pass)', () => {
     ['legend.thin', 'Few or partial recordings', 'Kevés vagy hiányos felvétel'],
     ['seg.roughPart', 'The recordings cover only part of it', 'A felvételek csak egy részét fedik le'],
     ['seg.rough', 'Few recorded runs (1–2)', 'Kevés rögzített lesiklás (1–2)'],
-    ['legend.contours', 'Contour lines every 5 m', 'Szintvonal 5 méterenként'],
     ['route.blue', 'Up to blue', 'Kékig'],
     ['route.red', 'Up to red', 'Pirosig'],
     ['route.nolifts', 'Avoid lifts', 'Felvonók nélkül'],

@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|start|welcome|meetname|basemap-retry] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|names|start|welcome|meetname|basemap-retry|calm] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -916,9 +916,14 @@ async function sequencesScenario(browser) {
         await tap(page, true, spot.x, spot.y);
         const seg = page.getByTestId('segment-sheet');
         await seg.getByText('Average steepness').waitFor({timeout: 10000});
+        // The run's card waits under the section's: its run must not lie over the section or fade its colours.
+        const litRun = () => page.evaluate(() => { const m = window.__map;
+            return {on: m.getFilter('highlight-piste')[0] !== 'boolean', wash: m.getPaintProperty('surface-wash', 'raster-opacity')}; });
+        { const l = await litRun(); check(!l.on && l.wash === 1, `the section's colours are full and the run is not over them (got ${JSON.stringify(l)})`); }
         await page.goBack();
         await seg.waitFor({state: 'detached', timeout: 5000});
         await descent.waitFor({timeout: 5000});
+        { const l = await litRun(); check(l.on && l.wash === 0.15, `back on the run's card the run is on top again (got ${JSON.stringify(l)})`); }
         check(await descent.isVisible(), 'Back from the segment card shows the run card');
         await page.goBack();
         await descent.waitFor({state: 'detached', timeout: 5000});
@@ -1346,6 +1351,35 @@ async function followScenario(browser, name, size, phone, shot) {
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
     console.log(`OK follow ${name}`);
+}
+
+/** A slope section shows only its steepness colours: a ground covers the recorded lines behind it, with no height
+ *  lines, dividing lines or arrows; a tap brings its direction arrow. */
+async function calmScenario(browser) {
+    if (!segTarget) { console.log('skipped calm: the site has no slope sections'); return; }
+    const drawn = (page, ids) => page.evaluate(layers => window.__map.queryRenderedFeatures({layers}).length, ids);
+    for (const [name, size, phone] of [['phone', {width: 375, height: 812}, true], ['desktop', {width: 1280, height: 800}, false]]) {
+        for (const zoom of [15, 17]) {
+            step(`calm ${name}: a slope section at #${zoom}`);
+            const {context, page, errors} = await freshContext(browser, size, phone);
+            await view(page, zoom, segTarget.c[1], segTarget.c[0]);
+            const spot = await segmentSpot(page, segTarget);
+            check(spot, `segment ${segTarget.id} is tappable at #${zoom}`);
+            const at = await page.evaluate(({x, y}) => window.__map.queryRenderedFeatures([x, y], {layers: ['segment-ground']}).map(f => f.properties.id), spot);
+            check(at.includes(segTarget.id), `the ground lies under the section (got ${JSON.stringify(at)})`);
+            const marks = await page.evaluate(() => ['surface-contours', 'segment-breaks', 'segment-way'].filter(id => window.__map.getLayer(id)));
+            check(marks.length === 0, `no height lines, dividing lines or arrows on the map (got ${marks})`);
+            check(await drawn(page, ['segment-way-selected']) === 0, 'no arrow before a tap');
+            await page.screenshot({path: path.join(out, `calm-${name}-${zoom}.png`)});
+            await tap(page, phone, spot.x, spot.y);
+            await page.getByTestId('segment-sheet').getByText('Average steepness').waitFor({timeout: 10000});
+            await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['segment-way-selected']}).length > 0, null, {timeout: 5000})
+                .catch(() => check(false, 'the tapped section shows its direction arrow'));
+            check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+            await context.close();
+        }
+    }
+    console.log('OK calm');
 }
 
 /** The recorded runs' file answers with an error until the map's own quick tries are used up: the map must still get
@@ -3461,7 +3495,7 @@ async function dayTrackShowScenario(browser) {
     check(await dimmed(), 'while a track is shown the other descents are dimmed');
     // The steepness wash fades far back while a track is shown, so its lines show through a dark wash.
     const washTop = () => page.evaluate(() => window.__map.getLayer('surface-wash')
-        ? window.__map.getPaintProperty('surface-wash', 'raster-opacity').at(-1) : null);
+        ? [window.__map.getPaintProperty('surface-wash', 'raster-opacity')].flat().at(-1) : null);
     const washed = await washTop();
     check(washed === null || washed === 0.15, `while a track is shown the steepness wash fades back (got ${washed})`);
     await rows.getByRole('button', {name: 'Report a problem'}).first().click();
@@ -4005,6 +4039,7 @@ try {
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     else if (ONLY === 'welcome') { await welcomeScenario(browser); }
     else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
+    else if (ONLY === 'calm') { await calmScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
     else if (ONLY === 'inview') { await allInView(browser); }
@@ -4057,6 +4092,7 @@ try {
     } else {
         console.log('skipped sun: the site has no sun data');
     }
+    await calmScenario(browser);
     await basemapRetryScenario(browser);
     if (manifest.basemap) await basemapStep(browser);
     else console.log('skipped: no basemap');

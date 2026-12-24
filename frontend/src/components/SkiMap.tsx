@@ -76,7 +76,7 @@ import type {PastedLink} from '../route/links'
 import {lastWinter} from '../map/freshness'
 import {loadSegmentStats, tiltArrows} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
-import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, openSheet, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
+import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice, updateNow, UpdateResult} from '../offline/update'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
@@ -577,7 +577,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         <div className="relative w-full h-full overflow-hidden">
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
-            <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={selected}
+            <MapView manifest={manifest} skiAreas={skiAreas} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
                      segment={segment} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null} names={names} onSunEdge={sun.selectEdge} picking={picking !== null} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}

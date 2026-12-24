@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import Legend, {availableLayers, LayersSheet} from './Legend'
 import {STRINGS} from '../i18n'
 import {SWATCH_RING} from '../ui/StatTile'
-import {CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, SUN_COLORS, THIN_HATCH} from '../legend'
+import {FLAT_COLOR, FLAT_DASH_COLOR, SUN_COLORS, THIN_HATCH} from '../legend'
 
 const noop = () => {};
 const html = (p: {layer: 'piste' | 'heat' | 'sun'; hasHeat: boolean; hasSun?: boolean}) =>
@@ -67,13 +67,13 @@ describe('the key panel from 640 px', () => {
     const panel = (layer: 'piste' | 'heat' | 'sun' = 'piste') => renderToStaticMarkup(
         <Legend layer={layer} hasHeat hasSun hasSurface onLayerChange={noop} onOpenLayers={noop}/>);
     it('starts open on a laptop', () => {
-        expect(panel()).toContain(STRINGS.hu['legend.contours']);
+        expect(panel()).toContain(STRINGS.hu['legend.tapSegment']);
         expect(panel()).toContain(`aria-label="${STRINGS.hu['legend.hide']}"`);
     });
     it.each([[844, 390], [768, 1024], [1280, 600]])('starts closed at %dx%d, with the colour strip in the button that opens it', (w, h) => {
         screen(w, h);
         const html = panel();
-        expect(html).not.toContain(STRINGS.hu['legend.contours']);
+        expect(html).not.toContain(STRINGS.hu['legend.tapSegment']);
         const button = html.slice(html.indexOf(`<button type="button" aria-label="${STRINGS.hu['legend.show']}"`));
         expect(button).toMatch(/^<button[^>]*class="[^"]*\bmin-w-11 h-11\b[^>]*><span aria-hidden="true" class="[^"]*w-12 h-\[6px\]/);
     });
@@ -109,9 +109,10 @@ describe('Legend', () => {
 
 describe('map-data keys use the fixed map colours, not appearance tokens', () => {
     const h = renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat={false} hasSurface onLayerChange={noop} onClose={noop}/>);
-    it('draws the contour key with the map contour colour on the map ground', () => {
-        expect(h).toContain(`stroke="${CONTOUR_COLOR}"`);
-        expect(h).toContain(CONTOUR_KEY_GROUND);
+    it('explains what a slope section shows, and no height lines, which only the Studio draws', () => {
+        for (const key of ['seg.flatArea', 'legend.thin', 'legend.tapSegment'] as const) expect(h).toContain(STRINGS.hu[key]);
+        expect(h).not.toMatch(/szintvonal/i);
+        for (const lang of ['hu', 'en'] as const) expect(Object.keys(STRINGS[lang])).not.toContain('legend.contours');
     });
     it('explains flat areas in the colours the map uses', () => {
         expect(h).toContain(STRINGS.hu['seg.flatArea']);

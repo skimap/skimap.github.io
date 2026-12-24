@@ -1,12 +1,12 @@
 # Handoff: the UX blocks A to E (2026-12-24)
 
-Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A and UX B are merged. UX C is built and waits in pull request 41; D and E are not started.** The owner has said that
+Pick up from here. Trust `git log` and this file over memory. **A design review was done, and five blocks are planned. UX A, B and C are merged. The calmer map (UX D, tasks 1 and 2) is built and waits in pull request 42; the rest of D and E are not started.** The owner has said that
 each block gets its own session.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
 ## Start here
-1. Check that pull request 41 (UX C) is merged, then branch from `main`.
+1. Check that pull request 42 (UX D, tasks 1 and 2) is merged, then branch from `main`.
 2. Read the design: `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md` (short, what changes and why), then only the plan of the block you build.
 3. One block per session and per pull request, in this order. After each merge, look at the live site before you start the next.
 
@@ -15,18 +15,18 @@ The names repeat: "Block A, B, C" further down are the map engine's blocks, done
 | 1 | UX A. Make it trustworthy. **Built**, except task 6, step 3 | `2026-12-24-ux-a-trust.md` | one session, one review at the end | reads the privacy draft (task 6) |
 | 2 | UX B. A better slope card. **Built** | `2026-12-24-ux-b-slope-card.md` | the same | no |
 | 3 | UX C. A first screen that explains itself. **Built** | `2026-12-24-ux-c-first-screen.md` | the same | no |
-| 4 | UX D, tasks 1 and 2. The calmer map | `2026-12-24-ux-d-calmer-map.md` | the same | looks at the pictures in the pull request |
+| 4 | UX D, tasks 1 and 2. The calmer map. **Built** | `2026-12-24-ux-d-calmer-map.md` | the same | looks at the pictures in the pull request |
 | 5 | UX E. The showcase video, in Hungarian | `2026-12-24-ux-e-video.md` | one session that can talk to the owner | seven times, marked **OWNER** |
 | any time | UX D, task 3; then task 4 at least 7 days after task 3 is live | the same as 4 | task 4 changes the map build: a review after every task | no |
 
-A prompt for the next session:
+A prompt for the background map in two files (its first half, any time):
 
 ```
-Read docs/HANDOFF.md and build UX Block D, tasks 1 and 2, from docs/superpowers/plans/2026-12-24-ux-d-calmer-map.md.
+Read docs/HANDOFF.md and build UX Block D, task 3, from docs/superpowers/plans/2026-12-24-ux-d-calmer-map.md.
 Use the executing-plans skill. Open a pull request when it is done; do not merge it.
 ```
 
-For the others change the letter and the file. For UX E use this one:
+For UX E, the next in the order, use this one:
 
 ```
 Read docs/HANDOFF.md and run UX Block E from docs/superpowers/plans/2026-12-24-ux-e-video.md with me.
@@ -43,7 +43,13 @@ the project: what could look better is improved in the app first, and filmed aft
 
 ## State
 - **UX A is merged** (pull request 39; tasks 1 to 5, and the draft of task 6: `docs/privacy/2026-12-24-draft.md`). Left of it: the owner answers the draft's ten "Owner to decide" questions, then task 6, step 3, puts the text on the site. Until then the old notice stays, and UX E must not ask strangers for recordings.
-- **UX C is built** (pull request 41): the opening view, the closed colour key, the welcome sentence and one route button on phones. The date of a ski day came with it, asked for by the owner. What a later session should know:
+- **The calmer map is built** (pull request 42; UX D, tasks 1 and 2). Pictures against the live tiles: `docs/superpowers/specs/2026-12-24-calm-map-built.webp`. What a later session should know:
+  - `segment-ground`, a snow-coloured fill in the shape of the slope sections, lies right under the steepness colours and covers **everything** below it: the recorded runs, and the recorded lift rides (the wide grey dashes) too.
+  - **A lift's line stays in one piece across the slopes** (the owner, 24 December: "The lift line should definitely stay"). On the public map `lift-lines` lies above the steepness colours, darker and a little wider than in the Studio, so that it reads on them.
+  - `buildStyle(..., detail = true)` gives the old look with height lines, dividing lines and arrows. Only the Studio asks for it; a snapshot (`map/__snapshots__/style.test.ts.snap`) holds it still.
+  - A tapped recorded run is now drawn on top of the sections, and their colours fade. When a slope section is opened over the run's card, the run steps back until that card returns (`litDescent` in `components/sheets.ts`).
+  - The white stripes where recordings are few stand out more now, as expected. Whether they stay is still the owner's to decide.
+- **UX C is merged** (pull request 41): the opening view, the closed colour key, the welcome sentence and one route button on phones. The date of a ski day came with it, asked for by the owner. What a later session should know:
   - The welcome sentence is stored as seen in `skimap.welcomed`. A picture or a film of a first visit needs an empty browser; one that should not have it sets that key, or opens a link with a place in it.
   - The key starts closed below 1024 px of width or 700 px of height. A smoke step that needs its rows on a small screen opens it first.
   - **Dates of ski days.** Somebody saw today's date on an old recording: the tiles showed the day of adding, without saying so. Now the app shows the date read from the file before adding, lets the person correct it, and shows that date afterwards. The day server keeps it (`uploads.date`, filled in for older uploads when it starts). **Until the owner updates the day server on the VM, a corrected date is not kept**: the app says so after adding, and the tiles say "Added ..." with the day of adding.
@@ -69,8 +75,8 @@ the project: what could look better is improved in the app first, and filmed aft
 - How to run the smoke test is below, under "Running the smoke test locally".
 
 ## What only the owner can do
-1. Merge each block's pull request (38, the plans, 39, UX A, and 40, UX B, are merged).
-2. Update the day server once pull request 41 is merged (below, "When you are back at a computer", step 2). Until then a corrected date of a ski day is not kept, and the app says so.
+1. Merge each block's pull request (38, the plans, and 39 to 41, UX A to C, are merged; 42, the calmer map, waits: look at its pictures first).
+2. Update the day server, now that pull request 41 is merged (below, "When you are back at a computer", step 2). Until then a corrected date of a ski day is not kept, and the app says so.
 3. UX A, task 6: read the privacy draft (`docs/privacy/2026-12-24-draft.md`) and answer its "Owner to decide" lines.
 4. UX E: say how the archive's Ski Tracks and Samsung files were exported; try the link inside the Facebook app on a real phone; choose the improvements, the storyline and the music; name a recording of your own for the film; post it.
 

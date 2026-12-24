@@ -5,6 +5,7 @@ import {CloseIcon} from '../ui/icons'
 import {Detent, detentAfterDrag, releaseCloses} from '../ui/sheetDrag'
 import {restoreTarget} from '../ui/sheetFocus'
 import {recall, remember} from '../ui/sheetMemory'
+import type {SheetBox} from '../map/keepInView'
 
 interface BottomSheetProps {
     open: boolean;
@@ -23,12 +24,14 @@ interface BottomSheetProps {
     lift?: number;
     /** The sheet's id: its size and scroll position are kept for the session and come back on reopening. Omitted: no memory. */
     memory?: string;
+    /** Where the open sheet lies, on opening and whenever that changes; null once it closes. Keep it stable. */
+    onBox?: (box: SheetBox | null) => void;
     children?: ReactNode;
 }
 
 /** A sheet at the bottom of the screen on phones, a floating card bottom-right from 640 px
  * (the legend panel holds the bottom-left corner). */
-export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', footer, lift, memory, children}: BottomSheetProps) {
+export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', footer, lift, memory, onBox, children}: BottomSheetProps) {
     const {t} = useLang();
     const sheet = useRef<HTMLElement>(null);
     const head = useRef<HTMLDivElement>(null);
@@ -55,6 +58,19 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             restoreTarget(opener, document.activeElement, document.body, el)?.focus({preventScroll: true});
         };
     }, [open]);
+
+    // offsetTop, not getBoundingClientRect: the opening animation and a drag move the sheet with a transform.
+    useEffect(() => {
+        const el = sheet.current;
+        if (!open || !el || !onBox) return;
+        const report = () => onBox({left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth});
+        report();
+        if (typeof ResizeObserver === 'undefined') return () => onBox(null);
+        const ro = new ResizeObserver(report);
+        ro.observe(el);
+        if (el.offsetParent) ro.observe(el.offsetParent); // a turned phone moves a sheet that keeps its size
+        return () => { ro.disconnect(); onBox(null); };
+    }, [open, onBox]);
 
     // Scroll back to where the person left it.
     useLayoutEffect(() => {

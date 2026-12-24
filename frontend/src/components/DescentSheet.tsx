@@ -3,6 +3,7 @@ import {trackOf} from '../day/reportState'
 import {useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {DescentStats, formatDate, formatLength, loadDescentStats} from '../map/descents'
+import type {SheetBox} from '../map/keepInView'
 import {Button} from '../ui/Button'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
@@ -18,6 +19,7 @@ interface DescentSheetProps {
     onReport?: (target: string) => void;
     /** Plans the way to the tapped point; absent on a map without routes. */
     onRouteHere?: () => void;
+    onBox?: (box: SheetBox | null) => void;
 }
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; stats: DescentStats };
@@ -39,7 +41,7 @@ export function DescentBody({stats, onReport}: { stats: DescentStats; onReport?:
 }
 
 /** Numbers for one tapped descent. Project 2's segment sheet replaces it. */
-export default function DescentSheet({statsUrl, id, onClose, onReport, onRouteHere}: DescentSheetProps) {
+export default function DescentSheet({statsUrl, id, onClose, onReport, onRouteHere, onBox}: DescentSheetProps) {
     const {lang, t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     useBackClose(id !== null, onClose);
@@ -58,7 +60,7 @@ export default function DescentSheet({statsUrl, id, onClose, onReport, onRouteHe
 
     const date = state.status === 'ready' ? formatDate(state.stats.date, lang) : null;
     return (
-        <BottomSheet open={id !== null} onClose={onClose} title={t('sheet.title')} subtitle={date}
+        <BottomSheet open={id !== null} onClose={onClose} onBox={onBox} title={t('sheet.title')} subtitle={date}
                      footer={cardFooter(state.status === 'ready', onRouteHere)}>
             <div className="flex flex-col gap-3" data-testid="descent-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}

@@ -4,6 +4,7 @@ import {countKey, format, type StringKey, useLang} from '../i18n'
 import {pisteColor, RISE_COLOR} from '../legend'
 import {formatDate} from '../map/descents'
 import {isOld, winterName} from '../map/freshness'
+import type {SheetBox} from '../map/keepInView'
 import {runTitle} from '../map/runTitle'
 import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, roughKey, SegmentStats, showVerdict, stretchOf, TILT_COLOR,
     tiltText, verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
@@ -33,6 +34,7 @@ interface SegmentSheetProps {
     lastWinterFor?: (ids: number[]) => number | null;
     /** Plans the way to the tapped point; absent on a map without routes. */
     onRouteHere?: () => void;
+    onBox?: (box: SheetBox | null) => void;
 }
 
 /** True when a row has descents and every one is hidden (reported). A row without ids is not. */
@@ -216,7 +218,7 @@ export function SegmentTracks({tracks, onReport, showing = null, onShow, hidden 
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, onBox}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
@@ -267,7 +269,7 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shownGone]);
     return (
-        <BottomSheet open={id !== null} onClose={onClose} title={segmentTitle(s, t)} subtitle={segmentSubtitle(s, t)}
+        <BottomSheet open={id !== null} onClose={onClose} onBox={onBox} title={segmentTitle(s, t)} subtitle={segmentSubtitle(s, t)}
                      footer={cardFooter(s !== null, onRouteHere)}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}

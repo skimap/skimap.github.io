@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Zoomed out, each slope section is one flat colour; closer in, today's map appears unchanged; and the background map comes in two files that Cloudflare can keep.
+**Goal:** Slope sections show their steepness colours without recorded lines, height lines, dividing lines and arrows over them, and the background map comes in two files that Cloudflare can keep.
 
-**Architecture:** The build writes each section's average into the section tiles. The style draws it as an opaque band that fades out exactly while the shading, contours and marks fade in. For the background, the app first learns to read either one file or two; the build starts to make two in a later pull request.
+**Architecture:** A snow-coloured fill in the shape of the sections goes under the shading and covers the recorded lines behind it; the mark layers are left out of the public map and kept for the Studio. This works on the live tiles. For the background, the app first learns to read either one file or two; the build starts to make two in a later pull request.
 
-**Tech Stack:** Python 3.11, tippecanoe, pmtiles (tools); React 18, TypeScript, MapLibre GL 5.24.
+**Tech Stack:** Python 3.11, pmtiles (tools); React 18, TypeScript, MapLibre GL 5.24.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-ux-review-changes-design.md`, part D.
 
@@ -20,76 +20,76 @@
 - Never run the smoke test with `--live`; run `rm -rf /tmp/skimap-e2e-*` after every smoke run.
 - Checks before every commit: `cd frontend && ./node_modules/.bin/vitest run`; `./node_modules/.bin/tsc --noEmit -p tsconfig.json` then `rm -f tsconfig*.tsbuildinfo`.
 - End every commit message with the attribution lines the session gives.
-- Tools: `python -m pytest -q` (only the 2 known "Exec format error" failures of the Mac binaries). `tools/surface` output that changes must change its cache key: run `tests/test_stage_cache.py`.
+- Tools: `python -m pytest -q` (only the 2 known "Exec format error" failures of the Mac binaries).
 - Zooms in this plan are MapLibre's; the address bar shows one more.
 
 ## Pull requests
 
-1. **D-look:** tasks 1 to 3. The owner must have chosen Look 2 first (the picture of 24 December). With Look 1 instead, drop task 1 and the band from task 2; everything else in task 2 stays, and `surface-wash` keeps its zooms.
-2. **D-reader:** task 4. Merge it, then wait at least 7 days.
-3. **D-split:** task 5. Never in the same merge as task 4.
+1. **D-look:** tasks 1 and 2. No map build.
+2. **D-reader:** task 3. Merge it, then wait at least 7 days.
+3. **D-split:** task 4. Never in the same merge as task 3.
 
 ## Review Focus
 
-1. The new app meets the old map for some hours after the merge, and again after "Back to the previous map": sections without an average draw no band, and the recorded lines show instead. No blank slopes, no error. (Task 2)
-2. A shown ski day or a selected section must stay clearly visible over the flat colours. (Task 2)
-3. The Studio, where the owner judges sections, keeps the detailed look at every zoom. (Task 2)
-4. An area saved with the old single file, opened without signal after the split, still has its background at every zoom. (Task 4)
-5. The Protomaps source is unreachable on the night of the first split: the build publishes over the old single file, not without a background. (Task 5)
+1. A tapped recorded run that passes behind slope sections must be visible along its whole length, not only between them. (Task 1)
+2. A shown ski day or a selected section must stay clearly visible. (Task 1)
+3. The Studio, where the owner judges sections, keeps today's look. (Task 1)
+4. An area saved with the old single file, opened without signal after the split, still has its background at every zoom. (Task 3)
+5. The Protomaps source is unreachable on the night of the first split: the build publishes over the old single file, not without a background. (Task 4)
 
 ---
 
-### Task 1: Each section carries its average
-
-**Files:**
-- Modify: `tools/surface/export.py` (`segment_features`)
-- Test: `tests/test_surface_export.py`
-
-**Interfaces:** Produces the property `a` on every feature of the `segments` layer: the average steepness in percent with one decimal, never below 0 for a two-way link (absolute value, as the card shows it). It is the same number as `avg` in `segments.json` for every other section.
-
-- [ ] **Step 1: Failing test** `test_segment_shapes_carry_the_average_of_the_stats`: for the two-slope ribbon of `test_segment_shapes`, `{id: a}` of the features equals `{id: avg}` of `segment_stats(a, segs, {})`; with `segs[0].kind = 'link'` and `segs[0].avg = -0.12`, its `a` is `12.0`.
-- [ ] **Step 2:** `python -m pytest -q tests/test_surface_export.py`: fails on the missing key. **Step 3:** Implement with the module's `_r`.
-- [ ] **Step 4:** All tool tests. On the small smoke site, compare the size of `segments.pmtiles` before and after: at most 5 % more. **Step 5: Commit** (`Map build: each slope section carries its average steepness`).
-
-### Task 2: One colour per section from afar
+### Task 1: Only the steepness colours on a slope section
 
 **Files:**
 - Modify: `frontend/src/map/style.ts`, `frontend/src/components/MapView.tsx`, `frontend/src/studio/StudioMap.tsx`
 - Test: `frontend/src/map/style.test.ts`, `frontend/src/studio/StudioMap.test.ts`
 
 **Interfaces:**
-- `BAND_FADE: [number, number] = [15.4, 15.9]`.
-- `buildStyle(…, hiddenSegments: string[] = [], calm = true)`; `surfacePaint(showing: boolean, calm = true)` gains the key `'segment-band'` and `'segment-breaks'`. `StudioMap` passes `calm = false`, which gives today's layers and values exactly, without a band.
-- `segmentFilters` gains `'segment-band': ['has', 'a']`.
+- `buildStyle(…, hiddenSegments: string[] = [], detail = false)` and `surfacePaint(showing: boolean, detail = false)`. `StudioMap` passes `detail = true` to both, which gives today's layers and values exactly.
+- New layer `segment-ground`: fill, source `segments`, source-layer `segments`, minzoom 14, colour `SNOW`, opacity 1, `fill-antialias: false`, piste view only, directly under `surface-wash`. `segmentFilters` gains `'segment-ground': undefined`, so a hidden section loses its ground.
 
-Layer `segment-band` (fill, source `segments`, source-layer `segments`, minzoom 14, maxzoom 16, `fill-antialias: false`, piste view only) sits directly after `surface-wash` and so under `segment-grade`, above every recorded line. Colour: `RISE_COLOR` where `u` is 1, `FLAT_COLOR` where `f` is 1, else the legend's step colours of `a` (let `estimateColor` take `'a'` too).
+Without `detail`:
+- the layers `surface-contours`, `segment-breaks` and `segment-way` are not in the style; `segment-way-selected`, `segment-tilt`, `segment-flat`, `segment-grade` and the outline stay as they are;
+- `surface-wash` has `raster-opacity` 1 at every zoom it is drawn, 0.15 while a track is shown;
+- a selected descent (`selected`) counts as shown: it is in the filters of `highlight-casing` and `highlight-piste` beside `highlight`, and `showing` is `selected !== null || highlight.length > 0 || dim`, in `buildStyle` and in `MapView`'s effect. `descent-selected` stays under the ground, for the stretches outside sections.
 
-| Layer | calm: from afar | calm: from 15.9 | while a track is shown |
-|---|---|---|---|
-| `segment-band` `fill-opacity` | 1 up to 15.4 | 0 | 0.25 up to 15.4, then 0 |
-| `surface-wash` `raster-opacity`, minzoom 15 | 0 up to 15.4 | 1 | 0.15 at 15.9 |
-| `surface-contours` `line-opacity`, minzoom 15 | 0 up to 15.4 | 0.8 | 0.25 at 15.9 |
-| `segment-breaks` `line-opacity`, minzoom 15 | 0 up to 15.4 | 0.7 | 0.7 at 15.9 |
-| `segment-flat`, minzoom 15.4; `segment-way`, minzoom 15.5 | not drawn | as today | as today |
+- [ ] **Step 1: Failing tests** (`S` is `M` with `surface` and `segments`)
 
-All are linear `interpolate` expressions on zoom between the two `BAND_FADE` values. The hillshade that fades back at 14.6 today does so at 15.9. The selected section's outline, dimming, tilt arrows and its larger direction arrow keep their zooms, so a tapped section shows its details at any zoom.
+```ts
+const ids = (s: StyleSpecification) => s.layers.map(l => l.id);
+it('covers the recorded lines behind a section, and draws no height lines, dividing lines or arrows', () => {
+    const s = buildStyle(S, 'piste', 'hu');
+    for (const id of ['surface-contours', 'segment-breaks', 'segment-way']) expect(ids(s)).not.toContain(id);
+    for (const id of ['segment-flat', 'segment-tilt', 'segment-way-selected', 'segment-selected']) expect(ids(s)).toContain(id);
+    expect(ids(s).indexOf('segment-ground')).toBeGreaterThan(ids(s).indexOf('pieces-piste'));
+    expect(ids(s).indexOf('segment-ground')).toBe(ids(s).indexOf('surface-wash') - 1);
+    expect(layer(s, 'segment-ground').paint['fill-opacity']).toBe(1);
+});
+it('shows the colours in full, and fades them under a shown track', () => {
+    expect(surfacePaint(false)['surface-wash']).toEqual(['raster-opacity', 1]);
+    expect(surfacePaint(true)['surface-wash']).toEqual(['raster-opacity', 0.15]);
+});
+it('draws a tapped recorded run above the sections', () => {
+    const f = trackFilters(7)['highlight-piste'];
+    expect(featureFilter(f as never).filter({zoom: 15} as never, {type: 2, properties: {d: 7, c: 3}} as never)).toBe(true);
+});
+```
+  Also: heat and sun views hide the ground; a hidden section is filtered out of it; `validateStyleMin` finds nothing; `buildStyle` with `detail = true` equals a snapshot of today's layers, saved in this step before anything changes; `studioStyle` has the three mark layers and no `segment-ground`. The older tests on contours, arrows and the fade from zoom 14 now build with `detail = true`.
+- [ ] **Step 2:** See them fail. **Step 3:** Implement. `MapView` sets `icon-image` on `segment-way` without asking whether it is there: guard it with `getLayer`, and check the same for every other call that names a removed layer.
+- [ ] **Step 4:** Take pictures at 390x844 of Kitzsteinhorn at `#15`, `#16` and `#17` `/47.198/12.6865`, the same with a shown ski day, a tapped recorded run and a selected section, against the live tiles (read only). Compare them with the picture the owner chose and send them with the pull request.
+- [ ] **Step 5:** Full checks. **Commit** (`Map: slope sections show only their steepness colours`).
 
-- [ ] **Step 1: Failing tests:** the band's place in the layer order; its colour for `{a: 9.9}`, `{a: 10}`, `{a: 55}`, `{a: 3, f: 1}`, `{a: -5, u: 1}` through `createExpression` as the file already does; the opacities of the table at zoom 14, 15.4, 15.9 and 17, for `showing` false and true; a feature without `a` is filtered out; a hidden section is filtered out; heat and sun views hide the band; `validateStyleMin` finds nothing; `buildStyle` with `calm = false` deep-equals the layers today (save them as a snapshot in this step, before changing anything) and `studioStyle` has no `segment-band`.
-- [ ] **Step 2:** See them fail. **Step 3:** Implement; `MapView` already applies `surfacePaint` and `segmentFilters` by key, check it guards with `getLayer`.
-- [ ] **Step 4:** Take pictures at 390x844 of Kitzsteinhorn at `#15`, `#16`, `#16.6` and `#17.2` `/47.198/12.6865` on a site built with task 1, and beside them the same places with a shown ski day and with a selected section. Send them to the owner with the pull request.
-- [ ] **Step 5:** Full checks. **Commit** (`Map: one colour per slope section from afar, the details closer in`).
+### Task 2: The key and the smoke test follow
 
-### Task 3: The key and the smoke test follow
+**Files:** Modify `frontend/src/components/Legend.tsx` + test, `frontend/src/legend.ts`, `frontend/src/i18n.tsx`, `frontend/e2e/smoke.mjs`
 
-**Files:** Modify `frontend/src/i18n.tsx`, `frontend/src/components/Legend.tsx` + test, `frontend/e2e/smoke.mjs`
+- [ ] **Step 1:** Failing test: the piste key no longer holds the height line entry; the flat area, few recordings and tap entries stay.
+- [ ] **Step 2:** Remove the entry, the string `legend.contours` and `CONTOUR_KEY_GROUND`. `CONTOUR_COLOR` stays for the Studio.
+- [ ] **Step 3:** Smoke step `calm` (both sizes): at `#15` and `#17` on a section of the test site, `queryRenderedFeatures` finds `segment-ground`, the style has no `surface-contours`, and a tap opens the section's card and shows its direction arrow. Steps that look for height lines or unselected arrows on the public map go, or move to the Studio step. Run every smoke step, then `rm -rf /tmp/skimap-e2e-*`.
+- [ ] **Step 4:** Full checks. **Commit** (`Colour key: no height lines any more`).
 
-- `legend.closer` (new, a footnote above the contour, flat area and recordings keys): hu `Közelebbről ezek is látszanak:`, en `Closer in, the map also shows:`.
-- [ ] **Step 1:** Failing test: the piste key holds `legend.closer` before `legend.contours`; the sun and heat keys do not.
-- [ ] **Step 2:** Implement.
-- [ ] **Step 3:** Smoke step `band` (both sizes): at `#15` on a section of the test site, `queryRenderedFeatures` finds `segment-band` and no `surface-contours`; at `#17.2` it finds contours and no band; a tap opens the section's card at both. Older steps that look for contours, arrows or the wash at `#16` or lower go to `#17`. Run every smoke step, then `rm -rf /tmp/skimap-e2e-*`.
-- [ ] **Step 4:** Full checks. **Commit** (`Colour key: says what shows closer in`).
-
-### Task 4: The app reads a background map in one file or two
+### Task 3: The app reads a background map in one file or two
 
 **Files:**
 - Modify: `frontend/src/map/manifest.ts`, `frontend/src/map/style.ts`, `frontend/src/offline/store.ts` (`ArchiveKey`), `offline/areas.ts`, `offline/extents.ts`, `offline/tiles.ts`
@@ -111,9 +111,9 @@ it.each([0, 5, 10.9, 11, 13, 16])('draws the same layers at zoom %s from two fil
 ```
   Also: with two files no layer of source `basemap` has a `minzoom` under 11, and `basemap-low` reads `basemaplow`; without the key the style deep-equals today's; an update from a one-file save to a two-file map counts the bytes of both; a save of the old single file answers a `basemaplow` tile through `alternativeUrls`; `parseOfflineIndex` reads an `archives` list with and without `basemaplow`.
 - [ ] **Step 2:** See them fail. **Step 3:** Implement. **Step 4:** Full checks; the smoke step `basemap` on the live-like site if one with a basemap is at hand, else say it did not run. **Step 5: Commit** (`Background map: the app reads one file or two`).
-- [ ] **Step 6:** After the merge, note the date in `docs/HANDOFF.md`. Task 5 may merge 7 days later.
+- [ ] **Step 6:** After the merge, note the date in `docs/HANDOFF.md`. Task 4 may merge 7 days later.
 
-### Task 5: The build makes two files
+### Task 4: The build makes two files
 
 **Files:**
 - Modify: `tools/build_basemap.py`, `tools/build_tiles.py`, `tools/upload_r2.py` (`Manifest`), `tools/offline_index.py`, `docs/setup-r2.md`

@@ -11,7 +11,7 @@ request, and is useful without the others:
 | A. Make it trustworthy | `2026-12-24-ux-a-trust.md` | no |
 | B. A better slope card | `2026-12-24-ux-b-slope-card.md` | no |
 | C. A first screen that explains itself | `2026-12-24-ux-c-first-screen.md` | no |
-| D. A calmer map | `2026-12-24-ux-d-calmer-map.md` | yes |
+| D. A calmer map | `2026-12-24-ux-d-calmer-map.md` | only for the background map in two files |
 
 Order: A, B, C, D. A and B change the same card, so B starts from A.
 
@@ -72,16 +72,18 @@ from what the code does. **The owner reads it, and only then does it replace the
 ## D. A calmer map
 
 Zoomed out to whole slopes, the map draws the recorded lines, the shading, contours every 5 m, dividing lines, arrows and white stripes on top of each
-other. Three looks were drawn on the live map at Kitzsteinhorn (picture sent to the owner):
+other. Three looks were drawn on the live map at Kitzsteinhorn. Two were first ideas: fewer lines, and one flat colour per section. **The owner chose a third on
+24 December: "preserve the original segment coloring, but hide the runs behind them, remove height lines, etc."**
 
-- **Today.**
-- **Look 1, fewer lines:** contours, dividing lines and arrows wait until closer. Calmer, but the tangle of recorded lines stays.
-- **Look 2, one colour per slope section (recommended):** from the zoom where the shading starts, each slope section is one flat
-  colour, its average steepness, and covers the lines below it. Closer in, it fades into **exactly today's map**: shading, contours, arrows,
-  dividing lines, flat-area dashes. Nothing the owner asked for goes away; it comes later.
+- **Stays, at every zoom:** the steepness colours inside each slope section exactly as now, pale and striped where recordings are few; names, lifts, dashed official
+  runs; the pale flat areas and their small dashes (asked for on 23 December).
+- **Goes, at every zoom:** the recorded lines behind a slope section, the height lines, the dividing lines between sections, and the direction arrows.
+- **Comes back on a tap:** the tapped section shows its outline, its direction arrow and the yellow tilt arrows, as now. A tapped recorded run, or a shown ski day, is drawn on top.
+- Recorded lines outside every slope section stay, or those places would be empty. So do the lines when zoomed out further (up to 14 in the address bar), where sections are not
+  drawn.
+- The Studio keeps today's look, with everything on it.
 
-What Look 2 costs: from far away a short steep stretch inside a section is averaged out, and so is the striped "few recorded runs" mark.
-Both show closer in and on the card. The switch is at zoom 16.4–16.9 of the address bar. The Studio keeps today's look at every zoom.
+It works with the map files that are live today, so it needs no map build, and the shading shows in full from 15 in the address bar.
 
 **The background map in two files.** Cloudflare stores files up to 512 MB on Free, Pro and Business plans ([its docs](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)); ours is 712 MB, so every piece
 comes from the far end every time. Measured on the live file: zooms 0–10 are 330 MB, zooms 11–15 are 383 MB. Two files fit. The app must
@@ -97,7 +99,8 @@ Saved areas keep working and fetch the background again on their next update, as
 - **Keeping the slope in view:** map padding (only `LocateControl` may set it, and it would fight route following), a lower card (hides the numbers), or one
   small slide. The slide.
 - **Search:** removing double entries in the build would leave older `areas.json` files wrong. Done in the app.
-- **One colour per section:** the app could colour sections from `segments.json` (3.3 MB, loaded only on a tap today). A number on each section in the tiles is a few bytes. The build writes it.
+- **Hiding the recorded lines:** the lines do not know which section they lie in, so they cannot be filtered out without a build. A snow-coloured ground under the shading,
+  in the shape of the sections, covers exactly those that lie behind one.
 
 ## Left out on purpose
 

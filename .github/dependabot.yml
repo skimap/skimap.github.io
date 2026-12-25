@@ -1,21 +1,22 @@
-# Raises the pinned versions in pull requests of its own; the checks run on them.
+# Raises the pinned versions once a month, in one pull request for each part; the checks run on them.
+# Security fixes come at once.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       actions:
         patterns: ["*"]
   - package-ecosystem: npm
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       app:
         patterns: ["*"]
-    # A new major version of React, the map library or Tailwind is a job of its own, not a weekly routine.
+    # A new major version of React, the map library or Tailwind is a job of its own, not a monthly routine.
     # Security fixes come all the same.
     ignore:
       - dependency-name: "*"
@@ -32,3 +33,6 @@ updates:
     directory: /ski_renderer
     schedule:
       interval: monthly
+    groups:
+      renderer:
+        patterns: ["*"]

@@ -2,16 +2,32 @@
 
 The new privacy notice is live since 24 December. Pull request 49, whose shorter names the film shows, is merged. On the day of posting run `node video/facts.mjs` again: the film says 16 recorded runs, marked blue, red on average.
 
-## For ski groups
+## With the long film
 
-> Csinálok egy ingyenes sítérképet, a siterkep.hu-t: nem azt mutatja, milyen színűre festették a pályát, hanem hogy felvett lesiklások alapján valójában mennyire meredek. Van, ahol a kék pálya egy szakasza inkább piros, és ezt jó előre tudni, ha gyerekkel vagy kezdővel mész.
-> Azt is mutatja, hol süthet éppen a nap, tud naposabb utat keresni, és a barátaiddal találkozót jelölhettek ki rajta.
-> Sok pályáról viszont még csak egyetlen felvételünk van. Ha szoktad rögzíteni a síelésedet (Strava, Slopes vagy más, ami GPX-et ad), add hozzá egy napodat: https://siterkep.hu/?add=1
-> Saját projekt, kérdezzetek, kritizáljatok nyugodtan!
+> Volt már, hogy egy kék pálya közepén egyszer csak sokkal meredekebb lett alattad a lejtő?
+>
+> Csinálok egy ingyenes sítérképet, a siterkep.hu-t. Síelők felvett lesiklásaiból számolja ki, melyik szakasz mennyire meredek, és aszerint színezi a pályákat.
+>
+> Amit még tud:
+> ☀️ megmutatja, hol süthet a nap, és kérhetsz naposabb utat
+> 👨‍👧 tervez csak kék utat, ha gyerekkel vagy kezdővel mész
+> 📍 kijelölhettek rajta találkozót a barátaiddal
+> 📶 ha előre elmented, térerő nélkül is megy
+>
+> Már 57 síterepről van felvétel, de a szakaszok csaknem fele még egyetlen lesikláson alapul. Ebben kérem a segítségeteket: ha rögzíteni szoktad a síelésedet, tedd fel egy napodat! Egy GPX-fájl kell hozzá és egy belépés, a videó végén lépésről lépésre megmutatom. A térképre név és dátum nélkül kerül.
+>
+> 👉 https://siterkep.hu/?add=1
+>
+> Saját projekt, úgyhogy kérdezzetek, kritizáljatok nyugodtan!
+>
+> A napsütés és a meredekség becslés, a helyszíni táblák az irányadók. Térkép: © OpenStreetMap közreműködők · Időjárás: Open-Meteo.com
 
-## For Reels
+57 ski areas, and 4,235 of 9,431 sections (45 %) resting on one recorded run: `video/facts.mjs`, 25 December. Read them again on the day of posting.
 
-> Kéknek jelölik, itt mégis piros. A siterkep.hu felvett lesiklásokból mutatja, milyen meredek a pálya. Add hozzá a síelős napodat: https://siterkep.hu/?add=1
+## Shorter, for Reels
+
+> Kéknek jelölik, itt mégis piros. A siterkep.hu síelők felvett lesiklásaiból mutatja, melyik szakasz mennyire meredek. Ingyenes, és a te napod is felkerülhet: https://siterkep.hu/?add=1
+> Térkép: © OpenStreetMap közreműködők · Időjárás: Open-Meteo.com
 
 ## Answers
 

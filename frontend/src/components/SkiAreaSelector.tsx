@@ -3,7 +3,7 @@ import Select, { AriaLiveMessages, GroupBase, SingleValue, StylesConfig } from '
 import { countKey, format, type Lang, type StringKey, useLang } from '../i18n';
 import {IconButton} from '../ui/Button';
 import {RouteIcon} from '../ui/icons';
-import {createEuAreasLoader, EuArea, matchOptions, searchOptions} from '../map/euAreas';
+import {createEuAreasLoader, EuArea, matchOptions, searchOptions, type Town} from '../map/euAreas';
 
 interface SkiAreaSelectorProps {
   areas: Record<string, [number, number]>;
@@ -31,6 +31,10 @@ export interface Option {
   recorded?: true;
   /** Every name it is found by, folded for matching (see euAreas.fold). */
   keys?: string[];
+  /** The towns near it, which find it too. */
+  towns?: Town[];
+  /** The town that found it, when its own name does not match what was typed. */
+  town?: string;
 }
 
 /** 16 px at least, so iOS does not zoom on focus; it grows with the text scale. */
@@ -110,13 +114,13 @@ export const spokenList = (t: (key: StringKey) => string): AriaLiveMessages<Opti
   onFilter: ({inputValue, resultsMessage}) => inputValue ? resultsMessage : '',
 });
 
-/** The second line of an option in the list: its country, and whether somebody recorded there. */
+/** The second line of an option in the list: the town that found it, its country, and whether somebody recorded there. */
 export function optionNote(o: Option, lang: Lang, t: (key: 'search.recorded') => string): string {
   let country = o.country;
   if (country) {
     try { country = new Intl.DisplayNames([lang], {type: 'region'}).of(country) ?? country; } catch { /* the code itself */ }
   }
-  return [country, o.recorded && t('search.recorded')].filter(Boolean).join(' · ');
+  return [o.town, country, o.recorded && t('search.recorded')].filter(Boolean).join(' · ');
 }
 
 const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, computedOnly = false, placeholder, menuPlacement = 'bottom', onRoute }) => {

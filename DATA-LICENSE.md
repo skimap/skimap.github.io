@@ -5,7 +5,7 @@ The program code is under the licence in [LICENSE](LICENSE). The data is not: th
 | Data | Where | Licence |
 |---|---|---|
 | Lifts, official runs, ski areas and everything made with them: slope sections, routes, estimates for Europe, area lists | the map files on `tiles.siterkep.hu` (`tracks`, `segments`, `surface`, `europe` `.pmtiles`; `segments`, `areas`, `routes`, `routes-eu`, `resorts`, `offline` `.json`), and in this repository `json/ski_areas/`, `json/slopes/`, `frontend/public/day-resorts.json`, `day/resorts.json` | [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), through [OpenSkiData](https://openskidata.org) |
-| The background map | `base/…` on `tiles.siterkep.hu` | ODbL 1.0. © OpenStreetMap contributors, made with [Protomaps](https://protomaps.com) |
+| The background map, and the towns near each ski area | `base/…` and the towns in `areas.json` on `tiles.siterkep.hu`, `tools/towns.tsv.gz` in this repository | ODbL 1.0. © OpenStreetMap contributors, made with [Protomaps](https://protomaps.com) |
 | Heights, terrain shading | `base/…`, and inside steepness, sun and routes | Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved |
 | Tree heights used for the shade | inside `sun` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). ETH Zurich, Lang et al. 2022 |
 | Weather | asked while the app runs, not stored here | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Open-Meteo.com](https://open-meteo.com/) |

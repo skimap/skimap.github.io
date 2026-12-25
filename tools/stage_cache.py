@@ -205,6 +205,16 @@ class StageCache:
         """This build got as far as using the cache for every result of this kind."""
         self._finished.add(kind)
 
+    def for_worker(self) -> 'StageCache':
+        """The same folder for a stage in another process; give what comes back from there to take_over."""
+        return StageCache(self.root, self.compare)
+
+    def take_over(self, worker: 'StageCache') -> None:
+        """What a worker used, finished and found different counts as this build's."""
+        self._used |= worker._used
+        self._finished |= worker._finished
+        self.differences += worker.differences
+
     def sweep(self) -> int:
         """Remove the entries this build did not get, put or check, of the kinds it finished (a stage that
         failed or was skipped keeps its entries); returns how many."""

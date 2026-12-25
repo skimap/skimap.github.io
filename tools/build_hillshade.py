@@ -10,13 +10,15 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import rasterio
 from PIL import Image
-from pmtiles.tile import Compression, TileType, zxy_to_tileid
+from pmtiles.reader import MmapSource, all_tiles
+from pmtiles.tile import Compression, TileType, deserialize_header, zxy_to_tileid
 from pmtiles.writer import Writer
 from rasterio.errors import RasterioIOError
 from rasterio.windows import Window
@@ -26,6 +28,7 @@ from tools.tilemath import load_config, tile_lat, tile_lon
 DEM_BASE = 'https://copernicus-dem-30m.s3.amazonaws.com'
 DEM_RES_M = 30.0
 SIZE = 256
+VERSION = 1  # of what a tile holds: raise it when the same (z, x, y) would come out otherwise, or old tiles are kept
 GDAL_ENV = {'GDAL_DISABLE_READDIR_ON_OPEN': 'EMPTY_DIR', 'CPL_VSIL_CURL_ALLOWED_EXTENSIONS': '.tif',
             'VSI_CACHE': 'TRUE', 'GDAL_HTTP_MULTIRANGE': 'YES', 'GDAL_HTTP_MERGE_CONSECUTIVE_RANGES': 'YES',
             # A dropped connection is retried instead of failing the whole build.
@@ -190,19 +193,44 @@ def encode_tile(elev: np.ndarray) -> bytes:
     return png_bytes(terrarium_encode(np.round(elev)))
 
 
-def build_hillshade(detail: set[tuple[int, int]], cfg: dict, out: Path) -> Path:
+def _tiles_in(archive: Path | None, wanted: set[tuple[int, int, int]]) -> Iterator[tuple[tuple[int, int, int], bytes]]:
+    """The wanted tiles of an earlier hillshade archive; none when it cannot be read whole."""
+    if archive is None:
+        return
+    try:
+        with open(archive, 'rb') as f:
+            source = MmapSource(f)
+            head = deserialize_header(source(0, 127))
+            if archive.stat().st_size < head['tile_data_offset'] + head['tile_data_length']:
+                raise ValueError('cut short')
+            for zxy, png in all_tiles(source):
+                if zxy in wanted:
+                    yield zxy, png
+    except Exception as e:  # it only saves time
+        print(f'warning: the earlier hillshade is not used: {type(e).__name__}', file=sys.stderr, flush=True)
+
+
+def build_hillshade(detail: set[tuple[int, int]], cfg: dict, out: Path, known: Path | None = None) -> Path:
+    """known: an earlier archive of this VERSION. The ground does not change, so a tile it holds is copied; only
+    those of new ski areas are rendered."""
     dz = cfg['detail_zoom']
     tiles = hillshade_tiles(detail, dz, cfg['hillshade_zooms'])
+    have = dict(_tiles_in(known, set(tiles)))
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix('.pmtiles.tmp')
     w_, e_ = tile_lon(min(x for x, _ in detail), dz), tile_lon(max(x for x, _ in detail) + 1, dz)
     n_, s_ = tile_lat(min(y for _, y in detail), dz), tile_lat(max(y for _, y in detail) + 1, dz)
     with rasterio.Env(**GDAL_ENV), open(tmp, 'wb') as f:
         w = Writer(f)
-        for i, (z, x, y) in enumerate(tiles):
-            w.write_tile(zxy_to_tileid(z, x, y), encode_tile(tile_elevation(z, x, y)))
-            if i % 200 == 0:
-                print(f'basemap: hillshade {i}/{len(tiles)}', flush=True)
+        rendered = 0
+        for z, x, y in tiles:
+            png = have.get((z, x, y))
+            if png is None:
+                if rendered % 200 == 0:
+                    print(f'basemap: hillshade {rendered}/{len(tiles) - len(have)}', flush=True)
+                png = encode_tile(tile_elevation(z, x, y))
+                rendered += 1
+            w.write_tile(zxy_to_tileid(z, x, y), png)
         zs = cfg['hillshade_zooms']
         w.finalize({
             'tile_type': TileType.PNG, 'tile_compression': Compression.NONE,
@@ -215,7 +243,7 @@ def build_hillshade(detail: set[tuple[int, int]], cfg: dict, out: Path) -> Path:
             'attribution': 'Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus 2014-2018, '
                            'provided under COPERNICUS by the European Union and ESA'})
     tmp.replace(out)
-    print(f'basemap: {out}: {len(tiles)} tiles, {out.stat().st_size / 1e6:.1f} MB')
+    print(f'basemap: {out}: {len(tiles)} tiles ({len(have)} from the live one), {out.stat().st_size / 1e6:.1f} MB')
     return out
 
 

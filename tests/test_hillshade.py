@@ -3,6 +3,7 @@ import urllib.error
 
 import numpy as np
 import pytest
+from pmtiles.reader import MmapSource, all_tiles
 from pmtiles.tile import zxy_to_tileid
 from rasterio.errors import RasterioIOError
 
@@ -114,3 +115,36 @@ def test_each_thread_opens_its_own_dem(monkeypatch):
     t.join()
     assert build_hillshade._dem('u', -1) is here and there[0] is not here
     build_hillshade._dem.cache_clear()
+
+
+CFG = {'detail_zoom': 12, 'hillshade_zooms': [11, 13]}
+
+
+def _tiles(path):
+    with open(path, 'rb') as f:
+        return dict(all_tiles(MmapSource(f)))
+
+
+def test_tiles_an_earlier_archive_holds_are_not_rendered_again(tmp_path, monkeypatch):
+    rendered = []
+
+    def elevation(z, x, y):
+        rendered.append((z, x, y))
+        return np.full((256, 256), float(z * 100 + x % 50 + y % 7))
+
+    monkeypatch.setattr(build_hillshade, 'tile_elevation', elevation)
+    old, new = {(2192, 1437), (2193, 1437)}, {(2193, 1437), (2300, 1500)}
+    first = build_hillshade.build_hillshade(old, CFG, tmp_path / 'first.pmtiles')
+    rendered.clear()
+    second = build_hillshade.build_hillshade(new, CFG, tmp_path / 'second.pmtiles', first)
+    assert sorted(rendered) == sorted(set(hillshade_tiles(new, 12, [11, 13])) - set(hillshade_tiles(old, 12, [11, 13])))
+    assert _tiles(second) == _tiles(build_hillshade.build_hillshade(new, CFG, tmp_path / 'alone.pmtiles'))
+
+
+@pytest.mark.parametrize('broken', [b'', b'not an archive', None])
+def test_an_unreadable_earlier_archive_costs_only_the_time(tmp_path, monkeypatch, broken):
+    monkeypatch.setattr(build_hillshade, 'tile_elevation', lambda z, x, y: np.full((256, 256), 100.0 + z))
+    old = build_hillshade.build_hillshade({(2192, 1437)}, CFG, tmp_path / 'old.pmtiles')
+    whole = _tiles(old)
+    old.write_bytes(old.read_bytes()[:400] if broken is None else broken)
+    assert _tiles(build_hillshade.build_hillshade({(2192, 1437)}, CFG, tmp_path / 'new.pmtiles', old)) == whole

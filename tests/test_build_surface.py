@@ -679,8 +679,8 @@ def test_the_area_key_changes_with_everything_the_area_is_made_from(tmp_path, mo
     assert len(set(changed.values())) == len(changed)
 
 
-def test_the_area_key_follows_the_text_order_of_the_group_numbers(tmp_path):
-    """Tied junction votes go by the group number read as text, where 10 comes before 9."""
+def test_the_area_key_does_not_move_with_the_group_numbers(tmp_path):
+    """Runs added elsewhere count the groups here up, also from 9 to 10, which are the other way round as text."""
     lon, lat = SLOPES[0]
     near = [_run_feature(f'n{i}', _line(lon, lat, 10 + i, 600, 0), f'Near {i}') for i in range(2)]
 
@@ -688,8 +688,7 @@ def test_the_area_key_follows_the_text_order_of_the_group_numbers(tmp_path):
         away = [_run_feature(f'a{i}', _line(lon, lat + 0.05, i, 600, 0), f'Away {i}') for i in range(n)]
         return _key(tmp_path, runs=[*away, *near])
 
-    assert after(0) == after(3)   # numbers 0 1 and 3 4: the same order both ways
-    assert after(0) != after(9)   # 9 and 10: the other way round as text
+    assert after(0) == after(3) == after(9) == after(99)
 
 
 def test_the_area_key_ignores_what_lies_elsewhere(tmp_path):

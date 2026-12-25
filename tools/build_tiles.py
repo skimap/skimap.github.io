@@ -41,6 +41,7 @@ from pathlib import Path
 from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, area_record, basemap_key, build_basemap,
                                  copy_fonts, plan_base,
                                  track_areas)
+from tools.build_hillshade import VERSION as HILLSHADE_VERSION
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import DRAWN_SEGMENTS, build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors, for_phones
@@ -226,35 +227,33 @@ def eu_routes_pool() -> Executor:
 
 
 def _eu_routes_work(run_file: Path, lift_file: Path, points: Path, descents: Path, table: dict | None,
-                    tracked: set[str], out_dir: Path) -> tuple[Path, dict[str, Path]]:
-    """build_eu_routes in the worker, which makes its own speed function: one cannot be sent to it."""
+                    tracked: set[str], out_dir: Path, cache: StageCache | None, made_by: str
+                    ) -> tuple[Path, dict[str, Path], StageCache | None]:
+    """build_eu_routes in the worker, which makes its own speed function: one cannot be sent to it. Gives the
+    cache back with what it used."""
     speed = table_speed(table) if table else speed_model(_read_descents(points, descents))
-    return build_eu_routes(run_file, lift_file, speed, tracked, out_dir)
+    return *build_eu_routes(run_file, lift_file, speed, tracked, out_dir, cache, made_by), cache
 
 
 def eu_routes_stage(cache: StageCache | None, work: Path, eu_dir: Path, points: Path, descents: Path, runs: Path,
                     table: dict | None) -> tuple[Path, dict[str, Path]]:
-    """(index, {hash: area file}) of the European route files, from the cache when their inputs are those
-    they were made from."""
+    """(index, {hash: area file}) of the European route files; each area comes from the cache when its own
+    inputs are those it was made from."""
     out_dir = work / 'routes-eu'
     shutil.rmtree(out_dir, ignore_errors=True)
     tracked = tracked_areas(runs) if runs.exists() else set()
     run_file, lift_file = eu_dir / 'eu_route_runs.jsonl', eu_dir / 'eu_lifts.jsonl'
-    # without a published table the speeds are fitted to the descents, here as in the routes stage
-    fitted = [] if table else [_sha(points), _sha(descents)]
-    key = None if cache is None else digest(code_key('tools.europe_routes', eu_routes_stage, _eu_routes_work),
-                                            _sha(run_file), _sha(lift_file), table, sorted(tracked), fitted)
-    built: list = []
-
-    def run():
-        with eu_routes_pool() as pool:
-            built.extend(pool.submit(_eu_routes_work, run_file, lift_file, points, descents, table, tracked,
-                                     out_dir).result())
-
-    found = cached_stage(cache, 'eu-routes', key, out_dir, ['routes-eu.json', 'areas/*.json'], run)
-    if built:
-        return built[0], built[1]
-    return found.pop('routes-eu.json'), {p.stem: p for p in found.values()}
+    made_by = ''
+    if cache is not None:
+        # without a published table the speeds are fitted to the descents, here as in the routes stage
+        fitted = [] if table else [_sha(points), _sha(descents)]
+        made_by = digest(code_key('tools.europe_routes', _eu_routes_work), table, fitted)
+    with eu_routes_pool() as pool:
+        index, files, used = pool.submit(_eu_routes_work, run_file, lift_file, points, descents, table, tracked,
+                                         out_dir, cache and cache.for_worker(), made_by).result()
+    if used is not None:
+        cache.take_over(used)
+    return index, files
 
 
 def mark_tracked(areas: Path, tracked: Path) -> None:
@@ -280,6 +279,24 @@ class BasemapTooBig(RuntimeError):
 def has_base(client, bucket: str | None, key: str) -> bool:
     with bucket_errors('Not published: could not read the bucket'):
         return client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in BASE_NAMES)
+
+
+def live_hillshade(client, bucket: str | None, prev_key: str | None, prev_area: dict | None, folder: Path) -> Path | None:
+    """The live basemap's hillshade, fetched for a new cut to start from; None when there is none of this version
+    or it cannot be fetched (every tile is then rendered again)."""
+    # an area.json from before the version was recorded, or none, is of the first
+    if not prev_key or (prev_area or {}).get('hillshade', 1) != HILLSHADE_VERSION:
+        return None
+    path = folder / 'live-hillshade.pmtiles'
+    try:
+        body = client.get_object(Bucket=bucket, Key=f'base/{prev_key}/hillshade.pmtiles')['Body']
+        with open(path, 'wb') as f:
+            shutil.copyfileobj(body, f, 1 << 20)
+        return path
+    except Exception as e:  # only the type: the text may hold the endpoint
+        print(f'warning: the live hillshade could not be fetched: {type(e).__name__}', file=sys.stderr, flush=True)
+        path.unlink(missing_ok=True)
+        return None
 
 
 def cut_basemap(client, bucket: str | None, work: Path, cfg: dict, region, detail,
@@ -317,11 +334,14 @@ def cut_basemap(client, bucket: str | None, work: Path, cfg: dict, region, detai
         else:
             raise BasemapTooBig(f'basemap is {size / 1e9:.2f} GB, over the {MAX_BASEMAP_BYTES / 1e9:.0f} GB limit: '
                                 f'lower resort_max_zoom in tools/tiles_config.json.')
+        known = live_hillshade(client, bucket, prev_key, prev_area, base_dir)
         files = {'basemap': basemap,
-                 'hillshade': build_hillshade(detail, build_cfg, base_dir / 'hillshade.pmtiles')}
+                 'hillshade': build_hillshade(detail, build_cfg, base_dir / 'hillshade.pmtiles', known)}
+        if known:
+            known.unlink()
         for name, path in files.items():
             print(f'basemap: {name} {path.stat().st_size / 1e6:.1f} MB')
-        return key, files, area_record(region, detail, build_cfg)
+        return key, files, {**area_record(region, detail, build_cfg), 'hillshade': HILLSHADE_VERSION}
 
 
 def swap_in_basemap(cut, client, bucket: str, work: Path, files: dict[str, Path], manifest: dict,

@@ -620,3 +620,14 @@ def test_a_flat_end_of_a_bin_or_more_stays_its_own_piece():
     a, s, segs, labels, _ = climb_then_flat(60)
     top, climb, end = sorted(segs, key=lambda g: -g.centre[1])
     assert climb.up is not None and end.up is None and end.length_m >= CFG['bin_m']
+
+
+@pytest.mark.parametrize('first', [0, 3, 9, 99])
+def test_a_tied_vote_for_the_official_run_goes_to_the_bigger_one(first):
+    """Two runs along the same way: the longer group wins, whatever numbers the groups have in the whole file."""
+    way = np.array([(0.0, 300.0), (0.0, -300.0)])
+    small = OfficialRun('1', 'small', 1, way, first, (-600.0, -1, first))
+    big = OfficialRun('2', 'big', 1, way + [2.0, 0.0], first + 1, (-900.0, -1, first + 1))
+    path = np.column_stack([np.ones(60), np.arange(290.0, -10.0, -5.0)])
+    assert junctions.official_lookup([small, big])(path) == first + 1
+    assert junctions.official_lookup([big, small])(path) == first + 1

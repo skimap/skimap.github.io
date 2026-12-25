@@ -72,8 +72,8 @@ default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.co
   phones that hold the file fetch nothing. So a manifest may name files in an older build's folder, and such a
   file stays as long as a kept build names it.
 - `base/<area>-<YYYYMMDD>/`: basemap and hillshade around the tracks, cut from the Protomaps build of that date,
-  and `area.json`, the map squares and zooms they were cut for. Cut again when tracks reach a square they lack,
-  when the zooms in `tools/tiles_config.json` change, or when older than `basemap_max_age_days` (90); those a
+  and `area.json`, the map squares and zooms they were cut for and the version of the shading. Cut again when
+  tracks reach a square they lack, when the zooms in `tools/tiles_config.json` change, or when older than `basemap_max_age_days` (90); those a
   kept build uses stay, older ones are deleted. A cut for new squares keeps the old ones and takes a wider
   margin around the new ones, so that the next new track nearby needs no cut.
 - A new basemap may be swapped in after the map. When there is a previous one, the cut runs beside the build:
@@ -93,6 +93,23 @@ live and new, is in the run's log and summary page.
 If the loss is meant: Repository → Actions → *Build and publish tiles* → Run workflow, and give the reason in
 `accept_changes`. The reason is public (the run's log and summary page), so name nobody in it. Such a run counts
 as yours: it also publishes while automatic builds are paused.
+
+## What a build computes again
+
+Results are kept between builds in the workflow's cache (`build/cache`) and in the bucket, as far as possible for each
+ski area by itself, so a new resort costs its own work and not everybody's:
+
+| Stage | Kept for each | Computed again when |
+|---|---|---|
+| Slope surfaces, the longest one | connected skied area | a track, official run, lift or decision **there** changes |
+| Terrain shading of the basemap | map square, copied from the live basemap | the square is new, or `VERSION` in `tools/build_hillshade.py` is raised |
+| European route files | ski area | its runs or lifts change, or the speed table does (when times really move) |
+| Sun, European sun and terrain shading | ski area or map square, in the bucket | it is new, or its slopes change |
+| `routes.json`, Europe's slopes, the basemap itself | the whole | any of their inputs change |
+
+A change to the code or to the packages a stage runs computes that stage again for all, once. The log says how much came
+from the cache: `surface: 42 areas, 40 from the cache`, `eu routes: 3029 areas, 3016 from the cache`,
+`5810 tiles (5600 from the live one)`.
 
 ## The Sunday compare
 

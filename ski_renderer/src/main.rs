@@ -57,6 +57,7 @@ const RISE_FREE_CLIMB_M: f64 = 5.0; // a higher climb needs as much descent on b
 const RIDE_DOWN_MIN_M: f64 = 200.0;
 /// Lift detection flickers on a ride: falling UP pieces under one line with gaps under this are one ride.
 const RIDE_GAP_MAX_M: f64 = 60.0;
+const MAX_STEP_M: f64 = 250.0; // a longer step between two points is a hole in the recording; day/clean.py has the same
 const RIDE_LINE_M: f64 = 10.0; // a piece is under a line when most of its points are this close
 /// A counter-slope this high and long is a rise, also when it is shorter than MIN_RUN_M.
 const RISE_MIN_CLIMB_M: f64 = 2.5;
@@ -324,6 +325,19 @@ fn parse_time(t: &gpx::Time) -> Option<DateTime<Utc>> {
     None
 }
 
+/// Cut a recording where it has a hole: nobody knows what was skied between two points that far apart (the phone
+/// slept on a gondola, or in a car), so no line is drawn there.
+fn split_holes(pts: Vec<Point>) -> Vec<Vec<Point>> {
+    let (mut out, mut cur) = (vec![], vec![]);
+    for p in pts {
+        if cur.last().is_some_and(|q| dist(q, &p) > MAX_STEP_M) { out.push(std::mem::take(&mut cur)); }
+        cur.push(p);
+    }
+    out.push(cur);
+    out.retain(|piece| piece.len() >= 2);
+    out
+}
+
 fn load_gpx(path: &Path) -> Vec<Vec<Point>> {
     let mut content = match fs::read_to_string(path) {
         Ok(c) => c,
@@ -349,7 +363,7 @@ fn load_gpx(path: &Path) -> Vec<Vec<Point>> {
                 let (mx, my) = mercator(lat, lon);
                 Point { lat, lon, ele: p.elevation.unwrap_or(0.0), time: p.time.as_ref().and_then(parse_time), mx, my }
             }).collect();
-            if pts.len() >= 2 { out.push(pts); }
+            out.extend(split_holes(pts));
         }
     }
     out
@@ -1183,6 +1197,16 @@ mod tests {
         assert_eq!(out.points.len(), p.len());
         assert!(out.pieces.iter().any(|(line, d)| line.contains("\"c\":9") && *d == 0));
         assert!(out.descents[0].1.contains(",9]"), "no rise in the profile");
+    }
+
+    #[test]
+    fn a_hole_in_the_recording_is_not_a_descent() {
+        let mut p = hill(600.0, 0.2, 10.0, true);
+        let below = hill(600.0, 0.2, 10.0, true).into_iter().map(|q| Point { lat: q.lat - 0.02, ..q });
+        p.extend(below);
+        let pieces = split_holes(p);
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.iter().all(|s| s.windows(2).all(|w| dist(&w[0], &w[1]) <= MAX_STEP_M)));
     }
 
     #[test]

@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
@@ -44,10 +45,21 @@ UPLOADS_PER_ACCOUNT = 100
 UPLOADS_PER_IP = 150
 ACCOUNTS_PER_IP = 5
 REPORTS_PER_ACCOUNT = 20
+# A report takes a visitor's track off the map at once, but only this many a day: from one account, from one
+# address, on the whole site. Any more wait for an owner or editor, so nobody can empty the map.
+HIDES_PER_ACCOUNT = 3
+HIDES_PER_IP = 3
+HIDES_PER_DAY = 10
 CHALLENGE_TTL_S = 300
 SESSION_TTL_S = 180 * 86400
+STAFF_SESSION_TTL_S = 30 * 86400  # owners and editors sign in more often
 FRESH_SIGN_IN_S = 600  # linking a sign-in method needs a session this young
 SEGMENT_TARGET_MAX = 64
+MIN_FREE_BYTES = 500 * 1024 * 1024  # no uploads below this: a full disk would stop everything
+LEFT_BIN_TTL_S = 30 * 86400  # how long the days of a staff member who deleted their account stay in the bin
+BACKUP_TTL_S = 60 * 86400  # how long a re-clean can be reverted (reclean_backup)
+ORPHAN_AGE_S = 3600
+ORPHANS_MAX = 5  # a crash leaves one original without a row; many mean the database is not the one they belong to
 GONE_TTL_S = 60 * 86400  # how long the id of a part deleted for good is told to the build
 # `day-<part id>` of every visitor part that is off the map: hidden, binned, hidden by its owner, or
 # deleted for good in the last GONE_TTL_S. Part ids only: the build and the public list both read it.
@@ -129,6 +141,20 @@ create table if not exists limits(
 """
 
 
+# `uploads.summary` holds what the person's own list shows of a day (length and sketch); it is worked out again
+# whenever the points change, whoever changes them.
+SUMMARY_TRIGGERS = "".join(
+    f"create trigger if not exists summary_{when} after {when} on parts begin "
+    f"update uploads set summary=null where id={row}.upload; end;"
+    for when, row in (("insert", "new"), ("delete", "old"), ("update", "new"))).replace(
+    "after update on", "after update of points on")
+
+
+def _ref(value):
+    """A short name for a secret-like id or a track's name: tells two apart, and does not give it away."""
+    return hashlib.sha256(value if isinstance(value, bytes) else value.encode("utf-8")).hexdigest()[:16]
+
+
 def locked(fn):
     def wrapper(self, *a, **kw):
         with self._lock:
@@ -169,6 +195,13 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not any(r[1] == "date" for r in self._db.execute("pragma table_info(uploads)")):
             with self._db:  # a database made before the date of the ski day was kept: backfill_dates fills it
                 self._db.execute("alter table uploads add column date text")
+        if not any(r[1] == "summary" for r in self._db.execute("pragma table_info(uploads)")):
+            with self._db:  # a database made before the list's numbers were kept
+                self._db.execute("alter table uploads add column summary text")
+        if not any(r[1] == "added" for r in self._db.execute("pragma table_info(credentials)")):
+            with self._db:  # a database made before passkeys could be listed and removed
+                self._db.execute("alter table credentials add column added text")
+        self._db.executescript(SUMMARY_TRIGGERS)
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
         if prune_push:
@@ -209,6 +242,21 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     def _purge_old_limits(self):
         self._db.execute("delete from limits where day < ?", (self._today(),))
+
+    def ping(self):
+        """Can the database answer? For the health check: False also when it stays busy for seconds."""
+        if not self._lock.acquire(timeout=5):
+            return False
+        try:
+            self._db.execute("select count(*) from meta").fetchone()
+            return True
+        except sqlite3.Error:
+            return False
+        finally:
+            self._lock.release()
+
+    def free_bytes(self):
+        return shutil.disk_usage(self.path).free
 
     def close(self):
         with self._lock:
@@ -319,6 +367,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                                (self._sha(token.encode()),)).fetchone()
         if not row or row[1] <= self._now():
             return None
+        if self.role_of(row[0]) and row[1] - SESSION_TTL_S + STAFF_SESSION_TTL_S <= self._now():
+            return None
         return row[0]
 
     @locked
@@ -336,6 +386,13 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     def end_session(self, token):
         with self._db:
             self._db.execute("delete from sessions where hash=?", (self._sha(str(token).encode()),))
+
+    @locked
+    def end_sessions(self, account, keep=None):
+        """Sign the account out on every device, except the one whose token is `keep`."""
+        with self._db:
+            self._db.execute("delete from sessions where account=? and hash!=?",
+                             (account, self._sha(keep.encode()) if keep else ""))
 
     @locked
     def delete_account(self, account):
@@ -371,8 +428,28 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     @locked
     def add_credential(self, account, cred_id, cose_key, sign_count):
         with self._db:
-            self._db.execute("insert into credentials(id, account, cose, sign_count) values(?,?,?,?)",
-                             (bytes(cred_id), account, bytes(cose_key), int(sign_count)))
+            self._db.execute("insert into credentials(id, account, cose, sign_count, added) values(?,?,?,?,?)",
+                             (bytes(cred_id), account, bytes(cose_key), int(sign_count), self._today()))
+
+    @locked
+    def passkeys(self, account):
+        """[{"id", "added"}] in the order they were made; `added` is None for the oldest ones."""
+        return [{"id": _ref(bytes(r[0])), "added": r[1]} for r in self._db.execute(
+            "select id, added from credentials where account=? order by rowid", (account,))]
+
+    @locked
+    def remove_passkey(self, account, ref, keep=None):
+        """Remove one passkey of the account and sign its other devices out (a lost phone may still be signed in).
+        The last way to sign in stays."""
+        ids = [r[0] for r in self._db.execute("select id from credentials where account=?", (account,))]
+        gone = [i for i in ids if _ref(bytes(i)) == ref]
+        if not gone:
+            raise StoreError(404, "not_found")
+        if len(ids) == 1 and not self.sign_in_methods(account)["google"]:
+            raise StoreError(409, "last_sign_in")
+        with self._db:
+            self._db.execute("delete from credentials where id=?", (gone[0],))
+        self.end_sessions(account, keep)
 
     @locked
     def credential(self, cred_id):
@@ -426,6 +503,11 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         self._db.execute("delete from tracks where id=?", ("day-" + upload_id,))
         self._db.execute("delete from fingerprints where upload=?", (upload_id,))
         self._db.execute("delete from day_waiting where upload=?", (upload_id,))
+        if self._has_backups():  # the runs as they were before a re-clean go too
+            self._db.execute("delete from reclean_backup where upload=?", (upload_id,))
+
+    def _has_backups(self):
+        return self._db.execute("select 1 from sqlite_master where type='table' and name='reclean_backup'").fetchone()
 
     def _fp_value(self, kind, value):
         return self._hmac(b"fp-" + kind.encode() + b":", str(value))
@@ -569,7 +651,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not counted and self._upload_limits_hit(account, ip_key):
             raise StoreError(429, "upload_limit")
         (total,) = self._db.execute("select count(*) from uploads").fetchone()
-        if total >= self._max_uploads:
+        if total >= self._max_uploads or self.free_bytes() < MIN_FREE_BYTES:
             raise StoreError(503, "full")
         fp = fingerprint(original, result)
         if self._is_duplicate(fp):  # same lock as the insert below: two copies cannot both pass
@@ -577,15 +659,15 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         upload_id = secrets.token_urlsafe(16)
         final = self._original_path(upload_id)
         tmp = final + ".tmp"
-        with open(tmp, "wb") as f:
-            f.write(gzip.compress(original, mtime=0))
-        os.replace(tmp, final)
         season = result["season"]
         if date:
             season = season_of(datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
         parts = result["parts"]
         pieces = [[list(p) for p in part["points"]] for part in parts]
         try:
+            with open(tmp, "wb") as f:
+                f.write(gzip.compress(original, mtime=0))
+            os.replace(tmp, final)
             with self._db:
                 self._purge_old_limits()
                 self._db.execute("insert into uploads(id, account, added, season, date) values(?,?,?,?,?)",
@@ -603,28 +685,47 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
                     self._bump("upload_ip", ip_key)
         except BaseException:
             self._remove_original(upload_id)
+            try:
+                os.remove(tmp)
+            except FileNotFoundError:
+                pass
             raise
         return {"id": upload_id, "parts": len(parts), "season": season, "date": date}
 
-    @locked
     def uploads_of(self, account):
-        rows = self._db.execute(
-            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
-            "(select resort from tracks t where t.id='day-'||u.id), u.user_hidden, "
-            "(select min(p.hidden) from parts p where p.upload=u.id), "
-            "(select state from tracks t where t.id='day-'||u.id), u.date "
-            "from uploads u where u.account=? "
-            "and (? or not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin')) "
-            "order by u.rowid", (account, 0 if account in self._owners or account in self._editors else 1)).fetchall()
+        """The person's own days. `reported`: off the map because of a report, so only an owner or editor can put it
+        back. The points are read once per day (outside the lock); after that the kept summary answers."""
+        with self._lock:
+            rows = self._db.execute(
+                "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
+                "(select resort from tracks t where t.id='day-'||u.id), u.user_hidden, "
+                "(select min(p.hidden) from parts p where p.upload=u.id), "
+                "(select state from tracks t where t.id='day-'||u.id), u.date, u.summary "
+                "from uploads u where u.account=? "
+                "and (? or not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin')) "
+                "order by u.rowid", (account, 0 if self.role_of(account) else 1)).fetchall()
         today, out = self._today(), []
-        for uid, added, season, count, resort, user_hidden, all_hidden, state, date in rows:
-            pieces = [json.loads(p[0]) for p in self._db.execute(
-                "select points from parts where upload=? order by n", (uid,))]
+        for uid, added, season, count, resort, user_hidden, all_hidden, state, date, summary in rows:
+            km, sketch = json.loads(summary) if summary else self._summarise(uid)
             status = "hidden" if user_hidden or all_hidden or state not in (None, "map") else "tonight" if added == today else "map"
             out.append({"id": uid, "added": added, "date": date, "season": season, "parts": count, "resort": resort,
-                        "km": round(sum(track_km([piece]) for piece in pieces), 1), "status": status,
-                        "sketch": self._sketch(pieces)})
+                        "km": km, "status": status, "sketch": sketch,
+                        "reported": bool(all_hidden and state in (None, "map") and not user_hidden)})
         return out
+
+    def _summarise(self, upload_id):
+        """[km, sketch] of a day from its points, kept in `uploads.summary`."""
+        read = "select points from parts where upload=? order by n"
+        with self._lock:
+            texts = self._db.execute(read, (upload_id,)).fetchall()
+        pieces = [json.loads(t) for (t,) in texts]
+        found = [round(sum(track_km([piece]) for piece in pieces), 1), self._sketch(pieces)]
+        with self._lock:
+            if self._db.execute(read, (upload_id,)).fetchall() == texts:  # not re-cleaned meanwhile
+                with self._db:
+                    self._db.execute("update uploads set summary=? where id=?",
+                                     (json.dumps(found, separators=(",", ":")), upload_id))
+        return found
 
     SKETCH_POINTS = 48
 
@@ -687,7 +788,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     # reports
     @locked
-    def report(self, account, kind, target, reason):
+    def report(self, account, kind, target, reason, ip=""):
+        """Store a report. True when what it is about left the map with it (or was off it, or has no such rule);
+        False when a visitor's track waits for an owner or editor, because today's automatic hides are used up."""
         if kind not in REASONS:
             raise StoreError(400, "bad_kind")
         if reason not in REASONS[kind]:
@@ -720,10 +823,17 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("insert into reports(account, kind, target, reason) values(?,?,?,?)",
                              (account, kind, target, reason))
             self._bump("report", account)
-            if kind == "descent":
-                self._db.execute("update parts set hidden=1 where id=?", (target,))
-            if hide_upload is not None:
-                self._db.execute("update parts set hidden=1 where upload=?", (hide_upload,))
+            where, what = ("id=?", target) if kind == "descent" else ("upload=?", hide_upload)
+            if what is None or not self._db.execute(f"select 1 from parts where {where} and hidden=0", (what,)).fetchone():
+                return True
+            limits = (("hide_account", account, HIDES_PER_ACCOUNT), ("hide_ip", self._hmac(b"ip:", ip), HIDES_PER_IP),
+                      ("hide_all", "", HIDES_PER_DAY))
+            if any(self._count(k, key) >= most for k, key, most in limits):
+                return False
+            for k, key, _ in limits:
+                self._bump(k, key)
+            self._db.execute(f"update parts set hidden=1 where {where}", (what,))
+            return True
 
     # reading
     @locked
@@ -737,12 +847,22 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             "select id from tracks where source='archive' and state='bin' order by rowid")]
         return day + archive + [name for name in binned if name not in archive]
 
+    def hidden_keys(self):
+        """hidden_files, as short hashes: the app finds the tracks it holds in it, and nobody can read a list of the
+        recordings that people took off the map."""
+        return [_ref(name) for name in self.hidden_files()]
+
     @locked
     def admin_view(self):
-        recent = [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3]} for r in self._db.execute(
-            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id) "
-            "from uploads u order by u.rowid desc limit 50")]
-        return {"reported": self._report_items(), "recent": recent}
+        """`recent`: the newest uploads that are not in the bin. `disk_low`: uploads are refused for want of space."""
+        recent = [{"id": r[0], "added": r[1], "season": r[2], "parts": r[3], "resort": r[4],
+                   "hidden": bool(r[5] or r[6]), "official": bool(r[7])} for r in self._db.execute(
+            "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), t.resort, u.user_hidden, "
+            "(select min(p.hidden) from parts p where p.upload=u.id), "
+            "(select max(p.official) from parts p where p.upload=u.id) "
+            "from uploads u left join tracks t on t.id='day-'||u.id where coalesce(t.state,'map')!='bin' "
+            "order by u.rowid desc limit 50")]
+        return {"reported": self._report_items(), "recent": recent, "disk_low": self.free_bytes() < MIN_FREE_BYTES}
 
     def _report_items(self):
         reported = []
@@ -1134,10 +1254,42 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     @locked
     def sweep(self):
-        """Drop expired challenges, sessions, push notes and deleted parts' ids and yesterday's limit counters."""
+        """Drop expired challenges, sessions, push notes and deleted parts' ids and yesterday's limit counters; the
+        binned days of accounts that no longer exist, old re-clean backups, and originals a crash left behind."""
+        left = [r[0] for r in self._db.execute(
+            "select u.id from uploads u join tracks t on t.id='day-'||u.id where t.state='bin' "
+            "and coalesce(t.changed, 0) < ? and u.account not in (select id from accounts)",
+            (self._now() - LEFT_BIN_TTL_S,))]
         with self._db:
+            for uid in left:
+                self._drop_upload_rows(uid)
+                self._db.execute("delete from uploads where id=?", (uid,))
+            if self._has_backups():
+                self._db.execute(
+                    "delete from reclean_backup where upload not in (select id from uploads) or run in "
+                    "(select cast(target as integer) from log where action='reclean' and at < ?)",
+                    (self._now() - BACKUP_TTL_S,))
             self._drop_old_notes()
             self._db.execute("delete from gone_parts where at < ?", (self._now() - GONE_TTL_S,))
             self._db.execute("delete from challenges where expires <= ?", (self._now(),))
             self._db.execute("delete from sessions where expires <= ?", (self._now(),))
             self._purge_old_limits()
+        for uid in left:
+            self._remove_original(uid)
+        self._sweep_originals()
+
+    def _sweep_originals(self):
+        """Remove half-written originals and those no row names, once they are an hour old. Lock held."""
+        old = []
+        for entry in os.scandir(self._originals):
+            if entry.is_file() and self._clock() - entry.stat().st_mtime > ORPHAN_AGE_S:
+                old.append(entry.name)
+        for name in [n for n in old if n.endswith(".tmp")]:
+            os.remove(os.path.join(self._originals, name))
+        known = {r[0] for r in self._db.execute("select id from uploads union select orig from tracks")}
+        orphans = [n for n in old if n.endswith(".gpx.gz") and n[:-len(".gpx.gz")] not in known]
+        if len(orphans) > ORPHANS_MAX:
+            log.warning("sweep: %d originals have no row, none removed: is this the right database?", len(orphans))
+            return
+        for name in orphans:
+            os.remove(os.path.join(self._originals, name))

@@ -18,7 +18,8 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
      stack of points to redo (pending[1] taken first), so every one of them is checked against
      its predecessor by the same rule. Each restart discards a point for good, so it ends.
    dropped_jumps is the total of all points dropped or discarded this way.
-2. Gap split. Split every segment where the time step is over GAP_S (strictly). All pieces then
+2. Gap split. Split every segment where the time step is over GAP_S or the distance is over MAX_STEP_M
+   (both strictly): what was skied or ridden in such a hole is not known. All pieces then
    give the day's first time (the lowest first-point time, for the season) and the day span (the
    highest last-point time minus the first time), pieces of 1 point included. Then pieces of
    fewer than 2 points are dropped, and the rest are ordered by their first time (stable).
@@ -29,8 +30,11 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
    and 2). On the pieces in order as one flat list of points:
    a. Along-track cut. D(i) is the along-track distance from the first point of the list: it adds
       the distance between consecutive points inside a piece and nothing across a piece boundary.
-      total = D(last). Keep the points from the first index with D >= TRIM_M to the last index
-      with D <= total - TRIM_M (none if there is no such pair).
+      total = D(last). Keep the points from the first index with D >= TRIM_M that is also TRIM_M or
+      more in a straight line from both first ends (raw and surviving), to the last index with
+      D <= total - TRIM_M that is as far from both last ends: a phone that lies still still
+      collects metres, and those must not use up the cut. When no index is that far away (a day on
+      one tiny hill) the distance along the track alone decides. None if there is no such pair.
    b. Radius cut. An end counts only when it lies outside every resort: guess_resort([end], resorts)
       is None (the same 5 km rule the server uses to name a resort); with resorts=None every end
       counts. A day that starts and ends in a resort keeps its runs near the base, where it is
@@ -99,6 +103,7 @@ MAX_SPEED_JUMP = 55.0  # m/s
 MAX_VRATE = 15.0  # m/s
 JUMPS_BEFORE_SPLIT = 3
 GAP_S = 300
+MAX_STEP_M = 250.0  # a longer step is a hole in the recording (ski_renderer has the same)
 GRAD_HALF_WINDOW_M = 15.0  # a 30 m window
 SPEED_WINDOW_S = 20
 DOWN_GRAD = 0.03
@@ -206,7 +211,7 @@ def _remove_jumps(seg):
 def _split_gaps(seg):
     out, cur = [], [seg[0]]
     for p in seg[1:]:
-        if p[3] - cur[-1][3] > GAP_S:
+        if p[3] - cur[-1][3] > GAP_S or _dist(cur[-1], p) > MAX_STEP_M:
             out.append(cur)
             cur = []
         cur.append(p)
@@ -405,6 +410,7 @@ def clean_day(segments, resorts=None):
                 surv_first = p
             if surv_last is None or p[3] > surv_last[3]:
                 surv_last = p
+    first_ends, last_ends = [day_first, surv_first], [day_last, surv_last]
     ends += [surv_first, surv_last]
     if resorts:  # an end inside a resort is the lift station, not a private place
         ends = [e for e in ends if guess_resort([e], resorts) is None]
@@ -419,15 +425,14 @@ def clean_day(segments, resorts=None):
             row.append(total)
         dists.append(row)
     seq = [(pi, i) for pi, piece in enumerate(pieces) for i in range(len(piece))]
-    start = end = -1
-    for x in range(len(seq)):
-        if dists[seq[x][0]][seq[x][1]] >= TRIM_M:
-            start = x
-            break
-    for x in range(len(seq) - 1, -1, -1):
-        if dists[seq[x][0]][seq[x][1]] <= total - TRIM_M:
-            end = x
-            break
+    inside = [x for x, (pi, i) in enumerate(seq) if dists[pi][i] >= TRIM_M]
+    before = [x for x, (pi, i) in enumerate(seq) if dists[pi][i] <= total - TRIM_M]
+
+    def away(x, from_ends):
+        p = pieces[seq[x][0]][seq[x][1]]
+        return all(_dist(p, e) >= TRIM_M for e in from_ends)
+    start = next((x for x in inside if away(x, first_ends)), inside[0] if inside else -1)
+    end = next((x for x in reversed(before) if away(x, last_ends)), before[-1] if before else -1)
     trimmed = []
     if start >= 0 and end >= start:
         cur, cur_pi = None, -1

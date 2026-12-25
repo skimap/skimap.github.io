@@ -5,11 +5,13 @@ Run it with `python3 -m live.server` behind a TLS-terminating proxy (see docs/se
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 import unicodedata
@@ -38,14 +40,35 @@ ID_RE = re.compile(r"[A-Za-z0-9_-]{22}")
 DEFAULT_ORIGINS = "https://siterkep.hu,https://www.siterkep.hu"
 
 
+# The joiners inside emoji and in Persian or Hindi names, and the tags in the flags of England, Scotland and Wales.
+# Every other format character (the ones that turn the reading direction, for one) is refused.
+JOINERS = {"\u200c", "\u200d", *map(chr, range(0xE0020, 0xE0080))}
+
+
+def _plain(text: str) -> bool:
+    """No control (Cc) and no format (Cf) characters, except those that names and emoji are made with."""
+    return all(c in JOINERS or unicodedata.category(c) not in ("Cc", "Cf") for c in text)
+
+
+def _public_id(gid: str, member: str) -> str:
+    """What the others in a group see of a member. The phone's own id is what lets it post, so nobody else is told it."""
+    return hashlib.sha256(f"{gid}/{member}".encode()).hexdigest()[:22]
+
+
 def _is_id(value: object) -> bool:
     return isinstance(value, str) and ID_RE.fullmatch(value) is not None
 
 
 def _number(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise LiveError(400, "bad_request")
-    return float(value)
+    try:
+        value = float(value)
+    except OverflowError:  # a whole number with hundreds of digits
+        raise LiveError(400, "bad_request") from None
+    if not math.isfinite(value):
+        raise LiveError(400, "bad_request")
+    return value
 
 
 def _eta(value: object) -> int | None:
@@ -62,16 +85,16 @@ def _label(value: object) -> str:
     if not isinstance(value, str):
         raise LiveError(400, "bad_label")
     value = value.strip()
-    # control (Cc) and format (Cf) characters have no place in a label, same as in a name
-    if len(value) > LABEL_MAX or any(unicodedata.category(c) in ("Cc", "Cf") for c in value):
+    if len(value) > LABEL_MAX or not _plain(value):
         raise LiveError(400, "bad_label")
     return value
 
 
 class Store:
-    """All groups. Every public method takes the one lock, so handler threads can share it."""
+    """All groups. Every public method takes the one lock, so handler threads can share it.
+    The clock only measures how long ago something was, so it is one that never steps back."""
 
-    def __init__(self, clock: Callable[[], float] = time.time):
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
         self.clock = clock
         self.lock = threading.Lock()
         self.groups: dict[str, dict] = {}
@@ -106,8 +129,7 @@ class Store:
         name = name.strip() if isinstance(name, str) else ""
         if not 1 <= len(name) <= NAME_MAX:
             raise LiveError(400, "bad_name")
-        # control characters (Cc) and format characters (Cf, e.g. the bidi overrides) have no place in a name
-        if any(unicodedata.category(c) in ("Cc", "Cf") for c in name):
+        if not _plain(name):
             raise LiveError(400, "bad_name")
         lat, lon, acc = body.get("lat"), body.get("lon"), body.get("acc")
         if (lat is None) != (lon is None):
@@ -139,30 +161,34 @@ class Store:
             known = members.get(member)
             if known is not None:
                 wait = POST_INTERVAL - (now - known["req"])
-                if wait > 0:
+                # the first position comes a moment after joining: the others should not wait for it
+                first_position = known["lat"] is None and lat is not None
+                if wait > 0 and not first_position:
                     raise LiveError(429, "too_fast", retry_after=math.ceil(wait))
             elif len(members) >= MAX_MEMBERS:
                 raise LiveError(409, "group_full")
             members[member] = {"name": name, "lat": lat, "lon": lon, "acc": acc, "eta": eta,
                                "t": now, "req": now}
             group["touched"] = now
-            return self._view(group, now)
+            return self._view(gid, group, member, now)
 
-    def _view(self, group: dict, now: float) -> dict:
-        """The response body every post and meet change returns. Caller holds the lock."""
+    def _view(self, gid: str, group: dict, asker: str, now: float) -> dict:
+        """The response body every post and meet change returns: the asker under its own id, the others under
+        their public one. Caller holds the lock."""
         self._drop_stale_meet(group, now)
         meet = group["meet"]
+        shown = lambda mid: mid if mid == asker else _public_id(gid, mid)
         return {
             "members": [
-                {"id": mid, "name": m["name"], "lat": m["lat"], "lon": m["lon"],
+                {"id": shown(mid), "name": m["name"], "lat": m["lat"], "lon": m["lon"],
                  "acc": m["acc"], "age": int(now - m["t"]), "eta": m["eta"]}
                 for mid, m in group["members"].items()
             ],
             "meet": None if meet is None else {
                 "lat": meet["lat"], "lon": meet["lon"], "label": meet["label"], "mode": meet["mode"],
-                "noLifts": meet["noLifts"], "by": meet["by"], "age": int(now - meet["set"]),
+                "noLifts": meet["noLifts"], "by": shown(meet["by"]), "age": int(now - meet["set"]),
             },
-            "now": int(now),
+            "now": int(time.time()),
         }
 
     def set_meet(self, gid: str, body: object) -> dict:
@@ -194,7 +220,7 @@ class Store:
                 m["eta"] = None
             known["req"] = now
             group["touched"] = now
-            return self._view(group, now)
+            return self._view(gid, group, member, now)
 
     def clear_meet(self, gid: str, member: str) -> None:
         if not _is_id(gid) or not _is_id(member):
@@ -245,6 +271,15 @@ class Store:
     def _drop_stale(members: dict, now: float) -> None:
         for mid in [m for m, v in members.items() if now - v["t"] > MEMBER_TTL]:
             del members[mid]
+
+
+def _report(e: Exception, *where: str) -> None:
+    """One line for the journal: the type of the error and the place in this code, without what was sent."""
+    tb = e.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    at = f"{os.path.basename(tb.tb_frame.f_code.co_filename)}:{tb.tb_lineno}" if tb is not None else ""
+    print("error", type(e).__name__, at, *where, file=sys.stderr, flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -309,6 +344,13 @@ class Handler(BaseHTTPRequestHandler):
         except LiveError as e:
             extra = {"Retry-After": str(e.retry_after)} if e.retry_after else None
             self._json(e.status, {"error": e.code}, extra)
+        except OSError:  # the phone went away
+            raise
+        except Exception as e:
+            # What went wrong and in which kind of request: never the path (it holds the group), a name or an address.
+            kind = self.path.split("?")[0].strip("/").split("/")[0]
+            _report(e, method, kind if kind in ("g", "forecast", "health") else "?")
+            self._json(500, {"error": "server_error"})
 
     def _route(self, method: str) -> None:
         parts = self.path.split("?")[0].strip("/").split("/")
@@ -363,6 +405,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class LiveServer(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128  # phones that connect in the same moment wait here; the default of 5 turned them away
 
     def handle_error(self, request, client_address) -> None:
         # Client disconnects and stray exceptions must not print tracebacks into the journal.
@@ -378,11 +421,19 @@ def make_server(port: int, origins, store: Store, host: str = "127.0.0.1",
     return server
 
 
+def sweep_once(kept) -> None:
+    """Clean each store; one that fails must not stop the cleaning for good."""
+    for k in kept:
+        try:
+            k.sweep()
+        except Exception as e:
+            _report(e, "sweep")
+
+
 def _sweep_forever(*kept) -> None:
     while True:
         time.sleep(SWEEP_EVERY)
-        for k in kept:
-            k.sweep()
+        sweep_once(kept)
 
 
 def main() -> None:

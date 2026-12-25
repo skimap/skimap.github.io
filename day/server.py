@@ -39,6 +39,9 @@ TICK_EVERY = 300
 DEFAULT_TILES = "https://tiles.siterkep.hu"
 AUTH_HITS = 60  # sign-in requests per IP per window
 AUTH_WINDOW = 600
+API_HITS = 600  # signed-in requests per account per window; owners and editors have none
+# Until this day the hidden list is also given by name, for apps that have not updated since the hashes came.
+HIDDEN_NAMES_UNTIL = "2027-02-01"
 DEFAULT_ORIGINS = "https://siterkep.hu,https://www.siterkep.hu"
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 B64U_RE = re.compile(r"[A-Za-z0-9_-]*")
@@ -190,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
         account = self.server.store.account_for_token(self._token())
         if account is None:
             raise ApiError(401, "sign_in")
+        if self.server.store.role_of(account) is None:
+            self.server.api_limiter.check(account)
         return account
 
     def _fresh_account(self) -> str:
@@ -247,10 +252,16 @@ class Handler(BaseHTTPRequestHandler):
         store: DayStore = server.store
         n = len(parts)
         if parts == ["health"] and method == "GET":
+            if not store.ping():
+                raise ApiError(503, "database")
             return self._send(200, b"ok", "text/plain")
         if parts == ["hidden"] and method == "GET":
-            return self._json(200, {"files": store.hidden_files(), "segments": store.hidden_segments()},
-                              cache="public, max-age=60")
+            if parse_qs(urlsplit(self.path).query).get("v") == ["2"]:
+                found = {"keys": store.hidden_keys()}
+            else:
+                today = time.strftime("%Y-%m-%d", time.gmtime(server.clock()))
+                found = {"files": store.hidden_files() if today < HIDDEN_NAMES_UNTIL else []}
+            return self._json(200, {**found, "segments": store.hidden_segments()}, cache="public, max-age=60")
         if n == 3 and parts[0] == "passkey" and method == "POST":
             return self._passkey(parts[1], parts[2])
         if n == 4 and parts[:2] == ["link", "passkey"] and method == "POST":
@@ -262,6 +273,14 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["logout"] and method == "POST":
             self._account()
             store.end_session(self._token())
+            return self._send(204)
+        if parts == ["logout", "others"] and method == "POST":
+            store.end_sessions(self._account(), keep=self._token())
+            return self._send(204)
+        if parts == ["passkeys"] and method == "GET":
+            return self._json(200, {"passkeys": store.passkeys(self._account())})
+        if n == 2 and parts[0] == "passkeys" and method == "DELETE":
+            store.remove_passkey(self._fresh_account(), parts[1], keep=self._token())
             return self._send(204)
         if parts == ["me"] and method == "GET":
             account = self._account()
@@ -298,8 +317,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["reports"] and method == "POST":
             account = self._account()
             body = self._read_json()
-            store.report(account, body.get("kind"), body.get("target"), body.get("reason"))
-            return self._send(204)
+            if store.report(account, body.get("kind"), body.get("target"), body.get("reason"), self._client_ip()):
+                return self._send(204)
+            return self._json(202, {"queued": True})
         if parts == ["admin", "build"] and method in ("GET", "POST"):
             account = self._owner()
             try:
@@ -424,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "bad_before")
             return self._json(200, store.log_entries(before=None if before is None else int(before)))
         if parts == ["studio", "undo"] and method == "POST":
-            account = self._owner()
+            account, _ = self._staff()
             entry = self._read_json().get("id")
             if type(entry) is not int:
                 raise ApiError(400, "bad_id")
@@ -519,7 +539,8 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(401, "unknown_credential")
         account, cose, stored = known
         try:
-            count = passkey.verify_login(cd, auth_data, signature, cose, stored, challenge, server.origins)
+            count = passkey.verify_login(cd, auth_data, signature, cose, stored, challenge, server.origins,
+                                         need_verified=store.role_of(account) is not None)
         except PasskeyError as e:
             raise ApiError(401, e.code) from None
         store.update_sign_count(cred_id, count)
@@ -601,6 +622,7 @@ PUSH_EVERY = 600  # seconds: at most one push to the owners per this long
 
 class DayServer(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128  # phones that connect in the same moment wait here; the default of 5 turned them away
     pusher = None
     clock = staticmethod(time.time)
     last_push = None
@@ -661,6 +683,7 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.clock = clock
     server.push_lock = threading.Lock()
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
+    server.api_limiter = RateLimiter(API_HITS, AUTH_WINDOW)
     server.push_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)  # its own: it must not use up sign-ins
     server.parse_slots = threading.Semaphore(MAX_PARSES)
     return server
@@ -673,8 +696,9 @@ def _sweep_forever(server) -> None:
             server.store.sweep()
             server.auth_limiter.sweep()
             server.push_limiter.sweep()
-        except Exception:
-            pass
+            server.api_limiter.sweep()
+        except Exception as e:
+            print("sweep", type(e).__name__, file=sys.stderr, flush=True)
 
 
 def every(n: int, job):

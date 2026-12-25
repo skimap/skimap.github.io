@@ -339,8 +339,8 @@ def test_meta_rules(store):
     a = store.create_account("1.1.1.1")
     up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
     t = "day-" + up["id"]
-    assert store.track_action("editor1", t, "meta", {"resort": " Kaprun - Kitz/Maiskogel "})["resort"] == "Kaprun - Kitz/Maiskogel"
-    assert store.track_action("editor1", t, "meta", {"resort": "Sölden"})["resort"] == "Sölden"
+    assert store.track_action("editor1", t, "meta", {"resort": " Kaprun - Kitz/Maiskogel ", "new": True})["resort"] == "Kaprun - Kitz/Maiskogel"
+    assert store.track_action("editor1", t, "meta", {"resort": "Sölden", "new": True})["resort"] == "Sölden"
     assert store.track_action("editor1", t, "meta", {"resort": None})["resort"] is None
     assert [e["action"] for e in store.log_entries()["entries"][:1]] == ["meta"]
     store.undo("owner1", store.log_entries()["entries"][0]["id"])
@@ -370,7 +370,7 @@ def test_archive_track_skier_date_and_unsorted_accept(store, clock):
     store._db.execute("insert into tracks(id, source, orig, path, state, added) values"
                       "('arch-1','archive','Mátra 5','a/Mátra 5.gpx','unsorted','2026-01-01')")
     store._db.commit()
-    row = store.track_action("editor1", "arch-1", "meta", {"skier": "Apa", "date": "2026-02-01", "resort": "Mátra"})
+    row = store.track_action("editor1", "arch-1", "meta", {"skier": "Apa", "date": "2026-02-01", "resort": "Mátra", "new": True})
     assert (row["skier"], row["date"], row["resort"], row["label"], row["source"]) == ("Apa", "2026-02-01", "Mátra", "a/Mátra 5.gpx", "archive")
     for bad in ("2026-2-1", "1989-12-31", "2099-01-01", "2026-02-30", 5):
         with pytest.raises(StoreError) as x:
@@ -761,7 +761,7 @@ def test_changing_the_resort_clears_the_cached_warnings_and_km(store):
         return {r["id"]: r for r in store.studio_resort("Testberg")["tracks"]}[t]
     assert row()["warnings"] == ["outside"]
     assert store._db.execute("select warn, km from tracks where id=?", (t,)).fetchone()[0] is not None
-    store.track_action("editor1", t, "meta", {"resort": "Elsewhere"})
+    store.track_action("editor1", t, "meta", {"resort": "Elsewhere", "new": True})
     assert store._db.execute("select warn, km from tracks where id=?", (t,)).fetchone() == (None, None)
     rows = {r["id"]: r for r in store.studio_resort("Elsewhere")["tracks"]}
     assert rows[t]["warnings"] == []  # the stale "outside" of the old resort is gone

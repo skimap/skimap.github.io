@@ -457,8 +457,13 @@ class TracksMixin:
                 if k not in allowed:
                     raise StoreError(400, "bad_meta")
                 fields[k] = self._date(body[k]) if k == "date" else _text(body[k])
-        if not fields or any(k not in ("id", "action") + META_ARCHIVE for k in body):
+        if not fields or any(k not in ("id", "action", "new") + META_ARCHIVE for k in body):
             raise StoreError(400, "bad_meta")
+        # a misspelt name would start a resort of its own: a new one has to be meant ("new": true)
+        name = fields.get("resort")
+        if name and self._resorts and body.get("new") is not True and not any(r[0] == name for r in self._resorts) \
+                and not self._db.execute("select 1 from tracks where resort=? limit 1", (name,)).fetchone():
+            raise StoreError(409, "unknown_resort")
         return fields
 
     def _date(self, value):

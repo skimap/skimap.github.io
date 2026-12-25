@@ -27,6 +27,7 @@ PER_MINUTE, PER_HOUR, PER_DAY = 300, 4000, 9000
 IP_PER_HOUR = 120        # new areas one address can have fetched
 TIMEOUT = 4
 MAX_ANSWER = 200_000
+MAX_AREAS = 1000         # kept at once: about 25 MB, and more areas than anyone looks at in six hours
 COLUMNS = ("time", "temperature_2m", "cloud_cover_low", "cloud_cover_mid", "snowfall")
 
 
@@ -64,7 +65,7 @@ def _hourly(raw: bytes) -> dict[str, list]:
 
 
 class Forecasts:
-    def __init__(self, fetch: Callable[[str], bytes] = ask, clock: Callable[[], float] = time.time):
+    def __init__(self, fetch: Callable[[str], bytes] = ask, clock: Callable[[], float] = time.monotonic):
         self.fetch = fetch
         self.clock = clock
         self.lock = threading.Lock()
@@ -99,7 +100,10 @@ class Forecasts:
             with self.lock:
                 now = self.clock()
                 if fresh is not None:
+                    self.areas.pop(place, None)  # so that the dict stays in the order of asking
                     kept = self.areas[place] = (now, fresh)
+                    while len(self.areas) > MAX_AREAS:
+                        del self.areas[next(iter(self.areas))]
                 else:
                     self.paused_until = now + PAUSE
                 del self.asking[place]

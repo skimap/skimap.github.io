@@ -100,6 +100,19 @@ def build():
         p[3] += 600  # ten minutes standing still
     out["gap_split"] = ([pts], {"parts": 2, "drops": [283, 294], "error": None})
 
+    # the phone sleeps for four minutes on a cable car down: the next point is 2 km on and 400 m lower
+    one = track(run_legs())
+    two = track(run_legs(), t0=one[-1][3] + 240, start=(one[-1][0] - 0.018, one[-1][1]), ele0=one[-1][2] - 400.0)
+    out["hole_in_recording"] = ([one + two], {"parts": 2, "drops": [393, 393], "error": None})
+
+    # a house on the slope in a resort town: the phone lies there recording for ten minutes and its place wanders by
+    # a few metres, then the skis go on at the door. `far_from_door` is where the first part may begin at the earliest.
+    door = track([(2500.0, 500.0, 12.0), (300.0, 0.0, FLAT)])
+    lying = [[round(door[0][0] + 5 * math.sin(i * 1.3) / M_PER_DEG, 6), round(door[0][1] + 5 * math.cos(i * 2.1) / M_PER_DEG, 6),
+              door[0][2], T0 - 600 + 3 * i] for i in range(200)]
+    out["door_in_resort"] = ([lying + door], {"parts": 1, "drops": [437], "error": None, "far_from_door": 300},
+                             {"resorts": [["Fixture resort", LAT0, LON0]]})
+
     out["flat_walk"] = ([track([(3000.0, 0.0, FLAT)])], {"parts": 0, "drops": None, "error": "no_skiing"})
 
     day1 = track(run_legs())

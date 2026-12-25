@@ -48,7 +48,8 @@ def clean_real(segments):
 
 def test_fixture_set_is_complete():
     assert set(NAMES) >= {"one_run", "lift_and_runs", "car_road", "gps_jump", "gap_split", "flat_walk", "two_days",
-                          "resort_base", "rise_in_run", "long_climb", "magic_carpet", "drag_lift", "run_out"}
+                          "resort_base", "rise_in_run", "long_climb", "magic_carpet", "drag_lift", "run_out",
+                          "hole_in_recording", "door_in_resort"}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -68,6 +69,11 @@ def test_fixture_expectations(name):
         assert result["dropped_jumps"] == expect["dropped_jumps"]
     else:
         assert result["dropped_jumps"] == 0
+    for part in result["parts"]:  # never a line over a hole in the recording
+        assert all(haversine(a, b) <= 250 for a, b in zip(part["points"], part["points"][1:]))
+    if "far_from_door" in expect:
+        door = load(name)["segments"][0][0]
+        assert min(haversine(p, door) for part in result["parts"] for p in part["points"]) >= expect["far_from_door"] - 10
 
 
 def test_rise_goes_with_the_run():

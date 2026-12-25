@@ -172,3 +172,11 @@ def test_http(service):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_the_oldest_areas_make_room(shared, service, clock, monkeypatch):
+    monkeypatch.setattr("live.forecast.MAX_AREAS", 3)
+    for lat in (47, 48, 49, 47.5):
+        shared.get({"lat": str(lat), "lon": "12", "elev": "1000"}, f"ip{lat}")
+        clock.t += 1
+    assert [p[0] for p in shared.areas] == ["48.0000", "49.0000", "47.5000"]

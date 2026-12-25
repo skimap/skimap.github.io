@@ -15,6 +15,12 @@ updates:
     groups:
       app:
         patterns: ["*"]
+    # A new major version of React, the map library or Tailwind is a job of its own, not a weekly routine.
+    # Security fixes come all the same.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  # .python-version says which Python the pins are for; without it Dependabot takes the newest and cannot install them.
   - package-ecosystem: pip
     directory: /
     schedule:

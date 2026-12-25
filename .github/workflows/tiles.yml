@@ -46,7 +46,7 @@ jobs:
       go: ${{ steps.gate.outputs.go }}
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Decide whether to build
         id: gate
@@ -72,7 +72,7 @@ jobs:
       OPENBLAS_CORETYPE: Haswell
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Asked again: this job may have waited hours for its turn, and the map may have changed meanwhile.
       - name: Decide again whether to build
@@ -102,7 +102,7 @@ jobs:
 
       - name: Setup Python
         if: steps.gate.outputs.go == 'true'
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
           cache: pip
@@ -115,7 +115,7 @@ jobs:
       - name: Cache tippecanoe
         if: steps.gate.outputs.go == 'true'
         id: tippecanoe-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/tippecanoe
           key: tippecanoe-${{ env.TIPPECANOE_TAG }}-${{ runner.os }}
@@ -145,7 +145,7 @@ jobs:
       - name: Tests passed before
         if: steps.gate.outputs.go == 'true'
         id: tests-passed
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
           path: build/tests-passed
@@ -165,7 +165,7 @@ jobs:
 
       - name: Remember that the tests passed
         if: steps.gate.outputs.go == 'true' && steps.tests-passed.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
           path: build/tests-passed
@@ -175,7 +175,7 @@ jobs:
       # it holds visitors' tracks). A failed restore or decrypt just means there is no cached export.
       - name: Restore the last good day export
         if: steps.gate.outputs.go == 'true'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
           path: build/day-export-cache.enc
@@ -219,7 +219,7 @@ jobs:
 
       - name: Save the day export
         if: steps.gate.outputs.go == 'true' && steps.day.outputs.source == 'live' && hashFiles('build/day-export-cache.enc') != ''
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
           path: build/day-export-cache.enc
@@ -239,7 +239,7 @@ jobs:
       # Without them the build computes and downloads everything.
       - name: Restore the build cache
         if: steps.gate.outputs.go == 'true'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
           path: |
@@ -291,7 +291,7 @@ jobs:
       # Also after a failed build: what it computed still holds.
       - name: Save the build cache
         if: always() && steps.gate.outputs.go == 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
           path: |

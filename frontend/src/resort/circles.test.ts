@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
-import {circlePoint, watchRecorded, type ZoomedMap} from './circles'
+import {circlePoint, otherAreas, watchOthers, watchRecorded, type Circle, type ZoomedMap} from './circles'
 
 const row = (slug: string, name: string, box: number[]) => ({id: slug, slug, name, box, recordings: 1, marked: 1,
     runs: [{name: 'a', signed: 0, len: 1, avg: 1, max: 1, sections: 1, steeper: 0, rec: 1, at: 'x', c: [1, 1]}]})
@@ -21,9 +21,9 @@ describe('the circles of the zoomed-out map', () => {
         watchRecorded(map, 'https://t/1/resorts.json', got)
         await settle()
         expect(got).toHaveBeenCalledTimes(1)
-        const areas = got.mock.calls[0][0] as Record<string, [number, number]>
-        expect(Object.keys(areas)).toHaveLength(3)
-        expect(areas.Hochkar).toEqual([1, 1])
+        const circles = got.mock.calls[0][0] as Circle[]
+        expect(circles.map(c => c.name)).toEqual(['Hochkar', 'Pleso', 'Pleso'])
+        expect(circles[0].at).toEqual([1, 1])
         expect(map.listeners.size).toBe(0) // once is enough
     })
     it('stand on a slope among the others, not in the empty middle of the box', () => {
@@ -56,6 +56,31 @@ describe('the circles of the zoomed-out map', () => {
         watchRecorded(map, 'https://t/4/resorts.json', got)()
         await settle()
         expect(got).not.toHaveBeenCalled()
+        expect(map.listeners.size).toBe(0)
+    })
+})
+
+describe('the names of the ski areas nobody has recorded', () => {
+    afterEach(() => vi.unstubAllGlobals())
+    const area = (id: string, name: string) => ({id, name, lat: 47, lon: 13, country: 'AT'})
+    const both = (areas: unknown[]) => vi.fn(async (url: string) => new Response(url.endsWith('/areas.json') ? JSON.stringify({areas}) : file))
+    it('leave out the ones that have a circle', () => {
+        const circles: Circle[] = [{id: 'hochkar', name: 'Hochkar', at: [47.7, 14.9]}, {name: 'Archive only', at: [47, 13]}]
+        expect(otherAreas([area('hochkar', 'Hochkar Ski'), area('x', 'Archive only'), area('y', 'Jenner')], circles))
+            .toEqual([{id: 'y', name: 'Jenner', at: [47, 13]}])
+    })
+    it('are loaded only at the zooms that show them, and once', async () => {
+        const load = both([area('y', 'Jenner')])
+        vi.stubGlobal('fetch', load)
+        const map = fakeMap(6), got = vi.fn()
+        watchOthers(map, 'https://t/5/areas.json', got)
+        await settle()
+        await map.move(14)
+        expect(load).not.toHaveBeenCalled()
+        await map.move(9)
+        expect(load).toHaveBeenCalledTimes(1)
+        expect(got).toHaveBeenCalledTimes(1)
+        expect(got.mock.calls[0][0]).toMatchObject([{id: 'y', name: 'Jenner'}])
         expect(map.listeners.size).toBe(0)
     })
 })

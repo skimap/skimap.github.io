@@ -306,7 +306,7 @@ const emptyPoint = page => page.evaluate(() => {
     for (let y = 125; y < height * 0.5; y += 17) {
         for (let x = 30; x < width - 70; x += 17) {
             const box = [[x - 12, y - 12], [x + 12, y + 12]];
-            if (!m.queryRenderedFeatures(box, {layers: ['descents-hit', 'ski-areas-clusters', 'ski-areas-points']}).length) {
+            if (!m.queryRenderedFeatures(box, {layers: ['descents-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names']}).length) {
                 return {x, y};
             }
         }
@@ -4261,6 +4261,50 @@ async function welcomeScenario(browser) {
 }
 
 /** Slope and lift names: drawn, still there on a turned map, and each kind has a switch that is remembered. */
+/** The names of the ski areas on the zoomed-out map: with the circles, and smaller for the areas without one. */
+async function resortNamesScenario(browser) {
+    if (!manifest.areas || !manifest.resorts) { console.log('skipped resort names: the site has no list of ski areas'); return; }
+    const {context, page, errors} = await freshContext(browser, {width: 375, height: 812}, true);
+    const lists = [];
+    page.on('request', r => { if (r.url().endsWith('/areas.json')) lists.push(r.url()); });
+    const seen = layer => page.evaluate(id => [...new Set(window.__map.queryRenderedFeatures({layers: [id]}).map(f => f.properties.label))], layer);
+    const written = (layer, name) => page.waitForFunction(([id, name]) => window.__map.queryRenderedFeatures({layers: [id]}).some(f => f.properties.label === name),
+        [layer, name], {timeout: 15000}).catch(() => check(false, `${name} is written by ${layer}`));
+
+    step('resort names: a recorded area has its name at its circle');
+    await view(page, 8, 47.71, 14.92);
+    await written('ski-areas-names', 'Hochkar');
+    check(lists.length === 0, `the list of the other areas waits for zoom 10 (got ${lists.length})`);
+
+    step('resort names: nearer, the other areas have one too');
+    await view(page, 10, 47.62, 14.92);
+    await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['resort-names']}).length > 0, null, {timeout: 15000})
+        .catch(() => check(false, 'areas without a circle are named'));
+    check(!(await seen('resort-names')).includes('Hochkar'), 'a recorded area is not named twice');
+    await page.screenshot({path: path.join(out, 'resort-names.png')});
+
+    step('resort names: a tap on one goes there');
+    const other = await page.evaluate(() => {
+        const m = window.__map;
+        const {width, height} = m.getCanvas().getBoundingClientRect();
+        const areas = m.queryRenderedFeatures({layers: ['resort-names']}).map(f => ({c: f.geometry.coordinates, p: m.project(f.geometry.coordinates)}));
+        const free = areas.find(({p}) => p.x > 30 && p.x < width - 80 && p.y > 130 && p.y < height - 160);
+        return free && {c: free.c, x: free.p.x, y: free.p.y};
+    });
+    check(other, 'an area without a circle stands in the open part of the map');
+    await page.touchscreen.tap(other.x, other.y);
+    await page.waitForFunction(() => window.__map.getZoom() > 12.9, null, {timeout: 10000}).catch(() => {});
+    await mapReady(page);
+    const at = await center(page);
+    check(Math.abs(at[0] - other.c[1]) < 1e-2 && Math.abs(at[1] - other.c[0]) < 1e-2, `a tap on a name flies there (got ${at})`);
+
+    step('resort names: gone among the slopes');
+    check((await seen('resort-names')).length + (await seen('ski-areas-names')).length === 0, 'no name is left where the slopes are read');
+    check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+    await context.close();
+    console.log('OK resort names 375x812');
+}
+
 async function namesScenario(browser) {
     const {PMTiles} = createRequire(import.meta.url)('pmtiles');
     const meta = manifest.europe ? await new PMTiles(`${TILES}/${manifest.europe}`).getMetadata() : null;
@@ -4338,6 +4382,7 @@ try {
     else if (ONLY === 'sunny') { await sunnyScenario(browser); }
     else if (ONLY === 'resort') { await resortScenario(browser); }
     else if (ONLY === 'names') { await namesScenario(browser); }
+    else if (ONLY === 'resortnames') { await resortNamesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     else if (ONLY === 'addlink') { await addLinkScenario(browser); }
@@ -4360,6 +4405,7 @@ try {
     await rotateScenario(browser, 'phone', {width: 390, height: 844}, true);
     await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     await namesScenario(browser);
+    await resortNamesScenario(browser);
     await topAreaScenario(browser);
     await liveChipsScenario(browser);
     await dayScenario(browser);

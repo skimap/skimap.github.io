@@ -356,7 +356,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         map, url: manifest.resorts ? tileUrl(manifest, 'resorts') : undefined, wide, open: held(sheets, 'resort'),
         onOpen: useCallback(() => show('resort'), [show]), onUnknown: useCallback(() => showToast('resort.unknown'), [showToast]),
     });
-    const circles = useCircles(skiAreas, manifest.resorts ? tileUrl(manifest, 'resorts') : undefined, map);
+    const {circles, others} = useCircles(skiAreas, manifest.resorts ? tileUrl(manifest, 'resorts') : undefined,
+        manifest.areas ? tileUrl(manifest, 'areas') : undefined, map);
     const resortAsked = useRef(opening.resort);
     useEffect(() => {
         if (!map || !resortAsked.current) return;
@@ -678,7 +679,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <SpokenLine text={toast ? format(t(toast.key), toast.vars ?? {}) : ''}/>
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
-            <MapView manifest={manifest} skiAreas={circles} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
+            <MapView manifest={manifest} circles={circles} otherAreas={others} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
                      segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>

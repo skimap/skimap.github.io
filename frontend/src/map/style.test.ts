@@ -116,7 +116,7 @@ describe('buildStyle, piste view', () => {
 
     it('has every layer later tasks use', () => {
         for (const id of ['descents-hit', 'pieces-casing', 'pieces-lifts', 'pieces-piste', 'descent-selected', 'heat',
-            'hillshade', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-count']) layer(s, id);
+            'hillshade', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-count', 'ski-areas-names', 'resort-names']) layer(s, id);
     });
 
     it('dims every other descent while one is selected', () => {
@@ -185,7 +185,7 @@ describe('buildStyle without basemap', () => {
     const {basemap: _b, hillshade: _h, heat: _x, ...minimal} = M;
     const s = buildStyle(minimal, 'piste', 'hu');
     it('still draws the tracks over a plain background', () => {
-        expect(Object.keys(s.sources).sort()).toEqual(['ski-areas', 'tracks']);
+        expect(Object.keys(s.sources).sort()).toEqual(['resort-names', 'ski-areas', 'tracks']);
         expect(s.layers[0]).toMatchObject({id: 'background', type: 'background'});
         layer(s, 'pieces-piste');
         expect(s.layers.some(l => 'source' in l && ['basemap', 'hillshade', 'heat'].includes(l.source as string))).toBe(false);
@@ -657,8 +657,8 @@ describe('highlighted descents (a reported track shown on the map)', () => {
         return h.toString(16);
     };
     const IN = ['in', ['get', 'd'], ['literal', [3, 4]]];
-    // The two highlight layers are new and draw nothing without a highlight; the rest is as before.
-    const old = (layers: ReturnType<typeof buildStyle>['layers']) => layers.filter(l => !l.id.startsWith('highlight-'));
+    // The two highlight layers are new and draw nothing without a highlight, and the resort names came later; the rest is as before.
+    const old = (layers: ReturnType<typeof buildStyle>['layers']) => layers.filter(l => !l.id.startsWith('highlight-') && !['resort-names', 'ski-areas-names'].includes(l.id));
 
     it('changes nothing without a highlight (values taken before the feature)', () => {
         expect(trackFilters(null)).toEqual({

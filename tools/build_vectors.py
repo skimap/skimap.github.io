@@ -13,6 +13,8 @@ from tools.pack_pmtiles import pack
 
 REPO = Path(__file__).resolve().parent.parent
 POINTS_NAME = 'points.csv'
+# In every published archive: whose data it is and under which licence (DATA-LICENSE.md).
+CREDIT = '© siterkep.hu, © OpenStreetMap contributors, ODbL 1.0'
 DEFAULT_RENDERER = REPO / 'ski_renderer' / 'target' / 'release' / 'ski_renderer'
 
 
@@ -20,7 +22,7 @@ def tippecanoe_cmd(pieces: Path, descents: Path, out: Path) -> list[str]:
     """The vector demo's settings: zoom 6-15, light simplification, no tile size limit."""
     return ['tippecanoe', '-Z6', '-z15',
             '-L', f'pieces:{pieces}', '-L', f'descents:{descents}',
-            '--simplification=4', '--no-tile-size-limit', '-B', '6',
+            f'--attribution={CREDIT}', '--simplification=4', '--no-tile-size-limit', '-B', '6',
             '-o', str(out), '--force', '--quiet']
 
 
@@ -36,6 +38,8 @@ def build_vectors(out_dir: Path, renderer: Path, input_dir: Path | None = None) 
     """Run the renderer once and return tracks.pmtiles, descents.json and heat.pmtiles.
 
     points.csv is also written to out_dir but is not part of the returned (published) dict."""
+    if not Path(renderer).is_file():
+        sys.exit(f'{renderer} is missing: cargo build --release --manifest-path ski_renderer/Cargo.toml')
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)

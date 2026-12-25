@@ -59,6 +59,7 @@ MIN_FREE_BYTES = 500 * 1024 * 1024  # no uploads below this: a full disk would s
 LEFT_BIN_TTL_S = 30 * 86400  # how long the days of a staff member who deleted their account stay in the bin
 BACKUP_TTL_S = 60 * 86400  # how long a re-clean can be reverted (reclean_backup)
 ORPHAN_AGE_S = 3600
+DELETED_FILE = "deleted.txt"
 ORPHANS_MAX = 5  # a crash leaves one original without a row; many mean the database is not the one they belong to
 GONE_TTL_S = 60 * 86400  # how long the id of a part deleted for good is told to the build
 # `day-<part id>` of every visitor part that is off the map: hidden, binned, hidden by its owner, or
@@ -423,6 +424,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("delete from accounts where id=?", (account,))
         for uid in ids:
             self._remove_original(uid)
+        self._note_deleted(uploads=ids, account=account)
 
     # passkey credentials and challenges
     @locked
@@ -599,6 +601,37 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if skipped:
             log.warning("date backfill: skipped %d upload(s)", len(skipped))
         return filled
+
+    def _note_deleted(self, uploads=(), account=None):
+        """Remember what people deleted in a file beside the database: a backup from before the deletion brings the
+        rows back, and apply_deleted() then takes them out again."""
+        lines = [f"upload {u}\n" for u in uploads] + ([f"account {account}\n"] if account else [])
+        if lines:
+            with open(os.path.join(self.path, DELETED_FILE), "a", encoding="ascii") as f:
+                f.writelines(lines)
+
+    def apply_deleted(self):
+        """After a restore: delete again what was deleted since that backup was made. -> how many"""
+        try:
+            with open(os.path.join(self.path, DELETED_FILE), encoding="ascii") as f:
+                noted = [line.split() for line in f]
+        except FileNotFoundError:
+            return 0
+        done = 0
+        with self._lock:
+            for kind, ident in (n for n in noted if len(n) == 2):
+                table = {"upload": "uploads", "account": "accounts"}.get(kind)
+                if not table or not self._db.execute(f"select 1 from {table} where id=?", (ident,)).fetchone():
+                    continue
+                if kind == "account":
+                    self.delete_account(ident)
+                else:
+                    with self._db:
+                        self._drop_upload_rows(ident)
+                        self._db.execute("delete from uploads where id=?", (ident,))
+                    self._remove_original(ident)
+                done += 1
+        return done
 
     def _remove_original(self, upload_id):
         if not SAFE_ORIG.fullmatch(upload_id):  # never a path outside originals/
@@ -785,6 +818,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._drop_upload_rows(upload_id)
             self._db.execute("delete from uploads where id=?", (upload_id,))
         self._remove_original(upload_id)
+        self._note_deleted(uploads=[upload_id])
 
     # reports
     @locked
@@ -1276,6 +1310,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._purge_old_limits()
         for uid in left:
             self._remove_original(uid)
+        self._note_deleted(uploads=left)
         self._sweep_originals()
 
     def _sweep_originals(self):

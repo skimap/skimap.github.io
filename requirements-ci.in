@@ -1,0 +1,4 @@
+# What the workflows install, compiled with hashes into requirements-ci.txt:
+#   uv pip compile requirements-ci.in --universal --python-version 3.11 --generate-hashes -o requirements-ci.txt
+-r requirements.txt
+-r requirements-tiles.txt

@@ -21,6 +21,9 @@ from typing import Callable
 
 from live.errors import LiveError
 from live.forecast import Forecasts
+from live.version import version
+
+HEALTH = " ".join(["ok", version()]).strip().encode()  # "ok 1a2b3c4": which commit runs here
 
 MAX_BODY = 1024
 MAX_MEMBERS = 30
@@ -356,7 +359,7 @@ class Handler(BaseHTTPRequestHandler):
         parts = self.path.split("?")[0].strip("/").split("/")
         store: Store = self.server.store
         if parts == ["health"] and method == "GET":
-            return self._send(200, b"ok", "text/plain")
+            return self._send(200, HEALTH, "text/plain")
         if parts == ["forecast"] and method == "GET":
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             if any(len(v) != 1 for v in query.values()):

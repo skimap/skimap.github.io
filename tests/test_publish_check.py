@@ -210,3 +210,13 @@ def test_a_bucket_that_cannot_be_read_stops_the_build_without_naming_it(live, tm
         publish_check.check(Broken(), 'b', live[1], build(tmp_path), frozenset(), None)
     assert str(e.value) == 'Not published: could not read the live build from the bucket (ConnectionError).'
     assert e.value.__suppress_context__  # no traceback with the endpoint in it
+
+
+def test_a_build_without_a_feature_the_live_map_has_is_stopped(capsys):
+    live = {'version': '1', 'built': 'x', 'previous': '0', 'exported': 'x', 'basemap': 'b', 'tracks': 't', 'routes': 'r', 'sun': 's'}
+    publish_check.check_features(live, {'tracks', 'routes', 'sun'}, None)
+    publish_check.check_features(None, {'tracks'}, None)
+    with pytest.raises(SystemExit, match='lacks routes, sun'):
+        publish_check.check_features(live, {'tracks'}, ' ')
+    publish_check.check_features(live, {'tracks'}, 'no routes tonight')
+    assert '::warning::this build has no routes, sun' in capsys.readouterr().out

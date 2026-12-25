@@ -11,6 +11,7 @@ Layout in the bucket:
     latest.json                                               the manifest, written last
 A file with the same bytes as the live build's is not uploaded again: the new manifest names the live address, so
 phones that hold it fetch nothing. A manifest may therefore name files in older builds' folders.
+`exported` is when the tracks of the build left the day server.
 The manifest's optional `previous` names the build an undo would go back to, `paused` is the time of the
 undo that put this build back, and `undone` (only in a build's own manifest) the time it was taken back.
 A basemap cut that outlasts its build is swapped into that build's manifest afterwards (swap_base).
@@ -34,7 +35,7 @@ CONTENT_TYPES = {'.pmtiles': 'application/vnd.pmtiles', '.json': 'application/js
 GLYPHS = 'assets/fonts/{fontstack}/{range}.pbf'
 SPRITE = 'assets/sprites/v4/light'
 # Manifest entries that are not one file in the bucket. Templates (with "{") are not either.
-NOT_FILES = ('version', 'built', 'previous', 'paused', 'undone', 'glyphs', 'sprite')
+NOT_FILES = ('version', 'built', 'exported', 'previous', 'paused', 'undone', 'glyphs', 'sprite')
 
 
 class Manifest(TypedDict):
@@ -44,6 +45,7 @@ class Manifest(TypedDict):
     heat: NotRequired[str]
     surface: NotRequired[str]
     segments: NotRequired[str]
+    skiareas: NotRequired[str]
     segstats: NotRequired[str]
     routes: NotRequired[str]
     routeseu: NotRequired[str]
@@ -53,11 +55,16 @@ class Manifest(TypedDict):
     basemap: NotRequired[str]
     hillshade: NotRequired[str]
     eustatus: NotRequired[str]
+    europe: NotRequired[str]
+    areas: NotRequired[str]
+    suneu: NotRequired[str]
+    euhillshade: NotRequired[str]
     resorts: NotRequired[str]
     studio: NotRequired[str]
     glyphs: str
     sprite: str
     built: str
+    exported: NotRequired[str]
     previous: NotRequired[str]
     paused: NotRequired[str]
     undone: NotRequired[str]

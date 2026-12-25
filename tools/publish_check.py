@@ -1,4 +1,4 @@
-"""Compare a new build with the live map and stop one that loses slopes.
+"""Compare a new build with the live map and stop one that loses slopes or a whole feature.
 
 build_tiles runs check() after the stages, before anything of the build is published. A resort is what
 the segment's studio.json entry says; segments without one are grouped by place. What the studio decided
@@ -13,7 +13,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.upload_r2 import _get_json, bucket_errors
+from tools.upload_r2 import NOT_FILES, _get_json, bucket_errors
 
 PLACE_DEG = 0.2          # segments without a resort are grouped by places this far apart
 MIN_LOSS_M = 300         # a resort losing less than this is never a reason: segments change names at borders
@@ -113,6 +113,19 @@ def _say(text: str):
     if summary:
         with open(summary, 'a', encoding='utf-8') as f:
             f.write(text + '\n\n')
+
+
+def check_features(live: dict | None, names, accept: str | None):
+    """Exit when the live map has something (its manifest's keys) that this build has not: a stage failed. The map
+    then stays as it is until the next build, with its new days a night late. The basemap has its own rules."""
+    lost = sorted(k for k in live or {} if k not in NOT_FILES + ('basemap', 'hillshade') and k not in names)
+    if not lost:
+        return
+    print(f'::warning::this build has no {", ".join(lost)}, the live map has; see the warnings above', flush=True)
+    if (accept or '').strip():
+        return
+    sys.exit(f'Not published: the build lacks {", ".join(lost)}, the live map is as it was. Start "Build and publish '
+             'tiles" again; if that is meant, give the reason in accept_changes.')
 
 
 def check(client, bucket: str, live: dict | None, files: dict[str, Path], removed: frozenset[str],

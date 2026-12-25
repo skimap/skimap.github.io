@@ -4,7 +4,8 @@
 
 Writes into OUT: day.db (a consistent copy made with SQLite's online backup, so uploads arriving
 meanwhile are safe), originals/ (the uploaded GPX files and the archive's, new ones copied, deleted ones
-removed) and SNAPSHOT.json (time and counts, which the pull script checks). Files are 0640 so the backup
+removed), deleted.txt (what people deleted, so that restoring an older copy does not bring it back) and
+SNAPSHOT.json (time and counts, which the pull script checks). Files are 0640 so the backup
 account, in the snapshot's group, can read them over a read-only rsync login; the live data
 stays 0700. Runs as the day server's user. See docs/setup-backups.md.
 """
@@ -63,6 +64,10 @@ def snapshot(data: Path, out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     counts = _copy_db(data / "day.db", out / "day.db")  # first: a missing database changes nothing
     info = {"time": time.time(), **counts, "originals": _sync_originals(data / "originals", out / "originals")}
+    if (data / "deleted.txt").exists():
+        shutil.copyfile(data / "deleted.txt", out / "deleted.txt.tmp")
+        os.chmod(out / "deleted.txt.tmp", MODE)
+        os.replace(out / "deleted.txt.tmp", out / "deleted.txt")
     tmp = out / "SNAPSHOT.json.tmp"
     tmp.write_text(json.dumps(info))
     os.chmod(tmp, MODE)

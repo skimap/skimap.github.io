@@ -347,3 +347,14 @@ def test_no_push_key_queues_nothing(env):
     owner_devices(server, store, None)
     server.notify_owners("map_old")
     assert store.take_push(EPUSH) == []
+
+
+def test_a_map_made_from_old_tracks_warns_once_and_ends(mp):
+    def exported(hours_before):
+        return built(1 + hours_before)["built"]
+    mp.manifest = built(1, exported=exported(50))
+    assert mp.tick() is None
+    mp.manifest = built(1, exported=exported(51))
+    assert [mp.tick(), mp.tick()] == ["map_tracks", None]
+    mp.manifest = built(1, exported=exported(0))
+    assert mp.tick() == "map_ok"

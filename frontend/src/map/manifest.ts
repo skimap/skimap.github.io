@@ -33,9 +33,13 @@ export interface Manifest {
     resorts?: string;
     /** studio.json: the hand-set slope grades the phone map fills in their grade colour. */
     studio?: string;
+    /** map_data.json: the ski areas the archive names; the deploy takes the site's copy from here. */
+    skiareas?: string;
     glyphs: string;
     sprite: string;
     built: string;
+    /** When the tracks of this build left the day server. */
+    exported?: string;
     /** The version "Back to the previous map" would go to; absent when there is none. */
     previous?: string;
     /** When an undo put this build back; automatic builds wait while it is set. */

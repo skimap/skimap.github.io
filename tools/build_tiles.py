@@ -20,7 +20,7 @@ With --cache the surface is computed only for the areas something changed for, a
 and Europe routes stages are taken whole from the cache while everything they are made from is the same.
 The europe stage also needs SKIMAP_OSM_DIR (tools/osm_files.py): without ETags it cannot tell.
 
-A build that loses slopes against the live map is not published (tools/publish_check.py), unless
+A build that loses slopes or a whole feature against the live map is not published (tools/publish_check.py), unless
 --accept-changes gives the reason.
 """
 import argparse
@@ -58,7 +58,7 @@ from tools.routes import _read_descents, build_routes
 from tools.offline_index import (JSON_FILES, bucket_source, load_resorts, local_source, shade_sizes, sun_blocks,
                                  write_offline_index)
 from tools.osm_files import env_folder
-from tools.publish_check import check, read_removed
+from tools.publish_check import check, check_features, read_removed
 from tools.resorts import build_resorts
 from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
 from tools.surface.decisions import load_decisions
@@ -71,6 +71,7 @@ REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
 BASE_NAMES = ('basemap', 'hillshade')
 LIFTS = REPO / 'json' / 'lifts' / 'lifts.geojson'
+SKI_AREAS = REPO / 'frontend' / 'public' / 'map_data.json'  # merge.py made it from this build's tracks
 RUNS = REPO / 'json' / 'runs' / 'runs.geojson'
 TRACKED = REPO / AREAS_FILE
 PRIORITY_FILE = REPO / 'build' / 'priority.json'  # the owner's priority areas, written by tools/fetch_day.py
@@ -588,6 +589,8 @@ def main(argv=None):
         finish_cache(cache)
         return None
 
+    if SKI_AREAS.exists():
+        files['skiareas'] = SKI_AREAS
     check(client, bucket, live, files, read_removed(args.removed), args.accept_changes)
 
     if cut is not None and cut.done():
@@ -611,6 +614,10 @@ def main(argv=None):
             print(f'warning: offline stage failed, publishing without offline: {type(e).__name__}: {e}',
                   file=sys.stderr)
 
+        exported = read_exported(EXPORTED_FILE)
+        if exported:
+            links['exported'] = datetime.fromtimestamp(exported, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        check_features(live, {*files, *links}, args.accept_changes)
         version = make_version(git_sha())
         with bucket_errors('Not published: could not publish to the bucket'):
             manifest = publish(client, bucket, version, files, key, base_files, assets_dir=assets,

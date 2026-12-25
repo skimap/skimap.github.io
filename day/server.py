@@ -10,6 +10,7 @@ import hmac
 import json
 import os
 import re
+import signal
 import secrets
 import sqlite3
 import sys
@@ -29,6 +30,7 @@ from .mapwatch import MapWatch
 from .nightly import Nightly, fetch_descents, fetch_manifest, parse_at
 from .passkey import PasskeyError
 from .resorts import load_resorts
+from .version import version
 from .store import FRESH_SIGN_IN_S, DayStore, StoreError
 
 MAX_UPLOAD = 5 * 1024 * 1024
@@ -39,6 +41,7 @@ TICK_EVERY = 300
 DEFAULT_TILES = "https://tiles.siterkep.hu"
 AUTH_HITS = 60  # sign-in requests per IP per window
 AUTH_WINDOW = 600
+HEALTH = " ".join(["ok", version()]).strip().encode()  # "ok 1a2b3c4": which commit runs here
 API_HITS = 600  # signed-in requests per account per window; owners and editors have none
 # Until this day the hidden list is also given by name, for apps that have not updated since the hashes came.
 HIDDEN_NAMES_UNTIL = "2027-02-01"
@@ -150,8 +153,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             for chunk in chunks:
                 self.wfile.write(chunk)
-        except Exception:  # headers are out already: the client sees a short body and skips tonight
-            pass
+        except Exception as e:  # headers are out already: the client sees a short body and skips tonight
+            print("day export", type(e).__name__, file=sys.stderr, flush=True)
 
     def _read_body(self, limit: int, need_length: bool = False) -> bytes:
         if self.headers.get("Transfer-Encoding"):
@@ -254,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["health"] and method == "GET":
             if not store.ping():
                 raise ApiError(503, "database")
-            return self._send(200, b"ok", "text/plain")
+            return self._send(200, HEALTH, "text/plain")
         if parts == ["hidden"] and method == "GET":
             if parse_qs(urlsplit(self.path).query).get("v") == ["2"]:
                 found = {"keys": store.hidden_keys()}
@@ -754,6 +757,9 @@ def main() -> None:
     store = DayStore(env.get("DAY_DATA", "/var/lib/skimap-day"), secret.encode("utf-8"),
                      _split(env.get("DAY_OWNERS", "")), editors=_split(env.get("DAY_EDITORS", "")),
                      max_uploads=int(env.get("DAY_MAX_UPLOADS", "20000")), resorts=load_resorts())
+    again = store.apply_deleted()
+    if again:
+        print(f"restored backup: {again} deleted days and accounts removed again", file=sys.stderr, flush=True)
     builds = Builds(env.get("DAY_GITHUB_TOKEN", "").strip(),
                     env.get("DAY_GITHUB_REPO", "skimap/skimap.github.io").strip()
                     or "skimap/skimap.github.io")
@@ -779,7 +785,11 @@ def main() -> None:
             return fetch_descents(tiles + "/" + path)
         jobs.append(every(3, DayWatch(store, manifest, descents, server.push_devices).tick))
     threading.Thread(target=_tick_forever, args=(jobs,), daemon=True).start()
-    server.serve_forever()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        server.serve_forever()
+    finally:
+        store.close()  # writes day.db-wal into day.db, so that a stopped server is one whole file
 
 
 if __name__ == "__main__":

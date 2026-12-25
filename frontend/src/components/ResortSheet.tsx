@@ -34,8 +34,10 @@ function RunRow({run, onClick}: {run: ResortRun; onClick: () => void}) {
                 <span className="block break-words text-body font-semibold">{runTitle(run.name, t)}</span>
                 <span className="block text-subhead text-ink-2 tabular-nums">
                     <span className="whitespace-nowrap"><Swatch pct={run.avg}/>{t('resort.avg')} {about}{run.avg}%</span>
-                    {' · '}
-                    <span className="whitespace-nowrap"><Swatch pct={run.max}/>{t('resort.max')} {about}{run.max}%</span>
+                    {run.max !== null && <>
+                        {' · '}
+                        <span className="whitespace-nowrap"><Swatch pct={run.max}/>{t('resort.max')} {about}{run.max}%</span>
+                    </>}
                 </span>
                 {run.signed !== null && run.steeper > 0 &&
                     <span className="block text-footnote font-semibold text-ink">{format(t(countKey(run.steeper, 'resort.sectionsOne', 'resort.sections')), {n: run.steeper})}</span>}

@@ -27,6 +27,10 @@ const COPY = {
     en: 'siterkep.hu: the last map update failed. The old map stays up.',
     hu: 'siterkep.hu: a legutóbbi térképfrissítés nem sikerült. A régi térkép marad fent.',
   },
+  map_tracks: {
+    en: 'siterkep.hu: the map is made from an old copy of the tracks, new days are missing.',
+    hu: 'siterkep.hu: a térkép a nyomvonalak régi másolatából készül, az új napok hiányoznak.',
+  },
   map_ok: {
     en: 'siterkep.hu: the map updates again.',
     hu: 'siterkep.hu: a térkép újra frissül.',

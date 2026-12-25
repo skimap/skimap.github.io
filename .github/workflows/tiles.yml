@@ -11,6 +11,7 @@ on:
       - "ski_renderer/**"
       - "tools/**"
       - "requirements-tiles.txt"
+      - "requirements-ci.txt"
       - ".github/workflows/tiles.yml"
   workflow_dispatch:
     inputs:
@@ -33,7 +34,9 @@ env:
   # Print progress as it happens; Python holds back output in CI otherwise.
   PYTHONUNBUFFERED: "1"
   TIPPECANOE_TAG: "2.79.0"
+  TIPPECANOE_COMMIT: "68ab8dcc229f95b8b25877697d5e8d66783af503"  # what the tag must be
   PMTILES_VERSION: "1.31.2"
+  PMTILES_SHA256: "3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f"
 
 jobs:
   gate:
@@ -43,7 +46,7 @@ jobs:
       go: ${{ steps.gate.outputs.go }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Decide whether to build
         id: gate
@@ -69,7 +72,7 @@ jobs:
       OPENBLAS_CORETYPE: Haswell
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Asked again: this job may have waited hours for its turn, and the map may have changed meanwhile.
       - name: Decide again whether to build
@@ -79,13 +82,17 @@ jobs:
           ACCEPT_CHANGES: ${{ inputs.accept_changes }}
         run: python3 -m tools.build_gate
 
+      - name: Note the start
+        if: steps.gate.outputs.go == 'true'
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Rust toolchain
         if: steps.gate.outputs.go == 'true'
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Rust cache
         if: steps.gate.outputs.go == 'true'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ski_renderer
 
@@ -95,22 +102,20 @@ jobs:
 
       - name: Setup Python
         if: steps.gate.outputs.go == 'true'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-tiles.txt
+          cache-dependency-path: requirements-ci.txt
 
       - name: Install Python dependencies
         if: steps.gate.outputs.go == 'true'
-        run: pip install -r requirements-tiles.txt -r requirements.txt
+        run: pip install --require-hashes -r requirements-ci.txt
 
       - name: Cache tippecanoe
         if: steps.gate.outputs.go == 'true'
         id: tippecanoe-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.local/tippecanoe
           key: tippecanoe-${{ env.TIPPECANOE_TAG }}-${{ runner.os }}
@@ -120,6 +125,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y libsqlite3-dev zlib1g-dev
           git clone --depth 1 --branch "$TIPPECANOE_TAG" https://github.com/felt/tippecanoe /tmp/tippecanoe
+          test "$(git -C /tmp/tippecanoe rev-parse HEAD)" = "$TIPPECANOE_COMMIT"
           make -C /tmp/tippecanoe -j"$(nproc)"
           make -C /tmp/tippecanoe install PREFIX="$HOME/.local/tippecanoe"
 
@@ -127,8 +133,10 @@ jobs:
         if: steps.gate.outputs.go == 'true'
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -sSL "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" \
-            | tar xz -C "$HOME/.local/bin" pmtiles
+          curl -sSL --fail --retry 3 --retry-all-errors -o /tmp/pmtiles.tar.gz \
+            "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          echo "$PMTILES_SHA256  /tmp/pmtiles.tar.gz" | sha256sum --check
+          tar xzf /tmp/pmtiles.tar.gz -C "$HOME/.local/bin" pmtiles
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/tippecanoe/bin" >> "$GITHUB_PATH"
 
@@ -137,7 +145,7 @@ jobs:
       - name: Tests passed before
         if: steps.gate.outputs.go == 'true'
         id: tests-passed
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         continue-on-error: true
         with:
           path: build/tests-passed
@@ -146,16 +154,18 @@ jobs:
 
       - name: Tests
         if: steps.gate.outputs.go == 'true' && (steps.tests-passed.outputs.cache-hit != 'true' || steps.gate.outputs.compare == 'true')
+        env:
+          NO_SKIPPED_TESTS: "1"
         run: |
           tippecanoe --version
           pmtiles version
-          pytest -q
+          pytest -q -rs
           mkdir -p build
           : > build/tests-passed
 
       - name: Remember that the tests passed
         if: steps.gate.outputs.go == 'true' && steps.tests-passed.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         continue-on-error: true
         with:
           path: build/tests-passed
@@ -165,7 +175,7 @@ jobs:
       # it holds visitors' tracks). A failed restore or decrypt just means there is no cached export.
       - name: Restore the last good day export
         if: steps.gate.outputs.go == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         continue-on-error: true
         with:
           path: build/day-export-cache.enc
@@ -209,7 +219,7 @@ jobs:
 
       - name: Save the day export
         if: steps.gate.outputs.go == 'true' && steps.day.outputs.source == 'live' && hashFiles('build/day-export-cache.enc') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         continue-on-error: true
         with:
           path: build/day-export-cache.enc
@@ -229,7 +239,7 @@ jobs:
       # Without them the build computes and downloads everything.
       - name: Restore the build cache
         if: steps.gate.outputs.go == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         continue-on-error: true
         with:
           path: |
@@ -281,10 +291,19 @@ jobs:
       # Also after a failed build: what it computed still holds.
       - name: Save the build cache
         if: always() && steps.gate.outputs.go == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         continue-on-error: true
         with:
           path: |
             build/cache
             build/osm
           key: build-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: How long it took
+        if: always() && steps.gate.outputs.go == 'true'
+        run: |
+          minutes=$(( ($(date +%s) - STARTED) / 60 ))
+          echo "This build took $minutes of at most 120 minutes."
+          if [ "$minutes" -ge 90 ]; then
+            echo "::warning::This build took $minutes minutes; at 120 it is stopped. Raise timeout-minutes or give it less to do."
+          fi

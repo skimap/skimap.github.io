@@ -28,6 +28,9 @@ DECISIONS = Path('build/day/decisions.json')
 CACHE_PATH = Path('build/day-export-cache.json.gz')
 EXPORTED_FILE = REPO / 'build' / 'day-exported.json'  # {"exported": epoch seconds, "source": "live"|"cached"}
 MAX_BYTES = 200 * 1024 * 1024
+NEAR_MAX = 0.7  # say so when the export has grown to this share of MAX_BYTES
+MAX_AGE_DAYS = 7  # a cached export older than this is not drawn any more
+TRIES, PAUSE_S = 3, 20
 MAX_GPX_BYTES = 20 * 1024 * 1024
 MAX_T = 2 * 86400
 TIMEOUT = 60
@@ -122,6 +125,16 @@ def fetch_raw(url, token, opener):
     return raw
 
 
+def _fetch_tries(url, token, opener):
+    for left in range(TRIES - 1, -1, -1):
+        try:
+            return fetch_raw(url, token, opener)
+        except OSError as e:  # HTTP errors too; a refused token (401, 403) will not get better
+            if not left or getattr(e, 'code', 0) in (401, 403):
+                raise
+            time.sleep(PAUSE_S)
+
+
 def _checked(export):
     if not isinstance(export, dict):
         raise ValueError('bad export')
@@ -157,7 +170,7 @@ class RefusedExport(ValueError):
 
 
 class NoArchive(Exception):
-    """The archive cannot be drawn: no export, no cached one, and no repository archive."""
+    """The archive cannot be drawn: no export, no cached one that is fresh enough, and no repository archive."""
 
 
 def _gunzip_capped(data, limit):
@@ -311,7 +324,9 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
     cached = load_cache(cache_path) if url else None
     if url:
         try:
-            raw = fetch_raw(url, token, opener)
+            raw = _fetch_tries(url, token, opener)
+            if len(raw) > NEAR_MAX * MAX_BYTES:
+                print(f'::warning::day export: {len(raw) // 2**20} MB of at most {MAX_BYTES // 2**20}; raise the limit or page it')
             export = parse_export(raw)
             if export['imported']:  # a degraded export (originals unreadable on the server) must not replace a good one
                 usable = sum(1 for item in export['archive'] if _usable(item))
@@ -333,6 +348,10 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
         hit = cached if url else load_cache(cache_path)
         if hit:
             (export, exported), mode = hit, 'cached'
+            days = (time.time() - exported) / 86400
+            print(f'::warning::day export: drawing a copy that is {days:.1f} days old, newer days are missing')
+            if days > MAX_AGE_DAYS:
+                raise NoArchive(f'the day server has not answered and the cached export is {days:.0f} days old')
     hidden = []
     if url and mode == 'live' and not export['imported']:
         try:

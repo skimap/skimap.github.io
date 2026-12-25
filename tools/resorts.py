@@ -4,7 +4,7 @@
         "id", "slug", "name", "country"?, "box": [w, s, e, n],
         "recordings": tracks with a descent there, "last"?: the latest winter (the year it ends in),
         "marked": how many runs the ski area has that are marked with a colour or recorded,
-        "runs": [{"name", "signed": 0..2 or null, "len", "avg", "max",     metres, %, %
+        "runs": [{"name", "signed": 0..2 or null, "len", "avg", "max",     metres, %, % (max null: not believable)
                   "sections", "steeper": how many of them are steeper than marked (not judged on few
                   recordings, as on the slope cards),
                   "rec": tracks, "rough"?: true,
@@ -38,6 +38,8 @@ from tools.rungroups import M_PER_DEG, group_runs
 NEAR_M = 150      # a section's middle is at most this far from the line of its run
 PAD_M = 500
 RECORDED_SHARE = 0.5
+MAX_GRADE = 100   # %: nothing marked is steeper, so a higher number is a phone's error
+NOISY_TIMES, FEW_TRACKS = 3, 3  # a maximum this many times the average, on no more tracks than this, is one too
 PLAIN = str.maketrans({'ø': 'o', 'đ': 'd', 'ð': 'd', 'ł': 'l', 'ß': 'ss', 'æ': 'ae', 'œ': 'oe'})
 
 
@@ -73,17 +75,24 @@ def _distance(lonlat, coords) -> float:
     return float(np.hypot(*(a + d * t[:, None]).T).min())
 
 
+def _plausible(s: dict) -> bool:
+    """Is the section's maximum more than GPS noise? A few recordings make a spike of any height."""
+    return s['max'] <= MAX_GRADE and (s['max'] <= NOISY_TIMES * s['avg'] or len(s.get('d') or []) > FEW_TRACKS)
+
+
 def _run(name: str, sections: list[tuple[str, dict]], tracks) -> dict:
     even = [x for x in sections if not x[1].get('rough')]
     used = even or sections
+    # with no believable maximum at all the page shows none
+    at, steepest = max(used, key=lambda x: (_plausible(x[1]), x[1]['max'], x[0]))
+    top = {'max': round(steepest['max'])} if _plausible(steepest) else {'max': None}
     metres = sum(s['len'] for _, s in used)
     signed = Counter()
     for _, s in sections:
         signed[s.get('signed')] += s['len']
-    at, steepest = max(used, key=lambda x: (x[1]['max'], x[0]))
     return {'name': name, 'signed': max(signed, key=lambda g: (signed[g], g is not None, g or 0)),
             'len': round(sum(s['len'] for _, s in sections)), 'avg': round(sum(s['avg'] * s['len'] for _, s in used) / metres),
-            'max': round(steepest['max']), 'sections': len(sections),
+            **top, 'sections': len(sections),
             'steeper': sum(s.get('verdict') == 'steeper' for _, s in even), 'rec': len(tracks),
             **({} if even else {'rough': True}), 'at': at, 'c': steepest['c']}
 
@@ -125,7 +134,7 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
 
     found = defaultdict(lambda: defaultdict(list))  # area id -> run -> its sections
     for sid, s in read(segstats).items():
-        if not s.get('run') or s.get('kind') or s.get('up') or s.get('avg') is None or s.get('max') is None or not s.get('len'):
+        if not s.get('run') or s.get('kind') or s.get('up') or s.get('avg') is None or s.get('max') is None or not s.get('len') or s['avg'] > MAX_GRADE:
             continue
         near = min(((_distance(s['c'], line), aid or '') for aid, line in pieces.get(s['run'], [])), default=None)
         if near and near[0] <= NEAR_M and near[1]:

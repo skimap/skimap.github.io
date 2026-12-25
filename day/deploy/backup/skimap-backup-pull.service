@@ -3,6 +3,7 @@
 Description=Skimap: pull the day server's backup from the VM
 Wants=network-online.target
 After=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
@@ -11,4 +12,3 @@ ExecStart=/usr/local/bin/skimap-backup-pull.sh
 # Try again later if the VM or the network is down
 Restart=on-failure
 RestartSec=30min
-StartLimitIntervalSec=0

@@ -63,3 +63,21 @@ def test_a_refusal_shows_what_cloudflare_said():
                                  io.BytesIO(b'error code: 1010'))
     with pytest.raises(SystemExit, match='1010'):
         check('https://tiles.example', _fetch(error=err))
+
+
+def test_the_sites_list_of_ski_areas_comes_from_the_map(tmp_path):
+    from tools.check_tiles_live import write_ski_areas
+    out = tmp_path / 'public' / 'map_data.json'
+    files = {'https://t.example/latest.json': {**GOOD, 'skiareas': 'v/x/map_data.json'},
+             'https://t.example/v/x/map_data.json': {'ski_areas': {'Kaprun': [47.2, 12.7]}}}
+
+    def fetch(url):
+        return json.dumps(files[url]).encode()
+    assert write_ski_areas('https://t.example/', out, fetch)
+    assert json.loads(out.read_text()) == {'ski_areas': {'Kaprun': [47.2, 12.7]}}
+    out.unlink()
+    for broken in ({'ski_areas': {}}, {'ski_areas': {'Kaprun': None}}, []):
+        files['https://t.example/v/x/map_data.json'] = broken
+        assert not write_ski_areas('https://t.example', out, fetch) and not out.exists()
+    files['https://t.example/latest.json'] = GOOD  # a map from before the list
+    assert not write_ski_areas('https://t.example', out, fetch)

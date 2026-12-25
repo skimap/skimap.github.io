@@ -286,3 +286,27 @@ def test_a_push_does_not_follow_a_redirect(tmp_path):
     assert seen == ["/push"]
     assert webpush.valid_endpoint("https://web.push.apple.com/x") and webpush.valid_endpoint("https://web.push.apple.com:443/x")
     assert not webpush.valid_endpoint("https://web.push.apple.com:8443/x")
+
+
+# -- a restored backup --
+
+def test_a_restored_backup_does_not_bring_deleted_days_back(tmp_path, clock):
+    import shutil
+    from day.snapshot import snapshot
+    live, old = tmp_path / "live", tmp_path / "old"
+    store = DayStore(str(live), SECRET, set(), clock=clock)
+    leaver, stayer = store.create_account("1.1.1.1"), store.create_account("2.2.2.2")
+    gone, kept, with_account = add(store, stayer), add(store, stayer), add(store, leaver)
+    snapshot(live, old)
+    store.delete_upload(gone, stayer)
+    store.delete_account(leaver)
+    snapshot(live, tmp_path / "latest")
+    store.close()
+    shutil.copy(tmp_path / "latest" / "deleted.txt", old)   # as docs/setup-backups.md says
+    back = DayStore(str(old), SECRET, set(), clock=clock)
+    assert len(back.uploads_of(stayer)) == 2
+    assert back.apply_deleted() == 3                         # two days and an account
+    assert [d["id"] for d in back.uploads_of(stayer)] == [kept]
+    assert not back._db.execute("select 1 from accounts where id=?", (leaver,)).fetchone()
+    assert sorted(os.listdir(back._originals)) == [kept + ".gpx.gz"] and with_account
+    assert back.apply_deleted() == 0

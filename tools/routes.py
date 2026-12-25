@@ -5,7 +5,8 @@
 
 kind is 0 for a lift, 1 for a ski edge, 2 for a walk. typ is the edge's typical grade in % (see
 tools.edge_grades) and est is 1 when it is not measured by phones. run indexes `runs`: one entry per
-run group ([label, grade]), then one per lift ([name, null]); walks use -1 and have no geometry (-1).
+run group ([label, grade]), then one per lift ([name, null], and a 1 when it also takes people down: its edge goes up,
+the browser adds the way down); walks use -1 and have no geometry (-1).
 Ski times come from the speed model fitted to recorded descents; a flat ski edge takes 2 m/s. Every metre
 climbed on a ski edge adds 5 s.
 """
@@ -38,6 +39,7 @@ PASS_STEP_M = 5        # tracks are sampled this finely to measure that
 DEFAULT_SPEED = 2.5
 LIFT_SPEEDS = {'chair_lift': 2.3, 'gondola': 5.0, 'cable_car': 5.0, 'drag_lift': 2.5, 't-bar': 2.5,
                'j-bar': 2.5, 'platter': 2.5, 'rope_tow': 2.5, 'magic_carpet': 0.8, 'funicular': 6.0}
+CARRIES_DOWN = ('gondola', 'cable_car', 'funicular')  # these take skiers down too
 LIFT, SKI, WALK = 0, 1, 2
 
 
@@ -235,7 +237,7 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
     network = build_network(features, groups, piece_groups, lifts, safe)
     speed = speed or speed_model(descents)
 
-    runs = [[g.label, g.grade] for g in groups] + [[lf['name'], None] for lf in lifts]
+    runs = [[g.label, g.grade] for g in groups] + [[lf['name'], None, *([1] if lf['type'] in CARRIES_DOWN else [])] for lf in lifts]
     edges: list[list] = []
     geoms: list[list[list[float]]] = []
     ski_pairs: set[tuple[int, int]] = set()

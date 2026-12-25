@@ -631,4 +631,5 @@ class TracksMixin:
                                  [r[0] for r in rows], None, note=True)
             for _, _, orig in rows:
                 self._remove_original(orig)
+            self._note_deleted(uploads=[orig for _, source, orig in rows if source == "day"])
             return len(rows)

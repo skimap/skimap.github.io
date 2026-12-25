@@ -18,6 +18,8 @@ MAX_SEGMENTS = 50
 # elements than any real 5 MB GPX has (about 0.5 million tags) before the parser builds the tree.
 MAX_ELEMENTS = 600_000
 MAX_DEPTH = 64  # real GPX nests about 8 deep
+# From one "<" to the next: the parser holds a whole tag with all its attributes in memory at once.
+LONG_TAG = re.compile(rb"<[^<]{500000}")
 MIN_YEAR, MAX_YEAR = 1990, 2100
 MAX_OFFSET_H = 14
 ELE_MIN, ELE_MAX = -500.0, 9000.0
@@ -181,6 +183,8 @@ def parse_gpx(data):
         raise GpxError("too_many_points")
     if re.search(rb"<!doctype", data, re.IGNORECASE):
         raise GpxError("doctype")
+    if LONG_TAG.search(data):
+        raise GpxError("not_gpx")
     seg_count, point_count, raw_segs = _read(data)
     if seg_count > MAX_SEGMENTS:
         raise GpxError("too_many_segments")
@@ -234,6 +238,8 @@ def parse_points(data):
         raise GpxError("too_many_points")
     if re.search(rb"<!doctype", data, re.IGNORECASE):
         raise GpxError("doctype")
+    if LONG_TAG.search(data):
+        raise GpxError("not_gpx")
     seg_count, point_count, raw_segs = _read(data)
     if seg_count > MAX_SEGMENTS:
         raise GpxError("too_many_segments")

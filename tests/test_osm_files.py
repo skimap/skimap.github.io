@@ -2,7 +2,7 @@ import gzip
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -133,3 +133,21 @@ def test_file_urls_work(tmp_path):
     path = osm_files.fetch(src.as_uri(), tmp_path / 'osm')
     assert ids(path) == [7] and osm_files.etag(src.as_uri(), tmp_path / 'osm') is None
     assert gzip.decompress(path.read_bytes()) == collection(7)
+
+
+def test_a_download_is_tried_again_unless_it_is_refused():
+    from tools import osm_files
+    calls = []
+
+    def failing(error):
+        def what():
+            calls.append(1)
+            raise error
+        return what
+    with pytest.raises(OSError):
+        osm_files.retried(failing(OSError('reset')))
+    assert len(calls) == osm_files.TRIES
+    calls.clear()
+    with pytest.raises(HTTPError):
+        osm_files.retried(failing(HTTPError('u', 404, 'gone', {}, None)))
+    assert len(calls) == 1

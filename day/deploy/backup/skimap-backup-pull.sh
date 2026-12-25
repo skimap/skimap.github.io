@@ -7,6 +7,7 @@ set -euo pipefail
 
 SRC="${SKIMAP_BACKUP_SOURCE:?set SKIMAP_BACKUP_SOURCE, e.g. skimap-backup@live.siterkep.hu:}"
 DEST="${SKIMAP_BACKUP_DIR:-/srv/skimap-backups}"
+PING="${SKIMAP_BACKUP_PING:-}"                # an address to call after a good copy; its service mails you when no call comes
 KEEP="${SKIMAP_BACKUP_KEEP:-30}"              # dated copies to keep (never fewer than 3)
 MAX_AGE_H="${SKIMAP_BACKUP_MAX_AGE_HOURS:-36}"  # refuse a snapshot older than this
 STAMP="${SKIMAP_BACKUP_STAMP:-$(date -u +%Y-%m-%dT%H%MZ)}"
@@ -68,3 +69,6 @@ drop=$(( ${#copies[@]} - KEEP ))
 for ((i = 0; i < drop; i++)); do
     rm -rf "${DEST:?}/${copies[i]}"
 done
+if [ -n "$PING" ]; then
+    curl -fsS -m 20 --retry 3 -o /dev/null "$PING" || echo "the backup is fine, but the alarm service did not answer" >&2
+fi

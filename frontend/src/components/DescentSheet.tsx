@@ -26,14 +26,14 @@ type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; st
 
 /** The four numbers of one descent. */
 export function DescentBody({stats, onReport}: { stats: DescentStats; onReport?: (target: string) => void }) {
-    const {t} = useLang();
+    const {t, lang} = useLang();
     // A report names the whole track the descent came from, archive or visitor's day.
     const target = onReport ? trackOf(stats.file) : null;
     return (<>
         <div className="grid grid-cols-2 gap-2.5">
             <StatTile label={t('sheet.avg')} value={`${Math.round(stats.avg)}%`} swatch={pisteColor(stats.avg)}/>
             <StatTile label={t('sheet.max')} value={`${Math.round(stats.max)}%`} swatch={pisteColor(stats.max)}/>
-            <StatTile label={t('sheet.length')} value={formatLength(stats.len)}/>
+            <StatTile label={t('sheet.length')} value={formatLength(stats.len, lang)}/>
             <StatTile label={t('sheet.drop')} value={`${Math.round(stats.drop)} m`}/>
         </div>
         {target !== null && <Button variant="plain" full onClick={() => onReport!(target)}>{t('report.track')}</Button>}

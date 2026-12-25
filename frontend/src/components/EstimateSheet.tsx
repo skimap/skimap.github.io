@@ -15,13 +15,13 @@ export function estimateTitle(e: Estimate, t: (k: StringKey) => string): string 
 
 /** The numbers of one European run, estimated from the terrain model: always marked ≈, never shown as measured. */
 export function EstimateBody({e}: { e: Estimate }) {
-    const {t} = useLang();
+    const {t, lang} = useLang();
     const group = diffGroup(e.diff);
     return <>
         <div className="grid grid-cols-2 gap-2.5">
             <StatTile label={t('seg.avg')} value={`≈${Math.round(e.avg)}%`} swatch={pisteColor(e.avg)}/>
             <StatTile label={t('seg.max')} value={`≈${Math.round(e.max)}%`} swatch={pisteColor(e.max)}/>
-            <StatTile label={t('est.len')} value={formatLength(e.len)}/>
+            <StatTile label={t('est.len')} value={formatLength(e.len, lang)}/>
             <StatTile label={t('est.drop')} value={`≈${Math.round(e.drop)} m`}/>
         </div>
         {group && <p className="m-0 text-subhead text-ink-2">{format(t('est.marked'), {diff: t(group)})}</p>}

@@ -17,6 +17,10 @@ export type LatLon = [number, number]
 type LonLat = [number, number]
 
 const LIFT = 0, SKI = 1
+/** Riding a gondola down counts this much more, in seconds, when ways are compared: it is for where no slope leads. */
+const DOWN_COST_S = 3600
+/** A walk shorter than this is no step of its own: a position is not known better. */
+const SHORT_WALK_M = 25
 const NODE_SNAP_M = 300
 const EDGE_SNAP_M = 100
 /** walking pace in ski boots, m/s, for reaching a nearby station off the network */
@@ -36,7 +40,9 @@ export interface RouteGraph {
         /** index into runs; -1 when none (walks, and every edge of format 1) */
         run: number
         /** metres along the geometry */
-        len: number}[]
+        len: number
+        /** a lift ridden down (a gondola, cable car or funicular) */
+        down?: boolean}[]
     /** format 2: the run each edge belongs to; empty in format 1 */
     runs: {label: string | null; grade: number | null}[]
     geoms: LonLat[][]
@@ -68,7 +74,7 @@ export function parseRoutes(json: unknown): RouteGraph {
     if (!j || typeof j !== 'object' || (j.format !== 1 && j.format !== 2)) throw new Error('routes.json: unsupported format')
     if (!Array.isArray(j.nodes) || !Array.isArray(j.edges) || !Array.isArray(j.geoms)) throw new Error('routes.json: malformed')
     const nodes = j.nodes as LonLat[]
-    const geoms = j.geoms as LonLat[][]
+    const geoms = [...j.geoms as LonLat[][]]
     const cum = geoms.map(g => {
         const c = [0]
         for (let i = 1; i < g.length; i++) c.push(c[i - 1] + metres(g[i - 1], g[i]))
@@ -96,6 +102,18 @@ export function parseRoutes(json: unknown): RouteGraph {
             name: e[7] as string | null, geom: e[8] as number,
             grade: (e[9] ?? e[4]) as number | null, est: false, run: -1, len: lenOf(e[8] as number),
         }))
+    }
+    // The file has every lift upwards only; runs[i][2] is 1 for those that take skiers down as well.
+    if (j.format === 2) {
+        const both = new Set((j.runs as unknown[][]).flatMap((r, i) => r[2] === 1 ? [i] : []))
+        for (const e of edges.filter(e => e.kind === LIFT && both.has(e.run))) {
+            const geom = e.geom < 0 ? -1 : geoms.length
+            if (e.geom >= 0) {
+                geoms.push([...geoms[e.geom]].reverse())
+                cum.push(cum[e.geom].map(c => e.len - c).reverse())
+            }
+            edges.push({...e, from: e.to, to: e.from, geom, down: true})
+        }
     }
     const {outStart, out} = outEdges(nodes.length, edges)
     return {nodes, ids: (j.ids as string[]) ?? [], edges, runs, geoms, cum, outStart, out}
@@ -140,8 +158,16 @@ export function nearestName(g: RouteGraph, p: LatLon, maxMeters = 50): string | 
 
 export type Snap = {node: number; dist: number} | {edge: number; frac: number; dist: number}
 
+/** A mode and the stricter ones. Whatever a stricter mode may use, this one may too. */
+const FROM_MODE: Record<Mode, Mode[]> = {fastest: ['fastest', 'red', 'blue'], red: ['red', 'blue'], blue: ['blue']}
+
 /** Edges too steep for `mode` are not candidates; with no mode every edge is. */
 export function snap(g: RouteGraph, p: LatLon, mode?: Mode): Snap | null {
+    return snaps(g, p, [mode])[0]
+}
+
+/** snap() for several modes in one pass over the network. */
+function snaps(g: RouteGraph, p: LatLon, modes: (Mode | undefined)[]): (Snap | null)[] {
     const at: LonLat = [p[1], p[0]]
     const k = Math.cos(at[1] * Math.PI / 180)
     let node = -1, nodeDist = Infinity
@@ -149,10 +175,12 @@ export function snap(g: RouteGraph, p: LatLon, mode?: Mode): Snap | null {
         const d = metres(at, g.nodes[i])
         if (d < nodeDist) { nodeDist = d; node = i }
     }
-    let edge = -1, edgeDist = Infinity, along = 0
+    const best = modes.map(() => ({edge: -1, dist: Infinity, along: 0}))
     for (let i = 0; i < g.edges.length; i++) {
         const e = g.edges[i]
-        if (e.kind !== SKI || e.geom < 0 || (mode && !allowed(g, i, mode))) continue
+        if (e.kind !== SKI || e.geom < 0) continue
+        const open = best.filter((_, m) => !modes[m] || allowed(g, i, modes[m]))
+        if (!open.length) continue
         const geom = g.geoms[e.geom], cum = g.cum[e.geom]
         for (let s = 1; s < geom.length; s++) {
             const a = geom[s - 1], b = geom[s]
@@ -160,15 +188,16 @@ export function snap(g: RouteGraph, p: LatLon, mode?: Mode): Snap | null {
             const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy
             const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, -(ax * dx + ay * dy) / len2))
             const d = Math.hypot(ax + t * dx, ay + t * dy) * M_PER_DEG
-            if (d < edgeDist) { edgeDist = d; edge = i; along = cum[s - 1] + t * (cum[s] - cum[s - 1]) }
+            for (const b of open) if (d < b.dist) { b.dist = d; b.edge = i; b.along = cum[s - 1] + t * (cum[s] - cum[s - 1]) }
         }
     }
-    if (edge >= 0 && edgeDist <= EDGE_SNAP_M && edgeDist < nodeDist) {
-        const total = (c => c[c.length - 1])(g.cum[g.edges[edge].geom])
-        return {edge, frac: total > 0 ? along / total : 0, dist: edgeDist}
-    }
-    if (node >= 0 && nodeDist <= NODE_SNAP_M) return {node, dist: nodeDist}
-    return null
+    return best.map(({edge, dist, along}) => {
+        if (edge >= 0 && dist <= EDGE_SNAP_M && dist < nodeDist) {
+            const total = (c => c[c.length - 1])(g.cum[g.edges[edge].geom])
+            return {edge, frac: total > 0 ? along / total : 0, dist}
+        }
+        return node >= 0 && nodeDist <= NODE_SNAP_M ? {node, dist: nodeDist} : null
+    })
 }
 
 export interface Step {
@@ -188,6 +217,8 @@ export interface Step {
     run: number
     /** the run's signed grade (0 blue, 1 red, 2 black), to label an unnamed run */
     runGrade: number | null
+    /** a lift that is ridden down */
+    down?: boolean
 }
 
 export type RouteResult =
@@ -298,19 +329,23 @@ interface Piece {edge: number; f0: number; f1: number}
 
 export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOptions = {}): RouteResult {
     const noLifts = opts.noLifts === true
-    const a = snap(g, from, mode)
-    if (!a) return {ok: false, reason: 'start-off-network'}
-    const b = snap(g, to, mode)
-    if (!b) return {ok: false, reason: 'end-off-network'}
+    // Also the places that the stricter modes start and end at: with its own nearest alone, "Fastest" could begin on
+    // a slope that leads the wrong way and take longer than "Up to red".
+    const modes = FROM_MODE[mode]
+    const as = snaps(g, from, modes).filter(s => s !== null)
+    if (!as.length) return {ok: false, reason: 'start-off-network'}
+    const bs = snaps(g, to, modes).filter(s => s !== null)
+    if (!bs.length) return {ok: false, reason: 'end-off-network'}
 
     const n = g.nodes.length
     const dist = new Float64Array(n).fill(Infinity)
     const prev = new Int32Array(n).fill(-1)
     const heap = new Heap()
-    /** true seconds from departure at each node; the same as `dist` without a factor */
-    const clock = opts.factor ? new Float64Array(n) : dist
+    /** true seconds from departure at each node */
+    const clock = new Float64Array(n)
     const cost = (ei: number, seconds: number, startOffset: number) =>
-        opts.factor && g.edges[ei].kind === SKI ? seconds * Math.max(1, opts.factor(ei, startOffset)) : seconds
+        opts.factor && g.edges[ei].kind === SKI ? seconds * Math.max(1, opts.factor(ei, startOffset))
+            : g.edges[ei].down ? seconds + DOWN_COST_S : seconds
 
     // Several ways in and out: a point snapped onto a descent may start by riding it to its end (or be
     // reached from its start), and a node close by may serve as well; the cheapest total wins.
@@ -321,27 +356,29 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
         const old = m.get(s.node)
         if (!old || s.cost < old.cost) m.set(s.node, s)
     }
-    if ('edge' in a && allowed(g, a.edge, mode)) {
+    for (const a of as) if ('edge' in a) {
         const e = g.edges[a.edge]
         offer(sources, {node: e.to, cost: cost(a.edge, e.time * (1 - a.frac), 0), time: e.time * (1 - a.frac), piece: {edge: a.edge, f0: a.frac, f1: 1}})
     }
-    if ('edge' in b && allowed(g, b.edge, mode)) {
+    for (const b of bs) if ('edge' in b) {
         const e = g.edges[b.edge]
         offer(targets, {node: e.from, cost: e.time * b.frac, piece: {edge: b.edge, f0: 0, f1: b.frac}})
     }
     // a nearby station is reached on foot, and that walk is charged
-    const near = nearestUsable(g, from, mode, noLifts, true)
-    if (near) offer(sources, {node: near.node, cost: near.dist / WALK_MPS, piece: null,
-        walk: [[from[1], from[0]], g.nodes[near.node]]})
-    const nearEnd = nearestUsable(g, to, mode, noLifts, false)
-    if (nearEnd) offer(targets, {node: nearEnd.node, cost: nearEnd.dist / WALK_MPS, piece: null,
-        walk: [g.nodes[nearEnd.node], [to[1], to[0]]]})
+    for (const m of modes) {
+        const near = nearestUsable(g, from, m, noLifts, true)
+        if (near) offer(sources, {node: near.node, cost: near.dist / WALK_MPS, piece: null,
+            walk: [[from[1], from[0]], g.nodes[near.node]]})
+        const nearEnd = nearestUsable(g, to, m, noLifts, false)
+        if (nearEnd) offer(targets, {node: nearEnd.node, cost: nearEnd.dist / WALK_MPS, piece: null,
+            walk: [g.nodes[nearEnd.node], [to[1], to[0]]]})
+    }
 
     // both on one edge, the start above the destination: just the stretch between them
     let direct: Piece | null = null, directCost = Infinity
-    if ('edge' in a && 'edge' in b && a.edge === b.edge && a.frac <= b.frac && allowed(g, a.edge, mode)) {
-        direct = {edge: a.edge, f0: a.frac, f1: b.frac}
-        directCost = cost(a.edge, g.edges[a.edge].time * (b.frac - a.frac), 0)
+    for (const a of as) for (const b of bs) if ('edge' in a && 'edge' in b && a.edge === b.edge && a.frac <= b.frac) {
+        const c = cost(a.edge, g.edges[a.edge].time * (b.frac - a.frac), 0)
+        if (c < directCost) { direct = {edge: a.edge, f0: a.frac, f1: b.frac}; directCost = c }
     }
 
     let viaCost = Infinity, target = -1
@@ -388,9 +425,19 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
     /** per ski step: its pieces' (grade, metres), to merge into one typical grade */
     const parts = new Map<Step, [number, number][]>()
     let t = 0, lifts = 0
+    /** Walks that follow each other are one. */
+    const onFoot = (coords: [number, number][], time: number): boolean => {
+        const last = steps[steps.length - 1]
+        if (last?.kind !== 'walk') return false
+        last.time += time
+        for (const c of coords.slice(1)) last.coords.push(c)
+        t += time
+        return true
+    }
     const walk = (coords: [number, number][]) => {
-        const time = metres(coords[0], coords[1]) / WALK_MPS
-        if (time < 1) return
+        const long = metres(coords[0], coords[1]), time = long / WALK_MPS
+        if (onFoot(coords, time)) return
+        if (long < SHORT_WALK_M) { t += time; return }
         steps.push({kind: 'walk', name: null, time, grade: null, coords, startOffset: t, est: false, run: -1, runGrade: null})
         t += time
     }
@@ -402,6 +449,7 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
         const kind = e.kind === LIFT ? 'lift' : e.kind === SKI ? 'ski' : 'walk'
         if (kind === 'lift') lifts++
         const coords = cut(g, p.edge, p.f0, p.f1)
+        if (kind === 'walk' && onFoot(coords, time)) continue
         const last = steps[steps.length - 1]
         if (kind === 'ski' && e.run >= 0 && last && last.kind === 'ski' && last.run === e.run) {
             last.time += time
@@ -413,7 +461,7 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
         }
         const step: Step = {kind, name: kind === 'walk' ? null : e.name, time,
             grade: kind === 'ski' ? e.grade : null, coords, startOffset: t, est: kind === 'ski' && e.est,
-            run: e.run, runGrade: e.run >= 0 ? g.runs[e.run]?.grade ?? null : null}
+            run: e.run, runGrade: e.run >= 0 ? g.runs[e.run]?.grade ?? null : null, ...(e.down ? {down: true} : {})}
         steps.push(step)
         if (kind === 'ski') parts.set(step, e.grade !== null ? [[e.grade, e.len * (p.f1 - p.f0) || 1e-6]] : [])
         t += time
@@ -429,23 +477,29 @@ export function route(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts:
 
 /** Seconds from a place to every node (Infinity: no way there); null when the place is off the network. */
 export function timesFrom(g: RouteGraph, from: LatLon, mode: Mode, noLifts = false): Float64Array | null {
-    const a = snap(g, from, mode)
-    const near = nearestUsable(g, from, mode, noLifts, true)
-    if (!a && !near) return null
+    const modes = FROM_MODE[mode]
+    const as = snaps(g, from, modes)
+    const near = modes.map(m => nearestUsable(g, from, m, noLifts, true))
+    if (![...as, ...near].some(s => s !== null)) return null
     const dist = new Float64Array(g.nodes.length).fill(Infinity)
+    const clock = new Float64Array(g.nodes.length).fill(Infinity)
     const heap = new Heap()
-    const reach = (node: number, t: number) => { if (t < dist[node]) { dist[node] = t; heap.push(t, node) } }
-    if (a && 'edge' in a) reach(g.edges[a.edge].to, g.edges[a.edge].time * (1 - a.frac))
-    if (a && 'node' in a) reach(a.node, a.dist / WALK_MPS)
-    if (near) reach(near.node, near.dist / WALK_MPS)
+    const reach = (node: number, d: number, at: number) => { if (d < dist[node]) { dist[node] = d; clock[node] = at; heap.push(d, node) } }
+    const start = (node: number, t: number) => reach(node, t, t)
+    for (const a of as) {
+        if (a && 'edge' in a) start(g.edges[a.edge].to, g.edges[a.edge].time * (1 - a.frac))
+        if (a && 'node' in a) start(a.node, a.dist / WALK_MPS)
+    }
+    for (const n of near) if (n) start(n.node, n.dist / WALK_MPS)
     while (heap.size) {
         const [d, u] = heap.pop()
         if (d > dist[u]) continue
         for (let k = g.outStart[u]; k < g.outStart[u + 1]; k++) {
-            if (allowed(g, g.out[k], mode, noLifts)) reach(g.edges[g.out[k]].to, d + g.edges[g.out[k]].time)
+            const e = g.edges[g.out[k]]
+            if (allowed(g, g.out[k], mode, noLifts)) reach(e.to, d + e.time + (e.down ? DOWN_COST_S : 0), clock[u] + e.time)
         }
     }
-    return dist
+    return clock
 }
 
 /** When each lift step is boarded, for a departure time. */

@@ -284,6 +284,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [picking, setPicking] = useState<Which | null>(null);
     // Phone: how tall the route's top card is while it shows; the top bar sits below it.
     const [routeCardHeight, setRouteCardHeight] = useState(0);
+    /** The point that the open route window still lacks: a tap on the map sets it. */
+    const [wants, setWants] = useState<Which | null>(null);
     const [picked, setPicked] = useState<{ which: Which; at: LatLon } | null>(null);
 
     // Following a planned route: the route sheet reports its route, the follow layer asks for a new one from the
@@ -416,9 +418,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const meetOnMap = useCallback(() => { hide('group'); setMeetPicking(true); }, [hide]);
     const onPick = useCallback((at: LatLon) => {
         if (meetPicking) { setMeetPicking(false); openMeetSet(at, '', 'fastest', false); return; }
-        if (picking) setPicked({which: picking, at});
+        const which = picking ?? wants;
+        if (which) setPicked({which, at});
         setPicking(null);
-    }, [picking, meetPicking, openMeetSet]);
+    }, [picking, wants, meetPicking, openMeetSet]);
     const dropPin = useCallback((at: LatLon) => {
         setPin({at, label: null, time: null, mine: true});
         tapped('pin', at);
@@ -674,7 +677,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={circles} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
@@ -725,6 +728,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {meetPicking && (
                 <div role="status" data-testid="meet-pick" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:w-[380px] flex items-center gap-3 rounded-sheet glass text-ink p-2 pl-4 shadow-control mb-[env(safe-area-inset-bottom)]">
                     <span className="flex-1 min-w-0 text-body font-semibold">{t('meet.tapMap')}</span>
+                    <Button variant="plain" small className="shrink-0" onClick={() => { const c = map?.getCenter(); if (c) onPick([c.lat, c.lng]); }}>{t('route.mapCentre')}</Button>
                     <Button variant="plain" small className="shrink-0" onClick={stopMeetPicking}>{t('route.cancel')}</Button>
                 </div>
             )}
@@ -792,7 +796,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                   .finally(() => { settingRef.current = false; setSetting(false); });
                                           }}/>}
             {hasRoutes(manifest) && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets, together)} onTop={sheets.top === 'route'} onClose={closeRoute}
-                                           initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
+                                           initial={routeStart.initial} picking={picking} onPicking={setPicking} onWants={setWants} picked={picked} onShare={share}
                                            following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}
                                            wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight}/>}

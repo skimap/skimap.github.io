@@ -6,6 +6,7 @@ import {afterReport, isVisitorTrack, REASONS, type ReportKind, type ReportProble
 import {StringKey, useLang} from '../i18n';
 import {Button} from '../ui/Button';
 import {ListGroup} from '../ui/List';
+import {radioKeys, radioTab} from '../ui/radioKeys';
 import BottomSheet from './BottomSheet';
 import {useOffline} from './OfflineChip';
 import {useBackClose} from './useBackClose';
@@ -35,9 +36,9 @@ export function ReportBody({kind, target, reason, onPick, done, problem}: {
     return (
         <div data-testid="report-sheet" className="flex flex-col gap-3">
             <ListGroup>
-                <div role="radiogroup" aria-label={t('report.title')}>
-                    {REASONS[kind].map(r => (
-                        <button key={r} type="button" role="radio" aria-checked={reason === r} data-testid={`report-reason-${r}`}
+                <div role="radiogroup" aria-label={t('report.title')} onKeyDown={radioKeys}>
+                    {REASONS[kind].map((r, i) => (
+                        <button key={r} type="button" role="radio" aria-checked={reason === r} tabIndex={radioTab(reason === r, i === 0, reason !== null)} data-testid={`report-reason-${r}`}
                                 onClick={() => onPick(r)}
                                 className="w-full min-h-[44px] flex items-center gap-3 px-4 py-2 text-left text-ink active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
                             <span className={`shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center ${reason === r ? 'border-accent-text' : 'border-field-border'}`} aria-hidden="true">

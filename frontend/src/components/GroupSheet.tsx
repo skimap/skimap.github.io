@@ -5,6 +5,7 @@ import {metres} from '../live/eta'
 import {everyoneMin, memberEta, sortByEta} from '../live/meetLogic'
 import type {LiveState} from '../live/session'
 import {Button} from '../ui/Button'
+import {decimal} from '../ui/num'
 import {fieldClass} from '../ui/field'
 import type {PastedLink} from '../route/links'
 import Popover from '../ui/Popover'
@@ -25,8 +26,7 @@ export function ageText(age: number, t: T): string {
 /** Metres under a kilometre, else kilometres with one decimal (a comma in Hungarian). */
 export function distanceText(metres: number, lang: Lang): string {
     if (metres < 1000) return `${Math.round(metres)} m`;
-    const km = (metres / 1000).toFixed(1);
-    return `${lang === 'hu' ? km.replace('.', ',') : km} km`;
+    return `${decimal(metres / 1000, 1, lang)} km`;
 }
 
 function metresBetween(a: Member, b: Member): number | null {

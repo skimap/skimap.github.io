@@ -35,6 +35,10 @@ describe('pickArea', () => {
 });
 
 describe('optionNote', () => {
+    it('names the town that found it first', () => {
+        const o = {value: 'eu:x', label: 'Síaréna Vibe Park', coords: [47.2, 17.9] as [number, number], country: 'HU', town: 'Eplény'};
+        expect(optionNote(o, 'en', k => STRINGS.en[k])).toBe('Eplény · Hungary');
+    });
     const base = {value: 'x', label: 'X', coords: [47, 12] as [number, number]};
     const t = (lang: 'hu' | 'en') => (k: StringKey) => STRINGS[lang][k];
     it('names the country, then says that it has recorded ski days', () => {

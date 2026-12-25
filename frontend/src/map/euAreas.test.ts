@@ -163,3 +163,38 @@ describe('matchOptions', () => {
         expect(matchOptions(big, '')).toHaveLength(0);
     });
 });
+
+describe('towns near a ski area', () => {
+    const vibe: EuArea = {...area('v', 'Síaréna Vibe Park', 'HU'), towns: [{km: 0.9, names: ['Eplény']}, {km: 12, names: ['Veszprém']}]};
+    const kreischberg: EuArea = {...area('k', 'Kreischberg'), towns: [{km: 2, names: ['Sankt Georgen ob Murau']}, {km: 5.5, names: ['Murau']}]};
+    const found = (eu: EuArea[], q: string) => matchOptions(searchOptions({}, eu), q).map(o => [o.label, o.town]);
+    it('finds it, and says by which town', () => {
+        expect(found([vibe, kreischberg], 'Eplény')).toEqual([['Síaréna Vibe Park', 'Eplény']]);
+        expect(found([vibe, kreischberg], 'epleny')).toEqual([['Síaréna Vibe Park', 'Eplény']]);
+        expect(found([vibe, kreischberg], 'murau')).toEqual([['Kreischberg', 'Murau']]);
+        expect(found([vibe, kreischberg], 'georgen')).toEqual([['Kreischberg', 'Sankt Georgen ob Murau']]);
+    });
+    it('is not named when its own name was typed', () => {
+        expect(found([kreischberg], 'kreisch')).toEqual([['Kreischberg', undefined]]);
+    });
+    it('comes after the areas whose own name matches, the nearest town first', () => {
+        const eu = [{...area('far', 'Alpe'), towns: [{km: 9, names: ['Zell am See']}]}, {...area('near', 'Berg'), towns: [{km: 1, names: ['Zell am See']}]},
+            {...area('part', 'Cima'), towns: [{km: 0.1, names: ['Bad Zell']}]}, area('own', 'Skilifte Zell')];
+        expect(found(eu, 'zell').map(([label]) => label)).toEqual(['Skilifte Zell', 'Berg', 'Alpe', 'Cima']);
+    });
+    it('is found by its other names', () => {
+        const eu = [{...area('w', 'Hohe-Wand-Wiese'), towns: [{km: 1, names: ['Wien', 'Bécs', 'Vienna']}]}];
+        expect(found(eu, 'becs')).toEqual([['Hohe-Wand-Wiese', 'Bécs']]);
+    });
+    it('stays with a recorded resort, which is listed once', () => {
+        const got = matchOptions(searchOptions({Kreischberg: [47, 12]}, [kreischberg]), 'murau');
+        expect(got.map(o => [o.value, o.town])).toEqual([['Kreischberg', 'Murau']]);
+    });
+    it('is read from areas.json; a bad one is left out and its area stays', async () => {
+        const f = reply([{id: 'a', name: 'A', lat: 1, lon: 2, towns: [[0.9, 'Eplény'], [2, 'Wien', 'Bécs'], ['x', 'No km'], [3], [4, 5], null]},
+            {id: 'b', name: 'B', lat: 1, lon: 2, towns: 'Murau'}, {id: 'c', name: 'C', lat: 1, lon: 2}]);
+        const got = await loadEuAreas('u://towns', f);
+        expect(got.map(a => a.towns)).toEqual([[{km: 0.9, names: ['Eplény']}, {km: 2, names: ['Wien', 'Bécs']}], undefined, undefined]);
+        expect(matchOptions(searchOptions({}, got), 'b').map(o => o.label)).toEqual(['B', 'A']);
+    });
+});

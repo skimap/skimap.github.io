@@ -1,11 +1,16 @@
 import type {Option} from '../components/SkiAreaSelector'
 
+/** A town near a ski area: how far from its slopes, and its names, the local one first. */
+export interface Town { km: number; names: string[] }
+
 /** One European ski area from areas.json. */
 export interface EuArea { id: string; name: string; lat: number; lon: number; country: string | null;
     /** Somebody recorded a descent there. */
     tracked?: boolean
     /** For the search only: no slope has it as its first area, so nothing is computed for it. */
-    more?: boolean }
+    more?: boolean
+    /** The nearest and the largest towns around, nearest first. */
+    towns?: Town[] }
 
 const loads = new Map<string, Promise<EuArea[]>>();
 
@@ -15,15 +20,26 @@ function parse(json: unknown): EuArea[] {
     return rowsOf(areas).concat(Array.isArray(more) ? rowsOf(more).map(a => ({...a, more: true})) : []);
 }
 
+/** The `towns` of a row, [[km, name, other names...], ...]; a map from before they existed has none. */
+function townsOf(rows: unknown): Town[] {
+    if (!Array.isArray(rows)) return [];
+    return rows.flatMap(r => {
+        if (!Array.isArray(r) || typeof r[0] !== 'number' || !Number.isFinite(r[0])) return [];
+        const names = r.slice(1).filter((n): n is string => typeof n === 'string' && n.trim() !== '');
+        return names.length ? [{km: r[0], names}] : [];
+    });
+}
+
 function rowsOf(rows: unknown[]): EuArea[] {
     const out: EuArea[] = [];
     for (const r of rows) {
         if (!r || typeof r !== 'object') continue;
-        const {id, name, lat, lon, country, tracked} = r as Record<string, unknown>;
+        const {id, name, lat, lon, country, tracked, towns} = r as Record<string, unknown>;
         if (typeof id !== 'string' || !id || typeof name !== 'string' || !name.trim()) continue;
         if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        const near = townsOf(towns);
         out.push({id, name: name.trim(), lat, lon, country: typeof country === 'string' && country ? country : null,
-            ...(tracked === true ? {tracked} : {})});
+            ...(tracked === true ? {tracked} : {}), ...(near.length ? {towns: near} : {})});
     }
     return out;
 }
@@ -99,25 +115,47 @@ export function searchOptions(track: Record<string, [number, number]>, eu: EuAre
         .map(([name, coords]) => {
             const area = same.get(name);
             return {value: name, label: name, coords, recorded: true, keys: [...new Set([name, area?.name ?? name].map(fold))],
-                ...(area ? {id: area.id} : {}), ...(area?.country ? {country: area.country} : {})};
+                ...(area ? {id: area.id} : {}), ...(area?.country ? {country: area.country} : {}),
+                ...(area?.towns ? {towns: area.towns} : {})};
         });
     const europe: Option[] = others.map(a => {
         const label = (counts.get(a.name) ?? 0) > 1 && a.country ? `${a.name} (${a.country})` : a.name;
         return {value: `eu:${a.id}`, label, id: a.id, coords: [a.lat, a.lon], keys: [fold(label)],
-            ...(a.country ? {country: a.country} : {}), ...(a.tracked ? {recorded: true as const} : {})};
+            ...(a.country ? {country: a.country} : {}), ...(a.tracked ? {recorded: true as const} : {}),
+            ...(a.towns ? {towns: a.towns} : {})};
     });
     return own.concat(europe);
 }
 
-/** The options for a query: none typed gives the places somebody recorded in; else the matches on any name, prefix first, at most cap. */
+/** The town of an option that a query (folded) finds, by any of its names: the nearest that starts with it, else the
+ *  nearest that has it somewhere. */
+function townFor(o: Option, q: string): {name: string; km: number; starts: boolean} | null {
+    let inside: {name: string; km: number; starts: boolean} | null = null;
+    for (const {km, names} of o.towns ?? []) {
+        for (const name of names) {
+            const key = fold(name);
+            if (key.startsWith(q)) return {name, km, starts: true};
+            if (!inside && key.includes(q)) inside = {name, km, starts: false};
+        }
+    }
+    return inside;
+}
+
+/** The options for a query: none typed gives the places somebody recorded in; else at most cap matches: those whose own
+ *  name matches, prefix first, then those found by a town near them, nearest first, which carry that town. */
 export function matchOptions(options: Option[], query: string, cap = 50): Option[] {
     const q = fold(query.trim());
     if (!q) return options.filter(o => o.recorded).sort((a, b) => a.label.localeCompare(b.label));
-    const prefix: Option[] = [], rest: Option[] = [];
+    const prefix: Option[] = [], rest: Option[] = [], byTown: {option: Option; km: number; starts: boolean}[] = [];
     for (const o of options) {
         const keys = o.keys ?? [fold(o.label)];
-        if (keys.some(k => k.startsWith(q))) { if (prefix.length < cap) prefix.push(o); }
-        else if (prefix.length + rest.length < cap && keys.some(k => k.includes(q))) rest.push(o);
+        if (keys.some(k => k.startsWith(q))) prefix.push(o);
+        else if (keys.some(k => k.includes(q))) rest.push(o);
+        else {
+            const town = townFor(o, q);
+            if (town) byTown.push({option: {...o, town: town.name}, km: town.km, starts: town.starts});
+        }
     }
-    return prefix.concat(rest).slice(0, cap);
+    byTown.sort((a, b) => Number(b.starts) - Number(a.starts) || a.km - b.km);
+    return prefix.concat(rest, byTown.map(t => t.option)).slice(0, cap);
 }

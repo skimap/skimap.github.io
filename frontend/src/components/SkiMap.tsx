@@ -90,6 +90,7 @@ import {loadSegmentStats, tiltArrows} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice, updateNow, UpdateResult} from '../offline/update'
+import {holdPage} from '../offline/openWork'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
 
@@ -226,6 +227,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (opening.invite) s = openSheet(s, 'join');
         return s;
     });
+    // An app update reloads the page: never while something is open, nor over a kept route.
+    const openWork = sheets.top !== null || sheets.route;
+    useEffect(() => { holdPage('sheet', openWork); return () => holdPage('sheet', false); }, [openWork]);
     const show = useCallback((id: SheetId) => setSheets(s => openSheet(s, id, {wideNarrow: narrowRef.current})), []);
     const hide = useCallback((id: SheetId) => setSheets(s => closeSheet(s, id)), []);
     // A sheet that cannot be shown any more (the account sheet after sign-out) gives way to the one under it.

@@ -1,11 +1,12 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {setSaving} from './saving'
 import {setFollowing} from './following'
+import {holdPage} from './openWork'
 import {applyPendingUpdate, setPendingUpdate, shouldApplyUpdate, shouldCheckForUpdate, updateNow} from './update'
 
 afterEach(() => { setSaving(false); setFollowing(false); });
 
-const quiet = {waiting: true, hidden: false, saving: false, following: false, typing: false, idleMs: 5000};
+const quiet = {waiting: true, hidden: false, saving: false, following: false, typing: false, openWork: false, idleMs: 5000};
 
 describe('shouldApplyUpdate', () => {
     it('applies at once when hidden, waiting and not saving', () => {
@@ -18,6 +19,10 @@ describe('shouldApplyUpdate', () => {
     it('applies a visible page after 5 s without touch when nothing is busy', () => {
         expect(shouldApplyUpdate(quiet)).toBe(true);
         expect(shouldApplyUpdate({...quiet, idleMs: 4999})).toBe(false);
+    });
+    it('never throws away what is open: a route, an invitation, days being sent', () => {
+        expect(shouldApplyUpdate({...quiet, openWork: true, idleMs: 60_000})).toBe(false);
+        expect(shouldApplyUpdate({...quiet, openWork: true, hidden: true})).toBe(false);
     });
     it('waits while a route is followed or a text field has focus', () => {
         expect(shouldApplyUpdate({...quiet, following: true})).toBe(false);
@@ -49,6 +54,21 @@ describe('applyPendingUpdate', () => {
         setSaving(false);
         expect(applyPendingUpdate(true)).toBe(true);
         expect(applyPendingUpdate(true)).toBe(false);
+        expect(apply).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('open work', () => {
+    it('keeps the update back until the last thing is closed', () => {
+        const apply = vi.fn();
+        setPendingUpdate(apply);
+        holdPage('sheet', true);
+        holdPage('days', true);
+        expect(applyPendingUpdate(true)).toBe(false);
+        holdPage('sheet', false);
+        expect(applyPendingUpdate(true)).toBe(false);
+        holdPage('days', false);
+        expect(applyPendingUpdate(true)).toBe(true);
         expect(apply).toHaveBeenCalledTimes(1);
     });
 });

@@ -62,8 +62,9 @@ export default defineConfig({
         // urlPattern is serialised into sw.js, so it must not reference anything outside itself.
         // .pmtiles archives are deliberately never routed.
         runtimeCaching: [
+          // latest.json is left out on purpose: the app keeps the last one itself and has to know when it is offline.
           {
-            urlPattern: ({ url }) => url.origin !== self.location.origin && /\/(latest|offline(-[^/]+)?)\.json$/.test(url.pathname),
+            urlPattern: ({ url }) => url.origin !== self.location.origin && /\/offline(-[^/]+)?\.json$/.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'skimap-manifest',

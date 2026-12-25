@@ -192,8 +192,7 @@ def test_pushes_only_from_8_to_21_hungarian_time(store, mp, month, hour, minute,
     mp.now = local(month, hour, minute)
     assert mp.tick() == pushes
     if not pushes:
-        assert store.waiting_uploads() == [up["id"]] and store.get_meta("day_watch") is None
-        assert mp.manifests == 0 and mp.sent == []
+        assert store.waiting_uploads() == [up["id"]] and mp.sent == []
 
 
 def test_a_night_build_is_announced_in_the_morning_once(store, mp):
@@ -202,6 +201,57 @@ def test_a_night_build_is_announced_in_the_morning_once(store, mp):
     for mp.now, pushes in ((local(1, 4, 15), 0), (local(1, 8), 1), (local(1, 8, 15), 0)):
         assert mp.tick() == pushes
     assert mp.sent == [[A]]
+
+
+def status(store, account):
+    return [u["status"] for u in store.uploads_of(account)]
+
+
+def test_a_day_is_on_the_map_as_soon_as_a_map_holds_it(store, mp):
+    """The owner updated the map in the afternoon: the day is on it, whatever the date it was added."""
+    a = person(store)
+    up = upload(store, a)
+    mp.tick()
+    assert status(store, a) == ["tonight"]
+    mp.holds(up)
+    mp.tick()
+    assert status(store, a) == ["map"]
+
+
+@pytest.mark.parametrize("hour", [3, 22])
+def test_the_list_does_not_wait_for_the_push_hours(store, mp, hour):
+    a = person(store, A)
+    up = upload(store, a)
+    mp.holds(up)
+    mp.now = local(1, hour)
+    assert mp.tick() == 0
+    assert status(store, a) == ["map"] and mp.sent == []
+    mp.now = local(1, 9)
+    assert mp.tick() == 1 and len(mp.reads) == 1  # the same map is not read again for the push
+
+
+def test_without_a_push_key_the_list_still_follows_the_map(store, mp):
+    a = person(store, A)
+    up = upload(store, a)
+    mp.holds(up)
+    assert DayWatch(store, mp.manifest, mp.descents, None, clock=lambda: mp.now).tick() == 0
+    assert status(store, a) == ["map"]
+    assert store.waiting_uploads() == [up["id"]] and store.take_push(A) == []  # the push waits for a key
+
+
+def test_a_day_the_next_map_no_longer_holds_waits_again(store, mp):
+    """Hidden before it was pushed, left out of the next map, then shown again."""
+    a = person(store, A)
+    up = upload(store, a)
+    mp.holds(up)
+    mp.now = local(1, 3)
+    mp.tick()
+    store.set_user_hidden(up["id"], a, True)
+    mp.holds(version="v3")
+    mp.tick()
+    store.set_user_hidden(up["id"], a, False)
+    mp.now = local(1, 9)
+    assert mp.tick() == 0 and status(store, a) == ["tonight"]
 
 
 def test_without_time_zone_data_the_hours_are_utc_plus_1(monkeypatch):

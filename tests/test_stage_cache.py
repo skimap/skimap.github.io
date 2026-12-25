@@ -1,4 +1,5 @@
 import gzip
+import pickle
 
 import numpy as np
 import pytest
@@ -172,3 +173,17 @@ def test_the_page_of_a_ski_area_is_no_part_of_the_slow_stages():
         assert not parts & {'tools/resorts.py', 'tools/build_tiles.py', 'tools/offline_index.py'}
     assert {'tools/surface/segments.py', 'tools/build_hillshade.py', 'day/resorts.json', 'day/resorts.py'} <= \
         {f.relative_to(stage_cache.REPO).as_posix() for f in stage_cache.sources_of('tools.build_surface')}
+
+
+def test_what_a_worker_used_and_found_different_counts_as_this_builds(tmp_path):
+    cache = StageCache(tmp_path)
+    for key in ('kept', 'old'):
+        cache.put('k', key, lambda d: (d / 'a').write_text('1'))
+    build = StageCache(tmp_path)
+    worker = pickle.loads(pickle.dumps(build.for_worker()))  # as another process gets it and gives it back
+    assert worker.get('k', 'kept') is not None
+    worker.differences.append('k x: a')
+    worker.finished('k')
+    build.take_over(worker)
+    assert build.differences == ['k x: a']
+    assert build.sweep() == 1 and [p.name for p in (tmp_path / 'k').iterdir()] == ['kept']

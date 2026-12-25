@@ -804,10 +804,10 @@ def main() -> None:
     if at:
         jobs.append(Nightly(store, builds, manifest, at=at).tick)
     jobs.append(every(3, MapWatch(store, builds, manifest, server.notify_owners).tick))  # every 15 minutes
-    if server.pusher is not None:  # without a push key the days keep waiting
-        def descents(path):
-            return fetch_descents(tiles + "/" + path)
-        jobs.append(every(3, DayWatch(store, manifest, descents, server.push_devices).tick))
+    def descents(path):
+        return fetch_descents(tiles + "/" + path)
+    # Every tick, so that the list of days follows a new map within five minutes; it reads nothing while no day waits.
+    jobs.append(DayWatch(store, manifest, descents, server.push_devices if server.pusher is not None else None).tick)
     threading.Thread(target=_tick_forever, args=(jobs,), daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:

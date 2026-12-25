@@ -158,12 +158,11 @@ def area_job(a: Area, ctx: dict) -> AreaJob:
 
 def _by_order(runs: list[OfficialRun]) -> list:
     """The officials for the key. A group's number counts the groups before it in the whole file, so it moves
-    with runs far away; only the order of the numbers reaches the result: by value (the bigger run of a tie),
-    and as text (official_lookup's tied votes)."""
+    with runs far away; only the order of the numbers reaches the result (the bigger run of a tie)."""
     groups = sorted({r.group for r in runs if r.group is not None})
     rank = {g: i for i, g in enumerate(groups)}
     pieces = ((r.xy, [r.id, r.name, r.grade, rank.get(r.group), r.size[:2], r.label]) for r in runs)
-    return [[rank[g] for g in sorted(groups, key=str)], len(runs), *(p for xy, rest in pieces for p in (rest, xy))]
+    return [len(runs), *(p for xy, rest in pieces for p in (rest, xy))]
 
 
 def area_key(job: AreaJob, ctx: dict) -> str:

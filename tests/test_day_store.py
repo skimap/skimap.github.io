@@ -1012,6 +1012,30 @@ def test_uploads_rows_carry_km_status_and_sketch(store, clock):
     assert row["sketch"][0] == [12.0, 47.0] and row["sketch"][1] == [12.001, 47.001]  # [lon, lat]
 
 
+def test_a_day_added_last_evening_waits_until_a_map_holds_it(store, clock):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    clock.t += DAY  # past midnight: the nightly build has not published yet
+    assert store.uploads_of(a)[0]["status"] == "tonight"
+    store.set_on_map([up["id"]])
+    assert store.uploads_of(a)[0]["status"] == "map"
+
+
+def test_a_database_from_before_on_map_opens(tmp_path, clock):
+    path = str(tmp_path / "old")
+    s = DayStore(path, SECRET, {"owner1"}, clock=clock)
+    a = s.create_account("1.1.1.1")
+    up = s.add_upload(a, "1.1.1.1", fresh(), result(2))
+    with s._db:
+        s._db.execute("alter table day_waiting drop column on_map")
+    s.close()
+    again = DayStore(path, SECRET, {"owner1"}, clock=clock)
+    assert again.waiting_uploads() == [up["id"]] and again.uploads_of(a)[0]["status"] == "tonight"
+    again.set_on_map([up["id"]])
+    assert again.uploads_of(a)[0]["status"] == "map"
+    again.close()
+
+
 def test_sketch_is_thinned_to_at_most_48_points(store):
     a = store.create_account("1.1.1.1")
     big = result(2)

@@ -69,8 +69,9 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('basemap')
         return out
 
-    def build_hillshade(detail, cfg, out):
+    def build_hillshade(detail, cfg, out, known=None):
         tiny_archive(out, b'h')
+        areas['known'] = known and known.read_bytes()
         calls.append('hillshade')
         return out
 
@@ -287,7 +288,7 @@ def fake_eu_routes(monkeypatch):
             (out_dir / fn).write_text('{"areas":[]}')
         return {'areas': out_dir / 'areas.json'}
 
-    def build_eu_routes(runs, lifts, speed, skip, out_dir):
+    def build_eu_routes(runs, lifts, speed, skip, out_dir, cache=None, made_by=None):
         h = f'hash{next(n)}'
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / f'{h}.json').write_text('{}')
@@ -1228,7 +1229,7 @@ def _europe_feeds(feed):
 
 
 @pytest.fixture
-def real_stages(fake_builders, feed, monkeypatch, tmp_path, capsys):
+def real_stages(fake_builders, feed, monkeypatch, tmp_path, capfd):
     """Builds with the real surface, europe and route stages; returns build(*arguments) -> (files, log)."""
     for name, stage in REAL_STAGES.items():
         monkeypatch.setattr(build_tiles, name, stage)
@@ -1252,32 +1253,41 @@ def real_stages(fake_builders, feed, monkeypatch, tmp_path, capsys):
     monkeypatch.setenv('SKIMAP_OSM_DIR', str(tmp_path / 'osm'))
 
     def build(*args):
-        capsys.readouterr()
+        capfd.readouterr()
         site = tmp_path / 'site'
         m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work'), '--cache', str(tmp_path / 'cache'),
                               '--skip-basemap', '--no-dem', '--jobs', '1', *args])
         files = {k: (site / v).read_bytes() for k, v in m.items() if isinstance(v, str) and (site / v).is_file()}
-        out = capsys.readouterr()
+        out = capfd.readouterr()
         assert 'failed' not in out.err and 'not kept' not in out.err, out.err
         return files, out.out
 
     return build
 
 
-WHOLE = ('surface-pack', 'europe', 'routes', 'eu-routes')
+WHOLE = ('surface-pack', 'europe', 'routes')
 
 
 def from_cache(log):
     return [k for k in WHOLE if f'{k}: from the cache' in log]
 
 
+def eu_routes_kept(log):
+    """Whether every European area's route file came out of the cache."""
+    areas, kept = re.search(r'eu routes: (\d+) areas, (\d+) from the cache', log).groups()
+    return areas == kept != '0'
+
+
 @needs_tippecanoe
 def test_a_second_build_takes_every_stage_from_the_cache(real_stages, feed):
     first, log = real_stages()
     assert from_cache(log) == [] and 'surface: 2 areas, 0 from the cache' in log
+    found = re.search(r'eu routes: (\d+) areas, 0 from the cache', log)
+    assert found and int(found[1]) > 0
     assert {'surface', 'segments', 'europe', 'routes', 'routeseu'} <= set(first)
     second, log = real_stages()
     assert from_cache(log) == list(WHOLE) and 'surface: 2 areas, 2 from the cache' in log
+    assert eu_routes_kept(log) and f'eu routes: {found[1]} areas, {found[1]} from the cache' in log
     assert second.keys() == first.keys()
     assert [k for k in first if first[k] != second[k]] == []
     assert [status for _, status in feed.log[-3:]] == [304, 304, 304]
@@ -1292,7 +1302,7 @@ def test_a_hide_decision_recomputes_one_area_and_europe_only(real_stages, tmp_pa
                                       'run': d.run, 'signed': d.signed, 'grade': d.grade}]))
     _, log = real_stages('--decisions', str(decisions), '--accept-changes', 'hidden on purpose')
     assert 'surface: 2 areas, 1 from the cache' in log
-    assert from_cache(log) == ['routes', 'eu-routes']
+    assert from_cache(log) == ['routes'] and eu_routes_kept(log)
 
 
 @needs_tippecanoe
@@ -1301,7 +1311,7 @@ def test_a_changed_openskimap_recomputes_europe(real_stages, feed):
     body, _ = feed.files['ski_areas.geojson']
     feed.files['ski_areas.geojson'] = (body, '"2"')
     _, log = real_stages()
-    assert from_cache(log) == ['surface-pack', 'routes', 'eu-routes']  # the same route inputs came out of it
+    assert from_cache(log) == ['surface-pack', 'routes'] and eu_routes_kept(log)  # the same route inputs came out of it
 
 
 @needs_tippecanoe
@@ -1397,7 +1407,36 @@ def _area_of(site, manifest):
 def test_a_new_basemap_says_which_squares_it_holds(fake_builders, tmp_path):
     site = tmp_path / 'site'
     m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'work')])
-    assert _area_of(site, m) == {'region': [[68, 44]], 'detail': [[2192, 1437]], 'zooms': [7, 12, 10, 15, 5]}
+    assert _area_of(site, m) == {'region': [[68, 44]], 'detail': [[2192, 1437]], 'zooms': [7, 12, 10, 15, 5],
+                                 'hillshade': build_tiles.HILLSHADE_VERSION}
+
+
+def test_a_new_cut_gets_the_terrain_shading_of_the_live_one(fake_builders, tmp_path):
+    site, args, first = _first_then_moved(tmp_path)
+    assert areas['known'] is None  # the first one had nothing to start from
+    m = build_tiles.main(args)
+    assert m['hillshade'] != first['hillshade']
+    assert areas['known'] == (site / first['hillshade']).read_bytes()
+    assert not list((tmp_path / 'work').rglob('live-*'))
+
+
+@pytest.mark.parametrize('why', ['another way of shading', 'unreadable'])
+def test_the_live_terrain_shading_is_left_when_it_is_no_use(fake_builders, tmp_path, monkeypatch, capsys, why):
+    site, args, first = _first_then_moved(tmp_path)
+    if why == 'unreadable':
+        real = LocalClient.get_object
+
+        def get_object(self, Bucket, Key, Range=None):
+            if Key.endswith('hillshade.pmtiles') and Range is None:
+                raise OSError('https://secret-endpoint')
+            return real(self, Bucket, Key, Range)
+        monkeypatch.setattr(LocalClient, 'get_object', get_object)
+    else:
+        monkeypatch.setattr(build_tiles, 'HILLSHADE_VERSION', build_tiles.HILLSHADE_VERSION + 1)
+    m = build_tiles.main(args)
+    assert m['hillshade'] != first['hillshade'] and areas['known'] is None
+    out = capsys.readouterr()
+    assert 'secret-endpoint' not in out.out + out.err
 
 
 def test_a_slow_cut_is_swapped_into_the_published_build(fake_builders, tmp_path, monkeypatch):

@@ -1,12 +1,15 @@
 import hashlib
 import json
 import math
+import shutil
 from pathlib import Path
 
 import pytest
 
+from tools import europe_routes
 from tools.europe_routes import (area_docs, build_eu_routes, height_profile, prune_area_routes,
                                  upload_area_routes)
+from tools.stage_cache import StageCache
 from tools.upload_r2 import LocalClient
 
 M_LAT = 1 / 111194.9
@@ -129,6 +132,79 @@ def test_build_eu_routes_skips_tracked_areas(tmp_path):
     runs, lifts = _inputs(tmp_path)
     index, files = build_eu_routes(runs, lifts, speed, {'A'}, tmp_path / 'out')
     assert [r[0] for r in json.loads(index.read_text())['areas']] == ['B'] and len(files) == 1
+
+
+def _counted(monkeypatch):
+    """The areas whose routes are really made, by the first run's id."""
+    made, inner = [], europe_routes.routes_doc
+    monkeypatch.setattr(europe_routes, 'routes_doc', lambda feats, *a, **k: (
+        made.append(feats[0]['properties']['id']), inner(feats, *a, **k))[1])
+    return made
+
+
+def _cached_build(tmp_path, cache, out='cached', made_by='speeds 1'):
+    shutil.rmtree(tmp_path / out, ignore_errors=True)
+    index, files = build_eu_routes(tmp_path / 'runs.jsonl', tmp_path / 'lifts.jsonl', speed, set(), tmp_path / out,
+                                   cache, made_by)
+    return index.read_bytes(), {h: p.read_bytes() for h, p in files.items()}
+
+
+def test_only_the_areas_that_changed_are_made_again(tmp_path, monkeypatch, capsys):
+    runs, lifts = _inputs(tmp_path)
+    made = _counted(monkeypatch)
+    first = _cached_build(tmp_path, StageCache(tmp_path / 'cache'))
+    assert made == ['r1', 'r2'] and 'eu routes: 2 areas, 0 from the cache' in capsys.readouterr().out
+    made.clear()
+    assert _cached_build(tmp_path, StageCache(tmp_path / 'cache')) == first and made == []
+    assert 'eu routes: 2 areas, 2 from the cache' in capsys.readouterr().out
+    # a new resort in front of the others, and a lift moved in B
+    _write(runs, [kr('r0', [(900, 300, 2300), (900, 0, 2000)], area='0'), *map(json.loads, runs.read_text().splitlines())])
+    _write(lifts, [*map(json.loads, lifts.read_text().splitlines()), lf('L2', (500, 0), (500, 300), areas=('B',))])
+    cache = StageCache(tmp_path / 'cache')
+    third = _cached_build(tmp_path, cache)
+    assert made == ['r0', 'r2']
+    assert third == _cached_build(tmp_path, None, 'uncached')
+    assert cache.sweep() == 1 and len(list((tmp_path / 'cache' / 'eu-routes').iterdir())) == 3  # B as it was is gone
+
+
+def test_other_speeds_make_every_area_again(tmp_path, monkeypatch):
+    _inputs(tmp_path)
+    made = _counted(monkeypatch)
+    _cached_build(tmp_path, StageCache(tmp_path / 'cache'))
+    _cached_build(tmp_path, StageCache(tmp_path / 'cache'), made_by='speeds 2')
+    assert made == ['r1', 'r2'] * 2
+
+
+def test_an_area_that_fails_is_tried_again_and_one_without_a_way_is_kept(tmp_path, monkeypatch):
+    _inputs(tmp_path)
+    inner, asked = europe_routes.routes_doc, []
+
+    def routes_doc(feats, *a, **k):
+        asked.append(feats[0]['properties']['id'])
+        if asked[-1] == 'r1':
+            raise ValueError('bad area')
+        return {**inner(feats, *a, **k), 'edges': []}
+
+    monkeypatch.setattr(europe_routes, 'routes_doc', routes_doc)
+    for _ in range(2):
+        index, files = _cached_build(tmp_path, StageCache(tmp_path / 'cache'))
+        assert json.loads(index)['areas'] == [] and files == {}
+    assert asked == ['r1', 'r2', 'r1']
+
+
+def test_the_compare_run_makes_every_area_and_names_the_one_that_differs(tmp_path, monkeypatch):
+    _inputs(tmp_path)
+    _cached_build(tmp_path, StageCache(tmp_path / 'cache'))
+    made = _counted(monkeypatch)
+    same = StageCache(tmp_path / 'cache', compare=True)
+    _cached_build(tmp_path, same)
+    assert made == ['r1', 'r2'] and same.differences == []
+    counted = europe_routes.routes_doc
+    monkeypatch.setattr(europe_routes, 'routes_doc', lambda feats, *a, **k: {
+        **counted(feats, *a, **k), **({'extra': 1} if feats[0]['properties']['id'] == 'r2' else {})})
+    other = StageCache(tmp_path / 'cache', compare=True)
+    _cached_build(tmp_path, other)
+    assert other.differences == ['eu-routes B: area.json']
 
 
 def _files(tmp_path, *hashes):

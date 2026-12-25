@@ -23,10 +23,12 @@ import numpy as np
 
 from tools.routes import routes_doc
 from tools.rungroups import _length_m
+from tools.stage_cache import StageCache, digest
 from tools.surface.profiles import SAMPLE_M
 from tools.upload_r2 import _list, _upload
 
 PREFIX = 'routes/eu/'
+KIND = 'eu-routes'  # in the stage cache: one entry per ski area
 HASH_HEX = 16
 UPHILL_DRAWN_M = 3.0  # a run whose last height is this much above its first is drawn uphill
 MIN_STEP_M = 1.0  # a last sample shorter than this repeats the one before
@@ -73,8 +75,8 @@ def _feature(r: dict) -> dict:
             'geometry': {'type': 'LineString', 'coordinates': [[p[0], p[1]] for p in r['c']]}}
 
 
-def _iter_area_docs(runs: list[dict], lifts: list[dict], speed: Callable, skip: set[str]
-                    ) -> Iterator[tuple[str, dict]]:
+def _areas(runs: list[dict], lifts: list[dict], skip: set[str]) -> Iterator[tuple[str, list[dict], list[dict]]]:
+    """(area id, its runs, its lifts) by id: all that an area's route file is made from, beside the speeds."""
     by_area: dict[str, list[dict]] = defaultdict(list)
     for r in runs:  # a run belongs to one area file: europe.keep_run keeps only its first ski area
         if r.get('area') and r['area'] not in skip and len(r['c']) >= 2:
@@ -86,23 +88,26 @@ def _iter_area_docs(runs: list[dict], lifts: list[dict], speed: Callable, skip: 
         for a in lf.get('areas') or []:
             lifts_by_area[a].append({'name': lf.get('name'), 'type': lf.get('type'), 'coords': lf['c']})
     for aid in sorted(by_area):
-        area_runs = [_downhill(r) for r in by_area[aid]]
-        profiles = {str(r['id']): height_profile(r['c']) for r in area_runs if r.get('id') is not None}
-        try:
-            doc = routes_doc([_feature(r) for r in area_runs], lifts_by_area.get(aid, []), [], profiles, None,
-                             estimated=True, speed=speed)
-        except Exception as e:  # one bad area must not lose the others
-            print(f'warning: no route file for area {aid}: {type(e).__name__}: {e}', file=sys.stderr)
-            continue
-        if doc['edges']:
-            yield aid, doc
+        yield aid, by_area[aid], lifts_by_area.get(aid, [])
+
+
+def _area_doc(aid: str, runs: list[dict], lifts: list[dict], speed: Callable) -> dict | None:
+    """The area's routes document; None, with a warning, when it cannot be made."""
+    area_runs = [_downhill(r) for r in runs]
+    profiles = {str(r['id']): height_profile(r['c']) for r in area_runs if r.get('id') is not None}
+    try:
+        return routes_doc([_feature(r) for r in area_runs], lifts, [], profiles, None, estimated=True, speed=speed)
+    except Exception as e:  # one bad area must not lose the others
+        print(f'warning: no route file for area {aid}: {type(e).__name__}: {e}', file=sys.stderr)
+        return None
 
 
 def area_docs(runs: list[dict], lifts: list[dict], speed: Callable[[float | None], float],
               skip: set[str]) -> dict[str, dict]:
     """{area id: routes document} for every area with runs that is not in `skip`. runs and lifts are
     as tools.europe writes them: runs {id, name, ref, diff, area, c}, lifts {id, name, type, areas, c}."""
-    return dict(_iter_area_docs(runs, lifts, speed, skip))
+    docs = {aid: _area_doc(aid, rs, ls, speed) for aid, rs, ls in _areas(runs, lifts, skip)}
+    return {aid: doc for aid, doc in docs.items() if doc and doc['edges']}
 
 
 def _bbox(doc: dict) -> list[float]:
@@ -116,21 +121,59 @@ def _read_jsonl(path: Path) -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def _kept(cache: StageCache, key: str) -> tuple[bytes, list[float]] | None:
+    """(route file, its box) of an area from the cache; the file is empty for an area without a way."""
+    entry = cache.get(KIND, key)
+    if entry is None:
+        return None
+    try:
+        box = json.loads((entry / 'box.json').read_text())
+        return (entry / 'area.json').read_bytes(), box
+    except (OSError, ValueError):
+        return None
+
+
+def _keep(cache: StageCache, key: str, aid: str, data: bytes, box: list[float]) -> None:
+    def fill(folder: Path):
+        (folder / 'area.json').write_bytes(data)
+        (folder / 'box.json').write_text(json.dumps(box))
+    cache.keep(KIND, key, fill, aid)
+
+
 def build_eu_routes(runs_jsonl: Path, lifts_jsonl: Path, speed: Callable[[float | None], float], skip: set[str],
-                    out_dir: Path) -> tuple[Path, dict[str, Path]]:
+                    out_dir: Path, cache: StageCache | None = None, made_by: str = '') -> tuple[Path, dict[str, Path]]:
     """Writes the area files (out_dir/areas/<hash>.json) and out_dir/routes-eu.json. Returns the index
-    path and {hash: file}. The same input gives the same bytes."""
+    path and {hash: file}. The same input gives the same bytes. With a cache only the areas whose runs or lifts
+    changed are made; made_by: the fingerprint of the code and of the speeds."""
     out_dir = Path(out_dir)
     areas_dir = out_dir / 'areas'
     areas_dir.mkdir(parents=True, exist_ok=True)
     rows, files = [], {}
-    for aid, doc in _iter_area_docs(_read_jsonl(runs_jsonl), _read_jsonl(lifts_jsonl), speed, skip):
-        data = json.dumps(doc, separators=(',', ':')).encode()
+    n = hits = 0
+    for aid, runs, lifts in _areas(_read_jsonl(runs_jsonl), _read_jsonl(lifts_jsonl), skip):
+        n += 1
+        key = digest(made_by, aid, runs, lifts) if cache else ''
+        found = _kept(cache, key) if cache else None
+        if found:
+            hits += 1
+        else:
+            doc = _area_doc(aid, runs, lifts, speed)
+            if doc is None:
+                continue
+            found = (json.dumps(doc, separators=(',', ':')).encode(), _bbox(doc)) if doc['edges'] else (b'', [])
+            if cache:
+                _keep(cache, key, aid, *found)
+        data, box = found
+        if not data:
+            continue
         h = hashlib.sha1(data).hexdigest()[:HASH_HEX]
         if h not in files:
             files[h] = areas_dir / f'{h}.json'
             files[h].write_bytes(data)
-        rows.append([aid, *_bbox(doc), h])
+        rows.append([aid, *box, h])
+    if cache:
+        cache.finished(KIND)
+        print(f'eu routes: {n} areas, {hits} from the cache', flush=True)
     index = out_dir / 'routes-eu.json'
     index.write_text(json.dumps({'format': 1, 'areas': rows}, separators=(',', ':')))
     return index, files

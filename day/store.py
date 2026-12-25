@@ -7,8 +7,9 @@ time-place keys, for the duplicate check) are kept only as HMACs with the server
 token only as its sha256. Staff actions on reports are logged with an integer time (the action log); the
 log also holds account link and merge rows (visitors' too), likewise with an integer time. The one exception is a web push endpoint, which must be kept
 as it is to be used, and is dropped with its account: an owner's, for the owner notifications (`push_subs`), and that of
-anyone who asked to be told when their day is on the map (`day_push`). The ids of uploads not seen on the map yet wait
-in `day_waiting`, without a time. What a push to such a device was about waits next to it for at most a day. Dates are
+anyone who asked to be told when their day is on the map (`day_push`). The ids of uploads wait
+in `day_waiting`, without a time, until the map holds them and their person was told (`on_map`: the map holds it, nobody
+was told yet). What a push to such a device was about waits next to it for at most a day. Dates are
 YYYY-MM-DD in UTC; no clock time is stored apart from the integer expiry of sessions and challenges and the integer
 time of a waiting push note.
 """
@@ -112,7 +113,7 @@ create table if not exists push_subs(
 create table if not exists day_push(
   endpoint text primary key, account text not null);
 create table if not exists day_waiting(
-  upload text primary key);
+  upload text primary key, on_map integer not null default 0);
 create table if not exists push_notes(
   endpoint text not null, kind text not null, at integer not null);
 create index if not exists push_notes_endpoint on push_notes(endpoint);
@@ -199,6 +200,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if not any(r[1] == "summary" for r in self._db.execute("pragma table_info(uploads)")):
             with self._db:  # a database made before the list's numbers were kept
                 self._db.execute("alter table uploads add column summary text")
+        if not any(r[1] == "on_map" for r in self._db.execute("pragma table_info(day_waiting)")):
+            with self._db:  # a database made before the list of days followed the published map
+                self._db.execute("alter table day_waiting add column on_map integer not null default 0")
         if not any(r[1] == "added" for r in self._db.execute("pragma table_info(credentials)")):
             with self._db:  # a database made before passkeys could be listed and removed
                 self._db.execute("alter table credentials add column added text")
@@ -726,21 +730,26 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         return {"id": upload_id, "parts": len(parts), "season": season, "date": date}
 
     def uploads_of(self, account):
-        """The person's own days. `reported`: off the map because of a report, so only an owner or editor can put it
-        back. The points are read once per day (outside the lock); after that the kept summary answers."""
+        """The person's own days. `status` is "tonight" until a published map holds the day (DayWatch looks), but at
+        most until the day after it was added: a day no map can show does not wait for ever. `reported`: off the map
+        because of a report, so only an owner or editor can put it back. The points are read once per day (outside the
+        lock); after that the kept summary answers."""
         with self._lock:
             rows = self._db.execute(
                 "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
                 "(select resort from tracks t where t.id='day-'||u.id), u.user_hidden, "
                 "(select min(p.hidden) from parts p where p.upload=u.id), "
-                "(select state from tracks t where t.id='day-'||u.id), u.date, u.summary "
+                "(select state from tracks t where t.id='day-'||u.id), u.date, u.summary, "
+                "exists(select 1 from day_waiting w where w.upload=u.id and w.on_map=0) "
                 "from uploads u where u.account=? "
                 "and (? or not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin')) "
                 "order by u.rowid", (account, 0 if self.role_of(account) else 1)).fetchall()
-        today, out = self._today(), []
-        for uid, added, season, count, resort, user_hidden, all_hidden, state, date, summary in rows:
+        yesterday = datetime.fromtimestamp(self._now() - 86400, timezone.utc).strftime("%Y-%m-%d")
+        out = []
+        for uid, added, season, count, resort, user_hidden, all_hidden, state, date, summary, waits in rows:
             km, sketch = json.loads(summary) if summary else self._summarise(uid)
-            status = "hidden" if user_hidden or all_hidden or state not in (None, "map") else "tonight" if added == today else "map"
+            status = ("hidden" if user_hidden or all_hidden or state not in (None, "map")
+                      else "tonight" if waits and added >= yesterday else "map")
             out.append({"id": uid, "added": added, "date": date, "season": season, "parts": count, "resort": resort,
                         "km": km, "status": status, "sketch": sketch,
                         "reported": bool(all_hidden and state in (None, "map") and not user_hidden)})
@@ -1079,6 +1088,18 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
     @locked
     def waiting_uploads(self):
         return [r[0] for r in self._db.execute("select upload from day_waiting order by rowid")]
+
+    @locked
+    def set_on_map(self, upload_ids):
+        """The published map holds these of the waiting uploads, and none of the others."""
+        with self._db:
+            self._db.execute("update day_waiting set on_map=0 where on_map=1")
+            self._db.executemany("update day_waiting set on_map=1 where upload=?", [(i,) for i in upload_ids])
+
+    @locked
+    def untold_uploads(self):
+        """The waiting uploads the published map holds: their people were not told yet."""
+        return [r[0] for r in self._db.execute("select upload from day_waiting where on_map=1 order by rowid")]
 
     @locked
     def day_landed(self, upload_ids):

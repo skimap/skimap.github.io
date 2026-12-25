@@ -710,8 +710,9 @@ def trunk_cuts(js, length, cfg):
 
 def official_lookup(runs):
     """path -> the official run group most of it lies on (within ON_RUN_M and along it), or None. runs:
-    load_runs output."""
-    P, H, G, keys = [], [], [], []
+    load_runs output. Of groups with as many points the bigger one wins, as in officials.pick_group: never by the
+    group's number, which counts over the whole runs file and so moves with runs far away."""
+    P, H, G, keys, size = [], [], [], [], {}
     for r in runs or []:
         q = _densify(r.xy, STEP)
         if len(q) < 2:
@@ -720,10 +721,12 @@ def official_lookup(runs):
         H.append(headings(q))
         G.append(np.full(len(q), len(keys)))
         keys.append(group_key(r))
+        size[group_key(r)] = r.size
     if not P:
         return None
     P, H, G = np.vstack(P), np.concatenate(H), np.concatenate(G)
     tree = cKDTree(P)
+    rank = {k: n for n, k in enumerate(sorted(size, key=size.get))}
 
     def at(path):
         votes = {}
@@ -736,7 +739,7 @@ def official_lookup(runs):
                 votes[k] = votes.get(k, 0) + 1
         if not votes:
             return None
-        k, n = max(sorted(votes.items(), key=lambda v: str(v[0])), key=lambda v: v[1])
+        k, n = min(votes.items(), key=lambda v: (-v[1], rank[v[0]]))
         return k if n >= ON_RUN_SHARE * len(path) else None
     return at
 

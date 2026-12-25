@@ -49,7 +49,7 @@ const cache = new Map<string, Promise<Record<string, SegmentStats>>>();
 /** Whether the steepest part is more than a phone's error: nothing marked is steeper than 100 %, and a few recordings
  *  can make a spike of any height. The resort pages use the same rule (tools/resorts.py `_plausible`). */
 export function believableMax(s: Pick<SegmentStats, 'avg' | 'max' | 'd'>): boolean {
-    if (s.max === null || s.avg === null) return true;
+    if (s.max == null || s.avg == null) return true;
     const max = Math.abs(s.max);
     return max <= 100 && (max <= 3 * Math.abs(s.avg) || (s.d?.length ?? 0) > 3);
 }

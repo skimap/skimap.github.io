@@ -3,11 +3,13 @@
 #
 #   sudo bash /opt/skimap-src/day/deploy/update.sh          update
 #   sudo bash /opt/skimap-src/day/deploy/update.sh back     back to the version before the last update
+#   sudo SKIMAP_REF=some-branch bash ...                    a branch in place of main: servers first, then the merge
 #
 # It copies only the live/ and day/ folders. Unit files and nginx are yours: it says when a unit file differs.
 set -euo pipefail
 
 SRC="${SKIMAP_SRC:-/opt/skimap-src}"
+REF="${SKIMAP_REF:-main}"
 APP="${SKIMAP_APP:-/opt/skimap-live}"
 OLD="$APP/.previous"
 UNITS="${SKIMAP_UNITS:-/etc/systemd/system}"
@@ -43,7 +45,7 @@ main() {
         echo "Back on the earlier version."
         return
     fi
-    git -C "$SRC" fetch --quiet --depth 1 origin main
+    git -C "$SRC" fetch --quiet --depth 1 origin "$REF"
     git -C "$SRC" reset --quiet --hard FETCH_HEAD
     git -C "$SRC" rev-parse --short=7 HEAD > "$SRC/VERSION"
     # an update run twice must not make the new version its own "earlier" one
@@ -63,7 +65,7 @@ main() {
             echo "  sudo cp $APP/$unit $UNITS/ && sudo systemctl daemon-reload && sudo systemctl restart $(basename "$unit" .service)"
         fi
     done
-    echo "Updated to $(cat "$APP/VERSION")."
+    echo "Updated to $(cat "$APP/VERSION") ($REF)."
 }
 
 main "$@"

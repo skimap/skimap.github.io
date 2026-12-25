@@ -1,0 +1,128 @@
+# Running siterkep.hu: update, go back, restore
+
+The one page for the servers, the site and the map once they are set up. Setting up is in [setup-live.md](setup-live.md), [setup-day.md](setup-day.md), [setup-r2.md](setup-r2.md) and [setup-backups.md](setup-backups.md).
+
+"On the VM" means an SSH session on the Oracle machine, "on the homeserver" one on the machine that keeps the backups.
+
+## What runs where
+
+| Part | Where | What brings a new version there |
+|---|---|---|
+| The site | GitHub Pages, behind Cloudflare | every push to `main`, after the checks (`deploy.yml`) |
+| The map files | Cloudflare R2, `tiles.siterkep.hu` | the nightly build, a push that changes `tools/`, or **Update the map now** (`tiles.yml`) |
+| The live group server and the day server | the VM, `/opt/skimap-live` | you, with the script below |
+| Backups | the VM makes one a night, the homeserver fetches it | their timers |
+
+## Update both servers (on the VM)
+
+```bash
+sudo bash /opt/skimap-src/day/deploy/update.sh
+```
+
+It fetches the newest `main`, keeps the version that ran until now, restarts both servers and waits for each to answer. If one does not, it puts the earlier version back by itself. At the end it says if a `.service` file differs from the one in the repository, and prints the command that copies it. It never touches nginx, `/etc/skimap-day.env` or the data.
+
+**The servers first, then the site.** A new server works with the old app. When a change needs both, update the servers from the branch before you merge it:
+
+```bash
+sudo SKIMAP_REF=name-of-the-branch bash /opt/skimap-src/day/deploy/update.sh
+```
+
+Which version runs:
+
+```bash
+curl -s https://live.siterkep.hu/health; echo; curl -s https://live.siterkep.hu/day/health; echo
+```
+
+Both answers begin with `ok`, then comes the commit.
+
+## Going back
+
+### The servers (on the VM)
+
+```bash
+sudo bash /opt/skimap-src/day/deploy/update.sh back
+```
+
+This is the version before the last update. The data stays as it is. The version before that one: `sudo SKIMAP_REF=<branch or tag> bash …/update.sh`.
+
+### The site (on GitHub)
+
+1. Open the pull request that broke it and press **Revert**, then merge the pull request this makes. The checks run and the site is deployed again, in about ten minutes.
+2. Faster, if the last good deploy is recent: Actions, *Deploy to GitHub Pages*, open the last good run, **Re-run all jobs**. The next push to `main` deploys the newest code again, so still do the revert.
+
+Phones that have the app open change to the version that is up at the next start, or with **Update the app** under More.
+
+If the deploy refuses because the map's `latest.json` cannot be read and the fix cannot wait: Run workflow, and tick *without_map_check*.
+
+### The map
+
+Press **Back to the previous map** in the studio, or see "Back to the previous map" in [setup-r2.md](setup-r2.md). Automatic builds stay paused until **Update the map now**. This has not been tried for real yet: do it once on a quiet day and write the date into [SETUP-TODO.md](SETUP-TODO.md).
+
+## Restoring the day server's data
+
+You need a dated folder from the homeserver (`/srv/skimap-backups/…`), and, if the VM itself was lost, the two files from your password manager (see "What the backup does not hold" in [setup-backups.md](setup-backups.md)).
+
+1. On the homeserver, pack the newest good copy, and bring the file to the VM, for example with `scp` through your own computer:
+
+   ```bash
+   sudo tar czf /root/skimap-restore.tgz -C /srv/skimap-backups/latest day.db originals
+   ```
+
+   If you restore an **older** copy, take `deleted.txt` from the **newest** one all the same. It lists what people have deleted since, and the server deletes it again at its next start. Without it their days come back.
+
+   ```bash
+   sudo cp /srv/skimap-backups/latest/deleted.txt /root/ 2>/dev/null || echo "nobody has deleted anything yet"
+   ```
+
+2. On the VM, stop the server and put today's data aside. Nothing is deleted yet:
+
+   ```bash
+   sudo systemctl stop skimap-day
+   ```
+   ```bash
+   sudo mv /var/lib/skimap-day /var/lib/skimap-day.before-restore && sudo install -d -m 700 -o skimap -g skimap /var/lib/skimap-day
+   ```
+
+   The whole folder has to move. A `day.db-wal` or `day.db-shm` left beside a restored `day.db` silently brings the old state back.
+
+3. On the VM, unpack the copy, and put `deleted.txt` beside it if there is one:
+
+   ```bash
+   sudo tar xzf /root/skimap-restore.tgz -C /var/lib/skimap-day
+   ```
+   ```bash
+   [ ! -e /root/deleted.txt ] || sudo cp /root/deleted.txt /var/lib/skimap-day/
+   ```
+   ```bash
+   [ ! -e /var/lib/skimap-day.before-restore/vapid.pem ] || sudo cp /var/lib/skimap-day.before-restore/vapid.pem /var/lib/skimap-day/
+   ```
+
+   On a new VM `vapid.pem` comes from your password manager.
+
+4. On the VM, give the files back to the server and start it:
+
+   ```bash
+   sudo chown -R skimap: /var/lib/skimap-day && sudo chmod -R u=rwX,go= /var/lib/skimap-day
+   ```
+   ```bash
+   sudo systemctl start skimap-day && sleep 3 && curl -s http://127.0.0.1:8788/day/health
+   ```
+
+5. Sign in on the site and look at your own ski days. When everything is there, press **Update the map now**, and only then remove `/var/lib/skimap-day.before-restore`.
+
+**Try it once without risk** (on the homeserver; it changes nothing in the backup):
+
+```bash
+sudo python3 -c "import sqlite3; d=sqlite3.connect('file:/srv/skimap-backups/latest/day.db?mode=ro&immutable=1', uri=True); print(d.execute('pragma integrity_check').fetchone()[0], '|', d.execute('select count(*) from uploads').fetchone()[0], 'uploads')"
+```
+
+It should print `ok` and the number of uploads you expect.
+
+## Who tells you when something stops
+
+| What | How you hear of it |
+|---|---|
+| The map is older than 26 hours, or a build failed | a push from the day server, if **Notify me of new uploads and map problems** is on |
+| The day server or the VM is down | nobody, unless an outside service watches it. Make a free monitor (UptimeRobot, say) for `https://live.siterkep.hu/health` and `https://live.siterkep.hu/day/health` |
+| A night has no good backup | nobody, unless `SKIMAP_BACKUP_PING` is set ([setup-backups.md](setup-backups.md)) |
+| The app crashed on somebody's phone | the day server's log, on the VM: `journalctl -u skimap-day --since today \| grep "app error"` |

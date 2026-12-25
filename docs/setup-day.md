@@ -40,16 +40,17 @@ Check: the first list shows `day` (and `live`), the second shows `nginx-day-loca
 `DAY_SECRET` keys the stored hashes (of Google account numbers and IPs). `DAY_EXPORT_TOKEN` is the password the nightly build uses to download the cleaned parts. Both come from `openssl rand -hex 32`. Keep a copy of the export token: you paste it into GitHub in step 7.
 
 ```
-sudo install -m 600 -o root -g root /opt/skimap-live/day/deploy/skimap-day.env.example /etc/skimap-day.env \
+[ ! -e /etc/skimap-day.env ] \
+  && sudo install -m 600 -o root -g root /opt/skimap-live/day/deploy/skimap-day.env.example /etc/skimap-day.env \
   && sudo sed -i "s/^DAY_SECRET=$/DAY_SECRET=$(openssl rand -hex 32)/" /etc/skimap-day.env \
   && TOKEN=$(openssl rand -hex 32) \
   && sudo sed -i "s/^DAY_EXPORT_TOKEN=$/DAY_EXPORT_TOKEN=$TOKEN/" /etc/skimap-day.env \
   && echo "Export token for GitHub: $TOKEN"
 ```
 
-The commands stop at the first failure, so a missing example file creates nothing. They fill in the two empty lines the example has. Paste the token only into GitHub.
+The commands stop at the first failure, so a missing example file creates nothing, and **if the settings file exists already they do nothing at all**: running them again would replace `DAY_SECRET` and lock out everybody who signs in with Google. They fill in the two empty lines the example has. Paste the token only into GitHub.
 
-Never change `DAY_SECRET` after people have signed in with Google: their accounts would no longer be found.
+Never change `DAY_SECRET` after people have signed in with Google: their accounts would no longer be found. Save the whole file in your password manager now; the nightly backup leaves it out ([setup-backups.md](setup-backups.md)).
 
 Leave `DAY_OWNERS` empty for now; step 9 fills it in. Everything else in the file is optional and explained in its comments (`sudo nano /etc/skimap-day.env`).
 
@@ -169,7 +170,7 @@ Account (for an owner) has two more rows under **Reports to review**: **Map upda
 
    The tiles workflow with the `nightly` input must be on `main` **before** the server is updated, or GitHub refuses the start.
 
-4. **Map warnings.** Every 15 minutes the server reads `latest.json` and the latest builds. When the map is more than 26 hours old, or a build failed since the map was published (only a newer map clears that; a run that decided not to build does not), the devices with the switch of point 2 on get one notification ("the map has not been updated for more than a day" or "the last map update failed. The old map stays up."), and one more when the map updates again (after a failed build, putting an older map back does not count: only the next publish does); tapping it opens the map. It says nothing while `latest.json` cannot be read, and without `DAY_GITHUB_TOKEN` it judges by the map's age only. A map put back with automatic builds paused gets old too, so it warns once. There is nothing to set up: `DAY_NIGHTLY=off` does not turn the warnings off.
+4. **Map warnings.** Every 15 minutes the server reads `latest.json` and the latest builds. When the map is more than 26 hours old, or a build failed since the map was published (only a newer map clears that; a run that decided not to build does not), or the build had to use an export of the ski days more than two nights old, the devices with the switch of point 2 on get one notification ("the map has not been updated for more than a day" or "the last map update failed. The old map stays up."), and one more when the map updates again (after a failed build, putting an older map back does not count: only the next publish does); tapping it opens the map. It says nothing while `latest.json` cannot be read, and without `DAY_GITHUB_TOKEN` it judges by the map's age only. A map put back with automatic builds paused gets old too, so it warns once. There is nothing to set up: `DAY_NIGHTLY=off` does not turn the warnings off.
 
    A push carries no text: the phone asks the server (`/day/push/why`, under the same nginx `/day/` block) what it was about. If it gets no answer, or nothing is waiting any more, it says there is news on the map.
 
@@ -256,18 +257,13 @@ When new server code is pushed (this also updates the live group server, which s
 
 Update the day server before the new website goes live: the new server works with the old app, but the old server has no "your day is on the map" notifications, so the new app hides them until the server is updated. The old server also lists no hidden sections, so those wait for the build until then. The old server ignores a date the person corrected and gives none back, so the app then shows when a day was added, and says so. After the update the server reads the missing dates from the stored originals by itself.
 
-```
-sudo git -C /opt/skimap-src fetch --depth 1 origin main
-sudo git -C /opt/skimap-src reset --hard FETCH_HEAD
-sudo rsync -a --delete /opt/skimap-src/live/ /opt/skimap-live/live/
-sudo rsync -a --delete /opt/skimap-src/day/ /opt/skimap-live/day/
-sudo systemctl restart skimap-live skimap-day
-curl -s http://127.0.0.1:8787/health; echo; curl -s http://127.0.0.1:8788/day/health; echo
+```bash
+sudo bash /opt/skimap-src/day/deploy/update.sh
 ```
 
-Both lines must print `ok`. Accounts and uploads are on disk and are kept; running live groups recover by themselves. If the `.service` file or the nginx block changed, copy it again as in steps 4 and 5, then `sudo systemctl daemon-reload` or `sudo nginx -t && sudo systemctl reload nginx`.
+It says what it did and goes back by itself when a server does not answer; how to go back by hand is in [operations.md](operations.md). Accounts and uploads are on disk and are kept; running live groups recover by themselves. If the `.service` file or the nginx block changed, copy it again as in steps 4 and 5, then `sudo systemctl daemon-reload` or `sudo nginx -t && sudo systemctl reload nginx`.
 
-The first two lines always take the newest `main`, whichever branch the checkout was first made from (a checkout cloned from the old feature branch would keep following it with a plain `git pull`). Never edit files in `/opt/skimap-src`: the reset replaces them.
+It always takes the newest `main`, whichever branch the checkout was first made from (a checkout cloned from the old feature branch would keep following it with a plain `git pull`). Never edit files in `/opt/skimap-src`: the reset replaces them.
 
 ## Re-cleaning the stored days
 
@@ -290,7 +286,7 @@ sudo sqlite3 /var/lib/skimap-day/day.db ".backup '/root/day-$(date +%F).db'"
 sudo tar czf /root/day-originals-$(date +%F).tgz -C /var/lib/skimap-day originals
 ```
 
-Copy the two files somewhere off the VM. To restore, stop the service (`sudo systemctl stop skimap-day`), put `day.db` and the `originals` folder back in `/var/lib/skimap-day`, run `sudo chown -R skimap: /var/lib/skimap-day`, then `sudo systemctl start skimap-day`. If the disk fills up, `sudo du -sh /var/lib/skimap-day` shows the size; lowering `DAY_MAX_UPLOADS` stops new uploads sooner.
+Copy the two files somewhere off the VM. To restore, follow [operations.md](operations.md): a `day.db` copied over a running or not fully emptied folder silently brings the old state back. If the disk fills up, `sudo du -sh /var/lib/skimap-day` shows the size; lowering `DAY_MAX_UPLOADS` stops new uploads sooner.
 
 ## Removing it
 
@@ -317,6 +313,7 @@ On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` us
 - push addresses, as they are (they are needed to send): the owners' devices, and at most 5 devices of each account that asked to be told when its day is on the map. An address goes with the account, when that switch is turned off, at sign-out, and when the push service says it is gone;
 - the ids of uploads not yet seen on the map, without a time, and for at most a day what a push to a device was about;
 - for Google sign-ins, only a keyed hash of Google's account number (never the email or the number itself);
-- reports, with their reason.
+- reports, with their reason;
+- `deleted.txt`: the random ids of deleted uploads and accounts, so that a restored backup does not bring them back.
 
-What leaves the VM is only the cleaned ski parts the nightly build downloads: no date apart from the season (like `2025-26`), no clock times, and the first and last 300 m of the day trimmed away. Neither nginx (`access_log off` in the block) nor the day server writes an access log.
+What leaves the VM is only the cleaned ski parts the nightly build downloads: no date apart from the season (like `2025-26`), no clock times, and the first and last 300 m of the day trimmed away where they lie outside a ski area. Neither nginx (`access_log off` in the block) nor the day server writes an access log.

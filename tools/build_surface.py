@@ -24,6 +24,7 @@ from shapely.geometry import shape
 
 from day.resorts import guess_resort, load_resorts
 from tools.build_hillshade import dem_heights
+from tools.build_vectors import CREDIT
 from tools.pack_pmtiles import pack
 from tools.rungroups import group_runs
 from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
@@ -52,7 +53,7 @@ def tippecanoe_cmd(contours: Path, breaks: Path, segments: Path, arrows: Path, o
             '-L', f'contours:{contours}', '-L', f'breaks:{breaks}', '-L', f'segments:{segments}',
             '-L', f'arrows:{arrows}',
             '-r1',  # every arrow at every zoom: tippecanoe would thin points below the last one
-            '--no-tile-size-limit', '--simplification=2', '-o', str(out), '--force', '--quiet']
+            f'--attribution={CREDIT}', '--no-tile-size-limit', '--simplification=2', '-o', str(out), '--force', '--quiet']
 
 
 class FeatureSink:

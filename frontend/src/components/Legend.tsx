@@ -51,6 +51,8 @@ export function useWide() {
     return wide;
 }
 
+/** Runs without a recording, dashed on the map in the colour of their steepness. */
+const ESTIMATE_DASH = `repeating-linear-gradient(90deg, ${PISTE_LEGEND[0].items[0].color} 0 5px, transparent 5px 7px, ${PISTE_LEGEND[1].items[0].color} 7px 12px, transparent 12px 14px)`;
 const LIFT_DASH = `repeating-linear-gradient(90deg, ${LIFT_COLOR} 0 5px, transparent 5px 9px)`;
 
 /** The layers on offer: the switcher shows when there is more than one. */
@@ -122,6 +124,10 @@ function SurfaceKeys() {
                 <i className="inline-block w-7 h-3 rounded-[2px] shrink-0"
                    style={{background: THIN_HATCH}} aria-hidden="true"/>
                 {t('legend.thin')}
+            </span>
+            <span className="flex items-center gap-2">
+                <span className="inline-block w-7 h-[3px] shrink-0" style={{background: ESTIMATE_DASH}} aria-hidden="true"/>
+                {t('legend.estimated')}
             </span>
             <span className="text-footnote text-ink-2">{t('legend.tapSegment')}</span>
         </div>

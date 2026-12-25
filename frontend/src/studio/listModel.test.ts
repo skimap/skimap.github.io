@@ -22,14 +22,14 @@ const rows: Row[] = [
 
 describe('filters', () => {
   it('counts every chip over the same rows and leaves out the bin', () => {
-    expect(filterCounts(rows)).toEqual({new: 5, reported: 1, warnings: 1, approved: 2, official: 2, all: 7})
+    expect(filterCounts(rows)).toEqual({new: 5, reported: 1, warnings: 1, approved: 2, official: 3, all: 7})
   })
   it('filters rows by chip', () => {
     expect(filterRows(rows, 'new', '').map(r => r.id)).toEqual(['a', 'b', 'c', 'e', 'h'])
     expect(filterRows(rows, 'reported', '').map(r => r.id)).toEqual(['c'])
     expect(filterRows(rows, 'warnings', '').map(r => r.id)).toEqual(['b'])
     expect(filterRows(rows, 'approved', '').map(r => r.id)).toEqual(['d', 'g'])
-    expect(filterRows(rows, 'official', '').map(r => r.id)).toEqual(['d', 'h'])
+    expect(filterRows(rows, 'official', '').map(r => r.id)).toEqual(['d', 'g', 'h'])
     expect(filterRows(rows, 'all', '')).toHaveLength(7)
   })
   it('searches the file name and the date, ignoring case and accents', () => {

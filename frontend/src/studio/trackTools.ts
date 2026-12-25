@@ -122,14 +122,14 @@ export const STATE_TEXT = {
 } as const satisfies Record<'map' | 'checked' | 'unsorted' | 'bin', StringKey>
 
 export const stateText = (row: TrackRow): StringKey =>
-  row.state === 'map' && row.checked ? STATE_TEXT.checked : STATE_TEXT[row.state]
+  row.state === 'map' && row.hidden ? 'studio.state.hidden' : row.state === 'map' && row.checked ? STATE_TEXT.checked : STATE_TEXT[row.state]
 
 export function metaFields(row: TrackRow): ('resort' | 'skier' | 'date')[] {
   return row.source === 'archive' ? ['resort', 'skier', 'date'] : ['resort']
 }
 
 const PROBLEM_TEXT = {
-  in_bin: 'studio.err.in_bin', nothing_left: 'studio.err.nothing_left', bad_meta: 'studio.err.bad_meta',
+  in_bin: 'studio.err.in_bin', nothing_left: 'studio.err.nothing_left', bad_meta: 'studio.err.bad_meta', unknown_resort: 'studio.err.unknown_resort',
   not_editable: 'studio.notEditable', not_in_bin: 'studio.failed', bad_edits: 'studio.failed',
   too_many: 'studio.err.too_many', changed_since: 'studio.err.changed_since', gone: 'studio.err.gone', already_undone: 'studio.err.already_undone',
 } as const satisfies Record<string, StringKey>

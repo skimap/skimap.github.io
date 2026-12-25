@@ -3,16 +3,18 @@ import type {ResortCount} from './api'
 
 export interface ResortRow { resort: string | null; new: number; reports: number; unsorted: number; segments: number }
 
-const total = (r: ResortRow) => r.new + r.reports + r.unsorted + r.segments
+const files = (r: ResortRow) => r.new + r.reports + r.unsorted
+const total = (r: ResortRow) => files(r) + r.segments
 
-/** Server counts and slope-section counts joined by resort: most waiting first, then by name, Unknown last. */
+/** Server counts and slope-section counts joined by resort: most files waiting first, then most sections, then by name, Unknown last. */
 export function resortRows(server: ResortCount[], seg: Map<string | null, number>): ResortRow[] {
   const rows = new Map<string | null, ResortRow>()
   for (const c of server) rows.set(c.resort, {...c, segments: seg.get(c.resort) ?? 0})
   for (const [resort, n] of seg) if (!rows.has(resort)) rows.set(resort, {resort, new: 0, reports: 0, unsorted: 0, segments: n})
   return [...rows.values()].sort((a, b) => {
     if ((a.resort === null) !== (b.resort === null)) return a.resort === null ? 1 : -1
-    return total(b) - total(a) || String(a.resort).localeCompare(String(b.resort), 'hu')
+    // Files wait for a person; slope sections outnumber them everywhere and would bury a resort with new days.
+    return files(b) - files(a) || total(b) - total(a) || String(a.resort).localeCompare(String(b.resort), 'hu')
   })
 }
 

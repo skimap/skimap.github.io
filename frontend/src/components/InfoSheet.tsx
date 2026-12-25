@@ -18,10 +18,10 @@ const TEXT = {
     key: 'A színek az európai pályajelölést követik (kék 25%-ig, piros 25–40%, fekete 40% felett), mindegyik árnyalatokra bontva. A meredekséget 60 méteres szakaszokra átlagoljuk.',
     heatBefore: 'A ', heatName: 'Népszerű pályák', heatAfter: ' nézet azt mutatja, merre síelnek a legtöbben: minél világosabb a vonal, annál több felvett lesiklás halad ott.',
     creditsTitle: 'Készítők', idea: 'Ötlet', dev: 'Fejlesztés', data: 'Adatok', dataText: 'OpenSkiMap.org és közösségi beküldések',
-    mapData: 'Térkép', mapDataText: 'Az alaptérkép az OpenStreetMap adataiból készül (© OpenStreetMap közreműködők, ODbL) a Protomaps segítségével; a felvonók az OpenSkiData adatai (ODbL). A domborzatárnyékolás a Copernicus DEM GLO-30 alapján készül (© DLR e.V. 2010–2014 és © Airbus 2014–2018, a Copernicus program keretében az Európai Unió és az ESA biztosítja).',
+    mapData: 'Térkép', mapDataText: 'Az alaptérkép az OpenStreetMap adataiból készül (© OpenStreetMap közreműködők, ODbL) a Protomaps segítségével; a felvonók és a pályák az OpenSkiData adatai (ODbL). Az ezekből készült térképadat szintén az ODbL szerint használható fel. A domborzatárnyékolás a Copernicus DEM GLO-30 alapján készül (© DLR e.V. 2010–2014 és © Airbus 2014–2018, a Copernicus program keretében az Európai Unió és az ESA biztosítja).',
     forecast: 'Előrejelzés', forecastLicence: ' (CC BY 4.0)',
     trees: 'Fák magassága', treesText: 'ETH Zürich, Globális lombkoronamagasság 2020 (Lang és mtsai.), CC BY 4.0',
-    source: 'A projekt forráskódja nyílt, elérhető a ', sourceLink: 'GitHubon', privacy: 'Adatvédelmi tájékoztató',
+    source: 'A projekt forráskódja nyílt, elérhető a ', sourceLink: 'GitHubon', privacy: 'Adatvédelmi tájékoztató', licences: 'Felhasznált programok és betűk licencei',
   },
   en: {
     lead: 'The real steepness of ski runs, drawn from real GPS tracks.',
@@ -31,10 +31,10 @@ const TEXT = {
     key: 'Colours follow the European piste convention (blue up to 25%, red 25–40%, black above 40%), each split into shades. Steepness is averaged over 60 m of track.',
     heatBefore: 'The ', heatName: 'Popular runs', heatAfter: ' view shows where people ski most: the brighter the line, the more recorded runs pass there.',
     creditsTitle: 'Credits', idea: 'Idea', dev: 'Development', data: 'Data', dataText: 'OpenSkiMap.org and community submissions',
-    mapData: 'Map', mapDataText: 'The basemap is built from OpenStreetMap data (© OpenStreetMap contributors, ODbL) with Protomaps; lifts come from OpenSkiData (ODbL). Hillshading is derived from Copernicus DEM GLO-30 (© DLR e.V. 2010–2014 and © Airbus 2014–2018, provided under COPERNICUS by the European Union and ESA).',
+    mapData: 'Map', mapDataText: 'The basemap is built from OpenStreetMap data (© OpenStreetMap contributors, ODbL) with Protomaps; lifts and runs come from OpenSkiData (ODbL). The map data made from them may be reused under the ODbL too. Hillshading is derived from Copernicus DEM GLO-30 (© DLR e.V. 2010–2014 and © Airbus 2014–2018, provided under COPERNICUS by the European Union and ESA).',
     forecast: 'Forecast', forecastLicence: ' (CC BY 4.0)',
     trees: 'Tree heights', treesText: 'ETH Zurich Global Canopy Height 2020 (Lang et al.), CC BY 4.0',
-    source: 'The source code is open, available on ', sourceLink: 'GitHub', privacy: 'Privacy notice',
+    source: 'The source code is open, available on ', sourceLink: 'GitHub', privacy: 'Privacy notice', licences: 'Licences of the software and fonts used',
   },
 };
 
@@ -90,6 +90,7 @@ const InfoSheet: React.FC<InfoSheetProps> = ({ open, onClose }) => {
         <ListGroup>
           <p className={CELL}>{x.source}<a href="https://github.com/skimap/skimap.github.io" className={LINK}>{x.sourceLink}</a>.</p>
           <a href="adatvedelem/" target="_blank" rel="noopener" className={`${LINK} min-h-[44px] flex items-center px-4 py-2`}>{x.privacy}</a>
+          <a href="third-party-licenses.txt" target="_blank" rel="noopener" className={`${LINK} min-h-[44px] flex items-center px-4 py-2`}>{x.licences}</a>
         </ListGroup>
         <p className="m-0 text-footnote text-ink-2">{__APP_VERSION__}</p>
       </div>

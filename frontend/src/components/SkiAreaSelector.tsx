@@ -1,6 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import Select, { SingleValue, StylesConfig } from 'react-select';
-import { type Lang, useLang } from '../i18n';
+import Select, { AriaLiveMessages, GroupBase, SingleValue, StylesConfig } from 'react-select';
+import { countKey, format, type Lang, type StringKey, useLang } from '../i18n';
 import {IconButton} from '../ui/Button';
 import {RouteIcon} from '../ui/icons';
 import {createEuAreasLoader, EuArea, matchOptions, searchOptions} from '../map/euAreas';
@@ -99,6 +99,17 @@ export function noOptionsText(input: string, t: (key: 'search.none' | 'search.ty
   return t(input.trim() ? 'search.none' : 'search.type');
 }
 
+/** What a screen reader hears from the list; react-select only has these in English. */
+export const spokenList = (t: (key: StringKey) => string): AriaLiveMessages<Option, false, GroupBase<Option>> => ({
+  guidance: ({context}) => context === 'input' || context === 'menu' ? t('search.guide') : '',
+  onChange: ({action, label = ''}) => action === 'select-option' ? format(t('search.chosen'), {name: label}) : action === 'clear' ? t('search.cleared') : '',
+  onFocus: ({context, focused, label = '', options}) => {
+    const i = options.indexOf(focused);
+    return context === 'menu' && i >= 0 ? format(t('search.focused'), {name: label, i: i + 1, n: options.length}) : label;
+  },
+  onFilter: ({inputValue, resultsMessage}) => inputValue ? resultsMessage : '',
+});
+
 /** The second line of an option in the list: its country, and whether somebody recorded there. */
 export function optionNote(o: Option, lang: Lang, t: (key: 'search.recorded') => string): string {
   let country = o.country;
@@ -136,6 +147,8 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
           return note ? <span className="block min-w-0"><span className="block">{o.label}</span><span className="block text-footnote text-ink-2">{note}</span></span> : o.label;
         }}
         onMenuOpen={loadOnOpen}
+        ariaLiveMessages={spokenList(t)}
+        screenReaderStatus={({count}) => format(t(countKey(count, 'search.countOne', 'search.count')), {n: count})}
         noOptionsMessage={({inputValue}) => noOptionsText(inputValue, t)}
         placeholder={placeholder ?? t('search')}
         aria-label={placeholder ?? t('search')}

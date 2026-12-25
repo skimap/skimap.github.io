@@ -82,11 +82,15 @@ function Missing({name, runs, picture}: {name: string; runs: MissingRun[]; pictu
     )
 }
 
+/** The colour last picked and where: opening a run and coming back finds the list as it was left. */
+let picked: {resort: string; grade: Grade | 'all'} | null = null
+
 /** What is known of one ski area: how much of it was recorded, and every measured run beside its marked colour. */
 export function ResortBody({resort, onRun, picture}: {resort: Resort; onRun: (run: ResortRun) => void; picture?: MissingPicture}) {
     const {t} = useLang()
-    const [grade, setGrade] = useState<Grade | 'all'>('all')
     const grades = gradesOf(resort.runs)
+    const [grade, setGrade] = useState<Grade | 'all'>(() => picked?.resort === resort.name && (picked.grade === 'all' || grades.includes(picked.grade)) ? picked.grade : 'all')
+    const pick = (g: Grade | 'all') => { picked = {resort: resort.name, grade: g}; setGrade(g) }
     const {within, steeper, few} = summary(resort.runs)
     const n = resort.recordings
     return <>
@@ -103,7 +107,7 @@ export function ResortBody({resort, onRun, picture}: {resort: Resort; onRun: (ru
             {few > 0 && <p className="m-0 text-ink-2">{format(t(countKey(few, 'resort.tooFewOne', 'resort.tooFew')), {n: few})}</p>}
         </div>}
         {resort.missing && <Missing name={resort.name} runs={resort.missing} picture={picture}/>}
-        {grades.length > 1 && <Segmented label={t('resort.colour')} value={String(grade)} onChange={v => setGrade(v === 'all' ? 'all' : Number(v) as Grade)}
+        {grades.length > 1 && <Segmented label={t('resort.colour')} value={String(grade)} onChange={v => pick(v === 'all' ? 'all' : Number(v) as Grade)}
                                         options={[{value: 'all', label: t('resort.all')}, ...grades.map(g => ({value: String(g), label: t(COLOUR[g])}))]}/>}
         <div className="bg-surface-2 rounded-tile overflow-hidden divide-y divide-separator">
             {filterRuns(resort.runs, grade).map(r => <RunRow key={r.name} run={r} onClick={() => onRun(r)}/>)}

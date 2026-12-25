@@ -8,7 +8,7 @@ import type {Tool} from './ToolRail'
 import type {StudioReport, TrackRow} from './api'
 import {metaFields, REPORT_TEXT, reportActions, stateText, type Draft, type ReportAction} from './trackTools'
 
-export type MetaBody = {resort?: string | null; skier?: string | null; date?: string | null}
+export type MetaBody = {resort?: string | null; skier?: string | null; date?: string | null; /** The resort name is not in the list and is meant so. */ new?: true}
 
 export interface PanelProps {
   row: TrackRow
@@ -37,19 +37,35 @@ function MetaForm({row, resorts, busy, t, onMeta}: Pick<PanelProps, 'row' | 'res
   const fields = metaFields(row)
   const [values, setValues] = useState<Record<string, string>>(
     () => ({resort: row.resort ?? '', skier: row.skier ?? '', date: row.date ?? ''}))
-  const submit = () => onMeta(Object.fromEntries(fields.map(f => [f, values[f].trim() === '' ? null : values[f].trim()])))
+  // A misspelt name would start a ski area of its own, so a name that is not in the list is asked about first.
+  const [asking, setAsking] = useState(false)
+  const name = values.resort.trim()
+  const unknown = name !== '' && name !== (row.resort ?? '') && !resorts.includes(name)
+  const submit = (sure: boolean) => {
+    if (unknown && !sure) { setAsking(true); return }
+    setAsking(false)
+    onMeta({...Object.fromEntries(fields.map(f => [f, values[f].trim() === '' ? null : values[f].trim()])), ...(unknown ? {new: true as const} : {})})
+  }
   return (
-    <form className="mt-4 flex flex-col gap-2" onSubmit={e => { e.preventDefault(); submit() }}>
+    <form className="mt-4 flex flex-col gap-2" onSubmit={e => { e.preventDefault(); submit(false) }}>
       {fields.map(f => (
         <label key={f} className="flex flex-col gap-1 text-subhead text-ink-2">
           {t(META_TEXT[f])}
           <input className={FIELD} type={f === 'date' ? 'date' : 'text'} value={values[f]}
             list={f === 'resort' ? 'studio-resorts' : undefined}
-            onChange={e => setValues(v => ({...v, [f]: e.target.value}))}/>
+            onChange={e => { setAsking(false); setValues(v => ({...v, [f]: e.target.value})) }}/>
         </label>
       ))}
       <datalist id="studio-resorts">{resorts.map(r => <option key={r} value={r}/>)}</datalist>
-      <Button type="submit" variant="secondary" small disabled={busy}>{t('studio.saveDetails')}</Button>
+      {asking ? (
+        <div role="alert" className="flex flex-col gap-2">
+          <p className="m-0 text-subhead text-ink">{format(t('studio.newResort'), {name})}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" small disabled={busy} onClick={() => submit(true)}>{t('studio.newResortYes')}</Button>
+            <Button variant="plain" small onClick={() => setAsking(false)}>{t('studio.cancel')}</Button>
+          </div>
+        </div>
+      ) : <Button type="submit" variant="secondary" small disabled={busy}>{t('studio.saveDetails')}</Button>}
     </form>
   )
 }

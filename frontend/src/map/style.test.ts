@@ -5,7 +5,7 @@ import {type LayerId, RISE_COLOR} from '../legend'
 
 import {applyEstimate, ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, applySegmentFilters, segmentFilters, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
-const SUN_CREDIT = 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
+const SUN_CREDIT = 'Weather: <a href=\"https://open-meteo.com/\">Open-Meteo.com</a> (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, LIFT_LINE_COLOR, LIFT_NAME_COLOR, PISTE_LEGEND} from '../legend'
 import {GRADE_COLORS} from './segments'
 

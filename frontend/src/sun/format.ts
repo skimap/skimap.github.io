@@ -37,6 +37,8 @@ export function parseDirectory(head: Uint8Array): SunDirectory | {need: number} 
 }
 
 async function gunzip(gz: Uint8Array): Promise<Uint8Array> {
+    // Safari before 16.4 has no DecompressionStream.
+    if (typeof DecompressionStream === 'undefined') return (await import('fflate')).gunzipSync(gz);
     const stream = new DecompressionStream('gzip');
     const writer = stream.writable.getWriter();
     void writer.write(gz as Uint8Array<ArrayBuffer>).then(() => writer.close()).catch(() => {});

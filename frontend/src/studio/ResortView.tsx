@@ -357,6 +357,12 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   }, [flat, scrub])
   const send = (action: 'edits' | 'meta', extra: Record<string, unknown> = {}) => selId !== null
     ? change(selId, () => trackAction(selId, action, extra, token)) : Promise.resolve()
+  /** Saves the details; a file given to another resort leaves this list, so the strip says where it went. */
+  const saveMeta = async (body: MetaBody) => {
+    const before = sel?.row.resort ?? null
+    const r = await send('meta', body)
+    if (r && body.resort && body.resort !== before) setNotice(format(t('studio.movedTo'), {name: body.resort}))
+  }
   const onReport = (r: StudioReport, action: ReportAction) => selId === null ? Promise.resolve() : change(selId, () =>
     r.kind === 'descent' ? adminAction(r.target, action as 'restore' | 'official', token) : adminTrack(r.target, action, token))
   const onPoint = (at: [number, number]) => {
@@ -525,7 +531,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const hasEdits = (sel?.row.edits?.keep ?? null) !== null || (sel?.row.edits?.cuts.length ?? 0) > 0
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col md:grid md:h-full md:grid-cols-[56px_minmax(0,1fr)_380px] md:grid-rows-[auto_36px_minmax(0,1fr)_170px]">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col md:grid md:h-full md:grid-cols-[56px_minmax(0,1fr)_380px] md:grid-rows-[auto_auto_minmax(0,1fr)_170px]">
       <div className="md:col-span-3">
         <ActionBar selection={[...ids]} rows={listRows} current={currentRow} busy={busy} title={resort ?? t('studio.unknownResort')}
           count={listRows.length} canUndo={undoStack.length > 0} cleanCount={cleanList.length} section={sectionOpen ? {hidden: sectionHidden} : null}
@@ -575,7 +581,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
             {sel && draft && selSeg === null && (
               <TrackPanelView row={sel.row} pieces={sel.pieces} editable={sel.editable} draft={draft} reports={reportsHere}
                 resorts={resortNames} busy={busy} problem={null} tool={tool} onDraft={setDraft}
-                onMeta={(body: MetaBody) => void send('meta', body)} onReport={(r, a) => void onReport(r, a)}/>
+                onMeta={(body: MetaBody) => void saveMeta(body)} onReport={(r, a) => void onReport(r, a)}/>
             )}
             {selSeg !== null && segEntry && (
               <SegmentPanelView seg={selSeg} entry={segEntry} stats={statsFor(published, selSeg, segEntry)}

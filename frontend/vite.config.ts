@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { notices } from './notices'
 
 // "<git short sha> <YYYY-MM-DD>", shown at the bottom of the info modal.
 function appVersion(): string {
@@ -31,6 +32,7 @@ export default defineConfig({
   plugins: [
     react(),
     pushConfig(),
+    notices(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
@@ -50,7 +52,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,json}'],
-        globIgnores: ['tiles/**', 'studio/**'],
+        globIgnores: ['tiles/**', 'studio/**', '404.html'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',
         // The studio is its own page; the app's service worker never answers for it.

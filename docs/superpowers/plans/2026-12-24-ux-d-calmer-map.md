@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** Tasks 1 and 2 are live (pull request 42); the height lines came back later, at the owner's wish. Tasks 3 and 4 are not started.
+
 **Goal:** Slope sections show their steepness colours without recorded lines, height lines, dividing lines and arrows over them, and the background map comes in two files that Cloudflare can keep.
 
 **Architecture:** A snow-coloured fill in the shape of the sections goes under the shading and covers the recorded lines behind it; the mark layers are left out of the public map and kept for the Studio. This works on the live tiles. For the background, the app first learns to read either one file or two; the build starts to make two in a later pull request.
@@ -111,7 +113,7 @@ it.each([0, 5, 10.9, 11, 13, 16])('draws the same layers at zoom %s from two fil
 ```
   Also: with two files no layer of source `basemap` has a `minzoom` under 11, and `basemap-low` reads `basemaplow`; without the key the style deep-equals today's; an update from a one-file save to a two-file map counts the bytes of both; a save of the old single file answers a `basemaplow` tile through `alternativeUrls`; `parseOfflineIndex` reads an `archives` list with and without `basemaplow`.
 - [ ] **Step 2:** See them fail. **Step 3:** Implement. **Step 4:** Full checks; the smoke step `basemap` on the live-like site if one with a basemap is at hand, else say it did not run. **Step 5: Commit** (`Background map: the app reads one file or two`).
-- [ ] **Step 6:** After the merge, note the date in `docs/HANDOFF.md`. Task 4 may merge 7 days later.
+- [ ] **Step 6:** In the same pull request, change the status line at the top of this plan. Task 4 may merge 7 days after this one is live; `git log` has the date.
 
 ### Task 4: The build makes two files
 

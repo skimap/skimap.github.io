@@ -24,7 +24,7 @@ called wrong without marking a stretch (day-10, 11, 16, 17) plus day-01, "not su
 ## Reading the answers
 The page keeps one document per answer in its own store, collection `answers`:
 `{id, who: "a" | "b", a: "yes" | "no" | "unsure", t, fix?}`. For a day, `fix` maps a stretch's number to its right kind.
-The page's link is in `docs/HANDOFF.md`. If the store is empty, ask the owner for "Copy my answers" from the page.
+The page's link is in `docs/HANDOFF-history.md`, "The E0 test set". If the store is empty, ask the owner for "Copy my answers" from the page.
 Save the listing (one document per line) or the copied text to a file, then `python3 tally.py FILE`.
 
 Scoring: a person's answer replaces the draft. `unsure` is not scored. Of the 15 double places, those where the two people

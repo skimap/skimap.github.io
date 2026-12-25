@@ -27,6 +27,10 @@ export function locatePadding(o: {barShown: boolean; barHeight: number; panelHei
   return o.barShown ? o.barHeight + o.panelHeight + (o.bottomBar ? BOTTOM_BAR : 0) : 0
 }
 
+/** Narrower than this, a wide window's sun panel sits above the layer switch (SunPanel's `max-[820px]`), and the
+ *  credits button keeps its own place under it. */
+export const SUN_RAISED_BELOW = 820
+
 /** CSS `bottom` of the map's credits button: above the route or guide bar, the sun panel and, on phones, the bottom bar; undefined keeps its own place. */
 export function attributionBottom(o: {panelHeight: number; wide: boolean; bottomBar: boolean; barShown?: boolean; barHeight?: number}): string | undefined {
   const bar = o.barShown ? o.barHeight ?? 0 : 0

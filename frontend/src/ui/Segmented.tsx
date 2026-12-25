@@ -5,13 +5,13 @@ type Props<T extends string> = {
     value: T;
     onChange: (v: T) => void;
     label: string;
-    /** Columns never grow past the container and labels are cut with an ellipsis instead of wrapping. */
+    /** Long labels get more room than short ones; columns never grow past the container, and labels are cut with an ellipsis instead of wrapping. */
     truncate?: boolean;
 };
 
 export function Segmented<T extends string>({ options, value, onChange, label, truncate }: Props<T>) {
     return (
-        <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className={`grid grid-flow-col ${truncate ? 'auto-cols-[minmax(0,1fr)]' : 'auto-cols-[minmax(min-content,1fr)]'} w-full bg-surface-2 rounded-btn p-[2px]`}>
+        <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className={`grid grid-flow-col ${truncate ? 'auto-cols-[minmax(0,auto)]' : 'auto-cols-[minmax(min-content,1fr)]'} w-full bg-surface-2 rounded-btn p-[2px]`}>
             {options.map((o, i) => {
                 const on = o.value === value;
                 return (

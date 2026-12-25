@@ -1,6 +1,6 @@
 // MapLibre opens its compact attribution at load and closes it only on the first drag, which on a phone
 // leaves a wide credit strip over the controls. It stays open for a few seconds, then waits on the info button until
-// the person opens it. A laptop has room for the credits all the time (see fullCredits).
+// the person opens it.
 const SHOW = 'maplibregl-compact-show';
 
 export interface ClassBox { classList: { contains(c: string): boolean; remove(c: string): void } }
@@ -14,9 +14,6 @@ export function collapseAttribution(el: ClassBox): boolean {
 
 /** How long the credits stand open at the start. */
 export const CREDITS_MS = 6000;
-
-/** Whether the screen has room for the credits all the time. */
-export const fullCredits = (width: number): boolean => width >= 1024;
 
 /** After the first seconds, keep the map's attribution collapsed until the person taps its button; after that it is theirs,
  * except that map movement and taps on the map close it again. Returns a cleanup function. */

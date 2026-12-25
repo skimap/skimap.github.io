@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, RouteCard, RoutePoints, stepName, routeBarSummary, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps, liftsStopped} from './RouteSheet'
+import RouteSheet, {RouteBody, RouteCard, RoutePoints, stepName, routeBarSummary, routeBounds, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps, liftsStopped} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteOk} from '../route/follow'
 import type {RouteResult} from '../route/graph'
@@ -457,7 +457,8 @@ describe('RouteSheet on a phone: top card and steps sheet', () => {
     it('the back button minimises: it is the close the app turns into the route bar', () => {
         const onBack = vi.fn();
         const el = RouteCard({...base, onBack}) as {props: {children: unknown[]}};
-        const button = (el.props.children as {props: {onClick: () => void; label: string}}[])[0];
+        const row = el.props.children[0] as {props: {children: {props: {onClick: () => void; label: string}}[]}};
+        const button = row.props.children[0];
         button.props.onClick();
         expect(onBack).toHaveBeenCalledTimes(1);
     });
@@ -594,5 +595,15 @@ describe('step names', () => {
         expect(stepName(step({name: '18 · Märchenwald'}), t)).toBe('18 · Märchenwald');
         expect(stepName(step({kind: 'lift', name: 'Gipfelbahn', down: true}), t)).toBe('Gipfelbahn, lefelé');
         expect(stepName(step({kind: 'lift', name: 'Gipfelbahn'}), t)).toBe('Gipfelbahn');
+    });
+});
+
+describe('routeBounds', () => {
+    it('has no box for a way without steps: the person is already there', () => {
+        expect(routeBounds([])).toBeNull();
+        expect(routeBounds([{coords: []}])).toBeNull();
+    });
+    it('is west, south, east, north of all steps', () => {
+        expect(routeBounds([{coords: [[12.7, 47.2], [12.6, 47.3]]}, {coords: [[12.8, 47.1]]}])).toEqual([12.6, 47.1, 12.8, 47.3]);
     });
 });

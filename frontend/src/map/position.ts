@@ -20,6 +20,7 @@ function createFeed(): PositionFeed & { push(fix: Fix): void; fail(key: StringKe
             return () => void errors.delete(fn);
         },
         push(fix) {
+            noteFix(...fix.at);
             for (const fn of [...fixes]) {
                 try { fn(fix); } catch (e) { console.error(e); } // one failing subscriber must not break the others or the dot
             }
@@ -33,3 +34,24 @@ function createFeed(): PositionFeed & { push(fix: Fix): void; fail(key: StringKe
 }
 
 export const positionFeed = createFeed();
+
+/** A position this old still tells where a skier starts from. */
+const RECENT_MS = 2 * 60_000;
+let last: {at: [number, number]; t: number} | null = null;
+
+/** Every part of the app that gets a position says so here. */
+export function noteFix(lat: number, lon: number, now = Date.now()): void { last = {at: [lat, lon], t: now}; }
+export const recentFix = (now = Date.now()): [number, number] | null => last && now - last.t < RECENT_MS ? last.at : null;
+
+/** Where the person is. While another part follows the position, a phone at rest may send no new one for this
+ *  question: then the last known place is the answer, and not "allow location". */
+export function locate(): Promise<[number, number]> {
+    return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) { reject(new Error('no geolocation')); return; }
+        navigator.geolocation.getCurrentPosition(
+            pos => { noteFix(pos.coords.latitude, pos.coords.longitude); resolve([pos.coords.latitude, pos.coords.longitude]); },
+            e => { const known = recentFix(); if (known && e.code !== e.PERMISSION_DENIED) resolve(known); else reject(e); },
+            {enableHighAccuracy: true, timeout: recentFix() ? 3000 : 15000, maximumAge: 5000},
+        );
+    });
+}

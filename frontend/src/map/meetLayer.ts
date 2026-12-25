@@ -63,14 +63,14 @@ export function meetOnTop(map: maplibregl.Map): boolean {
     return layers[layers.length - 1]?.id === 'meet-label'
 }
 
-/**
- * Calls `fn` when a tap lands on the flag. A generic click listener, registered after the app's own, so a descent
- * under the flag may be selected first; the sheet `fn` opens then becomes the top sheet and clears that selection.
- */
+/** Whether a tap lands on the flag: it means the flag then, and not the slope under it. */
+export const onFlag = (map: maplibregl.Map, point: maplibregl.PointLike): boolean =>
+    !!map.getLayer('meet-flag') && map.queryRenderedFeatures(point, {layers: ['meet-flag']}).length > 0
+
+/** Calls `fn` when a tap lands on the flag. */
 export function onMeetTap(map: maplibregl.Map, fn: () => void): () => void {
     const click = (e: maplibregl.MapMouseEvent) => {
-        if (!map.getLayer('meet-flag')) return
-        if (map.queryRenderedFeatures(e.point, {layers: ['meet-flag']}).length) fn()
+        if (onFlag(map, e.point)) fn()
     }
     map.on('click', click)
     return () => { map.off('click', click) }

@@ -24,7 +24,8 @@
   </head>
   <body>
     <div class="status-strip" aria-hidden="true"></div>
-    <div id="root"></div>
+    <!-- Seen until the program has arrived, so that a slow connection does not show an empty page. React replaces it. -->
+    <div id="root"><p style="margin: 0; height: 100%; display: flex; align-items: center; justify-content: center; font: 15px system-ui, sans-serif">Betöltés… · Loading…</p></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

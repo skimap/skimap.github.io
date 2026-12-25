@@ -64,7 +64,7 @@ describe('shared parts', () => {
     });
     it('a truncating Segmented never widens past its container', () => {
         const seg = renderToStaticMarkup(<Segmented truncate label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);
-        expect(seg).toContain('auto-cols-[minmax(0,1fr)]');
+        expect(seg).toContain('auto-cols-[minmax(0,auto)]');
         expect(seg).not.toContain('min-content');
         expect(seg).toContain('truncate');
     });

@@ -171,7 +171,8 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             : 'max-h-[50vh] supports-[height:1dvh]:max-h-[50dvh]')
           + ' sm:max-h-[min(85vh,calc(100vh-10rem))] sm:supports-[height:1dvh]:max-h-[min(85dvh,calc(100dvh-10rem))] transition-[max-height] duration-200 motion-reduce:transition-none'
         : lifted ? 'max-h-[calc(60vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(60dvh-var(--sheet-lift))]'
-            : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]';
+            // a phone held sideways: 60 % is too little for one row of numbers above the button
+            : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh] sm:[@media(max-height:480px)]:max-h-[calc(100dvh-104px)]';
     const heading = (
         <div className="flex-1 min-w-0">
             <h2 ref={titleEl} tabIndex={-1} className="m-0 text-title font-bold break-words outline-none">{title}</h2>

@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoSheet from './InfoSheet'
-import {attributionBottom, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
+import {attributionBottom, SUN_RAISED_BELOW, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
 import Legend, {LayersSheet, useWide} from './Legend'
 import SunPanel from './SunPanel'
 import SunSheet from './SunSheet'
@@ -471,13 +471,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // The map's credits button sits above the sun panel and the phone bottom bar so it stays reachable.
     useEffect(() => {
         const el = map?.getContainer().querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');
-        const bottom = attributionBottom({panelHeight: sunPanelShown ? panelHeight : 0, wide, bottomBar: chrome.bottomBar, barShown, barHeight});
+        const bottom = attributionBottom({panelHeight: sunPanelShown && !(wide && viewportWidth < SUN_RAISED_BELOW) ? panelHeight : 0, wide, bottomBar: chrome.bottomBar, barShown, barHeight});
         const right = attributionRight(chrome.rightWidth);
-        if (!el || (bottom === undefined && right === undefined)) return;
+        const panels = chrome.leftWidth + chrome.rightWidth;
+        if (!el || (bottom === undefined && right === undefined && panels === 0)) return;
         if (bottom !== undefined) el.style.bottom = bottom;
         if (right !== undefined) el.style.right = right;
-        return () => { el.style.bottom = ''; el.style.right = ''; };
-    }, [map, sunPanelShown, panelHeight, wide, chrome.bottomBar, chrome.rightWidth, barShown, barHeight]);
+        if (panels > 0) el.style.maxWidth = `calc(100% - ${panels}px)`; // the credits wrap instead of lying on a side panel
+        return () => { el.style.bottom = ''; el.style.right = ''; el.style.maxWidth = ''; };
+    }, [map, sunPanelShown, panelHeight, wide, viewportWidth, chrome.bottomBar, chrome.leftWidth, chrome.rightWidth, barShown, barHeight]);
     // "Route me there": plan to the meeting point; Go starts by itself once that plan is ready, unless a follow is
     // already running (it is then re-planned in place, and never started or stopped here).
     const progress = useRef<{timeLeft: number; at: number} | null>(null);

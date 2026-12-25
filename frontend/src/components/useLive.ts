@@ -4,6 +4,7 @@ import {StringKey, useLang} from '../i18n'
 import {cleanName, createGroup, LIVE_URL, type MeetInput, type Member} from '../live/client'
 import {inviteUrl} from '../live/invite'
 import {defaultSession, type EtaSource, type LiveState, type MeetResult} from '../live/session'
+import {noteFix} from '../map/position'
 import {setMembers} from '../map/liveLayer'
 import {shareLink} from '../route/share'
 
@@ -68,7 +69,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         if (!session || !group || !visible) return;
         if (!navigator.geolocation) { session.setGeoError(); return; }
         const id = navigator.geolocation.watchPosition(
-            pos => session.setFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
+            pos => { noteFix(pos.coords.latitude, pos.coords.longitude); session.setFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy); },
             () => session.setGeoError(), // the group still sees me by name; the chip says the position is not going out
             {enableHighAccuracy: true, maximumAge: 10000},
         );

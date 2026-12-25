@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {collapseAttribution, fullCredits} from './attribution'
+import {collapseAttribution} from './attribution'
 
 const box = (...cls: string[]) => {
     const set = new Set(cls);
@@ -17,12 +17,5 @@ describe('collapseAttribution', () => {
         const b = box('maplibregl-compact');
         expect(collapseAttribution(b)).toBe(false);
         expect(b.set.has('maplibregl-compact')).toBe(true);
-    });
-});
-
-describe('fullCredits', () => {
-    it('keeps the credits open where they fit', () => {
-        expect(fullCredits(390)).toBe(false);
-        expect(fullCredits(1280)).toBe(true);
     });
 });

@@ -15,9 +15,10 @@ import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
 import {reviveSources} from '../map/reviveSources'
+import {onFlag} from '../map/meetLayer'
 import {TURN_OPTIONS} from '../map/bearing'
 import {sheetPopRecently} from './useBackClose'
-import {fullCredits, startCollapsed} from '../map/attribution'
+import {startCollapsed} from '../map/attribution'
 import {openingPadding} from './barLayout'
 
 // Share links count zoom like the old site and most web maps (256 px tiles). MapLibre draws 512 px
@@ -113,11 +114,11 @@ export default function MapView(props: MapViewProps) {
             ...(view ? {center: [view.center[1], view.center[0]] as [number, number], zoom: view.zoom - HASH_ZOOM_OFFSET}
                 : {bounds: OPENING_BOUNDS, fitBoundsOptions: {maxZoom: 6.5, padding: openingPadding(window.innerWidth, window.innerHeight)}}),
             maxZoom: 18,
-            attributionControl: {compact: !fullCredits(window.innerWidth)},
+            attributionControl: {compact: true},
             ...TURN_OPTIONS,
         });
         // Credits go to the info button after a few seconds; moving or tapping the map closes them again.
-        if (!fullCredits(window.innerWidth)) startCollapsed(map.getContainer(), close => {
+        startCollapsed(map.getContainer(), close => {
             for (const ev of ['movestart', 'click'] as const) map.on(ev, close);
             return () => { for (const ev of ['movestart', 'click'] as const) map.off(ev, close); };
         });
@@ -164,6 +165,7 @@ export default function MapView(props: MapViewProps) {
                 latest.current.onPick([e.lngLat.lat, e.lngLat.lng]);
                 return;
             }
+            if (onFlag(map, e.point)) return; // useMeetMarker opens the group
             const clusters = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-clusters']});
             if (clusters.length) {
                 const src = map.getSource('ski-areas') as GeoJSONSource;

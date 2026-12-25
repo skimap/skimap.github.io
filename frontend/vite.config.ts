@@ -93,6 +93,11 @@ export default defineConfig({
     }),
   ],
   base: './', // CRITICAL for GitHub Pages
-  build: {rollupOptions: {input: {main: 'index.html', studio: 'studio/index.html'}}},
+  build: {rollupOptions: {
+    input: {main: 'index.html', studio: 'studio/index.html'},
+    // The libraries change rarely: in files of their own, a new version of the app does not load them again.
+    output: {manualChunks: id => /node_modules\/(maplibre-gl|@maplibre|pmtiles|@protomaps)\//.test(id) ? 'map-library'
+      : /node_modules\/(react|react-dom|scheduler)\//.test(id) ? 'react' : undefined},
+  }},
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
 })

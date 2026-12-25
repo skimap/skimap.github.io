@@ -72,7 +72,7 @@ export default function SunPanel({model, covered, lang, onHeight, raised = false
         <div ref={root} data-testid="sun-panel"
              className={`absolute z-[1000] left-0 right-0 ${raised ? 'bottom-[calc(56px+env(safe-area-inset-bottom))] pb-[10px]' : 'bottom-0 pb-[calc(10px+env(safe-area-inset-bottom))]'} bg-surface text-ink rounded-t-sheet shadow-sheet
                         px-4 pt-3 flex flex-col gap-1.5
-                        sm:left-auto sm:right-2 sm:bottom-8 sm:max-[820px]:bottom-[92px] sm:w-[360px] sm:rounded-sheet sm:pb-3 sm:shadow-control`}>
+                        sm:left-auto sm:right-2 sm:bottom-8 sm:max-[820px]:bottom-[92px] sm:[@media(max-height:480px)]:gap-0 sm:w-[360px] sm:rounded-sheet sm:pb-3 sm:shadow-control`}>
             {ready ? <>
                 <div data-testid="sun-weather" className="flex items-center gap-2 text-footnote text-ink-2 min-h-5">
                     <WeatherIcon cloudy={cloudy}/>

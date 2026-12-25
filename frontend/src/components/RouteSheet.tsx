@@ -1,11 +1,12 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref} from 'react'
-import maplibregl from 'maplibre-gl'
+import type maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
 import {clearOf, covered as coveredEdges} from '../ui/freeMap'
 import {radioKeys, radioTab} from '../ui/radioKeys'
 import type {Manifest} from '../map/manifest'
 import {fitOptions} from '../map/bearing'
+import {locate} from '../map/position'
 import {OTHER_COLOR, setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
@@ -270,11 +271,10 @@ function RouteTimes(p: Pick<RouteBodyProps, 'lang' | 'close' | 'onClose' | 'leav
     );
 }
 
-/** The summary, the steps (Walk / Lift / Ski) and the share actions, or why there is no route. */
-export function RouteSteps(p: StepsProps) {
+/** How long the way takes and when it arrives, or why there is no route. */
+function RouteAnswer(p: StepsProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     const r = p.result;
-    const stepLabel = (s: Step) => stepName(s, t);
     const noRoute = p.mode === 'blue' ? 'route.noneBlue' : p.mode === 'red' ? 'route.noneRed' : 'route.none';
     const failure = r && !r.ok ? ({
         'start-off-network': 'route.startOff', 'end-off-network': 'route.endOff', 'no-route': noRoute,
@@ -309,45 +309,62 @@ export function RouteSteps(p: StepsProps) {
                             {format(t('route.steepest'), {n: `${r.steepestEst ? '≈' : ''}${Math.round(r.steepest)}`})}
                         </p>
                     )}
-                    <ol className="list-none m-0 mt-2 p-0 flex flex-col gap-1">
-                        {r.steps.map((s, i) => {
-                            const board = s.kind === 'lift'
-                                ? format(t('route.board'), {time: hhmm(new Date(p.depart.getTime() + s.startOffset * 1000))}) : null;
-                            const flagged = p.closed.includes(i);
-                            return (
-                                <li key={i} className="flex items-center gap-3 min-h-[44px] text-body">
-                                    <span aria-hidden="true" className="w-1.5 self-stretch rounded-[2px] shrink-0"
-                                          style={{background: stepColor(s)}}/>
-                                    <span className="flex-1 min-w-0">
-                                        <span className="block break-words line-clamp-2" title={stepLabel(s)}>{stepLabel(s)}</span>
-                                        {(board || (s.kind === 'ski' && s.grade !== null)) && (
-                                            <span className="block text-subhead text-ink-2">
-                                                {board}
-                                                {s.kind === 'ski' && s.grade !== null && `${s.est ? '≈' : ''}${Math.round(s.grade)}%`}
-                                                {flagged && <b className="ml-2 text-danger">{t('route.closed')}</b>}
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span className="tabular-nums shrink-0">{format(t('route.minutes'), {n: minutes(s.time)})}</span>
-                                </li>
-                            );
-                        })}
-                    </ol>
-                    {r.steps.some(s => s.est) && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.estimated')}</p>}
-                    {(p.closed.length > 0 || p.departs === 'stopped') && !p.noLifts && (
-                        <Button variant="secondary" full className="mt-2" onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</Button>
-                    )}
-                    {(p.onShareRoute || p.onShareArrival || p.onSendToGroup) && (
-                        <div className="flex flex-col gap-2 mt-3">
-                            {p.onShareRoute && <Button variant="secondary" full onClick={p.onShareRoute}>{t('route.share')}</Button>}
-                            {p.onShareArrival && <Button variant="secondary" full onClick={p.onShareArrival}>{t('route.shareArrival')}</Button>}
-                            {p.onSendToGroup && <Button variant="secondary" full onClick={p.onSendToGroup}>{t('meet.send')}</Button>}
-                        </div>
-                    )}
                 </div>
             )}
         </>
     );
+}
+
+/** The steps (Walk / Lift / Ski) and the share actions. */
+function RouteList(p: StepsProps) {
+    const t = (k: StringKey) => STRINGS[p.lang][k];
+    const r = p.result;
+    if (!r || !r.ok) return null;
+    const stepLabel = (s: Step) => stepName(s, t);
+    return (
+        <div>
+            <ol className="list-none m-0 mt-2 p-0 flex flex-col gap-1">
+                {r.steps.map((s, i) => {
+                    const board = s.kind === 'lift'
+                        ? format(t('route.board'), {time: hhmm(new Date(p.depart.getTime() + s.startOffset * 1000))}) : null;
+                    const flagged = p.closed.includes(i);
+                    return (
+                        <li key={i} className="flex items-center gap-3 min-h-[44px] text-body">
+                            <span aria-hidden="true" className="w-1.5 self-stretch rounded-[2px] shrink-0"
+                                  style={{background: stepColor(s)}}/>
+                            <span className="flex-1 min-w-0">
+                                <span className="block break-words line-clamp-2" title={stepLabel(s)}>{stepLabel(s)}</span>
+                                {(board || (s.kind === 'ski' && s.grade !== null)) && (
+                                    <span className="block text-subhead text-ink-2">
+                                        {board}
+                                        {s.kind === 'ski' && s.grade !== null && `${s.est ? '≈' : ''}${Math.round(s.grade)}%`}
+                                        {flagged && <b className="ml-2 text-danger">{t('route.closed')}</b>}
+                                    </span>
+                                )}
+                            </span>
+                            <span className="tabular-nums shrink-0">{format(t('route.minutes'), {n: minutes(s.time)})}</span>
+                        </li>
+                    );
+                })}
+            </ol>
+            {r.steps.some(s => s.est) && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.estimated')}</p>}
+            {(p.closed.length > 0 || p.departs === 'stopped') && !p.noLifts && (
+                <Button variant="secondary" full className="mt-2" onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</Button>
+            )}
+            {(p.onShareRoute || p.onShareArrival || p.onSendToGroup) && (
+                <div className="flex flex-col gap-2 mt-3">
+                    {p.onShareRoute && <Button variant="secondary" full onClick={p.onShareRoute}>{t('route.share')}</Button>}
+                    {p.onShareArrival && <Button variant="secondary" full onClick={p.onShareArrival}>{t('route.shareArrival')}</Button>}
+                    {p.onSendToGroup && <Button variant="secondary" full onClick={p.onSendToGroup}>{t('meet.send')}</Button>}
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** The answer, then the steps. `children` go between them. */
+export function RouteSteps({children, ...p}: StepsProps & {children?: ReactNode}) {
+    return <><RouteAnswer {...p}/>{children}<RouteList {...p}/></>;
 }
 
 /** Everything the route window holds, below its title: the whole body of the laptop panel. */
@@ -368,12 +385,13 @@ export function RouteCard(p: RouteBodyProps & {onBack: () => void; onSwap?: () =
     const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
         <section ref={p.cardRef} aria-label={t('route.title')} data-testid="route-card"
-                 className="absolute z-[1100] left-2 right-2 top-[calc(0.5rem+env(safe-area-inset-top))] flex items-start gap-1 p-1.5 rounded-sheet bg-surface text-ink shadow-sheet border border-separator">
-            <IconButton label={t('route.back')} onClick={p.onBack}><BackIcon size={20}/></IconButton>
-            <div className="flex-1 min-w-0">
-                <RoutePoints {...p} compact/>
-                <div className="mt-1"><RouteModes {...p}/></div>
+                 className="absolute z-[1100] left-2 right-2 top-[calc(0.5rem+env(safe-area-inset-top))] p-1.5 rounded-sheet bg-surface text-ink shadow-sheet border border-separator">
+            <div className="flex items-start gap-1">
+                <IconButton label={t('route.back')} onClick={p.onBack}><BackIcon size={20}/></IconButton>
+                <div className="flex-1 min-w-0"><RoutePoints {...p} compact/></div>
             </div>
+            {/* the whole width: on a 375 px phone the three chips then fit in one row */}
+            <div className="mt-1"><RouteModes {...p}/></div>
         </section>
     );
 }
@@ -442,14 +460,13 @@ export interface RouteSheetProps {
     onCardHeight?: (h: number) => void;
 }
 
-function locate(): Promise<LatLon> {
-    return new Promise((resolve, reject) => {
-        if (!navigator.geolocation) { reject(new Error('no geolocation')); return; }
-        navigator.geolocation.getCurrentPosition(
-            pos => resolve([pos.coords.latitude, pos.coords.longitude]), reject,
-            {enableHighAccuracy: true, timeout: 15000, maximumAge: 5000},
-        );
-    });
+/** West, south, east, north of the steps. A person who is already there has a way without steps: null, because the
+ *  map throws on an empty box and that would take the whole app down. */
+export function routeBounds(steps: {coords: Step['coords']}[]): [number, number, number, number] | null {
+    const all = steps.flatMap(s => s.coords);
+    if (!all.length) return null;
+    const lons = all.map(c => c[0]), lats = all.map(c => c[1]);
+    return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
@@ -604,8 +621,8 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         const key = routeFit(fitted.current, computed.for);
         if (key === null) return;
         fitted.current = key;
-        const b = new maplibregl.LngLatBounds();
-        for (const s of [...computed.result.steps, ...insteadOf(computed.sun)?.steps ?? []]) for (const c of s.coords) b.extend(c);
+        const b = routeBounds([...computed.result.steps, ...insteadOf(computed.sun)?.steps ?? []]);
+        if (!b) return;
         const phone = window.innerWidth < 640;
         const pad = routeFitPadding({wide: !phone, height: window.innerHeight - safeAreaTop(), cardHeight: cardHeight.current || 150, sheetHeight: Math.round(window.innerHeight * 0.5), leftWidth});
         map.fitBounds(b, fitOptions(map, {
@@ -686,9 +703,11 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                 <>
                     {cardShown && <RouteCard {...body} cardRef={card} onBack={onClose}/>}
                     <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go}>
-                        <RouteSwitches {...body}/>
-                        <RouteTimes {...body}/>
-                        <RouteSteps {...body}/>
+                        {/* the answer first: under the switches it would be below the edge of the sheet */}
+                        <RouteSteps {...body}>
+                            <RouteSwitches {...body}/>
+                            <RouteTimes {...body}/>
+                        </RouteSteps>
                     </BottomSheet>
                 </>
             )}

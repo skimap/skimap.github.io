@@ -1,6 +1,8 @@
 # Handoff
 
-Start here. Trust `git log` and the code over any text. How things came to be, with every decision and its reason up to 24 December 2026, is in [HANDOFF-history.md](HANDOFF-history.md); look a thing up there, do not read it from the top.
+Start here. Trust `git log` and the code over any text.
+
+**This file holds only rules, commands and pointers.** Do not write progress, decisions or dates here. What is done is in `git log` and the pull requests; what is left of a plan is said at the top of that plan. When a rule, a command or a pointer changes, replace the old text.
 
 ## Where to look
 
@@ -10,15 +12,10 @@ Start here. Trust `git log` and the code over any text. How things came to be, w
 | Update, go back, restore | [operations.md](operations.md) |
 | Setting up a part from nothing | [setup-live.md](setup-live.md), [setup-day.md](setup-day.md), [setup-r2.md](setup-r2.md), [setup-backups.md](setup-backups.md) |
 | What waits for the owner | [SETUP-TODO.md](SETUP-TODO.md) |
+| Why something is as it is, up to 24 December 2026 | [HANDOFF-history.md](HANDOFF-history.md): search it, do not read it from the top or add to it |
 | Designs and plans, by date | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
 | The film | [video/lejto/README.md](../video/lejto/README.md) |
 | Whose data is whose | [DATA-LICENSE.md](../DATA-LICENSE.md) |
-
-## State on 25 December 2026
-
-- The map engine (Blocks A to C) and the UX blocks A, B, C and the calmer map are live. The long film is approved.
-- **The release review.** 122 findings were worked through on one branch: the servers, the cleaning of recordings, offline use, the route planner, sign-in, reports, groups, the studio, the build and deploy, the guides. What only the owner can do is in [SETUP-TODO.md](SETUP-TODO.md).
-- Not started: UX D, tasks 3 and 4 (the background map in two files), `docs/superpowers/plans/2026-12-24-ux-d-calmer-map.md`. Task 4 at least 7 days after task 3 is live.
 
 ## Rules that are easy to break
 

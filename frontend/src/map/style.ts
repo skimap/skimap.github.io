@@ -7,6 +7,7 @@ import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 import {FLAT_PATTERN, GRADE_COLORS} from './segments'
 import {NAMES_ON, nameLayers, namesDimmed, NamesShown} from './names'
+import {resortNameLayers} from './resortNames'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
 /** A descent piece by its class: the eight shades, or 9 for a rise. Class 8 (lifts) is filtered out. */
@@ -204,6 +205,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const sources: StyleSpecification['sources'] = {
         tracks: {type: 'vector', url: tileUrl(m, 'tracks'), attribution: ATTRIBUTION.tracks},
         'ski-areas': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, cluster: true, clusterRadius: 50},
+        'resort-names': {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
     };
     let base: LayerSpecification[] = [];
     let lowBase: LayerSpecification[] = [];
@@ -476,7 +478,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const heatLayers: LayerSpecification[] = m.heat
         ? [{id: 'heat', type: 'raster', source: 'heat', layout: visible(heat), paint: {'raster-fade-duration': 0}}]
         : [];
+    const [otherNames, circleNames] = resortNameLayers(light);
     const areas: LayerSpecification[] = [
+        otherNames,
         {
             id: 'ski-areas-clusters', type: 'circle', source: 'ski-areas', filter: ['has', 'point_count'],
             paint: {'circle-color': '#0d4fb0', 'circle-radius': 18, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
@@ -493,6 +497,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, 13, 0],
                 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, 13, 0]},
         },
+        circleNames,
     ];
 
     // The tapped or shown track again, above the other tracks and the slope section shading, so it never hides

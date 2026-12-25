@@ -6,6 +6,7 @@ import {Lang} from '../i18n'
 import {applyEstimate, applySegmentFilters, buildStyle, selectionPaint, surfacePaint, trackFilters} from '../map/style'
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
+import {areaFeatures, NamedPlace} from '../map/resortNames'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {pickDescent} from '../map/descents'
 import {flatPattern, pickSegment, wayIcon} from '../map/segments'
@@ -32,7 +33,9 @@ const SUN_TAP_PAD = 12;
 
 interface MapViewProps {
     manifest: Manifest;
-    skiAreas: Record<string, [number, number]>;
+    /** The recorded ski areas, and the others that only have a name on the zoomed-out map. */
+    circles: NamedPlace[];
+    otherAreas: NamedPlace[];
     layer: LayerId;
     lang: Lang;
     selected: number | null;
@@ -69,20 +72,12 @@ interface MapViewProps {
     onLayer: (l: LayerId) => void;
 }
 
-function areasGeoJSON(skiAreas: Record<string, [number, number]>): FeatureCollection<Point> {
-    return {
-        type: 'FeatureCollection',
-        features: Object.entries(skiAreas).map(([name, [lat, lon]]) => ({
-            type: 'Feature', properties: {name}, geometry: {type: 'Point', coordinates: [lon, lat]},
-        })),
-    };
-}
-
 function styleFor(p: MapViewProps): StyleSpecification {
     const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim, p.names,
         p.hiddenSegments, false, p.estimate);
     // Carry the resorts in the style itself, so a style diff never empties the source.
-    (style.sources['ski-areas'] as { data: unknown }).data = areasGeoJSON(p.skiAreas);
+    (style.sources['ski-areas'] as { data: unknown }).data = areaFeatures(p.circles);
+    (style.sources['resort-names'] as { data: unknown }).data = areaFeatures(p.otherAreas);
     const tilt = style.sources['segment-tilt'] as { data: unknown } | undefined;
     if (tilt && p.tilt) tilt.data = p.tilt;
     const sun = style.sources.sun as { data: unknown } | undefined;
@@ -129,7 +124,7 @@ export default function MapView(props: MapViewProps) {
             if (icon) map.addImage(e.id, icon, {pixelRatio: 2});
         });
         const p = latest.current;
-        applied.current = [p.manifest, p.layer, p.lang, p.skiAreas];
+        applied.current = [p.manifest, p.layer, p.lang, p.circles, p.otherAreas];
         // Exposed for the end-to-end check (frontend/e2e/smoke.mjs).
         (window as unknown as { __map?: maplibregl.Map }).__map = map;
 
@@ -174,7 +169,7 @@ export default function MapView(props: MapViewProps) {
                 src.getClusterExpansionZoom(id).then(z => map.easeTo({center: at, zoom: z + 0.5})).catch(() => {});
                 return;
             }
-            const points = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-points']});
+            const points = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-points', 'ski-areas-names', 'resort-names']});
             if (points.length && map.getZoom() < AREA_ZOOM - 1) {
                 map.flyTo({center: (points[0].geometry as Point).coordinates as [number, number], zoom: AREA_ZOOM});
                 return;
@@ -201,7 +196,7 @@ export default function MapView(props: MapViewProps) {
                 ? pickEstimate(map.queryRenderedFeatures(e.point, {layers: ['eu-runs-hit']})) : null;
             latest.current.onEstimate?.(estimate, estimate === null ? null : at);
         });
-        const hover = ['segments-hit', 'descents-hit', 'eu-runs-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points'];
+        const hover = ['segments-hit', 'descents-hit', 'eu-runs-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'
@@ -237,14 +232,14 @@ export default function MapView(props: MapViewProps) {
     useEffect(() => {
         const map = mapRef.current;
         if (!map) return;
-        const inputs = [props.manifest, props.layer, props.lang, props.skiAreas];
+        const inputs = [props.manifest, props.layer, props.lang, props.circles, props.otherAreas];
         if (inputs.every((v, i) => v === applied.current[i])) return;
         applied.current = inputs;
         pendingLayer.current = null;
         map.setStyle(styleFor(props), {diff: true});
         if (window.location.hash) writeHash(map, props.layer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [props.manifest, props.layer, props.lang, props.skiAreas]);
+    }, [props.manifest, props.layer, props.lang, props.circles, props.otherAreas]);
 
     useEffect(() => {
         const map = mapRef.current;

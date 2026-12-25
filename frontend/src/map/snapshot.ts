@@ -4,8 +4,8 @@ import type maplibregl from 'maplibre-gl'
 /** Friends, meeting points, pins, routes and ski days. */
 export const PERSONAL_SOURCES = ['live', 'meet', 'marker', 'pins', 'route', 'route-other', 'day-preview']
 
-/** The map's own marks for ski areas. */
-export const AREA_BUBBLES = ['ski-areas-clusters', 'ski-areas-count', 'ski-areas-points']
+/** The map's own marks for ski areas, and their names. */
+export const AREA_BUBBLES = ['ski-areas-clusters', 'ski-areas-count', 'ski-areas-points', 'ski-areas-names', 'resort-names']
 
 /** Hides them, and the layers in `more`; returns what shows them again. */
 export function hidePersonal(map: Pick<maplibregl.Map, 'getStyle' | 'getLayoutProperty' | 'setLayoutProperty'>, more: string[] = []): () => void {

@@ -44,7 +44,7 @@ from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, area_record,
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import DRAWN_SEGMENTS, build_surface
 from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
-from tools.build_sun import build_sun
+from tools.build_sun import build_sun, recorded_areas, sun_points
 from tools.canopy import eth_canopy_heights
 from tools.europe import build_europe, input_etags, kept_etags
 from tools.europe_hillshade import build_eu_hillshade
@@ -179,7 +179,7 @@ def europe_stage(cache: StageCache | None, out_dir: Path, segments: Path | None,
     """build_europe, or its files from the cache when OpenSkiMap's three files, the drawn segments and the
     code are those they were made from."""
     etags = input_etags(osm_dir) if cache and osm_dir else [None]
-    key = None if None in etags else digest(code_key(), etags, _sha(segments), dem is not None)
+    key = None if None in etags else digest(code_key('tools.europe', 'tools.build_hillshade', europe_stage), etags, _sha(segments), dem is not None)
     built: dict[str, Path] = {}
     gaps: list = []
 
@@ -201,7 +201,8 @@ def routes_stage(cache: StageCache | None, work: Path, points: Path, descents: P
     """routes.json, from the cache when its inputs are those it was made from."""
     profiles = work / 'surface' / 'run_profiles.json'
     out = work / 'routes.json'
-    key = None if cache is None else digest(code_key(), *map(_sha, (points, descents, LIFTS, runs, profiles)),
+    key = None if cache is None else digest(code_key('tools.routes', 'tools.build_hillshade', routes_stage),
+                                            *map(_sha, (points, descents, LIFTS, runs, profiles)),
                                             table, dem is not None)
     gaps: list = []
 
@@ -240,7 +241,8 @@ def eu_routes_stage(cache: StageCache | None, work: Path, eu_dir: Path, points: 
     run_file, lift_file = eu_dir / 'eu_route_runs.jsonl', eu_dir / 'eu_lifts.jsonl'
     # without a published table the speeds are fitted to the descents, here as in the routes stage
     fitted = [] if table else [_sha(points), _sha(descents)]
-    key = None if cache is None else digest(code_key(), _sha(run_file), _sha(lift_file), table, sorted(tracked), fitted)
+    key = None if cache is None else digest(code_key('tools.europe_routes', eu_routes_stage, _eu_routes_work),
+                                            _sha(run_file), _sha(lift_file), table, sorted(tracked), fitted)
     built: list = []
 
     def run():
@@ -536,7 +538,8 @@ def main(argv=None):
             else:
                 try:
                     with stage('sun'):
-                        files['sun'] = build_sun(files['routes'], load_resorts(), work / 'sun.bin', dem_heights,
+                        points_of = sun_points(load_resorts(), recorded_areas(files.get('areas')))
+                        files['sun'] = build_sun(files['routes'], points_of, work / 'sun.bin', dem_heights,
                                                  eth_canopy_heights, client=client, bucket=bucket)
                         raw = files['sun'].read_bytes()
                         print(f'sun.bin: {len(raw)} bytes ({len(gzip.compress(raw))} gzipped)')

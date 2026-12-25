@@ -296,7 +296,7 @@ def test_changed_edge_or_point_misses_only_that_resort(tmp_path, monkeypatch):
     assert calls == ["There"]
     calls.clear()
     moved = {**RESORTS, "Here": [LAT + 0.0001, LON]}
-    _build(tmp_path, "3.bin", client, resorts=moved)
+    _build(tmp_path, "3.bin", client, routes=_two_resort_routes(tmp_path, dx=5.0), resorts=moved)
     assert calls == ["Here"]
 
 
@@ -431,3 +431,43 @@ def test_write_error_is_a_warning_not_a_crash(tmp_path, capsys):
     out = _build(tmp_path, "1.bin", _FlakyClient(inner, fail_put=True))
     assert len(read_directory(out.read_bytes())["resorts"]) == 2
     assert "boom put" in capsys.readouterr().err
+
+
+def test_other_edge_numbers_do_not_compute_a_resort_again(tmp_path, monkeypatch):
+    client = LocalClient(tmp_path / "bucket")
+    calls = _counting(monkeypatch)
+    first = _build(tmp_path, "1.bin", client).read_bytes()
+    calls.clear()
+    r = json.loads(_two_resort_routes(tmp_path).read_text())
+    r["edges"] = [r["edges"][0][:2] + [0] + r["edges"][0][3:]] * 3 + r["edges"]  # three lifts listed before them
+    (tmp_path / "later.json").write_text(json.dumps(r))
+    later = _build(tmp_path, "2.bin", client, routes=tmp_path / "later.json").read_bytes()
+    assert calls == []
+    for a, b in zip(read_directory(first)["resorts"], read_directory(later)["resorts"]):
+        old, new = read_block(first, a), read_block(later, b)
+        assert [(i + 3, *rest) for i, *rest in old.edges] == [tuple(e) for e in new.edges]
+        assert np.array_equal(old.horizon, new.horizon)
+
+
+def test_a_renamed_or_new_edge_computes_its_resort_again(tmp_path, monkeypatch):
+    client = LocalClient(tmp_path / "bucket")
+    _build(tmp_path, "0.bin", client)
+    calls = _counting(monkeypatch)
+    r = json.loads(_two_resort_routes(tmp_path).read_text())
+    r["edges"].append(r["edges"][-1])
+    (tmp_path / "more.json").write_text(json.dumps(r))
+    _build(tmp_path, "1.bin", client, routes=tmp_path / "more.json")
+    assert calls == ["There"]
+
+
+def test_recorded_areas_far_from_the_archive_get_a_block_of_their_own():
+    archive = {"Kaprun": [47.17, 12.68]}
+    recorded = [{"id": "c", "name": "Hochkar", "lat": 47.72, "lon": 14.92},
+                {"id": "b", "name": "Beside Kaprun", "lat": 47.22, "lon": 12.68},      # 5.6 km: Kaprun's block holds it
+                {"id": "a", "name": "Beside Hochkar", "lat": 47.75, "lon": 14.92},     # 3 km from Hochkar: one block
+                {"id": "d", "name": "Kaprun", "lat": 46.0, "lon": 7.0},
+                {"id": "e", "name": None, "lat": 40.0, "lon": 7.0}]
+    points = build_sun.sun_points(archive, recorded)
+    assert points == {"Kaprun": [47.17, 12.68], "Beside Hochkar": [47.75, 14.92], "Kaprun 2": [46.0, 7.0]}
+    assert build_sun.sun_points(archive, recorded[::-1]) == points  # whatever order they come in
+    assert archive == {"Kaprun": [47.17, 12.68]}

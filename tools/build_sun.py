@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import json
 import math
+import struct
 import sys
 from datetime import date, datetime, timedelta, timezone
 from dataclasses import dataclass
@@ -43,6 +44,7 @@ CACHE_PREFIX = f"sun/v{SUN_VERSION}/"
 RETRY_DAYS = 7  # a block built terrain-only (canopy asked for, not served) is kept this long, then retried
 INFO_KEYS = {"name", "lat", "lon", "elev", "tz", "trees", "bbox", "spacing", "samples"}
 SPACING_M = 20.0
+OWN_BLOCK_KM = 16.0  # a recorded area nearer than this to one with a block shares it
 M_PER_DEG = math.radians(1) * 6371008.8
 
 
@@ -200,12 +202,48 @@ def _gz_size(r: ResortSun) -> int:
     return len(gzip.compress(encode_block(r), 9, mtime=0))
 
 
-def cache_key(name: str, point: list[float], tz: str, edges: list[SkiEdge], hard_cap_bytes: int,
-              with_canopy: bool) -> str:
-    """sha1 over everything a resort's final block depends on (the DEM and canopy data themselves excepted)."""
-    spec = [SUN_VERSION, name, [float(point[0]), float(point[1])], tz, int(hard_cap_bytes), SPACING_M,
-            FALLBACK_SPACING_M, bool(with_canopy), [[e.index, e.name, [[float(c[0]), float(c[1])] for c in e.coords]] for e in edges]]
+def cache_key(name: str, point: list[float], edges: list[SkiEdge], tz: str, hard_cap_bytes: int, with_canopy: bool) -> str:
+    """sha1 over what a resort's final block depends on besides the DEM and canopy data themselves. The numbers
+    of the edges are left out: they change with every slope added anywhere (with_edge_numbers)."""
+    spec = [SUN_VERSION, name, [float(point[0]), float(point[1])],
+            [[e.name, [[float(c[0]), float(c[1])] for c in e.coords]] for e in edges],
+            tz, int(hard_cap_bytes), SPACING_M, FALLBACK_SPACING_M, bool(with_canopy)]
     return hashlib.sha1(json.dumps(spec, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def with_edge_numbers(block: bytes, numbers: Callable[[int], int]) -> bytes:
+    """The gzip block with each edge's number replaced. The cache holds an edge's place among its resort's,
+    the map the number of this build's routes.json."""
+    raw = gzip.decompress(block)
+    (n,) = struct.unpack_from("<I", raw, 0)
+    meta = json.loads(raw[4:4 + n])
+    meta["edges"] = [[numbers(i), *rest] for i, *rest in meta["edges"]]
+    head = json.dumps(meta, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return gzip.compress(struct.pack("<I", len(head)) + head + raw[4 + n:], 9, mtime=0)
+
+
+def recorded_areas(areas: Path | None) -> list[dict]:
+    """The ski areas somebody recorded a descent in, from areas.json as mark_tracked leaves it."""
+    if areas is None:
+        return []
+    doc = json.loads(Path(areas).read_text(encoding="utf-8"))
+    return [a for a in [*doc["areas"], *doc.get("more", [])] if a.get("tracked")]
+
+
+def sun_points(archive: dict[str, list[float]], recorded: list[dict]) -> dict[str, list[float]]:
+    """Name -> [lat, lon] of the blocks that hold the slopes of every recorded ski area: the archive's
+    resorts, and each recorded area over OWN_BLOCK_KM from all of them. A nearer one shares the block of its
+    neighbour, so that a route from one valley to the next knows the sun all the way."""
+    points = {name: list(p) for name, p in archive.items()}
+    for a in sorted(recorded, key=lambda a: a["id"]):
+        if not a.get("name") or any(_km_between(a["lat"], a["lon"], *p) <= OWN_BLOCK_KM for p in points.values()):
+            continue
+        name, k = a["name"], 1
+        while name in points:
+            k += 1
+            name = f"{a['name']} {k}"
+        points[name] = [a["lat"], a["lon"]]
+    return points
 
 
 def _get(client, bucket: str, key: str) -> bytes | None:
@@ -246,15 +284,15 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
               hard_cap_bytes: int = 500_000, client=None, bucket: str | None = None,
               today: date | None = None) -> Path:
     """With client and bucket each resort's final block (after the hard-cap fallback) is cached under
-    sun/v1/<key>.bin; a hit skips build_resort. A resort with no edges or no samples is not cached (None is
-    cheap to rebuild only when it has no edges; kept as today). Without them nothing is cached."""
+    CACHE_PREFIX<key>.bin, and a hit skips build_resort. A resort with no edges or no samples is not cached
+    (None is cheap to rebuild only when it has no edges; kept as today). Without them nothing is cached."""
     today = today or datetime.now(timezone.utc).date()
     routes = json.loads(Path(routes_json).read_text())
     entries, hits = [], 0
     for name, edges in assign_resorts(ski_edges(routes), resorts).items():
         point = resorts[name]
         tz = tz_of(point[0], point[1])
-        key = CACHE_PREFIX + cache_key(name, point, tz, edges, hard_cap_bytes, canopy is not None) + ".bin" \
+        key = CACHE_PREFIX + cache_key(name, point, edges, tz, hard_cap_bytes, canopy is not None) + ".bin" \
             if client is not None and edges else None
         if key is not None:
             try:
@@ -267,9 +305,10 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
                     info, block = unpack_cached(cached)
                     if not isinstance(info, dict) or not block or not INFO_KEYS <= info.keys():
                         raise ValueError("empty or malformed entry")
-                    gzip.decompress(block)
+                    block = with_edge_numbers(block, lambda i: edges[i].index)
                     made = terrain_only_on(info) if "terrain_only" in info else None
-                    if "terrain_only" not in info or (made is not None and today - made < timedelta(days=RETRY_DAYS)):
+                    young = "terrain_only" not in info or (made is not None and today - made < timedelta(days=RETRY_DAYS))
+                    if young:
                         entries.append(({k: v for k, v in info.items() if k != "terrain_only"}, block))
                         hits += 1
                         continue
@@ -281,9 +320,13 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
         entry = sun_entry(r)
         if key is not None:
             # a block built without the canopy it asked for is kept dated, and retried after RETRY_DAYS
-            cached_info = entry[0] if r.trees or canopy is None else {**entry[0], "terrain_only": today.isoformat()}
+            cached_info = dict(entry[0])
+            if not r.trees and canopy is not None:
+                cached_info["terrain_only"] = today.isoformat()
+            place = {e.index: i for i, e in enumerate(edges)}
             try:
-                client.put_object(Bucket=bucket, Key=key, Body=pack_cached(cached_info, entry[1]))
+                client.put_object(Bucket=bucket, Key=key,
+                                  Body=pack_cached(cached_info, with_edge_numbers(entry[1], place.__getitem__)))
             except Exception as e:
                 print(f"warning: {key} not stored: {e}", file=sys.stderr)
         entries.append(entry)

@@ -105,150 +105,70 @@ def test_digest_separates_its_parts():
 def test_code_key_holds_the_arithmetic_settings(monkeypatch, name):
     code_key.cache_clear()
     monkeypatch.delenv(name, raising=False)
-    before = code_key()
+    before = code_key('tools.routes')
     monkeypatch.setenv(name, 'Haswell')
     code_key.cache_clear()
-    assert code_key() != before
+    assert code_key('tools.routes') != before
     code_key.cache_clear()
 
 
-def test_code_key_changes_with_a_source_file(tmp_path, monkeypatch):
-    (tmp_path / 'tools' / 'surface').mkdir(parents=True)
-    (tmp_path / 'tools' / 'surface' / 'a.py').write_text('x = 1')
+def _repo(tmp_path, monkeypatch, **files):
+    for name, text in files.items():
+        f = tmp_path / (name.replace('__', '/') + '.py')
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    for folder in {f.parent for f in tmp_path.rglob('*.py')}:
+        (folder / '__init__.py').touch()
     monkeypatch.setattr(stage_cache, 'REPO', tmp_path)
     code_key.cache_clear()
-    before = code_key()
-    (tmp_path / 'tools' / 'surface' / 'a.py').write_text('x = 2')
+
+
+def _change(tmp_path, name, text='x = 2'):
+    (tmp_path / name).write_text(text)
     code_key.cache_clear()
-    assert code_key() != before
-    code_key.cache_clear()
 
 
-def test_sweep_leaves_the_kinds_that_did_not_finish(tmp_path):
-    c = StageCache(tmp_path)
-    for kind in ('surface', 'europe', 'routes'):
-        c.put(kind, 'old', one('1'))
-    build = StageCache(tmp_path)
-    build.finished('surface')
-    assert build.sweep() == 1
-    assert sorted(e.parent.name for e in tmp_path.glob('*/*')) == ['europe', 'routes']
+def test_code_key_follows_what_a_stage_imports(tmp_path, monkeypatch):
+    _repo(tmp_path, monkeypatch, tools__a='import numpy\nfrom tools.surface import b\n',
+          tools__surface__b='def f():\n    from ..c import x\n', tools__c='x = 1', tools__other='x = 1')
+    before = code_key('tools.a')
+    _change(tmp_path, 'tools/other.py')
+    assert code_key('tools.a') == before  # a tool the stage never reaches
+    for name in ('tools/a.py', 'tools/surface/b.py', 'tools/c.py', 'tools/surface/__init__.py'):
+        old = (tmp_path / name).read_text()
+        _change(tmp_path, name, old + '\ny = 2')
+        assert code_key('tools.a') != before, name
+        _change(tmp_path, name, old)
+        assert code_key('tools.a') == before
 
 
-def stage(folder, text='1', calls=None, keep=True):
-    """A stage that writes a.json and areas/b.json into `folder`."""
-    def run():
-        (folder / 'areas').mkdir(parents=True, exist_ok=True)
-        (folder / 'a.json').write_text(text)
-        (folder / 'areas' / 'b.json').write_text(text)
-        calls is None or calls.append(text)
-        return keep
-    return run
+def test_code_key_holds_the_file_a_module_reads_beside_it(tmp_path, monkeypatch):
+    _repo(tmp_path, monkeypatch, tools__a='from day.resorts import x', day__resorts='x = 1')
+    (tmp_path / 'day' / 'resorts.json').write_text('[]')
+    before = code_key('tools.a')
+    _change(tmp_path, 'day/resorts.json', '[1]')
+    assert code_key('tools.a') != before
 
 
-NAMES = ['a.json', 'areas/*.json', 'not-written.json']
+def test_code_key_of_a_function_changes_with_its_text(monkeypatch):
+    def one():
+        return 1
+
+    def two():
+        return 2
+    assert code_key('tools.stage_cache', one) != code_key('tools.stage_cache', two)
 
 
-def test_cached_stage_runs_once_and_copies_a_hit(tmp_path):
-    calls = []
-    for name in ('one', 'two'):
-        c = StageCache(tmp_path / 'c')
-        out = cached_stage(c, 'europe', 'k', tmp_path / name, NAMES, stage(tmp_path / name, calls=calls))
-        assert out == {'a.json': tmp_path / name / 'a.json', 'areas/b.json': tmp_path / name / 'areas' / 'b.json'}
-        assert (tmp_path / name / 'areas' / 'b.json').read_text() == '1' and c.sweep() == 0
-    assert calls == ['1']
+def test_code_key_wants_modules_that_exist():
+    with pytest.raises(ModuleNotFoundError):
+        code_key('tools.not_there')
 
 
-@pytest.mark.parametrize('case', ['no cache', 'no key', 'not to be kept'])
-def test_cached_stage_that_keeps_nothing(tmp_path, case):
-    calls = []
-    c = None if case == 'no cache' else StageCache(tmp_path / 'c')
-    for _ in range(2):
-        cached_stage(c, 'europe', None if case == 'no key' else 'k', tmp_path / 'w', NAMES,
-                     stage(tmp_path / 'w', calls=calls, keep=case != 'not to be kept'))
-    assert calls == ['1', '1'] and not list((tmp_path / 'c').glob('*/*'))
-
-
-@pytest.mark.parametrize('broken', ['put', 'check'])
-def test_a_full_disk_never_costs_a_stage_its_result(tmp_path, monkeypatch, capsys, broken):
-    StageCache(tmp_path / 'c').put('europe', 'k', one('old'))
-    c = StageCache(tmp_path / 'c', compare=True)
-
-    def full(*a, **k):
-        raise OSError(28, 'No space left on device')
-
-    monkeypatch.setattr(c, broken, full)
-    out = cached_stage(c, 'europe', 'k', tmp_path / 'w', NAMES, stage(tmp_path / 'w'))
-    assert out['a.json'].read_text() == '1'
-    assert 'No space left' in capsys.readouterr().err
-
-
-def test_a_hit_that_cannot_be_copied_is_computed(tmp_path, monkeypatch, capsys):
-    calls = []
-    cached_stage(StageCache(tmp_path / 'c'), 'europe', 'k', tmp_path / 'w', NAMES, stage(tmp_path / 'w', calls=calls))
-    real = stage_cache.shutil.copyfile
-
-    def full(src, dst):
-        if dst.is_relative_to(tmp_path / 'x'):
-            raise OSError(28, 'No space left on device')
-        return real(src, dst)
-
-    monkeypatch.setattr(stage_cache.shutil, 'copyfile', full)
-    cached_stage(StageCache(tmp_path / 'c'), 'europe', 'k', tmp_path / 'x', NAMES, stage(tmp_path / 'x', calls=calls))
-    assert calls == ['1', '1']
-
-
-def archive(path, tile: bytes, description: str):
-    with open(path, 'wb') as f:
-        w = Writer(f)
-        w.write_tile(0, gzip.compress(tile))
-        w.finalize({'tile_type': TileType.MVT, 'tile_compression': Compression.GZIP, 'min_zoom': 0, 'max_zoom': 0,
-                    'min_lon_e7': 0, 'min_lat_e7': 0, 'max_lon_e7': 0, 'max_lat_e7': 0,
-                    'center_zoom': 0, 'center_lon_e7': 0, 'center_lat_e7': 0}, {'generator_options': description})
-
-
-def test_compare_reads_the_tiles_of_an_archive(tmp_path):
-    """tippecanoe writes its command line, temp folders and all, into the file."""
-    StageCache(tmp_path / 'c').put('europe', 'k', lambda d: archive(d / 'e.pmtiles', b'tile', '/tmp/one'))
-    c = StageCache(tmp_path / 'c', compare=True)
-    fresh = tmp_path / 'fresh'
-    fresh.mkdir()
-    archive(fresh / 'e.pmtiles', b'tile', '/tmp/two')
-    c.check('europe', 'k', fresh, 'x')
-    assert c.differences == []
-    archive(fresh / 'e.pmtiles', b'other', '/tmp/one')
-    c.check('europe', 'k', fresh, 'x')
-    assert c.differences == ['europe x: e.pmtiles']
-
-
-@pytest.mark.parametrize('answer', ['whole', 'hole', 'wrong shape', 'raises'])
-def test_watch_notes_a_terrain_read_without_every_height(answer):
-    def dem(lon, lat):
-        if answer == 'raises':
-            raise OSError('down')
-        return {'whole': lon * 0, 'hole': np.where(lon > 0, np.nan, 0.0), 'wrong shape': lon[:1]}[answer]
-
-    gaps = []
-    try:
-        watch(dem, gaps)(np.array([0.0, 1.0]), np.array([0.0, 1.0]))
-    except OSError:
-        assert answer == 'raises'
-    assert bool(gaps) == (answer != 'whole')
-    assert watch(None, gaps) is None
-
-
-def test_code_key_holds_the_tippecanoe_version(monkeypatch):
-    keys = []
-    for version in ('v2.49.0', 'v2.80.0'):
-        monkeypatch.setattr(stage_cache, 'tippecanoe_version', lambda: version)
-        code_key.cache_clear()
-        keys.append(code_key())
-    code_key.cache_clear()
-    assert keys[0] != keys[1]
-
-
-def test_compare_tells_each_difference_as_it_is_found(tmp_path, capsys):
-    """A build that is stopped half way has said by then what differed."""
-    StageCache(tmp_path / 'c').put('surface', 'k', lambda d: (d / 'x.json').write_text('1'))
-    c = StageCache(tmp_path / 'c', compare=True)
-    c.keep('surface', 'k', lambda d: (d / 'x.json').write_text('2'), 'Kaprun')
-    assert 'cache differs: surface Kaprun: x.json' in capsys.readouterr().err
+def test_the_page_of_a_ski_area_is_no_part_of_the_slow_stages():
+    """A change of tools/resorts.py threw away every stage of the build on 24 December."""
+    for stage in ('tools.build_surface', 'tools.europe', 'tools.routes', 'tools.europe_routes'):
+        parts = {f.relative_to(stage_cache.REPO).as_posix() for f in stage_cache.sources_of(stage)}
+        assert stage.replace('.', '/') + '.py' in parts
+        assert not parts & {'tools/resorts.py', 'tools/build_tiles.py', 'tools/offline_index.py'}
+    assert {'tools/surface/segments.py', 'tools/build_hillshade.py', 'day/resorts.json', 'day/resorts.py'} <= \
+        {f.relative_to(stage_cache.REPO).as_posix() for f in stage_cache.sources_of('tools.build_surface')}

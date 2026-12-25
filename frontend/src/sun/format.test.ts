@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {
-    aspectDeg, decodeBlock, loadSunBlock, loadSunDirectory, parseDirectory, pickResort, saveSun, sunKey,
+    aspectDeg, decodeBlock, loadSunBlock, loadSunDirectory, parseDirectory, saveSun, sunKey,
     type SunDeps, type SunDirectory,
 } from './format'
 
@@ -104,12 +104,6 @@ describe('helpers', () => {
     it('aspectDeg', () => {
         expect(aspectDeg(255)).toBeNull();
         expect(Math.abs(aspectDeg(64)! - 90)).toBeLessThan(0.5);
-    });
-    it('pickResort takes the nearest centre within range', () => {
-        const dir = directory();
-        expect(pickResort(dir, 47.27, 11.40)).toBeNull(); // about 54 km from Testberg
-        expect(pickResort(dir, 47.21, 12.11)?.name).toBe('Testberg');
-        expect(pickResort(dir, 40, 0)).toBeNull();
     });
     it('sunKey is URL safe', () => {
         expect(sunKey(URL_, 'dir')).toBe(`${URL_}?part=dir`);

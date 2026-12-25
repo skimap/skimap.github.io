@@ -1,6 +1,6 @@
 // Which sun block belongs to the map centre and where it can still be had: network, cache, saved areas,
 // recently seen resorts.
-import {blockWanted, pickArea} from './area'
+import {blockWanted, holds, pickArea} from './area'
 import {loadSunBlock, loadSunDirectory, type SunBlock, type SunDeps, type SunDirectory, type SunResortInfo} from './format'
 import {recentBlock, recentSuns, type RecentCache} from './recent'
 
@@ -50,13 +50,13 @@ export async function findSun(lat: number, lon: number, s: SunSources): Promise<
         if (!found) for (const url of (await s.saved())[file]) if ((found = await tryUrl(url))) break;
         return found;
     };
-    // The track resorts first; the large European directory only where none is near.
+    // The recorded resorts first; the large European directory only where none of them has slopes.
     const main = s.url ? await directory(s.url, 'sun') : null;
     const mainMissing = !!s.url && !main;
     let euMissing = false;
     let picked = pickArea(main?.dir ?? null, null, lat, lon);
     let eu: Awaited<ReturnType<typeof directory>> = null;
-    if (!picked && s.euUrl) {
+    if (!(picked && holds(picked.info, [lat, lon])) && s.euUrl) {
         eu = await directory(s.euUrl, 'suneu');
         euMissing = !eu;
         picked = pickArea(main?.dir ?? null, eu?.dir ?? null, lat, lon);

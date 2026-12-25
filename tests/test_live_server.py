@@ -340,6 +340,12 @@ def test_health(base):
     assert (status, raw) == (200, b"ok")
 
 
+def test_health_answers_a_monitor_that_asks_with_head(base):
+    status, raw, h = call(base + "/health", method="HEAD")
+    assert (status, raw, h["Content-Length"]) == (200, b"", "2")
+    assert call(base + "/g", method="HEAD")[0] == 405
+
+
 def test_server_errors_are_not_logged(capsys):
     srv = make_server(0, [ORIGIN], Store())
     try:

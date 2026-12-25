@@ -64,6 +64,7 @@ from tools.resorts import build_resorts
 from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
 from tools.surface.decisions import load_decisions
 from tools.tilemath import load_config
+from tools.towns import add_towns, load_towns
 from tools.tracked_areas import AREAS_FILE
 from tools.upload_r2 import (LocalClient, _exists, _get_json, bucket_errors, kept_manifests, live_state, prune,
                              publish, put_area, r2_client, read_manifest, swap_base)
@@ -474,6 +475,14 @@ def main(argv=None):
             mark_tracked(files['areas'], TRACKED)
         except Exception as e:
             print(f'warning: the tracked ski areas are not marked, the search lists only the named resorts: '
+                  f'{type(e).__name__}: {e}', file=sys.stderr)
+    if 'areas' in files:
+        try:  # not in the europe stage: a new town list must not compute Europe again
+            with stage('towns'):
+                n = add_towns(files['areas'], files['areas'].parent / 'eu_all_runs.geojsonl', load_towns())
+                print(f'towns: {n} ski areas can be found by a town near them')
+        except Exception as e:
+            print(f'warning: no towns near the ski areas, the search finds them by name only: '
                   f'{type(e).__name__}: {e}', file=sys.stderr)
     if all(k in files for k in ('areas', 'segstats')) and TRACKED.exists() and runs.exists():
         try:  # what the page of each recorded ski area shows: optional

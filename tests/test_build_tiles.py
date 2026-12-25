@@ -23,6 +23,7 @@ from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
 from tools.europe_routes import build_eu_routes
 from tools.sun_format import write_sun_blocks
+from tools.towns import Town
 from tests.test_edge_grades import descent
 from tests.test_build_surface import SLOPES, _decision, _slope_lifts, _slope_points, _slope_runs, needs_tippecanoe
 from tests.test_osm_files import feed  # noqa: F401  (fixture)
@@ -1684,6 +1685,29 @@ def test_tracked_areas_are_marked_in_the_list_of_areas(fake_builders, tmp_path, 
     monkeypatch.setattr(build_tiles, 'TRACKED', tracked)
     build_tiles.main(['--local', str(tmp_path / 'site'), '--input', str(gpx), '--work', str(tmp_path / 'w'), '--skip-basemap'])
     assert seen == [('areas.json', tracked)]
+
+
+def test_the_towns_near_a_ski_area_are_added_and_a_failure_costs_only_them(fake_builders, tmp_path, monkeypatch, capsys):
+    def build_europe(out_dir, **kw):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / 'areas.json').write_text(json.dumps({'areas': [{'id': 'a1', 'name': 'Kreischberg', 'lat': 47.08, 'lon': 14.07}]}))
+        (out_dir / 'eu_all_runs.geojsonl').write_text('')
+        return {'areas': out_dir / 'areas.json'}
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'load_towns', lambda: [Town(47.11, 14.17, True, 3714, ('Murau',))])
+    gpx, site = tmp_path / 'gpx', tmp_path / 'site'
+    gpx.mkdir(exist_ok=True)
+    args = ['--local', str(site), '--input', str(gpx), '--work', str(tmp_path / 'w'), '--skip-basemap']
+
+    def published():
+        return json.loads((site / build_tiles.main(args)['areas']).read_text())['areas'][0]
+    assert published()['towns'] == [[8.3, 'Murau']]
+
+    def broken():
+        raise OSError('no list')
+    monkeypatch.setattr(build_tiles, 'load_towns', broken)
+    assert 'towns' not in published()
+    assert 'warning: no towns near the ski areas' in capsys.readouterr().err
 
 
 def _resort_inputs(tmp_path, monkeypatch):

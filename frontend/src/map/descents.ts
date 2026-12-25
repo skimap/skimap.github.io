@@ -29,8 +29,9 @@ export function loadDescentStats(url: string, fetchFn: typeof fetch = fetch): Pr
         p = (async () => {
             const res = await fetchFn(url);
             if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-            const rows: DescentStats[] = await res.json();
-            return new Map(rows.map(r => [r.id, {id: r.id, file: r.file, date: r.date ?? null, season: r.season, len: r.len, drop: r.drop, avg: r.avg, max: r.max}]));
+            const rows: unknown = await res.json();
+            if (!Array.isArray(rows)) throw new Error(`${url}: not a list of descents`);
+            return new Map((rows as DescentStats[]).filter(r => typeof r?.id === 'number' && typeof r.file === 'string').map(r => [r.id, {id: r.id, file: r.file, date: r.date ?? null, season: r.season, len: r.len, drop: r.drop, avg: r.avg, max: r.max}]));
         })();
         cache.set(url, p);
         p.catch(() => cache.delete(url));

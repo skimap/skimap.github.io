@@ -35,10 +35,14 @@ CONTENT_TYPES = {'.pmtiles': 'application/vnd.pmtiles', '.json': 'application/js
 GLYPHS = 'assets/fonts/{fontstack}/{range}.pbf'
 SPRITE = 'assets/sprites/v4/light'
 # Manifest entries that are not one file in the bucket. Templates (with "{") are not either.
-NOT_FILES = ('version', 'built', 'exported', 'previous', 'paused', 'undone', 'glyphs', 'sprite')
+# Raise it (and MANIFEST_FORMAT in frontend/src/map/manifest.ts) when older apps cannot read a build's files any more:
+# they then ask for the newer app instead of showing a broken map.
+FORMAT = 1
+NOT_FILES = ('format', 'version', 'built', 'exported', 'previous', 'paused', 'undone', 'glyphs', 'sprite')
 
 
 class Manifest(TypedDict):
+    format: NotRequired[int]
     version: str
     tracks: str
     descents: str
@@ -211,7 +215,7 @@ def publish(client, bucket: str, version: str, files: dict[str, Path], base_key:
     bucket (the European hillshade tile template). With `started` (live_state() when the build began),
     nothing is switched if the live map has changed since."""
     _stop_if_changed(client, bucket, started)
-    manifest: dict = {'version': version, **_upload_changed(client, bucket, version, files)}
+    manifest: dict = {'format': FORMAT, 'version': version, **_upload_changed(client, bucket, version, files)}
     for name, path in base_files.items():
         key = f'base/{base_key}/{name}.pmtiles'
         if path is not None:

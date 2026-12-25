@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {loadManifest, loadManifestInfo, Manifest, TILES_BASE, tileUrl} from './manifest'
+import {loadManifest, loadManifestInfo, Manifest, MANIFEST_FORMAT, MapTooNew, TILES_BASE, tileUrl} from './manifest'
 
 export const FULL: Manifest = {
     version: '20261206-1200-abc1234',
@@ -23,6 +23,10 @@ describe('loadManifest', () => {
     it('rejects a manifest without tracks', async () => {
         const {tracks: _, ...partial} = FULL;
         await expect(loadManifest(fakeFetch(200, partial))).rejects.toThrow(/tracks/);
+    });
+    it('tells a map that this app is too old for from a broken one', async () => {
+        await expect(loadManifest(fakeFetch(200, {...FULL, format: MANIFEST_FORMAT + 1}))).rejects.toBeInstanceOf(MapTooNew);
+        expect((await loadManifest(fakeFetch(200, {...FULL, format: MANIFEST_FORMAT}))).version).toBe(FULL.version);
     });
     it('rejects a network failure', async () => {
         const failing = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;

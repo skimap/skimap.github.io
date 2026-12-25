@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useState} from 'react'
 import SkiMap from './components/SkiMap'
 import {useLang} from './i18n'
-import {loadManifestInfo, Manifest} from './map/manifest'
+import {loadManifestInfo, Manifest, MapTooNew} from './map/manifest'
 import {offlineManifest, pruneStaleAssets} from './offline/areas'
 import {tileStore} from './offline/runtime'
 import {reloadWhenSafe} from './offline/update'
@@ -12,10 +12,15 @@ export interface SkiData {
     ski_areas: Record<string, [number, number]>;
 }
 
+const isSkiData = (d: unknown): d is SkiData => {
+    const areas = (d as SkiData | null)?.ski_areas;
+    return typeof areas === 'object' && areas !== null && Object.values(areas).every(at => Array.isArray(at) && at.length === 2 && at.every(Number.isFinite));
+};
+
 /** How long the list of ski areas may take before the page offers to try again. */
 const DATA_WAIT_MS = 15_000;
 
-type Tiles = { status: 'loading' } | { status: 'error' } | { status: 'ready'; manifest: Manifest };
+type Tiles = { status: 'loading' } | { status: 'error'; tooNew?: boolean } | { status: 'ready'; manifest: Manifest };
 
 function App() {
     const [data, setData] = useState<SkiData | null>(null);
@@ -26,7 +31,10 @@ function App() {
     const fetchData = useCallback(() => {
         setDataFailed(false);
         fetchJson('/map_data.json', DATA_WAIT_MS)
-            .then(d => setData(d as SkiData))
+            .then(d => {
+                if (!isSkiData(d)) throw new Error('map_data.json: not the list of ski areas');
+                setData(d);
+            })
             .catch(err => {
                 console.error('Failed to load map data', err);
                 setDataFailed(true);
@@ -50,7 +58,7 @@ function App() {
             })
             .catch(err => {
                 console.warn('Tiles unavailable', err);
-                setTiles({status: 'error'});
+                setTiles({status: 'error', tooNew: err instanceof MapTooNew});
             });
     }, []);
     useEffect(fetchTiles, [fetchTiles]);
@@ -61,7 +69,7 @@ function App() {
     if (tiles.status === 'error' || dataFailed) {
         return (
             <div className={center} role="alert">
-                <p className="m-0">{t(tiles.status === 'error' ? 'tiles.error' : 'error')}</p>
+                <p className="m-0">{t(tiles.status === 'error' ? tiles.tooNew ? 'tiles.tooOld' : 'tiles.error' : 'error')}</p>
                 <button onClick={() => { if (tiles.status === 'error') fetchTiles(); if (dataFailed) fetchData(); }}
                         className="min-h-[44px] px-5 rounded-full bg-blue-600 text-white font-semibold border-none cursor-pointer">
                     {t('tiles.retry')}
@@ -72,9 +80,10 @@ function App() {
     if (!data || tiles.status === 'loading') return <div className={center} role="status">{t('loading')}</div>;
 
     return (
-        <div className="h-full w-full relative">
+        <main className="h-full w-full relative">
+            <h1 className="sr-only">siterkep.hu</h1>
             <SkiMap skiAreas={data.ski_areas} manifest={tiles.manifest}/>
-        </div>
+        </main>
     )
 }
 

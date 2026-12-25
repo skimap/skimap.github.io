@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {isNewBuild, watchBuild} from './newBuild'
+import {buildGone, isNewBuild, watchBuild} from './newBuild'
 import {FULL} from './manifest.test'
 
 const NEXT = {...FULL, version: '20261207-1200-def5678'};
@@ -33,6 +33,21 @@ describe('watchBuild', () => {
         expect(onNew).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(60 * 60_000);
         expect(load).toHaveBeenCalledTimes(1);
+    });
+    it('looks at once when a file of the build is gone, but not for every file', async () => {
+        const onNew = vi.fn(), load = vi.fn(async () => ({manifest: FULL, fromKept: false}));
+        const stop = watchBuild(FULL, onNew, load);
+        buildGone(); buildGone(); buildGone();
+        expect(load).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(61_000);
+        load.mockResolvedValue({manifest: NEXT, fromKept: false});
+        buildGone();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(onNew).toHaveBeenCalledTimes(1);
+        stop();
+        await vi.advanceTimersByTimeAsync(61_000);
+        buildGone();
+        expect(load).toHaveBeenCalledTimes(2);
     });
     it('stays quiet without a network and after it was stopped', async () => {
         const onNew = vi.fn(), load = vi.fn(async () => { throw new TypeError('Failed to fetch'); });

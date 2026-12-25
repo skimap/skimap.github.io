@@ -53,7 +53,9 @@ export function loadSegmentStats(url: string, fetchFn: typeof fetch = fetch): Pr
         p = (async () => {
             const res = await fetchFn(url);
             if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-            return await res.json() as Record<string, SegmentStats>;
+            const all: unknown = await res.json();
+            if (typeof all !== 'object' || all === null || Array.isArray(all)) throw new Error(`${url}: not a list of sections`);
+            return all as Record<string, SegmentStats>;
         })();
         cache.set(url, p);
         p.catch(() => cache.delete(url));

@@ -101,7 +101,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         session.start(made, name);
         return null;
     }, [session]);
-    const stop = useCallback(() => { session?.stop(); leave.current(); }, [session]);
+    const stop = useCallback(() => { session?.stop(); leave.current(); toast.current('live.stopped'); }, [session]);
     const fly = useCallback((m: Member) => {
         if (!map || m.lat === null || m.lon === null) return;
         map.flyTo({center: [m.lon, m.lat], zoom: FLY_ZOOM});

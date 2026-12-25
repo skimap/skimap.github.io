@@ -5,6 +5,8 @@ import {fetchJson} from '../fetchTimeout'
 export const TILES_BASE: string = (import.meta.env.VITE_TILES_BASE ?? 'https://tiles.siterkep.hu').replace(/\/+$/, '');
 
 export interface Manifest {
+    /** Raised when older apps cannot read the build's files any more; missing in builds from before it. */
+    format?: number;
     version: string;
     tracks: string;
     descents: string;
@@ -47,6 +49,12 @@ export interface Manifest {
 }
 
 const REQUIRED = ['version', 'tracks', 'descents', 'glyphs', 'sprite'] as const;
+
+/** The newest file format this app reads. */
+export const MANIFEST_FORMAT = 1;
+
+/** The map is newer than this app. */
+export class MapTooNew extends Error {}
 
 const KEPT_KEY = 'skimap-manifest';
 
@@ -91,6 +99,7 @@ export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{
     for (const key of REQUIRED) {
         if (typeof m?.[key] !== 'string') throw new Error(`latest.json: missing ${key}`);
     }
+    if (typeof m.format === 'number' && m.format > MANIFEST_FORMAT) throw new MapTooNew(`latest.json: format ${m.format}`);
     const manifest = m as unknown as Manifest;
     keep(manifest);
     return {manifest, fromKept: false};

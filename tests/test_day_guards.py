@@ -310,3 +310,14 @@ def test_a_restored_backup_does_not_bring_deleted_days_back(tmp_path, clock):
     assert not back._db.execute("select 1 from accounts where id=?", (leaver,)).fetchone()
     assert sorted(os.listdir(back._originals)) == [kept + ".gpx.gz"] and with_account
     assert back.apply_deleted() == 0
+
+
+# -- mistakes in the app --
+
+def test_an_app_error_leaves_one_clean_line_and_not_too_many(env, capfd):  # noqa: F811
+    api, _, _ = env
+    body = {"version": "abc 2026-12-25", "kind": "TypeError", "at": "index-A1.js:1:2\nfake line", "who": "Anna"}
+    assert api.call("POST", "/day/oops", body)[0] == 204
+    line = [x for x in capfd.readouterr().err.splitlines() if x.startswith("app error:")]
+    assert line == ["app error: abc 2026-12-25 | TypeError | index-A1.js:1:2fake line"]
+    assert [api.call("POST", "/day/oops", {})[0] for _ in range(10)] == [204] * 9 + [429]

@@ -17,7 +17,7 @@ import {isMissingTile} from '../map/protocol'
 import {reviveSources} from '../map/reviveSources'
 import {TURN_OPTIONS} from '../map/bearing'
 import {sheetPopRecently} from './useBackClose'
-import {startCollapsed} from '../map/attribution'
+import {fullCredits, startCollapsed} from '../map/attribution'
 import {openingPadding} from './barLayout'
 
 // Share links count zoom like the old site and most web maps (256 px tiles). MapLibre draws 512 px
@@ -113,11 +113,11 @@ export default function MapView(props: MapViewProps) {
             ...(view ? {center: [view.center[1], view.center[0]] as [number, number], zoom: view.zoom - HASH_ZOOM_OFFSET}
                 : {bounds: OPENING_BOUNDS, fitBoundsOptions: {maxZoom: 6.5, padding: openingPadding(window.innerWidth, window.innerHeight)}}),
             maxZoom: 18,
-            attributionControl: {compact: true},
+            attributionControl: {compact: !fullCredits(window.innerWidth)},
             ...TURN_OPTIONS,
         });
-        // Credits start on the info button; moving or tapping the map closes them again.
-        startCollapsed(map.getContainer(), close => {
+        // Credits go to the info button after a few seconds; moving or tapping the map closes them again.
+        if (!fullCredits(window.innerWidth)) startCollapsed(map.getContainer(), close => {
             for (const ev of ['movestart', 'click'] as const) map.on(ev, close);
             return () => { for (const ev of ['movestart', 'click'] as const) map.off(ev, close); };
         });

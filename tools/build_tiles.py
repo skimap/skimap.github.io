@@ -43,7 +43,7 @@ from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, area_record,
                                  track_areas)
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import DRAWN_SEGMENTS, build_surface
-from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors
+from tools.build_vectors import DEFAULT_RENDERER, POINTS_NAME, build_vectors, for_phones
 from tools.build_sun import build_sun, recorded_areas, sun_points
 from tools.canopy import eth_canopy_heights
 from tools.europe import build_europe, input_etags, kept_etags
@@ -559,6 +559,7 @@ def main(argv=None):
             print(f'warning: europe routes stage failed, publishing without routeseu: {type(e).__name__}: {e}',
                   file=sys.stderr)
 
+    files['descents'] = for_phones(files['descents'], work / 'descents.json')  # every stage that needs the profiles is done
     base_files: dict[str, Path | None] = dict.fromkeys(BASE_NAMES)
     key = prev_key or ''
 

@@ -23,6 +23,8 @@ export interface CachingDeps {
     alternatives: (archiveUrl: string) => string[];
     /** A network read of this archive failed: drop its reader so the next request builds a fresh one. */
     onArchiveFailure: (archiveUrl: string) => void;
+    /** The server says the archive is not there: the map build it belongs to was deleted. */
+    onGone?: () => void;
     /** Cap for the automatic keeping; the store's default when absent. */
     autoCapBytes?: number;
     /** The pause before a failed request is asked again; setTimeout when absent. */
@@ -106,6 +108,9 @@ async function pause(deps: CachingDeps, ms: number, signal: AbortSignal): Promis
     }
 }
 
+/** pmtiles says "Bad response code: 404". */
+export const isGone = (err: unknown): boolean => err instanceof Error && /\b(404|410)$/.test(err.message.trim());
+
 /** One try over the network. Null when it failed (reported to deps); a missing tile and an abort are thrown. */
 async function ask(inner: AddProtocolAction, deps: CachingDeps, parsed: Parsed,
                    params: Parameters<AddProtocolAction>[0], abort: AbortController): Promise<Result | null> {
@@ -133,7 +138,8 @@ async function ask(inner: AddProtocolAction, deps: CachingDeps, parsed: Parsed,
     } catch (err) {
         if (isMissingTile(err) || abort.signal.aborted) throw err;
         deps.onArchiveFailure(parsed.archive);
-        deps.onNetworkFailure();
+        // An answer, even "not there", means that there is a network.
+        if (isGone(err)) { deps.onNetworkSuccess(); deps.onGone?.(); } else deps.onNetworkFailure();
         return null;
     } finally {
         clearTimeout(timer);

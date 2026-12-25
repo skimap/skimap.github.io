@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
-import {watchRecorded, type ZoomedMap} from './circles'
+import {circlePoint, watchRecorded, type ZoomedMap} from './circles'
 
 const row = (slug: string, name: string, box: number[]) => ({id: slug, slug, name, box, recordings: 1, marked: 1,
     runs: [{name: 'a', signed: 0, len: 1, avg: 1, max: 1, sections: 1, steeper: 0, rec: 1, at: 'x', c: [1, 1]}]})
@@ -23,9 +23,12 @@ describe('the circles of the zoomed-out map', () => {
         expect(got).toHaveBeenCalledTimes(1)
         const areas = got.mock.calls[0][0] as Record<string, [number, number]>
         expect(Object.keys(areas)).toHaveLength(3)
-        expect(areas.Hochkar[0]).toBeCloseTo(47.75)
-        expect(areas.Hochkar[1]).toBeCloseTo(14.95)
+        expect(areas.Hochkar).toEqual([1, 1])
         expect(map.listeners.size).toBe(0) // once is enough
+    })
+    it('stand on a slope among the others, not in the empty middle of the box', () => {
+        const runs = [[12.68, 47.19], [12.69, 47.2], [12.7, 47.21], [12.78, 47.3]].map(c => ({c}))
+        expect(circlePoint({runs, box: [12.6, 47.1, 12.8, 47.4]} as unknown as Parameters<typeof circlePoint>[0])).toEqual([47.2, 12.69])
     })
     it('are not loaded while the map is too near to show them', async () => {
         const load = vi.fn(async () => new Response(file))

@@ -43,6 +43,8 @@ AUTH_HITS = 60  # sign-in requests per IP per window
 AUTH_WINDOW = 600
 HEALTH = " ".join(["ok", version()]).strip().encode()  # "ok 1a2b3c4": which commit runs here
 API_HITS = 600  # signed-in requests per account per window; owners and editors have none
+OOPS_HITS = 10    # reported app errors per IP per window, and for everybody per day
+OOPS_TOTAL = 300
 # Until this day the hidden list is also given by name, for apps that have not updated since the hashes came.
 HIDDEN_NAMES_UNTIL = "2027-02-01"
 DEFAULT_ORIGINS = "https://siterkep.hu,https://www.siterkep.hu"
@@ -290,6 +292,8 @@ class Handler(BaseHTTPRequestHandler):
             role = store.role_of(account)
             return self._json(200, {"id": account, "owner": role == "owner", "editor": role == "editor",
                                     **store.sign_in_methods(account)})
+        if parts == ["oops"] and method == "POST":
+            return self._oops()
         if parts == ["account"] and method == "DELETE":
             store.delete_account(self._account())
             return self._send(204)
@@ -602,6 +606,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self._dispatch("GET")
 
+    def _oops(self) -> None:
+        """A mistake in the app, as frontend/src/oops.ts tells it: one line in the journal, with nothing about who."""
+        self.server.oops_limiter.check(self._client_ip())
+        self.server.oops_total.check("")
+        body = self._read_json()
+        said = [re.sub(r"[^\w.:+ -]", "", str(body.get(k) or ""), flags=re.ASCII)[:120] for k in ("version", "kind", "at")]
+        print("app error:", " | ".join(said), file=sys.stderr, flush=True)
+        self._send(204)
+
     def do_POST(self) -> None:
         self._dispatch("POST")
 
@@ -688,6 +701,8 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
     server.api_limiter = RateLimiter(API_HITS, AUTH_WINDOW)
     server.push_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)  # its own: it must not use up sign-ins
+    server.oops_limiter = RateLimiter(OOPS_HITS, AUTH_WINDOW)
+    server.oops_total = RateLimiter(OOPS_TOTAL, 86400)
     server.parse_slots = threading.Semaphore(MAX_PARSES)
     return server
 
@@ -700,6 +715,8 @@ def _sweep_forever(server) -> None:
             server.auth_limiter.sweep()
             server.push_limiter.sweep()
             server.api_limiter.sweep()
+            server.oops_limiter.sweep()
+            server.oops_total.sweep()
         except Exception as e:
             print("sweep", type(e).__name__, file=sys.stderr, flush=True)
 

@@ -32,7 +32,7 @@ vi.mock('../sun/forecast', async original => ({...await original<object>(), load
 let moved = () => {};
 const map = {getCenter: () => ({lat: 47, lng: 12}), on: (_: string, fn: () => void) => { moved = fn; }, off: () => {}};
 const settle = (ms = 5) => new Promise(r => setTimeout(r, ms));
-const render = () => {
+const useRendered = () => {
     hooks.at = 0;
     hooks.effects.length = 0;
     return useSun({manifest: {...FULL, sun: 'v/1/sun.bin'}, map: map as never, active: true});
@@ -41,7 +41,7 @@ const render = () => {
 describe('useSun', () => {
     beforeEach(() => { hooks.slots.length = 0; here.area = 'Berg'; loadForecast.mockClear(); });
     it('asks for the forecast again when the view comes back over a stale resort', async () => {
-        render();
+        useRendered();
         const locate = hooks.effects[0];
         const off = locate.run() as () => void;
         await settle();
@@ -53,16 +53,16 @@ describe('useSun', () => {
         again();
     });
     it('shows the block of the area moved to, though the key stays the same', async () => {
-        render();
+        useRendered();
         const off = hooks.effects[0].run() as () => void;
         await settle();
-        expect(render().block?.info.name).toBe('Berg');
+        expect(useRendered().block?.info.name).toBe('Berg');
         here.area = 'Tal';
-        render();
+        useRendered();
         moved();
         await settle(500); // past the debounce
-        expect(render().block?.info.name).toBe('Tal');
-        expect(render().resort?.name).toBe('Tal');
+        expect(useRendered().block?.info.name).toBe('Tal');
+        expect(useRendered().resort?.name).toBe('Tal');
         off();
     });
 });

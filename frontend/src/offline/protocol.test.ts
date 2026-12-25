@@ -93,6 +93,15 @@ describe('cachingProtocol', () => {
         expect(res.data).toEqual(bytes());
         expect(deps.onNetworkFailure).toHaveBeenCalledTimes(1);
     });
+    it('an archive that is gone is no lost network: it is told apart', async () => {
+        const {store, deps} = await setup();
+        const onGone = vi.fn();
+        await store.keepTile(tileKey(A, 3, 4, 5), bytes().buffer);
+        const inner = vi.fn().mockRejectedValue(new Error('Bad response code: 404'));
+        await cachingProtocol(inner, {...deps, onGone})(tileParams, abort());
+        expect(onGone).toHaveBeenCalledTimes(1);
+        expect(deps.onNetworkFailure).not.toHaveBeenCalled();
+    });
     it('nothing stored: throws the missing-tile error', async () => {
         const {deps} = await setup({online: () => false});
         const err = await cachingProtocol(ok(bytes()), deps)(tileParams, abort()).catch(e => e);

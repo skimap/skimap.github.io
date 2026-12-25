@@ -139,7 +139,6 @@ export default function StudioMap(props: Props) {
       else latest.current.onPoint([e.lngLat.lng, e.lngLat.lat])
     })
     return () => { map.remove(); mapRef.current = null }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {

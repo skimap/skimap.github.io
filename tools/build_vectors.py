@@ -34,6 +34,14 @@ def mark_uploaded(descents: list[dict]) -> list[dict]:
     return descents
 
 
+def for_phones(descents: Path, out: Path) -> Path:
+    """descents.json without the height profiles: the build needs them, the app never read them, and they were four
+    fifths of what every phone downloads at the start."""
+    rows = [{k: v for k, v in d.items() if k != 'prof'} for d in json.loads(descents.read_text(encoding='utf-8'))]
+    out.write_text(json.dumps(rows, separators=(',', ':')), encoding='utf-8')
+    return out
+
+
 def build_vectors(out_dir: Path, renderer: Path, input_dir: Path | None = None) -> dict[str, Path]:
     """Run the renderer once and return tracks.pmtiles, descents.json and heat.pmtiles.
 

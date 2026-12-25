@@ -35,6 +35,8 @@ export interface AreaRecord {
     sunFile?: 'sun' | 'suneu';
     /** URLs of the terrain shading tiles cached for this area. */
     shadeFiles?: string[];
+    /** The area's box [west, south, east, north]; earlier saves lack it. */
+    bbox?: [number, number, number, number];
     savedAt: number;
     complete: boolean;
 }
@@ -48,7 +50,7 @@ export interface TileStore {
     /** Add `area` as owner. `data` null means the tile is already stored; false: it was not (gone), nothing owned. */
     ownTile(key: string, data: ArrayBuffer | null, area: string): Promise<boolean>;
     /** Drop `area` as owner (except for tiles `keep` accepts); returns how many tiles it was dropped from. */
-    disown(area: string, keep?: (key: string) => boolean): Promise<number>;
+    disown(area: string, keep?: (key: string) => boolean, drop?: boolean): Promise<number>;
     autoBytes(): Promise<number>;
     pruneAuto(capBytes?: number): Promise<void>;
     getMeta(archiveUrl: string): Promise<unknown | null>;
@@ -157,7 +159,7 @@ export async function openTileStore(dbName = 'skimap-offline'): Promise<TileStor
                 return true;
             });
         },
-        disown(area, keep) {
+        disown(area, keep, drop = false) {
             return run(db, T, 'readwrite', async tx => {
                 const index = tx.objectStore('tiles').index('owners');
                 let count = 0;
@@ -171,8 +173,11 @@ export async function openTileStore(dbName = 'skimap-offline'): Promise<TileStor
                         const rec = c.value as TileRecord;
                         if (!keep?.(rec.key)) {
                             rec.owners = rec.owners.filter(o => o !== area);
-                            if (rec.owners.length === 0) { rec.auto = 1; freed += rec.size; }
-                            c.update(rec);
+                            if (rec.owners.length === 0 && drop) c.delete();
+                            else {
+                                if (rec.owners.length === 0) { rec.auto = 1; freed += rec.size; }
+                                c.update(rec);
+                            }
                             count++;
                         }
                         c.continue();

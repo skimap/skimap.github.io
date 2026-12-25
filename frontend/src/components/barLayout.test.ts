@@ -41,6 +41,8 @@ describe('barLayout', () => {
     expect(attributionBottom({panelHeight: 180, wide: true, bottomBar: false})).toBe('212px')
     expect(attributionBottom({panelHeight: 0, wide: false, bottomBar: true})).toBe('calc(56px + env(safe-area-inset-bottom))')
     expect(attributionBottom({panelHeight: 180, wide: false, bottomBar: true})).toBe('calc(236px + env(safe-area-inset-bottom))')
+    expect(attributionBottom({panelHeight: 0, wide: false, bottomBar: true, barShown: true, barHeight: 60})).toBe('calc(116px + env(safe-area-inset-bottom))')
+    expect(attributionBottom({panelHeight: 0, wide: false, bottomBar: true, barShown: false, barHeight: 60})).toBe('calc(56px + env(safe-area-inset-bottom))')
   })
   it('shows the key as a card only where it fits beside a left panel, else as the compact bar', () => {
     expect(legendForm(false, 390, 0)).toBe('bar')

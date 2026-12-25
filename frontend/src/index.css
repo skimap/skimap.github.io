@@ -138,8 +138,11 @@ html, body, #root {
     overscroll-behavior: none;
 }
 
-/* Only the map zooms: no page pinch and no double-tap zoom. Sheets keep their vertical scroll. */
+/* No double-tap zoom. A pinch enlarges an open sheet (ui/pageZoom.ts), but not the bars over the map. */
 html, body {
+    touch-action: manipulation;
+}
+[data-testid="top-bar"], nav, header, .maplibregl-map {
     touch-action: pan-x pan-y;
 }
 

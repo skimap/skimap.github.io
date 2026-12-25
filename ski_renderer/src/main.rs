@@ -987,7 +987,7 @@ fn encode_png(pm: &Pixmap) -> Vec<u8> {
     {
         let mut enc = png::Encoder::new(&mut out, TILE, TILE);
         enc.set_depth(png::BitDepth::Eight);
-        enc.set_compression(png::Compression::Best);
+        enc.set_compression(png::Compression::High);
         match quantized {
             Ok((palette, indices)) => {
                 enc.set_color(png::ColorType::Indexed);

@@ -732,7 +732,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     <Button variant="plain" small className="shrink-0" onClick={stopMeetPicking}>{t('route.cancel')}</Button>
                 </div>
             )}
-            {live.enabled && <JoinCard open={isOpen(sheets, 'join')} name={live.joinName} onName={live.setJoinName}
+            {live.enabled && <JoinCard open={isOpen(sheets, 'join')} resuming={live.resuming} name={live.joinName} onName={live.setJoinName}
                                        onJoin={live.join} onCancel={live.dismissJoin}/>}
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
                                          sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}

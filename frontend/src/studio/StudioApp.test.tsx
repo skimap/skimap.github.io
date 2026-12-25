@@ -13,7 +13,7 @@ it('shows a non-editor their account id', () => {
 })
 it('offers sign-in when signed out', () => {
   const h = gate({state: 'signed_out'})
-  expect(h).toContain('Continue with a passkey'); expect(h).toContain('We keep a random account number')
+  expect(h).toContain('Continue with a passkey'); expect(h).toContain('We keep no name and no email')
 })
 it('offers a retry when loading failed', () => {
   const h = gate({state: 'failed'})

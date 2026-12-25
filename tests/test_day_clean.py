@@ -297,6 +297,15 @@ def test_bad_point(lat, lon, ele):
     assert code_of(gpx("<trk><trkseg>" + pt(lat, lon, ele) + "</trkseg></trk>")) == "bad_point"
 
 
+def test_a_few_points_without_a_height_are_dropped_and_many_refused():
+    def day(missing):
+        pts = "".join('<trkpt lat="47.3" lon="12.7">%s<time>2026-02-01T10:00:%02dZ</time></trkpt>'
+                      % ("" if i in missing else "<ele>2000</ele>", i) for i in range(40))
+        return gpx("<trk><trkseg>" + pts + "</trkseg></trk>")
+    assert [len(s) for s in parse_gpx(day({3, 7}))] == [38]
+    assert code_of(day({3, 7, 9})) == "bad_point"
+
+
 def test_missing_coordinate_attribute_is_bad_point():
     assert code_of(gpx("<trk><trkseg><trkpt lat=\"47\"><ele>1</ele><time>2026-02-01T10:00:00Z</time></trkpt></trkseg></trk>")) == "bad_point"
 

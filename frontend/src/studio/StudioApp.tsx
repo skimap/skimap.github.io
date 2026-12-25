@@ -23,7 +23,7 @@ export type GateState = 'signed_out' | 'not_staff' | 'failed'
 type Problem = ReturnType<typeof signInProblem>
 
 const PROBLEM_TEXT = {
-  unsupported: 'day.signIn.unsupported', offline: 'day.signIn.offline', failed: 'day.signIn.failed', noKey: 'day.signIn.noKey',
+  unsupported: 'day.signIn.unsupported', offline: 'day.signIn.offline', failed: 'day.signIn.failed', noKey: 'day.signIn.noKey', notVerified: 'day.signIn.notVerified',
 } as const
 const ROLE_TEXT = {owner: 'studio.role.owner', editor: 'studio.role.editor'} as const
 
@@ -45,7 +45,7 @@ export function GateView({state, accountId, problem, busy, onSignIn, onCreate}: 
       {state === 'signed_out' && (
         <>
           <Button full className="mt-4 py-3" disabled={busy} onClick={onSignIn}>
-            <span className="inline-flex items-center justify-center gap-2"><PasskeyIcon size={20}/>{t('day.signIn.passkey')}</span>
+            <span className="inline-flex items-center justify-center gap-2"><span className="shrink-0"><PasskeyIcon size={24}/></span>{t('day.signIn.passkey')}</span>
           </Button>
           <Button variant="plain" full className="mt-2 py-3" disabled={busy} onClick={onCreate}>{t('day.signIn.create')}</Button>
           <p className="m-0 mt-3 text-subhead text-ink-2">{t('day.signIn.kept')}</p>

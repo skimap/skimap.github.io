@@ -87,7 +87,7 @@ describe('tab bodies', () => {
 describe('ProfileTab', () => {
     const state = (o: Partial<AccountState> = {}): AccountState => ({
         id: 'AbCdEfGhIjKlMnOpQrStUv', methods: {passkeys: 2, google: true}, confirming: false, setConfirming: noop, error: null, merged: false,
-        linking: false, editor: false, slot: {current: null}, showGoogle: false, addPasskey: noop, usePasskey: noop, erase: noop, ...o})
+        linking: false, editor: false, slot: {current: null}, showGoogle: false, addPasskey: noop, usePasskey: noop, keys: null, note: null, dropPasskey: noop, signOutOthers: noop, erase: noop, ...o})
     const profile = (a: AccountState) => render(<ProfileTab a={a} onAddDay={noop} onSeeAll={noop}/>)
     it('shows the sign-in methods, the id with Copy and the danger zone', () => {
         const h = profile(state())

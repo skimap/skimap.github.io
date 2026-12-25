@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import type {MyUpload} from '../day/client'
 import {chipCounts, dayLabel, dayText, filterDays, NO_FILTER, resortsOf, seasonsOf, type DayFilter, type StatusFilter} from '../day/daysModel'
 import {countKey, format, StringKey, useLang} from '../i18n'
@@ -15,7 +15,7 @@ const PILL: Record<MyUpload['status'], string> = {map: 'bg-accent-tint text-acce
 /** Two columns on a phone; from 640 px as many 240 px columns as the window it sits in has room for (4 in the full window). */
 export const DAY_GRID = 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3';
 
-const FIELD = 'min-h-[44px] sm:min-h-[32px] px-3 rounded-btn bg-surface-2 text-ink text-callout border border-field-border min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
+const FIELD = 'min-h-[44px] sm:min-h-[32px] px-3 rounded-btn bg-surface-2 text-ink placeholder:text-ink-2 text-callout border border-field-border min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
 
 /** Search, season, resort, status chips with counts, and the sort. The chips scroll sideways on a phone. */
 export function DayFilters({filter, counts, seasons, resorts, onChange}: {
@@ -93,21 +93,38 @@ function DayTile({day, ...p}: TilesProps & {day: MyUpload}) {
     const menu = p.menuId === day.id;
     const asking = p.confirmId === day.id;
     const hidden = day.status === 'hidden';
+    const reported = hidden && day.reported === true;
     const trigger = useRef<HTMLButtonElement>(null);
     const menuEl = useRef<HTMLDivElement>(null);
+    // The menu hangs from the button's right side; on a left-hand tile of a phone it would start off the screen.
+    useLayoutEffect(() => {
+        const el = menuEl.current;
+        const edge = el?.closest('[data-testid="day-tiles"]')?.getBoundingClientRect().left;
+        if (!menu || !el || edge === undefined) return;
+        const over = edge - el.getBoundingClientRect().left;
+        if (over > 0) el.style.right = `${-over}px`;
+    }, [menu]);
+    const question = useRef<HTMLDivElement>(null);
+    // The question can open below the edge of the screen: bring it in, and let a screen reader land on it.
+    useEffect(() => {
+        if (!asking) return;
+        question.current?.scrollIntoView?.({block: 'nearest'});
+        question.current?.focus({preventScroll: true});
+    }, [asking]);
     // The menu takes focus when it opens, so Esc is heard there and closes only the menu.
     useEffect(() => { if (menu) menuEl.current?.querySelector<HTMLElement>('[data-first-item]')?.focus(); }, [menu]);
     const item = 'w-full min-h-[44px] sm:min-h-[32px] px-3 text-left text-callout font-semibold bg-transparent border-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text active:bg-surface-2';
     return (
         <li data-testid="day-tile" className="relative flex flex-col bg-surface-2 rounded-tile min-w-0">
             <button type="button" onClick={() => p.onShow(day.id, dayLabel(day, lang))}
-                    className="flex flex-col gap-2 p-3 pr-12 text-left bg-transparent border-none cursor-pointer text-ink rounded-tile min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
-                <span className="block w-full aspect-[4/3] bg-surface rounded-sm overflow-hidden"><TrackSketch sketch={day.sketch} size={96}/></span>
+                    className="flex flex-col gap-2 p-3 text-left bg-transparent border-none cursor-pointer text-ink rounded-tile min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
+                <span className="block w-[calc(100%-36px)] aspect-[4/3] bg-surface rounded-sm overflow-hidden"><TrackSketch sketch={day.sketch} size={96}/></span>
                 <span className="text-footnote text-ink-2">{dayText(day, lang)}</span>
-                <span className="text-body font-semibold break-words">{day.resort ?? t('day.preview')}</span>
+                <span className="text-body font-semibold break-words hyphens-auto">{day.resort ?? t('day.preview')}</span>
                 <span className="text-subhead text-ink-2">{format(t(countKey(day.parts, 'day.descentsOne', 'day.descentsN')), {n: day.parts})} · {format(t('day.km'), {km})}</span>
             </button>
-            <span data-testid="day-tile-pill" className={`self-start mx-3 mb-3 px-2 rounded-full text-footnote font-semibold ${PILL[day.status]}`}>{t(STATUS_KEY[day.status])}</span>
+            <span data-testid="day-tile-pill" className={`self-start mx-3 mb-3 px-2 rounded-full text-footnote font-semibold ${PILL[day.status]}`}>{t(reported ? 'day.status.reported' : STATUS_KEY[day.status])}</span>
+            {reported && <p data-testid="day-tile-reported" className="m-0 mx-3 mb-3 text-footnote text-ink-2">{t('day.reportedNote')}</p>}
             <div className="absolute top-1 right-1">
                 <button type="button" ref={trigger} aria-label={t('day.menu')} aria-haspopup="menu" aria-expanded={menu} onClick={() => p.onMenu(menu ? null : day.id)}
                         className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-full bg-transparent border-none cursor-pointer text-ink-2 active:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text">
@@ -118,18 +135,19 @@ function DayTile({day, ...p}: TilesProps & {day: MyUpload}) {
                         <div className="fixed inset-0 z-10" aria-hidden="true" onClick={() => p.onMenu(null)}/>
                         <div role="menu" ref={menuEl} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); p.onMenu(null); trigger.current?.focus(); } }}
                              className="absolute right-0 top-full z-20 min-w-[200px] py-1 bg-surface text-ink rounded-btn shadow-control border border-separator">
-                            <button type="button" role="menuitem" data-first-item className={item} onClick={() => { p.onMenu(null); p.onHide(day.id, !hidden); }}>{t(hidden ? 'day.showAgain' : 'day.hide')}</button>
-                            <button type="button" role="menuitem" className={`${item} text-danger`} onClick={() => { p.onMenu(null); p.onAsk(day.id); }}>{t('day.delete')}</button>
+                            {/* A reported day is the owner's to put back. */}
+                            {!reported && <button type="button" role="menuitem" data-first-item className={item} onClick={() => { p.onMenu(null); p.onHide(day.id, !hidden); }}>{t(hidden ? 'day.showAgain' : 'day.hide')}</button>}
+                            <button type="button" role="menuitem" data-first-item={reported ? '' : undefined} className={`${item} text-danger`} onClick={() => { p.onMenu(null); p.onAsk(day.id); }}>{t('day.delete')}</button>
                         </div>
                     </>
                 )}
             </div>
             {p.failedId === day.id && <p role="alert" className="m-0 mx-3 mb-3 text-subhead text-danger">{t('day.showFailed')}</p>}
             {asking && (
-                <div role="alert" className="flex flex-col gap-2 mx-3 mb-3">
+                <div role="alert" ref={question} tabIndex={-1} className="flex flex-col gap-2 mx-3 mb-3 outline-none">
                     <p className="m-0 text-subhead text-ink-2">{t('day.deleteConfirm')}</p>
                     <Button variant="destructive-confirm" small onClick={() => p.onDelete(day.id)}>{t('day.deleteYes')}</Button>
-                    <Button variant="plain" small onClick={p.onCancel}>{t('day.keep')}</Button>
+                    <Button variant="plain" small onClick={() => { p.onCancel(); trigger.current?.focus(); }}>{t('day.keep')}</Button>
                 </div>
             )}
         </li>

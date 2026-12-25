@@ -13,6 +13,7 @@ import {showPreview} from '../day/preview'
 import {countKey, format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import Modal from '../ui/Modal'
+import {PrivacyLink} from '../ui/PrivacyLink'
 import {StatTile} from '../ui/StatTile'
 import BatchList from './BatchList'
 import BottomSheet from './BottomSheet'
@@ -77,6 +78,7 @@ export function DayBody({view, onChoose, onDay = noop}: {view: DayView; onChoose
                             {format(t('day.leftOut'), {what: view.result.leftOut.map(c => LEFT_KEY[c] ? t(LEFT_KEY[c]) : c).join(', ')})}
                         </p>
                     )}
+                    <p data-testid="day-public" className="m-0 text-footnote text-ink-2">{t('day.publicNote')} <PrivacyLink/></p>
                     {view.unconfirmed && <p role="alert" className="m-0 text-subhead font-semibold text-warn">{t('day.unconfirmed')}</p>}
                     {view.serverError && <p role="alert" className="m-0 text-subhead font-semibold text-danger">{t('day.serverFailed')}</p>}
                 </div>
@@ -175,7 +177,8 @@ export function DayFooter({view, batch, offline, asking = false, onAdd, onChoose
 export type Mine = {status: 'loading'} | {status: 'error'} | {status: 'ready'; uploads: MyUpload[]};
 
 const ACTION_KEY = {delete: 'day.deleteFailed', hide: 'day.hideFailed', account: 'day.accountFailed', sign_in: 'day.reject.sign_in',
-    link: 'account.linkFailed', staff: 'account.staffAccount', google_taken: 'account.googleTaken', unsupported: 'day.signIn.unsupported', fresh: 'account.freshSignIn'} as const;
+    link: 'account.linkFailed', staff: 'account.staffAccount', google_taken: 'account.googleTaken', unsupported: 'day.signIn.unsupported', fresh: 'account.freshSignIn',
+    last_sign_in: 'account.lastSignIn', passkey: 'account.passkeyFailed', others: 'account.passkeyFailed'} as const;
 
 /** Says that a delete did not happen (or that the session ended); nothing when all is well. */
 export function ActionNote({error}: {error: ActionError}) {
@@ -220,6 +223,7 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
     const discard = useCallback(() => {
         life.current.invalidate();
         setView(PICK); setConfirmId(null); setMenuId(null); setActionError(null); setAsking(false);
+        if (batchFinished(batchRun.getSnapshot())) batchRun.clear(); // the next visit starts with an empty box
         onClose();
     }, [onClose]);
     // A previewed day is not thrown away by one stray tap: the first close asks, Keep goes back to the day.
@@ -301,9 +305,12 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
     const signInForBatch = () => { batchRun.askSignIn(); onNeedSignIn(); };
     const another = () => { if (batchRun.clear()) choose(); };
 
+    // Add was pressed while signed out: once signed in, the day goes without a second press.
+    const wantsAdd = useRef(false);
     const add = () => {
         if (!hasPreview(view) || view.sending || !dayOk(view.day, localToday())) return;
-        if (!token) { onNeedSignIn(); return; }
+        if (!token) { wantsAdd.current = true; onNeedSignIn(); return; }
+        wantsAdd.current = false;
         const sent = view;
         void guard.current.run(async () => {
             const mark = life.current.begin();
@@ -315,9 +322,17 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
             setView(o.view);
             if (o.clearToken) setToken(null);
             if (o.refresh) void refresh();
-            if (o.needSignIn) onNeedSignIn();
+            if (o.needSignIn) { wantsAdd.current = true; onNeedSignIn(); }
         });
     };
+
+    useEffect(() => {
+        if (!hasPreview(view)) wantsAdd.current = false;
+        else if (wantsAdd.current && open) {
+            if (token) add();
+            else wantsAdd.current = false; // came back without signing in
+        }
+    }, [view, token, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
     /** The person corrects the date of the day being added. */
     const setDay = (day: string) => setView(v => hasPreview(v) && !v.sending ? {...v, day} : v);

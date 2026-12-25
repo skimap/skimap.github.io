@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {DescentStats} from '../map/descents'
-import {cardHidden, hiddenDescentIds, hiddenSegmentIds, REFRESH_MS, watchHidden} from './hidden'
+import {cardHidden, hiddenDescentIds, hiddenKey, hiddenNames, hiddenSegmentIds, REFRESH_MS, watchHidden} from './hidden'
 
 const stat = (id: number, file: string): DescentStats => ({id, file, date: null, len: 1, drop: 1, avg: 1, max: 1})
 
@@ -91,10 +91,10 @@ describe('with the day server on', () => {
     const {watchHidden: watch} = await import('./hidden')
     expect(dayEnabled()).toBe(true)
     const got: string[][] = []
-    const stop = watch(files => got.push(files))
+    const stop = watch(list => got.push(list.items))
     await vi.advanceTimersByTimeAsync(0)
     expect(f).toHaveBeenCalledTimes(1)
-    expect(f.mock.calls[0][0]).toBe('https://day.example/day/hidden')
+    expect(f.mock.calls[0][0]).toBe('https://day.example/day/hidden?v=2')
     expect(got).toEqual([['day-abc-1']])
     await vi.advanceTimersByTimeAsync(REFRESH_MS)
     expect(f).toHaveBeenCalledTimes(2)
@@ -116,9 +116,30 @@ describe('with the day server on', () => {
   it('keeps the old list when the server fails', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', {status: 500})))
     const got: string[][] = []
-    const stop = watchHidden(f => got.push(f), true)
+    const stop = watchHidden(l => got.push(l.items), true)
     await new Promise(r => setTimeout(r, 0))
     stop()
     expect(got).toEqual([])
+  })
+})
+
+describe('the hashed list', () => {
+  const stats = [{file: 'day-abc-1.gpx'}, {file: 'Mátra 5.gpx'}] as Parameters<typeof hiddenNames>[1]
+  it('uses the same key as the server (day/store.py)', async () => {
+    expect(await hiddenKey('Mátra 5')).toBe('dbb216c04131de10')
+  })
+  it('finds the names on the map that the keys stand for', async () => {
+    expect(await hiddenNames({hashed: true, items: ['dbb216c04131de10', 'ffffffffffffffff']}, stats)).toEqual(['Mátra 5'])
+  })
+  it('takes plain names from an older server as they are', async () => {
+    expect(await hiddenNames({hashed: false, items: ['day-abc-1']}, stats)).toEqual(['day-abc-1'])
+  })
+  it('hands on the keys when the answer has them', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({keys: ['aa'], files: ['old']}), {status: 200})))
+    const got: unknown[] = []
+    const stop = watchHidden(l => got.push(l), true)
+    await new Promise(r => setTimeout(r, 0))
+    stop()
+    expect(got).toEqual([{hashed: true, items: ['aa']}])
   })
 })

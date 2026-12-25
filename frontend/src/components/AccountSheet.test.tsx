@@ -111,8 +111,8 @@ describe('finishLink', () => {
 
 describe('fresh sign-in message', () => {
     it('is said in both languages', () => {
-        expect(STRINGS.en['account.freshSignIn']).toBe('To add a sign-in method, sign out and sign in again, then add it within 10 minutes.')
-        expect(STRINGS.hu['account.freshSignIn']).toBe('Új bejelentkezési mód hozzáadásához jelentkezz ki, majd be újra, és 10 percen belül add hozzá.')
+        expect(STRINGS.en['account.freshSignIn']).toBe('For this, sign out, sign in again and try within 10 minutes.')
+        expect(STRINGS.hu['account.freshSignIn']).toBe('Ehhez jelentkezz ki, majd be újra, és 10 percen belül próbáld meg.')
     })
 })
 

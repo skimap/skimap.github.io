@@ -352,11 +352,12 @@ describe('rows whose descents are all reported', () => {
         expect(fullyHidden([], [1])).toBe(false)
         expect(fullyHidden([1], [])).toBe(false)
     })
-    it('offers no Show on a fully hidden row, and Show on the others', () => {
+    it('leaves out a day that is off the map, and counts the others', () => {
         expect(render([]).match(/>Show</g)?.length).toBe(3)
         const h = render([1, 2])
         expect(h.match(/>Show</g)?.length).toBe(2)
-        expect(h.match(/>Report a problem</g)?.length).toBe(3)
+        expect(h.match(/>Report a problem</g)?.length).toBe(2)
+        expect(render([1, 2, 3, 4])).toContain('>1</span>')
     })
 })
 

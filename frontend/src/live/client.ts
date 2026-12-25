@@ -6,9 +6,16 @@ export interface Member { id: string; name: string; lat: number | null; lon: num
 export interface Meet { lat: number; lon: number; label: string; mode: Mode; noLifts: boolean; by: string; age: number }
 /** `meet` is undefined when the server predates the meeting point. */
 export interface PostOk { members: Member[]; meet: Meet | null | undefined }
-export type LiveFailure = 'offline' | 'ended' | 'busy' | 'full'
+export type LiveFailure = 'offline' | 'ended' | 'busy' | 'full' | 'bad-name'
 export type MeetFailure = LiveFailure | 'not-member'
 export type MeetInput = {lat: number; lon: number; label: string; mode: Mode; noLifts: boolean}
+
+/** Characters the server takes although they do not show: names in some scripts and emoji are made with them. */
+const JOINERS = /[\u200c\u200d\u{E0020}-\u{E007F}]/u
+
+/** The name without the invisible characters that a paste can bring along; the server refuses those (live/server.py `_plain`). */
+export const cleanName = (name: string): string =>
+  [...name].filter(c => JOINERS.test(c) || !/[\p{Cc}\p{Cf}]/u.test(c)).join('').trim()
 
 const TIMEOUT_MS = 8000
 let warnedBadRequest = false
@@ -42,6 +49,10 @@ function failure(status: number): LiveFailure {
     console.warn('live: server rejected a request as malformed (client bug)')
   }
   return 'offline'
+}
+
+async function errorOf(res: Response): Promise<unknown> {
+  try { return (await res.json())?.error } catch { return null }
 }
 
 export async function createGroup(): Promise<string | LiveFailure> {
@@ -102,6 +113,7 @@ export async function postPosition(
     body: JSON.stringify(me),
   })
   if (res === 'offline') return 'offline'
+  if (res.status === 400 && await errorOf(res) === 'bad_name') return 'bad-name'
   if (!res.ok) return failure(res.status)
   return readPostOk(res)
 }

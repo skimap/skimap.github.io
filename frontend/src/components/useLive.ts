@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {StringKey, useLang} from '../i18n'
-import {createGroup, LIVE_URL, type MeetInput, type Member} from '../live/client'
+import {cleanName, createGroup, LIVE_URL, type MeetInput, type Member} from '../live/client'
 import {inviteUrl} from '../live/invite'
 import {defaultSession, type EtaSource, type LiveState, type MeetResult} from '../live/session'
 import {setMembers} from '../map/liveLayer'
@@ -12,7 +12,7 @@ const REDRAW_MS = 15000;
 const GROUP_ID = /^[A-Za-z0-9_-]{22}$/;
 
 const failureKey = (why: string): StringKey =>
-    why === 'busy' ? 'live.busy' : why === 'full' ? 'live.full' : why === 'ended' ? 'live.ended' : 'live.offline';
+    why === 'busy' ? 'live.busy' : why === 'full' ? 'live.full' : why === 'ended' ? 'live.ended' : why === 'bad-name' ? 'live.badName' : 'live.offline';
 
 /**
  * Everything the group feature does besides drawing the sheet: the session, my position while sharing,
@@ -26,6 +26,9 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     const [joining, setJoining] = useState<string | null>(invite && LIVE_URL !== '' ? invite : null);
     // Counts startJoin calls, so the join card can be shown again for a group that is already being joined.
     const [joinAsked, setJoinAsked] = useState(0);
+    /** The join card is about the group of the last visit. */
+    const [resuming, setResuming] = useState(false);
+    const invited = useRef(joining !== null);
     const [joinName, setJoinName] = useState(session?.state.name ?? '');
     const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
     const toast = useRef(onToast);
@@ -39,11 +42,13 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         let last = session.state.status;
         const off = session.subscribe(s => {
             setState(s);
-            if (s.status !== last && (s.status === 'ended' || s.status === 'full')) toast.current(s.status === 'ended' ? 'live.ended' : 'live.full');
+            if (s.status !== last && (s.status === 'ended' || s.status === 'full' || s.status === 'bad-name')) toast.current(failureKey(s.status));
             last = s.status;
         });
         setState(session.state);
-        session.resume();
+        // After more than a few minutes the join card asks, so opening the map does not share a position unasked.
+        const ask = session.resume();
+        if (ask && !invited.current) { setJoining(ask); setResuming(true); }
         return off;
     }, [session]);
 
@@ -96,6 +101,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
 
     const start = useCallback(async (name: string): Promise<StringKey | null> => {
         if (!session) return null;
+        if (cleanName(name) === '') return 'live.badName';
         const made = await createGroup();
         if (!GROUP_ID.test(made)) return failureKey(made);
         session.start(made, name);
@@ -114,11 +120,16 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         if (r === 'copied') toast.current('share.done');
     }, [group, getHash, t]);
     /** Offer to join `group`, as an invite link does. */
-    const startJoin = useCallback((group: string) => { if (session) { setJoining(group); setJoinAsked(n => n + 1); } }, [session]);
-    const dismissJoin = useCallback(() => setJoining(null), []);
+    const startJoin = useCallback((group: string) => { if (session) { setResuming(false); setJoining(group); setJoinAsked(n => n + 1); } }, [session]);
+    const dismissJoin = useCallback(() => {
+        if (resuming) session?.forget();
+        setResuming(false);
+        setJoining(null);
+    }, [session, resuming]);
     const join = useCallback(() => {
         if (!session || !joining) return;
-        session.start(joining, joinName.trim());
+        session.start(joining, joinName);
+        setResuming(false);
         setJoining(null);
     }, [session, joining, joinName]);
 
@@ -131,6 +142,6 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         enabled: session !== null, status, sharing, noPosition: state?.noPosition ?? false, count, me, elapsed, members: members ?? [], name: state?.name ?? '',
         start, stop, fly, sendInvite,
         meet: state?.meet ?? null, supportsMeet, canMeet: sharing && supportsMeet, setMeet, clearMeet, setEtaSource,
-        joining, joinAsked, startJoin, joinName, setJoinName, join, dismissJoin,
+        joining, resuming, joinAsked, startJoin, joinName, setJoinName, join, dismissJoin,
     };
 }

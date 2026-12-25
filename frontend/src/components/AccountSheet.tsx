@@ -1,10 +1,12 @@
 import {useEffect, useRef, useState, type RefObject} from 'react'
 import type {StringKey} from '../i18n'
 import {format, useLang} from '../i18n'
-import {deleteAccount, me} from '../day/client'
+import {deleteAccount, logoutOthers, me, myPasskeys, removePasskey, type DayResult, type PasskeyInfo} from '../day/client'
 import {googleClientId, linkGoogle, loadGoogle, linkPasskey, setToken, type LinkResult} from '../day/auth'
 import {afterAccountDelete, createGuard, type ActionError} from '../day/dayState'
 import {Button} from '../ui/Button'
+import {formatDate} from '../map/descents'
+import {PrivacyLink} from '../ui/PrivacyLink'
 import {FlagIcon, PasskeyIcon, UploadIcon} from '../ui/icons'
 import {ListGroup, ListRow} from '../ui/List'
 import OwnerTools from './OwnerTools';
@@ -30,6 +32,7 @@ export function linkError(code: string): ActionError | 'none' {
     if (code === 'unsupported') return 'unsupported';
     if (code === 'sign_in') return 'sign_in';
     if (code === 'fresh_sign_in') return 'fresh';
+    if (code === 'last_sign_in') return 'last_sign_in';
     return 'link';
 }
 
@@ -41,8 +44,20 @@ export function finishLink(r: LinkResult, deps: {setToken: (t: string) => void; 
     return {error: 'none', merged: r.merged};
 }
 
+/** What the sheet says after removing a passkey or signing the other devices out. */
+export function safetyError(r: DayResult<void>, otherwise: 'passkey' | 'others'): ActionError {
+    if (r.ok) return null;
+    if (r.status === 401) return 'sign_in';
+    const known = r.status !== 'offline' && r.code ? linkError(r.code) : 'link';
+    return known === 'fresh' || known === 'last_sign_in' ? known : otherwise;
+}
+
 interface MethodsProps {
     methods: Methods;
+    /** Each passkey with the day it was added; null while unknown or with an older server. */
+    keys?: PasskeyInfo[] | null;
+    onRemovePasskey?: (id: string) => void;
+    onSignOutOthers?: () => void;
     busy: boolean;
     /** Where Google's button is drawn, when Google is not linked yet and is configured. */
     googleSlot: RefObject<HTMLDivElement> | null;
@@ -50,17 +65,47 @@ interface MethodsProps {
     onUsePasskey: () => void;
 }
 
-function SignInMethods({methods, busy, googleSlot, onAddPasskey, onUsePasskey}: MethodsProps) {
+/** One passkey, with a Remove button that asks first. */
+function PasskeyRow({info, busy, onRemove}: {info: PasskeyInfo; busy: boolean; onRemove?: (id: string) => void}) {
+    const {t, lang} = useLang();
+    const [asking, setAsking] = useState(false);
+    const day = info.added ? formatDate(info.added.slice(0, 10), lang) : null;
+    return (
+        <div data-testid="account-passkey" className="flex flex-col gap-2 px-4 py-2">
+            <div className="flex items-center gap-3 min-h-[44px]">
+                <span className="shrink-0"><PasskeyIcon/></span>
+                <span className="flex-1 min-w-0 break-words text-body font-semibold">{day ? format(t('account.passkeyAdded'), {date: day}) : t('account.passkeyOld')}</span>
+                {onRemove && !asking && <Button variant="secondary" small disabled={busy} onClick={() => setAsking(true)}>{t('account.passkeyRemove')}</Button>}
+            </div>
+            {asking && (
+                <div role="alert" className="flex flex-col gap-2">
+                    <p className="m-0 text-subhead text-ink-2">{t('account.passkeyRemoveAsk')}</p>
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="destructive-confirm" small disabled={busy} onClick={() => { setAsking(false); onRemove?.(info.id); }}>{t('account.passkeyRemoveYes')}</Button>
+                        <Button variant="plain" small onClick={() => setAsking(false)}>{t('day.keep')}</Button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+export function SignInMethods({methods, keys = null, busy, googleSlot, onAddPasskey, onUsePasskey, onRemovePasskey, onSignOutOthers}: MethodsProps) {
     const {t} = useLang();
+    // The last way in stays: the server refuses to remove it, so the button is not offered.
+    const canRemove = !!keys && (keys.length > 1 || methods.google);
     return (
         <>
             <ListGroup label={t('account.methods')}>
-                <ListRow testId="account-passkeys" icon={<PasskeyIcon/>} title={format(t('account.passkeys'), {n: methods.passkeys})}/>
+                {keys && keys.length > 0
+                    ? keys.map(k => <PasskeyRow key={k.id} info={k} busy={busy} onRemove={canRemove ? onRemovePasskey : undefined}/>)
+                    : <ListRow testId="account-passkeys" icon={<PasskeyIcon/>} title={format(t('account.passkeys'), {n: methods.passkeys})}/>}
                 <ListRow testId="account-add-passkey" title={t('account.addPasskey')} chevron onClick={busy ? undefined : onAddPasskey}/>
                 <ListRow testId="account-use-passkey" title={t('account.usePasskey')} chevron onClick={busy ? undefined : onUsePasskey}/>
                 {methods.google && <ListRow testId="account-google-linked" title={t('account.googleLinked')}/>}
                 {/* Light colour scheme on the frame's element, as in the sign-in sheet: a dark page would give Google's frame a white backdrop. */}
                 {!methods.google && googleSlot && <div data-testid="account-google-slot" ref={googleSlot} className="flex min-h-[44px] items-center justify-center px-4 py-2 [color-scheme:light]"/>}
+                {onSignOutOthers && <ListRow testId="account-sign-out-others" title={t('account.signOutOthers')} onClick={busy ? undefined : onSignOutOthers}/>}
             </ListGroup>
             <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.methodsHint')}</p>
         </>
@@ -85,7 +130,7 @@ export function AccountIdCard({id}: {id: string | null}) {
                     {id && <Button variant="plain" small data-testid="account-copy" onClick={copy}>{t(copied ? 'account.copied' : 'account.copy')}</Button>}
                 </div>
             </ListGroup>
-            <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.idHint')}</p>
+            <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.idHint')} <PrivacyLink/></p>
         </>
     );
 }
@@ -118,6 +163,9 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
     const [confirming, setConfirming] = useState(false);
     const [error, setError] = useState<ActionError>(null);
     const [merged, setMerged] = useState(false);
+    const [keys, setKeys] = useState<PasskeyInfo[] | null>(null);
+    /** What the last action did, when nothing else on the screen shows it. */
+    const [note, setNote] = useState<StringKey | null>(null);
     const [linking, setLinking] = useState(false);
     const [reloads, setReloads] = useState(0);
     const guard = useRef(createGuard());
@@ -125,7 +173,7 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
     const tokenRef = useRef(token);
     tokenRef.current = token;
     const clientId = googleClientId();
-    useEffect(() => { if (open) { setConfirming(false); setError(null); setMerged(false); } }, [open]);
+    useEffect(() => { if (open) { setConfirming(false); setError(null); setMerged(false); setNote(null); } }, [open]);
     useEffect(() => {
         if (!open || !token) return;
         let live = true;
@@ -138,21 +186,24 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
             } else if (r.status === 401) { setToken(null); onClose(); }
             else setId(cur => cur ?? '');
         });
+        void myPasskeys(token).then(r => { if (live && r.ok && Array.isArray(r.data?.passkeys)) setKeys(r.data.passkeys); });
         return () => { live = false; };
     }, [open, token, reloads]); // eslint-disable-line react-hooks/exhaustive-deps
     // Not the previous account's id while a different session loads.
-    useEffect(() => { setId(null); setMethods(null); setEditor(false); }, [open, token]);
+    useEffect(() => { setId(null); setMethods(null); setKeys(null); setEditor(false); }, [open, token]);
 
-    const link = (start: (tk: string) => Promise<LinkResult>) => {
+    const link = (start: (tk: string) => Promise<LinkResult>, done: StringKey) => {
         const tk = tokenRef.current;
         if (!tk) return;
         void guard.current.run(async () => {
-            setLinking(true); setError(null); setMerged(false);
+            setLinking(true); setError(null); setMerged(false); setNote(null);
             try {
-                const o = finishLink(await start(tk), {setToken, reload: () => setReloads(n => n + 1)});
+                const r = await start(tk);
+                const o = finishLink(r, {setToken, reload: () => setReloads(n => n + 1)});
                 if (o.error === 'sign_in') { setToken(null); onClose(); return; }
                 setError(o.error === 'none' ? null : o.error);
                 setMerged(o.merged);
+                setNote(o.error === 'none' && !o.merged && r.ok ? done : null);
             } finally {
                 setLinking(false);
             }
@@ -163,10 +214,26 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
         const el = slot.current;
         if (!open || !showGoogle || !el) return;
         let live = true;
-        void loadGoogle(clientId, credential => { if (live) link(tk => linkGoogle(tk, credential)); }, el,
+        void loadGoogle(clientId, credential => { if (live) link(tk => linkGoogle(tk, credential), 'account.linked'); }, el,
             {lang, dark: window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false});
         return () => { live = false; };
     }, [open, showGoogle, clientId, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+    /** Removing a passkey and signing out elsewhere: one at a time, then the list is read again. */
+    const secure = (act: (tk: string) => Promise<DayResult<void>>, otherwise: 'passkey' | 'others', done: StringKey | null) => {
+        const tk = tokenRef.current;
+        if (!tk) return;
+        void guard.current.run(async () => {
+            setLinking(true); setError(null); setMerged(false); setNote(null);
+            try {
+                const failed = safetyError(await act(tk), otherwise);
+                if (failed === 'sign_in') { setToken(null); onClose(); return; }
+                setError(failed);
+                if (!failed) { setNote(done); setReloads(n => n + 1); }
+            } finally {
+                setLinking(false);
+            }
+        });
+    };
     const erase = () => {
         if (!token) return;
         void guard.current.run(async () => {
@@ -177,9 +244,11 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
         });
     };
     return {
-        id, methods, editor, confirming, setConfirming, error, merged, linking, slot, showGoogle, erase,
-        addPasskey: () => link(tk => linkPasskey(tk, 'register')),
-        usePasskey: () => link(tk => linkPasskey(tk, 'login')),
+        id, methods, keys, note, editor, confirming, setConfirming, error, merged, linking, slot, showGoogle, erase,
+        addPasskey: () => link(tk => linkPasskey(tk, 'register'), 'account.linked'),
+        usePasskey: () => link(tk => linkPasskey(tk, 'login'), 'account.sameKey'),
+        dropPasskey: (key: string) => secure(tk => removePasskey(key, tk), 'passkey', null),
+        signOutOthers: () => secure(logoutOthers, 'others', 'account.signedOutOthers'),
     };
 }
 export type AccountState = ReturnType<typeof useAccountState>;
@@ -190,9 +259,10 @@ export async function signOutAndClose(session: {signOut: () => Promise<void>}, o
     await session.signOut();
 }
 
-/** The merged note, shown after two accounts were joined. */
-export function MergedNote({merged}: {merged: boolean}) {
+/** The merged note, shown after two accounts were joined, or what else the last action did. */
+export function MergedNote({merged, note = null}: {merged: boolean; note?: StringKey | null}) {
     const {t} = useLang();
+    if (!merged && note) return <p role="status" data-testid="account-note" className="m-0 text-subhead font-semibold text-ink">{t(note)}</p>;
     return merged ? <p role="status" data-testid="account-merged" className="m-0 text-subhead font-semibold text-ink">{t('account.merged')}</p> : null;
 }
 
@@ -220,14 +290,18 @@ interface BodyProps {
     googleSlot?: RefObject<HTMLDivElement> | null;
     onAddPasskey?: () => void;
     onUsePasskey?: () => void;
+    keys?: PasskeyInfo[] | null;
+    onRemovePasskey?: (id: string) => void;
+    onSignOutOthers?: () => void;
 }
 
 /** The phone's account sheet: sign-in methods, your days, the owner's tools, your id, then leaving. */
-export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}}: BodyProps) {
+export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}, keys, onRemovePasskey, onSignOutOthers}: BodyProps) {
     const {t} = useLang();
     return (
         <div className="flex flex-col gap-5 pb-2">
-            {methods && <SignInMethods methods={methods} busy={linking} googleSlot={googleSlot} onAddPasskey={onAddPasskey} onUsePasskey={onUsePasskey}/>}
+            {methods && <SignInMethods methods={methods} keys={keys} busy={linking} googleSlot={googleSlot} onAddPasskey={onAddPasskey} onUsePasskey={onUsePasskey}
+                                       onRemovePasskey={onRemovePasskey} onSignOutOthers={onSignOutOthers}/>}
             <ListGroup label={t('day.mine')}>
                 <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
                 {token && <TellSwitch token={token}/>}
@@ -253,8 +327,9 @@ export function ProfileTab({a, onAddDay, onSeeAll, owner, token}: {a: AccountSta
     return (
         <div data-testid="account-profile" className="flex flex-col gap-5 pb-2 max-w-[640px]">
             <ActionNote error={a.error}/>
-            <MergedNote merged={a.merged}/>
-            {a.methods && <SignInMethods methods={a.methods} busy={a.linking} googleSlot={a.showGoogle ? a.slot : null} onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}/>}
+            <MergedNote merged={a.merged} note={a.note}/>
+            {a.methods && <SignInMethods methods={a.methods} busy={a.linking} googleSlot={a.showGoogle ? a.slot : null} onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}
+                                         keys={a.keys} onRemovePasskey={a.dropPasskey} onSignOutOthers={a.signOutOthers}/>}
             <ListGroup label={t('day.mine')}>
                 <ListRow testId="account-add-day" icon={<UploadIcon/>} title={t('day.title')} chevron onClick={onAddDay}/>
                 <ListRow testId="account-see-all" title={t('account.seeAll')} chevron onClick={onSeeAll}/>
@@ -294,12 +369,13 @@ export default function AccountSheet({open, onClose, token, owner, paused, areas
         <BottomSheet open={open} onClose={onClose} size="full" title={t('account.title')}>
             <div data-testid="account-sheet" className="flex flex-col gap-3">
                 <ActionNote error={a.error}/>
-                <MergedNote merged={a.merged}/>
+                <MergedNote merged={a.merged} note={a.note}/>
                 <AccountBody id={a.id} owner={owner} token={token} paused={paused} areasUrl={areasUrl} statusUrl={statusUrl} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
                              confirming={a.confirming} onSignOut={() => void signOutAndClose({signOut: onSignOut}, onClose)} onAsk={() => a.setConfirming(true)}
                              onConfirm={a.erase} onCancel={() => a.setConfirming(false)}
                              methods={a.methods} linking={a.linking} googleSlot={a.showGoogle ? a.slot : null}
-                             onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}/>
+                             onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}
+                             keys={a.keys} onRemovePasskey={a.dropPasskey} onSignOutOthers={a.signOutOthers}/>
             </div>
         </BottomSheet>
     );

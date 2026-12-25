@@ -55,10 +55,11 @@ export function descentTarget(file: string): string | null {
 export const hiddenFile = (target: string) => `day-${target}`
 
 export type ReportProblem = 'already_reported' | 'report_limit' | 'not_reportable' | 'sign_in' | 'offline' | 'failed'
-export interface ReportOutcome { done: boolean; problem: ReportProblem | null; clearToken: boolean }
+/** `queued`: nothing is hidden yet, the owner looks at it first. */
+export interface ReportOutcome { done: boolean; queued?: boolean; problem: ReportProblem | null; clearToken: boolean }
 
-export function afterReport(r: DayResult<void>): ReportOutcome {
-  if (r.ok) return {done: true, problem: null, clearToken: false}
+export function afterReport(r: DayResult<{queued?: boolean} | undefined>): ReportOutcome {
+  if (r.ok) return {done: true, queued: r.data?.queued === true, problem: null, clearToken: false}
   const no = (problem: ReportProblem, clearToken = false): ReportOutcome => ({done: false, problem, clearToken})
   if (r.status === 'offline') return no('offline')
   if (r.status === 401) return no('sign_in', true)

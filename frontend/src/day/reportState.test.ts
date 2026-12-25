@@ -22,7 +22,8 @@ describe('REASONS', () => {
 
 describe('afterReport', () => {
   it('is done on success', () => {
-    expect(afterReport({ok: true, data: undefined})).toEqual({done: true, problem: null, clearToken: false})
+    expect(afterReport({ok: true, data: undefined})).toEqual({done: true, queued: false, problem: null, clearToken: false})
+    expect(afterReport({ok: true, data: {queued: true}}).queued).toBe(true)
   })
   it('maps each failure to a plain problem', () => {
     const f = (status: number | 'offline', code?: string) => afterReport({ok: false, status, code})

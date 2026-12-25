@@ -222,6 +222,52 @@ describe('LiveSession', () => {
     expect(s2.post.mock.calls[0][1]).toMatchObject({member})
   })
 
+  describe('coming back later', () => {
+    const MIN = 60_000
+    /** The page was closed `ms` after the last shared position. */
+    const after = async (ms: number | null) => {
+      s.session.start(G, 'Ági'); await s.flush()
+      const saved = JSON.parse(s.store.get('skimap-live')!)
+      if (ms === null) delete saved.at
+      else saved.at = -ms
+      return setup({'skimap-live': JSON.stringify(saved)})
+    }
+    it('goes on by itself after a reload', async () => {
+      const b = await after(4 * MIN)
+      expect(b.session.resume()).toBeNull()
+      expect(b.post).toHaveBeenCalledTimes(1)
+    })
+    it.each([['six minutes', 6 * MIN], ['an app that saved no time', null]])('asks and sends nothing after %s', async (_n, ms) => {
+      const b = await after(ms)
+      expect(b.session.resume()).toBe(G)
+      expect(b.session.resume()).toBe(G)
+      expect(b.post).not.toHaveBeenCalled()
+      b.session.start(G, 'Ági')
+      expect(b.post).toHaveBeenCalledTimes(1)
+    })
+    it('forgets and leaves the group when the answer is no', async () => {
+      const b = await after(60 * MIN)
+      b.session.forget()
+      expect(b.session.resume()).toBeNull()
+      expect(b.leave).toHaveBeenCalledWith(G, b.session.state.member)
+      expect(JSON.parse(b.store.get('skimap-live')!).group).toBeUndefined()
+    })
+    it('forgets a group older than 12 hours', async () => {
+      const b = await after(13 * 60 * MIN)
+      expect(b.session.resume()).toBeNull()
+      expect(JSON.parse(b.store.get('skimap-live')!).group).toBeUndefined()
+    })
+  })
+
+  it('cleans the name, and stops with its own reason when the server refuses it', async () => {
+    s.post.mockResolvedValueOnce('bad-name' as never)
+    s.session.start(G, '\u202eÁgi\u0007 ')
+    expect(s.post.mock.calls[0][1]).toMatchObject({name: 'Ági'})
+    await s.flush()
+    expect(s.session.state).toMatchObject({status: 'bad-name', group: null})
+    expect(s.timers.size).toBe(0)
+  })
+
   it('resume without a persisted group does nothing; member id is stable', () => {
     s.session.resume()
     expect(s.post).not.toHaveBeenCalled()

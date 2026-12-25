@@ -86,17 +86,19 @@ function RecentRow({u, busy, confirming, onAsk, onDelete, onCancel, onAct, showi
     onAct: (id: string, a: AdminAction) => void; showingId: string | null; onShow?: (id: string, label: string) => void;
 }) {
     const {t} = useLang();
+    const flags = [u.hidden ? t('reports.hidden') : null, u.official ? t('reports.official') : null].filter(Boolean).join(', ');
     return (
         <div data-testid="reports-recent-row" className="px-4 py-2 flex flex-col gap-2">
             <div className="min-h-[44px] flex flex-col justify-center">
-                <p className="m-0 text-body font-semibold break-words">{u.season} · {format(t(countKey(u.parts, 'day.descentsOne', 'day.descentsN')), {n: u.parts})}</p>
-                <p className="m-0 text-subhead text-ink-2 break-words">{u.added}</p>
+                <p className="m-0 text-body font-semibold break-words">{u.resort ?? u.season} · {format(t(countKey(u.parts, 'day.descentsOne', 'day.descentsN')), {n: u.parts})}{flags && ` (${flags})`}</p>
+                <p className="m-0 text-subhead text-ink-2 break-words">{u.resort ? `${u.season} · ${u.added}` : u.added}</p>
             </div>
             {!confirming && (
                 <div className="flex flex-wrap gap-2">
                     <ShowButton id={u.id} label={u.added} showingId={showingId} onShow={onShow}/>
-                    <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'restore')}>{t('reports.restore')}</Button>
-                    <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'official')}>{t('reports.makeOfficial')}</Button>
+                    {/* An older server does not say what is hidden or official: then both are offered. */}
+                    {u.hidden !== false && <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'restore')}>{t('reports.restore')}</Button>}
+                    {!u.official && <Button variant="secondary" small disabled={busy} onClick={() => onAct(u.id, 'official')}>{t('reports.makeOfficial')}</Button>}
                     <Button variant="destructive" small disabled={busy} onClick={onAsk}>{t('reports.delete')}</Button>
                 </div>
             )}
@@ -149,6 +151,7 @@ export function ReportsBody({data, problem, busy, confirmId, onAct, onTrack = ()
             {data.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('reports.loadFailed')}</p>}
             {problem && <p role="alert" data-testid="reports-problem" className="m-0 text-subhead font-semibold text-danger">{t(PROBLEM_KEY[problem])}</p>}
             {data.status === 'ready' && <>
+                {data.view.disk_low && <p role="alert" data-testid="reports-disk-low" className="m-0 text-subhead font-semibold text-danger">{t('reports.diskLow')}</p>}
                 <ListGroup label={t('reports.reported')}>
                     {data.view.reported.length === 0
                         ? <p className="m-0 px-4 py-3 text-subhead text-ink-2">{t('reports.none')}</p>

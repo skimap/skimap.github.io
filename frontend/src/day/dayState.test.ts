@@ -122,8 +122,8 @@ describe('duplicate reject', () => {
   it('is a known code with copy in both languages', () => {
     expect(REJECT_CODES).toContain('duplicate')
     expect(rejectCode('duplicate')).toBe('duplicate')
-    expect(STRINGS.en['day.reject.duplicate']).toBe('This ski day is already on the map.')
-    expect(STRINGS.hu['day.reject.duplicate']).toBe('Ez a síelős nap már fent van a térképen.')
+    expect(STRINGS.en['day.reject.duplicate']).toBe('This ski day has already been added.')
+    expect(STRINGS.hu['day.reject.duplicate']).toBe('Ez a síelős nap már hozzá van adva.')
   })
 })
 

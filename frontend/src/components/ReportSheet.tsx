@@ -23,12 +23,12 @@ const PROBLEM_KEY: Record<ReportProblem, StringKey> = {
 };
 
 /** The reasons as radio rows, or the thanks once the report is in. */
-export function ReportBody({kind, target, reason, onPick, done, problem}: {
-    kind: ReportKind; target?: string; reason: string | null; onPick: (r: string) => void; done: boolean; problem: ReportProblem | null;
+export function ReportBody({kind, target, reason, onPick, done, queued = false, problem}: {
+    kind: ReportKind; target?: string; queued?: boolean; reason: string | null; onPick: (r: string) => void; done: boolean; problem: ReportProblem | null;
 }) {
     const {t} = useLang();
     if (done) {
-        const thanks: StringKey = kind === 'descent' ? 'report.done.descent'
+        const thanks: StringKey = queued ? 'report.done.trackQueued' : kind === 'descent' ? 'report.done.descent'
             : kind === 'track' ? (target && isVisitorTrack(target) ? 'report.done.track' : 'report.done.trackQueued')
             : 'report.done.segment';
         return <p role="status" data-testid="report-done" className="m-0 text-body font-semibold">{t(thanks)}</p>;
@@ -77,7 +77,7 @@ interface ReportSheetProps {
     target: string;
     token: string | null;
     onNeedSignIn: () => void;
-    /** Called once a descent report is in, so the map can hide it at once. */
+    /** Called when a report took something off the map, so this phone hides it at once. */
     onReported?: (kind: ReportKind, target: string) => void;
 }
 
@@ -88,6 +88,7 @@ export default function ReportSheet({open, onClose, kind, target, token, onNeedS
     const [reason, setReason] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
     const [done, setDone] = useState(false);
+    const [queued, setQueued] = useState(false);
     const [problem, setProblem] = useState<ReportProblem | null>(null);
     const life = useRef(createLife());
     const guard = useRef(createGuard());
@@ -113,7 +114,7 @@ export default function ReportSheet({open, onClose, kind, target, token, onNeedS
             const o = afterReport(r);
             if (o.clearToken) setToken(null);
             setProblem(o.problem);
-            if (o.done) { setDone(true); onReported?.(kind, target); }
+            if (o.done) { setQueued(o.queued === true); setDone(true); if (!o.queued) onReported?.(kind, target); }
             else if (o.problem === 'sign_in') onNeedSignIn();
         });
     };
@@ -121,7 +122,7 @@ export default function ReportSheet({open, onClose, kind, target, token, onNeedS
     return (
         <BottomSheet open={open} onClose={close} kind="task" title={t('report.title')}
                      footer={<ReportFooter reason={reason} sending={sending} done={done} offline={offline} onSend={send} onClose={close}/>}>
-            <ReportBody kind={kind} target={target} reason={reason} onPick={setReason} done={done} problem={problem}/>
+            <ReportBody kind={kind} target={target} reason={reason} onPick={setReason} done={done} queued={queued} problem={problem}/>
         </BottomSheet>
     );
 }

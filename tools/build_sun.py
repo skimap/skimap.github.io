@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
-import shapely
 from scipy.spatial import cKDTree
 
 from tools.canopy import CanopyUnavailable
@@ -45,7 +44,6 @@ CACHE_PREFIX = f"sun/v{SUN_VERSION}/"
 RETRY_DAYS = 7  # a block built terrain-only (canopy asked for, not served) is kept this long, then retried
 INFO_KEYS = {"name", "lat", "lon", "elev", "tz", "trees", "bbox", "spacing", "samples"}
 SPACING_M = 20.0
-SAME_M = 2.0        # a slope this close to the one a block was computed for is that slope
 OWN_BLOCK_KM = 16.0  # a recorded area nearer than this to one with a block shares it
 M_PER_DEG = math.radians(1) * 6371008.8
 
@@ -204,36 +202,13 @@ def _gz_size(r: ResortSun) -> int:
     return len(gzip.compress(encode_block(r), 9, mtime=0))
 
 
-def cache_key(name: str, point: list[float], tz: str, hard_cap_bytes: int, with_canopy: bool) -> str:
-    """sha1 over what a resort's final block depends on besides its slopes (made_of) and the DEM and canopy
-    data themselves."""
-    spec = [SUN_VERSION, name, [float(point[0]), float(point[1])], tz, int(hard_cap_bytes), SPACING_M,
-            FALLBACK_SPACING_M, bool(with_canopy)]
+def cache_key(name: str, point: list[float], edges: list[SkiEdge], tz: str, hard_cap_bytes: int, with_canopy: bool) -> str:
+    """sha1 over what a resort's final block depends on besides the DEM and canopy data themselves. The numbers
+    of the edges are left out: they change with every slope added anywhere (with_edge_numbers)."""
+    spec = [SUN_VERSION, name, [float(point[0]), float(point[1])],
+            [[e.name, [[float(c[0]), float(c[1])] for c in e.coords]] for e in edges],
+            tz, int(hard_cap_bytes), SPACING_M, FALLBACK_SPACING_M, bool(with_canopy)]
     return hashlib.sha1(json.dumps(spec, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
-
-
-def made_of(edges: list[SkiEdge]) -> list:
-    """The slopes a block was computed for, as its cached entry keeps them."""
-    return [[e.name, [[float(c[0]), float(c[1])] for c in e.coords]] for e in edges]
-
-
-def same_slopes(kept: list, edges: list[SkiEdge]) -> bool:
-    """The same slopes in the same order, each within SAME_M of the one the block was computed for. Every
-    build rounds a few points to the other side, and a metre changes nothing about the sun."""
-    if len(kept) != len(edges):
-        return False
-    for (name, coords), e in zip(kept, edges):
-        if name != e.name:
-            return False
-        if [tuple(c) for c in coords] == [tuple(c) for c in e.coords]:
-            continue
-        scale = np.array([M_PER_DEG * math.cos(math.radians(e.coords[0][1])), M_PER_DEG])
-        a, b = (np.asarray(c, dtype=float) * scale for c in (coords, e.coords))
-        if np.hypot(*(a[[0, -1]] - b[[0, -1]]).T).max() > SAME_M:
-            return False
-        if shapely.hausdorff_distance(shapely.linestrings(a), shapely.linestrings(b)) > SAME_M:
-            return False
-    return True
 
 
 def with_edge_numbers(block: bytes, numbers: Callable[[int], int]) -> bytes:
@@ -309,16 +284,15 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
               hard_cap_bytes: int = 500_000, client=None, bucket: str | None = None,
               today: date | None = None) -> Path:
     """With client and bucket each resort's final block (after the hard-cap fallback) is cached under
-    CACHE_PREFIX<key>.bin with the slopes it was computed for; while those are the same (same_slopes) it
-    skips build_resort. A resort with no edges or no samples is not cached (None is
-    cheap to rebuild only when it has no edges; kept as today). Without them nothing is cached."""
+    CACHE_PREFIX<key>.bin, and a hit skips build_resort. A resort with no edges or no samples is not cached
+    (None is cheap to rebuild only when it has no edges; kept as today). Without them nothing is cached."""
     today = today or datetime.now(timezone.utc).date()
     routes = json.loads(Path(routes_json).read_text())
     entries, hits = [], 0
     for name, edges in assign_resorts(ski_edges(routes), resorts).items():
         point = resorts[name]
         tz = tz_of(point[0], point[1])
-        key = CACHE_PREFIX + cache_key(name, point, tz, hard_cap_bytes, canopy is not None) + ".bin" \
+        key = CACHE_PREFIX + cache_key(name, point, edges, tz, hard_cap_bytes, canopy is not None) + ".bin" \
             if client is not None and edges else None
         if key is not None:
             try:
@@ -331,11 +305,11 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
                     info, block = unpack_cached(cached)
                     if not isinstance(info, dict) or not block or not INFO_KEYS <= info.keys():
                         raise ValueError("empty or malformed entry")
-                    block = with_edge_numbers(block, lambda i: edges[i].index if i < len(edges) else i)
+                    block = with_edge_numbers(block, lambda i: edges[i].index)
                     made = terrain_only_on(info) if "terrain_only" in info else None
                     young = "terrain_only" not in info or (made is not None and today - made < timedelta(days=RETRY_DAYS))
-                    if young and same_slopes(info["made_of"], edges):
-                        entries.append(({k: v for k, v in info.items() if k not in ("terrain_only", "made_of")}, block))
+                    if young:
+                        entries.append(({k: v for k, v in info.items() if k != "terrain_only"}, block))
                         hits += 1
                         continue
                 except Exception as e:
@@ -346,7 +320,7 @@ def build_sun(routes_json: Path, resorts: dict[str, list[float]], out: Path, dem
         entry = sun_entry(r)
         if key is not None:
             # a block built without the canopy it asked for is kept dated, and retried after RETRY_DAYS
-            cached_info = {**entry[0], "made_of": made_of(edges)}
+            cached_info = dict(entry[0])
             if not r.trees and canopy is not None:
                 cached_info["terrain_only"] = today.isoformat()
             place = {e.index: i for i, e in enumerate(edges)}

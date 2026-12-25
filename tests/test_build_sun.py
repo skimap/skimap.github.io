@@ -433,37 +433,20 @@ def test_write_error_is_a_warning_not_a_crash(tmp_path, capsys):
     assert "boom put" in capsys.readouterr().err
 
 
-def _shifted(routes, metres, ahead=0):
-    """The same routes with every point of a ski edge moved, and `ahead` lifts listed before the edges."""
-    r = json.loads(routes.read_text())
-    r["geoms"] = [[[lon, lat + metres / build_sun.M_PER_DEG] for lon, lat in g] for g in r["geoms"]]
-    r["edges"] = [r["edges"][0][:2] + [0] + r["edges"][0][3:]] * ahead + r["edges"]
-    routes.write_text(json.dumps(r))
-    return routes
-
-
-def test_a_metre_or_other_edge_numbers_do_not_compute_a_resort_again(tmp_path, monkeypatch):
+def test_other_edge_numbers_do_not_compute_a_resort_again(tmp_path, monkeypatch):
     client = LocalClient(tmp_path / "bucket")
     calls = _counting(monkeypatch)
     first = _build(tmp_path, "1.bin", client).read_bytes()
     calls.clear()
-    moved = _build(tmp_path, "2.bin", client, routes=_shifted(_two_resort_routes(tmp_path), 1.2, ahead=3)).read_bytes()
+    r = json.loads(_two_resort_routes(tmp_path).read_text())
+    r["edges"] = [r["edges"][0][:2] + [0] + r["edges"][0][3:]] * 3 + r["edges"]  # three lifts listed before them
+    (tmp_path / "later.json").write_text(json.dumps(r))
+    later = _build(tmp_path, "2.bin", client, routes=tmp_path / "later.json").read_bytes()
     assert calls == []
-    for a, b in zip(read_directory(first)["resorts"], read_directory(moved)["resorts"]):
-        old, new = read_block(first, a), read_block(moved, b)
+    for a, b in zip(read_directory(first)["resorts"], read_directory(later)["resorts"]):
+        old, new = read_block(first, a), read_block(later, b)
         assert [(i + 3, *rest) for i, *rest in old.edges] == [tuple(e) for e in new.edges]
         assert np.array_equal(old.horizon, new.horizon)
-        assert set(a) == set(b) and "made_of" not in b
-
-
-def test_small_moves_do_not_add_up(tmp_path, monkeypatch):
-    client = LocalClient(tmp_path / "bucket")
-    _build(tmp_path, "0.bin", client)
-    calls = _counting(monkeypatch)
-    _build(tmp_path, "1.bin", client, routes=_shifted(_two_resort_routes(tmp_path), 1.2))
-    assert calls == []
-    _build(tmp_path, "2.bin", client, routes=_shifted(_two_resort_routes(tmp_path), 2.4))
-    assert sorted(calls) == ["Here", "There"]
 
 
 def test_a_renamed_or_new_edge_computes_its_resort_again(tmp_path, monkeypatch):

@@ -23,7 +23,7 @@ from scipy.spatial import cKDTree
 from shapely import LineString as ShapelyLine
 from shapely import STRtree
 
-from tools.network import Heights, build_network
+from tools.network import Heights, build_network, plane_at
 from tools.rungroups import M_PER_DEG, _length_m, group_runs
 
 WALK_M = 150           # nodes this close are joined by walk edges
@@ -49,7 +49,9 @@ def _metres_to(lon: float, lat: float, lons: np.ndarray, lats: np.ndarray) -> np
 
 
 def _round(coords) -> list[list[float]]:
-    return [[round(lon, 5), round(lat, 5)] for lon, lat in coords]
+    """To five decimals (a metre). The source has six, so one point in ten is on the half between two values; the
+    first rounding takes off what the arithmetic added, or that would choose the side, anew in every build."""
+    return [[round(round(lon, 9), 5), round(round(lat, 9), 5)] for lon, lat in coords]
 
 
 def _simplify(coords: list[tuple[float, float]]) -> list[list[float]]:
@@ -134,11 +136,10 @@ def count_passes(features: list[dict], piece_groups: dict[str, list[int]], n_gro
     passes = [0] * n_groups
     if not features or not descents:
         return passes
-    lon0, lat0 = np.mean([c[:2] for f in features for c in f['geometry']['coordinates']], axis=0)
-    k = np.array([math.cos(math.radians(lat0)) * M_PER_DEG, M_PER_DEG])
+    origin, per_degree = plane_at([c[:2] for f in features for c in f['geometry']['coordinates']])
 
     def project(ll):
-        return (np.asarray(ll, dtype=float)[:, :2] - [lon0, lat0]) * k
+        return (np.asarray(ll, dtype=float)[:, :2] - origin) * per_degree
 
     tree = STRtree([ShapelyLine(project(f['geometry']['coordinates'])) for f in features])
     pids = [(f.get('properties') or {}).get('id') or f'_{n}' for n, f in enumerate(features)]
@@ -205,8 +206,8 @@ def _walk_edges(nodes: list[list[float]], ski_pairs: set[tuple[int, int]],
     if len(nodes) < 2:
         return []
     ll = np.asarray(nodes, dtype=float)
-    k = np.array([math.cos(math.radians(ll[:, 1].mean())) * M_PER_DEG, M_PER_DEG])
-    xy = (ll - ll.mean(axis=0)) * k
+    origin, per_degree = plane_at(ll)
+    xy = (ll - origin) * per_degree
     out = []
     for i, j in sorted(cKDTree(xy).query_pairs(WALK_M)):
         if (i, j) in ski_pairs or (j, i) in ski_pairs or node_runs.get(i, set()) & node_runs.get(j, set()):

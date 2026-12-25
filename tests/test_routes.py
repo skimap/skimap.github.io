@@ -226,3 +226,38 @@ def test_routes_json_bytes_are_unchanged_by_the_routes_doc_split(tmp_path):
           run('r2', [(200, 500), (100, 350), (0, 300)], ref='2', difficulty='easy')],
          descents=[('d1', 60, [(0, 300), (100, 150), (50, 0)])])
     assert (tmp_path / 'routes.json').read_text() == GOLDEN_ROUTES
+
+
+def _kreuz(lon, lat, n, step=0.00231):
+    """n winding slopes side by side, each crossed by traverses; every coordinate is on the half: its sixth decimal is 5."""
+    def half(v):
+        return round(math.floor(v * 1e5) / 1e5 + 5e-6, 6)
+
+    lines = [[[half(lon + i * step + 0.0004 * math.sin(j * 1.7 + i)), half(lat - j * 0.00031)] for j in range(30)] for i in range(n)]
+    lines += [[[half(lon - 0.001), half(lat - 0.0013 * (t + 1))], [half(lon + n * step), half(lat - 0.0013 * (t + 1) - 0.0009)]] for t in range(5)]
+    runs = [run(f'{lon}-{i}', [], name=f'{lon}/{i}') for i in range(len(lines))]
+    for r, line in zip(runs, lines):
+        r['geometry']['coordinates'] = line
+    return runs
+
+
+def _slopes(tmp_path, runs):
+    r = make(tmp_path, runs=runs)
+    return {json.dumps(r['geoms'][e[7]]) for e in r['edges'] if e[2] == 1}
+
+
+def test_a_slope_added_elsewhere_moves_no_other_slope(tmp_path):
+    """Every build used to move a few points by a metre: a coordinate on the half between two five-decimal
+    values fell to either side, and the plane was laid at the mean of all the runs."""
+    here = _kreuz(12.68, 47.2, 60)
+    alone = _slopes(tmp_path, here)
+    assert len(alone) > 100
+    for away in (_kreuz(10.14, 46.54, 5), _kreuz(20.05, 49.12, 40), _kreuz(12.9, 47.21, 1)):
+        assert alone - _slopes(tmp_path, here + away) == set()
+
+
+def test_a_coordinate_on_the_half_rounds_by_its_own_digits():
+    from tools.routes import _round
+    for v in (14.068155, 47.084995, 11.660375, -111.670775):
+        noisy = [[v + d, v - d] for d in (0.0, 3e-13, 2e-12)]
+        assert len({tuple(p) for p in _round(noisy)} | {tuple(p[::-1]) for p in _round(noisy)}) == 1

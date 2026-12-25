@@ -123,6 +123,13 @@ def _points(geom):
     return [p for g in geom.geoms for p in _points(g)]
 
 
+def plane_at(ll) -> tuple[np.ndarray, np.ndarray]:
+    """(origin, metres per degree) of a flat plane for these [lon, lat]: laid at the middle of the whole degree
+    their mean is in. At the mean itself, every added slope would shift all the others a little."""
+    origin = np.floor(np.mean(ll, axis=0)) + 0.5
+    return origin, np.array([math.cos(math.radians(origin[1])) * M_PER_DEG, M_PER_DEG])
+
+
 class _UnionFind:
     def __init__(self, n):
         self.parent = list(range(n))
@@ -145,11 +152,10 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
     all_ll += [c[:2] for lf in lifts for c in lf['coords']]
     if not all_ll:
         return Network([], [])
-    lon0, lat0 = np.mean(all_ll, axis=0)
-    kx = math.cos(math.radians(lat0)) * M_PER_DEG
+    origin, per_degree = plane_at(all_ll)
 
     def project(ll):
-        return np.column_stack(((ll[:, 0] - lon0) * kx, (ll[:, 1] - lat0) * M_PER_DEG))
+        return (ll - origin) * per_degree
 
     # pieces, each in the biggest of its groups
     pieces: list[_Piece] = []

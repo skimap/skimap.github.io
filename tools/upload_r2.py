@@ -11,6 +11,7 @@ Layout in the bucket:
     latest.json                                               the manifest, written last
 A file with the same bytes as the live build's is not uploaded again: the new manifest names the live address, so
 phones that hold it fetch nothing. A manifest may therefore name files in older builds' folders.
+`exported` is when the tracks of the build left the day server.
 The manifest's optional `previous` names the build an undo would go back to, `paused` is the time of the
 undo that put this build back, and `undone` (only in a build's own manifest) the time it was taken back.
 A basemap cut that outlasts its build is swapped into that build's manifest afterwards (swap_base).
@@ -34,16 +35,21 @@ CONTENT_TYPES = {'.pmtiles': 'application/vnd.pmtiles', '.json': 'application/js
 GLYPHS = 'assets/fonts/{fontstack}/{range}.pbf'
 SPRITE = 'assets/sprites/v4/light'
 # Manifest entries that are not one file in the bucket. Templates (with "{") are not either.
-NOT_FILES = ('version', 'built', 'previous', 'paused', 'undone', 'glyphs', 'sprite')
+# Raise it (and MANIFEST_FORMAT in frontend/src/map/manifest.ts) when older apps cannot read a build's files any more:
+# they then ask for the newer app instead of showing a broken map.
+FORMAT = 1
+NOT_FILES = ('format', 'version', 'built', 'exported', 'previous', 'paused', 'undone', 'glyphs', 'sprite')
 
 
 class Manifest(TypedDict):
+    format: NotRequired[int]
     version: str
     tracks: str
     descents: str
     heat: NotRequired[str]
     surface: NotRequired[str]
     segments: NotRequired[str]
+    skiareas: NotRequired[str]
     segstats: NotRequired[str]
     routes: NotRequired[str]
     routeseu: NotRequired[str]
@@ -53,11 +59,16 @@ class Manifest(TypedDict):
     basemap: NotRequired[str]
     hillshade: NotRequired[str]
     eustatus: NotRequired[str]
+    europe: NotRequired[str]
+    areas: NotRequired[str]
+    suneu: NotRequired[str]
+    euhillshade: NotRequired[str]
     resorts: NotRequired[str]
     studio: NotRequired[str]
     glyphs: str
     sprite: str
     built: str
+    exported: NotRequired[str]
     previous: NotRequired[str]
     paused: NotRequired[str]
     undone: NotRequired[str]
@@ -204,7 +215,7 @@ def publish(client, bucket: str, version: str, files: dict[str, Path], base_key:
     bucket (the European hillshade tile template). With `started` (live_state() when the build began),
     nothing is switched if the live map has changed since."""
     _stop_if_changed(client, bucket, started)
-    manifest: dict = {'version': version, **_upload_changed(client, bucket, version, files)}
+    manifest: dict = {'format': FORMAT, 'version': version, **_upload_changed(client, bucket, version, files)}
     for name, path in base_files.items():
         key = f'base/{base_key}/{name}.pmtiles'
         if path is not None:

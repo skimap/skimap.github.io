@@ -20,6 +20,7 @@ MAX_ATTESTATION = 16384
 MAX_AUTH_DATA = 16384
 MAX_SIGNATURE = 1024
 FLAG_UP = 0x01
+FLAG_UV = 0x04
 FLAG_AT = 0x40
 
 
@@ -149,9 +150,12 @@ def verify_registration(client_data_json, attestation_object, challenge, origins
 
 
 def verify_login(client_data_json, authenticator_data, signature, cose_key,
-                 stored_count, challenge, origins):
+                 stored_count, challenge, origins, need_verified=False):
+    """The new sign count. `need_verified`: the device must have checked who holds it (fingerprint, face, PIN)."""
     _check_client_data(client_data_json, "webauthn.get", challenge, origins)
-    _, count, ad = _parse_auth_data(authenticator_data)
+    flags, count, ad = _parse_auth_data(authenticator_data)
+    if need_verified and not flags & FLAG_UV:
+        raise PasskeyError("user_not_verified")
     if not isinstance(signature, (bytes, bytearray)) or not 0 < len(signature) <= MAX_SIGNATURE:
         raise PasskeyError("bad_signature")
     pub, alg = _public_key(cose_key)

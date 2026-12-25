@@ -29,13 +29,13 @@ export interface SaveDeps {
     areaTiles: (archiveUrl: string, key: ArchiveKey, area: OfflineArea) => Promise<TileRef[]>;
     fetchTile: (archiveUrl: string, z: number, x: number, y: number, signal: AbortSignal) => Promise<ArrayBuffer | null>;
     fetchTileJson: (archiveUrl: string) => Promise<unknown>;
-    cacheAssets: (urls: string[]) => Promise<void>;
+    cacheAssets: (urls: string[], signal: AbortSignal) => Promise<void>;
     /** Stores those that answer 200 and returns them; the others are left out. */
-    cacheOptional: (urls: string[]) => Promise<string[]>;
+    cacheOptional: (urls: string[], signal: AbortSignal) => Promise<string[]>;
     /** Reads a json file; the area route index. */
-    fetchJson?: (url: string) => Promise<unknown>;
+    fetchJson?: (url: string, signal: AbortSignal) => Promise<unknown>;
     /** Keeps the area's sun data (directory and block of sun.bin or sun-eu.bin) for offline use. */
-    cacheSun?: (file: 'sun' | 'suneu', name: string, m: Manifest) => Promise<void>;
+    cacheSun?: (file: 'sun' | 'suneu', name: string, m: Manifest, signal: AbortSignal) => Promise<void>;
     estimate: () => Promise<{quota?: number; usage?: number}>;
     persist: () => Promise<boolean>;
 }
@@ -264,7 +264,7 @@ export async function saveArea(
         const shaded = !m.euhillshade ? old?.shadeFiles ?? []
             : complete ? shadeFiles : [...new Set([...(old?.shadeFiles ?? []), ...shade])];
         return {
-            name: key, title: area.was ?? area.name ?? '', version: m.version, archives: urls, total, stored,
+            name: key, title: area.was ?? area.name ?? '', bbox: area.bbox, version: m.version, archives: urls, total, stored,
             manifest,
             ...(complete ? {} : {previousArchives: previousUrls(old, urls), ...(before ? {previousManifest: before} : {})}),
             bytes: complete ? size : Math.round(size * (total ? stored / total : 0)),
@@ -335,25 +335,27 @@ export async function saveArea(
         await deps.cacheAssets([
             ...assetUrls(m, FONT_STACKS),
             ...jsonUrls(m),
-        ]);
+        ], signal);
         // The European area route files that meet the extent are optional too: a failure leaves the area without them.
         if (m.routeseu) {
             try {
-                const index = parseIndex(await (deps.fetchJson ?? fetchJsonDefault)(tileUrl(m, 'routeseu')));
+                const index = parseIndex(await (deps.fetchJson ?? fetchJsonDefault)(tileUrl(m, 'routeseu'), signal));
                 const files = areasMeeting(index, area.bbox).map(a => areaFileUrl(m, a.hash));
-                await deps.cacheAssets(files);
+                await deps.cacheAssets(files, signal);
                 routeFiles = files;
             } catch (err) { console.warn(`area routes for ${key} not saved`, err); }
         }
-        await deps.cacheOptional(areasUrls(m));
-        shadeFiles = await deps.cacheOptional(shade);
+        await deps.cacheOptional(areasUrls(m), signal);
+        shadeFiles = await deps.cacheOptional(shade, signal);
         // Sun data is optional: an area missing from its file or a failed Range must not fail the save.
         if (area.sun && m[area.sun.file] && deps.cacheSun) {
             try {
-                await deps.cacheSun(area.sun.file, area.sun.name, m);
+                await deps.cacheSun(area.sun.file, area.sun.name, m, signal);
                 sun = true;
             } catch (err) { console.warn(`sun data for ${key} not saved`, err); }
         }
+        // The optional files swallow their errors, a cancel included.
+        signal.throwIfAborted();
         if (old) {
             const current = Object.values(urls).map(u => `${u}|`);
             await store.disown(key, tile => current.some(prefix => tile.startsWith(prefix)));
@@ -367,16 +369,37 @@ export async function saveArea(
     }
 }
 
-/** Drops the area's record and its ownership; tiles another area owns stay, the rest become automatic. */
+/** Drops the area's record and its tiles; those another area owns stay. */
 export async function deleteArea(name: string, store: TileStore): Promise<void> {
-    await store.disown(name);
+    await store.disown(name, undefined, true);
     await store.deleteArea(name);
 }
 
-async function fetchJsonDefault(url: string): Promise<unknown> {
+/** How long one of the shared files may take before the save counts as failed. */
+const FILE_WAIT_MS = 60_000;
+
+/** Fetches a whole file; ends at once when the save is cancelled, and gives up when nothing answers. */
+export async function fetchFile(url: string, signal: AbortSignal, fetchFn: typeof fetch = (...args) => fetch(...args), init: RequestInit = {}, waitMs = FILE_WAIT_MS): Promise<Response> {
+    signal.throwIfAborted();
+    const own = new AbortController();
+    const cancel = () => own.abort(signal.reason);
+    signal.addEventListener('abort', cancel, {once: true});
+    const timer = setTimeout(() => own.abort(new Error(`${url}: no answer`)), waitMs);
+    try {
+        const res = await fetchFn(url, {...init, signal: own.signal});
+        // read here, so that a body that stops half-way ends too
+        const body = await res.arrayBuffer();
+        return new Response(body, {status: res.status, statusText: res.statusText, headers: res.headers});
+    } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', cancel);
+    }
+}
+
+async function fetchJsonDefault(url: string, signal: AbortSignal): Promise<unknown> {
     // Asking the network again would download a stored file behind the service worker's back.
     const held = typeof caches === 'undefined' ? undefined : await (await caches.open(ASSET_CACHE)).match(url);
-    const res = held ?? await fetch(url);
+    const res = held ?? await fetchFile(url, signal);
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     return res.json();
 }
@@ -384,19 +407,20 @@ async function fetchJsonDefault(url: string): Promise<unknown> {
 /** Stores those of the files that answer 200 and returns them; stored ones are not fetched again. Only a
  *  full phone is an error. */
 export async function storeOptional(
-    urls: string[], cache: Pick<Cache, 'match' | 'put'>, fetchFn: typeof fetch = (...args) => fetch(...args),
+    urls: string[], cache: Pick<Cache, 'match' | 'put'>, fetchFn: typeof fetch = (...args) => fetch(...args), signal: AbortSignal = new AbortController().signal,
 ): Promise<string[]> {
     const stored: string[] = [];
     for (const url of urls) {
+        signal.throwIfAborted();
         try {
             if (!await cache.match(url)) {
-                const res = await fetchFn(url);
+                const res = await fetchFile(url, signal, fetchFn);
                 if (res.status !== 200) continue;
                 await cache.put(url, res);
             }
             stored.push(url);
         } catch (err) {
-            if (isQuota(err)) throw err;
+            if (isQuota(err) || signal.aborted) throw err;
         }
     }
     return stored;
@@ -411,21 +435,21 @@ export function defaultSaveDeps(store: TileStore): SaveDeps {
         async areaTiles(url, key, area) {
             return areaTiles(await pmtilesDirectory(new PMTiles(new WholeSource(url))), key, area);
         },
-        async cacheAssets(urls) {
+        async cacheAssets(urls, signal) {
             const cache = await caches.open(ASSET_CACHE);
             for (const url of urls) {
                 // Every URL names one build's content, so a stored copy is the same file.
                 if (await cache.match(url)) continue;
-                const res = await fetch(url);
+                const res = await fetchFile(url, signal);
                 if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
                 await cache.put(url, res);
             }
         },
-        async cacheOptional(urls) {
-            return storeOptional(urls, await caches.open(ASSET_CACHE));
+        async cacheOptional(urls, signal) {
+            return storeOptional(urls, await caches.open(ASSET_CACHE), undefined, signal);
         },
-        async cacheSun(file, name, m) {
-            await saveSun(tileUrl(m, file), name, {fetch: (...args) => fetch(...args), cache: await caches.open(ASSET_CACHE)});
+        async cacheSun(file, name, m, signal) {
+            await saveSun(tileUrl(m, file), name, {fetch: (url, init) => fetchFile(String(url), signal, undefined, init), cache: await caches.open(ASSET_CACHE)});
         },
         async estimate() {
             try { return (await navigator.storage?.estimate?.()) ?? {}; } catch { return {}; }

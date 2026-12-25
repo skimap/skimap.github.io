@@ -1,9 +1,10 @@
 // App updates without a prompt: the service worker that is waiting takes over (and the page
 // reloads) as soon as it is safe: the page is hidden, or the person has not touched the screen
-// for a while and nothing is busy. Never during an area save or while a route is followed. The URL hash keeps the map view
-// across the reload.
+// for a while, and nothing is open that a reload would lose (openWork.ts). Never during an area save or while a route is
+// followed. The URL hash keeps the map view across the reload.
 import {isSaving} from './saving'
 import {isFollowing} from './following'
+import {hasOpenWork, holdsPage} from './openWork'
 
 const IDLE_MS = 5000;
 const CHECK_GAP_MS = 10 * 60_000;
@@ -13,10 +14,10 @@ const DOWNLOAD_MS = 60_000;
 const UPDATED_KEY = 'skimap.updated';
 
 export function shouldApplyUpdate(s: {
-    waiting: boolean; hidden: boolean; saving: boolean; following: boolean; typing: boolean; idleMs: number
+    waiting: boolean; hidden: boolean; saving: boolean; following: boolean; typing: boolean; openWork: boolean; idleMs: number
 }): boolean {
     // a phone locked mid-route is hidden, and a reload would drop the follow: wait until it ends
-    if (!s.waiting || s.saving || s.following) return false;
+    if (!s.waiting || s.saving || s.following || s.openWork) return false;
     if (s.hidden) return true;
     return !s.typing && s.idleMs >= IDLE_MS;
 }
@@ -50,11 +51,16 @@ export function setPendingUpdate(apply: () => void): void {
     if (timer === undefined) timer = setInterval(() => { applyPendingUpdate(); }, RECHECK_MS);
 }
 
+/** Loads the page again when it is safe, for a new map build. A waiting app version does that by itself. */
+export function reloadWhenSafe(reload: () => void = () => window.location.reload()): void {
+    if (!pending) setPendingUpdate(reload);
+}
+
 /** Applies the waiting update when it is safe; true when it did. */
 export function applyPendingUpdate(hidden: boolean = typeof document !== 'undefined' && document.visibilityState === 'hidden'): boolean {
     if (!shouldApplyUpdate({
         waiting: pending !== null, hidden, saving: isSaving(), following: isFollowing(),
-        typing: typingNow(), idleMs: Date.now() - lastTouch,
+        typing: typingNow(), openWork: hasOpenWork(), idleMs: Date.now() - lastTouch,
     })) return false;
     take();
     return true;
@@ -102,13 +108,13 @@ export function updateNow(...args: Parameters<typeof look>): Promise<UpdateResul
 }
 
 /** The button: looks for a new version now and changes to it without waiting for a quiet moment, except
- * during an area save or while a route is followed. It talks to the new worker itself: workbox announces a
+ * during an area save, while days are being sent, or while a route is followed. It talks to the new worker itself: workbox announces a
  * version found later in the page's life only once, and not again after a download that broke off. A version
  * it cannot change to now is left to the silent update.
  * Without a service worker the page loads again. */
 async function look(registration: ServiceWorkerRegistration | null = registered, waitMs = DOWNLOAD_MS,
                     reload: () => void = () => window.location.reload()): Promise<UpdateResult> {
-    const busy = () => isSaving() || isFollowing();
+    const busy = () => isSaving() || isFollowing() || holdsPage('days');
     const later = (worker: ServiceWorker) => { if (!pending) setPendingUpdate(changeTo(worker, reload)); };
     if (busy()) {
         if (registration?.waiting) later(registration.waiting);

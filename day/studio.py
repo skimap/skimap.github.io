@@ -87,7 +87,11 @@ class StudioMixin:
         return {"entries": entries, "more": len(rows) > limit}
 
     def undo(self, account: str, entry_id: int) -> None:
+        """Put back what a log row changed. An owner can undo anyone's, an editor only their own."""
         with self._lock:
+            if self.role_of(account) == "editor" and self._db.execute(
+                    "select 1 from log where id=? and account!=?", (entry_id, account)).fetchone():
+                raise StoreError(403, "forbidden")
             row = self._db.execute("select action, kind, target, before, after, undone, note from log where id=?",
                                    (entry_id,)).fetchone()
             if not row:

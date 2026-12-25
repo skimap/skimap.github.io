@@ -20,7 +20,7 @@ export const seenAt = (m: Member, elapsed = 0): LatLon | null =>
 
 /** The ends of the named lifts; a lift that runs both ways has no top. */
 function places(g: RouteGraph): {node: number; lift: string; end: 'top' | 'bottom'}[] {
-  const lifts = g.edges.filter(e => e.kind === 0 && e.name !== null)
+  const lifts = g.edges.filter(e => e.kind === 0 && e.name !== null && !e.down)
   const ways = new Set(lifts.map(e => `${e.from}>${e.to}`))
   return lifts.filter(e => !ways.has(`${e.to}>${e.from}`))
     .flatMap(e => [{node: e.to, lift: e.name!, end: 'top' as const}, {node: e.from, lift: e.name!, end: 'bottom' as const}])

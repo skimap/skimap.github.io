@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {loadManifest, Manifest, TILES_BASE, tileUrl} from './manifest'
+import {loadManifest, loadManifestInfo, Manifest, MANIFEST_FORMAT, MapTooNew, TILES_BASE, tileUrl} from './manifest'
 
 export const FULL: Manifest = {
     version: '20261206-1200-abc1234',
@@ -23,6 +23,10 @@ describe('loadManifest', () => {
     it('rejects a manifest without tracks', async () => {
         const {tracks: _, ...partial} = FULL;
         await expect(loadManifest(fakeFetch(200, partial))).rejects.toThrow(/tracks/);
+    });
+    it('tells a map that this app is too old for from a broken one', async () => {
+        await expect(loadManifest(fakeFetch(200, {...FULL, format: MANIFEST_FORMAT + 1}))).rejects.toBeInstanceOf(MapTooNew);
+        expect((await loadManifest(fakeFetch(200, {...FULL, format: MANIFEST_FORMAT}))).version).toBe(FULL.version);
     });
     it('rejects a network failure', async () => {
         const failing = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
@@ -100,6 +104,19 @@ describe('the kept manifest', () => {
         expect(JSON.parse(store.get('skimap-manifest')!)).toEqual(FULL);
         expect(await loadManifest(failing)).toEqual(FULL);
         expect(await loadManifest(fakeFetch(503, {}))).toEqual(FULL);
+    });
+    it('says that the kept one is used, so a saved area opens with the build it has', async () => {
+        await loadManifestInfo(fakeFetch(200, FULL));
+        expect(await loadManifestInfo(failing)).toEqual({manifest: FULL, fromKept: true});
+    });
+    it('does not wait for ever for an answer', async () => {
+        await loadManifest(fakeFetch(200, FULL));
+        vi.useFakeTimers();
+        const silent = ((_: string, i: RequestInit) => new Promise((_ok, no) => i.signal!.addEventListener('abort', () => no(i.signal!.reason)))) as unknown as typeof fetch;
+        const answer = loadManifestInfo(silent);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await answer).toEqual({manifest: FULL, fromKept: true});
+        vi.useRealTimers();
     });
     it('with nothing kept a failure still throws', async () => {
         await expect(loadManifest(failing)).rejects.toThrow();

@@ -1,10 +1,10 @@
-import {useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useRef, useState} from 'react'
 import maplibregl, {GeolocateControl, Marker} from 'maplibre-gl'
 import {StringKey, useLang} from '../i18n'
 import {turningNorth} from '../map/bearing'
-import {liftCorners} from '../map/corners'
 import {geoErrorKey, headingFrom, LocateMode, modeFor, OrientationLike, shouldRearm, triggersFor, WatchState} from '../map/locate'
 import {positionFeed} from '../map/position'
+import {toastMs} from '../ui/toastTime'
 import {IconButton} from '../ui/Button'
 import {LocateFilledIcon, LocateIcon} from '../ui/icons'
 
@@ -46,11 +46,13 @@ export default function LocateControl({map, want, bottomPadding}: {
     wantRef.current = !!want;
     const denied = useRef(false); // the skier refused the position: do not start it again by ourselves
 
-    const say = (key: StringKey) => {
+    const words = useRef(t);
+    words.current = t;
+    const say = useCallback((key: StringKey) => {
         setMessage(key);
         window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => setMessage(null), 4000);
-    };
+        timer.current = window.setTimeout(() => setMessage(null), toastMs(words.current(key)));
+    }, []);
 
     useEffect(() => {
         if (!map) return;
@@ -124,12 +126,11 @@ export default function LocateControl({map, want, bottomPadding}: {
             map.removeControl(control);
             geo.current = null;
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [map]);
 
     useEffect(() => () => window.clearTimeout(timer.current), []);
     // Every position error, the control's or Go's own, shows the same message.
-    useEffect(() => positionFeed.onError(say), []); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => positionFeed.onError(say), [say]);
 
     useEffect(() => {
         const control = geo.current;
@@ -143,12 +144,9 @@ export default function LocateControl({map, want, bottomPadding}: {
     useEffect(() => {
         if (!map) return;
         map.setPadding({top: 0, left: 0, right: 0, bottom: bottomPadding});
-        // the attribution must stay visible above the bar
-        liftCorners(() => map.getContainer(), bottomPadding ?? 0);
         return () => {
             // the map may already be removed when the app unmounts
             try { map.setPadding({top: 0, left: 0, right: 0, bottom: 0}); } catch { /* removed map */ }
-            liftCorners(() => map.getContainer(), 0);
         };
     }, [map, bottomPadding]);
 

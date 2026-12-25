@@ -1,6 +1,6 @@
 import type {ReactNode} from 'react'
 import {countKey, format, useLang, type StringKey} from '../i18n'
-import type {Resort} from '../resort/resorts'
+import {knownRuns, type Resort} from '../resort/resorts'
 import {IconButton} from '../ui/Button'
 import {ChevronIcon, CloseIcon} from '../ui/icons'
 
@@ -11,12 +11,13 @@ export type StatusItem =
 
 /** The one thing the status line says: a toast first, then a meeting point, a waiting invite, the group, a shown day,
  * the ski area that was picked, offline, and last the sentence that greets a newcomer. */
-export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; group: boolean; day?: boolean; resort?: boolean; offline: boolean; welcome?: boolean}): StatusItem | null {
+export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; group: boolean; day?: boolean; resort?: boolean; offline: boolean; unsaved?: boolean; welcome?: boolean}): StatusItem | null {
     if (s.toast) return {kind: 'toast', ...s.toast};
     if (s.meet) return {kind: 'meet'};
     if (s.invite) return {kind: 'invite'};
     if (s.group) return {kind: 'group'};
     if (s.day) return {kind: 'day'};
+    if (s.offline && s.unsaved) return {kind: 'offline'}; // the map is empty here: that comes before the area's name
     if (s.resort) return {kind: 'resort'};
     if (s.offline) return {kind: 'offline'};
     if (s.welcome) return {kind: 'welcome'};
@@ -51,7 +52,7 @@ export function InviteChip({label, onClick}: {label: string; onClick: () => void
 /** The body for the ski area that was picked in the search: a tap opens its page. */
 export function ResortChip({resort, onClick}: {resort: Resort; onClick: () => void}) {
     const {t} = useLang();
-    const n = resort.runs.length;
+    const n = knownRuns(resort);
     return (
         <button type="button" onClick={onClick} data-testid="resort-chip"
                 className={`${BODY} active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text`}>
@@ -61,9 +62,14 @@ export function ResortChip({resort, onClick}: {resort: Resort; onClick: () => vo
     );
 }
 
-/** The body for a toast. */
-export function ToastText({text}: {text: string}) {
-    return <span role="status" className={`${BODY} min-w-0`}><span className="min-w-0 line-clamp-2 break-words">{text}</span></span>;
+/** The body for a toast; a tap puts it away. Screen readers get the text from SpokenLine. */
+export function ToastText({text, onClose}: {text: string; onClose?: () => void}) {
+    return <button type="button" onClick={onClose} className={`${BODY} min-w-0`}><span className="min-w-0 line-clamp-3 break-words">{text}</span></button>;
+}
+
+/** Says messages to screen readers. It is always on the page: a region that comes with its text is often not read. */
+export function SpokenLine({text}: {text: string}) {
+    return <div role="status" data-live="" className="sr-only">{text}</div>;
 }
 
 /** The body that greets a newcomer. The sentence is never cut: with large text it takes more lines. */

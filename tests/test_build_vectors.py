@@ -75,3 +75,11 @@ def test_build_vectors_smoke(tmp_path):
     from pmtiles.reader import MmapSource, Reader
     with open(out['tracks'], 'rb') as f:
         assert Reader(MmapSource(f)).header()['max_zoom'] == 15
+
+
+def test_the_published_descents_carry_no_height_profiles(tmp_path):
+    from tools.build_vectors import for_phones
+    rows = [{'id': 1, 'file': 'a.gpx', 'date': None, 'len': 900, 'prof': [1, 2, 3]}, {'id': 2, 'file': 'b.gpx'}]
+    (tmp_path / 'in.json').write_text(json.dumps(rows))
+    out = for_phones(tmp_path / 'in.json', tmp_path / 'out.json')
+    assert json.loads(out.read_text()) == [{'id': 1, 'file': 'a.gpx', 'date': None, 'len': 900}, {'id': 2, 'file': 'b.gpx'}]

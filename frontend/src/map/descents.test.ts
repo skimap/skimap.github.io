@@ -52,9 +52,10 @@ describe('pickDescent', () => {
 
 describe('formatLength', () => {
     it('shows metres under a kilometre and km above', () => {
-        expect(formatLength(850.4)).toBe('850 m');
-        expect(formatLength(1234.5)).toBe('1.2 km');
-        expect(formatLength(12345)).toBe('12 km');
+        expect(formatLength(850.4, 'en')).toBe('850 m');
+        expect(formatLength(1234.5, 'en')).toBe('1.2 km');
+        expect(formatLength(1234.5, 'hu')).toBe('1,2 km');
+        expect(formatLength(12345, 'hu')).toBe('12 km');
     });
 });
 

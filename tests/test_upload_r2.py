@@ -303,3 +303,13 @@ def test_hashes_that_do_not_parse_count_as_none(files, capsys, body):
     assert m['tracks'] == 'v/v2/tracks.pmtiles' and m['heat'] == 'v/v2/heat.pmtiles'
     assert 'warning: v/v1/hashes.json does not parse' in capsys.readouterr().err
     assert json.loads(c.objects['v/v2/hashes.json'][0]).keys() == own.keys()
+
+
+def test_the_apps_manifest_and_this_one_name_the_same_keys():
+    import re
+    from pathlib import Path
+    from tools.upload_r2 import Manifest
+    ts = (Path(__file__).resolve().parent.parent / 'frontend/src/map/manifest.ts').read_text(encoding='utf-8')
+    body = ts.split('export interface Manifest {', 1)[1].split('\n}', 1)[0]
+    app = set(re.findall(r'^\s+(\w+)\??:', body, re.M))
+    assert app == set(Manifest.__annotations__) - {'undone', 'speed'}  # for the build only

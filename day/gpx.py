@@ -18,6 +18,8 @@ MAX_SEGMENTS = 50
 # elements than any real 5 MB GPX has (about 0.5 million tags) before the parser builds the tree.
 MAX_ELEMENTS = 600_000
 MAX_DEPTH = 64  # real GPX nests about 8 deep
+# From one "<" to the next: the parser holds a whole tag with all its attributes in memory at once.
+LONG_TAG = re.compile(rb"<[^<]{500000}")
 MIN_YEAR, MAX_YEAR = 1990, 2100
 MAX_OFFSET_H = 14
 ELE_MIN, ELE_MAX = -500.0, 9000.0
@@ -181,19 +183,24 @@ def parse_gpx(data):
         raise GpxError("too_many_points")
     if re.search(rb"<!doctype", data, re.IGNORECASE):
         raise GpxError("doctype")
+    if LONG_TAG.search(data):
+        raise GpxError("not_gpx")
     seg_count, point_count, raw_segs = _read(data)
     if seg_count > MAX_SEGMENTS:
         raise GpxError("too_many_segments")
     if point_count > MAX_POINTS:
         raise GpxError("too_many_points")
 
-    segments, untimed = [], False
+    segments, untimed, no_height = [], False, 0
     for elems in raw_segs:
         points, usable = [], True
         for lat, lon, ele, t in elems:
-            if (lat is None or lon is None or ele is None or not -90.0 <= lat <= 90.0
-                    or not -180.0 <= lon <= 180.0 or not ELE_MIN <= ele <= ELE_MAX):
+            if (lat is None or lon is None or not -90.0 <= lat <= 90.0 or not -180.0 <= lon <= 180.0
+                    or (ele is not None and not ELE_MIN <= ele <= ELE_MAX)):
                 raise GpxError("bad_point")
+            if ele is None:  # a watch leaves one out now and then: the point is dropped
+                no_height += 1
+                continue
             if t is None:
                 usable = False
             else:
@@ -203,12 +210,16 @@ def parse_gpx(data):
         if not usable:
             untimed = True
             continue
+        if not points:
+            continue
         points.sort(key=lambda p: p[3])  # stable: of equal times the first in file order stays
         kept = []
         for p in points:
             if not kept or p[3] != kept[-1][3]:
                 kept.append(p)
         segments.append(kept)
+    if no_height * 20 > point_count:  # more than one in twenty: the file has no usable heights
+        raise GpxError("bad_point")
     if not segments:
         raise GpxError("no_time" if untimed else "not_gpx")
     return segments
@@ -234,6 +245,8 @@ def parse_points(data):
         raise GpxError("too_many_points")
     if re.search(rb"<!doctype", data, re.IGNORECASE):
         raise GpxError("doctype")
+    if LONG_TAG.search(data):
+        raise GpxError("not_gpx")
     seg_count, point_count, raw_segs = _read(data)
     if seg_count > MAX_SEGMENTS:
         raise GpxError("too_many_segments")

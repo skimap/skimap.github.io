@@ -1,9 +1,11 @@
-import {CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {CSSProperties, ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {useLang} from '../i18n'
 import {buttonClass, IconButton} from '../ui/Button'
 import {CloseIcon} from '../ui/icons'
 import {Detent, detentAfterDrag, dragBegins, inField, releaseCloses} from '../ui/sheetDrag'
 import {restoreTarget} from '../ui/sheetFocus'
+import {inertBehind, keepFocusIn} from '../ui/keepFocus'
+import {endPageZoom} from '../ui/pageZoom'
 import {recall, remember} from '../ui/sheetMemory'
 import type {SheetBox} from '../map/keepInView'
 
@@ -42,7 +44,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
     const resizable = size === 'resizable';
     const full = size === 'full';
     const still = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const setBoth = (d: Detent) => { detentRef.current = d; setDetent(d); remember(memory, {detent: d}); };
+    const setBoth = useCallback((d: Detent) => { detentRef.current = d; setDetent(d); remember(memory, {detent: d}); }, [memory]);
     useEffect(() => { if (open) setBoth(recall(memory).detent); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Take focus on open (the heading, so a screen reader announces the sheet) and give it back to
@@ -53,11 +55,17 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
         const a = document.activeElement;
         const opener = a && a !== document.body && typeof (a as HTMLElement).focus === 'function' ? a as HTMLElement : null;
         const el = sheet.current;
+        // A sheet over the whole screen hides the rest of the page from the keyboard too.
+        const free = el && full && window.matchMedia('(max-width: 639.98px)').matches ? inertBehind(el) : null;
         titleEl.current?.focus({preventScroll: true});
+        const stopKeeping = el ? keepFocusIn(el, () => titleEl.current) : null;
         return () => {
+            stopKeeping?.();
+            free?.();
+            endPageZoom();
             restoreTarget(opener, document.activeElement, document.body, el)?.focus({preventScroll: true});
         };
-    }, [open]);
+    }, [open, full]);
 
     // offsetTop, not getBoundingClientRect: the opening animation and a drag move the sheet with a transform.
     useEffect(() => {
@@ -151,7 +159,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             el.style.transform = '';
             el.style.transition = '';
         };
-    }, [open, onClose, resizable, full]);
+    }, [open, onClose, resizable, full, setBoth]);
 
     if (!open) return null;
     const lifted = lift !== undefined;
@@ -163,7 +171,8 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             : 'max-h-[50vh] supports-[height:1dvh]:max-h-[50dvh]')
           + ' sm:max-h-[min(85vh,calc(100vh-10rem))] sm:supports-[height:1dvh]:max-h-[min(85dvh,calc(100dvh-10rem))] transition-[max-height] duration-200 motion-reduce:transition-none'
         : lifted ? 'max-h-[calc(60vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(60dvh-var(--sheet-lift))]'
-            : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh]';
+            // a phone held sideways: 60 % is too little for one row of numbers above the button
+            : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh] sm:[@media(max-height:480px)]:max-h-[calc(100dvh-104px)]';
     const heading = (
         <div className="flex-1 min-w-0">
             <h2 ref={titleEl} tabIndex={-1} className="m-0 text-title font-bold break-words outline-none">{title}</h2>

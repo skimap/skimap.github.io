@@ -368,13 +368,36 @@ def test_unreachable_server_uses_the_cache_with_its_own_time(rig, monkeypatch, c
     for p in rig.out.iterdir():
         p.unlink()
     rig.dec.unlink()
-    monkeypatch.setattr(fetch_day.time, "time", lambda: 1_800_000_000)
+    monkeypatch.setattr(fetch_day.time, "time", lambda: 1_700_000_000 + 86400)
     capsys.readouterr()
     assert rig.run(down) == "cached"
     assert rig.names() == first
     assert json.loads(rig.dec.read_text()) == [{"id": "d-1"}]
     assert json.loads(rig.exp.read_text()) == {"exported": 1_700_000_000, "source": "cached"}
-    assert "day export: 1 parts, 1 archive files (cached)" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "day export: 1 parts, 1 archive files (cached)" in said and "::warning::day export: drawing a copy that is 1.0 days old" in said
+    monkeypatch.setattr(fetch_day.time, "time", lambda: 1_700_000_000 + 8 * 86400)
+    with pytest.raises(fetch_day.NoArchive, match="8 days old"):  # a week without the server: the build says so
+        rig.run(down)
+
+
+def test_a_fetch_is_tried_again_but_not_with_a_refused_token(rig):
+    asked, server = [], opener_for(export())
+
+    def flaky(req, timeout=None):
+        asked.append(1)
+        if len(asked) < 3:
+            raise OSError("reset")
+        return server(req, timeout)
+
+    assert rig.run(flaky) == "live" and len(asked) == 3
+    asked.clear()
+
+    def refused(req, timeout=None):
+        asked.append(1)
+        raise fetch_day.urllib.request.HTTPError(req.full_url, 403, "no", {}, None)
+
+    assert rig.run(refused) == "cached" and len(asked) == 1
 
 
 def test_truncated_export_uses_the_cache(rig):

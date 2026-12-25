@@ -6,6 +6,7 @@ import {afterReport, isVisitorTrack, REASONS, type ReportKind, type ReportProble
 import {StringKey, useLang} from '../i18n';
 import {Button} from '../ui/Button';
 import {ListGroup} from '../ui/List';
+import {radioKeys, radioTab} from '../ui/radioKeys';
 import BottomSheet from './BottomSheet';
 import {useOffline} from './OfflineChip';
 import {useBackClose} from './useBackClose';
@@ -22,12 +23,12 @@ const PROBLEM_KEY: Record<ReportProblem, StringKey> = {
 };
 
 /** The reasons as radio rows, or the thanks once the report is in. */
-export function ReportBody({kind, target, reason, onPick, done, problem}: {
-    kind: ReportKind; target?: string; reason: string | null; onPick: (r: string) => void; done: boolean; problem: ReportProblem | null;
+export function ReportBody({kind, target, reason, onPick, done, queued = false, problem}: {
+    kind: ReportKind; target?: string; queued?: boolean; reason: string | null; onPick: (r: string) => void; done: boolean; problem: ReportProblem | null;
 }) {
     const {t} = useLang();
     if (done) {
-        const thanks: StringKey = kind === 'descent' ? 'report.done.descent'
+        const thanks: StringKey = queued ? 'report.done.trackQueued' : kind === 'descent' ? 'report.done.descent'
             : kind === 'track' ? (target && isVisitorTrack(target) ? 'report.done.track' : 'report.done.trackQueued')
             : 'report.done.segment';
         return <p role="status" data-testid="report-done" className="m-0 text-body font-semibold">{t(thanks)}</p>;
@@ -35,9 +36,9 @@ export function ReportBody({kind, target, reason, onPick, done, problem}: {
     return (
         <div data-testid="report-sheet" className="flex flex-col gap-3">
             <ListGroup>
-                <div role="radiogroup" aria-label={t('report.title')}>
-                    {REASONS[kind].map(r => (
-                        <button key={r} type="button" role="radio" aria-checked={reason === r} data-testid={`report-reason-${r}`}
+                <div role="radiogroup" aria-label={t('report.title')} onKeyDown={radioKeys}>
+                    {REASONS[kind].map((r, i) => (
+                        <button key={r} type="button" role="radio" aria-checked={reason === r} tabIndex={radioTab(reason === r, i === 0, reason !== null)} data-testid={`report-reason-${r}`}
                                 onClick={() => onPick(r)}
                                 className="w-full min-h-[44px] flex items-center gap-3 px-4 py-2 text-left text-ink active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
                             <span className={`shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center ${reason === r ? 'border-accent-text' : 'border-field-border'}`} aria-hidden="true">
@@ -76,7 +77,7 @@ interface ReportSheetProps {
     target: string;
     token: string | null;
     onNeedSignIn: () => void;
-    /** Called once a descent report is in, so the map can hide it at once. */
+    /** Called when a report took something off the map, so this phone hides it at once. */
     onReported?: (kind: ReportKind, target: string) => void;
 }
 
@@ -87,6 +88,7 @@ export default function ReportSheet({open, onClose, kind, target, token, onNeedS
     const [reason, setReason] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
     const [done, setDone] = useState(false);
+    const [queued, setQueued] = useState(false);
     const [problem, setProblem] = useState<ReportProblem | null>(null);
     const life = useRef(createLife());
     const guard = useRef(createGuard());
@@ -112,7 +114,7 @@ export default function ReportSheet({open, onClose, kind, target, token, onNeedS
             const o = afterReport(r);
             if (o.clearToken) setToken(null);
             setProblem(o.problem);
-            if (o.done) { setDone(true); onReported?.(kind, target); }
+            if (o.done) { setQueued(o.queued === true); setDone(true); if (!o.queued) onReported?.(kind, target); }
             else if (o.problem === 'sign_in') onNeedSignIn();
         });
     };
@@ -120,7 +122,7 @@ export default function ReportSheet({open, onClose, kind, target, token, onNeedS
     return (
         <BottomSheet open={open} onClose={close} kind="task" title={t('report.title')}
                      footer={<ReportFooter reason={reason} sending={sending} done={done} offline={offline} onSend={send} onClose={close}/>}>
-            <ReportBody kind={kind} target={target} reason={reason} onPick={setReason} done={done} problem={problem}/>
+            <ReportBody kind={kind} target={target} reason={reason} onPick={setReason} done={done} queued={queued} problem={problem}/>
         </BottomSheet>
     );
 }

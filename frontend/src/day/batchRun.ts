@@ -6,6 +6,7 @@ import type {XmlParser} from './gpx'
 import {afterBatchUpload, anyBadDay, checkFile, dayOf, knownItem, MAX_BATCH, nextToSend, retryItem, setItemDay, type BatchItem, type BatchStop} from './batch'
 import {upload, type DayResult, type UploadOk} from './client'
 import {localToday} from './dayDate'
+import {holdPage} from '../offline/openWork'
 import {rememberSent, wasSent} from './sentMemory'
 
 export interface BatchSnapshot {
@@ -125,6 +126,9 @@ export const batchRun = createBatchRun({
   clearToken: () => setToken(null), getToken,
   remembered: {has: wasSent, add: rememberSent},
 })
+
+// An app update must not reload the page while files are read or sent.
+batchRun.subscribe(() => holdPage('days', !!batchRun.getSnapshot()?.running))
 
 // Closing the page while files are going out drops the rest of the batch: ask first.
 if (typeof window !== 'undefined') {

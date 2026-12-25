@@ -6,6 +6,7 @@ import type {Part} from './clean'
 import {steepRuns} from './steepness'
 import {PANEL_GAP} from '../components/chromeLayout'
 import {fitOptions} from '../map/bearing'
+import {clearOf, covered} from '../ui/freeMap'
 import {canGrow, growLines} from '../map/growLine'
 
 export const SOURCE = 'day-preview'
@@ -71,7 +72,7 @@ export function showPreview(map: maplibregl.Map, parts: Part[], rightPanel = 0):
   }
   if (Number.isFinite(w)) {
     try {
-      map.fitBounds([[w, s], [e, n]], fitOptions(map, {padding: fitPadding(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches, window.innerHeight, rightPanel), maxZoom: 15, duration: 600}))
+      map.fitBounds([[w, s], [e, n]], fitOptions(map, {padding: clearOf(fitPadding(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches, window.innerHeight, rightPanel), typeof document === 'undefined' ? {top: 0, left: 0} : covered(), window.innerWidth, window.innerHeight), maxZoom: 15, duration: 600}))
     } catch { /* a map that cannot fit stays where it is */ }
   }
   const stop = shown ? null : growLines(map, {

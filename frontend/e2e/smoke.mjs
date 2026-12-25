@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|start|welcome|meetname|basemap-retry|calm] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|start|welcome|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -61,17 +61,19 @@ if (!site) {
     site = path.join(work, 'site');
     run('python3', ['-m', 'tools.build_tiles', '--local', site, '--skip-basemap', '--work', path.join(work, 'build')], {cwd: REPO});
 }
-const dist = path.join(work, 'dist');
-run('npx', ['vite', 'build', '--outDir', dist, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: '', VITE_GOOGLE_CLIENT_ID: '', ...(LIVE ? {VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`} : {})}});
-
-const distFake = path.join(work, 'dist-fake-live');
-if (!LIVE) {
-    run('npx', ['vite', 'build', '--outDir', distFake, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: '', VITE_LIVE_URL: `http://127.0.0.1:${LIVE_PORT}`}});
+// --builds DIR keeps the three builds there and uses them again, so scenarios can run beside each other without building each time.
+const builds = arg('--builds') ?? work;
+function build(name, env) {
+    const dir = path.join(builds, name);
+    if (arg('--builds') && fs.existsSync(path.join(dir, 'index.html'))) return dir;
+    run('npx', ['vite', 'build', '--outDir', dir, '--logLevel', 'error'], {cwd: FRONTEND,
+        env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: '', VITE_GOOGLE_CLIENT_ID: '', VITE_LIVE_URL: '', ...env}});
+    return dir;
 }
-const distDay = path.join(work, 'dist-day');
-if (!LIVE) {
-    run('npx', ['vite', 'build', '--outDir', distDay, '--logLevel', 'error'], {cwd: FRONTEND, env: {...process.env, VITE_TILES_BASE: TILES, VITE_DAY_URL: DAY_URL, VITE_GOOGLE_CLIENT_ID: '', VITE_LIVE_URL: ''}});
-}
+const LIVE_ADDRESS = `http://127.0.0.1:${LIVE_PORT}`;
+const dist = build(LIVE ? 'dist-live' : 'dist', LIVE ? {VITE_LIVE_URL: LIVE_ADDRESS} : {});
+const distFake = LIVE ? dist : build('dist-fake-live', {VITE_LIVE_URL: LIVE_ADDRESS});
+const distDay = LIVE ? dist : build('dist-day', {VITE_DAY_URL: DAY_URL});
 
 // 2. One static server per root, with CORS and range requests like R2.
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -216,6 +218,7 @@ const routeField = (page, which) => page.locator('[data-testid=route-card], asid
 
 /** Account: the round button at the top right (beside the search on phones, in the toolbar from 640 px). */
 async function openAccount(page) {
+    if (await page.getByTestId('account-sheet').count()) return; // Escape in a sheet opened from Account leads back there
     await page.getByTestId('account-button').click();
 }
 
@@ -1080,7 +1083,7 @@ async function routingScenario(browser, name, size, phone) {
         await page.evaluate(({c}) => {
             const m = window.__map;
             const phone = window.innerWidth < 640;
-            m.jumpTo({center: [c[0], c[1]], zoom: 15, padding: phone ? {top: 0, bottom: Math.round(window.innerHeight * 0.6), left: 0, right: 0} : {top: 0, bottom: 0, left: 0, right: 420}});
+            m.jumpTo({center: [c[0], c[1]], zoom: 15, padding: phone ? {top: 170, bottom: Math.round(window.innerHeight * 0.6), left: 0, right: 0} : {top: 0, bottom: 0, left: 0, right: 420}});
         }, {c: segTarget.c});
         await mapReady(page);
         const spot = await segmentSpot(page, segTarget);
@@ -1876,7 +1879,7 @@ async function viewport(browser, name, size, phone) {
         await opt.waitFor({timeout: 10000});
         check(areaRequests.length === 1, `areas.json is requested once when the search opens (got ${areaRequests.length})`);
         check(await page.getByRole('option').count() <= 50, 'the list is capped');
-        const toast = page.getByText('Showing Högfjället').waitFor({timeout: 8000}).then(() => true, () => false);
+        const toast = page.getByRole('button', {name: 'Showing Högfjället', exact: true}).waitFor({timeout: 8000}).then(() => true, () => false);
         await opt.click();
         check(await toast, 'the "Showing Högfjället" toast appears');
         await page.waitForFunction(() => window.__map.isMoving(), null, {timeout: 5000}).catch(() => {});
@@ -1950,6 +1953,8 @@ async function liveScenario(browser) {
         const page = await c.newPage();
         const errors = [];
         page.on('pageerror', e => errors.push(String(e)));
+        // an error while drawing the page is caught by the app's error screen and only written to the console
+        page.on('console', m => { if (m.type() === 'error' && /Error:|\bat /.test(m.text())) errors.push(m.text().slice(0, 600)); });
         return {c, page, errors};
     };
     const listed = (page, name) => page.getByRole('dialog', {name: 'Ski with friends'}).getByText(name, {exact: true});
@@ -1987,7 +1992,11 @@ async function liveScenario(browser) {
         await paste();
         await card.waitFor();
         check(await links.count() === 0, 'the link sheet closed once the invite opened the join card');
-        // the same invite pasted again, with the card showing under the link sheet, shows the card again
+        // the same invite pasted again, after the card was put away, shows the card again (it covers the bar while open)
+        await B.page.keyboard.press('Escape');
+        await card.waitFor({state: 'detached', timeout: 5000});
+        const more = B.page.getByRole('dialog', {name: 'More', exact: true}); // the card was opened from there
+        if (await more.count()) { await B.page.waitForTimeout(500); await B.page.keyboard.press('Escape'); await more.waitFor({state: 'detached', timeout: 5000}); }
         await paste();
         await card.waitFor();
         // a sheet opened over the card does not cancel the invite: the status line keeps it, and a tap brings the card back
@@ -1995,10 +2004,12 @@ async function liveScenario(browser) {
         await B.page.getByRole('dialog', {name: 'Ski with friends'}).waitFor();
         check(await card.count() === 0, 'the group sheet covers the join card');
         await B.page.keyboard.press('Escape');
-        await B.page.getByTestId('invite-chip').click();
+        const chip = B.page.getByTestId('invite-chip');
+        await card.or(chip).first().waitFor();
+        if (await chip.count()) await chip.click();
         await card.waitFor();
         await card.getByLabel('Your name').fill('Bence');
-        await card.getByRole('button', {name: 'Join', exact: true}).click();
+        await card.getByRole('button', {name: 'Join and share my location', exact: true}).click();
         await B.page.getByTestId('group-chip').waitFor();
 
         step('live: Anna sees Bence');
@@ -2121,6 +2132,11 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
         check(await dots(B.page) === 0, 'no dots left on the map for Bence');
         await B.page.screenshot({path: path.join(out, 'live-bence-after.png')});
         check(A.errors.length === 0 && B.errors.length === 0, `no page errors: ${[...A.errors, ...B.errors]}`);
+    } catch (e) {
+        await A.page.screenshot({path: path.join(out, 'FAILED-anna.png')}).catch(() => {});
+        await B.page.screenshot({path: path.join(out, 'FAILED-bence.png')}).catch(() => {});
+        for (const x of [...A.errors, ...B.errors]) console.log(`  page error: ${x}`);
+        throw e;
     } finally {
         await A.c.close();
         await B.c.close();
@@ -2212,11 +2228,11 @@ async function topAreaScenario(browser) {
         p.on('pageerror', e => errors.push(String(e)));
         step('top area: ?review=1 signed out says the link is for the owner');
         await p.goto(`${SITE}/?review=1#14/${KAPRUN[0]}/${KAPRUN[1]}`);
-        await p.getByText('This link is for the site owner', {exact: true}).waitFor({timeout: 10000});
+        await p.getByRole('button', {name: 'This link is for the site owner', exact: true}).waitFor({timeout: 10000});
         check(true, '?review=1 signed out shows "This link is for the site owner"');
         step('top area: ?group=bogus says the invite is not valid');
         await p.goto(`${FAKE_LIVE_SITE}/?group=bogus#14/${KAPRUN[0]}/${KAPRUN[1]}`);
-        await p.getByText('This invite has expired or is not valid', {exact: true}).waitFor({timeout: 10000});
+        await p.getByRole('button', {name: 'This invite has expired or is not valid', exact: true}).waitFor({timeout: 10000});
         check(true, '?group=bogus shows "This invite has expired or is not valid"');
         await ctx.close();
     }
@@ -2252,8 +2268,8 @@ async function liveChipsScenario(browser) {
     const cut = el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
     for (const [locale, lang] of [['hu-HU', 'hu'], ['en-US', 'en']]) {
         const T = lang === 'hu'
-            ? {join: 'Csatlakozás', notNow: 'Most nem', close: 'Bezárás', more: 'Menü', routeMe: 'Útvonal oda'}
-            : {join: 'Join', notNow: 'Not now', close: 'Close', more: 'More', routeMe: 'Route me there'};
+            ? {join: 'Csatlakozom, és megosztom a helyem', notNow: 'Most nem', close: 'Bezárás', more: 'Menü', routeMe: 'Útvonal oda'}
+            : {join: 'Join and share my location', notNow: 'Not now', close: 'Close', more: 'More', routeMe: 'Route me there'};
         const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale, serviceWorkers: 'block'});
         await fakeLive(context, GROUP, {lat: KAPRUN[0], lon: KAPRUN[1], label: PLACE, mode: 'fastest', noLifts: false, by: 'anna', age: 0});
         const page = await context.newPage();
@@ -2538,17 +2554,16 @@ async function polishScenario(browser, name, size, phone) {
     await page.goto(`${SITE}/#5/47.85/16.01`);
     await mapReady(page);
     const meta = await page.evaluate(() => document.querySelector('meta[name=viewport]').content);
-    for (const part of ['initial-scale=1', 'maximum-scale=1', 'user-scalable=no', 'viewport-fit=cover']) {
-        check(meta.split(/,\s*/).includes(part), `the viewport meta has ${part} (got ${meta})`);
-    }
-    check(await page.evaluate(() => getComputedStyle(document.body).touchAction) === 'pan-x pan-y', 'the page allows only panning gestures');
+    for (const part of ['initial-scale=1', 'viewport-fit=cover']) check(meta.split(/,\s*/).includes(part), `the viewport meta has ${part} (got ${meta})`);
+    check(!/maximum-scale|user-scalable/.test(meta), `small print can be enlarged by pinching (got ${meta})`);
+    check(await page.evaluate(() => getComputedStyle(document.body).touchAction) === 'manipulation' && await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=top-bar]')).touchAction) === 'pan-x pan-y',
+        'no double-tap zoom, and no pinch on the bar over the map');
 
     step(`polish ${name}: credits collapsed`);
     const attrib = page.locator('.maplibregl-ctrl-attrib');
     await attrib.waitFor();
-    await page.waitForTimeout(500);
-    check(await attrib.evaluate(el => el.classList.contains('maplibregl-compact') && !el.classList.contains('maplibregl-compact-show')),
-        'the credits start collapsed to the info button');
+    await page.waitForFunction(() => { const c = document.querySelector('.maplibregl-ctrl-attrib').classList; return c.contains('maplibregl-compact') && !c.contains('maplibregl-compact-show'); }, null, {timeout: 8000})
+        .catch(() => check(false, 'after a few seconds the credits wait on the info button'));
     const small = await attrib.boundingBox();
     check(small.width < 60, `the collapsed credits are only the button (width ${small.width})`);
     await shot('start');
@@ -2655,7 +2670,7 @@ async function polishScenario(browser, name, size, phone) {
             const where = document.querySelector('[data-testid=route-card]') ?? document.querySelector('aside[role=dialog]');
             const locate = where.querySelector('button[aria-label="My location"]');
             const swap = where.querySelector('button[aria-label="Swap start and destination"]');
-            const fields = [...where.querySelectorAll('button.truncate')].map(r);
+            const fields = [...where.querySelectorAll('button[aria-label^="From: "], button[aria-label^="To: "]')].map(r);
             return {locate: r(locate), swap: r(swap), fields};
         });
         check(Math.abs(boxes.swap.cx - boxes.locate.cx) <= 1, `the locate and swap buttons share a centre line (${boxes.locate.cx} vs ${boxes.swap.cx})`);
@@ -2767,7 +2782,7 @@ async function resortScenario(browser) {
     step('resort: an address without a page says so');
     await page.goto('about:blank');
     await page.goto(`${SITE}/?terep=nowhere`);
-    await page.getByText('There is no page for this ski area yet').waitFor({timeout: 20000});
+    await page.getByRole('button', {name: 'There is no page for this ski area yet'}).waitFor({timeout: 20000});
     check(await sheet.count() === 0, 'no empty page opens');
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
@@ -3382,8 +3397,8 @@ async function dayFlow(browser, scheme) {
         const statuses = await page.getByTestId('batch-row').evaluateAll(els => els.map(e => e.getAttribute('data-status')));
         check(JSON.stringify(statuses) === JSON.stringify(['added', 'duplicate', 'left_out']), `the rows end Added, Already on the map, Left out (${statuses})`);
         const rowText = (await sheet.getByTestId('batch-list').innerText()).replace(/\s+/g, ' ');
-        check(rowText.includes('Added') && rowText.includes('Already on the map') && rowText.includes('Left out'), `the rows say so (${rowText})`);
-        check(await sheet.getByTestId('batch-summary').innerText() === '1 added, 1 already on the map, 1 left out', 'the summary line counts them');
+        check(rowText.includes('Added') && rowText.includes('Already added') && rowText.includes('Left out'), `the rows say so (${rowText})`);
+        check(await sheet.getByTestId('batch-summary').innerText() === '1 added, 1 already there, 1 left out', 'the summary line counts them');
         check(posts().length - before === 2, `two files were sent, the unreadable one was not (${posts().length - before})`);
         check(posts().at(-2).query === `?date=${FILE_DAY}` && posts().at(-1).query === '?date=2025-02-12', `each file goes with its own date (${posts().slice(-2).map(q => q.query)})`);
         check(await page.getByRole('button', {name: 'Add more ski days', exact: true}).isVisible(), 'the footer offers Add more');
@@ -3697,7 +3712,7 @@ async function dayTrackShowScenario(browser) {
     check(!(await unfolded()), 'a card opened anew starts with the row closed');
     await daysRow.click();
     check(await hideBtn.count() === 0, 'reopened, no row is shown');
-    check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'the reported row still lists Report');
+    check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows - 1, 'the reported row says so and offers no second report');
     check(await showBtn.count() === nRows - 1, 'the reported row (all descents hidden) has no Show button');
     check(!(await dimmed()), 'nothing is dimmed with the card reopened');
     if (nRows > 1) {
@@ -4016,7 +4031,7 @@ async function meetNameScenario(browser) {
     await mapReady(page);
     const join = page.getByRole('dialog').first();
     await join.getByRole('textbox').fill('Bela');
-    await join.getByRole('button', {name: 'Join', exact: true}).click();
+    await join.getByRole('button', {name: 'Join and share my location', exact: true}).click();
     await page.getByTestId('group-chip').click();
     await page.getByRole('button', {name: 'Meet where I am', exact: true}).click();
     const card = page.getByRole('dialog', {name: 'Meet here'});
@@ -4328,6 +4343,7 @@ try {
     else if (ONLY === 'layout') { await layoutScenario(browser); }
     else if (ONLY === 'route') { await routeViewScenario(browser); }
     else if (ONLY === 'sequences') { await sequencesScenario(browser); }
+    else if (ONLY === 'look') { await lookScenario(browser); if (manifest.sun) await sunDayHungarianScenario(browser); }
     else if (ONLY === 'chips') { await liveChipsScenario(browser); console.log(`screenshots: ${out}`); process.exitCode = 0; }
     else {
     await viewport(browser, 'phone', {width: 375, height: 812}, true);
@@ -4386,6 +4402,9 @@ try {
     console.log(`screenshots: ${out}`);
 } catch (e) {
     console.error(`[${current}]`, e.message ?? e);
+    // what was on the screen when it stopped
+    const pages = browser.contexts().flatMap(c => c.pages());
+    for (const [i, p] of pages.entries()) await p.screenshot({path: path.join(out, `FAILED-${i}.png`), timeout: 5000}).catch(() => {});
     code = 1;
 } finally {
     liveServer?.kill();

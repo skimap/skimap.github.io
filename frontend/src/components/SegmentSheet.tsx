@@ -64,11 +64,15 @@ const UNKNOWN_SWATCH = 'var(--field-border)'
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; stats: SegmentStats };
 
+const GRADE_NAME: Record<0 | 1 | 2, StringKey> = {0: 'resort.blue', 1: 'resort.red', 2: 'resort.black'};
+
 function Grade({label, grade}: { label: string; grade: 0 | 1 | 2 }) {
+    const {t} = useLang();
     return (
         <span className="flex flex-col items-center gap-1 min-w-[64px]">
             <i className="w-9 h-9 rounded-full border-2 border-surface shadow-[0_0_0_1px_var(--separator)]" style={{background: GRADE_COLORS[grade]}} aria-hidden="true"/>
             <span className="text-footnote text-ink-2">{label}</span>
+            <span className="text-footnote font-semibold text-ink">{t(GRADE_NAME[grade])}</span>
         </span>
     );
 }
@@ -190,12 +194,14 @@ export const keepsOpen = (o: {sameSection: boolean; kept: boolean; showing: bool
 
 /** The ski days a segment is made of, in a row that opens. Each has its own Report button: a bad track is reported
  * whole, which takes it out of every segment it crosses. */
-export function SegmentTracks({tracks, open, onOpen, onReport, showing = null, onShow, hidden = []}: {
+export function SegmentTracks({tracks: all, open, onOpen, onReport, showing = null, onShow, hidden = []}: {
     tracks: SegmentTrack[]; open: boolean; onOpen: (open: boolean) => void; onReport?: (track: string) => void;
     showing?: string | null; onShow?: (track: string | null) => void;
     hidden?: number[];
 }) {
     const {lang, t} = useLang();
+    // A day that was just taken off the map is no longer one of the days here.
+    const tracks = all.filter(r => !fullyHidden(r.ids, hidden));
     if (tracks.length === 0) return null;
     const shown = tracks.slice(0, MAX_TRACKS);
     const label = (r: SegmentTrack) => formatDate(r.date, lang) ?? t('seg.trackUndated');
@@ -216,7 +222,7 @@ export function SegmentTracks({tracks, open, onOpen, onReport, showing = null, o
                             <span className="block text-body font-semibold truncate">{same(r) ? `${label(r)} · ${shortId(r.track)}` : label(r)}</span>
                             <span className="block text-footnote text-ink-2">{format(t(countKey(r.descents, 'seg.trackDescentsOne', 'seg.trackDescents')), {n: r.descents})}</span>
                         </span>
-                        {onShow && !fullyHidden(r.ids, hidden) && <Button variant="secondary" aria-pressed={showing === r.track} onClick={() => onShow(showing === r.track ? null : r.track)}>
+                        {onShow && <Button variant="secondary" aria-pressed={showing === r.track} onClick={() => onShow(showing === r.track ? null : r.track)}>
                             {t(showing === r.track ? 'seg.trackHide' : 'seg.trackShow')}
                         </Button>}
                         {onReport && <Button variant="secondary" onClick={() => onReport(r.track)}>{t('report.button')}</Button>}

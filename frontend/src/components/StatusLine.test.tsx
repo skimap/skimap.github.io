@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import StatusLine, {InviteChip, pickStatus, ToastText, WelcomeLine} from './StatusLine'
+import StatusLine, {InviteChip, pickStatus, SpokenLine, ToastText, WelcomeLine} from './StatusLine'
 import {format, STRINGS} from '../i18n'
 import GroupChip from './GroupChip'
 import OfflineChip from './OfflineChip'
@@ -45,18 +45,32 @@ describe('StatusLine', () => {
 });
 
 describe('ToastText', () => {
-    it('wraps to two lines instead of truncating', () => {
+    it('wraps instead of truncating, and closes at a tap', () => {
         const h = renderToStaticMarkup(<ToastText text="hosszú üzenet"/>);
-        expect(h).toContain('role="status"');
-        expect(h).toContain('line-clamp-2');
+        expect(h).toContain('<button');
+        expect(h).toContain('line-clamp-3');
         expect(h).not.toContain('truncate');
     });
 });
 
+describe('SpokenLine', () => {
+    it('is on the page before there is anything to say', () => {
+        expect(renderToStaticMarkup(<SpokenLine text=""/>)).toContain('role="status"');
+    });
+});
+
+describe('offline over a place that is not saved', () => {
+    it('comes before the name of the ski area, elsewhere after it', () => {
+        expect(pickStatus({...none, resort: true, offline: true, unsaved: true})).toEqual({kind: 'offline'});
+        expect(pickStatus({...none, resort: true, offline: true})).toEqual({kind: 'resort'});
+        expect(pickStatus({...none, resort: true, offline: false, unsaved: true})).toEqual({kind: 'resort'});
+    });
+});
+
 describe('ToastText with a long resort name', () => {
-    it('still clamps to two lines and breaks long words', () => {
+    it('clamps to three lines and breaks long words', () => {
         const h = renderToStaticMarkup(<ToastText text={format('Showing {resort}', {resort: 'Sankt Johann im Pongau-Wagrain-Kleinarl-Flachau-Zauchensee'})}/>);
-        expect(h).toContain('line-clamp-2 break-words');
+        expect(h).toContain('line-clamp-3 break-words');
     });
 });
 

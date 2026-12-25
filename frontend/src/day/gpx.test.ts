@@ -82,6 +82,12 @@ describe('parseGpx', () => {
       expect(codeOf(() => read(doc([pt(lat, lon, ele)])))).toBe('bad_point')
     }
   })
+  it('drops a point without a height, but refuses a file with many of them', () => {
+    const at = (i: number) => `2026-02-01T10:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`
+    const day = (missing: number[]) => doc([Array.from({length: 40}, (_, i) => pt('47.3', '12.7', missing.includes(i) ? null : '2000', at(i)))].flat())
+    expect(read(day([3, 7]))[0]).toHaveLength(38)
+    expect(codeOf(() => read(day([3, 7, 9])))).toBe('bad_point')
+  })
   it('has no_time when no point has a usable time, and skips an untimed segment next to a good one', () => {
     expect(codeOf(() => read(doc([pt(undefined, undefined, undefined, null), pt(undefined, undefined, undefined, null)])))).toBe('no_time')
     expect(codeOf(() => read(doc([pt(undefined, undefined, undefined, 'yesterday')])))).toBe('no_time')

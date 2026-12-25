@@ -64,6 +64,7 @@ class Nightly:
         self.store, self.builds, self.manifest, self.clock = store, builds, manifest, clock
         self.hour, self.minute = map(int, at.split(":"))
         self.window = timedelta(hours=window_h)
+        self.told = None
 
     def tick(self) -> bool:
         """True when this call started a build. Never raises."""
@@ -80,8 +81,11 @@ class Nightly:
             self.builds.start(nightly=True)
             self.store.set_meta(META, night)
             return True
-        except BuildError:
-            return False  # no token, or try again at the next tick
+        except BuildError as e:  # no token, or try again at the next tick; said once a night
+            if self.told != night:
+                self.told = night
+                print("nightly: the build did not start:", e.code, file=sys.stderr, flush=True)
+            return False
         except Exception as e:
             print("nightly", type(e).__name__, file=sys.stderr, flush=True)
             return False

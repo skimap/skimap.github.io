@@ -1,15 +1,19 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type Ref} from 'react'
-import maplibregl from 'maplibre-gl'
+import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref} from 'react'
+import type maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
+import {clearOf, covered as coveredEdges} from '../ui/freeMap'
+import {radioKeys, radioTab} from '../ui/radioKeys'
 import type {Manifest} from '../map/manifest'
 import {fitOptions} from '../map/bearing'
+import {locate} from '../map/position'
 import {OTHER_COLOR, setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
 import {useRouteSun} from '../route/useRouteSun'
 import {sunRoute, type SunAnswer} from '../sun/routeSun'
 import {liftsCloseFlag, route, nearestName, type LatLon, type Mode, type RouteResult, type Step} from '../route/graph'
+import {departure, type Departure} from '../route/plan'
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
 import {SwitchRow} from '../ui/SwitchRow'
@@ -17,6 +21,7 @@ import {fieldClass} from '../ui/field'
 import {BackIcon, LocateIcon, SwapIcon} from '../ui/icons'
 import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
+import PlacePicker from './PlacePicker'
 import {useBackClose} from './useBackClose'
 
 const CLOSE_KEY = 'skimap-lifts-close'
@@ -40,8 +45,10 @@ export function afterLocate(from: FromPoint, at: LatLon | null): FromPoint {
 
 /** What a step is called: its name, else what kind of step it is. */
 export function stepName(s: Step, t: (k: StringKey) => string): string {
-    return s.kind === 'lift' ? (s.name ?? t('route.lift'))
+    const lift = s.name ?? t('route.lift');
+    return s.kind === 'lift' ? (s.down ? format(t('route.down'), {x: lift}) : lift)
         : s.kind === 'walk' ? t('route.walk')
+        : s.name !== null && /^\d+ ?[a-z]?$/i.test(s.name) ? format(t('route.run'), {x: s.name}) // "2" alone says nothing
         : s.name ?? (s.runGrade === 0 || s.runGrade === 1 || s.runGrade === 2 ? t(`route.unnamed${s.runGrade}`) : t('route.ski'));
 }
 
@@ -120,6 +127,13 @@ export interface RouteBodyProps {
     sun?: RouteSun | null;
     /** Lifts-close time, "HH:MM". */
     close: string;
+    /** The chosen start time, "HH:MM"; null: now. */
+    leave?: string | null;
+    onLeave?: (time: string | null) => void;
+    /** Why the way starts when it does. */
+    departs?: Departure['why'];
+    /** The point being chosen: the fields then offer a search by name. */
+    picker?: ReactNode;
     result: RouteResult | null;
     /** When the route was computed: board times and arrival count from here. */
     depart: Date;
@@ -142,17 +156,18 @@ export interface RouteBodyProps {
     onSendToGroup?: () => void;
 }
 
-const SELECT = `${fieldClass} flex-1 min-w-0 text-left truncate active:opacity-70`;
+const SELECT = `${fieldClass} flex-1 min-w-0 py-1 text-left leading-tight active:opacity-70`;
+const FIELD_TEXT = 'line-clamp-2 [overflow-wrap:anywhere]';
 const LABEL = 'block text-footnote font-semibold uppercase text-ink-2';
 
-type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 'nameOf' | 'onPick' | 'onLocation'> & {
+type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 'nameOf' | 'onPick' | 'onLocation' | 'picker'> & {
     /** The phone card: the labels sit beside the fields, not above them. */
     compact?: boolean;
     /** Swap From and To (absent: the button is off, e.g. while following). */
     onSwap?: () => void;
 };
-type ModesProps = Pick<RouteBodyProps, 'lang' | 'mode' | 'noLifts' | 'onMode' | 'onNoLifts'>;
-type StepsProps = Pick<RouteBodyProps, 'sun' | 'sunny' | 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
+type ModesProps = Pick<RouteBodyProps, 'lang' | 'mode' | 'onMode'>;
+type StepsProps = Pick<RouteBodyProps, 'sun' | 'sunny' | 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'departs' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
     & {onWithoutLifts?: () => void; onShowFastest?: () => void};
 
 /** From and To with the swap button, and the hints about a missing position. */
@@ -164,51 +179,51 @@ export function RoutePoints(p: PointsProps) {
         <>
             <div className={`flex flex-col ${p.compact ? 'gap-1' : 'gap-3'}`}>
                 <div className={`flex ${p.compact ? '' : 'flex-wrap '}items-center gap-x-2 gap-y-1`}>
-                    <span className={LABEL + (p.compact ? ' w-16 shrink-0 truncate' : ' basis-full')}>{t('route.from')}</span>
-                    <button type="button" className={SELECT} onClick={() => p.onPick('from')}>{fromText}</button>
+                    <span className={LABEL + (p.compact ? ' w-16 min-w-fit shrink-0' : ' basis-full')}>{t('route.from')}</span>
+                    <button type="button" className={SELECT} aria-label={`${t('route.from')}: ${fromText}`} onClick={() => p.onPick('from')}><span className={FIELD_TEXT}>{fromText}</span></button>
                     <IconButton label={t('route.myLocation')} pressed={p.from.kind === 'location'} onClick={p.onLocation}>
                         <LocateIcon size={20}/>
                     </IconButton>
                 </div>
                 <div className={`flex ${p.compact ? '' : 'flex-wrap '}items-center gap-x-2 gap-y-1`}>
-                    <span className={LABEL + (p.compact ? ' w-16 shrink-0 truncate' : ' basis-full')}>{t('route.to')}</span>
-                    <button type="button" className={SELECT} onClick={() => p.onPick('to')}>{point(p.to)}</button>
+                    <span className={LABEL + (p.compact ? ' w-16 min-w-fit shrink-0' : ' basis-full')}>{t('route.to')}</span>
+                    <button type="button" className={SELECT} aria-label={`${t('route.to')}: ${point(p.to)}`} onClick={() => p.onPick('to')}><span className={FIELD_TEXT}>{point(p.to)}</span></button>
                     <IconButton label={t('route.swap')} onClick={p.onSwap} disabled={!p.onSwap || !canSwap(p.from, p.to)}>
                         <SwapIcon size={20}/>
                     </IconButton>
                 </div>
             </div>
+            {p.picker}
             {p.noLocation === 'hint' && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.locationHint')}</p>}
             {p.noLocation === 'failed' && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('route.noLocation')}</p>}
         </>
     );
 }
 
-const CHIP = 'min-h-[44px] px-4 rounded-full whitespace-nowrap shrink-0 text-callout font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text active:opacity-70';
+const CHIP = 'min-h-[44px] px-3.5 rounded-full whitespace-nowrap shrink-0 text-callout font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text active:opacity-70';
 const chipTone = (on: boolean) => on ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink';
 
-/** One row of chips: Fastest, Up to blue and Up to red (pick one), and Avoid lifts (on or off). The row scrolls
- * sideways when it does not fit. */
+/** Fastest, Up to blue and Up to red: pick one. They wrap when they do not fit. */
 export function RouteModes(p: ModesProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
-        <div data-testid="route-chips" className="flex items-center gap-2 overflow-x-auto overscroll-x-contain">
-            <div role="radiogroup" aria-label={t('route.title')} className="flex items-center gap-2 shrink-0">
-                {MODES.map(({mode, key}) => (
-                    <button key={mode} type="button" role="radio" aria-checked={p.mode === mode} onClick={() => p.onMode(mode)}
-                            className={`${CHIP} ${chipTone(p.mode === mode)}`}>{t(key)}</button>
-                ))}
-            </div>
-            <button type="button" aria-pressed={p.noLifts} onClick={() => p.onNoLifts(!p.noLifts)}
-                    className={`${CHIP} ${chipTone(p.noLifts)}`}>{t('route.nolifts')}</button>
+        <div data-testid="route-chips" role="radiogroup" aria-label={t('route.title')} onKeyDown={radioKeys} className="flex flex-wrap items-center gap-2">
+            {MODES.map(({mode, key}, i) => (
+                <button key={mode} type="button" role="radio" aria-checked={p.mode === mode} tabIndex={radioTab(p.mode === mode, i === 0, true)} onClick={() => p.onMode(mode)}
+                        className={`${CHIP} ${chipTone(p.mode === mode)}`}>{t(key)}</button>
+            ))}
         </div>
     );
 }
 
-/** The switch for sunny slopes, in a row of its own so that it is not hidden at the end of the chips. */
-function RouteSunny(p: Pick<RouteBodyProps, 'lang' | 'sunny' | 'onSunny'>) {
-    if (!p.onSunny) return null;
-    return <SwitchRow label={STRINGS[p.lang]['route.sunny']} checked={!!p.sunny} onChange={p.onSunny}/>;
+/** Avoid lifts and sunny slopes, each in a row of its own so that neither is hidden at the end of the chips. */
+function RouteSwitches(p: Pick<RouteBodyProps, 'lang' | 'sunny' | 'onSunny' | 'noLifts' | 'onNoLifts'>) {
+    return (
+        <>
+            <SwitchRow label={STRINGS[p.lang]['route.nolifts']} checked={p.noLifts} onChange={p.onNoLifts}/>
+            {p.onSunny && <SwitchRow label={STRINGS[p.lang]['route.sunny']} checked={!!p.sunny} onChange={p.onSunny}/>}
+        </>
+    );
 }
 
 /** The way that a sunny one is compared with, else null. */
@@ -232,22 +247,34 @@ export function sunText(sun: RouteSun, depart: Date, t: (k: StringKey) => string
     return `${when}${said} · ${t(sun.forecast ? 'route.sun.estimate' : 'route.sun.noForecast')}`;
 }
 
-function RouteCloseTime(p: Pick<RouteBodyProps, 'lang' | 'close' | 'onClose'>) {
+/** When to start, and when the lifts close. */
+function RouteTimes(p: Pick<RouteBodyProps, 'lang' | 'close' | 'onClose' | 'leave' | 'onLeave' | 'depart'>) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
+        <>
+        {p.onLeave && (
+            <div className="flex items-center gap-3 mt-1 min-h-[44px] text-body">
+                <label className="flex-1 min-w-0 flex items-center justify-between gap-3">
+                    <span className="min-w-0">{t('route.leave')}</span>
+                    <input type="time" value={p.leave ?? hhmm(p.depart)} onChange={e => e.target.value && p.onLeave?.(e.target.value)}
+                           className={`${fieldClass} !w-auto shrink-0`}/>
+                </label>
+                {p.leave && <Button variant="plain" small className="shrink-0" onClick={() => p.onLeave?.(null)}>{t('route.leaveNow')}</Button>}
+            </div>
+        )}
         <label className="flex items-center justify-between gap-3 mt-1 min-h-[44px] text-body">
             <span className="min-w-0">{t('route.close')}</span>
             <input type="time" value={p.close} onChange={e => e.target.value && p.onClose(e.target.value)}
                    className={`${fieldClass} !w-auto shrink-0`}/>
         </label>
+        </>
     );
 }
 
-/** The summary, the steps (Walk / Lift / Ski) and the share actions, or why there is no route. */
-export function RouteSteps(p: StepsProps) {
+/** How long the way takes and when it arrives, or why there is no route. */
+function RouteAnswer(p: StepsProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     const r = p.result;
-    const stepLabel = (s: Step) => stepName(s, t);
     const noRoute = p.mode === 'blue' ? 'route.noneBlue' : p.mode === 'red' ? 'route.noneRed' : 'route.none';
     const failure = r && !r.ok ? ({
         'start-off-network': 'route.startOff', 'end-off-network': 'route.endOff', 'no-route': noRoute,
@@ -266,6 +293,12 @@ export function RouteSteps(p: StepsProps) {
             )}
             {r && r.ok && (
                 <div className="mt-3">
+                    {(p.departs === 'stopped' || p.departs === 'chosen') && (
+                        <p data-testid="route-leaves" className="m-0 text-subhead text-ink-2">
+                            {p.departs === 'stopped' && `${t('route.stopped')} `}
+                            {format(t(sameDay(p.depart, new Date()) ? 'route.leaveToday' : 'route.leaveTomorrow'), {time: hhmm(p.depart)})}:
+                        </p>
+                    )}
                     <p className="m-0 text-headline font-bold">
                         {routeSummary(r, p.depart, t)}
                     </p>
@@ -276,45 +309,62 @@ export function RouteSteps(p: StepsProps) {
                             {format(t('route.steepest'), {n: `${r.steepestEst ? '≈' : ''}${Math.round(r.steepest)}`})}
                         </p>
                     )}
-                    <ol className="list-none m-0 mt-2 p-0 flex flex-col gap-1">
-                        {r.steps.map((s, i) => {
-                            const board = s.kind === 'lift'
-                                ? format(t('route.board'), {time: hhmm(new Date(p.depart.getTime() + s.startOffset * 1000))}) : null;
-                            const flagged = p.closed.includes(i);
-                            return (
-                                <li key={i} className="flex items-center gap-3 min-h-[44px] text-body">
-                                    <span aria-hidden="true" className="w-1.5 self-stretch rounded-[2px] shrink-0"
-                                          style={{background: stepColor(s)}}/>
-                                    <span className="flex-1 min-w-0">
-                                        <span className="block break-words line-clamp-2" title={stepLabel(s)}>{stepLabel(s)}</span>
-                                        {(board || (s.kind === 'ski' && s.grade !== null)) && (
-                                            <span className="block text-subhead text-ink-2">
-                                                {board}
-                                                {s.kind === 'ski' && s.grade !== null && `${s.est ? '≈' : ''}${Math.round(s.grade)}%`}
-                                                {flagged && <b className="ml-2 text-danger">{t('route.closed')}</b>}
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span className="tabular-nums shrink-0">{format(t('route.minutes'), {n: minutes(s.time)})}</span>
-                                </li>
-                            );
-                        })}
-                    </ol>
-                    {r.steps.some(s => s.est) && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.estimated')}</p>}
-                    {p.closed.length > 0 && !p.noLifts && (
-                        <Button variant="secondary" full className="mt-2" onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</Button>
-                    )}
-                    {(p.onShareRoute || p.onShareArrival || p.onSendToGroup) && (
-                        <div className="flex flex-col gap-2 mt-3">
-                            {p.onShareRoute && <Button variant="secondary" full onClick={p.onShareRoute}>{t('route.share')}</Button>}
-                            {p.onShareArrival && <Button variant="secondary" full onClick={p.onShareArrival}>{t('route.shareArrival')}</Button>}
-                            {p.onSendToGroup && <Button variant="secondary" full onClick={p.onSendToGroup}>{t('meet.send')}</Button>}
-                        </div>
-                    )}
                 </div>
             )}
         </>
     );
+}
+
+/** The steps (Walk / Lift / Ski) and the share actions. */
+function RouteList(p: StepsProps) {
+    const t = (k: StringKey) => STRINGS[p.lang][k];
+    const r = p.result;
+    if (!r || !r.ok) return null;
+    const stepLabel = (s: Step) => stepName(s, t);
+    return (
+        <div>
+            <ol className="list-none m-0 mt-2 p-0 flex flex-col gap-1">
+                {r.steps.map((s, i) => {
+                    const board = s.kind === 'lift'
+                        ? format(t('route.board'), {time: hhmm(new Date(p.depart.getTime() + s.startOffset * 1000))}) : null;
+                    const flagged = p.closed.includes(i);
+                    return (
+                        <li key={i} className="flex items-center gap-3 min-h-[44px] text-body">
+                            <span aria-hidden="true" className="w-1.5 self-stretch rounded-[2px] shrink-0"
+                                  style={{background: stepColor(s)}}/>
+                            <span className="flex-1 min-w-0">
+                                <span className="block break-words line-clamp-2" title={stepLabel(s)}>{stepLabel(s)}</span>
+                                {(board || (s.kind === 'ski' && s.grade !== null)) && (
+                                    <span className="block text-subhead text-ink-2">
+                                        {board}
+                                        {s.kind === 'ski' && s.grade !== null && `${s.est ? '≈' : ''}${Math.round(s.grade)}%`}
+                                        {flagged && <b className="ml-2 text-danger">{t('route.closed')}</b>}
+                                    </span>
+                                )}
+                            </span>
+                            <span className="tabular-nums shrink-0">{format(t('route.minutes'), {n: minutes(s.time)})}</span>
+                        </li>
+                    );
+                })}
+            </ol>
+            {r.steps.some(s => s.est) && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.estimated')}</p>}
+            {(p.closed.length > 0 || p.departs === 'stopped') && !p.noLifts && (
+                <Button variant="secondary" full className="mt-2" onClick={p.onWithoutLifts}>{t('route.withoutLifts')}</Button>
+            )}
+            {(p.onShareRoute || p.onShareArrival || p.onSendToGroup) && (
+                <div className="flex flex-col gap-2 mt-3">
+                    {p.onShareRoute && <Button variant="secondary" full onClick={p.onShareRoute}>{t('route.share')}</Button>}
+                    {p.onShareArrival && <Button variant="secondary" full onClick={p.onShareArrival}>{t('route.shareArrival')}</Button>}
+                    {p.onSendToGroup && <Button variant="secondary" full onClick={p.onSendToGroup}>{t('meet.send')}</Button>}
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** The answer, then the steps. `children` go between them. */
+export function RouteSteps({children, ...p}: StepsProps & {children?: ReactNode}) {
+    return <><RouteAnswer {...p}/>{children}<RouteList {...p}/></>;
 }
 
 /** Everything the route window holds, below its title: the whole body of the laptop panel. */
@@ -323,8 +373,8 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
         <>
             <div className="mt-3"><RoutePoints {...p}/></div>
             <div className="mt-4"><RouteModes {...p}/></div>
-            <RouteSunny {...p}/>
-            <RouteCloseTime {...p}/>
+            <RouteSwitches {...p}/>
+            <RouteTimes {...p}/>
             <RouteSteps {...p}/>
         </>
     );
@@ -335,12 +385,13 @@ export function RouteCard(p: RouteBodyProps & {onBack: () => void; onSwap?: () =
     const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
         <section ref={p.cardRef} aria-label={t('route.title')} data-testid="route-card"
-                 className="absolute z-[1100] left-2 right-2 top-[calc(0.5rem+env(safe-area-inset-top))] flex items-start gap-1 p-1.5 rounded-sheet bg-surface text-ink shadow-sheet border border-separator">
-            <IconButton label={t('route.back')} onClick={p.onBack}><BackIcon size={20}/></IconButton>
-            <div className="flex-1 min-w-0">
-                <RoutePoints {...p} compact/>
-                <div className="mt-1"><RouteModes {...p}/></div>
+                 className="absolute z-[1100] left-2 right-2 top-[calc(0.5rem+env(safe-area-inset-top))] p-1.5 rounded-sheet bg-surface text-ink shadow-sheet border border-separator">
+            <div className="flex items-start gap-1">
+                <IconButton label={t('route.back')} onClick={p.onBack}><BackIcon size={20}/></IconButton>
+                <div className="flex-1 min-w-0"><RoutePoints {...p} compact/></div>
             </div>
+            {/* the whole width: on a 375 px phone the three chips then fit in one row */}
+            <div className="mt-1"><RouteModes {...p}/></div>
         </section>
     );
 }
@@ -385,6 +436,8 @@ export interface RouteSheetProps {
     /** Which point the next map tap sets (held by SkiMap, which gives it to the map). */
     picking: Which | null;
     onPicking: (which: Which | null) => void;
+    /** Which point is still missing: a tap on the map sets it without a tap on its field first. */
+    onWants?: (which: Which | null) => void;
     /** A map tap that answered `picking`; a new object per tap. */
     picked: {which: Which; at: LatLon} | null;
     /** Share route or arrival; the app builds the link and says "Link copied". */
@@ -407,18 +460,17 @@ export interface RouteSheetProps {
     onCardHeight?: (h: number) => void;
 }
 
-function locate(): Promise<LatLon> {
-    return new Promise((resolve, reject) => {
-        if (!navigator.geolocation) { reject(new Error('no geolocation')); return; }
-        navigator.geolocation.getCurrentPosition(
-            pos => resolve([pos.coords.latitude, pos.coords.longitude]), reject,
-            {enableHighAccuracy: true, timeout: 15000, maximumAge: 5000},
-        );
-    });
+/** West, south, east, north of the steps. A person who is already there has a way without steps: null, because the
+ *  map throws on an empty box and that would take the whole app down. */
+export function routeBounds(steps: {coords: Step['coords']}[]): [number, number, number, number] | null {
+    const all = steps.flatMap(s => s.coords);
+    if (!all.length) return null;
+    const lons = all.map(c => c[0]), lats = all.map(c => c[1]);
+    return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
 }
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, wide = false, leftWidth = 420, onCardHeight, onTop = true}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true}: RouteSheetProps) {
     const {t, lang} = useLang();
     // Back while choosing a point on the map cancels the choice and keeps the window. On a laptop the
     // side panel holds the back-button entry itself (same handler), so this one is off.
@@ -434,8 +486,11 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         try { localStorage.setItem(SUNNY_KEY, v ? '1' : '0'); } catch { /* private mode */ }
     };
     const [close, setCloseState] = useState(readClose);
+    const [leaveAt, setLeaveAt] = useState<string | null>(null);
+    /** Counts the times the clock is read again. */
+    const [again, setAgain] = useState(0);
     const [noLocation, setNoLocation] = useState<false | 'hint' | 'failed'>(false);
-    const [computed, setComputed] = useState<{result: RouteResult; sun: RouteSun | null; depart: Date; for: Parameters<typeof routeFit>[1]} | null>(null);
+    const [computed, setComputed] = useState<{result: RouteResult; sun: RouteSun | null; depart: Date; why: Departure['why']; for: Parameters<typeof routeFit>[1]} | null>(null);
 
     const setClose = (v: string) => {
         setCloseState(v);
@@ -480,7 +535,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     useEffect(() => {
         const was = wasVisible.current;
         wasVisible.current = visible;
-        if (shouldRefreshDepart({visible, wasVisible: was, kept: keptRef.current})) setComputed(c => c && {...c, depart: new Date()});
+        if (shouldRefreshDepart({visible, wasVisible: was, kept: keptRef.current})) setAgain(n => n + 1);
     }, [visible]);
     useEffect(() => {
         if (shouldAskLocation({visible, fromKind: fromKind.current, following: followingRef.current, kept: keptRef.current})) refreshLocation(false);
@@ -501,13 +556,23 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     // The route follows its inputs.
     useEffect(() => {
         if (!open || !graph || !from.at || !to) { setComputed(null); return; }
-        const depart = new Date();
+        const now = new Date(), start = from.at;
         // Until the sun data is here, and where there is none, the plain route shows.
-        const r = field ? sunRoute(graph, from.at, to, mode, {noLifts}, field, depart) : {result: route(graph, from.at, to, mode, {noLifts}), sun: null};
+        const plan = (at: Date) => field ? sunRoute(graph, start, to, mode, {noLifts}, field, at) : {result: route(graph, start, to, mode, {noLifts}), sun: null};
+        let leaves = departure(now, {leave: following ? null : leaveAt, close, lifts: false});
+        let r = plan(leaves.at);
+        if (!following && leaves.why === 'now' && r.result.ok && r.result.lifts > 0) {
+            const next = departure(now, {leave: null, close, lifts: true});
+            if (next.why === 'stopped') {
+                leaves = next;
+                if (field) r = plan(next.at);
+            }
+        }
+        const depart = leaves.at;
         const sun: RouteSun | null = r.sun && field ? {...r.sun, forecast: field.cloud(('day' in r.sun && r.sun.day) || depart) !== null}
             : sunStatus === 'loading' || sunStatus === 'none' || sunStatus === 'failed' ? sunStatus : null;
-        setComputed({result: r.result, sun, depart, for: {from: from.at, to, mode, noLifts, sunnier: r.sun?.kind === 'sunnier'}});
-    }, [open, graph, from.at, to, mode, noLifts, field, sunStatus]);
+        setComputed({result: r.result, sun, depart, why: leaves.why, for: {from: from.at, to, mode, noLifts, sunnier: r.sun?.kind === 'sunnier'}});
+    }, [open, graph, from.at, to, mode, noLifts, field, sunStatus, leaveAt, close, following, again]);
 
     const toRef = useRef(to);
     toRef.current = to;
@@ -556,12 +621,12 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         const key = routeFit(fitted.current, computed.for);
         if (key === null) return;
         fitted.current = key;
-        const b = new maplibregl.LngLatBounds();
-        for (const s of [...computed.result.steps, ...insteadOf(computed.sun)?.steps ?? []]) for (const c of s.coords) b.extend(c);
+        const b = routeBounds([...computed.result.steps, ...insteadOf(computed.sun)?.steps ?? []]);
+        if (!b) return;
         const phone = window.innerWidth < 640;
         const pad = routeFitPadding({wide: !phone, height: window.innerHeight - safeAreaTop(), cardHeight: cardHeight.current || 150, sheetHeight: Math.round(window.innerHeight * 0.5), leftWidth});
         map.fitBounds(b, fitOptions(map, {
-            padding: {...pad, top: padTop(pad.top, safeAreaTop())},
+            padding: clearOf({...pad, top: padTop(pad.top, safeAreaTop())}, coveredEdges(), window.innerWidth, window.innerHeight),
             maxZoom: 16, duration: 600,
         }));
     }, [map, open, computed]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -578,6 +643,14 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const sendToGroup = onSendToGroup && to && computed && computed.result.ok ? () => onSendToGroup({at: to, mode, noLifts}) : undefined;
 
     useEffect(() => { if (!open) { onPicking(null); } }, [open, onPicking]);
+    const wants: Which | null = !open || covered || following || picking ? null : !from.at && from.kind === 'map' ? 'from' : !to ? 'to' : null;
+    useEffect(() => { onWants?.(wants); return () => onWants?.(null); }, [wants, onWants]);
+    const choose = (which: Which, at: LatLon) => {
+        if (which === 'from') { setFrom({kind: 'map', at}); setNoLocation(false); } else setTo(at);
+        onPicking(null);
+    };
+    const picker = picking ? <PlacePicker key={picking} graph={graph} onPick={at => choose(picking, at)}
+        centre={() => { const c = map?.getCenter(); return c ? [c.lat, c.lng] : null; }}/> : undefined;
     const goable = !following && !!computed && computed.result.ok;
     const swap = following ? undefined : () => {
         const sw = swapPoints(from, to);
@@ -607,7 +680,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         lang, from, to, mode, noLifts, close, sunny, onSunny: hasSun ? setSunny : undefined, sun: computed?.sun ?? null,
         result: computed?.result ?? null, depart: computed?.depart ?? new Date(), closed,
         noLocation, nameOf, loadFailed, loading: !graph && !loadFailed,
-        onPick: onPicking, onLocation: useLocation, onMode: setMode, onNoLifts: setNoLifts, onClose: setClose,
+        onPick: onPicking, onLocation: useLocation, onMode: setMode, onNoLifts: setNoLifts, onClose: setClose, leave: leaveAt, onLeave: following ? undefined : setLeaveAt, departs: computed?.why, picker,
         onShareRoute: shareRoute, onShareArrival: shareArrival, onSendToGroup: sendToGroup,
         onWithoutLifts: () => setNoLifts(true), onShowFastest: () => setMode('fastest'), onSwap: swap,
     };
@@ -630,9 +703,11 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                 <>
                     {cardShown && <RouteCard {...body} cardRef={card} onBack={onClose}/>}
                     <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go}>
-                        <RouteSunny lang={lang} sunny={sunny} onSunny={body.onSunny}/>
-                        <RouteCloseTime lang={lang} close={close} onClose={setClose}/>
-                        <RouteSteps {...body}/>
+                        {/* the answer first: under the switches it would be below the edge of the sheet */}
+                        <RouteSteps {...body}>
+                            <RouteSwitches {...body}/>
+                            <RouteTimes {...body}/>
+                        </RouteSteps>
                     </BottomSheet>
                 </>
             )}

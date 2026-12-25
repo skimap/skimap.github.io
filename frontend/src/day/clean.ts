@@ -12,6 +12,7 @@ export const MAX_SPEED_JUMP = 55.0
 export const MAX_VRATE = 15.0
 const JUMPS_BEFORE_SPLIT = 3
 export const GAP_S = 300
+export const MAX_STEP_M = 250.0 // a longer step is a hole in the recording (ski_renderer has the same)
 export const GRAD_HALF_WINDOW_M = 15.0
 export const SPEED_WINDOW_S = 20
 export const DOWN_GRAD = 0.03
@@ -113,7 +114,7 @@ function splitGaps(seg: Seg): Seg[] {
   const out: Seg[] = []
   let cur: Seg = [seg[0]]
   for (const p of seg.slice(1)) {
-    if (p[3] - cur[cur.length - 1][3] > GAP_S) {
+    if (p[3] - cur[cur.length - 1][3] > GAP_S || dist(cur[cur.length - 1], p) > MAX_STEP_M) {
       out.push(cur)
       cur = []
     }
@@ -364,14 +365,16 @@ export function cleanDay(segments: Seg[], resorts?: ResortList | null): CleanRes
   }
   const seq: [number, number][] = []
   pieces.forEach((piece, pi) => piece.forEach((_, i) => seq.push([pi, i])))
-  let start = -1
-  let end = -1
-  for (let x = 0; x < seq.length; x++) {
-    if (dists[seq[x][0]][seq[x][1]] >= TRIM_M) { start = x; break }
-  }
-  for (let x = seq.length - 1; x >= 0; x--) {
-    if (dists[seq[x][0]][seq[x][1]] <= total - TRIM_M) { end = x; break }
-  }
+  const inside: number[] = []
+  const before: number[] = []
+  seq.forEach(([pi, i], x) => {
+    if (dists[pi][i] >= TRIM_M) inside.push(x)
+    if (dists[pi][i] <= total - TRIM_M) before.push(x)
+  })
+  const away = (x: number, from: Pt[]) => from.every(e => dist(pieces[seq[x][0]][seq[x][1]], e) >= TRIM_M)
+  const start = inside.find(x => away(x, [dayFirst!, survFirst!])) ?? inside[0] ?? -1
+  before.reverse()
+  const end = before.find(x => away(x, [dayLast!, survLast!])) ?? before[0] ?? -1
   const trimmed: Seg[] = []
   if (start >= 0 && end >= start) {
     let cur: Seg | null = null

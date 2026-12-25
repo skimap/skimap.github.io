@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {CleanError, cleanDay, dist, liftLike, seasonOf, _pieceParts, type Pt, type ResortList, type Seg} from './clean'
 
-interface Fixture { segments: Seg[]; resorts?: ResortList; expect: {error: string | null; parts?: number; drops?: number[]; lengths?: number[]; dropped_jumps?: number; plain?: {parts: number; drops: number[]}} }
+interface Fixture { segments: Seg[]; resorts?: ResortList; expect: {error: string | null; parts?: number; drops?: number[]; lengths?: number[]; dropped_jumps?: number; far_from_door?: number; plain?: {parts: number; drops: number[]}} }
 
 // The same files tests/test_day_clean.py runs: both languages must agree on them.
 const modules = import.meta.glob('../../../tests/fixtures/day/*.json', {eager: true, import: 'default'}) as Record<string, Fixture>
@@ -18,7 +18,7 @@ function codeOf(fn: () => unknown): string | null {
 
 it('has the whole fixture set', () => {
   for (const n of ['one_run', 'lift_and_runs', 'car_road', 'gps_jump', 'gap_split', 'flat_walk', 'two_days',
-    'loop_to_base', 'loop_glitch_start', 'loop_glitch_end', 'resort_base',
+    'loop_to_base', 'loop_glitch_start', 'loop_glitch_end', 'resort_base', 'hole_in_recording', 'door_in_resort',
     'rise_in_run', 'long_climb', 'magic_carpet', 'drag_lift', 'run_out']) expect(NAMES).toContain(n)
 })
 
@@ -36,6 +36,9 @@ describe.each(NAMES)('fixture %s', name => {
     want.lengths?.forEach((m, i) => expect(Math.abs(result.parts[i].length - m)).toBeLessThanOrEqual(60))
     expect(result.season).toBe('2025-26')
     expect(result.droppedJumps).toBe(want.dropped_jumps ?? 0)
+    const door = segs(name)[0][0]
+    if (want.far_from_door) expect(Math.min(...result.parts.flatMap(p => p.points.map(q => dist(q, door))))).toBeGreaterThanOrEqual(want.far_from_door - 10)
+    for (const {points} of result.parts) points.slice(1).forEach((q, i) => expect(dist(points[i], q)).toBeLessThanOrEqual(250))
   })
 
   it('keeps nothing within 300 m of the day ends and times are whole seconds from 0', () => {

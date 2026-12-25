@@ -5,7 +5,7 @@ import {FULL} from '../map/manifest.test'
 import {Manifest, TILES_BASE} from '../map/manifest'
 import {areaOfRecord, parseOfflineIndex, type OfflineArea, type OfflineIndex} from './extents'
 import {
-    alternativeUrls, archiveUrls, recordKey, shadeUrls, storeOptional, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, savedSunUrls, defaultSaveDeps, deleteArea, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
+    alternativeUrls, archiveUrls, recordKey, shadeUrls, storeOptional, offlineManifest, assetUrls, jsonUrls, keepList, pruneAssetCache, savedSunUrls, defaultSaveDeps, deleteArea, fetchFile, saveArea, SAVE_PARALLELISM, updateBytes, type SaveDeps,
 } from './areas'
 import {areaState} from '../components/OfflineSheet'
 import {type AreaRecord, type ArchiveKey, openTileStore, tileKey, type TileStore} from './store'
@@ -69,7 +69,7 @@ describe('saveArea sun data', () => {
         const withSun: Manifest = {...M1, sun: 'v/1/sun.bin'};
         const a = makeDeps(await fresh(), {cacheSun, cacheAssets});
         expect(await saveArea('Alpha', SUNNY, INDEX, withSun, a.deps, {signal: sig(), onProgress: noop})).toEqual({status: 'done'});
-        expect(cacheSun).toHaveBeenCalledWith('sun', 'Alpha', withSun);
+        expect(cacheSun).toHaveBeenCalledWith('sun', 'Alpha', withSun, expect.any(AbortSignal));
         expect(order).toEqual(['assets', 'sun']);
         cacheSun.mockClear();
         const b = makeDeps(await fresh(), {cacheSun});
@@ -82,7 +82,7 @@ describe('saveArea sun data', () => {
         const m: Manifest = {...M1, sun: 'v/1/sun.bin', suneu: 'v/1/sun-eu.bin'};
         const eu: OfflineArea = {...AREA, sun: {file: 'suneu', name: 'Alpha (AT)', bytes: 700}};
         await saveArea('Alpha', eu, INDEX, m, makeDeps(store, {cacheSun}).deps, {signal: sig(), onProgress: noop});
-        expect(cacheSun).toHaveBeenCalledWith('suneu', 'Alpha (AT)', m);
+        expect(cacheSun).toHaveBeenCalledWith('suneu', 'Alpha (AT)', m, expect.any(AbortSignal));
         expect((await store.getArea('Alpha'))!.sun).toBe(true);
     });
 });
@@ -324,6 +324,13 @@ describe('deleteArea', () => {
         expect(await store.hasTile(key, 'Alpha')).toBe(false);
         expect(await store.hasTile(key, 'Beta')).toBe(true);
         expect(await store.getTile(key)).not.toBeNull();
+    });
+    it('frees the space of the tiles that nobody else has', async () => {
+        const store = await fresh();
+        await saveArea('Alpha', AREA, INDEX, M1, makeDeps(store).deps, {signal: sig(), onProgress: noop});
+        await deleteArea('Alpha', store);
+        expect(await store.getTile(tileKey(url(M1, 'tracks'), 1, 0, 0))).toBeNull();
+        expect(await store.autoBytes()).toBe(0);
     });
 });
 
@@ -581,7 +588,7 @@ describe('the live index is still format 1', () => {
         const got = save(store, area, m, recordKey(area, []), {cacheSun}, index);
         expect(await got.done).toEqual({status: 'done'});
         expect(got.calls).toHaveLength(9);
-        expect(cacheSun).toHaveBeenCalledWith('sun', 'Alpha', m);
+        expect(cacheSun).toHaveBeenCalledWith('sun', 'Alpha', m, expect.any(AbortSignal));
         expect((await store.getArea('Alpha'))!.complete).toBe(true);
     });
 });
@@ -954,11 +961,30 @@ describe('the json files an update downloads', () => {
         vi.stubGlobal('fetch', fetchFn);
         try {
             const deps = defaultSaveDeps(await fresh());
-            await deps.cacheAssets([have, `${TILES_BASE}/${M2.descents}`]);
-            expect(await deps.fetchJson!(idx)).toEqual({held: true});
+            await deps.cacheAssets([have, `${TILES_BASE}/${M2.descents}`], sig());
+            expect(await deps.fetchJson!(idx, sig())).toEqual({held: true});
             expect(fetchFn.mock.calls.map(c => c[0])).toEqual([`${TILES_BASE}/${M2.descents}`]);
         } finally {
             vi.unstubAllGlobals();
         }
+    });
+});
+
+describe('fetchFile', () => {
+    const hangs = ((_u: string, init?: RequestInit) => new Promise((_, no) => init!.signal!.addEventListener('abort', () => no(init!.signal!.reason)))) as typeof fetch;
+    it('ends at once when the save is cancelled', async () => {
+        const c = new AbortController();
+        const p = fetchFile('https://x/a.json', c.signal, hangs);
+        c.abort(new Error('cancelled'));
+        await expect(p).rejects.toThrow('cancelled');
+        await expect(fetchFile('https://x/a.json', c.signal, hangs)).rejects.toThrow('cancelled');
+    });
+    it('gives up when nobody answers', async () => {
+        await expect(fetchFile('https://x/a.json', sig(), hangs, {}, 5)).rejects.toThrow('no answer');
+    });
+    it('hands the whole answer on', async () => {
+        const res = await fetchFile('https://x/a.json', sig(), async () => new Response('{"a":1}', {status: 200, headers: {'Content-Type': 'application/json'}}));
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({a: 1});
     });
 });

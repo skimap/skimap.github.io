@@ -347,7 +347,7 @@ def build_europe(out_dir: Path, segments: Path | None = None, dem=None,
     # relative names: the command line goes into the archive, and the folder must not change its bytes
     subprocess.run(["tippecanoe", "-o", pm.name, "--force", "--read-parallel", "-q", *args,
                     "--minimum-zoom=9", "--maximum-zoom=14", "--no-tile-size-limit", "--no-feature-limit",
-                    "--attribution=OpenSkiData © OpenStreetMap contributors"], cwd=out_dir, check=True)
+                    "--attribution=OpenSkiData © OpenStreetMap contributors, ODbL 1.0"], cwd=out_dir, check=True)
     return {"europe": pm, "areas": out_dir / "areas.json"}
 
 

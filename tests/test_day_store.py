@@ -185,7 +185,8 @@ def test_upload_roundtrip_and_original_file(store, clock):
     assert os.listdir(os.path.join(store.path, "originals")) == [up["id"] + ".gpx.gz"]
     assert store.uploads_of(a) == [
         {"id": up["id"], "added": "2027-01-15", "date": None, "season": "2026-27", "parts": 2, "resort": None,
-         "km": 0.0, "status": "tonight", "sketch": store.uploads_of(a)[0]["sketch"]}]
+         "km": 0.0, "status": "tonight", "sketch": store.uploads_of(a)[0]["sketch"],
+         "reported": False}]
     sketch = store.uploads_of(a)[0]["sketch"]  # lon, lat: first part's first point, last part's last point
     assert len(sketch) <= 48 and sketch[0] == [12.0, 47.0] and sketch[-1] == [12.0, 48.0]
     assert store.uploads_of("someone") == []

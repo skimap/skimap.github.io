@@ -1,10 +1,12 @@
 import {useEffect, useState} from 'react'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
-import type {Meet, Member} from '../live/client'
+import {cleanName, type Meet, type Member} from '../live/client'
 import {metres} from '../live/eta'
 import {everyoneMin, memberEta, sortByEta} from '../live/meetLogic'
 import type {LiveState} from '../live/session'
 import {Button} from '../ui/Button'
+import {PrivacyLink} from '../ui/PrivacyLink'
+import {decimal} from '../ui/num'
 import {fieldClass} from '../ui/field'
 import type {PastedLink} from '../route/links'
 import Popover from '../ui/Popover'
@@ -25,8 +27,7 @@ export function ageText(age: number, t: T): string {
 /** Metres under a kilometre, else kilometres with one decimal (a comma in Hungarian). */
 export function distanceText(metres: number, lang: Lang): string {
     if (metres < 1000) return `${Math.round(metres)} m`;
-    const km = (metres / 1000).toFixed(1);
-    return `${lang === 'hu' ? km.replace('.', ',') : km} km`;
+    return `${decimal(metres / 1000, 1, lang)} km`;
 }
 
 function metresBetween(a: Member, b: Member): number | null {
@@ -102,24 +103,24 @@ function InviteForm({lang, onOpenLink}: {lang: Lang; onOpenLink: (l: PastedLink)
 export function GroupBody(p: GroupBodyProps) {
     const t: T = k => STRINGS[p.lang][k];
     const sharing = p.status === 'sharing' || p.status === 'offline';
-    const notice: StringKey | null = p.error ?? (p.status === 'ended' ? 'live.ended' : p.status === 'full' ? 'live.full' : null);
+    const notice: StringKey | null = p.error ?? (p.status === 'ended' ? 'live.ended' : p.status === 'full' ? 'live.full' : p.status === 'bad-name' ? 'live.badName' : null);
     if (!sharing) {
         return (
             <>
                 <p className="m-0 mt-2 text-body">{t('live.explain')}</p>
                 <p className="m-0 mt-1 text-subhead text-ink-2">{t('meet.hint')}</p>
-                <p className="m-0 mt-1 text-subhead text-ink-2">{t('live.pauses')}</p>
+                <p className="m-0 mt-1 text-subhead text-ink-2">{t('live.sharesMe')} {t('live.pauses')} <PrivacyLink/></p>
                 <label className="flex flex-col gap-1 mt-3 text-footnote font-semibold uppercase text-ink-2">
                     {t('live.name')}
                     <input type="text" maxLength={MAX_NAME} value={p.name} onChange={e => p.onName(e.target.value)}
                            autoComplete="nickname" className={`${fieldClass} font-normal normal-case text-ink`}/>
                 </label>
                 {notice && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t(notice)}</p>}
-                <Button full className="mt-3" disabled={p.starting || p.name.trim() === ''} onClick={p.onStart}
-                        aria-describedby={p.name.trim() === '' ? 'live-need-name' : undefined}>
+                <Button full className="mt-3" disabled={p.starting || cleanName(p.name) === ''} onClick={p.onStart}
+                        aria-describedby={cleanName(p.name) === '' ? 'live-need-name' : undefined}>
                     {t('live.start')}
                 </Button>
-                {p.name.trim() === '' && <p id="live-need-name" className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
+                {cleanName(p.name) === '' && <p id="live-need-name" className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
                 {p.onOpenLink
                     ? <InviteForm lang={p.lang} onOpenLink={p.onOpenLink}/>
                     : p.onPasteInvite && <Button variant="secondary" full className="mt-2" onClick={p.onPasteInvite}>{t('live.pasteInvite')}</Button>}
@@ -167,6 +168,7 @@ export function GroupBody(p: GroupBodyProps) {
                 {row(mine, true)}
                 {others.map(m => row(m, false))}
             </ul>
+            {rest.length === 0 && p.status === 'sharing' && <p role="status" data-testid="group-alone" className="m-0 mt-1 text-subhead text-ink-2">{t('live.alone')}</p>}
             {p.onSuggestMeet && <Button variant="secondary" full className="mt-3" disabled={p.suggesting} onClick={p.onSuggestMeet}>{t(p.suggesting ? 'meet.suggesting' : 'meet.suggest')}</Button>}
             {p.onMeetOnMap && <Button variant="secondary" full className={p.onSuggestMeet ? 'mt-2' : 'mt-3'} onClick={p.onMeetOnMap}>{t('meet.onMap')}</Button>}
             {p.onMeetHere && <Button variant="secondary" full className="mt-2" onClick={p.onMeetHere}>{t('meet.mine')}</Button>}
@@ -188,22 +190,23 @@ export function JoinBody(p: JoinBodyProps) {
     const t: T = k => STRINGS[p.lang][k];
     return (
         <>
-            <p className="m-0 mt-2 text-subhead text-ink-2">{t('live.explain')} {t('live.pauses')}</p>
+            <p className="m-0 mt-2 text-body">{t('live.sharesMe')}</p>
+            <p className="m-0 mt-1 text-subhead text-ink-2">{t('live.pauses')} <PrivacyLink/></p>
             <label className="flex flex-col gap-1 mt-3 text-footnote font-semibold uppercase text-ink-2">
                 {t('live.name')}
                 <input type="text" maxLength={MAX_NAME} value={p.name} onChange={e => p.onName(e.target.value)}
                        autoComplete="nickname" className={`${fieldClass} font-normal normal-case text-ink`}/>
             </label>
-            {p.name.trim() === '' && <p id="join-need-name" className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
+            {cleanName(p.name) === '' && <p id="join-need-name" className="m-0 mt-2 text-subhead text-ink-3">{t('live.needName')}</p>}
         </>
     );
 }
 
 /** Join, pinned at the bottom of the join card; cancelling is the header's Not now. */
-export function JoinAction(p: {lang: Lang; name: string; onJoin: () => void}) {
+export function JoinAction(p: {lang: Lang; name: string; resuming?: boolean; onJoin: () => void}) {
     const t: T = k => STRINGS[p.lang][k];
-    const empty = p.name.trim() === '';
-    return <Button full disabled={empty} onClick={p.onJoin} aria-describedby={empty ? 'join-need-name' : undefined}>{t('live.join')}</Button>;
+    const empty = cleanName(p.name) === '';
+    return <Button full disabled={empty} onClick={p.onJoin} aria-describedby={empty ? 'join-need-name' : undefined}>{t(p.resuming ? 'live.resumeYes' : 'live.joinShare')}</Button>;
 }
 
 export interface GroupSheetProps {
@@ -281,7 +284,7 @@ export default function GroupSheet(p: GroupSheetProps) {
     if (shell === 'popover') return <Popover open={p.open} anchor={p.anchor ?? null} onClose={close} title={t('live.title')}>{body}</Popover>;
     if (shell === 'panel') {
         return <SidePanel open={p.open} side="right" onClose={close} width={p.rightWidth || 420}
-                          title={format(t('live.sharingWith'), {n: p.count ?? p.members.length})}>{body}</SidePanel>;
+                          title={(p.count ?? p.members.length) === 0 ? t('live.title') : format(t('live.sharingWith'), {n: p.count ?? p.members.length})}>{body}</SidePanel>;
     }
     return (
         <BottomSheet open={p.open} onClose={p.onClose} title={t('live.title')} size={groupSheetSize(sharing)} memory="group">
@@ -291,12 +294,12 @@ export default function GroupSheet(p: GroupSheetProps) {
 }
 
 /** The invite link's card: pick a name, then join or not. */
-export function JoinCard(p: {open: boolean; name: string; onName: (v: string) => void; onJoin: () => void; onCancel: () => void}) {
+export function JoinCard(p: {open: boolean; /** The group of the last visit, not an invitation. */ resuming?: boolean; name: string; onName: (v: string) => void; onJoin: () => void; onCancel: () => void}) {
     const {t, lang} = useLang();
     useBackClose(p.open, p.onCancel);
     return (
-        <BottomSheet open={p.open} onClose={p.onCancel} kind="task" title={t('live.joinTitle')} cancelLabel={t('live.notNow')}
-                     footer={<JoinAction lang={lang} name={p.name} onJoin={p.onJoin}/>}>
+        <BottomSheet open={p.open} onClose={p.onCancel} kind="task" title={t(p.resuming ? 'live.resume' : 'live.joinTitle')} cancelLabel={t('live.notNow')}
+                     footer={<JoinAction lang={lang} name={p.name} resuming={p.resuming} onJoin={p.onJoin}/>}>
             <JoinBody lang={lang} name={p.name} onName={p.onName}/>
         </BottomSheet>
     );

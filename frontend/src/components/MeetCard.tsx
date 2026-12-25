@@ -3,6 +3,7 @@ import {format, Lang, STRINGS} from '../i18n'
 import type {Meet} from '../live/client'
 import {CLEAR_CONFIRM_MS, armed, expire, tapClear} from '../live/clearConfirm'
 import {meetKey, type EtaView} from '../live/meetLogic'
+import {decimal} from '../ui/num'
 import {Button} from '../ui/Button'
 
 /** How far a member is from the meeting point, in words. Empty when nothing is known. */
@@ -12,8 +13,7 @@ export function etaText(v: EtaView, lang: Lang): string {
         case 'there': return t['meet.there'];
         case 'min': return format(t['route.minutes'], {n: v.min});
         case 'away': {
-            const km = (v.metres / 1000).toFixed(1);
-            return format(t['meet.away'], {km: lang === 'hu' ? km.replace('.', ',') : km});
+            return format(t['meet.away'], {km: decimal(v.metres / 1000, 1, lang)});
         }
         case 'unknown': return '';
     }

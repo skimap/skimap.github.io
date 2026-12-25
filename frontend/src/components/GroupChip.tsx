@@ -10,7 +10,7 @@ export default function GroupChip({status, count, noPosition, meet, onClick}: { 
                 className="w-full min-h-[44px] px-3 flex items-center gap-2 text-left text-subhead font-semibold text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
             <span aria-hidden="true" className={`shrink-0 w-2 h-2 rounded-full ${dot}`}/>
             <span className="min-w-0 line-clamp-2 break-words">
-                {status !== 'sharing' ? t('live.offline') : noPosition ? t('live.noPosition') : meet ? (meet.min === null ? t('meet.untitled') : format(t('meet.chip'), {min: meet.min})) : format(t('live.sharingWith'), {n: count})}
+                {status !== 'sharing' ? t('live.offline') : noPosition ? t('live.noPosition') : meet ? (meet.min === null ? t('meet.untitled') : format(t('meet.chip'), {min: meet.min})) : count === 0 ? t('live.aloneChip') : format(t('live.sharingWith'), {n: count})}
             </span>
         </button>
     );

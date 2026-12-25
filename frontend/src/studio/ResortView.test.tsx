@@ -15,7 +15,7 @@ it('groups the to-do in four kinds with counts and the pending line', () => {
   const h = render({groups: {new: [row1], reports: [], unsorted: [row2, row3], segments: []}, pending: 1})
   expect(h.indexOf('New ski days')).toBeLessThan(h.indexOf('Unsorted'))
   expect(h.indexOf('Unsorted')).toBeLessThan(h.indexOf('Slope sections to review'))
-  expect(h).toContain('Your changes go live after tonight')
+  expect(h).toContain('Your changes are on the map after tonight')
   expect(h).toContain('Nothing waiting here')
   expect(render({groups: emptyGroups, pending: 0})).not.toContain('tonight')
 })

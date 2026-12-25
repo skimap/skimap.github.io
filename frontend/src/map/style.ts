@@ -29,7 +29,7 @@ const ICE = '#eef3f9';
 export const ATTRIBUTION = {
     basemap: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     hillshade: '<a href="https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model">Copernicus DEM GLO-30</a> © DLR, Airbus',
-    sun: 'Weather: Open-Meteo.com (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)',
+    sun: 'Weather: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)',
     europe: 'Runs: <a href="https://openskidata.org">OpenSkiData</a> © OpenStreetMap contributors',
     tracks: 'Lifts: <a href="https://openskidata.org">OpenSkiData</a> © OpenStreetMap contributors · Tracks: siterkep.hu',
 };

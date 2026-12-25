@@ -1,12 +1,13 @@
 """Live group server: store rules with a fake clock, then the HTTP layer on an ephemeral port."""
 import json
 import threading
+import time
 import urllib.error
 import urllib.request
 
 import pytest
 
-from live.server import LiveError, Store, make_server
+from live.server import LiveError, Store, _public_id, make_server, sweep_once
 
 M1 = "A" * 22
 M2 = "B" * 22
@@ -49,7 +50,7 @@ def test_create_and_post_round_trip(store, clock):
     gid = store.create("1.1.1.1")
     assert len(gid) == 22
     out = store.post(gid, body(), "1.1.1.1")
-    assert out["now"] == int(clock.t)
+    assert abs(out["now"] - time.time()) < 5
     assert out["members"] == [
         {"id": M1, "name": "Anna", "lat": 47.5, "lon": 19.0, "acc": 12.0, "age": 0, "eta": None}
     ]
@@ -61,8 +62,8 @@ def test_second_member_sees_first(store, clock):
     clock.t += 7
     out = store.post(gid, body(M2, "Bela", 47.6, 19.1), "ip")
     by_id = {m["id"]: m for m in out["members"]}
-    assert set(by_id) == {M1, M2}
-    assert by_id[M1]["age"] == 7
+    assert set(by_id) == {_public_id(gid, M1), M2}
+    assert by_id[_public_id(gid, M1)]["age"] == 7
     assert by_id[M2]["age"] == 0
 
 
@@ -130,7 +131,7 @@ def test_unknown_group_recreated_within_window(store, clock):
     assert [m["id"] for m in out["members"]] == [M1]
     clock.t += 5
     out = store.post("C" * 22, body(M2, "Bela"), "ip")
-    assert {m["id"] for m in out["members"]} == {M1, M2}
+    assert {m["id"] for m in out["members"]} == {_public_id("C" * 22, M1), M2}
 
 
 def test_recreation_counts_toward_create_limit(store, clock):
@@ -201,7 +202,7 @@ def test_member_alive_at_600s(store, clock):
     store.post(gid, body(M1), "ip")
     clock.t += 600
     out = store.post(gid, body(M2, "Bela"), "ip")
-    assert {m["id"] for m in out["members"]} == {M1, M2}
+    assert {m["id"] for m in out["members"]} == {_public_id(gid, M1), M2}
 
 
 def test_group_expires_after_43200s(store, clock):
@@ -481,7 +482,7 @@ def test_set_meet_does_not_refresh_position_age(store, clock):
     clock.t += 6
     store.set_meet(gid, meet_body(M1))
     out = store.post(gid, body(M2, "Bela"), "ip")
-    assert next(m for m in out["members"] if m["id"] == M1)["age"] == 6
+    assert next(m for m in out["members"] if m["id"] == _public_id(gid, M1))["age"] == 6
 
 
 @pytest.fixture
@@ -523,3 +524,73 @@ def test_delete_member_path_still_leaves(base):
     assert call(f"{base}/g/{gid}/{M1}", "DELETE")[0] == 204
     _, raw, _ = call(f"{base}/g/{gid}", "POST", body(M2, "Bela"))
     assert [m["id"] for m in json.loads(raw)["members"]] == [M2]
+
+
+# -- what the others see, what a fault does --
+
+def test_only_the_asker_is_shown_by_its_own_id(store, clock):
+    gid = store.create("ip")
+    store.post(gid, body(M1), "ip")
+    clock.t += 6
+    store.set_meet(gid, meet_body(M1))
+    out = store.post(gid, body(M2, "Bela"), "ip")
+    assert M1 not in json.dumps(out)                       # B cannot post as Anna, nor remove Anna
+    anna = _public_id(gid, M1)
+    assert {m["id"] for m in out["members"]} == {anna, M2} and out["meet"]["by"] == anna
+    store.leave(gid, anna)
+    clock.t += 6
+    mine = store.post(gid, body(M1), "ip")
+    assert {m["id"] for m in mine["members"]} == {M1, _public_id(gid, M2)} and mine["meet"]["by"] == M1
+    assert _public_id("C" * 22, M1) != anna                # and is somebody else in every group
+
+
+@pytest.mark.parametrize("name", [
+    "Anna \U0001F3C2\U0001F3FD\u200d\u2640\ufe0f", "\U0001F468\u200d\U0001F469\u200d\U0001F467",
+    "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\u0915\u094d\u200d\u0937",
+    "A \U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"])
+def test_joined_emoji_and_names_with_joiners_are_names(store, name):
+    gid = store.create("ip")
+    assert store.post(gid, body(name=name), "ip")["members"][0]["name"] == name
+
+
+def test_the_first_position_need_not_wait(store, clock):
+    gid = store.create("ip")
+    store.post(gid, body(lat=None, lon=None, acc=None), "ip")
+    clock.t += 1
+    assert store.post(gid, body(), "ip")["members"][0]["lat"] == 47.5
+    assert err(store.post, gid, body(), "ip").status == 429     # once
+
+
+def test_the_clock_never_steps_back():
+    assert Store().clock is time.monotonic
+
+
+def test_a_number_with_hundreds_of_digits_is_a_bad_request(base):
+    raw = json.dumps(body()).replace("47.5", "1" * 400).encode()
+    status, _, _ = call(f"{base}/g/{'C' * 22}", "POST", raw=raw)
+    assert status == 400
+
+
+def test_an_unexpected_error_answers_500_and_is_reported_without_the_group(base, monkeypatch, capsys):
+    monkeypatch.setattr(Store, "post", lambda *a: {}["secret-name"])
+    status, raw, _ = call(f"{base}/g/{'C' * 22}", "POST", body())
+    assert status == 500 and json.loads(raw) == {"error": "server_error"}
+    said = capsys.readouterr().err
+    assert "KeyError" in said and "POST g" in said
+    assert "C" * 22 not in said and "secret-name" not in said and "127.0.0.1" not in said
+
+
+def test_the_cleaning_goes_on_after_an_error(store, clock, capsys):
+    class Broken:
+        def sweep(self):
+            raise RuntimeError("x")
+    store.create("ip")
+    clock.t += 43201
+    sweep_once((Broken(), store))
+    assert store.groups == {} and "RuntimeError" in capsys.readouterr().err
+
+
+def test_many_phones_can_connect_at_once():
+    srv = make_server(0, [ORIGIN], Store())
+    assert srv.request_queue_size >= 100
+    srv.server_close()

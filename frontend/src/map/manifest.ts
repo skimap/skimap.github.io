@@ -1,9 +1,12 @@
 // The tile manifest (latest.json) written last by tools/build_tiles.py. Paths are relative to
 // TILES_BASE. Keep in step with Manifest in tools/upload_r2.py.
+import {fetchJson} from '../fetchTimeout'
 
 export const TILES_BASE: string = (import.meta.env.VITE_TILES_BASE ?? 'https://tiles.siterkep.hu').replace(/\/+$/, '');
 
 export interface Manifest {
+    /** Raised when older apps cannot read the build's files any more; missing in builds from before it. */
+    format?: number;
     version: string;
     tracks: string;
     descents: string;
@@ -32,9 +35,13 @@ export interface Manifest {
     resorts?: string;
     /** studio.json: the hand-set slope grades the phone map fills in their grade colour. */
     studio?: string;
+    /** map_data.json: the ski areas the archive names; the deploy takes the site's copy from here. */
+    skiareas?: string;
     glyphs: string;
     sprite: string;
     built: string;
+    /** When the tracks of this build left the day server. */
+    exported?: string;
     /** The version "Back to the previous map" would go to; absent when there is none. */
     previous?: string;
     /** When an undo put this build back; automatic builds wait while it is set. */
@@ -42,6 +49,12 @@ export interface Manifest {
 }
 
 const REQUIRED = ['version', 'tracks', 'descents', 'glyphs', 'sprite'] as const;
+
+/** The newest file format this app reads. */
+export const MANIFEST_FORMAT = 1;
+
+/** The map is newer than this app. */
+export class MapTooNew extends Error {}
 
 const KEPT_KEY = 'skimap-manifest';
 
@@ -66,25 +79,30 @@ export async function loadManifest(fetchFn: typeof fetch = fetch): Promise<Manif
     return (await loadManifestInfo(fetchFn)).manifest;
 }
 
+/** How long latest.json may take: shorter when a kept manifest can stand in for it. */
+const WAIT_MS = 15_000;
+const WAIT_KEPT_MS = 5_000;
+
 /** Like loadManifest, and says whether the manifest is the kept one because the network failed. */
 export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{manifest: Manifest; fromKept: boolean}> {
-    let res: Response;
+    const kept = readKept();
+    let m: Record<string, unknown>;
     try {
         // latest.json is cached for 60 s at the edge; ask the browser to revalidate so a new build
-        // shows up within that minute.
-        res = await fetchFn(`${TILES_BASE}/latest.json`, {cache: 'no-cache'});
-        if (!res.ok) throw new Error(`latest.json: HTTP ${res.status}`);
+        // shows up within that minute. The service worker must never answer it from its own cache: then nobody could
+        // tell here that there is no network, and a saved area would be opened with a build it does not have.
+        m = await fetchJson(`${TILES_BASE}/latest.json`, kept ? WAIT_KEPT_MS : WAIT_MS, {cache: 'no-cache'}, fetchFn) as Record<string, unknown>;
     } catch (err) {
-        const kept = readKept();
         if (kept) return {manifest: kept, fromKept: true};
         throw err;
     }
-    const m = await res.json();
     for (const key of REQUIRED) {
         if (typeof m?.[key] !== 'string') throw new Error(`latest.json: missing ${key}`);
     }
-    keep(m as Manifest);
-    return {manifest: m as Manifest, fromKept: false};
+    if (typeof m.format === 'number' && m.format > MANIFEST_FORMAT) throw new MapTooNew(`latest.json: format ${m.format}`);
+    const manifest = m as unknown as Manifest;
+    keep(manifest);
+    return {manifest, fromKept: false};
 }
 
 /** The version of the build that cut the sections shown: an unchanged file keeps its address, so this can

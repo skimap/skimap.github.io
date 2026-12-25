@@ -7,7 +7,8 @@ export interface ResortRun {
     name: string;
     /** The marked colour (0 blue, 1 red, 2 black); null where none is known. */
     signed: Grade | null;
-    len: number; avg: number; max: number;
+    /** Per cent; no maximum where the recordings give only an unbelievable one. */
+    len: number; avg: number; max: number | null;
     sections: number;
     /** How many of its sections are steeper than marked; sections known from few recordings are not judged. */
     steeper: number;
@@ -50,7 +51,8 @@ const nums = (v: unknown, n: number): boolean => Array.isArray(v) && v.length ==
 
 function parseRun(v: unknown): ResortRun[] {
     const r = (v ?? {}) as Record<string, unknown>
-    const ok = text(r.name) && text(r.at) && nums(r.c, 2) && [r.len, r.avg, r.max, r.sections, r.steeper, r.rec].every(num)
+    const ok = text(r.name) && text(r.at) && nums(r.c, 2) && [r.len, r.avg, r.sections, r.steeper, r.rec].every(num)
+        && (r.max === null || num(r.max))
         && graded(r.signed)
     return ok ? [v as ResortRun] : []
 }
@@ -108,7 +110,7 @@ export function resortBy(list: Resort[], by: {id?: string; slug?: string; name?:
 /** The runs of one marked colour, the gentlest first. */
 export function filterRuns(runs: ResortRun[], grade: Grade | 'all'): ResortRun[] {
     return runs.filter(r => grade === 'all' || r.signed === grade)
-        .sort((a, b) => a.avg - b.avg || a.max - b.max || a.name.localeCompare(b.name))
+        .sort((a, b) => a.avg - b.avg || (a.max ?? 0) - (b.max ?? 0) || a.name.localeCompare(b.name))
 }
 
 export const gradesOf = (runs: ResortRun[]): Grade[] => ([0, 1, 2] as const).filter(g => runs.some(r => r.signed === g))

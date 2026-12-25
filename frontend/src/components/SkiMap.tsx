@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoSheet from './InfoSheet'
-import {attributionBottom, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
+import {attributionBottom, SUN_RAISED_BELOW, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
 import Legend, {LayersSheet, useWide} from './Legend'
 import SunPanel from './SunPanel'
 import SunSheet from './SunSheet'
@@ -12,7 +12,7 @@ import SegmentSheet from './SegmentSheet'
 import EstimateSheet from './EstimateSheet'
 import type {Estimate} from '../map/estimate'
 import LocateControl from './LocateControl'
-import OfflineChip, {useOffline} from './OfflineChip'
+import OfflineChip, {offlineView, useOffline, type OfflineView} from './OfflineChip'
 import OfflineSheet from './OfflineSheet'
 import {useLive} from './useLive'
 import {turned} from '../map/bearing'
@@ -28,9 +28,10 @@ import {useViewportWidth} from './useViewportWidth'
 import {useKeepInView} from './useKeepInView'
 import type {SheetBox} from '../map/keepInView'
 import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
-import StatusLine, {InviteChip, pickStatus, ResortChip, ToastText, WelcomeLine, type Toast} from './StatusLine'
+import StatusLine, {InviteChip, pickStatus, ResortChip, SpokenLine, ToastText, WelcomeLine, type Toast} from './StatusLine'
 import {markWelcomed, seenWelcome, shouldWelcome} from '../welcome'
 import {savedAreas} from '../offline/runtime'
+import {toastMs} from '../ui/toastTime'
 import GroupChip from './GroupChip'
 import {Button} from '../ui/Button'
 import GroupSheet, {JoinCard} from './GroupSheet'
@@ -90,6 +91,7 @@ import {loadSegmentStats, tiltArrows} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice, updateNow, UpdateResult} from '../offline/update'
+import {holdPage} from '../offline/openWork'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
 
@@ -158,11 +160,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route ? routeFromLink(opening.route) : {key: 'default'});
     const [toast, setToast] = useState<Toast | null>(null);
     const toastTimer = useRef<number>();
+    const words = useRef(t);
+    words.current = t;
     const showToast = useCallback((k: StringKey, vars?: Record<string, string | number>) => {
         window.clearTimeout(toastTimer.current);
         setToast({key: k, vars});
-        toastTimer.current = window.setTimeout(() => setToast(null), 1800);
+        // The name of a picked area gives way soon: the area's own button waits in the same place.
+        toastTimer.current = window.setTimeout(() => setToast(null), k === 'area.showing' ? 1800 : toastMs(format(words.current(k), vars ?? {})));
     }, []);
+    const closeToast = useCallback(() => { window.clearTimeout(toastTimer.current); setToast(null); }, []);
     useEffect(() => () => window.clearTimeout(toastTimer.current), []);
     useEffect(() => { if (updatedNotice) showToast('app.updated'); }, [showToast]);
     useEffect(() => { if (opening.badInvite) showToast('invite.invalid'); }, [opening, showToast]);
@@ -202,11 +208,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const descentsUrl = tileUrl(manifest, 'descents');
     const [allStats, setAllStats] = useState<DescentStats[] | null>(null);
     useEffect(() => {
-        if (!dayEnabled()) return;
+        if (!dayEnabled() || !map) return; // the map comes first
         let live = true;
         loadDescentStats(descentsUrl).then(m => { if (live) setAllStats([...m.values()]); }).catch(() => {});
         return () => { live = false; };
-    }, [descentsUrl]);
+    }, [descentsUrl, map]);
     const {ids: hidden, segments: hiddenSegments, add: addHidden} = useHiddenSet(allStats, manifest.version, manifest.segments);
     const daySession = useDaySession();
     // What the report sheet is about, and which sheet the sign-in sheet returns to.
@@ -226,6 +232,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (opening.invite) s = openSheet(s, 'join');
         return s;
     });
+    // An app update reloads the page: never while something is open, nor over a kept route.
+    const openWork = sheets.top !== null || sheets.route;
+    useEffect(() => { holdPage('sheet', openWork); return () => holdPage('sheet', false); }, [openWork]);
     const show = useCallback((id: SheetId) => setSheets(s => openSheet(s, id, {wideNarrow: narrowRef.current})), []);
     const hide = useCallback((id: SheetId) => setSheets(s => closeSheet(s, id)), []);
     // A sheet that cannot be shown any more (the account sheet after sign-out) gives way to the one under it.
@@ -275,6 +284,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [picking, setPicking] = useState<Which | null>(null);
     // Phone: how tall the route's top card is while it shows; the top bar sits below it.
     const [routeCardHeight, setRouteCardHeight] = useState(0);
+    /** The point that the open route window still lacks: a tap on the map sets it. */
+    const [wants, setWants] = useState<Which | null>(null);
     const [picked, setPicked] = useState<{ which: Which; at: LatLon } | null>(null);
 
     // Following a planned route: the route sheet reports its route, the follow layer asks for a new one from the
@@ -407,9 +418,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const meetOnMap = useCallback(() => { hide('group'); setMeetPicking(true); }, [hide]);
     const onPick = useCallback((at: LatLon) => {
         if (meetPicking) { setMeetPicking(false); openMeetSet(at, '', 'fastest', false); return; }
-        if (picking) setPicked({which: picking, at});
+        const which = picking ?? wants;
+        if (which) setPicked({which, at});
         setPicking(null);
-    }, [picking, meetPicking, openMeetSet]);
+    }, [picking, wants, meetPicking, openMeetSet]);
     const dropPin = useCallback((at: LatLon) => {
         setPin({at, label: null, time: null, mine: true});
         tapped('pin', at);
@@ -459,13 +471,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // The map's credits button sits above the sun panel and the phone bottom bar so it stays reachable.
     useEffect(() => {
         const el = map?.getContainer().querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');
-        const bottom = attributionBottom({panelHeight: sunPanelShown ? panelHeight : 0, wide, bottomBar: chrome.bottomBar});
+        const bottom = attributionBottom({panelHeight: sunPanelShown && !(wide && viewportWidth < SUN_RAISED_BELOW) ? panelHeight : 0, wide, bottomBar: chrome.bottomBar, barShown, barHeight});
         const right = attributionRight(chrome.rightWidth);
-        if (!el || (bottom === undefined && right === undefined)) return;
+        const panels = chrome.leftWidth + chrome.rightWidth;
+        if (!el || (bottom === undefined && right === undefined && panels === 0)) return;
         if (bottom !== undefined) el.style.bottom = bottom;
         if (right !== undefined) el.style.right = right;
-        return () => { el.style.bottom = ''; el.style.right = ''; };
-    }, [map, sunPanelShown, panelHeight, wide, chrome.bottomBar, chrome.rightWidth]);
+        if (panels > 0) el.style.maxWidth = `calc(100% - ${panels}px)`; // the credits wrap instead of lying on a side panel
+        return () => { el.style.bottom = ''; el.style.right = ''; el.style.maxWidth = ''; };
+    }, [map, sunPanelShown, panelHeight, wide, viewportWidth, chrome.bottomBar, chrome.leftWidth, chrome.rightWidth, barShown, barHeight]);
     // "Route me there": plan to the meeting point; Go starts by itself once that plan is ready, unless a follow is
     // already running (it is then re-planned in place, and never started or stopped here).
     const progress = useRef<{timeLeft: number; at: number} | null>(null);
@@ -511,6 +525,14 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     useEffect(() => { if (joining) show('join'); else hide('join'); }, [joining, joinAsked, show, hide]);
     // A pending invite shows in the status line while another sheet covers the join card.
     const offline = useOffline();
+    const [offlineAt, setOfflineAt] = useState<OfflineView>('saved');
+    useEffect(() => {
+        if (!map || !offline) return;
+        const look = () => { const c = map.getCenter(); setOfflineAt(offlineView(savedAreas(), c.lat, c.lng, map.getZoom() + HASH_ZOOM_OFFSET)); };
+        look();
+        map.on('moveend', look);
+        return () => { map.off('moveend', look); };
+    }, [map, offline, sheets.top]);
 
     const shareView = useCallback(async () => {
         if (!map) return;
@@ -522,8 +544,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             else { await navigator.clipboard.writeText(url); showToast('share.done'); }
         } catch { /* cancelled or not allowed: the address bar already shows the link */ }
     }, [map, activeLayer, currentHash, hide, showToast]);
+    const {startJoin} = live;
     const applyPastedLink = useCallback((l: PastedLink) => {
-        if (l.kind === 'invite') { live.startJoin(l.group); return; }
+        if (l.kind === 'invite') { startJoin(l.group); return; }
         if (l.kind === 'view') {
             const v = parseHash(l.hash);
             if (!map || !v) return;
@@ -544,7 +567,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             setRouteStart(routeFromLink(o.route, `:${Date.now()}`));
             show('route');
         }
-    }, [live.startJoin, map, manifest, show, setLayer, currentHash, activeLayer, showToast, tapped, hide, openResort]);
+    }, [startJoin, map, manifest, show, setLayer, currentHash, activeLayer, showToast, tapped, hide, openResort]);
 
     const onMoreRow = useCallback((id: MoreRowId) => {
         if (id === 'update') {
@@ -625,6 +648,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         day: track.showingId !== null,
         resort: resort !== null && !held(sheets, 'resort'),
         offline,
+        unsaved: offlineAt === 'unsaved',
         welcome,
     });
     const openAccount = useCallback(() => {
@@ -651,10 +675,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
     return (
         <div className="relative w-full h-full overflow-hidden">
+            <SpokenLine text={toast ? format(t(toast.key), toast.vars ?? {}) : ''}/>
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} skiAreas={circles} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
@@ -679,7 +704,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 <div className="flex items-start justify-between gap-2 sm:contents">
                     <div className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${statusBelowCompass(chrome, {viewportWidth, wide, turned: mapTurned}) ? 'sm:mt-[52px]' : ''}`}>
                     <StatusLine item={status}>
-                        {status?.kind === 'toast' && <ToastText text={format(t(status.key), status.vars ?? {})}/>}
+                        {status?.kind === 'toast' && <ToastText text={format(t(status.key), status.vars ?? {})} onClose={closeToast}/>}
                         {status?.kind === 'meet' && live.meet && banner &&
                             <MeetBanner banner={banner} onRoute={hasRoutes(manifest) ? () => routeToMeet(live.meet!) : undefined} onDismiss={dismissBanner}/>}
                         {status?.kind === 'invite' && <InviteChip label={t('live.joinPending')} onClick={() => show('join')}/>}
@@ -688,7 +713,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                        meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
                         {status?.kind === 'day' && <ShownDayChip label={shownLabel} from={shownFrom} onBack={backToShown} onClear={() => setTrackOn(false)}/>}
                         {status?.kind === 'resort' && resort && <ResortChip resort={resort} onClick={() => show('resort')}/>}
-                        {status?.kind === 'offline' && <OfflineChip onClick={openOffline}/>}
+                        {status?.kind === 'offline' && <OfflineChip onClick={openOffline} view={offlineAt}/>}
                         {status?.kind === 'welcome' && <WelcomeLine text={t('welcome.text')} onClose={endWelcome}/>}
                     </StatusLine>
                     </div>
@@ -705,10 +730,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {meetPicking && (
                 <div role="status" data-testid="meet-pick" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:w-[380px] flex items-center gap-3 rounded-sheet glass text-ink p-2 pl-4 shadow-control mb-[env(safe-area-inset-bottom)]">
                     <span className="flex-1 min-w-0 text-body font-semibold">{t('meet.tapMap')}</span>
+                    <Button variant="plain" small className="shrink-0" onClick={() => { const c = map?.getCenter(); if (c) onPick([c.lat, c.lng]); }}>{t('route.mapCentre')}</Button>
                     <Button variant="plain" small className="shrink-0" onClick={stopMeetPicking}>{t('route.cancel')}</Button>
                 </div>
             )}
-            {live.enabled && <JoinCard open={isOpen(sheets, 'join')} name={live.joinName} onName={live.setJoinName}
+            {live.enabled && <JoinCard open={isOpen(sheets, 'join')} resuming={live.resuming} name={live.joinName} onName={live.setJoinName}
                                        onJoin={live.join} onCancel={live.dismissJoin}/>}
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
                                          sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
@@ -772,7 +798,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                   .finally(() => { settingRef.current = false; setSetting(false); });
                                           }}/>}
             {hasRoutes(manifest) && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets, together)} onTop={sheets.top === 'route'} onClose={closeRoute}
-                                           initial={routeStart.initial} picking={picking} onPicking={setPicking} picked={picked} onShare={share}
+                                           initial={routeStart.initial} picking={picking} onPicking={setPicking} onWants={setWants} picked={picked} onShare={share}
                                            following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}
                                            wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight}/>}

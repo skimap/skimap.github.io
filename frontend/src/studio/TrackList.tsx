@@ -2,6 +2,7 @@
 // that only exist for what is on screen. Click selects, shift-click ranges, ctrl/cmd-click toggles.
 import {useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
+import {decimal} from '../ui/num'
 import {formatDate} from '../map/descents'
 import {
   baseName, clickSelect, filterCounts, filterRows, flatten, groupRows, isTypingTarget, moveSelection, selectAllFiltered, FILTERS, ROW_H, timeOf, visibleOrder, windowRows,
@@ -172,7 +173,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
 }
 
 function RowView({row, selected, current, onClick, onCheck}: {row: Row; selected: boolean; current: boolean; onClick: (e: MouseEvent) => void; onCheck: () => void}) {
-  const {t} = useLang()
+  const {t, lang} = useLang()
   const name = row.source === 'archive' ? baseName(row.label ?? row.id) : row.skier ?? t('studio.skiDay')
   const warns = WARN_ORDER.filter(w => row.warnings?.includes(w))
   return (
@@ -183,7 +184,7 @@ function RowView({row, selected, current, onClick, onCheck}: {row: Row; selected
       <span className="w-10 shrink-0 tabular-nums text-ink-2">{timeOf(row)}</span>
       <span className="min-w-0 flex-1 truncate" title={row.label ?? row.id}>{name}</span>
       {warns.map(w => <span key={w} className="shrink-0 rounded-btn bg-surface-2 px-1 text-danger">{t(WARN_KEY[w])}</span>)}
-      <span className="w-14 shrink-0 text-right tabular-nums text-ink-2">{typeof row.km === 'number' ? row.km.toFixed(1) : ''}</span>
+      <span className="w-14 shrink-0 text-right tabular-nums text-ink-2">{typeof row.km === 'number' ? decimal(row.km, 1, lang) : ''}</span>
     </div>
   )
 }

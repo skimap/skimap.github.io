@@ -24,6 +24,8 @@ export interface MyUpload {
   km: number
   /** On the public map, going there at tonight's build, or hidden (by the person or an editor). */
   status: DayStatus
+  /** Off the map because somebody reported it; only the owner can put it back. */
+  reported?: boolean
   /** At most 48 [lon, lat] points of the day, for a small picture. */
   sketch: number[][]
 }
@@ -36,8 +38,10 @@ export interface ReportedItem {
   /** tracks only: an archive file (queued, hidden only by the owner) rather than a visitor's upload */
   archive?: boolean
 }
-export interface RecentUpload { id: string; added: string; season: string; parts: number }
-export interface AdminView { reported: ReportedItem[]; recent: RecentUpload[] }
+/** The last three are missing from an older day server. */
+export interface RecentUpload { id: string; added: string; season: string; parts: number; resort?: string | null; hidden?: boolean; official?: boolean }
+/** `disk_low`: the server is short of space and takes no uploads. */
+export interface AdminView { reported: ReportedItem[]; recent: RecentUpload[]; disk_low?: boolean }
 export type AdminAction = 'restore' | 'official'
 export type TrackAction = 'hide' | 'restore' | 'official' | 'dismiss'
 
@@ -91,11 +95,13 @@ export const deleteUpload = (id: string, token: string) =>
 export const hideUpload = (token: string, id: string, hidden: boolean) =>
   dayRequest<{ok: true}>(`/day/uploads/${encodeURIComponent(id)}/hide`, json('POST', {hidden}), token)
 
+/** `queued` in the answer: the owner looks at it first, and nothing is hidden yet. */
 export const report = (kind: 'descent' | 'segment' | 'track', target: string, reason: string, token: string) =>
-  dayRequest<void>('/day/reports', json('POST', {kind, target, reason}), token)
+  dayRequest<{queued?: boolean} | undefined>('/day/reports', json('POST', {kind, target, reason}), token)
 
-/** Descent files and, per map version, slope section ids that are off the map (an older server sends no sections). */
-export const hiddenFiles = () => dayRequest<{files: string[]; segments?: Record<string, string[]>}>('/day/hidden')
+/** Which descents and, per map version, slope sections are off the map. The descents come as short hashes of their names,
+ * so the answer does not list what was taken down; an older server ignores `v` and sends the names (`files`). */
+export const hiddenFiles = () => dayRequest<{keys?: string[]; files?: string[]; segments?: Record<string, string[]>}>('/day/hidden?v=2')
 
 export const admin = (token: string) => dayRequest<AdminView>('/day/admin', {}, token)
 /** The signed-in account's own id (an owner puts it in DAY_OWNERS) and whether it owns the site. */
@@ -135,3 +141,10 @@ export const pushUses = (endpoint: string, token: string) => dayRequest<{uses: P
 /** The European ski areas the nightly build gives sun and terrain shading first (owner only). */
 export const getPriority = (token: string) => dayRequest<{areas: string[]}>('/day/admin/priority', {}, token)
 export const setPriority = (areas: string[], token: string) => dayRequest<void>('/day/admin/priority', json('POST', {areas}), token)
+
+export interface PasskeyInfo { id: string; added: string | null }
+export const myPasskeys = (token: string) => dayRequest<{passkeys: PasskeyInfo[]}>('/day/passkeys', {}, token)
+/** Also signs the account's other devices out. Needs a sign-in from the last ten minutes. */
+export const removePasskey = (id: string, token: string) =>
+  dayRequest<void>(`/day/passkeys/${encodeURIComponent(id)}`, {method: 'DELETE'}, token)
+export const logoutOthers = (token: string) => dayRequest<void>('/day/logout/others', {method: 'POST'}, token)

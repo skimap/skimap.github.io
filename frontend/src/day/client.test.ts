@@ -32,7 +32,7 @@ describe('the address with its /day suffix', () => {
     expect(c.DAY_URL).toBe('https://live.siterkep.hu')
     const f = stub(async () => reply(200, {files: []}))
     await c.hiddenFiles()
-    expect(f.mock.calls[0][0]).toBe('https://live.siterkep.hu/day/hidden')
+    expect(f.mock.calls[0][0]).toBe('https://live.siterkep.hu/day/hidden?v=2')
   })
   it('keeps an address that has no suffix, and a host that merely ends in day', async () => {
     expect((await load('https://day.example')).DAY_URL).toBe('https://day.example')
@@ -147,7 +147,7 @@ describe('the calls', () => {
     await c.logout('t')
     await c.deleteAccount('t')
     const seen = f.mock.calls.map(([u, i]) => `${i.method ?? 'GET'} ${u.replace('https://day.example', '')}`)
-    expect(seen).toEqual(['GET /day/uploads', 'DELETE /day/uploads/a%20b', 'GET /day/uploads/abc-1', 'POST /day/reports', 'GET /day/hidden',
+    expect(seen).toEqual(['GET /day/uploads', 'DELETE /day/uploads/a%20b', 'GET /day/uploads/abc-1', 'POST /day/reports', 'GET /day/hidden?v=2',
       'GET /day/admin', 'POST /day/admin/abc', 'POST /day/logout', 'DELETE /day/account'])
     expect(JSON.parse(f.mock.calls[3][1].body as string)).toEqual({kind: 'descent', target: 'abc-1', reason: 'gps_error'})
     expect(JSON.parse(f.mock.calls[6][1].body as string)).toEqual({action: 'restore'})

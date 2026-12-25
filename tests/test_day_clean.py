@@ -48,7 +48,8 @@ def clean_real(segments):
 
 def test_fixture_set_is_complete():
     assert set(NAMES) >= {"one_run", "lift_and_runs", "car_road", "gps_jump", "gap_split", "flat_walk", "two_days",
-                          "resort_base", "rise_in_run", "long_climb", "magic_carpet", "drag_lift", "run_out"}
+                          "resort_base", "rise_in_run", "long_climb", "magic_carpet", "drag_lift", "run_out",
+                          "hole_in_recording", "door_in_resort"}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -68,6 +69,11 @@ def test_fixture_expectations(name):
         assert result["dropped_jumps"] == expect["dropped_jumps"]
     else:
         assert result["dropped_jumps"] == 0
+    for part in result["parts"]:  # never a line over a hole in the recording
+        assert all(haversine(a, b) <= 250 for a, b in zip(part["points"], part["points"][1:]))
+    if "far_from_door" in expect:
+        door = load(name)["segments"][0][0]
+        assert min(haversine(p, door) for part in result["parts"] for p in part["points"]) >= expect["far_from_door"] - 10
 
 
 def test_rise_goes_with_the_run():
@@ -289,6 +295,15 @@ def test_too_many_segments():
                                           ("abc", "12", "1"), ("47", "12", "9001"), ("47", "12", "-501"), ("47", "12", "nan")])
 def test_bad_point(lat, lon, ele):
     assert code_of(gpx("<trk><trkseg>" + pt(lat, lon, ele) + "</trkseg></trk>")) == "bad_point"
+
+
+def test_a_few_points_without_a_height_are_dropped_and_many_refused():
+    def day(missing):
+        pts = "".join('<trkpt lat="47.3" lon="12.7">%s<time>2026-02-01T10:00:%02dZ</time></trkpt>'
+                      % ("" if i in missing else "<ele>2000</ele>", i) for i in range(40))
+        return gpx("<trk><trkseg>" + pts + "</trkseg></trk>")
+    assert [len(s) for s in parse_gpx(day({3, 7}))] == [38]
+    assert code_of(day({3, 7, 9})) == "bad_point"
 
 
 def test_missing_coordinate_attribute_is_bad_point():

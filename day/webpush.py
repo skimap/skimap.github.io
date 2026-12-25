@@ -33,17 +33,26 @@ def valid_endpoint(url: object) -> bool:
         return False
     try:
         u = urlsplit(url)
-        host = u.hostname or ""
+        host, port = u.hostname or "", u.port
     except ValueError:
         return False
-    if u.scheme != "https" or u.username or u.password:
+    if u.scheme != "https" or u.username or u.password or port not in (None, 443):
         return False
     return host in HOSTS or any(host.endswith(s) and len(host) > len(s) for s in SUFFIXES)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The signed request is for this push service only: never follow it elsewhere."""
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_open = urllib.request.build_opener(_NoRedirect).open
+
+
 class Pusher:
     def __init__(self, key_path: str, subject: str = "https://siterkep.hu",
-                 opener=urllib.request.urlopen, clock=time.time):
+                 opener=_open, clock=time.time):
         self.subject, self.opener, self.clock = subject, opener, clock
         self.key = self._load(key_path)
         point = self.key.public_key().public_bytes(serialization.Encoding.X962,

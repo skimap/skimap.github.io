@@ -15,6 +15,7 @@ import {pickEdge} from '../map/sunLayer'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
 import {reviveSources} from '../map/reviveSources'
+import {onFlag} from '../map/meetLayer'
 import {TURN_OPTIONS} from '../map/bearing'
 import {sheetPopRecently} from './useBackClose'
 import {startCollapsed} from '../map/attribution'
@@ -116,7 +117,7 @@ export default function MapView(props: MapViewProps) {
             attributionControl: {compact: true},
             ...TURN_OPTIONS,
         });
-        // Credits start on the info button; moving or tapping the map closes them again.
+        // Credits go to the info button after a few seconds; moving or tapping the map closes them again.
         startCollapsed(map.getContainer(), close => {
             for (const ev of ['movestart', 'click'] as const) map.on(ev, close);
             return () => { for (const ev of ['movestart', 'click'] as const) map.off(ev, close); };
@@ -164,6 +165,7 @@ export default function MapView(props: MapViewProps) {
                 latest.current.onPick([e.lngLat.lat, e.lngLat.lng]);
                 return;
             }
+            if (onFlag(map, e.point)) return; // useMeetMarker opens the group
             const clusters = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-clusters']});
             if (clusters.length) {
                 const src = map.getSource('ski-areas') as GeoJSONSource;

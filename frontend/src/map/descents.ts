@@ -1,3 +1,4 @@
+import {decimal} from '../ui/num'
 import type {Lang} from '../i18n'
 // Per-descent numbers from descents.json (written by ski_renderer --export-geojson), and the
 // logic that turns a tap into a descent.
@@ -29,8 +30,9 @@ export function loadDescentStats(url: string, fetchFn: typeof fetch = fetch): Pr
         p = (async () => {
             const res = await fetchFn(url);
             if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-            const rows: DescentStats[] = await res.json();
-            return new Map(rows.map(r => [r.id, {id: r.id, file: r.file, date: r.date ?? null, season: r.season, len: r.len, drop: r.drop, avg: r.avg, max: r.max}]));
+            const rows: unknown = await res.json();
+            if (!Array.isArray(rows)) throw new Error(`${url}: not a list of descents`);
+            return new Map((rows as DescentStats[]).filter(r => typeof r?.id === 'number' && typeof r.file === 'string').map(r => [r.id, {id: r.id, file: r.file, date: r.date ?? null, season: r.season, len: r.len, drop: r.drop, avg: r.avg, max: r.max}]));
         })();
         cache.set(url, p);
         p.catch(() => cache.delete(url));
@@ -47,10 +49,10 @@ export function pickDescent(features: { properties: Record<string, unknown> | nu
     return null;
 }
 
-export function formatLength(m: number): string {
+export function formatLength(m: number, lang: Lang): string {
     if (m < 1000) return `${Math.round(m)} m`;
     const km = m / 1000;
-    return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+    return `${km < 10 ? decimal(km, 1, lang) : Math.round(km)} km`;
 }
 
 /** A descent's YYYY-MM-DD date written out in the language, or null when the track had no

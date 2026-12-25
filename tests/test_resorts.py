@@ -147,3 +147,13 @@ def test_every_page_has_an_address_of_its_own():
                   '4': ('Sípark Mátraszentistván', 'HU'), '5': ('Kaprun - Kitzsteinhorn/Maiskogel', 'AT'), '6': ('Арена', None)}) == {
         '1': 'val-gardena', '2': 'strbske-pleso', '3': 'strbske-pleso-2', '4': 'sipark-matraszentistvan',
         '5': 'kaprun-kitzsteinhorn-maiskogel', '6': 'terep'}
+
+
+def test_a_maximum_no_slope_can_have_is_not_published():
+    from tools.resorts import _run
+    def top(*sections):
+        return _run('1', [(str(i), {'len': 100, 'avg': a, 'max': m, 'd': list(range(n)), 'c': [12, 47], 'signed': 0})
+                          for i, (a, m, n) in enumerate(sections)], {'a'})['max']
+    assert top((20, 235, 9)) is None                 # over 100 % whatever the number of recordings
+    assert top((20, 235, 9), (18, 30, 9)) == 30      # the next one that can be believed
+    assert top((15, 60, 2)) is None and top((15, 60, 9)) == 60  # four times the average: from many recordings only

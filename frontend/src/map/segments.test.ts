@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {FLAT_DASH_COLOR} from '../legend'
-import {dropText, flatPattern, GRADE_COLORS, gradeOf, loadSegmentStats, roughKey, showVerdict, stretchOf, tiltText, tiltArrows, wayIcon, TILT_EVERY_M, verdictKey, type SegmentStats} from './segments'
+import {believableMax, dropText, flatPattern, GRADE_COLORS, gradeOf, loadSegmentStats, roughKey, showVerdict, stretchOf, tiltText, tiltArrows, wayIcon, TILT_EVERY_M, verdictKey, type SegmentStats} from './segments'
 
 const ROW = {avg: 21.4, max: 30, tilt: null, drop: 12, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
     heading: 180, fall: 180, run: null, signed: 1, measured: 2, verdict: 'within', steps: 1, k: 2, n: 5, ends: ['a', 'b'], time_s: 30};
@@ -229,4 +229,15 @@ describe('roughKey', () => {
 
 describe('GRADE_COLORS', () => {
     it('is blue, red, black', () => expect(GRADE_COLORS).toEqual(['#0d4fb0', '#d7262b', '#141a26']));
+});
+
+describe('believableMax', () => {
+    it('refuses what no slope is, and a spike from a few recordings', () => {
+        expect(believableMax({avg: 40, max: 235, d: [1, 2, 3, 4, 5]})).toBe(false);
+        expect(believableMax({avg: 12, max: 60, d: [1, 2]})).toBe(false);
+        expect(believableMax({avg: 12, max: 60, d: [1, 2, 3, 4]})).toBe(true);
+        expect(believableMax({avg: 20, max: 39, d: [1]})).toBe(true);
+        expect(believableMax({avg: -5, max: -2})).toBe(true);
+        expect(believableMax({avg: 4, max: null})).toBe(true);
+    });
 });

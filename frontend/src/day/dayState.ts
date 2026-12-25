@@ -4,11 +4,11 @@ import type {DayResult, UploadOk} from './client'
 import {GpxError} from './gpx'
 import type {DaySummary} from './summary'
 
-export const REJECT_CODES = ['no_skiing', 'too_many_parts', 'too_long', 'not_gpx', 'doctype', 'too_large', 'upload_limit', 'full', 'sign_in', 'duplicate'] as const
+export const REJECT_CODES = ['no_skiing', 'too_many_parts', 'too_long', 'not_gpx', 'no_height', 'doctype', 'too_large', 'upload_limit', 'full', 'sign_in', 'duplicate'] as const
 export type RejectCode = typeof REJECT_CODES[number]
 
 /** Reader codes that have no message of their own say the nearest thing that is true. */
-const ALIAS: Record<string, RejectCode> = {too_many_points: 'too_large', too_many_segments: 'too_many_parts', bad_point: 'not_gpx', no_time: 'not_gpx'}
+const ALIAS: Record<string, RejectCode> = {too_many_points: 'too_large', too_many_segments: 'too_many_parts', bad_point: 'no_height', no_time: 'not_gpx'}
 
 export function rejectCode(code: string): RejectCode | null {
   if ((REJECT_CODES as readonly string[]).includes(code)) return code as RejectCode
@@ -37,7 +37,7 @@ export type DayView =
   | {kind: 'error'}
 
 /** What a failed delete or link shows: it did not happen, or the session is gone. */
-export type ActionError = 'delete' | 'hide' | 'account' | 'sign_in' | 'link' | 'staff' | 'google_taken' | 'unsupported' | 'fresh' | null
+export type ActionError = 'delete' | 'hide' | 'account' | 'sign_in' | 'link' | 'staff' | 'google_taken' | 'unsupported' | 'fresh' | 'last_sign_in' | 'passkey' | 'others' | null
 
 /** After reading and cleaning a file went wrong. */
 export function afterRead({err}: {err: unknown}): DayView {

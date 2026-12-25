@@ -111,6 +111,12 @@ Signed-in visitors can add their own GPS day to the map: the app cleans the file
 - `frontend/`: React application source.
 - `tiles/`: Locally rendered raster tiles (git-ignored). Published tiles live on R2, see `docs/setup-r2.md`.
 - `ski_renderer/`: Rust tile renderer source.
-- `tools/`: the tile build (`build_tiles.py` and its parts), `pack_pmtiles.py` (tile folder to PMTiles), `fetch_lifts.py` (lifts from OpenSkiData).
+- `tools/`: the tile build. `build_tiles.py` runs its stages (`build_vectors`, `build_surface` with `surface/`, `europe*`, `routes`, `build_sun`, `build_basemap`, `build_hillshade`, `resorts`, `offline_index`); `fetch_lifts`, `fetch_runs` and `fetch_day` bring the data in; `publish_check`, `upload_r2` and `undo_build` publish and take back.
+- `live/`: the server for groups of friends and the shared forecast. `day/`: the server for added ski days, sign-in and the studio. Both are plain Python on one VM.
+- `docs/`: start at [docs/HANDOFF.md](docs/HANDOFF.md); running the servers is in [docs/operations.md](docs/operations.md).
 - `tracks/`: Raw GPX data.
 - `json/`: Ski area and lift databases.
+
+## Licences
+
+The code: [LICENSE](LICENSE). The data, which has other owners: [DATA-LICENSE.md](DATA-LICENSE.md).

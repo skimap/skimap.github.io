@@ -46,6 +46,14 @@ export interface SegmentStats {
 
 const cache = new Map<string, Promise<Record<string, SegmentStats>>>();
 
+/** Whether the steepest part is more than a phone's error: nothing marked is steeper than 100 %, and a few recordings
+ *  can make a spike of any height. The resort pages use the same rule (tools/resorts.py `_plausible`). */
+export function believableMax(s: Pick<SegmentStats, 'avg' | 'max' | 'd'>): boolean {
+    if (s.max == null || s.avg == null) return true;
+    const max = Math.abs(s.max);
+    return max <= 100 && (max <= 3 * Math.abs(s.avg) || (s.d?.length ?? 0) > 3);
+}
+
 /** Loads once per URL; a failed load is forgotten so the next call tries again. */
 export function loadSegmentStats(url: string, fetchFn: typeof fetch = fetch): Promise<Record<string, SegmentStats>> {
     let p = cache.get(url);
@@ -53,7 +61,11 @@ export function loadSegmentStats(url: string, fetchFn: typeof fetch = fetch): Pr
         p = (async () => {
             const res = await fetchFn(url);
             if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-            return await res.json() as Record<string, SegmentStats>;
+            const all: unknown = await res.json();
+            if (typeof all !== 'object' || all === null || Array.isArray(all)) throw new Error(`${url}: not a list of sections`);
+            const stats = all as Record<string, SegmentStats>;
+            for (const s of Object.values(stats)) if (!believableMax(s)) s.max = null;
+            return stats;
         })();
         cache.set(url, p);
         p.catch(() => cache.delete(url));

@@ -1,5 +1,5 @@
 import {
-  clearMeet, leaveGroup, newId, postPosition, setMeet,
+  cleanName, clearMeet, leaveGroup, newId, postPosition, setMeet,
   type LiveFailure, type Meet, type MeetInput, type Member,
 } from './client'
 import type {LatLon} from '../route/graph'
@@ -8,7 +8,7 @@ export type EtaSource = (meet: Meet, fix: {at: LatLon; t: number}, now: number) 
 export type MeetResult = 'ok' | 'busy' | 'offline' | 'not-member'
 
 export interface LiveState {
-  status: 'idle' | 'sharing' | 'offline' | 'ended' | 'full'
+  status: 'idle' | 'sharing' | 'offline' | 'ended' | 'full' | 'bad-name'
   group: string | null
   name: string
   member: string
@@ -38,8 +38,13 @@ const BUSY_RETRY_MS = 5000
 const NO_FIX_MS = 30000
 const FIX_MAX_AGE_MS = 60000
 const MAX_ETA_S = 86400
+/** A page that comes back this soon was reloaded: it goes on sharing. After that it asks first. */
+const RESUME_MS = 5 * 60_000
+/** Groups end after 12 unused hours, so an older one is forgotten. */
+const FORGET_MS = 12 * 3600_000
 
-interface Persisted { group?: string; name?: string; member?: string }
+/** `at`: when this phone last shared its position. */
+interface Persisted { group?: string; name?: string; member?: string; at?: number }
 
 export class LiveSession {
   state: LiveState
@@ -69,18 +74,21 @@ export class LiveSession {
       status: 'idle', group: null, name: typeof saved.name === 'string' ? saved.name : '', member, members: [], noPosition: false,
       meet: null, supportsMeet: false,
     }
-    if (member !== saved.member) this.persist(typeof saved.group === 'string' ? saved.group : undefined)
-    else if (typeof saved.group === 'string') this.pending = saved.group
+    const age = typeof saved.at === 'number' ? Math.abs(deps.now() - saved.at) : RESUME_MS + 1 // saved by an older app: ask
+    if (typeof saved.group === 'string' && member === saved.member && age <= FORGET_MS) this.pending = {group: saved.group, ask: age > RESUME_MS}
+    else if (member !== saved.member || saved.group !== undefined) this.persist()
   }
 
-  private pending: string | null = null
+  /** The group this phone was sharing with when the page closed, and whether to ask before going on. */
+  private pending: {group: string; ask: boolean} | null = null
 
   subscribe(fn: (s: LiveState) => void): () => void {
     this.subs.add(fn)
     return () => { this.subs.delete(fn) }
   }
 
-  start(group: string, name: string): void {
+  start(group: string, rawName: string): void {
+    const name = cleanName(rawName)
     const old = this.state.group
     if (old && old !== group) void this.deps.leave(old, this.state.member)
     this.cancelTimer()
@@ -171,8 +179,22 @@ export class LiveSession {
     else this.cancelTimer()
   }
 
-  resume(): void {
-    if (this.pending && !this.state.group) this.start(this.pending, this.state.name)
+  /** Goes on with the group of the last visit after a reload. After a longer break nothing is sent:
+   * the group is returned, for the app to ask about (then `start` or `forget`). */
+  resume(): string | null {
+    if (!this.pending || this.state.group) return null
+    if (this.pending.ask) return this.pending.group
+    this.start(this.pending.group, this.state.name)
+    return null
+  }
+
+  /** The person does not want to go on with the group of the last visit. */
+  forget(): void {
+    if (!this.pending) return
+    const {group} = this.pending
+    this.pending = null
+    this.persist()
+    void this.deps.leave(group, this.state.member)
   }
 
   /** Posts now and schedules the next post. */
@@ -210,6 +232,7 @@ export class LiveSession {
     }
     if (epoch !== this.epoch) return
     if (typeof res === 'object') {
+      this.persist(group)
       return this.set({status: 'sharing', members: res.members, meet: res.meet ?? null, supportsMeet: res.meet !== undefined})
     }
     this.fail(res)
@@ -245,7 +268,7 @@ export class LiveSession {
   private persist(group?: string): void {
     const {name, member} = this.state
     try {
-      this.deps.storage.setItem(KEY, JSON.stringify(group ? {group, name, member} : {name, member}))
+      this.deps.storage.setItem(KEY, JSON.stringify(group ? {group, name, member, at: this.deps.now()} : {name, member}))
     } catch { /* storage full or blocked: sharing still works for this page load */ }
   }
 }

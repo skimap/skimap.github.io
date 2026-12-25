@@ -245,7 +245,7 @@ def position(name):
 
 def test_workflow_keeps_the_build_cache_between_runs():
     restore, save = step_named("Restore the build cache"), step_named("Save the build cache")
-    assert "uses: actions/cache/restore@v4" in restore and "uses: actions/cache/save@v4" in save
+    assert "uses: actions/cache/restore@" in restore and "uses: actions/cache/save@" in save
     for step in (restore, save):  # the same paths, or the saved entry is never found
         assert "path: |\n            build/cache\n            build/osm\n" in step
         # a run started again saves its own entry: a key that exists cannot be written

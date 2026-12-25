@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { notices } from './notices'
 
 // "<git short sha> <YYYY-MM-DD>", shown at the bottom of the info modal.
 function appVersion(): string {
@@ -31,6 +32,7 @@ export default defineConfig({
   plugins: [
     react(),
     pushConfig(),
+    notices(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
@@ -50,7 +52,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,json}'],
-        globIgnores: ['tiles/**', 'studio/**'],
+        globIgnores: ['tiles/**', 'studio/**', '404.html'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',
         // The studio is its own page; the app's service worker never answers for it.
@@ -62,8 +64,9 @@ export default defineConfig({
         // urlPattern is serialised into sw.js, so it must not reference anything outside itself.
         // .pmtiles archives are deliberately never routed.
         runtimeCaching: [
+          // latest.json is left out on purpose: the app keeps the last one itself and has to know when it is offline.
           {
-            urlPattern: ({ url }) => url.origin !== self.location.origin && /\/(latest|offline(-[^/]+)?)\.json$/.test(url.pathname),
+            urlPattern: ({ url }) => url.origin !== self.location.origin && /\/offline(-[^/]+)?\.json$/.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'skimap-manifest',
@@ -90,6 +93,11 @@ export default defineConfig({
     }),
   ],
   base: './', // CRITICAL for GitHub Pages
-  build: {rollupOptions: {input: {main: 'index.html', studio: 'studio/index.html'}}},
+  build: {rollupOptions: {
+    input: {main: 'index.html', studio: 'studio/index.html'},
+    // The libraries change rarely: in files of their own, a new version of the app does not load them again.
+    output: {manualChunks: id => /node_modules\/(maplibre-gl|@maplibre|pmtiles|@protomaps)\//.test(id) ? 'map-library'
+      : /node_modules\/(react|react-dom|scheduler)\//.test(id) ? 'react' : undefined},
+  }},
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
 })

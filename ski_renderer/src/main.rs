@@ -57,6 +57,7 @@ const RISE_FREE_CLIMB_M: f64 = 5.0; // a higher climb needs as much descent on b
 const RIDE_DOWN_MIN_M: f64 = 200.0;
 /// Lift detection flickers on a ride: falling UP pieces under one line with gaps under this are one ride.
 const RIDE_GAP_MAX_M: f64 = 60.0;
+const MAX_STEP_M: f64 = 250.0; // a longer step between two points is a hole in the recording; day/clean.py has the same
 const RIDE_LINE_M: f64 = 10.0; // a piece is under a line when most of its points are this close
 /// A counter-slope this high and long is a rise, also when it is shorter than MIN_RUN_M.
 const RISE_MIN_CLIMB_M: f64 = 2.5;
@@ -324,10 +325,47 @@ fn parse_time(t: &gpx::Time) -> Option<DateTime<Utc>> {
     None
 }
 
+/// Cut a recording where it has a hole: nobody knows what was skied between two points that far apart (the phone
+/// slept on a gondola, or in a car), so no line is drawn there.
+fn split_holes(pts: Vec<Point>) -> Vec<Vec<Point>> {
+    let (mut out, mut cur) = (vec![], vec![]);
+    for p in pts {
+        if cur.last().is_some_and(|q| dist(q, &p) > MAX_STEP_M) { out.push(std::mem::take(&mut cur)); }
+        cur.push(p);
+    }
+    out.push(cur);
+    out.retain(|piece| piece.len() >= 2);
+    out
+}
+
+/// Recordings that could not be read; told at the end of the loading, where GitHub shows it on the run's page.
+static UNREADABLE: AtomicUsize = AtomicUsize::new(0);
+
+/// The document without its <extensions> elements; as it is when they do not pair up.
+fn strip_extensions(text: &str) -> String {
+    const CLOSE: &str = "</extensions>";
+    let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some(start) = rest.find("<extensions") {
+        let tag_end = match rest[start..].find('>') { Some(i) => start + i + 1, None => return text.to_string() };
+        out.push_str(&rest[..start]);
+        if rest[..tag_end].ends_with("/>") { rest = &rest[tag_end..]; continue; }
+        match rest[tag_end..].find(CLOSE) {
+            Some(i) => rest = &rest[tag_end + i + CLOSE.len()..],
+            None => return text.to_string(),
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn load_gpx(path: &Path) -> Vec<Vec<Point>> {
     let mut content = match fs::read_to_string(path) {
         Ok(c) => c,
-        Err(e) => { println!("Error reading {}: {}", path.display(), e); return vec![]; }
+        Err(e) => {
+            UNREADABLE.fetch_add(1, Ordering::Relaxed);
+            println!("Error reading {}: {}", path.display(), e);
+            return vec![];
+        }
     };
     // Repair quirks seen in exports from some watches/apps.
     if content.contains("<metadate>") { content = content.replace("<metadate>", "<metadata>").replace("</metadate>", "</metadata>"); }
@@ -337,9 +375,14 @@ fn load_gpx(path: &Path) -> Vec<Vec<Point>> {
             None => break,
         }
     }
-    let gpx: Gpx = match read(Cursor::new(content.as_bytes())) {
+    // Nothing here reads extensions (heart rate and the like), and the reader refuses them inside a segment.
+    let gpx: Gpx = match read(Cursor::new(strip_extensions(&content).as_bytes())) {
         Ok(g) => g,
-        Err(e) => { println!("GPX parse error in {}: {}", path.display(), e); return vec![]; }
+        Err(e) => {
+            UNREADABLE.fetch_add(1, Ordering::Relaxed);
+            println!("GPX parse error in {}: {}", path.display(), e);
+            return vec![];
+        }
     };
     let mut out = vec![];
     for track in gpx.tracks {
@@ -349,7 +392,7 @@ fn load_gpx(path: &Path) -> Vec<Vec<Point>> {
                 let (mx, my) = mercator(lat, lon);
                 Point { lat, lon, ele: p.elevation.unwrap_or(0.0), time: p.time.as_ref().and_then(parse_time), mx, my }
             }).collect();
-            if pts.len() >= 2 { out.push(pts); }
+            out.extend(split_holes(pts));
         }
     }
     out
@@ -1101,6 +1144,10 @@ fn main() {
     // Per track: piste runs (8 shades + uphill) and heat runs (descents only, split only at climbs).
     let names: Vec<String> = paths.iter().map(|p| p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()).collect();
     let loaded: Vec<Vec<Vec<Point>>> = paths.par_iter().map(|path| load_gpx(path)).collect();
+    match UNREADABLE.load(Ordering::Relaxed) {
+        0 => {}
+        n => println!("::warning::{} of {} recordings could not be read and are not on the map.", n, paths.len()),
+    }
     let tracks: Vec<(usize, &[Point])> = loaded.iter().enumerate()
         .flat_map(|(f, segments)| segments.iter().map(move |p| (f, p.as_slice()))).collect();
     let mut debug: Vec<Option<Vec<u8>>> = tracks.iter().map(|_| cfg.debug_dir.as_ref().map(|_| vec![])).collect();
@@ -1183,6 +1230,28 @@ mod tests {
         assert_eq!(out.points.len(), p.len());
         assert!(out.pieces.iter().any(|(line, d)| line.contains("\"c\":9") && *d == 0));
         assert!(out.descents[0].1.contains(",9]"), "no rise in the profile");
+    }
+
+    #[test]
+    fn a_hole_in_the_recording_is_not_a_descent() {
+        let mut p = hill(600.0, 0.2, 10.0, true);
+        let below = hill(600.0, 0.2, 10.0, true).into_iter().map(|q| Point { lat: q.lat - 0.02, ..q });
+        p.extend(below);
+        let pieces = split_holes(p);
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.iter().all(|s| s.windows(2).all(|w| dist(&w[0], &w[1]) <= MAX_STEP_M)));
+    }
+
+    #[test]
+    fn extensions_inside_a_segment_do_not_lose_the_recording() {
+        assert_eq!(strip_extensions("<a><extensions><b/></extensions><c/><extensions/></a>"), "<a><c/></a>");
+        assert_eq!(strip_extensions("<a><extensions><b/></a>"), "<a><extensions><b/></a>");
+        let path = std::env::temp_dir().join(format!("skimap-ext-{}.gpx", std::process::id()));
+        let point = |lat: f64| format!("<trkpt lat=\"{}\" lon=\"12\"><ele>2000</ele><extensions><hr>99</hr></extensions></trkpt>", lat);
+        fs::write(&path, format!("<?xml version=\"1.0\"?><gpx version=\"1.1\" creator=\"x\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>{}{}<extensions><x/></extensions></trkseg></trk></gpx>", point(47.0), point(47.001))).unwrap();
+        let pieces = load_gpx(&path);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(pieces.iter().map(|p| p.len()).collect::<Vec<_>>(), vec![2]);
     }
 
     #[test]

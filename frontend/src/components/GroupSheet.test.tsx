@@ -136,7 +136,7 @@ describe('JoinBody', () => {
     it('asks for a name with a limit of 24 and leaves Join to the pinned footer', () => {
         const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop}/>);
         expect(h).toContain('maxLength="24"');
-        expect(h).not.toContain('>Join<');
+        expect(h).not.toContain('>Join and share my location<');
         expect(h).not.toContain('Not now');
     });
     it('says a name is needed, and ties Join to that hint', () => {
@@ -144,13 +144,32 @@ describe('JoinBody', () => {
         expect(h).toContain('Enter a name first');
         expect(h).toMatch(/<p[^>]*id="join-need-name"/);
         const a = renderToStaticMarkup(<JoinAction lang="en" name="  " onJoin={noop}/>);
-        expect(a).toMatch(/<button[^>]*disabled[^>]*>Join</);
-        expect(a).toMatch(/<button[^>]*aria-describedby="join-need-name"[^>]*>Join</);
+        expect(a).toMatch(/<button[^>]*disabled[^>]*>Join and share my location</);
+        expect(a).toMatch(/<button[^>]*aria-describedby="join-need-name"[^>]*>Join and share my location</);
     });
     it('enables Join once there is a name', () => {
         const a = renderToStaticMarkup(<JoinAction lang="en" name="Ann" onJoin={noop}/>);
         expect(a).not.toMatch(/<button[^>]*\sdisabled=""/);
-        expect(a).toContain('>Join<');
+        expect(a).toContain('>Join and share my location<');
+    });
+});
+
+describe('what joining means', () => {
+    it('says that everyone sees where you are, and links the privacy notice', () => {
+        const h = renderToStaticMarkup(<JoinBody lang="en" name="Ann" onName={noop}/>);
+        expect(h).toContain('Everyone in the group sees where you are.');
+        expect(h).toContain('href="adatvedelem/"');
+    });
+    it('does not take a name of invisible characters only', () => {
+        expect(renderToStaticMarkup(<JoinAction lang="en" name={'\u202e\u200b '} onJoin={noop}/>)).toMatch(/<button[^>]*disabled/);
+    });
+    it('asks to go on, not to join, for the group of the last visit', () => {
+        vi.stubGlobal('navigator', {language: 'en'});
+        try {
+            const h = renderToStaticMarkup(<LangProvider><JoinCard open resuming name="Ann" onName={noop} onJoin={noop} onCancel={noop}/></LangProvider>);
+            expect(h).toContain('Go on sharing your location with your group?');
+            expect(h).toContain('>Go on<');
+        } finally { vi.unstubAllGlobals(); }
     });
 });
 
@@ -160,8 +179,8 @@ describe('JoinCard', () => {
         try {
             const h = renderToStaticMarkup(<LangProvider><JoinCard open name="Ann" onName={noop} onJoin={noop} onCancel={noop}/></LangProvider>);
             expect(h).toContain('>Not now<');
-            expect(h.indexOf('>Join<')).toBeGreaterThan(h.indexOf('border-separator'));
-            expect(h.indexOf('>Join<')).toBeGreaterThan(h.indexOf('maxLength="24"'));
+            expect(h.indexOf('>Join and share my location<')).toBeGreaterThan(h.indexOf('border-separator'));
+            expect(h.indexOf('>Join and share my location<')).toBeGreaterThan(h.indexOf('maxLength="24"'));
         } finally { vi.unstubAllGlobals(); }
     });
 });

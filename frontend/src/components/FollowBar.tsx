@@ -1,8 +1,9 @@
 import type {ReactNode} from 'react'
-import {format, StringKey, useLang} from '../i18n'
+import {format, StringKey, useLang, type Lang} from '../i18n'
 import type {BarInfo} from '../route/follow'
 import type {Step} from '../route/graph'
 import {StopIcon} from '../ui/icons'
+import {decimal} from '../ui/num'
 import {stepName} from './RouteSheet'
 
 interface FollowBarProps {
@@ -16,14 +17,14 @@ interface FollowBarProps {
     onStop: () => void;
 }
 
-const meters = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m / 10) * 10)} m`;
+const meters = (m: number, lang: Lang) => m >= 1000 ? `${decimal(m / 1000, 1, lang)} km` : `${Math.max(0, Math.round(m / 10) * 10)} m`;
 
-function StepIcon({kind}: {kind: Step['kind']}) {
+function StepIcon({kind, down}: {kind: Step['kind']; down?: boolean}) {
     return (
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"
              strokeLinejoin="round" aria-hidden="true" className="shrink-0" data-kind={kind}>
-            {kind === 'ski' && <path d="M12 4v16M6 14l6 6 6-6"/>}
-            {kind === 'lift' && <path d="M12 20V4M6 10l6-6 6 6"/>}
+            {(kind === 'ski' || down) && <path d="M12 4v16M6 14l6 6 6-6"/>}
+            {kind === 'lift' && !down && <path d="M12 20V4M6 10l6-6 6 6"/>}
             {kind === 'walk' && <><circle cx="13" cy="4.5" r="1.8"/><path d="M12 8l-2 5 3 3v5M12 8l3 3 3 1M10 13l-3 5"/></>}
         </svg>
     );
@@ -31,7 +32,7 @@ function StepIcon({kind}: {kind: Step['kind']}) {
 
 /** The two-line bar shown while following a route: big type on a solid background, readable in glare. */
 export default function FollowBar({info, after = null, noWay, onOpen, onStop}: FollowBarProps) {
-    const {t} = useLang();
+    const {t, lang} = useLang();
     const message: StringKey | null = noWay ? 'follow.noWay' : !info ? 'follow.waiting'
         : info.arrived ? 'follow.arrived' : info.waiting ? 'follow.waiting' : null;
 
@@ -49,9 +50,9 @@ export default function FollowBar({info, after = null, noWay, onOpen, onStop}: F
         // line 1 keeps the name readable on a phone: icon, name, distance. The small numbers go on line 2.
         main = (
             <span className="flex items-center gap-2">
-                <StepIcon kind={step.kind}/>
-                <span className="flex-1 min-w-0 truncate" title={name}>{name}</span>
-                <span className="shrink-0 tabular-nums">{meters(info.distLeft)}</span>
+                <StepIcon kind={step.kind} down={step.down}/>
+                <span className="flex-1 min-w-0 line-clamp-2 break-words leading-tight" title={name}>{name}</span>
+                <span className="shrink-0 tabular-nums">{meters(info.distLeft, lang)}</span>
             </span>
         );
         // on a walk, line 1 already names the next step: line 2 looks one further
@@ -66,7 +67,7 @@ export default function FollowBar({info, after = null, noWay, onOpen, onStop}: F
         }
         second = (
             <span className="flex items-center gap-2">
-                <span className="flex-1 min-w-0 truncate">{thenText}</span>
+                <span className="flex-1 min-w-0 line-clamp-2 break-words">{thenText}</span>
                 <span className="shrink-0 tabular-nums">{grade}{format(t('route.minutes'), {n: minutes})}</span>
             </span>
         );

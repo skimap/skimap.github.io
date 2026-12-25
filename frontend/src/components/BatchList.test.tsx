@@ -50,7 +50,7 @@ describe('BatchList', () => {
   it('added, duplicate and limit rows', () => {
     const h = list(snap([item('a.gpx', 'added', {summary}), item('b.gpx', 'duplicate', {summary}), item('c.gpx', 'limit', {summary})]))
     expect(h).toContain('Added')
-    expect(h).toContain('Already on the map')
+    expect(h).toContain('Already added')
     expect(h).toContain('Daily limit reached, try tomorrow')
   })
   it('a left-out row shows the file name and the day.reject reason', () => {
@@ -71,8 +71,8 @@ describe('BatchList', () => {
   })
   it('the summary line at the end, not while running', () => {
     const items = [item('a.gpx', 'added'), item('b.gpx', 'added'), item('c.gpx', 'duplicate'), item('d.gpx', 'left_out', {code: 'no_skiing'})]
-    expect(list(snap(items))).toContain('2 added, 1 already on the map, 1 left out')
-    expect(list(snap(items, {running: true}))).not.toContain('already on the map,')
+    expect(list(snap(items))).toContain('2 added, 1 already there, 1 left out')
+    expect(list(snap(items, {running: true}))).not.toContain('already there,')
   })
   it('says it is reading the files while checking', () => {
     expect(list(snap([], {checking: true, running: true}))).toContain('Checking your ski day')
@@ -81,7 +81,7 @@ describe('BatchList', () => {
     const h = list(snap([item('a.gpx', 'added', {summary, date: '2026-02-01'}), item('c.gpx', 'duplicate')]), 'hu')
     expect(h).toContain('3 lesiklás')
     expect(h).toContain('Hozzáadva')
-    expect(h).toContain('1 hozzáadva, 1 már fent volt, 0 kihagyva')
+    expect(h).toContain('1 hozzáadva, 1 már megvolt, 0 kihagyva')
   })
 })
 

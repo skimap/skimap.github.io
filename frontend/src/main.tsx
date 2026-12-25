@@ -13,6 +13,9 @@ import {reportNetworkFailure, reportNetworkSuccess} from './offline/status'
 import {LangProvider} from './i18n'
 import './index.css'
 import {blockPageZoom} from './ui/pageZoom'
+import ErrorScreen from './components/ErrorScreen'
+import {watchOops} from './oops'
+import {buildGone} from './map/newBuild'
 import {installTextScale} from './ui/textScale'
 
 // Tiles come out of .pmtiles archives on R2 through HTTP range requests.
@@ -24,8 +27,10 @@ maplibregl.addProtocol('pmtiles', cachingProtocol(pmtilesProtocol(tileProtocol),
   onNetworkSuccess: reportNetworkSuccess,
   alternatives: currentAlternatives,
   onArchiveFailure: forgetArchive,
+  onGone: buildGone,
 }))
 
+watchOops()
 captureInstallPrompt()
 blockPageZoom()
 installTextScale(document)
@@ -41,7 +46,7 @@ applyUpdatesWhenHidden()
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <LangProvider>
-      <App />
+      <ErrorScreen><App /></ErrorScreen>
     </LangProvider>
   </React.StrictMode>,
 )

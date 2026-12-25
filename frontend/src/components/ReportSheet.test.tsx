@@ -46,7 +46,8 @@ describe('ReportBody', () => {
     expect(body('descent', {done: true})).not.toContain('radiogroup')
     const track = (target: string) =>
       wrap(<ReportBody kind="track" target={target} reason={null} onPick={() => {}} done={true} problem={null}/>)
-    expect(track('day-abc')).toContain('The whole ski day is hidden from the map now.')
+    expect(track('day-abc')).toContain('Its line is off the map now. The colours of the slopes follow after tonight')
+    expect(wrap(<ReportBody kind="track" target="day-abc" queued reason={null} onPick={() => {}} done problem={null}/>)).toContain('The site owner will check this ski day.')
     expect(track('Mátra 5')).toContain('The site owner will check this ski day.')
   })
   it('says each problem plainly, in Hungarian too', () => {

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {boardings, liftsCloseFlag, parseRoutes, route, snap, nearestName, loadRoutes, GRADE_LIMIT} from './graph'
+import {boardings, liftsCloseFlag, parseRoutes, route, snap, nearestName, loadRoutes, timesFrom, GRADE_LIMIT} from './graph'
 import type {LatLon, RouteResult} from './graph'
 
 const M_PER_DEG = 111195
@@ -195,9 +195,9 @@ describe('points near a station and a passing descent', () => {
         const r = ok(route(m, ll(0, 15), ll(1000, 0), 'fastest'))
         // 15 m on foot to the station at 1 m/s, then the run
         expect(r.total).toBeCloseTo(115, 0)
-        expect(r.steps.map(s => s.kind)).toEqual(['walk', 'ski'])
-        expect(r.steps[1].name).toBe('Fast')
-        expect(r.steps[1].startOffset).toBeCloseTo(15, 0)
+        // counted, but too short for a step of its own
+        expect(r.steps.map(s => s.name)).toEqual(['Fast'])
+        expect(r.steps[0].startOffset).toBeCloseTo(15, 0)
     })
     it('walking to a far station is not free: 250 m costs 250 s', () => {
         const r = ok(route(m, ll(0, 250), ll(1000, 0), 'fastest'))
@@ -212,7 +212,7 @@ describe('points near a station and a passing descent', () => {
         ], [line([-1000, 0], [0, 0]), line([500, 25], [-500, 25])])
         const r = ok(route(m2, ll(-1000, 0), ll(0, 15), 'fastest'))
         expect(r.total).toBeCloseTo(115, 0)
-        expect(r.steps.map(s => s.kind)).toEqual(['ski', 'walk'])
+        expect(r.steps.map(s => s.name)).toEqual(['Fast'])
     })
     it('the nearest node must be usable in the mode', () => {
         // the only run out of the station is black: in blue mode the station is no source
@@ -428,5 +428,61 @@ describe('nearestName', () => {
     it('skips an unnamed edge for the next named one in range', () => {
         expect(nearestName(two([null, 'Gondel']), ll(990, 20))).toBe('Gondel')
         expect(nearestName(two([null, 'Gondel']), ll(500, 10))).toBeNull()
+    })
+})
+
+describe('lifts that also take skiers down', () => {
+    // a gondola from the valley (0,0) to the top (0,2000), a black way down of 500 s, and a chair lift beside it
+    const at: [number, number][] = [[0, 0], [0, 2000], [600, 0], [600, 2000]]
+    const net = (edges: unknown[][]) => parseRoutes({format: 2, nodes: at.map(([x, y]) => pt(x, y)), ids: ['a', 'b', 'c', 'd'],
+        runs: [['Gondola', null, 1], ['Chair', null], ['Black', 2]], edges,
+        geoms: [line(at[0], at[1]), line(at[1], at[0]), line(at[2], at[3])].map(l => l.map(([x, y]) => pt(x, y)))})
+    const GONDOLA = [0, 1, LIFT, 400, null, 0, 0, 0], CHAIR = [2, 3, LIFT, 400, null, 0, 1, 2], BLACK = [1, 0, SKI, 500, 60, 0, 2, 1]
+    it('ride down where no slope of the chosen grade leads', () => {
+        const g = net([GONDOLA, CHAIR, BLACK])
+        const r = ok(route(g, ll(0, 2000), ll(0, 0), 'blue'))
+        expect(r.steps.map(s => [s.kind, s.name, s.down])).toEqual([['lift', 'Gondola', true]])
+        expect(r.total).toBeCloseTo(400)
+        expect(r.steps[0].coords[0][1]).toBeGreaterThan(r.steps[0].coords[1][1])
+    })
+    it('are left aside while a slope leads there, though they are quicker', () => {
+        expect(kinds(route(net([GONDOLA, CHAIR, BLACK]), ll(0, 2000), ll(0, 0), 'fastest'))).toEqual(['ski:Black'])
+    })
+    it('a chair lift does not, and nothing does without lifts', () => {
+        expect(route(net([GONDOLA, CHAIR]), ll(600, 2000), ll(600, 0), 'fastest').ok).toBe(false)
+        expect(route(net([GONDOLA, CHAIR]), ll(0, 2000), ll(0, 0), 'fastest', {noLifts: true}).ok).toBe(false)
+    })
+    it('count with their true time for a meeting', () => {
+        expect(timesFrom(net([GONDOLA, CHAIR]), ll(0, 2000), 'fastest')![0]).toBeCloseTo(400)
+    })
+    it('the file itself is not changed by reading it', () => {
+        const json = {format: 2, nodes: [pt(0, 0), pt(0, 9)], ids: [], runs: [['G', null, 1]], edges: [[0, 1, LIFT, 9, null, 0, 0, 0]], geoms: [[pt(0, 0), pt(0, 9)]]}
+        expect(parseRoutes(json).edges).toHaveLength(2)
+        expect(parseRoutes(json).geoms).toHaveLength(2)
+    })
+})
+
+describe('the modes agree about where to start', () => {
+    it('Fastest is never slower than Up to red', () => {
+        // the start lies on a black slope that leads away; a red one 60 m further leads straight there
+        const n: [number, number][] = [[0, 0], [0, -1000], [-60, 0], [-60, -400], [2000, -1000]]
+        const w = build(n, [
+            [0, 1, SKI, 100, 60, 60, 3, 'Black', 0],
+            [2, 3, SKI, 60, 35, 35, 3, 'Red', 1],
+            [1, 4, WALK, 1000, null, null, 0, null, -1],
+            [4, 3, LIFT, 900, null, null, 0, 'Long lift', -1],
+        ], [line(n[0], n[1]), line(n[2], n[3])])
+        const red = ok(route(w, ll(0, -10), ll(-60, -400), 'red')), fast = ok(route(w, ll(0, -10), ll(-60, -400), 'fastest'))
+        expect(kinds(red)).toEqual(['walk:', 'ski:Red'].slice(red.steps.length === 1 ? 1 : 0))
+        expect(fast.total).toBeLessThanOrEqual(red.total)
+    })
+    it('walks that follow each other are one step, and a few metres are none', () => {
+        const n: [number, number][] = [[0, 0], [0, 500], [100, 500], [100, 0]]
+        const w = build(n, [
+            [0, 1, WALK, 500, null, null, 0, null, -1], [1, 2, WALK, 100, null, null, 0, null, -1], [2, 3, SKI, 100, 20, 20, 3, 'Blue', 0],
+        ], [line(n[2], n[3])])
+        const r = ok(route(w, ll(-10, 0), ll(100, 0), 'fastest'))
+        expect(r.steps.filter(s => s.kind === 'walk')).toHaveLength(1)
+        expect(r.total).toBeGreaterThanOrEqual(700)
     })
 })

@@ -55,7 +55,7 @@ interface OptionsProps {
   onCancel: () => void
 }
 
-const SMALL = 'min-h-[28px] rounded-btn border-0 px-3 text-subhead font-semibold disabled:opacity-40'
+const SMALL = 'shrink-0 min-h-[28px] rounded-btn border-0 px-3 text-subhead font-semibold disabled:opacity-40'
 
 /** The strip under the action bar: what the current tool does, and the buttons that apply it. */
 export function ToolOptions(p: OptionsProps) {
@@ -64,7 +64,7 @@ export function ToolOptions(p: OptionsProps) {
   const hint = p.tool === 'select' ? 'studio.hint.select' : p.tool === 'section' ? 'studio.hint.section'
     : !p.editable ? 'studio.hint.nothing' : p.tool === 'trim' ? 'studio.hint.trim' : 'studio.hint.cut'
   return (
-    <div className="flex min-h-[36px] items-center gap-3 border-b border-separator bg-surface px-3 text-subhead text-ink-2">
+    <div className="flex min-h-[36px] flex-wrap items-center gap-x-3 gap-y-1 border-b border-separator bg-surface px-3 py-1 text-subhead text-ink-2">
       <span>{t(hint)}</span>
       {usable && p.tool === 'trim' && (
         <>

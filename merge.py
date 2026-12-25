@@ -15,6 +15,7 @@ from functools import lru_cache
 import numba
 import argparse
 import shapely.geometry as geom
+from shapely.errors import GEOSException
 from geopy.distance import distance as geo_distance
 import subprocess
 import sys
@@ -72,40 +73,42 @@ def haversine_distance_vectorized(lat1, lon1, lat2, lon2):
     return EARTH_RADIUS * c
 
 def assign_ski_area(points, max_km=2):
+    """The ski area the recording's middle lies in or near. An error here is a broken tool, not a track without
+    a ski area, so it is not swallowed: process_gpx_file_optimized counts it."""
     if not points or not ski_areas_data.get("features"): return "Unknown"
-    try:
-        step = max(1, len(points) // 50)
-        sample_points = points[::step]
-        line = geom.LineString([(lon, lat) for lat, lon, _ in sample_points])
-        centroid = line.centroid
-        for feature in ski_areas_data["features"]:
-            props = feature.get("properties", {})
-            if not props or not props.get("name"): continue
-            try: geometry = geom.shape(feature["geometry"])
-            except: continue
-            if geometry.contains(centroid): return props.get("name")
-            feature_center = geometry.centroid
-            dist = geo_distance((centroid.y, centroid.x), (feature_center.y, feature_center.x)).km
-            if dist < max_km: return props.get("name")
-    except: pass
+    step = max(1, len(points) // 50)
+    sample_points = points[::step]
+    if len(sample_points) < 2: sample_points = [points[0], points[-1]]
+    centroid = geom.LineString([(lon, lat) for lat, lon, _ in sample_points]).centroid
+    for feature in ski_areas_data["features"]:
+        props = feature.get("properties", {})
+        if not props or not props.get("name"): continue
+        try: geometry = geom.shape(feature["geometry"])
+        except (KeyError, TypeError, ValueError, AttributeError, GEOSException): continue  # one bad outline
+        if geometry.is_empty: continue
+        if geometry.contains(centroid): return props.get("name")
+        feature_center = geometry.centroid
+        dist = geo_distance((centroid.y, centroid.x), (feature_center.y, feature_center.x)).km
+        if dist < max_km: return props.get("name")
     return "Unknown"
 
 def process_gpx_file_optimized(filename):
+    """(points, 0, ski area, centre, failed)"""
     filepath = os.path.join(MERGE_DIRECTORY, filename)
     try:
-        with open(filepath, 'r') as f: gpx = gpxpy.parse(f)
+        with open(filepath, 'r', encoding="utf-8") as f: gpx = gpxpy.parse(f)
         points = []
         for t in gpx.tracks:
             for s in t.segments:
                 for p in s.points: points.append((p.latitude, p.longitude, p.elevation))
-        if len(points) < 2: return ([], 0, "Unknown", None)
+        if len(points) < 2: return ([], 0, "Unknown", None, False)
         area_name = assign_ski_area(points)
         avg_lat = sum(p[0] for p in points) / len(points)
         avg_lon = sum(p[1] for p in points) / len(points)
-        return (points, 0, area_name, (avg_lat, avg_lon))
+        return (points, 0, area_name, (avg_lat, avg_lon), False)
     except Exception as e:
-        print(f"Error {filename}: {e}")
-        return ([], 0, "Unknown", None)
+        print(f"::warning::a track could not be read for the resort list ({type(e).__name__})")
+        return ([], 0, "Unknown", None, True)
 
 def deploy_frontend():
     print("\n--- Deploying Frontend ---")
@@ -192,13 +195,19 @@ def main():
     with ProcessPoolExecutor(max_workers=mp.cpu_count()) as ex:
         files = [f for f in os.listdir(MERGE_DIRECTORY) if f.endswith('.gpx') and not f.startswith('day-')]  # visitors' days never name a resort
         resorts = defaultdict(list)
+        failed = 0
         for fut in tqdm(as_completed([ex.submit(process_gpx_file_optimized, f) for f in files]), total=len(files)):
-            _, _, name, center = fut.result()
+            _, _, name, center, bad = fut.result()
+            failed += bad
             if name != "Unknown" and center: resorts[name].append(center)
     
     final_map = {k: [sum(x[0] for x in v)/len(v), sum(x[1] for x in v)/len(v)] for k, v in resorts.items()}
     print(f"Listed ski areas (named by the archive's recordings): {len(final_map)}.")
     
+    # An empty or half list would take the resorts out of the search without anybody noticing.
+    if files and (not final_map or failed > len(files) / 10):
+        sys.exit(f"Error: no usable resort list ({len(final_map)} ski areas, {failed} of {len(files)} tracks failed).")
+
     # Tiles come from R2 (see tools/build_tiles.py); the frontend only needs the resort list.
     data_output = {"ski_areas": final_map}
 

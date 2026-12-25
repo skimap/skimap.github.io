@@ -43,6 +43,24 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
    The second command should print `access-control-allow-origin: *`. If it prints no
    `access-control` line, the map will fail in browsers for files a crawler fetched first.
 
+## Headers
+
+GitHub Pages cannot send headers of our own, so Cloudflare adds them. siterkep.hu zone → Rules → Transform Rules → Modify Response Header → Create rule, for the hostnames `siterkep.hu` and `www.siterkep.hu`, with *Set static*:
+
+| Header | Value |
+|---|---|
+| `Strict-Transport-Security` | `max-age=31536000` |
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `DENY` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Content-Security-Policy-Report-Only` | the line below |
+
+```
+default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://tiles.siterkep.hu https://*.googleusercontent.com; font-src 'self' https://tiles.siterkep.hu; connect-src 'self' https://tiles.siterkep.hu https://live.siterkep.hu https://api.open-meteo.com https://accounts.google.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+```
+
+*Report-Only* blocks nothing; it only writes into the browser's console what it would have blocked. Use the app for a few days with it (map, sign-in with Google and with a passkey, friends, sun). If the console stays quiet, rename the header to `Content-Security-Policy`. Take the rule off if anything stops working.
+
 ## What the bucket holds
 
 - `latest.json`: the manifest the site reads first (cached for 60 s). It is written last, only

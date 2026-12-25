@@ -2,7 +2,7 @@
 
 This puts the small "live group dots" server on your Oracle Cloud VM, so friends can see each other on the map. The same server hands out the weather forecast of the sun view: it asks Open-Meteo once an hour per ski area, for everyone. It is optional: until you finish step 9, the website does not show any group feature.
 
-What you will have at the end: a tiny Python program (no extra packages) that listens only on the VM itself, and Caddy in front of it, which gets a free HTTPS certificate automatically. The site's address for it will be `https://live.siterkep.hu`.
+What you will have at the end: a tiny Python program (no extra packages) that listens only on the VM itself, and a web server in front of it, which gets a free HTTPS certificate automatically. **The live site uses nginx** (the part "If nginx already uses ports 80 and 443" under step 7); steps 4 and 7 with Caddy are for a fresh VM with nothing on ports 80 and 443. The site's address for it will be `https://live.siterkep.hu`.
 
 You need: the VM running Ubuntu 22.04 or 24.04, its public IP address, SSH access to it, and access to wherever your domain's DNS is managed. Commands marked "on the VM" go into an SSH session; the ones marked "on your computer" go into a terminal in the project folder.
 
@@ -120,7 +120,18 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d live.siterkep.hu
 ```
 
-`nginx -t` must say "syntax is ok" before the reload. The DNS record from step 1 must already point at the VM, or certbot cannot get the certificate. Certbot adds the HTTPS part to the file and renews the certificate on its own. The "Add your day" server (`docs/setup-day.md`) reuses this nginx file: its `location /day/` block goes into the HTTPS server block certbot creates here. The supplied file writes no access log and keeps proxy errors out of nginx's error log, so the Caddy log check under "What is stored" does not apply.
+`nginx -t` must say "syntax is ok" before the reload. The DNS record from step 1 must already point at the VM, or certbot cannot get the certificate. Certbot adds the HTTPS part to the file and renews the certificate on its own.
+
+**One line by hand after certbot.** It moves everything into the HTTPS block and makes a new short block for port 80, which has no `access_log off;`: nginx would write the internet address of everybody who comes over plain http into its log. Open the file, and in the `server {` block that says `listen 80;` put `access_log off;` on a line of its own. In the block that says `listen 443 ssl` you can also add `add_header Strict-Transport-Security "max-age=31536000" always;`, which tells browsers to use only https here.
+
+```bash
+sudo nano /etc/nginx/sites-available/live.siterkep.hu
+```
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+ The "Add your day" server (`docs/setup-day.md`) reuses this nginx file: its `location /day/` block goes into the HTTPS server block certbot creates here. The supplied file writes no access log and keeps proxy errors out of nginx's error log, so the Caddy log check under "What is stored" does not apply.
 
 ## 8. Check it from the outside
 
@@ -147,13 +158,13 @@ Repository, Actions, "Deploy to GitHub Pages", Run workflow. When it finishes, t
 
 ## Updating the server
 
-After the server code changes, on your computer, in the project folder:
+On the VM, once the day server's checkout exists ([setup-day.md](setup-day.md), step 2):
 
-```
-scp live/*.py ubuntu@VM_IP:/opt/skimap-live/live/
+```bash
+sudo bash /opt/skimap-src/day/deploy/update.sh
 ```
 
-Then on the VM: `sudo systemctl restart skimap-live`. Then check from your computer that `curl https://live.siterkep.hu/health` prints `ok`. Always copy all the `.py` files: `server.py` alone does not start without the others. The meeting-point feature stays hidden in the site until this update is done, because older servers do not know it. If you also changed the unit file or the Caddyfile, use the `scp -r live ubuntu@VM_IP:/opt/skimap-live/` form, copy that file again (steps 6 and 7) and run `sudo systemctl daemon-reload && sudo systemctl restart skimap-live` or `sudo systemctl reload caddy`. Restarting forgets all running groups and the meeting point in memory, but the phones carry on by themselves: within about 15 seconds their next update recreates the group under the same invite link, and everyone reappears (a meeting point has to be set again). (This works for 12 hours after a server start; after that, an unknown group really has ended.)
+It updates both servers together; more in [operations.md](operations.md). A VM without the day server takes the files by hand: `scp -r live ubuntu@VM_IP:/opt/skimap-live/` on your computer, then `sudo systemctl restart skimap-live` on the VM. Always copy the whole folder: `server.py` alone does not start without the others. Restarting forgets all running groups and the meeting point in memory, but the phones carry on by themselves: within about 15 seconds their next update recreates the group under the same invite link, and everyone reappears (a meeting point has to be set again). (This works for 12 hours after a server start; after that, an unknown group really has ended.)
 
 If the site is ever served from another address, edit `Environment=LIVE_ORIGINS=...` in `/etc/systemd/system/skimap-live.service` (comma-separated), then `sudo systemctl daemon-reload && sudo systemctl restart skimap-live`.
 

@@ -5,7 +5,9 @@ only when the copy is known to be whole. While the file has that size the next r
 and a 304 keeps the copy."""
 import gzip
 import os
+import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 from urllib.error import HTTPError
@@ -38,8 +40,27 @@ def etag(url: str, folder: Path) -> str | None:
         return None
 
 
+TRIES, PAUSE_S = 3, 10
+
+
+def retried(what):
+    """what(), tried again after a pause when the network or the server fails (not when the answer is a refusal)."""
+    for left in range(TRIES - 1, -1, -1):
+        try:
+            return what()
+        except OSError as e:
+            if not left or isinstance(e, HTTPError) and e.code < 500 and e.code != 429:
+                raise
+            print(f'download failed ({type(e).__name__}), trying again in {PAUSE_S} s', file=sys.stderr)
+            time.sleep(PAUSE_S)
+
+
 def fetch(url: str, folder: Path, timeout=120) -> Path:
-    """The current file as folder/<name>.gz. A failed or cut-off request raises and leaves the old copy."""
+    """The current file as folder/<name>.gz. A request that keeps failing raises and leaves the old copy."""
+    return retried(lambda: _fetch(url, folder, timeout))
+
+
+def _fetch(url: str, folder: Path, timeout) -> Path:
     body, tag = _paths(url, folder)
     body.parent.mkdir(parents=True, exist_ok=True)
     have = etag(url, folder)

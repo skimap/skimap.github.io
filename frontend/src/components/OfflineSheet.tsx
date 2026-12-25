@@ -43,6 +43,8 @@ export interface OfflineBodyProps {
     usage: number | null;
     iosHint: boolean;
     canInstall: boolean;
+    /** The browser has not promised to keep what is saved. */
+    mayGo?: boolean;
     onSave: (name: string) => void;
     onCancel: () => void;
     onDelete: (name: string) => void;
@@ -157,7 +159,7 @@ export function OfflineBody(p: OfflineBodyProps) {
                                 {failureText(s.name)}
                                 {p.confirming === s.name ? (
                                     <div className="flex flex-col gap-2">
-                                        <span className="text-body">{format(t('offline.deleteConfirm'), {name: shown(s)})}</span>
+                                        <span data-focus tabIndex={-1} className="text-body outline-none">{format(t('offline.deleteConfirm'), {name: shown(s)})}</span>
                                         <div className="flex gap-2">
                                             <Button variant="destructive-confirm" className="flex-1" disabled={p.running?.name === s.name} onClick={() => p.onDelete(s.name)}>{t('offline.yes')}</Button>
                                             <Button variant="plain" className="flex-1" onClick={() => p.onConfirm(null)}>{t('offline.no')}</Button>
@@ -177,6 +179,7 @@ export function OfflineBody(p: OfflineBodyProps) {
             )}
 
             {p.usage !== null && <p className="mt-4 mb-0 text-subhead text-ink-2">{format(t('offline.using'), {mb: mb(p.usage)})}</p>}
+            {p.mayGo && <p className="mt-2 mb-0 text-subhead text-ink-2">{t('offline.mayGo')}</p>}
             <InstallSection p={p} t={t}/>
         </>
     );
@@ -202,6 +205,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
     const [result, setResult] = useState<{ name: string; failure: SaveFailure } | null>(null);
     const [confirming, setConfirming] = useState<string | null>(null);
     const [usage, setUsage] = useState<number | null>(null);
+    const [kept, setKept] = useState(true);
     const [, bump] = useState(0);
     const abort = useRef<AbortController | null>(null);
 
@@ -219,6 +223,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
 
     const refreshUsage = useCallback(() => {
         navigator.storage?.estimate?.().then(e => setUsage(e.usage ?? null)).catch(() => setUsage(null));
+        navigator.storage?.persisted?.().then(setKept).catch(() => {});
     }, []);
 
     useEffect(() => {
@@ -288,7 +293,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
                 loading={store === undefined || index === undefined} available={store !== null}
                 offline={offline} lang={lang} area={areaView} running={progress} failure={result}
                 saved={records.map(r => savedView(r, needs(r), inIndex(r)))}
-                confirming={confirming} usage={usage}
+                confirming={confirming} usage={usage} mayGo={!kept && records.length > 0}
                 iosHint={isIosSafari(navigator.userAgent) && !isStandalone()} canInstall={install !== null}
                 onSave={target => { void run(target); }}
                 onCancel={() => abort.current?.abort()}

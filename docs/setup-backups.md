@@ -10,12 +10,10 @@ Commands marked "on the VM" go into an SSH session on the VM, "on the homeserver
 
 ## 1. The nightly snapshot (on the VM)
 
-Update the code first (as in `docs/setup-day.md`), so that `/opt/skimap-live/day/snapshot.py` exists:
+Update the code first (see [operations.md](operations.md)), so that `/opt/skimap-live/day/snapshot.py` exists:
 
 ```bash
-sudo git -C /opt/skimap-src fetch --depth 1 origin main
-sudo git -C /opt/skimap-src reset --hard FETCH_HEAD
-sudo rsync -a --delete /opt/skimap-src/day/ /opt/skimap-live/day/
+sudo bash /opt/skimap-src/day/deploy/update.sh
 ```
 
 Create the backup account, then install the timer and try it once:
@@ -66,6 +64,8 @@ sudo install -d -m 750 /srv/skimap-backups
 
 If your homeserver keeps data elsewhere, change `SKIMAP_BACKUP_DIR` in `/etc/skimap-backup.env`.
 
+**Be told when a night has no good copy.** Make a free check at healthchecks.io (or a service like it): period 1 day, grace 12 hours. Put the address it gives into `SKIMAP_BACKUP_PING=` in `/etc/skimap-backup.env`. The pull calls it after every good copy, and the service sends you an email when a call does not come, whether the VM, the homeserver or the copy itself is the reason. The call carries no data.
+
 Accept the VM's host key once, then run the first pull by hand:
 
 ```bash
@@ -78,13 +78,26 @@ sudo systemctl enable --now skimap-backup-pull.timer
 
 The `ssh ... true` line prints a refusal from rrsync. That is expected: it only records the host key. The journal should end with `backup ok: N uploads, ...`, and `/srv/skimap-backups/latest` should exist.
 
+## What the backup does not hold
+
+Two files on the VM are left out on purpose, because they are secrets. Without them a restore is not complete:
+
+- `/etc/skimap-day.env`. It holds `DAY_SECRET`. Without the same `DAY_SECRET` **nobody who signs in with Google gets back to their account**, for good.
+- `/var/lib/skimap-day/vapid.pem`, the key for notifications. Without it everybody has to turn notifications on again.
+
+Save both in your password manager once, and again when you change the settings file. Show them on the VM, and paste them nowhere else:
+
+```bash
+sudo cat /etc/skimap-day.env
+```
+
+```bash
+sudo cat /var/lib/skimap-day/vapid.pem
+```
+
 ## Checking and restoring
 
 - `systemctl list-timers 'skimap*'` shows the next run on either machine. A failed pull is retried every 30 minutes. A night the homeserver was off is pulled when it is back on.
 - A pull fails on purpose if the snapshot is over 36 hours old, which means the VM timer stopped. It also fails if the database copy is damaged. In both cases `latest` keeps pointing at the last good copy.
-- When a visitor deletes a day, it leaves the next snapshot. Older dated copies keep it until they expire, after `SKIMAP_BACKUP_KEEP` nights (30 by default).
-- To restore, on the VM:
-  1. Run `sudo systemctl stop skimap-day`.
-  2. Copy `day.db` and `originals/` from a dated folder into `/var/lib/skimap-day/`, owned by `skimap`, mode 600.
-  3. Delete any `day.db-wal` and `day.db-shm` files there.
-  4. Run `sudo systemctl start skimap-day`.
+- When a visitor deletes a day, it leaves the next snapshot. Older dated copies keep it until they expire, after `SKIMAP_BACKUP_KEEP` nights (30 by default). `deleted.txt` in the snapshot lists the random ids of what was deleted, so that restoring an older copy does not bring it back.
+- The steps for restoring, and a try without risk, are in [operations.md](operations.md), "Restoring the day server's data". They are only there, so that they cannot drift apart.

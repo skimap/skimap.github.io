@@ -107,7 +107,7 @@ export function extractSegments(root: XmlNode): Seg[] {
   if (ptLists.reduce((n, l) => n + l.length, 0) > MAX_POINTS) throw new GpxError('too_many_points')
 
   const segments: Seg[] = []
-  let untimed = false
+  let untimed = false, noHeight = 0
   for (const elems of ptLists) {
     const points: Seg = []
     let usable = true
@@ -121,18 +121,22 @@ export function extractSegments(root: XmlNode): Seg[] {
         if (name === 'ele' && ele === null) ele = parseNumber(c.text)
         else if (name === 'time' && t === null) t = parseTime(c.text)
       }
-      if (lat === null || lon === null || ele === null || lat < -90 || lat > 90 || lon < -180 || lon > 180
-        || ele < ELE_MIN || ele > ELE_MAX) throw new GpxError('bad_point')
+      if (lat === null || lon === null || lat < -90 || lat > 90 || lon < -180 || lon > 180
+        || (ele !== null && (ele < ELE_MIN || ele > ELE_MAX))) throw new GpxError('bad_point')
+      if (ele === null) { noHeight++; continue } // a watch leaves one out now and then: the point is dropped
       if (t === null) usable = false
       else points.push([lat, lon, ele, t])
     }
     if (!elems.length) continue
     if (!usable) { untimed = true; continue }
+    if (!points.length) continue
     points.sort((a, b) => a[3] - b[3]) // stable: of equal times the first in file order stays
     const kept: Seg = []
     for (const p of points) if (!kept.length || p[3] !== kept[kept.length - 1][3]) kept.push(p)
     segments.push(kept)
   }
+  // more than one in twenty: the file has no usable heights
+  if (noHeight * 20 > ptLists.reduce((n, l) => n + l.length, 0)) throw new GpxError('bad_point')
   if (!segments.length) throw new GpxError(untimed ? 'no_time' : 'not_gpx')
   return segments
 }

@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, RouteCard, RoutePoints, routeBarSummary, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps, liftsStopped} from './RouteSheet'
+import RouteSheet, {RouteBody, RouteCard, RoutePoints, stepName, routeBarSummary, routeBounds, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps, liftsStopped} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteOk} from '../route/follow'
 import type {RouteResult} from '../route/graph'
@@ -27,12 +27,12 @@ const base: RouteBodyProps = {
 const html = (over: Partial<RouteBodyProps> & {onSwap?: () => void} = {}) => renderToStaticMarkup(<RouteBody {...base} {...over}/>);
 
 describe('RouteBody parts', () => {
-    it('picks the mode in a radiogroup and No lifts as a pressed toggle chip', () => {
+    it('picks the mode in a radiogroup with one Tab stop, and No lifts as a switch', () => {
         const h = html();
         expect(h).toContain('role="radiogroup"');
         expect(h.match(/role="radio"/g)).toHaveLength(3);
-        expect(h).not.toContain('role="switch"');
-        expect(h).toMatch(/aria-pressed="false"[^>]*>Avoid lifts</);
+        expect(h.match(/role="radio"[^>]*tabindex="0"/gi)).toHaveLength(1);
+        expect(h).toMatch(/role="switch" aria-checked="false"[^]*?>Avoid lifts</);
     });
     it('leaves Go to the sheet footer', () => {
         expect(html()).not.toContain('data-testid="go"');
@@ -122,17 +122,15 @@ describe('RouteBody', () => {
             expect(html({result: none, mode})).not.toContain('No blue route');
         }
     });
-    it('shows No lifts as a toggle chip that follows the flag', () => {
-        expect(html({noLifts: true})).toMatch(/aria-pressed="true"[^>]*>Avoid lifts</);
-        expect(html()).toMatch(/aria-pressed="false"[^>]*>Avoid lifts</);
+    it('shows No lifts as a switch that follows the flag', () => {
+        expect(html({noLifts: true})).toMatch(/role="switch" aria-checked="true"[^]*?>Avoid lifts</);
     });
-    it('puts the four chips in one row that may scroll sideways, each at least 44 px high', () => {
+    it('puts the three chips in a row that wraps, so that none is out of sight, each at least 44 px high', () => {
         const h = html();
         expect(h).toContain('data-testid="route-chips"');
-        expect(h).toMatch(/data-testid="route-chips"[^>]*class="[^"]*flex[^"]*overflow-x-auto/);
-        expect(h.match(/min-h-\[44px\][^"]*whitespace-nowrap|whitespace-nowrap[^"]*min-h-\[44px\]/g)!.length).toBeGreaterThanOrEqual(4);
-        expect(h.match(/role="radio"/g)).toHaveLength(3);
-        expect(h.match(/aria-pressed=/g)).toHaveLength(2); // the toggle chip, and the My location button
+        expect(h).toMatch(/data-testid="route-chips"[^>]*class="[^"]*flex-wrap/);
+        expect(h.match(/min-h-\[44px\][^"]*whitespace-nowrap|whitespace-nowrap[^"]*min-h-\[44px\]/g)!.length).toBeGreaterThanOrEqual(3);
+        expect(h.match(/aria-pressed=/g)).toHaveLength(1); // the My location button
     });
     it('shows the three modes with the chosen one checked', () => {
         const h = html({mode: 'red'});
@@ -143,7 +141,9 @@ describe('RouteBody', () => {
     it('shows the lifts-close time and the From and To values', () => {
         const h = html({from: {kind: 'map', at: null}, to: null});
         expect(h).toContain('value="16:00"');
-        expect(h.match(/Tap the map/g)).toHaveLength(2);
+        expect(h.match(/>Tap the map</g)).toHaveLength(2);
+        expect(h).toContain('aria-label="From: Tap the map"');
+        expect(h).toContain('aria-label="To: Tap the map"');
         expect(html()).toContain('My location');
     });
     it('shows a quiet hint, not an alert, before anything was asked of the person', () => {
@@ -189,7 +189,7 @@ describe('RouteBody summary and sharing', () => {
     });
     it('leaves room for the whole word HONNAN in the card over the map', () => {
         const h = renderToStaticMarkup(<RoutePoints {...base} lang="hu" compact/>);
-        expect(h.match(/ w-16 shrink-0/g)).toHaveLength(2); // 64 px; the word takes 58
+        expect(h.match(/ w-16 min-w-fit shrink-0/g)).toHaveLength(2); // 64 px; the word takes 58
     });
     it('offers Share route and Share my arrival with a route, in both languages', () => {
         const h = html({onShareRoute: noop, onShareArrival: noop});
@@ -457,7 +457,8 @@ describe('RouteSheet on a phone: top card and steps sheet', () => {
     it('the back button minimises: it is the close the app turns into the route bar', () => {
         const onBack = vi.fn();
         const el = RouteCard({...base, onBack}) as {props: {children: unknown[]}};
-        const button = (el.props.children as {props: {onClick: () => void; label: string}}[])[0];
+        const row = el.props.children[0] as {props: {children: {props: {onClick: () => void; label: string}}[]}};
+        const button = row.props.children[0];
         button.props.onClick();
         expect(onBack).toHaveBeenCalledTimes(1);
     });
@@ -525,7 +526,7 @@ describe('the sunny switch', () => {
         expect(html({lang: 'hu', sunny: true, onSunny: noop})).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*min-h-\[44px\]/);
         expect(html({lang: 'hu', sunny: true, onSunny: noop})).toContain('Inkább napos úton');
         expect(html({onSunny: noop})).toContain('Prefer sunny slopes');
-        expect(html()).not.toContain('role="switch"');
+        expect(html()).not.toContain('Prefer sunny slopes');
     });
     it('says how sunny the way is and what it costs', () => {
         expect(line({kind: 'sunnier', share: 0.97, plain: 0.41, instead: PLAIN, extra: 70, day: null, forecast: true})).toContain('≈95% napon ≈40% helyett · 1 perccel hosszabb · becslés<');
@@ -567,5 +568,42 @@ describe('the lifts have stopped', () => {
         expect(liftsStopped(new Date(2026, 11, 26, 15, 59), '16:00')).toBe(false);
         expect(liftsStopped(new Date(2026, 11, 26, 16, 0), '16:00')).toBe(true);
         expect(liftsStopped(new Date(2026, 11, 26, 16, 10), '16:30')).toBe(false);
+    });
+});
+
+describe('when the way starts', () => {
+    it('says that the lifts have stopped and offers the way without them', () => {
+        const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(9, 0, 0, 0);
+        const h = html({departs: 'stopped', depart: tomorrow, lang: 'hu'});
+        expect(h).toContain('A felvonók ilyenkor állnak. Holnap 09:00-kor indulva:');
+        expect(h).toContain(STRINGS.hu['route.withoutLifts']);
+        expect(html({departs: 'now'})).not.toContain('data-testid="route-leaves"');
+    });
+    it('has a field for the start, and a way back to now', () => {
+        expect(html({onLeave: noop})).toContain('value="14:04"');
+        expect(html({onLeave: noop})).not.toContain('>Now<');
+        expect(html({onLeave: noop, leave: '09:30'})).toMatch(/value="09:30"[^]*>Now</);
+        expect(html()).not.toContain('Leave at');
+    });
+});
+
+describe('step names', () => {
+    const t = (k: keyof typeof STRINGS.hu) => STRINGS.hu[k];
+    const step = (over: object) => ({kind: 'ski' as const, name: null, time: 60, grade: 20, coords: [], startOffset: 0, est: false, run: 3, runGrade: null, ...over});
+    it('say what a bare number is, and which way a gondola goes', () => {
+        expect(stepName(step({name: '8b'}), t)).toBe('8b pálya');
+        expect(stepName(step({name: '18 · Märchenwald'}), t)).toBe('18 · Märchenwald');
+        expect(stepName(step({kind: 'lift', name: 'Gipfelbahn', down: true}), t)).toBe('Gipfelbahn, lefelé');
+        expect(stepName(step({kind: 'lift', name: 'Gipfelbahn'}), t)).toBe('Gipfelbahn');
+    });
+});
+
+describe('routeBounds', () => {
+    it('has no box for a way without steps: the person is already there', () => {
+        expect(routeBounds([])).toBeNull();
+        expect(routeBounds([{coords: []}])).toBeNull();
+    });
+    it('is west, south, east, north of all steps', () => {
+        expect(routeBounds([{coords: [[12.7, 47.2], [12.6, 47.3]]}, {coords: [[12.8, 47.1]]}])).toEqual([12.6, 47.1, 12.8, 47.3]);
     });
 });

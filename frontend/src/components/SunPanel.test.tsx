@@ -36,7 +36,7 @@ describe('dayOptions', () => {
 describe('SunPanel day control', () => {
     it('truncates rather than widening the panel', () => {
         const h = html(model());
-        expect(h).toContain('auto-cols-[minmax(0,1fr)]');
+        expect(h).toContain('auto-cols-[minmax(0,auto)]');
         expect(h).toContain('truncate');
     });
 });

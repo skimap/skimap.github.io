@@ -317,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(payload)))
         self.send_header("Connection", "close")
         self.end_headers()
-        if payload and status != 204:
+        if payload and status != 204 and self.command != "HEAD":
             self.wfile.write(payload)
 
     def _json(self, status: int, obj: object, extra: dict[str, str] | None = None) -> None:
@@ -388,6 +388,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self._dispatch("GET")
+
+    def do_HEAD(self) -> None:
+        """The health address only: monitoring services ask with HEAD, the same answer without its text."""
+        if self.path.split("?")[0] == "/health":
+            self._dispatch("GET")
+        else:
+            self._send(405)
 
     def do_POST(self) -> None:
         self._dispatch("POST")

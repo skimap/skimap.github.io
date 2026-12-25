@@ -1,4 +1,5 @@
 """What keeps the day server up and the map whole: limits on reports and requests, leftovers, sessions and passkeys."""
+import http.client
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -177,6 +178,21 @@ def test_health_fails_with_the_database(env, monkeypatch):
     assert api.call("GET", "/day/health")[0] == 200
     store._db.close()
     assert api.call("GET", "/day/health")[:2] == (503, {"error": "database"})
+
+
+def test_health_answers_a_monitor_that_asks_with_head(env):
+    api, store, _ = env
+
+    def head(path):
+        c = http.client.HTTPConnection(api.base.split("//")[1], timeout=5)
+        c.request("HEAD", path)
+        r = c.getresponse()
+        return r.status, r.read()
+
+    assert head("/day/health") == (200, b"")
+    assert head("/day/hidden")[0] == 405
+    store._db.close()
+    assert head("/day/health") == (503, b"")
 
 
 # -- sessions and passkeys --

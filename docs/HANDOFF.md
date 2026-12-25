@@ -28,7 +28,7 @@ Start here. Trust `git log` and the code over any text. How things came to be, w
 - Every text of the app is in `frontend/src/i18n.tsx`, in Hungarian **and** English.
 - Python packages for GitHub are pinned with hashes: change `requirements-ci.in`, then make `requirements-ci.txt` again with the command in its first lines.
 - The repository is public. No recordings of the owner, no names, no secrets in it.
-- `ski_renderer/target` in git holds Mac binaries. Build elsewhere (`CARGO_TARGET_DIR`), and never stage it.
+- `ski_renderer/target` is no longer in git: build the renderer yourself (`cargo build --release --manifest-path ski_renderer/Cargo.toml`).
 - Zooms in the map style are one less than in the address bar.
 
 ## Checks

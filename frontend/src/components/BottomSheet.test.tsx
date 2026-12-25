@@ -57,6 +57,12 @@ describe('BottomSheet', () => {
         const h = en(<BottomSheet open kind="task" onClose={noop} title="Route">x</BottomSheet>);
         expect(h).toContain('flex items-center gap-2');
     });
+    it('lets a row in the body reach the screen edges without the body sliding sideways', () => {
+        // A row with -mx-4 (the status chips over Your ski days) must fit in the scrolling box's own padding.
+        const h = renderToStaticMarkup(<BottomSheet open onClose={noop} title="Route"><i>x</i></BottomSheet>);
+        const body = h.match(/<div class="([^"]*overflow-y-auto[^"]*)"><i>/)?.[1].split(' ');
+        expect(body).toEqual(expect.arrayContaining(['-mx-4', 'px-4']));
+    });
     it('renders the footer after the body', () => {
         const h = renderToStaticMarkup(<BottomSheet open footer={<b>go</b>} onClose={noop} title="Route">body</BottomSheet>);
         expect(h.indexOf('go')).toBeGreaterThan(h.indexOf('body'));

@@ -215,7 +215,9 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                     )}
                 </div>
             </div>
-            <div ref={body} onScroll={e => remember(memory, {scroll: e.currentTarget.scrollTop})} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+            {/* The side padding is this box's own: what scrolls down also clips and slides sideways, so a row that reaches the
+                screen edges (-mx-4) would otherwise make the whole body slide. */}
+            <div ref={body} onScroll={e => remember(memory, {scroll: e.currentTarget.scrollTop})} className="flex-1 min-h-0 -mx-4 px-4 overflow-y-auto overscroll-contain">
                 {children}
             </div>
             {footer && <div className="shrink-0 pt-3 border-t border-separator">{footer}</div>}

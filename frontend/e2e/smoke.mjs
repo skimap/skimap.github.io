@@ -3314,6 +3314,13 @@ async function dayFlow(browser, scheme) {
     await page.getByTestId('day-tile').getByText('13 February 2025', {exact: true}).waitFor({timeout: 5000});
     check(true, 'the tile shows the day of skiing');
     await page.getByTestId('day-tile').scrollIntoViewIfNeeded();
+    check(await sheet.evaluate(el => {
+        while (el && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+        el.scrollLeft = 999;
+        const moved = el.scrollLeft;
+        el.scrollLeft = 0;
+        return moved === 0;
+    }), 'the list of days does not slide sideways');
     await shot('tile');
     check(await sheet.getByTestId('day-added').innerText() === '1 descent added', 'the done text says 1 descent added');
     check(await page.getByRole('button', {name: 'Cancel', exact: true}).count() === 0, 'after success no button reads Cancel');

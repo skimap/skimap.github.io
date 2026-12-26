@@ -15,7 +15,7 @@ from functools import lru_cache
 
 import numpy as np
 
-R, LENGTH = 48000, 153.9
+R, LENGTH = 48000, 156.6
 BEAT, FIRST = 0.675, 0.45
 rng = np.random.default_rng(5)
 NOTE = {n: i for i, n in enumerate("C C# D D# E F F# G G# A A# B".split())}
@@ -25,12 +25,12 @@ times = lambda sec: np.arange(int(sec * R)) / R
 
 # ---- which bar of the tune stands where. Everything below up to TAPS counts in the tune's own bars, as they were written;
 # TAPS, WAIT and the notes of the filling slopes count in the bars of the film.
-ORDER = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 14, 11,  # what it is, and where it comes from
+ORDER = [0, 1, 2, 3, 4, 6, 7, 8, 9, 5, 10, 14, 11,  # what it is, and where it comes from
          39, 40, 41, 42, 43,  # what is missing
          12, 13, 14, 15, 54, 55, 31, 32, 33, 34,  # the evening before
          16, 17, 18, 19, 20, 29, 30, 21, 22, 23, 24, 25, 26, 35, 36, 37, 38, 39,  # the day
          44, 45, 46, 47, 48, 50, 51, 52, 58, 59, 60, 61]  # the last evening, the next day, the name
-WAIT = {23: (5, 8), 29: (5, 8), 49: (6, 8)}  # film bar: eighths in which the marimba is silent, for the signal and for a tap
+WAIT = {24: (5, 8), 30: (5, 8), 50: (6, 8)}  # film bar: eighths in which the marimba is silent, for the signal and for a tap
 # ---- the tune: (bar, beat, beats long, note)
 TUNE = [(2, 0, 1.5, "B4"), (2, 1.5, .5, "D5"), (2, 2, 1, "G5"), (2, 3, 1, "F#5"), (3, 0, 2, "E5"), (3, 2, 1, "C#5"), (3, 3, 1, "E5"),
         (5, 0, 1.5, "F#5"), (5, 1.5, .5, "E5"), (5, 2, 1, "D5"), (5, 3, 1, "A4"), (6, 0, 1, "B4"), (6, 1, 1, "D5"), (6, 2, 1, "E5"), (6, 3, 1, "A5"),
@@ -89,7 +89,7 @@ PUSH = (1, 2, 3, 4, 5, 6, 10, 11, 12, 14, 15, 19, 23, 24, 25, 26, 28, 29, 30, 33
 ALONE = (8, 9, 13, 16, 17, 18, 31, 32, 39, 40, 42, 54, 55)  # the harp has the tune alone
 DEEP = (6, 10, 11, 12, 15, 19, 20, 24, 26, 28, 30, 34, 38, 44, 45, 47, 48, 51, 52, 53, 56, 58, 59, 61)  # the double bass joins
 THIN = (8, 9, 13, 16, 21, 32, 39, 40, 54, 61)  # the marimba plays every other note
-TAPS = [(6, 0), (18, 0), (20, 0), (24, 1.2), (24, 2), (25, 0), (29, 3), (32, 3), (38, 3), (41, 1), (41, 3), (42, 3.6), (49, 3)]
+TAPS = [(6, 0), (19, 0), (21, 0), (25, 1.2), (25, 2), (26, 0), (30, 3), (33, 3), (39, 3), (42, 1), (42, 3), (43, 3.6), (50, 3)]
 
 
 def chord_at(bar, beat):
@@ -211,9 +211,9 @@ def compose(m):
     for bar, beat in TAPS:
         m.add(tap[:, None].repeat(2, 1), at(bar, beat), 0.07 if bar < 7 else 0.055, 0, 0.1)
     for i, n in enumerate("E4 G4 A4 B4 D5 E5 G5 A5 B5 A5 G5 E5 D5 B4 D5 E5 G5".split()):  # seventeen
-        m.add(play("marimba", n, 1.2, release=0.4), at(14) + 0.8 + 0.055 * i, 0.022, 0.3 * (-1) ** i, 0.4)
+        m.add(play("marimba", n, 1.2, release=0.4), at(15) + 0.8 + 0.055 * i, 0.022, 0.3 * (-1) ** i, 0.4)
     for i, n in enumerate("D4 F#4 A4 D5 F#5 A5 D6".split()):  # the one that is filled the next day
-        m.add(play("marimba", n, 1.4, release=0.5), at(51, 1.4) + 0.26 * i, 0.030, -0.3 + 0.1 * i, 0.45)
+        m.add(play("marimba", n, 1.4, release=0.5), at(52, 1.4) + 0.26 * i, 0.030, -0.3 + 0.1 * i, 0.45)
 
 
 def main(out):

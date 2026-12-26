@@ -40,22 +40,22 @@ function run(out, shot, seconds, points) {
 // bar(k, beat) is where the music is (film2.js); every number after a minus is the second at which the clip starts (index.html).
 const bar = (k, beat = 0) => 0.45 + 2.7 * k + 0.675 * beat, [sunny] = taps('sunny'), [ride] = taps('ride'), off = taps('offline'), pals = taps('friends'), [add] = taps('add'), town = taps('town')
 run('dive', 'dive', 9.1, [[0, 30], [0.5, 60], [2.2, 126], [bar(6) - 13.9, dive], [bar(6) - 13.9 + 3, last('dive')]]) // the flight, and the finger lands on the bar
-clip('route', 'route', 14.7, route, bar(29, 3) + 0.02 - 73.3)
-run('town', 'town', 12, [[bar(18) - 46.34, town[0] - 1], [bar(18) - 46.3, town[0]], [bar(19, 3) - 46.3, town[1] - 12], [bar(20) - 46.3, town[1]], [bar(20) + 4.3 - 46.3, last('town')]])
-run('sun', 'sun', 9.5, [[bar(35, 1.2) - 94.9, 15], [bar(37, 3) - 94.9, 135], [9.5, last('sun')]])
-clip('sunny', 'sunny', 6.8, sunny, bar(38, 3) - 103)
-clip('ride', 'ride', 3.4, ride, bar(32, 3) - 86.8)
+clip('route', 'route', 14.7, route, bar(30, 3) + 0.02 - 76)
+run('town', 'town', 12, [[bar(19) - 49.04, town[0] - 1], [bar(19) - 49, town[0]], [bar(20, 3) - 49, town[1] - 12], [bar(21) - 49, town[1]], [bar(21) + 4.3 - 49, last('town')]])
+run('sun', 'sun', 9.5, [[bar(36, 1.2) - 97.6, 15], [bar(38, 3) - 97.6, 135], [9.5, last('sun')]])
+clip('sunny', 'sunny', 6.8, sunny, bar(39, 3) - 105.7)
+clip('ride', 'ride', 3.4, ride, bar(33, 3) - 89.5)
 run('ride2', 'ride', 3.0, [[0, 70], [3, 160]])
 const saved = last('offline') - 120 - 36 // the take ends with a rest of 1.2 s and four seconds without a network
-run('offline', 'offline', 9.5, [[bar(24, 1.2) - 65.2, off[0] - 3], [bar(24, 2) - 65.2, off[1]], [bar(25) - 65.2, off[2]], [bar(25, 1.6) - 65.2, saved], [bar(25, 2.8) - 65.2, saved + 34], [bar(25, 2.8) - 65.16, saved + 37], [9.4, last('offline')]])
-run('friends', 'friends', 11.9, [[bar(41, 1) - 109.1, 3], [bar(41, 1) - 108.4, pals[0]], [bar(41, 3) - 108.4, pals[1]], [bar(42, 3.6) - 108.4, pals[2]], [11, last('friends')]])
-run('add', 'add', 11.9, [[0, 0], [bar(49) - 127.34, 20], [bar(49) - 127.3, 37], [bar(49, 3) - 127.3, add], [bar(49, 3) + 1.4 - 127.3, last('add')]])
+run('offline', 'offline', 9.5, [[bar(25, 1.2) - 67.9, off[0] - 3], [bar(25, 2) - 67.9, off[1]], [bar(26) - 67.9, off[2]], [bar(26, 1.6) - 67.9, saved], [bar(26, 2.8) - 67.9, saved + 34], [bar(26, 2.8) - 67.86, saved + 37], [9.4, last('offline')]])
+run('friends', 'friends', 11.9, [[bar(42, 1) - 111.8, 3], [bar(42, 1) - 111.1, pals[0]], [bar(42, 3) - 111.1, pals[1]], [bar(43, 3.6) - 111.1, pals[2]], [11, last('friends')]])
+run('add', 'add', 11.9, [[0, 0], [bar(50) - 130.04, 20], [bar(50) - 130, 37], [bar(50, 3) - 130, add], [bar(50, 3) + 1.4 - 130, last('add')]])
 // Where and when the screen is touched, for the marks: [window, second of the film, x, y (, x and y at the end, seconds of a drag)]
 const spots = shot => { const j = JSON.parse(fs.readFileSync(path.join(video, 'footage', `${shot}.json`), 'utf8')); return j.taps.map(t => [Math.round(t.x * 1080 / j.size[0]), Math.round(t.y * 1080 / j.size[0])]) }
 const touch = (id, when, i = 0) => [id, +when.toFixed(3), ...spots(id)[i]]
 fs.writeFileSync(path.join(made, 'touches.js'), `window.TOUCHES = ${JSON.stringify([
-  touch('dive', bar(6)), touch('town', bar(18)), touch('town', bar(20), 1), touch('offline', bar(24, 1.2)), touch('offline', bar(24, 2), 1), touch('offline', bar(25), 2), touch('route', bar(29, 3) + 0.02), touch('ride', bar(32, 3)),
-  [...touch('sun', bar(35, 1.2)), ...spots('sun')[1], +(bar(37, 3) - bar(35, 1.2)).toFixed(3)], touch('sunny', bar(38, 3)), touch('friends', bar(41, 1)), touch('friends', bar(41, 3), 1), touch('friends', bar(42, 3.6), 2), touch('add', bar(49, 3)),
+  touch('dive', bar(6)), touch('town', bar(19)), touch('town', bar(21), 1), touch('offline', bar(25, 1.2)), touch('offline', bar(25, 2), 1), touch('offline', bar(26), 2), touch('route', bar(30, 3) + 0.02), touch('ride', bar(33, 3)),
+  [...touch('sun', bar(36, 1.2)), ...spots('sun')[1], +(bar(38, 3) - bar(36, 1.2)).toFixed(3)], touch('sunny', bar(39, 3)), touch('friends', bar(42, 1)), touch('friends', bar(42, 3), 1), touch('friends', bar(43, 3.6), 2), touch('add', bar(50, 3)),
 ])}\n`)
 fs.copyFileSync(frame('resort', last('resort')), path.join(made, 'resort.jpg'))
 fs.copyFileSync(path.join(video, '../frontend/public/apple-touch-icon.png'), path.join(made, 'icon.png'))

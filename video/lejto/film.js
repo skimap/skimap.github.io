@@ -3,9 +3,9 @@
   const { C, clamp, mix, io, out, span, colour, skier, snow, rnd } = window.WORLD;
   const tl = gsap.timeline({ paused: true }), kit = window.KIT(tl), { W, H, TOP, el, back, front, band, show, stroke, hill, ridges, rider, light, sayAt, at } = kit, film = { t: 0 };
   // The scenes are written in the storyboard's seconds; BARS sets their changes on the bars of the music (score.py).
-  const BARS = [[0, 0], [3.15, 3.15], [5.85, 5.85], [8.6, 8.55], [10.3, 10.25], [11.25, 13.95], [12.1, 14.8], [16.1, 16.65], [17, 17.6], [18.6, 22.05], [21.5, 24.75], [24.25, 30.15],
-    [27.2, 32.85], [27.21, 73.35], // between these two: what is missing, and the evening before (film2.js)
-    [28.7, 74.85], [30.35, 78.75], [31.7, 80.77], [32.5, 81.45], [37.5, 86.85]];
+  const BARS = [[0, 0], [3.15, 3.15], [5.85, 5.85], [8.6, 8.55], [10.3, 10.25], [11.25, 13.95], [12.1, 14.8], [16.1, 16.65], [17, 17.6], [18.6, 22.05], [19.5, 22.89], [21.5, 27.45], [24.25, 32.85],
+    [27.2, 35.55], [27.21, 76.05], // between these two: what is missing, and the evening before (film2.js)
+    [28.7, 77.55], [30.35, 81.45], [31.7, 83.47], [32.5, 84.15], [37.5, 89.55]];
   const warp = (from, to) => v => { const i = Math.min(BARS.length - 2, Math.max(0, BARS.findIndex(b => b[from] > v) - 1 + (v >= BARS[BARS.length - 1][from] ? BARS.length : 0))), a = BARS[i], b = BARS[i + 1]; return a[to] + (v - a[from]) * (b[to] - a[to]) / (b[from] - a[from]); };
   const onBar = warp(0, 1), told = warp(1, 0);
 
@@ -19,13 +19,14 @@
   const three = o => THREE.map((_, k) => band(x => mix(line2(k)(x) - 7, TOP + 440 * k, o), x => mix(line2(k)(x) + 7, TOP + 440 * (k + 1) + 1, o), 0, mix(520, W, o))).join('');
   // ---- 3: a day leaves a line, many days leave a map
   const line3 = x => 1180 + (x - 540) * 0.2;
-  const x3 = t => t < 21.3 ? mix(-170, 560, out((t - 19.35) / 1.95)) : 560 + 700 * ((t - 21.3) / 1.0) ** 1.6;
+  const own3 = () => 18.6 + (film.t - 22.05) * 1.074; // this scene is a bar longer than in the storyboard, and has its own even clock
+  const LEAVE = 24.2, x3 = t => mix(-170, 560, out((t - 19.35) / 1.95)) + 12 * Math.max(0, t - 21.3) + 700 * Math.max(0, t - LEAVE) ** 1.6;
   // The real recorded runs of this ski area (runs.mjs), in the pixels of the picture that follows: the map opens exactly over them.
   // COUNT is the number of all recorded runs of the map that day (../FACTS.md).
   const COUNT = 4789, AREA = 190, onCard = (x, y) => [36 + 0.93333 * x, TOP + 0.93333 * (y - AREA)];
   const RUNS = window.RUNS.map(run => run.map(flat => Array.from({ length: flat.length / 2 }, (_, i) => onCard(flat[2 * i], flat[2 * i + 1]))))
     .map((run, i) => [rnd(i + 200), run]).sort((a, b) => a[0] - b[0]).map(r => r[1]);
-  const FROM = 25.15, ALL_IN = 29.2, GROW = 0.55; // the film's own seconds
+  const FROM = 27.85, ALL_IN = 31.9, GROW = 0.55; // the film's own seconds
   const share = t => clamp((t - FROM) / (ALL_IN - FROM)) ** 2; // slowly at first, then more and more
   const long = RUNS.flat().filter(l => l.every(([x, y]) => x > 60 && x < 1020 && y > 660)).sort((a, b) => b.length - a.length)[0]; // the line of the slope becomes this one
   const recorded = t => {
@@ -78,22 +79,22 @@
     else show('dive', '');
 
     // 3
-    const o3 = span(film.t, 30.15, 31.15), over = 1 - span(film.t, 24.75, 25.35);
-    if (t >= 18.6 && film.t < 25.35) {
-      const y = line3, a = (1 - clamp(c3 * 4)) * over, x = x3(t);
-      ridges(y, (t - 19) * 40, a);
-      snow(back, H, y, 0, (t - 19) * 40, a);
+    const o3 = span(film.t, 32.85, 33.85), over = 1 - span(film.t, 27.45, 28.05);
+    if (t >= 18.6 && film.t < 28.05) {
+      const y = line3, a = (1 - clamp(c3 * 4)) * over, s = own3(), x = x3(s);
+      ridges(y, (s - 19) * 40, a);
+      snow(back, H, y, 0, (s - 19) * 40, a);
       stroke(back, y, -10, W + 10, C.edge, 8, a);
-      if (t >= 19.35 && over === 1) stroke(front, z => y(z) + 5 * Math.sin(z / 60), -10, Math.min(W + 10, x - 30), C.blue, 16, 1);
-      if (t >= 19.35 && x < W + 250) {
-        rider(front, x, y, 8, Math.atan(0.2), { s: 1.75, phone: true, sway: Math.sin(t * 3), alpha: over }, false);
-        const q = span(t, 20.15, 20.5) * (1 - span(t, 21.15, 21.35));
+      if (s >= 19.35 && over === 1) stroke(front, z => y(z) + 5 * Math.sin(z / 60), -10, Math.min(W + 10, x - 30), C.blue, 16, 1);
+      if (s >= 19.35 && x < W + 250) {
+        rider(front, x, y, 8, Math.atan(0.2), { s: 1.75, phone: true, sway: Math.sin(s * 3), alpha: over }, false);
+        const q = span(s, 20.15, 20.5) * (1 - span(s, 23.9, 24.1));
         if (q > 0) { const tx = x - 36, ty = y(x) - 230; front.globalAlpha = q; front.strokeStyle = C.ink; front.lineWidth = 5; front.beginPath(); front.moveTo(tx, ty); front.lineTo(tx - 90 * q, ty - 205 * q); front.stroke(); front.fillStyle = C.ink; front.font = '680 50px Film'; front.textAlign = 'center'; front.fillText('telefon a zsebben', tx - 105, ty - 228); front.globalAlpha = 1; }
       }
     }
-    if (film.t >= 24.75 && film.t < 31.2) {
-      const k = span(film.t, 24.75, 25.6); // the line this skier left is one of them
-      front.save(); front.globalAlpha = 1 - span(film.t, 25.9, 26.4); front.strokeStyle = C.blue; front.lineWidth = mix(16, 5, k); front.lineCap = front.lineJoin = 'round'; front.beginPath();
+    if (film.t >= 27.45 && film.t < 33.9) {
+      const k = span(film.t, 27.45, 28.3); // the line this skier left is one of them
+      front.save(); front.globalAlpha = 1 - span(film.t, 28.6, 29.1); front.strokeStyle = C.blue; front.lineWidth = mix(16, 5, k); front.lineCap = front.lineJoin = 'round'; front.beginPath();
       long.forEach(([lx, ly], i) => { const z = -10 + (W + 20) * i / (long.length - 1); front.lineTo(mix(z, lx, k), mix(line3(z) + 5 * Math.sin(z / 60), ly, k)); }); front.stroke(); front.restore();
       recorded(film.t);
     }
@@ -102,7 +103,7 @@
     // 4: it opens from the icon (film2.js)
     show('route', t >= 27.21 ? band(() => TOP, () => H) : '');
     window.FILM?.later?.(film.t);
-    el('area').querySelector('.cam').style.transform = cam(AREA, 1 + 0.05 * span(film.t, 31.15, 34.2, k => clamp(k)));
+    el('area').querySelector('.cam').style.transform = cam(AREA, 1 + 0.05 * span(film.t, 33.85, 36.9, k => clamp(k)));
   };
   /** The app's row `top` at the top of the window, at this size, from the app's column `left` on. */
   const cam = (top, s) => `translate(${-(s - 1) * 540}px, ${-top * s}px) scale(${s})`;
@@ -119,7 +120,7 @@
     .fromTo('#dive .cam', { x: 0, y: -190, scale: 1 }, { x: 0, y: -190, scale: 1, duration: 0.1 }, 13.9)
     .to('#dive .cam', { x: -30, y: -300, scale: 1.056, duration: 1.0, ease: 'power2.inOut' }, onBar(16.3))
     .to('#dive .cam', { ...at(905, 1.6, 10), duration: 0.8, ease: 'power2.inOut' }, 18.0).to('#dive .cam', { ...at(560, 1.04, 20), duration: 0.8, ease: 'power2.inOut' }, 19.65)
-    .fromTo('#route-cam', at(500, 1.7, 215), { ...at(500, 1.7, 215), duration: 0.1 }, 73.3)
+    .fromTo('#route-cam', at(500, 1.7, 215), { ...at(500, 1.7, 215), duration: 0.1 }, 76)
     .to('#light', { opacity: 1, duration: 0.35, ease: 'none' }, onBar(29.0)).to('#light', { opacity: 0, duration: 0.3, ease: 'none' }, onBar(30.2))
     .to('#route-cam', { ...at(323.5, 1.6, 180), duration: 0.95, ease: 'power2.inOut' }, onBar(30.35))
     .to('#route-cam', { ...at(325.5, 1.57, 187), duration: 0.09, ease: 'power2.in' }, onBar(31.7) - 0.09)

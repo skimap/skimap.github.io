@@ -18,11 +18,16 @@ window.KIT = tl => {
   const stroke = (g, y, x0, x1, c, w, a = 1) => { if (a <= 0 || x1 <= x0) return; g.save(); g.globalAlpha *= a; g.beginPath(); g.moveTo(x0, y(x0)); for (let x = x0 + 12; x < x1; x += 12) g.lineTo(x, y(x)); g.lineTo(x1, y(x1)); g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = c; g.stroke(); g.restore(); };
   /** The window as a line that is k open: 0 is the slope, 1 the whole picture. */
   const slit = (y, k) => band(x => y(x) - 7 - 1000 * k, x => y(x) + 7 + 1100 * k);
+  /** The window on its way between the whole picture (k = 1) and the icon on the drawn phone (k = 0). */
+  const ICON = [541, 1061, 150, 36], shrink = k => {
+    const [x, y, w, h, r] = [[ICON[0], 0], [ICON[1], TOP - LIP], [ICON[2], W], [ICON[2], H - TOP + LIP], [ICON[3], 60]].map(([a, b]) => mix(a, b, k)), c = `a${r},${r} 0 0 1 `;
+    return `M${x + r},${y}h${w - 2 * r}${c}${r},${r}v${h - 2 * r}${c}${-r},${r}h${2 * r - w}${c}${-r},${-r}v${2 * r - h}${c}${r},${-r}Z`;
+  };
   /** A slope that sweeps over the picture and leaves the next place behind it. `up`: from below, else from above. */
   const sweep = (t, from, was, is, who, c, up = true) => {
     const k = clamp((t - from) / 1.25), y = x => (up ? mix(2290, 330, k) : mix(330, 2290, k)) + (x - 540) * 0.25;
     if (was) show(was, up ? band(() => TOP, y) : band(y, () => H)); show(is, up ? band(y, () => H) : band(() => TOP, y));
-    if (!was) { back.save(); back.beginPath(); back.moveTo(-10, y(-10)); back.lineTo(W + 10, y(W + 10)); back.lineTo(W + 10, up ? H : 0); back.lineTo(-10, up ? H : 0); back.clip(); back.clearRect(0, 0, W, H); back.restore(); } // a drawn place goes with the slope, beside the card too
+    if (!was) for (const g of [back, front]) { g.save(); g.beginPath(); g.moveTo(-10, y(-10)); g.lineTo(W + 10, y(W + 10)); g.lineTo(W + 10, up ? H : 0); g.lineTo(-10, up ? H : 0); g.clip(); g.clearRect(0, 0, W, H); g.restore(); } // a drawn place goes with the slope, beside the card too
     front.save(); front.beginPath(); front.rect(0, TOP, W, H); front.clip(); stroke(front, y, -10, W + 10, c, 18); front.restore();
     who.forEach(([dx, s, coat]) => { const x = mix(-60, 1560, k) + dx; skier(front, x, y(x) - 9, Math.atan(0.25), { s, coat, sway: Math.sin(t * 5 + dx) }); });
   };
@@ -81,5 +86,5 @@ window.KIT = tl => {
     tl.to(knob, { scale: 1.05, opacity: 0, duration: 0.3, ease: 'power1.out' }, off + 0.12).fromTo(ring, { opacity: 0, scale: 0.7 }, { opacity: 0, scale: 0.7, duration: 0.01 }, 0)
       .to(ring, { opacity: 0.6, duration: 0.03 }, when).to(ring, { scale: 1.75, duration: 0.5, ease: 'power2.out' }, when).to(ring, { opacity: 0, duration: 0.38, ease: 'power1.in' }, when + 0.12);
   };
-  return { tl, W, H, TOP, ALL, el, back, front, band, show, stroke, slit, sweep, firs, hill, ridges, rider, light, sayAt, at, cam, touch };
+  return { tl, W, H, TOP, ALL, el, back, front, band, show, stroke, slit, shrink, ICON, sweep, firs, hill, ridges, rider, light, sayAt, at, cam, touch };
 };

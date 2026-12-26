@@ -15,14 +15,22 @@ from functools import lru_cache
 
 import numpy as np
 
-R, LENGTH = 48000, 167.4
+R, LENGTH = 48000, 153.9
 BEAT, FIRST = 0.675, 0.45
 rng = np.random.default_rng(5)
 NOTE = {n: i for i, n in enumerate("C C# D D# E F F# G G# A A# B".split())}
 midi = lambda n: NOTE[n[:-1]] + 12 * (int(n[-1]) + 1)
-at = lambda bar, beat=0.0: FIRST + BEAT * (4 * bar + beat)
+at = lambda bar, beat=0.0: FIRST + BEAT * (4 * bar + beat)  # of the film
 times = lambda sec: np.arange(int(sec * R)) / R
 
+# ---- which bar of the tune stands where. Everything below up to TAPS counts in the tune's own bars, as they were written;
+# TAPS, WAIT and the notes of the filling slopes count in the bars of the film.
+ORDER = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 14, 11,  # what it is, and where it comes from
+         39, 40, 41, 42, 43,  # what is missing
+         12, 13, 14, 15, 54, 55, 31, 32, 33, 34,  # the evening before
+         16, 17, 18, 19, 20, 29, 30, 21, 22, 23, 24, 25, 26, 35, 36, 37, 38, 39,  # the day
+         44, 45, 46, 47, 48, 50, 51, 52, 58, 59, 60, 61]  # the last evening, the next day, the name
+WAIT = {23: (5, 8), 29: (5, 8), 49: (6, 8)}  # film bar: eighths in which the marimba is silent, for the signal and for a tap
 # ---- the tune: (bar, beat, beats long, note)
 TUNE = [(2, 0, 1.5, "B4"), (2, 1.5, .5, "D5"), (2, 2, 1, "G5"), (2, 3, 1, "F#5"), (3, 0, 2, "E5"), (3, 2, 1, "C#5"), (3, 3, 1, "E5"),
         (5, 0, 1.5, "F#5"), (5, 1.5, .5, "E5"), (5, 2, 1, "D5"), (5, 3, 1, "A4"), (6, 0, 1, "B4"), (6, 1, 1, "D5"), (6, 2, 1, "E5"), (6, 3, 1, "A5"),
@@ -81,7 +89,7 @@ PUSH = (1, 2, 3, 4, 5, 6, 10, 11, 12, 14, 15, 19, 23, 24, 25, 26, 28, 29, 30, 33
 ALONE = (8, 9, 13, 16, 17, 18, 31, 32, 39, 40, 42, 54, 55)  # the harp has the tune alone
 DEEP = (6, 10, 11, 12, 15, 19, 20, 24, 26, 28, 30, 34, 38, 44, 45, 47, 48, 51, 52, 53, 56, 58, 59, 61)  # the double bass joins
 THIN = (8, 9, 13, 16, 21, 32, 39, 40, 54, 61)  # the marimba plays every other note
-TAPS = [(7, 0), (13, 0), (15, 0), (18, 3), (25, 3), (29, 3), (32, 1.3), (32, 2), (33, 0), (36, 1), (36, 3), (37, 3.6), (49, 1), (56, 1.6), (56, 3.2), (57, 2.6)]
+TAPS = [(6, 0), (18, 0), (20, 0), (24, 1.2), (24, 2), (25, 0), (29, 3), (32, 3), (38, 3), (41, 1), (41, 3), (42, 3.6), (49, 3)]
 
 
 def chord_at(bar, beat):
@@ -163,46 +171,49 @@ class Mix:
 
 def compose(m):
     human = lambda: float(rng.uniform(-0.007, 0.007))
-    for bar, beat, long, bass, chord in HARMONY:  # held chords, soft bows
+    placed = lambda rows: [(film, *row) for film, bar in enumerate(ORDER) for row in rows if row[0] == bar]
+    for film, bar, beat, long, bass, chord in placed(HARMONY):  # held chords, soft bows
         f, sec, att = FORCE[bar], long * BEAT + 0.6, 0.22 if bar in PUSH else 0.4
         for k, n in enumerate(chord.split()):
-            m.add(play(("violas", "violas", "violins")[k], n, sec, False, att, 0.6), at(bar, beat) - 0.10, 0.022 * f, (-0.25, 0.3, -0.4)[k], 0.45)
-        if bar:
-            m.add(play("cellos", bass, sec, False, att, 0.6), at(bar, beat) - 0.08, 0.030 * f, 0.2, 0.35)
+            m.add(play(("violas", "violas", "violins")[k], n, sec, False, att, 0.6), at(film, beat) - 0.10, 0.022 * f, (-0.25, 0.3, -0.4)[k], 0.45)
+        if film:
+            m.add(play("cellos", bass, sec, False, att, 0.6), at(film, beat) - 0.08, 0.030 * f, 0.2, 0.35)
             low = bass[:-1] + str(int(bass[-1]) - 1)
             if bar in DEEP and midi(low) >= midi("E1"):
-                m.add(play("basses", low, sec, False, att, 0.6), at(bar, beat) - 0.08, 0.040 * f, 0.1, 0.25)
-    for bar, beat, long, n in TUNE:  # the tune: the harp has it, the violins join where the map is on the screen
+                m.add(play("basses", low, sec, False, att, 0.6), at(film, beat) - 0.08, 0.040 * f, 0.1, 0.25)
+    for film, bar, beat, long, n in placed(TUNE):  # the tune: the harp has it, the violins join where the map is on the screen
         f = FORCE[bar]
-        m.add(play("harp", n, 3.0, release=0.8), at(bar, beat), 0.085 * (0.45 + 0.6 * f), 0.12, 0.5)
+        m.add(play("harp", n, 3.0, release=0.8), at(film, beat), 0.085 * (0.45 + 0.6 * f), 0.12, 0.5)
         if bar not in ALONE:
-            m.add(play("violins", n, long * BEAT + 0.22, bar in (11, 19, 24, 28, 34, 51, 52, 58), 0.09, 0.22), at(bar, beat) - 0.07, 0.036 * f, -0.3, 0.5)
-    for bar in range(62):  # the marimba under it: up and down the chord, never the same way in two bars that follow each other
+            m.add(play("violins", n, long * BEAT + 0.22, bar in (11, 19, 24, 28, 34, 51, 52, 58), 0.09, 0.22), at(film, beat) - 0.07, 0.036 * f, -0.3, 0.5)
+    for film, bar in enumerate(ORDER):  # the marimba under it: up and down the chord, never the same way in two bars that follow each other
         if bar in (7, 42):  # it waits for a tap; it stops for what is missing
             continue
-        way = [(0, 2, 1, 2, 3, 2, 1, 2), (0, 1, 2, 3, 2, 1, 2, 1), (3, 2, 1, 0, 1, 2, 3, 2)][bar % 3]
+        way = [(0, 2, 1, 2, 3, 2, 1, 2), (0, 1, 2, 3, 2, 1, 2, 1), (3, 2, 1, 0, 1, 2, 3, 2)][film % 3]
         for k in range(8):
-            if bar == 18 and k >= 5 or bar == 31 and k >= 5 or bar == 49 and 1 < k < 4 or bar in THIN and k % 2:
+            if k in range(*WAIT.get(film, (0, 0))) or bar in THIN and k % 2:
                 continue
             tones = chord_at(bar, k / 2)[4].split()
             n = (tones + [tones[0][:-1] + str(int(tones[0][-1]) + 1)])[way[k]]
-            m.add(play("marimba", n, 1.6, release=0.4), at(bar, k / 2) + human(), 0.040 * (0.5 + 0.6 * FORCE[bar]) * (1.2 if k % 4 == 0 else 1), (-0.35, 0.35)[k % 2], 0.35)
-    for bar in PUSH:
-        for k in range(8):
+            m.add(play("marimba", n, 1.6, release=0.4), at(film, k / 2) + human(), 0.040 * (0.5 + 0.6 * FORCE[bar]) * (1.2 if k % 4 == 0 else 1), (-0.35, 0.35)[k % 2], 0.35)
+    for film, bar in enumerate(ORDER):
+        for k in range(8 if bar in PUSH else 0):
             bass = chord_at(bar, k / 2)[3]
-            m.add(play("cello strokes", bass, 0.5, False, release=0.2), at(bar, k / 2) + human(), 0.052 * FORCE[bar] * (1.3 if k % 4 == 0 else 1), 0.2, 0.3)
+            m.add(play("cello strokes", bass, 0.5, False, release=0.2), at(film, k / 2) + human(), 0.052 * FORCE[bar] * (1.3 if k % 4 == 0 else 1), 0.2, 0.3)
     drum = os.path.join("VSCO 1 Percussion/drums/bass", "bdrum_mp_1.wav")
-    for bar, beat, g in [(1, 0, 1.0), (2, 0, 0.7), (5, 0, 0.7), (6, 0, 0.6), (6, 2, 0.5), (11, 0, 1.0), (11, 2, 0.5), (12, 0, 0.7), (15, 0, 0.8), (19, 0, 0.9), (19, 2, 0.4), (24, 0, 0.9), (26, 0, 0.6), (28, 0, 0.7),
+    for film, bar, beat, g in placed([(1, 0, 1.0), (2, 0, 0.7), (5, 0, 0.7), (6, 0, 0.6), (6, 2, 0.5), (11, 0, 1.0), (11, 2, 0.5), (12, 0, 0.7), (15, 0, 0.8), (19, 0, 0.9), (19, 2, 0.4), (24, 0, 0.9), (26, 0, 0.6), (28, 0, 0.7),
                          (29, 0, 0.6), (30, 0, 0.8), (34, 0, 0.9), (36, 0, 0.6), (38, 0, 0.6), (43, 0, 0.5), (44, 0, 0.8), (45, 0, 0.6), (47, 0, 0.6), (48, 0, 0.7), (51, 0, 1.0), (51, 2, 0.4), (52, 0, 0.7), (56, 0, 0.6),
-                         (58, 0, 0.8), (59, 0, 0.5), (61, 0, 0.7)]:  # a soft, low drum
-        m.add(hit(drum, 2.0), at(bar, beat), 0.095 * g, 0, 0.35)
+                         (58, 0, 0.8), (59, 0, 0.5), (61, 0, 0.7)]):  # a soft, low drum
+        m.add(hit(drum, 2.0), at(film, beat), 0.095 * g, 0, 0.35)
     # the picture's own: a finger on the glass; and a low note for each slope that fills
     t = times(0.09)
     tap = np.sin(2 * np.pi * 1150 * t) * np.exp(-75 * t) + 0.5 * air(0.09, 1800, 5000) * np.exp(-160 * t)
     for bar, beat in TAPS:
-        m.add(tap[:, None].repeat(2, 1), at(bar, beat), 0.07 if bar < 21 else 0.055, 0, 0.1)
+        m.add(tap[:, None].repeat(2, 1), at(bar, beat), 0.07 if bar < 7 else 0.055, 0, 0.1)
     for i, n in enumerate("E4 G4 A4 B4 D5 E5 G5 A5 B5 A5 G5 E5 D5 B4 D5 E5 G5".split()):  # seventeen
-        m.add(play("marimba", n, 1.2, release=0.4), at(41) + 0.8 + 0.055 * i, 0.022, 0.3 * (-1) ** i, 0.4)
+        m.add(play("marimba", n, 1.2, release=0.4), at(14) + 0.8 + 0.055 * i, 0.022, 0.3 * (-1) ** i, 0.4)
+    for i, n in enumerate("D4 F#4 A4 D5 F#5 A5 D6".split()):  # the one that is filled the next day
+        m.add(play("marimba", n, 1.4, release=0.5), at(51, 1.4) + 0.26 * i, 0.030, -0.3 + 0.1 * i, 0.45)
 
 
 def main(out):

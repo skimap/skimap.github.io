@@ -24,11 +24,9 @@ function clip(out, shot, seconds, key, at) {
     '-c:v', 'libx264', '-crf', '13', '-preset', 'fast', '-pix_fmt', 'yuv420p', '-g', '15', path.join(made, `${out}.mp4`)])
   fs.rmSync(txt)
 }
-const [dive] = taps('dive'), [route] = taps('route')
+const [route] = taps('route'), [dive] = taps('dive')
 fs.copyFileSync(frame('dive', 0), path.join(made, 'area.jpg'))
 fs.copyFileSync(frame('dive', dive - 1), path.join(made, 'near.jpg'))
-clip('dive', 'dive', 11.8, dive, 19.35 - 13.9) // the finger lands on the bar
-clip('route', 'route', 14.7, route, 51.07 - 43.6)
 /** A take run through these points: [second of the clip, picture of the take]; between two of them it moves evenly. */
 function run(out, shot, seconds, points) {
   if (skip(out)) return
@@ -39,30 +37,29 @@ function run(out, shot, seconds, points) {
     '-c:v', 'libx264', '-crf', '13', '-preset', 'fast', '-pix_fmt', 'yuv420p', '-g', '15', path.join(made, `${out}.mp4`)])
   fs.rmSync(txt)
 }
-// Scenes 5 to 10; bar(k, beat) is where the music is (film2.js).
+// bar(k, beat) is where the music is (film2.js); every number after a minus is the second at which the clip starts (index.html).
 const bar = (k, beat = 0) => 0.45 + 2.7 * k + 0.675 * beat, [sunny] = taps('sunny'), [ride] = taps('ride'), off = taps('offline'), pals = taps('friends'), [add] = taps('add'), town = taps('town')
-run('town', 'town', 12, [[bar(13) - 32.84, town[0] - 1], [bar(13) - 32.8, town[0]], [bar(14, 3) - 32.8, town[1] - 12], [bar(15) - 32.8, town[1]], [bar(15) + 4.3 - 32.8, last('town')]])
-run('sun', 'sun', 9.5, [[bar(22, 1.2) - 59.8, 15], [bar(24, 3) - 59.8, 135], [9.5, last('sun')]])
-clip('sunny', 'sunny', 6.8, sunny, bar(25, 3) - 67.9)
-clip('ride', 'ride', 3.4, ride, bar(29, 3) - 78.7)
+run('dive', 'dive', 9.1, [[0, 30], [0.5, 60], [2.2, 126], [bar(6) - 13.9, dive], [bar(6) - 13.9 + 3, last('dive')]]) // the flight, and the finger lands on the bar
+clip('route', 'route', 14.7, route, bar(29, 3) + 0.02 - 73.3)
+run('town', 'town', 12, [[bar(18) - 46.34, town[0] - 1], [bar(18) - 46.3, town[0]], [bar(19, 3) - 46.3, town[1] - 12], [bar(20) - 46.3, town[1]], [bar(20) + 4.3 - 46.3, last('town')]])
+run('sun', 'sun', 9.5, [[bar(35, 1.2) - 94.9, 15], [bar(37, 3) - 94.9, 135], [9.5, last('sun')]])
+clip('sunny', 'sunny', 6.8, sunny, bar(38, 3) - 103)
+clip('ride', 'ride', 3.4, ride, bar(32, 3) - 86.8)
 run('ride2', 'ride', 3.0, [[0, 70], [3, 160]])
 const saved = last('offline') - 120 - 36 // the take ends with a rest of 1.2 s and four seconds without a network
-run('offline', 'offline', 9.5, [[bar(32, 1.2) - 86.8, off[0] - 3], [bar(32, 2) - 86.8, off[1]], [bar(33) - 86.8, off[2]], [bar(33, 1.6) - 86.8, saved], [bar(33, 2.8) - 86.8, saved + 34], [bar(33, 2.8) - 86.76, saved + 37], [9.4, last('offline')]])
-run('friends', 'friends', 11.9, [[bar(36, 1) - 95.6, 3], [bar(36, 1) - 94.9, pals[0]], [bar(36, 3) - 94.9, pals[1]], [bar(37, 3.6) - 94.9, pals[2]], [11, last('friends')]])
-run('add', 'add', 14.9, [[0, 0], [bar(48) - 124.64, 20], [bar(48) - 124.6, 37], [bar(49, 1) - 124.6, add], [14.7, last('add')]])
-run('areas', 'areas', 6.5, [[0, 24], [0.9, 26], [5.6, last('areas')]])
-const inst = taps('install')
-run('install', 'install', 6.6, [[bar(56, 1.6) - 151.5, inst[0]], [bar(56, 3.2) - 151.5, inst[1]], [bar(57, 0.8) - 151.5, inst[2] - 1]]) // it stays on the button: what it opens is the browser's
+run('offline', 'offline', 9.5, [[bar(24, 1.2) - 65.2, off[0] - 3], [bar(24, 2) - 65.2, off[1]], [bar(25) - 65.2, off[2]], [bar(25, 1.6) - 65.2, saved], [bar(25, 2.8) - 65.2, saved + 34], [bar(25, 2.8) - 65.16, saved + 37], [9.4, last('offline')]])
+run('friends', 'friends', 11.9, [[bar(41, 1) - 109.1, 3], [bar(41, 1) - 108.4, pals[0]], [bar(41, 3) - 108.4, pals[1]], [bar(42, 3.6) - 108.4, pals[2]], [11, last('friends')]])
+run('add', 'add', 11.9, [[0, 0], [bar(49) - 127.34, 20], [bar(49) - 127.3, 37], [bar(49, 3) - 127.3, add], [bar(49, 3) + 1.4 - 127.3, last('add')]])
 // Where and when the screen is touched, for the marks: [window, second of the film, x, y (, x and y at the end, seconds of a drag)]
 const spots = shot => { const j = JSON.parse(fs.readFileSync(path.join(video, 'footage', `${shot}.json`), 'utf8')); return j.taps.map(t => [Math.round(t.x * 1080 / j.size[0]), Math.round(t.y * 1080 / j.size[0])]) }
 const touch = (id, when, i = 0) => [id, +when.toFixed(3), ...spots(id)[i]]
 fs.writeFileSync(path.join(made, 'touches.js'), `window.TOUCHES = ${JSON.stringify([
-  touch('dive', 19.35), touch('town', bar(13)), touch('town', bar(15), 1), touch('route', 51.07), [...touch('sun', bar(22, 1.2)), ...spots('sun')[1], +(bar(24, 3) - bar(22, 1.2)).toFixed(3)], touch('sunny', bar(25, 3)), touch('ride', bar(29, 3)),
-  touch('offline', bar(32, 1.2)), touch('offline', bar(32, 2), 1), touch('offline', bar(33), 2), touch('friends', bar(36, 1)), touch('friends', bar(36, 3), 1), touch('friends', bar(37, 3.6), 2),
-  touch('add', bar(49, 1)), touch('install', bar(56, 1.6)), touch('install', bar(56, 3.2), 1), touch('install', bar(57, 2.6), 2),
+  touch('dive', bar(6)), touch('town', bar(18)), touch('town', bar(20), 1), touch('offline', bar(24, 1.2)), touch('offline', bar(24, 2), 1), touch('offline', bar(25), 2), touch('route', bar(29, 3) + 0.02), touch('ride', bar(32, 3)),
+  [...touch('sun', bar(35, 1.2)), ...spots('sun')[1], +(bar(37, 3) - bar(35, 1.2)).toFixed(3)], touch('sunny', bar(38, 3)), touch('friends', bar(41, 1)), touch('friends', bar(41, 3), 1), touch('friends', bar(42, 3.6), 2), touch('add', bar(49, 3)),
 ])}\n`)
 fs.copyFileSync(frame('resort', last('resort')), path.join(made, 'resort.jpg'))
 fs.copyFileSync(path.join(video, '../frontend/public/apple-touch-icon.png'), path.join(made, 'icon.png'))
+if (!skip('runs')) execFileSync('node', [path.join(here, 'runs.mjs')], {stdio: 'inherit'})
 // The recorded instruments: VSCO 2 Community Edition, CC0. Only the folders that the music uses.
 const vsco = path.join(video, 'footage/vsco'), git = (...a) => execFileSync('git', ['-C', vsco, ...a], {stdio: 'inherit'})
 if (!fs.existsSync(vsco)) {

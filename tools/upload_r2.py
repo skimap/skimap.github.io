@@ -8,6 +8,7 @@ Layout in the bucket:
     base/<area>-<build>/basemap.pmtiles, hillshade.pmtiles    reused while it covers the tracks, until it ages out
     base/<area>-<build>/area.json                             the squares and zooms it was cut for
     assets/fonts/..., assets/sprites/v4/light*                glyphs and icons for the style
+    t/<ski area>.jpg, t/pictures.json                         pictures for the areas' own pages (tools/area_pictures.py)
     latest.json                                               the manifest, written last
 A file with the same bytes as the live build's is not uploaded again: the new manifest names the live address, so
 phones that hold it fetch nothing. A manifest may therefore name files in older builds' folders.
@@ -31,7 +32,7 @@ IMMUTABLE = 'public, max-age=31536000, immutable'
 MANIFEST_CACHE = 'public, max-age=60'
 ASSETS_CACHE = 'public, max-age=86400'
 CONTENT_TYPES = {'.pmtiles': 'application/vnd.pmtiles', '.json': 'application/json',
-                 '.pbf': 'application/x-protobuf', '.png': 'image/png'}
+                 '.pbf': 'application/x-protobuf', '.png': 'image/png', '.jpg': 'image/jpeg'}
 GLYPHS = 'assets/fonts/{fontstack}/{range}.pbf'
 SPRITE = 'assets/sprites/v4/light'
 # Manifest entries that are not one file in the bucket. Templates (with "{") are not either.

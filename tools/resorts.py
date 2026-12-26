@@ -1,7 +1,7 @@
 """resorts.json: what the page of every recorded ski area shows, from the slope sections of the map.
 
     {"format": 1, "resorts": [{
-        "id", "slug", "name", "country"?, "box": [w, s, e, n],
+        "id", "slug", "short"?: a shorter name for its address, "name", "country"?, "box": [w, s, e, n],
         "recordings": tracks with a descent there, "last"?: the latest winter (the year it ends in),
         "marked": how many runs the ski area has that are marked with a colour or recorded,
         "runs": [{"name", "signed": 0..2 or null, "len", "avg", "max",     metres, %, % (max null: not believable)
@@ -48,6 +48,20 @@ def _slug(name: str) -> str:
     plain = unicodedata.normalize('NFD', name.split(',')[0].lower().translate(PLAIN))
     plain = ''.join(c for c in plain if not unicodedata.combining(c))
     return re.sub(r'[^a-z0-9]+', '-', plain).strip('-') or 'terep'
+
+
+# For the addresses of areas with a long name: what skiers call them.
+SHORT = {
+    'belvedere-col-rodella-passo-pordoi': 'belvedere', 'grossarltal-dorfgastein': 'grossarl',
+    'grossglockner-heiligenblut': 'heiligenblut', 'hintertuxer-gletscher': 'hintertux', 'jasna-low-tatras': 'jasna',
+    'kaprun-kitzsteinhorn-maiskogel': 'kitzsteinhorn', 'monichkirchen-mariensee': 'monichkirchen',
+    'park-snow-donovaly': 'donovaly', 'schmittenhohe-zell-am-see': 'schmittenhohe',
+    'shuttleberg-flachauwinkl-kleinarl': 'shuttleberg', 'silvretta-arena-ischgl-samnaun': 'ischgl',
+    'sipark-matraszentistvan': 'matraszentistvan', 'skicircus-saalbach-hinterglemm-leogang-fieberbrunn': 'saalbach',
+    'skigebiet-garmisch-classic': 'garmisch', 'skiwelt-wilder-kaiser-brixental': 'skiwelt',
+    'stacja-narciarska-kotelnica-bialczanska': 'bialka', 'stuhleck-semmering': 'stuhleck',
+    'zauchensee-flachauwinkl': 'zauchensee',
+}
 
 
 def slugs(areas: dict[str, tuple[str, str | None]]) -> dict[str, str]:
@@ -166,7 +180,9 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
         dx = dy / math.cos(math.radians(lats[0]))
         last = max((rows[i].get('season') or 0 for _, s in every for i in s.get('d') or [] if i in rows), default=0)
         resorts.append({
-            'id': aid, 'slug': slug[aid], 'name': known['areas'][aid].get('name') or slug[aid],
+            'id': aid, 'slug': slug[aid],
+            **({'short': SHORT[slug[aid]]} if SHORT.get(slug[aid], slug[aid]) not in slug.values() else {}),
+            'name': known['areas'][aid].get('name') or slug[aid],
             **({'country': country[aid]} if country.get(aid) else {}),
             'box': [round(v, 5) for v in (min(lons) - dx, min(lats) - dy, max(lons) + dx, max(lats) + dy)],
             'recordings': len(tracks(every)), **({'last': last} if last else {}), 'marked': len(runs_of),

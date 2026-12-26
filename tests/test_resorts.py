@@ -1,6 +1,7 @@
 import json
+import re
 
-from tools.resorts import build_resorts, slugs
+from tools.resorts import SHORT, build_resorts, slugs
 
 M = 1 / 111_320  # degrees of latitude in a metre
 LON, LAT = 14.0, 47.0
@@ -147,6 +148,21 @@ def test_every_page_has_an_address_of_its_own():
                   '4': ('Sípark Mátraszentistván', 'HU'), '5': ('Kaprun - Kitzsteinhorn/Maiskogel', 'AT'), '6': ('Арена', None)}) == {
         '1': 'val-gardena', '2': 'strbske-pleso', '3': 'strbske-pleso-2', '4': 'sipark-matraszentistvan',
         '5': 'kaprun-kitzsteinhorn-maiskogel', '6': 'terep'}
+
+
+def test_a_long_name_has_a_shorter_address_unless_another_area_has_it(tmp_path):
+    def short(names):
+        near = [piece(f'p{i}', 0, f'Run {i}') for i in range(len(names))]
+        got = build(tmp_path, near, {f's{i}': section(0, 100, f'Run {i}') for i in range(len(names))},
+                    {f'p{i}': f'a{i}' for i in range(len(names))}, areas={f'a{i}': n for i, n in enumerate(names)})
+        return {r['slug']: r.get('short') for r in got.values()}
+    assert short(['Park snow Donovaly', 'Hochkar']) == {'park-snow-donovaly': 'donovaly', 'hochkar': None}
+    assert short(['Park snow Donovaly', 'Donovaly']) == {'park-snow-donovaly': None, 'donovaly': None}
+
+
+def test_every_shorter_address_is_its_own():
+    assert len(set(SHORT.values())) == len(SHORT) and not set(SHORT) & set(SHORT.values())
+    assert all(re.fullmatch(r'[a-z0-9-]+', s) for s in SHORT.values())
 
 
 def test_a_maximum_no_slope_can_have_is_not_published():

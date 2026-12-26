@@ -2779,6 +2779,20 @@ async function resortScenario(browser) {
     await page.evaluate(() => window.__map.jumpTo({center: [14.9, 47.7], zoom: 12}));
     await chip.waitFor({state: 'detached', timeout: 5000});
 
+    step('resort: the short address of its own opens the same page');
+    for (const own of ['/t/kaprun', '/t/Kaprun/?fbclid=x']) {
+        await page.goto('about:blank');
+        await page.goto(SITE + own);
+        await sheet.waitFor({timeout: 20000});
+        const now = new URL(page.url());
+        check(now.pathname === '/' && !now.search.includes('terep'), `the address is the app's again (${page.url()})`);
+    }
+    step('resort: Share gives the short address');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate(() => { Object.defineProperty(navigator, 'share', {value: undefined, configurable: true}); });
+    await page.getByRole('button', {name: 'Share', exact: true}).click();
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('/t/kaprun'), null, {timeout: 5000});
+
     step('resort: an address without a page says so');
     await page.goto('about:blank');
     await page.goto(`${SITE}/?terep=nowhere`);

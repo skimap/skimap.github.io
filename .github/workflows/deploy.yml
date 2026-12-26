@@ -101,6 +101,10 @@ jobs:
           cd frontend
           npm run build
 
+      - name: A page for each ski area
+        # What a chat shows for a link to one. Without the pages such links still open the app (404.html).
+        run: python3 tools/area_pages.py https://tiles.siterkep.hu frontend/dist || echo "::warning::no pages for the ski areas"
+
       - name: Prepare Deployment Artifacts
         run: |
           mkdir public_html

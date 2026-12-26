@@ -2,6 +2,12 @@
 <html lang="hu">
   <head>
     <meta charset="UTF-8" />
+    <!-- An area's own address, /t/<name>, is the app at /?terep=<name>. First, because the files below are looked up from the address. -->
+    <script>
+      (function (at) {
+        if (at) history.replaceState(null, '', at[1] + '?terep=' + at[2] + (location.search ? '&' + location.search.slice(1) : '') + location.hash)
+      })(/^(.*\/)t\/([a-z0-9-]+)\/?$/i.exec(location.pathname))
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/home-180.png" />

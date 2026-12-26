@@ -29,6 +29,8 @@ export interface MissingRun {
 
 export interface Resort {
     id: string; slug: string; name: string; country?: string;
+    /** A shorter name for the address, where the slug is long. */
+    short?: string;
     /** west, south, east, north */
     box: [number, number, number, number];
     recordings: number;
@@ -100,7 +102,7 @@ const size = ([w, s, e, n]: Resort['box']) => (e - w) * (n - s)
 
 /** The area with this id or address; else the one of this name around the point, else the smallest one around it. */
 export function resortBy(list: Resort[], by: {id?: string; slug?: string; name?: string; at?: LatLon}): Resort | null {
-    if (by.slug !== undefined) return list.find(r => r.slug === by.slug!.toLowerCase()) ?? null
+    if (by.slug !== undefined) return list.find(r => r.slug === by.slug!.toLowerCase() || r.short === by.slug!.toLowerCase()) ?? null
     const exact = by.id ? list.find(r => r.id === by.id) : undefined
     if (exact || !by.at) return exact ?? null
     const around = list.filter(r => holds(r.box, by.at!)).sort((a, b) => size(a.box) - size(b.box))
@@ -124,8 +126,11 @@ export function summary(runs: ResortRun[]): {within: number; steeper: number; fe
     return {within: marked.length - few - steeper, steeper, few}
 }
 
-/** The address of an area's page. */
-export const resortUrl = (base: string, slug: string): string => `${base}?${new URLSearchParams({terep: slug})}`
+/** The address of an area's page (tools/area_pages.py makes it), which chats show with the area's own picture. */
+export const resortUrl = (base: string, r: Pick<Resort, 'slug' | 'short'>): string => `${base}t/${r.short ?? r.slug}`
+
+/** The area that the path /t/<name> asks for; the first script of index.html makes it a `?terep=` for the app. */
+export const parseResortPath = (path: string): string | null => /^\/t\/([a-z0-9-]{1,80})\/?$/i.exec(path)?.[1].toLowerCase() ?? null
 
 /** The area an address asks for; null when it asks for none. */
 export function parseResortLink(search: string): string | null {

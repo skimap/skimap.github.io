@@ -22,8 +22,8 @@
   const own3 = () => 18.6 + (film.t - 22.05) * 1.074; // this scene is a bar longer than in the storyboard, and has its own even clock
   const LEAVE = 24.2, x3 = t => mix(-170, 560, out((t - 19.35) / 1.95)) + 12 * Math.max(0, t - 21.3) + 700 * Math.max(0, t - LEAVE) ** 1.6;
   // The real recorded runs of this ski area (runs.mjs), in the pixels of the picture that follows: the map opens exactly over them.
-  // COUNT is the number of all recorded runs of the map that day (../FACTS.md).
-  const COUNT = 4789, AREA = 190, onCard = (x, y) => [36 + 0.93333 * x, TOP + 0.93333 * (y - AREA)];
+  // COUNT is the number of all recorded runs of the map (../FACTS.md), rounded down: it changes every night, and "4 700+" stays true.
+  const COUNT = 4700, AREA = 190, onCard = (x, y) => [36 + 0.93333 * x, TOP + 0.93333 * (y - AREA)];
   const RUNS = window.RUNS.map(run => run.map(flat => Array.from({ length: flat.length / 2 }, (_, i) => onCard(flat[2 * i], flat[2 * i + 1]))))
     .map((run, i) => [rnd(i + 200), run]).sort((a, b) => a[0] - b[0]).map(r => r[1]);
   const FROM = 27.85, ALL_IN = 31.9, GROW = 0.55; // the film's own seconds
@@ -40,7 +40,7 @@
 
   const draw = () => {
     const t = told(film.t);
-    el('count').textContent = Math.max(1, Math.round(COUNT * share(film.t))).toLocaleString('hu-HU').replace(/\s/g, '').replace(/(\d)(\d{3})$/, '$1\u00a0$2');
+    el('count').textContent = Math.max(1, Math.round(COUNT * share(film.t))).toLocaleString('hu-HU').replace(/\s/g, '').replace(/(\d)(\d{3})$/, '$1\u00a0$2') + (share(film.t) === 1 ? '+' : '');
     back.clearRect(0, 0, W, H); front.clearRect(0, 0, W, H);
 
     // 1

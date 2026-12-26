@@ -126,8 +126,17 @@ def _by_number(name: str) -> list:
     return [(0, int(p), '') if p.isdigit() else (1, 0, p.lower()) for p in re.split(r'(\d+)', name) if p]
 
 
+def _addresses(areas: dict[str, tuple[str, str | None]], given: dict[str, str]) -> dict[str, str]:
+    """The addresses that the areas already have (tools/addresses.py); one without gets its own, which no other has."""
+    taken = set(given.values())
+    return {aid: given.get(aid) or (slug if slug not in taken else f'{slug}-{aid[:6]}') for aid, slug in slugs(areas).items()}
+
+
 def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, areas: Path, out: Path,
-                  drawn: Path | None = None) -> Path:
+                  drawn: Path | None = None, given: dict[str, str] | None = None) -> Path:
+    """`given`: {area id: its address}, of every European area."""
+    given = given or {}
+
     def read(path: Path):
         return json.loads(Path(path).read_text(encoding='utf-8'))
 
@@ -157,7 +166,8 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
     rows = {d['id']: d for d in read(descents)}
     owned = Counter(own.values())
     country = {a['id']: a.get('country') for a in read(areas)['areas']}
-    slug = slugs({aid: (known['areas'][aid].get('name') or '', country.get(aid)) for aid in found})
+    slug = _addresses({aid: (known['areas'][aid].get('name') or '', country.get(aid)) for aid in found}, given)
+    taken = {*slug.values(), *given.values()}
     cover = Cover([json.loads(row) for row in Path(drawn).read_text(encoding='utf-8').splitlines() if row]) if drawn else None
     resorts = []
     for aid in sorted(found, key=lambda a: slug[a]):
@@ -181,7 +191,7 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
         last = max((rows[i].get('season') or 0 for _, s in every for i in s.get('d') or [] if i in rows), default=0)
         resorts.append({
             'id': aid, 'slug': slug[aid],
-            **({'short': SHORT[slug[aid]]} if SHORT.get(slug[aid], slug[aid]) not in slug.values() else {}),
+            **({'short': SHORT[slug[aid]]} if SHORT.get(slug[aid], slug[aid]) not in taken else {}),
             'name': known['areas'][aid].get('name') or slug[aid],
             **({'country': country[aid]} if country.get(aid) else {}),
             'box': [round(v, 5) for v in (min(lons) - dx, min(lats) - dy, max(lons) + dx, max(lats) + dy)],

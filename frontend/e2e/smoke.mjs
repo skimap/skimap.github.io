@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|recorded|huts|start|tour|share|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -4579,6 +4579,44 @@ async function hutsScenario(browser) {
     }
 }
 
+/** The link to a ski area, opened where the browser still holds an app from before those addresses: that app answers
+ *  with a page that cannot start, and the new service worker has to take over by itself. */
+async function oldLinkScenario(browser) {
+    const PORT = 4177, root = fs.mkdtempSync(path.join(os.tmpdir(), 'skimap-old-'));
+    const put = (file, from, to) => {
+        const before = fs.readFileSync(path.join(root, file), 'utf8'), after = before.replace(from, to);
+        check(after !== before, `${file} could be made old`);
+        fs.writeFileSync(path.join(root, file), after);
+    };
+    fs.cpSync(dist, root, {recursive: true});
+    put('index.html', /<!-- An area's own address[^]*?<\/script>/, '');
+    put('sw.js', /,\s*"link-sw\.js"/, '');
+    put('sw.js', /(url:"index\.html",revision:")[0-9a-f]+/, '$1old'); // its page is not the new one's
+    const server = await serve(root, PORT, true);
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, locale: 'en-US'});
+    try {
+        step('old link: a visit before the update');
+        const first = await context.newPage();
+        await first.goto(`http://localhost:${PORT}/`);
+        await first.evaluate(() => navigator.serviceWorker.ready);
+        await first.reload();
+        check(await first.evaluate(() => !!navigator.serviceWorker.controller), 'the old app is kept in the browser');
+        await first.close();
+
+        step('old link: the link opens without another visit first');
+        fs.cpSync(dist, root, {recursive: true});
+        const page = await context.newPage();
+        await page.goto(`http://localhost:${PORT}/t/hochkar`);
+        await page.waitForURL(url => url.pathname === '/', {timeout: 20000});
+        await page.waitForFunction(() => window.__map, null, {timeout: 20000});
+        console.log('OK old link');
+    } finally {
+        await context.close();
+        server.close();
+        fs.rmSync(root, {recursive: true});
+    }
+}
+
 const browser = await chromium.launch();
 // The tour of a first opening would cover what a scenario presses: only a context that asks for it (`newcomer`) gets it.
 const plainContext = browser.newContext.bind(browser);
@@ -4610,6 +4648,7 @@ try {
     else if (ONLY === 'recorded') { await recordedScenario(browser); }
     else if (ONLY === 'resortnames') { await resortNamesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
+    else if (ONLY === 'oldlink') { await oldLinkScenario(browser); }
     else if (ONLY === 'huts') { await hutsScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     else if (ONLY === 'addlink') { await addLinkScenario(browser); }
@@ -4635,6 +4674,7 @@ try {
     await namesScenario(browser);
     await recordedScenario(browser);
     await hutsScenario(browser);
+    await oldLinkScenario(browser);
     await resortNamesScenario(browser);
     await topAreaScenario(browser);
     await liveChipsScenario(browser);

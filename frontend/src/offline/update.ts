@@ -1,7 +1,7 @@
 // App updates without a prompt: the service worker that is waiting takes over (and the page
-// reloads) as soon as it is safe: the page is hidden, or the person has not touched the screen
-// for a while, and nothing is open that a reload would lose (openWork.ts). Never during an area save or while a route is
-// followed. The URL hash keeps the map view across the reload.
+// reloads) as soon as it is safe: the page is hidden, or was not touched since it opened, or not for a
+// while, and nothing is open that a reload would lose (openWork.ts). Never during an area save or while a route is
+// followed. Until then the map offers it as a button (updateOffered). The URL hash keeps the map view across the reload.
 import {isSaving} from './saving'
 import {isFollowing} from './following'
 import {hasOpenWork, holdsPage} from './openWork'
@@ -9,17 +9,17 @@ import {hasOpenWork, holdsPage} from './openWork'
 const IDLE_MS = 5000;
 const CHECK_GAP_MS = 10 * 60_000;
 const CHECK_EVERY_MS = 30 * 60_000;
-const RECHECK_MS = 1000;
+const RECHECK_MS = 250;
 const DOWNLOAD_MS = 60_000;
 const UPDATED_KEY = 'skimap.updated';
 
 export function shouldApplyUpdate(s: {
-    waiting: boolean; hidden: boolean; saving: boolean; following: boolean; typing: boolean; openWork: boolean; idleMs: number
+    waiting: boolean; hidden: boolean; saving: boolean; following: boolean; typing: boolean; openWork: boolean; untouched: boolean; idleMs: number
 }): boolean {
     // a phone locked mid-route is hidden, and a reload would drop the follow: wait until it ends
     if (!s.waiting || s.saving || s.following || s.openWork) return false;
     if (s.hidden) return true;
-    return !s.typing && s.idleMs >= IDLE_MS;
+    return !s.typing && (s.untouched || s.idleMs >= IDLE_MS);
 }
 
 /** A new check for a service worker update is worth it when the last one is 10 minutes old or more. */
@@ -29,6 +29,8 @@ export function shouldCheckForUpdate(lastCheck: number | null, now: number): boo
 
 let pending: (() => void) | null = null;
 let lastTouch = Date.now();
+/** Nothing was touched since the app was opened or came back. Not known, so false, before applyUpdatesWhenHidden. */
+let untouched = false;
 let registered: ServiceWorkerRegistration | null = null;
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -45,10 +47,10 @@ function reloadWithNotice(apply: () => void): () => void {
 }
 
 /** Remembers the function that activates the waiting service worker and reloads, and starts
- * re-checking every second whether it is safe now. */
+ * re-checking several times a second whether it is safe now. */
 export function setPendingUpdate(apply: () => void): void {
     pending = reloadWithNotice(apply);
-    if (timer === undefined) timer = setInterval(() => { applyPendingUpdate(); }, RECHECK_MS);
+    if (timer === undefined) timer = setInterval(() => { if (!applyPendingUpdate()) offerUpdate(); }, RECHECK_MS);
 }
 
 /** Loads the page again when it is safe, for a new map build. A waiting app version does that by itself. */
@@ -60,7 +62,7 @@ export function reloadWhenSafe(reload: () => void = () => window.location.reload
 export function applyPendingUpdate(hidden: boolean = typeof document !== 'undefined' && document.visibilityState === 'hidden'): boolean {
     if (!shouldApplyUpdate({
         waiting: pending !== null, hidden, saving: isSaving(), following: isFollowing(),
-        typing: typingNow(), openWork: hasOpenWork(), idleMs: Date.now() - lastTouch,
+        typing: typingNow(), openWork: hasOpenWork(), untouched, idleMs: Date.now() - lastTouch,
     })) return false;
     take();
     return true;
@@ -68,10 +70,34 @@ export function applyPendingUpdate(hidden: boolean = typeof document !== 'undefi
 
 function take(): void {
     const apply = pending!;
+    clearPending();
+    apply();
+}
+
+function clearPending(): void {
     pending = null;
     clearInterval(timer);
     timer = undefined;
-    apply();
+    offerUpdate();
+}
+
+let offered = false;
+const offerListeners = new Set<() => void>();
+
+/** Whether a new version waits that the person can take now with a tap: not over anything a reload would lose. */
+export const updateOffered = (): boolean => offered;
+
+export function subscribeOffer(listener: () => void): () => void {
+    offerListeners.add(listener);
+    return () => { offerListeners.delete(listener); };
+}
+
+/** Looks again whether the waiting version can be offered. */
+export function offerUpdate(): void {
+    const now = pending !== null && !isSaving() && !isFollowing() && !hasOpenWork();
+    if (now === offered) return;
+    offered = now;
+    offerListeners.forEach(f => f());
 }
 
 export type UpdateResult = 'updating' | 'latest' | 'busy' | 'offline';
@@ -110,7 +136,7 @@ export function updateNow(...args: Parameters<typeof look>): Promise<UpdateResul
 /** The button: looks for a new version now and changes to it without waiting for a quiet moment, except
  * during an area save, while days are being sent, or while a route is followed. It talks to the new worker itself: workbox announces a
  * version found later in the page's life only once, and not again after a download that broke off. A version
- * it cannot change to now is left to the silent update.
+ * it cannot change to now is left to the silent update. When there is no newer app, a waiting map build is loaded.
  * Without a service worker the page loads again. */
 async function look(registration: ServiceWorkerRegistration | null = registered, waitMs = DOWNLOAD_MS,
                     reload: () => void = () => window.location.reload()): Promise<UpdateResult> {
@@ -126,7 +152,7 @@ async function look(registration: ServiceWorkerRegistration | null = registered,
         return 'updating';
     }
     if (registration.active?.state === 'activating') return 'updating'; // tapped again just before the reload
-    if (!registration.active) return 'latest'; // the first visit: the page came from the network just now
+    if (!registration.active) return takeMap(); // the first visit: the page came from the network just now
     if (!registration.waiting) {
         let late: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -134,16 +160,20 @@ async function look(registration: ServiceWorkerRegistration | null = registered,
         } catch { return 'offline'; } finally { clearTimeout(late); }
     }
     const coming = registration.installing ?? registration.waiting;
-    if (!coming) return 'latest';
+    if (!coming) return takeMap();
     if (!await downloaded(coming, waitMs)) {
         coming.addEventListener('statechange', () => { if (coming.state === 'installed') later(coming); });
         return 'offline';
     }
     if (busy()) { later(coming); return 'busy'; }
-    pending = null; // the timer must not change to it a second time
-    clearInterval(timer);
-    timer = undefined;
+    clearPending(); // the timer must not change to it a second time
     reloadWithNotice(changeTo(coming, reload))();
+    return 'updating';
+}
+
+function takeMap(): UpdateResult {
+    if (!pending) return 'latest';
+    take();
     return 'updating';
 }
 
@@ -157,14 +187,22 @@ export const updatedNotice: boolean = (() => {
 })();
 
 export function applyUpdatesWhenHidden(): void {
-    document.addEventListener('visibilitychange', () => { applyPendingUpdate(); });
+    // Right after an update the page waits for a quiet moment, so that it can never reload over and over.
+    untouched = !updatedNotice;
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') untouched = true;
+        applyPendingUpdate();
+    });
     for (const e of ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'keydown', 'wheel']) {
-        document.addEventListener(e, () => { lastTouch = Date.now(); }, {passive: true, capture: true});
+        document.addEventListener(e, () => {
+            lastTouch = Date.now();
+            if (e !== 'pointermove') untouched = false; // a mouse passing over the page is not using it
+        }, {passive: true, capture: true});
     }
 }
 
-/** Looks for a new version when the page comes back (at most every 10 minutes) and every 30
- * minutes while it is visible. A failed check (offline) is silent. */
+/** Looks for a new version at the opening (the browser's own look can come many seconds later), when the page
+ * comes back (at most every 10 minutes) and every 30 minutes while it is visible. A failed check (offline) is silent. */
 export function checkForUpdates(registration: ServiceWorkerRegistration): void {
     registered = registration;
     let last: number | null = null;
@@ -172,6 +210,7 @@ export function checkForUpdates(registration: ServiceWorkerRegistration): void {
         last = Date.now();
         registration.update().catch(() => { /* offline */ });
     };
+    if (registration.active) check(); // not on the first visit: the page came from the network just now
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && shouldCheckForUpdate(last, Date.now())) check();
     });

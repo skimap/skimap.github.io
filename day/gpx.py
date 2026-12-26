@@ -230,6 +230,37 @@ def first_day(segments):
     return datetime.fromtimestamp(min(p[3] for seg in segments for p in seg), timezone.utc).strftime("%Y-%m-%d")
 
 
+PLAIN_HEAD = b'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="siterkep.hu" xmlns="http://www.topografix.com/GPX/1/1"><trk>'
+
+
+def _short(v):
+    text = repr(v)
+    return text[:-2] if text.endswith(".0") else text
+
+
+def _time_text(t):
+    """ISO 8601 that `_parse_time` reads back as exactly `t`."""
+    whole = math.floor(t)
+    text = datetime.fromtimestamp(whole, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    if t != whole:
+        tries = (f"{t - whole:.{n}f}"[1:] for n in (1, 2, 3, 6, 9))  # the last one is all the digits it has
+        text += next((f for f in tries if whole + float(f) == t), f"{t - whole:.52f}"[1:].rstrip("0"))
+    return text + "Z"
+
+
+def plain_gpx(segments):
+    """What `parse_gpx` read, as a GPX file with nothing else in it: no name, note, author, pulse or device.
+    `parse_gpx` reads the same segments from it."""
+    out = [PLAIN_HEAD]
+    for seg in segments:
+        out.append(b"<trkseg>")
+        out.extend(f'<trkpt lat="{_short(lat)}" lon="{_short(lon)}"><ele>{_short(ele)}</ele><time>{_time_text(t)}</time></trkpt>'.encode()
+                   for lat, lon, ele, t in seg)
+        out.append(b"</trkseg>")
+    out.append(b"</trk></gpx>\n")
+    return b"".join(out)
+
+
 def parse_points(data):
     """The lenient reader for archive files: segments of `(lat, lon, ele or None, time or None)` in document
     order, nothing sorted or de-duplicated, so a point's index is its place in the file. A point without a

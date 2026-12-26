@@ -34,7 +34,7 @@ from .consts import AREA_ID, PRIORITY_MAX, SAFE_ORIG, SEGMENT_TARGET, TRACK_TARG
 from .decisions import DecisionsMixin
 from .errors import StoreError
 from .fingerprint import fingerprint
-from .gpx import GpxError, first_day, parse_gpx
+from .gpx import PLAIN_HEAD, GpxError, first_day, parse_gpx, plain_gpx
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
 
@@ -675,6 +675,44 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         if skipped:
             log.warning("date backfill: skipped %d upload(s)", len(skipped))
         return filled
+
+    def strip_originals(self):
+        """Files stored before only the route, heights and times were kept: rewrite them so (plain_gpx). A file that
+        cannot be read, or would not read the same afterwards, stays as it is. Reading happens without the store lock,
+        one upload at a time. Returns how many files were rewritten."""
+        with self._lock:
+            ids = [r[0] for r in self._db.execute("select id from uploads")]
+        done, skipped = 0, []
+        for upload_id in ids:
+            path = self._original_path(upload_id)
+            try:
+                with gzip.open(path) as f:
+                    original = f.read(len(PLAIN_HEAD))
+                    if original == PLAIN_HEAD:
+                        continue
+                    original += f.read()
+                segments = parse_gpx(original)
+                plain = plain_gpx(segments)
+                if parse_gpx(plain) != segments:
+                    raise ValueError("reads differently")
+                with self._lock:
+                    if not self._db.execute("select 1 from uploads where id=?", (upload_id,)).fetchone():
+                        continue  # deleted meanwhile
+                    with open(path + ".tmp", "wb") as f:
+                        f.write(gzip.compress(plain, mtime=0))
+                    with self._db:  # before the file: after a crash in between, the next start does both again
+                        self._db.execute("update fingerprints set value=? where upload=? and kind='file'",
+                                         (self._fp_value("file", self._sha(plain)), upload_id))
+                    os.replace(path + ".tmp", path)
+                done += 1
+            except FileNotFoundError:  # deleted meanwhile
+                continue
+            except Exception as e:
+                skipped.append(upload_id)
+                log.warning("strip: upload %s skipped (%s)", upload_id, type(e).__name__)
+        if skipped:
+            log.warning("strip: skipped %d upload(s)", len(skipped))
+        return done
 
     def _note_deleted(self, uploads=(), account=None, keys=()):
         """Remember what people deleted in a file beside the database: a backup from before the deletion brings the

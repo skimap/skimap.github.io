@@ -50,7 +50,7 @@ def _sync_originals(src: Path, dst: Path) -> int:
         target = dst / name
         st = p.stat()
         if target.exists() and target.stat().st_size == st.st_size and int(target.stat().st_mtime) == int(st.st_mtime):
-            continue  # originals never change once written
+            continue  # the same file
         tmp = dst / (name + ".tmp")
         shutil.copy2(p, tmp)
         os.chmod(tmp, MODE)

@@ -25,7 +25,7 @@ from .webpush import Pusher, valid_endpoint
 from .clean import CleanError, clean_day
 from .daywatch import DayWatch
 from .google import GoogleError, KeyCache, verify_id_token
-from .gpx import GpxError, first_day, parse_gpx
+from .gpx import GpxError, first_day, parse_gpx, plain_gpx
 from .mapwatch import MapWatch
 from .nightly import Nightly, fetch_descents, fetch_manifest, parse_at
 from .passkey import PasskeyError
@@ -624,7 +624,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(413 if e.code == "too_large" else 400, e.code) from None
             except CleanError as e:
                 raise ApiError(422, e.code) from None
-            out = store.add_upload(account, ip, data, result, counted=True, date=date or first_day(segments))
+            # Only what was read is kept: a name, a note or a pulse in the file is not.
+            out = store.add_upload(account, ip, plain_gpx(segments), result, counted=True, date=date or first_day(segments))
             server.notify_upload()  # returns at once; the push goes out in the background
             return out, result
         finally:
@@ -817,6 +818,12 @@ def _tick_forever(jobs) -> None:
         time.sleep(TICK_EVERY)
 
 
+def catch_up(store) -> None:
+    """Bring days stored by an older version up to date, one job after the other: the last one changes the files the others read."""
+    run_ticks([lambda: store.backfill_fingerprints(lambda b: clean_day(parse_gpx(b), store.resorts)),
+               store.backfill_dates, store.strip_originals])
+
+
 def _split(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
@@ -855,9 +862,7 @@ def main() -> None:
                          pusher=make_pusher(os.path.join(store.path, "vapid.pem")),
                          builds=builds, backup_token=backup_token)
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
-    threading.Thread(target=store.backfill_fingerprints,
-                     args=(lambda b: clean_day(parse_gpx(b), store.resorts),), daemon=True).start()
-    threading.Thread(target=store.backfill_dates, daemon=True).start()
+    threading.Thread(target=catch_up, args=(store,), daemon=True).start()
     jobs = []
     tiles = env.get("DAY_TILES", "").strip().rstrip("/") or DEFAULT_TILES
     def manifest():

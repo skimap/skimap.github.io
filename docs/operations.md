@@ -35,6 +35,18 @@ curl -s https://live.siterkep.hu/health; echo; curl -s https://live.siterkep.hu/
 
 Both answers begin with `ok`, then comes the commit.
 
+## Raise the most days the server keeps (on the VM)
+
+Account warns the owner from 80% of `DAY_MAX_UPLOADS` (20,000 unless set); at the limit nobody can add a day. To make it 40,000:
+
+```bash
+sudo sed -i -E 's/^#?DAY_MAX_UPLOADS=.*/DAY_MAX_UPLOADS=40000/' /etc/skimap-day.env
+sudo grep DAY_MAX_UPLOADS /etc/skimap-day.env
+sudo systemctl restart skimap-day
+```
+
+The second command must print `DAY_MAX_UPLOADS=40000`. If it prints nothing, add that line with `sudo nano /etc/skimap-day.env`. Look at the free space too (`df -h /var/lib`): below 500 MB uploads stop whatever the limit is.
+
 ## Going back
 
 ### The servers (on the VM)

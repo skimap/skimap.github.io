@@ -129,6 +129,10 @@ export const startBuild = (token: string) => dayRequest<Record<string, never>>('
 export interface BackupInfo { set_up: boolean; copies: string[] }
 export const backupState = (token: string) => dayRequest<BackupInfo>('/day/admin/backup', {}, token)
 
+/** How many days the server keeps and the most it takes; at `max` it refuses new ones. An older day server answers 404. */
+export interface UploadRoom { count: number; max: number }
+export const uploadRoom = (token: string) => dayRequest<UploadRoom>('/day/admin/uploads', {}, token)
+
 /** Upload notifications: the server's VAPID public key (base64url), and the phone's push subscription endpoint. */
 export const pushKey = (token: string) => dayRequest<{key: string}>('/day/push/key', {}, token)
 export const addPush = (endpoint: string, token: string) => dayRequest<void>('/day/push', json('POST', {endpoint}), token)

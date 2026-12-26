@@ -6,6 +6,7 @@ import {Button} from '../ui/Button'
 import {ListRow} from '../ui/List'
 import {SwitchRow} from '../ui/SwitchRow'
 import BackupRow from './BackupRow'
+import UploadLimit from './UploadLimit'
 
 /** The latest build, or what went wrong asking GitHub (via the day server), or not asked yet. */
 export type BuildView = BuildInfo | 'github_failed' | 'no_token' | 'loading'
@@ -114,7 +115,7 @@ export function OwnerToolsView({build, support, on, blocked, serverOff, busy, fa
   )
 }
 
-/** Account → Running the site: the map build, the backups and the upload notifications. Asks the build every 30 s while mounted. */
+/** Account → Running the site: the warning about the upload limit, the map build, the backups and the upload notifications. Asks the build every 30 s while mounted. */
 export default function OwnerTools({token, paused = false}: {token: string; paused?: boolean}) {
   const [{build, refused}, setRow] = useState<BuildRow>(() => polled('loading'))
   const [support] = useState<PushSupport>(() => typeof window === 'undefined' ? 'unsupported' : pushSupport(navigator as never, window))
@@ -170,7 +171,7 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
       if (live.current) setBusy(false)
     })()
   }
-  return <OwnerToolsView build={build} support={support} on={on === true} unknown={on === null} offFailed={offFailed} blocked={blocked} serverOff={serverOff} busy={busy} failed={failed}
+  return <><UploadLimit token={token}/><OwnerToolsView build={build} support={support} on={on === true} unknown={on === null} offFailed={offFailed} blocked={blocked} serverOff={serverOff} busy={busy} failed={failed}
                          paused={paused && !pauseEnded} refused={refused}
-                         onRebuild={rebuild} onPush={push} now={new Date()} backup={<BackupRow token={token}/>}/>
+                         onRebuild={rebuild} onPush={push} now={new Date()} backup={<BackupRow token={token}/>}/></>
 }

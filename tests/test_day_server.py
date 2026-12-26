@@ -733,6 +733,21 @@ def test_priority_endpoints(env, ec_k):
     assert st == 200 and ex["priority"] == ["b", "a"]
 
 
+def test_the_owner_sees_how_many_days_are_kept_and_the_most_that_fit(env, ec_k):
+    api, store, _ = env
+    t1, t2 = signed_in(api, ec_k, b"cred-c1"), signed_in(api, ec_k, b"cred-c2")
+    owner = store.account_for_token(t1)
+    store._owners.add(owner)
+    store._max_uploads = 5  # DAY_MAX_UPLOADS
+    assert api.call("GET", "/day/admin/uploads")[0] == 401
+    assert api.call("GET", "/day/admin/uploads", token=t2)[0] == 403
+    assert api.call("GET", "/day/admin/uploads", token=t1)[:2] == (200, {"count": 0, "max": 5})
+    result = {"season": "2025-26", "start": 1770000000, "parts": [{"points": [(47.2, 12.7, 2000.0, 0), (47.21, 12.7, 1800.0, 60)]}]}
+    up = store.add_upload(owner, "1.1.1.1", b"<gpx/>", result)
+    store.set_user_hidden(up["id"], owner, True)  # off the map, but kept: it counts
+    assert api.call("GET", "/day/admin/uploads", token=t1)[:2] == (200, {"count": 1, "max": 5})
+
+
 BACKUP = "b" * 32
 
 

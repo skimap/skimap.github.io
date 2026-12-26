@@ -800,8 +800,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         ip_key = self._hmac(b"ip:", ip)
         if not counted and self._upload_limits_hit(account, ip_key):
             raise StoreError(429, "upload_limit")
-        (total,) = self._db.execute("select count(*) from uploads").fetchone()
-        if total >= self._max_uploads or self.free_bytes() < MIN_FREE_BYTES:
+        if self._upload_count() >= self._max_uploads or self.free_bytes() < MIN_FREE_BYTES:
             raise StoreError(503, "full")
         fp = fingerprint(original, result)
         if self._is_duplicate(fp):  # same lock as the insert below: two copies cannot both pass
@@ -1007,6 +1006,14 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         """hidden_files, as short hashes: the app finds the tracks it holds in it, and nobody can read a list of the
         recordings that people took off the map."""
         return [_ref(name) for name in self.hidden_files()]
+
+    def _upload_count(self):
+        return self._db.execute("select count(*) from uploads").fetchone()[0]
+
+    @locked
+    def upload_room(self):
+        """How many days are kept, hidden and binned ones too, and the most that are (DAY_MAX_UPLOADS)."""
+        return {"count": self._upload_count(), "max": self._max_uploads}
 
     @locked
     def admin_view(self):

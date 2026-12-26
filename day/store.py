@@ -47,7 +47,7 @@ UPLOADS_PER_IP = 150
 # The key the iPhone shortcut sends instead of a session. It only adds days, and only so many a day, an owner's too.
 UPLOADS_PER_ADD_KEY = 10
 ADD_KEY_TTL_S = 365 * 86400  # after its last use
-ACCOUNTS_PER_IP = 5
+ACCOUNTS_PER_IP = 30  # new ones a day: a whole ski camp on one Wi-Fi, or many phones behind one address of their network
 REPORTS_PER_ACCOUNT = 20
 # A report takes a visitor's track off the map at once, but only this many a day: from one account, from one
 # address, on the whole site. Any more wait for an owner or editor, so nobody can empty the map.

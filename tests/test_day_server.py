@@ -198,7 +198,8 @@ def test_register_refusals(env, ec_k):
         assert api.call("POST", "/day/passkey/register/finish", bad)[0] == 400
 
 
-def test_five_accounts_per_ip(env):
+def test_accounts_per_ip(env, monkeypatch):
+    monkeypatch.setattr("day.store.ACCOUNTS_PER_IP", 5)
     api, _, _ = env
     for i in range(5):
         k = ec.generate_private_key(ec.SECP256R1())
@@ -350,7 +351,8 @@ def test_cors(env):
     assert st == 401 and h["Access-Control-Allow-Origin"] == ORIGIN
 
 
-def test_client_ip_uses_last_forwarded_entry_from_loopback(env):
+def test_client_ip_uses_last_forwarded_entry_from_loopback(env, monkeypatch):
+    monkeypatch.setattr("day.store.ACCOUNTS_PER_IP", 5)
     api, _, _ = env
     for i in range(5):
         k = ec.generate_private_key(ec.SECP256R1())

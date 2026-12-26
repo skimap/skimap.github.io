@@ -21,9 +21,9 @@
       .row { display: block; overflow: hidden; padding: 0 0.1em 0.2em 0; margin-bottom: -0.2em; }
       .row > span { display: inline-block; }
       .num { font-size: 200px; line-height: 184px; font-weight: 760; letter-spacing: -0.055em; white-space: nowrap; color: #d7262b; }
-      #t7 .num { line-height: 158px; } #t7 .label { margin-top: 10px; }
-      .label { font-size: 44px; line-height: 1.18; font-weight: 600; letter-spacing: -0.015em; color: #4a5263; margin-top: 14px; white-space: nowrap; }
-      .key { position: absolute; left: 580px; } .key b { display: block; font-size: 76px; line-height: 1; font-weight: 740; letter-spacing: -0.04em; } .key span { font-size: 42px; font-weight: 600; color: #4a5263; letter-spacing: -0.015em; }
+      #t7 .num { line-height: 158px; } #t7 .label { margin-top: 6px; }
+      .label { font-size: 51px; line-height: 1.18; font-weight: 600; letter-spacing: -0.02em; color: #333c4e; margin-top: 8px; white-space: nowrap; }
+      .key { position: absolute; left: 580px; } .key b { display: block; font-size: 76px; line-height: 1; font-weight: 740; letter-spacing: -0.04em; } .key span { font-size: 48px; font-weight: 600; color: #333c4e; letter-spacing: -0.015em; }
       #route video { height: 2160px; }
       /* The app stands on a rounded card, a little smaller than its picture. */
       .win { position: absolute; left: 36px; top: 600px; width: 1008px; height: 1400px; overflow: hidden; border-radius: 52px; background: #fff; box-shadow: 0 0 0 2px rgba(27, 44, 85, 0.1), 0 16px 60px rgba(27, 44, 85, 0.2); }
@@ -31,12 +31,13 @@
       .light { position: absolute; box-shadow: 0 0 0 2400px rgba(246, 248, 251, 0.62); opacity: 0; }
       #sun video, #sunny video { height: 2160px; } #resort img { height: 2700px; }
       .gold { color: #a86400; } .shade { color: #2f5fa8; }
-      .small { font-size: 38px; color: #5b6475; }
-      .step { position: absolute; left: 0; top: -64px; font-size: 40px; font-weight: 700; letter-spacing: -0.01em; color: #1f6fe0; }
+      /* The address is there from the first second to the last card, which says it large. */
+      #brand { position: absolute; left: 120px; top: 148px; display: flex; align-items: center; gap: 16px; font-size: 40px; font-weight: 700; letter-spacing: -0.02em; } #brand img { width: 52px; height: 52px; border-radius: 13px; }
+      .step { position: absolute; left: 0; top: -64px; margin-top: 0; font-size: 40px; font-weight: 700; letter-spacing: -0.01em; color: #1f6fe0; }
       .site { font-size: 158px; font-weight: 770; letter-spacing: -0.055em; line-height: 1.1; }
       .touch { position: absolute; width: 0; height: 0; } .touch i, .touch b { position: absolute; box-sizing: border-box; left: -38px; top: -38px; width: 76px; height: 76px; border-radius: 50%; opacity: 0; }
       .touch b { background: rgba(20, 26, 38, 0.26); box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.9); } .touch i { border: 3px solid #fff; box-shadow: 0 0 0 1.5px rgba(20, 26, 38, 0.3); }
-      #home { position: absolute; left: 120px; top: 620px; width: 640px; font-size: 44px; line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; color: #4a5263; }
+      #home { position: absolute; left: 120px; top: 620px; width: 900px; font-size: 62px; line-height: 1.2; font-weight: 720; letter-spacing: -0.035em; }
       .stop { position: absolute; left: 330px; font-size: 68px; line-height: 1.2; letter-spacing: -0.035em; white-space: nowrap; } .stop b { font-weight: 700; }
       #icon { position: absolute; left: 120px; top: 1435px; width: 170px; height: 170px; border-radius: 40px; box-shadow: 0 10px 34px rgba(27, 44, 85, 0.28); }
       #facts { position: absolute; left: 120px; top: 1552px; width: 760px; height: 172px; overflow: hidden; border-radius: 28px; background: #fff; box-shadow: 0 0 0 1.5px rgba(27, 44, 85, 0.12), 0 14px 50px rgba(27, 44, 85, 0.12); }
@@ -119,6 +120,7 @@
       <div class="key" id="k1" style="top: 775px"><b style="color: #1f6fe0">Kék</b><span>25 %-ig</span></div>
       <div class="key" id="k2" style="top: 1100px"><b style="color: #d7262b">Piros</b><span>25–40 %</span></div>
       <div class="key" id="k3" style="top: 1445px"><b style="color: #16181d">Fekete</b><span>40 % felett</span></div>
+      <div id="brand"><img src="assets/made/icon.png" alt="" />siterkep.hu</div>
       <audio id="sound" class="clip" data-start="0" data-duration="167.4" data-track-index="9" data-volume="1" src="assets/made/sound.wav"></audio>
     </div>
     <script src="assets/made/touches.js"></script>

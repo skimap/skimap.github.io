@@ -39,7 +39,7 @@
       if (go > 0 && go < 1) rider(back, x, y, 9, angle(0.15), { s: 1.12, coat: w.coat, sway: Math.sin(t * 4 + k), alpha: a }, false);
       const n = span(t, k ? B(28) + 0.1 : B(27, 1.6), (k ? B(28) + 0.1 : B(27, 1.6)) + 0.4, out);
       if (n > 0) { g.save(); g.globalAlpha = a * n; g.textAlign = 'left'; g.fillStyle = k ? '#a86400' : SHADE; g.font = '760 132px Film'; g.letterSpacing = '-6px'; const by = WAYS[k].y + 205 + 24 * (1 - n); g.fillText(w.share, 120, by);
-        g.letterSpacing = '-0.6px'; g.fillStyle = '#4a5263'; g.font = '650 42px Film'; g.fillText('napon (becslés)', 520, by - 54); g.fillText(w.name, 520, by - 2); g.restore(); }
+        g.letterSpacing = '-0.6px'; g.fillStyle = '#333c4e'; g.font = '650 48px Film'; g.fillText('napon (becslés)', 520, by - 58); g.fillText(w.name, 520, by - 2); g.restore(); }
     });
   };
   const five = t => {
@@ -203,6 +203,7 @@
     ['u23', B(51, 0.8), B(53)], ['u24', B(53, 0.5), B(54, 0.2)], ['u25', B(54, 0.3), B(56)], ['u26', B(56, 0.6), B(58)], ['u27', B(58, 0.8), END - 1]];
   lines.forEach(w => sayAt(...w));
   tl.fromTo('#home', { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, B(59)).to('#home', { opacity: 0, duration: 0.26, ease: 'power2.in' }, END - 1.32);
+  tl.to('#brand', { opacity: 0, duration: 0.26, ease: 'power2.in' }, B(58)).to('#brand', { opacity: 1, duration: 0.4, ease: 'none' }, END - 0.85); // the last card says it large
   sayAt('t1', END - 0.85, 0, true); // the first words again, in their place when the film starts over
   [0, 1, 2].forEach(k => tl.fromTo(`#stop${k}`, { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.45, ease: 'power3.out' }, B(54, 0.8 + 1.7 * k)).to(`#stop${k}`, { opacity: 0, duration: 0.25 }, B(56) - 0.3));
   tl.fromTo('#icon', { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'back.out(1.6)' }, B(54, 4.0)).to('#icon', { opacity: 0, duration: 0.25 }, B(56) - 0.3);

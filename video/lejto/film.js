@@ -75,7 +75,7 @@
       if (t >= 19.35 && x < W + 250) {
         rider(front, x, y, 8, Math.atan(0.2), { s: 1.75, phone: true, sway: Math.sin(t * 3) }, false);
         const q = span(t, 20.15, 20.5) * (1 - span(t, 21.25, 21.5));
-        if (q > 0) { const tx = x - 36, ty = y(x) - 230; front.globalAlpha = q; front.strokeStyle = C.ink; front.lineWidth = 5; front.beginPath(); front.moveTo(tx, ty); front.lineTo(tx - 90 * q, ty - 205 * q); front.stroke(); front.fillStyle = C.ink; front.font = '680 46px Film'; front.textAlign = 'center'; front.fillText('telefon a zsebben', tx - 105, ty - 228); front.globalAlpha = 1; }
+        if (q > 0) { const tx = x - 36, ty = y(x) - 230; front.globalAlpha = q; front.strokeStyle = C.ink; front.lineWidth = 5; front.beginPath(); front.moveTo(tx, ty); front.lineTo(tx - 90 * q, ty - 205 * q); front.stroke(); front.fillStyle = C.ink; front.font = '680 50px Film'; front.textAlign = 'center'; front.fillText('telefon a zsebben', tx - 105, ty - 228); front.globalAlpha = 1; }
       }
       for (let i = 0; i < LANES; i++) {
         if (t < laneAt(i)) continue;

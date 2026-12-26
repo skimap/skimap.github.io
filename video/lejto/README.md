@@ -42,6 +42,8 @@ Drawn things never look like the app, and nothing is drawn on the app's picture 
 
 **The app stands on a rounded card** with a shadow, 36 px from the sides (`.win`, `.fit`). **The drawn slopes have depth:** two rows of far, pale mountains, a shadow under the skier, and the tracks of the skis (`ridges`, `rider`). All three on the owner's yes of 26 December.
 
+**The address** stands small at the top from the first second, and goes when the last card says it large (`#brand`). The lines under the headings are 51 px, so that a phone shows them well. The owner's yes to both on 26 December.
+
 **The skier** leans with the slope, never back: on steeper snow lower, square to the slope, hands forward (the owner, 24 December).
 
 **The music** (`score.py`) is one tune of our own, played by a few recorded instruments (VSCO 2 Community Edition, CC0): harp and violins have the tune, a marimba moves under it, low strings push on softly. The tune comes in when the map opens, the harp has it alone at "Honnan tudja?", and it waits for the tap on "Kékig". It breaks off with the signal, stops for the eight missing slopes, and comes back whole for "Töltsd le a síelésed". A bar is 2.7 s, and the scenes change on the bars (`BARS` in `film.js`). What the owner refused on 24 December: computed strings without a steady beat; mallets; and an orchestra with big drums, cymbals, horn and rushing strings ("overexaggerated"). Keep it calm.

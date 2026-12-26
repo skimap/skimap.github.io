@@ -118,7 +118,7 @@
     if (t < B(48) + 0.9) {
       const c = 1 - span(t, B(45), B(45) + 0.9), o = span(t, B(48), B(48) + 0.9), a = (1 - clamp(c * 4)) * (1 - clamp(o * 4)), end = Math.max(0, Math.min(2, t - B(46)));
       const on = CUT.steps ? span(t, B(46), B(46, 2)) : 1, y = CUT.steps ? x => mix(y4(x), y7(x), on) : y7; // `steps`: straight on from the skier on the missing slope
-      const far = CUT.steps ? 466 + 230 * (end - end * end / 4) : 130 * (Math.min(t, B(46)) - B(45) + end - end * end / 4); // the slope goes by, and stands still two seconds into the evening
+      const far = CUT.steps ? 466 + 230 * (end - end * end / 4) + 152 * span(t, B(46), B(46, 2.4)) : 130 * (Math.min(t, B(46)) - B(45) + end - end * end / 4) + 260 * span(t, B(46), B(46, 2.4)); // the slope goes by, and stands still two seconds into the evening; it takes the skier along to the left
       ridges(y, far, a); snow(back, H, y, 0, far, a);
       for (let i = 0; i < 5 && !CUT.steps; i++) { const x = (((i * 290 - far * 0.46) % 1450) + 1450) % 1450 - 150; fir(back, x, y7(x) - 4, 150 + 80 * rnd(i), a * (1 - span(t, B(46), B(46, 1.5)))); }
       const x = CUT.steps ? mix(452, 300, span(t, B(46), B(46, 2.4))) : mix(300, 560, out((t - B(45)) / 2.7)) - 260 * span(t, B(46), B(46, 2.4));
@@ -170,7 +170,10 @@
     ridges(y, 351, 1 - k); hill(y, far, k, true); snow(back, H, y, 0, 351, 1 - k); // 351: how far that slope had gone by
     for (let i = 0; i < 5; i++) { const x = (((i * 290 - 351 * 0.46) % 1450) + 1450) % 1450 - 150; fir(back, x, y(x) - 4, 150 + 80 * rnd(i), 1 - k); }
     stroke(front, y, -10, W + 10, C.blue, 18);
-    rider(front, mix(560, 400, k), y, 9 - Math.sin(to * 9) * 2.2 * go, angle(mix(0.2, 0.18, k)), { s: 1.75, phone: k < 0.5, sway: Math.sin(to * SWAY) * mix(0.4, 1, go) });
+    // the skier with the phone goes on down and out; the one of the first picture comes after. Nobody ever moves back up
+    const s = t - B(54), away = 560 + 130 * s + 1100 * s * s, comes = mix(-270, 400, out((s - 0.75) / 2.3));
+    if (away < W + 300) rider(front, away, y, 9, angle(mix(0.2, 0.18, k)), { s: 1.75, phone: true, sway: Math.sin(t * 3) * 0.4 });
+    if (comes > -260) rider(front, comes, y, 9 - Math.sin(to * 9) * 2.2 * go, angle(0.18), { s: 1.75, sway: Math.sin(to * SWAY) * mix(0.4, 1, go) }, away >= W + 300);
   };
 
   Object.assign(window.FILM, { DAY, trace, dayline, line, B });

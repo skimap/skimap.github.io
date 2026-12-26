@@ -179,7 +179,7 @@ async function dropdownOnTop(page) {
     await page.keyboard.press('Escape');
 }
 
-/** Opens More and taps one of its rows (more-offline, more-link, more-about). */
+/** Opens More and taps one of its rows (more-offline, more-link, more-contact, more-about). */
 async function openFromMore(page, rowTestId) {
     await page.getByRole('button', {name: 'More', exact: true}).click();
     await page.getByTestId(rowTestId).click();

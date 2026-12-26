@@ -2,12 +2,11 @@
 // subscription for both; the day server keeps a switch for each, and the subscription ends when both are off, or at sign-out.
 import {addDayPush, addPush, pushKey, pushUses, removeDayPush, removePush, type PushUse} from './client'
 import {b64url} from './auth'
+import {isIos} from '../offline/install'
 
 export type PushSupport = 'ok' | 'unsupported' | 'install'
 
 interface Nav { userAgent: string; standalone?: boolean; maxTouchPoints?: number; serviceWorker?: unknown }
-
-const isIos = (n: Nav) => /iPhone|iPad|iPod/.test(n.userAgent) || (/Macintosh/.test(n.userAgent) && (n.maxTouchPoints ?? 0) > 1)
 
 /** 'install' means an iPhone or iPad in a Safari tab: push only exists once the site is on the Home Screen. */
 export function pushSupport(nav: Nav, win: object): PushSupport {

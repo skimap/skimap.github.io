@@ -7,7 +7,7 @@ const noop = () => {};
 const BASE: OfflineBodyProps = {
     available: true, offline: false, lang: 'en',
     area: {name: 'Hochkönig', bytes: 23e6, state: 'new', updateBytes: 0},
-    running: null, failure: null, saved: [], confirming: null, usage: null, iosHint: false, canInstall: false,
+    running: null, failure: null, saved: [], confirming: null, usage: null, iosGuide: false, canInstall: false,
     onSave: noop, onCancel: noop, onDelete: noop, onConfirm: noop, onInstall: noop,
 };
 const html = (p: Partial<OfflineBodyProps>, hu = false) =>
@@ -46,9 +46,9 @@ describe('OfflineBody', () => {
         expect(h).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Save for offline use/);
     });
     it('shows only the unavailable text and the install section without a store', () => {
-        const h = html({available: false, iosHint: true, usage: 5e6});
+        const h = html({available: false, iosGuide: true, usage: 5e6});
         expect(h).toContain('Saving maps is not available in this browser');
-        expect(h).toContain('Add to Home Screen');
+        expect(h).toContain('Install on iPhone or iPad');
         expect(h).not.toContain('Saved areas');
         expect(h).not.toContain('Using');
         expect(h).not.toContain('Hochkönig');

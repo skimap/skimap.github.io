@@ -15,4 +15,6 @@ Approved by the owner on 25 December 2026.
 
 **Build time.** The town list is a file in the repository, made by hand with `python -m tools.towns OUT_DIR` and downloaded by no build. The towns are added to `areas.json` after the europe stage, outside its cache, and `tools/europe.py` does not import the new module: a change of the towns never makes that stage run again. A failure costs the towns, not the build.
 
-**Not in it.** The file name suggestions of a recorded day, the studio, and searching for a town that has no ski area.
+**The studio** (asked for on 26 December). The list of resorts is found by a town in the same way, and a town typed as the resort of a file offers the resorts near it. The studio's names come from the day server, so the towns are those of the European area at that place (`frontend/src/studio/resortTowns.ts`).
+
+**Not in it.** The file name suggestions of a recorded day, and searching for a town that has no ski area.

@@ -1,11 +1,12 @@
 // The panel of one selected track: check it, add it to the map, bin or restore it, trim its ends, cut out a
 // stretch, edit its details and act on the reports about it.
-import {useState} from 'react'
+import {Fragment, useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
 import {reasonCounts} from '../components/ReportsSheet'
 import {Button} from '../ui/Button'
 import type {Tool} from './ToolRail'
 import type {StudioReport, TrackRow} from './api'
+import {byTown, type ResortTowns} from './resortTowns'
 import {metaFields, REPORT_TEXT, reportActions, stateText, type Draft, type ReportAction} from './trackTools'
 
 export type MetaBody = {resort?: string | null; skier?: string | null; date?: string | null; /** The resort name is not in the list and is meant so. */ new?: true}
@@ -20,6 +21,8 @@ export interface PanelProps {
   reports: StudioReport[]
   /** the resort names the details form suggests */
   resorts: string[]
+  /** the towns near them: a town typed as the resort offers the resorts there */
+  towns?: ResortTowns
   busy: boolean
   problem: StringKey | null
   /** the rail's tool: Trim and Cut show their sliders, the buttons that apply them are in the options strip */
@@ -31,9 +34,11 @@ export interface PanelProps {
 }
 
 const META_TEXT = {resort: 'studio.resort', skier: 'studio.skier', date: 'studio.date'} as const satisfies Record<'resort' | 'skier' | 'date', StringKey>
+const MIN_TOWN = 3 // letters typed before towns are looked for
+const MAX_NEAR = 5
 const FIELD = 'min-h-[44px] w-full rounded-btn border border-separator bg-surface px-2 text-body text-ink'
 
-function MetaForm({row, resorts, busy, t, onMeta}: Pick<PanelProps, 'row' | 'resorts' | 'busy' | 'onMeta'> & {t: (k: StringKey) => string}) {
+function MetaForm({row, resorts, towns, busy, t, onMeta}: Pick<PanelProps, 'row' | 'resorts' | 'towns' | 'busy' | 'onMeta'> & {t: (k: StringKey) => string}) {
   const fields = metaFields(row)
   const [values, setValues] = useState<Record<string, string>>(
     () => ({resort: row.resort ?? '', skier: row.skier ?? '', date: row.date ?? ''}))
@@ -41,6 +46,7 @@ function MetaForm({row, resorts, busy, t, onMeta}: Pick<PanelProps, 'row' | 'res
   const [asking, setAsking] = useState(false)
   const name = values.resort.trim()
   const unknown = name !== '' && name !== (row.resort ?? '') && !resorts.includes(name)
+  const near = unknown && towns && name.length >= MIN_TOWN ? byTown(resorts, towns, name).slice(0, MAX_NEAR) : []
   const submit = (sure: boolean) => {
     if (unknown && !sure) { setAsking(true); return }
     setAsking(false)
@@ -49,12 +55,26 @@ function MetaForm({row, resorts, busy, t, onMeta}: Pick<PanelProps, 'row' | 'res
   return (
     <form className="mt-4 flex flex-col gap-2" onSubmit={e => { e.preventDefault(); submit(false) }}>
       {fields.map(f => (
-        <label key={f} className="flex flex-col gap-1 text-subhead text-ink-2">
-          {t(META_TEXT[f])}
-          <input className={FIELD} type={f === 'date' ? 'date' : 'text'} value={values[f]}
-            list={f === 'resort' ? 'studio-resorts' : undefined}
-            onChange={e => { setAsking(false); setValues(v => ({...v, [f]: e.target.value})) }}/>
-        </label>
+        <Fragment key={f}>
+          <label className="flex flex-col gap-1 text-subhead text-ink-2">
+            {t(META_TEXT[f])}
+            <input className={FIELD} type={f === 'date' ? 'date' : 'text'} value={values[f]}
+              list={f === 'resort' ? 'studio-resorts' : undefined}
+              onChange={e => { setAsking(false); setValues(v => ({...v, [f]: e.target.value})) }}/>
+          </label>
+          {f === 'resort' && near.length > 0 && (
+            <div role="group" aria-label={t('studio.nearTown')} className="flex flex-col gap-1">
+              <p className="m-0 text-footnote text-ink-2">{t('studio.nearTown')}</p>
+              <div className="flex flex-wrap gap-2">
+                {near.map(n => (
+                  <Button key={n.resort} variant="secondary" small disabled={busy} onClick={() => { setAsking(false); setValues(v => ({...v, resort: n.resort})) }}>
+                    {n.resort} · {n.town}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+        </Fragment>
       ))}
       <datalist id="studio-resorts">{resorts.map(r => <option key={r} value={r}/>)}</datalist>
       {asking ? (
@@ -109,7 +129,7 @@ export function TrackPanelView(p: PanelProps) {
         </>
       )}
 
-      <MetaForm key={row.id} row={row} resorts={p.resorts} busy={busy} t={t} onMeta={p.onMeta}/>
+      <MetaForm key={row.id} row={row} resorts={p.resorts} towns={p.towns} busy={busy} t={t} onMeta={p.onMeta}/>
 
       {p.reports.map(r => (
         <div key={`${r.kind}:${r.target}`} className="mt-4" data-testid="track-report">

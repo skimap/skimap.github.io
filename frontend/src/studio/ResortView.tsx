@@ -27,6 +27,7 @@ import {PickCard} from './PickCard'
 import {descentTrackIds} from './pickTracks'
 import StudioMap from './StudioMap'
 import {TrackPanelView, type MetaBody} from './TrackPanel'
+import type {ResortTowns} from './resortTowns'
 import {
   actionProblem, cutDraftEdits, draftFor, moveHandle, nearestIndex, trimEdits, type Draft, type ReportAction,
 } from './trackTools'
@@ -165,6 +166,8 @@ interface Props {
   reports: StudioReport[]
   /** every resort name, for the details form */
   resortNames: string[]
+  /** the towns near the resorts, for the details form */
+  towns: ResortTowns
   /** a decision changed on the server: the whole list, so the to-do and the map shapes follow */
   onDecisions: (decisions: DecisionRow[]) => void
   /** a track or report changed on the server: reload the counts */
@@ -196,7 +199,7 @@ const logOf = (data: unknown): number | undefined => {
   return typeof log === 'number' ? log : undefined
 }
 
-export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, resortNames, reports, onDecisions, onChanged, onBack}: Props) {
+export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, resortNames, towns, reports, onDecisions, onChanged, onBack}: Props) {
   const {t, lang} = useLang()
   const [loaded, setLoaded] = useState<ResortData | 'failed' | null>(null)
   const [stats, setStats] = useState<DescentStats[] | null>(null)
@@ -580,7 +583,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
           <div className="max-h-[40%] shrink-0 overflow-y-auto border-t border-separator">
             {sel && draft && selSeg === null && (
               <TrackPanelView row={sel.row} pieces={sel.pieces} editable={sel.editable} draft={draft} reports={reportsHere}
-                resorts={resortNames} busy={busy} problem={null} tool={tool} onDraft={setDraft}
+                resorts={resortNames} towns={towns} busy={busy} problem={null} tool={tool} onDraft={setDraft}
                 onMeta={(body: MetaBody) => void saveMeta(body)} onReport={(r, a) => void onReport(r, a)}/>
             )}
             {selSeg !== null && segEntry && (

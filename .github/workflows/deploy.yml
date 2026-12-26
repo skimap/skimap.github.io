@@ -97,6 +97,7 @@ jobs:
           # Empty hides the "add your day" feature / the Google button.
           VITE_DAY_URL: ${{ vars.DAY_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          VITE_SHORTCUT_URL: ${{ vars.SHORTCUT_URL }}
         run: |
           cd frontend
           npm run build

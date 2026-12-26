@@ -29,7 +29,8 @@ from .gpx import GpxError, first_day, parse_gpx
 from .mapwatch import MapWatch
 from .nightly import Nightly, fetch_descents, fetch_manifest, parse_at
 from .passkey import PasskeyError
-from .resorts import load_resorts
+from .resorts import guess_resort, load_resorts
+from .shortcut import language, said_added, said_not
 from .version import version
 from .store import FRESH_SIGN_IN_S, DayStore, StoreError
 
@@ -297,6 +298,15 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["account"] and method == "DELETE":
             store.delete_account(self._account())
             return self._send(204)
+        if parts == ["add-key"] and method == "GET":
+            return self._json(200, {"key": store.add_key_of(self._account())})
+        if parts == ["add-key"] and method == "POST":
+            return self._json(201, {"secret": store.new_add_key(self._account())})
+        if parts == ["add-key"] and method == "DELETE":
+            store.drop_add_key(self._account())
+            return self._send(204)
+        if parts == ["shortcut"] and method == "POST":
+            return self._shortcut()
         if parts == ["uploads"] and method == "POST":
             return self._upload()
         if parts == ["uploads"] and method == "GET":
@@ -594,13 +604,19 @@ class Handler(BaseHTTPRequestHandler):
         store.check_upload_allowed(account, ip)  # 429 before anything is read
         asked = parse_qs(self.path.partition("?")[2], keep_blank_values=True).get("date")
         date = store.ski_date(asked[0]) if asked else None  # what the person says, against the file's own times
+        out, _ = self._add_day(account, ip, lambda: store.count_upload_attempt(account, ip), date)
+        self._json(201, out)
+
+    def _add_day(self, account: str, ip: str, count_attempt, date: str | None = None):
+        """Read the body as a recording, clean it and store it. -> (what the store kept, the cleaned day)"""
+        server, store = self.server, self.server.store
         if not server.parse_slots.acquire(blocking=False):
             raise ApiError(503, "busy", 5)  # at most MAX_PARSES bodies are in memory
         try:
             data = self._read_body(MAX_UPLOAD, need_length=True)
             if not data:
                 raise ApiError(400, "not_gpx")
-            store.count_upload_attempt(account, ip)  # failed attempts count too
+            count_attempt()  # failed attempts count too
             try:
                 segments = parse_gpx(data)
                 result = clean_day(segments, store.resorts)
@@ -610,9 +626,36 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(422, e.code) from None
             out = store.add_upload(account, ip, data, result, counted=True, date=date or first_day(segments))
             server.notify_upload()  # returns at once; the push goes out in the background
-            self._json(201, out)
+            return out, result
         finally:
             server.parse_slots.release()
+
+    def _shortcut(self) -> None:
+        """A recording from the iPhone shortcut (Share menu). Its key adds a day and does nothing else: it is no session,
+        and no other address takes it. The answer is a sentence that the shortcut shows as it is, always with 200:
+        whether Shortcuts shows the text of an answer with an error status is not documented."""
+        lang = language(self.headers.get("Accept-Language"))
+        try:
+            text = self._from_shortcut(lang)
+        except (ApiError, StoreError) as e:
+            text = said_not(e.code, lang)
+        except Exception as e:  # as in _dispatch: the type only
+            print(type(e).__name__, "POST /day/shortcut", file=sys.stderr, flush=True)
+            text = said_not("server_error", lang)
+        self._send(200, text.encode(), "text/plain; charset=utf-8")
+
+    def _from_shortcut(self, lang: str) -> str:
+        store, ip = self.server.store, self._client_ip()
+        known = store.account_for_add_key(self._token())
+        if known is None:
+            self.server.key_limiter.check(ip)  # only wrong keys count, so guessing stops and a real key goes on working
+            raise ApiError(401, "bad_key")
+        account, key = known
+        store.check_add_key_allowed(key, ip)
+        out, result = self._add_day(account, ip, lambda: store.count_add_key_attempt(key, ip))
+        store.add_key_used(key)
+        points = [p for part in result["parts"] for p in part["points"]]
+        return said_added(out["parts"], guess_resort(points, store.resorts), out["date"], lang)
 
     # -- verbs --
 
@@ -722,6 +765,7 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.push_lock = threading.Lock()
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
     server.api_limiter = RateLimiter(API_HITS, AUTH_WINDOW)
+    server.key_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
     server.push_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)  # its own: it must not use up sign-ins
     server.oops_limiter = RateLimiter(OOPS_HITS, AUTH_WINDOW)
     server.oops_total = RateLimiter(OOPS_TOTAL, 86400)
@@ -736,6 +780,7 @@ def _sweep_forever(server) -> None:
             server.store.sweep()
             server.auth_limiter.sweep()
             server.push_limiter.sweep()
+            server.key_limiter.sweep()
             server.api_limiter.sweep()
             server.oops_limiter.sweep()
             server.oops_total.sweep()

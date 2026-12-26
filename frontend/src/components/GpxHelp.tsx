@@ -1,11 +1,17 @@
 import {useState} from 'react'
 import {GPX_APPS} from '../day/gpxApps'
+import {shortcutUrl} from '../day/shortcut'
 import {format, useLang} from '../i18n'
+import {isIos} from '../offline/install'
 import {ChevronIcon} from '../ui/icons'
 import {ListGroup} from '../ui/List'
 
 /** The row that says where a GPX file comes from: closed, it is only the question. */
-export function GpxHelpRow({open, onOpen, android = false}: {open: boolean; onOpen: (open: boolean) => void; android?: boolean}) {
+export function GpxHelpRow({open, onOpen, menu = null}: {
+    open: boolean; onOpen: (open: boolean) => void;
+    /** Whose Share menu can hand a day over here. */
+    menu?: 'android' | 'ios' | null;
+}) {
     const {t} = useLang();
     return (
         <div data-testid="gpx-help">
@@ -16,10 +22,10 @@ export function GpxHelpRow({open, onOpen, android = false}: {open: boolean; onOp
                     <span className={`shrink-0 text-ink-3 flex items-center ${open ? 'rotate-90' : ''}`}><ChevronIcon size={18}/></span>
                 </button>
                 {open && <p className="m-0 px-4 py-3 text-body text-ink">{t('gpx.need')}</p>}
-                {open && android && (
+                {open && menu && (
                     <div className="flex flex-col px-4 py-3">
-                        <h3 className="m-0 text-body font-semibold">{t('gpx.shareMenu')}</h3>
-                        <p className="m-0 mt-1 text-body text-ink-2">{t('gpx.shareMenuHow')}</p>
+                        <h3 className="m-0 text-body font-semibold">{t(menu === 'ios' ? 'gpx.iosMenu' : 'gpx.shareMenu')}</h3>
+                        <p className="m-0 mt-1 text-body text-ink-2">{t(menu === 'ios' ? 'gpx.iosMenuHow' : 'gpx.shareMenuHow')}</p>
                     </div>
                 )}
                 {open && GPX_APPS.map(app => (
@@ -37,5 +43,6 @@ export function GpxHelpRow({open, onOpen, android = false}: {open: boolean; onOp
 
 export default function GpxHelp() {
     const [open, setOpen] = useState(false);
-    return <GpxHelpRow open={open} onOpen={setOpen} android={/Android/.test(navigator.userAgent)}/>;
+    const menu = /Android/.test(navigator.userAgent) ? 'android' : shortcutUrl() && isIos(navigator) ? 'ios' : null;
+    return <GpxHelpRow open={open} onOpen={setOpen} menu={menu}/>;
 }

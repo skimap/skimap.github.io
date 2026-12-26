@@ -127,6 +127,7 @@ In the repository: Settings, Secrets and variables, Actions.
 | Secrets | `DAY_EXPORT_TOKEN` | the export token printed in step 3 |
 | Variables | `DAY_URL` | `https://live.siterkep.hu/day` |
 | Variables | `GOOGLE_CLIENT_ID` | optional, from step 6 |
+| Variables | `SHORTCUT_URL` | optional, from step 12 |
 
 `DAY_URL` and `GOOGLE_CLIENT_ID` are variables (public); the token is a secret. The deploy workflow builds the site with `DAY_URL` and `GOOGLE_CLIENT_ID`; the nightly tiles workflow uses `DAY_URL` and `DAY_EXPORT_TOKEN`. If one of them is missing, the nightly log says `day export: skipped` and the build goes on without visitor tracks.
 
@@ -251,6 +252,24 @@ A hidden section leaves the Studio's map at once and other people's open maps wi
 
 A hide made against an older map version (while a newer one was already being built) shows again on the newer map until the following build.
 
+## 12. The iPhone shortcut (on an iPhone or a Mac)
+
+A web app cannot be in the iPhone's Share menu, a shortcut can. It sends the shared GPX to `/day/shortcut` with the person's own key, which only adds days. Somebody with an iPhone or a Mac makes it once, in Apple's Shortcuts app; everyone else installs it from its iCloud link. The day server has to run a version that knows `/day/shortcut` first.
+
+**Never type a real key into the shortcut you share.** Leave `KEY` there and answer the question like everybody else.
+
+1. New shortcut, named `siterkep`. In its details turn on **Show in Share Sheet**; in "Receive ... from Share Sheet" leave only **Files**.
+2. Add the action **Text** and write `KEY` in it.
+3. Add **Get Contents of URL**: URL `https://live.siterkep.hu/day/shortcut`, Method **POST**, one header with the name `Authorization` and the value `Bearer ` (with the space) followed by the variable **Text**; Request Body **File**, File **Shortcut Input**.
+4. Add **Show Result** with **Contents of URL**.
+5. In the details, under **Setup**, add a question for the Text action: "Illeszd be a siterkep kulcsodat / Paste your siterkep key", with no default answer.
+6. Share, **Copy iCloud Link**. It looks like `https://www.icloud.com/shortcuts/` and 32 letters and digits.
+7. On GitHub, in the repository: Settings, Secrets and variables, Actions, Variables, a new variable `SHORTCUT_URL` with that link. Then run the deploy workflow. The app takes no address but Apple's.
+
+Check: Account on siterkep.hu, **Make a key**, copy it, open the shortcut from the page, paste the key. Share a GPX from Files with **siterkep**: a sentence says how many descents were added. Share the same file again: it says that the day is already there. Then switch the key off in Account and share once more: it says that the key is not valid.
+
+A change to the shortcut does not reach the copies people have installed, and needs a new link.
+
 ## Updating
 
 When new server code is pushed (this also updates the live group server, which shares the checkout):
@@ -308,12 +327,13 @@ On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` us
 - accounts: a random id and the date the account was created (no name, no email);
 - uploads: the date each was added, the date of the ski day (from the file, or as the person corrected it; only their own account is told it), its season and its cleaned parts;
 - sessions, as hashes (the token itself is not stored);
+- the key of the iPhone shortcut, for each account that made one: its hash, the day it was made, its last use and how many days it added;
 - IPs, as keyed hashes (keyed with `DAY_SECRET`), in the daily counters that enforce the upload and sign-up limits;
 - passkey public keys;
 - push addresses, as they are (they are needed to send): the owners' devices, and at most 5 devices of each account that asked to be told when its day is on the map. An address goes with the account, when that switch is turned off, at sign-out, and when the push service says it is gone;
 - the ids of uploads not yet seen on the map, without a time, and for at most a day what a push to a device was about;
 - for Google sign-ins, only a keyed hash of Google's account number (never the email or the number itself);
 - reports, with their reason;
-- `deleted.txt`: the random ids of deleted uploads and accounts, so that a restored backup does not bring them back.
+- `deleted.txt`: the random ids of deleted uploads and accounts and the hashes of switched-off shortcut keys, so that a restored backup does not bring them back.
 
 What leaves the VM is only the cleaned ski parts the nightly build downloads: no date apart from the season (like `2025-26`), no clock times, and the first and last 300 m of the day trimmed away where they lie outside a ski area. Neither nginx (`access_log off` in the block) nor the day server writes an access log.

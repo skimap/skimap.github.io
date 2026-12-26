@@ -124,7 +124,7 @@
       const x = CUT.steps ? mix(452, 300, span(t, B(46), B(46, 2.4))) : mix(300, 560, out((t - B(45)) / 2.7)) - 260 * span(t, B(46), B(46, 2.4));
       if (on < 1) dash(y, -10, W + 10, 18, 1 - on);
       stroke(front, y, -10, mix(x - 20, W + 10, on), C.blue, 18, a);
-      rider(front, x, y, 9, angle(0.2), { s: 1.75, phone: t > B(45, 3), sway: Math.sin((CUT.steps ? t - B(46) + B(18) : t) * 3) * (1 - end / 2), alpha: span(t, B(45) + 0.45, B(45) + 0.8) * (1 - clamp(o * 4)) });
+      rider(front, x, y, 9, angle(0.2), { s: 1.75, phone: t > B(45, 3) && !CUT.arrive, sway: Math.sin((CUT.steps ? t - B(46) + B(18) : t) * 3) * (1 - end / 2), alpha: span(t, B(45) + 0.45, B(45) + 0.8) * (1 - clamp(o * 4)) });
       mark(front, x + 14, y7(x) - 400, span(t, B(45) + 0.5, B(45) + 0.75) * (1 - span(t, B(45, 1.8), B(45, 2.2))));
       const p = span(t, B(46, 0.9), B(46, 1.9), out); if (p > 0) paper(PAGE.x, mix(PAGE.y + 90, PAGE.y, p), 1, p * a, t > B(47, 2.4));
       show('friends', c > 0 ? slit(y7, c) : ''); show('add', o > 0 ? slit(y7, o) : '');
@@ -166,14 +166,13 @@
   const SWAY = CUT.end ? 2 * Math.PI / 2.7 : 3; // the shorter films leave out a bar here
   /** The last slope, straight from the one with the closed app. */
   const goOn = (t, k) => {
-    const y = x => mix(y7(x), y10(x), k), to = t - END, go = clamp(to + 2), far = to < -1 ? -450 + 150 * go * go : 300 * to;
-    ridges(y, 351, 1 - k); hill(y, far, k, true); snow(back, H, y, 0, 351, 1 - k); // 351: how far that slope had gone by
-    for (let i = 0; i < 5; i++) { const x = (((i * 290 - 351 * 0.46) % 1450) + 1450) % 1450 - 150; fir(back, x, y(x) - 4, 150 + 80 * rnd(i), 1 - k); }
+    // the ground comes to rest in four seconds, and takes the skier along to their place in the first picture: it always moves faster than they do, so nobody goes back up
+    const s = t - B(54), u = clamp(s / 3.9), glide = u * u * (3 - 2 * u), old = 351 + 130 * s, sway = clamp(s);
+    const y = x => mix(y7(x), y10(x), k), to = t - END, go = clamp(to + 2), rest = 253 * (1 - u) ** 2 + 220 * (1 - glide), far = to < -1 ? -450 - rest + 150 * go * go : 300 * to;
+    ridges(y, old, 1 - k); hill(y, far, k, true); snow(back, H, y, 0, old, 1 - k); // 351: how far that slope had gone by
+    for (let i = 0; i < 5; i++) { const x = (((i * 290 - old * 0.46) % 1450) + 1450) % 1450 - 150; fir(back, x, y(x) - 4, 150 + 80 * rnd(i), 1 - k); }
     stroke(front, y, -10, W + 10, C.blue, 18);
-    // the skier with the phone goes on down and out; the one of the first picture comes after. Nobody ever moves back up
-    const s = t - B(54), away = 560 + 130 * s + 1100 * s * s, comes = mix(-270, 400, out((s - 0.75) / 2.3));
-    if (away < W + 300) rider(front, away, y, 9, angle(mix(0.2, 0.18, k)), { s: 1.75, phone: true, sway: Math.sin(t * 3) * 0.4 });
-    if (comes > -260) rider(front, comes, y, 9 - Math.sin(to * 9) * 2.2 * go, angle(0.18), { s: 1.75, sway: Math.sin(to * SWAY) * mix(0.4, 1, go) }, away >= W + 300);
+    rider(front, mix(560, 400, glide), y, 9 - Math.sin(to * 9) * 2.2 * go, angle(mix(0.2, 0.18, k)), { s: 1.75, sway: mix(Math.sin((B(46) + s) * 3), Math.sin(to * SWAY) * mix(0.4, 1, go), sway) });
   };
 
   Object.assign(window.FILM, { DAY, trace, dayline, line, B });

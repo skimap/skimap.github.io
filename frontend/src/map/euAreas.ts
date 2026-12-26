@@ -127,11 +127,11 @@ export function searchOptions(track: Record<string, [number, number]>, eu: EuAre
     return own.concat(europe);
 }
 
-/** The town of an option that a query (folded) finds, by any of its names: the nearest that starts with it, else the
+/** The town that a query (folded) finds, by any of its names: the nearest that starts with it, else the
  *  nearest that has it somewhere. */
-function townFor(o: Option, q: string): {name: string; km: number; starts: boolean} | null {
+export function townFor(towns: Town[] | undefined, q: string): {name: string; km: number; starts: boolean} | null {
     let inside: {name: string; km: number; starts: boolean} | null = null;
-    for (const {km, names} of o.towns ?? []) {
+    for (const {km, names} of towns ?? []) {
         for (const name of names) {
             const key = fold(name);
             if (key.startsWith(q)) return {name, km, starts: true};
@@ -152,7 +152,7 @@ export function matchOptions(options: Option[], query: string, cap = 50): Option
         if (keys.some(k => k.startsWith(q))) prefix.push(o);
         else if (keys.some(k => k.includes(q))) rest.push(o);
         else {
-            const town = townFor(o, q);
+            const town = townFor(o.towns, q);
             if (town) byTown.push({option: {...o, town: town.name}, km: town.km, starts: town.starts});
         }
     }

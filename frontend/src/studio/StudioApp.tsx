@@ -17,6 +17,7 @@ import BinView from './BinView'
 import ChangesView from './ChangesView'
 import MapBuild from './MapBuild'
 import ResortView from './ResortView'
+import {loadTownSources, resortTowns} from './resortTowns'
 import {segmentCounts, segmentTodo} from './segTodo'
 
 export type GateState = 'signed_out' | 'not_staff' | 'failed'
@@ -196,6 +197,16 @@ export default function StudioApp() {
   const rows = useMemo(() => ready && todo ? resortRows(ready.loaded.resorts, segmentCounts(todo.items)) : [], [ready, todo])
 
   const resortNames = useMemo(() => ready ? ready.loaded.resorts.flatMap(r => r.resort ? [r.resort] : []) : [], [ready])
+  // The towns come after the studio is up: they only add to what the search finds.
+  const manifest = ready?.loaded.manifest
+  const [townSources, setTownSources] = useState<Awaited<ReturnType<typeof loadTownSources>>>(null)
+  useEffect(() => {
+    if (!manifest) return
+    let live = true
+    void loadTownSources(manifest).then(s => { if (live) setTownSources(s) })
+    return () => { live = false }
+  }, [manifest])
+  const towns = useMemo(() => resortTowns(rows.flatMap(r => r.resort ? [r.resort] : []), townSources?.centres ?? [], townSources?.areas ?? []), [rows, townSources])
   /** After a change in a resort: the counts and the report list come from the server again. */
   const refreshCounts = async () => {
     if (!token) return
@@ -231,12 +242,12 @@ export default function StudioApp() {
         {route.view === 'list' && (
           <div className="min-w-0 flex-1">
             <MapBuild token={token!} manifest={session.loaded.manifest} sentFor={undoSentFor} onSent={setUndoSentFor}/>
-            <ResortListView rows={rows} query={query} onQuery={setQuery} onOpen={resort => go({view: 'resort', resort})}/>
+            <ResortListView rows={rows} towns={towns} query={query} onQuery={setQuery} onOpen={resort => go({view: 'resort', resort})}/>
           </div>
         )}
         {route.view === 'resort' && todo && (
           <ResortView key={route.resort ?? '\u0000unknown'} token={token!} manifest={session.loaded.manifest} data={session.loaded.data} decisions={session.loaded.decisions}
-            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} resortNames={resortNames} reports={session.loaded.reports}
+            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} resortNames={resortNames} towns={towns} reports={session.loaded.reports}
             onDecisions={decisions => setSession(s => s.phase === 'ready' ? {...s, loaded: {...s.loaded, decisions}} : s)}
             onChanged={() => void refreshCounts()} onBack={() => go({view: 'list'})}/>
         )}

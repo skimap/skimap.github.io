@@ -1,5 +1,7 @@
 import {useLang} from '../i18n'
+import {fold} from '../map/euAreas'
 import type {ResortCount} from './api'
+import {byTown, type ResortTowns} from './resortTowns'
 
 export interface ResortRow { resort: string | null; new: number; reports: number; unsorted: number; segments: number }
 
@@ -18,14 +20,22 @@ export function resortRows(server: ResortCount[], seg: Map<string | null, number
   })
 }
 
-const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+/** The rows a query finds: by name in the order they come, then by a town near them, nearest first, with that town. */
+export function findRows(rows: ResortRow[], towns: ResortTowns, query: string): (ResortRow & {town?: string})[] {
+  const q = fold(query.trim())
+  if (q === '') return rows
+  const byName = new Map(rows.map(r => [r.resort, r]))
+  const near = byTown(rows.flatMap(r => r.resort === null ? [] : [r.resort]), towns, query)
+  return [...rows.filter(r => r.resort !== null && fold(r.resort).includes(q)), ...near.map(n => ({...byName.get(n.resort)!, town: n.town}))]
+}
 
-interface Props { rows: ResortRow[]; query: string; onQuery: (q: string) => void; onOpen: (resort: string | null) => void }
+const NO_TOWNS: ResortTowns = new Map()
 
-export function ResortListView({rows, query, onQuery, onOpen}: Props) {
+interface Props { rows: ResortRow[]; /** the towns that find a resort too */ towns?: ResortTowns; query: string; onQuery: (q: string) => void; onOpen: (resort: string | null) => void }
+
+export function ResortListView({rows, towns = NO_TOWNS, query, onQuery, onOpen}: Props) {
   const {t} = useLang()
-  const q = plain(query.trim())
-  const shown = rows.filter(r => q === '' || (r.resort !== null && plain(r.resort).includes(q)))
+  const shown = findRows(rows, towns, query)
   return (
     <div className="mx-auto w-full max-w-3xl p-4">
       <input type="search" value={query} onChange={e => onQuery(e.target.value)} placeholder={t('studio.search')}
@@ -52,6 +62,7 @@ export function ResortListView({rows, query, onQuery, onOpen}: Props) {
                     <button type="button" onClick={() => onOpen(r.resort)}
                       className="min-h-[44px] w-full text-left font-semibold text-accent-text">
                       {r.resort ?? t('studio.unknownResort')}
+                      {r.town && <span className="block text-footnote font-normal text-ink-2">{r.town}</span>}
                     </button>
                   </td>
                   <td className="px-2 tabular-nums">{r.new}</td>

@@ -14,7 +14,7 @@ function panel() {
   const onMeta = vi.fn()
   const row = {id: 'day-1', source: 'archive', state: 'map', added: '2026-12-01', label: 'a.gpx', resort: 'Kaprun', skier: null, date: null} as unknown as TrackRow
   render(<LangProvider><TrackPanelView row={row} pieces={[]} editable draft={{start: 0, end: 0, cutFrom: 0, cutTo: 0} as Draft} reports={[]}
-    resorts={['Kaprun', 'Hochkar']} busy={false} problem={null} tool="select" onDraft={() => {}} onMeta={onMeta} onReport={() => {}}/></LangProvider>)
+    resorts={['Kaprun', 'Hochkar', 'Kreischberg']} towns={new Map([['Kreischberg', [{km: 6.5, names: ['Murau']}]]])} busy={false} problem={null} tool="select" onDraft={() => {}} onMeta={onMeta} onReport={() => {}}/></LangProvider>)
   const type = (name: string) => fireEvent.change(screen.getByLabelText(en['studio.resort']), {target: {value: name}})
   const save = () => fireEvent.click(screen.getByRole('button', {name: en['studio.saveDetails']}))
   return {onMeta, type, save}
@@ -36,4 +36,21 @@ it('asks before a name that is not in the list starts a ski area of its own', ()
   save()
   fireEvent.click(screen.getByRole('button', {name: en['studio.newResortYes']}))
   expect(onMeta.mock.calls[0][0]).toMatchObject({resort: 'Hochkarr', new: true})
+})
+it('offers the resorts near a town that was typed, and saves the one picked without asking', () => {
+  const {onMeta, type, save} = panel()
+  type('murau')
+  fireEvent.click(screen.getByRole('button', {name: 'Kreischberg · Murau'}))
+  expect((screen.getByLabelText(en['studio.resort']) as HTMLInputElement).value).toBe('Kreischberg')
+  expect(screen.queryByRole('group', {name: en['studio.nearTown']})).toBeNull()
+  save()
+  expect(onMeta.mock.calls[0][0]).toMatchObject({resort: 'Kreischberg'})
+  expect(onMeta.mock.calls[0][0]).not.toHaveProperty('new')
+})
+it('offers nothing for a resort of the list or for a letter or two', () => {
+  const {type} = panel()
+  for (const name of ['Kreischberg', 'mu', '']) {
+    type(name)
+    expect(screen.queryByRole('group', {name: en['studio.nearTown']})).toBeNull()
+  }
 })

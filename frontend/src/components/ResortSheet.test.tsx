@@ -113,7 +113,7 @@ describe('a ski area nobody has recorded', () => {
     it('says that its numbers are estimates', () => {
         const h = body('en', place());
         expect(h).toContain('Estimated steepness of 2 runs');
-        expect(h).toContain('Nobody has recorded a ski day here yet');
+        expect(h).toContain('There are not enough recorded ski days here yet');
         expect(h).toContain('≈23%');
         expect(h).toContain(STRINGS.en['est.unnamed']);
         expect(h).not.toMatch(/0 recordings|steeper than marked|no steeper/);

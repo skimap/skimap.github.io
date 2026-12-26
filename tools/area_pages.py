@@ -35,11 +35,16 @@ def addresses(resort: dict) -> list[str]:
     return [resort['short'], resort['slug']] if resort.get('short') else [resort['slug']]
 
 
+def known_runs(resort: dict) -> int:
+    """How many of its runs somebody has recorded: the number the app shows (knownRuns in frontend/src/resort/resorts.ts).
+    More than its `runs`, where a run was recorded under the name of the one beside it."""
+    return resort['marked'] - len(resort['missing']) if 'missing' in resort else len(resort['runs'])
+
+
 def texts(resort: dict) -> tuple[str, str]:
     """The title and the description."""
-    n = len(resort['runs'])
     return (f'{short_name(resort["name"])}: milyen meredek valójában?',
-            f'{n} pálya mért meredeksége térképen, síelők felvett síelős napjaiból.')
+            f'{known_runs(resort)} pálya mért meredeksége térképen, síelők felvett síelős napjaiból.')
 
 
 def _set(page: str, pattern: str, value: str) -> str:

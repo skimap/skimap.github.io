@@ -78,7 +78,7 @@ export function parseResorts(json: unknown): Resort[] {
     })
 }
 
-/** How many of the marked runs somebody has recorded. */
+/** How many of the marked runs somebody has recorded; known_runs in tools/area_pages.py counts the same for the shared links. */
 export const knownRuns = (r: Resort): number => r.missing ? r.marked - r.missing.length : r.runs.length
 
 const loads = new Map<string, Promise<Resort[]>>()

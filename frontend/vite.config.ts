@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { daySlopes } from './daySlopes'
 import { notices } from './notices'
 
 // "<git short sha> <YYYY-MM-DD>", shown at the bottom of the info modal.
@@ -32,6 +33,7 @@ export default defineConfig({
   plugins: [
     react(),
     pushConfig(),
+    daySlopes(),
     notices(),
     VitePWA({
       registerType: 'prompt',

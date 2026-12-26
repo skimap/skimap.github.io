@@ -1,14 +1,12 @@
 """Where the lift stations and slopes are: the file, its question and the tool that writes it."""
 import json
 import math
-from pathlib import Path
 
 import pytest
 
 from day.slopes import AT_LIFT_M, M_PER_DEG, ON_SLOPE_M, SLOPES_FILE, Slopes, load_slopes
 from tools.day_slopes import lift_stations, simplified, slopes_file
 
-REPO = Path(__file__).resolve().parent.parent
 AREA = [{"properties": {"id": "a", "activities": ["downhill"]}}]
 
 
@@ -89,9 +87,7 @@ def test_a_missing_or_broken_file_leaves_no_end_open(tmp_path, capsys):
 
 def test_committed_file():
     data = SLOPES_FILE.read_bytes()
-    assert data == (REPO / "frontend/public/day-slopes.bin").read_bytes()  # run tools/day_slopes.py, it writes both
     head = data[:data.index(b"\n")]
-    assert len(head) < 65536  # HEAD_BYTES in frontend/src/day/slopes.ts
     assert sum(n for _, n in json.loads(head)["cells"].values()) == len(data) - len(head) - 1
     slopes = load_slopes()
     assert slopes((47.72215, 14.91752))  # a chair lift at Hochkar

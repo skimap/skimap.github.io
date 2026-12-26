@@ -14,7 +14,7 @@ describe('missingTexts', () => {
         expect([x.area, x.title, x.have]).toEqual(['Hochkar', '3 pálya még hiányzik', '20 jelölt pályából 17 már megvan, 114 felvételből'])
         expect(x.names.map(n => n.text)).toEqual(['1a · Hang', '2a · Hang', '3a · Hang'])
         expect(x.ask).toBe('Síeltél itt, és felvetted a napot? Add hozzá!')
-        expect(x.site).toBe('siterkep.hu/?terep=hochkar')
+        expect(x.site).toBe('siterkep.hu/t/hochkar')
     })
     it('counts a run recorded under another name as known', () => {
         expect(missingTexts(area(gone(3), {marked: 22, beside: [0, 1]}), 'hu').have).toBe('22 jelölt pályából 19 már megvan, 114 felvételből')

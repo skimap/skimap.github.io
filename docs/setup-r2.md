@@ -80,6 +80,8 @@ default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.co
   if it is not done in time, the map is published over the previous basemap and the new one replaces it a few
   minutes later, with its own `offline-<area>-<date>.json`.
 - `assets/`: fonts and map icons.
+- `t/`: a picture of each recorded ski area, which chats show for a link to it, and `pictures.json`, what each was made
+  from. The workflow "Pictures of the ski areas" makes the changed ones after a map build.
 
 ## A build that loses slopes is not published
 

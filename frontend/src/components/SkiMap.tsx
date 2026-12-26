@@ -863,7 +863,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
             <ResortSheet resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
-                         onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort.slug), format(t('resort.shareText'), {name: resort.name}))
+                         onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t('resort.shareText'), {name: resort.name}))
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
             <MyAreasSheet mine={ownAreas.mine} open={isOpen(sheets, 'areas')} onClose={() => hide('areas')} onArea={showArea} onShare={() => void ownAreas.share()} busy={ownAreas.busy}/>
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} onBox={setCardBox}/>

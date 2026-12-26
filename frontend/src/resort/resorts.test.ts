@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest'
-import {filterRuns, gradesOf, inSight, knownRuns, loadResorts, parseResortLink, parseResorts, resortBy, resortUrl, summary, type Resort, type ResortRun} from './resorts'
+import {filterRuns, gradesOf, inSight, knownRuns, loadResorts, parseResortLink, parseResortPath, parseResorts, resortBy, resortUrl, summary, type Resort, type ResortRun} from './resorts'
 
 const run = (over: Partial<ResortRun> = {}): ResortRun =>
     ({name: '1 · Blaue', signed: 0, len: 400, avg: 23, max: 38, sections: 2, steeper: 0, rec: 3, at: 's1', c: [14.9, 47.7], ...over});
@@ -89,10 +89,14 @@ describe('the page', () => {
 
 describe('the address', () => {
     it('is short and carries nothing else', () => {
-        expect(resortUrl('https://siterkep.hu/', 'val-gardena')).toBe('https://siterkep.hu/?terep=val-gardena');
+        expect(resortUrl('https://siterkep.hu/', {slug: 'val-gardena'})).toBe('https://siterkep.hu/t/val-gardena');
+        expect(resortUrl('https://siterkep.hu/', {slug: 'skicircus-saalbach', short: 'saalbach'})).toBe('https://siterkep.hu/t/saalbach');
+        expect(parseResortPath('/t/val-gardena')).toBe('val-gardena');
+        expect(parseResortPath('/t/Saalbach/')).toBe('saalbach');
         expect(parseResortLink('?terep=val-gardena')).toBe('val-gardena');
     });
     it('refuses what is no name of an area', () => {
+        for (const s of ['/', '/t/', '/t/a/b', '/x/a', '/t/<b>']) expect(parseResortPath(s)).toBeNull();
         for (const s of ['', '?terep=', '?terep=<b>', `?terep=${'a'.repeat(200)}`, '?pin=1,2']) expect(parseResortLink(s)).toBeNull();
     });
 });

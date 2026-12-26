@@ -1,0 +1,65 @@
+name: Pictures of the ski areas
+
+# After a map build is live: the picture that a chat shows for a link to a ski area (tools/area_pictures.py). In a
+# workflow of its own, so that neither the map nor the deploy waits for it. Only areas that look different are made.
+
+on:
+  workflow_run:
+    workflows: ["Build and publish tiles"]
+    types: [completed]
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pictures
+  cancel-in-progress: false
+
+env:
+  PLAYWRIGHT_VERSION: "1.63.0"
+
+jobs:
+  pictures:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Which areas look different
+        id: todo
+        run: python3 tools/area_pictures.py todo https://tiles.siterkep.hu todo.json
+
+      - name: Make the pictures from the live map
+        if: steps.todo.outputs.count != '0'
+        # The runner's own Chrome, so no browser is downloaded.
+        env:
+          CHROME: /usr/bin/google-chrome
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts "playwright-core@$PLAYWRIGHT_VERSION"
+          node frontend/e2e/area-pictures.mjs todo.json pictures
+
+      - name: Setup Python
+        if: steps.todo.outputs.count != '0'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+
+      - name: Install dependencies
+        if: steps.todo.outputs.count != '0'
+        run: pip install --require-hashes -r requirements-ci.txt
+
+      - name: Upload
+        if: steps.todo.outputs.count != '0'
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: python -m tools.area_pictures upload todo.json pictures

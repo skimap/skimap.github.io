@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<script>
+  // A ski area without a page of its own yet (tools/area_pages.py): the app knows it already.
+  (function (at) { if (at) location.replace('/?terep=' + at[1] + location.hash) })(/^\/t\/([a-z0-9-]+)\/?$/i.exec(location.pathname))
+</script>
 <title>Nincs ilyen oldal · siterkep.hu</title>
 <style>
   :root { color-scheme: light dark; }

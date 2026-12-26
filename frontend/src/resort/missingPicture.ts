@@ -5,7 +5,7 @@ import {shortName} from '../day/myAreas'
 import {countKey, format, STRINGS, type Lang} from '../i18n'
 import {runTitle} from '../map/runTitle'
 import {GRADE_COLORS} from '../map/segments'
-import {knownRuns, type Grade, type Resort} from './resorts'
+import {knownRuns, resortUrl, type Grade, type Resort} from './resorts'
 
 /** The map's part of the picture. */
 export const MAP_PART = {w: 1080, h: 640}
@@ -28,7 +28,7 @@ export function missingTexts(resort: Resort, lang: Lang): MissingTexts {
         title: format(t[countKey(n, 'resort.missingOne', 'resort.missing')], {n}),
         have: format(t[countKey(resort.recordings, 'resort.haveOne', 'resort.have')], {marked: resort.marked, n: knownRuns(resort), rec: resort.recordings}),
         ask: t['resort.ask'],
-        site: `siterkep.hu/?terep=${resort.slug}`,
+        site: resortUrl('siterkep.hu/', resort),
         credits: `${t['areas.map']}: Protomaps · © OpenStreetMap · OpenSkiData · Copernicus DEM © DLR, Airbus`,
         names: [...missing.slice(0, kept).map(m => ({text: runTitle(m.name, k => t[k]), signed: m.signed})),
             ...(kept < n ? [{text: format(t['areas.more'], {n: n - kept}), signed: undefined}] : [])],

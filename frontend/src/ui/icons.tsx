@@ -131,6 +131,21 @@ export const UploadIcon = ({ size = 22 }: P) => (
         <path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
     </Svg>
 );
+/** The iPhone's Share button. */
+export const ShareIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 15V3" />
+        <path d="m8 7 4-4 4 4" />
+        <path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2" />
+    </Svg>
+);
+/** The iPhone's Add to Home Screen row. */
+export const AddSquareIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <rect x="4" y="4" width="16" height="16" rx="4" />
+        <path d="M12 8v8M8 12h8" />
+    </Svg>
+);
 export const PersonIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <circle cx="12" cy="8" r="4" />

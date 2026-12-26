@@ -4,13 +4,14 @@ import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import type {Manifest} from '../map/manifest'
 import {defaultSaveDeps, deleteArea, pruneStaleAssets, recordKey, saveArea, type SaveResult, updateBytes} from '../offline/areas'
 import {areaBytes, areaForView, areaOfRecord, loadOfflineIndex, type OfflineArea, type OfflineIndex} from '../offline/extents'
-import {installPrompt, isIosSafari, isStandalone} from '../offline/install'
+import {installPrompt, isIos, isStandalone} from '../offline/install'
 import {savedAreas, tileStore} from '../offline/runtime'
 import {setSaving} from '../offline/saving'
 import {isOffline, subscribeOffline} from '../offline/status'
 import type {AreaRecord} from '../offline/store'
 import {Button, type ButtonVariant} from '../ui/Button'
 import BottomSheet from './BottomSheet'
+import InstallGuide from './InstallGuide'
 import {useBackClose} from './useBackClose'
 
 const mb = (bytes: number) => Math.max(1, Math.round(bytes / 1e6));
@@ -41,7 +42,8 @@ export interface OfflineBodyProps {
     confirming: string | null;
     /** Bytes the origin uses on this phone, when the browser says. */
     usage: number | null;
-    iosHint: boolean;
+    /** An iPhone or iPad where the site is not on the Home Screen yet. */
+    iosGuide: boolean;
     canInstall: boolean;
     /** The browser has not promised to keep what is saved. */
     mayGo?: boolean;
@@ -76,10 +78,10 @@ export function areaState(rec: AreaRecord | undefined, updateNeeds: number): Are
 }
 
 function InstallSection({p, t}: { p: OfflineBodyProps; t: (k: StringKey) => string }) {
-    if (!p.iosHint && !p.canInstall) return null;
+    if (!p.iosGuide && !p.canInstall) return null;
     return (
         <section className="mt-4" data-testid="offline-install">
-            {p.iosHint && <p className="m-0 text-subhead text-ink-2">{t('offline.iosHint')}</p>}
+            {p.iosGuide && <InstallGuide t={t}/>}
             {p.canInstall && <Button variant="secondary" full className="mt-2" onClick={p.onInstall}>{t('offline.install')}</Button>}
         </section>
     );
@@ -294,7 +296,7 @@ export default function OfflineSheet({map, manifest, open, onClose}: OfflineShee
                 offline={offline} lang={lang} area={areaView} running={progress} failure={result}
                 saved={records.map(r => savedView(r, needs(r), inIndex(r)))}
                 confirming={confirming} usage={usage} mayGo={!kept && records.length > 0}
-                iosHint={isIosSafari(navigator.userAgent) && !isStandalone()} canInstall={install !== null}
+                iosGuide={isIos(navigator) && !isStandalone()} canInstall={install !== null}
                 onSave={target => { void run(target); }}
                 onCancel={() => abort.current?.abort()}
                 onDelete={target => { void remove(target); }}

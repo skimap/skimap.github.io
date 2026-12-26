@@ -1,8 +1,8 @@
 // Getting the app onto the home screen, so the browser keeps saved maps.
 
-/** Safari on an iPhone or iPad: the only iOS browser that can add to the Home Screen. */
-export function isIosSafari(ua: string): boolean {
-    return /iPhone|iPad|iPod/.test(ua) && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\//.test(ua);
+/** An iPhone or iPad, in any browser. An iPad says it is a Mac, but no Mac has a touch screen. */
+export function isIos(nav: {userAgent: string; maxTouchPoints?: number}): boolean {
+    return /iPhone|iPad|iPod/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && (nav.maxTouchPoints ?? 0) > 1);
 }
 
 export function isStandalone(): boolean {

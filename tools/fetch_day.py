@@ -37,6 +37,7 @@ TIMEOUT = 60
 ID_RE = re.compile(r'^day-[A-Za-z0-9_-]{1,64}$')
 PRIORITY_FILE = REPO / 'build' / 'priority.json'
 PRIORITY_MAX = 100
+NAME_MAX = 80  # NAME_MAX in day/names.py
 AREA_RE = re.compile(r'[A-Za-z0-9_-]{1,64}')
 SEASON_RE = re.compile(r'^\d{4}-\d{2}$')
 
@@ -115,6 +116,20 @@ def clean_priority(raw):
     return out
 
 
+def clean_names(raw):
+    """The well-formed {"area", "name", "lat", "lon"} of an untrusted list, the first of each area."""
+    out = {}
+    for v in raw if isinstance(raw, list) else []:
+        try:
+            area, name, lat, lon = v['area'], v['name'], _num(v['lat']), _num(v['lon'])
+        except (TypeError, KeyError, ValueError):
+            continue
+        if (isinstance(area, str) and AREA_RE.fullmatch(area) and isinstance(name, str) and name.strip()
+                and len(name) <= NAME_MAX and name.isprintable() and abs(lat) <= 90 and abs(lon) <= 180):
+            out.setdefault(area, {'area': area, 'name': name.strip(), 'lat': lat, 'lon': lon})
+    return list(out.values())
+
+
 def fetch_raw(url, token, opener):
     """The export's bytes (size capped); a response above MAX_BYTES is an error."""
     req = urllib.request.Request(url.rstrip('/') + '/export', headers={'Authorization': f'Bearer {token}'})
@@ -141,7 +156,8 @@ def _checked(export):
     out = {'priority': export.get('priority', []), 'parts': export.get('parts', []),
            'archive': export.get('archive', []), 'decisions': export.get('decisions', []),
            'imported': export.get('imported', False), 'missing': export.get('missing', []),
-           'off_map': export.get('off_map', 0), 'removed': export.get('removed', [])}
+           'off_map': export.get('off_map', 0), 'removed': export.get('removed', []),
+           'names': export.get('names', [])}
     for k in ('parts', 'archive', 'decisions'):
         if not isinstance(out[k], list):
             raise ValueError('bad export')
@@ -157,7 +173,7 @@ def _checked(export):
 
 def parse_export(raw):
     """The export as a dict {"priority", "parts", "archive", "decisions", "imported", "missing",
-    "off_map", "removed"} (missing keys default to []/False/0). ValueError when it is not valid; a truncated
+    "off_map", "removed", "names"} (missing keys default to []/False/0). ValueError when it is not valid; a truncated
     stream is invalid JSON."""
     try:
         return _checked(json.loads(raw))
@@ -315,7 +331,7 @@ def _usable(item):
 def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_dir=OUT_DIR, legacy_dir=LEGACY_DIR,
         decisions_path=DECISIONS, priority_path=PRIORITY_FILE, exported_path=EXPORTED_FILE):
     """Fetch the export (live), else use the cached one, else the repository's archive; write the tracks,
-    the priority list, the decisions, the removed tracks and when the export was obtained. Returns "live",
+    the priority list, the decisions, the removed tracks, the approved names of ski areas and when the export was obtained. Returns "live",
     "cached" or "none". A failed fetch is quiet; anything failing after data was obtained raises. NoArchive when nothing is left."""
     export = exported = None
     mode = 'none'
@@ -369,11 +385,14 @@ def run(url, token, cache_path=CACHE_PATH, opener=urllib.request.urlopen, out_di
     _write_json(priority_path, clean_priority(export['priority']) if export else [])
     _write_json(decisions_path, export['decisions'] if export else [])
     removed_path = Path(decisions_path).with_name('removed.json')
+    names_path = Path(decisions_path).with_name('area_names.json')
     if export:
         _write_json(removed_path, export['removed'])
+        _write_json(names_path, clean_names(export['names']))
         _write_json(exported_path, {'exported': exported, 'source': mode})
     else:
         removed_path.unlink(missing_ok=True)
+        names_path.unlink(missing_ok=True)
         Path(exported_path).unlink(missing_ok=True)
     if mode == 'live':
         try:

@@ -12,6 +12,7 @@ const ACTION_TEXT = {
   report_official: 'studio.act.report_official', report_dismiss: 'studio.act.report_dismiss', decide: 'studio.act.decide',
   empty_bin: 'studio.act.empty_bin', import: 'studio.act.import', rebuild: 'studio.act.rebuild', undo: 'studio.act.undo',
   link: 'studio.act.link', merge: 'studio.act.merge', priority: 'studio.act.priority', undo_map: 'studio.act.undo_map',
+  name: 'studio.act.name', unname: 'studio.act.unname', reject_name: 'studio.act.reject_name',
   'batch:accept': 'studio.act.batchAccept', 'batch:bin': 'studio.act.batchBin', 'batch:hide': 'studio.act.batchHide', 'batch:official': 'studio.act.batchOfficial',
 } as const satisfies Record<string, StringKey>
 const ROLE_TEXT = {owner: 'studio.role.owner', editor: 'studio.role.editor', visitor: 'studio.role.visitor'} as const satisfies Record<string, StringKey>
@@ -21,7 +22,7 @@ const UNDO_PROBLEM = {
 
 const has = (table: object, key: string) => Object.prototype.hasOwnProperty.call(table, key)
 /** Kinds whose target says nothing a person would recognise. */
-const NO_TARGET = new Set(['bin', 'archive', 'account', 'passkey', 'google', 'build'])
+const NO_TARGET = new Set(['bin', 'archive', 'account', 'passkey', 'google', 'build', 'area_name'])
 
 /** "{what happened} · {what it happened to}": a ski day by name, a slope section by its word, no target for the rest. */
 export function describeEntry(e: LogEntry, t: T): string {

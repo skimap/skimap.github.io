@@ -35,6 +35,7 @@ from .decisions import DecisionsMixin
 from .errors import StoreError
 from .fingerprint import fingerprint
 from .gpx import PLAIN_HEAD, GpxError, first_day, parse_gpx, plain_gpx
+from .names import NamesMixin
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
 
@@ -141,6 +142,11 @@ create table if not exists decisions(
   accept integer not null default 0, hide integer not null default 0,
   run text, signed integer, grade integer, active integer not null default 1,
   added text not null, changed integer);
+create table if not exists name_ideas(
+  id integer primary key autoincrement, account text not null, area text not null, name text not null,
+  lat real not null, lon real not null, near text not null, added text not null, unique(account, area));
+create table if not exists area_names(
+  area text primary key, name text not null, lat real not null, lon real not null, near text not null);
 create table if not exists meta(key text primary key, value text not null);
 create table if not exists limits(
   kind text not null, key text not null, day text not null, n integer not null,
@@ -171,7 +177,7 @@ def locked(fn):
     return wrapper
 
 
-class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
+class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin):
     def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000, editors=(),
                  resorts=None, prune_push=True):
         self.path = path
@@ -355,6 +361,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._trim_day_push(keep)
             self._db.execute("update or ignore reports set account=? where account=?", (keep, gone))
             self._db.execute("delete from reports where account=?", (gone,))
+            self._db.execute("update or ignore name_ideas set account=? where account=?", (keep, gone))
+            self._db.execute("delete from name_ideas where account=?", (gone,))
             self._db.execute("delete from sessions where account=?", (gone,))
             self._db.execute("delete from accounts where id=?", (gone,))
             self.log_note(keep, "merge", "account", gone, role=self.role_of(keep) or "visitor")
@@ -426,6 +434,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("update or ignore reports set account=? where account=? and kind in ('descent','track')",
                              (DELETED, account))
             self._db.execute("delete from reports where account=?", (account,))
+            self._db.execute("delete from name_ideas where account=?", (account,))
             self._db.execute("delete from sessions where account=?", (account,))
             self._db.execute("delete from credentials where account=?", (account,))
             self._db.execute("delete from add_keys where account=?", (account,))
@@ -1025,7 +1034,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             "(select max(p.official) from parts p where p.upload=u.id) "
             "from uploads u left join tracks t on t.id='day-'||u.id where coalesce(t.state,'map')!='bin' "
             "order by u.rowid desc limit 50")]
-        return {"reported": self._report_items(), "recent": recent, "disk_low": self.free_bytes() < MIN_FREE_BYTES}
+        return {"reported": self._report_items(), "recent": recent, "disk_low": self.free_bytes() < MIN_FREE_BYTES,
+                **self.names_view()}
 
     def _report_items(self):
         reported = []
@@ -1307,7 +1317,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     def export_stream(self):
         """The export as bytes chunks of `{"priority":[...],"parts":[...],"archive":[...],"decisions":[...],
-        "imported":bool,"missing":[ids],"off_map":int,"removed":[ids]}`, built from the stored JSON text
+        "imported":bool,"missing":[ids],"off_map":int,"removed":[ids],"names":[...]}`, built from the stored JSON text
         without parsing it, a batch of rows at a time (memory stays flat as uploads grow). The lock is
         taken per batch only."""
         yield b'{"priority":' + json.dumps(self.priority()).encode("utf-8") + b',"parts":['
@@ -1371,7 +1381,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         yield b',"imported":' + (b"true" if row and row[0] == "1" else b"false")
         yield b',"missing":' + json.dumps(missing).encode("utf-8") + b',"off_map":%d' % off_map
         removed = self._export_removed(edited_out)
-        yield b',"removed":' + json.dumps(removed, separators=(",", ":")).encode("utf-8") + b"}"
+        yield b',"removed":' + json.dumps(removed, separators=(",", ":")).encode("utf-8")
+        yield b',"names":' + json.dumps(self._export_names(), separators=(",", ":")).encode("utf-8") + b"}"
 
     @locked
     def _export_removed(self, edited_out):

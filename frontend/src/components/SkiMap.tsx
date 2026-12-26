@@ -147,6 +147,7 @@ function loadHutsShown(): boolean {
 interface PinState { at: LatLon; label: string | null; time: string | null; mine: boolean }
 interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean} }
 const PIN_ZOOM = 15;
+const PLACE_ZOOM = 13; // a small ski area fits the screen
 /** The meeting point being named before it is sent to the group. */
 interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean; suggestion?: Suggestion }
 
@@ -683,7 +684,14 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         void track.toggle(id);
         if (wide) setDocked(true);
     }, [track, wide]);
-    const reportsTrack = {showingId: track.showingId, failedId: track.failedId, onShow: showReport, onStop: track.hide};
+    const showPlace = useCallback((at: LatLon, label: string) => {
+        setPin({at, label, time: null, mine: false});
+        tapped('pin', null);
+        if (wide) setDocked(true);
+        show('pin');
+        map?.flyTo({center: [at[1], at[0]], zoom: PLACE_ZOOM});
+    }, [map, show, tapped, wide]);
+    const reportsTrack = {showingId: track.showingId, failedId: track.failedId, onShow: showReport, onStop: track.hide, onShowPlace: showPlace};
     // The chip's way back: Your days (the days tab, or the day sheet on a phone) or Reports (docked, or the sheet).
     const backToShown = useCallback(() => {
         if (shownFrom === 'days') {

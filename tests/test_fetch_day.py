@@ -505,7 +505,7 @@ def test_parse_export_rejects_wrong_types(body):
 def test_parse_export_defaults_and_priority():
     assert fetch_day.parse_export(b'{"priority":["a"]}') == {
         "priority": ["a"], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0,
-        "removed": []}
+        "removed": [], "names": []}
     with pytest.raises(ValueError):
         fetch_day.parse_export(b'{"parts":[')
 
@@ -652,3 +652,13 @@ def test_tracks_binned_long_ago_do_not_mask_a_degraded_export(rig):
 def test_a_fresh_clean_out_on_top_of_older_ones_is_accepted(rig):
     rig.run(export(archive=archive_of(10), off_map=5))
     assert rig.run(export(archive=archive_of(2), off_map=13)) == "live"
+
+
+def test_approved_names_are_written_and_bad_ones_dropped(rig):
+    good = {"area": "a1", "name": "Síkfőkút", "lat": 47.9, "lon": 20.4}
+    rig.run({"parts": [part()], "names": [good, {**good, "name": "Second"}, {**good, "area": "../x"}, 5,
+                                          {**good, "area": "b", "lat": "x"}, {**good, "area": "c", "name": "a\nb"}]})
+    names = rig.dec.with_name("area_names.json")
+    assert json.loads(names.read_text()) == [good]
+    rig.run({"parts": [part()]})  # an older server
+    assert json.loads(names.read_text()) == []

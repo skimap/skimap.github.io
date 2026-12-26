@@ -41,7 +41,16 @@ export interface ReportedItem {
 /** The last three are missing from an older day server. */
 export interface RecentUpload { id: string; added: string; season: string; parts: number; resort?: string | null; hidden?: boolean; official?: boolean }
 /** `disk_low`: the server is short of space and takes no uploads. */
-export interface AdminView { reported: ReportedItem[]; recent: RecentUpload[]; disk_low?: boolean }
+/** A suggested name for a ski area without one, and an approved one. `near`: the town the card named it by. */
+export interface AreaName { area: string; name: string; lat: number; lon: number; near: string }
+export interface NameIdea extends AreaName { id: number; added: string }
+export type NamelessPlace = Omit<AreaName, 'name'>
+export type NameDecision = {action: 'approve'; id: number; name: string} | {action: 'reject'; id: number} | {action: 'take_back'; area: string}
+/** As NAME_MIN and NAME_MAX in day/names.py. */
+export const NAME_MIN = 2
+export const NAME_MAX = 80
+/** An older day server sends no names. */
+export interface AdminView { reported: ReportedItem[]; recent: RecentUpload[]; disk_low?: boolean; names?: NameIdea[]; named?: AreaName[] }
 export type AdminAction = 'restore' | 'official'
 export type TrackAction = 'hide' | 'restore' | 'official' | 'dismiss'
 
@@ -113,6 +122,11 @@ export const adminAction = (id: string, action: AdminAction, token: string) =>
 /** The owner's decision on a reported track (the name goes in the body: archive names hold spaces). */
 export const adminTrack = (target: string, action: TrackAction, token: string) =>
   dayRequest<void>('/day/admin/track', json('POST', {target, action}), token)
+
+/** A name for a ski area that has none: the owner decides. */
+export const suggestName = (place: NamelessPlace, name: string, token: string) =>
+  dayRequest<void>('/day/names', json('POST', {...place, name}), token)
+export const decideName = (d: NameDecision, token: string) => dayRequest<void>('/day/admin/names', json('POST', d), token)
 
 export const logout = (token: string) => dayRequest<void>('/day/logout', {method: 'POST'}, token)
 

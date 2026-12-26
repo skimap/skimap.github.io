@@ -38,6 +38,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from tools.area_names import name_areas
 from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, area_record, basemap_key, build_basemap,
                                  copy_fonts, plan_base,
                                  track_areas)
@@ -77,6 +78,7 @@ LIFTS = REPO / 'json' / 'lifts' / 'lifts.geojson'
 SKI_AREAS = REPO / 'frontend' / 'public' / 'map_data.json'  # merge.py made it from this build's tracks
 RUNS = REPO / 'json' / 'runs' / 'runs.geojson'
 TRACKED = REPO / AREAS_FILE
+AREA_NAMES = REPO / 'build' / 'day' / 'area_names.json'  # names the owner approved, written by tools/fetch_day.py
 PRIORITY_FILE = REPO / 'build' / 'priority.json'  # the owner's priority areas, written by tools/fetch_day.py
 # what later stages and the publish read of the europe stage
 EUROPE_FILES = ['europe.pmtiles', 'areas.json', 'eu_all_runs.geojsonl', 'eu_route_runs.jsonl', 'eu_lifts.jsonl']
@@ -471,6 +473,11 @@ def main(argv=None):
     except Exception as e:
         print(f'warning: europe stage failed, publishing without europe/areas: {type(e).__name__}: {e}',
               file=sys.stderr)
+    if 'areas' in files and AREA_NAMES.exists():
+        try:  # not in the europe stage: a new name must not compute Europe again
+            print(f"names: {name_areas(files['areas'], AREA_NAMES)} ski areas have a name that people suggested")
+        except Exception as e:
+            print(f'warning: the suggested names of ski areas are left out: {type(e).__name__}: {e}', file=sys.stderr)
     if 'areas' in files and TRACKED.exists():
         try:
             mark_tracked(files['areas'], TRACKED)

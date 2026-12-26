@@ -338,6 +338,12 @@ class Handler(BaseHTTPRequestHandler):
             if store.report(account, body.get("kind"), body.get("target"), body.get("reason"), self._client_ip()):
                 return self._send(204)
             return self._json(202, {"queued": True})
+        if parts == ["names"] and method == "POST":
+            store.suggest_name(self._account(), self._read_json(), self._client_ip())
+            server.notify_new("name")
+            return self._send(204)
+        if parts == ["admin", "names"] and method == "POST":
+            return self._decide_name(self._owner(), self._read_json())
         if parts == ["admin", "build"] and method in ("GET", "POST"):
             account = self._owner()
             try:
@@ -502,6 +508,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._stream(store.export_stream())
         raise ApiError(404, "not_found")
 
+    def _decide_name(self, account: str, body: dict) -> None:
+        """approve (with the owner's wording, if given) or reject a suggested name, or take an approved one back."""
+        store, action = self.server.store, body.get("action")
+        if action == "approve":
+            store.approve_name(account, body.get("id"), body.get("name"))
+        elif action == "reject":
+            store.reject_name(account, body.get("id"))
+        elif action == "take_back":
+            store.take_back_name(account, body.get("area"))
+        else:
+            raise ApiError(400, "bad_action")
+        self._send(204)
+
     # -- sign-in --
 
     def _session(self, account: str) -> None:
@@ -630,7 +649,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(422, e.code) from None
             # Only what was read is kept: a name, a note or a pulse in the file is not.
             out = store.add_upload(account, ip, plain_gpx(segments), result, counted=True, date=date or first_day(segments))
-            server.notify_upload()  # returns at once; the push goes out in the background
+            server.notify_new("upload")  # returns at once; the push goes out in the background
             return out, result
         finally:
             server.parse_slots.release()
@@ -709,20 +728,21 @@ class DayServer(ThreadingHTTPServer):
     request_queue_size = 128  # phones that connect in the same moment wait here; the default of 5 turned them away
     pusher = None
     clock = staticmethod(time.time)
-    last_push = None
     on_slope = None  # day/slopes.py: is a point at a lift or on a slope? None: both ends of every day are cut
 
-    def notify_upload(self) -> None:
-        """Tell the owners about an upload: at most one push per PUSH_EVERY, never blocks, never raises."""
+    def notify_new(self, kind: str) -> None:
+        """Tell the owners about an upload or a suggested name: at most one push of a kind per PUSH_EVERY, never
+        blocks, never raises."""
         try:
             if self.pusher is None:
                 return
             with self.push_lock:
                 now = self.clock()
-                if self.last_push is not None and now - self.last_push < PUSH_EVERY:
+                last = self.last_push.get(kind)
+                if last is not None and now - last < PUSH_EVERY:
                     return
-                self.last_push = now
-            self.notify_owners("upload")
+                self.last_push[kind] = now
+            self.notify_owners(kind)
         except Exception as e:
             print("push", type(e).__name__, file=sys.stderr, flush=True)
 
@@ -770,6 +790,7 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.on_slope = on_slope
     server.clock = clock
     server.push_lock = threading.Lock()
+    server.last_push = {}  # kind: when
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
     server.api_limiter = RateLimiter(API_HITS, AUTH_WINDOW)
     server.key_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)

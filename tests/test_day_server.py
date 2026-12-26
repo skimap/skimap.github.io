@@ -659,8 +659,8 @@ def test_gone_subscriptions_are_dropped(env, ec_k):
         fake = FakePusher(status=status)
         t = owner_with_push(api, store, server, ec_k, fake, clock=lambda: 10_000.0 + status * 10_000)
         assert store.push_endpoints() == [EPUSH]
-        server.last_push = 0
-        server.notify_upload()
+        server.last_push = {}
+        server.notify_new("upload")
         assert fake.done.wait(5)
         for _ in range(50):
             if not store.push_endpoints():

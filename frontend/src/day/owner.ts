@@ -1,7 +1,7 @@
 // Whether the signed-in person is the site owner: GET /day/admin answers 200 for an owner and 403 for
 // everyone else. Asked once per token; an offline or failed answer is "not owner for now" and is asked
 // again the next time it is wanted.
-import {admin, dayEnabled} from './client'
+import {admin, type AdminView, dayEnabled} from './client'
 
 export type OwnerCheck = 'owner' | 'not_owner' | 'unknown' | 'signed_out' | 'skipped'
 
@@ -14,7 +14,10 @@ export function subscribeOwner(fn: () => void): () => void {
   return () => { subs.delete(fn) }
 }
 
-/** How many reported items the owner's list held when last seen (0 for anyone else). */
+/** What waits for the owner: the reported items and the suggested names. */
+export const toReview = (v: AdminView | undefined): number => (v?.reported?.length ?? 0) + (v?.names?.length ?? 0)
+
+/** How many items to review the owner's list held when last seen (0 for anyone else). */
 export function reportedCount(token: string | null): number {
   return token !== null && known?.token === token && known.owner ? known.reported : 0
 }
@@ -51,7 +54,7 @@ export async function checkOwner(token: string | null, enabled = dayEnabled(), r
   inflight = token
   try {
     const r = await admin(token)
-    if (r.ok) return settle(token, true, r.data?.reported?.length ?? 0)
+    if (r.ok) return settle(token, true, toReview(r.data))
     if (r.status === 403) return settle(token, false, 0)
     if (known?.token === token && known.owner) return 'owner' // a failed refresh keeps the last count
     return r.status === 401 ? 'signed_out' : 'unknown'

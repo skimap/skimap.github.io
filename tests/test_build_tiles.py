@@ -109,6 +109,7 @@ def fake_builders(monkeypatch, tmp_path):
     builds = itertools.count(1)  # one version per build: real builds are minutes apart
     monkeypatch.setattr(build_tiles, 'make_version', lambda sha: f'20261211-{next(builds):04d}-{sha}')
     monkeypatch.setattr(build_tiles, 'PRIORITY_FILE', tmp_path / 'no-priority.json')
+    monkeypatch.setattr(build_tiles, 'AREA_NAMES', tmp_path / 'no-names.json')
     monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
     monkeypatch.setattr(build_tiles, 'build_eu_sun', build_eu_sun)
     monkeypatch.setattr(build_tiles, 'build_eu_hillshade', lambda runs, client, bucket, budget_s, **kw: None)
@@ -1745,3 +1746,29 @@ def test_a_failed_page_file_does_not_stop_the_map(fake_builders, tmp_path, monke
     m = build_tiles.main(['--local', str(tmp_path / 'site'), '--skip-basemap', '--work', str(tmp_path / 'work')])
     assert 'resorts' not in m and 'segstats' in m
     assert 'publishing without resorts' in capsys.readouterr().err
+
+
+def test_an_approved_name_is_published_and_gets_its_towns(fake_builders, tmp_path, monkeypatch, capsys):
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = {'europe': out_dir / 'europe.pmtiles', 'areas': out_dir / 'areas.json'}
+        out['areas'].write_text('{"areas":[{"id":"a","name":null,"lon":14.1,"lat":47.1,"country":"AT"}]}')
+        (out_dir / 'eu_all_runs.geojsonl').write_text('')
+        tiny_archive(out['europe'])
+        return out
+    names = tmp_path / 'area_names.json'
+    monkeypatch.setattr(build_tiles, 'AREA_NAMES', names)
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'load_towns', lambda: [Town(47.11, 14.17, True, 3714, ('Murau',))])
+    site = tmp_path / 'site'
+
+    def published():
+        m = build_tiles.main(['--local', str(site), '--work', str(tmp_path / 'w')])
+        return json.loads((site / m['areas']).read_text())['areas'][0]
+    assert published()['name'] is None
+    names.write_text('[{"area":"a","name":"Kreischberg","lat":47.1,"lon":14.1}]')
+    got = published()
+    assert got['name'] == 'Kreischberg' and got['towns'][0][1] == 'Murau'
+    names.write_text('{broken')
+    assert published()['name'] is None
+    assert 'warning: the suggested names of ski areas are left out' in capsys.readouterr().err

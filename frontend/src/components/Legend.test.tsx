@@ -160,3 +160,35 @@ describe('name switches', () => {
         }
     });
 });
+
+describe('the switch for the recordings', () => {
+    const T = STRINGS.hu;
+    const both = (p: Partial<Parameters<typeof LayersSheet>[0]>) => [
+        renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat hasSun hasSurface hasNames onLayerChange={noop} onClose={noop} {...p}/>),
+        renderToStaticMarkup(<Legend layer="piste" hasHeat hasSun hasSurface hasNames onLayerChange={noop} onOpenLayers={noop} {...p}/>),
+    ];
+    it('is right under the steepness colours, with its state', () => {
+        for (const recorded of [true, false]) {
+            for (const h of both({recorded})) {
+                const at = h.indexOf(T['layers.recorded']);
+                expect(at).toBeGreaterThan(h.indexOf(T['group.black']));
+                expect(h.indexOf(T['names.runs'])).toBeGreaterThan(at);
+                expect(h.indexOf('role="switch"')).toBeLessThan(at);
+                expect(h.slice(h.indexOf('role="switch"')).startsWith(`role="switch" aria-checked="${recorded}"`)).toBe(true);
+            }
+        }
+    });
+    it('off, takes the keys of the recordings with it and does not say that nobody was there', () => {
+        const recordings = ['lift', 'legend.contours', 'seg.flatArea', 'legend.thin', 'legend.estimated', 'legend.tapSegment'] as const;
+        for (const h of both({recorded: false})) {
+            for (const key of recordings) expect(h, key).not.toContain(`>${T[key]}<`);
+            expect(h).toContain(T['legend.estimatedAll']);
+        }
+        for (const h of both({recorded: true})) expect(h).not.toContain(T['legend.estimatedAll']);
+    });
+    it('is offered only in the Steepness view of a build with sections and official runs', () => {
+        for (const p of [{layer: 'sun'}, {layer: 'heat'}, {hasSurface: false}, {hasNames: false}] as const) {
+            for (const h of both(p)) expect(h).not.toContain(T['layers.recorded']);
+        }
+    });
+});

@@ -1,4 +1,4 @@
-// A European run's terrain-model estimate, from the eu_runs layer (tools/europe.py): grades in %,
+// A European run's terrain-model estimate, from the eu_runs or eu_covered layer (tools/europe.py): grades in %,
 // length and drop in metres.
 import type {StringKey} from '../i18n'
 
@@ -10,6 +10,8 @@ export interface Estimate {
     max: number;
     len: number;
     drop: number;
+    /** Tapped where a recorded section covers the run (eu_covered): the measured numbers are behind the switch. */
+    recorded?: true;
 }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -20,7 +22,8 @@ export function pickEstimate(features: { properties: Record<string, unknown> | n
     for (const f of features) {
         const p = f.properties;
         if (!p || !num(p.avg) || !num(p.max) || !num(p.len) || !num(p.drop)) continue;
-        return {id: String(p.id ?? ''), name: str(p.name), diff: str(p.diff), avg: p.avg, max: p.max, len: p.len, drop: p.drop};
+        return {id: String(p.id ?? ''), name: str(p.name), diff: str(p.diff), avg: p.avg, max: p.max, len: p.len, drop: p.drop,
+            ...(str(p.seg) === null ? {} : {recorded: true as const})};
     }
     return null;
 }

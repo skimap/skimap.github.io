@@ -53,6 +53,7 @@ import {cleanLabel, decideAutoGo, type PendingGo, type SheetReport, everyoneMin,
 import type {Meet} from '../live/client'
 import {LayerId} from '../legend'
 import {NAMES_STORAGE_KEY, NamesShown, storedNames} from '../map/names'
+import {RECORDED_STORAGE_KEY, recordedValue, storedRecorded} from '../map/recorded'
 import {format, StringKey, useLang} from '../i18n'
 import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLink} from '../route/share'
 import {setMarker} from '../map/routeLayer'
@@ -116,6 +117,14 @@ function loadNames(): NamesShown {
         return storedNames(localStorage.getItem(NAMES_STORAGE_KEY));
     } catch {
         return storedNames(null);
+    }
+}
+
+function loadRecorded(): boolean {
+    try {
+        return storedRecorded(localStorage.getItem(RECORDED_STORAGE_KEY));
+    } catch {
+        return true;
     }
 }
 
@@ -184,6 +193,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const setNames = useCallback((n: NamesShown) => {
         setNamesState(n);
         try { localStorage.setItem(NAMES_STORAGE_KEY, JSON.stringify(n)); } catch { /* private mode */ }
+    }, []);
+    const [recordedOn, setRecordedOn] = useState(loadRecorded);
+    // Offered only where there is something to switch between; a stored "off" must not empty an older build's map.
+    const recorded = recordedOn || !manifest.segments || !manifest.europe;
+    const setRecorded = useCallback((on: boolean) => {
+        setRecordedOn(on);
+        // A card about a line that is no longer drawn goes with it.
+        setSheets(s => closeSheet(closeSheet(closeSheet(s, 'descent'), 'segment'), 'estimate'));
+        try { localStorage.setItem(RECORDED_STORAGE_KEY, recordedValue(on)); } catch { /* private mode */ }
     }, []);
     const [map, setMap] = useState<maplibregl.Map | null>(null);
     // The sentence for a newcomer goes for good with its X, or once they have reached a ski area.
@@ -680,11 +698,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} circles={circles} otherAreas={others} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} onSunEdge={sun.selectEdge} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunFeatures={sun.features} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} onSunEdge={sun.selectEdge} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
-                    hasNames={!!manifest.europe} names={names} onNames={setNames}
+                    hasNames={!!manifest.europe} names={names} onNames={setNames} recorded={recorded} onRecorded={setRecorded}
                     onOpenLayers={openLayers} lift={legendLift({barShown, barHeight, panelHeight: sunPanelShown ? panelHeight : 0, wide, bottomBar: chrome.bottomBar})}
                     bottomBar={chrome.bottomBar} layersOffset={chrome.layersOffset} rightOffset={chrome.rightWidth}/>
             </div>
@@ -747,7 +765,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                          onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
             <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}
                          hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
-                         hasNames={!!manifest.europe} names={names} onNames={setNames}/>
+                         hasNames={!!manifest.europe} names={names} onNames={setNames} recorded={recorded} onRecorded={setRecorded}/>
             <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled(), owner: daySession.owner})} onRow={onMoreRow}
                        offlineValue={offlineRowValue(savedAreas(), t)}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>

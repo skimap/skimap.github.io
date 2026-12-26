@@ -25,7 +25,7 @@ export function EstimateBody({e}: { e: Estimate }) {
             <StatTile label={t('est.drop')} value={`≈${Math.round(e.drop)} m`}/>
         </div>
         {group && <p className="m-0 text-subhead text-ink-2">{format(t('est.marked'), {diff: t(group)})}</p>}
-        <p className="m-0 text-footnote text-ink-2">{t('est.note')}</p>
+        <p className="m-0 text-footnote text-ink-2">{t(e.recorded ? 'est.noteRecorded' : 'est.note')}</p>
     </>;
 }
 

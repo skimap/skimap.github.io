@@ -8,6 +8,9 @@ describe('pickEstimate', () => {
         expect(pickEstimate([{properties: PROPS}, {properties: {...PROPS, id: 'r2'}}]))
             .toEqual({id: 'r1', name: 'Hahnenkamm', diff: 'advanced', avg: 23.4, max: 41.2, len: 1234, drop: 310});
     });
+    it('knows a stretch that a recorded section covers', () => {
+        expect(pickEstimate([{properties: {...PROPS, g: 12, seg: 'k-1'}}])).toMatchObject({id: 'r1', recorded: true});
+    });
     it('keeps an unnamed run with no difficulty', () => {
         expect(pickEstimate([{properties: {...PROPS, name: undefined, diff: null}}])).toMatchObject({name: null, diff: null});
     });

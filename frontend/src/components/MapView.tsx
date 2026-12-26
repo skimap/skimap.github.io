@@ -8,6 +8,7 @@ import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {areaFeatures, NamedPlace} from '../map/resortNames'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
+import {recordedVisibility} from '../map/recorded'
 import {pickDescent} from '../map/descents'
 import {flatPattern, pickSegment, wayIcon} from '../map/segments'
 import type {LatLon} from '../route/graph'
@@ -57,6 +58,8 @@ interface MapViewProps {
     dim?: boolean;
     /** Which of the slope and lift names are switched on. */
     names: NamesShown;
+    /** The tracks and slope sections are switched on; off, only the dashed official runs are drawn. */
+    recorded: boolean;
     onSunEdge: (e: number | null) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
@@ -74,7 +77,7 @@ interface MapViewProps {
 
 function styleFor(p: MapViewProps): StyleSpecification {
     const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim, p.names,
-        p.hiddenSegments, false, p.estimate);
+        p.hiddenSegments, false, p.estimate, p.recorded);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areaFeatures(p.circles);
     (style.sources['resort-names'] as { data: unknown }).data = areaFeatures(p.otherAreas);
@@ -129,7 +132,7 @@ export default function MapView(props: MapViewProps) {
         (window as unknown as { __map?: maplibregl.Map }).__map = map;
 
         // A hidden list that arrived before the style loaded found no layer to filter.
-        map.once('style.load', () => applySegmentFilters(map, latest.current.segment, latest.current.hiddenSegments));
+        map.once('style.load', () => applySegmentFilters(map, latest.current.segment, latest.current.hiddenSegments, latest.current.recorded));
 
         // Tiles an archive does not hold are expected (see map/protocol.ts); report anything else.
         map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });
@@ -193,10 +196,10 @@ export default function MapView(props: MapViewProps) {
             latest.current.onSegment(null, null);
             // Measured data wins: an estimated run is only asked for where no segment or descent is.
             const estimate = map.getLayer('eu-runs-hit')
-                ? pickEstimate(map.queryRenderedFeatures(e.point, {layers: ['eu-runs-hit']})) : null;
+                ? pickEstimate(map.queryRenderedFeatures(e.point, {layers: ['eu-runs-hit', 'eu-covered-hit']})) : null;
             latest.current.onEstimate?.(estimate, estimate === null ? null : at);
         });
-        const hover = ['segments-hit', 'descents-hit', 'eu-runs-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];
+        const hover = ['segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'
@@ -292,8 +295,16 @@ export default function MapView(props: MapViewProps) {
 
     useEffect(() => {
         const map = mapRef.current;
-        if (map) applySegmentFilters(map, props.segment, props.hiddenSegments);
-    }, [props.segment, props.hiddenSegments]);
+        if (map) applySegmentFilters(map, props.segment, props.hiddenSegments, props.recorded);
+    }, [props.segment, props.hiddenSegments, props.recorded]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map) return;
+        for (const [id, visibility] of Object.entries(recordedVisibility(props.recorded, props.layer))) {
+            if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visibility);
+        }
+    }, [props.recorded, props.layer]);
 
     return <div ref={container} className="absolute inset-0" data-testid="map"/>;
 }

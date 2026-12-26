@@ -15,7 +15,7 @@ The new privacy notice is live since 24 December. Pull request 49, whose shorter
 > 📍 kijelölhettek rajta találkozót a barátaiddal
 > 📶 ha előre elmented, térerő nélkül is megy
 >
-> Már 59 síterepről van felvétel, de a szakaszok csaknem fele még egyetlen lesikláson alapul. Ebben kérem a segítségeteket: ha rögzíteni szoktad a síelésedet, tedd fel egy napodat! Egy GPX-fájl kell hozzá és egy belépés, a videó végén lépésről lépésre megmutatom. A térképre név és dátum nélkül kerül.
+> Már 4 789 lesiklás van rajta, de a szakaszok csaknem fele még egyetlen lesikláson alapul. Ebben kérem a segítségeteket: ha rögzíteni szoktad a síelésedet, tedd fel egy napodat! Egy GPX-fájl kell hozzá és egy belépés, a videó végén lépésről lépésre megmutatom. A térképre név és dátum nélkül kerül.
 >
 > 👉 https://siterkep.hu/?add=1
 >
@@ -23,7 +23,7 @@ The new privacy notice is live since 24 December. Pull request 49, whose shorter
 >
 > A napsütés és a meredekség becslés, a helyszíni táblák az irányadók. Térkép: © OpenStreetMap közreműködők · Időjárás: Open-Meteo.com
 
-59 ski areas, and 4,198 of 9,488 sections (44 %) resting on one recorded run: `video/facts.mjs`, 26 December. Read them again on the day of posting.
+4,789 recorded runs, the number that the film shows too (`COUNT` in `lejto/film.js`), and 4,198 of 9,488 sections (44 %) resting on one recorded run: `video/facts.mjs`, 26 December. Read them again on the day of posting. The number of ski areas is left out on purpose: it counts some twice, a wide region beside its parts.
 
 ## Shorter, for Reels
 

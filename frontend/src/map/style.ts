@@ -7,6 +7,7 @@ import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 import {FLAT_PATTERN, GRADE_COLORS} from './segments'
 import {NAMES_ON, nameLayers, namesDimmed, NamesShown} from './names'
+import {recordedVisibility} from './recorded'
 import {resortNameLayers} from './resortNames'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
@@ -111,7 +112,7 @@ export function surfacePaint(showing: boolean, detail = false, estimate: string 
         'segment-flat': ['fill-opacity', showing ? 0.2 : 1],
         'eu-runs': ['line-opacity', estimated(0.85)],
         'eu-pieces': ['line-opacity', estimated(0.9)],
-        'eu-covered': ['line-opacity', showing ? 0.3 : 0.9],
+        'eu-covered': ['line-opacity', estimated(0.9)],
     };
 }
 
@@ -155,8 +156,9 @@ const FLAT: FilterSpecification = ['==', ['get', 'f'], 1];
 
 /** The filters of the slope section layers, with the sections hidden since the build (see day/hidden.ts) taken
  *  out, and of the layer drawing their stretch as an official run instead. `breaks` and `contours` carry no
- *  section id and stay until the next build, like the steepness wash. */
-export function segmentFilters(segment: string | null, hidden: string[] = []): Record<string, FilterSpecification | undefined> {
+ *  section id and stay until the next build, like the steepness wash. `recorded` off: the sections are not
+ *  drawn (see recorded.ts), and every stretch they cover is an official run. */
+export function segmentFilters(segment: string | null, hidden: string[] = [], recorded = true): Record<string, FilterSpecification | undefined> {
     const mine: FilterSpecification = ['==', ['get', 'id'], segment ?? ''];
     const base: Record<string, FilterSpecification | undefined> = {
         'segment-ground': undefined,
@@ -169,7 +171,7 @@ export function segmentFilters(segment: string | null, hidden: string[] = []): R
         'segments-hit': undefined,
         'segment-flat': FLAT,
     };
-    const covered: FilterSpecification = hidden.length ? ['in', ['get', 'seg'], ['literal', hidden]] : NONE;
+    const covered: FilterSpecification | undefined = !recorded ? undefined : hidden.length ? ['in', ['get', 'seg'], ['literal', hidden]] : NONE;
     if (!hidden.length) return {...base, 'eu-covered': covered};
     const notHidden: FilterSpecification = ['!', ['in', ['get', 'id'], ['literal', hidden]]];
     return {...Object.fromEntries(Object.entries(base).map(([id, f]) =>
@@ -177,8 +179,8 @@ export function segmentFilters(segment: string | null, hidden: string[] = []): R
 }
 
 /** Puts segmentFilters on the layers a live map has. */
-export function applySegmentFilters(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, segment: string | null, hidden: string[]): void {
-    for (const [id, filter] of Object.entries(segmentFilters(segment, hidden))) {
+export function applySegmentFilters(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, segment: string | null, hidden: string[], recorded = true): void {
+    for (const [id, filter] of Object.entries(segmentFilters(segment, hidden, recorded))) {
         if (map.getLayer(id)) map.setFilter(id, filter ?? null);
     }
 }
@@ -187,15 +189,16 @@ const estimateFilter = (id: string | null): FilterSpecification => id === null ?
 
 /** Marks the tapped run without recordings on a live map; surfacePaint fades the others. */
 export function applyEstimate(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, id: string | null): void {
-    for (const l of ['eu-selected-casing', 'eu-selected']) if (map.getLayer(l)) map.setFilter(l, estimateFilter(id));
+    for (const l of ['eu-selected-casing', 'eu-covered-selected-casing', 'eu-selected', 'eu-covered-selected']) if (map.getLayer(l)) map.setFilter(l, estimateFilter(id));
 }
 
 /** `detail`: the Studio's look, with dividing lines, travel arrows and the recorded lines on every slope section.
- *  The public map shows only the steepness colours and the height lines there. */
+ *  The public map shows only the steepness colours and the height lines there. `recorded`: the switch for all
+ *  that is drawn from recordings (see recorded.ts). */
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = [], highlight: number[] = [], dimmed = false,
-                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false, estimate: string | null = null): StyleSpecification {
+                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false, estimate: string | null = null, recorded = true): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -346,7 +349,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         },
     ] : [];
     const surface: LayerSpecification[] = [];
-    const sections = segmentFilters(segment, hiddenSegments);
+    const sections = segmentFilters(segment, hiddenSegments, recorded);
     const only = (id: string) => sections[id] ? {filter: sections[id]} : {};
     const fade = surfacePaint(selected !== null || highlight.length > 0 || dimmed, detail, estimate);
     const covers = !!(m.surface && m.segments && !detail);
@@ -397,7 +400,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             // it one. Above the wash and lines of the old build, which would hide it.
             ...(m.europe ? [{
                 id: 'eu-covered', type: 'line', source: 'europe', 'source-layer': 'eu_covered', minzoom: 12,
-                filter: sections['eu-covered'], layout: {...visible(piste), 'line-join': 'round'},
+                ...only('eu-covered'), layout: {...visible(piste), 'line-join': 'round'},
                 paint: {'line-color': estimateColor('g'), 'line-width': lineWidth(0.8), 'line-opacity': fade['eu-covered'][1],
                     'line-dasharray': [2, 1]},
             } as LayerSpecification] : []),
@@ -451,9 +454,12 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     // every measured layer. One line per run up to z12, then ~100 m pieces coloured by their own grade.
     const euLayers: LayerSpecification[] = m.europe ? [
         // The tapped run: a dark and a white band under its dashes, like the outline of a tapped slope section.
-        // Nothing is tapped this way in the Studio.
-        ...(detail ? [] : [['eu-selected-casing', '#141a26', 2.4], ['eu-selected', '#ffffff', 1.8]] as [string, string, number][]).map(([id, color, width]): LayerSpecification => ({
-            id, type: 'line', source: 'europe', 'source-layer': 'eu_runs', filter: estimateFilter(estimate),
+        // Nothing is tapped this way in the Studio. All dark bands first, or one would cut the other's white.
+        ...(detail ? [] : [
+            ['eu-selected-casing', 'eu_runs', '#141a26', 2.4], ['eu-covered-selected-casing', 'eu_covered', '#141a26', 2.4],
+            ['eu-selected', 'eu_runs', '#ffffff', 1.8], ['eu-covered-selected', 'eu_covered', '#ffffff', 1.8],
+        ] as [string, string, string, number][]).map(([id, from, color, width]): LayerSpecification => ({
+            id, type: 'line', source: 'europe', 'source-layer': from, filter: estimateFilter(estimate),
             layout: {...visible(piste), 'line-join': 'round', 'line-cap': 'round'},
             paint: {'line-color': color, 'line-width': lineWidth(width)},
         })),
@@ -474,6 +480,11 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             id: 'eu-runs-hit', type: 'line', source: 'europe', 'source-layer': 'eu_runs', layout: visible(piste),
             paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 18},
         },
+        ...(detail ? [] : [{
+            // The same where a section covers the run, for when the recordings are switched off.
+            id: 'eu-covered-hit', type: 'line', source: 'europe', 'source-layer': 'eu_covered', layout: visible(piste),
+            paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 18},
+        } as LayerSpecification]),
     ] : [];
     const heatLayers: LayerSpecification[] = m.heat
         ? [{id: 'heat', type: 'raster', source: 'heat', layout: visible(heat), paint: {'raster-fade-duration': 0}}]
@@ -532,6 +543,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;
     tracks.splice(at, 0, neutral, ...surface, ...shown);
     tracks.push(...sunLayers);
+    const switched = recordedVisibility(recorded, piste ? 'piste' : layer);
+    const follow = (l: LayerSpecification): LayerSpecification =>
+        l.id in switched ? {...l, layout: {...l.layout, visibility: switched[l.id]}} as LayerSpecification : l;
 
     return {
         version: 8,
@@ -540,6 +554,6 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sources,
         layers: [...groundLayers.filter(l => l.type === 'background'), ...lowGround,
             ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers,
-            ...(liftLines && !covers ? [liftLines] : []), ...euLayers, ...tracks, ...nameLabels, ...lowLabels, ...labels, ...areas],
+            ...(liftLines && !covers ? [liftLines] : []), ...euLayers.map(follow), ...tracks.map(follow), ...nameLabels, ...lowLabels, ...labels, ...areas],
     };
 }

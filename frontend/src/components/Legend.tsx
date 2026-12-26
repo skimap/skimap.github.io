@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {ReactNode, useEffect, useState} from 'react'
 import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import {StringKey, useLang} from '../i18n'
 import {useBackClose} from './useBackClose'
@@ -23,6 +23,9 @@ interface LayerProps {
     hasNames?: boolean;
     names?: NamesShown;
     onNames?: (names: NamesShown) => void;
+    /** The tracks and slope sections are drawn. The switch is offered with both `hasSurface` and `hasNames`. */
+    recorded?: boolean;
+    onRecorded?: (on: boolean) => void;
 }
 
 interface LegendProps extends LayerProps {
@@ -69,7 +72,7 @@ function LayerSwitch({layer, layers, onLayerChange}: Pick<LayerProps, 'layer' | 
 }
 
 /** The phone key: one bar of the eight steepness colours, as in the approved mockup. */
-function PisteBar() {
+function PisteBar({recorded, children}: {recorded: boolean; children?: ReactNode}) {
     const {t} = useLang();
     const colours = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
     const labels = [`<${PISTE_LIMITS[0]}`, ...PISTE_LIMITS.slice(1).map(String), `>${PISTE_LIMITS[PISTE_LIMITS.length - 1]}`];
@@ -87,16 +90,36 @@ function PisteBar() {
                     <span key={g.name} className="min-w-0 break-words" style={{gridColumn: `span ${g.items.length}`}}>{t(g.name)}</span>
                 ))}
             </div>
-            <span className="flex items-center gap-2 mt-3 text-subhead text-ink">
+            {children}
+            {recorded && <span className="flex items-center gap-2 mt-3 text-subhead text-ink">
                 <span className="inline-block w-7 h-[3px]" style={{background: LIFT_DASH}}/>{t('lift')}
-            </span>
+            </span>}
         </div>
     );
 }
 
-/** Keys for the surface layers, and the hint that segments can be tapped. */
-function SurfaceKeys() {
+/** The switch for the tracks and slope sections. */
+function RecordedSwitch({layer, hasSurface, hasNames, recorded = true, onRecorded}: Pick<LayerProps, 'layer' | 'hasSurface' | 'hasNames' | 'recorded' | 'onRecorded'>) {
     const {t} = useLang();
+    if (layer !== 'piste' || !hasSurface || !hasNames) return null;
+    return <SwitchRow label={t('layers.recorded')} checked={recorded} onChange={on => onRecorded?.(on)}/>;
+}
+
+/** The key of the dashed runs. */
+function EstimateKey({text}: {text: StringKey}) {
+    const {t} = useLang();
+    return (
+        <span className="flex items-center gap-2">
+            <span className="inline-block w-7 h-[3px] shrink-0" style={{background: ESTIMATE_DASH}} aria-hidden="true"/>
+            {t(text)}
+        </span>
+    );
+}
+
+/** Keys for the surface layers, and the hint that segments can be tapped; with the recordings off only the dashes. */
+function SurfaceKeys({recorded}: {recorded: boolean}) {
+    const {t} = useLang();
+    if (!recorded) return <div className="mt-3 text-subhead text-ink"><EstimateKey text="legend.estimatedAll"/></div>;
     return (
         <div className="mt-3 flex flex-col gap-2 text-subhead text-ink">
             <span className="flex items-center gap-2">
@@ -125,10 +148,7 @@ function SurfaceKeys() {
                    style={{background: THIN_HATCH}} aria-hidden="true"/>
                 {t('legend.thin')}
             </span>
-            <span className="flex items-center gap-2">
-                <span className="inline-block w-7 h-[3px] shrink-0" style={{background: ESTIMATE_DASH}} aria-hidden="true"/>
-                {t('legend.estimated')}
-            </span>
+            <EstimateKey text="legend.estimated"/>
             <span className="text-footnote text-ink-2">{t('legend.tapSegment')}</span>
         </div>
     );
@@ -165,8 +185,8 @@ function HeatKey() {
 }
 
 /** The key for one layer. */
-function LayerKey({layer, hasSurface}: {layer: LayerId; hasSurface: boolean}) {
-    return layer === 'piste' ? <><PisteBar/>{hasSurface && <SurfaceKeys/>}</> : layer === 'sun' ? <SunKey/> : <HeatKey/>;
+function LayerKey({layer, hasSurface, recorded, children}: {layer: LayerId; hasSurface: boolean; recorded: boolean; children?: ReactNode}) {
+    return layer === 'piste' ? <><PisteBar recorded={recorded}>{children}</PisteBar>{hasSurface && <SurfaceKeys recorded={recorded}/>}</> : layer === 'sun' ? <SunKey/> : <HeatKey/>;
 }
 
 /** A thumbnail of the layer's colours, for the phone key bar. */
@@ -193,21 +213,23 @@ function NameSwitches({layer, hasNames, names = NAMES_ON, onNames}: Pick<LayerPr
 }
 
 /** The layers sheet: the switch above the key of the chosen layer. */
-export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames}: LayerProps & {open: boolean; onClose: () => void}) {
+export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded}: LayerProps & {open: boolean; onClose: () => void}) {
     const {t} = useLang();
     useBackClose(open, onClose);
     const layers = availableLayers(hasHeat, hasSun);
     return (
         <BottomSheet open={open} onClose={onClose} title={t('layers.title')}>
             {layers.length > 1 && <div className="mb-3"><LayerSwitch layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
-            <LayerKey layer={layer} hasSurface={hasSurface}/>
+            <LayerKey layer={layer} hasSurface={hasSurface} recorded={recorded}>
+                <div className="mt-1"><RecordedSwitch layer={layer} hasSurface={hasSurface} hasNames={hasNames} recorded={recorded} onRecorded={onRecorded}/></div>
+            </LayerKey>
             <NameSwitches layer={layer} hasNames={hasNames} names={names} onNames={onNames}/>
         </BottomSheet>
     );
 }
 
 /** Phones: a compact key bar bottom-left that opens the layers sheet. From 640 px: the panel bottom-left. */
-export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
+export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
     const wide = useWide();
     const viewportWidth = useViewportWidth();
     // Only the first screen decides: from then on the key stays as the person left it, whatever the window's size.
@@ -240,8 +262,8 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
             {open && layer === 'piste' && (
                 <div className="px-3 pb-3 space-y-2 max-h-[calc(100dvh-10rem)] overflow-y-auto">
                     {PISTE_LEGEND.map(group => (
-                        <div key={group.name}>
-                            <div className="text-footnote font-semibold text-ink-2 mb-1">{t(group.name)}</div>
+                        <div key={group.name} className="flex items-center gap-3">
+                            <div className="w-32 shrink-0 text-footnote font-semibold text-ink-2">{t(group.name)}</div>
                             <div className="flex flex-wrap gap-x-3 gap-y-1">
                                 {group.items.map(item => (
                                     <span key={item.label} className="flex items-center gap-1 whitespace-nowrap">
@@ -252,11 +274,12 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
                             </div>
                         </div>
                     ))}
-                    <span className="flex items-center gap-1 whitespace-nowrap">
+                    <RecordedSwitch layer={layer} hasSurface={hasSurface} hasNames={hasNames} recorded={recorded} onRecorded={onRecorded}/>
+                    {recorded && <span className="flex items-center gap-1 whitespace-nowrap">
                         <span className="inline-block w-5 h-[3px]" style={{background: LIFT_DASH}}/>
                         {t('lift')}
-                    </span>
-                    {hasSurface && <SurfaceKeys/>}
+                    </span>}
+                    {hasSurface && <SurfaceKeys recorded={recorded}/>}
                     <NameSwitches layer={layer} hasNames={hasNames} names={names} onNames={onNames}/>
                 </div>
             )}

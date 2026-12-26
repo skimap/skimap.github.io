@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|start|welcome|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|recorded|start|welcome|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -4361,6 +4361,75 @@ async function namesScenario(browser) {
     }
 }
 
+/** The switch that leaves only the official runs: the recordings go, the dashes close up, and a tap finds them. */
+async function recordedScenario(browser) {
+    if (!manifest.segments || !manifest.europe) {
+        console.log('skipped recorded: the site has no sections or no official runs');
+        return;
+    }
+    const LINES = ['segments-hit', 'pieces-piste', 'eu-covered'];
+    for (const [name, size, phone] of [['phone', {width: 375, height: 812}, true], ['desktop', {width: 1280, height: 800}, false]]) {
+        step(`recorded ${name}: on at first`);
+        const {context, page, errors} = await freshContext(browser, size, phone);
+        await view(page, 15, 47.1945, 12.679);
+        const count = ids => page.evaluate(ids => ids.map(id => window.__map.queryRenderedFeatures({layers: [id]}).length), ids);
+        const [sections, tracks, covered] = await count(LINES);
+        check(sections > 0 && tracks > 0 && covered === 0, `sections and tracks are drawn, no dashes on them (got ${[sections, tracks, covered]})`);
+        const flip = async on => {
+            const where = await openLayers(page);
+            const sw = where.getByRole('switch', {name: 'Recorded slopes', exact: true});
+            const box = await sw.boundingBox();
+            check(box.height >= 44, `the switch is easy to hit (${box.height} px)`);
+            await sw.click();
+            check(await sw.getAttribute('aria-checked') === String(on), `the switch reads ${on ? 'on' : 'off'}`);
+            await page.screenshot({path: path.join(out, `recorded-${name}-${on ? 'on' : 'off'}-switch.png`)});
+            if (phone) {
+                await page.keyboard.press('Escape');
+                await where.waitFor({state: 'detached', timeout: 5000});
+            }
+            await idle(page);
+        };
+        const off = async when => {
+            const got = await count(LINES);
+            check(got[0] === 0 && got[1] === 0 && got[2] > 0, `${when}: no sections or tracks, dashes in their place (got ${got})`);
+        };
+        step(`recorded ${name}: off`);
+        await flip(false);
+        await off('off');
+        await page.screenshot({path: path.join(out, `recorded-${name}-off.png`)});
+
+        step(`recorded ${name}: a tap where a section was`);
+        const spot = await page.evaluate(() => {
+            const m = window.__map, {clientWidth: w, clientHeight: h} = m.getContainer();
+            for (let y = h * 0.3; y < h * 0.6; y += 6) for (let x = w * 0.4; x < w * 0.75; x += 6) {
+                const [top] = m.queryRenderedFeatures([x, y], {layers: ['eu-runs-hit', 'eu-covered-hit']});
+                if (top?.properties.seg) return {x, y};
+            }
+            return null;
+        });
+        check(spot, 'a covered stretch is in the middle of the screen');
+        if (phone) await page.touchscreen.tap(spot.x, spot.y); else await page.mouse.click(spot.x, spot.y);
+        const card = page.getByTestId('estimate-sheet');
+        await card.waitFor({timeout: 5000});
+        check((await card.innerText()).includes('switch on “Recorded slopes”'), 'the card says where the measured numbers are');
+        await idle(page);
+        check((await count(['eu-covered-selected']))[0] > 0, 'the tapped run is marked');
+        await page.screenshot({path: path.join(out, `recorded-${name}-card.png`)});
+
+        step(`recorded ${name}: kept, and back on`);
+        await page.reload();
+        await mapReady(page);
+        await idle(page);
+        await off('after a reload');
+        await flip(true);
+        const back = await count(LINES);
+        check(back[0] > 0 && back[1] > 0 && back[2] === 0, `on again as at first (got ${back})`);
+        check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+        await context.close();
+        console.log(`OK recorded ${name} ${size.width}x${size.height}`);
+    }
+}
+
 const browser = await chromium.launch();
 let liveServer = null;
 let code = 0;
@@ -4382,6 +4451,7 @@ try {
     else if (ONLY === 'sunny') { await sunnyScenario(browser); }
     else if (ONLY === 'resort') { await resortScenario(browser); }
     else if (ONLY === 'names') { await namesScenario(browser); }
+    else if (ONLY === 'recorded') { await recordedScenario(browser); }
     else if (ONLY === 'resortnames') { await resortNamesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
@@ -4405,6 +4475,7 @@ try {
     await rotateScenario(browser, 'phone', {width: 390, height: 844}, true);
     await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     await namesScenario(browser);
+    await recordedScenario(browser);
     await resortNamesScenario(browser);
     await topAreaScenario(browser);
     await liveChipsScenario(browser);

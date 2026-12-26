@@ -622,7 +622,8 @@ describe('buildStyle, European estimates', () => {
             const map = {getLayer: (id: string) => ({id}), setFilter: (id: string, f: unknown) => set.push([id, f])};
             applyEstimate(map as never, 'way/7');
             const s = style('way/7');
-            expect(set).toEqual(HALO.map(id => [id, layer(s, id).filter]));
+            expect(set).toEqual(['eu-selected-casing', 'eu-covered-selected-casing', 'eu-selected', 'eu-covered-selected']
+                .map(id => [id, layer(s, id).filter]));
             for (const id of ['eu-runs', 'eu-pieces'] as const) expect(surfacePaint(false, false, 'way/7')[id]).toEqual(['line-opacity', layer(s, id).paint['line-opacity']]);
         });
 

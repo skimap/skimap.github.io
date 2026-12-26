@@ -23,6 +23,13 @@ describe('EstimateBody', () => {
         expect(en(E)).toContain('Rough estimate from the terrain. No recorded runs here yet.');
         expect(STRINGS.hu['est.note']).toBe('Becslés a domborzatból. Itt még nincs felvett lesiklás.');
     });
+    it('says where the measured numbers are when the run has recordings that are switched off', () => {
+        const h = en({...E, recorded: true});
+        expect(h).toContain(STRINGS.en['est.noteRecorded']);
+        expect(h).not.toContain('No recorded runs here yet');
+        // it names the switch as the switch is labelled
+        for (const lang of ['hu', 'en'] as const) expect(STRINGS[lang]['est.noteRecorded']).toContain(STRINGS[lang]['layers.recorded']);
+    });
     it('names the official difficulty with the legend names', () => {
         expect(en(E)).toContain(STRINGS.en['group.black']);
         expect(en({...E, diff: 'easy'})).toContain(STRINGS.en['group.blue']);
@@ -48,7 +55,7 @@ describe('tap order', () => {
         const src = readProjectFile('src/components/MapView.tsx');
         const seg = src.indexOf("layers: ['segments-hit']");
         const desc = src.indexOf("layers: ['descents-hit']");
-        const eu = src.indexOf("layers: ['eu-runs-hit']");
+        const eu = src.indexOf("layers: ['eu-runs-hit', 'eu-covered-hit']");
         expect(seg).toBeGreaterThan(0);
         expect(desc).toBeGreaterThan(seg);
         expect(eu).toBeGreaterThan(desc);

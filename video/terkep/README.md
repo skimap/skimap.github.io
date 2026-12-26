@@ -30,6 +30,8 @@ The other films (`../SPEC.md`, `../lejto/README.md`) share only `../film.mjs`, `
 
 ## Making it
 
+Takes of the two films share names (`route`, `sun`, `add` ...): empty `video/footage/` before filming the other one.
+
 1. The takes, each with `node video/film.mjs --film terkep --keep --shot NAME`: `search`, `section`, `sun`, `route`, `offline`, `missing`, `end`. `section` is the slow one, about ten minutes.
 2. `friends`, `pick`, `add` and `areas` also need `--site http://localhost:5199`, a build and the servers of `../local_servers.py`, and a `map_data.json` beside the build (`https://siterkep.hu/map_data.json`). `areas`: servers started with the owner's files, `--token` the first token. `add`: servers started without files, `--token` the token called empty, `--gpx` the owner's day.
 3. `node video/terkep/render.mjs --at 3,20` for single pictures (`video/renders/`).

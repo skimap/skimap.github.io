@@ -3,7 +3,9 @@
   const { C, clamp, mix, io, out, span, colour, skier, snow, rnd } = window.WORLD;
   const tl = gsap.timeline({ paused: true }), kit = window.KIT(tl), { W, H, TOP, el, back, front, band, show, stroke, hill, sayAt, at } = kit, film = { t: 0 };
   // The scenes are written in the storyboard's seconds; BARS sets their changes on the bars of the music (score.py).
-  const BARS = [[0, 0], [3.15, 3.15], [5.85, 5.85], [8.6, 8.55], [11.25, 11.25], [12.1, 12.1], [13.4, 13.95], [16.1, 16.65], [18.6, 19.35], [21.5, 22.05], [24.25, 24.75], [27.2, 27.45], [30.35, 30.15], [31.7, 32.17], [32.5, 32.85], [37.5, 38.25]];
+  const BARS = [[0, 0], [3.15, 3.15], [5.85, 5.85], [8.6, 8.55], [10.3, 10.25], [11.25, 13.95], [12.1, 14.8], [13.4, 16.65], [16.1, 19.35], [17, 20.3], [18.6, 24.75], [21.5, 27.45], [24.25, 30.15],
+    [27.2, 32.85], [27.21, 43.65], // between these two the town is searched for (film2.js)
+    [28.7, 45.15], [30.35, 49.05], [31.7, 51.07], [32.5, 51.75], [37.5, 57.15]];
   const warp = (from, to) => v => { const i = Math.min(BARS.length - 2, Math.max(0, BARS.findIndex(b => b[from] > v) - 1 + (v >= BARS[BARS.length - 1][from] ? BARS.length : 0))), a = BARS[i], b = BARS[i + 1]; return a[to] + (v - a[from]) * (b[to] - a[to]) / (b[from] - a[from]); };
   const onBar = warp(0, 1), told = warp(1, 0);
 
@@ -62,7 +64,7 @@
     else show('dive', '');
 
     // 3
-    const o3 = span(t, 24.25, 25.25), sweep = clamp((t - 27.2) / 1.4);
+    const o3 = span(t, 24.25, 25.25), sweep = clamp((t - 27.21) / 1.39);
     if (t >= 18.6 && t < 25.3) {
       const y = line3(t), a = (1 - clamp(c3 * 4)) * (1 - clamp(o3 * 4));
       snow(back, H, y, 0, (t - 19) * 40, a);
@@ -83,14 +85,15 @@
       }
     }
     if (t >= 24.25 && t < 25.25) show('area', Array.from({ length: LANES }, (_, i) => band(x => mix(lane(i, t)(x) - 5.5, TOP + i * 82.5, o3), x => mix(lane(i, t)(x) + 5.5, TOP + (i + 1) * 82.5 + 1, o3))).join(''));
-    else if (t < 27.2 || t >= 28.6) show('area', t >= 25.25 && t < 27.2 ? band(() => TOP, () => H) : '');
+    else show('area', t >= 25.25 && t < 27.2 ? band(() => TOP, () => H) : '');
+    show('town', '');
     // 4: a slope sweeps over the map, a grown-up and a child on it; below it is the next place
     const edge = x => mix(2280, 330, sweep) + (x - 540) * 0.25;
-    if (t >= 27.2 && t < 28.6) {
-      show('area', band(() => TOP, edge)); show('route', band(edge, () => H));
+    if (t > 27.21 && t < 28.6) {
+      show('town', band(() => TOP, edge)); show('route', band(edge, () => H));
       front.save(); front.beginPath(); front.rect(0, TOP, W, H); front.clip(); stroke(front, edge, -10, W + 10, C.blue, 18); front.restore();
       [[0, 1.6, 'sun'], [-265, 0.95, 'rose']].forEach(([dx, s, coat]) => { const x = mix(-60, 1500, sweep) + dx; skier(front, x, edge(x) - 9, Math.atan(0.25), { s, coat, sway: Math.sin(t * 5 + dx) }); });
-    } else show('route', t >= 28.6 ? band(() => TOP, () => H) : '');
+    } else if (t >= 27.2 && t < 28.6) { show('town', band(() => TOP, () => H)); show('route', ''); } else show('route', t >= 28.6 ? band(() => TOP, () => H) : '');
     window.FILM?.later?.(film.t);
     el('area').firstElementChild.style.transform = cam(190, 1 + 0.05 * span(t, 24.3, 28.6, k => clamp(k)));
   };
@@ -101,19 +104,19 @@
   tl.to(film, { t: END, duration: END, ease: 'none', onUpdate: draw }, 0);
   const words = (id, a, b) => sayAt(id, onBar(a), b && onBar(b));
   gsap.set('.say, .key', { visibility: 'hidden' }); gsap.set('#t1', { visibility: 'visible' });
-  [['t1', 0, 3.4], ['t2', 3.45, 6.1], ['t3', 6.4, 8.75], ['t4', 9.05, 11.4], ['t5', 11.75, 13.75], ['t6', 13.8, 16.45], ['t7', 16.5, 18.8], ['t8', 19.2, 21.45], ['t9', 21.5, 24.45], ['t10', 24.75, 27.55], ['t11', 27.95, 30.6], ['t12', 30.65, 32.45], ['t13', 32.5, 37.5]].forEach(w => words(...w));
+  [['t1', 0, 3.4], ['t2', 3.45, 6.1], ['t3', 6.2, 8.75], ['t4', 9.05, 11.4], ['t5', 11.75, 13.75], ['t6', 13.8, 16.45], ['t7', 16.5, 18.8], ['t8', 19.2, 21.45], ['t9', 21.35, 24.45], ['t10', 24.75, 27.2], ['t11', 27.95, 30.6], ['t12', 30.65, 32.45], ['t13', 32.5, 37.5]].forEach(w => words(...w));
   tl.fromTo('#t11b', { opacity: 0 }, { opacity: 1, duration: 0.3 }, onBar(29.0)); gsap.set('#t11b', { opacity: 0 });
-  ['k1', 'k2', 'k3'].forEach((k, i) => tl.set('#' + k, { visibility: 'visible' }, 9.5625 + i * 0.3375).fromTo('#' + k, { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, ease: 'power3.out' }, 9.5625 + i * 0.3375).to('#' + k, { opacity: 0, duration: 0.22 }, 11.1));
+  ['k1', 'k2', 'k3'].forEach((k, i) => tl.set('#' + k, { visibility: 'visible' }, 9.5625 + i * 0.3375).fromTo('#' + k, { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, ease: 'power3.out' }, 9.5625 + i * 0.3375).to('#' + k, { opacity: 0, duration: 0.22 }, 13.8));
   // cameras: the near map drifts; the dive ends on the card; the route pulls back to the buttons
   tl.fromTo('#near .cam', { x: 0, y: TOP - 190, scale: 1 }, { x: -32, y: TOP - 228, scale: 1.06, duration: 3.6, ease: 'none' }, 5.9)
-    .fromTo('#dive .cam', { x: 0, y: TOP - 190, scale: 1 }, { x: 0, y: TOP - 190, scale: 1, duration: 0.1 }, 11.2)
+    .fromTo('#dive .cam', { x: 0, y: TOP - 190, scale: 1 }, { x: 0, y: TOP - 190, scale: 1, duration: 0.1 }, 13.9)
     .to('#dive .cam', { x: -30, y: TOP - 300, scale: 1.056, duration: 1.0, ease: 'power2.inOut' }, onBar(16.3))
-    .fromTo('#route-cam', at(500, 1.7, 215), { ...at(500, 1.7, 215), duration: 0.1 }, 27.4)
+    .fromTo('#route-cam', at(500, 1.7, 215), { ...at(500, 1.7, 215), duration: 0.1 }, 43.6)
     .to('#light', { opacity: 1, duration: 0.35, ease: 'none' }, onBar(29.0)).to('#light', { opacity: 0, duration: 0.3, ease: 'none' }, onBar(30.2))
     .to('#route-cam', { ...at(323.5, 1.6, 180), duration: 0.95, ease: 'power2.inOut' }, onBar(30.35))
     .to('#route-cam', { ...at(325.5, 1.57, 187), duration: 0.09, ease: 'power2.in' }, onBar(31.7) - 0.09)
     .to('#route-cam', { ...at(323.5, 1.28, 118), duration: 1.0, ease: 'power2.inOut' }, onBar(31.7) + 0.1);
-  gsap.set('#facts-cam', at(1678, 1.25, 26));
+  gsap.set('#facts-cam', at(1396, 1.25, 26));
   tl.fromTo('#facts', { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, onBar(28.95));
   window.FILM = { ...kit, line1, END };
   window.redraw = draw;

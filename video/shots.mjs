@@ -160,8 +160,22 @@ export const SHOTS = {
       await roll(3)
     },
   },
+  town: { // the name of a town finds the ski area beside it, and the map flies there
+    open: '/#6.1/46.9/17.2',
+    film: async ({page, roll, wait, tap}) => {
+      await roll(0.5)
+      await tap(page.getByRole('combobox'))
+      await roll(0.5)
+      for (const c of 'Eplény') { await page.keyboard.type(c); await roll(0.16) }
+      await page.getByRole('option', {name: /Eplény/}).first().waitFor()
+      await wait(0.3)
+      await roll(1.6)
+      await tap(page.getByRole('option', {name: /Eplény/}).first())
+      await roll(4.5)
+    },
+  },
   sunny: { // two runs side by side, one top and one bottom: the switch takes the other one, and the app says what it brings
-    open: '/?from=46.10331,12.50155&to=46.1052,12.5107&mode=fastest#15/46.1046/12.5063/sun',
+    open: '/?from=46.10331,12.50155&to=46.10482,12.51059&mode=fastest#15/46.1046/12.5063/sun',
     at: '2026-12-26T11:00:00+01:00',
     film: async ({page, roll, wait, tapAt}) => {
       await wait(3) // the forecast arrives

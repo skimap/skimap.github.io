@@ -21,6 +21,7 @@
       .row { display: block; overflow: hidden; padding: 0 0.1em 0.2em 0; margin-bottom: -0.2em; }
       .row > span { display: inline-block; }
       .num { font-size: 200px; line-height: 184px; font-weight: 760; letter-spacing: -0.055em; white-space: nowrap; color: #d7262b; }
+      #t7 .num { line-height: 158px; } #t7 .label { margin-top: 10px; }
       .label { font-size: 44px; line-height: 1.18; font-weight: 600; letter-spacing: -0.015em; color: #4a5263; margin-top: 14px; white-space: nowrap; }
       .key { position: absolute; left: 580px; } .key b { display: block; font-size: 76px; line-height: 1; font-weight: 740; letter-spacing: -0.04em; } .key span { font-size: 42px; font-weight: 600; color: #4a5263; letter-spacing: -0.015em; }
       #route .win { position: absolute; left: 0; top: 600px; width: 1080px; height: 960px; overflow: hidden; }
@@ -33,10 +34,11 @@
       .site { font-size: 158px; font-weight: 770; letter-spacing: -0.055em; line-height: 1.1; }
       #where { position: absolute; left: 906px; top: 311px; width: 188px; height: 188px; border-radius: 50%; box-shadow: 0 0 0 2400px rgba(246, 248, 251, 0.62); opacity: 0; }
       #press { position: absolute; left: 30px; top: 1708px; width: 1020px; height: 178px; border-radius: 50px; box-shadow: 0 0 0 2400px rgba(246, 248, 251, 0.62); opacity: 0; }
-      #lit { position: absolute; left: 24px; top: 1748px; width: 1032px; height: 122px; border-radius: 34px; box-shadow: 0 0 0 2400px rgba(246, 248, 251, 0.5); opacity: 0; }
+      #lit { position: absolute; left: 24px; top: 1464px; width: 1032px; height: 146px; border-radius: 34px; box-shadow: 0 0 0 2400px rgba(246, 248, 251, 0.5); opacity: 0; }
       .touch { position: absolute; width: 0; height: 0; } .touch i, .touch b { position: absolute; box-sizing: border-box; left: -38px; top: -38px; width: 76px; height: 76px; border-radius: 50%; opacity: 0; }
       .touch b { background: rgba(20, 26, 38, 0.26); box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.9); } .touch i { border: 3px solid #fff; box-shadow: 0 0 0 1.5px rgba(20, 26, 38, 0.3); }
       #home { position: absolute; left: 120px; top: 620px; width: 640px; font-size: 44px; line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; color: #4a5263; }
+      #home small { display: block; margin-top: 22px; font-size: 34px; font-weight: 550; line-height: 1.25; color: #5b6475; }
       .stop { position: absolute; left: 330px; font-size: 68px; line-height: 1.2; letter-spacing: -0.035em; white-space: nowrap; } .stop b { font-weight: 700; }
       #icon { position: absolute; left: 120px; top: 1435px; width: 170px; height: 170px; border-radius: 40px; box-shadow: 0 10px 34px rgba(27, 44, 85, 0.28); }
       #facts { position: absolute; left: 120px; top: 1610px; width: 760px; height: 172px; overflow: hidden; border-radius: 28px; background: #fff; box-shadow: 0 0 0 1.5px rgba(27, 44, 85, 0.12), 0 14px 50px rgba(27, 44, 85, 0.12); }
@@ -44,76 +46,82 @@
     </style>
   </head>
   <body>
-    <div id="root" data-composition-id="main" data-start="0" data-duration="140.4" data-width="1080" data-height="1920">
+    <div id="root" data-composition-id="main" data-start="0" data-duration="167.4" data-width="1080" data-height="1920">
       <canvas id="back" width="1080" height="1920" data-layout-ignore></canvas>
       <div class="app" id="near" data-layout-allow-overflow><div class="cam"><img src="assets/made/near.jpg" alt="" /></div></div>
-      <div class="app" id="dive" data-layout-allow-overflow><div class="cam"><video id="dive-clip" class="clip" data-start="11.2" data-duration="9.1" data-track-index="1" src="assets/made/dive.mp4" muted playsinline></video></div></div>
+      <div class="app" id="dive" data-layout-allow-overflow><div class="cam"><video id="dive-clip" class="clip" data-start="13.9" data-duration="11.8" data-track-index="1" src="assets/made/dive.mp4" muted playsinline></video></div></div>
       <div class="app" id="area" data-layout-allow-overflow><div class="cam"><img src="assets/made/area.jpg" alt="" /></div></div>
+      <div class="app" id="town" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="town-clip" class="clip" data-start="32.8" data-duration="12" data-track-index="1" src="assets/made/town.mp4" muted playsinline></video></div></div></div>
       <div id="route" class="app" data-layout-allow-overflow>
-        <div class="win"><div class="cam" id="route-cam"><video id="route-clip" class="clip" data-start="27.4" data-duration="12" data-track-index="2" src="assets/made/route.mp4" muted playsinline></video><div id="light"></div></div></div>
-        <div id="facts"><div class="cam" id="facts-cam"><video id="facts-clip" class="clip" data-start="27.4" data-duration="12" data-track-index="3" src="assets/made/route.mp4" muted playsinline></video></div></div>
+        <div class="win"><div class="cam" id="route-cam"><video id="route-clip" class="clip" data-start="43.6" data-duration="14.7" data-track-index="2" src="assets/made/route.mp4" muted playsinline></video><div id="light"></div></div></div>
+        <div id="facts"><div class="cam" id="facts-cam"><video id="facts-clip" class="clip" data-start="43.6" data-duration="14.7" data-track-index="3" src="assets/made/route.mp4" muted playsinline></video></div></div>
       </div>
-      <div class="app" id="sun" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="sun-clip" class="clip" data-start="40.9" data-duration="6.8" data-track-index="1" src="assets/made/sun.mp4" muted playsinline></video></div></div></div>
-      <div class="app" id="sunny" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="sunny-clip" class="clip" data-start="46.3" data-duration="6.8" data-track-index="2" src="assets/made/sunny.mp4" muted playsinline></video><div id="lit"></div></div></div></div>
-      <div class="app" id="ride" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="ride-clip" class="clip" data-start="57.1" data-duration="3.4" data-track-index="1" src="assets/made/ride.mp4" muted playsinline></video><video id="ride2-clip" class="clip" data-start="60.5" data-duration="3.0" data-track-index="1" src="assets/made/ride2.mp4" muted playsinline></video></div></div></div>
-      <div class="app" id="offline" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="offline-clip" class="clip" data-start="65.2" data-duration="9.5" data-track-index="2" src="assets/made/offline.mp4" muted playsinline></video></div></div></div>
-      <div class="app" id="friends" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="friends-clip" class="clip" data-start="73.3" data-duration="11.9" data-track-index="1" src="assets/made/friends.mp4" muted playsinline></video><div id="where"></div></div></div></div>
+      <div class="app" id="sun" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="sun-clip" class="clip" data-start="59.8" data-duration="9.5" data-track-index="1" src="assets/made/sun.mp4" muted playsinline></video></div></div></div>
+      <div class="app" id="sunny" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="sunny-clip" class="clip" data-start="67.9" data-duration="6.8" data-track-index="2" src="assets/made/sunny.mp4" muted playsinline></video><div id="lit"></div></div></div></div>
+      <div class="app" id="ride" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="ride-clip" class="clip" data-start="78.7" data-duration="3.4" data-track-index="1" src="assets/made/ride.mp4" muted playsinline></video><video id="ride2-clip" class="clip" data-start="82.1" data-duration="3.0" data-track-index="1" src="assets/made/ride2.mp4" muted playsinline></video></div></div></div>
+      <div class="app" id="offline" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="offline-clip" class="clip" data-start="86.8" data-duration="9.5" data-track-index="2" src="assets/made/offline.mp4" muted playsinline></video></div></div></div>
+      <div class="app" id="friends" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="friends-clip" class="clip" data-start="94.9" data-duration="11.9" data-track-index="1" src="assets/made/friends.mp4" muted playsinline></video><div id="where"></div></div></div></div>
       <div class="app" id="resort" data-layout-allow-overflow><div class="win w"><div class="cam"><img src="assets/made/resort.jpg" alt="" /></div></div></div>
-      <div class="app" id="add" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="add-clip" class="clip" data-start="103.0" data-duration="12.2" data-track-index="2" src="assets/made/add.mp4" muted playsinline></video></div></div></div>
-      <div class="app" id="areas" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="areas-clip" class="clip" data-start="113.8" data-duration="6.5" data-track-index="1" src="assets/made/areas.mp4" muted playsinline></video></div></div></div>
-      <div class="app" id="install" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="install-clip" class="clip" data-start="127.2" data-duration="6.6" data-track-index="2" src="assets/made/install.mp4" muted playsinline></video><div id="press"></div></div></div></div>
+      <div class="app" id="add" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="add-clip" class="clip" data-start="124.6" data-duration="14.9" data-track-index="2" src="assets/made/add.mp4" muted playsinline></video></div></div></div>
+      <div class="app" id="areas" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="areas-clip" class="clip" data-start="138.1" data-duration="6.5" data-track-index="1" src="assets/made/areas.mp4" muted playsinline></video></div></div></div>
+      <div class="app" id="install" data-layout-allow-overflow><div class="win w"><div class="cam"><video id="install-clip" class="clip" data-start="151.5" data-duration="6.6" data-track-index="2" src="assets/made/install.mp4" muted playsinline></video><div id="press"></div></div></div></div>
       <canvas id="front" width="1080" height="1920" data-layout-ignore></canvas>
 
       <div class="say" id="t1"><h1 class="line" style="color: #0d4fb0"><span class="row"><span>Kék pálya.</span></span><span class="row"><span>Könnyű.</span></span></h1></div>
       <div class="say" id="t2"><h1 class="line" style="color: #d7262b"><span class="row"><span>Aztán hirtelen</span></span><span class="row"><span>nem.</span></span></h1></div>
-      <div class="say" id="t3"><h1 class="line"><span class="row"><span>Ez a térkép</span></span><span class="row"><span>előre szól.</span></span></h1></div>
-      <div class="say" id="t4"><h1 class="line"><span class="row"><span>Három szín.</span></span></h1></div>
-      <div class="say" id="t5"><h1 class="line"><span class="row"><span>Így van</span></span><span class="row"><span>színezve minden.</span></span></h1></div>
+      <div class="say" id="t3"><h1 class="line"><span class="row"><span>Ez a térkép</span></span><span class="row"><span>előre mutatja.</span></span></h1></div>
+      <div class="say" id="t4"><h1 class="line"><span class="row"><span>A szín itt</span></span><span class="row"><span>a meredekség.</span></span></h1></div>
+      <div class="say" id="t5"><h1 class="line"><span class="row"><span>Így színezi</span></span><span class="row"><span>a pályákat.</span></span></h1></div>
       <div class="say" id="t6"><h1 class="line"><span class="row"><span>Koppints</span></span><span class="row"><span>egy szakaszra.</span></span></h1></div>
-      <div class="say" id="t7"><div class="num">34 %</div><div class="label">meredek itt, átlagosan. Kéknek jelölik.</div></div>
+      <div class="say" id="t7"><div class="num">34 %</div><div class="label">az átlag ezen a szakaszon.<br />A pályát kéknek jelölik.</div></div>
       <div class="say" id="t8"><h1 class="line"><span class="row"><span>Honnan tudja?</span></span></h1></div>
-      <div class="say" id="t9"><h1 class="line"><span class="row"><span>Síelők telefonja</span></span><span class="row"><span>felvette az útjukat.</span></span></h1></div>
+      <div class="say" id="t9"><h1 class="line"><span class="row"><span>Síelők rögzítették</span></span><span class="row"><span>az útjukat.</span></span></h1></div>
       <div class="say" id="t10"><h1 class="line"><span class="row"><span>Ezekből lett</span></span><span class="row"><span>a térkép.</span></span></h1></div>
-      <div class="say" id="t11"><h1 class="line"><span class="row"><span>Gyerekkel</span></span><span class="row"><span>mennél le?</span></span></h1><div class="label" id="t11b">A leggyorsabb út itt fekete.</div></div>
+      <div class="say" id="v1"><h1 class="line"><span class="row"><span>Nem tudod</span></span><span class="row"><span>a síterep nevét?</span></span></h1></div>
+      <div class="say" id="v2"><h1 class="line"><span class="row"><span>Írj be egy</span></span><span class="row"><span>közeli települést.</span></span></h1></div>
+      <div class="say" id="v3"><h1 class="line"><span class="row"><span>Megvan:</span></span><span class="row"><span>Síaréna Vibe Park.</span></span></h1></div>
+      <div class="say" id="t11"><h1 class="line"><span class="row"><span>Gyerekkel</span></span><span class="row"><span>mennél le?</span></span></h1><div class="label" id="t11b">A leggyorsabb úton van fekete rész.</div></div>
       <div class="say" id="t12"><h1 class="line"><span class="row"><span>Kérj csak</span></span><span class="row"><span>kék utat.</span></span></h1></div>
       <div class="say" id="t13"><h1 class="line" style="color: #0d4fb0"><span class="row"><span>Végig kéken.</span></span></h1><div class="label">3 perccel hosszabb, és sehol sem<br />meredekebb 22 %-nál.</div></div>
       <div class="say" id="u1"><h1 class="line "><span class="row"><span>Hol süt</span></span><span class="row"><span>a nap?</span></span></h1></div>
+      <div class="say" id="n1" style="top: 504px"><div class="label">Itt a szín a napsütés, előrejelzésből.</div></div>
       <div class="say" id="u2"><h1 class="line shade"><span class="row"><span>Kék: még</span></span><span class="row"><span>árnyékban.</span></span></h1></div>
-      <div class="say" id="u3"><h1 class="line gold"><span class="row"><span>Sárga:</span></span><span class="row"><span>itt már süt.</span></span></h1><div class="label">Piancavallo, a december 26-i előrejelzéssel.</div></div>
+      <div class="say" id="u3"><h1 class="line gold"><span class="row"><span>Sárga:</span></span><span class="row"><span>itt már süt.</span></span></h1></div>
       <div class="say" id="u4"><h1 class="line "><span class="row"><span>Kérj odáig</span></span><span class="row"><span>napos utat.</span></span></h1></div>
       <div class="say" id="u5"><h1 class="line"><span class="row"><span>Másik pálya,</span></span><span class="row"><span>ugyanoda.</span></span></h1></div>
-      <div class="say" id="u5b"><h1 class="line shade"><span class="row"><span>A gyorsabb út</span></span><span class="row"><span>javarészt árnyék.</span></span></h1></div>
-      <div class="say" id="u5c"><h1 class="line gold"><span class="row"><span>A napos csak egy</span></span><span class="row"><span>perccel hosszabb.</span></span></h1></div>
+      <div class="say" id="u5b"><h1 class="line shade"><span class="row"><span>Gyorsabb, de</span></span><span class="row"><span>árnyékosabb.</span></span></h1></div>
+      <div class="say" id="u5c"><h1 class="line gold"><span class="row"><span>Ez napos, csak</span></span><span class="row"><span>1 perccel több.</span></span></h1></div>
       <div class="say" id="u6"><h1 class="line "><span class="row"><span>Indulsz?</span></span><span class="row"><span>Egy gomb.</span></span></h1></div>
-      <div class="say" id="u7"><h1 class="line "><span class="row"><span>Megmondja,</span></span><span class="row"><span>merre tovább.</span></span></h1><div class="label">Lent látod, mi jön, és mennyi van hátra.</div></div>
+      <div class="say" id="u7"><h1 class="line"><span class="row"><span>Megmondja,</span></span><span class="row"><span>merre tovább.</span></span></h1></div>
       <div class="say" id="u8"><h1 class="line "><span class="row"><span>Nincs</span></span><span class="row"><span>térerő?</span></span></h1></div>
       <div class="say" id="u9"><h1 class="line "><span class="row"><span>Mentsd el</span></span><span class="row"><span>előre.</span></span></h1></div>
       <div class="say" id="u10"><h1 class="line "><span class="row"><span>Utána internet</span></span><span class="row"><span>nélkül is megy.</span></span></h1></div>
-      <div class="say" id="u11"><h1 class="line "><span class="row"><span>Hol lehet</span></span><span class="row"><span>Peti?</span></span></h1><div class="label">A nevek kitaláltak.</div></div>
+      <div class="say" id="n2" style="top: 504px"><div class="label">A nevek és a helyek kitaláltak.</div></div>
+      <div class="say" id="u11"><h1 class="line"><span class="row"><span>Hol lehet</span></span><span class="row"><span>Peti?</span></span></h1></div>
       <div class="say" id="u12"><h1 class="line "><span class="row"><span>Koppints: itt</span></span><span class="row"><span>találkozunk.</span></span></h1></div>
-      <div class="say" id="u13"><h1 class="line "><span class="row"><span>Mindenki látja,</span></span><span class="row"><span>mikor értek oda.</span></span></h1></div>
-      <div class="say" id="u14"><h1 class="line "><span class="row"><span>Ha bezárod,</span></span><span class="row"><span>nem követ.</span></span></h1><div class="label">Csak nyitott appból küldi a helyedet.</div></div>
-      <div class="say" id="u15"><h1 class="line "><span class="row"><span>A Hochkaron 25</span></span><span class="row"><span>jelölt pálya van.</span></span></h1></div>
-      <div class="say" id="u16"><h1 class="line "><span class="row"><span>17-ről már</span></span><span class="row"><span>van felvétel.</span></span></h1></div>
-      <div class="say" id="u17"><h1 class="line "><span class="row"><span>8 még</span></span><span class="row"><span>hiányzik.</span></span></h1></div>
+      <div class="say" id="u13"><h1 class="line"><span class="row"><span>A barátaid látják,</span></span><span class="row"><span>mikor érsz oda.</span></span></h1></div>
+      <div class="say" id="u14"><h1 class="line"><span class="row"><span>Csak nyitva</span></span><span class="row"><span>küldi a helyed.</span></span></h1></div>
+      <div class="say" id="u15"><h1 class="line"><span class="row"><span>A Hochkaron</span></span><span class="row"><span>25 pálya van.</span></span></h1></div>
+      <div class="say" id="u16"><h1 class="line"><span class="row"><span>17-ről már</span></span><span class="row"><span>van nyomvonal.</span></span></h1></div>
+      <div class="say" id="u17"><h1 class="line"><span class="row"><span>8-ról még</span></span><span class="row"><span>nincs.</span></span></h1></div>
       <div class="say" id="u18"><h1 class="line "><span class="row"><span>Ehhez</span></span><span class="row"><span>te kellesz.</span></span></h1></div>
-      <div class="say" id="u19"><div class="step label">1. lépés</div><h1 class="line "><span class="row"><span>Töltsd le</span></span><span class="row"><span>a síelésed.</span></span></h1><div class="label">GPX fájlként, abból az appból, ami felvette.</div></div>
-      <div class="say" id="u20"><div class="step label">2. lépés</div><h1 class="line "><span class="row"><span>Válaszd ki</span></span><span class="row"><span>a fájlt.</span></span></h1><div class="label">siterkep.hu, Új nap. Belépés is kell hozzá.</div></div>
+      <div class="say" id="u19"><div class="step label">1. lépés</div><h1 class="line"><span class="row"><span>Töltsd le</span></span><span class="row"><span>a síelésed.</span></span></h1><div class="label">GPX-fájlként, a sportappodból.</div></div>
+      <div class="say" id="u20"><div class="step label">2. lépés</div><h1 class="line"><span class="row"><span>Válaszd ki</span></span><span class="row"><span>a fájlt.</span></span></h1><div class="label">siterkep.hu, Új nap. Be kell lépned.</div></div>
       <div class="say" id="u21"><div class="step label">3. lépés</div><h1 class="line "><span class="row"><span>Nézd meg,</span></span><span class="row"><span>és tedd fel.</span></span></h1></div>
-      <div class="say" id="u22"><h1 class="line "><span class="row"><span>Ennyi volt.</span></span></h1><div class="label">Az esti frissítés után a térképen van,<br />név és dátum nélkül.</div></div>
-      <div class="say" id="u23"><h1 class="line "><span class="row"><span>A te síterepeid</span></span><span class="row"><span>egy térképen.</span></span></h1></div>
-      <div class="say" id="u24"><h1 class="line"><span class="row"><span>Ha szeretnéd,</span></span><span class="row"><span>app is lehet.</span></span></h1><div class="label">A főképernyődre is kiteheted.</div></div>
-      <div class="say" id="u25"><h1 class="line"><span class="row"><span>iPhone-on:</span></span></h1><div class="label">Nyisd meg a siterkep.hu-t a Safariban.</div></div>
-      <div class="say" id="u26"><h1 class="line"><span class="row"><span>Androidon:</span></span></h1><div class="label">Menü, Offline térképek, és lent a gomb.<br />Például Chrome-ban.</div></div>
+      <div class="say" id="u22"><h1 class="line"><span class="row"><span>Este kerül</span></span><span class="row"><span>a térképre.</span></span></h1><div class="label">Név és dátum nélkül.</div></div>
+      <div class="say" id="u23"><h1 class="line"><span class="row"><span>A te síterepeid</span></span><span class="row"><span>egy térképen.</span></span></h1><div class="label">Ezt csak te látod.</div></div>
+      <div class="say" id="u24"><h1 class="line"><span class="row"><span>Kiteheted a</span></span><span class="row"><span>főképernyődre.</span></span></h1></div>
+      <div class="say" id="u25"><h1 class="line"><span class="row"><span>iPhone-on,</span></span><span class="row"><span>Safariban:</span></span></h1></div>
+      <div class="say" id="u26"><h1 class="line"><span class="row"><span>Androidon:</span></span></h1><div class="label">Chrome-ban: Menü, Offline térképek,<br />és lent a gomb.</div></div>
       <div class="stop" id="stop0" style="top: 818px"><b>Megosztás</b></div>
       <div class="stop" id="stop1" style="top: 1148px"><b>Főképernyőhöz adás</b></div>
       <div class="stop" id="stop2" style="top: 1478px"><b>Hozzáadás, és kész</b></div>
       <div class="say" id="u27"><h1 class="line site"><span class="row"><span>siterkep.hu</span></span></h1><div class="label">Síelők rajzolják, síelőknek.</div></div>
-      <div id="home">Keresd meg a síterepedet,<br />és tedd fel az első napod.</div><img id="icon" src="assets/made/icon.png" alt="" />
-      <div class="key" id="k1" style="top: 775px"><b style="color: #1f6fe0">Kék</b><span>lankás</span></div>
-      <div class="key" id="k2" style="top: 1100px"><b style="color: #d7262b">Piros</b><span>meredek</span></div>
-      <div class="key" id="k3" style="top: 1445px"><b style="color: #16181d">Fekete</b><span>nagyon meredek</span></div>
-      <audio id="sound" class="clip" data-start="0" data-duration="140.4" data-track-index="9" data-volume="1" src="assets/made/sound.wav"></audio>
+      <div id="home">Keresd meg a síterepedet,<br />és tedd fel egy síelős napodat!<small>A meredekség és a napsütés becslés:<br />mindig a helyszíni tábla számít.</small></div><img id="icon" src="assets/made/icon.png" alt="" />
+      <div class="key" id="k1" style="top: 775px"><b style="color: #1f6fe0">Kék</b><span>25 %-ig</span></div>
+      <div class="key" id="k2" style="top: 1100px"><b style="color: #d7262b">Piros</b><span>25–40 %</span></div>
+      <div class="key" id="k3" style="top: 1445px"><b style="color: #16181d">Fekete</b><span>40 % felett</span></div>
+      <audio id="sound" class="clip" data-start="0" data-duration="167.4" data-track-index="9" data-volume="1" src="assets/made/sound.wav"></audio>
     </div>
     <script src="assets/made/touches.js"></script>
     <script src="kit.js"></script>

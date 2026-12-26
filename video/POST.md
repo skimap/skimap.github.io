@@ -36,7 +36,7 @@ On the day of posting run `node video/facts.mjs` again: the film says 16 recorde
 > 2. Nyisd meg: https://siterkep.hu/?add=1. Lépj be, és válaszd ki a fájlt.
 > 3. Nézd meg, és tedd fel. Másnap már rajta van a térképen.
 >
-> Név és dátum nélkül kerül fel, a nap első és utolsó 300 métere pedig lemarad. Ha gyakran síelsz, a telefonod Megosztás menüjéből még rövidebb: ezt egyszer kell beállítani, az Új nap alatt leírtam, hogyan.
+> Név és dátum nélkül kerül fel. A nap első és utolsó 300 métere lemarad, kivéve azt a végét, amelyik liftnél vagy pályán van. Ha gyakran síelsz, a telefonod Megosztás menüjéből még rövidebb: ezt egyszer kell beállítani, az Új nap alatt leírtam, hogyan.
 >
 > Ingyenes, saját projekt. Kérdezzetek nyugodtan!
 >
@@ -63,7 +63,7 @@ On the day of posting run `node video/facts.mjs` again: the film says 16 recorde
 
 ## Answers
 
-**Mi lesz a felvételemmel?** A lesiklások kerülnek a térképre, a szezonnal együtt; név, dátum és pontos idő nélkül. A nap első és utolsó 300 méterét levágjuk. A nap teljes útvonalát, a magasságokat és az időpontokat megőrizzük, amíg nem törlöd, de nem tesszük közzé. Mást, például nevet vagy pulzust, nem tartunk meg a fájlból.
+**Mi lesz a felvételemmel?** A lesiklások kerülnek a térképre, a szezonnal együtt; név, dátum és pontos idő nélkül. A nap első és utolsó 300 méterét levágjuk, kivéve azt a végét, amelyik liftnél vagy pályán van. A nap teljes útvonalát, a magasságokat és az időpontokat megőrizzük, amíg nem törlöd, de nem tesszük közzé. Mást, például nevet vagy pulzust, nem tartunk meg a fájlból.
 (`day/store.py` `export_stream`, `add_upload`; `day/clean.py` `TRIM_M`; privacy notice, sections 2 and 3)
 
 **Ki látja?** A lesiklásaidat bárki, a térkép nyilvános. Az látszik, hogy melyik lesiklások tartoznak egy naphoz, és a sebesség is kiszámítható belőlük; az nem, hogy kié és melyik nap volt.

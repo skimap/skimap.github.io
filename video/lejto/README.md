@@ -57,7 +57,7 @@ The owner said yes to their storyboards on 26 December. They are cut from the lo
 |---|---|---|
 | `uploads`, 1 min 16 s: asks for a ski day | 0–8 s: Rögzíted a síelésed? Telefonnal vagy órával. / Rajzolj vele sítérképet! | drawn; the lines of three skiers become three of the real recorded runs |
 | | 17–22 s: Látszik rajta, milyen meredek. A szín a meredekség. | take `dive`, without the tap |
-| | 52–57 s: Név és dátum nélkül. A nap első és utolsó 300 métere lemarad. | `TRIM_M` in `day/clean.py`; the privacy page |
+| | 52–57 s: Név és dátum nélkül. A nap eleje és vége lemarad, kivéve liftnél vagy pályán. (The picture says 300 m.) | `TRIM_M` and the rule for the ends in `day/clean.py`; the privacy page |
 | | 57–62 s: Még rövidebben: Megosztás. Egyszer kell beállítani. | a drawn phone, and no app is named. It worked on the owner's iPhone (26 December); Android's Share menu has not been tried on a phone |
 | `features`, 1 min 56 s: one ski day, asks people to look up their ski area | 33–38 s: Küldd el a többieknek. Egy link, a síterep képével. | the live picture and title of `siterkep.hu/t/siarena-vibe-park` |
 | | 84–95 s: Hol ebédelünk? / Hütték, bárok, WC-k. / Koppints, és mutatja az utat. | take `huts` at Hochkar: a hut, the bar and the toilets are in the picture, then the way from a made-up place. The app says that it does not know what is open, and the film promises nothing on that |

@@ -39,14 +39,14 @@ cd ..
 
 ### 2. Generate Data & Tiles
 
-Run the pipeline to process GPX files, generate tiles, and output the data for the frontend:
+The recordings are on the day server, not in this public repository. Put your own GPX files into `build/gpx` (git-ignored), then process them, generate tiles, and output the data for the frontend:
 
 ```bash
 python3 merge.py --html-only     # write frontend/public/map_data.json (the resort list)
 python3 -m tools.build_tiles --local /tmp/site --skip-basemap   # build every tile archive into a folder
 ```
 
-**Published tiles are built by GitHub Actions** (`.github/workflows/tiles.yml`) on every push to `main` that changes `tracks/`, `ski_renderer/` or `tools/`, and on demand. It builds the renderer, fetches lifts, then runs `python -m tools.build_tiles`, which:
+**Published tiles are built by GitHub Actions** (`.github/workflows/tiles.yml`) on every push to `main` that changes `ski_renderer/` or `tools/`, and on demand. It builds the renderer, fetches lifts, then runs `python -m tools.build_tiles`, which:
 
 - exports the classified descents from `ski_renderer` and packs them into vector tiles with tippecanoe (`tracks.pmtiles`, about 6 MB), with per-descent stats in `descents.json`
 - packs the heat layer into `heat.pmtiles` (about 25 MB)
@@ -115,7 +115,6 @@ Signed-in visitors can add their own GPS day to the map: the app cleans the file
 - `tools/`: the tile build. `build_tiles.py` runs its stages (`build_vectors`, `build_surface` with `surface/`, `europe*`, `routes`, `build_sun`, `build_basemap`, `build_hillshade`, `resorts`, `offline_index`); `fetch_lifts`, `fetch_runs` and `fetch_day` bring the data in; `publish_check`, `upload_r2` and `undo_build` publish and take back.
 - `live/`: the server for groups of friends and the shared forecast. `day/`: the server for added ski days, sign-in and the studio. Both are plain Python on one VM.
 - `docs/`: start at [docs/HANDOFF.md](docs/HANDOFF.md); running the servers is in [docs/operations.md](docs/operations.md).
-- `tracks/`: Raw GPX data.
 - `json/`: Ski area and lift databases.
 
 ## Licences

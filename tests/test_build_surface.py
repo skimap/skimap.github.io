@@ -23,18 +23,16 @@ from tools.surface.decisions import Decision
 from tools.tilemath import load_config
 
 REPO = Path(__file__).resolve().parent.parent
-KAPRUN = ['2019_04_06_07_44_44', '2019_04_07_08_24_42', '2019_04_08_09_12_35', '2020_02_06_09_38_27',
-          '2021_11_13_09_21_17', '2021_11_14_09_32_52', '2023-04-29', '2023-04-30a', '2023-04-30c',
-          '2023_11_05_12_12_51']
+DAYS = ['lift_and_runs', 'one_run', 'run_out', 'rise_in_run', 'loop_to_base', 'resort_base']  # made up, on one slope
 
 
 @pytest.mark.skipif(not shutil.which('tippecanoe') or not DEFAULT_RENDERER.exists(),
                     reason='needs tippecanoe and the renderer')
-def test_build_surface_on_real_tracks(tmp_path, monkeypatch):
+def test_build_surface_on_recordings(tmp_path, monkeypatch):
     gpx = tmp_path / 'gpx'
     gpx.mkdir()
-    for n in KAPRUN:
-        shutil.copy(REPO / 'tracks' / 'raw' / 'all' / f'{n}.gpx', gpx)
+    for n in DAYS:
+        shutil.copy(REPO / 'tests' / 'fixtures' / 'day' / f'{n}.gpx', gpx)
     subprocess.run([str(DEFAULT_RENDERER), '--input', str(gpx), '--output', str(tmp_path / 'tiles'),
                     '--layers', 'none', '--export-geojson', str(tmp_path / 'p.geojson')], check=True)
     points = Path(f'{tmp_path / "p.geojson"}.points.csv')

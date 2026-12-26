@@ -65,24 +65,12 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
-      # Only until a map build has published its list of ski areas, and for a deploy without the map check.
-      - name: Setup Python
+      # A deploy without the map check: the list of ski areas that the site has now.
+      - name: Ski areas from the live site
         if: steps.tiles.outputs.ski_areas != 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: requirements-ci.txt
-
-      - name: Install Python dependencies
-        if: steps.tiles.outputs.ski_areas != 'true'
-        run: pip install --require-hashes -r requirements-ci.txt
-
-      - name: Generate Map Data
-        if: steps.tiles.outputs.ski_areas != 'true'
-        # We run merge.py to generate map_data.json
-        # --html-only skips the Rust tile rendering: tiles are built by the tiles workflow
-        run: python merge.py --html-only
+        run: |
+          curl -fsS --retry 3 -A 'siterkep-deploy-check/1' -o frontend/public/map_data.json "https://$(cat CNAME)/map_data.json"
+          python3 -c 'import json; assert json.load(open("frontend/public/map_data.json"))["ski_areas"]'
 
       - name: Install Frontend dependencies
         run: |

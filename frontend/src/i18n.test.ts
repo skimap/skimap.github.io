@@ -191,7 +191,7 @@ describe('names (UX sequences naming pass)', () => {
     ['day.mineError', `Couldn't load your ski days.`, 'A síelős napjaid nem töltődtek be.'],
     ['day.showFailed', 'This ski day could not be shown just now. Try again.', 'Ez a síelős nap most nem jeleníthető meg. Próbáld újra.'],
     ['day.deleteConfirm', `Delete this ski day from the map? It leaves the map after tonight's update.`, 'Törlöd ezt a síelős napot a térképről? A ma esti frissítés után tűnik el onnan.'],
-    ['day.deleteAccountConfirm', 'This deletes your account, every ski day you added to the map and the original files too. It cannot be undone.', 'Ez törli a fiókodat, minden hozzáadott síelős napodat a térképről és az eredeti fájlokat is. Nem vonható vissza.'],
+    ['day.deleteAccountConfirm', 'This deletes your account, every ski day you added to the map and their files too. It cannot be undone.', 'Ez törli a fiókodat, minden hozzáadott síelős napodat a térképről és a fájljaikat is. Nem vonható vissza.'],
     ['day.deleteFailed', 'That ski day was not deleted. Try again.', 'Ez a síelős nap nem lett törölve. Próbáld újra.'],
     ['report.track', 'Report this ski day', 'Síelős nap jelentése'],
     ['report.done.track', 'Thanks. Its line is off the map now. The colours of the slopes follow after tonight’s update.', 'Köszönjük. A vonala most már nem látszik a térképen. A lejtők színe a ma esti frissítés után követi.'],

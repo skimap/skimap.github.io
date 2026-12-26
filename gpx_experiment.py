@@ -9,7 +9,7 @@ from folium.plugins import LocateControl
 from jinja2 import Template
 
 # Configuration
-merge_directory = "tracks/raw/Ivett Ördög/new/"
+merge_directory = "tracks/raw/new/"
 coloring_scheme = 1
 output_geojson_dir = "tracks_geojson"
 min_zoom_level = 10

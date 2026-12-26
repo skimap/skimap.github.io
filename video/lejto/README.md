@@ -8,7 +8,7 @@ Scenes 1 to 4 (`film.js`) are written in the storyboard's seconds, and `BARS` se
 
 | Film s | Words | Picture | True because |
 |---|---|---|---|
-| 0–6 | Kék pálya. Könnyű. / Aztán hirtelen nem. | drawn: a skier on 18 %, then on 34 % | the angle is the true one of 34 %, the average of the opening case (`../FACTS.md`); the line turns red where the app does, at 25 % |
+| 0–6 | Kék pálya. Könnyű. / Aztán hirtelen meredek. | drawn: a skier on 18 %, then on 34 % | the angle is the true one of 34 %, the average of the opening case (`../FACTS.md`); the line turns red where the app does, at 25 % |
 | 6–9 | Ez a térkép előre mutatja. | take `dive`, the real map at that place | marked blue, red on the map |
 | 9–14 | A szín itt a meredekség. Kék 25 %-ig, Piros 25–40 %, Fekete 40 % felett | drawn: 15, 32 and 52 % | blue to 25 %, red to 40 %, black above (`frontend/src/legend.ts`) |
 | 14–25 | Így színezi a pályákat. / Koppints egy szakaszra. / 34 % az átlag ezen a szakaszon. A pályát kéknek jelölik. | `dive`: the whole ski area, down to the section, a tap | the app's own card, in the picture at the same time |
@@ -22,13 +22,13 @@ Scenes 1 to 4 (`film.js`) are written in the storyboard's seconds, and `BARS` se
 | 84–95 | Nincs térerő? / Mentsd el előre. / Utána internet nélkül is megy. | `offline`: saved, then the network of the filming browser is switched off and the map is moved | what is on the screen comes from the saved area; the app says "Offline · mentett térkép" |
 | 95–106 | Hol lehet Peti? / Koppints: itt találkozunk. / A barátaid látják, mikor érsz oda. All the while: A nevek és a helyek kitaláltak. | `friends`, on a server on this machine | made-up names and places |
 | 106–108 | Csak nyitva küldi a helyed. | drawn: the app closes, and the dot over the skier goes out | posting stops while the page is hidden (`useLive.ts`); a web page has no location in the background |
-| 108–119 | A Hochkaron 25 pálya van. / 17-ről már van nyomvonal. / 8-ról még nincs. / Ehhez te kellesz. | `resort`, then 25 drawn slopes | "A 25 jelölt pályából 17 pályáról van felvétel", in the picture; which of the drawn ones are missing means nothing |
+| 108–119 | Hochkaron 25 pálya van. / 17-ről már van adat. / 8-ról még nincs. / Ehhez te kellesz. | `resort`, then 25 drawn slopes | "A 25 jelölt pályából 17 pályáról van felvétel", in the picture; which of the drawn ones are missing means nothing |
 | 119–138 | 1. Töltsd le a síelésed. GPX-fájlként, a sportappodból. / 2. Válaszd ki a fájlt. siterkep.hu, Új nap. Be kell lépned. / 3. Nézd meg, és tedd fel. / Este kerül a térképre. Név és dátum nélkül. | drawn: the line of the day becomes a file; `add`, the owner's own day, with their yes | the app's own words; no app is named, on the owner's wish; "dátum, pontos idő, név és fiók nélkül" is in the privacy page |
 | 138–143 | A te síterepeid egy térképen. Ezt csak te látod. | `areas`, the owner's own days, with their yes | names and totals only |
 | 143–157 | Kiteheted a főképernyődre. / iPhone-on, Safariban: Megosztás, Főképernyőhöz adás, Hozzáadás. / Androidon, Chrome-ban: Menü, Offline térképek, és lent a gomb. | drawn: the two signs of the iPhone's menu; `install` | the words of `offline.iosHint` and `offline.install`. The button is the app's own; it is there only in browsers that offer to install (Chrome does), and the filming browser's offer is given by `shots.mjs` |
-| 157–167 | siterkep.hu. Síelők rajzolják, síelőknek. / Keresd meg a síterepedet, és tedd fel egy síelős napodat! / A meredekség és a napsütés becslés: mindig a helyszíni tábla számít. | drawn | the slopes in colour come from the ski days people added |
+| 157–167 | siterkep.hu. Síelők rajzolják, síelőknek. / Keresd meg a síterepedet, és tedd fel egy síelős napodat! | drawn | the slopes in colour come from the ski days people added |
 
-**Reading time** (the owner, 26 December: long enough to read, and not to be misread). A line needs 0.7 s and one second more for every 15 letters, never less than 2 s. Where a scene is too short for its words, it gets a bar more; the music then needs that bar too. "Nyomvonal", not "felvétel", which sounds like a video. A colour that does not mean steepness says so.
+**Reading time** (the owner, 26 December: long enough to read, and not to be misread). A line needs 0.7 s and one second more for every 15 letters, never less than 2 s. Where a scene is too short for its words, it gets a bar more; the music then needs that bar too. "Adat" for what people recorded: "felvétel" sounds like a video, and the owner did not like "nyomvonal". No disclaimer on the last card (the owner, 26 December); it stands in the post (`../POST.md`). A colour that does not mean steepness says so.
 
 **Touch marks.** Wherever the app is touched, a small, soft dot comes down on the place and one faint ring goes out (the owner: "more subtle"). Place and moment are those of the takes: `prepare.mjs` writes them to `assets/made/touches.js`.
 
@@ -38,7 +38,9 @@ Scenes 1 to 4 (`film.js`) are written in the storyboard's seconds, and `BARS` se
 
 **`kit.js`** has what both halves of the film use: the windows, the sweeping slope, words, cameras and touch marks.
 
-Drawn things never look like the app, and nothing is drawn on the app's picture but a light on the black stretch.
+Drawn things never look like the app, and nothing is drawn on the app's picture but a light: the lines the words speak of stay clear, the rest fades (`light` in `kit.js`, in the app's own pixels), and the camera goes closer where the text is small.
+
+**The app stands on a rounded card** with a shadow, 36 px from the sides (`.win`, `.fit`). **The drawn slopes have depth:** two rows of far, pale mountains, a shadow under the skier, and the tracks of the skis (`ridges`, `rider`). All three on the owner's yes of 26 December.
 
 **The skier** leans with the slope, never back: on steeper snow lower, square to the slope, hands forward (the owner, 24 December).
 

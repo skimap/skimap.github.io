@@ -6,10 +6,11 @@ window.KIT = tl => {
   const el = id => document.getElementById(id), back = el('back').getContext('2d'), front = el('front').getContext('2d');
 
   // ---- windows into the app: bands between two edges, each edge a function of x
-  const STEP = 30;
+  // The picture stands on a rounded card; LIP is the room its shadow needs above TOP.
+  const STEP = 30, LIP = 70, lid = v => Math.min(H, v <= TOP ? TOP - LIP : v).toFixed(1);
   const band = (top, bot, x0 = 0, x1 = W) => {
     const up = [], down = [];
-    for (let x = x0; x < x1 + STEP; x += STEP) { const q = Math.min(x, x1); up.push(`${q.toFixed(1)},${Math.min(H, Math.max(TOP, top(q))).toFixed(1)}`); down.push(`${q.toFixed(1)},${Math.min(H, Math.max(TOP, bot(q))).toFixed(1)}`); }
+    for (let x = x0; x < x1 + STEP; x += STEP) { const q = Math.min(x, x1); up.push(`${q.toFixed(1)},${lid(top(q))}`); down.push(`${q.toFixed(1)},${lid(bot(q))}`); }
     return `M${up.join('L')}L${down.reverse().join('L')}Z`;
   };
   const ALL = band(() => TOP, () => H);
@@ -21,14 +22,31 @@ window.KIT = tl => {
   const sweep = (t, from, was, is, who, c, up = true) => {
     const k = clamp((t - from) / 1.25), y = x => (up ? mix(2290, 330, k) : mix(330, 2290, k)) + (x - 540) * 0.25;
     if (was) show(was, up ? band(() => TOP, y) : band(y, () => H)); show(is, up ? band(y, () => H) : band(() => TOP, y));
+    if (!was) { back.save(); back.beginPath(); back.moveTo(-10, y(-10)); back.lineTo(W + 10, y(W + 10)); back.lineTo(W + 10, up ? H : 0); back.lineTo(-10, up ? H : 0); back.clip(); back.clearRect(0, 0, W, H); back.restore(); } // a drawn place goes with the slope, beside the card too
     front.save(); front.beginPath(); front.rect(0, TOP, W, H); front.clip(); stroke(front, y, -10, W + 10, c, 18); front.restore();
     who.forEach(([dx, s, coat]) => { const x = mix(-60, 1560, k) + dx; skier(front, x, y(x) - 9, Math.atan(0.25), { s, coat, sway: Math.sin(t * 5 + dx) }); });
   };
   /** Firs and snow of a slope; `run` is how far it has gone by. */
   const firs = (y, run, a) => { for (let i = 0; i < 8; i++) { const x = ((i * 260 + 90 * rnd(i) - run * 0.45) % 2080 + 2080) % 2080 - 200; fir(back, x, y(x) - 6, 150 + 90 * rnd(i + 3), a * 0.8); } snow(back, H, y, 0, run, a); };
+  /** Two rows of far mountains behind the slope y; they go by much slower than it does. */
+  const ridges = (y, run, a) => [[-170, 300, 3, '#e9f0f9', 0.05], [-40, 270, 21, '#dce7f5', 0.11]].forEach(([low, high, seed, c, pace]) => {
+    const WIDE = 290, shift = run * pace, first = Math.floor(shift / WIDE), base = y(540) + low;
+    back.save(); back.globalAlpha *= a; back.beginPath(); back.moveTo(-WIDE, H);
+    for (let i = -1; i < 6; i++) { const x = i * WIDE - (shift - first * WIDE), k = seed + 2 * (i + first); back.lineTo(x, base - high * (0.35 + 0.65 * rnd(k))); back.lineTo(x + 130, base - high * 0.5 * rnd(k + 1)); }
+    back.lineTo(W + WIDE, H); back.closePath(); back.fillStyle = c; back.fill(); back.restore();
+  });
+  /** A skier on the slope y, with a shadow on the snow and, if wanted, the two tracks of the skis. */
+  const rider = (g, x, y, lift, ang, o, tracks = true) => {
+    const s = o.s ?? 1, a = o.alpha ?? 1;
+    if (tracks) for (const d of [15, 23]) stroke(back, z => y(z) + d * s, -10, Math.min(W + 10, x - 50 * s), '#a9c0e2', 5, 0.8 * a);
+    back.save(); back.globalAlpha *= 0.9 * a; back.translate(x - 12 * s, y(x - 12 * s) + 26 * s); back.rotate(ang); back.scale(s, 0.16 * s);
+    const g0 = back.createRadialGradient(0, 0, 6, 0, 0, 130); g0.addColorStop(0, 'rgba(70,100,150,0.55)'); g0.addColorStop(1, 'rgba(70,100,150,0)');
+    back.fillStyle = g0; back.beginPath(); back.arc(0, 0, 130, 0, 7); back.fill(); back.restore();
+    skier(g, x, y(x) - lift, ang, o);
+  };
   /** The slope of the long film's first picture, with its marker. The last scene ends on it. */
   const hill = (y, run, a, sign) => {
-    firs(y, run, a);
+    ridges(y, run, a); firs(y, run, a);
     const px = 800 - run; // the marker of the piste goes by
     if (px > -80 && sign) { back.fillStyle = C.ink; back.fillRect(px - 6, y(px) - 250, 12, 250); back.beginPath(); back.arc(px, y(px) - 262, 62, 0, 7); back.fillStyle = C.blue; back.fill(); back.fillStyle = '#fff'; back.font = '760 74px Film'; back.textAlign = 'center'; back.fillText('1', px - 2, y(px) - 236); }
   };
@@ -45,6 +63,13 @@ window.KIT = tl => {
   const at = (top, s, left) => ({ scale: s, x: -left * s, y: -top * s });
   const cam = (id, ...steps) => steps.forEach(([when, sec, to], i) => (i ? tl.to(`#${id} .cam`, { ...to, duration: sec, ease: 'power2.inOut' }, when) : tl.fromTo(`#${id} .cam`, to, { ...to, duration: 0.05 }, when)));
 
+  // ---- a light on the lines of the app that the words speak of: the rest fades. In the app's own pixels.
+  const light = (id, from, to, [x, y, w, h], round = 34) => {
+    const d = document.createElement('div'); d.className = 'light'; Object.assign(d.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, borderRadius: `${round}px` });
+    el(id).querySelector('.cam').append(d);
+    tl.fromTo(d, { opacity: 0 }, { opacity: 1, duration: 0.35, ease: 'none' }, from); if (to) tl.to(d, { opacity: 0, duration: 0.25, ease: 'none' }, to - 0.25);
+  };
+
   // ---- where the screen is touched: a small, soft dot, and one faint ring. No finger, no hand; quiet, on the owner's wish.
   // The places and the moments are the takes' own (prepare.mjs writes them): [window, second, x, y (, x and y at the end, seconds of a drag)]
   const touch = ([id, when, x, y, x1, y1, sec]) => {
@@ -56,5 +81,5 @@ window.KIT = tl => {
     tl.to(knob, { scale: 1.05, opacity: 0, duration: 0.3, ease: 'power1.out' }, off + 0.12).fromTo(ring, { opacity: 0, scale: 0.7 }, { opacity: 0, scale: 0.7, duration: 0.01 }, 0)
       .to(ring, { opacity: 0.6, duration: 0.03 }, when).to(ring, { scale: 1.75, duration: 0.5, ease: 'power2.out' }, when).to(ring, { opacity: 0, duration: 0.38, ease: 'power1.in' }, when + 0.12);
   };
-  return { tl, W, H, TOP, ALL, el, back, front, band, show, stroke, slit, sweep, firs, hill, sayAt, at, cam, touch };
+  return { tl, W, H, TOP, ALL, el, back, front, band, show, stroke, slit, sweep, firs, hill, ridges, rider, light, sayAt, at, cam, touch };
 };

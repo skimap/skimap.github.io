@@ -1,7 +1,7 @@
 // The timeline: what the slopes do, what the app's picture does, what the words do. film.t is the film's own second.
 (() => {
   const { C, clamp, mix, io, out, span, colour, skier, snow, rnd } = window.WORLD;
-  const tl = gsap.timeline({ paused: true }), kit = window.KIT(tl), { W, H, TOP, el, back, front, band, show, stroke, hill, sayAt, at } = kit, film = { t: 0 };
+  const tl = gsap.timeline({ paused: true }), kit = window.KIT(tl), { W, H, TOP, el, back, front, band, show, stroke, hill, ridges, rider, light, sayAt, at } = kit, film = { t: 0 };
   // The scenes are written in the storyboard's seconds; BARS sets their changes on the bars of the music (score.py).
   const BARS = [[0, 0], [3.15, 3.15], [5.85, 5.85], [8.6, 8.55], [10.3, 10.25], [11.25, 13.95], [12.1, 14.8], [13.4, 16.65], [16.1, 19.35], [17, 20.3], [18.6, 24.75], [21.5, 27.45], [24.25, 30.15],
     [27.2, 32.85], [27.21, 43.65], // between these two the town is searched for (film2.js)
@@ -40,7 +40,7 @@
         front.globalAlpha = p * (1 - life) * (1 - clamp(go * 2)); front.fillStyle = '#a9c0e2'; front.beginPath(); front.arc(dx, y(dx) - 14 + dy, 5 + 9 * rnd(i + 2) * (1 - life), 0, 7); front.fill();
       }
       front.globalAlpha = 1;
-      skier(front, x, y(x) - 9 + Math.sin(t * 9) * 2.2 * (1 - p), ang, { p, s: 1.75, sway: Math.sin(t * 3) + p * Math.sin(t * 11) * 0.3 });
+      rider(front, x, y, 9 - Math.sin(t * 9) * 2.2 * (1 - p), ang, { p, s: 1.75, sway: Math.sin(t * 3) + p * Math.sin(t * 11) * 0.3, alpha: 1 });
       show('near', o1 > 0 ? band(x => y(x) - 9 - 900 * o1, x => y(x) + 9 + 1000 * o1) : '');
     }
 
@@ -54,7 +54,7 @@
       if (open < 0.4) snow(back, H, y, 0, (t - 9) * 160, a, 0, far, y(far) + 34);
       stroke(front, y, 0, end, colour(pct), 16, a);
       const s = t - 9.4 - k * 0.3375, p = [0, 0.35, 1][k];
-      if (s > 0) { const x = mix(-150, 190, out(s / 0.8)) + 26 * s; skier(front, x, y(x) - 8, Math.atan(pct / 100), { p, s: 1.02, coat, sway: Math.sin(t * 4 + k), alpha: a }); }
+      if (s > 0) { const x = mix(-150, 190, out(s / 0.8)) + 26 * s; rider(front, x, y, 8, Math.atan(pct / 100), { p, s: 1.02, coat, sway: Math.sin(t * 4 + k), alpha: a }, false); }
     });
     // the dive, then the app closes into one slope
     const c3 = 1 - span(t, 18.6, 19.5);
@@ -67,12 +67,13 @@
     const o3 = span(t, 24.25, 25.25), sweep = clamp((t - 27.21) / 1.39);
     if (t >= 18.6 && t < 25.3) {
       const y = line3(t), a = (1 - clamp(c3 * 4)) * (1 - clamp(o3 * 4));
+      ridges(y, (t - 19) * 40, a * (1 - span(t, 21.2, 22)));
       snow(back, H, y, 0, (t - 19) * 40, a);
       stroke(back, y, -10, W + 10, C.edge, 8, a);
       const x = x3(t);
       if (t >= 19.35) stroke(front, z => y(z) + 5 * Math.sin(z / 60), -10, Math.min(W + 10, x - 30), C.blue, 16, a);
       if (t >= 19.35 && x < W + 250) {
-        skier(front, x, y(x) - 8, Math.atan(0.2), { s: 1.75, phone: true, sway: Math.sin(t * 3) });
+        rider(front, x, y, 8, Math.atan(0.2), { s: 1.75, phone: true, sway: Math.sin(t * 3) }, false);
         const q = span(t, 20.15, 20.5) * (1 - span(t, 21.25, 21.5));
         if (q > 0) { const tx = x - 36, ty = y(x) - 230; front.globalAlpha = q; front.strokeStyle = C.ink; front.lineWidth = 5; front.beginPath(); front.moveTo(tx, ty); front.lineTo(tx - 90 * q, ty - 205 * q); front.stroke(); front.fillStyle = C.ink; front.font = '680 46px Film'; front.textAlign = 'center'; front.fillText('telefon a zsebben', tx - 105, ty - 228); front.globalAlpha = 1; }
       }
@@ -95,10 +96,10 @@
       [[0, 1.6, 'sun'], [-265, 0.95, 'rose']].forEach(([dx, s, coat]) => { const x = mix(-60, 1500, sweep) + dx; skier(front, x, edge(x) - 9, Math.atan(0.25), { s, coat, sway: Math.sin(t * 5 + dx) }); });
     } else if (t >= 27.2 && t < 28.6) { show('town', band(() => TOP, () => H)); show('route', ''); } else show('route', t >= 28.6 ? band(() => TOP, () => H) : '');
     window.FILM?.later?.(film.t);
-    el('area').firstElementChild.style.transform = cam(190, 1 + 0.05 * span(t, 24.3, 28.6, k => clamp(k)));
+    el('area').querySelector('.cam').style.transform = cam(190, 1 + 0.05 * span(t, 24.3, 28.6, k => clamp(k)));
   };
   /** The app's row `top` at the top of the window, at this size, from the app's column `left` on. */
-  const cam = (top, s) => `translate(${-(s - 1) * 540}px, ${TOP - top * s}px) scale(${s})`;
+  const cam = (top, s) => `translate(${-(s - 1) * 540}px, ${-top * s}px) scale(${s})`;
 
   const END = +el('root').dataset.duration;
   tl.to(film, { t: END, duration: END, ease: 'none', onUpdate: draw }, 0);
@@ -108,14 +109,16 @@
   tl.fromTo('#t11b', { opacity: 0 }, { opacity: 1, duration: 0.3 }, onBar(29.0)); gsap.set('#t11b', { opacity: 0 });
   ['k1', 'k2', 'k3'].forEach((k, i) => tl.set('#' + k, { visibility: 'visible' }, 9.5625 + i * 0.3375).fromTo('#' + k, { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, ease: 'power3.out' }, 9.5625 + i * 0.3375).to('#' + k, { opacity: 0, duration: 0.22 }, 13.8));
   // cameras: the near map drifts; the dive ends on the card; the route pulls back to the buttons
-  tl.fromTo('#near .cam', { x: 0, y: TOP - 190, scale: 1 }, { x: -32, y: TOP - 228, scale: 1.06, duration: 3.6, ease: 'none' }, 5.9)
-    .fromTo('#dive .cam', { x: 0, y: TOP - 190, scale: 1 }, { x: 0, y: TOP - 190, scale: 1, duration: 0.1 }, 13.9)
-    .to('#dive .cam', { x: -30, y: TOP - 300, scale: 1.056, duration: 1.0, ease: 'power2.inOut' }, onBar(16.3))
+  tl.fromTo('#near .cam', { x: 0, y: -190, scale: 1 }, { x: -32, y: -228, scale: 1.06, duration: 3.6, ease: 'none' }, 5.9)
+    .fromTo('#dive .cam', { x: 0, y: -190, scale: 1 }, { x: 0, y: -190, scale: 1, duration: 0.1 }, 13.9)
+    .to('#dive .cam', { x: -30, y: -300, scale: 1.056, duration: 1.0, ease: 'power2.inOut' }, onBar(16.3))
+    .to('#dive .cam', { ...at(905, 1.6, 10), duration: 0.8, ease: 'power2.inOut' }, 20.7).to('#dive .cam', { ...at(560, 1.04, 20), duration: 0.8, ease: 'power2.inOut' }, 22.35)
     .fromTo('#route-cam', at(500, 1.7, 215), { ...at(500, 1.7, 215), duration: 0.1 }, 43.6)
     .to('#light', { opacity: 1, duration: 0.35, ease: 'none' }, onBar(29.0)).to('#light', { opacity: 0, duration: 0.3, ease: 'none' }, onBar(30.2))
     .to('#route-cam', { ...at(323.5, 1.6, 180), duration: 0.95, ease: 'power2.inOut' }, onBar(30.35))
     .to('#route-cam', { ...at(325.5, 1.57, 187), duration: 0.09, ease: 'power2.in' }, onBar(31.7) - 0.09)
     .to('#route-cam', { ...at(323.5, 1.28, 118), duration: 1.0, ease: 'power2.inOut' }, onBar(31.7) + 0.1);
+  light('dive', 21.1, 22.45, [48, 1000, 472, 292]); light('dive', 23.0, 0, [24, 1312, 1032, 352]); // the average, then marked blue and red on average
   gsap.set('#facts-cam', at(1396, 1.25, 26));
   tl.fromTo('#facts', { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, onBar(28.95));
   window.FILM = { ...kit, line1, END };

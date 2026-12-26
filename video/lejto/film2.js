@@ -2,7 +2,7 @@
 // film.js draws scenes 1 to 4 and hands over what is needed here in window.FILM.
 (() => {
   const { C, clamp, mix, io, out, span, skier, fir, snow, rnd } = window.WORLD;
-  const { hill, line1, END, tl, ALL, el, back, front, band, show, stroke, slit, sweep, sayAt, at, cam, touch, W, H, TOP } = window.FILM;
+  const { hill, ridges, rider, light, line1, END, tl, ALL, el, back, front, band, show, stroke, slit, sweep, sayAt, at, cam, touch, W, H, TOP } = window.FILM;
   const B = (bar, beat = 0) => 0.45 + 2.7 * bar + 0.675 * beat;
   const SUN = '#f2a93b', SHADE = '#2f5fa8', MISS = '#8496b3'; // the app's own colours for sun and shade (legend.ts)
   const line = (y, s) => x => y + (x - 540) * s;
@@ -36,7 +36,7 @@
       snow(back, H, y, 0, 40, a, 0, W, k ? H : 1250);
       stroke(back, y, -10, W + 10, '#c9d6ea', 18, a);
       let at = 0; for (const [sun, m] of parts) { const x0 = at / all * W, x1 = (at + m) / all * W; at += m; if (m && x > x0) stroke(back, y, at === m ? -10 : x0, Math.min(x, at >= all ? W + 10 : x1), sun ? SUN : SHADE, 18, a); }
-      if (go > 0 && go < 1) skier(back, x, y(x) - 9, angle(0.15), { s: 1.12, coat: w.coat, sway: Math.sin(t * 4 + k), alpha: a });
+      if (go > 0 && go < 1) rider(back, x, y, 9, angle(0.15), { s: 1.12, coat: w.coat, sway: Math.sin(t * 4 + k), alpha: a }, false);
       const n = span(t, k ? B(28) + 0.1 : B(27, 1.6), (k ? B(28) + 0.1 : B(27, 1.6)) + 0.4, out);
       if (n > 0) { g.save(); g.globalAlpha = a * n; g.textAlign = 'left'; g.fillStyle = k ? '#a86400' : SHADE; g.font = '760 132px Film'; g.letterSpacing = '-6px'; const by = WAYS[k].y + 205 + 24 * (1 - n); g.fillText(w.share, 120, by);
         g.letterSpacing = '-0.6px'; g.fillStyle = '#4a5263'; g.font = '650 42px Film'; g.fillText('napon (becslés)', 520, by - 54); g.fillText(w.name, 520, by - 2); g.restore(); }
@@ -46,6 +46,7 @@
     const c = 1 - span(t, B(21), B(21) + 0.85), o = span(t, B(22), B(22) + 0.9), a = (1 - clamp(c * 4)) * (1 - clamp(o * 4));
     if (t < B(22) + 0.9) {
       const up = span(t, B(21, 0.6), B(22), out), sx = 790, sy = y5(sx) + mix(190, -190, up);
+      ridges(y5, (t - B(21)) * 60, a);
       back.save(); back.globalAlpha = a;
       for (const [r, k] of [[330, 0.12], [230, 0.2]]) { back.beginPath(); back.arc(sx, sy, r * mix(0.6, 1, up), 0, 7); back.fillStyle = SUN; back.globalAlpha = a * k; back.fill(); }
       back.globalAlpha = a; back.beginPath(); back.arc(sx, sy, 128, 0, 7); back.fillStyle = '#ffb938'; back.fill(); back.restore();
@@ -54,7 +55,7 @@
       const lit = mix(-40, 470, span(t, B(21, 1.6), B(22, 0.6)));
       if (lit > 0) { back.save(); back.globalAlpha = a; back.beginPath(); back.moveTo(0, y5(0)); back.lineTo(lit, y5(lit)); back.lineTo(lit - 80, y5(lit) + 330); back.lineTo(0, y5(0) + 330); back.closePath(); const g = back.createLinearGradient(0, y5(0), 0.23 * 300, y5(0) + 300); g.addColorStop(0, 'rgba(242,169,59,0.42)'); g.addColorStop(1, 'rgba(242,169,59,0)'); back.fillStyle = g; back.fill(); back.restore(); }
       stroke(front, y5, Math.max(-10, lit), W + 10, SHADE, 18, a); if (lit > 0) stroke(front, y5, -10, lit, SUN, 18, a);
-      const x = mix(-150, 560, out((t - B(21, 0.8)) / 2.6)); if (t > B(21, 0.8)) skier(front, x, y5(x) - 9, angle(0.24), { s: 1.6, coat: 'plum', sway: Math.sin(t * 3), alpha: 1 - clamp(o * 4) });
+      const x = mix(-150, 560, out((t - B(21, 0.8)) / 2.6)); if (t > B(21, 0.8)) rider(front, x, y5, 9, angle(0.24), { s: 1.6, coat: 'plum', sway: Math.sin(t * 3), alpha: 1 - clamp(o * 4) });
       show('route', c > 0 ? slit(y5, c) : ''); show('sun', o > 0 ? slit(y5, o) : '');
     } else if (t < B(25)) show('sun', ALL);
     else if (t < B(25) + 1.25) sweep(t, B(25), 'sun', 'sunny', [[0, 1.5, 'plum']], SUN);
@@ -85,11 +86,11 @@
   const seven = t => {
     if (t < B(39)) return show('friends', ALL);
     const c = 1 - span(t, B(39), B(39) + 0.9), o = span(t, B(40), B(40) + 0.9), a = (1 - clamp(c * 4)) * (1 - clamp(o * 4));
-    snow(back, H, y7, 0, (t - B(39)) * 130, a);
+    ridges(y7, (t - B(39)) * 130, a); snow(back, H, y7, 0, (t - B(39)) * 130, a);
     for (let i = 0; i < 5; i++) fir(back, (((i * 290 - (t - B(39)) * 60) % 1450) + 1450) % 1450 - 150, y7((((i * 290 - (t - B(39)) * 60) % 1450) + 1450) % 1450 - 150) - 4, 150 + 80 * rnd(i), a);
     stroke(front, y7, -10, W + 10, C.blue, 18, a);
     const x = mix(300, 560, out((t - B(39)) / 2.7));
-    skier(front, x, y7(x) - 9, angle(0.2), { s: 1.75, sway: Math.sin(t * 3), alpha: span(t, B(39) + 0.45, B(39) + 0.8) * (1 - clamp(o * 4)) });
+    rider(front, x, y7, 9, angle(0.2), { s: 1.75, sway: Math.sin(t * 3), alpha: span(t, B(39) + 0.45, B(39) + 0.8) * (1 - clamp(o * 4)) });
     mark(front, x + 14, y7(x) - 400, span(t, B(39) + 0.5, B(39) + 0.75) * (1 - span(t, B(39, 1.8), B(39, 2.2))));
     show('friends', c > 0 ? slit(y7, c) : ''); if (o > 0) show('resort', slit(y7, o));
   };
@@ -121,12 +122,12 @@
   const DAY = Array.from({ length: 121 }, (_, i) => { const d = Math.min(2, Math.floor(i / 40.4)), k = (i - d * 40.4) / 40.4, down = Math.min(1, k / 0.68), x0 = 0.2 + d * 0.21; return k <= 0.68 || d === 2 ? [x0 + 0.17 * down + 0.045 * Math.sin(down * 15), 0.21 + 0.45 * down] : [x0 + 0.17 + 0.03 + 0.04 * (k - 0.68) / 0.32 - 0.03, 0.66 - 0.45 * (k - 0.68) / 0.32]; });
   const nine = (t, big = 1) => {
     const o = span(t, B(46), B(46) + 0.9), a = big * (1 - clamp(o * 4));
-    if (t < B(46) + 0.9) snow(back, H, y8, 0, 260 * out((t - B(43)) / 3.4), a);
+    if (t < B(46) + 0.9) ridges(y8, 260 * out((t - B(43)) / 3.4), a), snow(back, H, y8, 0, 260 * out((t - B(43)) / 3.4), a);
     const stop = mix(-270, 300, out((t - B(43, 0.9)) / 2.6));
     if (t < B(46) + 0.9) {
       const lift = span(t, B(44, 0.8), B(45, 2.4));
       stroke(front, y8, -10, Math.min(W + 10, stop - 20), C.blue, 18, a);
-      skier(front, stop, y8(stop) - 9, angle(0.2), { s: 1.75, phone: true, sway: Math.sin(t * 3) * (1 - lift), alpha: a });
+      rider(front, stop, y8, 9, angle(0.2), { s: 1.75, phone: true, sway: Math.sin(t * 3) * (1 - lift), alpha: a }, false);
       // the sheet of paper, and the line of the day that flies over to it
       const p = span(t, B(44, 0.6), B(44, 1.6), out); if (p > 0) paper(PAGE.x, mix(PAGE.y + 90, PAGE.y, p), 1, p * a, 0);
       if (lift > 0) { front.save(); front.globalAlpha = a; front.lineWidth = 11; front.lineCap = front.lineJoin = 'round'; front.strokeStyle = C.blue; front.beginPath();
@@ -136,7 +137,7 @@
     if (o > 0) {
       show('add', o < 1 ? slit(y8, o) : ALL);
       const go = span(t, B(46, 1), B(46, 3)), s = mix(1, 0.24, go), gone = 1 - span(t, B(46, 3), B(46, 3) + 0.2); // it lands on the button
-      if (gone > 0) paper(mix(PAGE.x, 540 - PAGE.w * 0.12, go), mix(PAGE.y, 976 - PAGE.h * 0.12, go) - 60 * Math.sin(Math.PI * go), s, gone, 1);
+      if (gone > 0) paper(mix(PAGE.x, 540 - PAGE.w * 0.12, go), mix(PAGE.y, 951 - PAGE.h * 0.12, go) - 60 * Math.sin(Math.PI * go), s, gone, 1);
     }
   };
   function paper(x, y, s, a, track) {
@@ -156,8 +157,9 @@
     if (t < B(56)) {
       const c = 1 - span(t, B(53), B(53) + 0.95), a = (1 - clamp(c * 4)) * (1 - span(t, B(54) - 0.1, B(54) + 0.25)), x = mix(-270, 250, out((t - B(53, 0.6)) / 1.8));
       if (a > 0) {
+        ridges(yTop, 0, a);
         for (const [fx, h] of [[905, 260], [1010, 190]]) fir(back, fx, yTop(fx) - 4, h, a);
-        snow(back, H, yTop, 0, 0, a); stroke(front, yTop, -10, W + 10, C.blue, 18, a); skier(front, x, yTop(x) - 9, angle(0.18), { s: 1.75, alpha: a });
+        snow(back, H, yTop, 0, 0, a); stroke(front, yTop, -10, W + 10, C.blue, 18, a); rider(front, x, yTop, 9, angle(0.18), { s: 1.75, alpha: a });
       }
       show('areas', c > 0 ? slit(yTop, c) : ''); // the three stops of an iPhone hang on one line, one under the other
       const o = span(t, B(56) - 0.3, B(56)), far = mix(STOP(0), STOP(2), span(t, B(54, 1.3), B(55, 0.4)));
@@ -170,7 +172,7 @@
     const c = 1 - span(t, B(58), B(58) + 0.95), a = 1 - clamp(c * 4), x = mix(-270, 400, out((t - B(58, 0.6)) / 2.4));
     const to = t - END, go = clamp(to + 2), far = to < -1 ? -450 + 150 * go * go : 300 * to; // two seconds before the end it sets off, and is at the speed and the place of the first picture
     hill(y10, far, a, true); stroke(front, y10, -10, W + 10, C.blue, 18, a);
-    skier(front, x, y10(x) - 9 + Math.sin(to * 9) * 2.2 * go, angle(0.18), { s: 1.75, sway: Math.sin(to * 3) * mix(0.4, 1, go), alpha: a });
+    rider(front, x, y10, 9 - Math.sin(to * 9) * 2.2 * go, angle(0.18), { s: 1.75, sway: Math.sin(to * 3) * mix(0.4, 1, go), alpha: a });
     show('install', c > 0 ? slit(y10, c) : '');
   };
   const STOP = k => 860 + 330 * k;
@@ -206,18 +208,23 @@
   tl.fromTo('#icon', { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'back.out(1.6)' }, B(54, 4.0)).to('#icon', { opacity: 0, duration: 0.25 }, B(56) - 0.3);
 
   // ---- cameras
-  cam('town', [B(12) - 0.05, 0, at(0, 1, 0)], [B(15) + 0.3, 1.6, at(330, 1, 0)]);
+  // The card shows 1414 rows of the app's picture, which has 1920: with size 1 a camera stops at row 506.
+  cam('town', [B(12) - 0.05, 0, at(0, 1, 0)], [B(14, 1.4), 0.7, at(60, 1.24, 14)], [B(15) + 0.3, 1.6, at(330, 1, 0)]);
   cam('sun', [B(21), 0, at(650, 1, 0)]);
   cam('sunny', [B(25) - 0.05, 0, at(505, 1, 0)], [B(26) - 0.15, 0.8, at(570, 1, 0)]);
-  tl.fromTo('#lit', { opacity: 0 }, { opacity: 1, duration: 0.35, ease: 'none' }, B(26, 2));
-  cam('ride', [B(29) - 0.05, 0, at(562, 1, 0)], [B(29, 3) + 0.1, 0.8, at(432, 1, 0)]);
-  cam('offline', [B(32) - 0.05, 0, at(590, 1, 0)], [B(33, 2.8), 0.7, at(200, 1, 0)]);
-  cam('friends', [B(35) - 0.05, 0, at(190, 1, 0)], [B(36) + 0.95, 0.55, at(580, 1, 0)], [B(37) - 0.05, 0.8, at(225, 1, 0)], [B(38) - 0.1, 0.9, at(440, 1, 0)]);
+  cam('ride', [B(29) - 0.05, 0, at(506, 1, 0)]);
+  cam('offline', [B(32) - 0.05, 0, at(506, 1, 0)], [B(33, 2.8), 0.7, at(175, 1.3, 0)], [B(34, 2), 1.2, at(200, 1, 0)]);
+  cam('friends', [B(35) - 0.05, 0, at(190, 1, 0)], [B(36) + 0.95, 0.55, at(506, 1, 0)], [B(37) - 0.05, 0.8, at(225, 1, 0)], [B(38) - 0.1, 0.9, at(440, 1, 0)], [B(38, 1.3), 0.7, at(740, 1.24, 24)]);
   cam('resort', [B(40) - 0.05, 0, at(620, 1, 0)]);
-  cam('add', [B(46) - 0.05, 0, at(0, 1, 0)], [B(48) - 0.02, 0.02, at(372, 1, 0)], [B(49, 1) + 0.25, 0.02, at(30, 1, 0)]);
+  cam('add', [B(46) - 0.05, 0, at(0, 1, 0)], [B(48) - 0.02, 0.02, at(372, 1, 0)], [B(49, 1) + 0.25, 0.02, at(30, 1, 0)], [B(49, 3), 0.8, at(150, 1.03, 16)]);
   cam('areas', [B(51) - 0.05, 0, at(195, 1, 0)]);
-  cam('install', [B(56) - 0.05, 0, at(590, 1, 0)]);
+  cam('install', [B(56) - 0.05, 0, at(506, 1, 0)]);
   window.TOUCHES.forEach(touch);
-  tl.fromTo('#press', { opacity: 0 }, { opacity: 1, duration: 0.35, ease: 'none' }, B(57, 0.9));
-  tl.fromTo('#where', { opacity: 0 }, { opacity: 1, duration: 0.35, ease: 'none' }, B(35) + 1.3).to('#where', { opacity: 0, duration: 0.25, ease: 'none' }, B(36) - 0.1);
+  light('town', B(14, 1.7), B(15), [62, 232, 800, 184]);
+  light('sunny', B(26, 2), 0, [24, 1464, 1032, 146]);
+  light('ride', B(30, 1.2), B(31), [20, 1380, 1040, 348], 60);
+  light('friends', B(35) + 1.3, B(36) + 0.15, [906, 311, 188, 188], 94); light('friends', B(38, 1.7), 0, [46, 1522, 800, 96]);
+  light('resort', B(40, 1.4), 0, [28, 1626, 1024, 84]);
+  light('add', B(49, 3.4), 0, [18, 246, 1044, 404]);
+  light('install', B(57, 0.9), 0, [30, 1708, 1020, 178], 50);
 })();

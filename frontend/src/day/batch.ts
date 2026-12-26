@@ -4,6 +4,7 @@ import type {DayResult, UploadOk} from './client'
 import {afterRead, rejectCode, type RejectCode} from './dayState'
 import {dayOk} from './dayDate'
 import {domParser, MAX_BYTES, parseGpx, type XmlParser} from './gpx'
+import {asGpx} from './recording'
 import {nearestResort, onlyResortNear, summarize, type DaySummary} from './summary'
 
 export const MAX_BATCH = 100
@@ -16,8 +17,10 @@ export type BatchStatus = 'ready' | 'left_out' | 'sending' | 'added' | 'duplicat
 export interface BatchItem {
   key: string
   name: string
-  /** null once added or left out, so the bytes are not kept */
+  /** the GPX to send; null once added or left out, so the bytes are not kept */
   file: File | null
+  /** the file as it was picked, when that was not GPX: the one this phone remembers */
+  picked?: File
   status: BatchStatus
   code: RejectCode | null
   summary: DaySummary | null
@@ -37,7 +40,8 @@ let seq = 0
 const base = (file: File): BatchItem =>
   ({key: `${Date.now().toString(36)}-${++seq}`, name: file.name, file: null, status: 'left_out', code: null, summary: null, parts: null, tries: 0})
 
-export type Read = {ok: true; result: CleanResult; summary: DaySummary; date: string | null} | {ok: false; code: RejectCode}
+/** `file` is what goes to the server: the picked file, or the GPX made from it. */
+export type Read = {ok: true; file: File; result: CleanResult; summary: DaySummary; date: string | null} | {ok: false; code: RejectCode}
 
 /** The day of the earliest timestamp in the track, YYYY-MM-DD in UTC; null when there is none. */
 export function firstDate(segments: Seg[]): string | null {
@@ -46,18 +50,19 @@ export function firstDate(segments: Seg[]): string | null {
   return Number.isFinite(first) ? new Date(first * 1000).toISOString().slice(0, 10) : null
 }
 
-/** Read one picked file: size, UTF-8, GPX, clean, summary. Never throws. The single-file sheet and the batch share it.
+/** Read one picked file: FIT to GPX, size, UTF-8, GPX, clean, summary. Never throws. The single-file sheet and the batch share it.
  *  `centres` are the resort centres the server cleans with (day/resorts.json); without them the map's own list stands in. */
-export async function readDay(file: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser, centres?: ResortList): Promise<Read> {
-  if (file.size > MAX_BYTES) return {ok: false, code: 'too_large'}
+export async function readDay(picked: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser, centres?: ResortList): Promise<Read> {
   try {
+    const file = await asGpx(picked)
+    if (file.size > MAX_BYTES) return {ok: false, code: 'too_large'}
     const buf = await file.arrayBuffer()
     let text: string
     try { text = new TextDecoder('utf-8', {fatal: true}).decode(buf) } catch { return {ok: false, code: 'not_gpx'} }
     const segments = parseGpx(text, parse)
     const result = cleanDay(segments, centres ?? Object.entries(resorts).map(([name, [lat, lon]]) => [name, lat, lon]))
     const resort = nearestResort(result, resorts) ?? onlyResortNear(result, centres ?? [])
-    return {ok: true, result, summary: summarize(result, resort), date: firstDate(segments)}
+    return {ok: true, file, result, summary: summarize(result, resort), date: firstDate(segments)}
   } catch (err) {
     const v = afterRead({err})
     return {ok: false, code: v.kind === 'rejected' ? v.code : 'not_gpx'}
@@ -68,7 +73,7 @@ export async function readDay(file: File, resorts: Record<string, [number, numbe
 export async function checkFile(file: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser, centres?: ResortList): Promise<BatchItem> {
   const item = base(file)
   const r = await readDay(file, resorts, parse, centres)
-  return r.ok ? {...item, file, status: 'ready', summary: r.summary, date: r.date} : {...item, code: r.code}
+  return r.ok ? {...item, file: r.file, ...(r.file !== file && {picked: file}), status: 'ready', summary: r.summary, date: r.date} : {...item, code: r.code}
 }
 
 /** Index of the first item still to send, or -1. */

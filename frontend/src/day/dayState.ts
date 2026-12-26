@@ -16,7 +16,12 @@ export function rejectCode(code: string): RejectCode | null {
 }
 
 export type PreviewView = {
-  kind: 'preview'; file: File; result: CleanResult; summary: DaySummary
+  kind: 'preview'
+  /** the GPX to send */
+  file: File
+  /** the file as it was picked, when that was not GPX */
+  picked?: File
+  result: CleanResult; summary: DaySummary
   sending: boolean
   /** the upload ended offline: it may or may not have arrived */
   unconfirmed: boolean

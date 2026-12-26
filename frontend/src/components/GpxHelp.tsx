@@ -5,7 +5,7 @@ import {ChevronIcon} from '../ui/icons'
 import {ListGroup} from '../ui/List'
 
 /** The row that says where a GPX file comes from: closed, it is only the question. */
-export function GpxHelpRow({open, onOpen}: {open: boolean; onOpen: (open: boolean) => void}) {
+export function GpxHelpRow({open, onOpen, android = false}: {open: boolean; onOpen: (open: boolean) => void; android?: boolean}) {
     const {t} = useLang();
     return (
         <div data-testid="gpx-help">
@@ -16,6 +16,12 @@ export function GpxHelpRow({open, onOpen}: {open: boolean; onOpen: (open: boolea
                     <span className={`shrink-0 text-ink-3 flex items-center ${open ? 'rotate-90' : ''}`}><ChevronIcon size={18}/></span>
                 </button>
                 {open && <p className="m-0 px-4 py-3 text-body text-ink">{t('gpx.need')}</p>}
+                {open && android && (
+                    <div className="flex flex-col px-4 py-3">
+                        <h3 className="m-0 text-body font-semibold">{t('gpx.shareMenu')}</h3>
+                        <p className="m-0 mt-1 text-body text-ink-2">{t('gpx.shareMenuHow')}</p>
+                    </div>
+                )}
                 {open && GPX_APPS.map(app => (
                     <div key={app.name} className="flex flex-col px-4 pt-3 pb-1">
                         <h3 className="m-0 text-body font-semibold">{app.name}</h3>
@@ -31,5 +37,5 @@ export function GpxHelpRow({open, onOpen}: {open: boolean; onOpen: (open: boolea
 
 export default function GpxHelp() {
     const [open, setOpen] = useState(false);
-    return <GpxHelpRow open={open} onOpen={setOpen}/>;
+    return <GpxHelpRow open={open} onOpen={setOpen} android={/Android/.test(navigator.userAgent)}/>;
 }

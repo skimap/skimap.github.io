@@ -69,7 +69,7 @@ export function createBatchRun(deps: BatchDeps) {
       patch({items: s.items.map((it, k) => k === i ? {...it, status: 'sending' as const} : it)})
       const step = afterBatchUpload(snap.items, i, await deps.upload(file, token, dayOf(s.items[i]) ?? undefined))
       patch({items: step.items, stop: step.stop})
-      if (step.items[i].status === 'added' || step.items[i].status === 'duplicate') deps.remembered.add(account, file)
+      if (step.items[i].status === 'added' || step.items[i].status === 'duplicate') deps.remembered.add(account, s.items[i].picked ?? file)
       if (step.stop === 'sign_in') {
         const mine = deps.getToken() === token
         if (mine) deps.clearToken()

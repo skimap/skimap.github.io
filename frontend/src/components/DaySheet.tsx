@@ -8,8 +8,9 @@ import {batchRun, refreshAfter, shouldAutoResume, type BatchSnapshot} from '../d
 import {deleteUpload, hideUpload, me, myUploads, upload, type MyUpload} from '../day/client'
 import {dayOk, localToday} from '../day/dayDate'
 import {afterDelete, afterHide, afterUpload, closeAction, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
-import {MAX_BYTES} from '../day/gpx'
 import {showPreview} from '../day/preview'
+import {fileAccept} from '../day/fileAccept'
+import {unpack} from '../day/recording'
 import {countKey, format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import Modal from '../ui/Modal'
@@ -265,24 +266,25 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
     useEffect(() => { if (open && token) void refresh(); }, [open, token, refresh]);
     useEffect(() => { if (!token) setMine({status: 'loading'}); }, [token]);
 
-    const takeFiles = async (files: File[]) => {
-        if (files.length === 0 || batchRun.getSnapshot()) return; // a batch is on the screen: no new pick
+    const takeFiles = async (picked: File[]) => {
+        if (picked.length === 0 || batchRun.getSnapshot()) return; // a batch is on the screen: no new pick
+        const mark = life.current.begin();
+        const fresh = () => life.current.current(mark);
+        setActionError(null);
+        setView({kind: 'checking'});
+        const files = await unpack(picked);
+        if (!fresh() || batchRun.getSnapshot()) return;
         if (files.length > 1) {
             // The batch replaces any day being previewed: its map layer goes with it.
-            life.current.invalidate(); setView(PICK); setActionError(null); setAsking(false);
+            life.current.invalidate(); setView(PICK); setAsking(false);
             void loadResortCentres().then(centres => batchRun.start(files, resorts, account, centres));
             return;
         }
         const file = files[0];
-        const mark = life.current.begin();
-        const fresh = () => life.current.current(mark);
-        setActionError(null);
-        if (file.size > MAX_BYTES) { setView({kind: 'rejected', code: 'too_large'}); return; }
-        setView({kind: 'checking'});
         const read = await readDay(file, resorts, undefined, await loadResortCentres());
         if (!fresh()) return;
         if (!read.ok) { setView({kind: 'rejected', code: read.code}); return; }
-        setView({kind: 'preview', file, result: read.result, summary: read.summary, sending: false, unconfirmed: false, serverError: false,
+        setView({kind: 'preview', file: read.file, ...(read.file !== file && {picked: file}), result: read.result, summary: read.summary, sending: false, unconfirmed: false, serverError: false,
             day: read.date ?? '', detected: read.date});
     };
 
@@ -316,7 +318,7 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
             const mark = life.current.begin();
             setView({...sent, sending: true, unconfirmed: false, serverError: false});
             const r = await upload(sent.file, token, sent.day);
-            if (r.ok || (r.status === 409 && r.code === 'duplicate')) rememberSent(account, sent.file);
+            if (r.ok || (r.status === 409 && r.code === 'duplicate')) rememberSent(account, sent.picked ?? sent.file);
             if (!life.current.current(mark)) return;
             const o = afterUpload(sent, r);
             setView(o.view);
@@ -405,7 +407,7 @@ export function YourDaysBody({flow, token, onShowDay, onAreas, onNeedSignIn, inl
     const busy = !!batch || hasPreview(view) || view.kind === 'done';
     return (
         <div data-testid="day-sheet" className="flex flex-col gap-5 pb-2">
-            <input ref={flow.input} type="file" accept=".gpx,application/gpx+xml" multiple className="hidden" data-testid="day-file"
+            <input ref={flow.input} type="file" accept={fileAccept(navigator.userAgent)} multiple className="hidden" data-testid="day-file"
                    onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void flow.takeFiles(files); }}/>
             <InAppNote/>
             {linkGone && <p role="alert" className="m-0 text-body font-semibold text-warn">{t('day.linkGone')}</p>}
@@ -470,12 +472,16 @@ interface DaySheetProps {
     linkGone?: boolean;
     /** The day being added is drawn on the map (true) or gone from it. */
     onDrawn?: (drawn: boolean) => void;
+    /** Files that came from the phone's Share menu: taken like picked ones, once. */
+    shared?: File[] | null;
 }
 
 /** Your ski days: add a day (pick a GPX, see it on the map from this phone alone, then add it) and see the days added. */
-export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts, wide = false, signingIn = false, onSignedIn = noop, onCloseSignIn = noop, onShowDay = noop, onAreas, linkGone, onDrawn}: DaySheetProps) {
+export default function DaySheet({open, kept = false, onClose, token, onNeedSignIn, map, resorts, wide = false, signingIn = false, onSignedIn = noop, onCloseSignIn = noop, onShowDay = noop, onAreas, linkGone, onDrawn, shared = null}: DaySheetProps) {
     const {t} = useLang();
     const flow = useDayFlow({open, kept, token, onNeedSignIn, onClose, map, resorts, onDrawn});
+    const {takeFiles} = flow;
+    useEffect(() => { if (shared) void takeFiles(shared); }, [shared]); // eslint-disable-line react-hooks/exhaustive-deps
     // The window and the sheet each own their Back entry.
     useBackClose(open && !wide, flow.close);
     const body = <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onAreas={onAreas} onNeedSignIn={onNeedSignIn} inlineFooter={wide} linkGone={linkGone}/>;

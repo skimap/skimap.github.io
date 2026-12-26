@@ -47,7 +47,7 @@ describe('the note in another app\'s own browser', () => {
   it('starts the add sheet and the sign-in sheet, before their buttons', async () => {
     const day = await sheet(FACEBOOK, 'day')
     expect(day.indexOf('A Facebook saját')).toBeGreaterThan(0)
-    expect(day.indexOf('A Facebook saját')).toBeLessThan(day.indexOf('GPX-fájlok választása'))
+    expect(day.indexOf('A Facebook saját')).toBeLessThan(day.indexOf('GPX- vagy FIT-fájlok választása'))
     const signIn = await sheet(FACEBOOK, 'signIn')
     expect(signIn.indexOf('A Facebook saját')).toBeGreaterThan(0)
     expect(signIn.indexOf('A Facebook saját')).toBeLessThan(signIn.indexOf('Folytatás hozzáférési kulccsal'))

@@ -1,10 +1,10 @@
 // The addresses that open the ski days: a "your day is on the map" notification's ./?day=<id> and ./?days=1,
-// and ./?add=1, the one to give people who may add a day.
+// ./?add=1, the one to give people who may add a day, and ./?add=shared, where files from Android's Share menu wait.
 import type {Lang} from '../i18n'
 import {myUploads} from './client'
 import {dayLabel} from './daysModel'
 
-export type DayLink = {kind: 'day'; id: string} | {kind: 'days'} | {kind: 'add'}
+export type DayLink = {kind: 'day'; id: string} | {kind: 'days'} | {kind: 'add'; shared?: true}
 
 /** What people are asked to open in posts, and what "Copy link" copies. */
 export const ADD_DAY_URL = 'https://siterkep.hu/?add=1'
@@ -14,6 +14,7 @@ export function readDayLink(search: string): DayLink | null {
   const id = q.get('day')
   if (id) return {kind: 'day', id}
   if (q.get('days') === '1') return {kind: 'days'}
+  if (q.get('add') === 'shared') return {kind: 'add', shared: true}
   return q.get('add') === '1' ? {kind: 'add'} : null
 }
 

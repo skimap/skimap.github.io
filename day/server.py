@@ -350,6 +350,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["admin", "backup"] and method == "GET":
             self._owner()
             return self._json(200, {"set_up": bool(server.backup_token), "copies": backups.copies(store)})
+        if parts == ["admin", "uploads"] and method == "GET":
+            self._owner()
+            return self._json(200, store.upload_room())
         if parts == ["push", "key"] and method == "GET":
             self._account()
             if server.pusher is None:

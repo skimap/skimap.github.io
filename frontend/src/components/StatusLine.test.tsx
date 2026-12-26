@@ -32,6 +32,11 @@ describe('pickStatus', () => {
         expect(pickStatus(s)).toEqual({kind: 'resort'});
         expect(pickStatus({...s, day: true})).toEqual({kind: 'day'});
     });
+    it('says the area that only the zoom brought up last of all', () => {
+        expect(pickStatus({...none, zoomed: true})).toEqual({kind: 'resort'});
+        expect(pickStatus({...none, zoomed: true, offline: true})).toEqual({kind: 'offline'});
+        expect(pickStatus({...none, zoomed: true, group: true})).toEqual({kind: 'group'});
+    });
     it('is null when nothing is going on', () => {
         expect(pickStatus(none)).toBeNull();
     });

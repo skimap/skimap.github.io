@@ -1,5 +1,5 @@
-// Hungarian / English UI strings. Hungarian is the default for Hungarian browsers, English for
-// everyone else; the choice is remembered. Add a key to both languages.
+// Hungarian / English UI strings. A phone or browser set to English starts in English, every other one in
+// Hungarian; a language picked in the menu is remembered and wins. Add a key to both languages.
 import {createContext, ReactNode, useContext, useEffect, useState} from 'react'
 
 export type Lang = 'hu' | 'en';
@@ -1884,7 +1884,7 @@ function initialLang(): Lang {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved === 'hu' || saved === 'en') return saved;
     } catch { /* private mode */ }
-    return (navigator.language || 'hu').toLowerCase().startsWith('hu') ? 'hu' : 'en';
+    return /^en\b/i.test(navigator.language || '') ? 'en' : 'hu'; // public/push-sw.js has the same rule
 }
 
 interface LangState {

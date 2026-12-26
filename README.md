@@ -99,7 +99,7 @@ The output will be in `frontend/dist`. You can serve this folder with any static
     - **Tailwind CSS** for styling.
     - **MapLibre GL JS** draws one vector style: a self-hosted Protomaps winter basemap with Copernicus hillshading, the descents in piste colours (tap one for its numbers) or the heat map, and a you-are-here dot with compass heading (`src/map/style.ts`, `src/components/MapView.tsx`).
     - **React Select** for the searchable dropdown.
-    - Hungarian and English UI (`src/i18n.tsx`), chosen from the browser language and switchable.
+    - Hungarian and English UI (`src/i18n.tsx`), English when the browser is set to English, Hungarian otherwise, and switchable.
     - The view is kept in the address (`#zoom/lat/lon[/heat]`), so any view can be shared as a link.
     - Tiles are read from `latest.json` on the tile host (`VITE_TILES_BASE`, default `https://tiles.siterkep.hu`) through the pmtiles protocol. `npm test` runs the unit tests.
 

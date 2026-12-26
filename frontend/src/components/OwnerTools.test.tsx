@@ -232,6 +232,7 @@ describe('the service worker on a push', () => {
   it.each([
     ['nothing is waiting', kinds(), 'en-GB', 'siterkep.hu: there is news on the map.'],
     ['nothing is waiting, in Hungarian', kinds(), 'hu', 'siterkep.hu: újdonság van a térképen.'],
+    ['nothing is waiting, on a German phone', kinds(), 'de-AT', 'siterkep.hu: újdonság van a térképen.'],
     ['the kind is unknown', kinds('toString'), 'en-GB', 'siterkep.hu: there is news on the map.'],
   ])('shows a neutral notice that opens the map when %s', async (_, answer, lang, text) => {
     const w = worker({answer, lang})

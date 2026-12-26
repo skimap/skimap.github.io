@@ -2771,13 +2771,44 @@ async function resortScenario(browser) {
     step('resort: the line offers the page until the map leaves the area');
     await page.goBack();
     await chip.waitFor({timeout: 5000});
-    check(/Kaprun · \d+ measured runs/.test(await chip.innerText()), `the line names the area (${await chip.innerText()})`);
+    check(/^Kaprun\s+\d+ measured runs$/.test(await chip.innerText()), `the line names the area (${await chip.innerText()})`);
     await chip.click();
     await sheet.waitFor({timeout: 5000});
     await page.goBack();
     await chip.waitFor({timeout: 5000});
     await page.evaluate(() => window.__map.jumpTo({center: [14.9, 47.7], zoom: 12}));
     await chip.waitFor({state: 'detached', timeout: 5000});
+
+    step('resort: zooming in brings the line by itself, and it goes with the zoom');
+    const go = (zoom, dLon = 0) => page.evaluate(([c, z]) => window.__map.jumpTo({center: c, zoom: z}), [[stub.resorts[0].runs[0].c[0] + dLon, stub.resorts[0].runs[0].c[1]], zoom]);
+    await go(8);
+    await page.waitForTimeout(800);
+    check(await chip.count() === 0, 'no line over a whole region');
+    await go(13);
+    await chip.waitFor({timeout: 5000});
+    const line = await page.getByTestId('status-line').boundingBox(), x = page.getByTestId('resort-chip-close');
+    const xBox = await x.boundingBox();
+    check(line.height <= 60 && xBox.width >= 44 && xBox.height >= 44, `a low line with a 44 px X (${line.height}, ${xBox.width} x ${xBox.height})`);
+    await page.screenshot({path: path.join(out, 'resort-zoomed-phone.png')});
+    await go(9);
+    await chip.waitFor({state: 'detached', timeout: 5000});
+
+    step('resort: it stays away while a window is open, and comes back after');
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await go(13);
+    await page.waitForTimeout(800);
+    check(await chip.count() === 0, 'no line under an open window');
+    await page.goBack();
+    await chip.waitFor({timeout: 5000});
+
+    step('resort: closed, the line does not come again');
+    await x.click();
+    await chip.waitFor({state: 'detached', timeout: 5000});
+    await go(9);
+    await page.waitForTimeout(600);
+    await go(13);
+    await page.waitForTimeout(800);
+    check(await chip.count() === 0, 'the closed line stays away');
 
     step('resort: the short address of its own opens the same page');
     for (const own of ['/t/kaprun', '/t/Kaprun/?fbclid=x']) {

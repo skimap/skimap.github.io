@@ -1,7 +1,8 @@
 import type {ReactNode} from 'react'
 import {countKey, format, useLang, type StringKey} from '../i18n'
 import {knownRuns, type Resort} from '../resort/resorts'
-import {ChevronIcon} from '../ui/icons'
+import {shortName} from '../map/resortNames'
+import {ChevronIcon, CloseIcon} from '../ui/icons'
 
 export type Toast = {key: StringKey; vars?: Record<string, string | number>};
 
@@ -9,8 +10,8 @@ export type StatusItem =
     | {kind: 'meet'} | {kind: 'invite'} | {kind: 'update'} | {kind: 'group'} | {kind: 'day'} | {kind: 'resort'} | {kind: 'offline'} | {kind: 'toast'; key: StringKey; vars?: Record<string, string | number>};
 
 /** The one thing the status line says: a toast first, then a meeting point, a waiting invite, a new version, the group, a shown day,
- * the ski area that was picked, and last offline. */
-export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; update?: boolean; group: boolean; day?: boolean; resort?: boolean; offline: boolean; unsaved?: boolean}): StatusItem | null {
+ * the ski area that was asked for, offline, and last (`zoomed`) an area that only the zoom brought up. */
+export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; update?: boolean; group: boolean; day?: boolean; resort?: boolean; zoomed?: boolean; offline: boolean; unsaved?: boolean}): StatusItem | null {
     if (s.toast) return {kind: 'toast', ...s.toast};
     if (s.meet) return {kind: 'meet'};
     if (s.invite) return {kind: 'invite'};
@@ -20,6 +21,7 @@ export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boole
     if (s.offline && s.unsaved) return {kind: 'offline'}; // the map is empty here: that comes before the area's name
     if (s.resort) return {kind: 'resort'};
     if (s.offline) return {kind: 'offline'};
+    if (s.zoomed) return {kind: 'resort'};
     return null;
 }
 
@@ -61,16 +63,26 @@ export function UpdateChip({onClick}: {onClick: () => void}) {
     );
 }
 
-/** The body for the ski area that was picked in the search: a tap opens its page. */
-export function ResortChip({resort, onClick}: {resort: Resort; onClick: () => void}) {
+/** The body for the ski area that was picked or zoomed into: a tap opens its page, the X puts the line away. A long name is
+ * cut short, so that the count under it always shows. */
+export function ResortChip({resort, onClick, onClose}: {resort: Resort; onClick: () => void; onClose: () => void}) {
     const {t} = useLang();
     const n = knownRuns(resort);
     return (
-        <button type="button" onClick={onClick} data-testid="resort-chip"
-                className={`${BODY} active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text`}>
-            <span className="min-w-0 line-clamp-2 break-words">{format(t(countKey(n, 'resort.chipOne', 'resort.chip')), {name: resort.name, n})}</span>
-            <span className="shrink-0 text-ink-3 flex items-center"><ChevronIcon size={18}/></span>
-        </button>
+        <div className="w-full min-w-0 flex items-stretch">
+            <button type="button" onClick={onClick} data-testid="resort-chip"
+                    className="flex-1 min-w-0 min-h-[44px] pl-3 pr-1 py-1 flex items-center gap-2 text-left text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
+                <span className="flex-1 min-w-0">
+                    <span className="block truncate text-subhead font-semibold">{shortName(resort.name)}</span>
+                    <span className="block text-footnote text-ink-2">{format(t(countKey(n, 'resort.chipOne', 'resort.chip')), {n})}</span>
+                </span>
+                <span className="shrink-0 text-ink-3 flex items-center"><ChevronIcon size={18}/></span>
+            </button>
+            <button type="button" aria-label={t('sheet.close')} title={t('sheet.close')} onClick={onClose} data-testid="resort-chip-close"
+                    className="shrink-0 w-11 min-h-[44px] flex items-center justify-center border-l border-separator text-ink-2 active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
+                <CloseIcon size={18}/>
+            </button>
+        </div>
     );
 }
 

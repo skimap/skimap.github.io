@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
+import ContactSheet from './ContactSheet'
 import InfoSheet from './InfoSheet'
 import {attributionBottom, SUN_RAISED_BELOW, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
 import Legend, {LayersSheet, useWide} from './Legend'
@@ -294,6 +295,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const groupButton = useRef<HTMLButtonElement>(null);
     const openLinks = useCallback(() => show('link'), [show]);
     const closeLinks = useCallback(() => hide('link'), [hide]);
+    const closeContact = useCallback(() => hide('contact'), [hide]);
     const openGroup = useCallback(() => show('group'), [show]);
     const closeGroup = useCallback(() => hide('group'), [hide]);
     const [picking, setPicking] = useState<Which | null>(null);
@@ -593,7 +595,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             return;
         }
         if (id === 'tour') { setSheets(putAway); setTour('menu'); return; }
-        const sheet: Record<Exclude<MoreRowId, 'language' | 'update' | 'tour'>, SheetId> = {offline: 'offline', link: 'link', about: 'info'};
+        const sheet: Record<Exclude<MoreRowId, 'language' | 'update' | 'tour'>, SheetId> = {offline: 'offline', link: 'link', contact: 'contact', about: 'info'};
         if (id !== 'language') show(sheet[id]);
     }, [show, hide, showToast]);
     // The top-chrome buttons use the same sheets as the old More rows until the new windows take over.
@@ -764,6 +766,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                          hasNames={!!manifest.europe} names={names} onNames={setNames} recorded={recorded} onRecorded={setRecorded}/>
             <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled(), owner: daySession.owner})} onRow={onMoreRow}
                        offlineValue={offlineRowValue(savedAreas(), t)}/>
+            <ContactSheet open={isOpen(sheets, 'contact')} onClose={closeContact}/>
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             {dayEnabled() && <>
                 <DaySheet open={isOpen(sheets, 'day')} kept={held(sheets, 'day')} linkGone={linkGone} onClose={() => { setLinkGone(false); hide('day'); }} token={daySession.token} map={map} resorts={skiAreas}

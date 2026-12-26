@@ -19,6 +19,7 @@ export type SheetId =
   | 'join'
   | 'info'
   | 'link'
+  | 'contact'
   | 'meetSet'
   | 'more'
   | 'layers'

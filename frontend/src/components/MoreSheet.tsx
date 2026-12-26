@@ -1,15 +1,15 @@
 import type {ReactNode} from 'react'
 import {format, StringKey, useLang} from '../i18n'
-import {HelpIcon, InfoIcon, LanguageIcon, LinkIcon, OfflineIcon, UpdateIcon} from '../ui/icons'
+import {HelpIcon, InfoIcon, LanguageIcon, LinkIcon, MailIcon, OfflineIcon, UpdateIcon} from '../ui/icons'
 import {ListGroup, ListRow} from '../ui/List'
 import BottomSheet from './BottomSheet'
 import {useBackClose} from './useBackClose'
 
-export type MoreRowId = 'offline' | 'link' | 'update' | 'language' | 'tour' | 'about';
+export type MoreRowId = 'offline' | 'link' | 'update' | 'language' | 'tour' | 'contact' | 'about';
 
 /** The rows More offers, in order. Route, day, friends and account have their own buttons now. */
 export function moreRows(_: {routes: boolean; live: boolean; day?: boolean; owner?: boolean}): MoreRowId[] {
-    return ['link', 'offline', 'update', 'language', 'tour', 'about'];
+    return ['link', 'offline', 'update', 'language', 'tour', 'contact', 'about'];
 }
 
 /** What the Offline row shows: the size of everything saved on this phone, or that nothing is. */
@@ -20,10 +20,10 @@ export function offlineRowValue(records: {bytes: number}[], t: (k: 'more.notSave
 }
 
 const LABEL: Record<MoreRowId, StringKey> = {
-    offline: 'more.offline', link: 'more.link', update: 'more.update', language: 'more.language', tour: 'more.tour', about: 'more.about',
+    offline: 'more.offline', link: 'more.link', update: 'more.update', language: 'more.language', tour: 'more.tour', contact: 'more.contact', about: 'more.about',
 };
 const ICON: Record<MoreRowId, ReactNode> = {
-    offline: <OfflineIcon/>, link: <LinkIcon/>, update: <UpdateIcon/>, language: <LanguageIcon/>, tour: <HelpIcon/>, about: <InfoIcon/>,
+    offline: <OfflineIcon/>, link: <LinkIcon/>, update: <UpdateIcon/>, language: <LanguageIcon/>, tour: <HelpIcon/>, contact: <MailIcon/>, about: <InfoIcon/>,
 };
 
 interface MoreSheetProps {

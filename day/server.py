@@ -19,7 +19,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import passkey
+from . import backups, passkey
 from .builds import BuildError, Builds
 from .webpush import Pusher, valid_endpoint
 from .clean import CleanError, clean_day
@@ -337,6 +337,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(e.status, e.code) from None
             store.log_note(account, "rebuild", "build", "")
             return self._json(202, {})
+        if parts == ["admin", "backup"] and method == "GET":
+            self._owner()
+            return self._json(200, {"set_up": bool(server.backup_token), "copies": backups.copies(store)})
         if parts == ["push", "key"] and method == "GET":
             self._account()
             if server.pusher is None:
@@ -468,6 +471,16 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(e.status, e.code) from None
             store.log_note(account, "undo_map", "build", version)
             return self._json(202, {})
+        if parts == ["backup"] and method == "POST":  # the homeserver, after a good copy
+            if not server.backup_token:
+                raise ApiError(503, "no_token")
+            if not hmac.compare_digest((self._token() or "").encode(), server.backup_token):
+                raise ApiError(401, "sign_in")
+            try:
+                backups.save_report(store, self._read_json(), server.clock())
+            except backups.BadReport:
+                raise ApiError(400, "bad_copies") from None
+            return self._send(204)
         if parts == ["export"] and method == "GET":
             token = (self._token() or "").encode()
             if not hmac.compare_digest(token, server.export_token):
@@ -694,13 +707,15 @@ class DayServer(ThreadingHTTPServer):
 
 def make_server(port: int, origins, store: DayStore, google_client_id, google_keys,
                 export_token: str, host: str = "127.0.0.1",
-                builds=None, pusher=None, clock=time.time) -> ThreadingHTTPServer:
+                builds=None, pusher=None, clock=time.time,
+                backup_token: str = "") -> ThreadingHTTPServer:
     server = DayServer((host, port), Handler)
     server.origins = frozenset(origins)
     server.store = store
     server.google_client_id = google_client_id or None
     server.google_keys = google_keys
     server.export_token = export_token.encode("utf-8")
+    server.backup_token = backup_token.encode("utf-8")  # empty: nobody can report backups
     server.builds = builds if builds is not None else Builds("")
     server.pusher = pusher
     server.clock = clock
@@ -777,6 +792,9 @@ def main() -> None:
     if len(secret) < 16 or len(export_token) < 16:
         sys.exit("DAY_SECRET and DAY_EXPORT_TOKEN must be set (at least 16 characters each); "
                  "see day/deploy/skimap-day.env.example")
+    backup_token = env.get("DAY_BACKUP_TOKEN", "").strip()
+    if backup_token and len(backup_token) < 16:
+        sys.exit("DAY_BACKUP_TOKEN must be empty or at least 16 characters; see day/deploy/skimap-day.env.example")
     origins = _split(DEFAULT_ORIGINS) + _split(env.get("DAY_ORIGINS", ""))
     store = DayStore(env.get("DAY_DATA", "/var/lib/skimap-day"), secret.encode("utf-8"),
                      _split(env.get("DAY_OWNERS", "")), editors=_split(env.get("DAY_EDITORS", "")),
@@ -790,7 +808,7 @@ def main() -> None:
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
                          env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token,
                          pusher=make_pusher(os.path.join(store.path, "vapid.pem")),
-                         builds=builds)
+                         builds=builds, backup_token=backup_token)
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
     threading.Thread(target=store.backfill_fingerprints,
                      args=(lambda b: clean_day(parse_gpx(b), store.resorts),), daemon=True).start()

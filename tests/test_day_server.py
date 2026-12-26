@@ -731,6 +731,37 @@ def test_priority_endpoints(env, ec_k):
     assert st == 200 and ex["priority"] == ["b", "a"]
 
 
+BACKUP = "b" * 32
+
+
+def test_the_homeserver_reports_its_copies_and_only_the_owner_sees_them(env, ec_k):
+    api, store, server = env
+    t1, t2 = signed_in(api, ec_k, b"cred-b1"), signed_in(api, ec_k, b"cred-b2")
+    store._owners.add(store.account_for_token(t1))
+    server.clock = lambda: 1798267200  # 2026-12-26T06:40Z
+    good = {"copies": ["2026-12-26T0424Z", "2026-12-25T0421Z"]}
+    # no token on the server: nobody can report, an empty token least of all
+    assert api.call("POST", "/day/backup", good)[:2] == (503, {"error": "no_token"})
+    assert api.call("GET", "/day/admin/backup", token=t1)[:2] == (200, {"set_up": False, "copies": []})
+    server.backup_token = BACKUP.encode()
+    for bad in (None, "x" * 32, EXPORT, t1):
+        assert api.call("POST", "/day/backup", good, bad)[0] == 401
+    assert api.call("GET", "/day/admin/backup")[0] == 401
+    assert api.call("GET", "/day/admin/backup", token=t2)[0] == 403
+    assert api.call("GET", "/day/admin/backup", token=BACKUP)[0] == 401
+    assert api.call("GET", "/day/export", token=BACKUP)[0] == 401
+    assert api.call("POST", "/day/backup", good, BACKUP)[0] == 204
+    seen = {"set_up": True, "copies": ["2026-12-25T04:21:00Z", "2026-12-26T04:24:00Z"]}
+    assert api.call("GET", "/day/admin/backup", token=t1)[:2] == (200, seen)
+    for bad in ({}, {"copies": []}, {"copies": "x"}, {"copies": [1]}, {"copies": ["latest"]}, {"copies": ["2026-13-01T0000Z"]},
+                {"copies": ["2026-12-01T0000Z"] * 401}, {"copies": ["2027-01-09T0000Z"]}):
+        assert api.call("POST", "/day/backup", bad, BACKUP)[:2] == (400, {"error": "bad_copies"})
+    assert api.call("GET", "/day/admin/backup", token=t1)[1] == seen
+    # a folder from a night with a wrong clock does not count as the newest copy
+    assert api.call("POST", "/day/backup", {"copies": good["copies"] + ["2027-01-09T0000Z"]}, BACKUP)[0] == 204
+    assert api.call("GET", "/day/admin/backup", token=t1)[1] == seen
+
+
 def test_editor_resolves_reports_but_is_not_the_owner(env, ec_k):
     api, store, _ = env
     t_ed, t_own, t_vis = (signed_in(api, ec_k, c) for c in (b"ed", b"own", b"vis"))

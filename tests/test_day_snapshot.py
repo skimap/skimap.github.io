@@ -4,7 +4,9 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -193,3 +195,61 @@ def test_pull_refuses_a_snapshot_missing_an_archive_original(tmp_path):
     r = _pull(tmp_path, tmp_path / "snap", SKIMAP_BACKUP_STAMP="2026-12-02T0340Z")
     assert r.returncode != 0 and "original" in r.stderr
     assert os.readlink(tmp_path / "home" / "latest") == "2026-12-01T0340Z"
+
+
+@pytest.fixture
+def site():
+    """Stands in for the day server: `asked` holds (authorization, body) of each report, `status` is its answer."""
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            srv.asked.append((self.headers["Authorization"], json.loads(body)))
+            self.send_response(srv.status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    srv.asked, srv.status = [], 204
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv
+    srv.shutdown()
+    srv.server_close()
+
+
+def _report_env(site):
+    return {"SKIMAP_BACKUP_REPORT_TOKEN": "tok" * 6, "SKIMAP_BACKUP_REPORT_URL": f"http://127.0.0.1:{site.server_port}/day/backup",
+            "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+
+
+@needs_rsync
+def test_pull_reports_the_copies_it_keeps(tmp_path, site):
+    s = _store(tmp_path)
+    _upload(s)
+    snapshot(tmp_path / "data", tmp_path / "snap")
+    (tmp_path / "home" / "2026-notes").mkdir(parents=True)  # not a copy
+    assert _pull(tmp_path, tmp_path / "snap", SKIMAP_BACKUP_STAMP="2026-12-01T0340Z").returncode == 0
+    assert site.asked == []  # no token, no report
+    r = _pull(tmp_path, tmp_path / "snap", SKIMAP_BACKUP_STAMP="2026-12-02T0340Z", **_report_env(site))
+    assert r.returncode == 0, r.stderr
+    assert site.asked == [("Bearer " + "tok" * 6, {"copies": ["2026-12-01T0340Z", "2026-12-02T0340Z"]})]
+
+
+@needs_rsync
+def test_a_refused_report_does_not_fail_the_backup(tmp_path, site):
+    s = _store(tmp_path)
+    _upload(s)
+    snapshot(tmp_path / "data", tmp_path / "snap")
+    site.status = 401
+    r = _pull(tmp_path, tmp_path / "snap", SKIMAP_BACKUP_STAMP="2026-12-01T0340Z", **_report_env(site))
+    assert r.returncode == 0 and "was not told" in r.stderr
+    assert os.readlink(tmp_path / "home" / "latest") == "2026-12-01T0340Z"
+
+
+@needs_rsync
+def test_a_failed_pull_reports_nothing(tmp_path, site):
+    (tmp_path / "snap").mkdir()
+    assert _pull(tmp_path, tmp_path / "snap", **_report_env(site)).returncode != 0
+    assert site.asked == []

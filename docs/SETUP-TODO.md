@@ -11,6 +11,7 @@ One line each; how to do it is behind the link. Write the date into the last col
 | Last night's backup is on the homeserver | homeserver | `ls -l /srv/skimap-backups/latest` | |
 | A restore was tried | homeserver | [operations.md](operations.md), "Try it once without risk" | |
 | A missing backup sends an email | homeserver | [setup-backups.md](setup-backups.md), "Be told when a night has no good copy" | |
+| The Backup row in Account shows last night's copy | VM and homeserver | [setup-backups.md](setup-backups.md), step 4 | |
 | An outside service watches both servers | any free monitor | [operations.md](operations.md), "Who tells you when something stops" | |
 | The stored days are cleaned with the newest rules | VM | [setup-day.md](setup-day.md), "Re-cleaning the stored days", after each change of `day/clean.py` | |
 | `main` takes a change only after the checks | GitHub, Settings, Branches | a rule for `main`: pull request required; required checks *App*, *Servers and tools*, *Renderer* | |

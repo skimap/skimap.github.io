@@ -78,6 +78,36 @@ sudo systemctl enable --now skimap-backup-pull.timer
 
 The `ssh ... true` line prints a refusal from rrsync. That is expected: it only records the host key. The journal should end with `backup ok: N uploads, ...`, and `/srv/skimap-backups/latest` should exist.
 
+## 4. See the copies in the app
+
+In your Account, under **Running the site**, the **Backup** row shows when the last good copy was saved and which of the last 14 nights have one. It turns red after 36 hours without a new copy. The VM cannot see the homeserver, so the pull reports the names of its dated folders after every good copy, with a token that can do nothing else.
+
+On the VM, make the token, put it into the settings and restart the server. The last command shows the line for the homeserver:
+
+```bash
+sudo sed -i -e '/^DAY_BACKUP_TOKEN=/d' -e '$a\' /etc/skimap-day.env
+echo "DAY_BACKUP_TOKEN=$(openssl rand -hex 32)" | sudo tee -a /etc/skimap-day.env > /dev/null
+sudo systemctl restart skimap-day
+sudo sed -n 's/^DAY_BACKUP_TOKEN=/SKIMAP_BACKUP_REPORT_TOKEN=/p' /etc/skimap-day.env
+```
+
+On the homeserver, fetch the newest script, open the settings, and put that line at the end (in place of an empty `SKIMAP_BACKUP_REPORT_TOKEN=`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/skimap/skimap.github.io/main/day/deploy/backup/skimap-backup-pull.sh -o /tmp/skimap-backup-pull.sh
+sudo install -m 755 /tmp/skimap-backup-pull.sh /usr/local/bin/
+sudo nano /etc/skimap-backup.env
+```
+
+Then make a copy now, which also reports the ones from earlier nights:
+
+```bash
+sudo systemctl start skimap-backup-pull.service
+journalctl -u skimap-backup-pull -n 5 --no-pager
+```
+
+The journal should say `backup ok`, and not `the site was not told about it`. `SKIMAP_BACKUP_REPORT_URL` changes the address, for a server other than `live.siterkep.hu`.
+
 ## What the backup does not hold
 
 Two files on the VM are left out on purpose, because they are secrets. Without them a restore is not complete:

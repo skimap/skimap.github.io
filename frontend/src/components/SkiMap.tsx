@@ -392,8 +392,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (!held(sheets, 'meetSet')) setMeetDraft(null);
     }, [sheets, together]);
 
-    // The page of a ski area: offered after a pick in the search, or opened by its address.
-    const {resort, pick: pickResort, openSlug: openResort, flyToRun} = useResort({
+    // The next tap on the map is the meeting point; any window that opens ends the wait.
+    const [meetPicking, setMeetPicking] = useState(false);
+    // The page of a ski area: offered after a pick in the search or once the map is zoomed into it, or opened by its address.
+    const {resort, offered: resortOffered, pick: pickResort, openSlug: openResort, flyToRun, close: closeResortChip} = useResort({
+        quiet: sheets.top !== null || sheets.route || meetPicking || tour !== null,
         map, url: manifest.resorts ? tileUrl(manifest, 'resorts') : undefined, areasUrl: manifest.areas ? tileUrl(manifest, 'areas') : undefined, wide, open: held(sheets, 'resort'),
         onOpen: useCallback(() => show('resort'), [show]), onUnknown: useCallback(() => showToast('resort.unknown'), [showToast]),
     });
@@ -453,8 +456,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         setMeetDraft({at, label, mode, noLifts});
         show('meetSet');
     }, [show]);
-    // The next tap on the map is the meeting point; any window that opens ends the wait.
-    const [meetPicking, setMeetPicking] = useState(false);
     const stopMeetPicking = useCallback(() => setMeetPicking(false), []);
     useBackClose(meetPicking, stopMeetPicking);
     useEffect(() => { if (sheets.top !== null && sheets.top !== 'route') setMeetPicking(false); }, [sheets.top]);
@@ -700,7 +701,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         update: newVersion && !openWork && !tourShown,
         group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
         day: track.showingId !== null,
-        resort: resort !== null && !held(sheets, 'resort'),
+        resort: resort !== null && !resortOffered && !held(sheets, 'resort'),
+        zoomed: resort !== null && resortOffered,
         offline,
         unsaved: offlineAt === 'unsaved',
     });
@@ -767,7 +769,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                             <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
                                        meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
                         {status?.kind === 'day' && <ShownDayChip label={shownLabel} from={shownFrom} onBack={backToShown} onClear={() => setTrackOn(false)}/>}
-                        {status?.kind === 'resort' && resort && <ResortChip resort={resort} onClick={() => show('resort')}/>}
+                        {status?.kind === 'resort' && resort && <ResortChip resort={resort} onClick={() => show('resort')} onClose={closeResortChip}/>}
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline} view={offlineAt}/>}
                     </StatusLine>
                     </div>

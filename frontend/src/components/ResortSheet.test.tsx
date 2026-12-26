@@ -97,11 +97,20 @@ describe('the runs that are still missing', () => {
 });
 
 describe('ResortChip', () => {
-    it('names the area and how many runs were measured', () => {
+    const chip = (name: string) => {
         vi.stubGlobal('navigator', {language: 'hu'});
-        const h = renderToStaticMarkup(<LangProvider><ResortChip resort={resort([run(), run()])} onClick={() => {}}/></LangProvider>);
-        expect(text(h)).toContain('Hochkar · 2 mért pálya');
-        expect(h).toContain('min-h-[44px]');
+        return renderToStaticMarkup(<LangProvider><ResortChip resort={{...resort([run(), run()]), name}} onClick={() => {}} onClose={() => {}}/></LangProvider>);
+    };
+    it('names the area and how many runs were measured', () => {
+        const h = chip('Hochkar');
+        expect(text(h)).toMatch(/Hochkar\s*2 mért pálya/);
+        expect(h.match(/min-h-\[44px\]/g)).toHaveLength(2); // the line and its X
+        expect(h).toContain('aria-label="Bezárás"');
+    });
+    it('cuts a long name short, never the count, and writes one language of it', () => {
+        const h = chip('Val Gardena, Gröden, Gherdëina');
+        expect(text(h)).toMatch(/Val Gardena\s*2 mért pálya/);
+        expect(h).toMatch(/truncate[^>]*>Val Gardena</);
     });
 });
 
@@ -119,9 +128,9 @@ describe('a ski area nobody has recorded', () => {
         expect(h).not.toMatch(/0 recordings|steeper than marked|no steeper/);
     });
     it('has a line at the top with its name, or with its town', () => {
-        const chip = (p: Resort) => text(renderToStaticMarkup(<LangProvider><ResortChip resort={p} onClick={() => {}}/></LangProvider>));
+        const chip = (p: Resort) => text(renderToStaticMarkup(<LangProvider><ResortChip resort={p} onClick={() => {}} onClose={() => {}}/></LangProvider>));
         vi.stubGlobal('navigator', {language: 'en'});
-        expect(chip(place())).toContain('Hochkar · 2 runs');
-        expect(chip(place({name: '', near: 'Lipka'}))).toContain('Ski area near Lipka · 2 runs');
+        expect(chip(place())).toContain('Hochkar 2 runs, estimated steepness');
+        expect(chip(place({name: '', near: 'Lipka'}))).toContain('Ski area near Lipka 2 runs, estimated steepness');
     });
 });

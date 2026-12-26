@@ -1,9 +1,11 @@
 // The page of a ski area that nobody has recorded: its runs as steep as the terrain model says, from its card
 // (tools/area_cards.py), a small file of its own that is loaded when the page is asked for.
 import {format, type StringKey} from '../i18n'
+import type maplibregl from 'maplibre-gl'
 import type {Estimate} from '../map/estimate'
 import {cardUrl, loadEuAreas, type EuArea} from '../map/euAreas'
 import type {Grade, Resort, ResortRun} from './resorts'
+import type {Candidate} from './zoomedIn'
 
 /** What an area is called: one that has no name (tools/unnamed.py), and no lift with one, after the town beside it. */
 export function placeName(a: {name: string; near?: string}, t: (k: StringKey) => string): string {
@@ -32,14 +34,41 @@ export function parseCard(area: EuArea, json: unknown): Resort | null {
         box: box as Resort['box'], recordings: 0, marked: rows.length, runs: rows, estimated: true}
 }
 
-/** The page of the area with this id or address; null when it has none. Rejects when a file cannot be loaded. */
+const kept = new Map<string, Promise<Resort | null>>()
+
+/** The page of the area with this id or address; null when it has none. Rejects when a file cannot be loaded. A page
+ *  that was read once is the same object the next time. */
 export async function loadPlace(areasUrl: string, by: {id: string} | {slug: string}, fetchFn: typeof fetch = fetch): Promise<Resort | null> {
     const areas = await loadEuAreas(areasUrl, fetchFn)
-    const area = areas.find(a => 'id' in by ? a.id === by.id : a.slug === by.slug.toLowerCase())
+    const slug = 'slug' in by ? by.slug.toLowerCase() : null
+    const area = areas.find(a => slug === null ? a.id === (by as {id: string}).id : a.slug === slug)
     if (!area?.card) return null
-    const res = await fetchFn(cardUrl(area.card))
-    if (!res.ok) throw new Error(`card ${res.status}`)
-    return parseCard(area, await res.json())
+    const key = `${area.id} ${area.card}`
+    const read = async (url: string) => {
+        const res = await fetchFn(url)
+        if (!res.ok) throw new Error(`card ${res.status}`)
+        return parseCard(area, await res.json())
+    }
+    const page = kept.get(key) ?? read(cardUrl(area.card))
+    kept.set(key, page)
+    page.catch(() => kept.delete(key))
+    return page
+}
+
+/** The areas of the estimated runs (tools/europe.py) in the map's loaded tiles, by id, without those of `known`: the
+ *  middle of each run, as the cards of recorded areas have one point of each. */
+export function placesOn(map: maplibregl.Map, known: ReadonlySet<string>): Candidate<string>[] {
+    if (!map.getSource('europe')) return []
+    const found = new Map<string, [number, number][]>()
+    for (const {properties, geometry} of map.querySourceFeatures('europe', {sourceLayer: 'eu_runs'})) {
+        const area: unknown = properties?.area
+        if (typeof area !== 'string' || !area || known.has(area)) continue
+        const lines = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiLineString' ? geometry.coordinates : []
+        const points = found.get(area) ?? []
+        for (const line of lines) if (line.length) points.push(line[line.length >> 1] as [number, number])
+        if (points.length) found.set(area, points)
+    }
+    return [...found].map(([area, points]) => ({area, points}))
 }
 
 /** The card of a run of such a page, as after a tap on its line. */

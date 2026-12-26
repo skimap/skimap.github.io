@@ -7,7 +7,8 @@ const CARD = {format: 1, id: 'v', box: [10.9, 46.9, 11.1, 47.1], runs: [RUN, {..
 const ROWS = {areas: [
     {id: 'v', name: 'Vogel', lat: 46.2, lon: 13.8, country: 'SI', slug: 'vogel', card: 'abc'},
     {id: 'l', name: null, unnamed: true, near: 'Lipka', lat: 53, lon: 17, slug: 'terep-lipka', card: 'def'},
-    {id: 'n', name: 'No heights', lat: 50, lon: 17, slug: 'no-heights'}]}
+    {id: 'n', name: 'No heights', lat: 50, lon: 17, slug: 'no-heights'},
+    {id: 'f', name: 'Later', lat: 50, lon: 18, slug: 'later', card: 'fff'}]}
 const t = (k: string) => ({'place.near': 'Ski area near {town}', 'offline.unnamed': 'Unnamed ski area'})[k] ?? k
 const site = (over: Record<string, unknown> = {}) => vi.fn(async (url: string) => {
     const files: Record<string, unknown> = {'https://t/areas.json': ROWS, [`${TILES_BASE}/cards/eu/abc.json`]: CARD, [`${TILES_BASE}/cards/eu/def.json`]: CARD, ...over}
@@ -26,7 +27,13 @@ describe('the page of an area nobody recorded', () => {
         expect(await loadPlace('https://t/areas.json', {slug: 'elsewhere'}, site())).toBeNull()
         const area = {id: 'v', name: 'Vogel', lat: 1, lon: 1, country: null, slug: 'vogel'}
         for (const json of [null, {...CARD, format: 2}, {...CARD, box: [1]}, {...CARD, runs: []}, {...CARD, runs: [{...RUN, avg: 'x'}]}]) expect(parseCard(area, json)).toBeNull()
-        await expect(loadPlace('https://t/areas.json', {id: 'v'}, site({[`${TILES_BASE}/cards/eu/abc.json`]: undefined}))).resolves.toBeNull()
+    })
+    it('is read once, and again after a failure', async () => {
+        await expect(loadPlace('https://t/areas.json', {id: 'f'}, site())).rejects.toThrow('404')
+        const fetchFn = site({[`${TILES_BASE}/cards/eu/fff.json`]: CARD})
+        const page = await loadPlace('https://t/areas.json', {id: 'f'}, fetchFn)
+        expect(await loadPlace('https://t/areas.json', {slug: 'later'}, fetchFn)).toBe(page)
+        expect(fetchFn).toHaveBeenCalledTimes(1)
     })
     it('opens the card of a run as a tap on its line does', async () => {
         const [run, bare] = parseCard({id: 'v', name: 'Vogel', lat: 1, lon: 1, country: null, slug: 'vogel'}, CARD)!.runs

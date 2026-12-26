@@ -485,20 +485,20 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         self._note_deleted(keys=keys)
 
     @locked
-    def check_add_key_allowed(self, hashed, ip):
-        """Read-only: raise 429 when this key or this address has used up today's attempts. Staff keys have the limit
-        too: a key travels in a shortcut, so it is worth less trust than a sign-in."""
-        if (self._count("upload_add_key", hashed) >= UPLOADS_PER_ADD_KEY
-                or self._count("upload_ip", self._hmac(b"ip:", ip)) >= UPLOADS_PER_IP):
+    def check_add_key_allowed(self, account, hashed, ip):
+        """Read-only: raise 429 when today's attempts of the person, of this key or of this address are used up. Staff keys
+        have the key's limit too: a key travels in a shortcut, so it is worth less trust than a sign-in."""
+        ip_key = self._hmac(b"ip:", ip)
+        if (self._upload_limits_hit(account, ip_key) or self._count("upload_add_key", hashed) >= UPLOADS_PER_ADD_KEY
+                or self._count("upload_ip", ip_key) >= UPLOADS_PER_IP):
             raise StoreError(429, "upload_limit")
 
     @locked
-    def count_add_key_attempt(self, hashed, ip):
-        """Counted for the key and the address, not for the account: a stolen key cannot use up the person's own limit."""
+    def count_add_key_attempt(self, account, hashed, ip):
+        """Counted like every upload of the person, and for the key: a stolen key uses up only a small part of their day."""
+        self.count_upload_attempt(account, ip)
         with self._db:
-            self._purge_old_limits()
             self._bump("upload_add_key", hashed)
-            self._bump("upload_ip", self._hmac(b"ip:", ip))
 
     # passkey credentials and challenges
     @locked

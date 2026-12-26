@@ -19,8 +19,8 @@ Approved by the owner on 26 December 2026. Two pull requests: the app alone firs
 | If somebody else gets the key | |
 |---|---|
 | Sees, changes or deletes days, or signs in | Cannot: the key is not a session. It is known to one address, which takes a recording and answers one sentence |
-| Fills the map with false days | At most 10 a day for each key, on top of the limit for each address. An owner's key has the same limit. Anybody can open an account and add days without a key, so a stolen key gives no new way to harm the map |
-| Uses up the person's own daily limit | Cannot: the key's days are counted apart |
+| Fills the map with false days | At most 10 a day for each key, within the person's 100 a day and the limit for each address. An owner's key has the same limit. Anybody can open an account and add days without a key, so a stolen key gives no new way to harm the map |
+| Uses up the person's own daily limit | Only 10 of the 100: the key's days count in the person's limit, and the key has its own limit of 10 |
 | Sends a harmful file | The same reader as for every upload: 5 MB, no DOCTYPE, bounded memory, GPX only |
 | Tries keys until one works | 256 random bits, and wrong keys are limited for each address |
 | Copies the database | It holds a hash of the key, not the key |

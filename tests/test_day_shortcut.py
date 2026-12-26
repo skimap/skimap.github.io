@@ -101,7 +101,7 @@ def test_a_session_is_not_a_key(world):
         assert send(api, token) == SAID["en"]["bad_key"]
 
 
-def test_the_daily_limit_is_the_keys_own(world):
+def test_the_key_has_a_small_daily_limit_and_counts_in_the_persons(world):
     api, store, clock = world
     account, session = person(store)
     key = make_key(api, session)
@@ -110,9 +110,25 @@ def test_the_daily_limit_is_the_keys_own(world):
     assert send(api, key) == SAID["en"]["upload_limit"]
     assert store.uploads_of(account) == []
     assert api.call("POST", "/day/uploads", raw=GPX, token=session)[0] == 201  # the person still can
-    assert store._count("upload_account", account) == 1 < UPLOADS_PER_ACCOUNT
+    assert store._count("upload_account", account) == UPLOADS_PER_ADD_KEY + 1 < UPLOADS_PER_ACCOUNT
     clock.now += 86400
     assert send(api, key) == SAID["en"]["duplicate"]
+
+
+def test_the_key_adds_nothing_once_the_persons_day_is_full(world, monkeypatch):
+    api, store, clock = world
+    monkeypatch.setattr("day.store.UPLOADS_PER_ACCOUNT", 3)
+    account, session = person(store)
+    key = make_key(api, session)
+    for _ in range(2):
+        api.call("POST", "/day/uploads", raw=b"<gpx/>", token=session)
+    send(api, key, b"<gpx/>")
+    assert send(api, key) == SAID["en"]["upload_limit"]
+    assert send(api, make_key(api, session)) == SAID["en"]["upload_limit"]  # nor does a new key
+    assert api.call("POST", "/day/uploads", raw=GPX, token=session)[0] == 429
+    assert store.uploads_of(account) == []
+    clock.now += 86400
+    assert "added" in send(api, make_key(api, session))
 
 
 def test_a_new_key_does_not_give_a_new_limit_for_the_address(world, monkeypatch):
@@ -234,9 +250,9 @@ def test_new_key_store_error_types(world):
     account, _ = person(store)
     _, hashed = store.account_for_add_key(store.new_add_key(account))
     for _ in range(UPLOADS_PER_ADD_KEY):
-        store.count_add_key_attempt(hashed, "9.9.9.9")
+        store.count_add_key_attempt(account, hashed, "9.9.9.9")
     with pytest.raises(StoreError) as e:
-        store.check_add_key_allowed(hashed, "9.9.9.9")
+        store.check_add_key_allowed(account, hashed, "9.9.9.9")
     assert e.value.status == 429
 
 

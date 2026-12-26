@@ -16,9 +16,9 @@ import sys
 from pathlib import Path
 
 try:
-    from tools.area_pages import PICTURES, addresses, live_pictures, live_resorts, short_name
+    from tools.area_pages import PICTURES, addresses, known_runs, live_pictures, live_resorts, short_name
 except ImportError:  # run as a file
-    from area_pages import PICTURES, addresses, live_pictures, live_resorts, short_name
+    from area_pages import PICTURES, addresses, known_runs, live_pictures, live_resorts, short_name
 
 LOOK = 1                          # raise it when area-pictures.mjs draws them differently: all are made again
 CACHE = 'public, max-age=86400'
@@ -28,13 +28,13 @@ SHOWN = ('name', 'signed', 'len', 'avg', 'max', 'sections', 'rec')
 
 def made_from(resort: dict) -> str:
     """The same as long as the area's picture would be."""
-    what = [LOOK, resort['name'], resort['box'], [[r.get(k) for k in SHOWN] for r in resort['runs']]]
+    what = [LOOK, resort['name'], resort['box'], known_runs(resort), [[r.get(k) for k in SHOWN] for r in resort['runs']]]
     return hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def todo(resorts: list[dict], pictures: dict) -> list[dict]:
     """The areas whose picture is missing or out of date."""
-    rows = [{'address': addresses(r)[0], 'name': short_name(r['name']), 'runs': len(r['runs']), 'box': r['box'],
+    rows = [{'address': addresses(r)[0], 'name': short_name(r['name']), 'runs': known_runs(r), 'box': r['box'],
              'from': made_from(r)} for r in resorts]
     return [row for row in rows if pictures.get(row['address']) != row['from']]
 

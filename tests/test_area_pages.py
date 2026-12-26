@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.area_pages import area_page, live_pictures, live_resorts, texts, write_pages
+from tools.area_pages import area_page, known_runs, live_pictures, live_resorts, texts, write_pages
 from tools.area_pictures import made_from, todo, upload
 from tools.upload_r2 import LocalClient
 
@@ -25,6 +25,15 @@ def test_a_page_names_its_area_for_programs_that_run_no_script():
     assert '<meta property="og:image" content="https://tiles.example/t/val-gardena.jpg" />' in page
     assert 'src="./' not in page and 'href="./' not in page  # they would be looked for under /t/
     assert "'?terep='" in page  # the script that opens the area
+
+
+def test_a_link_counts_the_runs_as_the_app_does():
+    # knownRuns in frontend/src/resort/resorts.ts: one of the four is missing, one is recorded under the name beside it
+    area = {**GARDENA, 'marked': 4, 'missing': [{'name': '3', 'signed': 1, 'c': [11.7, 46.5]}], 'beside': [0]}
+    assert known_runs(area) == 3
+    assert texts(area)[1].startswith('3 pálya ') and todo([area], {})[0]['runs'] == 3
+    assert known_runs({**GARDENA, 'marked': 21}) == 2  # a lift pass: what is missing is not said
+    assert made_from(area) != made_from({**area, 'marked': 5})  # the number is on the picture
 
 
 def test_without_a_picture_the_general_one_stays():

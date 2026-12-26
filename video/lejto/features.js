@@ -4,7 +4,7 @@
   const line = (y, s) => x => y + (x - 540) * s, B = (bar, beat = 0) => 0.45 + 2.7 * bar + 0.675 * beat;
   window.CUT = {
     length: 43, end: 156.6, bars: true, arrive: true, windows: ['huts'], from: { town: 'dive', friends: 'huts' },
-    until: { t7: B(8), u18: B(18), v3: B(22, 0.4), u5: B(41), w3: B(41), u14: B(46), w4: B(46), u29: B(54) },
+    until: { t7: B(8), u18: B(18), v3: B(22, 0.4), u5: B(41), w3: B(41), u14: B(46), w4: B(46), u29: B(54, -0.4) },
     // how much of the day has gone by, for its line at the top, and how much of that line can be seen
     day: () => [clamp((window.CUT.now - B(8, 2)) / (B(39) - B(8, 2))), 1 - span(window.CUT.now, B(39, 3), B(40, 0.6))],
     parts: [{ at: 0, long: 0 }, { at: 8, long: 18 }, { at: 12, scene: 'link', rest: 22 }, { at: 14, long: 24 }, { at: 31, scene: 'hut', rest: 41 }, { at: 35, long: 41 }, { at: 40, long: 54 }, { at: 41.5, long: 56.5 }],

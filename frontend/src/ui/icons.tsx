@@ -100,6 +100,12 @@ export const InfoIcon = ({ size = 22 }: P) => (
         <path d="M12 8h.01" />
     </Svg>
 );
+export const MailIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="m4 7 8 6 8-6" />
+    </Svg>
+);
 export const HelpIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <circle cx="12" cy="12" r="9" />

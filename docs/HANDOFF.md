@@ -14,7 +14,7 @@ Start here. Trust `git log` and the code over any text.
 | What waits for the owner | [SETUP-TODO.md](SETUP-TODO.md) |
 | Why something is as it is, up to 24 December 2026 | [HANDOFF-history.md](HANDOFF-history.md): search it, do not read it from the top or add to it |
 | Designs and plans, by date | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
-| The film | [video/lejto/README.md](../video/lejto/README.md) |
+| The films | [video/terkep/README.md](../video/terkep/README.md) (newest), [video/lejto/README.md](../video/lejto/README.md) |
 | Whose data is whose | [DATA-LICENSE.md](../DATA-LICENSE.md) |
 
 ## Rules that are easy to break

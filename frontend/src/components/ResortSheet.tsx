@@ -5,6 +5,7 @@ import {winterName} from '../map/freshness'
 import {runTitle} from '../map/runTitle'
 import {GRADE_COLORS} from '../map/segments'
 import {filterRuns, type Grade, gradesOf, knownRuns, type MissingRun, type Resort, type ResortRun, summary} from '../resort/resorts'
+import {placeName} from '../resort/places'
 import type {MissingPicture} from '../resort/useMissingPicture'
 import {Button} from '../ui/Button'
 import {ChevronIcon} from '../ui/icons'
@@ -21,7 +22,7 @@ const Swatch = ({pct}: {pct: number}) =>
 /** One marked run: its colour on the signs, and the steepness that was measured. */
 function RunRow({run, onClick}: {run: ResortRun; onClick: () => void}) {
     const {t} = useLang()
-    const about = run.rough || run.rec === 1 ? '≈' : ''
+    const about = run.rough || run.rec <= 1 ? '≈' : ''
     const note = run.rec === 1 ? 'resort.oneRec' : run.rough ? 'resort.few' : null
     return (
         <button type="button" onClick={onClick} data-testid="resort-run"
@@ -31,7 +32,7 @@ function RunRow({run, onClick}: {run: ResortRun; onClick: () => void}) {
                 <span className="sr-only">{run.signed === null ? t('seg.ungraded') : format(t('resort.marked'), {colour: t(COLOUR[run.signed])})}</span>
             </span>
             <span className="flex-1 min-w-0">
-                <span className="block break-words text-body font-semibold">{runTitle(run.name, t)}</span>
+                <span className="block break-words text-body font-semibold">{run.name ? runTitle(run.name, t) : t('est.unnamed')}</span>
                 <span className="block text-subhead text-ink-2 tabular-nums">
                     <span className="whitespace-nowrap"><Swatch pct={run.avg}/>{t('resort.avg')} {about}{run.avg}%</span>
                     {run.max !== null && <>
@@ -94,14 +95,17 @@ export function ResortBody({resort, onRun, picture}: {resort: Resort; onRun: (ru
     const {within, steeper, few} = summary(resort.runs)
     const n = resort.recordings
     return <>
-        <div>
+        {resort.estimated ? <div data-testid="resort-estimated">
+            <p className="m-0 text-callout font-semibold">{format(t(countKey(resort.runs.length, 'place.countOne', 'place.count')), {n: resort.runs.length})}</p>
+            <p className="m-0 mt-0.5 text-subhead text-ink-2">{t('place.note')}</p>
+        </div> : <div>
             {!resort.pass && <p className="m-0 text-callout font-semibold">{format(t('resort.count'), {n: knownRuns(resort), marked: resort.marked})}</p>}
             <p className="m-0 mt-0.5 text-subhead text-ink-2">
                 {format(t(countKey(n, 'resort.recordingsOne', 'resort.recordings')), {n})}
                 {resort.last ? ` · ${format(t('resort.last'), {winter: winterName(resort.last)})}` : ''}
             </p>
-        </div>
-        {within + steeper + few > 0 && <div className="text-subhead" data-testid="resort-summary">
+        </div>}
+        {!resort.estimated && within + steeper + few > 0 && <div className="text-subhead" data-testid="resort-summary">
             {within > 0 && <p className="m-0">{format(t(countKey(within, 'resort.withinOne', 'resort.within')), {n: within})}</p>}
             {steeper > 0 && <p className="m-0">{format(t(countKey(steeper, 'resort.steeperOne', 'resort.steeper')), {n: steeper})}</p>}
             {few > 0 && <p className="m-0 text-ink-2">{format(t(countKey(few, 'resort.tooFewOne', 'resort.tooFew')), {n: few})}</p>}
@@ -110,7 +114,7 @@ export function ResortBody({resort, onRun, picture}: {resort: Resort; onRun: (ru
         {grades.length > 1 && <Segmented label={t('resort.colour')} value={String(grade)} onChange={v => pick(v === 'all' ? 'all' : Number(v) as Grade)}
                                         options={[{value: 'all', label: t('resort.all')}, ...grades.map(g => ({value: String(g), label: t(COLOUR[g])}))]}/>}
         <div className="bg-surface-2 rounded-tile overflow-hidden divide-y divide-separator">
-            {filterRuns(resort.runs, grade).map(r => <RunRow key={r.name} run={r} onClick={() => onRun(r)}/>)}
+            {filterRuns(resort.runs, grade).map(r => <RunRow key={r.name || r.at} run={r} onClick={() => onRun(r)}/>)}
         </div>
     </>
 }
@@ -125,7 +129,7 @@ export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay, 
     const {t} = useLang()
     useBackClose(resort !== null, onClose)
     return (
-        <BottomSheet open={resort !== null} onClose={onClose} title={resort?.name ?? ''} size="resizable" memory={resort ? `resort:${resort.slug}` : undefined}
+        <BottomSheet open={resort !== null} onClose={onClose} title={resort ? placeName(resort, t) : ''} size="resizable" memory={resort ? `resort:${resort.slug}` : undefined}
                      footer={<div className="flex gap-2 [&>button]:px-2">
                          <Button variant="secondary" onClick={onShare}>{t('resort.share')}</Button>
                          {onAddDay && <Button className="flex-1" onClick={onAddDay}>{t('resort.addDay')}</Button>}

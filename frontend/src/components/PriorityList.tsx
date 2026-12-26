@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
 import {getPriority, setPriority} from '../day/client'
 import {loadEuAreas, type EuArea} from '../map/euAreas'
+import {placeName} from '../resort/places'
 import {areaStates, loadEuStatus, type AreaState, type EuStatus} from '../map/euStatus'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
@@ -17,10 +18,10 @@ export interface PriorityRow {
 }
 
 /** One row per listed id, in the list's order. */
-export function rowsFor(ids: string[], areas: Map<string, EuArea>, status: EuStatus | null): PriorityRow[] {
+export function rowsFor(ids: string[], areas: Map<string, EuArea>, status: EuStatus | null, called: (a: EuArea) => string = a => a.name): PriorityRow[] {
   return ids.map(id => {
     const a = areas.get(id)
-    return {id, name: a?.name ?? id, country: a?.country ?? null, states: areaStates(status, id)}
+    return {id, name: a ? called(a) : id, country: a?.country ?? null, states: areaStates(status, id)}
   })
 }
 
@@ -82,6 +83,7 @@ interface Props {
 
 /** Owner only: the European areas to build first, saved on the day server with every change. */
 export default function PriorityList({token, areasUrl, statusUrl}: Props) {
+  const {t} = useLang()
   const [ids, setIds] = useState<string[] | null>(null)
   const [areas, setAreas] = useState<Map<string, EuArea>>(new Map())
   const [status, setStatus] = useState<EuStatus | null>(null)
@@ -114,7 +116,7 @@ export default function PriorityList({token, areasUrl, statusUrl}: Props) {
       list.current = r.list; setIds(r.list); setSaveFailed(r.failed)
     })
   }
-  const rows = useMemo(() => rowsFor(ids ?? [], areas, status), [ids, areas, status])
+  const rows = useMemo(() => rowsFor(ids ?? [], areas, status, a => placeName(a, t)), [ids, areas, status, t])
   if (ids === null && !loadFailed) return null
   return <PriorityListView rows={rows} saveFailed={saveFailed} loadFailed={loadFailed} euAreasUrl={areasUrl}
                            onUp={i => change(l => moveUp(l, i))} onRemove={i => change(l => removeAt(l, i))} onAdd={id => change(l => addArea(l, id))}/>

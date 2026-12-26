@@ -79,6 +79,7 @@ import {useMyAreas} from './useMyAreas'
 import type {MyArea} from '../day/myAreas'
 import {useCircles} from '../resort/circles'
 import {useMissingPicture} from '../resort/useMissingPicture'
+import {estimateOf, placeName} from '../resort/places'
 import {parseResortLink, resortUrl, type ResortRun} from '../resort/resorts'
 import {fitOptions} from '../map/bearing'
 import {fitPadding, useResort} from '../resort/useResort'
@@ -393,7 +394,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
     // The page of a ski area: offered after a pick in the search, or opened by its address.
     const {resort, pick: pickResort, openSlug: openResort, flyToRun} = useResort({
-        map, url: manifest.resorts ? tileUrl(manifest, 'resorts') : undefined, wide, open: held(sheets, 'resort'),
+        map, url: manifest.resorts ? tileUrl(manifest, 'resorts') : undefined, areasUrl: manifest.areas ? tileUrl(manifest, 'areas') : undefined, wide, open: held(sheets, 'resort'),
         onOpen: useCallback(() => show('resort'), [show]), onUnknown: useCallback(() => showToast('resort.unknown'), [showToast]),
     });
     const {circles, others} = useCircles(skiAreas, manifest.resorts ? tileUrl(manifest, 'resorts') : undefined,
@@ -407,7 +408,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const missingPicture = useMissingPicture({map, resort, lang, toast: showToast, before: useCallback(() => { if (activeLayer !== 'piste') setLayer('piste'); }, [activeLayer, setLayer])});
     const showRun = (run: ResortRun) => {
         if (activeLayer !== 'piste') setLayer('piste');
-        if (!hiddenSegments.includes(run.at)) selectSegment(run.at, [run.c[1], run.c[0]]);
+        if (resort?.estimated) selectEstimate(estimateOf(run), [run.c[1], run.c[0]]);
+        else if (!hiddenSegments.includes(run.at)) selectSegment(run.at, [run.c[1], run.c[0]]);
         flyToRun(run);
     };
 
@@ -863,7 +865,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
             <ResortSheet resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
-                         onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t('resort.shareText'), {name: resort.name}))
+                         onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t(resort.estimated ? 'place.shareText' : 'resort.shareText'), {name: placeName(resort, t)}))
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
             <MyAreasSheet mine={ownAreas.mine} open={isOpen(sheets, 'areas')} onClose={() => hide('areas')} onArea={showArea} onShare={() => void ownAreas.share()} busy={ownAreas.busy}/>
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} onBox={setCardBox}/>

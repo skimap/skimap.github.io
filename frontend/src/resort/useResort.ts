@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {fitOptions} from '../map/bearing'
 import type {LatLon} from '../route/graph'
+import {loadPlace} from './places'
 import {inSight, loadResorts, resortBy, type Resort, type ResortRun} from './resorts'
 
 const RUN_ZOOM = 14.5
@@ -12,9 +13,9 @@ export function fitPadding(w: number, h: number, wide: boolean) {
 }
 
 /** The ski area the map shows, once one was picked: it stays until the map leaves it. `url` is resorts.json; without
- *  it there are no pages. `open`: its page is on the screen (or just under another card). */
-export function useResort({map, url, wide, open, onOpen, onUnknown}: {
-    map: maplibregl.Map | null; url: string | undefined; wide: boolean; open: boolean;
+ *  it there are no pages. `areasUrl` is areas.json, which knows the areas that nobody has recorded. `open`: its page is on the screen (or just under another card). */
+export function useResort({map, url, areasUrl, wide, open, onOpen, onUnknown}: {
+    map: maplibregl.Map | null; url: string | undefined; areasUrl?: string; wide: boolean; open: boolean;
     onOpen: () => void; onUnknown: () => void;
 }) {
     const [resort, setResort] = useState<Resort | null>(null)
@@ -25,16 +26,21 @@ export function useResort({map, url, wide, open, onOpen, onUnknown}: {
         const n = ++asked.current
         setResort(null)
         if (!url) return
-        loadResorts(url).then(list => { if (asked.current === n) setResort(resortBy(list, by)) }).catch(() => { /* no page is offered */ })
-    }, [url])
+        loadResorts(url).then(async list => {
+            const {id} = by
+            // one that nobody has recorded can lie inside a recorded one: its own page goes first
+            const own = id && areasUrl && !list.some(r => r.id === id) ? await loadPlace(areasUrl, {id}).catch(() => null) : null
+            if (asked.current === n) setResort(own ?? resortBy(list, by))
+        }).catch(() => { /* no page is offered */ })
+    }, [url, areasUrl])
 
     /** Opens the page at an address: the map shows the whole area. */
     const openSlug = useCallback((slug: string) => {
         const n = ++asked.current
         if (!url) { onUnknown(); return }
-        loadResorts(url).then(list => {
+        loadResorts(url).then(async list => {
+            const found = resortBy(list, {slug}) ?? (areasUrl ? await loadPlace(areasUrl, {slug}) : null)
             if (asked.current !== n) return
-            const found = resortBy(list, {slug})
             if (!found) { onUnknown(); return }
             setResort(found)
             onOpen()
@@ -43,7 +49,7 @@ export function useResort({map, url, wide, open, onOpen, onUnknown}: {
             const [west, south, east, north] = found.box
             map.fitBounds([[west, south], [east, north]], fitOptions(map, {padding: fitPadding(w, h, wide), maxZoom: RUN_ZOOM}))
         }).catch(() => { if (asked.current === n) onUnknown() })
-    }, [url, map, wide, onOpen, onUnknown])
+    }, [url, areasUrl, map, wide, onOpen, onUnknown])
 
     /** Flies to a run, beside the card that opens. A moment later: the map must not slide for the card as after a tap. */
     const flyToRun = useCallback((run: ResortRun) => {

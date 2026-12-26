@@ -104,3 +104,24 @@ describe('ResortChip', () => {
         expect(h).toContain('min-h-[44px]');
     });
 });
+
+describe('a ski area nobody has recorded', () => {
+    const place = (over: Partial<Resort> = {}): Resort => ({...resort([run({sections: 0, rec: 0, drop: 80}), run({name: '', signed: null, sections: 0, rec: 0, at: 'r2'})]),
+        recordings: 0, last: undefined, estimated: true, ...over} as Resort);
+    const body = (lang: 'hu' | 'en', p: Resort) => (vi.stubGlobal('navigator', {language: lang}),
+        text(renderToStaticMarkup(<LangProvider><ResortBody resort={p} onRun={() => {}}/></LangProvider>)));
+    it('says that its numbers are estimates', () => {
+        const h = body('en', place());
+        expect(h).toContain('Estimated steepness of 2 runs');
+        expect(h).toContain('Nobody has recorded a ski day here yet');
+        expect(h).toContain('≈23%');
+        expect(h).toContain(STRINGS.en['est.unnamed']);
+        expect(h).not.toMatch(/0 recordings|steeper than marked|no steeper/);
+    });
+    it('has a line at the top with its name, or with its town', () => {
+        const chip = (p: Resort) => text(renderToStaticMarkup(<LangProvider><ResortChip resort={p} onClick={() => {}}/></LangProvider>));
+        vi.stubGlobal('navigator', {language: 'en'});
+        expect(chip(place())).toContain('Hochkar · 2 runs');
+        expect(chip(place({name: '', near: 'Lipka'}))).toContain('Ski area near Lipka · 2 runs');
+    });
+});

@@ -27,7 +27,7 @@ export interface AreaRecord {
     /** The stored tile bytes per archive, and the shading bytes, that a complete save had in its box. */
     tileSizes?: Partial<Record<ArchiveKey, number>>;
     shadeSize?: number;
-    /** URLs of the European area route files cached for this area (routes/eu/<hash>.json). */
+    /** URLs of the European area files cached for this area: routes/eu/<hash>.json, and cards/eu/<hash>.json for the pages. */
     routeFiles?: string[];
     /** Whether the sun data was kept; absent on earlier saves. */
     sun?: boolean;

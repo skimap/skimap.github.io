@@ -1,12 +1,20 @@
 import type {Option} from '../components/SkiAreaSelector'
+import {TILES_BASE} from './manifest'
 
 /** A town near a ski area: how far from its slopes, and its names, the local one first. */
 export interface Town { km: number; names: string[] }
 
-/** One European ski area from areas.json. */
+/** One European ski area from areas.json. `name` is empty where it has none, nor a lift with one: placeName
+ *  (resort/places.ts) then calls it after the town `near` it. */
 export interface EuArea { id: string; name: string; lat: number; lon: number; country: string | null;
     /** Somebody recorded a descent there. */
     tracked?: boolean
+    /** Its name, if any, is its lift's: OpenStreetMap has none for it (tools/unnamed.py). */
+    unnamed?: true
+    near?: string
+    /** The address of its page, and the file with what the page shows where nobody recorded (tools/area_cards.py). */
+    slug?: string
+    card?: string
     /** For the search only: no slope has it as its first area, so nothing is computed for it. */
     more?: boolean
     /** The nearest and the largest towns around, nearest first. */
@@ -21,6 +29,9 @@ function parse(json: unknown): EuArea[] {
 }
 
 /** The `towns` of a row, [[km, name, other names...], ...]; a map from before they existed has none. */
+/** The file of an area's `card`. */
+export const cardUrl = (hash: string): string => `${TILES_BASE}/cards/eu/${hash}.json`;
+
 function townsOf(rows: unknown): Town[] {
     if (!Array.isArray(rows)) return [];
     return rows.flatMap(r => {
@@ -30,16 +41,20 @@ function townsOf(rows: unknown): Town[] {
     });
 }
 
+const text = (v: unknown): v is string => typeof v === 'string' && v !== '';
+
 function rowsOf(rows: unknown[]): EuArea[] {
     const out: EuArea[] = [];
     for (const r of rows) {
         if (!r || typeof r !== 'object') continue;
-        const {id, name, lat, lon, country, tracked, towns} = r as Record<string, unknown>;
-        if (typeof id !== 'string' || !id || typeof name !== 'string' || !name.trim()) continue;
+        const {id, name, lat, lon, country, tracked, towns, unnamed, near: town, slug, card} = r as Record<string, unknown>;
+        const called = typeof name === 'string' ? name.trim() : '';
+        if (typeof id !== 'string' || !id || (!called && unnamed !== true)) continue;
         if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
         const near = townsOf(towns);
-        out.push({id, name: name.trim(), lat, lon, country: typeof country === 'string' && country ? country : null,
-            ...(tracked === true ? {tracked} : {}), ...(near.length ? {towns: near} : {})});
+        out.push({id, name: called, lat, lon, country: typeof country === 'string' && country ? country : null,
+            ...(tracked === true ? {tracked} : {}), ...(near.length ? {towns: near} : {}),
+            ...(unnamed === true ? {unnamed} : {}), ...(text(town) ? {near: town} : {}), ...(text(slug) ? {slug} : {}), ...(text(card) ? {card} : {})});
     }
     return out;
 }
@@ -87,6 +102,7 @@ function sameAreas(track: Record<string, [number, number]>, eu: EuArea[]): Map<s
     for (const [name, [lat, lon]] of Object.entries(track)) {
         const kLon = 111.2 * Math.cos(lat * Math.PI / 180);
         for (const area of eu) {
+            if (area.unnamed) continue; // the resort has a name, so it is another place
             const km = Math.hypot((area.lat - lat) * 111.2, (area.lon - lon) * kLon);
             const exact = area.name === name;
             if (km <= (exact ? SAME_NAME_KM : SAME_PLACE_KM)) pairs.push({name, area, exact, km});
@@ -103,13 +119,13 @@ function sameAreas(track: Record<string, [number, number]>, eu: EuArea[]): Map<s
 }
 
 /** Each resort once: the recorded ones first, joined with the European area they are, then the other areas; a
- *  repeated name gets its country. */
-export function searchOptions(track: Record<string, [number, number]>, eu: EuArea[]): Option[] {
+ *  repeated name gets its country. `called`: what to call an area, for those without a name. */
+export function searchOptions(track: Record<string, [number, number]>, eu: EuArea[], called: (a: EuArea) => string = a => a.name): Option[] {
     const same = sameAreas(track, eu);
     const taken = new Set(same.values());
     const others = eu.filter(a => !taken.has(a));
     const counts = new Map<string, number>();
-    for (const n of [...Object.keys(track), ...others.map(a => a.name)]) counts.set(n, (counts.get(n) ?? 0) + 1);
+    for (const n of [...Object.keys(track), ...others.map(called)]) counts.set(n, (counts.get(n) ?? 0) + 1);
     const own: Option[] = Object.entries(track)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([name, coords]) => {
@@ -119,7 +135,8 @@ export function searchOptions(track: Record<string, [number, number]>, eu: EuAre
                 ...(area?.towns ? {towns: area.towns} : {})};
         });
     const europe: Option[] = others.map(a => {
-        const label = (counts.get(a.name) ?? 0) > 1 && a.country ? `${a.name} (${a.country})` : a.name;
+        const name = called(a);
+        const label = (counts.get(name) ?? 0) > 1 && a.country ? `${name} (${a.country})` : name;
         return {value: `eu:${a.id}`, label, id: a.id, coords: [a.lat, a.lon], keys: [fold(label)],
             ...(a.country ? {country: a.country} : {}), ...(a.tracked ? {recorded: true as const} : {}),
             ...(a.towns ? {towns: a.towns} : {})};

@@ -3,6 +3,7 @@ import {PMTiles} from 'pmtiles'
 
 import {Manifest, TILES_BASE, tileUrl} from '../map/manifest'
 import {areaBytes, type OfflineArea, type OfflineIndex} from './extents'
+import {cardUrl} from '../map/euAreas';
 import {areaFileUrl, areasMeeting, parseIndex} from '../route/areaRoutes';
 import {saveSun} from '../sun/format'
 import {fetchTile, fetchTileJson} from './runtime'
@@ -152,7 +153,7 @@ export function jsonUrls(m: Manifest): string[] {
 /** areas.json for the search, resorts.json for the pages of the ski areas and huts.json; optional, unlike jsonUrls. */
 const areasUrls = (m: Manifest): string[] => (['areas', 'resorts', 'huts'] as const).flatMap(k => (m[k] ? [tileUrl(m, k)] : []));
 
-const PRUNABLE = /\/(descents|segments|routes|routes-eu|areas|resorts|huts)\.json$|\/routes\/eu\/[^/]+\.json$|\/sun(-eu)?\.bin$|\/europe\/hillshade\/v1\/\d+\/\d+\/\d+\.png$/;
+const PRUNABLE = /\/(descents|segments|routes|routes-eu|areas|resorts|huts)\.json$|\/(routes|cards)\/eu\/[^/]+\.json$|\/sun(-eu)?\.bin$|\/europe\/hillshade\/v1\/\d+\/\d+\/\d+\.png$/;
 
 /** Deletes cached json, sun.bin parts (per-build files) and terrain shading tiles not in `keepUrls`;
  *  glyphs and sprites stay. */
@@ -340,9 +341,17 @@ export async function saveArea(
         if (m.routeseu) {
             try {
                 const index = parseIndex(await (deps.fetchJson ?? fetchJsonDefault)(tileUrl(m, 'routeseu'), signal));
-                const files = areasMeeting(index, area.bbox).map(a => areaFileUrl(m, a.hash));
+                const inside = areasMeeting(index, area.bbox);
+                const files = inside.map(a => areaFileUrl(m, a.hash));
                 await deps.cacheAssets(files, signal);
                 routeFiles = files;
+                // What the pages of those areas show; a page that is not saved is only not offered without a connection.
+                if (m.areas) {
+                    const ids = new Set(inside.map(a => a.id));
+                    const {areas} = await (deps.fetchJson ?? fetchJsonDefault)(tileUrl(m, 'areas'), signal) as {areas: {id: string; card?: string}[]};
+                    const cards = areas.flatMap(a => a.card && ids.has(a.id) ? [cardUrl(a.card)] : []);
+                    routeFiles = [...files, ...await deps.cacheOptional(cards, signal)];
+                }
             } catch (err) { console.warn(`area routes for ${key} not saved`, err); }
         }
         await deps.cacheOptional(areasUrls(m), signal);

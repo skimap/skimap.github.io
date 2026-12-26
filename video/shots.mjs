@@ -196,7 +196,7 @@ export const SHOTS = {
       await wait(3)
       const card = page.getByRole('dialog', {name: 'Csatlakozol a csoporthoz?'})
       await card.getByLabel('A neved').fill('Zoli')
-      await card.getByRole('button', {name: 'Csatlakozás', exact: true}).click()
+      await card.getByRole('button', {name: 'Csatlakozom, és megosztom a helyem', exact: true}).click()
       await wait(2)
       await page.waitForTimeout(1500)
       await wait(1)

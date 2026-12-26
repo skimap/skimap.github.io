@@ -448,7 +448,8 @@ def test_offline_index_published(fake_builders, tmp_path):
     index, got = offline_rows(site, m)
     assert m['offline'] == f'v/{m["version"]}/offline.json'
     assert index['format'] == 2
-    assert index['json'] == {'descents': 2, 'segstats': 2, 'areas': (site / m['areas']).stat().st_size}
+    assert index['json'] == {'descents': 2, 'segstats': 2, 'areas': (site / m['areas']).stat().st_size,
+                             'huts': (site / m['huts']).stat().st_size}
     row, sizes = got[KAPRUN]
     assert row[2] == KAPRUN and set(got) == {KAPRUN}
     assert set(sizes) == {'basemap', 'hillshade', 'tracks', 'heat', 'surface', 'segments', 'europe'}

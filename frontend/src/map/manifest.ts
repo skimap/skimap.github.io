@@ -33,6 +33,8 @@ export interface Manifest {
     eustatus?: string;
     /** resorts.json: what the page of each recorded ski area shows (tools/resorts.py). */
     resorts?: string;
+    /** huts.json: the huts, bars and toilets beside the slopes (tools/huts.py). */
+    huts?: string;
     /** studio.json: the hand-set slope grades the phone map fills in their grade colour. */
     studio?: string;
     /** map_data.json: the ski areas the archive names; the deploy takes the site's copy from here. */
@@ -120,7 +122,7 @@ export function ofShownSections(made: string | null | undefined, version: string
     return made === version || (!!made && cut !== null && cut <= made && made <= version);
 }
 
-export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'routeseu' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'resorts' | 'studio' | 'glyphs' | 'sprite';
+export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'routeseu' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'resorts' | 'huts' | 'studio' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {
     const path = m[key];

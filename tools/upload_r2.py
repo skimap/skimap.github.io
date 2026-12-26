@@ -64,6 +64,7 @@ class Manifest(TypedDict):
     suneu: NotRequired[str]
     euhillshade: NotRequired[str]
     resorts: NotRequired[str]
+    huts: NotRequired[str]
     studio: NotRequired[str]
     glyphs: str
     sprite: str

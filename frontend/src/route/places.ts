@@ -1,19 +1,24 @@
-// Finding a place by the name of a run or lift, for choosing a route point without pointing at the map.
+// Finding a place by the name of a run, a lift or a hut, for choosing a route point without pointing at the map.
+import type {HutKind} from '../map/huts'
 import type {LatLon, RouteGraph} from './graph'
 
-export interface Place { name: string; kind: 'liftTop' | 'liftBottom' | 'runTop'; at: LatLon; km: number }
+export interface Place { name: string; kind: 'liftTop' | 'liftBottom' | 'runTop' | HutKind; at: LatLon; km: number }
+/** A hut, bar or toilet by the name it is found by. */
+export interface NamedHut { name: string; kind: HutKind; at: LatLon }
 
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 /** Two places of one name and kind nearer than this are one. */
 const SAME_KM = 0.5
+/** The list of huts is that of all Europe, the runs and lifts are those around the map: a hut farther away is no answer. */
+const HUT_KM = 30
 
 function kmBetween(a: LatLon, b: LatLon): number {
     const k = Math.cos((a[0] + b[0]) / 2 * Math.PI / 180)
     return Math.hypot(a[0] - b[0], (a[1] - b[1]) * k) * 111.195
 }
 
-/** The runs and lifts whose name holds `query`: names that begin with it first, then the nearest to `near`. */
-export function findPlaces(g: RouteGraph, query: string, near: LatLon, max = 6): Place[] {
+/** The runs, lifts and huts whose name holds `query`: names that begin with it first, then the nearest to `near`. */
+export function findPlaces(g: RouteGraph, query: string, near: LatLon, max = 6, huts: NamedHut[] = []): Place[] {
     const q = plain(query.trim())
     if (!q) return []
     const rank = (name: string) => { const p = plain(name); return p === q ? 0 : p.startsWith(q) ? 1 : p.split(/[\s·,/()-]+/).some(w => w.startsWith(q)) ? 2 : p.includes(q) ? 3 : -1 }
@@ -28,6 +33,10 @@ export function findPlaces(g: RouteGraph, query: string, near: LatLon, max = 6):
         if (r < 0) continue
         if (e.kind === 0) { add(e.name, 'liftBottom', e.from, r); add(e.name, 'liftTop', e.to, r) }
         else if (e.kind === 1 && !ends.has(`${e.run}:${e.from}`)) add(e.name, 'runTop', e.from, r)
+    }
+    for (const h of huts) {
+        const km = kmBetween(h.at, near), r = km <= HUT_KM ? rank(h.name) : -1
+        if (r >= 0) found.push({name: h.name, kind: h.kind, at: h.at, km, rank: r})
     }
     found.sort((a, b) => a.rank - b.rank || a.km - b.km)
     const out: Place[] = []

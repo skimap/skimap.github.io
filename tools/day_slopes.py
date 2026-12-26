@@ -1,5 +1,5 @@
-"""Write day/slopes.bin and its copy for the app, frontend/public/day-slopes.bin: where the lift stations and the
-downhill runs are, so that the cleaning of a ski day can tell a lift from a front door (day/slopes.py has the format).
+"""Write day/slopes.bin: where the lift stations and the downhill runs are, so that the cleaning of a ski day can tell a
+lift from a front door (day/slopes.py has the format). The build of the app cuts it up (frontend/daySlopes.ts).
 
     python -m tools.day_slopes            fresh from OpenSkiMap; about 2 minutes
 
@@ -19,7 +19,7 @@ from tools.osm_files import env_folder, features
 from tools.tracked_areas import operating_downhill
 
 REPO = Path(__file__).resolve().parent.parent
-TARGETS = REPO / "day/slopes.bin", REPO / "frontend/public/day-slopes.bin"
+TARGET = REPO / "day/slopes.bin"
 AGENT = {"User-Agent": "skimap-day-slopes/1.0"}
 TOLERANCE_M = 4.0  # a run's line may be this far off, to save space
 
@@ -100,9 +100,8 @@ def main() -> int:
     data = slopes_file(features(LIFTS, env_folder(), AGENT), features(RUNS, env_folder(), AGENT))
     if len(data) < 1_000_000:
         sys.exit(f"Aborting: only {len(data)} bytes (upstream format or filter mismatch)")
-    for target in TARGETS:
-        target.write_bytes(data)
-    print(f"wrote {len(data)} bytes to {' and '.join(str(t.relative_to(REPO)) for t in TARGETS)}")
+    TARGET.write_bytes(data)
+    print(f"wrote {len(data)} bytes to {TARGET.relative_to(REPO)}")
     return 0
 
 

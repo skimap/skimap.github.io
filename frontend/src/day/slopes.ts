@@ -7,8 +7,6 @@ export const ON_SLOPE_M = 25.0
 const DEG = Math.PI / 180
 const M_PER_DEG = 6371000.0 * DEG
 const UNIT = 1e-5
-/** The file's first line, which lists its cells, is shorter than this (a test of day/slopes.py holds it). */
-const HEAD_BYTES = 65536
 
 export const cellOf = (p: Pt) => `${Math.floor(p[0])}_${Math.floor(p[1])}`
 
@@ -55,52 +53,33 @@ export function inCell(data: Uint8Array, lat: number, lon: number): boolean {
   return false
 }
 
-/** Bytes [from, from + length) of the file: only those travel when the host answers ranges, else the whole file does. */
-async function bytes(fetchFn: typeof fetch, url: string, from: number, length: number): Promise<Uint8Array> {
-  const res = await fetchFn(url, {headers: {Range: `bytes=${from}-${from + length - 1}`}})
-  if (!res.ok) throw new Error(`slopes ${res.status}`)
-  const got = new Uint8Array(await res.arrayBuffer())
-  return res.status === 206 ? got : got.subarray(from, from + length)
-}
+/** The cells already loaded; null: there is no lift or slope in it. */
+const cells = new Map<string, Promise<Uint8Array | null>>()
 
-type Head = {cells: Record<string, [number, number]>; body: number}
-let head: Promise<Head> | null = null
-const cells = new Map<string, Promise<Uint8Array>>()
-
-function loadHead(fetchFn: typeof fetch, url: string): Promise<Head> {
-  if (!head) {
-    const p = (async () => {
-      const first = await bytes(fetchFn, url, 0, HEAD_BYTES)
-      const end = first.indexOf(10)
-      if (end < 0) throw new Error('slopes shape')
-      return {cells: (JSON.parse(new TextDecoder().decode(first.subarray(0, end))) as Head).cells, body: end + 1}
+function loadCell(name: string, fetchFn: typeof fetch, base: string): Promise<Uint8Array | null> {
+  let p = cells.get(name)
+  if (!p) {
+    p = (async () => {
+      const res = await fetchFn(`${base}${name}.bin`)
+      if (res.status === 404) return null
+      if (!res.ok) throw new Error(`slopes ${res.status}`)
+      return new Uint8Array(await res.arrayBuffer())
     })()
-    head = p
-    p.catch(() => { if (head === p) head = null })
+    cells.set(name, p)
+    p.catch(() => cells.delete(name))
   }
-  return head
+  return p
 }
 
-/** The question for one day: loads the cells of day-slopes.bin (a copy of day/slopes.bin; a test keeps them equal) that
- *  the day passes through. Null when they cannot be loaded: the preview then cuts both ends, as it does without a net. */
-export async function loadSlopes(segments: Seg[], fetchFn: typeof fetch = fetch, url = `${import.meta.env.BASE_URL}day-slopes.bin`): Promise<OnSlope | null> {
+/** The question for one day: loads the cells of day/slopes.bin that the day passes through (daySlopes.ts makes a file of
+ *  each). Null when they cannot be loaded: the preview then cuts both ends. */
+export async function loadSlopes(segments: Seg[], fetchFn: typeof fetch = fetch, base = `${import.meta.env.BASE_URL}day-slopes/`): Promise<OnSlope | null> {
   try {
-    const h = await loadHead(fetchFn, url)
-    const mine = new Map<string, Uint8Array>()
-    const names = new Set(segments.flatMap(s => s.map(cellOf)))
-    await Promise.all([...names].filter(name => h.cells[name]).map(async name => {
-      const [at, length] = h.cells[name]
-      let p = cells.get(name)
-      if (!p) {
-        p = bytes(fetchFn, url, h.body + at, length)
-        cells.set(name, p)
-        p.catch(() => cells.delete(name))
-      }
-      mine.set(name, await p)
-    }))
+    const names = [...new Set(segments.flatMap(s => s.map(cellOf)))]
+    const mine = new Map(await Promise.all(names.map(async name => [name, await loadCell(name, fetchFn, base)] as const)))
     return p => {
       const data = mine.get(cellOf(p))
-      return data !== undefined && inCell(data, p[0], p[1])
+      return !!data && inCell(data, p[0], p[1])
     }
   } catch {
     return null
@@ -108,4 +87,4 @@ export async function loadSlopes(segments: Seg[], fetchFn: typeof fetch = fetch,
 }
 
 /** For tests. */
-export const _forgetSlopes = () => { head = null; cells.clear() }
+export const _forgetSlopes = () => cells.clear()

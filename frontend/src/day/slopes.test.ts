@@ -8,40 +8,37 @@ beforeEach(_forgetSlopes)
 const segments = (fx as unknown as {segments: Seg[]}).segments
 const base = segments[0][0]
 const cell = Uint8Array.from((fx as unknown as {slopes: string}).slopes.match(/../g)!, b => parseInt(b, 16))
-const head = new TextEncoder().encode(JSON.stringify({format: 1, cells: {'47_12': [3, cell.length]}}) + '\n')
-const file = new Uint8Array([...head, 9, 9, 9, ...cell])
 
-function host(ranges: boolean) {
+function host(files: Map<string, Uint8Array>) {
   const asked: string[] = []
-  const get = (async (_url: string, init: {headers: {Range: string}}) => {
-    asked.push(init.headers.Range)
-    const [from, to] = init.headers.Range.slice(6).split('-').map(Number)
-    const body = ranges ? file.slice(from, to + 1) : file
-    return {ok: true, status: ranges ? 206 : 200, arrayBuffer: async () => body.buffer}
+  const get = (async (url: string) => {
+    asked.push(url)
+    const file = files.get(url)
+    return {ok: !!file, status: file ? 200 : 404, arrayBuffer: async () => file!.slice().buffer}
   }) as unknown as typeof fetch
   return {asked, get}
 }
 
 describe('loadSlopes', () => {
-  it.each([true, false])('answers for the cells of the day (ranges: %s) and loads each once', async ranges => {
-    const {asked, get} = host(ranges)
-    const onSlope = await loadSlopes(segments, get, 'x')
+  it('answers for the cells of the day and loads each once', async () => {
+    const {asked, get} = host(new Map([['day-slopes/47_12.bin', cell]]))
+    const onSlope = await loadSlopes(segments, get, 'day-slopes/')
     expect(onSlope!(base)).toBe(true)
     expect(onSlope!([base[0] + 0.001, base[1], 0, 0])).toBe(false)
     expect(onSlope!([10, 10, 0, 0])).toBe(false)
-    await loadSlopes(segments, get, 'x')
-    expect(asked).toEqual(['bytes=0-65535', `bytes=${head.length + 3}-${head.length + 3 + cell.length - 1}`])
+    await loadSlopes(segments, get, 'day-slopes/')
+    expect(asked).toEqual(['day-slopes/47_12.bin'])
   })
 
-  it('asks for no cell where there is no lift or slope', async () => {
-    const {asked, get} = host(true)
-    const far: Pt = [10.5, 10.5, 0, 0]
-    expect((await loadSlopes([[far]], get, 'x'))!(far)).toBe(false)
-    expect(asked).toHaveLength(1)
+  it('takes a cell without a file for a place without lifts', async () => {
+    const far: Pt = [-10.5, 10.5, 0, 0]
+    const {asked, get} = host(new Map())
+    expect((await loadSlopes([[far]], get, 'x/'))!(far)).toBe(false)
+    expect(asked).toEqual(['x/-11_10.bin'])
   })
 
   it('gives null on a failure and tries again next time', async () => {
-    expect(await loadSlopes(segments, (async () => ({ok: false, status: 500})) as unknown as typeof fetch, 'x')).toBeNull()
-    expect((await loadSlopes(segments, host(true).get, 'x'))!(base)).toBe(true)
+    expect(await loadSlopes(segments, (async () => ({ok: false, status: 500})) as unknown as typeof fetch, 'x/')).toBeNull()
+    expect((await loadSlopes(segments, host(new Map([['x/47_12.bin', cell]])).get, 'x/'))!(base)).toBe(true)
   })
 })

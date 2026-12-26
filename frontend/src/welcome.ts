@@ -1,4 +1,4 @@
-// The one sentence a first visit shows: what the map is, and where to start. Shown until it did its job, then never again.
+// Whether this is a device's first opening, which starts the tour (tour.ts). Ended or skipped, it never starts by itself again.
 
 export const WELCOMED_KEY = 'skimap.welcomed'
 

@@ -25,12 +25,15 @@ export default {
         'on-accent': 'var(--on-accent)',
         'on-danger': 'var(--on-danger)',
         'scrim': 'var(--scrim)',
+        'tour-scrim': 'var(--tour-scrim)',
         'live': 'var(--live)',
         'on-live': 'var(--on-live)',
         'on-live-2': 'var(--on-live-2)',
       },
       boxShadow: {
         sheet: '0 -2px 12px var(--scrim-shadow)',
+        // The tour's bright spot: a ring, and everything outside it dim.
+        spot: '0 0 0 3px var(--on-accent), 0 0 0 9999px var(--tour-scrim)',
         control: '0 2px 8px var(--scrim-shadow)',
       },
       fontSize: {

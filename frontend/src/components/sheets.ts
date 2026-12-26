@@ -88,6 +88,11 @@ export function clearRoute(s: Sheets): Sheets {
   }
 }
 
+// Every sheet away, for the tour that points at the buttons under them. A planned route stays as its bar.
+export function putAway(s: Sheets): Sheets {
+  return { ...s, top: null, previous: null }
+}
+
 // The route is kept but shows only as the bar: no sheet on top, not following.
 export function routeMinimised(s: Sheets): boolean {
   return s.route && !s.follow && s.top === null

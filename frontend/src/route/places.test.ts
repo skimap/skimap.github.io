@@ -19,3 +19,13 @@ describe('findPlaces', () => {
         expect(findPlaces(g, 'xyz', [47, 12])).toEqual([])
     })
 })
+
+describe('huts among the places', () => {
+    const none = {...parseRoutes({format: 2, ids: [], nodes: [[12, 47], [12, 47.02]], runs: [['Almbahn', null]], edges: [[0, 1, 0, 100, null, 0, 0, -1]], geoms: []})}
+    const alm = {name: 'Almstube', kind: 'r' as const, at: [47.01, 12] as [number, number]}
+    it('are found by name beside the runs and lifts', () => {
+        expect(findPlaces(none, 'alm', [47, 12], 6, [alm]).map(p => p.kind)).toEqual(['liftBottom', 'r', 'liftTop'])
+        expect(findPlaces(none, 'stube', [47, 12], 6, [alm])[0]).toMatchObject({name: 'Almstube', at: [47.01, 12]})
+    })
+    it('are not looked for far away', () => expect(findPlaces(none, 'almstube', [46.5, 12], 6, [alm])).toEqual([]))
+})

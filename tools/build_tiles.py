@@ -56,6 +56,7 @@ from tools.edge_grades import keep_still, speed_model, speed_table, table_speed
 from tools.europe_routes import (build_eu_routes, index_hashes, prune_area_routes, tracked_areas,
                                  upload_area_routes)
 from tools.routes import _read_descents, build_routes
+from tools.huts import load_huts, write_huts
 from tools.offline_index import (JSON_FILES, bucket_source, load_resorts, local_source, shade_sizes, sun_blocks,
                                  write_offline_index)
 from tools.osm_files import env_folder
@@ -484,6 +485,11 @@ def main(argv=None):
         except Exception as e:
             print(f'warning: no towns near the ski areas, the search finds them by name only: '
                   f'{type(e).__name__}: {e}', file=sys.stderr)
+    try:  # the places to eat and the toilets beside the slopes, from the list in the repository: optional
+        with stage('huts'):
+            files['huts'] = write_huts(work / 'huts.json', load_huts())
+    except Exception as e:
+        print(f'warning: huts stage failed, publishing without huts: {type(e).__name__}: {e}', file=sys.stderr)
     if all(k in files for k in ('areas', 'segstats')) and TRACKED.exists() and runs.exists():
         try:  # what the page of each recorded ski area shows: optional
             with stage('resorts'):

@@ -7,6 +7,7 @@ import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 import {FLAT_PATTERN, GRADE_COLORS} from './segments'
 import {NAMES_ON, nameLayers, namesDimmed, NamesShown} from './names'
+import {hutLayer, splitPlaces} from './huts'
 import {recordedVisibility} from './recorded'
 import {resortNameLayers} from './resortNames'
 
@@ -198,7 +199,7 @@ export function applyEstimate(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, 
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = [], highlight: number[] = [], dimmed = false,
-                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false, estimate: string | null = null, recorded = true): StyleSpecification {
+                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false, estimate: string | null = null, recorded = true, huts = true): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -236,6 +237,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     if (m.europe) {
         sources.europe = {type: 'vector', url: tileUrl(m, 'europe'), attribution: ATTRIBUTION.europe};
     }
+    if (m.huts) {
+        sources.huts = {type: 'geojson', data: {type: 'FeatureCollection', features: []}};
+    }
     if (m.heat) {
         sources.heat = {type: 'raster', url: tileUrl(m, 'heat'), tileSize: 512};
     }
@@ -253,6 +257,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
 
     const ground = base.filter(l => l.type !== 'symbol');
     const labels = base.filter(l => l.type === 'symbol');
+    const places = m.huts ? labels.filter(l => l.id === 'pois') : [];
     // Right above the background and under everything else; its labels sit under the full ones, so where both tiers draw a name
     // symbol collision keeps the full one.
     const lowGround = lowBase.filter(l => l.type !== 'symbol');
@@ -554,6 +559,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sources,
         layers: [...groundLayers.filter(l => l.type === 'background'), ...lowGround,
             ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers,
-            ...(liftLines && !covers ? [liftLines] : []), ...euLayers.map(follow), ...tracks.map(follow), ...nameLabels, ...lowLabels, ...labels, ...areas],
+            ...(liftLines && !covers ? [liftLines] : []), ...euLayers.map(follow), ...tracks.map(follow),
+            // under the slope and lift names, which win a place where both want it, and over the basemap's sign of the same hut
+            ...(m.huts ? [...places.flatMap(l => splitPlaces(l, huts)), hutLayer(huts, light)] : []), ...nameLabels, ...lowLabels,
+            ...labels.filter(l => !places.includes(l)), ...areas],
     };
 }

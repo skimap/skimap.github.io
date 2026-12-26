@@ -52,6 +52,7 @@ python3 -m tools.build_tiles --local /tmp/site --skip-basemap   # build every ti
 - packs the heat layer into `heat.pmtiles` (about 25 MB)
 - fits a steepness surface per area from the phone tracks and publishes the wash (`surface.pmtiles`), contours, segment shapes and breaks (`segments.pmtiles`) and per-segment numbers (`segments.json`); official run grades come from `tools/fetch_runs.py`
 - cuts a winter basemap from the Protomaps daily OpenStreetMap build (a low-zoom region plus full detail around the tracks) and terrarium hillshade tiles from Copernicus GLO-30, only when they changed
+- adds the huts, bars and toilets beside the slopes of Europe from `tools/huts.tsv.gz`, a list made about once a season (`tools/huts.py` says how)
 - uploads everything to Cloudflare R2 under a new version and switches `latest.json` last
 
 Hosting setup and what the bucket holds: [docs/setup-r2.md](docs/setup-r2.md). Settings such as zooms and the Protomaps build are in `tools/tiles_config.json`; `pytest` runs the tile tooling tests (`pip install -r requirements-tiles.txt`).

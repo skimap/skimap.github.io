@@ -1,0 +1,33 @@
+import {useLang} from '../i18n'
+import {HUT_LABEL, type Hut} from '../map/huts'
+import type {SheetBox} from '../map/keepInView'
+import {Button} from '../ui/Button'
+import BottomSheet from './BottomSheet'
+import {useBackClose} from './useBackClose'
+
+/** A tapped hut, bar or toilet: what it is, and the way there. */
+export default function HutSheet({hut, onClose, onRouteHere, onMeetHere, onBox}: {
+    hut: Hut | null; onClose: () => void;
+    /** Absent on a map without routes. */
+    onRouteHere?: () => void;
+    /** Sets the place as the group's meeting point; absent when there is no group to tell. */
+    onMeetHere?: () => void;
+    onBox?: (box: SheetBox | null) => void;
+}) {
+    const {t} = useLang();
+    useBackClose(hut !== null, onClose);
+    const label = hut ? t(HUT_LABEL[hut.kind]) : '';
+    return (
+        <BottomSheet open={hut !== null} onClose={onClose} onBox={onBox} title={hut?.name ?? label}
+                     footer={hut && (onRouteHere || onMeetHere) ? (
+                         <div className="flex flex-col gap-2">
+                             {onRouteHere && <Button full onClick={onRouteHere}>{t('pin.routeHere')}</Button>}
+                             {onMeetHere && <Button variant="secondary" full onClick={onMeetHere}>{t('meet.here')}</Button>}
+                         </div>) : undefined}>
+            {hut && <div className="flex flex-col gap-1" data-testid="hut-sheet">
+                {hut.name && <p className="m-0 text-body text-ink">{label}</p>}
+                <p className="m-0 text-subhead text-ink-2">{t('hut.note')}</p>
+            </div>}
+        </BottomSheet>
+    );
+}

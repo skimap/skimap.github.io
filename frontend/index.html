@@ -8,7 +8,40 @@
         if (at) history.replaceState(null, '', at[1] + '?terep=' + at[2] + (location.search ? '&' + location.search.slice(1) : '') + location.hash)
       })(/^(.*\/)t\/([a-z0-9-]+)\/?$/i.exec(location.pathname))
     </script>
+    <!-- The program may never arrive: a page from before a deploy names files that are gone, or the connection hangs. The
+         page then loads itself again, once a minute at most, and otherwise offers a button. The program replaces it. -->
+    <script>
+      (function () {
+        function offer() {
+          var start = document.getElementById('start')
+          if (!start) return
+          start.setAttribute('role', 'alert')
+          start.firstElementChild.innerHTML = 'Még nem indult el a térkép. Lehet, hogy lassú a kapcsolat.<br>The map has not started yet. The connection may be slow.'
+          start.lastElementChild.hidden = false
+        }
+        function failed() {
+          var loading = document.readyState === 'loading'
+          if (!loading && !document.getElementById('start')) return // the program runs
+          try {
+            var last = +sessionStorage.getItem('skimap.reloaded') || 0, now = Date.now()
+            if (now - last > 60000) {
+              sessionStorage.setItem('skimap.reloaded', now)
+              return location.reload()
+            }
+          } catch (e) { /* nothing can be kept: it could load again for ever, so the button */ }
+          if (loading) document.addEventListener('DOMContentLoaded', offer)
+          else offer()
+        }
+        addEventListener('error', function (e) {
+          var el = e.target
+          if (el && (el.tagName === 'SCRIPT' && el.type === 'module' || el.tagName === 'LINK' && el.rel === 'stylesheet')) failed()
+        }, true)
+        setTimeout(offer, 20000)
+      })()
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- The map files' address (TILES_BASE in src/map/manifest.ts): connected to while the program still loads. -->
+    <link rel="preconnect" href="https://tiles.siterkep.hu" crossorigin />
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/home-180.png" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
@@ -31,7 +64,7 @@
   <body>
     <div class="status-strip" aria-hidden="true"></div>
     <!-- Seen until the program has arrived, so that a slow connection does not show an empty page. React replaces it. -->
-    <div id="root"><p style="margin: 0; height: 100%; display: flex; align-items: center; justify-content: center; font: 15px system-ui, sans-serif">Betöltés… · Loading…</p></div>
+    <div id="root"><div id="start" style="height: 100%; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; padding: 0 24px; box-sizing: border-box; text-align: center; font: 15px/1.5 system-ui, sans-serif"><p style="margin: 0">Betöltés… · Loading…</p><button type="button" onclick="location.reload()" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; background: #0d4fb0; color: #fff; font: 600 15px system-ui, sans-serif; cursor: pointer" hidden>Újrapróbálom · Try again</button></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

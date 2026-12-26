@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from day.store import DayStore, StoreError, UPLOADS_PER_ACCOUNT, UPLOADS_PER_IP
+from day.store import ACCOUNTS_PER_IP, DayStore, StoreError, UPLOADS_PER_ACCOUNT, UPLOADS_PER_IP
 
 SECRET = b"s" * 32
 DAY = 86400
@@ -67,7 +67,7 @@ def test_creates_dirs_and_paths(tmp_path, clock):
 
 
 def test_account_limit_per_ip_and_rollover(store, clock):
-    for _ in range(5):
+    for _ in range(ACCOUNTS_PER_IP):
         store.create_account("1.1.1.1")
     with pytest.raises(StoreError) as e:
         store.create_account("1.1.1.1")
@@ -104,7 +104,7 @@ def test_google_account_is_stable_and_not_stored_raw(tmp_path, clock):
 
 
 def test_google_new_accounts_count_toward_ip_limit(store):
-    for i in range(5):
+    for i in range(ACCOUNTS_PER_IP):
         store.account_for_google(f"sub{i}", "1.1.1.1")
     with pytest.raises(StoreError) as e:
         store.account_for_google("sub-new", "1.1.1.1")

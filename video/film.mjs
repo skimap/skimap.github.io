@@ -11,17 +11,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {createRequire} from 'node:module'
 import {fileURLToPath} from 'node:url'
-import {SHOTS} from './shots.mjs'
-
 const {chromium} = createRequire(import.meta.url)('playwright')
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback }
 const name = arg('--shot')
+const {SHOTS} = await import(arg('--film') ? `./${arg('--film')}/shots.mjs` : './shots.mjs') // --film terkep: the shots of that film
 const shot = SHOTS[name]
 if (!shot) { console.error(`--shot one of: ${Object.keys(SHOTS).join(', ')}`); process.exit(2) }
 const rough = process.argv.includes('--rough')
 const site = arg('--site', 'https://siterkep.hu').replace(/\/$/, '')
-const [W, H] = arg('--size', '1080x1920').split('x').map(Number)
-const PHONE = 360 // the width of the phone, in CSS pixels
+const [W, H] = arg('--size', shot.size ?? '1080x1920').split('x').map(Number)
+const PHONE = shot.phone ?? 360 // the width of the phone, in CSS pixels
 const FPS = rough ? 10 : +arg('--fps', '30') // 60 for a moment that the film plays at half speed
 const scale = W / PHONE / (rough ? 2 : 1)
 
@@ -112,6 +111,7 @@ const spot = (lat, lon) => page.evaluate(([la, lo]) => window.__map.project([lo,
 try {
   await page.goto(site + shot.open)
   await hold()
+  if (shot.css) await page.addStyleTag({content: shot.css}) // moves or hides a part of the app, never redraws one
   await wait(3)
   await shot.film({page, roll, wait, cut, tap, tapAt, mark, spot, fps: FPS, file: arg('--gpx')})
 } catch (e) {
@@ -120,8 +120,8 @@ try {
 } finally { await browser.close() }
 
 const out = path.join(footage, `${name}.mp4`)
-execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(frames, '%05d.jpg'),
-  '-c:v', 'libx264', '-crf', '14', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-g', String(FPS), out])
 fs.writeFileSync(path.join(footage, `${name}.json`), JSON.stringify({site, size: [W, H], fps: FPS, frames: n, taps}, null, 1))
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(frames, '%05d.jpg'),
+  '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-crf', '14', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-g', String(FPS), out])
 if (!process.argv.includes('--keep')) fs.rmSync(frames, {recursive: true})
 console.log(`${out}: ${n} frames, ${(n / FPS).toFixed(1)} s`)

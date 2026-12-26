@@ -652,8 +652,8 @@ class Handler(BaseHTTPRequestHandler):
             self.server.key_limiter.check(ip)  # only wrong keys count, so guessing stops and a real key goes on working
             raise ApiError(401, "bad_key")
         account, key = known
-        store.check_add_key_allowed(key, ip)
-        out, result = self._add_day(account, ip, lambda: store.count_add_key_attempt(key, ip))
+        store.check_add_key_allowed(account, key, ip)
+        out, result = self._add_day(account, ip, lambda: store.count_add_key_attempt(account, key, ip))
         store.add_key_used(key)
         points = [p for part in result["parts"] for p in part["points"]]
         return said_added(out["parts"], guess_resort(points, store.resorts), out["date"], lang)

@@ -9,6 +9,7 @@ from day.clean import clean_day
 from day.edits import apply_edits
 from day.gpx import parse_gpx
 from day.reclean import _carry_edits, main as reclean_main, reclean, revert
+from day.slopes import in_cell
 from day.store import DayStore
 
 FIXDIR = os.path.join(os.path.dirname(__file__), "fixtures", "day")
@@ -506,3 +507,17 @@ def test_reclean_does_not_publish_the_run_out_beyond_a_cut_that_ran_to_the_end(s
     reclean(store, [], out=lambda s: None)
     edits = json.loads(store._db.execute("select edits from tracks where id=?", ("day-" + up,)).fetchone()[0])
     assert edits["cuts"] == [[k - 20, len(new) - 1]]
+
+
+def test_reclean_gives_back_an_end_that_is_at_a_lift(store):
+    with open(os.path.join(FIXDIR, "open_ends.json")) as f:
+        fx = json.load(f)
+    with open(os.path.join(FIXDIR, "open_ends.gpx"), "rb") as f:
+        original = f.read()
+    cell = bytes.fromhex(fx["slopes"])
+    how = {"resorts": fx["resorts"], "on_slope": lambda p: in_cell(cell, p[0], p[1]), "out": lambda s: None}
+    _, up = add(store, original, fx["resorts"])
+    assert reclean(store, **how)["reclean"] == 1
+    whole = clean_day(parse_gpx(original), fx["resorts"], how["on_slope"])
+    assert [p[1] for p in parts_of(store, up)] == [[list(q) for q in part["points"]] for part in whole["parts"]]
+    assert reclean(store, **how)["reclean"] == 0

@@ -286,7 +286,7 @@ It always takes the newest `main`, whichever branch the checkout was first made 
 
 ## Re-cleaning the stored days
 
-The cleaning rules decide which points of an upload become ski runs. The privacy trim erases only the ends of a day that lie outside every resort (a day that starts and ends at a lift station keeps its runs near the base), so days stored under the older, stricter rule are missing the runs near their base. After updating the code (see Updating), run this once on the VM. It reads the local store only and uploads nothing; the service need not be stopped.
+The cleaning rules decide which points of an upload become ski runs. The privacy trim leaves an end of a day whole when it is at a lift or on a slope, so days stored under the older, stricter rule are missing the runs near their base. After updating the code (see Updating), run this once on the VM. It reads the local store only and uploads nothing; the service need not be stopped.
 
 ```
 RUN='set -a; . /etc/skimap-day.env; set +a; cd /opt/skimap-live && sudo -E -u skimap python3 -m day.reclean'
@@ -336,4 +336,4 @@ On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` us
 - reports, with their reason;
 - `deleted.txt`: the random ids of deleted uploads and accounts and the hashes of switched-off shortcut keys, so that a restored backup does not bring them back.
 
-What leaves the VM is only the cleaned ski parts the nightly build downloads: no date apart from the season (like `2025-26`), no clock times, and the first and last 300 m of the day trimmed away where they lie outside a ski area. Neither nginx (`access_log off` in the block) nor the day server writes an access log.
+What leaves the VM is only the cleaned ski parts the nightly build downloads: no date apart from the season (like `2025-26`), no clock times, and the first and last 300 m of the day trimmed away, except at an end that is at a ski lift or on a slope (`day/slopes.py`). Neither nginx (`access_log off` in the block) nor the day server writes an access log.

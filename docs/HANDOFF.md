@@ -19,7 +19,7 @@ Start here. Trust `git log` and the code over any text.
 
 ## Rules that are easy to break
 
-- **Cleaning exists twice**, `day/clean.py` and `frontend/src/day/clean.ts` (and `gpx.py`, `gpx.ts`). Both must give the same result; `tests/fixtures/day/*.json` holds them together. After a change the stored days need `python -m day.reclean` on the VM, then a map build.
+- **Cleaning exists twice**, `day/clean.py` and `frontend/src/day/clean.ts` (and `gpx.py`, `gpx.ts`). Both must give the same result; `tests/fixtures/day/*.json` holds them together. After a change the stored days need `python -m day.reclean` on the VM, then a map build. `day/slopes.bin` (lifts and slopes, for the cut at the ends) is made once a season by `python -m tools.day_slopes`.
 - **The servers first, then the site.** A new server works with the old app. `day/deploy/update.sh` takes a branch with `SKIMAP_REF`.
 - A deploy runs `checks.yml` first, and stops when `LIVE_URL`, `DAY_URL` or `GOOGLE_CLIENT_ID` is empty.
 - Every text of the app is in `frontend/src/i18n.tsx`, in Hungarian **and** English.

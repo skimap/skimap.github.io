@@ -10,6 +10,7 @@ import pytest
 from day.clean import CleanError, clean_day, lift_like, season_of
 from day.gpx import GpxError, parse_gpx
 from day.resorts import load_resorts
+from day.slopes import in_cell, load_slopes
 
 FIXDIR = os.path.join(os.path.dirname(__file__), "fixtures", "day")
 NAMES = sorted(f[:-5] for f in os.listdir(FIXDIR) if f.endswith(".json"))
@@ -33,23 +34,28 @@ def generator():
     return mod
 
 
+def on_slope(fx):
+    cell = bytes.fromhex(fx.get("slopes", ""))
+    return (lambda p: in_cell(cell, p[0], p[1])) if cell else None
+
+
 def run(name):
     fx = load(name)
     try:
-        return fx["expect"], clean_day(fx["segments"], fx.get("resorts")), None
+        return fx["expect"], clean_day(fx["segments"], fx.get("resorts"), on_slope(fx)), None
     except CleanError as e:
         return fx["expect"], None, e.code
 
 
 def clean_real(segments):
     """clean_day as the server calls it, for trying a real day by hand."""
-    return clean_day(segments, load_resorts())
+    return clean_day(segments, load_resorts(), load_slopes())
 
 
 def test_fixture_set_is_complete():
     assert set(NAMES) >= {"one_run", "lift_and_runs", "car_road", "gps_jump", "gap_split", "flat_walk", "two_days",
                           "resort_base", "rise_in_run", "long_climb", "magic_carpet", "drag_lift", "run_out",
-                          "hole_in_recording", "door_in_resort"}
+                          "hole_in_recording", "door_in_resort", "open_ends", "open_start"}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -596,3 +602,24 @@ def test_an_end_outside_every_resort_is_still_erased_by_radius():
     assert got["parts"] == plain["parts"]
     base = fx["segments"][0][0]
     assert all(haversine(p, base) >= 300 for part in got["parts"] for p in part["points"])
+
+
+def test_only_the_end_at_a_lift_or_on_a_slope_is_left_whole():
+    fx = load("open_start")
+    (open_,), (cut,) = (clean_day(fx["segments"], fx["resorts"], s)["parts"] for s in (on_slope(fx), None))
+    assert open_["points"][0][:3] == tuple(fx["segments"][0][0][:3])
+    assert open_["points"][-1][:3] == cut["points"][-1][:3]
+    assert haversine(open_["points"][-1], fx["segments"][0][-1]) >= 299  # the door at the other end stays hidden
+
+
+def test_an_end_is_cut_when_only_its_raw_or_its_surviving_point_is_at_a_lift():
+    fx = load("open_start")
+    seg = fx["segments"][0]
+    glitch = [seg[0][0] + 0.018, seg[0][1], seg[0][2], seg[0][3] - 3]
+    got = clean_day([[glitch] + seg], fx["resorts"], on_slope(fx))
+    assert got["parts"] == clean_day([seg], fx["resorts"])["parts"]
+
+
+def test_an_end_at_a_lift_outside_every_resort_still_loses_its_circle():
+    fx = load("open_ends")
+    assert clean_day(fx["segments"], [], on_slope(fx))["parts"] == clean_day(fx["segments"], [])["parts"]

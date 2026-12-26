@@ -9,10 +9,14 @@ Run:  python tests/fixtures/day/make_fixtures.py
 import json
 import math
 import os
+import sys
 from calendar import timegm
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
+from day.slopes import encode_cell  # noqa: E402
+
 LAT0, LON0 = 47.2, 12.7
 M_PER_DEG = 6371000.0 * math.pi / 180.0
 DT_CYCLE = (3, 2, 4, 5, 3, 2, 4, 3)
@@ -148,6 +152,17 @@ def build():
     out["resort_base"] = ([up1 + down1 + up2 + down2],
                           {"parts": 2, "drops": [300, 254], "error": None, "plain": {"parts": 2, "drops": [245, 242]}},
                           {"resorts": [["Base", up1[0][0], up1[0][1]]]})
+
+    # the same day where the base is a lift station: nothing is cut. `slopes` is an encoded cell of day/slopes.bin.
+    units = lambda p: (round(p[0] * 1e5), round(p[1] * 1e5))
+    out["open_ends"] = ([up1 + down1 + up2 + down2], {"parts": 2, "drops": [300, 299], "error": None},
+                        {"resorts": [["Base", up1[0][0], up1[0][1]]], "slopes": encode_cell([units(up1[0]), units(down2[-1])], []).hex()})
+
+    # it starts on a slope and ends with a walk to a door in the resort, 100 m away: only that end is cut
+    ski_in = track([(1500.0, 300.0, 12.0), (100.0, 0.0, FLAT)], wiggle=0.0)
+    slope = [units(ski_in[0]), units(ski_in[len(ski_in) // 3])]
+    out["open_start"] = ([ski_in], {"parts": 1, "drops": [257], "error": None},
+                         {"resorts": [["Fixture resort", LAT0, LON0]], "slopes": encode_cell([], [slope]).hex()})
 
     # a short rise skied over stays in the run; a long climb, a magic carpet and a drag lift cut it
     out["rise_in_run"] = ([two_slopes(200.0, 15.0, 7.0)], {"parts": 1, "drops": [335], "error": None})

@@ -4,7 +4,7 @@
     python3 -m day.reclean [--data DIR] --revert RUN
 
 Every upload that still has its original (originals/<id>.gpx.gz), the bin included, goes through
-`clean_day` again (with the resort list, as the server does) and its parts are replaced. It reads
+`clean_day` again (with the resort list and the slopes, as the server does) and its parts are replaced. It reads
 the local day store only: nothing is uploaded and no network is used. The day server need not be
 stopped. An upload whose new parts equal the stored ones is left alone, so a second run with the
 same rule changes nothing.
@@ -47,6 +47,7 @@ from .edits import EditError, normalize_edits
 from .fingerprint import fingerprint
 from .gpx import GpxError, parse_gpx
 from .resorts import bbox_of, load_resorts
+from .slopes import load_slopes
 from .store import DayStore
 
 TIME_SLACK_S = 1.0  # clean rounds part times to whole seconds; an edit within this of a part is inside it
@@ -202,12 +203,12 @@ def _read_original(store, upload_id):
         return gzip.decompress(f.read())
 
 
-def plan_upload(store, upload_id, resorts, secret=None):
+def plan_upload(store, upload_id, resorts, secret=None, on_slope=None):
     """A Plan, or None when the stored parts already equal the re-cleaned ones. Raises
     FileNotFoundError, GpxError or CleanError when the upload cannot be re-cleaned."""
     original = _read_original(store, upload_id)
     segments = parse_gpx(original)
-    result = clean_day(segments, resorts)
+    result = clean_day(segments, resorts, on_slope)
     new_parts = [[list(p) for p in part["points"]] for part in result["parts"]]
     with store._lock:
         rows = store._db.execute("select id, n, points, official, hidden from parts where upload=? order by n",
@@ -332,7 +333,7 @@ def _next_run(store):
     return n + 1
 
 
-def reclean(store, resorts, dry_run=False, secret=None, out=print):
+def reclean(store, resorts, dry_run=False, secret=None, out=print, on_slope=None):
     """Re-clean every upload with an original. -> {"run", "reclean", "flags", "edits", "listed", "unchanged",
     "skipped"}; the listed items are printed through `out`."""
     with store._lock:
@@ -342,7 +343,7 @@ def reclean(store, resorts, dry_run=False, secret=None, out=print):
     listed, skipped = [], 0
     for upload_id in ids:
         try:
-            plan = plan_upload(store, upload_id, resorts, secret)
+            plan = plan_upload(store, upload_id, resorts, secret, on_slope)
         except FileNotFoundError:
             skipped += 1  # no original: nothing to re-clean from
             continue
@@ -456,7 +457,7 @@ def main(argv=None):
     if args.revert is not None:
         revert(store, args.revert)
     else:
-        reclean(store, store.resorts, dry_run=args.dry_run, secret=secret or None)
+        reclean(store, store.resorts, dry_run=args.dry_run, secret=secret or None, on_slope=load_slopes())
         if not secret:
             print("DAY_SECRET is not set: the duplicate-check fingerprints were not refreshed", file=sys.stderr)
 

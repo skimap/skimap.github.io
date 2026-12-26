@@ -12,7 +12,9 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
+from day.clean import clean_day
 from day.google import KeyCache
+from day.gpx import parse_gpx
 from day.server import main, make_server
 from day.store import DayStore, UPLOADS_PER_ACCOUNT
 from tests.test_day_auth import (auth_data, b64u, client_data, ec_cose, jwks, jwt, make_reg, sign)
@@ -1038,3 +1040,17 @@ def test_an_impossible_date_is_refused_and_costs_no_attempt(env, ec_k):
         assert api.call("POST", f"/day/uploads?date={bad}", token=t, raw=GPX)[:2] == (400, {"error": "bad_date"})
     assert store._count("upload_account", store.account_for_token(t)) == 0
     assert api.call("GET", "/day/uploads", token=t)[1] == {"uploads": []}
+
+
+def test_an_upload_keeps_an_end_that_the_server_finds_at_a_lift(env, ec_k):
+    api, store, server = env
+    asked, gpx = [], (FIX / "open_start.gpx").read_bytes()
+    store._resorts = resorts = [("Here", 47.2, 12.7)]  # outside a resort the circle would hide the end
+    server.on_slope = lambda p: asked.append(p) or True
+    token = api.register(ec_k, b"open-ends")[1]["token"]
+    st, up, _ = api.call("POST", "/day/uploads", token=token, raw=gpx)
+    assert st == 201 and asked
+    (points,) = store._db.execute("select points from parts where upload=? order by n limit 1", (up["id"],)).fetchone()
+    segments = parse_gpx(gpx)
+    assert json.loads(points) == [list(p) for p in clean_day(segments, resorts, lambda p: True)["parts"][0]["points"]]
+    assert json.loads(points) != [list(p) for p in clean_day(segments, resorts)["parts"][0]["points"]]

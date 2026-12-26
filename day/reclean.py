@@ -1,17 +1,13 @@
 """Re-clean the stored days with the current cleaning rules, keeping the editor's work.
 
-    python3 -m day.reclean [--data DIR] [--dry-run] [--open-old-ends]
+    python3 -m day.reclean [--data DIR] [--dry-run]
     python3 -m day.reclean [--data DIR] --revert RUN
 
 Every upload that still has its original (originals/<id>.gpx.gz), the bin included, goes through
-`clean_day` again (with the resort list, as the server does) and its parts are replaced. It reads
+`clean_day` again (with the resort list and the slopes, as the server does) and its parts are replaced. It reads
 the local day store only: nothing is uploaded and no network is used. The day server need not be
 stopped. An upload whose new parts equal the stored ones is left alone, so a second run with the
 same rule changes nothing.
-
-A day added before OPEN_ENDS_SINCE keeps the cut at both its ends also where it starts or ends at a lift or on
-a slope: until then the privacy notice said that the first and last 300 m of every day are cut. With
---open-old-ends those days follow the newer rule too.
 
 What stays and what carries over:
 - Upload-level state stays: checked, bin/map state, date, resort, reports on the day, the owner.
@@ -54,7 +50,6 @@ from .resorts import bbox_of, load_resorts
 from .slopes import load_slopes
 from .store import DayStore
 
-OPEN_ENDS_SINCE = "2026-12-28"  # the notice with the newer rule is valid from this day
 TIME_SLACK_S = 1.0  # clean rounds part times to whole seconds; an edit within this of a part is inside it
 
 BACKUP_SQL = """
@@ -338,18 +333,17 @@ def _next_run(store):
     return n + 1
 
 
-def reclean(store, resorts, dry_run=False, secret=None, out=print, on_slope=None, open_old_ends=False):
+def reclean(store, resorts, dry_run=False, secret=None, out=print, on_slope=None):
     """Re-clean every upload with an original. -> {"run", "reclean", "flags", "edits", "listed", "unchanged",
     "skipped"}; the listed items are printed through `out`."""
     with store._lock:
-        ids = store._db.execute("select id, added from uploads order by rowid").fetchall()
+        ids = [r[0] for r in store._db.execute("select id from uploads order by rowid")]
     run = None
     done = flags = edits = unchanged = 0
     listed, skipped = [], 0
-    for upload_id, added in ids:
+    for upload_id in ids:
         try:
-            plan = plan_upload(store, upload_id, resorts, secret,
-                               on_slope if open_old_ends or added >= OPEN_ENDS_SINCE else None)
+            plan = plan_upload(store, upload_id, resorts, secret, on_slope)
         except FileNotFoundError:
             skipped += 1  # no original: nothing to re-clean from
             continue
@@ -454,8 +448,6 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", default=os.environ.get("DAY_DATA", "/var/lib/skimap-day"))
     ap.add_argument("--dry-run", action="store_true", help="print the numbers, change nothing")
-    ap.add_argument("--open-old-ends", action="store_true",
-                    help=f"days added before {OPEN_ENDS_SINCE} also keep an end that is at a lift or on a slope")
     ap.add_argument("--revert", type=int, metavar="RUN", help="put the parts and edits of that run back")
     args = ap.parse_args(argv)
     if args.revert is not None and args.dry_run:
@@ -465,8 +457,7 @@ def main(argv=None):
     if args.revert is not None:
         revert(store, args.revert)
     else:
-        reclean(store, store.resorts, dry_run=args.dry_run, secret=secret or None, on_slope=load_slopes(),
-                open_old_ends=args.open_old_ends)
+        reclean(store, store.resorts, dry_run=args.dry_run, secret=secret or None, on_slope=load_slopes())
         if not secret:
             print("DAY_SECRET is not set: the duplicate-check fingerprints were not refreshed", file=sys.stderr)
 

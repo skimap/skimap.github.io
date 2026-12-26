@@ -286,7 +286,7 @@ It always takes the newest `main`, whichever branch the checkout was first made 
 
 ## Re-cleaning the stored days
 
-The cleaning rules decide which points of an upload become ski runs. The privacy trim erases only the ends of a day that lie outside every resort (a day that starts and ends at a lift station keeps its runs near the base), so days stored under the older, stricter rule are missing the runs near their base. After updating the code (see Updating), run this once on the VM. It reads the local store only and uploads nothing; the service need not be stopped.
+The cleaning rules decide which points of an upload become ski runs. The privacy trim leaves an end of a day whole when it is at a lift or on a slope, so days stored under the older, stricter rule are missing the runs near their base. After updating the code (see Updating), run this once on the VM. It reads the local store only and uploads nothing; the service need not be stopped.
 
 ```
 RUN='set -a; . /etc/skimap-day.env; set +a; cd /opt/skimap-live && sudo -E -u skimap python3 -m day.reclean'

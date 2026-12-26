@@ -28,7 +28,8 @@ import {useViewportWidth} from './useViewportWidth'
 import {useKeepInView} from './useKeepInView'
 import type {SheetBox} from '../map/keepInView'
 import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
-import StatusLine, {InviteChip, pickStatus, ResortChip, SpokenLine, ToastText, WelcomeLine, type Toast} from './StatusLine'
+import StatusLine, {InviteChip, pickStatus, ResortChip, SpokenLine, ToastText, type Toast} from './StatusLine'
+import Tour from './Tour'
 import {markWelcomed, seenWelcome, shouldWelcome} from '../welcome'
 import {savedAreas} from '../offline/runtime'
 import {toastMs} from '../ui/toastTime'
@@ -90,7 +91,7 @@ import type {PastedLink} from '../route/links'
 import {lastWinter} from '../map/freshness'
 import {loadSegmentStats, tiltArrows} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
-import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
+import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, putAway, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {updatedNotice, updateNow, UpdateResult} from '../offline/update'
 import {holdPage} from '../offline/openWork'
 import {positionFeed} from '../map/position'
@@ -132,8 +133,6 @@ function loadRecorded(): boolean {
 interface PinState { at: LatLon; label: string | null; time: string | null; mine: boolean }
 interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean} }
 const PIN_ZOOM = 15;
-/** From this zoom (as the address counts it) a ski area fills the screen: a newcomer has found one. */
-const FOUND_ZOOM = 10;
 /** The meeting point being named before it is sent to the group. */
 interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean; suggestion?: Suggestion }
 
@@ -204,15 +203,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         try { localStorage.setItem(RECORDED_STORAGE_KEY, recordedValue(on)); } catch { /* private mode */ }
     }, []);
     const [map, setMap] = useState<maplibregl.Map | null>(null);
-    // The sentence for a newcomer goes for good with its X, or once they have reached a ski area.
-    const [welcome, setWelcome] = useState(opening.welcome);
-    const endWelcome = useCallback(() => { setWelcome(false); markWelcomed(); }, []);
-    useEffect(() => {
-        if (!map || !welcome) return;
-        const onMove = () => { if (map.getZoom() + HASH_ZOOM_OFFSET >= FOUND_ZOOM) endWelcome(); };
-        map.on('moveend', onMove);
-        return () => { map.off('moveend', onMove); };
-    }, [map, welcome, endWelcome]);
+    // The tour: by itself on the first opening, once the map is there, and from the menu. Ended any way, it stays away.
+    const [tour, setTour] = useState<'first' | 'menu' | null>(opening.welcome ? 'first' : null);
+    const tourShown = tour !== null && map !== null;
+    const endTour = useCallback(() => { setTour(null); markWelcomed(); }, []);
+    useEffect(() => { holdPage('tour', tourShown); return () => holdPage('tour', false); }, [tourShown]);
     const sun = useSun({manifest, map, active: activeLayer === 'sun'});
     const wide = useWide();
     const viewportWidth = useViewportWidth();
@@ -327,7 +322,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const openFromBar = useCallback(() => show('route'), [show]);
     // Back: sheets close themselves first; with nothing on top it ends following, and never leaves the site.
     const following = sheets.follow;
-    const followBarShown = following && sheets.top === null;
+    const followBarShown = following && sheets.top === null && !tourShown;
     // A kept route with no plan and nothing to show it (pushed out of the sheet memory) ends.
     useEffect(() => { setSheets(s => settleRoute(s, planned !== null)); }, [sheets, planned]);
     const minimised = routeMinimised(sheets) && planned !== null;
@@ -595,7 +590,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             void updateNow().then(r => showToast(UPDATE_TEXT[r]));
             return;
         }
-        const sheet: Record<Exclude<MoreRowId, 'language' | 'update'>, SheetId> = {offline: 'offline', link: 'link', about: 'info'};
+        if (id === 'tour') { setSheets(putAway); setTour('menu'); return; }
+        const sheet: Record<Exclude<MoreRowId, 'language' | 'update' | 'tour'>, SheetId> = {offline: 'offline', link: 'link', about: 'info'};
         if (id !== 'language') show(sheet[id]);
     }, [show, hide, showToast]);
     // The top-chrome buttons use the same sheets as the old More rows until the new windows take over.
@@ -668,7 +664,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         resort: resort !== null && !held(sheets, 'resort'),
         offline,
         unsaved: offlineAt === 'unsaved',
-        welcome,
     });
     const openAccount = useCallback(() => {
         setAccountTab('profile');
@@ -715,7 +710,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     <SkiAreaSelector areas={skiAreas}
                                      euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                      onRoute={wide && hasRoutes(manifest) ? openRoute : undefined}
-                                     onSelect={([lat, lon], name, id) => { pickResort({id, name, at: [lat, lon]}); map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); if (welcome) endWelcome(); }}/>
+                                     onSelect={([lat, lon], name, id) => { pickResort({id, name, at: [lat, lon]}); map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); }}/>
                 </SearchRow>}
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:
                     the search field and the map controls (a row, centred on the field) share the first line, the
@@ -733,7 +728,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                         {status?.kind === 'day' && <ShownDayChip label={shownLabel} from={shownFrom} onBack={backToShown} onClear={() => setTrackOn(false)}/>}
                         {status?.kind === 'resort' && resort && <ResortChip resort={resort} onClick={() => show('resort')}/>}
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline} view={offlineAt}/>}
-                        {status?.kind === 'welcome' && <WelcomeLine text={t('welcome.text')} onClose={endWelcome}/>}
                     </StatusLine>
                     </div>
                     {!wide && <div className="ml-auto"><MapControls locate={locate} compass={compass}/></div>}
@@ -834,6 +828,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} onBox={setCardBox}/>
             <EstimateSheet estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} onBox={setCardBox}/>
             {manifest.segstats && <SegmentSheet statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} onBox={setCardBox}/>}
+            {tourShown && <Tour intro={tour === 'first'} parts={{routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled()}} wide={wide} onEnd={endTour}
+                                onSignIn={dayEnabled() && !daySession.signedIn ? () => { endTour(); openAccount(); } : undefined}/>}
         </div>
     )
 }

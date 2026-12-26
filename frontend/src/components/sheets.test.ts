@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   NO_SHEETS,
   openSheet,
+  putAway,
   closeSheet,
   isOpen,
   routeCovered,
@@ -386,5 +387,13 @@ describe('route and friends on a laptop under 1100 px', () => {
     const routeTop = openSheet(NO_SHEETS, 'route')
     expect(openSheet(routeTop, 'group')).toEqual({ top: 'group', previous: 'route', route: true, follow: false })
     expect(openSheet(routeTop, 'pin', { wideNarrow: true }).previous).toBe('route')
+  })
+})
+
+describe('putAway', () => {
+  it('closes every sheet and keeps a planned route and following', () => {
+    const over = openSheet(openSheet(NO_SHEETS, 'route'), 'more')
+    expect(putAway(over)).toEqual({ top: null, previous: null, route: true, follow: false })
+    expect(putAway(openSheet(startFollowing(openSheet(NO_SHEETS, 'route')), 'more'))).toEqual({ top: null, previous: null, route: true, follow: true })
   })
 })

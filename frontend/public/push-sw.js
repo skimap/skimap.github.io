@@ -69,14 +69,14 @@ async function pushedKinds() {
 }
 
 async function showPushed() {
-  const hu = /^hu/i.test(self.navigator.language || '')
+  const lang = /^en\b/i.test(self.navigator.language || '') ? 'en' : 'hu' // the default of src/i18n.tsx
   const asked = await pushedKinds()
   // One notification per kind, in the order of each kind's newest note: map notices replace each other.
   // With no answer it cannot know whose device this is, so it says only that there is news.
   const kinds = (asked ?? []).filter((kind, i, all) => all.lastIndexOf(kind) === i)
   // A push must always show something.
   for (const kind of kinds.length ? kinds : ['news']) {
-    await self.registration.showNotification(COPY[kind.startsWith('day:') ? 'day' : kind][hu ? 'hu' : 'en'], {
+    await self.registration.showNotification(COPY[kind.startsWith('day:') ? 'day' : kind][lang], {
       icon: 'icons/icon-192.png',
       tag: tagOf(kind),
     })

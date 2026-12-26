@@ -1,10 +1,11 @@
-import {useCallback, useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
 import {buildState, pushKey, startBuild, type BuildInfo, type DayResult} from '../day/client'
 import {disablePush, enablePush, ownerPushOn, pushSupport, type PushSupport} from '../day/push'
 import {Button} from '../ui/Button'
 import {ListRow} from '../ui/List'
 import {SwitchRow} from '../ui/SwitchRow'
+import BackupRow from './BackupRow'
 
 /** The latest build, or what went wrong asking GitHub (via the day server), or not asked yet. */
 export type BuildView = BuildInfo | 'github_failed' | 'no_token' | 'loading'
@@ -77,6 +78,8 @@ interface ViewProps {
   onRebuild: () => void
   onPush: (on: boolean) => void
   now: Date
+  /** The Backup row, between the map build and the switch. */
+  backup?: ReactNode
 }
 
 const running = (b: BuildView) => typeof b === 'object' && (b.state === 'queued' || b.state === 'running')
@@ -87,8 +90,8 @@ export function pollGuard() {
   return {begin: () => epoch, started: () => { epoch++ }, stale: (began: number) => began !== epoch}
 }
 
-/** The owner's rows in Account: the map build and the upload notification switch. */
-export function OwnerToolsView({build, support, on, blocked, serverOff, busy, failed, unknown, offFailed, paused, refused, onRebuild, onPush, now}: ViewProps) {
+/** The owner's rows in Account: the map build, the backups and the upload notification switch. */
+export function OwnerToolsView({build, support, on, blocked, serverOff, busy, failed, unknown, offFailed, paused, refused, onRebuild, onPush, now, backup}: ViewProps) {
   const {t} = useLang()
   const hint = offFailed ? t('push.offFailed') : support === 'install' ? t('owner.push.install') : support === 'unsupported' ? t('owner.push.unsupported')
     : serverOff ? t('owner.pushServerOff') : blocked ? t('owner.push.blocked') : failed ? t('owner.push.failed') : undefined
@@ -103,6 +106,7 @@ export function OwnerToolsView({build, support, on, blocked, serverOff, busy, fa
           <Button variant="secondary" full data-testid="owner-rebuild" disabled={running(build)} onClick={onRebuild}>{t('owner.rebuild')}</Button>
         </div>
       </div>
+      {backup}
       <div data-testid="owner-push" className="px-4">
         <SwitchRow label={t('owner.push')} checked={on} onChange={onPush} detail={hint} disabled={busy || unknown || (!usable && !on)}/>
       </div>
@@ -110,7 +114,7 @@ export function OwnerToolsView({build, support, on, blocked, serverOff, busy, fa
   )
 }
 
-/** Account → Running the site: the map build and the upload notifications. Asks the build every 30 s while mounted. */
+/** Account → Running the site: the map build, the backups and the upload notifications. Asks the build every 30 s while mounted. */
 export default function OwnerTools({token, paused = false}: {token: string; paused?: boolean}) {
   const [{build, refused}, setRow] = useState<BuildRow>(() => polled('loading'))
   const [support] = useState<PushSupport>(() => typeof window === 'undefined' ? 'unsupported' : pushSupport(navigator as never, window))
@@ -168,5 +172,5 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
   }
   return <OwnerToolsView build={build} support={support} on={on === true} unknown={on === null} offFailed={offFailed} blocked={blocked} serverOff={serverOff} busy={busy} failed={failed}
                          paused={paused && !pauseEnded} refused={refused}
-                         onRebuild={rebuild} onPush={push} now={new Date()}/>
+                         onRebuild={rebuild} onPush={push} now={new Date()} backup={<BackupRow token={token}/>}/>
 }

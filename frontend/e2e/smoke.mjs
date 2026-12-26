@@ -3150,6 +3150,7 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/admin/build' && req.method() === 'POST') { build = {state: 'running', started: '2026-12-11T15:02:00Z', finished: null}; return json(202, {}); }
         if (p === '/day/admin/build') return json(200, build);
+        if (p === '/day/admin/backup') return json(200, {set_up: true, copies: [50, 26, 2].map(h => new Date(Date.now() - h * 3600_000).toISOString())});
         if (p === '/day/admin/priority' && req.method() === 'POST') { priority = JSON.parse(req.postData() ?? '{}').areas ?? priority; return route.fulfill({status: 204, headers: cors}); }
         if (p === '/day/admin/priority') return json(200, {areas: priority});
         if (p === '/day/push/key') return json(503, {error: 'no_push'});
@@ -3474,6 +3475,9 @@ async function dayFlow(browser, scheme) {
     check(await page.getByTestId('owner-rebuild').isDisabled(), 'the button is disabled while the build runs');
     check(/Waiting to start|Running since/.test(await ownerBuild.innerText()), 'the row says the build is waiting or running');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the owner rows do not scroll the page sideways');
+    const backup = page.getByTestId('owner-backup');
+    check(/(Today|Yesterday) \d\d:\d\d/.test(await backup.innerText()), `Account shows when the last backup was saved (${JSON.stringify(await backup.innerText())})`);
+    check(await backup.locator('[data-night="saved"]').count() === 3, 'three nights have a copy');
     step(`day ${scheme}: the owner's "Get these first" list`);
     await page.setViewportSize({width: 375, height: 812});
     const first = page.getByTestId('owner-first');

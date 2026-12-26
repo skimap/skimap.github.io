@@ -8,6 +8,8 @@ set -euo pipefail
 SRC="${SKIMAP_BACKUP_SOURCE:?set SKIMAP_BACKUP_SOURCE, e.g. skimap-backup@live.siterkep.hu:}"
 DEST="${SKIMAP_BACKUP_DIR:-/srv/skimap-backups}"
 PING="${SKIMAP_BACKUP_PING:-}"                # an address to call after a good copy; its service mails you when no call comes
+REPORT_TOKEN="${SKIMAP_BACKUP_REPORT_TOKEN:-}"  # the day server's DAY_BACKUP_TOKEN: the owner then sees the copies in the app
+REPORT_URL="${SKIMAP_BACKUP_REPORT_URL:-https://live.siterkep.hu/day/backup}"
 KEEP="${SKIMAP_BACKUP_KEEP:-30}"              # dated copies to keep (never fewer than 3)
 MAX_AGE_H="${SKIMAP_BACKUP_MAX_AGE_HOURS:-36}"  # refuse a snapshot older than this
 STAMP="${SKIMAP_BACKUP_STAMP:-$(date -u +%Y-%m-%dT%H%MZ)}"
@@ -71,4 +73,13 @@ for ((i = 0; i < drop; i++)); do
 done
 if [ -n "$PING" ]; then
     curl -fsS -m 20 --retry 3 -o /dev/null "$PING" || echo "the backup is fine, but the alarm service did not answer" >&2
+fi
+if [ -n "$REPORT_TOKEN" ]; then
+    # the names of the copies kept (they are their times), at most the newest 400; no other data
+    names=$(find "$DEST" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
+        | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{4}Z$' | sort | tail -n 400 | sed 's/.*/"&"/' | paste -sd, || true)
+    # the token goes in through a pipe, so that it does not show in the list of processes
+    printf 'Authorization: Bearer %s\n' "$REPORT_TOKEN" | curl -fsS -m 20 --retry 3 -o /dev/null -H @- \
+        -H 'Content-Type: application/json' --data-raw "{\"copies\":[$names]}" "$REPORT_URL" \
+        || echo "the backup is fine, but the site was not told about it" >&2
 fi

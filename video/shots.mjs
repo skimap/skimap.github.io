@@ -102,6 +102,21 @@ export const SHOTS = {
       for (let i = 0; i < 6; i++) { await move(470 + i * 26); await roll(1) }
     },
   },
+  huts: { // the places to eat, the bar and the toilets of Hochkar; a tap on one, and the way there from a place that is made up
+    open: '/#17.2/47.72015/14.91755',
+    at: '2026-12-26T12:00:00+01:00',
+    context: {geolocation: {latitude: 47.7129, longitude: 14.9228, accuracy: 6}, permissions: ['geolocation']},
+    film: async ({page, roll, wait, tap, tapAt}) => {
+      await wait(2)
+      await roll(2)
+      const p = await page.evaluate(() => { const m = window.__map, h = m.queryRenderedFeatures({layers: ['huts']}).find(f => f.properties.name === 'Hochkarhof'); return m.project(h.geometry.coordinates) })
+      await tapAt(p.x, p.y)
+      await roll(1.6)
+      await tap(page.getByRole('button', {name: 'Útvonal ide', exact: true}))
+      await page.waitForTimeout(2500) // the browser says where it is, in real time
+      await roll(3)
+    },
+  },
   resort: { // the page of a ski area with fewer recordings than runs
     open: '/?terep=hochkar',
     film: async ({roll, wait}) => { await wait(3); await roll(0.2) },

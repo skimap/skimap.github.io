@@ -2,11 +2,11 @@
 // film.js draws scenes 1 to 3 and the way with a child, and hands over what is needed here in window.FILM.
 (() => {
   const { C, clamp, mix, io, out, span, skier, fir, snow, rnd } = window.WORLD;
-  const { hill, ridges, rider, light, line1, END, tl, ALL, el, back, front, band, show, stroke, slit, shrink, ICON, sweep, sayAt, at, cam, touch, W, H, TOP } = window.FILM;
+  const { hill, ridges, rider, light, line1, END, film, tl, ALL, el, back, front, band, show, stroke, slit, shrink, ICON, sweep, sayAt, at, cam, touch, W, H, TOP } = window.FILM;
   const B = (bar, beat = 0) => 0.45 + 2.7 * bar + 0.675 * beat;
   const SUN = '#f2a93b', SHADE = '#2f5fa8', MISS = '#8496b3'; // the app's own colours for sun and shade (legend.ts)
   const line = (y, s) => x => y + (x - 540) * s;
-  const angle = Math.atan;
+  const angle = Math.atan, CUT = window.CUT ?? {}, FROM = CUT.from ?? {}; // FROM: the window that stands there when a scene begins, where it is another one than in the long film
   const box = (x, y, w, h) => `M${x},${y}h${w}v${h}h${-w}Z`;
   const mark = (g, x, y, k) => { // "here I am": a dot with a ring that goes out
     if (k <= 0) return; g.save(); g.globalAlpha = k; g.beginPath(); g.arc(x, y, 34 + 10 * k, 0, 7); g.fillStyle = 'rgba(31,111,224,0.2)'; g.fill();
@@ -31,7 +31,8 @@
   };
   const dash = (y, x0, x1, w, a) => { front.save(); front.setLineDash([w * 1.7, w * 1.9]); stroke(front, y, x0, x1, C.ink, w, a); front.restore(); };
   const four = t => {
-    if (t < B(13) + 1.25) return sweep(t, B(13), 'area', 'resort', [[0, 1.5, 'sky']], C.blue, false);
+    if (t >= B(18) && FROM.town) return sweep(t, B(18), FROM.town, 'town', [[0, 1.5, 'sun']], C.blue, false);
+    if (t < B(13) + 1.25) return sweep(t, B(13), FROM.resort ?? 'area', 'resort', [[0, 1.5, 'sky']], C.blue, false);
     if (t < B(15)) return show('resort', ALL);
     const c = 1 - span(t, B(15), B(15) + 0.85), big = span(t, B(17), B(17) + 0.8), q = cell(ONE), few = span(t, B(16), B(16) + 0.4);
     show('resort', cells(c));
@@ -42,7 +43,7 @@
       dash(z => mix(run(ONE)(z), y4(z), big), mix(q.sx, -10, big), mix(q.sx + LEN, W + 10, big), mix(12, 18, big), 1);
       if (go > 0) { stroke(front, y4, -10, x - 20, C.blue, 18, 1); rider(front, x, y4, 9, angle(0.2), { s: 1.75, phone: true, sway: Math.sin(t * 3) }, false); }
     } else dash(run(ONE), q.sx, q.sx + LEN, 12, (1 - clamp(c * 4)) * mix(0.4, 1, few));
-    if (t >= B(18)) sweep(t, B(18), null, 'town', [], C.blue, false);
+    if (t >= B(18) && !CUT.steps) sweep(t, B(18), null, 'town', [], C.blue, false);
   };
 
   // ---- 6, the evening before: the picture of the town closes into an icon on a phone. First the home screen, then the saved map:
@@ -59,13 +60,14 @@
   const poles = k => [0, 1, 2, 3].map(i => box(...[i * 270, TOP, 271, H - TOP].map((v, j) => mix(v, POLE(i)[j], k)))).join('');
   const evening = t => {
     if (t < B(22)) return show('town', ALL);
+    const own = CUT.bars; // the bars of the signal grow out of the ground, where no phone stands before them
     const c = 1 - span(t, B(22), B(22) + 0.9), up = span(t, B(24), B(24) + 0.7), o = span(t, B(25), B(25) + 0.85);
-    phone(span(t, B(22) + 0.3, B(22) + 0.9) * (1 - clamp(up * 2)), up === 0);
-    if (c > 0) show('town', shrink(c)); if (o > 0) show('offline', o < 1 ? poles(1 - o) : ALL);
+    if (!own) phone(span(t, B(22) + 0.3, B(22) + 0.9) * (1 - clamp(up * 2)), up === 0);
+    if (c > 0 && !own) show('town', shrink(c)); if (o > 0) show('offline', o < 1 ? poles(1 - o) : ALL);
     if (t >= B(24) && o < 1) for (let i = 0; i < 4; i++) {
-      const [x, y, w, h] = POLE(i).map((v, j) => mix(TILE(ROW * 4 + i)[j], v + [5, 5, -10, -10][j], up)), off = span(t, B(24, 1.5 + (3 - i) * 0.5), B(24, 1.5 + (3 - i) * 0.5) + 0.18);
-      front.save(); front.beginPath(); front.roundRect(x, y, w, h, 28 * (1 - up));
-      front.globalAlpha = 1 - off; front.fillStyle = '#e3e9f3'; front.fill(); front.globalAlpha = up * (1 - off); front.fillStyle = C.ink; front.fill();
+      const grow = own ? span(t, B(24) + 0.09 * i, B(24) + 0.5 + 0.09 * i, out) : up, [x, y, w, h] = POLE(i).map((v, j) => mix(own ? [v, 1660, v, 1][j] : TILE(ROW * 4 + i)[j], v + [5, 5, -10, -10][j], grow)), off = span(t, B(24, 1.5 + (3 - i) * 0.5), B(24, 1.5 + (3 - i) * 0.5) + 0.18);
+      front.save(); front.beginPath(); front.roundRect(x, y, w, h, own ? 0 : 28 * (1 - up));
+      front.globalAlpha = 1 - off; front.fillStyle = '#e3e9f3'; if (!own) front.fill(); front.globalAlpha = (own ? 1 : up) * (1 - off); front.fillStyle = C.ink; front.fill();
       front.globalAlpha = off * (1 - clamp(o * 4)); front.setLineDash([22, 18]); front.lineWidth = 7; front.strokeStyle = MISS; front.stroke(); front.restore();
     }
   };
@@ -101,25 +103,28 @@
   const trace = (g, pts, w, c, a) => { if (a <= 0 || pts.length < 2) return; g.save(); g.globalAlpha = a; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = c; g.beginPath(); pts.forEach(p => g.lineTo(...p)); g.stroke(); g.restore(); };
   /** The line of the day over the headings: it grows from the first evening on, and leaves for the sheet in the last one. */
   const dayline = t => {
-    const a = span(t, B(18, 1.6), B(19)), lift = span(t, B(46, 1.2), B(47, 2.4));
-    if (a <= 0 || lift >= 1) return;
-    const p = clamp((t - B(18, 2)) / (B(46, 0.6) - B(18, 2))) * 120, n = Math.floor(p), mark = n < 120 ? [0, 1].map(k => mix(TOPLINE[n][k], TOPLINE[n + 1][k], p - n)) : TOPLINE[120];
-    trace(front, TOPLINE, 7, '#b4c2da', a * (1 - clamp(lift * 4)));
+    const [part, seen] = CUT.day?.() ?? [clamp((t - B(18, 2)) / (B(46, 0.6) - B(18, 2))), 1], a = seen * span(t, B(18, 1.6), B(19)), lift = CUT.day ? 0 : span(t, B(46, 1.2), B(47, 2.4));
+    if (a <= 0 || lift >= 1 || CUT.steps && lift <= 0) return;
+    const from = CUT.steps ? TOPLINE.map((_, i) => [-10 + (W + 20) * i / 120, y7(-10 + (W + 20) * i / 120)]) : TOPLINE; // the shorter film has no line at the top: the line of the slope itself becomes the file
+    const p = part * 120, n = Math.floor(p), mark = n < 120 ? [0, 1].map(k => mix(TOPLINE[n][k], TOPLINE[n + 1][k], p - n)) : TOPLINE[120];
+    if (!CUT.steps) trace(front, TOPLINE, 7, '#b4c2da', a * (1 - clamp(lift * 4)));
     if (lift <= 0) trace(front, [...TOPLINE.slice(0, n + 1), mark], 9, C.blue, a);
-    else trace(front, DAY.map(([u, v], i) => { const k = io(clamp(lift * 1.5 - 0.5 * (1 - i / 120))); return [mix(TOPLINE[i][0], PAGE.x + u * PAGE.w, k) + 110 * Math.sin(Math.PI * k), mix(TOPLINE[i][1], PAGE.y + v * PAGE.h, k)]; }), mix(9, 11, lift), C.blue, 1);
-    if (lift < 0.2) { front.save(); front.globalAlpha = a * (1 - clamp(lift * 6)); front.beginPath(); front.arc(...mark, 14, 0, 7); front.fillStyle = '#fff'; front.fill(); front.beginPath(); front.arc(...mark, 10, 0, 7); front.fillStyle = C.blue; front.fill(); front.restore(); }
+    else trace(front, DAY.map(([u, v], i) => { const k = io(clamp(lift * 1.5 - 0.5 * (1 - i / 120))); return [mix(from[i][0], PAGE.x + u * PAGE.w, k) + 110 * Math.sin(Math.PI * k), mix(from[i][1], PAGE.y + v * PAGE.h, k)]; }), mix(9, 11, lift), C.blue, 1);
+    if (lift < 0.2 && !CUT.steps) { front.save(); front.globalAlpha = a * (1 - clamp(lift * 6)); front.beginPath(); front.arc(...mark, 14, 0, 7); front.fillStyle = '#fff'; front.fill(); front.beginPath(); front.arc(...mark, 10, 0, 7); front.fillStyle = C.blue; front.fill(); front.restore(); }
   };
   const ten = t => {
-    if (t < B(41) + 1.25) return sweep(t, B(41), 'sunny', 'friends', [[0, 1.5, 'rose'], [-330, 1.5, 'green']], C.blue);
+    if (t < B(41) + 1.25) return sweep(t, B(41), FROM.friends ?? 'sunny', 'friends', [[0, 1.5, 'rose'], [-330, 1.5, 'green']], C.blue);
     if (t < B(45)) return show('friends', ALL);
     if (t < B(48) + 0.9) {
       const c = 1 - span(t, B(45), B(45) + 0.9), o = span(t, B(48), B(48) + 0.9), a = (1 - clamp(c * 4)) * (1 - clamp(o * 4)), end = Math.max(0, Math.min(2, t - B(46)));
-      const far = 130 * (Math.min(t, B(46)) - B(45) + end - end * end / 4); // the slope goes by, and stands still two seconds into the evening
-      ridges(y7, far, a); snow(back, H, y7, 0, far, a);
-      for (let i = 0; i < 5; i++) { const x = (((i * 290 - far * 0.46) % 1450) + 1450) % 1450 - 150; fir(back, x, y7(x) - 4, 150 + 80 * rnd(i), a * (1 - span(t, B(46), B(46, 1.5)))); }
-      stroke(front, y7, -10, W + 10, C.blue, 18, a);
-      const x = mix(300, 560, out((t - B(45)) / 2.7)) - 260 * span(t, B(46), B(46, 2.4));
-      rider(front, x, y7, 9, angle(0.2), { s: 1.75, phone: t > B(45, 3), sway: Math.sin(t * 3) * (1 - end / 2), alpha: span(t, B(45) + 0.45, B(45) + 0.8) * (1 - clamp(o * 4)) });
+      const on = CUT.steps ? span(t, B(46), B(46, 2)) : 1, y = CUT.steps ? x => mix(y4(x), y7(x), on) : y7; // `steps`: straight on from the skier on the missing slope
+      const far = CUT.steps ? 466 + 230 * (end - end * end / 4) + 152 * span(t, B(46), B(46, 2.4)) : 130 * (Math.min(t, B(46)) - B(45) + end - end * end / 4) + 260 * span(t, B(46), B(46, 2.4)); // the slope goes by, and stands still two seconds into the evening; it takes the skier along to the left
+      ridges(y, far, a); snow(back, H, y, 0, far, a);
+      for (let i = 0; i < 5 && !CUT.steps; i++) { const x = (((i * 290 - far * 0.46) % 1450) + 1450) % 1450 - 150; fir(back, x, y7(x) - 4, 150 + 80 * rnd(i), a * (1 - span(t, B(46), B(46, 1.5)))); }
+      const x = CUT.steps ? mix(452, 300, span(t, B(46), B(46, 2.4))) : mix(300, 560, out((t - B(45)) / 2.7)) - 260 * span(t, B(46), B(46, 2.4));
+      if (on < 1) dash(y, -10, W + 10, 18, 1 - on);
+      stroke(front, y, -10, mix(x - 20, W + 10, on), C.blue, 18, a);
+      rider(front, x, y, 9, angle(0.2), { s: 1.75, phone: t > B(45, 3) && !CUT.arrive, sway: Math.sin((CUT.steps ? t - B(46) + B(18) : t) * 3) * (1 - end / 2), alpha: span(t, B(45) + 0.45, B(45) + 0.8) * (1 - clamp(o * 4)) });
       mark(front, x + 14, y7(x) - 400, span(t, B(45) + 0.5, B(45) + 0.75) * (1 - span(t, B(45, 1.8), B(45, 2.2))));
       const p = span(t, B(46, 0.9), B(46, 1.9), out); if (p > 0) paper(PAGE.x, mix(PAGE.y + 90, PAGE.y, p), 1, p * a, t > B(47, 2.4));
       show('friends', c > 0 ? slit(y7, c) : ''); show('add', o > 0 ? slit(y7, o) : '');
@@ -140,7 +145,8 @@
   const y10 = line1(0), PARTS = [[0, 0.46, C.blue], [0.46, 0.72, C.red], [0.72, 1, C.blue]]; // the colours are an example, like the slope
   const last = t => {
     const c = 1 - span(t, B(52), B(52) + 0.85), big = span(t, B(54), B(54) + 0.8), q = cell(ONE), a = 1 - clamp(c * 4);
-    show('add', cells(c));
+    if (CUT.arrive) return goOn(t, big);
+    show('add', CUT.steps ? '' : cells(c));
     if (big < 1) {
       slopes(a, () => 1, 1, big);
       const go = clamp((t - B(52, 1.4)) / 1.7), end = q.sx + LEN * go, y = x => mix(run(ONE)(x), y10(x), big), wide = mix(20, 18, big), glow = span(t, B(52, 3.8), B(53, 0.6)) * (1 - big);
@@ -152,11 +158,24 @@
     }
     if (big > 0) {
       const to = t - END, go = clamp(to + 2), far = to < -1 ? -450 + 150 * go * go : 300 * to; // two seconds before the end it sets off, and is at the speed and the place of the first picture
-      hill(y10, far, big, true); if (big === 1) stroke(front, y10, -10, W + 10, C.blue, 18);
-      rider(front, mix(-270, 400, out((t - B(54, 0.6)) / 2.4)), y10, 9 - Math.sin(to * 9) * 2.2 * go, angle(0.18), { s: 1.75, sway: Math.sin(to * 3) * mix(0.4, 1, go) });
+      const x = mix(-270, 400, out((t - B(54, 0.6)) / 2.4));
+      hill(y10, far, big, !CUT.steps); if (big === 1) stroke(front, y10, -10, CUT.steps ? mix(W + 10, x - 20, span(t, END - 2.2, END - 1)) : W + 10, C.blue, 18); // the film on uploads begins on new snow
+      rider(front, x, y10, 9 - Math.sin(to * 9) * 2.2 * go, angle(0.18), { s: 1.75, phone: !!CUT.steps, sway: Math.sin(to * SWAY) * mix(0.4, 1, go) });
     }
   };
+  const SWAY = CUT.end ? 2 * Math.PI / 2.7 : 3; // the shorter films leave out a bar here
+  /** The last slope, straight from the one with the closed app. */
+  const goOn = (t, k) => {
+    // the ground comes to rest in four seconds, and takes the skier along to their place in the first picture: it always moves faster than they do, so nobody goes back up
+    const s = t - B(54), u = clamp(s / 3.9), glide = u * u * (3 - 2 * u), old = 351 + 130 * s, sway = clamp(s);
+    const y = x => mix(y7(x), y10(x), k), to = t - END, go = clamp(to + 2), rest = 253 * (1 - u) ** 2 + 220 * (1 - glide), far = to < -1 ? -450 - rest + 150 * go * go : 300 * to;
+    ridges(y, old, 1 - k); hill(y, far, k, true); snow(back, H, y, 0, old, 1 - k); // 351: how far that slope had gone by
+    for (let i = 0; i < 5; i++) { const x = (((i * 290 - old * 0.46) % 1450) + 1450) % 1450 - 150; fir(back, x, y(x) - 4, 150 + 80 * rnd(i), 1 - k); }
+    stroke(front, y, -10, W + 10, C.blue, 18);
+    rider(front, mix(560, 400, glide), y, 9 - Math.sin(to * 9) * 2.2 * go, angle(mix(0.2, 0.18, k)), { s: 1.75, sway: mix(Math.sin((B(46) + s) * 3), Math.sin(to * SWAY) * mix(0.4, 1, go), sway) });
+  };
 
+  Object.assign(window.FILM, { DAY, trace, dayline, line, B });
   const IDS = ['resort', 'town', 'offline', 'ride', 'sun', 'sunny', 'friends', 'add'];
   window.FILM.later = t => {
     IDS.forEach(i => show(i, ''));
@@ -176,12 +195,12 @@
     ['u1', B(35, 0.5), B(36)], ['n1', B(36, 0.8), B(39)], ['u2', B(36, 0.6), B(37, 2)], ['u3', B(37, 2), B(39)], ['u4', B(39, 0.6), B(40, 0.3)], ['u5', B(40, 0.3), B(41, 0.4)],
     ['n2', B(41, 1), B(44, 3.6)], ['u11', B(41, 0.8), B(42)], ['u12', B(42), B(43)], ['u13', B(43), B(44, 3.6)], ['u14', B(45), B(46, 0.3)],
     ['u19', B(46, 0.3), B(48)], ['u20', B(48, 0.3), B(50)], ['u21', B(50), B(52)], ['u29', B(52, 0.4), B(54, 0.2)], ['u27', B(54, 0.8), END - 1]];
-  lines.forEach(w => sayAt(...w));
+  lines.forEach(([id, a, b]) => sayAt(id, a, CUT.until?.[id] ?? b));
   tl.fromTo('#home', { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, B(55)).to('#home', { opacity: 0, duration: 0.26, ease: 'power2.in' }, END - 1.32);
   tl.to('#brand', { opacity: 0, duration: 0.26, ease: 'power2.in' }, B(54)).to('#brand', { opacity: 1, duration: 0.4, ease: 'none' }, END - 0.85); // the last card says it large
-  sayAt('t1', END - 0.85, 0, true); // the first words again, in their place when the film starts over
+  if (!CUT.steps) sayAt('t1', END - 0.85, 0, true); // the first words again, in their place when the film starts over
   // the time of the day, and its light
-  [['#w1', B(18, 0.9), B(28, 0.2)], ['#w2', B(28, 0.6), B(35, 0.3)], ['#w3', B(35, 0.6), B(41, 0.3)], ['#w4', B(41, 0.8), B(46, 0.1)]].forEach(([w, a, b]) => tl.fromTo(w, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: 'none' }, a).to(w, { opacity: 0, duration: 0.2, ease: 'none' }, b - 0.2));
+  [['#w1', B(18, 0.9), B(28, 0.2)], ['#w2', B(28, 0.6), B(35, 0.3)], ['#w3', B(35, 0.6), B(41, 0.3)], ['#w4', B(41, 0.8), B(46, 0.1)]].forEach(([w, a, b]) => tl.fromTo(w, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: 'none' }, a).to(w, { opacity: 0, duration: 0.2, ease: 'none' }, (CUT.until?.[w.slice(1)] ?? b) - 0.2));
   [['#dusk', B(18), B(28)], ['#dawn', B(28), B(35)], ['#noon', B(35), B(41)], ['#gold', B(41), B(46)], ['#sunset', B(46), B(52)], ['#next', B(52), B(54)]].forEach(([w, a, b]) => tl.fromTo(w, { opacity: 0 }, { opacity: 1, duration: 1.1, ease: 'none' }, a).to(w, { opacity: 0, duration: 1.1, ease: 'none' }, b));
   tl.fromTo('#icon', { opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1, duration: 0.4, ease: 'back.out(1.8)' }, B(22) + 0.7).to('#icon', { opacity: 0, duration: 0.2, ease: 'none' }, B(24));
 

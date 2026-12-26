@@ -1,11 +1,13 @@
 """The music of the third cut: one tune of our own, played by a few recorded instruments. Calm on purpose: no drum rolls, no crashes.
 
-  python3 video/lejto/score.py SAMPLES OUT.wav      (needs numpy and ffmpeg)
+  python3 video/lejto/score.py SAMPLES OUT.wav [PLAN.json]      (needs numpy and ffmpeg)
+  python3 video/lejto/score.py --plan      prints the long film's plan; cut.mjs makes one for a shorter film from it
 
 SAMPLES is a checkout of VSCO 2 Community Edition (github.com/sgossner/VSCO-2-CE, CC0; prepare.mjs fetches it).
 A bar lasts 2.7 s (four beats, 88.9 a minute) and the first full one begins at 0.45 s: the scenes change on the bars.
 """
 import glob
+import json
 import os
 import re
 import subprocess
@@ -90,6 +92,7 @@ ALONE = (8, 9, 13, 16, 17, 18, 31, 32, 39, 40, 42, 54, 55)  # the harp has the t
 DEEP = (6, 10, 11, 12, 15, 19, 20, 24, 26, 28, 30, 34, 38, 44, 45, 47, 48, 51, 52, 53, 56, 58, 59, 61)  # the double bass joins
 THIN = (8, 9, 13, 16, 21, 32, 39, 40, 54, 61)  # the marimba plays every other note
 TAPS = [(6, 0), (19, 0), (21, 0), (25, 1.2), (25, 2), (26, 0), (30, 3), (33, 3), (39, 3), (42, 1), (42, 3), (43, 3.6), (50, 3)]
+SEVENTEEN, FILLED = 15, 52  # the bars in which the recorded slopes fill, and the missing one
 
 
 def chord_at(bar, beat):
@@ -210,10 +213,10 @@ def compose(m):
     tap = np.sin(2 * np.pi * 1150 * t) * np.exp(-75 * t) + 0.5 * air(0.09, 1800, 5000) * np.exp(-160 * t)
     for bar, beat in TAPS:
         m.add(tap[:, None].repeat(2, 1), at(bar, beat), 0.07 if bar < 7 else 0.055, 0, 0.1)
-    for i, n in enumerate("E4 G4 A4 B4 D5 E5 G5 A5 B5 A5 G5 E5 D5 B4 D5 E5 G5".split()):  # seventeen
-        m.add(play("marimba", n, 1.2, release=0.4), at(15) + 0.8 + 0.055 * i, 0.022, 0.3 * (-1) ** i, 0.4)
-    for i, n in enumerate("D4 F#4 A4 D5 F#5 A5 D6".split()):  # the one that is filled the next day
-        m.add(play("marimba", n, 1.4, release=0.5), at(52, 1.4) + 0.26 * i, 0.030, -0.3 + 0.1 * i, 0.45)
+    for i, n in enumerate("E4 G4 A4 B4 D5 E5 G5 A5 B5 A5 G5 E5 D5 B4 D5 E5 G5".split() if SEVENTEEN is not None else []):
+        m.add(play("marimba", n, 1.2, release=0.4), at(SEVENTEEN) + 0.8 + 0.055 * i, 0.022, 0.3 * (-1) ** i, 0.4)
+    for i, n in enumerate("D4 F#4 A4 D5 F#5 A5 D6".split() if FILLED is not None else []):  # the one that is filled the next day
+        m.add(play("marimba", n, 1.4, release=0.5), at(FILLED, 1.4) + 0.26 * i, 0.030, -0.3 + 0.1 * i, 0.45)
 
 
 def main(out):
@@ -232,5 +235,13 @@ def main(out):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--plan":
+        print(json.dumps({"order": ORDER, "wait": WAIT, "taps": TAPS}))
+        sys.exit()
     SAMPLES = sys.argv[1]
+    if len(sys.argv) > 3:
+        with open(sys.argv[3], encoding="utf-8") as f:
+            plan = json.load(f)
+        LENGTH, ORDER, TAPS, SEVENTEEN, FILLED = (plan[k] for k in ("length", "order", "taps", "seventeen", "filled"))
+        WAIT = {int(k): v for k, v in plan["wait"].items()}
     main(sys.argv[2])

@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {buildGone, isNewBuild, watchBuild} from './newBuild'
+import {buildGone, isNewBuild, updateAppAndMap, watchBuild} from './newBuild'
 import {FULL} from './manifest.test'
 
 const NEXT = {...FULL, version: '20261207-1200-def5678'};
@@ -58,5 +58,34 @@ describe('watchBuild', () => {
         await vi.advanceTimersByTimeAsync(60 * 60_000);
         expect(load).toHaveBeenCalledTimes(1);
         expect(onNew).not.toHaveBeenCalled();
+    });
+});
+
+describe('updateAppAndMap (the button)', () => {
+    const watched = (shown: typeof FULL, live: typeof FULL) => {
+        vi.stubGlobal('document', Object.assign(new EventTarget(), {visibilityState: 'visible'}));
+        vi.stubGlobal('window', globalThis);
+        const onNew = vi.fn(), load = vi.fn(async () => ({manifest: live, fromKept: false}));
+        return {onNew, load, stop: watchBuild(shown, onNew, load)};
+    };
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('looks for a newer map when the app is the latest, and then takes it', async () => {
+        const w = watched(FULL, NEXT);
+        const update = vi.fn(async () => w.onNew.mock.calls.length ? 'updating' as const : 'latest' as const);
+        expect(await updateAppAndMap(update)).toBe('updating');
+        w.stop();
+    });
+    it('says the latest only when the map is the latest too', async () => {
+        const w = watched(FULL, FULL);
+        expect(await updateAppAndMap(async () => 'latest')).toBe('latest');
+        expect(w.load).toHaveBeenCalledTimes(1);
+        w.stop();
+    });
+    it('does not look for a map when the app is updating, busy or offline', async () => {
+        const w = watched(FULL, NEXT);
+        for (const r of ['updating', 'busy', 'offline'] as const) expect(await updateAppAndMap(async () => r)).toBe(r);
+        expect(w.load).not.toHaveBeenCalled();
+        w.stop();
     });
 });

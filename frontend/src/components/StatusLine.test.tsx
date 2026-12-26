@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import StatusLine, {InviteChip, pickStatus, SpokenLine, ToastText} from './StatusLine'
+import StatusLine, {InviteChip, pickStatus, SpokenLine, ToastText, UpdateChip} from './StatusLine'
 import {format, STRINGS} from '../i18n'
 import GroupChip from './GroupChip'
 import OfflineChip from './OfflineChip'
@@ -18,6 +18,11 @@ describe('pickStatus', () => {
         expect(pickStatus({...none, invite: true, group: true})).toEqual({kind: 'invite'});
         expect(pickStatus({...none, group: true, offline: true})).toEqual({kind: 'group'});
         expect(pickStatus({...none, offline: true})).toEqual({kind: 'offline'});
+    });
+    it('offers a new version under a meeting point and an invite, over the rest', () => {
+        expect(pickStatus({...none, update: true, invite: true})).toEqual({kind: 'invite'});
+        expect(pickStatus({...none, update: true, meet: true})).toEqual({kind: 'meet'});
+        expect(pickStatus({...none, update: true, group: true, day: true, resort: true, offline: true, unsaved: true})).toEqual({kind: 'update'});
     });
     it('carries the toast variables', () => {
         expect(pickStatus({...none, toast: {key: 'area.showing', vars: {resort: 'Kaprun'}}})).toEqual({kind: 'toast', key: 'area.showing', vars: {resort: 'Kaprun'}});
@@ -50,6 +55,16 @@ describe('ToastText', () => {
         expect(h).toContain('<button');
         expect(h).toContain('line-clamp-3');
         expect(h).not.toContain('truncate');
+    });
+});
+
+describe('UpdateChip', () => {
+    it('is one large button that says what it does', () => {
+        const h = renderToStaticMarkup(<LangProvider><UpdateChip onClick={() => {}}/></LangProvider>);
+        expect(h.match(/<button/g)).toHaveLength(1);
+        expect(h).toContain('min-h-[44px]');
+        expect(h).toContain(STRINGS.en['app.newVersion']);
+        expect(h).toContain(STRINGS.en['app.update']);
     });
 });
 

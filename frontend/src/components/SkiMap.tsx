@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import InfoSheet from './InfoSheet'
@@ -28,7 +28,7 @@ import {useViewportWidth} from './useViewportWidth'
 import {useKeepInView} from './useKeepInView'
 import type {SheetBox} from '../map/keepInView'
 import MoreSheet, {moreRows, offlineRowValue, type MoreRowId} from './MoreSheet'
-import StatusLine, {InviteChip, pickStatus, ResortChip, SpokenLine, ToastText, type Toast} from './StatusLine'
+import StatusLine, {InviteChip, pickStatus, ResortChip, SpokenLine, ToastText, type Toast, UpdateChip} from './StatusLine'
 import Tour from './Tour'
 import {markWelcomed, seenWelcome, shouldWelcome} from '../welcome'
 import {savedAreas} from '../offline/runtime'
@@ -92,7 +92,8 @@ import {lastWinter} from '../map/freshness'
 import {loadSegmentStats, tiltArrows} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, putAway, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
-import {updatedNotice, updateNow, UpdateResult} from '../offline/update'
+import {subscribeOffer, updatedNotice, updateOffered, UpdateResult} from '../offline/update'
+import {updateAppAndMap} from '../map/newBuild'
 import {holdPage} from '../offline/openWork'
 import {positionFeed} from '../map/position'
 import type {Fix, RouteOk} from '../route/follow'
@@ -585,17 +586,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         }
     }, [startJoin, map, manifest, show, setLayer, currentHash, activeLayer, showToast, tapped, hide, openResort]);
 
+    const takeUpdate = useCallback(() => { void updateAppAndMap().then(r => showToast(UPDATE_TEXT[r])); }, [showToast]);
     const onMoreRow = useCallback((id: MoreRowId) => {
         if (id === 'update') {
             hide('more');
             showToast('app.checking');
-            void updateNow().then(r => showToast(UPDATE_TEXT[r]));
+            takeUpdate();
             return;
         }
         if (id === 'tour') { setSheets(putAway); setTour('menu'); return; }
         const sheet: Record<Exclude<MoreRowId, 'language' | 'update' | 'tour'>, SheetId> = {offline: 'offline', link: 'link', about: 'info'};
         if (id !== 'language') show(sheet[id]);
-    }, [show, hide, showToast]);
+    }, [show, hide, showToast, takeUpdate]);
     // The top-chrome buttons use the same sheets as the old More rows until the new windows take over.
     const openRoute = useCallback(() => show('route'), [show]);
     const needDaySignIn = useCallback(() => { signInFor.current = 'day'; show('signIn'); }, [show]);
@@ -657,10 +659,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             if (wide) { setAccountTab('days'); setDocked(false); show('account'); } else show('day');
         } else if (wide) { setAccountTab('reports'); setDocked(true); show('account'); } else show('reports');
     }, [shownFrom, wide, show]);
+    const newVersion = useSyncExternalStore(subscribeOffer, updateOffered, () => false);
     const status = pickStatus({
         toast,
         meet: live.enabled && !!banner && !!live.meet,
         invite: live.enabled && joining && sheets.top !== 'join',
+        update: newVersion && !openWork && !tourShown,
         group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
         day: track.showingId !== null,
         resort: resort !== null && !held(sheets, 'resort'),
@@ -724,6 +728,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                         {status?.kind === 'meet' && live.meet && banner &&
                             <MeetBanner banner={banner} onRoute={hasRoutes(manifest) ? () => routeToMeet(live.meet!) : undefined} onDismiss={dismissBanner}/>}
                         {status?.kind === 'invite' && <InviteChip label={t('live.joinPending')} onClick={() => show('join')}/>}
+                        {status?.kind === 'update' && <UpdateChip onClick={takeUpdate}/>}
                         {status?.kind === 'group' && live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
                             <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
                                        meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}

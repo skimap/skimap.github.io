@@ -6,14 +6,15 @@ import {ChevronIcon} from '../ui/icons'
 export type Toast = {key: StringKey; vars?: Record<string, string | number>};
 
 export type StatusItem =
-    | {kind: 'meet'} | {kind: 'invite'} | {kind: 'group'} | {kind: 'day'} | {kind: 'resort'} | {kind: 'offline'} | {kind: 'toast'; key: StringKey; vars?: Record<string, string | number>};
+    | {kind: 'meet'} | {kind: 'invite'} | {kind: 'update'} | {kind: 'group'} | {kind: 'day'} | {kind: 'resort'} | {kind: 'offline'} | {kind: 'toast'; key: StringKey; vars?: Record<string, string | number>};
 
-/** The one thing the status line says: a toast first, then a meeting point, a waiting invite, the group, a shown day,
+/** The one thing the status line says: a toast first, then a meeting point, a waiting invite, a new version, the group, a shown day,
  * the ski area that was picked, and last offline. */
-export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; group: boolean; day?: boolean; resort?: boolean; offline: boolean; unsaved?: boolean}): StatusItem | null {
+export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boolean; update?: boolean; group: boolean; day?: boolean; resort?: boolean; offline: boolean; unsaved?: boolean}): StatusItem | null {
     if (s.toast) return {kind: 'toast', ...s.toast};
     if (s.meet) return {kind: 'meet'};
     if (s.invite) return {kind: 'invite'};
+    if (s.update) return {kind: 'update'};
     if (s.group) return {kind: 'group'};
     if (s.day) return {kind: 'day'};
     if (s.offline && s.unsaved) return {kind: 'offline'}; // the map is empty here: that comes before the area's name
@@ -43,6 +44,19 @@ export function InviteChip({label, onClick}: {label: string; onClick: () => void
                 className={`${BODY} active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text`}>
             <span aria-hidden="true" className="shrink-0 w-2 h-2 rounded-full bg-accent"/>
             <span className="min-w-0 line-clamp-2 break-words">{label}</span>
+        </button>
+    );
+}
+
+/** The body for a new version of the app or the map: a tap loads it. */
+export function UpdateChip({onClick}: {onClick: () => void}) {
+    const {t} = useLang();
+    return (
+        <button type="button" onClick={onClick} data-testid="update-chip"
+                className={`${BODY} active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text`}>
+            <span aria-hidden="true" className="shrink-0 w-2 h-2 rounded-full bg-accent"/>
+            <span className="min-w-0 line-clamp-2 break-words">{t('app.newVersion')}</span>
+            <span className="shrink-0 pl-1 text-accent-text">{t('app.update')}</span>
         </button>
     );
 }

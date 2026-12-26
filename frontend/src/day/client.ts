@@ -125,6 +125,10 @@ export interface BuildInfo { state: BuildKind; started: string | null; finished:
 export const buildState = (token: string) => dayRequest<BuildInfo>('/day/admin/build', {}, token)
 export const startBuild = (token: string) => dayRequest<Record<string, never>>('/day/admin/build', {method: 'POST'}, token, 20_000)
 
+/** The backups the homeserver last reported: ISO times, the newest last. An older day server answers 404. */
+export interface BackupInfo { set_up: boolean; copies: string[] }
+export const backupState = (token: string) => dayRequest<BackupInfo>('/day/admin/backup', {}, token)
+
 /** Upload notifications: the server's VAPID public key (base64url), and the phone's push subscription endpoint. */
 export const pushKey = (token: string) => dayRequest<{key: string}>('/day/push/key', {}, token)
 export const addPush = (endpoint: string, token: string) => dayRequest<void>('/day/push', json('POST', {endpoint}), token)

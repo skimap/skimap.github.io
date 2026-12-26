@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|recorded|start|tour|share|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|recorded|huts|start|tour|share|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -3150,6 +3150,7 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/admin/build' && req.method() === 'POST') { build = {state: 'running', started: '2026-12-11T15:02:00Z', finished: null}; return json(202, {}); }
         if (p === '/day/admin/build') return json(200, build);
+        if (p === '/day/admin/backup') return json(200, {set_up: true, copies: [50, 26, 2].map(h => new Date(Date.now() - h * 3600_000).toISOString())});
         if (p === '/day/admin/priority' && req.method() === 'POST') { priority = JSON.parse(req.postData() ?? '{}').areas ?? priority; return route.fulfill({status: 204, headers: cors}); }
         if (p === '/day/admin/priority') return json(200, {areas: priority});
         if (p === '/day/push/key') return json(503, {error: 'no_push'});
@@ -3475,6 +3476,9 @@ async function dayFlow(browser, scheme) {
     check(await page.getByTestId('owner-rebuild').isDisabled(), 'the button is disabled while the build runs');
     check(/Waiting to start|Running since/.test(await ownerBuild.innerText()), 'the row says the build is waiting or running');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the owner rows do not scroll the page sideways');
+    const backup = page.getByTestId('owner-backup');
+    check(/(Today|Yesterday) \d\d:\d\d/.test(await backup.innerText()), `Account shows when the last backup was saved (${JSON.stringify(await backup.innerText())})`);
+    check(await backup.locator('[data-night="saved"]').count() === 3, 'three nights have a copy');
     step(`day ${scheme}: the owner's "Get these first" list`);
     await page.setViewportSize({width: 375, height: 812});
     const first = page.getByTestId('owner-first');
@@ -4504,6 +4508,63 @@ async function recordedScenario(browser) {
     }
 }
 
+/** The huts, bars and toilets beside the slopes: drawn, tapped, routed to, found by name and switched off. */
+async function hutsScenario(browser) {
+    if (!manifest.huts) {
+        console.log('skipped huts: the site has no list of them');
+        return;
+    }
+    const HUT = 'Alpincenter'; // on the Kitzsteinhorn
+    for (const [name, size, phone] of [['phone', {width: 375, height: 740}, true], ['desktop', {width: 1280, height: 800}, false]]) {
+        step(`huts ${name}: drawn, with a name`);
+        const {context, page, errors} = await freshContext(browser, size, phone);
+        await view(page, 16, 47.21, 12.691);
+        const spot = () => page.evaluate(hut => {
+            const f = window.__map.queryRenderedFeatures({layers: ['huts']}).find(f => f.properties.name === hut);
+            return f ? window.__map.project(f.geometry.coordinates) : null;
+        }, HUT);
+        await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['huts']}).length > 0, null, {timeout: 15000});
+        const at = await spot();
+        check(at, `${HUT} is drawn`);
+        await page.screenshot({path: path.join(out, `huts-${name}.png`)});
+
+        step(`huts ${name}: a tap opens its card`);
+        if (phone) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
+        const card = page.getByTestId('hut-sheet');
+        await card.waitFor({timeout: 5000});
+        check(await page.getByRole('heading', {name: HUT}).count() === 1, 'the card has the name');
+        await page.screenshot({path: path.join(out, `huts-${name}-card.png`)});
+
+        if (manifest.routes) {
+            step(`huts ${name}: a route to it, and another found by name`);
+            await page.getByRole('button', {name: 'Route here', exact: true}).click();
+            await page.getByRole('button', {name: `To: ${HUT}`}).waitFor({timeout: 15000});
+            await page.getByRole('button', {name: /^From: /}).click();
+            await page.getByRole('searchbox', {name: 'Name of a run, lift or hut'}).fill('Krefelder');
+            await page.getByRole('button', {name: /Krefelder Hütte/}).click();
+            await page.getByRole('button', {name: 'From: Krefelder Hütte'}).waitFor({timeout: 5000});
+            await page.screenshot({path: path.join(out, `huts-${name}-route.png`)});
+        }
+
+        step(`huts ${name}: switched off, also after a reload`);
+        await view(page, 16, 47.21, 12.691);
+        const where = await openLayers(page);
+        const sw = where.getByRole('switch', {name: 'Huts and toilets', exact: true});
+        check((await sw.boundingBox()).height >= 44, 'the switch is easy to hit');
+        await sw.click();
+        const hidden = () => page.evaluate(() => window.__map.queryRenderedFeatures({layers: ['huts', 'pois-huts'].filter(id => window.__map.getLayer(id))}).length);
+        await idle(page);
+        check(await hidden() === 0, 'nothing of them is drawn');
+        await page.reload();
+        await mapReady(page);
+        await idle(page);
+        check(await hidden() === 0, 'and nothing after a reload');
+        check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+        await context.close();
+        console.log(`OK huts ${name} ${size.width}x${size.height}`);
+    }
+}
+
 const browser = await chromium.launch();
 // The tour of a first opening would cover what a scenario presses: only a context that asks for it (`newcomer`) gets it.
 const plainContext = browser.newContext.bind(browser);
@@ -4535,6 +4596,7 @@ try {
     else if (ONLY === 'recorded') { await recordedScenario(browser); }
     else if (ONLY === 'resortnames') { await resortNamesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
+    else if (ONLY === 'huts') { await hutsScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     else if (ONLY === 'addlink') { await addLinkScenario(browser); }
     else if (ONLY === 'share') { await shareScenario(browser); }
@@ -4558,6 +4620,7 @@ try {
     await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     await namesScenario(browser);
     await recordedScenario(browser);
+    await hutsScenario(browser);
     await resortNamesScenario(browser);
     await topAreaScenario(browser);
     await liveChipsScenario(browser);

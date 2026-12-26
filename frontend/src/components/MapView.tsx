@@ -7,6 +7,7 @@ import {applyEstimate, applySegmentFilters, buildStyle, selectionPaint, surfaceP
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {areaFeatures, NamedPlace} from '../map/resortNames'
+import {HUT_LAYERS, hutIcon, pickHut, type Hut, type HutFeatures} from '../map/huts'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {recordedVisibility} from '../map/recorded'
 import {pickDescent} from '../map/descents'
@@ -31,6 +32,8 @@ const OPENING_BOUNDS: [[number, number], [number, number]] = [[9.7, 46.4], [14.2
 export const AREA_ZOOM = 13;
 /** A finger is wider than a run: a tap finds runs within this many px. */
 const SUN_TAP_PAD = 12;
+/** Little: a hut's sign is wide enough by itself, and what lies beside it can be tapped too. */
+const HUT_TAP_PAD = 6;
 
 interface MapViewProps {
     manifest: Manifest;
@@ -60,6 +63,11 @@ interface MapViewProps {
     names: NamesShown;
     /** The tracks and slope sections are switched on; off, only the dashed official runs are drawn. */
     recorded: boolean;
+    /** The huts, bars and toilets beside the slopes, and whether they are drawn. */
+    huts: HutFeatures;
+    hutsShown: boolean;
+    /** A tapped hut, bar or toilet, or null for a tap beside them. */
+    onHut: (h: Hut | null) => void;
     onSunEdge: (e: number | null) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
@@ -77,10 +85,12 @@ interface MapViewProps {
 
 function styleFor(p: MapViewProps): StyleSpecification {
     const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim, p.names,
-        p.hiddenSegments, false, p.estimate, p.recorded);
+        p.hiddenSegments, false, p.estimate, p.recorded, p.hutsShown);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areaFeatures(p.circles);
     (style.sources['resort-names'] as { data: unknown }).data = areaFeatures(p.otherAreas);
+    const huts = style.sources.huts as { data: unknown } | undefined;
+    if (huts) huts.data = p.huts;
     const tilt = style.sources['segment-tilt'] as { data: unknown } | undefined;
     if (tilt && p.tilt) tilt.data = p.tilt;
     const sun = style.sources.sun as { data: unknown } | undefined;
@@ -123,11 +133,11 @@ export default function MapView(props: MapViewProps) {
         mapRef.current = map;
         // The travel arrows' images and the flat ground's pattern: drawn here, when a style first asks for one.
         map.on('styleimagemissing', e => {
-            const icon = map.hasImage(e.id) ? null : wayIcon(e.id) ?? flatPattern(e.id);
+            const icon = map.hasImage(e.id) ? null : wayIcon(e.id) ?? flatPattern(e.id) ?? hutIcon(e.id);
             if (icon) map.addImage(e.id, icon, {pixelRatio: 2});
         });
         const p = latest.current;
-        applied.current = [p.manifest, p.layer, p.lang, p.circles, p.otherAreas];
+        applied.current = [p.manifest, p.layer, p.lang, p.circles, p.otherAreas, p.huts];
         // Exposed for the end-to-end check (frontend/e2e/smoke.mjs).
         (window as unknown as { __map?: maplibregl.Map }).__map = map;
 
@@ -177,6 +187,16 @@ export default function MapView(props: MapViewProps) {
                 map.flyTo({center: (points[0].geometry as Point).coordinates as [number, number], zoom: AREA_ZOOM});
                 return;
             }
+            const hut = map.getLayer('huts') ? pickHut(map.queryRenderedFeatures([[e.point.x - HUT_TAP_PAD, e.point.y - HUT_TAP_PAD],
+                [e.point.x + HUT_TAP_PAD, e.point.y + HUT_TAP_PAD]], {layers: ['huts']}), [e.lngLat.lat, e.lngLat.lng]) : null;
+            if (hut) { // its card takes the place of the card of a slope
+                latest.current.onSunEdge(null);
+                latest.current.onSegment(null, null);
+                latest.current.onDescent(null, null);
+                latest.current.onEstimate?.(null, null);
+            }
+            latest.current.onHut(hut);
+            if (hut) return;
             if (latest.current.layer === 'sun') {
                 if (!map.getLayer('sun-hit')) return;
                 latest.current.onSunEdge(pickEdge(map.queryRenderedFeatures([[e.point.x - SUN_TAP_PAD, e.point.y - SUN_TAP_PAD], [e.point.x + SUN_TAP_PAD, e.point.y + SUN_TAP_PAD]], {layers: ['sun-hit']})));
@@ -199,7 +219,7 @@ export default function MapView(props: MapViewProps) {
                 ? pickEstimate(map.queryRenderedFeatures(e.point, {layers: ['eu-runs-hit', 'eu-covered-hit']})) : null;
             latest.current.onEstimate?.(estimate, estimate === null ? null : at);
         });
-        const hover = ['segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];
+        const hover = ['huts', 'segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'
@@ -235,14 +255,14 @@ export default function MapView(props: MapViewProps) {
     useEffect(() => {
         const map = mapRef.current;
         if (!map) return;
-        const inputs = [props.manifest, props.layer, props.lang, props.circles, props.otherAreas];
+        const inputs = [props.manifest, props.layer, props.lang, props.circles, props.otherAreas, props.huts];
         if (inputs.every((v, i) => v === applied.current[i])) return;
         applied.current = inputs;
         pendingLayer.current = null;
         map.setStyle(styleFor(props), {diff: true});
         if (window.location.hash) writeHash(map, props.layer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [props.manifest, props.layer, props.lang, props.circles, props.otherAreas]);
+    }, [props.manifest, props.layer, props.lang, props.circles, props.otherAreas, props.huts]);
 
     useEffect(() => {
         const map = mapRef.current;
@@ -305,6 +325,11 @@ export default function MapView(props: MapViewProps) {
             if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visibility);
         }
     }, [props.recorded, props.layer]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        for (const id of HUT_LAYERS) if (map?.getLayer(id)) map.setLayoutProperty(id, 'visibility', props.hutsShown ? 'visible' : 'none');
+    }, [props.hutsShown]);
 
     return <div ref={container} className="absolute inset-0" data-testid="map"/>;
 }

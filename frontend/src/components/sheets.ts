@@ -11,6 +11,7 @@ export type SheetId =
   | 'route'
   | 'segment'
   | 'estimate'
+  | 'hut'
   | 'sun'
   | 'descent'
   | 'pin'

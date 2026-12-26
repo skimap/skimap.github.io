@@ -4,7 +4,7 @@ import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
 import {clearOf, covered as coveredEdges} from '../ui/freeMap'
 import {radioKeys, radioTab} from '../ui/radioKeys'
-import type {Manifest} from '../map/manifest'
+import {tileUrl, type Manifest} from '../map/manifest'
 import {fitOptions} from '../map/bearing'
 import {locate} from '../map/position'
 import {OTHER_COLOR, setPins, setRoute, stepColor} from '../map/routeLayer'
@@ -22,6 +22,8 @@ import {BackIcon, LocateIcon, SwapIcon} from '../ui/icons'
 import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
 import PlacePicker from './PlacePicker'
+import {HUT_LABEL, hutAt} from '../map/huts'
+import {useHutList} from '../map/useHuts'
 import {useBackClose} from './useBackClose'
 
 const CLOSE_KEY = 'skimap-lifts-close'
@@ -631,7 +633,11 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         }));
     }, [map, open, computed]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const nameOf = useCallback((at: LatLon) => (graph && nearestName(graph, at)) ?? t('route.pointOnMap'), [graph, t]);
+    const huts = useHutList(manifest.huts ? tileUrl(manifest, 'huts') : undefined, open);
+    const nameOf = useCallback((at: LatLon) => {
+        const hut = hutAt(huts, at);
+        return hut ? hut.name ?? t(HUT_LABEL[hut.kind]) : (graph && nearestName(graph, at)) ?? t('route.pointOnMap');
+    }, [graph, huts, t]);
 
     const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode, noLifts, ...(sunny ? {sunny: true as const} : {})}) : undefined;
     const shareArrival = to && computed && computed.result.ok ? () => {
@@ -649,7 +655,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         if (which === 'from') { setFrom({kind: 'map', at}); setNoLocation(false); } else setTo(at);
         onPicking(null);
     };
-    const picker = picking ? <PlacePicker key={picking} graph={graph} onPick={at => choose(picking, at)}
+    const picker = picking ? <PlacePicker key={picking} graph={graph} huts={huts} onPick={at => choose(picking, at)}
         centre={() => { const c = map?.getCenter(); return c ? [c.lat, c.lng] : null; }}/> : undefined;
     const goable = !following && !!computed && computed.result.ok;
     const swap = following ? undefined : () => {

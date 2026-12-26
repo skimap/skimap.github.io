@@ -1,19 +1,24 @@
 import {useMemo, useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
+import {HUT_LABEL, type Hut} from '../map/huts'
 import {findPlaces, type Place} from '../route/places'
 import type {LatLon, RouteGraph} from '../route/graph'
 import {Button} from '../ui/Button'
 import {fieldClass} from '../ui/field'
 import {decimal} from '../ui/num'
 
-const END: Record<Place['kind'], StringKey> = {liftTop: 'route.liftTop', liftBottom: 'route.liftBottom', runTop: 'route.runTop'}
+const END: Record<Place['kind'], StringKey> = {liftTop: 'route.liftTop', liftBottom: 'route.liftBottom', runTop: 'route.runTop', ...HUT_LABEL}
 
-/** A route point without pointing at the map: by the name of a run or lift, or the middle of the map (which the
+const NONE: Hut[] = []
+
+/** A route point without pointing at the map: by the name of a run, lift or hut, or the middle of the map (which the
  *  arrow keys move). */
-export default function PlacePicker({graph, centre, onPick}: {graph: RouteGraph | null; centre: () => LatLon | null; onPick: (at: LatLon) => void}) {
+export default function PlacePicker({graph, huts = NONE, centre, onPick}: {graph: RouteGraph | null; huts?: Hut[]; centre: () => LatLon | null; onPick: (at: LatLon) => void}) {
     const {t, lang} = useLang();
     const [query, setQuery] = useState('');
-    const found = useMemo(() => graph && query.trim() ? findPlaces(graph, query, centre() ?? [47, 13]) : [], [graph, query]); // eslint-disable-line react-hooks/exhaustive-deps
+    // One without a name is found by what it is.
+    const named = useMemo(() => huts.map(h => ({...h, name: h.name ?? t(HUT_LABEL[h.kind])})), [huts, t]);
+    const found = useMemo(() => graph && query.trim() ? findPlaces(graph, query, centre() ?? [47, 13], 6, named) : [], [graph, query, named]); // eslint-disable-line react-hooks/exhaustive-deps
     return (
         <div className="mt-2 flex flex-col gap-1" data-testid="place-picker">
             <div className="flex items-center gap-2">

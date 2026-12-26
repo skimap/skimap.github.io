@@ -26,6 +26,10 @@ interface LayerProps {
     /** The tracks and slope sections are drawn. The switch is offered with both `hasSurface` and `hasNames`. */
     recorded?: boolean;
     onRecorded?: (on: boolean) => void;
+    /** The build has the huts and toilets: offer their switch. */
+    hasHuts?: boolean;
+    huts?: boolean;
+    onHuts?: (on: boolean) => void;
 }
 
 interface LegendProps extends LayerProps {
@@ -200,42 +204,49 @@ function MiniStrip({layer}: {layer: LayerId}) {
     return <span aria-hidden="true" className={`shrink-0 w-12 h-[6px] rounded-[2px] ${SWATCH_RING}`} style={{background}}/>;
 }
 
-/** The switches for the slope and lift names, in the views that draw them. */
-function NameSwitches({layer, hasNames, names = NAMES_ON, onNames}: Pick<LayerProps, 'layer' | 'hasNames' | 'names' | 'onNames'>) {
+/** The switches for the slope and lift names, in the views that draw them, and the one for the huts and toilets, in
+ *  every view. `two`: beside each other, so that the panel of a laptop covers less of the map. */
+function DrawnSwitches({layer, hasNames, names = NAMES_ON, onNames, hasHuts, huts = true, onHuts, two = false}: Pick<LayerProps, 'layer' | 'hasNames' | 'names' | 'onNames' | 'hasHuts' | 'huts' | 'onHuts'> & {two?: boolean}) {
     const {t} = useLang();
-    if (!hasNames || !drawsNames(layer)) return null;
+    const named = hasNames && drawsNames(layer);
+    if (!named && !hasHuts) return null;
     return (
-        <div className="mt-2">
-            <SwitchRow label={t('names.runs')} checked={names.runs} onChange={runs => onNames?.({...names, runs})}/>
-            <SwitchRow label={t('names.lifts')} checked={names.lifts} onChange={lifts => onNames?.({...names, lifts})}/>
+        <div className={`mt-2 ${two ? 'grid grid-cols-2 gap-x-6' : ''}`}>
+            {named && <>
+                <SwitchRow label={t('names.runs')} checked={names.runs} onChange={runs => onNames?.({...names, runs})}/>
+                <SwitchRow label={t('names.lifts')} checked={names.lifts} onChange={lifts => onNames?.({...names, lifts})}/>
+            </>}
+            {hasHuts && <SwitchRow label={t('layers.huts')} checked={huts} onChange={on => onHuts?.(on)}/>}
         </div>
     );
 }
 
 /** The layers sheet: the switch above the key of the chosen layer. */
-export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded}: LayerProps & {open: boolean; onClose: () => void}) {
+export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded, hasHuts, huts, onHuts}: LayerProps & {open: boolean; onClose: () => void}) {
     const {t} = useLang();
     useBackClose(open, onClose);
     const layers = availableLayers(hasHeat, hasSun);
+    const drawn = {layer, hasNames, names, onNames, hasHuts, huts, onHuts};
     return (
         <BottomSheet open={open} onClose={onClose} title={t('layers.title')}>
             {layers.length > 1 && <div className="mb-3"><LayerSwitch layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
             <LayerKey layer={layer} hasSurface={hasSurface} recorded={recorded}>
                 <div className="mt-1"><RecordedSwitch layer={layer} hasSurface={hasSurface} hasNames={hasNames} recorded={recorded} onRecorded={onRecorded}/></div>
             </LayerKey>
-            <NameSwitches layer={layer} hasNames={hasNames} names={names} onNames={onNames}/>
+            <DrawnSwitches {...drawn}/>
         </BottomSheet>
     );
 }
 
 /** Phones: a compact key bar bottom-left that opens the layers sheet. From 640 px: the panel bottom-left. */
-export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
+export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded, hasHuts, huts, onHuts, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
     const wide = useWide();
     const viewportWidth = useViewportWidth();
     // Only the first screen decides: from then on the key stays as the person left it, whatever the window's size.
     const [open, setOpen] = useState(() => legendStartsOpen(window.innerWidth, window.innerHeight));
     const {t} = useLang();
     const layers = availableLayers(hasHeat, hasSun);
+    const drawn = {layer, hasNames, names, onNames, hasHuts, huts, onHuts};
 
     if (legendForm(wide, viewportWidth, layersOffset, rightOffset, !open) === 'bar') {
         return (
@@ -280,11 +291,11 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
                         {t('lift')}
                     </span>}
                     {hasSurface && <SurfaceKeys recorded={recorded}/>}
-                    <NameSwitches layer={layer} hasNames={hasNames} names={names} onNames={onNames}/>
+                    <DrawnSwitches {...drawn} two/>
                 </div>
             )}
-            {open && layer === 'heat' && <div className="px-3 pb-3 w-56"><HeatKey/></div>}
-            {open && layer === 'sun' && <div className="px-3 pb-3 w-56"><SunKey/><NameSwitches layer={layer} hasNames={hasNames} names={names} onNames={onNames}/></div>}
+            {open && layer === 'heat' && <div className="px-3 pb-3 w-56"><HeatKey/><DrawnSwitches {...drawn}/></div>}
+            {open && layer === 'sun' && <div className="px-3 pb-3"><SunKey/><DrawnSwitches {...drawn} two/></div>}
         </div>
     )
 }

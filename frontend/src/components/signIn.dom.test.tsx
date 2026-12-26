@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({me: vi.fn(), myPasskeys: vi.fn(), removePasskey: 
 vi.mock('../day/client', async orig => ({...await orig<object>(), ...api}))
 
 import {SignInBody} from './SignInSheet'
-import {ProfileTab, useAccountState} from './AccountSheet'
+import {DangerZone, ProfileTab, useAccountState} from './AccountSheet'
 import {DayTiles} from './DayTiles'
 
 const en = STRINGS.en
@@ -68,6 +68,16 @@ describe('the passkeys of an account', () => {
         ui(<Profile/>)
         fireEvent.click(await screen.findByTestId('account-sign-out-others'))
         await screen.findByText(en['account.signedOutOthers'])
+    })
+})
+
+describe('deleting the account', () => {
+    it('brings the question into view and moves the focus to it', () => {
+        const into = vi.fn()
+        Element.prototype.scrollIntoView = into
+        ui(<DangerZone confirming onAsk={() => {}} onConfirm={() => {}} onCancel={() => {}}/>)
+        expect(into).toHaveBeenCalledWith({block: 'nearest'})
+        expect(document.activeElement?.textContent).toContain(en['day.deleteAccountConfirm'])
     })
 })
 

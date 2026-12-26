@@ -43,6 +43,11 @@ describe('RouteBody', () => {
     it('shows the summary with minutes, lifts and arrival time', () => {
         expect(html()).toContain('18 min · 2 lifts · arrive 14:22');
     });
+    it('arrives at the start plus the minutes it shows, also with half a minute or a start within a minute', () => {
+        const half = {...OK, total: 630} as typeof OK;
+        expect(html({result: half, depart: new Date(2026, 11, 7, 9, 0, 0)})).toContain('11 min · 2 lifts · arrive 09:11');
+        expect(html({depart: new Date(2026, 11, 7, 14, 4, 59)})).toContain('18 min · 2 lifts · arrive 14:22');
+    });
     it('writes step minutes in the chosen language', () => {
         expect(html()).toContain('>5 min<');
         expect(html({lang: 'hu'})).toContain('>5 perc<');

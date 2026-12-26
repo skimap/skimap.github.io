@@ -139,12 +139,19 @@ export function AccountIdCard({id}: {id: string | null}) {
 /** Deleting the account asks first and says what goes with it. */
 export function DangerZone({confirming, onAsk, onConfirm, onCancel}: {confirming: boolean; onAsk: () => void; onConfirm: () => void; onCancel: () => void}) {
     const {t} = useLang();
+    const question = useRef<HTMLDivElement>(null);
+    // The last thing in the sheet, so the question opens below the edge of the screen: bring it in, and let a screen reader land on it.
+    useEffect(() => {
+        if (!confirming) return;
+        question.current?.scrollIntoView?.({block: 'nearest'});
+        question.current?.focus({preventScroll: true});
+    }, [confirming]);
     return (
         <section data-testid="account-danger" className="flex flex-col gap-2">
             <h3 className="m-0 px-4 text-footnote font-semibold uppercase text-ink-2">{t('account.danger')}</h3>
             {!confirming && <Button variant="destructive" full onClick={onAsk}>{t('day.deleteAccount')}</Button>}
             {confirming && (
-                <div role="alert" className="flex flex-col gap-2">
+                <div role="alert" ref={question} tabIndex={-1} className="flex flex-col gap-2 outline-none">
                     <p className="m-0 text-subhead text-ink-2">{t('day.deleteAccountConfirm')}</p>
                     <Button variant="destructive-confirm" full onClick={onConfirm}>{t('day.deleteAccountYes')}</Button>
                     <Button variant="plain" full onClick={onCancel}>{t('day.keep')}</Button>

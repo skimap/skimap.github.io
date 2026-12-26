@@ -2950,11 +2950,13 @@ async function sunScenario(browser, name, size, phone) {
         const switchDialog = await openLayers(page);
         await switchDialog.getByRole('radio', {name: layer, exact: true}).click();
         if (phone) {
-            await page.keyboard.press('Escape');
+            // Choosing Sun closes the sheet by itself, so the slider shows at once; the other views keep their key open.
+            if (layer !== 'Sun and shade') await page.keyboard.press('Escape');
             await switchDialog.waitFor({state: 'detached', timeout: 5000});
         }
     }
     await page.getByTestId('sun-slider').waitFor({timeout: 10000});
+    await page.waitForFunction(() => location.hash.endsWith('/sun'), null, {timeout: 5000});
     check(await sunLabel(page) === '8:00', `Sun keeps 8:00 across Layers > Steepness > Sun (got ${await sunLabel(page)})`);
     const thirdDay = (w => w[0].toUpperCase() + w.slice(1))(new Intl.DateTimeFormat('en-US', {weekday: 'long', timeZone: sunResort.tz}).format(new Date(Date.now() + 2 * 86400000)));
     const dayLabels = await page.getByTestId('sun-days').locator('[role=radio]').allInnerTexts();

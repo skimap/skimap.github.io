@@ -275,6 +275,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const openOffline = useCallback(() => show('offline'), [show]);
     const openLayers = useCallback(() => show('layers'), [show]);
     const closeLayers = useCallback(() => hide('layers'), [hide]);
+    // The sun view's time slider lies under the sheet, so choosing it closes the sheet. The other views keep their key open.
+    const pickLayer = useCallback((l: LayerId) => { setLayer(l); if (l === 'sun') closeLayers(); }, [setLayer, closeLayers]);
     const {recheckOwner} = daySession;
     const openMore = useCallback(() => { show('more'); recheckOwner(true); }, [show, recheckOwner]);
     // clearShared above already took ?review=1 off the address (keeping the hash) with history.replaceState.
@@ -763,7 +765,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                          onSuggestMeet={hasRoutes(manifest) ? suggest.ask : undefined} suggesting={suggest.asking}
                                          onRouteMeetMe={hasRoutes(manifest) && live.meet ? () => routeToMeet(live.meet!) : undefined}
                                          onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
-            <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={setLayer}
+            <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={pickLayer}
                          hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                          hasNames={!!manifest.europe} names={names} onNames={setNames} recorded={recorded} onRecorded={setRecorded}/>
             <MoreSheet open={isOpen(sheets, 'more')} onClose={closeMore} rows={moreRows({routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled(), owner: daySession.owner})} onRow={onMoreRow}

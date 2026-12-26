@@ -44,6 +44,20 @@ export default defineConfig({
         scope: './',
         theme_color: THEME_COLOR,
         background_color: '#ffffff',
+        // Android's Share menu, once the app is installed; share-sw.js answers. Types only: Android goes by them, and a
+        // file extension here can break the installed app. Many apps call a GPX or FIT file only "some bytes".
+        share_target: {
+          action: './share-day',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            files: [{
+              name: 'recordings',
+              accept: ['application/gpx+xml', 'application/gpx', 'application/xml', 'text/xml', 'application/vnd.ant.fit', 'application/fit',
+                'application/zip', 'application/x-zip-compressed', 'application/octet-stream'],
+            }],
+          },
+        },
         icons: [
           { src: 'icons/home-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/home-512.png', sizes: '512x512', type: 'image/png' },
@@ -57,7 +71,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         // The studio is its own page; the app's service worker never answers for it.
         navigateFallbackDenylist: [/\/studio(\/|$)/],
-        importScripts: ['push-config.js', 'push-sw.js'],
+        importScripts: ['push-config.js', 'push-sw.js', 'share-sw.js'],
         clientsClaim: false,
         skipWaiting: false,
         // The tiles host is any origin but the app's own; routes match on the path. Each

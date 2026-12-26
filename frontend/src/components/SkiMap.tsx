@@ -69,6 +69,7 @@ import {dayEnabled, type MyUpload} from '../day/client'
 import {setToken, useDaySession} from '../day/auth'
 import {reviewStep} from '../day/owner';
 import {findDay, readDayLink} from '../day/dayLink';
+import {takeShared} from '../day/shared';
 import DaySheet from './DaySheet'
 import {useTrackView} from './useTrackView'
 import ShownDayChip from './ShownDayChip'
@@ -651,10 +652,16 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [track]);
     // A day named by the address is shown once, as from the list; signed out, after the sign-in.
     const dayAsked = useRef(opening.day);
+    const [sharedFiles, setSharedFiles] = useState<File[] | null>(null);
     useEffect(() => {
         const ask = dayAsked.current;
         if (!ask || !dayEnabled()) return;
-        if (ask.kind !== 'day') { dayAsked.current = null; show('day'); return; }
+        if (ask.kind !== 'day') {
+            dayAsked.current = null;
+            show('day');
+            if (ask.kind === 'add' && ask.shared) void takeShared().then(files => { if (files.length) setSharedFiles(files); else showToast('day.sharedNone'); });
+            return;
+        }
         const token = daySession.token;
         const signIn = () => { signInFor.current = 'link'; show('signIn'); };
         if (!token) { signIn(); return; }
@@ -799,7 +806,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <LinkSheet open={isOpen(sheets, 'link')} onClose={closeLinks} onShareView={() => void shareView()} onOpen={applyPastedLink}/>
             {dayEnabled() && <>
                 <DaySheet open={isOpen(sheets, 'day')} kept={held(sheets, 'day')} linkGone={linkGone} onClose={() => { setLinkGone(false); hide('day'); }} token={daySession.token} map={map} resorts={skiAreas}
-                          onNeedSignIn={needDaySignIn} wide={wide} onShowDay={showDay} onAreas={openAreas} onDrawn={setDayDrawn}
+                          onNeedSignIn={needDaySignIn} wide={wide} onShowDay={showDay} onAreas={openAreas} onDrawn={setDayDrawn} shared={sharedFiles}
                           signingIn={wide && isOpen(sheets, 'signIn') && signInFor.current === 'day'}
                           onSignedIn={() => setSheets(s => closeSheet(s, 'signIn'))} onCloseSignIn={() => hide('signIn')}/>
                 <SignInSheet open={isOpen(sheets, 'signIn') && chrome.modal === null} plain={signInFor.current === 'account' || signInFor.current === 'link'}

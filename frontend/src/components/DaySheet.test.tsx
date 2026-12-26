@@ -24,9 +24,9 @@ const preview = (o: Partial<Extract<DayView, {kind: 'preview'}>> = {}): DayView 
 describe('DayBody', () => {
   it('pick: a primary button and the checked-on-the-phone line', () => {
     const h = wrap(<DayBody view={{kind: 'pick'}} onChoose={() => {}}/>)
-    expect(h).toContain('Drop GPX files here, up to 100 at once, or')
+    expect(h).toContain('Drop GPX or FIT files here, up to 100 at once, or')
     expect(h).toContain('>Choose files<')
-    expect(h).toContain('>Choose GPX files<')
+    expect(h).toContain('>Choose GPX or FIT files<')
     expect(h).toContain('checked on this phone first')
   })
   it('preview: title with the resort, four stat tiles, the left-out line', () => {
@@ -187,13 +187,13 @@ describe('the day sheet and the More row', () => {
     const {LangProvider: LP} = await import('../i18n')
     return renderToStaticMarkup(<LP><DaySheet open onClose={() => {}} token={null} onNeedSignIn={() => {}} map={null} resorts={{}} {...props}/></LP>)
   }
-  it('phone: a full-screen sheet with Done, Choose GPX files and the drop text', async () => {
+  it('phone: a full-screen sheet with Done, Choose GPX or FIT files and the drop text', async () => {
     const h = await sheet('https://day.example')
     expect(h).toContain('Add your ski day')
     expect(h).toContain('inset-0')
     expect(h).toContain('>Done<')
-    expect(h).toContain('>Choose GPX files<')
-    expect(h).toContain('accept=".gpx,application/gpx+xml"')
+    expect(h).toContain('>Choose GPX or FIT files<')
+    expect(h).toContain('accept=".gpx,.fit,.zip,application/gpx+xml,application/zip"')
     expect(h).not.toContain('day-window')
   })
   it('wide: a window titled Your ski days with the drop zone and its text', async () => {
@@ -201,14 +201,14 @@ describe('the day sheet and the More row', () => {
     expect(h).toContain('data-testid="day-window"')
     expect(h).toContain('aria-label="Your ski days"')
     expect(h).toContain('data-testid="day-drop"')
-    expect(h).toContain('Drop GPX files here, up to 100 at once, or')
+    expect(h).toContain('Drop GPX or FIT files here, up to 100 at once, or')
     expect(h).toContain('>Choose files<')
     expect(h).not.toContain('role="tablist"')
   })
   it('says under the file button where a GPX file comes from', async () => {
     const h = await sheet('https://day.example')
-    expect(h.indexOf('Where do I get a GPX file?')).toBeGreaterThan(h.indexOf('>Choose GPX files<'))
-    expect(await sheet('https://day.example', {wide: true})).toContain('Where do I get a GPX file?')
+    expect(h.indexOf('Where do I get a file of my ski day?')).toBeGreaterThan(h.indexOf('>Choose GPX or FIT files<'))
+    expect(await sheet('https://day.example', {wide: true})).toContain('Where do I get a file of my ski day?')
   })
   it('signed out with no day to add: a sign-in prompt instead of the tiles, on both layouts', async () => {
     for (const wide of [false, true]) {

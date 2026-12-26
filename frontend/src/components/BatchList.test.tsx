@@ -138,10 +138,11 @@ describe('DayFooter with a batch', () => {
 
 describe('the sheet wiring', () => {
   const sheet = readProjectFile('src/components/DaySheet.tsx')
-  it('the picker takes many files; the size check comes before the checking view', () => {
+  it('the picker takes many files; the size is checked before a file is read', () => {
     expect(sheet).toContain('multiple')
-    expect(sheet.indexOf('too_large')).toBeGreaterThan(-1)
-    expect(sheet.indexOf("code: 'too_large'")).toBeLessThan(sheet.indexOf("setView({kind: 'checking'})"))
+    const read = readProjectFile('src/day/batch.ts')
+    expect(read.indexOf("code: 'too_large'")).toBeGreaterThan(-1)
+    expect(read.indexOf("code: 'too_large'")).toBeLessThan(read.indexOf('arrayBuffer()'))
   })
   it('a many-file pick discards an open preview before the batch starts', () => {
     const multi = sheet.slice(sheet.indexOf('files.length > 1'), sheet.indexOf('batchRun.start('))

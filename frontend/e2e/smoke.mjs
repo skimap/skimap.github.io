@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|recorded|huts|start|tour|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|recorded|huts|start|tour|share|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -3298,9 +3298,9 @@ async function dayFlow(browser, scheme) {
     check(await page.evaluate(() => !window.__map.getLayer('day-preview-line')), 'a rejected file leaves no preview on the map');
     check(await mapFades() === 1, `and the map's own runs are back (${await mapFades()})`);
     await sendFile(gpxFile('junk.gpx', 'this is not xml <<<'));
-    await sheet.getByText("We can't read this as a GPX track with times.").waitFor({timeout: 5000});
+    await sheet.getByText("We can't find a track with times in this file.").waitFor({timeout: 5000});
     await sendFile(gpxFile('other.gpx', '<?xml version="1.0"?><html><body/></html>'));
-    await sheet.getByText("We can't read this as a GPX track with times.").waitFor({timeout: 5000});
+    await sheet.getByText("We can't find a track with times in this file.").waitFor({timeout: 5000});
     check(posts().length === 0, 'no hostile file was sent');
 
     step(`day ${scheme}: upload with a token`);
@@ -3342,6 +3342,7 @@ async function dayFlow(browser, scheme) {
         await totals.waitFor({timeout: 5000});
         check(await totals.innerText() === '1 ski area · 1 ski day · 1 km', `the card has the totals (${await totals.innerText()})`);
         await page.getByTestId('area-dot').waitFor({timeout: 5000});
+        await page.locator('.area-dot-name:visible').waitFor({timeout: 5000}); // once the map has flown to it
         check(await page.getByTestId('area-dot').innerText().then(s => s.replace(/\s+/g, ' ').trim()) === '1 Kaprun', 'a dot on the map has the days and the name');
         await page.waitForTimeout(2500);
         await shot('areas');
@@ -4196,8 +4197,8 @@ async function addLinkScenario(browser) {
                 await note.getByText('Link másolva', {exact: true}).waitFor({timeout: 5000});
                 check(await page.evaluate(() => navigator.clipboard.readText()) === 'https://siterkep.hu/?add=1', `${where}: the address is copied`);
             }
-            await sheet.getByRole('button', {name: 'Honnan lesz GPX-fájlom?', exact: true}).click();
-            await sheet.getByText('Olyan fájl kell, amelyben az időpontok is benne vannak.', {exact: true}).waitFor({timeout: 5000});
+            await sheet.getByRole('button', {name: 'Honnan lesz fájlom a síelésről?', exact: true}).click();
+            await sheet.getByText('GPX- vagy FIT-fájl kell, amelyben az időpontok is benne vannak.').waitFor({timeout: 5000});
             await page.screenshot({path: path.join(out, `addlink-${tag}${userAgent ? '-facebook' : ''}.png`)});
             await sheet.getByRole('button', {name: 'Bejelentkezés', exact: true}).click();
             await page.getByRole('button', {name: /Folytatás hozzáférési kulccsal/}).waitFor({timeout: 5000});
@@ -4209,6 +4210,58 @@ async function addLinkScenario(browser) {
         }
     }
     console.log('OK addlink');
+}
+
+/** Android's Share menu: the files arrive as a form at /share-day, the service worker keeps them on the phone, and the app opens on them. */
+async function shareScenario(browser) {
+    const android = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36';
+    step('share: the manifest, and a share with the app closed');
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'hu-HU', userAgent: android});
+    const log = [];
+    await fakeDay(context, {log, slow: {ms: 0}});
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`${DAY_SITE}/`);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    const {errors: wrong, data} = await (await context.newCDPSession(page)).send('Page.getAppManifest');
+    check(wrong.length === 0 && !!JSON.parse(data).share_target, `the browser takes the manifest (${JSON.stringify(wrong)})`);
+
+    /** What Android does with a share: a form with the files, sent from outside the app. */
+    const share = async files => {
+        await page.goto('about:blank');
+        await page.setContent(`<form method="post" enctype="multipart/form-data" action="${DAY_SITE}/share-day"><input type="file" name="recordings" multiple></form>`);
+        await page.locator('input').setInputFiles(files);
+        await page.evaluate(() => document.querySelector('form').submit());
+        await page.getByTestId('day-sheet').waitFor({timeout: 15000});
+        check(page.url().startsWith(`${DAY_SITE}/`) && new URL(page.url()).search === '', `the app opens with a clean address (${page.url()})`);
+        check(await page.getByTestId('tour').count() === 0, 'no tour over it');
+    };
+    const sheet = page.getByTestId('day-sheet');
+    await share([GPX_ONE_RUN]);
+    await sheet.getByTestId('day-found').waitFor({timeout: 15000});
+    check((await sheet.getByTestId('day-found').innerText()).startsWith('1 '), 'the shared day is shown as a preview');
+    await page.waitForFunction(() => !!window.__map?.getLayer('day-preview-line'), null, {timeout: 15000});
+    await page.waitForTimeout(600);
+    await page.screenshot({path: path.join(out, 'share-preview.png')});
+    check(log.filter(r => r.method === 'POST' && r.path === '/day/uploads').length === 0, 'nothing is sent before the person adds it');
+
+    step('share: opening the app again does not offer the files again');
+    await page.goto(`${DAY_SITE}/?add=shared`);
+    await sheet.waitFor({timeout: 15000});
+    await page.getByRole('status').getByText('A megosztott fájl nem érkezett meg. Válaszd ki itt.', {exact: true}).waitFor({state: 'attached', timeout: 5000});
+    await sheet.getByRole('button', {name: 'Honnan lesz fájlom a síelésről?', exact: true}).click();
+    await sheet.getByText('Az Android megosztás menüjéből', {exact: true}).waitFor({timeout: 5000});
+    await page.waitForTimeout(400);
+    await page.screenshot({path: path.join(out, 'share-help.png')});
+
+    step('share: several files at once');
+    await share([gpxFile('run.gpx', fs.readFileSync(GPX_ONE_RUN)), gpxFile('junk.gpx', 'not a recording')]);
+    await sheet.getByText('Ebben a fájlban nem találunk nyomvonalat időpontokkal.').waitFor({timeout: 15000});
+    await page.screenshot({path: path.join(out, 'share-two.png')});
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK share');
 }
 
 /** The tour of a first opening: every step points at its thing, it is gone for good once it ends, never comes with a link, and the menu starts it again. */
@@ -4546,6 +4599,7 @@ try {
     else if (ONLY === 'huts') { await hutsScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     else if (ONLY === 'addlink') { await addLinkScenario(browser); }
+    else if (ONLY === 'share') { await shareScenario(browser); }
     else if (ONLY === 'tour') { await tourScenario(browser); }
     else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
     else if (ONLY === 'calm') { await calmScenario(browser); }
@@ -4591,6 +4645,7 @@ try {
     await startScenario(browser);
     await tourScenario(browser);
     await addLinkScenario(browser);
+    await shareScenario(browser);
     await meetNameScenario(browser);
     await sequencesScenario(browser);
     await allInView(browser);

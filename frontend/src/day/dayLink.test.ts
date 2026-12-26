@@ -11,6 +11,7 @@ describe('readDayLink', () => {
   it('reads the address a post gives to people who may add a day', () => {
     expect(readDayLink('?add=1')).toEqual({kind: 'add'})
     expect(readDayLink('?add=1&fbclid=abc')).toEqual({kind: 'add'}) // Facebook adds its own mark
+    expect(readDayLink('?add=shared')).toEqual({kind: 'add', shared: true}) // public/share-sw.js opens it
     expect(readDayLink('?add=0')).toBeNull()
     expect(readDayLink('?day=x&add=1')).toEqual({kind: 'day', id: 'x'})
   })

@@ -25,6 +25,37 @@ On the day of posting run `node video/facts.mjs` again: the film says 16 recorde
 
 4,786 recorded runs, rounded down as in the film (`COUNT` in `lejto/film.js`), because the number changes every night; and 4,198 of 9,488 sections (44 %) resting on one recorded run: `video/facts.mjs`, 26 December. Read them again on the day of posting. The number of ski areas is left out on purpose: it counts some twice, a wide region beside its parts.
 
+## With the short film on uploads
+
+> Rögzíted a síelésedet telefonnal vagy órával? Akkor sítérképet is rajzolhatsz vele.
+>
+> A siterkep.hu síelők felvett lesiklásaiból számolja ki, melyik pályaszakasz mennyire meredek. Már több mint 4 700 lesiklás van rajta, de a szakaszok csaknem fele még egyetlen lesikláson alapul, és sok pályáról nincs adat.
+>
+> Így teheted fel egy napodat:
+> 1. Töltsd le a síelésedet a sportappodból, GPX- vagy FIT-fájlként.
+> 2. Nyisd meg: https://siterkep.hu/?add=1. Lépj be, és válaszd ki a fájlt.
+> 3. Nézd meg, és tedd fel. Másnap már rajta van a térképen.
+>
+> Név és dátum nélkül kerül fel, a nap első és utolsó 300 métere pedig lemarad. Ha gyakran síelsz, a telefonod Megosztás menüjéből még rövidebb: ezt egyszer kell beállítani, az Új nap alatt leírtam, hogyan.
+>
+> Ingyenes, saját projekt. Kérdezzetek nyugodtan!
+>
+> A meredekség becslés, a helyszíni táblák az irányadók. Térkép: © OpenStreetMap közreműködők
+
+## With the short film on the other features
+
+> Egy síelős nap a siterkep.hu-val. Ingyenes sítérkép, és azt is mutatja, melyik pályaszakasz mennyire meredek valójában.
+>
+> 🔎 Előző este: ha nem tudod a síterep nevét, írj be egy közeli települést. A síterep linkjét elküldheted a többieknek, a térképet pedig elmentheted, ha nem lesz térerő.
+> 👨‍👧 Reggel: tervez csak kék utat, és menet közben megmondja, merre tovább.
+> ☀️ Délelőtt: megmutatja, hol süthet a nap.
+> 🍲 Délben: hütték, bárok és WC-k a térképen, és az út odáig.
+> 📍 Délután: találkozó a barátaiddal.
+>
+> Keresd meg a síterepedet: https://siterkep.hu
+>
+> A napsütés és a meredekség becslés, a helyszíni táblák az irányadók. Térkép: © OpenStreetMap közreműködők · Időjárás: Open-Meteo.com
+
 ## Shorter, for Reels
 
 > Kéknek jelölik, itt mégis piros. A siterkep.hu síelők felvett lesiklásaiból mutatja, melyik szakasz mennyire meredek. Ingyenes, és a te napod is felkerülhet: https://siterkep.hu/?add=1

@@ -12,6 +12,7 @@ fs.cpSync(path.join(video, 'assets/fonts'), path.join(here, 'assets/fonts'), {re
 fs.copyFileSync(path.join(video, 'assets/made/gsap.min.js'), path.join(made, 'gsap.min.js'))
 const frame = (shot, i) => path.join(video, 'footage', `${shot}-frames`, `${String(i).padStart(5, '0')}.jpg`)
 const taps = shot => JSON.parse(fs.readFileSync(path.join(video, 'footage', `${shot}.json`), 'utf8')).taps.map(t => t.frame)
+const LINK = 'https://tiles.siterkep.hu/t/siarena-vibe-park.jpg'
 const only = process.argv.slice(2), skip = out => only.length > 0 && !only.includes(out)
 const last = shot => fs.readdirSync(path.join(video, 'footage', `${shot}-frames`)).length - 1
 
@@ -39,7 +40,7 @@ function run(out, shot, seconds, points) {
 }
 // bar(k, beat) is where the music is (film2.js); every number after a minus is the second at which the clip starts (index.html).
 const bar = (k, beat = 0) => 0.45 + 2.7 * k + 0.675 * beat, [sunny] = taps('sunny'), [ride] = taps('ride'), off = taps('offline'), pals = taps('friends'), [add] = taps('add'), town = taps('town')
-run('dive', 'dive', 9.1, [[0, 30], [0.5, 60], [2.2, 126], [bar(6) - 13.9, dive], [bar(6) - 13.9 + 3, last('dive')]]) // the flight, and the finger lands on the bar
+run('dive', 'dive', 9.6, [[0, 30], [0.5, 60], [2.2, 126], [bar(6) - 13.9, dive], [bar(6) - 13.9 + 3, last('dive')]]) // the flight, and the finger lands on the bar
 clip('route', 'route', 14.7, route, bar(30, 3) + 0.02 - 76)
 run('town', 'town', 12, [[bar(19) - 49.04, town[0] - 1], [bar(19) - 49, town[0]], [bar(20, 3) - 49, town[1] - 12], [bar(21) - 49, town[1]], [bar(21) + 4.3 - 49, last('town')]])
 run('sun', 'sun', 9.5, [[bar(36, 1.2) - 97.6, 15], [bar(38, 3) - 97.6, 135], [9.5, last('sun')]])
@@ -50,6 +51,10 @@ const saved = last('offline') - 120 - 36 // the take ends with a rest of 1.2 s a
 run('offline', 'offline', 9.5, [[bar(25, 1.2) - 67.9, off[0] - 3], [bar(25, 2) - 67.9, off[1]], [bar(26) - 67.9, off[2]], [bar(26, 1.6) - 67.9, saved], [bar(26, 2.8) - 67.9, saved + 34], [bar(26, 2.8) - 67.86, saved + 37], [9.4, last('offline')]])
 run('friends', 'friends', 11.9, [[bar(42, 1) - 111.8, 3], [bar(42, 1) - 111.1, pals[0]], [bar(42, 3) - 111.1, pals[1]], [bar(43, 3.6) - 111.1, pals[2]], [11, last('friends')]])
 run('add', 'add', 11.9, [[0, 0], [bar(50) - 130.04, 20], [bar(50) - 130, 37], [bar(50, 3) - 130, add], [bar(50, 3) + 1.4 - 130, last('add')]])
+// The windows of the shorter films (uploads.js, features.js; their own seconds), and the picture that a ski area's link shows
+run('fly', 'dive', 6.8, [[0.5, 60], [2.4, 126], [2.6, dive - 1]])
+if (fs.existsSync(path.join(video, 'footage/huts.json'))) { const [pin, way] = taps('huts'); run('huts', 'huts', 9.5, [[0, 0], [bar(33, 1) - bar(32) + 0.05, pin], [bar(33, 3.2) - bar(32) + 0.05, way], [bar(33, 3.2) - bar(32) + 0.05 + (last('huts') - way) / 30, last('huts')]]) }
+if (!skip('link')) fs.writeFileSync(path.join(made, 'link.jpg'), Buffer.from(await (await fetch(LINK)).arrayBuffer()))
 // Where and when the screen is touched, for the marks: [window, second of the film, x, y (, x and y at the end, seconds of a drag)]
 const spots = shot => { const j = JSON.parse(fs.readFileSync(path.join(video, 'footage', `${shot}.json`), 'utf8')); return j.taps.map(t => [Math.round(t.x * 1080 / j.size[0]), Math.round(t.y * 1080 / j.size[0])]) }
 const touch = (id, when, i = 0) => [id, +when.toFixed(3), ...spots(id)[i]]

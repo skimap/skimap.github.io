@@ -1,6 +1,7 @@
 // The timeline: what the slopes do, what the app's picture does, what the words do. film.t is the film's own second.
 (() => {
   const { C, clamp, mix, io, out, span, colour, skier, snow, rnd } = window.WORLD;
+  const CUT = window.CUT ?? {}; // what one of the shorter films does otherwise (cut.js)
   const tl = gsap.timeline({ paused: true }), kit = window.KIT(tl), { W, H, TOP, el, back, front, band, show, stroke, hill, ridges, rider, light, sayAt, at } = kit, film = { t: 0 };
   // The scenes are written in the storyboard's seconds; BARS sets their changes on the bars of the music (score.py).
   const BARS = [[0, 0], [3.15, 3.15], [5.85, 5.85], [8.6, 8.55], [10.3, 10.25], [11.25, 13.95], [12.1, 14.8], [16.1, 16.65], [17, 17.6], [18.6, 22.05], [19.5, 22.89], [21.5, 27.45], [24.25, 32.85],
@@ -28,7 +29,8 @@
     .map((run, i) => [rnd(i + 200), run]).sort((a, b) => a[0] - b[0]).map(r => r[1]);
   const FROM = 27.85, ALL_IN = 31.9, GROW = 0.55; // the film's own seconds
   const share = t => clamp((t - FROM) / (ALL_IN - FROM)) ** 2; // slowly at first, then more and more
-  const long = RUNS.flat().filter(l => l.every(([x, y]) => x > 60 && x < 1020 && y > 660)).sort((a, b) => b.length - a.length)[0]; // the line of the slope becomes this one
+  const FULL = RUNS.flat().filter(l => l.every(([x, y]) => x > 60 && x < 1020 && y > 660)).sort((a, b) => b.length - a.length);
+  const LEFT = CUT.left ?? [[x => line3(x) + 5 * Math.sin(x / 60), W + 10]]; // the lines the skiers left, and how far: each becomes one of the longest runs
   const recorded = t => {
     back.save(); back.beginPath(); back.rect(36, TOP, 1008, H - TOP); back.clip(); back.strokeStyle = C.blue; back.lineWidth = 4; back.lineCap = back.lineJoin = 'round'; back.globalAlpha = 0.8;
     RUNS.forEach((run, i) => {
@@ -80,7 +82,7 @@
 
     // 3
     const o3 = span(film.t, 32.85, 33.85), over = 1 - span(film.t, 27.45, 28.05);
-    if (t >= 18.6 && film.t < 28.05) {
+    if (t >= 18.6 && film.t < 28.05 && !CUT.left) {
       const y = line3, a = (1 - clamp(c3 * 4)) * over, s = own3(), x = x3(s);
       ridges(y, (s - 19) * 40, a);
       snow(back, H, y, 0, (s - 19) * 40, a);
@@ -94,8 +96,8 @@
     }
     if (film.t >= 27.45 && film.t < 33.9) {
       const k = span(film.t, 27.45, 28.3); // the line this skier left is one of them
-      front.save(); front.globalAlpha = 1 - span(film.t, 28.6, 29.1); front.strokeStyle = C.blue; front.lineWidth = mix(16, 5, k); front.lineCap = front.lineJoin = 'round'; front.beginPath();
-      long.forEach(([lx, ly], i) => { const z = -10 + (W + 20) * i / (long.length - 1); front.lineTo(mix(z, lx, k), mix(line3(z) + 5 * Math.sin(z / 60), ly, k)); }); front.stroke(); front.restore();
+      front.save(); front.globalAlpha = 1 - span(film.t, 28.6, 29.1); front.strokeStyle = C.blue; front.lineWidth = mix(16, 5, k); front.lineCap = front.lineJoin = 'round'; 
+      LEFT.forEach(([y, end], n) => { const run = FULL[n]; front.beginPath(); run.forEach(([lx, ly], i) => { const z = -10 + (end + 10) * i / (run.length - 1); front.lineTo(mix(z, lx, k), mix(y(z), ly, k)); }); front.stroke(); }); front.restore();
       recorded(film.t);
     }
     show('area', t >= 24.25 && t < 27.2 ? (o3 < 1 ? kit.slit(line3, o3) : band(() => TOP, () => H)) : '');
@@ -108,9 +110,9 @@
   /** The app's row `top` at the top of the window, at this size, from the app's column `left` on. */
   const cam = (top, s) => `translate(${-(s - 1) * 540}px, ${-top * s}px) scale(${s})`;
 
-  const END = +el('root').dataset.duration;
+  const END = CUT.end ?? +el('root').dataset.duration;
   tl.to(film, { t: END, duration: END, ease: 'none', onUpdate: draw }, 0);
-  const words = (id, a, b) => sayAt(id, onBar(a), b && onBar(b));
+  const words = (id, a, b) => sayAt(id, onBar(a), CUT.until?.[id] ?? (b && onBar(b))); // `until`: gone earlier, for another scene follows
   gsap.set('.say, .key', { visibility: 'hidden' }); gsap.set('#t1', { visibility: 'visible' });
   [['t1', 0, 3.4], ['t2', 3.45, 6.1], ['t3', 6.2, 8.75], ['t4', 9.05, 11.4], ['t6', 11.55, 16.1], ['t7', 16.5, 18.8], ['t8', 19.2, 21.45], ['t9', 21.45, 24.35], ['t10', 24.45, 27.2], ['t11', 27.75, 30.6], ['t12', 30.65, 32.45], ['t13', 32.5, 37.5]].forEach(w => words(...w));
   tl.fromTo('#t11b', { opacity: 0 }, { opacity: 1, duration: 0.3 }, onBar(29.0)); gsap.set('#t11b', { opacity: 0 });
@@ -128,7 +130,7 @@
   light('dive', 18.4, 19.75, [48, 1000, 472, 292]); light('dive', 20.3, 0, [24, 1312, 1032, 352]); // the average, then marked blue and red on average
   gsap.set('#facts-cam', at(1396, 1.25, 26));
   tl.fromTo('#facts', { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, onBar(28.95));
-  window.FILM = { ...kit, line1, END };
+  window.FILM = { ...kit, line1, END, film };
   window.redraw = draw;
   draw();
   document.fonts.load('760 74px Film').then(() => window.redraw());

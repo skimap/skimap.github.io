@@ -49,6 +49,19 @@ Drawn things never look like the app, and nothing is drawn on the app's picture 
 
 **The music** (`score.py`) is one tune of our own, played by a few recorded instruments (VSCO 2 Community Edition, CC0): harp and violins have the tune, a marimba moves under it, low strings push on softly. The tune comes in when the map opens, the harp has it alone at "Honnan tudja?", and it waits for the tap on "Kékig". It breaks off with the signal, stops for the eight missing slopes, and comes back whole for "Töltsd le a síelésed". A bar is 2.7 s, and the scenes change on the bars (`BARS` in `film.js`). When scenes move, `ORDER` in `score.py` moves their bars of the tune with them. What the owner refused on 24 December: computed strings without a steady beat; mallets; and an orchestra with big drums, cymbals, horn and rushing strings ("overexaggerated"). Keep it calm.
 
+## Two shorter films
+
+The owner said yes to their storyboards on 26 December. They are cut from the long film, which stays as it is: `cut.js` moves its timeline to the bars that a film uses and plays new scenes between them. Which bars, the new scenes, and what the long film's scenes do otherwise there: `uploads.js` and `features.js`; the new words and windows: `uploads.html` and `features.html`. A change to the long film's scenes changes them too.
+
+| Film | Its own scenes | True because |
+|---|---|---|
+| `uploads`, 1 min 16 s: asks for a ski day | 0–8 s: Rögzíted a síelésed? Telefonnal vagy órával. / Rajzolj vele sítérképet! | drawn; the lines of three skiers become three of the real recorded runs |
+| | 17–22 s: Látszik rajta, milyen meredek. A szín a meredekség. | take `dive`, without the tap |
+| | 52–57 s: Név és dátum nélkül. A nap első és utolsó 300 métere lemarad. | `TRIM_M` in `day/clean.py`; the privacy page |
+| | 57–62 s: Még rövidebben: Megosztás. Egyszer kell beállítani. | a drawn phone, and no app is named. It worked on the owner's iPhone (26 December); Android's Share menu has not been tried on a phone |
+| `features`, 1 min 56 s: one ski day, asks people to look up their ski area | 33–38 s: Küldd el a többieknek. Egy link, a síterep képével. | the live picture and title of `siterkep.hu/t/siarena-vibe-park` |
+| | 84–95 s: Hol ebédelünk? / Hütték, bárok, WC-k. / Koppints, és mutatja az utat. | take `huts` at Hochkar: a hut, the bar and the toilets are in the picture, then the way from a made-up place. The app says that it does not know what is open, and the film promises nothing on that |
+
 ## Making it again
 
 ```
@@ -57,6 +70,7 @@ node video/film.mjs --shot dive --size 1188x2112 --keep      # the camera goes a
 node video/film.mjs --shot route --size 1620x3240 --keep
 node video/film.mjs --shot sun --size 1080x2160 --keep       # the same for sunny
 node video/film.mjs --shot resort --size 1080x2700 --keep
+node video/film.mjs --shot huts --size 1080x2160 --keep      # for the short film `features`
 node video/film.mjs --shot friends --size 1080x1920 --keep --site http://localhost:5199
 node video/film.mjs --shot add --size 1080x1920 --keep --site http://localhost:5199 --token T --gpx FILE
 node video/prepare.mjs          # once: it fetches GSAP
@@ -66,3 +80,5 @@ node video/lejto/prepare.mjs    # needs python3 with numpy; two minutes; or name
 `friends` and `add` need `local_servers.py`, `add` with an empty account.
 
 Then HyperFrames 0.10.68 in `video/lejto/` with `HYPERFRAMES_NO_TELEMETRY=1`: `check`, `render --quality delivery --output ../renders/lejto.mp4`.
+
+A shorter film: `node video/lejto/cut.mjs uploads` (or `features`) makes its page and its music in `video/renders/uploads/`; `check` and `render` run there.

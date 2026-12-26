@@ -13,6 +13,7 @@ import OwnerTools from './OwnerTools';
 import PriorityList from './PriorityList';
 import BottomSheet from './BottomSheet'
 import {ActionNote} from './DaySheet'
+import ShortcutKey from './ShortcutKey'
 import {TellSwitch} from './TellDays'
 import {useBackClose} from './useBackClose'
 
@@ -244,7 +245,7 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
         });
     };
     return {
-        id, methods, keys, note, editor, confirming, setConfirming, error, merged, linking, slot, showGoogle, erase,
+        id, methods, keys, note, editor, reloads, confirming, setConfirming, error, merged, linking, slot, showGoogle, erase,
         addPasskey: () => link(tk => linkPasskey(tk, 'register'), 'account.linked'),
         usePasskey: () => link(tk => linkPasskey(tk, 'login'), 'account.sameKey'),
         dropPasskey: (key: string) => secure(tk => removePasskey(key, tk), 'passkey', null),
@@ -293,10 +294,12 @@ interface BodyProps {
     keys?: PasskeyInfo[] | null;
     onRemovePasskey?: (id: string) => void;
     onSignOutOthers?: () => void;
+    /** Goes up when the other devices were signed out, which ends the shortcut's key: its state is read again. */
+    reloads?: number;
 }
 
 /** The phone's account sheet: sign-in methods, your days, the owner's tools, your id, then leaving. */
-export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}, keys, onRemovePasskey, onSignOutOthers}: BodyProps) {
+export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}, keys, onRemovePasskey, onSignOutOthers, reloads}: BodyProps) {
     const {t} = useLang();
     return (
         <div className="flex flex-col gap-5 pb-2">
@@ -306,6 +309,7 @@ export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, repo
                 <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
                 {token && <TellSwitch token={token}/>}
             </ListGroup>
+            {token && <ShortcutKey key={reloads} token={token} owner={!!owner}/>}
             {owner && <>
                 <ListGroup label={t('account.ownerSection')}>
                     <ListRow testId="account-reports" icon={<FlagIcon/>} title={t('account.reports')} value={String(reportCount)} chevron onClick={onReports}/>
@@ -335,6 +339,7 @@ export function ProfileTab({a, onAddDay, onSeeAll, owner, token}: {a: AccountSta
                 <ListRow testId="account-see-all" title={t('account.seeAll')} chevron onClick={onSeeAll}/>
                 {token && <TellSwitch token={token}/>}
             </ListGroup>
+            {token && <ShortcutKey key={a.reloads} token={token} owner={!!owner}/>}
             <AccountIdCard id={a.id}/>
             {owner && <>
                 <ListGroup label={t('account.ownerSection')}><OwnerTools token={owner.token} paused={owner.paused}/></ListGroup>
@@ -375,7 +380,7 @@ export default function AccountSheet({open, onClose, token, owner, paused, areas
                              onConfirm={a.erase} onCancel={() => a.setConfirming(false)}
                              methods={a.methods} linking={a.linking} googleSlot={a.showGoogle ? a.slot : null}
                              onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}
-                             keys={a.keys} onRemovePasskey={a.dropPasskey} onSignOutOthers={a.signOutOthers}/>
+                             keys={a.keys} onRemovePasskey={a.dropPasskey} onSignOutOthers={a.signOutOthers} reloads={a.reloads}/>
             </div>
         </BottomSheet>
     );

@@ -5,9 +5,9 @@ import {LangProvider} from '../i18n'
 import {GpxHelpRow} from './GpxHelp'
 
 afterEach(() => vi.unstubAllGlobals())
-const html = (open: boolean, lang = 'hu', android = false) => {
+const html = (open: boolean, lang = 'hu', menu: 'android' | 'ios' | null = null) => {
   vi.stubGlobal('navigator', {language: lang})
-  return renderToStaticMarkup(<LangProvider><GpxHelpRow open={open} onOpen={() => {}} android={android}/></LangProvider>)
+  return renderToStaticMarkup(<LangProvider><GpxHelpRow open={open} onOpen={() => {}} menu={menu}/></LangProvider>)
 }
 
 describe('GpxHelpRow', () => {
@@ -28,8 +28,9 @@ describe('GpxHelpRow', () => {
     }
     expect(h).toMatch(/<a [^>]*target="_blank"[^>]*rel="noreferrer"|<a [^>]*rel="noreferrer"[^>]*target="_blank"/)
   })
-  it('tells about the Share menu on Android only', () => {
-    expect(html(true, 'en', true)).toContain('From Android&#x27;s Share menu')
+  it('tells about the Share menu of the phone it is on', () => {
+    expect(html(true, 'en', 'android')).toContain('From Android&#x27;s Share menu')
+    expect(html(true, 'en', 'ios')).toContain('From the iPhone&#x27;s Share menu')
     expect(html(true, 'en')).not.toContain('Share menu')
   })
   it('speaks English', () => {

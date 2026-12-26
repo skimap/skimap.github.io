@@ -44,6 +44,9 @@ log = logging.getLogger(__name__)
 
 UPLOADS_PER_ACCOUNT = 100
 UPLOADS_PER_IP = 150
+# The key the iPhone shortcut sends instead of a session. It only adds days, and only so many a day, an owner's too.
+UPLOADS_PER_ADD_KEY = 10
+ADD_KEY_TTL_S = 365 * 86400  # after its last use
 ACCOUNTS_PER_IP = 5
 REPORTS_PER_ACCOUNT = 20
 # A report takes a visitor's track off the map at once, but only this many a day: from one account, from one
@@ -85,6 +88,8 @@ create table if not exists accounts(
   id text primary key, created text not null, google text unique);
 create table if not exists sessions(
   hash text primary key, account text not null, expires integer not null);
+create table if not exists add_keys(
+  hash text primary key, account text not null, made text not null, used integer not null, days integer not null default 0);
 create table if not exists credentials(
   id blob primary key, account text not null, cose blob not null, sign_count integer not null);
 create table if not exists challenges(
@@ -345,7 +350,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("update accounts set google=null where id=?", (gone,))  # unique: clear before setting
             if keep_google is None and gone_google is not None:
                 self._db.execute("update accounts set google=? where id=?", (gone_google, keep))
-            for table in ("uploads", "credentials", "push_subs", "day_push"):
+            for table in ("uploads", "credentials", "push_subs", "day_push", "add_keys"):
                 self._db.execute("update %s set account=? where account=?" % table, (keep, gone))
             self._trim_day_push(keep)
             self._db.execute("update or ignore reports set account=? where account=?", (keep, gone))
@@ -394,7 +399,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     @locked
     def end_sessions(self, account, keep=None):
-        """Sign the account out on every device, except the one whose token is `keep`."""
+        """Sign the account out on every device, except the one whose token is `keep`. Its key for adding days ends too."""
+        self.drop_add_key(account)
         with self._db:
             self._db.execute("delete from sessions where account=? and hash!=?",
                              (account, self._sha(keep.encode()) if keep else ""))
@@ -422,6 +428,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("delete from reports where account=?", (account,))
             self._db.execute("delete from sessions where account=?", (account,))
             self._db.execute("delete from credentials where account=?", (account,))
+            self._db.execute("delete from add_keys where account=?", (account,))
             self._db.execute("delete from push_subs where account=?", (account,))
             self._db.execute("delete from day_push where account=?", (account,))
             self._drop_orphan_notes()
@@ -429,6 +436,69 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         for uid in ids:
             self._remove_original(uid)
         self._note_deleted(uploads=ids, account=account)
+
+    # the key of the iPhone shortcut
+    @locked
+    def new_add_key(self, account):
+        """A new key that can add days to this account and nothing else; the one before it ends. Only its hash is kept,
+        so it can be shown this once."""
+        key = secrets.token_urlsafe(32)
+        self.drop_add_key(account)
+        with self._db:
+            self._db.execute("insert into add_keys(hash, account, made, used) values(?,?,?,?)",
+                             (self._sha(key.encode()), account, self._today(), self._now()))
+        return key
+
+    @locked
+    def account_for_add_key(self, key):
+        """(account, the name its daily limit counts under), or None for an unknown or expired key."""
+        if not isinstance(key, str):
+            return None
+        hashed = self._sha(key.encode())
+        row = self._db.execute("select account, used from add_keys where hash=?", (hashed,)).fetchone()
+        if not row or row[1] <= self._now() - ADD_KEY_TTL_S:
+            return None
+        return row[0], hashed
+
+    @locked
+    def add_key_used(self, hashed):
+        """The key added a day."""
+        with self._db:
+            self._db.execute("update add_keys set used=?, days=days+1 where hash=?", (self._now(), hashed))
+
+    @locked
+    def add_key_of(self, account):
+        """What Account shows: {"made", "used", "days"}, `used` None until the first day; None without a key."""
+        row = self._db.execute("select made, used, days from add_keys where account=? and used > ? order by rowid desc",
+                               (account, self._now() - ADD_KEY_TTL_S)).fetchone()
+        if not row:
+            return None
+        return {"made": row[0], "days": row[2],
+                "used": datetime.fromtimestamp(row[1], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if row[2] else None}
+
+    @locked
+    def drop_add_key(self, account):
+        """Noted beside the database, so that a restored backup does not switch the key on again."""
+        keys = [r[0] for r in self._db.execute("select hash from add_keys where account=?", (account,))]
+        with self._db:
+            self._db.execute("delete from add_keys where account=?", (account,))
+        self._note_deleted(keys=keys)
+
+    @locked
+    def check_add_key_allowed(self, hashed, ip):
+        """Read-only: raise 429 when this key or this address has used up today's attempts. Staff keys have the limit
+        too: a key travels in a shortcut, so it is worth less trust than a sign-in."""
+        if (self._count("upload_add_key", hashed) >= UPLOADS_PER_ADD_KEY
+                or self._count("upload_ip", self._hmac(b"ip:", ip)) >= UPLOADS_PER_IP):
+            raise StoreError(429, "upload_limit")
+
+    @locked
+    def count_add_key_attempt(self, hashed, ip):
+        """Counted for the key and the address, not for the account: a stolen key cannot use up the person's own limit."""
+        with self._db:
+            self._purge_old_limits()
+            self._bump("upload_add_key", hashed)
+            self._bump("upload_ip", self._hmac(b"ip:", ip))
 
     # passkey credentials and challenges
     @locked
@@ -606,10 +676,11 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             log.warning("date backfill: skipped %d upload(s)", len(skipped))
         return filled
 
-    def _note_deleted(self, uploads=(), account=None):
+    def _note_deleted(self, uploads=(), account=None, keys=()):
         """Remember what people deleted in a file beside the database: a backup from before the deletion brings the
         rows back, and apply_deleted() then takes them out again."""
         lines = [f"upload {u}\n" for u in uploads] + ([f"account {account}\n"] if account else [])
+        lines += [f"key {k}\n" for k in keys]
         if lines:
             with open(os.path.join(self.path, DELETED_FILE), "a", encoding="ascii") as f:
                 f.writelines(lines)
@@ -624,11 +695,15 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
         done = 0
         with self._lock:
             for kind, ident in (n for n in noted if len(n) == 2):
-                table = {"upload": "uploads", "account": "accounts"}.get(kind)
-                if not table or not self._db.execute(f"select 1 from {table} where id=?", (ident,)).fetchone():
+                table, column = {"upload": ("uploads", "id"), "account": ("accounts", "id"),
+                                 "key": ("add_keys", "hash")}.get(kind, (None, None))
+                if not table or not self._db.execute(f"select 1 from {table} where {column}=?", (ident,)).fetchone():
                     continue
                 if kind == "account":
                     self.delete_account(ident)
+                elif kind == "key":
+                    with self._db:
+                        self._db.execute("delete from add_keys where hash=?", (ident,))
                 else:
                     with self._db:
                         self._drop_upload_rows(ident)
@@ -1309,8 +1384,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
 
     @locked
     def sweep(self):
-        """Drop expired challenges, sessions, push notes and deleted parts' ids and yesterday's limit counters; the
-        binned days of accounts that no longer exist, old re-clean backups, and originals a crash left behind."""
+        """Drop expired challenges, sessions, keys for adding days, push notes and deleted parts' ids and yesterday's
+        limit counters; the binned days of accounts that no longer exist, old re-clean backups, and originals a crash left behind."""
         left = [r[0] for r in self._db.execute(
             "select u.id from uploads u join tracks t on t.id='day-'||u.id where t.state='bin' "
             "and coalesce(t.changed, 0) < ? and u.account not in (select id from accounts)",
@@ -1328,6 +1403,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin):
             self._db.execute("delete from gone_parts where at < ?", (self._now() - GONE_TTL_S,))
             self._db.execute("delete from challenges where expires <= ?", (self._now(),))
             self._db.execute("delete from sessions where expires <= ?", (self._now(),))
+            self._db.execute("delete from add_keys where used <= ?", (self._now() - ADD_KEY_TTL_S,))
             self._purge_old_limits()
         for uid in left:
             self._remove_original(uid)

@@ -15,6 +15,8 @@ interface ImportMetaEnv {
   readonly VITE_DAY_URL?: string;
   /** Google sign-in client id; empty or unset hides the Google button. */
   readonly VITE_GOOGLE_CLIENT_ID?: string;
+  /** The iPhone shortcut's page on iCloud; empty hides it. */
+  readonly VITE_SHORTCUT_URL?: string;
 }
 
 interface ImportMeta {

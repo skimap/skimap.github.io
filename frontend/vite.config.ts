@@ -71,7 +71,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         // The studio is its own page; the app's service worker never answers for it.
         navigateFallbackDenylist: [/\/studio(\/|$)/],
-        importScripts: ['push-config.js', 'push-sw.js', 'share-sw.js'],
+        importScripts: ['push-config.js', 'push-sw.js', 'share-sw.js', 'link-sw.js'],
         clientsClaim: false,
         skipWaiting: false,
         // The tiles host is any origin but the app's own; routes match on the path. Each

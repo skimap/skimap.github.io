@@ -264,7 +264,7 @@ describe('the service worker on a push', () => {
   })
   it('gets the day server address from a file the build writes, imported first', () => {
     const config = readProjectFile('vite.config.ts')
-    expect(config).toContain("importScripts: ['push-config.js', 'push-sw.js', 'share-sw.js']")
+    expect(config).toContain("importScripts: ['push-config.js', 'push-sw.js', 'share-sw.js', 'link-sw.js']")
     expect(config).toContain('self.SKIMAP_DAY_URL = ')
   })
 })

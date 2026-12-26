@@ -7,7 +7,6 @@ on:
   push:
     branches: ["main"]
     paths:
-      - "tracks/**"
       - "ski_renderer/**"
       - "tools/**"
       - "requirements-tiles.txt"

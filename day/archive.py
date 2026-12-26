@@ -1,4 +1,4 @@
-"""One-off import of the GPX archive (the repository's tracks/ folder) into the day server.
+"""One-off import of the GPX archive (the tracks/ folder the repository had until December 2026) into the day server.
 
     python3 -m day.archive TRACKS_DIR [--data DIR]
 

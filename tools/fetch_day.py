@@ -23,7 +23,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 OUT_DIR = Path('build/gpx')
-LEGACY_DIR = REPO / 'tracks' / 'raw' / 'all'
+LEGACY_DIR = REPO / 'tracks' / 'raw' / 'all'  # a copy that has the recordings itself; this repository no longer does
 DECISIONS = Path('build/day/decisions.json')
 CACHE_PATH = Path('build/day-export-cache.json.gz')
 EXPORTED_FILE = REPO / 'build' / 'day-exported.json'  # {"exported": epoch seconds, "source": "live"|"cached"}

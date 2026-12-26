@@ -10,6 +10,6 @@ The program code is under the licence in [LICENSE](LICENSE). The data is not: th
 | Tree heights used for the shade | inside `sun` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). ETH Zurich, Lang et al. 2022 |
 | Weather | asked while the app runs, not stored here | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Open-Meteo.com](https://open-meteo.com/) |
 | Map lettering (Noto Sans) | `assets/fonts/` on `tiles.siterkep.hu` | [SIL Open Font License 1.1](frontend/font-license.txt) |
-| Recorded ski days (`tracks/`) | this repository | They belong to the people who recorded them. They are here for making this map; no licence for other uses is given |
+| Recorded ski days | not in this repository any more; its old versions hold some | They belong to the people who recorded them. They were given for making this map; no licence for other uses is given |
 
 If you publish something made from the map files, name the sources above, and offer a database made from the ODbL files under the ODbL too.

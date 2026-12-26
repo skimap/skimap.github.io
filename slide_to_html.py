@@ -8,7 +8,7 @@ import color as c
 # Directories
 #merge_directory = "tracks/to_be_merged/"     # Tracks to be merged
 merge_directory = "tracks/tracks_to_split/Morning_Activity/"     # Tracks to be merged
-#merge_directory = "tracks/raw/Ivett Ördög/Visegrád/"     # Tracks to be merged
+#merge_directory = "tracks/raw/Visegrád/"     # Tracks to be merged
 skiing = 0
 
 # coloring scheme

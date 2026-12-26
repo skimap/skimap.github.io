@@ -129,7 +129,7 @@ struct Config {
 const HELP: &str = "ski_renderer: render ski track tiles
 
 Options (defaults in brackets):
-  --input DIR          GPX folder                      [<repo>/tracks/raw/all]
+  --input DIR          GPX folder                      [<repo>/build/gpx]
   --output DIR         tile root                       [<repo>/tiles]
   --lifts FILE         lift GeoJSON (LineStrings)      [<repo>/json/lifts/lifts.geojson]
   --min-zoom N                                         [6]
@@ -155,7 +155,7 @@ fn repo_root() -> PathBuf {
 fn parse_args() -> Config {
     let root = repo_root();
     let mut c = Config {
-        input: root.join("tracks/raw/all"),
+        input: root.join("build/gpx"),
         output: root.join("tiles"),
         lifts: root.join("json/lifts/lifts.geojson"),
         min_zoom: 6, max_zoom_piste: 18, max_zoom_heat: 16,

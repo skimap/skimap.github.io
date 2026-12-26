@@ -19,7 +19,7 @@ Check: `python3 -c "import cryptography; print('ok')"` prints `ok`.
 
 ## 2. Put the code beside the live server (on the VM)
 
-A small sparse checkout holds just the server folders, not the whole track archive. The published server guide creates `/opt/skimap-src` when you update the live server; if it is not there yet, the clone line below creates it, and if it already exists, skip that line.
+A small sparse checkout holds just the server folders, not the whole repository. The published server guide creates `/opt/skimap-src` when you update the live server; if it is not there yet, the clone line below creates it, and if it already exists, skip that line.
 
 ```
 sudo git clone --depth 1 --filter=blob:none --sparse \
@@ -181,7 +181,7 @@ Account (for an owner) has two more rows under **Reports to review**: **Map upda
 
 ## 11. The studio: editors and the archive import
 
-The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks and slope sections. This step makes editors and moves the old GPX archive (the repository's `tracks/`) onto the server, once.
+The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks and slope sections. This step makes editors and moves the old GPX archive onto the server, once.
 
 1. **Update the server code (on the VM).** Do the commands under "Updating" below (the sparse checkout's `day` folder now carries `resorts.json`), then `sudo systemctl restart skimap-day`. Check: `curl -s http://127.0.0.1:8788/day/health` prints `ok`.
 
@@ -196,21 +196,21 @@ The studio (`https://siterkep.hu/studio/`) is where editors sort and fix tracks 
 
    If an editor signs in on a second device with another method (say Google instead of the passkey), they should link it to their account (Account, Sign-in methods; this needs a sign-in from the last 10 minutes), not make a second account: the editor role is tied to the account ID and would not apply to the new one.
 
-3. **Import the archive once (on the VM).** Add `tracks` to the sparse checkout, take the newest `main`, run the import, then drop `tracks` again so the 220 MB folder does not stay on the VM:
+3. **Import the archive once (on the VM).** Done for the live server: it has the recordings, and its backup too. A new server gets them back from a backup ([setup-backups.md](setup-backups.md)). Since December 2026 the recordings are not in the repository; only its old versions hold them, so without a backup take them from there:
 
    ```
+   sudo git -C /opt/skimap-src fetch --depth 1 origin 7edcb0cea2554601e9adbce74564b8556dd5f8ee
    sudo git -C /opt/skimap-src sparse-checkout add tracks
-   sudo git -C /opt/skimap-src fetch --depth 1 origin main
    sudo git -C /opt/skimap-src reset --hard FETCH_HEAD
    cd /opt/skimap-live && sudo -u skimap python3 -m day.archive /opt/skimap-src/tracks --data /var/lib/skimap-day
    sudo git -C /opt/skimap-src sparse-checkout set live day
    ```
 
-   The import prints `archive import: N on the map, N unsorted, N duplicates, N without readable points`, then the count per resort. Check: "on the map" is 146, the number of files in `tracks/raw/all` (every one of them is imported, even byte-identical ones). The other files from `tracks/` are unsorted: they stay off the map until someone presses "Add to map" in the studio. Running the import again adds nothing. The service keeps running meanwhile, and nginx is not touched.
+   Then update the server code again ("Updating" below). The import prints `archive import: N on the map, N unsorted, N duplicates, N without readable points`, then the count per resort. Check: "on the map" is 146, the number of files in `tracks/raw/all` (every one of them is imported, even byte-identical ones). The other files are unsorted: they stay off the map until someone presses "Add to map" in the studio. Running the import again adds nothing. The service keeps running meanwhile, and nginx is not touched.
 
 4. **Check the next build.** Run "Update the map now" (Account, as owner) or wait for the night. The nightly log of the day step says `day export: <n> parts, <m> archive files (live)`, and the map looks exactly as before.
 
-5. **If the day server is down at night.** The build uses the last good export, which the tiles workflow keeps encrypted in the GitHub Actions cache; the log then says `(cached)`. The order is live, then cached, then the repository's `tracks/raw/all` (only while the import has not run, or nothing was ever cached; the log says `(repository)`). If none of these is available, the build stops without publishing, and the site keeps the previous map. Rotating `DAY_EXPORT_TOKEN` drops the cached export (it cannot be decrypted with the new token); the next night that the server answers caches it again. `tracks/` stays in the repository, read-only, until the owner approves its removal.
+5. **If the day server is down at night.** The build uses the last good export, which the tiles workflow keeps encrypted in the GitHub Actions cache; the log then says `(cached)`. The order is live, then cached. If neither is available, the build stops without publishing, and the site keeps the previous map. Rotating `DAY_EXPORT_TOKEN` drops the cached export (it cannot be decrypted with the new token); the next night that the server answers caches it again.
 
 6. **Good to know.** The resort list behind the offline downloads and the sun data comes from the tracks the build received (`build/gpx`). A resort whose only tracks are hidden gets no offline or sun data until one of them is restored.
 
@@ -323,7 +323,7 @@ Then take the `location /day/` block out of the nginx file and run `sudo nginx -
 
 On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` user and root):
 
-- the originals: each upload's full GPX file as the visitor sent it, gzipped, under `originals/` with a random name. They keep the real dates, clock times and positions, including the start and end of the day. They never leave the VM;
+- the originals: a GPX file with each upload's whole route, heights and times, gzipped, under `originals/` with a random name. What else was in the visitor's file (a name, a note, a pulse) is not kept; at its start the server takes it out of files stored before 2026-12-27 too. They hold the real dates, clock times and positions, including the start and end of the day. They leave the VM only in the backup ([setup-backups.md](setup-backups.md));
 - accounts: a random id and the date the account was created (no name, no email);
 - uploads: the date each was added, the date of the ski day (from the file, or as the person corrected it; only their own account is told it), its season and its cleaned parts;
 - sessions, as hashes (the token itself is not stored);

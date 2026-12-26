@@ -19,7 +19,8 @@ called wrong without marking a stretch (day-10, 11, 16, 17) plus day-01, "not su
   (and 10 days), looked at once, at the end.
 - The page never shows the drafted answer, so people are not led by it.
 - Hochkar has only 14 places: 76 recorded runs give no more clear ones. Kaprun has 5 look-alikes, not 8.
-- Hochkar's lines come from the public map tiles. No GPX file is kept here.
+- Hochkar's lines come from the public map tiles. No GPX file is kept here: `days.json` names files of `tracks/raw/all`, which left the
+  repository in December 2026. For a copy, in the repository's root: `git archive 7edcb0c tracks/raw/all | tar x` (git ignores it there).
 
 ## Reading the answers
 The page keeps one document per answer in its own store, collection `answers`:

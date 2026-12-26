@@ -36,7 +36,7 @@ except ImportError:
 # -----------------------------------------------------------------------------
 # CONFIGURATION
 # -----------------------------------------------------------------------------
-MERGE_DIRECTORY = os.environ.get("SKIMAP_GPX_DIR", "tracks/raw/all")
+MERGE_DIRECTORY = os.environ.get("SKIMAP_GPX_DIR", "build/gpx")
 OUTPUT_GEOJSON_DIR = "tracks_geojson"
 TILES_OUTPUT_DIR = "tiles"
 SKI_AREAS_FILE = "json/ski_areas/ski_areas.geojson"

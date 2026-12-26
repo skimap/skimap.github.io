@@ -1,10 +1,12 @@
 htmls/
 lifts.geojson
 runs.geojson
-tracks/eeee
-tracks/splitted/
-tracks/test/
-tracks/tracks_to_split/
+# Recordings never go into this public repository.
+/tracks/
+/tracks_geojson/
+/test_identified/
+/shared/
+/*.gpx
 *.pyc
 .vscode/settings.json
 build_and_run.bat

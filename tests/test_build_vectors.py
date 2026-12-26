@@ -57,8 +57,8 @@ def test_two_builds_of_the_same_input_give_the_same_archives(tmp_path):
 def test_build_vectors_smoke(tmp_path):
     gpx = tmp_path / 'gpx'
     gpx.mkdir()
-    for f in sorted((REPO / 'tracks' / 'raw' / 'all').glob('*.gpx'))[:3]:
-        shutil.copy(f, gpx)
+    for n in ('lift_and_runs', 'one_run', 'run_out'):
+        shutil.copy(REPO / 'tests' / 'fixtures' / 'day' / f'{n}.gpx', gpx)
     out = build_vectors(tmp_path / 'out', RENDERER, input_dir=gpx)
     assert set(out) == {'tracks', 'descents', 'heat'}
     assert all(p.exists() for p in out.values())

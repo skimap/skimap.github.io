@@ -56,6 +56,8 @@ export function stepName(s: Step, t: (k: StringKey) => string): string {
 
 const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60));
+/** The start and the minutes as they are shown, added up: "09:00" and "11 min" never arrive at "09:10". */
+const arrival = (depart: Date, seconds: number) => hhmm(new Date(Math.floor(depart.getTime() / 60000) * 60000 + minutes(seconds) * 60000));
 
 function readClose(): string {
     try {
@@ -92,7 +94,7 @@ export function shouldAskLocation(o: {visible: boolean; fromKind: 'location' | '
 /** "18 min · 2 lifts · arrive 14:22", for the sheet and the minimised bar. */
 export function routeSummary(r: RouteOk, depart: Date, t: (k: StringKey) => string): string {
     return format(t(r.lifts === 0 ? 'route.summaryNone' : r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
-        min: minutes(r.total), lifts: r.lifts, time: hhmm(new Date(depart.getTime() + r.total * 1000)),
+        min: minutes(r.total), lifts: r.lifts, time: arrival(depart, r.total),
     });
 }
 
@@ -643,7 +645,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const shareArrival = to && computed && computed.result.ok ? () => {
         const r = computed.result;
         if (!r.ok) return;
-        onShare({kind: 'pin', at: to, label: t('share.pinDefault'), time: hhmm(new Date(computed.depart.getTime() + r.total * 1000))});
+        onShare({kind: 'pin', at: to, label: t('share.pinDefault'), time: arrival(computed.depart, r.total)});
     } : undefined;
 
     const sendToGroup = onSendToGroup && to && computed && computed.result.ok ? () => onSendToGroup({at: to, mode, noLifts}) : undefined;

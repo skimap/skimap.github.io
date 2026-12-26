@@ -4,6 +4,7 @@ import {DAY_END, DAY_START, STEP, addDays, hhmm, localParts} from '../sun/clock'
 import {hourAt, snowLast24h} from '../sun/forecast'
 import {weatherLine} from '../sun/hints'
 import {buttonClass} from '../ui/Button'
+import {decimal} from '../ui/num'
 import {Segmented} from '../ui/Segmented'
 import type {SunModel} from './useSun'
 
@@ -62,7 +63,9 @@ export default function SunPanel({model, covered, lang, onHeight, raised = false
     // An area without sun data yet still has the weather, so the time controls stay.
     const soon = model.status === 'nosun';
     const ready = (model.status === 'ready' && model.block !== null) || soon;
-    const msg = (m: { key: StringKey; params?: Record<string, string | number> }) => format(t(m.key), m.params ?? {});
+    const shownNumber = (v: string | number) => typeof v === 'number' && !Number.isInteger(v) ? decimal(v, 1, lang) : v;
+    const msg = (m: { key: StringKey; params?: Record<string, string | number> }) =>
+        format(t(m.key), Object.fromEntries(Object.entries(m.params ?? {}).map(([k, v]) => [k, shownNumber(v)])));
     const hour = hourAt(model.forecast, model.ymd, model.minutes);
     const weather = weatherLine(hour, snowLast24h(model.forecast, model.ymd, model.minutes), model.source, model.ageMs);
     const weatherText = weather.map(msg).join(' · ');

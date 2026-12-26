@@ -33,6 +33,17 @@ describe('dayOptions', () => {
     });
 });
 
+describe('SunPanel weather line', () => {
+    it('writes the fresh snow with a decimal comma in Hungarian and a point in English', () => {
+        const hours = Array.from({length: 24}, (_, i) => new Date(Date.UTC(2026, 0, 14, 10 + i)).toISOString().slice(0, 16))
+            .map((t, i) => ({t, temp: -4, cloud: 10, snow: i ? 1 : 1.4}));
+        const m = model({forecast: {fetchedAt: 0, hours}});
+        const text = (lang: 'hu' | 'en') => renderToStaticMarkup(<LangProvider><SunPanel model={m} covered={false} lang={lang} onHeight={() => {}}/></LangProvider>);
+        expect(text('hu')).toContain('24,4 cm');
+        expect(text('en')).toContain('24.4 cm');
+    });
+});
+
 describe('SunPanel day control', () => {
     it('truncates rather than widening the panel', () => {
         const h = html(model());

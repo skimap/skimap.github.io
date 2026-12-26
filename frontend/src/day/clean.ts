@@ -294,6 +294,8 @@ export const _pieceParts = pieceParts
 /** Resorts as [name, lat, lon], in the order day/resorts.py load_resorts() gives them. */
 export type ResortList = [string, number, number][]
 
+export type OnSlope = (p: Pt) => boolean
+
 const RESORT_KM = 5.0
 const RESORT_BOX_DEG = 0.1
 
@@ -311,7 +313,8 @@ export function inResort(p: Pt, resorts: ResortList): boolean {
   return false
 }
 
-export function cleanDay(segments: Seg[], resorts?: ResortList | null): CleanResult {
+/** `onSlope`: is a point at a lift or on a slope (slopes.ts)? A day's end there is not cut along the track. */
+export function cleanDay(segments: Seg[], resorts?: ResortList | null, onSlope?: OnSlope | null): CleanResult {
   let dropped = 0
   let pieces: Seg[] = []
   let dayFirst: Pt | null = null
@@ -372,9 +375,11 @@ export function cleanDay(segments: Seg[], resorts?: ResortList | null): CleanRes
     if (dists[pi][i] <= total - TRIM_M) before.push(x)
   })
   const away = (x: number, from: Pt[]) => from.every(e => dist(pieces[seq[x][0]][seq[x][1]], e) >= TRIM_M)
-  const start = inside.find(x => away(x, [dayFirst!, survFirst!])) ?? inside[0] ?? -1
+  let start = inside.find(x => away(x, [dayFirst!, survFirst!])) ?? inside[0] ?? -1
   before.reverse()
-  const end = before.find(x => away(x, [dayLast!, survLast!])) ?? before[0] ?? -1
+  let end = before.find(x => away(x, [dayLast!, survLast!])) ?? before[0] ?? -1
+  if (onSlope?.(dayFirst!) && onSlope(survFirst!)) start = 0
+  if (onSlope?.(dayLast!) && onSlope(survLast!)) end = seq.length - 1
   const trimmed: Seg[] = []
   if (start >= 0 && end >= start) {
     let cur: Seg | null = null

@@ -336,4 +336,4 @@ On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` us
 - reports, with their reason;
 - `deleted.txt`: the random ids of deleted uploads and accounts and the hashes of switched-off shortcut keys, so that a restored backup does not bring them back.
 
-What leaves the VM is only the cleaned ski parts the nightly build downloads: no date apart from the season (like `2025-26`), no clock times, and the first and last 300 m of the day trimmed away where they lie outside a ski area. Neither nginx (`access_log off` in the block) nor the day server writes an access log.
+What leaves the VM is only the cleaned ski parts the nightly build downloads: no date apart from the season (like `2025-26`), no clock times, and the first and last 300 m of the day trimmed away, except at an end that is at a ski lift or on a slope (`day/slopes.py`). Neither nginx (`access_log off` in the block) nor the day server writes an access log.

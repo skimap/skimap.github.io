@@ -1,10 +1,11 @@
 // Adding several days at once: the pure part. One list item per picked file; the runner and the list UI build on this.
-import {cleanDay, type CleanResult, type ResortList, type Seg} from './clean'
+import {cleanDay, type CleanResult, type OnSlope, type ResortList, type Seg} from './clean'
 import type {DayResult, UploadOk} from './client'
 import {afterRead, rejectCode, type RejectCode} from './dayState'
 import {dayOk} from './dayDate'
 import {domParser, MAX_BYTES, parseGpx, type XmlParser} from './gpx'
 import {asGpx} from './recording'
+import {loadSlopes} from './slopes'
 import {nearestResort, onlyResortNear, summarize, type DaySummary} from './summary'
 
 export const MAX_BATCH = 100
@@ -51,8 +52,10 @@ export function firstDate(segments: Seg[]): string | null {
 }
 
 /** Read one picked file: FIT to GPX, size, UTF-8, GPX, clean, summary. Never throws. The single-file sheet and the batch share it.
- *  `centres` are the resort centres the server cleans with (day/resorts.json); without them the map's own list stands in. */
-export async function readDay(picked: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser, centres?: ResortList): Promise<Read> {
+ *  `centres` are the resort centres the server cleans with (day/resorts.json); without them the map's own list stands in.
+ *  `slopes` tells which of the day's ends is at a lift or on a slope. */
+export async function readDay(picked: File, resorts: Record<string, [number, number]>, parse: XmlParser = domParser, centres?: ResortList,
+  slopes: (segments: Seg[]) => Promise<OnSlope | null> = loadSlopes): Promise<Read> {
   try {
     const file = await asGpx(picked)
     if (file.size > MAX_BYTES) return {ok: false, code: 'too_large'}
@@ -60,7 +63,7 @@ export async function readDay(picked: File, resorts: Record<string, [number, num
     let text: string
     try { text = new TextDecoder('utf-8', {fatal: true}).decode(buf) } catch { return {ok: false, code: 'not_gpx'} }
     const segments = parseGpx(text, parse)
-    const result = cleanDay(segments, centres ?? Object.entries(resorts).map(([name, [lat, lon]]) => [name, lat, lon]))
+    const result = cleanDay(segments, centres ?? Object.entries(resorts).map(([name, [lat, lon]]) => [name, lat, lon]), await slopes(segments))
     const resort = nearestResort(result, resorts) ?? onlyResortNear(result, centres ?? [])
     return {ok: true, file, result, summary: summarize(result, resort), date: firstDate(segments)}
   } catch (err) {

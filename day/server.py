@@ -30,6 +30,7 @@ from .mapwatch import MapWatch
 from .nightly import Nightly, fetch_descents, fetch_manifest, parse_at
 from .passkey import PasskeyError
 from .resorts import guess_resort, load_resorts
+from .slopes import load_slopes
 from .shortcut import language, said_added, said_not
 from .version import version
 from .store import FRESH_SIGN_IN_S, DayStore, StoreError
@@ -622,7 +623,7 @@ class Handler(BaseHTTPRequestHandler):
             count_attempt()  # failed attempts count too
             try:
                 segments = parse_gpx(data)
-                result = clean_day(segments, store.resorts)
+                result = clean_day(segments, store.resorts, server.on_slope)
             except GpxError as e:
                 raise ApiError(413 if e.code == "too_large" else 400, e.code) from None
             except CleanError as e:
@@ -709,6 +710,7 @@ class DayServer(ThreadingHTTPServer):
     pusher = None
     clock = staticmethod(time.time)
     last_push = None
+    on_slope = None  # day/slopes.py: is a point at a lift or on a slope? None: both ends of every day are cut
 
     def notify_upload(self) -> None:
         """Tell the owners about an upload: at most one push per PUSH_EVERY, never blocks, never raises."""
@@ -755,7 +757,7 @@ class DayServer(ThreadingHTTPServer):
 def make_server(port: int, origins, store: DayStore, google_client_id, google_keys,
                 export_token: str, host: str = "127.0.0.1",
                 builds=None, pusher=None, clock=time.time,
-                backup_token: str = "") -> ThreadingHTTPServer:
+                backup_token: str = "", on_slope=None) -> ThreadingHTTPServer:
     server = DayServer((host, port), Handler)
     server.origins = frozenset(origins)
     server.store = store
@@ -765,6 +767,7 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.backup_token = backup_token.encode("utf-8")  # empty: nobody can report backups
     server.builds = builds if builds is not None else Builds("")
     server.pusher = pusher
+    server.on_slope = on_slope
     server.clock = clock
     server.push_lock = threading.Lock()
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
@@ -863,7 +866,7 @@ def main() -> None:
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
                          env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token,
                          pusher=make_pusher(os.path.join(store.path, "vapid.pem")),
-                         builds=builds, backup_token=backup_token)
+                         builds=builds, backup_token=backup_token, on_slope=load_slopes())
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
     threading.Thread(target=catch_up, args=(store,), daemon=True).start()
     jobs = []

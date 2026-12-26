@@ -35,6 +35,10 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
       D <= total - TRIM_M that is as far from both last ends: a phone that lies still still
       collects metres, and those must not use up the cut. When no index is that far away (a day on
       one tiny hill) the distance along the track alone decides. None if there is no such pair.
+      An open end is not cut: when both first ends (raw and surviving) are at a lift or on a slope,
+      the first index is that of the first point; when both last ends are, the last index is that
+      of the last point. on_slope says so of a point (day/slopes.py); with on_slope=None no end is
+      open. Only the place counts, never "in a resort": a hotel in a ski village keeps its cut.
    b. Radius cut. An end counts only when it lies outside every resort: guess_resort([end], resorts)
       is None (the same 5 km rule the server uses to name a resort); with resorts=None every end
       counts. A day that starts and ends in a resort keeps its runs near the base, where it is
@@ -378,7 +382,7 @@ def _piece_parts(pts):
     return parts, road, lift_m, flat_m
 
 
-def clean_day(segments, resorts=None):
+def clean_day(segments, resorts=None, on_slope=None):
     dropped = 0
     pieces = []
     day_first = day_last = None
@@ -433,6 +437,11 @@ def clean_day(segments, resorts=None):
         return all(_dist(p, e) >= TRIM_M for e in from_ends)
     start = next((x for x in inside if away(x, first_ends)), inside[0] if inside else -1)
     end = next((x for x in reversed(before) if away(x, last_ends)), before[-1] if before else -1)
+    if on_slope:  # at a lift or on a slope there is no private place to hide
+        if all(on_slope(e) for e in first_ends):
+            start = 0
+        if all(on_slope(e) for e in last_ends):
+            end = len(seq) - 1
     trimmed = []
     if start >= 0 and end >= start:
         cur, cur_pi = None, -1

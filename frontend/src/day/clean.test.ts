@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest'
 import {CleanError, cleanDay, dist, liftLike, seasonOf, _pieceParts, type Pt, type ResortList, type Seg} from './clean'
+import {inCell} from './slopes'
 
-interface Fixture { segments: Seg[]; resorts?: ResortList; expect: {error: string | null; parts?: number; drops?: number[]; lengths?: number[]; dropped_jumps?: number; far_from_door?: number; plain?: {parts: number; drops: number[]}} }
+interface Fixture { segments: Seg[]; resorts?: ResortList; slopes?: string; expect: {error: string | null; parts?: number; drops?: number[]; lengths?: number[]; dropped_jumps?: number; far_from_door?: number; plain?: {parts: number; drops: number[]}} }
 
 // The same files tests/test_day_clean.py runs: both languages must agree on them.
 const modules = import.meta.glob('../../../tests/fixtures/day/*.json', {eager: true, import: 'default'}) as Record<string, Fixture>
@@ -10,6 +11,12 @@ const FIX: Record<string, Fixture> = Object.fromEntries(
 const NAMES = Object.keys(FIX).sort()
 
 const load = (name: string) => FIX[name]
+const slopesOf = (name: string) => {
+  const hex = load(name).slopes
+  if (!hex) return undefined
+  const cell = Uint8Array.from(hex.match(/../g)!, b => parseInt(b, 16))
+  return (p: Pt) => inCell(cell, p[0], p[1])
+}
 const segs = (name: string): Seg[] => load(name).segments.map(s => s.map(p => [...p] as Pt))
 function codeOf(fn: () => unknown): string | null {
   try { fn() } catch (e) { return (e as CleanError).code }
@@ -19,14 +26,14 @@ function codeOf(fn: () => unknown): string | null {
 it('has the whole fixture set', () => {
   for (const n of ['one_run', 'lift_and_runs', 'car_road', 'gps_jump', 'gap_split', 'flat_walk', 'two_days',
     'loop_to_base', 'loop_glitch_start', 'loop_glitch_end', 'resort_base', 'hole_in_recording', 'door_in_resort',
-    'rise_in_run', 'long_climb', 'magic_carpet', 'drag_lift', 'run_out']) expect(NAMES).toContain(n)
+    'rise_in_run', 'long_climb', 'magic_carpet', 'drag_lift', 'run_out', 'open_ends', 'open_start']) expect(NAMES).toContain(n)
 })
 
 describe.each(NAMES)('fixture %s', name => {
   it('gives the expected parts', () => {
     const want = load(name).expect
     let result
-    try { result = cleanDay(segs(name), load(name).resorts) } catch (e) {
+    try { result = cleanDay(segs(name), load(name).resorts, slopesOf(name)) } catch (e) {
       expect((e as CleanError).code).toBe(want.error)
       return
     }
@@ -290,6 +297,27 @@ describe('resort_base', () => {
     expect(plain.parts.map(p => Math.round(p.drop))).toEqual(load('resort_base').expect.plain!.drops)
     expect(length(kept)).toBeGreaterThan(length(plain) + 350)
     expect(cleanDay(segs('resort_base'), []).parts).toEqual(plain.parts)
+  })
+
+  it('cuts nothing at an end that is at a lift, and everything as before at the other end', () => {
+    const day = segs('open_start')
+    const {parts: [open]} = cleanDay(day, load('open_start').resorts, slopesOf('open_start'))
+    const {parts: [cut]} = cleanDay(day, load('open_start').resorts)
+    expect(open.points[0].slice(0, 2)).toEqual(day[0][0].slice(0, 2))
+    const last = (part: {points: Pt[]}) => part.points[part.points.length - 1]
+    expect(last(open).slice(0, 3)).toEqual(last(cut).slice(0, 3))
+  })
+
+  it('cuts an end as before when only one of its two points, raw and surviving, is at a lift', () => {
+    const [seg] = segs('open_start')
+    const glitch: Pt = [seg[0][0] + 0.018, seg[0][1], seg[0][2], seg[0][3] - 3]
+    const resorts = load('open_start').resorts
+    expect(cleanDay([[glitch, ...seg]], resorts, slopesOf('open_start')).parts).toEqual(cleanDay([seg], resorts).parts)
+  })
+
+  it('still erases by radius an end that is at a lift but outside every resort', () => {
+    const day = segs('open_ends')
+    expect(cleanDay(day, [], slopesOf('open_ends')).parts).toEqual(cleanDay(day, []).parts)
   })
 
   it('still erases by radius an end that is outside every resort', () => {

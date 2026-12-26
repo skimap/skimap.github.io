@@ -18,5 +18,5 @@ One line each; how to do it is behind the link. Write the date into the last col
 | "Back to the previous map" was tried once | GitHub, Actions | [setup-r2.md](setup-r2.md) | |
 | The site and the map files send security headers | Cloudflare, Rules | [setup-r2.md](setup-r2.md), "Headers" | |
 | The iPhone shortcut is made and its link is in `SHORTCUT_URL` | an iPhone or a Mac, then GitHub | [setup-day.md](setup-day.md), step 12 | |
-| The archive is imported into the day server | VM | [setup-day.md](setup-day.md), step 11 | 2026-12-26, seen on the live map |
-| Terms of use, and the consent of the people whose older recordings are on the map | a lawyer | the notice and `docs/privacy/` are the start | |
+| The archive is imported into the day server | VM | [setup-day.md](setup-day.md), step 11 | |
+| Terms of use, and the consent of the people in `tracks/` | a lawyer | the notice and `docs/privacy/` are the start | |

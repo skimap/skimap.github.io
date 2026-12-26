@@ -3341,6 +3341,7 @@ async function dayFlow(browser, scheme) {
         await totals.waitFor({timeout: 5000});
         check(await totals.innerText() === '1 ski area · 1 ski day · 1 km', `the card has the totals (${await totals.innerText()})`);
         await page.getByTestId('area-dot').waitFor({timeout: 5000});
+        await page.locator('.area-dot-name:visible').waitFor({timeout: 5000}); // once the map has flown to it
         check(await page.getByTestId('area-dot').innerText().then(s => s.replace(/\s+/g, ' ').trim()) === '1 Kaprun', 'a dot on the map has the days and the name');
         await page.waitForTimeout(2500);
         await shot('areas');
@@ -4244,14 +4245,14 @@ async function shareScenario(browser) {
     step('share: opening the app again does not offer the files again');
     await page.goto(`${DAY_SITE}/?add=shared`);
     await sheet.waitFor({timeout: 15000});
-    await page.getByText('A megosztott fájl nem érkezett meg. Válaszd ki itt.', {exact: true}).waitFor({timeout: 5000});
+    await page.getByRole('status').getByText('A megosztott fájl nem érkezett meg. Válaszd ki itt.', {exact: true}).waitFor({state: 'attached', timeout: 5000});
     await sheet.getByRole('button', {name: 'Honnan lesz fájlom a síelésről?', exact: true}).click();
     await sheet.getByText('Az Android megosztás menüjéből', {exact: true}).waitFor({timeout: 5000});
     await page.waitForTimeout(400);
     await page.screenshot({path: path.join(out, 'share-help.png')});
 
     step('share: several files at once');
-    await share([GPX_ONE_RUN, gpxFile('junk.gpx', 'not a recording')]);
+    await share([gpxFile('run.gpx', fs.readFileSync(GPX_ONE_RUN)), gpxFile('junk.gpx', 'not a recording')]);
     await sheet.getByText('Ebben a fájlban nem találunk nyomvonalat időpontokkal.').waitFor({timeout: 15000});
     await page.screenshot({path: path.join(out, 'share-two.png')});
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);

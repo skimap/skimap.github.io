@@ -50,7 +50,7 @@ This is the version before the last update. The data stays as it is. The version
 1. Open the pull request that broke it and press **Revert**, then merge the pull request this makes. The checks run and the site is deployed again, in about ten minutes.
 2. Faster, if the last good deploy is recent: Actions, *Deploy to GitHub Pages*, open the last good run, **Re-run all jobs**. The next push to `main` deploys the newest code again, so still do the revert.
 
-Phones that have the app open change to the version that is up at the next start, or with **Update the app** under More.
+Phones that have the app open change to the version that is up by themselves: at the next start before the first touch, or after a few quiet seconds. Until then the map shows a **New version · Update** button; **Update the app** under More does the same.
 
 If the deploy refuses because the map's `latest.json` cannot be read and the fix cannot wait: Run workflow, and tick *without_map_check*.
 

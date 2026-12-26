@@ -46,19 +46,28 @@ const hideMarks = page => page.evaluate(() => {
   for (const l of window.__map.getStyle().layers) if (/^(ski-areas|resort-names)/.test(l.id)) window.__map.setLayoutProperty(l.id, 'visibility', 'none')
 })
 
+/** Where the area is: a place that nobody has recorded has it in its card (tools/area_cards.py). */
+async function boxOf(area) {
+  if (area.box) return area.box
+  const res = await fetch(area.card)
+  if (!res.ok) throw new Error(`card ${res.status}`)
+  return (await res.json()).box
+}
+
 async function picture(page, area) {
+  const box = await boxOf(area)
   await hideMarks(page)
-  await page.evaluate(({area, textW}) => {
-    document.getElementById('area-runs').textContent = `${area.runs} pálya mért meredeksége`
+  await page.evaluate(({area, box, textW}) => {
+    document.getElementById('area-runs').textContent = `${area.runs} pálya ${area.card ? 'becsült' : 'mért'} meredeksége`
     const name = document.getElementById('area-name')
     name.textContent = area.name.replace(/([/-])(?=\S)/g, '$1\u200b')
     for (let px = 44; px >= 22; px -= 2) {
       name.style.fontSize = `${px}px`
       if (name.scrollWidth <= name.clientWidth && name.offsetHeight <= 230) break
     }
-    const [w, s, e, n] = area.box
+    const [w, s, e, n] = box
     window.__map.fitBounds([[w, s], [e, n]], {padding: {left: textW + 20, right: 15, top: 15, bottom: 15}, maxZoom: 15, duration: 0})
-  }, {area, textW: TEXT_W})
+  }, {area, box, textW: TEXT_W})
   await page.waitForTimeout(300)
   await drawn(page)
   await hideMarks(page) // again: at the first picture the app may still have been adding layers

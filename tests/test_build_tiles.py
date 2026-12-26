@@ -1764,7 +1764,7 @@ def test_the_pages_of_the_ski_areas_are_published(fake_builders, tmp_path, monke
     tracked = _resort_inputs(tmp_path, monkeypatch)
     seen = []
 
-    def build_resorts(*paths, drawn):
+    def build_resorts(*paths, drawn, given):
         seen.append((*paths, drawn))
         paths[-1].write_text('{"format":1,"resorts":[]}')
         return paths[-1]

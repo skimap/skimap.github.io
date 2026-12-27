@@ -17,6 +17,7 @@ from .colors import GRADE_TOPS, STEEPER_MARGIN, grade_of_difficulty
 PAD_M = 1000.0  # runs with a vertex within this of the area's point bounding box are kept
 DENSIFY_M = 3.0
 RUN_TIE_SHARE = 0.8  # a run group within this share of the best cell count ties with it
+THROUGH_SHARE = 0.8  # a run beside this much of a segment's length goes through it
 
 
 @dataclass
@@ -101,7 +102,9 @@ def match_segments(segs, labels, s, runs, cfg) -> dict[str, Match]:
     """Each segment takes the run group with most of its cells within run_match_m (a cell counts once
     however many pieces of the group reach it). Groups with at least RUN_TIE_SHARE of the best count
     tie, and the bigger run (smallest size) wins; the winner must still cover run_match_share of the
-    segment's cells. Its match is the piece of the group nearest to most cells (ties: lowest id).
+    segment's cells, or go through it from end to end: no run covers that share of a segment much wider than twice
+    run_match_m. (A hub has no ends: there only the share counts.) Its match is the piece of the group nearest to
+    most cells (ties: lowest id).
     Segments on one run are numbered k = 1.. from the top (NaN-safe mean height), n of them."""
     ny, nx = s.shape
     reach, share = cfg['run_match_m'], cfg['run_match_share']
@@ -128,7 +131,10 @@ def match_segments(segs, labels, s, runs, cfg) -> dict[str, Match]:
             if top is not None:
                 found.append((int(hit.sum()), top.size, top.id, top))
         win = pick_group(found) if len(cells) else None
-        if win is not None and win[0] < share * len(cells):
+        need = share * len(cells)
+        if sg.kind != 'hub' and sg.length_m > 0:
+            need = min(need, THROUGH_SHARE * 2 * reach * sg.length_m / s.cell ** 2)
+        if win is not None and win[0] < need:
             win = None
         best[sg.id] = None if win is None else win[3]
     out = {sg.id: Match(None, None, None) for sg in segs}

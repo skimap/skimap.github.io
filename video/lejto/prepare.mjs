@@ -43,7 +43,7 @@ const bar = (k, beat = 0) => 0.45 + 2.7 * k + 0.675 * beat, [sunny] = taps('sunn
 run('dive', 'dive', 9.6, [[0, 30], [0.5, 60], [2.2, 126], [bar(6) - 13.9, dive], [bar(6) - 13.9 + 3, last('dive')]]) // the flight, and the finger lands on the bar
 clip('route', 'route', 14.7, route, bar(30, 3) + 0.02 - 76)
 run('town', 'town', 12, [[bar(19) - 49.04, town[0] - 1], [bar(19) - 49, town[0]], [bar(20, 3) - 49, town[1] - 12], [bar(21) - 49, town[1]], [bar(21) + 4.3 - 49, last('town')]])
-run('sun', 'sun', 9.5, [[bar(36, 1.2) - 97.6, 15], [bar(38, 3) - 97.6, 135], [9.5, last('sun')]])
+run('sun', 'sun', 9.5, [[bar(36, 1.2) - 97.6, taps('sun')[0]], [bar(38, 3) - 97.6, taps('sun')[1]], [9.5, last('sun')]]) // the drag runs at its own speed: a picture shown twice would look jerky
 clip('sunny', 'sunny', 6.8, sunny, bar(39, 3) - 105.7)
 clip('ride', 'ride', 3.4, ride, bar(33, 3) - 89.5)
 run('ride2', 'ride', 3.0, [[0, 70], [3, 160]])

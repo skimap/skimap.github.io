@@ -1,5 +1,6 @@
 // Films the real app, one picture per frame, so that slow drawing on this machine never shows:
 //   node video/film.mjs --shot hook [--site https://siterkep.hu] [--size 1080x1920] [--fps 60] [--rough] [--token T] [--gpx FILE]
+//   --forecast FILE: the weather from this file (address: answer), kept on a day with sun, for the real forecast is gone two days later
 //   --resorts FILE: the ski areas from this file, for a map build that is not out yet; film again when it is
 // Writes video/footage/<shot>.mp4 and <shot>.json (where and when the screen was tapped).
 //
@@ -37,7 +38,6 @@ const context = await browser.newContext({
   viewport: {width: PHONE, height: Math.round(H * PHONE / W)}, deviceScaleFactor: scale, isMobile: true, hasTouch: true,
   locale: 'hu-HU', timezoneId: 'Europe/Budapest', colorScheme: 'light', serviceWorkers: 'block', ...shot.context,
 })
-if (arg('--resorts')) await context.route(/\/resorts\.json$/, r => r.fulfill({path: arg('--resorts'), headers: {'access-control-allow-origin': '*', 'content-type': 'application/json'}}))
 const local = u => ['localhost', '127.0.0.1'].includes(new URL(u).hostname)
 await context.route('**/*', r => r.request().method() === 'GET' || local(r.request().url()) ? r.continue() : r.abort())
 // A site on this machine gets the same forecast as the live one.
@@ -45,6 +45,9 @@ await context.route(u => local(u.href) && u.pathname === '/forecast', async r =>
   const u = new URL(r.request().url())
   await r.fulfill({response: await r.fetch({url: `https://live.siterkep.hu/forecast${u.search}`, headers: {}}), headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}})
 })
+// Last, because the newest route is asked first.
+if (arg('--resorts')) await context.route(/\/resorts\.json$/, r => r.fulfill({path: arg('--resorts'), headers: {'access-control-allow-origin': '*', 'content-type': 'application/json'}}))
+if (arg('--forecast')) await context.route(u => u.pathname === '/forecast', r => r.fulfill({json: Object.values(JSON.parse(fs.readFileSync(arg('--forecast'), 'utf8')))[0], headers: {'access-control-allow-origin': '*'}}))
 await context.addInitScript(() => { try { if (!location.search.includes('first')) localStorage.setItem('skimap.welcomed', '1') } catch { /* fine */ } })
 if (shot.init) await context.addInitScript(shot.init)
 if (token) await context.addInitScript(t => localStorage.setItem('skimap.day.token', t), token)

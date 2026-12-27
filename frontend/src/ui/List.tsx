@@ -1,10 +1,16 @@
 import type { ReactNode } from 'react';
 import { ChevronIcon } from './icons';
 
-export function ListGroup({ label, children }: { label?: string; children: ReactNode }) {
+/** `aside`: a few words at the other end of the label's line. */
+export function ListGroup({ label, aside, children }: { label?: string; aside?: string; children: ReactNode }) {
     return (
         <section>
-            {label && <h3 className="px-4 pb-1 text-footnote font-semibold uppercase text-ink-2">{label}</h3>}
+            {label && (
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 pb-1 text-footnote text-ink-2">
+                    <h3 className="font-semibold uppercase">{label}</h3>
+                    {aside && <span>{aside}</span>}
+                </div>
+            )}
             <div className="bg-surface-2 rounded-tile overflow-hidden divide-y divide-separator">{children}</div>
         </section>
     );

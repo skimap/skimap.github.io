@@ -13,6 +13,7 @@ import OwnerTools from './OwnerTools';
 import PriorityList from './PriorityList';
 import BottomSheet from './BottomSheet'
 import {ActionNote} from './DaySheet'
+import LimitsGroup from './Limits'
 import MySpeedGroup from './MySpeed'
 import ShortcutKey from './ShortcutKey'
 import {TellSwitch} from './TellDays'
@@ -319,6 +320,7 @@ export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, repo
             </ListGroup>
             {token && <MySpeedGroup key={`speed-${reloads}`} token={token}/>}
             {token && <ShortcutKey key={reloads} token={token} owner={!!owner}/>}
+            {token && <LimitsGroup key={`limits-${reloads}`} token={token}/>}
             {owner && <>
                 <ListGroup label={t('account.ownerSection')}>
                     <ListRow testId="account-reports" icon={<FlagIcon/>} title={t('account.reports')} value={String(reportCount)} chevron onClick={onReports}/>
@@ -350,6 +352,7 @@ export function ProfileTab({a, onAddDay, onSeeAll, owner, token}: {a: AccountSta
             </ListGroup>
             {token && <MySpeedGroup key={`speed-${a.reloads}`} token={token}/>}
             {token && <ShortcutKey key={a.reloads} token={token} owner={!!owner}/>}
+            {token && <LimitsGroup key={`limits-${a.reloads}`} token={token}/>}
             <AccountIdCard id={a.id}/>
             {owner && <>
                 <ListGroup label={t('account.ownerSection')}><OwnerTools token={owner.token} paused={owner.paused}/></ListGroup>

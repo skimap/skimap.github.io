@@ -35,7 +35,7 @@ from .decisions import DecisionsMixin
 from .errors import StoreError
 from .fingerprint import fingerprint
 from .gpx import PLAIN_HEAD, GpxError, first_day, parse_gpx, plain_gpx
-from .names import NamesMixin
+from .names import NAMES_PER_ACCOUNT, NAMES_PER_IP, NamesMixin
 from .pacestore import PaceMixin
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
@@ -792,6 +792,24 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
             self._purge_old_limits()
             self._bump("upload_account", account)
             self._bump("upload_ip", ip_key)
+
+    @locked
+    def limits_of(self, account, ip):
+        """Today's counts beside the limits that refuse on them, for the person and for the address they are at, which counts
+        everybody there. `max` is None where nothing stops them: staff have the upload limits with the iPhone shortcut only."""
+        ip_key, staff = self._hmac(b"ip:", ip), self.role_of(account) is not None
+
+        def row(what, kind, key, most):
+            return {"what": what, "used": self._count(kind, key), "max": most}
+
+        uploads = row("shortcut" if staff else "days", "upload_account", account, UPLOADS_PER_ACCOUNT)
+        network = [row(uploads["what"], "upload_ip", ip_key, UPLOADS_PER_IP)]
+        if not staff:
+            network.append(row("names", "name_ip", ip_key, NAMES_PER_IP))
+        return {"resets": (int(self._now()) // 86400 + 1) * 86400, "network": network, "account": [
+            *([{**uploads, "what": "days", "max": None}] if staff else []), uploads,
+            row("reports", "report", account, REPORTS_PER_ACCOUNT),
+            row("names", "name_account", account, None if staff else NAMES_PER_ACCOUNT)]}
 
     def ski_date(self, value):
         """The date a person gave for their ski day, checked: 2000 to tomorrow in UTC (their today may be ahead)."""

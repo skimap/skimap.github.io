@@ -20,6 +20,7 @@ export default {
         'accent-tint': 'var(--accent-tint)',
         'danger': 'var(--danger)',
         'warn': 'var(--warn)',
+        'near': 'var(--near)',
         'ok': 'var(--ok)',
         'mine': 'var(--mine)',
         'on-accent': 'var(--on-accent)',

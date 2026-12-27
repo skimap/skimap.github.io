@@ -295,6 +295,8 @@ class Handler(BaseHTTPRequestHandler):
             role = store.role_of(account)
             return self._json(200, {"id": account, "owner": role == "owner", "editor": role == "editor",
                                     **store.sign_in_methods(account)})
+        if parts == ["limits"] and method == "GET":
+            return self._json(200, store.limits_of(self._account(), self._client_ip()))
         if parts == ["oops"] and method == "POST":
             return self._oops()
         if parts == ["account"] and method == "DELETE":

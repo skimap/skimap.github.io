@@ -5,6 +5,7 @@ import {hourAt, snowLast24h} from '../sun/forecast'
 import {weatherLine} from '../sun/hints'
 import {useSlot, type SlotStore} from '../sun/slot'
 import {buttonClass} from '../ui/Button'
+import {CheckIcon} from '../ui/icons'
 import {decimal} from '../ui/num'
 import {Segmented} from '../ui/Segmented'
 import TimeSlider from './TimeSlider'
@@ -45,10 +46,10 @@ function Clock({slot}: { slot: SlotStore }) {
     return <label htmlFor="sun-time" className="text-metric-sm font-bold tabular-nums">{useSlot(slot, s => hhmm(s.minutes))}</label>;
 }
 
-interface SunPanelProps { model: SunModel; covered: boolean; lang: Lang; onHeight: (px: number) => void; /** Phones: sit above the bottom bar instead of flush with the edge. */ raised?: boolean }
+interface SunPanelProps { model: SunModel; covered: boolean; lang: Lang; onHeight: (px: number) => void; /** The check of our own weather server was tapped. */ onOwnWeather?: () => void; /** Phones: sit above the bottom bar instead of flush with the edge. */ raised?: boolean }
 
 /** The time slider of Sun mode: a panel at the bottom on phones, bottom-right from 640 px. */
-export default function SunPanel({model, covered, lang, onHeight, raised = false}: SunPanelProps) {
+export default function SunPanel({model, covered, lang, onHeight, onOwnWeather, raised = false}: SunPanelProps) {
     const {t} = useLang();
     // The weather is by the hour, so a drag renders the panel once an hour.
     const ymd = useSlot(model.slot, s => s.ymd);
@@ -79,6 +80,8 @@ export default function SunPanel({model, covered, lang, onHeight, raised = false
     const hour = hourAt(model.forecast, ymd, minutes);
     const weather = weatherLine(hour, snowLast24h(model.forecast, ymd, minutes), model.source, model.ageMs);
     const weatherText = weather.map(msg).join(' · ');
+    // Our own server made this forecast; the free service's has no mark, and neither has "No forecast".
+    const ownWeather = model.forecast?.own === true && model.source !== 'none' && hour !== null;
     const cloudy = model.source !== 'none' && hour?.cloud != null && hour.cloud > 80;
 
     return (
@@ -90,6 +93,10 @@ export default function SunPanel({model, covered, lang, onHeight, raised = false
                 <div data-testid="sun-weather" className="flex items-center gap-2 text-footnote text-ink-2 min-h-5">
                     <WeatherIcon cloudy={cloudy}/>
                     <span className="line-clamp-2 min-w-0" title={weatherText}>{weatherText}</span>
+                    {/* A finger-sized button that takes no more height than the line it stands in. */}
+                    {ownWeather && <button type="button" data-testid="sun-own-weather" onClick={onOwnWeather}
+                                           aria-label={t('sun.weather.own')} title={t('sun.weather.own')}
+                                           className="shrink-0 w-11 h-11 -my-3 -ml-5 -mr-3.5 grid place-items-center text-ok"><CheckIcon size={16}/></button>}
                 </div>
                 {soon && <p data-testid="sun-soon" className="m-0 text-footnote text-ink-2">{t('sun.soon')}</p>}
                 <div className="flex items-center justify-between">

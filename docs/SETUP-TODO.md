@@ -5,7 +5,7 @@ One line each; how to do it is behind the link. Write the date into the last col
 | What | Where | How | Done on |
 |---|---|---|---|
 | Both servers run the newest version | VM | [operations.md](operations.md), "Update both servers" | 2026-12-26 |
-| Our own weather server runs and is switched on | VM | [setup-weather.md](setup-weather.md) | |
+| Our own weather server runs and is switched on | VM | [setup-weather.md](setup-weather.md) | 2026-12-27 |
 | The free weather service is switched off, before the site earns any money | VM and GitHub | [setup-weather.md](setup-weather.md), "Before the site earns any money" | |
 | The unit files are the new ones | VM | the update script prints the command when they differ | |
 | Port 80 writes no access log | VM | [setup-live.md](setup-live.md), "One line by hand after certbot" | |

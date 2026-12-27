@@ -6,7 +6,8 @@ import {addDays} from './clock'
 import type {SunResortInfo} from './format'
 
 export interface Hour { t: string; temp: number | null; cloud: number | null; snow: number | null }
-export interface Forecast { fetchedAt: number; hours: Hour[] }
+/** `own`: made by our own weather server, not by the free service. */
+export interface Forecast { fetchedAt: number; hours: Hour[]; own?: boolean }
 
 export const FORECAST_MAX_AGE_MS = 3 * 24 * 3600_000;
 export const FORECAST_REUSE_MS = 30 * 60_000;
@@ -99,7 +100,7 @@ function readCache(info: SunResortInfo, storage: ForecastStorage | undefined, no
             if (!x || typeof x.t !== 'string' || !HOUR_T.test(x.t)) return null;
             clean.push({t: x.t, temp: num(x.temp), cloud: num(x.cloud), snow: num(x.snow)});
         }
-        return {fetchedAt: s.t, hours: clean};
+        return {fetchedAt: s.t, hours: clean, ...(s.forecast?.own === true && {own: true})};
     } catch {
         return null;
     }
@@ -130,14 +131,15 @@ async function ask(url: string, timeoutMs: number, deps: ForecastDeps, fetchedAt
 /** `enough`: no need to ask Open-Meteo too, because it is fresh or the server has a weather service of its own. */
 async function askShared(info: SunResortInfo, deps: ForecastDeps, now: number): Promise<{forecast: Forecast; enough: boolean} | null> {
     const url = `${deps.shared}/forecast?lat=${info.lat.toFixed(4)}&lon=${info.lon.toFixed(4)}&elev=${Math.round(info.elev)}`;
-    let own = false;
+    let own = false, made = false;
     const forecast = await ask(url, deps.free === false ? SHARED_ONLY_TIMEOUT_MS : SHARED_TIMEOUT_MS, deps, json => {
-        const answer = json as {age?: unknown; own?: unknown} | null;
+        const answer = json as {age?: unknown; own?: unknown; source?: unknown} | null;
         const age = num(answer?.age);
         own = answer?.own === true;
+        made = answer?.source === 'own';
         return age === null || age < 0 ? NaN : now - age * 1000;
     });
-    return forecast && {forecast, enough: own || now - forecast.fetchedAt <= SHARED_FRESH_MS};
+    return forecast && {forecast: made ? {...forecast, own: true} : forecast, enough: own || now - forecast.fetchedAt <= SHARED_FRESH_MS};
 }
 
 export async function loadForecast(info: SunResortInfo, deps: ForecastDeps): Promise<{forecast: Forecast | null; source: ForecastSource; ageMs: number}> {

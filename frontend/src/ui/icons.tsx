@@ -26,6 +26,11 @@ export const LayersIcon = ({ size = 22 }: P) => (
         <path d="m3 13 9 5 9-5" />
     </Svg>
 );
+export const CheckIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </Svg>
+);
 export const LocateIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <circle cx="12" cy="12" r="7" />

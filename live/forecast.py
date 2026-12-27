@@ -80,7 +80,7 @@ class Forecasts:
         self.own = own.rstrip("/")
         self.free = free
         self.lock = threading.Lock()
-        self.areas: dict[tuple, tuple[float, dict]] = {}
+        self.areas: dict[tuple, tuple[float, dict, str]] = {}  # when, the hours, and who gave them: "own" or "free"
         self.asking: dict[tuple, threading.Event] = {}
         self.asked: deque[float] = deque()
         self.asked_by: dict[str, deque[float]] = {}
@@ -108,18 +108,18 @@ class Forecasts:
                     break
             if not other.wait(OWN_TIMEOUT + 2 * TIMEOUT if self.own else 2 * TIMEOUT):
                 raise LiveError(503, "no_forecast")
-        fresh = None
+        fresh, source = None, "own"
         try:
             if own:
                 fresh = self._ask_own(place, TIMEOUT if stands_in else OWN_TIMEOUT)
             if fresh is None and free:
-                fresh = self._ask_free(place)
+                fresh, source = self._ask_free(place), "free"
         finally:
             with self.lock:
                 now = self.clock()
                 if fresh is not None:
                     self.areas.pop(place, None)  # so that the dict stays in the order of asking
-                    kept = self.areas[place] = (now, fresh)
+                    kept = self.areas[place] = (now, fresh, source)
                     while len(self.areas) > MAX_AREAS:
                         del self.areas[next(iter(self.areas))]
                 del self.asking[place]
@@ -188,20 +188,21 @@ class Forecasts:
             return ""
         return {None: "weather starting", True: "weather ok", False: "weather down"}[self.own_ok]
 
-    def _older(self, kept: tuple[float, dict] | None, now: float) -> dict:
+    def _older(self, kept: tuple[float, dict, str] | None, now: float) -> dict:
         if kept is None or now - kept[0] > STALE_MAX:
             raise LiveError(503, "no_forecast")
         return self._view(kept, now)
 
-    def _view(self, kept: tuple[float, dict], now: float) -> dict:
+    def _view(self, kept: tuple[float, dict, str], now: float) -> dict:
         view = {"age": max(0, int(now - kept[0])), "hourly": kept[1]}
-        # Tells the phone to take an older one too, instead of asking the free service itself.
-        return {**view, "own": True} if self.own else view
+        # "own" tells the phone to take an older one too, instead of asking the free service itself; "source" says
+        # who made this forecast.
+        return {**view, "own": True, "source": kept[2]} if self.own else view
 
     def sweep(self) -> None:
         with self.lock:
             now = self.clock()
-            for place in [p for p, (t, _) in self.areas.items() if now - t > STALE_MAX]:
+            for place in [p for p, (t, *_) in self.areas.items() if now - t > STALE_MAX]:
                 del self.areas[place]
             for ip in [i for i, hits in self.asked_by.items() if not hits or now - hits[-1] >= 3600]:
                 del self.asked_by[ip]

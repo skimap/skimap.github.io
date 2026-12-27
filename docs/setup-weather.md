@@ -26,6 +26,8 @@ The forecast of the sun view and of the sunny routes comes from Open-Meteo. Its 
 
 Back to the free service at any time: the same command with `off`. To delete it too: `remove`.
 
+A small check at the end of the weather line in the sun view shows that our own copy made that forecast. There is none when it came from the free service.
+
 ## When it stops
 
 Visitors get the last forecast of an area for up to 6 hours, and after that the free service. `https://live.siterkep.hu/health` says `weather down` in place of `weather ok`; a monitor can watch for those words. Why it stopped:

@@ -14,7 +14,7 @@ Start here. Trust `git log` and the code over any text.
 | What waits for the owner | [SETUP-TODO.md](SETUP-TODO.md) |
 | Why something is as it is, up to 24 December 2026 | [HANDOFF-history.md](HANDOFF-history.md): search it, do not read it from the top or add to it |
 | Designs and plans, by date | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
-| The films | [video/terkep/README.md](../video/terkep/README.md) (newest), [video/lejto/README.md](../video/lejto/README.md) |
+| The films | [video/lejto/README.md](../video/lejto/README.md) (the one in use), [video/terkep/README.md](../video/terkep/README.md) (a draft) |
 | Whose data is whose | [DATA-LICENSE.md](../DATA-LICENSE.md) |
 
 ## Rules that are easy to break
@@ -25,7 +25,8 @@ Start here. Trust `git log` and the code over any text.
 - Every text of the app is in `frontend/src/i18n.tsx`, in Hungarian **and** English.
 - Python packages for GitHub are pinned with hashes: change `requirements-ci.in`, then make `requirements-ci.txt` again with the command in its first lines.
 - The repository is public. No recordings of the owner, no names, no secrets in it.
-- `ski_renderer/target` is no longer in git: build the renderer yourself (`cargo build --release --manifest-path ski_renderer/Cargo.toml`).
+- `ski_renderer/target` is not in git: build the renderer yourself (`cargo build --release --manifest-path ski_renderer/Cargo.toml`).
+- The live site blocks every host that its Content-Security-Policy does not name. A new one goes into Cloudflare first ([setup-r2.md](setup-r2.md), "Headers").
 - Zooms in the map style are one less than in the address bar.
 
 ## Checks
@@ -40,10 +41,10 @@ python3 -m pytest -q
 cargo test --release --manifest-path ski_renderer/Cargo.toml
 ```
 
-The browser test drives the real app against a small map (`docs/HANDOFF-history.md`, "Running the smoke test locally", says how to build one):
+The browser test drives the real app against a small map. [browser-test.md](browser-test.md) says how to get one from the live map in a minute, without recordings, and how to run several parts at once:
 
 ```bash
-cd frontend && node e2e/smoke.mjs --site DIR
+cd frontend && node e2e/smoke.mjs --site DIR --only NAME
 ```
 
-`--only NAME` runs one part, `--live` the two phones in a group, which starts a group server on this machine and never touches the live one. `--builds DIR` keeps the built sites, so that parts can run beside each other. Two at once need their own network namespace, and a network card in it (a `tap` will do), or the browser thinks it is offline.
+`--live` runs the two phones in a group: it starts a group server on this machine and never touches the live one. `--builds DIR` keeps the built sites for the next run.

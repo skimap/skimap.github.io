@@ -85,24 +85,34 @@ export async function loadManifest(fetchFn: typeof fetch = fetch): Promise<Manif
 const WAIT_MS = 15_000;
 const WAIT_KEPT_MS = 5_000;
 
-/** Like loadManifest, and says whether the manifest is the kept one because the network failed. */
-export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{manifest: Manifest; fromKept: boolean}> {
-    const kept = readKept();
-    let m: Record<string, unknown>;
-    try {
-        // latest.json is cached for 60 s at the edge; ask the browser to revalidate so a new build
-        // shows up within that minute. The service worker must never answer it from its own cache: then nobody could
-        // tell here that there is no network, and a saved area would be opened with a build it does not have.
-        m = await fetchJson(`${TILES_BASE}/latest.json`, kept ? WAIT_KEPT_MS : WAIT_MS, {cache: 'no-cache'}, fetchFn) as Record<string, unknown>;
-    } catch (err) {
-        if (kept) return {manifest: kept, fromKept: true};
-        throw err;
-    }
+// latest.json is cached for 60 s at the edge; ask the browser to revalidate so a new build
+// shows up within that minute. The service worker must never answer it from its own cache: then nobody could
+// tell here that there is no network, and a saved area would be opened with a build it does not have.
+const askLatest = (ms: number, fetchFn: typeof fetch) => fetchJson(`${TILES_BASE}/latest.json`, ms, {cache: 'no-cache'}, fetchFn);
+
+function readManifest(json: unknown): Manifest {
+    const m = json as Record<string, unknown>;
     for (const key of REQUIRED) {
         if (typeof m?.[key] !== 'string') throw new Error(`latest.json: missing ${key}`);
     }
     if (typeof m.format === 'number' && m.format > MANIFEST_FORMAT) throw new MapTooNew(`latest.json: format ${m.format}`);
-    const manifest = m as unknown as Manifest;
+    return m as unknown as Manifest;
+}
+
+/** The latest manifest, and nothing kept on the device: for a page inside another site. */
+export const fetchManifest = async (fetchFn: typeof fetch = fetch): Promise<Manifest> => readManifest(await askLatest(WAIT_MS, fetchFn));
+
+/** Like loadManifest, and says whether the manifest is the kept one because the network failed. */
+export async function loadManifestInfo(fetchFn: typeof fetch = fetch): Promise<{manifest: Manifest; fromKept: boolean}> {
+    const kept = readKept();
+    let m: unknown;
+    try {
+        m = await askLatest(kept ? WAIT_KEPT_MS : WAIT_MS, fetchFn);
+    } catch (err) {
+        if (kept) return {manifest: kept, fromKept: true};
+        throw err;
+    }
+    const manifest = readManifest(m);
     keep(manifest);
     return {manifest, fromKept: false};
 }

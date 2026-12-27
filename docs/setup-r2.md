@@ -45,7 +45,15 @@ one-time setup. Cloudflare may ask for a payment card to turn R2 on, even on the
 
 ## Headers
 
-GitHub Pages cannot send headers of our own, so Cloudflare adds them. siterkep.hu zone → Rules → Transform Rules → Modify Response Header → Create rule, for the hostnames `siterkep.hu` and `www.siterkep.hu`, with *Set static*:
+GitHub Pages cannot send headers of our own, so Cloudflare adds them. Other sites may show one page of ours inside theirs, the map of a ski area at `/embed/`, and no other: a page that people sign in on must not be shown inside a stranger's. So there are two rules, in siterkep.hu zone → Rules → Transform Rules → Modify Response Header → Create rule.
+
+**Rule 1, the site.** *Custom filter expression* → *Edit expression*:
+
+```
+(http.host in {"siterkep.hu" "www.siterkep.hu"} and not starts_with(http.request.uri.path, "/embed/"))
+```
+
+with *Set static* for each line:
 
 | Header | Value |
 |---|---|
@@ -56,10 +64,25 @@ GitHub Pages cannot send headers of our own, so Cloudflare adds them. siterkep.h
 | `Content-Security-Policy-Report-Only` | the line below |
 
 ```
-default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://tiles.siterkep.hu https://*.googleusercontent.com; font-src 'self' https://tiles.siterkep.hu; connect-src 'self' https://tiles.siterkep.hu https://live.siterkep.hu https://api.open-meteo.com https://accounts.google.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://tiles.siterkep.hu https://*.googleusercontent.com; font-src 'self' https://tiles.siterkep.hu; connect-src 'self' https://tiles.siterkep.hu https://live.siterkep.hu https://api.open-meteo.com https://accounts.google.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
 ```
 
 *Report-Only* blocks nothing; it only writes into the browser's console what it would have blocked. Use the app for a few days with it (map, sign-in with Google and with a passkey, friends, sun). If the console stays quiet, rename the header to `Content-Security-Policy`. Take the rule off if anything stops working.
+
+**Rule 2, the map for other sites.** Expression:
+
+```
+(http.host in {"siterkep.hu" "www.siterkep.hu"} and starts_with(http.request.uri.path, "/embed/"))
+```
+
+with *Set static* for `Strict-Transport-Security`, `X-Content-Type-Options` and `Referrer-Policy` as above. **No `X-Frame-Options` and no `frame-ancestors` here:** either one empties the map on every site that shows it.
+
+Check, after both: the first command prints `x-frame-options: DENY`, the second prints nothing.
+
+```sh
+curl -sI https://siterkep.hu/ | grep -i x-frame-options
+curl -sI https://siterkep.hu/embed/ | grep -i -e x-frame-options -e frame-ancestors
+```
 
 ## What the bucket holds
 

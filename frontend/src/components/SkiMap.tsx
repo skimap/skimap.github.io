@@ -74,6 +74,7 @@ import DaySheet from './DaySheet'
 import {useTrackView} from './useTrackView'
 import ShownDayChip from './ShownDayChip'
 import ResortSheet from './ResortSheet'
+import EmbedSheet from './EmbedSheet'
 import MyAreasSheet from './MyAreasSheet'
 import {useMyAreas} from './useMyAreas'
 import type {MyArea} from '../day/myAreas'
@@ -875,10 +876,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
-            <ResortSheet resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
+            <ResortSheet resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onEmbed={() => show('embed')} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
                          suggest={dayEnabled() ? {token: daySession.token, onNeedSignIn: needNameSignIn} : undefined}
                          onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t(resort.estimated ? 'place.shareText' : 'resort.shareText'), {name: placeName(resort, t)}))
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
+            <EmbedSheet resort={isOpen(sheets, 'embed') ? resort : null} onClose={() => hide('embed')}/>
             <MyAreasSheet mine={ownAreas.mine} open={isOpen(sheets, 'areas')} onClose={() => hide('areas')} onArea={showArea} onShare={() => void ownAreas.share()} busy={ownAreas.busy}/>
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} onBox={setCardBox}/>
             <HutSheet hut={isOpen(sheets, 'hut') ? hut : null} onClose={() => hide('hut')} onBox={setCardBox}

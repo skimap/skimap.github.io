@@ -68,11 +68,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,json}'],
-        globIgnores: ['tiles/**', 'studio/**', '404.html'],
+        globIgnores: ['tiles/**', 'studio/**', 'embed/**', '404.html'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',
-        // The studio is its own page; the app's service worker never answers for it.
-        navigateFallbackDenylist: [/\/studio(\/|$)/],
+        // The studio and the map for other sites are pages of their own; the app's service worker never answers for them.
+        navigateFallbackDenylist: [/\/studio(\/|$)/, /\/embed(\/|$)/],
         importScripts: ['push-config.js', 'push-sw.js', 'share-sw.js', 'link-sw.js'],
         clientsClaim: false,
         skipWaiting: false,
@@ -110,7 +110,7 @@ export default defineConfig({
   ],
   base: './', // CRITICAL for GitHub Pages
   build: {rollupOptions: {
-    input: {main: 'index.html', studio: 'studio/index.html'},
+    input: {main: 'index.html', studio: 'studio/index.html', embed: 'embed/index.html'},
     // The libraries change rarely: in files of their own, a new version of the app does not load them again.
     output: {manualChunks: id => /node_modules\/(maplibre-gl|@maplibre|pmtiles|@protomaps)\//.test(id) ? 'map-library'
       : /node_modules\/(react|react-dom|scheduler)\//.test(id) ? 'react' : undefined},

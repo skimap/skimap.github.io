@@ -15,6 +15,12 @@ const html = (s: SegmentStats) => renderToStaticMarkup(<SegmentBody s={s}/>);
 const circles = (h: string) => [...h.matchAll(/class="w-9 h-9 rounded-full[^>]*background:(#[0-9a-f]{6})/g)].map(m => m[1]);
 
 describe('SegmentBody', () => {
+    it('leaves out the comparison with the sign where it is not wanted, and keeps the numbers', () => {
+        const bare = renderToStaticMarkup(<SegmentBody s={BASE} verdict={false}/>);
+        expect(html(BASE)).toContain(STRINGS.hu['seg.signed']);
+        expect(bare).not.toContain(STRINGS.hu['seg.signed']);
+        expect(bare).toContain(STRINGS.hu['seg.avg']);
+    });
     it('shows plain numbers and the verdict for a well-covered segment', () => {
         const h = html(BASE);
         expect(h).toContain('27%');

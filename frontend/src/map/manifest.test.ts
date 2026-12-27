@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {loadManifest, loadManifestInfo, Manifest, MANIFEST_FORMAT, MapTooNew, TILES_BASE, tileUrl} from './manifest'
+import {fetchManifest, loadManifest, loadManifestInfo, Manifest, MANIFEST_FORMAT, MapTooNew, TILES_BASE, tileUrl} from './manifest'
 
 export const FULL: Manifest = {
     version: '20261206-1200-abc1234',
@@ -107,6 +107,7 @@ describe('the kept manifest', () => {
     });
     it('says that the kept one is used, so a saved area opens with the build it has', async () => {
         await loadManifestInfo(fakeFetch(200, FULL));
+        await expect(fetchManifest(failing)).rejects.toThrow(); // the page inside another site has no kept one
         expect(await loadManifestInfo(failing)).toEqual({manifest: FULL, fromKept: true});
     });
     it('does not wait for ever for an answer', async () => {

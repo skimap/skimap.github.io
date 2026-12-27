@@ -30,6 +30,7 @@ export type SheetId =
   | 'reports'
   | 'account'
   | 'resort'
+  | 'embed'
   | 'areas'
 
 export interface Sheets {

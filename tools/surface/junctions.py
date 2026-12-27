@@ -29,6 +29,7 @@ VISIT_M = 30.0      # less than this on an arm is only a visit
 LEAVE_M = 60.0      # a pass that changes arm does it within this
 NEAR_M = 10.0       # company of a pass that has not parted yet
 BESIDE_SHARE = 0.6  # an arm this much beside another one, the same way, is part of it
+IN_REACH_SHARE = 0.9  # if this much of its ground is within a claim's reach of the other one's line
 LEFTOVER_TURN_M = 30.0  # metres one radian of heading is worth when free ground looks for an arm
 CRUMB_CELLS = 400   # a bit cut off from its arm or segment and smaller than this changes owner
 HUB_LENGTHS = 2.5   # ground skied head-on only is a base up to this many widest widths long, else a corridor
@@ -525,7 +526,8 @@ class Piece:
 
     def merge_parallel(self, js):
         """An arm that runs beside another one, the same way and for most of its length, is part of it,
-        unless it is a side arm: a real junction ties it to some arm."""
+        unless it is a side arm (a real junction ties it to some arm) or lies further out than the other one could
+        have claimed: two slopes side by side would become one, too wide to lie on either official run."""
         tied = {j.side for j in js if j.valid}
         merged = False
         g = self._grid()
@@ -553,7 +555,9 @@ class Piece:
                 at = tree.query(xy)[1]
                 same = off(h[at], headings(q, HALF)[cKDTree(q).query(xy)[1]]) <= np.radians(self.cfg['turn_unsure_deg'])
                 share = len(np.unique(at[same])) / len(p)
-                if share >= BESIDE_SHARE and (best is None or share > best[0]):
+                if share < BESIDE_SHARE or (best is not None and share <= best[0]):
+                    continue
+                if (cKDTree(q).query(self.cxy[mine])[0] <= CLAIM_SIDE_M + REACH).mean() >= IN_REACH_SHARE:
                     best = (share, b)
             if best:
                 self.owner[mine] = best[1]

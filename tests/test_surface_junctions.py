@@ -11,7 +11,7 @@ from tools.surface.export import arrow_features, segment_features, segment_stats
 from tools.surface.grid import fit_surface
 from tools.surface import junctions, segments
 from tools.surface.junctions import Junction, find_arms, unhook
-from tools.surface.officials import OfficialRun
+from tools.surface.officials import OfficialRun, match_segments
 from tools.surface.segments import _face_arms, _grow, _junction_names, _no_blobs, _split_apart, cut_segments
 from tools.surface.shape import streamline
 
@@ -541,6 +541,18 @@ def test_passes_over_120_metres_of_one_slope_are_one_arm():
     passes = [(x + 10 * np.sin(y / 8 + 1.7 * k + 2.9 * j), y) for k, x in enumerate(range(-50, 51, 10)) for j in (0, 1)]
     _, _, segs, _, unsure = run(passes)
     assert len(segs) == 1 and not junction_names(segs) and unsure == []
+
+
+def test_two_official_runs_side_by_side_on_one_wide_field_keep_their_names():
+    """Passes fill the ground between two runs 150 m apart. As one segment it would be too wide to lie on either."""
+    line = (0, 300), (0, -300)
+    passes = bundle(*line) + bundle(*line, offs=range(-15, 196, 15))
+    runs = [OfficialRun(name, name, 1, np.array(line, float) + [x, 0.0], n)
+            for n, (name, x) in enumerate((('left', 0.0), ('right', -150.0)))]
+    _, s, segs, labels, _ = run(passes, official=runs)
+    got = match_segments(segs, labels, s, runs, CFG)
+    named = [got[segs[at(s, labels, x, 0)].id].run for x in (0, -150)]
+    assert [r and r.name for r in named] == ['left', 'right']
 
 
 def test_the_hook_cut_off_a_line_still_counts_in_the_length(monkeypatch):

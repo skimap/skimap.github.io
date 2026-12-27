@@ -55,6 +55,18 @@ def test_match_tie_and_none():
     assert match_segments([sg], None, s, [], CFG)['a-0'].run is None
 
 
+def test_a_run_the_whole_way_down_names_a_segment_too_wide_for_the_share():
+    s = surface()
+    rows, cols = np.mgrid[10:60, 0:NX]  # 150 m long and 180 m wide: 40 m beside a run is 22 % of it
+    sg = seg('a-0', [], 0)
+    sg.cells, sg.length_m, sg.width_m = (rows * NX + cols).ravel(), 150.0, 180.0
+    half = OfficialRun('half', None, 1, np.array([[cell_x(30), 10 * CELL], [cell_x(30), 30 * CELL]]))
+    assert match_segments([sg], None, s, [vline(cell_x(30))], CFG)['a-0'].run.id == '1'
+    assert match_segments([sg], None, s, [half], CFG)['a-0'].run is None
+    sg.kind = 'hub'
+    assert match_segments([sg], None, s, [vline(cell_x(30))], CFG)['a-0'].run is None
+
+
 def test_numbering_from_the_top():
     z = np.full((NY, NX), 1000.0)
     z[10:30, 10] = 1500.0   # middle

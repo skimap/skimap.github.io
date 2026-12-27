@@ -754,7 +754,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     bottomBar={chrome.bottomBar} layersOffset={chrome.layersOffset} rightOffset={chrome.rightWidth}/>
             </div>
 
-            {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight} raised={chrome.bottomBar}/>}
+            {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight} onOwnWeather={() => showToast('sun.weather.own')} raised={chrome.bottomBar}/>}
             <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
 
             <div data-testid="top-bar" style={topBarStyle({leftWidth: chrome.leftWidth, rightWidth: chrome.rightWidth, cardHeight: wide ? 0 : routeCardHeight, belowToolbar: wide && chrome.searchHidden})} className={`absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none ${topBarGrid(chrome.searchHidden && wide)}`}>

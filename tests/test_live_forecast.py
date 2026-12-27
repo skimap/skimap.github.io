@@ -216,12 +216,13 @@ def mine(both, clock):
 
 
 def test_our_own_copy_is_asked_first_and_the_phone_is_told(mine, both):
-    assert mine.get(KAPRUN, "ip")["own"] is True
+    got = mine.get(KAPRUN, "ip")
+    assert got["own"] is True and got["source"] == "own"
     assert both.asked == [("own", OWN_TIMEOUT)]
 
 
 def test_without_our_own_copy_the_answer_is_as_before(shared):
-    assert "own" not in shared.get(KAPRUN, "ip") and shared.health() == ""
+    assert set(shared.get(KAPRUN, "ip")) == {"age", "hourly"} and shared.health() == ""
 
 
 def test_the_last_forecast_comes_before_the_free_service(mine, both, clock):
@@ -234,6 +235,19 @@ def test_the_last_forecast_comes_before_the_free_service(mine, both, clock):
     assert mine.get(KAPRUN, "ip")["age"] == AREA_TTL and both.names() == []  # it rests
     clock.t += STALE_MAX
     assert mine.get(KAPRUN, "ip")["age"] == 0 and both.names() == ["own", "free"]
+
+
+def test_the_answer_says_who_made_the_forecast_also_when_it_is_remembered(mine, both, clock):
+    both.own = OSError("down")
+    assert mine.get(KAPRUN, "ip")["source"] == "free"
+    both.own = answer()
+    clock.t += OWN_PAUSE
+    assert mine.get(KAPRUN, "ip")["source"] == "free"  # remembered: still the free service's
+    clock.t += AREA_TTL
+    assert mine.get(KAPRUN, "ip")["source"] == "own"
+    both.own = OSError("down")
+    clock.t += AREA_TTL
+    assert (mine.get(KAPRUN, "ip")["source"], mine.get(KAPRUN, "ip")["age"]) == ("own", AREA_TTL)
 
 
 def test_a_new_area_comes_from_the_free_service_while_our_copy_is_down(mine, both, clock):

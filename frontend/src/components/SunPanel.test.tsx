@@ -45,6 +45,21 @@ describe('SunPanel weather line', () => {
     });
 });
 
+describe('SunPanel mark of our own weather server', () => {
+    const own = {...FORECAST, own: true};
+    it('is there only for a forecast that our server made', () => {
+        expect(html(model({forecast: own}))).toContain('aria-label="From our own weather server, with Open-Meteo data"');
+        expect(html(model())).not.toContain('sun-own-weather');
+    });
+    it('stands right after the last word and cannot be parted from it', () => {
+        expect(html(model({forecast: own}))).toMatch(/<span class="whitespace-nowrap">sun <button[^>]*data-testid="sun-own-weather"/);
+    });
+    it('is not there without a forecast for the hour', () => {
+        expect(html(model({forecast: own, source: 'none'}))).not.toContain('sun-own-weather');
+        expect(html(model({forecast: {...own, hours: []}}))).not.toContain('sun-own-weather');
+    });
+});
+
 describe('SunPanel day control', () => {
     it('truncates rather than widening the panel', () => {
         const h = html(model());

@@ -1,10 +1,11 @@
-import {useEffect, useRef} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {format, STRINGS, useLang, type Lang, type StringKey} from '../i18n'
 import {addDays, hhmm, localParts} from '../sun/clock'
 import {hourAt, snowLast24h} from '../sun/forecast'
 import {weatherLine} from '../sun/hints'
 import {useSlot, type SlotStore} from '../sun/slot'
 import {buttonClass} from '../ui/Button'
+import {VerifiedIcon} from '../ui/icons'
 import {decimal} from '../ui/num'
 import {Segmented} from '../ui/Segmented'
 import TimeSlider from './TimeSlider'
@@ -40,15 +41,49 @@ export function WeatherIcon({cloudy}: { cloudy: boolean }) {
         : <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-warn"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>;
 }
 
+/**
+ * The weather in at most two lines, and after its last word the check of our own weather server (`onOwn`).
+ * The finger-sized area is laid over the check without taking room. It hangs on the row (`relative`), because the
+ * text cuts off what stands out of it. A text too long for two lines ends in "…", and then the check stands beside it.
+ */
+function WeatherText({text, onOwn}: { text: string; onOwn: (() => void) | null }) {
+    const {t} = useLang();
+    const el = useRef<HTMLSpanElement>(null);
+    const [cut, setCut] = useState(false);
+    const own = onOwn !== null;
+    useLayoutEffect(() => {
+        const e = el.current;
+        if (!e || !own) return;
+        // Once cut it stays so until the text changes: the check beside it makes the text narrower still.
+        const look = () => setCut(was => was || e.scrollHeight > e.clientHeight + 1);
+        look();
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(look) : null;
+        ro?.observe(e);
+        return () => ro?.disconnect();
+    }, [own]);
+    const check = onOwn && <button type="button" data-testid="sun-own-weather" onClick={onOwn}
+                                   aria-label={t('sun.weather.own')} title={t('sun.weather.own')}
+                                   className="shrink-0 inline-block align-[-3px] text-ok before:block before:absolute before:w-11 before:h-11 before:-ml-3.5 before:-mt-3.5">
+        <VerifiedIcon size={16}/>
+    </button>;
+    const last = text.lastIndexOf(' ') + 1;
+    return <>
+        <span ref={el} className="line-clamp-2 min-w-0" title={text}>
+            {check && !cut ? <>{text.slice(0, last)}<span className="whitespace-nowrap">{text.slice(last)} {check}</span></> : text}
+        </span>
+        {cut && <span className="self-end leading-none">{check}</span>}
+    </>;
+}
+
 /** The time in figures: the one part of the panel that changes with every minute of a drag. */
 function Clock({slot}: { slot: SlotStore }) {
     return <label htmlFor="sun-time" className="text-metric-sm font-bold tabular-nums">{useSlot(slot, s => hhmm(s.minutes))}</label>;
 }
 
-interface SunPanelProps { model: SunModel; covered: boolean; lang: Lang; onHeight: (px: number) => void; /** Phones: sit above the bottom bar instead of flush with the edge. */ raised?: boolean }
+interface SunPanelProps { model: SunModel; covered: boolean; lang: Lang; onHeight: (px: number) => void; /** The check of our own weather server was tapped. */ onOwnWeather?: () => void; /** Phones: sit above the bottom bar instead of flush with the edge. */ raised?: boolean }
 
 /** The time slider of Sun mode: a panel at the bottom on phones, bottom-right from 640 px. */
-export default function SunPanel({model, covered, lang, onHeight, raised = false}: SunPanelProps) {
+export default function SunPanel({model, covered, lang, onHeight, onOwnWeather, raised = false}: SunPanelProps) {
     const {t} = useLang();
     // The weather is by the hour, so a drag renders the panel once an hour.
     const ymd = useSlot(model.slot, s => s.ymd);
@@ -79,6 +114,8 @@ export default function SunPanel({model, covered, lang, onHeight, raised = false
     const hour = hourAt(model.forecast, ymd, minutes);
     const weather = weatherLine(hour, snowLast24h(model.forecast, ymd, minutes), model.source, model.ageMs);
     const weatherText = weather.map(msg).join(' · ');
+    // Our own server made this forecast; the free service's has no mark, and neither has "No forecast".
+    const ownWeather = model.forecast?.own === true && model.source !== 'none' && hour !== null;
     const cloudy = model.source !== 'none' && hour?.cloud != null && hour.cloud > 80;
 
     return (
@@ -87,9 +124,9 @@ export default function SunPanel({model, covered, lang, onHeight, raised = false
                         px-4 pt-3 flex flex-col gap-1.5
                         sm:left-auto sm:right-2 sm:bottom-8 sm:max-[820px]:bottom-[92px] sm:[@media(max-height:480px)]:gap-0 sm:w-[360px] sm:rounded-sheet sm:pb-3 sm:shadow-control`}>
             {ready ? <>
-                <div data-testid="sun-weather" className="flex items-center gap-2 text-footnote text-ink-2 min-h-5">
+                <div data-testid="sun-weather" className="relative flex items-center gap-2 text-footnote text-ink-2 min-h-5">
                     <WeatherIcon cloudy={cloudy}/>
-                    <span className="line-clamp-2 min-w-0" title={weatherText}>{weatherText}</span>
+                    <WeatherText key={weatherText} text={weatherText} onOwn={ownWeather ? onOwnWeather ?? (() => {}) : null}/>
                 </div>
                 {soon && <p data-testid="sun-soon" className="m-0 text-footnote text-ink-2">{t('sun.soon')}</p>}
                 <div className="flex items-center justify-between">

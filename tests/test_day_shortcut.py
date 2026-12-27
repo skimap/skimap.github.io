@@ -6,7 +6,7 @@ import pytest
 
 from day.server import make_server
 from day.shortcut import SAID, language, said_added, said_not
-from day.store import ADD_KEY_TTL_S, UPLOADS_PER_ACCOUNT, UPLOADS_PER_ADD_KEY, DayStore, StoreError
+from day.store import ADD_KEY_TTL_S, DayStore
 from tests.test_day_server import EXPORT, FIX, GPX, ORIGIN, Api
 
 
@@ -81,17 +81,19 @@ def test_the_key_is_good_for_nothing_else(world):
     assert len(api.call("GET", "/day/uploads", token=session)[1]["uploads"]) == 1
 
 
-def test_an_owners_key_is_no_stronger(world):
+def test_an_owners_key_is_no_stronger(world, monkeypatch):
     api, store, _ = world
+    monkeypatch.setattr("day.store.UPLOADS_PER_ACCOUNT", 3)
     with store._db:
         store._db.execute("insert into accounts(id, created) values('owner', '2026-01-01')")
     session = store.new_session("owner")
     key = make_key(api, session)
     assert api.call("GET", "/day/admin", token=session)[0] == 200
     assert api.call("GET", "/day/admin", token=key)[0] == 401
-    for _ in range(UPLOADS_PER_ADD_KEY):
+    for _ in range(3):
         assert send(api, key, b"<gpx/>") == SAID["en"][""]
     assert send(api, key) == SAID["en"]["upload_limit"]
+    assert api.call("POST", "/day/uploads", raw=GPX, token=session)[0] == 201  # signed in they have no limit
 
 
 def test_a_session_is_not_a_key(world):
@@ -101,16 +103,17 @@ def test_a_session_is_not_a_key(world):
         assert send(api, token) == SAID["en"]["bad_key"]
 
 
-def test_the_key_has_a_small_daily_limit_and_counts_in_the_persons(world):
+def test_the_key_has_the_persons_limit_and_none_of_its_own(world, monkeypatch):
     api, store, clock = world
+    monkeypatch.setattr("day.store.UPLOADS_PER_ACCOUNT", 25)
     account, session = person(store)
     key = make_key(api, session)
-    for _ in range(UPLOADS_PER_ADD_KEY):
-        send(api, key, b"<gpx/>")  # a failed attempt counts too
+    for _ in range(24):
+        assert send(api, key, b"<gpx/>") == SAID["en"][""]  # a failed attempt counts too
+    assert store._count("upload_account", account) == 24
+    assert "added" in send(api, key)
     assert send(api, key) == SAID["en"]["upload_limit"]
-    assert store.uploads_of(account) == []
-    assert api.call("POST", "/day/uploads", raw=GPX, token=session)[0] == 201  # the person still can
-    assert store._count("upload_account", account) == UPLOADS_PER_ADD_KEY + 1 < UPLOADS_PER_ACCOUNT
+    assert api.call("POST", "/day/uploads", raw=GPX, token=session)[0] == 429
     clock.now += 86400
     assert send(api, key) == SAID["en"]["duplicate"]
 
@@ -243,17 +246,6 @@ def test_the_sentences():
     assert said_not("too_many_parts", "en") == SAID["en"]["too_long"]
     for code in ("not_gpx", "doctype", "no_time", "length_required"):
         assert said_not(code, "hu") == SAID["hu"][""]
-
-
-def test_new_key_store_error_types(world):
-    _, store, _ = world
-    account, _ = person(store)
-    _, hashed = store.account_for_add_key(store.new_add_key(account))
-    for _ in range(UPLOADS_PER_ADD_KEY):
-        store.count_add_key_attempt(account, hashed, "9.9.9.9")
-    with pytest.raises(StoreError) as e:
-        store.check_add_key_allowed(account, hashed, "9.9.9.9")
-    assert e.value.status == 429
 
 
 def test_a_restored_backup_does_not_switch_a_key_on_again(world):

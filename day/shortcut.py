@@ -7,7 +7,7 @@ SAID = {
         "added": "{place}{n} lesiklás hozzáadva. A ma esti frissítés után kerül a térképre. Ha valami nem jó, a siterkep "
                  "alkalmazásban, a Síelős napjaim között törölheted.",
         "bad_key": "Ez a kulcs nem érvényes. A siterkep Fiók oldalán készíts újat, és tedd a parancsba.",
-        "upload_limit": "Mára elérted a napi korlátot. Próbáld újra holnap, vagy add hozzá a napot a siterkep alkalmazásban.",
+        "upload_limit": "Mára elérted a napi korlátot. Próbáld újra holnap.",
         "too_many_requests": "Túl sok próbálkozás. Próbáld újra később.",
         "duplicate": "Ez a síelős nap már fent van.",
         "no_skiing": "Ebben a fájlban nem találtunk síelést.",
@@ -23,7 +23,7 @@ SAID = {
         "added": "{place}{n} added. It joins the map after tonight's update. If something is wrong, delete it in the siterkep "
                  "app, under Your ski days.",
         "bad_key": "This key is not valid. Make a new one on siterkep's Account page and put it in the shortcut.",
-        "upload_limit": "You've reached today's limit. Try again tomorrow, or add the day in the siterkep app.",
+        "upload_limit": "You've reached today's limit. Try again tomorrow.",
         "too_many_requests": "Too many tries. Try again later.",
         "duplicate": "This ski day has already been added.",
         "no_skiing": "We found no skiing in this file.",

@@ -1,12 +1,12 @@
 # Names for the ski areas that have none
 
-About 640 of the European ski areas have no name on OpenStreetMap. The app shows them by the nearest town. People who know the real name can suggest it; the owner decides.
+About 640 of the European ski areas have no name on OpenStreetMap. The app calls them after their lift or the nearest town (`tools/unnamed.py`). People who know the real name can suggest it; the owner decides.
 
 ## What it does
 
-- **On the card of a place without a name** a button, "Know its name? Suggest it", opens one text field. It says that the name is checked first.
+- **On the card of a place without a name of its own** (`unnamed` in `areas.json`, also one called after its lift) a button, "Know its name? Suggest it", opens one text field. It says that the name is checked first.
 - **Who:** signed-in people, like reports. 5 suggestions a day per account, 10 per address, at most 200 waiting. Owners and editors have no daily limit. A second suggestion for the same place replaces the person's first one.
-- **The owner** finds the suggestions in Reports: the place's town and country, a button that shows it on the map, a field with the text to correct, Approve and Reject. The approved names are listed below, with Take back. New suggestions use the owner notification, at most one in ten minutes.
+- **The owner** finds the suggestions in Reports: what the place is called now, its country, a button that shows it on the map, a field with the text to correct, Approve and Reject. The approved names are listed below, with Take back. New suggestions use the owner notification, at most one in ten minutes.
 - **The map** has an approved name from its next build on.
 
 ## Rules

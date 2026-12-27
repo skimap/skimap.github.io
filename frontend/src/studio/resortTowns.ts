@@ -12,7 +12,7 @@ const NEAR_KM = 5 // an area of another name this close has the same towns ("Pla
 /** The towns near each named resort, nearest first. Two resorts of one name are one row in the studio: it gets the towns
  *  of both. A name the server's list does not have (somebody typed it) takes the area of that very name. */
 export function resortTowns(names: string[], centres: ResortList, areas: EuArea[]): Map<string, Town[]> {
-  const known = areas.filter(a => a.towns)
+  const known = areas.filter(a => a.towns && !a.unnamed)
   const places = new Map<string, [number, number][]>()
   for (const [name, lat, lon] of centres) places.set(name, [...(places.get(name) ?? []), [lat, lon]])
   const out = new Map<string, Town[]>()

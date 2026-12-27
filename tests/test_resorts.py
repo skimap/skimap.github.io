@@ -30,7 +30,7 @@ def drawn(x, top, bottom):
             'geometry': {'type': 'Polygon', 'coordinates': [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}}
 
 
-def build(tmp_path, pieces, sections, own, areas=None, countries=None, slopes=(), runs=None):
+def build(tmp_path, pieces, sections, own, areas=None, countries=None, slopes=(), runs=None, given=None):
     def put(name, doc):
         p = tmp_path / name
         p.write_text(json.dumps(doc), encoding='utf-8')
@@ -40,7 +40,7 @@ def build(tmp_path, pieces, sections, own, areas=None, countries=None, slopes=()
         put('segments.json', sections), put('runs.geojson', {'features': pieces}), put('descents.json', DESCENTS),
         put('tracked.json', {'areas': {a: {'name': n, 'bbox': [0, 0, 1, 1]} for a, n in names.items()}, 'runs': runs or {}, 'own': own}),
         put('areas.json', {'areas': [{'id': a, 'country': c} for a, c in (countries or {}).items()]}), tmp_path / 'resorts.json',
-        put_lines(tmp_path, slopes))
+        put_lines(tmp_path, slopes), given)
     doc = json.loads(out.read_text(encoding='utf-8'))
     assert doc['format'] == 1
     return {r['id']: r for r in doc['resorts']}
@@ -173,3 +173,12 @@ def test_a_maximum_no_slope_can_have_is_not_published():
     assert top((20, 235, 9)) is None                 # over 100 % whatever the number of recordings
     assert top((20, 235, 9), (18, 30, 9)) == 30      # the next one that can be believed
     assert top((15, 60, 2)) is None and top((15, 60, 9)) == 60  # four times the average: from many recordings only
+
+
+def test_a_recorded_area_keeps_the_address_it_had_without_recordings(tmp_path):
+    got = build(tmp_path, [piece('p1', 0, 'Tal')], {'a': section(0, 100, 'Tal')}, {'p1': 'x'}, areas={'x': 'Hochkar'},
+                given={'x': 'hochkar-2', 'other': 'hochkar'})
+    assert got['x']['slug'] == 'hochkar-2'
+    # and never takes that of another area
+    got = build(tmp_path, [piece('p1', 0, 'Tal')], {'a': section(0, 100, 'Tal')}, {'p1': 'abcdefgh'}, areas={'abcdefgh': 'Hochkar'}, given={'other': 'hochkar'})
+    assert got['abcdefgh']['slug'] == 'hochkar-abcdef'

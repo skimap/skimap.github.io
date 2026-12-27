@@ -507,6 +507,20 @@ describe('area routes offline', () => {
         expect(urls).not.toContain(F('cc33'));
         expect((await store.getArea('Alpha'))?.routeFiles?.sort()).toEqual([F('aa11'), F('bb22')]);
     });
+    it('saves what the pages of those areas show, and does without where it cannot', async () => {
+        const MP: Manifest = {...ME, areas: 'v-eu/areas.json'};
+        const card = (h: string) => `${TILES_BASE}/cards/eu/${h}.json`;
+        const areas = {areas: [{id: 'in', card: 'c1'}, {id: 'edge'}, {id: 'out', card: 'c3'}]};
+        const both = async (u: string) => u.endsWith('/areas.json') ? areas : fetchJson(u);
+        const store = await fresh();
+        await saveArea('Alpha', AREA, INDEX, MP, makeDeps(store, {fetchJson: both, cacheOptional: async u => u}).deps, {signal: sig(), onProgress: noop});
+        expect((await store.getArea('Alpha'))?.routeFiles).toEqual([F('aa11'), F('bb22'), card('c1')]);
+        expect(keepList(MP, await store.listAreas())).toContain(card('c1'));
+        const other = await fresh();
+        const r = await saveArea('Alpha', AREA, INDEX, MP, makeDeps(other, {fetchJson}).deps, {signal: sig(), onProgress: noop});
+        expect(r.status).toBe('done');
+        expect((await other.getArea('Alpha'))?.routeFiles).toEqual([F('aa11'), F('bb22')]);
+    });
     it('an area file that fails to load does not fail the save', async () => {
         const store = await fresh();
         const cacheAssets = vi.fn(async (urls: string[]) => { if (urls.some(u => u.includes('/routes/eu/'))) throw new Error('boom'); });

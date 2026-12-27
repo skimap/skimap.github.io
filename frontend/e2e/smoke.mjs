@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|suggest|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -2737,14 +2737,92 @@ function resortStub() {
         box: [KAPRUN[1] - 0.05, KAPRUN[0] - 0.05, KAPRUN[1] + 0.05, KAPRUN[0] + 0.05], recordings: 3, last: 2027, marked: runs.size + 4, runs: [...runs.values()]}]};
 }
 
+const NAMELESS = {
+    areas: {areas: [{id: 'smoke-place', name: null, unnamed: true, near: 'Vogel', lat: 46.26, lon: 13.84, country: 'SI', slug: 'terep-vogel', card: 'smoke'}]},
+    card: {format: 1, id: 'smoke-place', box: [13.8, 46.24, 13.87, 46.28],
+        runs: [{name: null, signed: 0, len: 900, drop: 150, avg: 17, max: 24, at: 'smoke-run', c: [13.84, 46.26]}]},
+};
+
+/** A name for an area that has none: typed, kept through the question to sign in, sent, and in the owner's list. */
+async function suggestScenario(browser) {
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+    const log = [];
+    await fakeDay(context, {log});
+    const reply = (glob, json) => context.route(glob, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(json)}));
+    await reply('**/latest.json', {...manifest, areas: 'v/smoke/areas.json'});
+    await reply('**/v/smoke/areas.json', NAMELESS.areas);
+    await reply('**/cards/eu/smoke.json', NAMELESS.card);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const open = async () => {
+        await page.goto('about:blank');
+        await page.goto(`${DAY_SITE}/?terep=terep-vogel`);
+        await page.getByTestId('resort-estimated').waitFor({timeout: 20000});
+    };
+
+    step('suggest: the card asks for the name, and to sign in first');
+    await open();
+    check((await page.getByTestId('suggest-open').boundingBox()).height >= 44, 'the button is a 44 px target');
+    await page.screenshot({path: path.join(out, 'suggest-button-phone.png')});
+    await page.getByTestId('suggest-open').click();
+    const field = page.getByTestId('suggest-form').getByRole('textbox');
+    await field.fill('Vogel Kobla');
+    const send = await page.getByRole('button', {name: 'Send', exact: true}).boundingBox(), foot = await page.getByRole('button', {name: 'Add a ski day', exact: true}).boundingBox();
+    check(send.y + send.height <= foot.y, `Send is in sight above the footer (${send.y + send.height}, ${foot.y})`);
+    await page.screenshot({path: path.join(out, 'suggest-form-phone.png')});
+    await page.getByRole('button', {name: 'Send', exact: true}).click();
+    await page.getByRole('dialog', {name: 'Sign in', exact: true}).waitFor({timeout: 5000});
+    await page.goBack();
+    check(await field.inputValue() === 'Vogel Kobla', 'the text is still there after the sign-in sheet');
+
+    step('suggest: signed in, it is sent with the place');
+    await page.evaluate(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
+    await open();
+    await page.getByTestId('suggest-open').click();
+    await field.fill(' Vogel Kobla ');
+    await page.getByRole('button', {name: 'Send', exact: true}).click();
+    await page.getByTestId('suggest-done').waitFor({timeout: 5000});
+    const sent = log.find(r => r.path === '/day/names');
+    check(sent && JSON.stringify(JSON.parse(sent.body)) === JSON.stringify({area: 'smoke-place', lat: 46.26, lon: 13.84, near: 'Vogel, SI', name: 'Vogel Kobla'}), `the name and its place are sent (${sent?.body})`);
+
+    step('suggest: the owner sees it in Reports, on the map, and approves it corrected');
+    await page.goBack();
+    await openAccount(page);
+    await page.getByTestId('account-sheet').getByTestId('account-reports').click();
+    const idea = page.getByTestId('name-idea').first();
+    await idea.waitFor({timeout: 10000});
+    await idea.scrollIntoViewIfNeeded();
+    await page.screenshot({path: path.join(out, 'suggest-owner-phone.png')});
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the list does not scroll the page sideways');
+    await idea.getByRole('button', {name: 'Show on map'}).click();
+    await page.waitForFunction(() => Math.abs(window.__map.getCenter().lat - 46.26) < 0.05 && !window.__map.isMoving(), null, {timeout: 15000});
+    await page.waitForFunction(() => window.__map.areTilesLoaded() && window.__map.queryRenderedFeatures({layers: ['marker-circle']}).length > 0, null, {timeout: 15000}); // the pin
+    await page.screenshot({path: path.join(out, 'suggest-owner-map-phone.png')});
+    await page.goBack();
+    await idea.waitFor({timeout: 5000});
+    await idea.getByRole('textbox').fill('Vogel - Kobla');
+    await idea.getByRole('button', {name: 'Approve'}).click();
+    await page.getByTestId('name-approved').waitFor({timeout: 5000});
+    const decided = log.find(r => r.path === '/day/admin/names');
+    check(JSON.parse(decided.body).name === 'Vogel - Kobla' && JSON.parse(decided.body).action === 'approve', `the corrected name is approved (${decided.body})`);
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK suggest');
+}
+
 /** The page of a ski area: by its address, a run's card over it and back, the line that offers it, and an unknown address. */
 async function resortScenario(browser) {
     const stub = resortStub();
     check(stub.resorts[0].runs.length >= 3, 'the site has measured runs with names');
     const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
     await context.route('**/latest.json', route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
-        body: JSON.stringify({...manifest, resorts: 'v/smoke/resorts.json'})}));
+        body: JSON.stringify({...manifest, resorts: 'v/smoke/resorts.json', areas: 'v/smoke/areas.json'})}));
     await context.route('**/v/smoke/resorts.json', route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(stub)}));
+    // an area without a name that nobody recorded: a row in areas.json and a card
+    const reply = (glob, json) => context.route(glob, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(json)}));
+    await reply('**/v/smoke/areas.json', NAMELESS.areas);
+    await reply('**/cards/eu/smoke.json', NAMELESS.card);
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -2771,13 +2849,44 @@ async function resortScenario(browser) {
     step('resort: the line offers the page until the map leaves the area');
     await page.goBack();
     await chip.waitFor({timeout: 5000});
-    check(/Kaprun · \d+ measured runs/.test(await chip.innerText()), `the line names the area (${await chip.innerText()})`);
+    check(/^Kaprun\s+\d+ measured runs$/.test(await chip.innerText()), `the line names the area (${await chip.innerText()})`);
     await chip.click();
     await sheet.waitFor({timeout: 5000});
     await page.goBack();
     await chip.waitFor({timeout: 5000});
     await page.evaluate(() => window.__map.jumpTo({center: [14.9, 47.7], zoom: 12}));
     await chip.waitFor({state: 'detached', timeout: 5000});
+
+    step('resort: zooming in brings the line by itself, and it goes with the zoom');
+    const go = (zoom, dLon = 0) => page.evaluate(([c, z]) => window.__map.jumpTo({center: c, zoom: z}), [[stub.resorts[0].runs[0].c[0] + dLon, stub.resorts[0].runs[0].c[1]], zoom]);
+    await go(8);
+    await page.waitForTimeout(800);
+    check(await chip.count() === 0, 'no line over a whole region');
+    await go(13);
+    await chip.waitFor({timeout: 5000});
+    const line = await page.getByTestId('status-line').boundingBox(), x = page.getByTestId('resort-chip-close');
+    const xBox = await x.boundingBox();
+    check(line.height <= 60 && xBox.width >= 44 && xBox.height >= 44, `a low line with a 44 px X (${line.height}, ${xBox.width} x ${xBox.height})`);
+    await page.screenshot({path: path.join(out, 'resort-zoomed-phone.png')});
+    await go(9);
+    await chip.waitFor({state: 'detached', timeout: 5000});
+
+    step('resort: it stays away while a window is open, and comes back after');
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await go(13);
+    await page.waitForTimeout(800);
+    check(await chip.count() === 0, 'no line under an open window');
+    await page.goBack();
+    await chip.waitFor({timeout: 5000});
+
+    step('resort: closed, the line does not come again');
+    await x.click();
+    await chip.waitFor({state: 'detached', timeout: 5000});
+    await go(9);
+    await page.waitForTimeout(600);
+    await go(13);
+    await page.waitForTimeout(800);
+    check(await chip.count() === 0, 'the closed line stays away');
 
     step('resort: the short address of its own opens the same page');
     for (const own of ['/t/kaprun', '/t/Kaprun/?fbclid=x']) {
@@ -2792,6 +2901,16 @@ async function resortScenario(browser) {
     await page.evaluate(() => { Object.defineProperty(navigator, 'share', {value: undefined, configurable: true}); });
     await page.getByRole('button', {name: 'Share', exact: true}).click();
     await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('/t/kaprun'), null, {timeout: 5000});
+
+    step('resort: an area nobody recorded has a page of estimates, called after its town');
+    await page.goto('about:blank');
+    await page.goto(`${SITE}/?terep=terep-vogel`);
+    await page.getByTestId('resort-estimated').waitFor({timeout: 20000});
+    await page.getByText('Ski area near Vogel', {exact: true}).waitFor({timeout: 5000});
+    check(/Estimated steepness of 1 run[\s\S]*≈17%/.test(await sheet.innerText()), `it says so (${await sheet.innerText()})`);
+    await page.screenshot({path: path.join(out, 'resort-estimated-phone.png')});
+    await rows.first().click();
+    await page.getByText('≈150 m').waitFor({timeout: 10000}); // the card of an estimated run
 
     step('resort: an address without a page says so');
     await page.goto('about:blank');
@@ -3139,6 +3258,7 @@ const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer:
 /** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
 async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}, build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
     const uploads = []; // what GET /day/uploads lists
+    const names = [], named = []; // the suggested and the approved names of ski areas
     const seen = new Set(); // upload bodies already taken: the same day again is a duplicate
     let priority = ['0074cb1c4f19403be0ee5f830da0015c522e7509', 'x2']; // Högfjället (in the site's areas.json) and an id nothing knows // the owner's "Get these first" list
     await context.route(`${DAY_API}/**`, async route => {
@@ -3170,7 +3290,10 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         if (p === '/day/admin/priority') return json(200, {areas: priority});
         if (p === '/day/push/key') return json(503, {error: 'no_push'});
         if (p === '/day/reports') return route.fulfill({status: 204, headers: cors});
+        if (p === '/day/names') { names.push({...JSON.parse(req.postData() ?? '{}'), id: names.length + 1, added: '2026-12-26'}); return route.fulfill({status: 204, headers: cors}); }
+        if (p === '/day/admin/names') { const d = JSON.parse(req.postData() ?? '{}'); named.push({...names.splice(names.findIndex(n => n.id === d.id), 1)[0], name: d.name}); return route.fulfill({status: 204, headers: cors}); }
         if (p === '/day/admin') return json(200, {
+            names, named,
             reported: [{kind: 'descent', target: 't1', reasons: {gps_error: 2, duplicate: 1}, hidden: true, official: false},
                 {kind: 'segment', target: '4711', reasons: {wrong_steepness: 1}, hidden: false, official: false}],
             recent: [{id: 'u1', added: '2026-12-10', season: '2026-27', parts: 3}],
@@ -4647,6 +4770,7 @@ try {
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sunny') { await sunnyScenario(browser); }
     else if (ONLY === 'resort') { await resortScenario(browser); }
+    else if (ONLY === 'suggest') { await suggestScenario(browser); }
     else if (ONLY === 'names') { await namesScenario(browser); }
     else if (ONLY === 'recorded') { await recordedScenario(browser); }
     else if (ONLY === 'resortnames') { await resortNamesScenario(browser); }
@@ -4685,6 +4809,7 @@ try {
     if (manifest.sun) await sunDayHungarianScenario(browser);
     if (manifest.sun && manifest.routes) await sunnyScenario(browser);
     if (manifest.segstats) await resortScenario(browser);
+    if (manifest.segstats) await suggestScenario(browser);
     await lookScenario(browser);
     if (manifest.offline) {
         await offlineScenario(browser, 'phone', {width: 375, height: 812}, true);

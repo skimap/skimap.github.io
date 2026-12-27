@@ -79,6 +79,7 @@ import {useMyAreas} from './useMyAreas'
 import type {MyArea} from '../day/myAreas'
 import {useCircles} from '../resort/circles'
 import {useMissingPicture} from '../resort/useMissingPicture'
+import {estimateOf, placeName} from '../resort/places'
 import {parseResortLink, resortUrl, type ResortRun} from '../resort/resorts'
 import {fitOptions} from '../map/bearing'
 import {fitPadding, useResort} from '../resort/useResort'
@@ -254,7 +255,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // What the report sheet is about, and which sheet the sign-in sheet returns to.
     const [reporting, setReporting] = useState<{kind: ReportKind; target: string} | null>(null);
     // 'link': a notification's day waits for the sign-in.
-    const signInFor = useRef<'day' | 'report' | 'account' | 'link'>('day');
+    const signInFor = useRef<'day' | 'report' | 'account' | 'link' | 'name'>('day');
     // Which tab the account window shows; the sheets state says only whether the window is open.
     const [accountTab, setAccountTab] = useState<AccountTab>('profile');
     // The Reports tab docked beside the map (laptop): transient, so opening the account again shows the full window.
@@ -392,9 +393,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (!held(sheets, 'meetSet')) setMeetDraft(null);
     }, [sheets, together]);
 
-    // The page of a ski area: offered after a pick in the search, or opened by its address.
-    const {resort, pick: pickResort, openSlug: openResort, flyToRun} = useResort({
-        map, url: manifest.resorts ? tileUrl(manifest, 'resorts') : undefined, wide, open: held(sheets, 'resort'),
+    // The next tap on the map is the meeting point; any window that opens ends the wait.
+    const [meetPicking, setMeetPicking] = useState(false);
+    // The page of a ski area: offered after a pick in the search or once the map is zoomed into it, or opened by its address.
+    const {resort, offered: resortOffered, pick: pickResort, openSlug: openResort, flyToRun, close: closeResortChip} = useResort({
+        quiet: sheets.top !== null || sheets.route || meetPicking || tour !== null,
+        map, url: manifest.resorts ? tileUrl(manifest, 'resorts') : undefined, areasUrl: manifest.areas ? tileUrl(manifest, 'areas') : undefined, wide, open: held(sheets, 'resort'),
         onOpen: useCallback(() => show('resort'), [show]), onUnknown: useCallback(() => showToast('resort.unknown'), [showToast]),
     });
     const {circles, others} = useCircles(skiAreas, manifest.resorts ? tileUrl(manifest, 'resorts') : undefined,
@@ -408,7 +412,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const missingPicture = useMissingPicture({map, resort, lang, toast: showToast, before: useCallback(() => { if (activeLayer !== 'piste') setLayer('piste'); }, [activeLayer, setLayer])});
     const showRun = (run: ResortRun) => {
         if (activeLayer !== 'piste') setLayer('piste');
-        if (!hiddenSegments.includes(run.at)) selectSegment(run.at, [run.c[1], run.c[0]]);
+        if (resort?.estimated) selectEstimate(estimateOf(run), [run.c[1], run.c[0]]);
+        else if (!hiddenSegments.includes(run.at)) selectSegment(run.at, [run.c[1], run.c[0]]);
         flyToRun(run);
     };
 
@@ -452,8 +457,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         setMeetDraft({at, label, mode, noLifts});
         show('meetSet');
     }, [show]);
-    // The next tap on the map is the meeting point; any window that opens ends the wait.
-    const [meetPicking, setMeetPicking] = useState(false);
     const stopMeetPicking = useCallback(() => setMeetPicking(false), []);
     useBackClose(meetPicking, stopMeetPicking);
     useEffect(() => { if (sheets.top !== null && sheets.top !== 'route') setMeetPicking(false); }, [sheets.top]);
@@ -507,7 +510,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         wide, top: sheets.top,
         route: routeOpen(sheets, together) ? 'open' : minimised ? 'min' : 'none',
         sharing: live.sharing,
-        signInFor: signInFor.current === 'report' || signInFor.current === 'link' ? null : signInFor.current,
+        signInFor: signInFor.current === 'day' || signInFor.current === 'account' ? signInFor.current : null,
         viewportWidth,
         dock: docked && accountTab === 'reports' && daySession.owner && daySession.signedIn,
     });
@@ -627,6 +630,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // The top-chrome buttons use the same sheets as the old More rows until the new windows take over.
     const openRoute = useCallback(() => show('route'), [show]);
     const needDaySignIn = useCallback(() => { signInFor.current = 'day'; show('signIn'); }, [show]);
+    const needNameSignIn = useCallback(() => { signInFor.current = 'name'; show('signIn'); }, [show]);
     const openDay = useCallback(() => show('day'), [show]);
     // A day chosen from the tiles stays drawn on the map after its window closes; opening the days again clears it,
     // because a day being added is drawn on the same layer.
@@ -706,7 +710,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         update: newVersion && !openWork && !tourShown,
         group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
         day: track.showingId !== null,
-        resort: resort !== null && !held(sheets, 'resort'),
+        resort: resort !== null && !resortOffered && !held(sheets, 'resort'),
+        zoomed: resort !== null && resortOffered,
         offline,
         unsaved: offlineAt === 'unsaved',
     });
@@ -773,7 +778,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                             <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
                                        meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
                         {status?.kind === 'day' && <ShownDayChip label={shownLabel} from={shownFrom} onBack={backToShown} onClear={() => setTrackOn(false)}/>}
-                        {status?.kind === 'resort' && resort && <ResortChip resort={resort} onClick={() => show('resort')}/>}
+                        {status?.kind === 'resort' && resort && <ResortChip resort={resort} onClick={() => show('resort')} onClose={closeResortChip}/>}
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline} view={offlineAt}/>}
                     </StatusLine>
                     </div>
@@ -817,7 +822,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                           onNeedSignIn={needDaySignIn} wide={wide} onShowDay={showDay} onAreas={openAreas} onDrawn={setDayDrawn} shared={sharedFiles}
                           signingIn={wide && isOpen(sheets, 'signIn') && signInFor.current === 'day'}
                           onSignedIn={() => setSheets(s => closeSheet(s, 'signIn'))} onCloseSignIn={() => hide('signIn')}/>
-                <SignInSheet open={isOpen(sheets, 'signIn') && chrome.modal === null} plain={signInFor.current === 'account' || signInFor.current === 'link'}
+                <SignInSheet open={isOpen(sheets, 'signIn') && chrome.modal === null} plain={signInFor.current !== 'day' && signInFor.current !== 'report'}
                              onClose={() => { if (signInFor.current === 'link') dayAsked.current = null; hide('signIn'); }}
                              onSignedIn={() => setSheets(s => signInFor.current === 'account' ? replaceTop(s, 'account') : closeSheet(s, 'signIn'))}/>
                 {reporting && <ReportSheet key={`${reporting.kind}:${reporting.target}`} open={isOpen(sheets, 'report')} onClose={() => hide('report')}
@@ -871,7 +876,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
             <ResortSheet resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
-                         onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t('resort.shareText'), {name: resort.name}))
+                         suggest={dayEnabled() ? {token: daySession.token, onNeedSignIn: needNameSignIn} : undefined}
+                         onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t(resort.estimated ? 'place.shareText' : 'resort.shareText'), {name: placeName(resort, t)}))
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
             <MyAreasSheet mine={ownAreas.mine} open={isOpen(sheets, 'areas')} onClose={() => hide('areas')} onArea={showArea} onShare={() => void ownAreas.share()} busy={ownAreas.busy}/>
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} onBox={setCardBox}/>

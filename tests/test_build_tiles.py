@@ -316,6 +316,47 @@ def test_route_files_stay_as_long_as_a_kept_build_names_them(fake_builders, tmp_
     assert have() == ['hash2', 'hash3', 'hash4']
 
 
+def fake_unrecorded(monkeypatch, name=None):
+    """A European area with one run, and no recording."""
+    def build_europe(out_dir, segments=None, dem=None, osm_dir=None):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / 'areas.json').write_text(json.dumps({'areas': [{'id': 'a', 'name': name, 'lon': 11.0, 'lat': 47.0}]}))
+        run = {'id': 'r', 'name': 'Tal', 'ref': None, 'diff': 'easy', 'area': 'a', 'c': [[11.0, 47.0, 1500], [11.0, 46.99, 1300]]}
+        (out_dir / 'eu_route_runs.jsonl').write_text(json.dumps(run) + '\n')
+        (out_dir / 'eu_lifts.jsonl').write_text(json.dumps({'name': 'Skilift Halblech', 'areas': ['a']}) + '\n')
+        (out_dir / 'eu_all_runs.geojsonl').write_text('')
+        return {'areas': out_dir / 'areas.json'}
+
+    fake_eu_routes(monkeypatch)
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'load_towns', lambda: [])
+
+
+def test_an_area_nobody_recorded_has_a_card_and_an_address_that_stays(fake_builders, tmp_path, monkeypatch):
+    fake_unrecorded(monkeypatch)
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work'), '--cache', str(tmp_path / 'cache')]
+    row, = json.loads((site / build_tiles.main(args)['areas']).read_text())['areas']
+    assert (row['name'], row['unnamed'], row['slug'], row['runs']) == ('Skilift Halblech', True, 'skilift-halblech', 1)
+    assert json.loads((site / 'cards' / 'eu' / f'{row["card"]}.json').read_text())['runs'][0]['name'] == 'Tal'
+    fake_unrecorded(monkeypatch, name='Halblech Arena')  # it gets a real name
+    again, = json.loads((site / build_tiles.main(args)['areas']).read_text())['areas']
+    assert (again['name'], again['slug'], again['card']) == ('Halblech Arena', 'skilift-halblech', row['card'])
+    assert 'unnamed' not in again
+
+
+def test_cards_that_fail_to_upload_are_not_named(fake_builders, tmp_path, monkeypatch, capsys):
+    fake_unrecorded(monkeypatch)
+
+    def boom(*a, **k):
+        raise OSError('network down')
+
+    monkeypatch.setattr(build_tiles, 'upload_cards', boom)
+    site = tmp_path / 'site'
+    row, = json.loads((site / build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])['areas']).read_text())['areas']
+    assert 'card' not in row and row['slug'] == 'skilift-halblech'
+
+
 def _during_the_build(monkeypatch, act):
     inner = build_tiles.build_surface
     monkeypatch.setattr(build_tiles, 'build_surface', lambda *a, **k: (act(), inner(*a, **k))[1])
@@ -1724,7 +1765,7 @@ def test_the_pages_of_the_ski_areas_are_published(fake_builders, tmp_path, monke
     tracked = _resort_inputs(tmp_path, monkeypatch)
     seen = []
 
-    def build_resorts(*paths, drawn):
+    def build_resorts(*paths, drawn, given):
         seen.append((*paths, drawn))
         paths[-1].write_text('{"format":1,"resorts":[]}')
         return paths[-1]

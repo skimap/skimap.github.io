@@ -313,7 +313,7 @@ export function inResort(p: Pt, resorts: ResortList): boolean {
   return false
 }
 
-/** `onSlope`: is a point at a lift or on a slope (slopes.ts)? A day's end there is not cut along the track. */
+/** `onSlope`: is a point at a lift or on a slope (slopes.ts)? A day's end there is not cut. */
 export function cleanDay(segments: Seg[], resorts?: ResortList | null, onSlope?: OnSlope | null): CleanResult {
   let dropped = 0
   let pieces: Seg[] = []
@@ -341,7 +341,6 @@ export function cleanDay(segments: Seg[], resorts?: ResortList | null, onSlope?:
   const span = lastT - firstT
   pieces = pieces.filter(p => p.length >= 2)
   if (!pieces.length) throw new CleanError('no_skiing')
-  const ends: Pt[] = [dayFirst!, dayLast!]
   let survFirst: Pt | null = null
   let survLast: Pt | null = null
   for (const piece of pieces) {
@@ -350,7 +349,10 @@ export function cleanDay(segments: Seg[], resorts?: ResortList | null, onSlope?:
       if (survLast === null || p[3] > survLast[3]) survLast = p
     }
   }
-  ends.push(survFirst!, survLast!)
+  // at a lift or on a slope there is no private place to hide
+  const openFirst = !!onSlope && onSlope(dayFirst!) && onSlope(survFirst!)
+  const openLast = !!onSlope && onSlope(dayLast!) && onSlope(survLast!)
+  const ends: Pt[] = [...(openFirst ? [] : [dayFirst!, survFirst!]), ...(openLast ? [] : [dayLast!, survLast!])]
   // an end inside a resort is the lift station, not a private place: only the others are erased by radius
   const counted = resorts && resorts.length ? ends.filter(e => !inResort(e, resorts)) : ends
   pieces.sort((a, b) => a[0][3] - b[0][3]) // stable
@@ -378,8 +380,8 @@ export function cleanDay(segments: Seg[], resorts?: ResortList | null, onSlope?:
   let start = inside.find(x => away(x, [dayFirst!, survFirst!])) ?? inside[0] ?? -1
   before.reverse()
   let end = before.find(x => away(x, [dayLast!, survLast!])) ?? before[0] ?? -1
-  if (onSlope?.(dayFirst!) && onSlope(survFirst!)) start = 0
-  if (onSlope?.(dayLast!) && onSlope(survLast!)) end = seq.length - 1
+  if (openFirst) start = 0
+  if (openLast) end = seq.length - 1
   const trimmed: Seg[] = []
   if (start >= 0 && end >= start) {
     let cur: Seg | null = null

@@ -315,9 +315,17 @@ describe('resort_base', () => {
     expect(cleanDay([[glitch, ...seg]], resorts, slopesOf('open_start')).parts).toEqual(cleanDay([seg], resorts).parts)
   })
 
-  it('still erases by radius an end that is at a lift but outside every resort', () => {
+  it('leaves an end at a lift whole when it is far from every resort centre', () => {
     const day = segs('open_ends')
-    expect(cleanDay(day, [], slopesOf('open_ends')).parts).toEqual(cleanDay(day, []).parts)
+    const whole = cleanDay(day, load('open_ends').resorts, slopesOf('open_ends')).parts
+    expect(cleanDay(day, [['Elsewhere', 46.0, 10.0]], slopesOf('open_ends')).parts).toEqual(whole)
+  })
+
+  it('keeps the circle around a door outside every resort when the other end is at a lift', () => {
+    const [seg] = segs('open_start')
+    const {parts: [part]} = cleanDay([seg], [], slopesOf('open_start'))
+    expect(part.points[0].slice(0, 2)).toEqual(seg[0].slice(0, 2))
+    expect(Math.min(...part.points.map(p => dist(p, seg[seg.length - 1])))).toBeGreaterThanOrEqual(300)
   })
 
   it('still erases by radius an end that is outside every resort', () => {

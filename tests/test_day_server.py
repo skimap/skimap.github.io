@@ -1045,7 +1045,7 @@ def test_an_impossible_date_is_refused_and_costs_no_attempt(env, ec_k):
 def test_an_upload_keeps_an_end_that_the_server_finds_at_a_lift(env, ec_k):
     api, store, server = env
     asked, gpx = [], (FIX / "open_start.gpx").read_bytes()
-    store._resorts = resorts = [("Here", 47.2, 12.7)]  # outside a resort the circle would hide the end
+    store._resorts = resorts = [("Here", 47.2, 12.7)]
     server.on_slope = lambda p: asked.append(p) or True
     token = api.register(ec_k, b"open-ends")[1]["token"]
     st, up, _ = api.call("POST", "/day/uploads", token=token, raw=gpx)

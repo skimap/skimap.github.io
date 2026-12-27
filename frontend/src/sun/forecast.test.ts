@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest'
-import {FORECAST_MAX_AGE_MS, forecastUrl, hourAt, loadForecast, parseForecast, snowLast24h} from './forecast'
+import {FORECAST_MAX_AGE_MS, forecastUrl, hourAt, KEEP, loadForecast, parseForecast, snowLast24h} from './forecast'
 import {weatherLine} from './hints'
 import type {ForecastStorage} from './forecast'
 import type {SunResortInfo} from './format'
@@ -32,10 +32,10 @@ describe('forecastUrl', () => {
     expect(p.get('latitude')).toBe('47.2000');
     expect(p.get('longitude')).toBe('12.7000');
     expect(p.get('elevation')).toBe('1800');
-    expect(p.get('hourly')).toBe('temperature_2m,cloud_cover_low,cloud_cover_mid,cloud_cover_high,snowfall,is_day');
+    expect(p.get('hourly')).toBe('temperature_2m,cloud_cover_low,cloud_cover_mid,cloud_cover_high,snowfall,rain,showers,is_day');
     expect(p.get('timezone')).toBe('auto');
     expect(p.get('past_days')).toBe('1');
-    expect(p.get('forecast_days')).toBe('3');
+    expect(p.get('forecast_days')).toBe('6');
     expect(p.has('daily')).toBe(false);
     expect([...p.keys()].some(k => /key/i.test(k))).toBe(false);
   });
@@ -65,6 +65,14 @@ describe('parseForecast', () => {
     expect(parseForecast(canned({snowfall: 'x'}), 0)).toBeNull();
     expect(parseForecast(canned({time: [1, 2]}), 0)).toBeNull();
   });
+  it('adds rain and showers up, and leaves them out where a server sends none', () => {
+    const c = canned(), n = c.hourly.time.length;
+    const wet = {...c, hourly: {...c.hourly, rain: Array(n).fill(0.4), showers: [null, ...Array(n - 1).fill(0.1)]}};
+    const f = parseForecast(wet, 0)!;
+    expect(f.hours[0]).not.toHaveProperty('rain');
+    expect(f.hours[1].rain).toBeCloseTo(0.5);
+    expect(parseForecast(c, 0)!.hours[1]).not.toHaveProperty('rain');
+  });
   it('treats junk values as null', () => {
     const c = canned();
     (c.hourly.temperature_2m as unknown[])[0] = 'warm';
@@ -93,6 +101,34 @@ describe('hourAt and snowLast24h', () => {
     const g = parseForecast(c, 0)!;
     expect(snowLast24h(g, '2026-01-15', 600)).toBeNull();
     expect(snowLast24h(g, '2026-01-16', 1020)).toBeCloseTo(12);
+  });
+});
+
+describe('the kept forecasts', () => {
+  /** A storage like the browser's, which can be gone through. */
+  function browserStore() {
+    const s = store();
+    return {...s, key: (i: number) => [...s.m.keys()][i] ?? null, removeItem: (k: string) => void s.m.delete(k), get length() { return s.m.size; }};
+  }
+  it('keep the rain', async () => {
+    const s = store(), c = canned(), rain = c.hourly.time.map(() => 0.5);
+    await loadForecast(info, {fetch: okFetch({...c, hourly: {...c.hourly, rain}}), storage: s, now: () => NOW});
+    const r = await loadForecast(info, {fetch: badFetch(), storage: s, now: () => NOW + 1000});
+    expect(r).toMatchObject({source: 'cache'});
+    expect(r.forecast!.hours[3].rain).toBe(0.5);
+  });
+  it('are the newest few, none too old to show, and nothing else in the storage is touched', async () => {
+    const s = browserStore();
+    s.setItem('skimap-lang', 'hu');
+    s.setItem('skimap-sun-forecast:Alt', JSON.stringify({t: NOW - FORECAST_MAX_AGE_MS - 1, name: 'Alt'}));
+    for (let i = 0; i < KEEP + 5; i++) {
+      await loadForecast({...info, name: `R${i}`}, {fetch: okFetch(canned()), storage: s, now: () => NOW + i});
+      if (i === 0) expect(s.getItem('skimap-sun-forecast:Alt')).toBeNull();
+    }
+    expect(s.m.size).toBe(KEEP + 1);
+    expect(s.getItem('skimap-lang')).toBe('hu');
+    expect(s.getItem('skimap-sun-forecast:R4')).toBeNull();
+    expect(s.getItem('skimap-sun-forecast:R5')).not.toBeNull();
   });
 });
 

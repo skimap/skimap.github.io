@@ -7,6 +7,8 @@ export interface Town { km: number; names: string[] }
 /** One European ski area from areas.json. `name` is empty where it has none, nor a lift with one: placeName
  *  (resort/places.ts) then calls it after the town `near` it. */
 export interface EuArea { id: string; name: string; lat: number; lon: number; country: string | null;
+    /** Metres, halfway up its runs. */
+    elev?: number
     /** Somebody recorded a descent there. */
     tracked?: boolean
     /** Its name, if any, is its lift's: OpenStreetMap has none for it (tools/unnamed.py). */
@@ -47,12 +49,13 @@ function rowsOf(rows: unknown[]): EuArea[] {
     const out: EuArea[] = [];
     for (const r of rows) {
         if (!r || typeof r !== 'object') continue;
-        const {id, name, lat, lon, country, tracked, towns, unnamed, near: town, slug, card} = r as Record<string, unknown>;
+        const {id, name, lat, lon, country, tracked, towns, unnamed, near: town, slug, card, elev} = r as Record<string, unknown>;
         const called = typeof name === 'string' ? name.trim() : '';
         if (typeof id !== 'string' || !id || (!called && unnamed !== true)) continue;
         if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
         const near = townsOf(towns);
         out.push({id, name: called, lat, lon, country: typeof country === 'string' && country ? country : null,
+            ...(typeof elev === 'number' && Number.isFinite(elev) ? {elev} : {}),
             ...(tracked === true ? {tracked} : {}), ...(near.length ? {towns: near} : {}),
             ...(unnamed === true ? {unnamed} : {}), ...(text(town) ? {near: town} : {}), ...(text(slug) ? {slug} : {}), ...(text(card) ? {card} : {})});
     }

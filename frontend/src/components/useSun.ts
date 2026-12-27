@@ -5,11 +5,12 @@ import type maplibregl from 'maplibre-gl'
 import type {Manifest} from '../map/manifest'
 import {tileUrl} from '../map/manifest'
 import {ASSET_CACHE} from '../offline/areas'
-import {nowSlot, type Slot} from '../sun/clock'
+import {localParts} from '../sun/clock'
 import {createLoadGuard} from './loadGuard'
 import {FORECAST_MAX_AGE_MS, FORECAST_REUSE_MS, loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
 import {findSun} from '../sun/findSun'
 import type {SunBlock, SunDirectory, SunResortInfo} from '../sun/format'
+import {nextSlot} from '../sun/opening'
 import {createSlotStore, type SlotStore} from '../sun/slot'
 import {keepRecent, RECENT_CACHE} from '../sun/recent'
 import {forecastDeps, openCache, savedSuns} from '../sun/sources'
@@ -24,7 +25,7 @@ export interface SunModel {
     /** The chosen day and time: read it with useSlot, so that a drag renders only what shows the time. */
     slot: SlotStore;
     setSlot(ymd: string, minutes: number): void;
-    /** Back to the present moment at the resort. */
+    /** Back to the present moment at the resort, also when it is outside the slider's hours. */
     now(): void;
     forecast: Forecast | null;
     source: ForecastSource;
@@ -41,13 +42,6 @@ export function forecastDue(loadedAt: number | null, lastTry: number | null, now
     return loadedAt === null || now - loadedAt >= FORECAST_REUSE_MS;
 }
 
-const todayAt = (tz: string) => nowSlot(new Date(), tz);
-
-/** The slot after (re)locating: a time chosen earlier survives, unless its day has passed. */
-export function nextSlot(prev: Slot, now: Slot, entered: boolean): Slot {
-    return entered && prev.ymd >= now.ymd ? prev : now;
-}
-
 /** An area listed in the European directory still has its weather when its block fails; a track resort has nothing. */
 export function failedBlockStatus(dir: 'main' | 'eu'): 'nodata' | 'nosun' {
     return dir === 'eu' ? 'nosun' : 'nodata';
@@ -60,7 +54,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const [resort, setResort] = useState<SunResortInfo | null>(null);
     const [block, setBlock] = useState<SunBlock | null>(null);
     const [status, setStatus] = useState<SunModel['status']>('idle');
-    const [slot] = useState(() => createSlotStore(todayAt('Europe/Budapest')));
+    const [slot] = useState(() => createSlotStore(localParts(new Date(), 'Europe/Budapest')));
     const [fc, setFc] = useState<{forecast: Forecast | null; source: ForecastSource; ageMs: number}>({forecast: null, source: 'none', ageMs: 0});
     const [edge, setEdge] = useState<number | null>(null);
 
@@ -74,8 +68,10 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const fcAt = useRef<number | null>(null);
     const fcBusy = useRef(false);
     const fcTried = useRef<number | null>(null);
-    // Set once the first area is located: from then on a chosen time is kept.
-    const entered = useRef(false);
+    // When the time shown was set; null until the first area is located.
+    const setAt = useRef<Date | null>(null);
+    // Set once an area is located since the view was opened.
+    const opened = useRef(false);
 
     // loadForecast keeps its own copy in storage; asking again only goes to the network once that is old.
     const fetchForecast = useCallback((info: SunResortInfo, token: number | null) => {
@@ -111,8 +107,10 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 fcAt.current = null;
                 fcTried.current = null;
                 setResort(info);
-                slot.set(nextSlot(slot.get(), todayAt(info.tz), entered.current));
-                entered.current = true;
+                const at = new Date(), before = slot.get();
+                slot.set(nextSlot(setAt.current && {slot: before, at: setAt.current}, at, info, !opened.current));
+                if (!setAt.current || slot.get() !== before) setAt.current = at;
+                opened.current = true;
                 setFc({forecast: null, source: 'none', ageMs: 0});
                 fetchForecast(info, t);
             };
@@ -177,15 +175,22 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
         return () => { stale = true; staleKey.current = null; g.reset(); clearTimeout(timer); map.off('moveend', later); };
     }, [active, map, url, euUrl, fetchForecast, slot]);
 
-    useEffect(() => { if (!active) setEdge(null); }, [active]);
+    useEffect(() => { if (!active) { setEdge(null); opened.current = false; } }, [active]);
 
     // Counted now, not when it was loaded: a screen left open, or offline, shows an ageing forecast.
     const ageMs = fc.forecast ? Date.now() - fc.forecast.fetchedAt : 0;
     const expired = ageMs > FORECAST_MAX_AGE_MS;
     const forecast = expired ? null : fc.forecast;
 
-    const setSlot = useCallback((ymd: string, minutes: number) => { slot.set({ymd, minutes}); refreshForecast(); }, [slot, refreshForecast]);
-    const now = useCallback(() => { slot.set(todayAt(resort?.tz ?? 'Europe/Budapest')); refreshForecast(); }, [slot, resort, refreshForecast]);
+    const setSlot = useCallback((ymd: string, minutes: number) => {
+        slot.set({ymd, minutes});
+        setAt.current = new Date();
+        refreshForecast();
+    }, [slot, refreshForecast]);
+    const now = useCallback(() => {
+        const {ymd, minutes} = localParts(new Date(), resort?.tz ?? 'Europe/Budapest');
+        setSlot(ymd, minutes);
+    }, [setSlot, resort]);
 
     return {
         available: !!(manifest.sun || manifest.suneu), resort, block, status: active && (url || euUrl) ? status : 'idle',

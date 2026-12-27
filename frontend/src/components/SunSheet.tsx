@@ -22,9 +22,10 @@ interface SunSheetProps {
 
 const TICKS = [8, 10, 12, 14, 16, 17];
 
-/** Where the chosen time is on the strip. */
+/** Where the chosen time is on the strip; "Now" can be outside it. */
 function Marker({slot}: { slot: SlotStore }) {
     const left = useSlot(slot, s => (s.minutes - DAY_START) / (DAY_END - DAY_START) * 100);
+    if (left < 0 || left > 100) return null;
     return <div data-testid="sun-marker" aria-hidden="true"
                 className="absolute -top-1 w-[3px] h-[30px] -ml-px rounded-[2px] bg-ink shadow-[0_0_0_1px_var(--surface)]" style={{left: `${left}%`}}/>;
 }

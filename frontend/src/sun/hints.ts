@@ -86,9 +86,9 @@ export function hints(i: HintInput): Msg[] {
     return out.concat(snow.slice(0, 2));
 }
 
-const minus = (n: number) => (n < 0 ? `−${-n}` : String(n));
+export const minus = (n: number) => (n < 0 ? `−${-n}` : String(n));
 
-const forecastAge = (ageMs: number): Msg => {
+export const forecastAge = (ageMs: number): Msg => {
     const hours = Math.round(ageMs / 3600_000);
     return hours <= 47 ? {key: 'sun.weather.age', params: {n: hours}}
         : {key: 'sun.weather.ageDays', params: {n: Math.round(ageMs / 86400_000)}};
@@ -96,16 +96,16 @@ const forecastAge = (ageMs: number): Msg => {
 
 /** What the weather line says, most important first (phones show about two lines): the forecast's age when it
  *  is over an hour old, no forecast or flat light, temperature, cloud, fresh snow, good light. The sky word is
- *  left out: the icon carries it. */
-export function weatherLine(h: Hour | null, snow24: number | null, source: ForecastSource, ageMs: number): Msg[] {
+ *  left out: the icon carries it. With the sun down (`dark`) nothing is said about the light. */
+export function weatherLine(h: Hour | null, snow24: number | null, source: ForecastSource, ageMs: number, dark = false): Msg[] {
     const out: Msg[] = [];
     if (source === 'none' || !h) return [{key: 'sun.weather.noForecast'}];
     if (ageMs > 3600_000) out.push(forecastAge(ageMs));
     const c = h.cloud;
-    if (c !== null && c > 80) out.push({key: 'sun.weather.flatLikely'});
+    if (!dark && c !== null && c > 80) out.push({key: 'sun.weather.flatLikely'});
     if (h.temp !== null) out.push({key: 'sun.weather.temp', params: {t: minus(Math.round(h.temp) || 0)}});
     if (c !== null) out.push({key: 'sun.weather.cloud', params: {n: Math.round(c)}});
     if (snow24 !== null && snow24 >= 5) out.push({key: 'sun.weather.fresh', params: {cm: Math.round(snow24 * 10) / 10}});
-    if (c !== null && c < 50) out.push({key: 'sun.weather.goodLight'});
+    if (!dark && c !== null && c < 50) out.push({key: 'sun.weather.goodLight'});
     return out;
 }

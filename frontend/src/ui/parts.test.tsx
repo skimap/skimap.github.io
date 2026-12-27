@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type {ComponentType} from 'react'
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Button, IconButton, buttonClass } from './Button';
 import { Segmented } from './Segmented';
@@ -52,10 +53,11 @@ describe('shared parts', () => {
         expect(renderToStaticMarkup(<IconButton label="Close">x</IconButton>)).toContain('aria-label="Close"');
     });
     it('icons are hidden from assistive tech', () => {
-        for (const [name, Icon] of Object.entries(icons)) {
-            expect(renderToStaticMarkup(<Icon />), name).toContain('aria-hidden="true"');
+        for (const [name, icon] of Object.entries(icons)) {
+            const Icon = icon as ComponentType<{sky: 'rain'}>; // the one of the weather needs to know which
+            expect(renderToStaticMarkup(<Icon sky="rain" />), name).toContain('aria-hidden="true"');
         }
-        expect(Object.keys(icons)).toHaveLength(31);
+        expect(Object.keys(icons)).toHaveLength(32);
     });
     it('unselected segment and switch have pressed states', () => {
         const seg = renderToStaticMarkup(<Segmented label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);

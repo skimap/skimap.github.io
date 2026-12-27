@@ -60,6 +60,20 @@ describe('SunPanel mark of our own weather server', () => {
     });
 });
 
+describe('SunPanel at night, after "Now"', () => {
+    const NIGHT: Forecast = {fetchedAt: 0, hours: [{t: '2026-01-15T22:00', temp: -9, cloud: 10, snow: 0}]};
+    const night = html(model({slot: createSlotStore({ymd: '2026-01-15', minutes: 1364}), forecast: NIGHT}));
+    it('shows the current time and its weather', () => {
+        expect(night).toContain('>22:44<');
+        expect(night).toContain('−9 °C · 10% cloud');
+    });
+    it('has a moon and no word about good light', () => {
+        expect(night).toContain('data-testid="moon"');
+        expect(night).not.toContain('good light');
+        expect(html(model())).not.toContain('data-testid="moon"');
+    });
+});
+
 describe('SunPanel day control', () => {
     it('truncates rather than widening the panel', () => {
         const h = html(model());

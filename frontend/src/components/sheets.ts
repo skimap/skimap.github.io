@@ -32,6 +32,7 @@ export type SheetId =
   | 'resort'
   | 'embed'
   | 'areas'
+  | 'shownDay'
 
 export interface Sheets {
   top: SheetId | null
@@ -152,7 +153,7 @@ export function isOpen(s: Sheets, id: SheetId): boolean {
 }
 
 // Windows that sit beside the route panel on a laptop; the rest (account, day, sign-in, menus) cover it.
-const BESIDE_ROUTE: readonly SheetId[] = ['group', 'pin', 'segment', 'descent', 'estimate', 'meetSet']
+const BESIDE_ROUTE: readonly SheetId[] = ['group', 'pin', 'segment', 'descent', 'estimate', 'meetSet', 'shownDay']
 
 // The route window (panel or card) is showing: on top, or, from 640 px, with a friends panel or a small
 // card on top of it. On phones one window shows at a time, so opening anything else minimises the route.

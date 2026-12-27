@@ -43,6 +43,13 @@ const strip = (h: string) => {
 };
 
 describe('SunSheet', () => {
+    it('has no marker on the strip for a time outside it', () => {
+        const at = (minutes: number) => html(model(block('A'), {slot: createSlotStore({ymd: YMD, minutes})}));
+        expect(at(1020)).toContain('sun-marker');
+        expect(at(1364)).not.toContain('sun-marker');
+        expect(at(1364)).toContain('sun-strip');
+        expect(at(390)).not.toContain('sun-marker');
+    });
     it('shows the run name once, as the sheet title', () => {
         const h = html(model(block('Hohe Wand')));
         expect(h.match(/<h2/g)).toHaveLength(1);

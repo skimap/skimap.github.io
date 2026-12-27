@@ -38,6 +38,22 @@ export const CrossIcon = ({ size = 22 }: P) => (
         <path d="M12 3v6M12 15v6M3 12h6M15 12h6" />
     </Svg>
 );
+const CLOUD = 'M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.6 1.6A3.2 3.2 0 0 0 7 18z';
+/** The sky of a day: the sun is amber, what falls from a cloud is blue: drops as lines, snow as flakes. */
+export const SkyIcon = ({ sky, size = 22 }: P & { sky: 'sun' | 'part' | 'cloud' | 'rain' | 'snow' }) => (
+    <Svg size={size}>
+        {sky === 'sun' && <g className="text-warn" stroke="currentColor"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></g>}
+        {sky === 'part' && <>
+            <path className="text-warn" stroke="currentColor" d="M9 3v1.6M3.6 5.2l1.1 1.1M2 10.5h1.6M14.4 5.2l-1.1 1.1M5.6 11.6A3.6 3.6 0 1 1 12.3 9" />
+            <path d="M9 20h8.5a3.4 3.4 0 0 0 0-6.8 5 5 0 0 0-9.6 1.3A2.8 2.8 0 0 0 9 20z" />
+        </>}
+        {sky === 'cloud' && <path d={CLOUD} />}
+        {sky === 'rain' && <path d={CLOUD} transform="translate(0 -3)" />}
+        {sky === 'snow' && <path d={CLOUD} transform="translate(0 -4)" />}
+        {sky === 'rain' && <path className="text-accent-text" stroke="currentColor" d="m8.5 18.5-1 3M12.5 18.5l-1 3M16.5 18.5l-1 3" />}
+        {sky === 'snow' && <path className="text-accent-text" stroke="currentColor" strokeWidth={1.3} d="M8.2 16.7v5.8M5.7 18.2l5 2.8M10.7 18.2l-5 2.8M15.8 16.7v5.8M13.3 18.2l5 2.8M18.3 18.2l-5 2.8" />}
+    </Svg>
+);
 export const LocateIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <circle cx="12" cy="12" r="7" />

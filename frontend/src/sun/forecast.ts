@@ -1,11 +1,13 @@
-// Open-Meteo hourly forecast: cloud (low + mid), temperature and snowfall around a resort.
+// Open-Meteo hourly forecast: cloud (low + mid), temperature, snowfall and rain around a resort.
 // Our own server hands out one forecast per area to everyone; the phone asks Open-Meteo itself when it cannot,
 // unless the site is built without the free service (docs/setup-weather.md).
 // Anything missing or odd becomes null, and a null cloud means "no forecast" for that hour.
 import {addDays} from './clock'
 import type {SunResortInfo} from './format'
 
-export interface Hour { t: string; temp: number | null; cloud: number | null; snow: number | null }
+export interface Hour { t: string; temp: number | null; cloud: number | null; snow: number | null;
+    /** Millimetres; absent where the forecast has none (a server from before it, a kept forecast). */
+    rain?: number }
 /** `own`: made by our own weather server, not by the free service. */
 export interface Forecast { fetchedAt: number; hours: Hour[]; own?: boolean }
 
@@ -17,6 +19,10 @@ const SHARED_TIMEOUT_MS = 5000;
 const SHARED_ONLY_TIMEOUT_MS = 30_000;
 /** A shared forecast older than this is only used when Open-Meteo gives none. The server asks once an hour. */
 const SHARED_FRESH_MS = 3700_000;
+/** Forecasts kept at once: people look at many ski areas, and the storage is shared with everything the app keeps. */
+export const KEEP = 30;
+/** Today and the five days after it, as live/forecast.py asks. */
+const DAYS = 6;
 const CACHE_PREFIX = 'skimap-sun-forecast:';
 const HOUR_T = /^\d{4}-\d{2}-\d{2}T\d{2}:00$/;
 
@@ -25,10 +31,10 @@ export function forecastUrl(lat: number, lon: number, elev: number): string {
         latitude: lat.toFixed(4),
         longitude: lon.toFixed(4),
         elevation: String(Math.round(elev)),
-        hourly: 'temperature_2m,cloud_cover_low,cloud_cover_mid,cloud_cover_high,snowfall,is_day',
+        hourly: 'temperature_2m,cloud_cover_low,cloud_cover_mid,cloud_cover_high,snowfall,rain,showers,is_day',
         timezone: 'auto',
         past_days: '1',
-        forecast_days: '3',
+        forecast_days: String(DAYS),
     });
     return `https://api.open-meteo.com/v1/forecast?${q.toString().replace(/%2C/g, ',')}`;
 }
@@ -42,13 +48,16 @@ export function parseForecast(json: unknown, fetchedAt: number): Forecast | null
     if (!cols.every(Array.isArray)) return null;
     const [time, temp, low, mid, snow] = cols as unknown[][];
     if (time.length === 0 || [temp, low, mid, snow].some(c => c.length !== time.length)) return null;
+    const wet = [h.rain, h.showers].filter((c): c is unknown[] => Array.isArray(c) && c.length === time.length);
     const hours: Hour[] = [];
     for (let i = 0; i < time.length; i++) {
         const t = time[i];
         if (typeof t !== 'string' || !HOUR_T.test(t)) return null;
         const l = num(low[i]);
         const m = num(mid[i]);
-        hours.push({t, temp: num(temp[i]), cloud: l === null || m === null ? null : Math.min(100, Math.max(0, l + m)), snow: num(snow[i])});
+        const rain = wet.length ? wet.map(c => num(c[i])) : [null];
+        hours.push({t, temp: num(temp[i]), cloud: l === null || m === null ? null : Math.min(100, Math.max(0, l + m)), snow: num(snow[i]),
+            ...(rain.every(v => v !== null) && {rain: rain.reduce<number>((sum, v) => sum + v!, 0)})});
     }
     return {fetchedAt, hours};
 }
@@ -79,13 +88,15 @@ export function snowLast24h(f: Forecast | null, ymd: string, minutes: number): n
     return sum;
 }
 
-export interface ForecastStorage { getItem(k: string): string | null; setItem(k: string, v: string): void }
+export interface ForecastStorage extends Pick<Storage, 'getItem' | 'setItem'>, Partial<Pick<Storage, 'removeItem' | 'key' | 'length'>> {}
+/** What a forecast is asked for; `name` is what it is kept under. */
+export type ForecastPlace = Pick<SunResortInfo, 'name' | 'lat' | 'lon' | 'elev'>
 export type ForecastSource = 'network' | 'cache' | 'cache-offline' | 'none'
 
 interface Stored { t: number; name: string; forecast: Forecast }
 
 /** A stored forecast for this resort that is not corrupt, not from the future and not older than the limit. */
-function readCache(info: SunResortInfo, storage: ForecastStorage | undefined, now: number): Forecast | null {
+function readCache(info: ForecastPlace, storage: ForecastStorage | undefined, now: number): Forecast | null {
     try {
         const raw = storage?.getItem(CACHE_PREFIX + info.name);
         if (!raw) return null;
@@ -98,12 +109,26 @@ function readCache(info: SunResortInfo, storage: ForecastStorage | undefined, no
         const clean: Hour[] = [];
         for (const x of hours as Partial<Hour>[]) {
             if (!x || typeof x.t !== 'string' || !HOUR_T.test(x.t)) return null;
-            clean.push({t: x.t, temp: num(x.temp), cloud: num(x.cloud), snow: num(x.snow)});
+            const rain = num(x.rain);
+            clean.push({t: x.t, temp: num(x.temp), cloud: num(x.cloud), snow: num(x.snow), ...(rain !== null && {rain})});
         }
         return {fetchedAt: s.t, hours: clean, ...(s.forecast?.own === true && {own: true})};
     } catch {
         return null;
     }
+}
+
+/** Drops the forecasts that are too old to show, and the oldest ones beyond the newest KEEP. */
+function tidy(storage: ForecastStorage, now: number): void {
+    if (!storage.key || !storage.removeItem) return;
+    const found: {key: string; t: number}[] = [];
+    for (let i = 0; i < (storage.length ?? 0); i++) {
+        const key = storage.key(i);
+        if (!key?.startsWith(CACHE_PREFIX)) continue;
+        // the time is the first thing in the text (Stored), so the hours need no reading
+        found.push({key, t: Number(/^\{"t":(\d+)/.exec(storage.getItem(key) ?? '')?.[1] ?? 0)});
+    }
+    found.sort((a, b) => b.t - a.t).forEach(({key, t}, i) => { if (i >= KEEP || now - t > FORECAST_MAX_AGE_MS) storage.removeItem!(key); });
 }
 
 export interface ForecastDeps {
@@ -129,7 +154,7 @@ async function ask(url: string, timeoutMs: number, deps: ForecastDeps, fetchedAt
 }
 
 /** `enough`: no need to ask Open-Meteo too, because it is fresh or the server has a weather service of its own. */
-async function askShared(info: SunResortInfo, deps: ForecastDeps, now: number): Promise<{forecast: Forecast; enough: boolean} | null> {
+async function askShared(info: ForecastPlace, deps: ForecastDeps, now: number): Promise<{forecast: Forecast; enough: boolean} | null> {
     const url = `${deps.shared}/forecast?lat=${info.lat.toFixed(4)}&lon=${info.lon.toFixed(4)}&elev=${Math.round(info.elev)}`;
     let own = false, made = false;
     const forecast = await ask(url, deps.free === false ? SHARED_ONLY_TIMEOUT_MS : SHARED_TIMEOUT_MS, deps, json => {
@@ -142,7 +167,7 @@ async function askShared(info: SunResortInfo, deps: ForecastDeps, now: number): 
     return forecast && {forecast: made ? {...forecast, own: true} : forecast, enough: own || now - forecast.fetchedAt <= SHARED_FRESH_MS};
 }
 
-export async function loadForecast(info: SunResortInfo, deps: ForecastDeps): Promise<{forecast: Forecast | null; source: ForecastSource; ageMs: number}> {
+export async function loadForecast(info: ForecastPlace, deps: ForecastDeps): Promise<{forecast: Forecast | null; source: ForecastSource; ageMs: number}> {
     const now = deps.now();
     const cached = readCache(info, deps.storage, now);
     if (cached && now - cached.fetchedAt < FORECAST_REUSE_MS) {
@@ -155,6 +180,7 @@ export async function loadForecast(info: SunResortInfo, deps: ForecastDeps): Pro
     if (forecast && (!cached || forecast.fetchedAt >= cached.fetchedAt)) {
         try {
             deps.storage?.setItem(CACHE_PREFIX + info.name, JSON.stringify({t: forecast.fetchedAt, name: info.name, forecast} satisfies Stored));
+            if (deps.storage) tidy(deps.storage, now);
         } catch { /* storage full or denied: the forecast still works */ }
         return {forecast, source: 'network', ageMs: now - forecast.fetchedAt};
     }

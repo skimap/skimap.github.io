@@ -125,6 +125,11 @@ describe('the shown day in the status line', () => {
         expect(days.indexOf('shown-day-back')).toBeLessThan(days.indexOf('aria-label="Remove this ski day from the map view"'));
         expect(days).toMatch(/data-testid="shown-day-back"[^>]*class="[^"]*min-h-\[44px\]/);
     });
+    it('brings the card of an own day back with a whole touch target, and has none for a reported track', () => {
+        const own = renderToStaticMarkup(<LangProvider><ShownDayChip label="Kaprun" onOpen={() => {}} onClear={() => {}}/></LangProvider>);
+        expect(own).toMatch(/data-testid="shown-day-open"[^>]*class="[^"]*min-h-\[44px\]/);
+        expect(chip('reports')).not.toContain('shown-day-open');
+    });
     it('says the same in Hungarian', () => {
         expect(STRINGS.hu['day.backDays']).toBe('Napjaim');
         expect(STRINGS.hu['day.backReports']).toBe('Jelentések');

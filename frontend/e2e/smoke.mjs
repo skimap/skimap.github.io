@@ -2753,23 +2753,24 @@ const sunResort = (() => {
 })();
 const SUN_HASH = sunResort ? `#14/${sunResort.lat.toFixed(5)}/${sunResort.lon.toFixed(5)}/sun` : '';
 
-/** A canned Open-Meteo answer: hourly local times from yesterday to two days ahead in the resort's zone, at a fixed cloud cover. */
-function forecastStub(tz, cloudPct, tempC) {
+/** A canned Open-Meteo answer: hourly local times from yesterday to five days ahead in the resort's zone, at a fixed cloud cover. */
+function forecastStub(tz, cloudPct, tempC, snow = 0) {
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'})
         .formatToParts(new Date()).map(x => [x.type, x.value]));
     const time = [];
-    for (let d = -1; d <= 2; d++) {
+    for (let d = -1; d <= 5; d++) {
         const ymd = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + d)).toISOString().slice(0, 10);
         for (let h = 0; h < 24; h++) time.push(`${ymd}T${String(h).padStart(2, '0')}:00`);
     }
     const col = v => time.map(() => v);
     return {hourly: {time, temperature_2m: col(tempC), cloud_cover_low: col(cloudPct / 2), cloud_cover_mid: col(cloudPct / 2),
-        cloud_cover_high: col(0), snowfall: col(0), is_day: col(1)}};
+        cloud_cover_high: col(0), snowfall: col(snow), rain: col(0), showers: col(0), is_day: col(1)}};
 }
 
 /** forecast: 'clear' (10 % cloud), 'overcast' (90 %) or 'none' (the request fails). A fresh context, so no kept forecast is reused. */
-async function openSun(browser, size, phone, forecast) {
+async function openSun(browser, size, phone, forecast, at = null) {
     const {context, page, errors} = await freshContext(browser, size, phone);
+    if (at) await page.clock.setFixedTime(at);
     // Only the failing forecast request may log a console error; anything else counts.
     page.on('console', msg => { if (msg.type() === 'error' && !(forecast === 'none' && /ERR_FAILED/i.test(msg.text()))) errors.push(msg.text()); });
     await context.route('https://api.open-meteo.com/**', route => forecast === 'none'
@@ -2796,7 +2797,7 @@ function resortStub() {
 }
 
 const NAMELESS = {
-    areas: {areas: [{id: 'smoke-place', name: null, unnamed: true, near: 'Vogel', lat: 46.26, lon: 13.84, country: 'SI', slug: 'terep-vogel', card: 'smoke'}]},
+    areas: {areas: [{id: 'smoke-place', name: null, unnamed: true, near: 'Vogel', lat: 46.26, lon: 13.84, elev: 900, country: 'SI', slug: 'terep-vogel', card: 'smoke'}]},
     card: {format: 1, id: 'smoke-place', box: [13.8, 46.24, 13.87, 46.28],
         runs: [{name: null, signed: 0, len: 900, drop: 150, avg: 17, max: 24, at: 'smoke-run', c: [13.84, 46.26]}]},
 };
@@ -2810,6 +2811,7 @@ async function suggestScenario(browser) {
     await reply('**/latest.json', {...manifest, areas: 'v/smoke/areas.json'});
     await reply('**/v/smoke/areas.json', NAMELESS.areas);
     await reply('**/cards/eu/smoke.json', NAMELESS.card);
+    await context.route('https://api.open-meteo.com/**', route => route.abort()); // the card's weather
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -2881,6 +2883,7 @@ async function resortScenario(browser) {
     const reply = (glob, json) => context.route(glob, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(json)}));
     await reply('**/v/smoke/areas.json', NAMELESS.areas);
     await reply('**/cards/eu/smoke.json', NAMELESS.card);
+    await reply('https://api.open-meteo.com/**', forecastStub('Europe/Vienna', 10, -4, 0.5));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -2892,6 +2895,10 @@ async function resortScenario(browser) {
     check(await rows.count() === stub.resorts[0].runs.length, 'every measured run has a row');
     check((await rows.first().boundingBox()).height >= 44, 'a row is a 44 px target');
     check(!page.url().includes('terep'), 'the address is clean again');
+    const weather = page.getByTestId('resort-weather');
+    await weather.waitFor({timeout: 10000});
+    check(/−4°\s+12 cm/.test(await weather.innerText()) && await weather.locator('li').count() === 5, `five days of weather (${await weather.innerText()})`);
+    check(await weather.evaluate(e => [...e.querySelectorAll('li')].every(x => x.scrollWidth <= x.clientWidth)), 'every day fits its column');
     await mapReady(page);
     await page.waitForTimeout(3500); // the flight
     const c = await page.evaluate(() => window.__map.getBounds().toArray().flat());
@@ -2966,6 +2973,7 @@ async function resortScenario(browser) {
     await page.getByTestId('resort-estimated').waitFor({timeout: 20000});
     await page.getByText('Ski area near Vogel', {exact: true}).waitFor({timeout: 5000});
     check(/Estimated steepness of 1 run[\s\S]*≈17%/.test(await sheet.innerText()), `it says so (${await sheet.innerText()})`);
+    await weather.getByText('at 900 m').waitFor({timeout: 5000});
     await page.screenshot({path: path.join(out, 'resort-estimated-phone.png')});
     await rows.first().click();
     await page.getByText('≈150 m').waitFor({timeout: 10000}); // the card of an estimated run
@@ -2990,6 +2998,7 @@ async function embedScenario(browser) {
         await reply('**/v/smoke/resorts.json', resortStub());
         await reply('**/v/smoke/areas.json', NAMELESS.areas);
         await reply('**/cards/eu/smoke.json', NAMELESS.card);
+        await context.route('https://api.open-meteo.com/**', route => route.abort()); // the card's weather
         const page = await context.newPage();
         page.on('pageerror', e => errors.push(String(e)));
         return {context, page};
@@ -3246,6 +3255,37 @@ async function sunPanelWidth(browser, size) {
     await context.close();
 }
 
+/** In the evening the view opens on tomorrow at 10:00, "Now" is the current time, and a time chosen then stays. */
+async function sunEvening(browser) {
+    step('sun in the evening');
+    const day = new Intl.DateTimeFormat('en-CA', {timeZone: sunResort.tz}).format(new Date());
+    const utc = new Date(`${day}T21:44:00Z`);
+    const there = Number(new Intl.DateTimeFormat('en-US', {timeZone: sunResort.tz, hour: 'numeric', hourCycle: 'h23'}).format(utc));
+    const {context, page, errors} = await openSun(browser, {width: 375, height: 812}, true, 'clear', new Date(utc.getTime() + (21 - there) * 3600000));
+    const picked = () => page.getByTestId('sun-days').locator('[aria-checked=true]').innerText();
+    const shows = async (time, on, what) => check(await sunLabel(page) === time && await picked() === on, `${what}: ${on} ${time} (got ${await picked()} ${await sunLabel(page)})`);
+    await shows('10:00', 'Tomorrow', 'the view opens on');
+    await page.screenshot({path: path.join(out, 'sun-evening-open.png')});
+    await page.getByTestId('sun-now').click();
+    await shows('21:44', 'Today', 'Now gives');
+    const dark = await sunStates(page);
+    check(Object.keys(dark).join() === '3', `every run is in the shade at night (got ${JSON.stringify(dark)})`);
+    check(await page.getByTestId('moon').count() === 1, 'the weather line has a moon at night');
+    await page.screenshot({path: path.join(out, 'sun-evening-now.png')});
+    for (const layer of ['Steepness', 'Sun and shade']) {
+        const dialog = await openLayers(page);
+        await dialog.getByRole('radio', {name: layer, exact: true}).click();
+        if (layer !== 'Sun and shade') await page.keyboard.press('Escape');
+        await dialog.waitFor({state: 'detached', timeout: 5000});
+    }
+    await page.getByTestId('sun-slider').waitFor({timeout: 10000});
+    await shows('21:44', 'Today', 'the time chosen in the evening stays');
+    await page.getByTestId('sun-days').getByRole('radio', {name: 'Tomorrow'}).click();
+    await shows('10:00', 'Tomorrow', 'another day after Now is shown in the morning');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
 async function sunScenario(browser, name, size, phone) {
     const shot = (page, what) => page.screenshot({path: path.join(out, `${name}-sun-${what}.png`)});
 
@@ -3289,7 +3329,9 @@ async function sunScenario(browser, name, size, phone) {
     if (phone) await dragSun(page);
     await page.getByTestId('sun-now').click();
     const now = await sunLabel(page);
-    check(/^\d{1,2}:\d0$/.test(now), `Now gives a 10 minute slot (got ${now})`);
+    const clock = new Intl.DateTimeFormat('en-US', {timeZone: sunResort.tz, hour: 'numeric', minute: '2-digit', hourCycle: 'h23'});
+    const times = [0, 60000].map(ago => clock.format(new Date(Date.now() - ago)).replace(/^0(?=\d:)/, ''));
+    check(times.includes(now), `Now gives the current time (want ${times[0]}, got ${now})`);
 
     step(`sun ${name}: the chosen time survives a layer switch`);
     await page.getByTestId('sun-slider').focus();
@@ -3495,8 +3537,8 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
             return json(200, {id: 'u1', parts: 1, season: '2026-27', date: new URL(req.url()).searchParams.get('date')});
         }
         if (p === '/day/uploads') return json(200, {uploads});
-        // The owner's Show on a reports row fetches the upload's cleaned parts.
-        if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.2, 12.68], [47.21, 12.69], [47.22, 12.7]]}]});
+        // An own day's card, and the owner's Show on a reports row, fetch the upload's cleaned parts.
+        if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.22, 12.7, 2400, 0], [47.21, 12.69, 2100, 90], [47.2, 12.68, 1950, 200]]}]});
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/limits') return json(200, {resets: (Math.floor(Date.now() / 86400_000) + 1) * 86400,
             account: [{what: 'days', used: 85, max: null}, {what: 'shortcut', used: 85, max: 100}, {what: 'reports', used: 20, max: 20}, {what: 'names', used: 0, max: null}],
@@ -3860,6 +3902,40 @@ async function dayFlow(browser, scheme) {
         check(await page.evaluate(() => window.__map.getZoom()) > 12 && await sheet.count() === 0, 'after a row the map stays at that ski area');
         await openDay(page);
         await sheet.waitFor({timeout: 5000});
+    }
+
+    step(`day ${scheme}: the card of an added day, and its picture`);
+    {
+        await page.getByTestId('day-tile').getByText('13 February 2025', {exact: true}).click();
+        const card = page.getByRole('dialog', {name: 'Kaprun', exact: true}), numbers = page.getByTestId('shown-day');
+        await numbers.getByText('450').waitFor({timeout: 10000});
+        const said = (await numbers.innerText()).replace(/\s+/g, ' ');
+        check(said === 'Descent 1 Vertical skied 450m Distance skied 1.2km Steepest 200 m 22%', `the card has the day's numbers (${said})`);
+        check((await card.innerText()).includes('13 February 2025'), 'and its date');
+        check(await page.getByTestId('shown-day-chip').count() === 0, 'the line at the top does not say the day twice');
+        check(await page.getByTestId('resort-chip').count() === 0, 'nor the name of the resort');
+        await page.waitForFunction(() => window.__map.getLayer('day-preview-line') && window.__map.getPaintProperty('day-preview-line', 'line-opacity') === 1 && !window.__map.isMoving(), null, {timeout: 10000});
+        const box = await card.boundingBox();
+        const ends = [await spotOf(page, [47.22, 12.7]), await spotOf(page, [47.2, 12.68])];
+        check(ends.every(e => e.y > 60 && e.y < box.y && e.x > 0 && e.x < box.x + box.width), `the whole track is seen above the card (${JSON.stringify(ends)}, card at ${box.y})`);
+        await shot('shown-day');
+        const sent = log.length;
+        const [file] = await Promise.all([page.waitForEvent('download', {timeout: 15000}), card.getByRole('button', {name: 'Share picture', exact: true}).click()]);
+        check(file.suggestedFilename() === 'siterkep-2025-02-13.png' && fs.statSync(await file.path()).size > 20000, `the picture of the day is saved (${file.suggestedFilename()})`);
+        await file.saveAs(path.join(DAY_SHOTS, `${scheme}-day-picture.png`));
+        check(log.length === sent, 'nothing goes to the server for it');
+        await page.keyboard.press('Escape');
+        await numbers.waitFor({state: 'detached', timeout: 5000});
+        check(await page.evaluate(() => !!window.__map.getLayer('day-preview-line')), 'closing the card leaves the track');
+        const back = page.getByTestId('shown-day-open');
+        await back.waitFor({timeout: 10000}); // a message may stand there first
+        check((await back.boundingBox()).height >= 44, 'the line at the top is a whole touch target');
+        await back.click();
+        await numbers.waitFor({timeout: 5000});
+        await page.keyboard.press('Escape');
+        await page.getByTestId('shown-day-back').click();
+        await sheet.waitFor({timeout: 5000});
+        check(await page.evaluate(() => !window.__map.getLayer('day-preview-line')), 'back in the list the track is gone');
     }
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});
@@ -5121,7 +5197,7 @@ try {
     else if (ONLY === 'offline') { await offlineScenario(browser, 'phone', {width: 375, height: 812}, true); await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'routing') { await routingScenario(browser, 'phone', {width: 375, height: 812}, true); await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
-    else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunEvening(browser); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sunny') { await sunnyScenario(browser); }
     else if (ONLY === 'resort') { await resortScenario(browser); }
     else if (ONLY === 'embed') { await embedScenario(browser); }
@@ -5199,6 +5275,7 @@ try {
     if (manifest.sun) {
         await sunScenario(browser, 'phone', {width: 375, height: 812}, true);
         await sunPanelWidth(browser, {width: 390, height: 844});
+        await sunEvening(browser);
         await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     } else {
         console.log('skipped sun: the site has no sun data');

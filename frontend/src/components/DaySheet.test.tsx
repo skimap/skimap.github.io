@@ -33,7 +33,7 @@ describe('DayBody', () => {
     const h = wrap(<DayBody view={preview()} onChoose={() => {}}/>)
     expect(h).toContain('Your ski day at Kaprun')
     expect(h.match(/rounded-tile/g)?.length).toBe(4)
-    for (const l of ['Descents', 'Vertical skied', 'Longest', 'Steepest run (average)']) expect(h).toContain(l)
+    for (const l of ['Descents', 'Vertical skied', 'Longest', 'Steepest 200 m']) expect(h).toContain(l)
     expect(h).toContain('Left out: lift rides, GPS jumps.')
     expect(h).not.toContain('confirm that')
   })

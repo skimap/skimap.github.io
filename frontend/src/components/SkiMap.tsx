@@ -880,6 +880,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
             <ResortSheet resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onEmbed={() => show('embed')} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
                          suggest={dayEnabled() ? {token: daySession.token, onNeedSignIn: needNameSignIn} : undefined}
+                         weather={{sun: manifest.sun ? tileUrl(manifest, 'sun') : undefined, areas: manifest.areas ? tileUrl(manifest, 'areas') : undefined}}
                          onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t(resort.estimated ? 'place.shareText' : 'resort.shareText'), {name: placeName(resort, t)}))
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
             <EmbedSheet resort={isOpen(sheets, 'embed') ? resort : null} onClose={() => hide('embed')}/>

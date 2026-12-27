@@ -1,6 +1,6 @@
 # Our own weather server
 
-The forecast of the sun view and of the sunny routes comes from Open-Meteo. Its free address is for non-commercial use only. This puts our own copy of the same program on the VM: the same forecasts, no fee, and commercial use allowed.
+The forecast of the sun view, of the sunny routes and on the ski areas' cards comes from Open-Meteo. Its free address is for non-commercial use only. This puts our own copy of the same program on the VM: the same forecasts, no fee, and commercial use allowed.
 
 - **What it needs:** Docker, 8 GB of free disk (a 5 GB store that never grows, and the program), at most 1 GB of memory and one core. It loads only the pieces of the weather files that somebody asks for, from the public files Open-Meteo keeps at Amazon.
 - **Who reaches it:** only the VM itself, on port 8789. The live server (`live/forecast.py`) asks it and hands the answer to the phones, as before.

@@ -31,8 +31,9 @@ TIMEOUT = 4
 OWN_TIMEOUT = 25         # our own copy fetches what it needs at the first ask for a region; later it takes under a second
 WARM_EVERY = 600         # our own copy is asked this often, so that no visitor waits for that first ask
 MAX_ANSWER = 200_000
-MAX_AREAS = 1000         # kept at once: about 25 MB, and more areas than anyone looks at in six hours
-COLUMNS = ("time", "temperature_2m", "cloud_cover_low", "cloud_cover_mid", "snowfall")
+MAX_AREAS = 600          # kept at once: about 25 MB of the 128 MB that the service may use
+DAYS = 6                 # today and the five days after it: in the evening a resort's card begins with tomorrow
+COLUMNS = ("time", "temperature_2m", "cloud_cover_low", "cloud_cover_mid", "snowfall", "rain", "showers")
 FREE = "https://api.open-meteo.com"
 # One ski region for each weather model that the service picks from in Europe.
 WARM = (("47.2000", "12.7000", 1800), ("46.0000", "7.7000", 2600), ("42.7000", "0.9500", 2100), ("48.9500", "19.5900", 1600),
@@ -56,7 +57,7 @@ def _place(query: Mapping[str, str]) -> tuple[str, str, int]:
 
 def _url(place: tuple[str, str, int], base: str = FREE) -> str:
     q = {"latitude": place[0], "longitude": place[1], "elevation": place[2], "hourly": ",".join(COLUMNS[1:]),
-         "timezone": "auto", "past_days": 1, "forecast_days": 3}
+         "timezone": "auto", "past_days": 1, "forecast_days": DAYS}
     return base + "/v1/forecast?" + urllib.parse.urlencode(q, safe=",")
 
 

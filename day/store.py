@@ -36,6 +36,7 @@ from .errors import StoreError
 from .fingerprint import fingerprint
 from .gpx import PLAIN_HEAD, GpxError, first_day, parse_gpx, plain_gpx
 from .names import NamesMixin
+from .pacestore import PaceMixin
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
 
@@ -163,6 +164,10 @@ SUMMARY_TRIGGERS = "".join(
     "after update on", "after update of points on")
 
 
+# The same for `uploads.pace`, the day's speeds beside the planner's (day/pace.py).
+PACE_TRIGGERS = SUMMARY_TRIGGERS.replace("summary", "pace")
+
+
 def _ref(value):
     """A short name for a secret-like id or a track's name: tells two apart, and does not give it away."""
     return hashlib.sha256(value if isinstance(value, bytes) else value.encode("utf-8")).hexdigest()[:16]
@@ -177,7 +182,7 @@ def locked(fn):
     return wrapper
 
 
-class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin):
+class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
     def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000, editors=(),
                  resorts=None, prune_push=True):
         self.path = path
@@ -217,7 +222,13 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin):
         if not any(r[1] == "added" for r in self._db.execute("pragma table_info(credentials)")):
             with self._db:  # a database made before passkeys could be listed and removed
                 self._db.execute("alter table credentials add column added text")
-        self._db.executescript(SUMMARY_TRIGGERS)
+        if not any(r[1] == "pace" for r in self._db.execute("pragma table_info(uploads)")):
+            with self._db:  # a database made before people had their own speeds
+                self._db.execute("alter table uploads add column pace text")
+                self._db.execute("alter table uploads add column pace_key text")
+                self._db.execute("alter table uploads add column not_mine integer not null default 0")
+                self._db.execute("alter table accounts add column pace_off integer not null default 0")
+        self._db.executescript(SUMMARY_TRIGGERS + PACE_TRIGGERS)
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
         if prune_push:
@@ -358,6 +369,10 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin):
                 self._db.execute("update accounts set google=? where id=?", (gone_google, keep))
             for table in ("uploads", "credentials", "push_subs", "day_push", "add_keys"):
                 self._db.execute("update %s set account=? where account=?" % table, (keep, gone))
+            # switched off in one of the two: off, and nothing kept
+            self._db.execute("update accounts set pace_off=max(pace_off, (select pace_off from accounts where id=?)) "
+                             "where id=?", (gone, keep))
+            self._drop_pace_when_off(keep)
             self._trim_day_push(keep)
             self._db.execute("update or ignore reports set account=? where account=?", (keep, gone))
             self._db.execute("delete from reports where account=?", (gone,))
@@ -860,19 +875,19 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin):
                 "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), "
                 "(select resort from tracks t where t.id='day-'||u.id), u.user_hidden, "
                 "(select min(p.hidden) from parts p where p.upload=u.id), "
-                "(select state from tracks t where t.id='day-'||u.id), u.date, u.summary, "
+                "(select state from tracks t where t.id='day-'||u.id), u.date, u.summary, u.not_mine, "
                 "exists(select 1 from day_waiting w where w.upload=u.id and w.on_map=0) "
                 "from uploads u where u.account=? "
                 "and (? or not exists(select 1 from tracks b where b.id='day-'||u.id and b.state='bin')) "
                 "order by u.rowid", (account, 0 if self.role_of(account) else 1)).fetchall()
         yesterday = datetime.fromtimestamp(self._now() - 86400, timezone.utc).strftime("%Y-%m-%d")
         out = []
-        for uid, added, season, count, resort, user_hidden, all_hidden, state, date, summary, waits in rows:
+        for uid, added, season, count, resort, user_hidden, all_hidden, state, date, summary, not_mine, waits in rows:
             km, sketch = json.loads(summary) if summary else self._summarise(uid)
             status = ("hidden" if user_hidden or all_hidden or state not in (None, "map")
                       else "tonight" if waits and added >= yesterday else "map")
             out.append({"id": uid, "added": added, "date": date, "season": season, "parts": count, "resort": resort,
-                        "km": km, "status": status, "sketch": sketch,
+                        "km": km, "status": status, "sketch": sketch, "mine": not not_mine,
                         "reported": bool(all_hidden and state in (None, "map") and not user_hidden)})
         return out
 

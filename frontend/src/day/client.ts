@@ -26,6 +26,8 @@ export interface MyUpload {
   status: DayStatus
   /** Off the map because somebody reported it; only the owner can put it back. */
   reported?: boolean
+  /** The person's own skiing: it counts for their speed. Missing from an older day server. */
+  mine?: boolean
   /** At most 48 [lon, lat] points of the day, for a small picture. */
   sketch: number[][]
 }

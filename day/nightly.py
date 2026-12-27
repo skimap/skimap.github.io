@@ -30,7 +30,7 @@ def parse_at(value: str) -> str | None:
     return AT
 
 
-def _fetch_json(url: str, opener, limit: int | None = None, **parse):
+def fetch_json(url: str, opener=urllib.request.urlopen, limit: int | None = None, **parse):
     """The parsed JSON at `url`, or None on any failure (or a body over `limit` bytes)."""
     try:
         req = urllib.request.Request(url, headers={"Cache-Control": "no-cache", "User-Agent": USER_AGENT})
@@ -45,14 +45,14 @@ def _fetch_json(url: str, opener, limit: int | None = None, **parse):
 
 def fetch_manifest(url: str, opener=urllib.request.urlopen) -> dict | None:
     """The published latest.json, or None on any failure."""
-    manifest = _fetch_json(url, opener)
+    manifest = fetch_json(url, opener)
     return manifest if isinstance(manifest, dict) else None
 
 
 def fetch_descents(url: str, opener=urllib.request.urlopen) -> list | None:
     """The `file` of every record of a published descents.json, or None on any failure. Each record is
     reduced to that name as it is parsed, so the profiles are never held together."""
-    names = _fetch_json(url, opener, MAX_DESCENTS, object_hook=lambda o: o.get("file"))
+    names = fetch_json(url, opener, MAX_DESCENTS, object_hook=lambda o: o.get("file"))
     return names if isinstance(names, list) else None
 
 

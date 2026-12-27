@@ -26,11 +26,12 @@ function places(g: RouteGraph): {node: number; lift: string; end: 'top' | 'botto
     .flatMap(e => [{node: e.to, lift: e.name!, end: 'top' as const}, {node: e.from, lift: e.name!, end: 'bottom' as const}])
 }
 
-/** null: fewer than two can be counted, or there is no place that they all reach. */
-export function suggestMeet(g: RouteGraph, members: Member[], opts: {noLifts?: boolean; elapsed?: number} = {}): Suggestion | null {
+/** `mine`: the same network at this person's own speed; the friends' speeds are not known here.
+ *  null: fewer than two can be counted, or there is no place that they all reach. */
+export function suggestMeet(g: RouteGraph, members: Member[], opts: {noLifts?: boolean; elapsed?: number; mine?: {id: string | null; graph: RouteGraph}} = {}): Suggestion | null {
   const known = members.map(m => {
     const at = seenAt(m, opts.elapsed)
-    return {m, times: at && timesFrom(g, at, 'fastest', opts.noLifts)}
+    return {m, times: at && timesFrom(opts.mine?.id === m.id ? opts.mine.graph : g, at, 'fastest', opts.noLifts)}
   })
   const counted = known.flatMap(k => k.times ? [{m: k.m, times: k.times}] : [])
   if (counted.length < 2) return null

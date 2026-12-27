@@ -3,7 +3,7 @@ import type {MyUpload} from '../day/client'
 import {chipCounts, dayLabel, dayText, filterDays, NO_FILTER, resortsOf, seasonsOf, type DayFilter, type StatusFilter} from '../day/daysModel'
 import {countKey, format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
-import {MoreIcon} from '../ui/icons'
+import {CheckIcon, MoreIcon} from '../ui/icons'
 import TrackSketch from './TrackSketch'
 
 const STATUS_KEY: Record<StatusFilter, StringKey> = {
@@ -69,6 +69,8 @@ interface TilesProps {
     onShow: (id: string, label: string) => void;
     onMenu: (id: string | null) => void;
     onHide: (id: string, hidden: boolean) => void;
+    /** Whether the day is the person's own skiing (absent: the server does not know this). */
+    onMine?: (id: string, mine: boolean) => void;
     onAsk: (id: string) => void;
     onDelete: (id: string) => void;
     onCancel: () => void;
@@ -124,6 +126,7 @@ function DayTile({day, ...p}: TilesProps & {day: MyUpload}) {
                 <span className="text-subhead text-ink-2">{format(t(countKey(day.parts, 'day.descentsOne', 'day.descentsN')), {n: day.parts})} · {format(t('day.km'), {km})}</span>
             </button>
             <span data-testid="day-tile-pill" className={`self-start mx-3 mb-3 px-2 rounded-full text-footnote font-semibold ${PILL[day.status]}`}>{t(reported ? 'day.status.reported' : STATUS_KEY[day.status])}</span>
+            {day.mine === false && <p data-testid="day-tile-not-mine" className="m-0 mx-3 mb-3 text-footnote text-ink-2">{t('day.notMineNote')}</p>}
             {reported && <p data-testid="day-tile-reported" className="m-0 mx-3 mb-3 text-footnote text-ink-2">{t('day.reportedNote')}</p>}
             <div className="absolute top-1 right-1">
                 <button type="button" ref={trigger} aria-label={t('day.menu')} aria-haspopup="menu" aria-expanded={menu} onClick={() => p.onMenu(menu ? null : day.id)}
@@ -137,6 +140,8 @@ function DayTile({day, ...p}: TilesProps & {day: MyUpload}) {
                              className="absolute right-0 top-full z-20 min-w-[200px] py-1 bg-surface text-ink rounded-btn shadow-control border border-separator">
                             {/* A reported day is the owner's to put back. */}
                             {!reported && <button type="button" role="menuitem" data-first-item className={item} onClick={() => { p.onMenu(null); p.onHide(day.id, !hidden); }}>{t(hidden ? 'day.showAgain' : 'day.hide')}</button>}
+                            {p.onMine && day.mine !== undefined && <button type="button" role="menuitemcheckbox" aria-checked={!day.mine} data-testid="day-not-mine" className={`${item} flex items-center gap-2`}
+                                onClick={() => { p.onMenu(null); p.onMine?.(day.id, !day.mine); }}><span className="flex-1">{t('day.notMine')}</span>{!day.mine && <CheckIcon size={18}/>}</button>}
                             <button type="button" role="menuitem" data-first-item={reported ? '' : undefined} className={`${item} text-danger`} onClick={() => { p.onMenu(null); p.onAsk(day.id); }}>{t('day.delete')}</button>
                         </div>
                     </>

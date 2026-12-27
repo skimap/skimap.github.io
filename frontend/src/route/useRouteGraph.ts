@@ -4,6 +4,7 @@ import {useEffect, useMemo, useState} from 'react'
 import {areaFileUrl, areasAt, mergeGraphs, parseIndex, type AreaIndex} from './areaRoutes'
 import {loadRoutes, type LatLon, type RouteGraph} from './graph'
 import {tileUrl, type Manifest} from '../map/manifest'
+import {paced, type Pace} from '../day/pace'
 
 interface Base { routes: RouteGraph | null; index: AreaIndex | null; failed: boolean }
 interface Loaded { key: string; graphs: RouteGraph[]; failed: boolean }
@@ -29,7 +30,7 @@ function hashAt(index: AreaIndex | null, p: LatLon | null): string | null {
     return index && p ? areasAt(index, p)[0]?.hash ?? null : null
 }
 
-export function useRouteGraph(manifest: Manifest, enabled: boolean, a: LatLon | null, b: LatLon | null, more: LatLon[] = []):
+export function useRouteGraph(manifest: Manifest, enabled: boolean, a: LatLon | null, b: LatLon | null, more: LatLon[] = [], pace: Pace | null = null):
     {graph: RouteGraph | null; loading: boolean; failed: boolean} {
     const [base, setBase] = useState<Base | null>(null)
     const [loaded, setLoaded] = useState<Loaded | null>(null)
@@ -71,7 +72,7 @@ export function useRouteGraph(manifest: Manifest, enabled: boolean, a: LatLon | 
         return () => { stale = true }
     }, [base, hashes, key, manifest])
 
-    return useMemo(() => {
+    const plain = useMemo(() => {
         if (!base) return {graph: null, loading: enabled, failed: false}
         if (base.failed) return {graph: null, loading: false, failed: true}
         if (hashes.length === 0) return {graph: mergeGraphs(base.routes ? [base.routes] : []), loading: false, failed: false}
@@ -79,4 +80,6 @@ export function useRouteGraph(manifest: Manifest, enabled: boolean, a: LatLon | 
         if (loaded.failed) return {graph: null, loading: false, failed: true}
         return {graph: mergeGraphs([...(base.routes ? [base.routes] : []), ...loaded.graphs]), loading: false, failed: false}
     }, [base, loaded, hashes, key, enabled])
+    // at the person's own speed
+    return useMemo(() => plain.graph && pace ? {...plain, graph: paced(plain.graph, pace)} : plain, [plain, pace])
 }

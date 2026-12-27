@@ -1,10 +1,12 @@
-import {useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useRef, useState} from 'react'
 import {setFollowing} from '../offline/following'
 import {positionFeed} from '../map/position'
 import {barInfo, NO_FIX_S, type Fix, type RouteOk} from '../route/follow'
 import {createFollowDriver, type Action} from '../route/followDriver'
 import {createWakeLock} from '../route/wakeLock'
 import type {LatLon} from '../route/graph'
+import {createPaceMeter} from '../route/paceMeter'
+import {noteToday, todayFactor, type Pace} from '../day/pace'
 import FollowBar from './FollowBar'
 import {useBarHeight} from './useBarHeight'
 
@@ -29,11 +31,13 @@ interface FollowLayerProps {
     bottom?: string;
     /** Time left on the route, after each route or follow change; null when there is no route. */
     onProgress?: (p: {timeLeft: number; at: number} | null) => void;
+    /** The person's own speed, when the route was planned with it: today's skiing then corrects the time left. */
+    pace?: Pace | null;
 }
 
 /** Follows a route while mounted: reads the position feed, ticks the clock, re-routes, ends on arrival.
  * It holds the per-fix state itself, so a fix re-renders the bar and nothing above it. */
-export default function FollowLayer({route, to, showBar, lastFix, onReroute, onOpen, onStop, onHeight, bottom, onProgress}: FollowLayerProps) {
+export default function FollowLayer({route, to, showBar, lastFix, onReroute, onOpen, onStop, onHeight, bottom, onProgress, pace = null}: FollowLayerProps) {
     const driver = useRef(createFollowDriver()).current;
     const [follow, setFollow] = useState(driver.follow);
     const [now, setNow] = useState(() => Date.now());
@@ -41,6 +45,17 @@ export default function FollowLayer({route, to, showBar, lastFix, onReroute, onO
     live.current = {onReroute, onStop};
     const progress = useRef(onProgress);
     progress.current = onProgress;
+    const meter = useRef(createPaceMeter()).current;
+    const planned = useRef({route, pace});
+    planned.current = {route, pace};
+    const today = useCallback((t: number) => pace ? todayFactor(t) / pace.today : 1, [pace]);
+    const onFix = (fix: Fix) => {
+        const before = driver.follow, t = Date.now(), {route, pace} = planned.current;
+        const actions = driver.fix(fix, t);
+        const skied = route && pace && driver.follow !== before ? meter.fix(route, before, driver.follow, pace.today) : null;
+        if (skied) noteToday(skied.real, skied.planned, t);
+        run(actions);
+    };
     const run = (actions: Action[]) => {
         setFollow(driver.follow);
         for (const a of actions) {
@@ -54,13 +69,13 @@ export default function FollowLayer({route, to, showBar, lastFix, onReroute, onO
 
     useEffect(() => {
         const t = Date.now();
-        progress.current?.(route ? {timeLeft: barInfo(route, follow, t).timeLeft, at: t} : null);
-    }, [route, follow]);
+        progress.current?.(route ? {timeLeft: barInfo(route, follow, t, today(t)).timeLeft, at: t} : null);
+    }, [route, follow, today]);
 
     useEffect(() => {
-        const off = positionFeed.subscribe(fix => run(driver.fix(fix, Date.now())));
+        const off = positionFeed.subscribe(onFix);
         const offErr = positionFeed.onError(key => run(driver.error(key)));
-        if (lastFix && Date.now() - lastFix.t < NO_FIX_S * 1000) run(driver.fix(lastFix, Date.now()));
+        if (lastFix && Date.now() - lastFix.t < NO_FIX_S * 1000) onFix(lastFix);
         return () => { off(); offErr(); };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -89,7 +104,7 @@ export default function FollowLayer({route, to, showBar, lastFix, onReroute, onO
     const after = route ? route.steps[Math.min(follow.step, route.steps.length - 1) + 2] ?? null : null;
     return (
         <div ref={box} className="absolute z-[1050] left-2 right-2 bottom-[calc(8px+env(safe-area-inset-bottom))] sm:left-auto sm:right-2 sm:bottom-8 sm:w-[380px]" style={bottom ? {bottom} : undefined}>
-            <FollowBar info={route ? barInfo(route, follow, now) : null} after={after} noWay={route === null} onOpen={onOpen} onStop={onStop}/>
+            <FollowBar info={route ? barInfo(route, follow, now, today(now)) : null} after={after} noWay={route === null} onOpen={onOpen} onStop={onStop}/>
         </div>
     );
 }

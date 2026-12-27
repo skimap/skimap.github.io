@@ -10,6 +10,7 @@ import {locate} from '../map/position'
 import {OTHER_COLOR, setPins, setRoute, stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
+import type {Pace} from '../day/pace'
 import {useRouteSun} from '../route/useRouteSun'
 import {sunRoute, type SunAnswer} from '../sun/routeSun'
 import {liftsCloseFlag, route, nearestName, type LatLon, type Mode, type RouteResult, type Step} from '../route/graph'
@@ -139,6 +140,8 @@ export interface RouteBodyProps {
     /** The point being chosen: the fields then offer a search by name. */
     picker?: ReactNode;
     result: RouteResult | null;
+    /** The person's own speed is in the times. */
+    pace?: Pace | null;
     /** When the route was computed: board times and arrival count from here. */
     depart: Date;
     /** Indices of steps whose lift is boarded after closing. */
@@ -171,7 +174,7 @@ type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 
     onSwap?: () => void;
 };
 type ModesProps = Pick<RouteBodyProps, 'lang' | 'mode' | 'onMode'>;
-type StepsProps = Pick<RouteBodyProps, 'sun' | 'sunny' | 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'departs' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
+type StepsProps = Pick<RouteBodyProps, 'pace' | 'sun' | 'sunny' | 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'departs' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
     & {onWithoutLifts?: () => void; onShowFastest?: () => void};
 
 /** From and To with the swap button, and the hints about a missing position. */
@@ -306,6 +309,9 @@ function RouteAnswer(p: StepsProps) {
                     <p className="m-0 text-headline font-bold">
                         {routeSummary(r, p.depart, t)}
                     </p>
+                    {p.pace && r.steps.some(s => s.kind === 'ski') && (
+                        <p data-testid="route-pace" className="m-0 text-subhead text-ink-2">{t(Math.abs(p.pace.today - 1) < 0.05 ? 'route.ownPace' : 'route.ownPaceToday')}</p>
+                    )}
                     {p.sunny && p.sun && <p data-testid="route-sun" className="m-0 text-subhead text-ink-2">{sunText(p.sun, p.depart, t)}</p>}
                     {p.sunny && insteadOf(p.sun) && <p className="m-0 text-subhead text-ink-2"><i aria-hidden="true" className="inline-block w-5 h-1 mr-2 rounded-full align-middle" style={{background: OTHER_COLOR}}/>{t('route.sun.other')}</p>}
                     {r.steepest !== null && (
@@ -462,6 +468,8 @@ export interface RouteSheetProps {
     leftWidth?: number;
     /** Phone: the height of the top card in px while it shows, else 0, so the map controls can sit below it. */
     onCardHeight?: (h: number) => void;
+    /** The person's own speed; null: everybody's times. */
+    pace?: Pace | null;
 }
 
 /** West, south, east, north of the steps. A person who is already there has a way without steps: null, because the
@@ -473,8 +481,10 @@ export function routeBounds(steps: {coords: Step['coords']}[]): [number, number,
     return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
 }
 
+const NOBODY: LatLon[] = [];
+
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true, pace = null}: RouteSheetProps) {
     const {t, lang} = useLang();
     // Back while choosing a point on the map cancels the choice and keeps the window. On a laptop the
     // side panel holds the back-button entry itself (same handler), so this one is off.
@@ -502,7 +512,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     };
 
     // The router's data loads when the sheet first opens: routes.json and the area files of the From and To points.
-    const {graph, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to);
+    const {graph, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to, NOBODY, pace);
 
     const hasSun = !!(manifest.sun || manifest.suneu);
     const {status: sunStatus, field} = useRouteSun({manifest, enabled: open && sunny && hasSun, at: from.at});
@@ -686,7 +696,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
 
     const body = {
         lang, from, to, mode, noLifts, close, sunny, onSunny: hasSun ? setSunny : undefined, sun: computed?.sun ?? null,
-        result: computed?.result ?? null, depart: computed?.depart ?? new Date(), closed,
+        pace, result: computed?.result ?? null, depart: computed?.depart ?? new Date(), closed,
         noLocation, nameOf, loadFailed, loading: !graph && !loadFailed,
         onPick: onPicking, onLocation: useLocation, onMode: setMode, onNoLifts: setNoLifts, onClose: setClose, leave: leaveAt, onLeave: following ? undefined : setLeaveAt, departs: computed?.why, picker,
         onShareRoute: shareRoute, onShareArrival: shareArrival, onSendToGroup: sendToGroup,

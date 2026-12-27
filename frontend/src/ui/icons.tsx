@@ -197,6 +197,11 @@ export const ExpandIcon = ({ size = 22 }: P) => (
         <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
     </Svg>
 );
+export const CheckIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </Svg>
+);
 /** A compass needle: the red half points north. */
 export const CompassIcon = ({ size = 22 }: P) => (
     <Svg size={size}>

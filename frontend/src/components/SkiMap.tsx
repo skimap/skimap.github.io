@@ -47,6 +47,7 @@ import PinCard, {initialFromLink} from './PinCard'
 import MeetSetCard from './MeetSetCard'
 import MeetBanner from './MeetBanner'
 import {useMeet} from './useMeet'
+import {usePace} from '../day/pace'
 import {useSuggestMeet} from './useSuggestMeet'
 import type {Suggestion} from '../live/suggest'
 import {hasRoutes} from '../route/areaRoutes'
@@ -529,11 +530,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [map, sunPanelShown, panelHeight, wide, viewportWidth, chrome.bottomBar, chrome.leftWidth, chrome.rightWidth, barShown, barHeight]);
     // "Route me there": plan to the meeting point; Go starts by itself once that plan is ready, unless a follow is
     // already running (it is then re-planned in place, and never started or stopped here).
+    const pace = usePace(daySession.token, sheets.route || following || !!live.meet, following);
     const progress = useRef<{timeLeft: number; at: number} | null>(null);
     useEffect(() => { if (!following) progress.current = null; }, [following]);
     // "Where shall we meet?": the answer is a place to set, with everybody and the place on the map above the card.
     const suggest = useSuggestMeet({
-        live, manifest, open: sheets.top === 'group', noLifts: () => liftsStopped(new Date()),
+        live, manifest, pace, open: sheets.top === 'group', noLifts: () => liftsStopped(new Date()),
         onFound: (s, noLifts) => {
             setMeetDraft({at: s.at, label: cleanLabel(format(t(s.end === 'top' ? 'meet.top' : 'meet.bottom'), {lift: s.lift})), mode: 'fastest', noLifts, suggestion: s});
             show('meetSet');
@@ -545,7 +547,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         },
         onNone: failed => showToast(failed ? 'route.loadFailed' : 'meet.suggestNone'),
     });
-    const {banner, dismissBanner} = useMeet({live, manifest, following, followTo: planned?.to ?? null, progress});
+    const {banner, dismissBanner} = useMeet({live, manifest, following, followTo: planned?.to ?? null, progress, pace});
     // One-shot, and tied to the sheet that "Route me there" opened: only that sheet's first settled result counts.
     const [pendingGo, setPendingGo] = useState<PendingGo | null>(null);
     const [report, setReport] = useState<SheetReport | null>(null);
@@ -869,10 +871,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} onWants={setWants} picked={picked} onShare={share}
                                            following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}
-                                           wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight}/>}
+                                           wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={followBarShown} lastFix={lastFix.current}
                                        onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
-                                       onProgress={p => { progress.current = p; }}/>}
+                                       onProgress={p => { progress.current = p; }} pace={pace}/>}
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}

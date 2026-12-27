@@ -125,16 +125,18 @@ export interface BarInfo {
 /** The bar's step on a route with no steps: a zero walk, which the bar reads as "Arrive". */
 const THERE: Step = {kind: 'walk', name: null, time: 0, grade: null, coords: [], startOffset: 0, est: false, run: -1, runGrade: null}
 
-export function barInfo(r: RouteOk, f: Follow, now: number): BarInfo {
+/** `today`: how much longer slopes take than planned, as today's skiing shows. */
+export function barInfo(r: RouteOk, f: Follow, now: number, today = 1): BarInfo {
     const i = Math.min(f.step, r.steps.length - 1)
     const step = r.steps[i] ?? THERE
     const len = stepLength(step)
     const frac = len > 0 ? Math.min(1, f.along / len) : 1
     let distLeft = len * (1 - frac)
-    let timeLeft = step.time * (1 - frac)
+    const time = (s: Step) => s.kind === 'ski' ? s.time * today : s.time
+    let timeLeft = time(step) * (1 - frac)
     for (let j = i + 1; j < r.steps.length; j++) {
         distLeft += stepLength(r.steps[j])
-        timeLeft += r.steps[j].time
+        timeLeft += time(r.steps[j])
     }
     if (f.arrived) distLeft = timeLeft = 0
     return {step, next: r.steps[i + 1] ?? null, distLeft, timeLeft, waiting: isWaiting(f, now), arrived: f.arrived}

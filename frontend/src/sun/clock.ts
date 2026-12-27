@@ -44,7 +44,7 @@ function offsetAt(at: Date, tz: string): number {
 
 export function localToDate(tz: string, ymd: string, minutes: number): Date {
   const [y, mo, d] = ymd.split('-').map(Number);
-  const guess = Date.UTC(y, mo - 1, d, 0, minutes); // wall time read as UTC
+  const guess = Date.UTC(y, mo - 1, d) + Math.round(minutes * 60000); // wall time read as UTC; a dragged time has parts of a minute
   const first = guess - offsetAt(new Date(guess), tz);
   // The offset may differ at the corrected instant (DST switch): correct once.
   const second = guess - offsetAt(new Date(first), tz);
@@ -66,5 +66,5 @@ export function nowSlot(at: Date, tz: string): Slot {
 }
 
 export function hhmm(minutes: number): string {
-  return `${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
+  return `${Math.floor(minutes / 60)}:${pad(Math.floor(minutes % 60))}`;
 }

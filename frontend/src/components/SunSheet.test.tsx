@@ -4,6 +4,7 @@ import SunSheet from './SunSheet'
 import type {SunModel} from './useSun'
 import type {SunBlock} from '../sun/format'
 import type {Forecast} from '../sun/forecast'
+import {createSlotStore} from '../sun/slot'
 import {edgeStrip} from '../sun/strip'
 import {DIRS} from '../sun/light'
 import {SUN_COLORS} from '../legend'
@@ -27,8 +28,8 @@ const hours = (cloud: (h: number) => number): Forecast => ({
 const MIXED = hours(h => (h === 13 ? 60 : h >= 14 ? 100 : 0));
 
 const model = (b: SunBlock, o: Partial<SunModel> = {}): SunModel => ({
-    available: true, resort: INFO, block: b, status: 'ready', ymd: YMD, minutes: 780,
-    setSlot: () => {}, now: () => {}, forecast: MIXED, source: 'network', ageMs: 0, features: null, edge: 0, selectEdge: () => {},
+    available: true, resort: INFO, block: b, status: 'ready', slot: createSlotStore({ymd: YMD, minutes: 780}),
+    setSlot: () => {}, now: () => {}, forecast: MIXED, source: 'network', ageMs: 0, edge: 0, selectEdge: () => {},
     ...o,
 });
 const html = (m: SunModel, open = true) => renderToStaticMarkup(

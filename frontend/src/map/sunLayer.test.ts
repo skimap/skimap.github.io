@@ -1,5 +1,7 @@
-import {describe, expect, it} from 'vitest'
-import {pickEdge, sunFeatures} from './sunLayer'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {lightSun, pickEdge, sunLines, type LightMap} from './sunLayer'
+import {DIRS} from '../sun/light'
+import {createSlotStore} from '../sun/slot'
 import type {SunBlock} from '../sun/format'
 
 function block(edges: {start: number; count: number}[], n: number): SunBlock {
@@ -12,25 +14,64 @@ function block(edges: {start: number; count: number}[], n: number): SunBlock {
     };
 }
 
-describe('sunFeatures', () => {
-    it('merges runs of equal state and shares the boundary sample', () => {
-        const fc = sunFeatures(block([{start: 0, count: 5}], 5), Uint8Array.from([0, 0, 3, 3, 3]));
-        expect(fc.features.map(f => f.properties)).toEqual([{s: 0, e: 0}, {s: 3, e: 0}]);
-        expect(fc.features[0].geometry.coordinates).toEqual([[10, 47], [10.01, 47.01], [10.02, 47.02]]);
-        expect(fc.features[1].geometry.coordinates).toEqual([[10.02, 47.02], [10.03, 47.03], [10.04, 47.04]]);
+describe('sunLines', () => {
+    it('has every run whole, and every step between two samples with the id of its first', () => {
+        const {runs, steps} = sunLines(block([{start: 0, count: 3}, {start: 3, count: 2}], 5));
+        expect(runs.features.map(f => [f.properties.e, f.geometry.coordinates.length])).toEqual([[0, 3], [1, 2]]);
+        expect(steps.features.map(f => [f.id, f.properties.e])).toEqual([[0, 0], [1, 0], [3, 1]]); // no step from run to run
+        expect(steps.features[2].geometry.coordinates).toEqual([[10.03, 47.03], [10.04, 47.04]]);
     });
-    it('never merges across edges', () => {
-        const fc = sunFeatures(block([{start: 0, count: 3}, {start: 3, count: 3}], 6), new Uint8Array(6));
-        expect(fc.features.map(f => f.properties.e)).toEqual([0, 1]);
-        expect(fc.features[1].geometry.coordinates[0]).toEqual([10.03, 47.03]);
+    it('gives nothing for a one-sample edge', () => {
+        const {runs, steps} = sunLines(block([{start: 0, count: 1}], 1));
+        expect([...runs.features, ...steps.features]).toEqual([]);
     });
-    it('gives nothing for a one-sample edge and one piece for two samples', () => {
-        expect(sunFeatures(block([{start: 0, count: 1}], 1), new Uint8Array(1)).features).toEqual([]);
-        expect(sunFeatures(block([{start: 0, count: 2}], 2), Uint8Array.from([1, 2])).features).toHaveLength(1);
+});
+
+describe('lightSun', () => {
+    const YMD = '2026-01-15';
+    const at = (minutes: number) => ({ymd: YMD, minutes});
+    let frames: (() => void)[] = [];
+    const frame = () => { const due = frames; frames = []; for (const f of due) f(); };
+    beforeEach(() => {
+        frames = [];
+        vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f));
+        vi.stubGlobal('cancelAnimationFrame', () => { frames = []; });
     });
-    it('splits at every change of state', () => {
-        const fc = sunFeatures(block([{start: 0, count: 4}], 4), Uint8Array.from([0, 1, 0, 0]));
-        expect(fc.features.map(f => f.properties.s)).toEqual([0, 1, 0]);
+    afterEach(() => vi.unstubAllGlobals());
+
+    function setup(minutes: number) {
+        const b = {...block([{start: 0, count: 3}], 3), horizon: new Uint8Array(3 * DIRS),
+            info: {lat: 47.2, lon: 12.7, tz: 'Europe/Vienna'} as SunBlock['info']};
+        b.horizon.fill(180, DIRS, 2 * DIRS); // sample 1 never sees the sun
+        const setFeatureState = vi.fn();
+        const removeFeatureState = vi.fn();
+        const on: Record<string, () => void> = {};
+        const map = {getSource: () => ({}), setFeatureState, removeFeatureState, on: (e: string, f: () => void) => { on[e] = f; }, off: () => {}} as unknown as LightMap;
+        const slot = createSlotStore(at(minutes));
+        return {end: lightSun(map, b, null, slot), slot, on, setFeatureState, removeFeatureState};
+    }
+
+    it('lights every step at once, then only those whose light changed, once per frame', () => {
+        const {slot, setFeatureState} = setup(480);
+        expect(setFeatureState.mock.calls.map(c => [c[0].id, c[1].lit])).toEqual([[0, expect.any(Number)], [1, 0]]);
+        setFeatureState.mockClear();
+        slot.set(at(600));
+        slot.set(at(720));
+        expect(frames).toHaveLength(1);
+        frame();
+        expect(setFeatureState.mock.calls).toEqual([[{source: 'sun-light', id: 0}, {lit: 1, tone: 0}]]);
+        slot.set(at(721));
+        frame();
+        expect(setFeatureState).toHaveBeenCalledTimes(1);
+    });
+    it('lights everything again on a style built anew, and nothing after its end', () => {
+        const {end, slot, on, setFeatureState, removeFeatureState} = setup(720);
+        on['style.load']();
+        expect(removeFeatureState).toHaveBeenCalledTimes(2);
+        expect(setFeatureState).toHaveBeenCalledTimes(4);
+        end();
+        slot.set(at(480));
+        expect(frames).toHaveLength(0);
     });
 });
 

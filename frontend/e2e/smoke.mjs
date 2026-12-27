@@ -2972,15 +2972,21 @@ const idle = page => page.evaluate(() => new Promise(r => {
     m.triggerRepaint();
 }));
 
-/** The light states drawn now, as {s: count}. */
+/** A step's light as one of the four states: 0 sun, 1 dim, 2 flat, 3 shade. Runs in the page. */
+const lightCode = 'window.__light = st => st?.lit >= 0.5 ? Math.round(st.tone) : 3';
+
+/** The light states drawn now, as {state: count}. */
 const sunStates = async page => {
     await page.waitForTimeout(300);
     await idle(page);
+    await page.evaluate(lightCode);
     return page.evaluate(() => {
-        const seen = new Map(); // a feature can appear in several tiles: count each once by its edge and first point
-        for (const f of window.__map.querySourceFeatures('sun')) seen.set(`${f.properties.e}:${f.geometry.coordinates[0]}`, f.properties.s);
+        const ids = new Set(window.__map.querySourceFeatures('sun-light').map(f => f.id)); // one can appear in several tiles
         const out = {};
-        for (const s of seen.values()) out[s] = (out[s] ?? 0) + 1;
+        for (const id of ids) {
+            const s = window.__light(window.__map.getFeatureState({source: 'sun-light', id}));
+            out[s] = (out[s] ?? 0) + 1;
+        }
         return out;
     });
 };
@@ -2994,15 +3000,31 @@ async function sunNoon(page) {
     await page.waitForFunction(() => document.querySelector('[data-testid="sun-panel"] label')?.textContent?.trim() === '12:00', null, {timeout: 5000});
 }
 
+/** Drags the slider with a finger, a pixel at a time: the time and the light must follow every one of them. */
+async function dragSun(page) {
+    const box = await page.getByTestId('sun-slider').boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints: x === null ? [] : [{x, y: box.y + box.height / 2}]});
+    const value = () => page.getByTestId('sun-slider').evaluate(el => Number(el.value));
+    const from = box.x + box.width / 2;
+    await touch('touchStart', from);
+    const values = [await value()];
+    for (let i = 1; i <= 12; i++) { await touch('touchMove', from + i); values.push(await value()); }
+    await touch('touchEnd', null);
+    const steps = values.slice(1).map((v, i) => v - values[i]);
+    check(steps.every(d => d > 0 && d < 5), `the time follows the finger from its first pixel, without jumps (got ${JSON.stringify(values)})`);
+}
+
 /** Taps a run (one in light state `want`, if given) in the free middle of the screen, clear of the panel and controls, and waits for its card. */
 async function tapSunRun(page, phone, want) {
+    await page.evaluate(lightCode);
     const spot = await page.evaluate(want => {
         const m = window.__map;
         const {width, height} = m.getCanvas().getBoundingClientRect();
         const panel = document.querySelector('[data-testid="sun-panel"]')?.getBoundingClientRect();
         const limit = Math.min(height * 0.6, panel ? panel.top - 20 : height);
-        for (const f of m.queryRenderedFeatures({layers: ['sun-hit']})) {
-            if (want !== undefined && f.properties.s !== want) continue;
+        for (const f of m.queryRenderedFeatures({layers: ['sun-pieces']})) {
+            if (want !== undefined && window.__light(f.state) !== want) continue;
             for (const xy of f.geometry.coordinates) {
                 const q = m.project(xy);
                 if (q.x > 40 && q.x < width - 40 && q.y > 130 && q.y < limit
@@ -3071,6 +3093,7 @@ async function sunScenario(browser, name, size, phone) {
     const morning = await sunStates(page);
     check(JSON.stringify(evening) !== JSON.stringify(noon) && JSON.stringify(morning) !== JSON.stringify(noon),
         `the light moves with the time (8:00 ${JSON.stringify(morning)}, 12:00 ${JSON.stringify(noon)}, 17:00 ${JSON.stringify(evening)})`);
+    if (phone) await dragSun(page);
     await page.getByTestId('sun-now').click();
     const now = await sunLabel(page);
     check(/^\d{1,2}:\d0$/.test(now), `Now gives a 10 minute slot (got ${now})`);

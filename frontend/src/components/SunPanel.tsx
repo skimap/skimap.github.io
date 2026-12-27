@@ -1,11 +1,13 @@
 import {useEffect, useRef} from 'react'
 import {format, STRINGS, useLang, type Lang, type StringKey} from '../i18n'
-import {DAY_END, DAY_START, STEP, addDays, hhmm, localParts} from '../sun/clock'
+import {addDays, hhmm, localParts} from '../sun/clock'
 import {hourAt, snowLast24h} from '../sun/forecast'
 import {weatherLine} from '../sun/hints'
+import {useSlot, type SlotStore} from '../sun/slot'
 import {buttonClass} from '../ui/Button'
 import {decimal} from '../ui/num'
 import {Segmented} from '../ui/Segmented'
+import TimeSlider from './TimeSlider'
 import type {SunModel} from './useSun'
 
 // dayOptions is a plain function (no hook), so it reads the two words from the string table directly.
@@ -38,11 +40,19 @@ export function WeatherIcon({cloudy}: { cloudy: boolean }) {
         : <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-warn"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>;
 }
 
+/** The time in figures: the one part of the panel that changes with every minute of a drag. */
+function Clock({slot}: { slot: SlotStore }) {
+    return <label htmlFor="sun-time" className="text-metric-sm font-bold tabular-nums">{useSlot(slot, s => hhmm(s.minutes))}</label>;
+}
+
 interface SunPanelProps { model: SunModel; covered: boolean; lang: Lang; onHeight: (px: number) => void; /** Phones: sit above the bottom bar instead of flush with the edge. */ raised?: boolean }
 
 /** The time slider of Sun mode: a panel at the bottom on phones, bottom-right from 640 px. */
 export default function SunPanel({model, covered, lang, onHeight, raised = false}: SunPanelProps) {
     const {t} = useLang();
+    // The weather is by the hour, so a drag renders the panel once an hour.
+    const ymd = useSlot(model.slot, s => s.ymd);
+    const minutes = useSlot(model.slot, s => Math.floor(s.minutes / 60) * 60);
     const shown = model.available && !covered;
     const root = useRef<HTMLDivElement>(null);
     const latest = useRef(onHeight);
@@ -66,8 +76,8 @@ export default function SunPanel({model, covered, lang, onHeight, raised = false
     const shownNumber = (v: string | number) => typeof v === 'number' && !Number.isInteger(v) ? decimal(v, 1, lang) : v;
     const msg = (m: { key: StringKey; params?: Record<string, string | number> }) =>
         format(t(m.key), Object.fromEntries(Object.entries(m.params ?? {}).map(([k, v]) => [k, shownNumber(v)])));
-    const hour = hourAt(model.forecast, model.ymd, model.minutes);
-    const weather = weatherLine(hour, snowLast24h(model.forecast, model.ymd, model.minutes), model.source, model.ageMs);
+    const hour = hourAt(model.forecast, ymd, minutes);
+    const weather = weatherLine(hour, snowLast24h(model.forecast, ymd, minutes), model.source, model.ageMs);
     const weatherText = weather.map(msg).join(' · ');
     const cloudy = model.source !== 'none' && hour?.cloud != null && hour.cloud > 80;
 
@@ -83,15 +93,13 @@ export default function SunPanel({model, covered, lang, onHeight, raised = false
                 </div>
                 {soon && <p data-testid="sun-soon" className="m-0 text-footnote text-ink-2">{t('sun.soon')}</p>}
                 <div className="flex items-center justify-between">
-                    <label htmlFor="sun-time" className="text-metric-sm font-bold tabular-nums">{hhmm(model.minutes)}</label>
+                    <Clock slot={model.slot}/>
                     <button type="button" data-testid="sun-now" onClick={() => model.now()}
                             className={buttonClass('secondary', {small: true}) + ' min-h-11'}>{t('sun.now')}</button>
                 </div>
-                <input id="sun-time" data-testid="sun-slider" type="range" min={DAY_START} max={DAY_END} step={STEP} value={model.minutes}
-                       aria-label={t('sun.time')} aria-valuetext={hhmm(model.minutes)} onChange={e => model.setSlot(model.ymd, Number(e.target.value))}
-                       className="w-full h-11 m-0 min-h-11 cursor-pointer" style={{accentColor: 'var(--accent)'}}/>
+                <TimeSlider slot={model.slot} label={t('sun.time')} onChange={to => model.setSlot(model.slot.get().ymd, to)}/>
                 <div data-testid="sun-days">
-                    <Segmented truncate label={t('sun.day')} value={model.ymd} onChange={ymd => model.setSlot(ymd, model.minutes)}
+                    <Segmented truncate label={t('sun.day')} value={ymd} onChange={day => model.setSlot(day, model.slot.get().minutes)}
                                options={days.map(d => ({value: d.ymd, label: d.label}))}/>
                 </div>
             </> : (

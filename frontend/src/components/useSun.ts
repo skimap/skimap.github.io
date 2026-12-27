@@ -1,18 +1,16 @@
-// Loads what the Sun map mode draws: the resort under the map centre, its sun block, the forecast,
-// and the light state of every sample at the chosen time.
+// Loads what the Sun map mode draws: the resort under the map centre, its sun block and the forecast, and holds the
+// chosen time. map/sunLayer.ts makes the light of it.
 import {useCallback, useEffect, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
-import type {FeatureCollection} from 'geojson'
 import type {Manifest} from '../map/manifest'
 import {tileUrl} from '../map/manifest'
 import {ASSET_CACHE} from '../offline/areas'
-import {sunFeatures} from '../map/sunLayer'
 import {nowSlot, type Slot} from '../sun/clock'
 import {createLoadGuard} from './loadGuard'
 import {FORECAST_MAX_AGE_MS, FORECAST_REUSE_MS, loadForecast, type Forecast, type ForecastSource} from '../sun/forecast'
 import {findSun} from '../sun/findSun'
 import type {SunBlock, SunDirectory, SunResortInfo} from '../sun/format'
-import {sampleStatesAt} from '../sun/strip'
+import {createSlotStore, type SlotStore} from '../sun/slot'
 import {keepRecent, RECENT_CACHE} from '../sun/recent'
 import {forecastDeps, openCache, savedSuns} from '../sun/sources'
 
@@ -23,16 +21,14 @@ export interface SunModel {
     block: SunBlock | null;
     /** nosun: a European area with weather but no sun block yet. */
     status: 'idle' | 'loading' | 'ready' | 'nodata' | 'nosun';
-    ymd: string;
-    minutes: number;
+    /** The chosen day and time: read it with useSlot, so that a drag renders only what shows the time. */
+    slot: SlotStore;
     setSlot(ymd: string, minutes: number): void;
     /** Back to the present moment at the resort. */
     now(): void;
     forecast: Forecast | null;
     source: ForecastSource;
     ageMs: number;
-    /** For MapView. */
-    features: FeatureCollection | null;
     edge: number | null;
     selectEdge(e: number | null): void;
 }
@@ -64,9 +60,8 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const [resort, setResort] = useState<SunResortInfo | null>(null);
     const [block, setBlock] = useState<SunBlock | null>(null);
     const [status, setStatus] = useState<SunModel['status']>('idle');
-    const [slot, setSlotState] = useState(() => todayAt('Europe/Budapest'));
+    const [slot] = useState(() => createSlotStore(todayAt('Europe/Budapest')));
     const [fc, setFc] = useState<{forecast: Forecast | null; source: ForecastSource; ageMs: number}>({forecast: null, source: 'none', ageMs: 0});
-    const [features, setFeatures] = useState<FeatureCollection | null>(null);
     const [edge, setEdge] = useState<number | null>(null);
 
     const dirs = useRef(new Map<string, Promise<SunDirectory>>());
@@ -116,7 +111,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 fcAt.current = null;
                 fcTried.current = null;
                 setResort(info);
-                setSlotState(prev => nextSlot(prev, todayAt(info.tz), entered.current));
+                slot.set(nextSlot(slot.get(), todayAt(info.tz), entered.current));
                 entered.current = true;
                 setFc({forecast: null, source: 'none', ageMs: 0});
                 fetchForecast(info, t);
@@ -180,7 +175,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
         locate();
         map.on('moveend', later);
         return () => { stale = true; staleKey.current = null; g.reset(); clearTimeout(timer); map.off('moveend', later); };
-    }, [active, map, url, euUrl, fetchForecast]);
+    }, [active, map, url, euUrl, fetchForecast, slot]);
 
     useEffect(() => { if (!active) setEdge(null); }, [active]);
 
@@ -189,24 +184,13 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const expired = ageMs > FORECAST_MAX_AGE_MS;
     const forecast = expired ? null : fc.forecast;
 
-    // At most one recompute per animation frame while the slider is dragged.
-    const out = useRef<Uint8Array>();
-    useEffect(() => {
-        if (!active || !block) { setFeatures(null); return; }
-        const id = requestAnimationFrame(() => {
-            out.current = sampleStatesAt(block, slot.ymd, slot.minutes, forecast, out.current);
-            setFeatures(sunFeatures(block, out.current));
-        });
-        return () => cancelAnimationFrame(id);
-    }, [active, block, slot, forecast]);
-
-    const setSlot = useCallback((ymd: string, minutes: number) => { setSlotState({ymd, minutes}); refreshForecast(); }, [refreshForecast]);
-    const now = useCallback(() => { setSlotState(todayAt(resort?.tz ?? 'Europe/Budapest')); refreshForecast(); }, [resort, refreshForecast]);
+    const setSlot = useCallback((ymd: string, minutes: number) => { slot.set({ymd, minutes}); refreshForecast(); }, [slot, refreshForecast]);
+    const now = useCallback(() => { slot.set(todayAt(resort?.tz ?? 'Europe/Budapest')); refreshForecast(); }, [slot, resort, refreshForecast]);
 
     return {
         available: !!(manifest.sun || manifest.suneu), resort, block, status: active && (url || euUrl) ? status : 'idle',
-        ymd: slot.ymd, minutes: slot.minutes, setSlot, now,
+        slot, setSlot, now,
         forecast, source: expired ? 'none' : fc.source, ageMs,
-        features, edge, selectEdge: setEdge,
+        edge, selectEdge: setEdge,
     };
 }

@@ -14,7 +14,10 @@ import {pickDescent} from '../map/descents'
 import {flatPattern, pickSegment, wayIcon} from '../map/segments'
 import type {LatLon} from '../route/graph'
 import {Estimate, pickEstimate} from '../map/estimate'
-import {pickEdge} from '../map/sunLayer'
+import {drawSun, lightSun, pickEdge, SUN_LIGHT, SUN_RUNS, sunLines} from '../map/sunLayer'
+import type {Forecast} from '../sun/forecast'
+import type {SunBlock} from '../sun/format'
+import type {SlotStore} from '../sun/slot'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
 import {reviveSources} from '../map/reviveSources'
@@ -48,8 +51,10 @@ interface MapViewProps {
     estimate: string | null;
     /** The arrows to the low side of the selected segment, if it leans. */
     tilt: FeatureCollection<Geometry> | null;
-    /** Sun mode: the coloured runs, and the selected one (index into the block's edges). */
-    sunFeatures: FeatureCollection | null;
+    /** Sun mode: the runs with their skylines, the clouds and the chosen time, and the selected run (index into the block's edges). */
+    sunBlock: SunBlock | null;
+    sunForecast: Forecast | null;
+    sunSlot: SlotStore;
     sunEdge: number | null;
     /** Descent ids to leave out (reported ones the owner hid). */
     hidden: number[];
@@ -93,8 +98,13 @@ function styleFor(p: MapViewProps): StyleSpecification {
     if (huts) huts.data = p.huts;
     const tilt = style.sources['segment-tilt'] as { data: unknown } | undefined;
     if (tilt && p.tilt) tilt.data = p.tilt;
-    const sun = style.sources.sun as { data: unknown } | undefined;
-    if (sun && p.sunFeatures) sun.data = p.sunFeatures;
+    const sun = style.sources[SUN_RUNS] as { data: unknown } | undefined;
+    const light = style.sources[SUN_LIGHT] as { data: unknown } | undefined;
+    if (sun && light && p.sunBlock) {
+        const lines = sunLines(p.sunBlock);
+        sun.data = lines.runs;
+        light.data = lines.steps;
+    }
     return style;
 }
 
@@ -295,9 +305,13 @@ export default function MapView(props: MapViewProps) {
 
     useEffect(() => {
         const map = mapRef.current;
-        (map?.getSource('sun') as GeoJSONSource | undefined)
-            ?.setData(props.sunFeatures ?? {type: 'FeatureCollection', features: []});
-    }, [props.sunFeatures]);
+        // Before the lines, so that they never show without their light.
+        if (map && props.sunBlock) return lightSun(map, props.sunBlock, props.sunForecast, props.sunSlot);
+    }, [props.sunBlock, props.sunForecast, props.sunSlot]);
+
+    useEffect(() => {
+        if (mapRef.current) drawSun(mapRef.current, props.sunBlock);
+    }, [props.sunBlock]);
 
     useEffect(() => {
         const map = mapRef.current;

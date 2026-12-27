@@ -253,6 +253,8 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     }
     if (hasSun) {
         sources.sun = {type: 'geojson', data: {type: 'FeatureCollection', features: []}, attribution: ATTRIBUTION.sun};
+        // tolerance 0: a step of 20 m must not be simplified away on the zoomed-out map.
+        sources['sun-light'] = {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0};
     }
 
     const ground = base.filter(l => l.type !== 'symbol');
@@ -340,10 +342,11 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             paint: {'line-color': '#ffffff', 'line-width': sunWidth(9)},
         },
         {
-            id: 'sun-pieces', type: 'line', source: 'sun', layout: {...visible(sun), 'line-cap': 'butt', 'line-join': 'round'},
+            // Round ends: every step along a run is a line of its own (map/sunLayer.ts), and flat ends would leave gaps in the bends.
+            id: 'sun-pieces', type: 'line', source: 'sun-light', layout: {...visible(sun), 'line-cap': 'round', 'line-join': 'round'},
             paint: {
-                'line-color': ['match', ['get', 's'], 0, SUN_COLORS.sun, 1, SUN_COLORS.dim, 2, SUN_COLORS.flat, 3, SUN_COLORS.shade,
-                    SUN_COLORS.flat] as ExpressionSpecification,
+                'line-color': ['interpolate', ['linear'], ['coalesce', ['feature-state', 'lit'], 0], 0, SUN_COLORS.shade,
+                    1, ['interpolate', ['linear'], ['coalesce', ['feature-state', 'tone'], 0], 0, SUN_COLORS.sun, 1, SUN_COLORS.dim, 2, SUN_COLORS.flat]] as ExpressionSpecification,
                 'line-width': sunWidth(6),
             },
         },

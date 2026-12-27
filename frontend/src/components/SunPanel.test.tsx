@@ -3,6 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import SunPanel, {dayOptions} from './SunPanel'
 import type {SunModel} from './useSun'
 import type {Forecast} from '../sun/forecast'
+import {createSlotStore} from '../sun/slot'
 import {LangProvider} from '../i18n'
 import panelSource from './SunPanel.tsx?raw'
 import sheetSource from './SunSheet.tsx?raw'
@@ -12,8 +13,8 @@ const RESORT = {name: 'Kreischberg', lat: 47.2, lon: 14.2, elev: 1500, tz: 'Euro
 const FORECAST: Forecast = {fetchedAt: 0, hours: [{t: '2026-01-15T09:00', temp: -4, cloud: 10, snow: 0}]};
 
 const model = (o: Partial<SunModel> = {}): SunModel => ({
-    available: true, resort: RESORT, block: {} as SunModel['block'], status: 'ready', ymd: '2026-01-15', minutes: 570,
-    setSlot: () => {}, now: () => {}, forecast: FORECAST, source: 'network', ageMs: 0, features: null, edge: null, selectEdge: () => {},
+    available: true, resort: RESORT, block: {} as SunModel['block'], status: 'ready', slot: createSlotStore({ymd: '2026-01-15', minutes: 570}),
+    setSlot: () => {}, now: () => {}, forecast: FORECAST, source: 'network', ageMs: 0, edge: null, selectEdge: () => {},
     ...o,
 });
 const html = (m: SunModel, covered = false) => renderToStaticMarkup(
@@ -59,7 +60,7 @@ describe('SunPanel', () => {
         expect(h).toMatch(/type="range"/);
         expect(h).toContain('min="480"');
         expect(h).toContain('max="1020"');
-        expect(h).toContain('step="10"');
+        expect(h).toContain('step="any"');
         expect(h).toContain('value="570"');
         expect(h).toContain('aria-label="Time"');
     });
@@ -67,7 +68,7 @@ describe('SunPanel', () => {
         expect(html(model())).toContain('9:30');
     });
     it('marks only the model day as pressed', () => {
-        const h = html(model({ymd: '2026-01-16'}));
+        const h = html(model({slot: createSlotStore({ymd: '2026-01-16', minutes: 570})}));
         expect(h.match(/aria-checked="true"/g)).toHaveLength(1);
         expect(h.match(/aria-checked="false"/g)).toHaveLength(2);
         expect(h).toMatch(/aria-checked="true"[^>]*>Tomorrow/);

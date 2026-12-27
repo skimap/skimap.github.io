@@ -1,8 +1,8 @@
 import {describe, expect, it} from 'vitest'
-import {DIRS, STATES} from './light'
+import {DIRS} from './light'
 import {CELLS, DAY_START, STEP, localToDate} from './clock'
 import {sunPosition} from './position'
-import {edgeAspect, edgeStrip, sampleStatesAt} from './strip'
+import {edgeAspect, edgeStrip} from './strip'
 import type {SunBlock} from './format'
 import type {Forecast} from './forecast'
 
@@ -66,20 +66,5 @@ describe('edgeAspect', () => {
   it('is null for flat ground or no edge', () => {
     expect(edgeAspect(block(0, [255, 255, 255]), 0)).toBeNull();
     expect(edgeAspect(block(0), 9)).toBeNull();
-  });
-});
-
-describe('sampleStatesAt', () => {
-  it('returns a state code per sample', () => {
-    const b = block(0, [64, 64, 255]);
-    const out = sampleStatesAt(b, YMD, 720, fc(90));
-    expect(out).toHaveLength(3);
-    for (const c of out) { expect(c).toBeGreaterThanOrEqual(0); expect(c).toBeLessThan(4); }
-    expect(Array.from(out)).toEqual([2, 2, 2]);
-    expect(STATES[sampleStatesAt(b, YMD, 720, null)[0]]).toBe('sun');
-  });
-  it('reuses a big enough buffer', () => {
-    const buf = new Uint8Array(3);
-    expect(sampleStatesAt(block(0), YMD, 720, null, buf)).toBe(buf);
   });
 });

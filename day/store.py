@@ -46,9 +46,7 @@ log = logging.getLogger(__name__)
 
 UPLOADS_PER_ACCOUNT = 100
 UPLOADS_PER_IP = 150
-# The key the iPhone shortcut sends instead of a session. It only adds days, and only so many a day, an owner's too.
-UPLOADS_PER_ADD_KEY = 10
-ADD_KEY_TTL_S = 365 * 86400  # after its last use
+ADD_KEY_TTL_S = 365 * 86400  # the key the iPhone shortcut sends instead of a session ends this long after its last use
 ACCOUNTS_PER_IP = 30  # new ones a day: a whole ski camp on one Wi-Fi, or many phones behind one address of their network
 REPORTS_PER_ACCOUNT = 20
 # A report takes a visitor's track off the map at once, but only this many a day: from one account, from one
@@ -475,7 +473,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
 
     @locked
     def account_for_add_key(self, key):
-        """(account, the name its daily limit counts under), or None for an unknown or expired key."""
+        """(account, the hash it is stored under), or None for an unknown or expired key."""
         if not isinstance(key, str):
             return None
         hashed = self._sha(key.encode())
@@ -509,20 +507,12 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
         self._note_deleted(keys=keys)
 
     @locked
-    def check_add_key_allowed(self, account, hashed, ip):
-        """Read-only: raise 429 when today's attempts of the person, of this key or of this address are used up. Staff keys
-        have the key's limit too: a key travels in a shortcut, so it is worth less trust than a sign-in."""
-        ip_key = self._hmac(b"ip:", ip)
-        if (self._upload_limits_hit(account, ip_key) or self._count("upload_add_key", hashed) >= UPLOADS_PER_ADD_KEY
-                or self._count("upload_ip", ip_key) >= UPLOADS_PER_IP):
+    def check_add_key_allowed(self, account, ip):
+        """Read-only: raise 429 when today's attempts of the person or of this address are used up. The key has no limit of
+        its own, but staff, who upload without limits when signed in, have the person's here: a key travels in a shortcut."""
+        if (self._count("upload_account", account) >= UPLOADS_PER_ACCOUNT
+                or self._count("upload_ip", self._hmac(b"ip:", ip)) >= UPLOADS_PER_IP):
             raise StoreError(429, "upload_limit")
-
-    @locked
-    def count_add_key_attempt(self, account, hashed, ip):
-        """Counted like every upload of the person, and for the key: a stolen key uses up only a small part of their day."""
-        self.count_upload_attempt(account, ip)
-        with self._db:
-            self._bump("upload_add_key", hashed)
 
     # passkey credentials and challenges
     @locked

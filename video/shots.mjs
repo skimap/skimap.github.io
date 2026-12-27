@@ -62,7 +62,9 @@ export const SHOTS = {
     film: async s => {
       await s.roll(0.5)
       const b = await s.page.getByTestId('sun-slider').boundingBox()
-      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + 14 + (b.width - 28) * 0.33, b.y + b.height / 2], 6.6, s.fps, true) // as long as in the film, so that each of its pictures is one of the take
+      const [from, to] = await s.page.getByTestId('sun-slider').evaluate(e => [+e.min, +e.max]) // minutes; the knob is 16 px wide
+      const way = (11 * 60 - 8 * 60) / (to - from) * (b.width - 16)
+      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + 14 + way, b.y + b.height / 2], 6.6, s.fps, true) // as long as in the film, so that each of its pictures is one of the take
       await s.roll(2)
     },
   },

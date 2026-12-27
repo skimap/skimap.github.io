@@ -7,7 +7,7 @@ import PlacePicker from './PlacePicker'
 
 const g = parseRoutes({format: 2, ids: [], nodes: [[12, 47], [12, 47.02]], runs: [['Gipfelbahn', null]], edges: [[0, 1, 0, 100, null, 0, 0, -1]], geoms: []})
 afterEach(cleanup)
-const show = (onPick: (at: [number, number]) => void) => render(<LangProvider><PlacePicker graph={g} centre={() => [47, 12]} onPick={onPick}/></LangProvider>)
+const show = (onPick: (at: [number, number], name?: string) => void) => render(<LangProvider><PlacePicker graph={g} centre={() => [47, 12]} onPick={onPick}/></LangProvider>)
 
 it('chooses an end of a lift by its name', () => {
     const onPick = vi.fn()
@@ -16,7 +16,7 @@ it('chooses an end of a lift by its name', () => {
     const rows = screen.getAllByText('Gipfelbahn')
     expect(rows).toHaveLength(2)
     fireEvent.click(rows[1])
-    expect(onPick).toHaveBeenCalledWith([47.02, 12])
+    expect(onPick).toHaveBeenCalledWith([47.02, 12], 'Gipfelbahn')
     fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'zzz'}})
     expect(screen.getByRole('status')).toBeTruthy()
 })
@@ -25,4 +25,11 @@ it('takes the middle of the map', () => {
     show(onPick)
     fireEvent.click(screen.getByRole('button'))
     expect(onPick).toHaveBeenCalledWith([47, 12])
+})
+it('takes the first one with Enter, with its name', () => {
+    const onPick = vi.fn()
+    show(onPick)
+    fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'gipf'}})
+    fireEvent.keyDown(screen.getByRole('searchbox'), {key: 'Enter'})
+    expect(onPick.mock.calls[0][1]).toBe('Gipfelbahn')
 })

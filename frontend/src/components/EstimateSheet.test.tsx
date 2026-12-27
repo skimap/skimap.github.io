@@ -51,14 +51,8 @@ describe('estimateTitle', () => {
 });
 
 describe('tap order', () => {
-    it('asks for an estimated run only after segments and descents', () => {
-        const src = readProjectFile('src/components/MapView.tsx');
-        const seg = src.indexOf("layers: ['segments-hit']");
-        const desc = src.indexOf("layers: ['descents-hit']");
-        const eu = src.indexOf("layers: ['eu-runs-hit', 'eu-covered-hit']");
-        expect(seg).toBeGreaterThan(0);
-        expect(desc).toBeGreaterThan(seg);
-        expect(eu).toBeGreaterThan(desc);
+    it('is the one of runAt (map/tapRun.test.ts), which the map asks at every tap', () => {
+        expect(readProjectFile('src/components/MapView.tsx')).toContain('runAt(map, e.point)');
     });
     it('opens the estimate sheet from SkiMap', () => {
         const src = readProjectFile('src/components/SkiMap.tsx');

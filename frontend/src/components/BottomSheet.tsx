@@ -20,6 +20,10 @@ interface BottomSheetProps {
     cancelLabel?: string;
     /** card (default): up to 60% of the screen. resizable: a grabber and two detents, medium and large. full: the whole screen on phones, with a Done button. */
     size?: 'card' | 'resizable' | 'full';
+    /** A resizable sheet's smallest size on a phone: this line and its button, nothing else. It comes with a pull down from
+     *  medium, or by itself when `shrink` becomes another text. Without it medium is the smallest. */
+    small?: {text: string; note?: string | null; action?: ReactNode};
+    shrink?: string;
     /** Pinned at the bottom, outside the scrolling body. */
     footer?: ReactNode;
     /** Sit this many px above the bottom edge (a panel is there); on phones the sheet lies directly on it. */
@@ -33,19 +37,23 @@ interface BottomSheetProps {
 
 /** A sheet at the bottom of the screen on phones, a floating card bottom-right from 640 px
  * (the legend panel holds the bottom-left corner). */
-export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', footer, lift, memory, onBox, children}: BottomSheetProps) {
+export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', small, shrink, footer, lift, memory, onBox, children}: BottomSheetProps) {
     const {t} = useLang();
     const sheet = useRef<HTMLElement>(null);
     const head = useRef<HTMLDivElement>(null);
     const body = useRef<HTMLDivElement>(null);
     const titleEl = useRef<HTMLHeadingElement>(null);
-    const [detent, setDetent] = useState<Detent>('medium');
-    const detentRef = useRef<Detent>('medium');
+    const [chosen, setDetent] = useState<Detent>('medium');
+    const hasSmall = small !== undefined;
+    const detent = chosen === 'small' && !hasSmall ? 'medium' : chosen;
+    const detentRef = useRef<Detent>(detent);
+    detentRef.current = detent;
     const resizable = size === 'resizable';
     const full = size === 'full';
     const still = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const setBoth = useCallback((d: Detent) => { detentRef.current = d; setDetent(d); remember(memory, {detent: d}); }, [memory]);
+    const setBoth = useCallback((d: Detent) => { setDetent(d); remember(memory, {detent: d}); }, [memory]);
     useEffect(() => { if (open) setBoth(recall(memory).detent); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { if (shrink !== undefined) setBoth('small'); }, [shrink, setBoth]);
 
     // Take focus on open (the heading, so a screen reader announces the sheet) and give it back to
     // the opener on close. Every cleanup of a commit runs before the next effects, so a reopened
@@ -66,6 +74,10 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             restoreTarget(opener, document.activeElement, document.body, el)?.focus({preventScroll: true});
         };
     }, [open, full]);
+    // The heading is another element in the small size: keep the focus in the sheet. After the one above, which remembers the opener.
+    useEffect(() => {
+        if (open && document.activeElement === document.body) titleEl.current?.focus({preventScroll: true});
+    }, [open, detent]);
 
     // offsetTop, not getBoundingClientRect: the opening animation and a drag move the sheet with a transform.
     useEffect(() => {
@@ -135,7 +147,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             const velocity = dt > 0 ? (last.y - prev.y) / dt : 0;
             start = null;
             const h = el.offsetHeight;
-            const result = resizable ? detentAfterDrag(detentRef.current, dy, h, velocity)
+            const result = resizable ? detentAfterDrag(detentRef.current, dy, h, velocity, hasSmall)
                 : releaseCloses(dy, h, velocity) ? 'close' : 'stay';
             if (result === 'close') {
                 el.style.transition = still() ? 'none' : 'transform 160ms ease-in';
@@ -145,7 +157,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             }
             el.style.transition = still() ? 'none' : 'transform 200ms ease-out';
             el.style.transform = '';
-            if (result === 'medium' || result === 'large') setBoth(result);
+            if (result !== 'stay') setBoth(result);
         };
         el.addEventListener('touchstart', onStart, {passive: true});
         el.addEventListener('touchmove', onMove, {passive: false});
@@ -159,7 +171,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             el.style.transform = '';
             el.style.transition = '';
         };
-    }, [open, onClose, resizable, full, setBoth]);
+    }, [open, onClose, resizable, full, hasSmall, setBoth]);
 
     if (!open) return null;
     const lifted = lift !== undefined;
@@ -185,6 +197,19 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                  className={`sheet-enter absolute z-[1100] ${full ? 'inset-0 sm:inset-auto sm:bottom-8 pt-[env(safe-area-inset-top)] sm:pt-0' : 'left-0 right-0'} ${full ? '' : lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${height} flex flex-col overflow-hidden bg-surface text-ink
                             ${full ? '' : 'rounded-t-sheet'} shadow-sheet px-4 ${lifted && !full ? 'pb-4' : 'pb-[calc(16px+env(safe-area-inset-bottom))]'}
                             sm:left-auto sm:right-2 sm:w-[380px] sm:rounded-sheet`}>
+            {small && detent === 'small' ? (
+                <div ref={head} className="shrink-0 relative flex items-center gap-3 pt-4">
+                    <span className="absolute left-1/2 -translate-x-1/2 top-1.5 block w-9 h-[5px] rounded-full bg-separator" aria-hidden="true"/>
+                    <h2 ref={titleEl} tabIndex={-1} className="m-0 flex-1 min-w-0 outline-none">
+                        <button type="button" aria-expanded={false} onClick={() => setBoth('medium')}
+                                className="w-full min-h-[44px] bg-transparent border-none p-0 text-left text-ink text-headline font-bold leading-tight cursor-pointer rounded-btn active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
+                            {small.text}
+                            {small.note && <span className="block text-subhead font-normal text-ink-2">{small.note}</span>}
+                        </button>
+                    </h2>
+                    {small.action}
+                </div>
+            ) : (<>
             <div ref={head} className="shrink-0">
                 {resizable && (
                     <button type="button" aria-label={t('sheet.resize')} onClick={() => setBoth(detent === 'large' ? 'medium' : 'large')}
@@ -221,6 +246,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                 {children}
             </div>
             {footer && <div className="shrink-0 pt-3 border-t border-separator">{footer}</div>}
+            </>)}
         </section>
     );
 }

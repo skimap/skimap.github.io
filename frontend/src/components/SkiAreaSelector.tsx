@@ -4,6 +4,7 @@ import { countKey, format, type Lang, type StringKey, useLang } from '../i18n';
 import {IconButton} from '../ui/Button';
 import {RouteIcon} from '../ui/icons';
 import {placeName} from '../resort/places';
+import {addRecent, readRecent} from '../map/recentAreas';
 import {createEuAreasLoader, EuArea, matchOptions, searchOptions, type Town} from '../map/euAreas';
 
 interface SkiAreaSelectorProps {
@@ -16,6 +17,8 @@ interface SkiAreaSelectorProps {
   placeholder?: string;
   /** Where the menu opens; "auto" flips it above when there is no room below (a selector at the end of a sheet). */
   menuPlacement?: 'auto' | 'bottom' | 'top';
+  /** Keeps what is picked on the device, and lists the last ones first. */
+  recents?: boolean;
   /** Shows a route button inside the field (the map has routing); it plans a route. */
   onRoute?: () => void;
 }
@@ -30,6 +33,8 @@ export interface Option {
   country?: string;
   /** Somebody recorded a ski day there: it is listed before anything is typed. */
   recorded?: true;
+  /** Picked not long ago: on top before anything is typed. */
+  recent?: true;
   /** Every name it is found by, folded for matching (see euAreas.fold). */
   keys?: string[];
   /** The towns near it, which find it too. */
@@ -115,16 +120,16 @@ export const spokenList = (t: (key: StringKey) => string): AriaLiveMessages<Opti
   onFilter: ({inputValue, resultsMessage}) => inputValue ? resultsMessage : '',
 });
 
-/** The second line of an option in the list: the town that found it, its country, and whether somebody recorded there. */
-export function optionNote(o: Option, lang: Lang, t: (key: 'search.recorded') => string): string {
+/** The second line of an option in the list: whether it was picked lately, the town that found it, its country, and whether somebody recorded there. */
+export function optionNote(o: Option, lang: Lang, t: (key: 'search.recorded' | 'search.recent') => string): string {
   let country = o.country;
   if (country) {
     try { country = new Intl.DisplayNames([lang], {type: 'region'}).of(country) ?? country; } catch { /* the code itself */ }
   }
-  return [o.town, country, o.recorded && t('search.recorded')].filter(Boolean).join(' · ');
+  return [o.recent && t('search.recent'), o.town, country, !o.recent && o.recorded && t('search.recorded')].filter(Boolean).join(' · ');
 }
 
-const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, computedOnly = false, placeholder, menuPlacement = 'bottom', onRoute }) => {
+const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, computedOnly = false, placeholder, menuPlacement = 'bottom', recents = false, onRoute }) => {
   const { t, lang } = useLang();
   const loader = useMemo(() => createEuAreasLoader(euAreasUrl), [euAreasUrl]);
   const [eu, setEu] = useState<EuArea[]>([]);
@@ -136,14 +141,17 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
   const loadOnOpen = () => { void loader.ask().then(a => { if (a && alive.current) setEu(a); }); };
 
   const all = useMemo(() => searchOptions(areas, computedOnly ? eu.filter(a => !a.more) : eu, a => placeName(a, t)), [areas, eu, computedOnly, t]);
-  const options = useMemo(() => matchOptions(all, input), [all, input]);
+  const [last, setLast] = useState(() => recents ? readRecent() : []);
+  const options = useMemo(() => matchOptions(all, input, 50, last), [all, input, last]);
 
   return (
     <div className="bg-surface rounded-btn shadow-control p-1 border border-field-border flex items-center">
       <div className="flex-1 min-w-0">
       <Select
         options={options}
-        onChange={(o: SingleValue<Option>) => pickArea(o, onSelect)}
+        // The field is for searching: what was picked is written on the map and in the line under the field.
+        value={null}
+        onChange={(o: SingleValue<Option>) => { if (o && recents) setLast(addRecent(o.value)); pickArea(o, onSelect); }}
         inputValue={input}
         onInputChange={(v) => setInput(v)}
         filterOption={null}
@@ -157,7 +165,6 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
         noOptionsMessage={({inputValue}) => noOptionsText(inputValue, t)}
         placeholder={placeholder ?? t('search')}
         aria-label={placeholder ?? t('search')}
-        isClearable={true}
         className="text-body text-ink"
         menuPortalTarget={typeof document === 'undefined' ? undefined : document.body}
         menuPosition="fixed"

@@ -1,0 +1,33 @@
+import {expect, it} from 'vitest'
+import {runAt, type Asked} from './tapRun'
+
+const est = {id: 'e', name: null, diff: null, avg: 20, max: 30, len: 100, drop: 20}
+/** A map with things at given distances (px) to the right of the tap at 100, 100. */
+const map = (things: {layer: string; at: number; properties: Record<string, unknown>}[], without: string[] = []) => ({
+    getLayer: (id: string) => without.includes(id) ? undefined : {id},
+    queryRenderedFeatures: ([[x0], [x1]]: Asked, {layers}: {layers: string[]}) =>
+        things.filter(t => layers.includes(t.layer) && 100 + t.at >= x0 && 100 + t.at <= x1),
+})
+const tap = {x: 100, y: 100}
+const descent = (at: number, d = 7) => ({layer: 'descents-hit', at, properties: {d}})
+const segment = (at: number) => ({layer: 'segments-hit', at, properties: {id: 's'}})
+const estimate = (at: number) => ({layer: 'eu-runs-hit', at, properties: est})
+
+it('takes what is under the finger, the measured ones first', () => {
+    expect(runAt(map([estimate(0), descent(0), segment(0)]), tap)).toEqual({segment: 's'})
+    expect(runAt(map([estimate(0), descent(0)]), tap)).toEqual({descent: 7})
+    expect(runAt(map([estimate(0)]), tap)).toMatchObject({estimate: {id: 'e'}})
+})
+it('takes the nearest one beside the finger when nothing is under it', () => {
+    expect(runAt(map([descent(11, 1), descent(6, 2)]), tap)).toEqual({descent: 2})
+    expect(runAt(map([segment(11), estimate(3)]), tap)).toMatchObject({estimate: {id: 'e'}})
+})
+it('leaves what is under the finger alone for something better beside it', () => {
+    expect(runAt(map([estimate(0), segment(3)]), tap)).toMatchObject({estimate: {id: 'e'}})
+})
+it('finds nothing on an empty hillside', () => {
+    expect(runAt(map([descent(20)]), tap)).toBeNull()
+})
+it('works on a map without sections or official runs', () => {
+    expect(runAt(map([descent(0)], ['segments-hit', 'eu-runs-hit', 'eu-covered-hit']), tap)).toEqual({descent: 7})
+})

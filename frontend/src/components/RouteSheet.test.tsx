@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import RouteSheet, {RouteBody, RouteCard, RoutePoints, stepName, routeBarSummary, routeBounds, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps, liftsStopped} from './RouteSheet'
+import RouteSheet, {placeKey, planKey, smallNote, RouteBody, RouteCard, RoutePoints, stepName, routeBarSummary, routeBounds, routeFitPadding, afterLocate, swapPoints, canSwap, leaveRouteWindow, shouldAskLocation, routeFit, routeToDraw, shouldRefreshDepart, type FromPoint, type RouteBodyProps, liftsStopped} from './RouteSheet'
 import {LangProvider, STRINGS} from '../i18n'
 import type {RouteOk} from '../route/follow'
 import type {RouteResult} from '../route/graph'
@@ -262,6 +262,11 @@ describe('RouteSheet picking bar', () => {
     it('shows the tap-the-map bar while picking', () => {
         expect(sheet({picking: 'from'})).toContain('role="status"');
     });
+    it('marks the middle of the map while picking, and only then', () => {
+        expect(sheet({picking: 'to'})).toContain('data-testid="map-cross"');
+        expect(sheet({picking: null})).not.toContain('data-testid="map-cross"');
+        expect(sheet({picking: 'to', covered: true})).not.toContain('data-testid="map-cross"');
+    });
     it('shows no bar while another sheet covers the route', () => {
         expect(sheet({picking: 'from', covered: true})).not.toContain('role="status"');
     });
@@ -453,6 +458,13 @@ describe('RouteSheet on a phone: top card and steps sheet', () => {
         const sheet = phone();
         expect(sheet.split('data-testid="route-card"')[1].split('sheet-enter')[1] ?? '').not.toContain('role="radio"');
     });
+    it('leaves the room to the map while a place is chosen: no chips and no hint to tap, which the bar below says', () => {
+        const card = renderToStaticMarkup(<RouteCard {...base} noLocation="hint" onBack={noop} picker={<i>picker</i>}/>);
+        expect(card).toContain('picker');
+        expect(card).not.toContain('route-chips');
+        expect(card).not.toContain(STRINGS.en['route.locationHint']);
+        expect(renderToStaticMarkup(<RouteCard {...base} noLocation="hint" onBack={noop}/>)).toContain(STRINGS.en['route.locationHint']);
+    });
     it('sits under the safe area, within the screen width, and its targets are 44 px', () => {
         const card = renderToStaticMarkup(<RouteCard {...base} onBack={noop}/>);
         expect(card).toContain('top-[calc(0.5rem+env(safe-area-inset-top))]');
@@ -510,8 +522,8 @@ describe('routeFitPadding', () => {
         expect(p.bottom).toBeGreaterThan(0);
         expect(p).toMatchObject({left: 40, right: 40});
     });
-    it('phone with room to spare keeps the card and sheet clear (card + 16, sheet + 20)', () => {
-        expect(routeFitPadding({wide: false, height: 900, cardHeight: 150, sheetHeight: 300, leftWidth: 0})).toMatchObject({top: 166, bottom: 320});
+    it('phone with room to spare keeps the card and sheet clear (the card hangs 8 px from the top, and the mark of an end is 24 px wide)', () => {
+        expect(routeFitPadding({wide: false, height: 900, cardHeight: 150, sheetHeight: 300, leftWidth: 0})).toMatchObject({top: 182, bottom: 320});
     });
     it('laptop: clear of the left panel by its width + 16, little above and below', () => {
         const p = routeFitPadding({wide: true, height: 800, cardHeight: 0, sheetHeight: 0, leftWidth: 420});
@@ -610,5 +622,41 @@ describe('routeBounds', () => {
     });
     it('is west, south, east, north of all steps', () => {
         expect(routeBounds([{coords: [[12.7, 47.2], [12.6, 47.3]]}, {coords: [[12.8, 47.1]]}])).toEqual([12.6, 47.1, 12.8, 47.3]);
+    });
+});
+
+describe('placeKey', () => {
+    it('keeps the name a point was chosen by, whichever end it is', () => {
+        const names = {[placeKey([47.18, 12.68])]: 'Gletscherjet 3'};
+        const sw = swapPoints({kind: 'location', at: [47, 12]}, [47.18, 12.68]);
+        expect(names[placeKey(sw.from.at!)]).toBe('Gletscherjet 3');
+        expect(names[placeKey(sw.to!)]).toBeUndefined();
+    });
+});
+
+describe('planKey', () => {
+    const r = {from: [47, 12] as [number, number], to: [47.1, 12.1] as [number, number]};
+    it('is another one for another start or destination only', () => {
+        expect(planKey('map', r)).toBe(planKey('map', {...r}));
+        expect(planKey('map', r)).not.toBe(planKey('map', {...r, to: [47.2, 12.1]}));
+        expect(planKey('map', r)).not.toBe(planKey('map', {...r, from: [47.01, 12]}));
+    });
+    it('does not change while the person moves', () => {
+        expect(planKey('location', r)).toBe(planKey('location', {...r, from: [47.01, 12]}));
+    });
+});
+
+describe('smallNote', () => {
+    const t = (k: keyof typeof STRINGS.en) => STRINGS.en[k];
+    const now = new Date(2026, 1, 3, 18, 0), next = new Date(2026, 1, 4, 8, 30);
+    it('says when the way starts, if not now', () => {
+        expect(smallNote({departs: 'stopped', depart: next, closed: []}, now, t)).toBe('Leaving tomorrow at 08:30');
+        expect(smallNote({departs: 'chosen', depart: new Date(2026, 1, 3, 19, 0), closed: []}, now, t)).toBe('Leaving today at 19:00');
+    });
+    it('warns about a lift that will have closed', () => {
+        expect(smallNote({departs: 'now', depart: now, closed: [1]}, now, t)).toBe(STRINGS.en['route.small.closed']);
+    });
+    it('is silent for a way that starts now', () => {
+        expect(smallNote({departs: 'now', depart: now, closed: []}, now, t)).toBeNull();
     });
 });

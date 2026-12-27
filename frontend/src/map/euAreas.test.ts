@@ -159,6 +159,11 @@ describe('matchOptions', () => {
         expect(matchOptions(all, '').map(o => o.label)).toEqual(['Arabba', 'Skigebiet Stuhleck - Semmering']);
         expect(matchOptions(all, 'stuhl').map(o => o.label)).toEqual(['Skigebiet Stuhleck - Semmering']);
     });
+    it('puts the ones opened last on top of an empty query, latest first, also those nobody has recorded', () => {
+        expect(matchOptions(opts, '', 50, ['eu:3', 'Zell am See']).map(o => [o.label, o.recent])).toEqual([['Hogfjall', true], ['Zell am See', true], ['Kaprun', undefined]]);
+        expect(matchOptions(opts, 'kap', 50, ['eu:3']).map(o => o.label)).toEqual(['Kaprun']);
+        expect(matchOptions(opts, '', 50, ['gone']).map(o => o.label)).toEqual(['Kaprun', 'Zell am See']);
+    });
     it('ignores accents and case', () => {
         expect(matchOptions(opts, 'zoldmezo').map(o => o.label)).toEqual(['Zöldmező']);
         expect(matchOptions(opts, 'ZÖLDMEZŐ').map(o => o.label)).toEqual(['Zöldmező']);

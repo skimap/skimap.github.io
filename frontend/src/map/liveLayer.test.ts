@@ -31,11 +31,19 @@ describe('liveFeatures', () => {
         expect(memberColor('abc')).toMatch(/^hsl\(\d{1,3}, 70%, 45%\)$/);
         expect(liveFeatures([m('abc')], 'me').features[0].properties?.color).toBe(memberColor('abc'));
     });
-    it('adds ? to the label only when lost', () => {
-        const label = (age: number) => liveFeatures([m('Ann', {age})], 'me').features[0].properties?.label;
+    it('writes how old a position is under the name once it is over two minutes old', () => {
+        const label = (age: number) => liveFeatures([m('Ann', {age})], 'me', 0, a => `${Math.floor(a / 60)} min`).features[0].properties?.label;
         expect(label(10)).toBe('Ann');
-        expect(label(200)).toBe('Ann');
-        expect(label(400)).toBe('Ann?');
+        expect(label(120)).toBe('Ann');
+        expect(label(200)).toBe('Ann\n3 min');
+        expect(label(400)).toBe('Ann\n6 min');
+    });
+    it('never fades: an old position is a hollow dot, all others are full ones', () => {
+        const added: {id: string; paint: Record<string, unknown>}[] = [];
+        const map = {getSource: () => added.length ? {setData: () => {}} : undefined, addSource: () => {}, addLayer: (l: typeof added[0]) => { added.push(l) }} as never;
+        setMembers(map, [m('a')], 'me');
+        for (const l of added) expect(Object.keys(l.paint).filter(k => k.includes('opacity'))).toEqual([]);
+        expect(JSON.stringify(added.find(l => l.id === 'live-circle')!.paint['circle-color'])).toContain('"lost"');
     });
     it('keeps a hostile name as plain text', () => {
         const name = '<img src=x onerror=alert(1)>';

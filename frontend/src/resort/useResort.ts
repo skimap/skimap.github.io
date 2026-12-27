@@ -2,11 +2,14 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {fitOptions} from '../map/bearing'
 import type {LatLon} from '../route/graph'
+import {clearOf, covered} from '../ui/freeMap'
 import {loadPlace, placesOn} from './places'
 import {inSight, loadResorts, resortBy, type Resort, type ResortRun} from './resorts'
 import {type Candidate, candidates, FAR_ZOOM, isAt, type MapPlace, nearestOf, pointsOf, zoomedInto} from './zoomedIn'
 
 const RUN_ZOOM = 14.5
+/** Where the map goes for a picked place whose size is not known. */
+export const AREA_ZOOM = 13
 /** The map stands still this long before the area is looked for: between two pinches nothing blinks. */
 export const SETTLE_MS = 300
 
@@ -14,6 +17,12 @@ export const SETTLE_MS = 300
 export function fitPadding(w: number, h: number, wide: boolean) {
     return wide ? {top: 80, bottom: 40, left: 40, right: 420} : {top: 130, bottom: Math.round(h / 2) + 20, left: Math.min(24, w / 10), right: Math.min(24, w / 10)}
 }
+
+/** Room for the search field with the line under it, and for a phone's bottom bar: no card is open. */
+const pickPadding = (w: number, h: number, wide: boolean) => ({...fitPadding(w, h, wide), bottom: wide ? 60 : 80, ...(wide ? {right: 40} : {})})
+
+const fitBox = (map: maplibregl.Map, [west, south, east, north]: Resort['box'], padding: ReturnType<typeof fitPadding>) =>
+    map.fitBounds([[west, south], [east, north]], fitOptions(map, {padding, maxZoom: RUN_ZOOM}))
 
 /** `offered`: nobody asked for it, the map was zoomed into it. */
 export interface Shown { resort: Resort; offered: boolean }
@@ -54,18 +63,32 @@ export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnkn
     }, [])
     const asked = useRef(0)
 
-    /** A ski area was picked in the search: its page is offered if it has one. */
-    const pick = useCallback((by: {id?: string; name: string; at: LatLon}) => {
+    /** A ski area was picked: its page is offered if it has one. `show`: the map goes there, to the whole of it once its
+     *  size is known. That is not waited for, and it is left out once the person has moved the map. */
+    const pick = useCallback((by: {id?: string; name: string; at: LatLon}, show = false) => {
         const n = ++asked.current
         setShown(null)
-        if (!url) return
+        let touched = false
+        const onMove = (e: {originalEvent?: unknown}) => { if (e.originalEvent) touched = true }
+        const moves = show && map ? map : null
+        moves?.on('movestart', onMove)
+        moves?.flyTo({center: [by.at[1], by.at[0]], zoom: AREA_ZOOM})
+        const whole = (box: Resort['box']) => {
+            if (!moves || touched) return
+            const {clientWidth: w, clientHeight: h} = moves.getContainer()
+            fitBox(moves, box, clearOf(pickPadding(w, h, wide), {top: 0, left: covered().left}, w, h))
+        }
+        if (!url) { moves?.off('movestart', onMove); return }
         loadResorts(url).then(async list => {
             const {id} = by
             // one that nobody has recorded can lie inside a recorded one: its own page goes first
             const own = id && areasUrl && !list.some(r => r.id === id) ? await loadPlace(areasUrl, {id}).catch(() => null) : null
-            if (asked.current === n) ask(own ?? resortBy(list, by))
-        }).catch(() => { /* no page is offered */ })
-    }, [url, areasUrl, ask])
+            if (asked.current !== n) return
+            const found = own ?? resortBy(list, by)
+            ask(found)
+            if (found) whole(found.box)
+        }).catch(() => { /* no page is offered */ }).finally(() => moves?.off('movestart', onMove))
+    }, [url, areasUrl, map, wide, ask])
 
     /** Opens the page at an address: the map shows the whole area. */
     const openSlug = useCallback((slug: string) => {
@@ -79,8 +102,7 @@ export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnkn
             onOpen()
             if (!map) return
             const {clientWidth: w, clientHeight: h} = map.getContainer()
-            const [west, south, east, north] = found.box
-            map.fitBounds([[west, south], [east, north]], fitOptions(map, {padding: fitPadding(w, h, wide), maxZoom: RUN_ZOOM}))
+            fitBox(map, found.box, fitPadding(w, h, wide))
         }).catch(() => { if (asked.current === n) onUnknown() })
     }, [url, areasUrl, map, wide, onOpen, onUnknown, ask])
 

@@ -176,11 +176,12 @@ export default function LocateControl({map, want, bottomPadding}: {
 
     const active = mode === 'follow' || mode === 'shown';
     return (
-        <div className="relative">
+        <>
             <IconButton variant="map" label={t('locate')} pressed={active} onClick={onTap} testId="locate">
                 {mode === 'follow' ? <LocateFilledIcon/> : <LocateIcon/>}
             </IconButton>
-            {message && <span role="alert" className="absolute right-full top-0 mr-2 w-[min(280px,calc(100vw-5rem))] glass rounded-btn shadow-control text-ink text-footnote px-3 py-2">{t(message)}</span>}
-        </div>
+            {/* under the box of map controls: beside the button it would lie on the line that names the ski area */}
+            {message && <span role="alert" className="absolute right-0 top-full mt-2 z-10 w-[min(280px,calc(100vw-5rem))] glass rounded-btn shadow-control text-ink text-footnote px-3 py-2">{t(message)}</span>}
+        </>
     );
 }

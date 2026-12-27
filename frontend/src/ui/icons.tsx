@@ -33,6 +33,11 @@ export const VerifiedIcon = ({ size = 22 }: P) => (
         <path d="m7 12.5 3.5 3.5L17 9" stroke="var(--surface)" strokeWidth={3} />
     </Svg>
 );
+export const CrossIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 3v6M12 15v6M3 12h6M15 12h6" />
+    </Svg>
+);
 export const LocateIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <circle cx="12" cy="12" r="7" />

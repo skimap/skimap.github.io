@@ -688,8 +688,10 @@ async function screenPair(page, a, b) {
         const panel = document.querySelector('[role=dialog][aria-label="Plan a route"]');
         const r = panel && window.innerWidth >= 640 ? panel.getBoundingClientRect() : null;
         const left = r && r.left < 50 ? Math.round(r.right) + 50 : 50;
+        // On a phone the card is at the top, with the line of messages under it.
+        const card = document.querySelector('[data-testid=route-card]')?.getBoundingClientRect();
         m.fitBounds([[Math.min(a[1], b[1]), Math.min(a[0], b[0])], [Math.max(a[1], b[1]), Math.max(a[0], b[0])]],
-            {padding: {top: 160, bottom: 160, left, right: 50}, maxZoom: 15, duration: 0, bearing: m.getBearing()});
+            {padding: {top: Math.max(160, card ? card.bottom + 70 : 0), bottom: 160, left, right: 50}, maxZoom: 15, duration: 0, bearing: m.getBearing()});
     }, [a, b]);
     await mapReady(page);
     return page.evaluate(([a, b]) => {
@@ -722,6 +724,15 @@ async function planRoute(page, phone, pair) {
             `tapping the map while picking ${which} opens no descent or segment card`);
     }
     return sheet;
+}
+
+/** Puts a planned route away into its bar: with the arrow of a phone's top card, or the X of a laptop's panel. */
+const putRouteAway = async page => page.getByRole('button', {name: await isPhone(page) ? 'Back to the map' : 'Close', exact: true}).click();
+
+/** A planned route leaves a phone's sheet at one line: pulls it up to the steps and the switches. */
+async function pullUpRoute(page) {
+    const line = page.getByRole('dialog', {name: 'Plan a route'}).locator('h2 button');
+    if (await line.count()) await line.click();
 }
 
 /** The tapped slope stays in sight: the map slides it clear of its card, once, and never against the person. */
@@ -849,6 +860,11 @@ async function routeViewScenario(browser) {
     const sheet = await planRoute(page, true, pair);
     await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
     await page.waitForTimeout(1000); // the fit animation
+    const free = await sheet.evaluate(el => el.getBoundingClientRect().top - document.querySelector('[data-testid=route-card]').getBoundingClientRect().bottom);
+    check(free > 844 / 2, `a planned route leaves the map more than half of the screen (${free} px)`);
+    check(await sheet.getByTestId('go').isVisible(), 'and Start is on the line that stays');
+    await pullUpRoute(page);
+    check(await sheet.locator('ol li').first().isVisible(), 'pulled up it has the steps');
     await page.evaluate(() => window.__map.jumpTo({center: [12.60, 47.16], zoom: 13}));
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});
@@ -877,6 +893,19 @@ async function routeViewScenario(browser) {
     await bar.waitFor({state: 'detached', timeout: 5000});
     check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) === 0,
         'Clear empties the route line');
+    step('route view: a place chosen by its name keeps that name');
+    await openRoute(page);
+    await sheet.waitFor({timeout: 5000});
+    await routeField(page, 'To').click();
+    const picker = page.getByTestId('place-picker');
+    await page.getByTestId('map-cross').waitFor({timeout: 5000});
+    await picker.getByRole('searchbox').fill('bahn');
+    const first = picker.locator('li button').first();
+    const wanted = await first.locator('span').first().innerText();
+    await first.click();
+    await picker.waitFor({state: 'detached', timeout: 5000});
+    const shown = await routeField(page, 'To').innerText();
+    check(shown === wanted, `the field says what was chosen (${wanted}, got ${shown})`);
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
 }
@@ -1055,6 +1084,7 @@ async function routingScenario(browser, name, size, phone) {
         return s ? (await s.getData()).features.length : -1;
     });
     check(features > 0, `the route source has features (got ${features})`);
+    await pullUpRoute(page);
     // Run network: ski steps carry the run's label, and two ski steps in a row never share one.
     const rows = await sheet.locator('ol li').evaluateAll(lis => lis.map(li => {
         const spans = li.querySelectorAll('span.block');
@@ -1196,7 +1226,7 @@ async function routingScenario(browser, name, size, phone) {
         const linkSheet = pg.getByRole('dialog', {name: 'Plan a route'});
         await linkSheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
         check(await pg.evaluate(() => location.search) === '', 'the address has no query while the shared route is open');
-        await linkSheet.getByRole('button', {name: 'Close'}).click();
+        await putRouteAway(pg);
         await linkSheet.waitFor({state: 'hidden'});
         check(await pg.evaluate(() => location.search) === '', 'closing the shared route sheet does not bring the query back');
         check(await pg.getByTestId('route-bar').count() === 1, 'closing the shared route sheet leaves the route bar');
@@ -1867,9 +1897,22 @@ async function viewport(browser, name, size, phone) {
     await search.press('Enter');
     await page.waitForFunction(() => window.__map.isMoving(), null, {timeout: 5000}).catch(() => {});
     await mapReady(page);
-    const there = await center(page);
-    const [lat, lon] = skiAreas[kaprunName];
-    check(Math.abs(there[0] - lat) < 1e-3 && Math.abs(there[1] - lon) < 1e-3, `search flies to ${kaprunName} (got ${there})`);
+    if (manifest.resorts) {
+        // the whole of it, clear of the search field and of a phone's bottom bar
+        const {resorts} = JSON.parse(fs.readFileSync(path.join(site, manifest.resorts), 'utf8'));
+        const {box} = resorts.find(r => r.name === kaprunName);
+        const at = await page.evaluate(([w, s, e, n]) => {
+            const m = window.__map, a = m.project([w, n]), b = m.project([e, s]);
+            const under = id => document.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect();
+            return {left: a.x, top: a.y, right: b.x, bottom: b.y, w: innerWidth, from: under('top-bar').top + 44, to: under('bottom-bar')?.top ?? innerHeight};
+        }, box);
+        check(at.left >= 0 && at.right <= at.w && at.top >= at.from && at.bottom <= at.to, `the search shows the whole of ${kaprunName} (${JSON.stringify(at)})`);
+        check(at.right - at.left > at.w / 2 || at.bottom - at.top > (at.to - at.from) / 2, `and no more than that (${JSON.stringify(at)})`);
+    } else {
+        const there = await center(page);
+        const [lat, lon] = skiAreas[kaprunName];
+        check(Math.abs(there[0] - lat) < 1e-3 && Math.abs(there[1] - lon) < 1e-3, `search flies to ${kaprunName} (got ${there})`);
+    }
     await shot('search');
     await inputsReadable(page, `${name} search`);
 
@@ -1896,7 +1939,11 @@ async function viewport(browser, name, size, phone) {
         await page.waitForFunction(() => window.__map.isMoving(), null, {timeout: 5000}).catch(() => {});
         await mapReady(page);
         const se = await center(page);
-        check(Math.abs(se[0] - 61.2227) < 1e-2 && Math.abs(se[1] - 13.05422) < 1e-2, `picking Högfjället flies there (got ${se})`);
+        // to its runs where its card is known: its point in areas.json lies some km beside them
+        const row = JSON.parse(fs.readFileSync(path.join(site, manifest.areas), 'utf8')).areas.find(a => a.name === 'Högfjället');
+        const card = path.join(site, `cards/eu/${row.card}.json`);
+        const [w, s, e, n] = fs.existsSync(card) ? JSON.parse(fs.readFileSync(card, 'utf8')).box : [row.lon, row.lat, row.lon, row.lat];
+        check(se[0] > s - 1e-2 && se[0] < n + 1e-2 && se[1] > w - 1e-2 && se[1] < e + 1e-2, `picking Högfjället flies there (got ${se})`);
         await shot('search-eu');
     }
 
@@ -3084,6 +3131,7 @@ async function sunnyScenario(browser) {
     step('sunny: a shared link turns it on');
     await page.goto(`${SITE}/${query}&sun=1`);
     await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 30000});
+    await pullUpRoute(page);
     check(await sw.getAttribute('aria-checked') === 'true', 'the switch is on for a link with sun=1');
     await line.filter({hasText: /≈\d+% in the sun.* · estimate$/}).waitFor({timeout: 15000});
     const box = await sw.boundingBox();
@@ -3102,6 +3150,7 @@ async function sunnyScenario(browser) {
     await page.goto('about:blank');
     await page.goto(`${SITE}/${query}`);
     await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 30000});
+    await pullUpRoute(page);
     check(await sw.getAttribute('aria-checked') === 'false', 'a link without sun=1 shows the plain route');
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
@@ -3365,7 +3414,7 @@ async function sunScenario(browser, name, size, phone) {
         await mapReady(page);
         const routeSheet = page.getByRole('dialog', {name: 'Plan a route'});
         await routeSheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
-        await routeSheet.getByRole('button', {name: 'Close'}).click();
+        await putRouteAway(page);
         await routeSheet.waitFor({state: 'hidden'});
         const bar = page.getByTestId('route-bar');
         await bar.waitFor({timeout: 5000});
@@ -3508,6 +3557,7 @@ async function paceScenario(browser) {
     const plan = async () => {
         await planRoute(page, true, pair);
         await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await pullUpRoute(page);
         return minutes();
     };
 

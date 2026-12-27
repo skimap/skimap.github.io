@@ -131,7 +131,9 @@ describe('DaysList', () => {
     expect(list([])).not.toContain('data-testid="day-filters"')
     expect(list([])).toContain('Nothing added yet.')
   })
-  it('has the search from the first day on', () => {
-    expect(list([day()])).toContain('data-testid="day-filters"')
+  const many = (n: number) => Array.from({length: n}, (_, i) => day({id: `d${i}`}))
+  it('has the search once there are ten days: fewer fit on a few screens, and the filters would push them down', () => {
+    expect(list(many(9))).not.toContain('data-testid="day-filters"')
+    expect(list(many(10))).toContain('data-testid="day-filters"')
   })
 })

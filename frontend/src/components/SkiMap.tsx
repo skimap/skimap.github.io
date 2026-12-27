@@ -8,7 +8,7 @@ import {attributionBottom, SUN_RAISED_BELOW, attributionRight, barBottom, BOTTOM
 import Legend, {LayersSheet, useWide} from './Legend'
 import SunPanel from './SunPanel'
 import SunSheet from './SunSheet'
-import MapView, {AREA_ZOOM, HASH_ZOOM_OFFSET, writeHash} from './MapView'
+import MapView, {HASH_ZOOM_OFFSET, writeHash} from './MapView'
 import DescentSheet from './DescentSheet'
 import SegmentSheet from './SegmentSheet'
 import EstimateSheet from './EstimateSheet'
@@ -61,6 +61,8 @@ import {RECORDED_STORAGE_KEY, recordedValue, storedRecorded} from '../map/record
 import {format, StringKey, useLang} from '../i18n'
 import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLink} from '../route/share'
 import {setMarker} from '../map/routeLayer'
+import {CrossIcon} from '../ui/icons'
+import MapCross, {placeUnder} from './MapCross'
 import {HUT_LABEL, HUTS_STORAGE_KEY, hutsValue, storedHuts, type Hut} from '../map/huts'
 import {useHuts} from '../map/useHuts'
 import {hashFor, isSameView, parseHash, resolveLayer, storedLayer} from '../map/hash'
@@ -84,7 +86,7 @@ import {useMissingPicture} from '../resort/useMissingPicture'
 import {estimateOf, placeName} from '../resort/places'
 import {parseResortLink, resortUrl, type ResortRun} from '../resort/resorts'
 import {fitOptions} from '../map/bearing'
-import {fitPadding, useResort} from '../resort/useResort'
+import {AREA_ZOOM, fitPadding, useResort} from '../resort/useResort'
 import SignInSheet from './SignInSheet'
 import {cardHidden, useHiddenSet} from '../day/hidden'
 import {visibleHighlight} from '../map/style'
@@ -397,6 +399,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
 
     // The next tap on the map is the meeting point; any window that opens ends the wait.
     const [meetPicking, setMeetPicking] = useState(false);
+    const mark = useRef<HTMLDivElement>(null);
     // The page of a ski area: offered after a pick in the search or once the map is zoomed into it, or opened by its address.
     const {resort, offered: resortOffered, pick: pickResort, openSlug: openResort, flyToRun, close: closeResortChip} = useResort({
         quiet: sheets.top !== null || sheets.route || meetPicking || tour !== null,
@@ -764,7 +767,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     <SkiAreaSelector areas={skiAreas}
                                      euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                      onRoute={wide && hasRoutes(manifest) ? openRoute : undefined}
-                                     onSelect={([lat, lon], name, id) => { pickResort({id, name, at: [lat, lon]}); map?.flyTo({center: [lon, lat], zoom: AREA_ZOOM}); showToast('area.showing', {resort: name}); }}/>
+                                     recents
+                                     onSelect={([lat, lon], name, id) => { pickResort({id, name, at: [lat, lon]}, true); showToast('area.showing', {resort: name}); }}/>
                 </SearchRow>}
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:
                     the search field and the map controls (a row, centred on the field) share the first line, the
@@ -795,11 +799,14 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <BottomBar visible={chrome.bottomBar && !meetPicking} onRoute={hasRoutes(manifest) ? openRoute : undefined} onDay={dayEnabled() ? openDay : undefined}
                        onGroup={live.enabled ? openGroup : undefined} onMore={openMore} sharingCount={live.sharing ? live.count : null}/>
 
+            {meetPicking && <MapCross markRef={mark} inset={{bottom: 120}}/>}
             {meetPicking && (
-                <div role="status" data-testid="meet-pick" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:w-[380px] flex items-center gap-3 rounded-sheet glass text-ink p-2 pl-4 shadow-control mb-[env(safe-area-inset-bottom)]">
-                    <span className="flex-1 min-w-0 text-body font-semibold">{t('meet.tapMap')}</span>
-                    <Button variant="plain" small className="shrink-0" onClick={() => { const c = map?.getCenter(); if (c) onPick([c.lat, c.lng]); }}>{t('route.mapCentre')}</Button>
-                    <Button variant="plain" small className="shrink-0" onClick={stopMeetPicking}>{t('route.cancel')}</Button>
+                <div role="status" data-testid="meet-pick" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:w-[380px] rounded-sheet glass text-ink p-2 shadow-control mb-[env(safe-area-inset-bottom)]">
+                    <p className="m-0 px-2 pt-1 pb-2 text-body font-semibold">{t('meet.tapMap')}</p>
+                    <div className="flex items-stretch gap-2">
+                        <Button variant="secondary" small className="flex-1 flex items-center justify-center gap-2" onClick={() => { const at = placeUnder(map, mark.current); if (at) onPick(at); }}><CrossIcon size={18}/>{t('route.mapCentre')}</Button>
+                        <Button variant="plain" small className="shrink-0" onClick={stopMeetPicking}>{t('route.cancel')}</Button>
+                    </div>
                 </div>
             )}
             {live.enabled && <JoinCard open={isOpen(sheets, 'join')} resuming={live.resuming} name={live.joinName} onName={live.setJoinName}

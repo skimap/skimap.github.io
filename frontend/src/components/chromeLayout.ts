@@ -3,6 +3,8 @@ import type {SheetId} from './sheets'
 /** Width of a side panel, and the gap kept between it and the controls it pushes aside. */
 export const PANEL_WIDTH = 420
 export const PANEL_GAP = 16
+/** A phone held sideways and a small tablet: under half of the width, so that the map keeps the rest, but never less than a small phone shows. */
+const PANEL_SHARE = 0.45, PANEL_MIN = 320
 
 /** The route panel and the friends panel share the screen only from this width (two 420 px panels leave 228 px). */
 export const SIDE_BY_SIDE_FROM = 1100
@@ -60,7 +62,7 @@ export function chromeLayout({ wide, top, route, sharing, signInFor = null, view
   const popover = top === 'group' && !sharing ? 'group' : null
   const modal = docked ? null : top === 'account' || top === 'day' ? top : top === 'signIn' && signInFor ? signInFor : null
   const both = leftPanel !== null && rightPanel !== null
-  const width = Math.max(0, both ? Math.min(PANEL_WIDTH, Math.floor(viewportWidth / 2) - 8) : Math.min(PANEL_WIDTH, viewportWidth - 16))
+  const width = Math.max(0, both ? Math.min(PANEL_WIDTH, Math.floor(viewportWidth / 2) - 8) : Math.min(PANEL_WIDTH, viewportWidth - 16, Math.max(PANEL_MIN, Math.round(viewportWidth * PANEL_SHARE))))
   const leftWidth = leftPanel ? width : 0
   const rightWidth = rightPanel ? width : 0
   return {

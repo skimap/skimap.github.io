@@ -33,15 +33,21 @@ export function releaseCloses(dy: number, height: number, velocity: number): boo
 /** A detent change needs 15% of the height, but never more than this, so tall sheets need no long reach. */
 const MAX_DETENT_PULL_PX = 100;
 
-export type Detent = 'medium' | 'large';
+/** small: one line and its button, for sheets that have it. */
+export type Detent = 'small' | 'medium' | 'large';
 
 /** Where a resizable sheet settles after a drag. dy < 0 is up; velocity is px/ms, negative upwards.
- *  Medium closes on a downward release `releaseCloses` accepts; large only ever steps down to medium. */
-export function detentAfterDrag(detent: Detent, dy: number, height: number, velocity: number): Detent | 'close' {
+ *  The lowest size closes on a downward release `releaseCloses` accepts: medium, or small where the sheet
+ *  has that size (`small`). The others only ever go one step. */
+export function detentAfterDrag(detent: Detent, dy: number, height: number, velocity: number, small = false): Detent | 'close' {
     const far = Math.abs(dy) >= Math.min(height * 0.15, MAX_DETENT_PULL_PX);
     if (detent === 'medium') {
         if (dy < 0 && (far || velocity < -FLICK_PX_PER_MS)) return 'large';
-        return releaseCloses(dy, height, velocity) ? 'close' : 'medium';
+        return releaseCloses(dy, height, velocity) ? (small ? 'small' : 'close') : 'medium';
+    }
+    if (detent === 'small') {
+        if (dy < 0 && (far || velocity < -FLICK_PX_PER_MS)) return 'medium';
+        return releaseCloses(dy, height, velocity) ? 'close' : 'small';
     }
     if (dy > 0 && (far || velocity > FLICK_PX_PER_MS)) return 'medium';
     return 'large';

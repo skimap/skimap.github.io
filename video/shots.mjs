@@ -2,7 +2,7 @@
 // `local`: the shot needs a build with the servers of local_servers.py (--site http://localhost:5199 --token ...).
 import {fileURLToPath} from 'node:url'
 
-const HOOK = [47.197463, 12.678307] // section 7d11b96438-36, see FACTS.md
+const HOOK = [47.1978, 12.6784] // the opening case, see FACTS.md
 const LIVE = 'http://localhost:8787'
 const id = () => crypto.randomUUID().replaceAll('-', '').slice(0, 22)
 /** Drags a finger from one point to another, slowing down at the end. */

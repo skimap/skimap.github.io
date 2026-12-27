@@ -2706,18 +2706,18 @@ const sunResort = (() => {
 })();
 const SUN_HASH = sunResort ? `#14/${sunResort.lat.toFixed(5)}/${sunResort.lon.toFixed(5)}/sun` : '';
 
-/** A canned Open-Meteo answer: hourly local times from yesterday to two days ahead in the resort's zone, at a fixed cloud cover. */
-function forecastStub(tz, cloudPct, tempC) {
+/** A canned Open-Meteo answer: hourly local times from yesterday to five days ahead in the resort's zone, at a fixed cloud cover. */
+function forecastStub(tz, cloudPct, tempC, snow = 0) {
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'})
         .formatToParts(new Date()).map(x => [x.type, x.value]));
     const time = [];
-    for (let d = -1; d <= 2; d++) {
+    for (let d = -1; d <= 5; d++) {
         const ymd = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + d)).toISOString().slice(0, 10);
         for (let h = 0; h < 24; h++) time.push(`${ymd}T${String(h).padStart(2, '0')}:00`);
     }
     const col = v => time.map(() => v);
     return {hourly: {time, temperature_2m: col(tempC), cloud_cover_low: col(cloudPct / 2), cloud_cover_mid: col(cloudPct / 2),
-        cloud_cover_high: col(0), snowfall: col(0), is_day: col(1)}};
+        cloud_cover_high: col(0), snowfall: col(snow), rain: col(0), showers: col(0), is_day: col(1)}};
 }
 
 /** forecast: 'clear' (10 % cloud), 'overcast' (90 %) or 'none' (the request fails). A fresh context, so no kept forecast is reused. */
@@ -2749,7 +2749,7 @@ function resortStub() {
 }
 
 const NAMELESS = {
-    areas: {areas: [{id: 'smoke-place', name: null, unnamed: true, near: 'Vogel', lat: 46.26, lon: 13.84, country: 'SI', slug: 'terep-vogel', card: 'smoke'}]},
+    areas: {areas: [{id: 'smoke-place', name: null, unnamed: true, near: 'Vogel', lat: 46.26, lon: 13.84, elev: 900, country: 'SI', slug: 'terep-vogel', card: 'smoke'}]},
     card: {format: 1, id: 'smoke-place', box: [13.8, 46.24, 13.87, 46.28],
         runs: [{name: null, signed: 0, len: 900, drop: 150, avg: 17, max: 24, at: 'smoke-run', c: [13.84, 46.26]}]},
 };
@@ -2763,6 +2763,7 @@ async function suggestScenario(browser) {
     await reply('**/latest.json', {...manifest, areas: 'v/smoke/areas.json'});
     await reply('**/v/smoke/areas.json', NAMELESS.areas);
     await reply('**/cards/eu/smoke.json', NAMELESS.card);
+    await context.route('https://api.open-meteo.com/**', route => route.abort()); // the card's weather
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -2834,6 +2835,7 @@ async function resortScenario(browser) {
     const reply = (glob, json) => context.route(glob, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(json)}));
     await reply('**/v/smoke/areas.json', NAMELESS.areas);
     await reply('**/cards/eu/smoke.json', NAMELESS.card);
+    await reply('https://api.open-meteo.com/**', forecastStub('Europe/Vienna', 10, -4, 0.5));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -2845,6 +2847,10 @@ async function resortScenario(browser) {
     check(await rows.count() === stub.resorts[0].runs.length, 'every measured run has a row');
     check((await rows.first().boundingBox()).height >= 44, 'a row is a 44 px target');
     check(!page.url().includes('terep'), 'the address is clean again');
+    const weather = page.getByTestId('resort-weather');
+    await weather.waitFor({timeout: 10000});
+    check(/−4°\s+12 cm/.test(await weather.innerText()) && await weather.locator('li').count() === 5, `five days of weather (${await weather.innerText()})`);
+    check(await weather.evaluate(e => [...e.querySelectorAll('li')].every(x => x.scrollWidth <= x.clientWidth)), 'every day fits its column');
     await mapReady(page);
     await page.waitForTimeout(3500); // the flight
     const c = await page.evaluate(() => window.__map.getBounds().toArray().flat());
@@ -2919,6 +2925,7 @@ async function resortScenario(browser) {
     await page.getByTestId('resort-estimated').waitFor({timeout: 20000});
     await page.getByText('Ski area near Vogel', {exact: true}).waitFor({timeout: 5000});
     check(/Estimated steepness of 1 run[\s\S]*≈17%/.test(await sheet.innerText()), `it says so (${await sheet.innerText()})`);
+    await weather.getByText('at 900 m').waitFor({timeout: 5000});
     await page.screenshot({path: path.join(out, 'resort-estimated-phone.png')});
     await rows.first().click();
     await page.getByText('≈150 m').waitFor({timeout: 10000}); // the card of an estimated run
@@ -2943,6 +2950,7 @@ async function embedScenario(browser) {
         await reply('**/v/smoke/resorts.json', resortStub());
         await reply('**/v/smoke/areas.json', NAMELESS.areas);
         await reply('**/cards/eu/smoke.json', NAMELESS.card);
+        await context.route('https://api.open-meteo.com/**', route => route.abort()); // the card's weather
         const page = await context.newPage();
         page.on('pageerror', e => errors.push(String(e)));
         return {context, page};

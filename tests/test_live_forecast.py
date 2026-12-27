@@ -7,15 +7,15 @@ import urllib.parse
 import pytest
 
 from live import weather_check
-from live.forecast import AREA_TTL, IP_PER_HOUR, OWN_PAUSE, OWN_TIMEOUT, PAUSE, PER_DAY, PER_HOUR, PER_MINUTE, STALE_MAX, TIMEOUT, WARM, Forecasts
+from live.forecast import AREA_TTL, COLUMNS, IP_PER_HOUR, OWN_PAUSE, OWN_TIMEOUT, PAUSE, PER_DAY, PER_HOUR, PER_MINUTE, STALE_MAX, TIMEOUT, WARM, Forecasts
 from live.server import LiveError, Store, make_server
 from tests.test_live_server import ORIGIN, Clock, call
 
 KAPRUN = {"lat": "47.2000", "lon": "12.7000", "elev": "1800"}
 
 
-def answer(hours=96, **over):
-    cols = {k: [1] * hours for k in ("temperature_2m", "cloud_cover_low", "cloud_cover_mid", "snowfall")}
+def answer(hours=168, **over):
+    cols = {k: [1] * hours for k in COLUMNS[1:]}
     return json.dumps({"latitude": 47.2, "hourly": {"time": ["2026-01-15T00:00"] * hours, "is_day": [0] * hours, **cols, **over}}).encode()
 
 
@@ -61,9 +61,9 @@ def test_asks_what_the_app_asked_and_keeps_only_what_it_reads(shared, service):
     assert (u.scheme, u.netloc, u.path) == ("https", "api.open-meteo.com", "/v1/forecast")
     assert dict(urllib.parse.parse_qsl(u.query)) == {
         "latitude": "47.2000", "longitude": "12.7000", "elevation": "1800", "timezone": "auto",
-        "hourly": "temperature_2m,cloud_cover_low,cloud_cover_mid,snowfall", "past_days": "1", "forecast_days": "3"}
+        "hourly": "temperature_2m,cloud_cover_low,cloud_cover_mid,snowfall,rain,showers", "past_days": "1", "forecast_days": "6"}
     assert out["age"] == 0
-    assert set(out["hourly"]) == {"time", "temperature_2m", "cloud_cover_low", "cloud_cover_mid", "snowfall"}
+    assert set(out["hourly"]) == {"time", "temperature_2m", "cloud_cover_low", "cloud_cover_mid", "snowfall", "rain", "showers"}
 
 
 def test_everyone_shares_one_ask_for_an_hour(shared, service, clock):
@@ -299,8 +299,8 @@ def test_health_tells_about_the_weather(both):
         srv.server_close()
 
 
-@pytest.mark.parametrize("free,agrees", [(answer(), True), (answer(snowfall=[1] * 90 + [2] * 6), True),
-                                         (answer(snowfall=[2] * 96), False), (OSError("refused"), False)])
+@pytest.mark.parametrize("free,agrees", [(answer(), True), (answer(snowfall=[1] * 150 + [2] * 18), True),
+                                         (answer(snowfall=[2] * 168), False), (OSError("refused"), False)])
 def test_the_comparison_on_the_vm(both, free, agrees):
     both.free, lines = free, []
     assert weather_check.check(OWN, both, lines.append) is agrees

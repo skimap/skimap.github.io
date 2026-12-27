@@ -12,6 +12,7 @@ import {ChevronIcon} from '../ui/icons'
 import {Segmented} from '../ui/Segmented'
 import {SWATCH_RING} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
+import ResortWeather, {type WeatherUrls} from './ResortWeather'
 import SuggestName from './SuggestName'
 import {useBackClose} from './useBackClose'
 
@@ -91,7 +92,7 @@ let picked: {resort: string; grade: Grade | 'all'} | null = null
 interface Suggest { token: string | null; onNeedSignIn: () => void }
 
 /** What is known of one ski area: how much of it was recorded, and every measured run beside its marked colour. */
-export function ResortBody({resort, onRun, onEmbed, picture, suggest}: {resort: Resort; onRun: (run: ResortRun) => void; onEmbed?: () => void; picture?: MissingPicture; suggest?: Suggest}) {
+export function ResortBody({resort, onRun, onEmbed, picture, suggest, weather}: {resort: Resort; onRun: (run: ResortRun) => void; onEmbed?: () => void; picture?: MissingPicture; suggest?: Suggest; weather?: WeatherUrls}) {
     const {t} = useLang()
     const grades = gradesOf(resort.runs)
     const [grade, setGrade] = useState<Grade | 'all'>(() => picked?.resort === resort.name && (picked.grade === 'all' || grades.includes(picked.grade)) ? picked.grade : 'all')
@@ -99,6 +100,7 @@ export function ResortBody({resort, onRun, onEmbed, picture, suggest}: {resort: 
     const {within, steeper, few} = summary(resort.runs)
     const n = resort.recordings
     return <>
+        {weather && <ResortWeather resort={resort} urls={weather}/>}
         {resort.estimated ? <div data-testid="resort-estimated">
             <p className="m-0 text-callout font-semibold">{format(t(countKey(resort.runs.length, 'place.countOne', 'place.count')), {n: resort.runs.length})}</p>
             <p className="m-0 mt-0.5 text-subhead text-ink-2">{t('place.note')}</p>
@@ -127,7 +129,7 @@ export function ResortBody({resort, onRun, onEmbed, picture, suggest}: {resort: 
 }
 
 /** The page of a ski area. A run opens the card of its steepest section over it, and Back returns here. */
-export default function ResortSheet({resort, onClose, onRun, onShare, onEmbed, onAddDay, picture, suggest}: {
+export default function ResortSheet({resort, onClose, onRun, onShare, onEmbed, onAddDay, picture, suggest, weather}: {
     resort: Resort | null; onClose: () => void; onRun: (run: ResortRun) => void; onShare: () => void;
     /** Opens the code that shows this area's map on another site. */
     onEmbed: () => void;
@@ -135,6 +137,8 @@ export default function ResortSheet({resort, onClose, onRun, onShare, onEmbed, o
     onAddDay?: () => void;
     picture?: MissingPicture;
     suggest?: Suggest;
+    /** Absent where the map's files do not say where the areas are. */
+    weather?: WeatherUrls;
 }) {
     const {t} = useLang()
     useBackClose(resort !== null, onClose)
@@ -145,7 +149,7 @@ export default function ResortSheet({resort, onClose, onRun, onShare, onEmbed, o
                          {onAddDay && <Button className="flex-1" onClick={onAddDay}>{t('resort.addDay')}</Button>}
                      </div>}>
             <div className="flex flex-col gap-3 pb-3" data-testid="resort-sheet">
-                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun} onEmbed={onEmbed} picture={picture} suggest={suggest}/>}
+                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun} onEmbed={onEmbed} picture={picture} suggest={suggest} weather={weather}/>}
             </div>
         </BottomSheet>
     )

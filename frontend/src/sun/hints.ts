@@ -86,9 +86,9 @@ export function hints(i: HintInput): Msg[] {
     return out.concat(snow.slice(0, 2));
 }
 
-const minus = (n: number) => (n < 0 ? `−${-n}` : String(n));
+export const minus = (n: number) => (n < 0 ? `−${-n}` : String(n));
 
-const forecastAge = (ageMs: number): Msg => {
+export const forecastAge = (ageMs: number): Msg => {
     const hours = Math.round(ageMs / 3600_000);
     return hours <= 47 ? {key: 'sun.weather.age', params: {n: hours}}
         : {key: 'sun.weather.ageDays', params: {n: Math.round(ageMs / 86400_000)}};

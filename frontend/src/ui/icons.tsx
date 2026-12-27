@@ -26,9 +26,11 @@ export const LayersIcon = ({ size = 22 }: P) => (
         <path d="m3 13 9 5 9-5" />
     </Svg>
 );
-export const CheckIcon = ({ size = 22 }: P) => (
+/** A filled circle with a check in the colour of the sheet it stands on. */
+export const VerifiedIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
-        <path d="m5 12.5 4.5 4.5L19 7.5" />
+        <circle cx="12" cy="12" r="11" fill="currentColor" stroke="none" />
+        <path d="m7 12.5 3.5 3.5L17 9" stroke="var(--surface)" strokeWidth={3} />
     </Svg>
 );
 export const LocateIcon = ({ size = 22 }: P) => (

@@ -3,7 +3,7 @@
 // the sunnier one is taken when it is clearly sunnier and not much longer.
 import {route, type LatLon, type Mode, type RouteGraph, type RouteOptions, type RouteResult} from '../route/graph'
 import type {RouteOk} from '../route/follow'
-import {addDays, localParts, localToDate} from './clock'
+import {MORNING, addDays, localParts, localToDate} from './clock'
 import {hourAt, type Forecast} from './forecast'
 import type {SunBlock, SunResortInfo} from './format'
 import {isSunlit} from './light'
@@ -21,8 +21,6 @@ const MAX_WALK_S = 60
 const PER_MINUTE = 0.02
 /** How many times a minute in the shade counts, to look for such ways. */
 const WEIGHTS = [2, 3, 5, 8]
-/** With the sun down the way is chosen for this time, in minutes since midnight. */
-const MORNING = 600
 /** Over this cloud cover (%) nothing is called sunny, as in light.ts. */
 const THICK_CLOUD = 80
 

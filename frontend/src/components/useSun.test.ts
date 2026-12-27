@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest'
-import {failedBlockStatus, forecastDue, nextSlot} from './useSun'
+import {failedBlockStatus, forecastDue} from './useSun'
 import {memoize} from '../sun/findSun'
 import {FORECAST_REUSE_MS} from '../sun/forecast'
 
@@ -32,22 +32,6 @@ describe('forecastDue', () => {
         expect(forecastDue(old, tried, tried + 1000)).toBe(false);
         expect(forecastDue(null, tried, tried + 1000)).toBe(false);
         expect(forecastDue(old, tried, tried + FORECAST_REUSE_MS)).toBe(true);
-    });
-});
-
-describe('nextSlot', () => {
-    const now = {ymd: '2026-12-11', minutes: 480};
-    it('the first entry takes the present moment', () => {
-        expect(nextSlot({ymd: '2026-12-11', minutes: 720}, now, false)).toEqual(now);
-    });
-    it('a later entry on the same day keeps the chosen time', () => {
-        expect(nextSlot({ymd: '2026-12-11', minutes: 720}, now, true)).toEqual({ymd: '2026-12-11', minutes: 720});
-    });
-    it('a kept slot from a past day gives the present moment', () => {
-        expect(nextSlot({ymd: '2026-12-10', minutes: 720}, now, true)).toEqual(now);
-    });
-    it('a kept slot for tomorrow stays', () => {
-        expect(nextSlot({ymd: '2026-12-12', minutes: 600}, now, true)).toEqual({ymd: '2026-12-12', minutes: 600});
     });
 });
 

@@ -1,4 +1,4 @@
-"""A page of its own for every recorded ski area, /t/<slug>/, so that a shared link shows that area in a chat and a
+"""A page of its own for every European ski area, /t/<slug>/, so that a shared link shows that area in a chat and a
 search engine finds it. Chat apps run no scripts, so each page is a copy of the app's index.html with the area's own
 title, text and picture; the script at its top turns the address into /?terep=<slug>, which the app opens.
 
@@ -7,6 +7,8 @@ title, text and picture; the script at its top turns the address into /?terep=<s
 The deploy runs it (.github/workflows/deploy.yml), and it needs only the standard library. The pictures are made after a
 map build (tools/area_pictures.py); an area without one keeps the general picture. A link to an area that has no page
 yet still works: 404.html sends it to the app.
+
+The recorded areas come from the map's resorts.json, the others from its areas.json ("places" here: `runs` is a number).
 """
 from __future__ import annotations
 
@@ -30,19 +32,35 @@ def short_name(name: str) -> str:
     return name.split(',')[0].strip()
 
 
+def shown_name(area: dict) -> str:
+    """What it is called; one without a name (tools/unnamed.py) after the town beside it, as in the app (place.near)."""
+    if area.get('name'):
+        return short_name(area['name'])
+    return f'Síterep {area["near"]} közelében' if area.get('near') else 'Névtelen síterep'
+
+
+def recorded(area: dict) -> bool:
+    return not isinstance(area['runs'], int)
+
+
 def addresses(resort: dict) -> list[str]:
     """The names in the address, the one to share first."""
     return [resort['short'], resort['slug']] if resort.get('short') else [resort['slug']]
 
 
 def known_runs(resort: dict) -> int:
-    """How many of its runs somebody has recorded: the number the app shows (knownRuns in frontend/src/resort/resorts.ts).
+    """How many runs its page lists. Of a recorded area those that somebody has recorded: the number the app shows (knownRuns in frontend/src/resort/resorts.ts).
     More than its `runs`, where a run was recorded under the name of the one beside it."""
+    if not recorded(resort):
+        return resort['runs']
     return resort['marked'] - len(resort['missing']) if 'missing' in resort else len(resort['runs'])
 
 
 def texts(resort: dict) -> tuple[str, str]:
     """The title and the description."""
+    if not recorded(resort):
+        return (f'{shown_name(resort)}: milyen meredekek a pályák?',
+                f'{known_runs(resort)} pálya becsült meredeksége térképen, a terep magassági adataiból.')
     return (f'{short_name(resort["name"])}: milyen meredek valójában?',
             f'{known_runs(resort)} pálya mért meredeksége térképen, síelők felvett síelős napjaiból.')
 
@@ -68,7 +86,7 @@ def area_page(index: str, resort: dict, picture: str | None) -> str:
         page = _meta(page, name, value)
     if picture:
         page = _meta(page, 'og:image', picture)
-        page = _meta(page, 'og:image:alt', f'{short_name(resort["name"])}: a pályák térképe, a valódi meredekségük szerint színezve')
+        page = _meta(page, 'og:image:alt', f'{shown_name(resort)}: a pályák térképe, a {"valódi" if recorded(resort) else "becsült"} meredekségük szerint színezve')
     # two folders down, for whatever reads the page without running its first script
     page = re.sub(r'((?:href|src)=")\./', r'\1/', page)
     return page.replace('</title>', f'</title>\n    <link rel="canonical" href="{html.escape(url)}" />', 1)
@@ -77,7 +95,7 @@ def area_page(index: str, resort: dict, picture: str | None) -> str:
 def write_pages(dist: Path, resorts: list[dict], pictures: dict, tiles: str) -> int:
     """Every area's page under dist/t, and the list of them for search engines."""
     index = (dist / 'index.html').read_text(encoding='utf-8')
-    urls = [f'{SITE}/']
+    urls, pages = [f'{SITE}/'], 0
     for r in resorts:
         if not all(re.fullmatch(r'[a-z0-9-]{1,80}', a) for a in addresses(r)):
             continue
@@ -87,11 +105,13 @@ def write_pages(dist: Path, resorts: list[dict], pictures: dict, tiles: str) -> 
             at = dist / 't' / address / 'index.html'
             at.parent.mkdir(parents=True, exist_ok=True)
             at.write_text(page, encoding='utf-8')
-        urls.append(f'{SITE}/t/{first}/')
+        if not r.get('unnamed'):  # nobody searches for a name that we made up
+            urls.append(f'{SITE}/t/{first}/')
+        pages += 1
     (dist / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                                       + ''.join(f'<url><loc>{u}</loc></url>\n' for u in urls) + '</urlset>\n', encoding='utf-8')
     (dist / 'robots.txt').write_text(f'User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n', encoding='utf-8')
-    return len(urls) - 1
+    return pages
 
 
 def live_resorts(tiles: str, fetch=_fetch) -> list[dict]:
@@ -99,6 +119,15 @@ def live_resorts(tiles: str, fetch=_fetch) -> list[dict]:
     base = tiles.rstrip('/')
     key = json.loads(fetch(f'{base}/latest.json')).get('resorts')
     return json.loads(fetch(f'{base}/{key}'))['resorts'] if key else []
+
+
+def live_places(tiles: str, resorts: list[dict], fetch=_fetch) -> list[dict]:
+    """The areas nobody has recorded that have a card (tools/area_cards.py); none where the map has none yet."""
+    base = tiles.rstrip('/')
+    key = json.loads(fetch(f'{base}/latest.json')).get('areas')
+    known = {r['id'] for r in resorts}
+    rows = json.loads(fetch(f'{base}/{key}'))['areas'] if key else []
+    return [a for a in rows if a.get('card') and a.get('slug') and a['id'] not in known]
 
 
 def live_pictures(tiles: str, fetch=_fetch) -> dict:
@@ -113,4 +142,6 @@ def live_pictures(tiles: str, fetch=_fetch) -> dict:
 if __name__ == '__main__':
     if len(sys.argv) != 3:
         sys.exit(__doc__)
-    print(f'{write_pages(Path(sys.argv[2]), live_resorts(sys.argv[1]), live_pictures(sys.argv[1]), sys.argv[1])} ski area pages')
+    listed = live_resorts(sys.argv[1])
+    listed += live_places(sys.argv[1], listed)
+    print(f'{write_pages(Path(sys.argv[2]), listed, live_pictures(sys.argv[1]), sys.argv[1])} ski area pages')

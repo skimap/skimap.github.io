@@ -14,6 +14,8 @@ export interface ResortRun {
     steeper: number;
     /** How many recordings it is known from. */
     rec: number;
+    /** Metres of height, of a run that nobody has recorded (its `name` is empty where it has none). */
+    drop?: number;
     /** Measured from few descents only. */
     rough?: boolean;
     /** Its steepest section, and where that is ([lon, lat]). */
@@ -29,6 +31,10 @@ export interface MissingRun {
 
 export interface Resort {
     id: string; slug: string; name: string; country?: string;
+    /** Nobody has recorded here: the numbers are the terrain model's (resort/places.ts). */
+    estimated?: true;
+    /** The nearest town, where the area has no name (`name` is empty then): see placeName. */
+    near?: string;
     /** A shorter name for the address, where the slug is long. */
     short?: string;
     /** west, south, east, north */

@@ -60,8 +60,8 @@ def test_an_area_without_slopes_of_its_own_is_measured_from_its_centre(tmp_path)
     assert joined(tmp_path, [], [town('Ortisei', 5)], more=[more]) == (1, {'m': [[5.0, 'Ortisei']]})
 
 
-def test_an_area_without_a_name_is_left_alone(tmp_path):
-    assert joined(tmp_path, [{**AREA, 'name': None}], [town('Near', 1)]) == (0, {'a': None})
+def test_an_area_without_a_name_has_towns_too(tmp_path):  # it is called after one
+    assert joined(tmp_path, [{**AREA, 'name': None}], [town('Near', 1)]) == (1, {'a': [[1.0, 'Near']]})
 
 
 def test_east_and_west_are_measured_at_the_latitude(tmp_path):

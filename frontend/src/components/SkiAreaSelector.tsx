@@ -3,6 +3,7 @@ import Select, { AriaLiveMessages, GroupBase, SingleValue, StylesConfig } from '
 import { countKey, format, type Lang, type StringKey, useLang } from '../i18n';
 import {IconButton} from '../ui/Button';
 import {RouteIcon} from '../ui/icons';
+import {placeName} from '../resort/places';
 import {createEuAreasLoader, EuArea, matchOptions, searchOptions, type Town} from '../map/euAreas';
 
 interface SkiAreaSelectorProps {
@@ -134,7 +135,7 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
   // The list loads when the search first opens, not before; a failed load is silent and the next open retries.
   const loadOnOpen = () => { void loader.ask().then(a => { if (a && alive.current) setEu(a); }); };
 
-  const all = useMemo(() => searchOptions(areas, computedOnly ? eu.filter(a => !a.more) : eu), [areas, eu, computedOnly]);
+  const all = useMemo(() => searchOptions(areas, computedOnly ? eu.filter(a => !a.more) : eu, a => placeName(a, t)), [areas, eu, computedOnly, t]);
   const options = useMemo(() => matchOptions(all, input), [all, input]);
 
   return (

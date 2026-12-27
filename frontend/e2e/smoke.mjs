@@ -2743,8 +2743,13 @@ async function resortScenario(browser) {
     check(stub.resorts[0].runs.length >= 3, 'the site has measured runs with names');
     const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
     await context.route('**/latest.json', route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
-        body: JSON.stringify({...manifest, resorts: 'v/smoke/resorts.json'})}));
+        body: JSON.stringify({...manifest, resorts: 'v/smoke/resorts.json', areas: 'v/smoke/areas.json'})}));
     await context.route('**/v/smoke/resorts.json', route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(stub)}));
+    // an area without a name that nobody recorded: a row in areas.json and a card
+    const reply = (glob, json) => context.route(glob, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(json)}));
+    await reply('**/v/smoke/areas.json', {areas: [{id: 'smoke-place', name: null, unnamed: true, near: 'Vogel', lat: 46.26, lon: 13.84, country: 'SI', slug: 'terep-vogel', card: 'smoke'}]});
+    await reply('**/cards/eu/smoke.json', {format: 1, id: 'smoke-place', box: [13.8, 46.24, 13.87, 46.28],
+        runs: [{name: null, signed: 0, len: 900, drop: 150, avg: 17, max: 24, at: 'smoke-run', c: [13.84, 46.26]}]});
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -2823,6 +2828,16 @@ async function resortScenario(browser) {
     await page.evaluate(() => { Object.defineProperty(navigator, 'share', {value: undefined, configurable: true}); });
     await page.getByRole('button', {name: 'Share', exact: true}).click();
     await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('/t/kaprun'), null, {timeout: 5000});
+
+    step('resort: an area nobody recorded has a page of estimates, called after its town');
+    await page.goto('about:blank');
+    await page.goto(`${SITE}/?terep=terep-vogel`);
+    await page.getByTestId('resort-estimated').waitFor({timeout: 20000});
+    await page.getByText('Ski area near Vogel', {exact: true}).waitFor({timeout: 5000});
+    check(/Estimated steepness of 1 run[\s\S]*≈17%/.test(await sheet.innerText()), `it says so (${await sheet.innerText()})`);
+    await page.screenshot({path: path.join(out, 'resort-estimated-phone.png')});
+    await rows.first().click();
+    await page.getByText('≈150 m').waitFor({timeout: 10000}); // the card of an estimated run
 
     step('resort: an address without a page says so');
     await page.goto('about:blank');

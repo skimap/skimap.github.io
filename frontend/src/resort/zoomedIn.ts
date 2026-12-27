@@ -46,16 +46,22 @@ const nearKm = ({zoom, center}: MapPlace) => Math.max(NEAR_KM, NEAR_WIDTH * phon
 /** Whether the middle of the map is at an area with these runs. */
 export const isAt = (points: LonLat[], place: MapPlace): boolean => nearest(points, place.center) <= nearKm(place)
 
+/** The area with the run nearest to the middle of the map. */
+export function nearestOf<T>(all: Candidate<T>[], center: LonLat): Candidate<T> | null {
+    let best: Candidate<T> | null = null, km = Infinity
+    for (const c of all) {
+        const d = nearest(c.points, center)
+        if (d < km) { best = c; km = d }
+    }
+    return best
+}
+
 /** The area the map is zoomed into: the one with the run nearest to the middle of the map. Boxes would not do, because
  *  those of neighbours overlap. `now`: the area that is shown already. */
 export function zoomedInto<T>(all: Candidate<T>[], place: MapPlace, now?: T | null): T | null {
-    let best: Candidate<T> | null = null, km = Infinity
-    for (const c of all) {
-        const d = nearest(c.points, place.center)
-        if (d < km) { best = c; km = d }
-    }
+    const best = nearestOf(all, place.center)
     if (!best) return null
-    const stays = best.area === now
+    const km = nearest(best.points, place.center), stays = best.area === now
     return place.zoom >= zoomFor(best.points) - (stays ? STAY.zoom : 0) && km <= nearKm(place) * (stays ? STAY.near : 1) ? best.area : null
 }
 

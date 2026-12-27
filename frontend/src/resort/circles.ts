@@ -51,10 +51,10 @@ export const watchRecorded = (map: ZoomedMap, url: string, got: (circles: Circle
 export const watchOthers = (map: ZoomedMap, url: string, got: (areas: EuArea[]) => void) =>
     watchZooms(map, OTHER_NAMES_FROM, NAMES_END, () => loadEuAreas(url), got)
 
-/** The areas that have no circle. A circle of the archive's list has no id, so it is known by its name. */
+/** The areas that have no circle, but a name to write. A circle of the archive's list has no id, so it is known by its name. */
 export function otherAreas(areas: EuArea[], circles: Circle[]): Circle[] {
     const ids = new Set(circles.map(c => c.id)), names = new Set(circles.filter(c => !c.id).map(c => c.name))
-    return areas.filter(a => !ids.has(a.id) && !names.has(a.name)).map(a => ({id: a.id, name: a.name, at: [a.lat, a.lon]}))
+    return areas.filter(a => a.name && !ids.has(a.id) && !names.has(a.name)).map(a => ({id: a.id, name: a.name, at: [a.lat, a.lon]}))
 }
 
 /** What the zoomed-out map writes: the circles of the recorded areas (the archive's until the list is there), and the

@@ -33,6 +33,10 @@ describe('loadEuAreas', () => {
         ]);
         expect((await loadEuAreas('u://bad', f)).map(a => a.id)).toEqual(['ok']);
     });
+    it('keeps an area without a name that says so, with its town, its address and its card', async () => {
+        const row = {id: 'u', name: null, unnamed: true, near: 'Lipka', lat: 1, lon: 2, country: 'PL', slug: 'terep-lipka', card: 'abc'};
+        expect(await loadEuAreas('u://unnamed', reply([row]))).toEqual([{...row, name: ''}]);
+    });
     it('gives a null country when the row has none', async () => {
         expect((await loadEuAreas('u://cc', reply([{id: 'a', name: 'A', lat: 1, lon: 2}])))[0].country).toBeNull();
     });
@@ -126,6 +130,12 @@ describe('searchOptions: each resort once', () => {
     it('of two areas with the exact name takes the nearer one, and tells the other apart by its country', () => {
         const o = searchOptions({Pleso: [49.12, 20.06]}, [area('far', 'Pleso', 'SK', 49.127, 20.06), area('near', 'Pleso', 'SK', 49.122, 20.06)]);
         expect(o.map(x => [x.label, x.id])).toEqual([['Pleso', 'near'], ['Pleso (SK)', 'far']]);
+    });
+    it('lists one without a name by what it is called, and never takes it for a recorded resort', () => {
+        const bare: EuArea = {...area('u', '', 'PL', 47.3, 12.7), unnamed: true, near: 'Lipka'};
+        const list = searchOptions({Kaprun: [47.3, 12.7]}, [bare], a => a.name || `Near ${a.near}`);
+        expect(list.map(o => [o.label, o.id])).toEqual([['Kaprun', undefined], ['Near Lipka', 'u']]);
+        expect(matchOptions(list, 'lipka').map(o => o.id)).toEqual(['u']);
     });
     it('leaves out a country that is not known', () =>
         expect(searchOptions(kap, [area('k', 'Kitzsteinhorn', null, 47.2, 12.69)])[0].country).toBeUndefined());

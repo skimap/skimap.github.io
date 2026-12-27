@@ -38,6 +38,8 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from tools.addresses import ADDRESSES, assign, seed
+from tools.area_cards import build_cards, card_hashes, mark_cards, prune_cards, upload_cards
 from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, area_record, basemap_key, build_basemap,
                                  copy_fonts, plan_base,
                                  track_areas)
@@ -53,7 +55,7 @@ from tools.europe_rollout import load_priority, write_status
 from tools.europe_sun import build_eu_sun
 from tools.fetch_day import EXPORTED_FILE
 from tools.edge_grades import keep_still, speed_model, speed_table, table_speed
-from tools.europe_routes import (build_eu_routes, index_hashes, prune_area_routes, tracked_areas,
+from tools.europe_routes import (_read_jsonl, build_eu_routes, index_hashes, prune_area_routes, tracked_areas,
                                  upload_area_routes)
 from tools.routes import _read_descents, build_routes
 from tools.huts import load_huts, write_huts
@@ -67,8 +69,9 @@ from tools.surface.decisions import load_decisions
 from tools.tilemath import load_config
 from tools.towns import add_towns, load_towns
 from tools.tracked_areas import AREAS_FILE
+from tools.unnamed import fill_names
 from tools.upload_r2 import (LocalClient, _exists, _get_json, bucket_errors, kept_manifests, live_state, prune,
-                             publish, put_area, r2_client, read_manifest, swap_base)
+                             publish, put_area, r2_client, read_manifest, swap_base, write_manifest)
 
 REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
@@ -148,6 +151,14 @@ def kept_route_hashes(client, bucket: str) -> set[str]:
         if manifest.get('routeseu'):
             body = client.get_object(Bucket=bucket, Key=manifest['routeseu'])['Body'].read()
             hashes |= index_hashes(json.loads(body))
+    return hashes
+
+
+def kept_card_hashes(client, bucket: str) -> set[str]:
+    """The area cards every kept build names."""
+    hashes: set[str] = set()
+    for key in {m['areas'] for m in kept_manifests(client, bucket).values() if m.get('areas')}:
+        hashes |= card_hashes(_get_json(client, bucket, key) or {})
     return hashes
 
 
@@ -271,6 +282,51 @@ def mark_tracked(areas: Path, tracked: Path) -> None:
     doc['more'] = [{'id': i, 'name': a['name'], 'lon': round((a['bbox'][0] + a['bbox'][2]) / 2, 5),
                     'lat': round((a['bbox'][1] + a['bbox'][3]) / 2, 5), 'tracked': True}
                    for i, a in sorted(ids.items()) if i not in known and a.get('name')]
+    areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+
+
+def address_stage(areas: Path, client, bucket: str, live: dict | None) -> tuple[dict[str, str], dict]:
+    """Names the areas without a name after their lift or a town, and writes `slug`, the address, into areas.json. Returns
+    {area id: address} and the list of addresses to keep. Raises when the kept list cannot be read: every link would
+    get a new address."""
+    doc = json.loads(areas.read_text(encoding='utf-8'))
+    rows = [*doc['areas'], *doc.get('more', [])]
+    lifts = areas.parent / 'eu_lifts.jsonl'
+    n = fill_names(rows, _read_jsonl(lifts) if lifts.exists() else [])
+    known = None if client is None else _get_json(client, bucket, ADDRESSES)
+    if known is None:  # the first time: the recorded areas have theirs already
+        published = _get_json(client, bucket, live['resorts']) if client is not None and live and live.get('resorts') else None
+        known = seed({}, (published or {}).get('resorts', []))
+    addresses, kept = assign(known, rows)
+    for a in rows:
+        a['slug'] = addresses[a['id']]
+    areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    print(f'addresses: {len(rows)} ski areas, {len(kept.keys() - known.keys())} new; {n} without a name are called after a lift or a town')
+    return addresses, kept
+
+
+def cards_stage(cache: StageCache | None, work: Path, areas: Path, resorts: Path | None) -> Path:
+    """The cards of the areas nobody has recorded, marked in areas.json; from the cache when neither the runs nor the
+    recorded areas changed. Returns their folder."""
+    recorded = {r['id'] for r in json.loads(resorts.read_text(encoding='utf-8'))['resorts']} if resorts else set()
+    doc = json.loads(areas.read_text(encoding='utf-8'))
+    wanted = {a['id'] for a in [*doc['areas'], *doc.get('more', [])]} - recorded
+    runs, folder = areas.parent / 'eu_route_runs.jsonl', work / 'cards'
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    key = cache and digest(code_key('tools.area_cards'), _sha(runs), sorted(wanted))
+    cached_stage(cache, 'cards', key, folder, ['*.json'], lambda: build_cards(runs, wanted, folder))
+    mark_cards(doc['areas'], json.loads((folder / 'index.json').read_text()))
+    areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    return folder
+
+
+def without_cards(areas: Path) -> None:
+    """Takes the cards out of areas.json again."""
+    doc = json.loads(areas.read_text(encoding='utf-8'))
+    for a in doc['areas']:
+        a.pop('card', None)
+        a.pop('runs', None)
     areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 
 
@@ -485,6 +541,15 @@ def main(argv=None):
         except Exception as e:
             print(f'warning: no towns near the ski areas, the search finds them by name only: '
                   f'{type(e).__name__}: {e}', file=sys.stderr)
+    addresses: dict[str, str] = {}
+    kept_addresses = None
+    if 'areas' in files:
+        try:  # something to call each area without a name, and the address of every area's page
+            with stage('addresses'):
+                addresses, kept_addresses = address_stage(files['areas'], client, bucket, live)
+        except Exception as e:
+            print(f'warning: the ski areas have no addresses, publishing without their pages: {type(e).__name__}: {e}',
+                  file=sys.stderr)
     try:  # the places to eat and the toilets beside the slopes, from the list in the repository: optional
         with stage('huts'):
             files['huts'] = write_huts(work / 'huts.json', load_huts())
@@ -494,9 +559,17 @@ def main(argv=None):
         try:  # what the page of each recorded ski area shows: optional
             with stage('resorts'):
                 files['resorts'] = build_resorts(files['segstats'], runs, files['descents'], TRACKED, files['areas'],
-                                                 work / 'resorts.json', drawn=drawn if drawn.exists() else None)
+                                                 work / 'resorts.json', drawn=drawn if drawn.exists() else None, given=addresses)
         except Exception as e:
             print(f'warning: resorts stage failed, publishing without resorts: {type(e).__name__}: {e}',
+                  file=sys.stderr)
+    cards = None  # what the pages of the other areas show: optional
+    if addresses:
+        try:
+            with stage('cards'):
+                cards = cards_stage(cache, work, files['areas'], files.get('resorts'))
+        except Exception as e:
+            print(f'warning: cards stage failed, publishing without pages where nobody recorded: {type(e).__name__}: {e}',
                   file=sys.stderr)
     priority = load_priority(PRIORITY_FILE)  # the owner's listed areas go first; the budgets are unchanged
     progress: dict = {}
@@ -643,6 +716,19 @@ def main(argv=None):
                 print(f'warning: europe routes upload failed, publishing without routeseu: {type(e).__name__}: {e}',
                       file=sys.stderr)
 
+        keep_cards: set[str] | None = None
+        if cards:
+            try:  # the cards first, as with the route files
+                keep_cards = card_hashes(json.loads(files['areas'].read_text(encoding='utf-8')))
+                print(f'uploaded {upload_cards(client, bucket, cards, keep_cards)} of {len(keep_cards)} area cards')
+            except Exception as e:
+                keep_cards = None
+                without_cards(files['areas'])
+                print(f'warning: area cards not uploaded, publishing without them: {type(e).__name__}: {e}', file=sys.stderr)
+        if kept_addresses is not None:
+            with bucket_errors('Not published: could not keep the addresses of the ski areas'):
+                write_manifest(client, bucket, ADDRESSES, kept_addresses)
+
         try:  # after the route files: the index must not count one that was not uploaded
             files['offline'] = offline_index(work, files, base_files, key, client, bucket,
                                              shade='euhillshade' in links)
@@ -683,6 +769,13 @@ def main(argv=None):
             print(f'removed {len(prune_area_routes(client, bucket, keep_eu))} stale area route files')
         except Exception as e:
             print(f'::warning::area route files not pruned: {type(e).__name__}', flush=True)
+
+    if keep_cards is not None:
+        try:
+            keep_cards |= kept_card_hashes(client, bucket)
+            print(f'removed {prune_cards(client, bucket, keep_cards)} stale area cards')
+        except Exception as e:
+            print(f'::warning::area cards not pruned: {type(e).__name__}', flush=True)
 
     finish_cache(cache)
     return manifest

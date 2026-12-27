@@ -1,5 +1,6 @@
 import type {ReactNode} from 'react'
 import {countKey, format, useLang, type StringKey} from '../i18n'
+import {placeName} from '../resort/places'
 import {knownRuns, type Resort} from '../resort/resorts'
 import {shortName} from '../map/resortNames'
 import {ChevronIcon, CloseIcon} from '../ui/icons'
@@ -73,8 +74,8 @@ export function ResortChip({resort, onClick, onClose}: {resort: Resort; onClick:
             <button type="button" onClick={onClick} data-testid="resort-chip"
                     className="flex-1 min-w-0 min-h-[44px] pl-3 pr-1 py-1 flex items-center gap-2 text-left text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
                 <span className="flex-1 min-w-0">
-                    <span className="block truncate text-subhead font-semibold">{shortName(resort.name)}</span>
-                    <span className="block text-footnote text-ink-2">{format(t(countKey(n, 'resort.chipOne', 'resort.chip')), {n})}</span>
+                    <span className="block truncate text-subhead font-semibold">{shortName(placeName(resort, t))}</span>
+                    <span className="block text-footnote text-ink-2">{format(t(resort.estimated ? countKey(n, 'place.chipOne', 'place.chip') : countKey(n, 'resort.chipOne', 'resort.chip')), {n})}</span>
                 </span>
                 <span className="shrink-0 text-ink-3 flex items-center"><ChevronIcon size={18}/></span>
             </button>

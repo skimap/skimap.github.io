@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from tools.area_pages import area_page, known_runs, live_pictures, live_resorts, texts, write_pages
-from tools.area_pictures import made_from, todo, upload
+from tools.area_pages import area_page, known_runs, live_pictures, live_places, live_resorts, shown_name, texts, write_pages
+from tools.area_pictures import jobs, made_from, put_into_list, share, todo, upload
 from tools.upload_r2 import LocalClient
 
 INDEX = (Path(__file__).parent.parent / 'frontend' / 'index.html').read_text(encoding='utf-8')
@@ -76,14 +76,59 @@ def test_only_an_area_that_looks_different_gets_a_new_picture():
     assert [(r['address'], r['runs']) for r in todo([GARDENA, steeper], known)] == [('saalbach', 1)]
 
 
+VOGEL = {'id': 'v', 'slug': 'vogel', 'name': 'Vogel', 'runs': 11, 'card': 'eeee', 'lon': 13.8, 'lat': 46.2}
+LIPKA = {'id': 'l', 'slug': 'terep-lipka', 'name': None, 'near': 'Lipka', 'unnamed': True, 'runs': 1, 'card': 'ffff', 'lon': 17.0, 'lat': 53.0}
+
+
+def test_a_place_nobody_recorded_has_a_page_that_says_estimated(tmp_path):
+    assert texts(VOGEL) == ('Vogel: milyen meredekek a pályák?', '11 pálya becsült meredeksége térképen, a terep magassági adataiból.')
+    assert shown_name(LIPKA) == 'Síterep Lipka közelében' and shown_name({**LIPKA, 'near': None}) == 'Névtelen síterep'
+    assert 'a becsült meredekségük szerint' in area_page(INDEX, VOGEL, 'https://tiles.example/t/vogel.jpg')
+    (tmp_path / 'index.html').write_text(INDEX, encoding='utf-8')
+    assert write_pages(tmp_path, [GARDENA, VOGEL, LIPKA], {}, 'https://tiles.example/') == 3
+    assert '<title>Síterep Lipka közelében: ' in (tmp_path / 't' / 'terep-lipka' / 'index.html').read_text(encoding='utf-8')
+    sitemap = (tmp_path / 'sitemap.xml').read_text()
+    assert '/t/vogel/' in sitemap and 'lipka' not in sitemap  # a made-up name is nothing to search for
+
+
+def test_the_places_are_the_areas_with_a_card_that_nobody_recorded():
+    rows = [VOGEL, LIPKA, {'id': 'x', 'slug': 'x', 'name': 'No heights'}, {**VOGEL, 'id': 'a'}]
+    files = {'latest.json': {'areas': 'v/1/areas.json'}, 'v/1/areas.json': {'areas': rows}}
+
+    def fetch(url):
+        return json.dumps(files[url.removeprefix('https://tiles.example/')]).encode()
+
+    assert live_places('https://tiles.example', [GARDENA], fetch) == [VOGEL, LIPKA]
+    del files['latest.json']['areas']
+    assert live_places('https://tiles.example', [GARDENA], fetch) == []
+
+
+def test_a_places_picture_follows_its_card_and_its_name():
+    row, = todo([VOGEL], {}, 'https://tiles.example/')
+    assert row == {'address': 'vogel', 'runs': 11, 'name': 'Vogel', 'card': 'https://tiles.example/cards/eu/eeee.json', 'from': made_from(VOGEL)}
+    assert todo([{**VOGEL, 'lon': 13.9}], {'vogel': row['from']}) == []
+    assert made_from({**VOGEL, 'card': 'abcd'}) != row['from'] != made_from({**VOGEL, 'name': 'Vogel Ski'})
+
+
+def test_many_pictures_are_shared_between_jobs():
+    assert (jobs(0), jobs(1), jobs(301), len(jobs(3000)), len(jobs(9000))) == ([], ['0/1'], ['0/2', '1/2'], 10, 10)
+    rows = [{'address': f'area-{i}'} for i in range(3000)]
+    parts = [share(rows, *map(int, j.split('/'))) for j in jobs(3000)]
+    assert sum(parts, []) != rows and sorted(r['address'] for p in parts for r in p) == sorted(r['address'] for r in rows)
+    assert max(map(len, parts)) < 400
+
+
 def test_the_list_names_only_pictures_that_were_made(tmp_path):
     made, bucket = tmp_path / 'made', tmp_path / 'bucket'
     made.mkdir()
     client = LocalClient(bucket)
     rows = todo([GARDENA, SAALBACH], {})
     (made / 'saalbach.jpg').write_bytes(b'jpg')
-    assert upload(client, 'b', rows, made) == 1
+    assert upload(client, 'b', rows, made, '7-0-2') == 1
     assert (bucket / 't' / 'saalbach.jpg').read_bytes() == b'jpg'
     (made / 'val-gardena.jpg').write_bytes(b'jpg')
-    assert upload(client, 'b', rows[:1], made) == 1
+    assert upload(client, 'b', rows[:1], made, '7-1-2') == 1
+    assert put_into_list(client, 'b') == 2
     assert json.loads((bucket / 't' / 'pictures.json').read_text()) == {r['address']: r['from'] for r in rows}
+    assert put_into_list(client, 'b') == 0  # each job's own list is gone
+    assert len(json.loads((bucket / 't' / 'pictures.json').read_text())) == 2

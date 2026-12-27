@@ -2,8 +2,9 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {fitOptions} from '../map/bearing'
 import type {LatLon} from '../route/graph'
+import {loadPlace, placesOn} from './places'
 import {inSight, loadResorts, resortBy, type Resort, type ResortRun} from './resorts'
-import {type Candidate, candidates, FAR_ZOOM, isAt, type MapPlace, pointsOf, zoomedInto} from './zoomedIn'
+import {type Candidate, candidates, FAR_ZOOM, isAt, type MapPlace, nearestOf, pointsOf, zoomedInto} from './zoomedIn'
 
 const RUN_ZOOM = 14.5
 /** The map stands still this long before the area is looked for: between two pinches nothing blinks. */
@@ -39,10 +40,10 @@ function viewOf(map: maplibregl.Map): View {
 }
 
 /** The ski area the map shows: picked, opened by its address, or zoomed into. `url` is resorts.json; without it there
- *  are no pages. `open`: its page is on the screen (or just under another card). `quiet`: something else goes on, so no
- *  area comes by itself. */
-export function useResort({map, url, wide, open, quiet, onOpen, onUnknown}: {
-    map: maplibregl.Map | null; url: string | undefined; wide: boolean; open: boolean; quiet: boolean;
+ *  are no pages. `areasUrl` is areas.json, which knows the areas that nobody has recorded. `open`: its page is on the
+ *  screen (or just under another card). `quiet`: something else goes on, so no area comes by itself. */
+export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnknown}: {
+    map: maplibregl.Map | null; url: string | undefined; areasUrl?: string; wide: boolean; open: boolean; quiet: boolean;
     onOpen: () => void; onUnknown: () => void;
 }) {
     const [shown, setShown] = useState<Shown | null>(null)
@@ -58,16 +59,21 @@ export function useResort({map, url, wide, open, quiet, onOpen, onUnknown}: {
         const n = ++asked.current
         setShown(null)
         if (!url) return
-        loadResorts(url).then(list => { if (asked.current === n) ask(resortBy(list, by)) }).catch(() => { /* no page is offered */ })
-    }, [url, ask])
+        loadResorts(url).then(async list => {
+            const {id} = by
+            // one that nobody has recorded can lie inside a recorded one: its own page goes first
+            const own = id && areasUrl && !list.some(r => r.id === id) ? await loadPlace(areasUrl, {id}).catch(() => null) : null
+            if (asked.current === n) ask(own ?? resortBy(list, by))
+        }).catch(() => { /* no page is offered */ })
+    }, [url, areasUrl, ask])
 
     /** Opens the page at an address: the map shows the whole area. */
     const openSlug = useCallback((slug: string) => {
         const n = ++asked.current
         if (!url) { onUnknown(); return }
-        loadResorts(url).then(list => {
+        loadResorts(url).then(async list => {
+            const found = resortBy(list, {slug}) ?? (areasUrl ? await loadPlace(areasUrl, {slug}) : null)
             if (asked.current !== n) return
-            const found = resortBy(list, {slug})
             if (!found) { onUnknown(); return }
             ask(found)
             onOpen()
@@ -76,7 +82,7 @@ export function useResort({map, url, wide, open, quiet, onOpen, onUnknown}: {
             const [west, south, east, north] = found.box
             map.fitBounds([[west, south], [east, north]], fitOptions(map, {padding: fitPadding(w, h, wide), maxZoom: RUN_ZOOM}))
         }).catch(() => { if (asked.current === n) onUnknown() })
-    }, [url, map, wide, onOpen, onUnknown, ask])
+    }, [url, areasUrl, map, wide, onOpen, onUnknown, ask])
 
     /** Flies to a run, beside the card that opens. A moment later: the map must not slide for the card as after a tap. */
     const flyToRun = useCallback((run: ResortRun) => {
@@ -98,21 +104,33 @@ export function useResort({map, url, wide, open, quiet, onOpen, onUnknown}: {
         if (quiet) setShown(now => now?.offered ? null : now)
         let live = true
         let timer: number | undefined
+        let turn = 0, byMove = false
         const look = (moved: boolean) => {
+            const n = ++turn
+            byMove = moved
             const show = (list: Candidate<Resort>[]) => {
-                if (live && !map.isMoving()) setShown(now => !moved && now && !now.offered ? now : nextShown(now, list, viewOf(map), closed.current))
+                if (live && n === turn && !map.isMoving()) setShown(now => !moved && now && !now.offered ? now : nextShown(now, list, viewOf(map), closed.current))
             }
-            if (quiet || map.getZoom() < FAR_ZOOM - 1) show([])
-            else loadResorts(url).then(list => show(candidates(list))).catch(() => show([]))
+            if (quiet || map.getZoom() < FAR_ZOOM - 1) { show([]); return }
+            loadResorts(url).then(async list => {
+                const own = candidates(list), {center} = viewOf(map)
+                const place = areasUrl ? nearestOf(placesOn(map, new Set(list.map(r => r.id))), center) : null
+                const nearer = place && nearestOf<unknown>([...own, place], center) === place
+                const page = nearer && areasUrl ? await loadPlace(areasUrl, {id: place.area}).catch(() => null) : null
+                show(place && page ? [...own, {area: page, points: place.points}] : own)
+            }).catch(() => show([]))
+            // the runs of the areas that nobody has recorded come with the map's tiles
+            if (areasUrl && !map.areTilesLoaded()) map.once('idle', onIdle)
         }
-        const wait = () => window.clearTimeout(timer)
+        const onIdle = () => look(byMove)
+        const wait = () => { window.clearTimeout(timer); map.off('idle', onIdle) }
         const soon = (moved: boolean) => { wait(); timer = window.setTimeout(() => look(moved), SETTLE_MS) }
         const onEnd = () => soon(true)
         map.on('movestart', wait)
         map.on('moveend', onEnd)
         soon(false) // the map may stand in an area already
         return () => { live = false; wait(); map.off('movestart', wait); map.off('moveend', onEnd) }
-    }, [map, url, open, quiet])
+    }, [map, url, areasUrl, open, quiet])
 
     return {resort: shown?.resort ?? null, offered: shown?.offered ?? false, pick, openSlug, flyToRun, close}
 }

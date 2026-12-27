@@ -111,15 +111,13 @@ def nearby(points: np.ndarray, towns: list[Town], lons: np.ndarray, lats: np.nda
 
 
 def add_towns(areas: Path, runs: Path, towns: list[Town]) -> int:
-    """Writes the towns near each named ski area into areas.json, measured from its slopes in `runs`
+    """Writes the towns near each ski area into areas.json, measured from its slopes in `runs`
     (eu_all_runs.geojsonl), or from its centre when it has none there. Returns how many areas have one."""
     doc = json.loads(areas.read_text(encoding='utf-8'))
     slopes = _slopes(runs)
     lons, lats = np.array([t.lon for t in towns]), np.array([t.lat for t in towns])
     n = 0
     for a in doc['areas'] + doc.get('more', []):
-        if not a.get('name'):  # the search leaves these out
-            continue
         found = nearby(slopes.get(a['id'], np.array([[a['lon'], a['lat']]], dtype=float)), towns, lons, lats)
         if found:
             a['towns'] = found

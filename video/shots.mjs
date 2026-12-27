@@ -5,15 +5,15 @@ import {fileURLToPath} from 'node:url'
 const HOOK = [47.1978, 12.6784] // the opening case, see FACTS.md
 const LIVE = 'http://localhost:8787'
 const id = () => crypto.randomUUID().replaceAll('-', '').slice(0, 22)
-/** Drags a finger from one point to another, slowing down at the end. */
-const drag = async ({page, roll, mark}, [x0, y0], [x1, y1], seconds, fps) => {
+/** Drags a finger from one point to another, slowing down at the end; `soft`: also setting off softly. */
+const drag = async ({page, roll, mark}, [x0, y0], [x1, y1], seconds, fps, soft = false) => {
   const cdp = await page.context().newCDPSession(page)
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points})
   mark(x0, y0)
   await touch('touchStart', [{x: x0, y: y0}])
   const n = Math.round(seconds * fps)
   for (let i = 1; i <= n; i++) {
-    const e = 1 - (1 - i / n) ** 2
+    const u = i / n, e = soft ? u * u * (3 - 2 * u) : 1 - (1 - u) ** 2
     await touch('touchMove', [{x: x0 + (x1 - x0) * e, y: y0 + (y1 - y0) * e}])
     await roll(1 / fps)
   }
@@ -62,8 +62,8 @@ export const SHOTS = {
     film: async s => {
       await s.roll(0.5)
       const b = await s.page.getByTestId('sun-slider').boundingBox()
-      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + 14 + (b.width - 28) * 0.33, b.y + b.height / 2], 4, s.fps)
-      await s.roll(1.5)
+      await drag(s, [b.x + 14, b.y + b.height / 2], [b.x + 14 + (b.width - 28) * 0.33, b.y + b.height / 2], 6.6, s.fps, true) // as long as in the film, so that each of its pictures is one of the take
+      await s.roll(2)
     },
   },
   route: { // from the top of the Kohlmaisbahn to the valley, first the fastest way, then on blue only

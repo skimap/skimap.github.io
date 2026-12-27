@@ -82,7 +82,7 @@ window.KIT = tl => {
     el(id).querySelector('.cam').append(dot);
     const [ring, knob] = dot.children, off = when + (sec || 0);
     tl.fromTo(knob, { opacity: 0, scale: 1.3 }, { opacity: 1, scale: 1, duration: 0.42, ease: 'power2.out' }, when - 0.5).to(knob, { scale: 0.82, duration: 0.09, ease: 'power2.in' }, when - 0.08);
-    if (sec) tl.to(dot, { x: x1 - x, y: y1 - y, duration: sec, ease: 'power1.out' }, when);
+    if (sec) tl.to(dot, { x: x1 - x, y: y1 - y, duration: sec, ease: u => u * u * (3 - 2 * u) }, when); // as `drag` in ../shots.mjs moves the finger
     tl.to(knob, { scale: 1.05, opacity: 0, duration: 0.3, ease: 'power1.out' }, off + 0.12).fromTo(ring, { opacity: 0, scale: 0.7 }, { opacity: 0, scale: 0.7, duration: 0.01 }, 0)
       .to(ring, { opacity: 0.6, duration: 0.03 }, when).to(ring, { scale: 1.75, duration: 0.5, ease: 'power2.out' }, when).to(ring, { opacity: 0, duration: 0.38, ease: 'power1.in' }, when + 0.12);
   };

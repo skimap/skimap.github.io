@@ -158,8 +158,18 @@ export function townFor(towns: Town[] | undefined, q: string): {name: string; km
     return inside;
 }
 
+const AT_TOWN_KM = 5; // a ski area this close to a town is the town's own ...
+const ELSEWHERE_KM = 50; // ... and an area this far from all of them only borrows the town's name
+
+/** Is the query (folded) the whole name of a town that the ski area is at? */
+const atTown = (o: Option, q: string): boolean => !!o.towns?.some(t => t.km <= AT_TOWN_KM && t.names.some(n => fold(n) === q));
+
+const apartKm = (a: Option, b: Option): number =>
+    Math.hypot((a.coords[0] - b.coords[0]) * 111.2, (a.coords[1] - b.coords[1]) * 111.2 * Math.cos(a.coords[0] * Math.PI / 180));
+
 /** The options for a query: none typed gives the places somebody recorded in; else at most cap matches: those whose own
- *  name matches, prefix first, then those found by a town near them, nearest first, which carry that town. */
+ *  name matches, prefix first, then those found by a town near them, nearest first, which carry that town. Once a town's whole name is typed, the areas at
+ *  that town go before one far away with the name inside its own ("Kitzbühel": KitzSki, then a "Podgurski Kitzbühel"). */
 export function matchOptions(options: Option[], query: string, cap = 50): Option[] {
     const q = fold(query.trim());
     if (!q) return options.filter(o => o.recorded).sort((a, b) => a.label.localeCompare(b.label));
@@ -174,5 +184,9 @@ export function matchOptions(options: Option[], query: string, cap = 50): Option
         }
     }
     byTown.sort((a, b) => Number(b.starts) - Number(a.starts) || a.km - b.km);
-    return prefix.concat(rest, byTown.map(t => t.option)).slice(0, cap);
+    const near = byTown.map(t => t.option);
+    const here = near.filter(o => atTown(o, q));
+    const elsewhere = new Set(here.length ? rest.filter(o => !townFor(o.towns, q) && here.every(h => apartKm(h, o) > ELSEWHERE_KM)) : []);
+    if (!elsewhere.size) return prefix.concat(rest, near).slice(0, cap);
+    return prefix.concat(rest.filter(o => !elsewhere.has(o)), here, [...elsewhere], near.filter(o => !here.includes(o))).slice(0, cap);
 }

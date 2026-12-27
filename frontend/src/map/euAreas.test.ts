@@ -200,6 +200,30 @@ describe('towns near a ski area', () => {
         const got = matchOptions(searchOptions({Kreischberg: [47, 12]}, [kreischberg]), 'murau');
         expect(got.map(o => [o.value, o.town])).toEqual([['Kreischberg', 'Murau']]);
     });
+    describe('its whole name typed', () => {
+        const at = (id: string, name: string, lat: number, lon: number, km: number, ...names: string[]): EuArea => ({...area(id, name, 'AT', lat, lon), towns: [{km, names}]});
+        const kitzski = at('k', 'KitzSki', 47.34, 12.32, 0.4, 'Kitzbühel'), pillersee = at('p', 'Pillersee', 47.49, 12.59, 14.2, 'Kitzbühel');
+        const borrowed = at('b', 'Male Brusnice (Podgurski Kitzbühel)', 45.81, 15.25, 0.2, 'Male Brusnice');
+        const labels = (eu: EuArea[], q: string) => found(eu, q).map(([label]) => label);
+        it('puts the area at the town before one far away that borrows the name', () => {
+            expect(labels([borrowed, pillersee, kitzski], 'kitzbuhel')).toEqual(['KitzSki', borrowed.name, 'Pillersee']);
+        });
+        it('keeps the order while only a part of the name is typed', () => {
+            expect(labels([borrowed, kitzski], 'kitzbuh')).toEqual([borrowed.name, 'KitzSki']);
+        });
+        it('keeps an area with the name in its own first when it is close by, or at a town of that name itself', () => {
+            const tegernsee = at('t', 'Spitzingsee - Tegernsee', 47.66, 11.88, 7, 'Schliersee'), sonnenbichl = at('s', 'Sonnenbichl', 47.7, 11.72, 2, 'Tegernsee');
+            expect(labels([sonnenbichl, tegernsee], 'tegernsee')).toEqual([tegernsee.name, 'Sonnenbichl']);
+            const other = at('o', 'Lifte Kitzbühel', 45.81, 15.25, 0.2, 'Kitzbühel am See');
+            expect(labels([kitzski, other], 'kitzbuhel')).toEqual([other.name, 'KitzSki']);
+        });
+        it('keeps an area whose name starts with it first', () => {
+            expect(labels([kitzski, at('x', 'Kitzbühel Nord', 60, 20, 1, 'Elsewhere')], 'kitzbuhel')).toEqual(['Kitzbühel Nord', 'KitzSki']);
+        });
+        it('keeps the order when no area is within 5 km of the town', () => {
+            expect(labels([borrowed, pillersee], 'kitzbuhel')).toEqual([borrowed.name, 'Pillersee']);
+        });
+    });
     it('is read from areas.json; a bad one is left out and its area stays', async () => {
         const f = reply([{id: 'a', name: 'A', lat: 1, lon: 2, towns: [[0.9, 'Eplény'], [2, 'Wien', 'Bécs'], ['x', 'No km'], [3], [4, 5], null]},
             {id: 'b', name: 'B', lat: 1, lon: 2, towns: 'Murau'}, {id: 'c', name: 'C', lat: 1, lon: 2}]);

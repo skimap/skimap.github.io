@@ -118,6 +118,12 @@ export const admin = (token: string) => dayRequest<AdminView>('/day/admin', {}, 
 /** The signed-in account's own id (an owner puts it in DAY_OWNERS) and whether it owns the site. */
 export const me = (token: string) => dayRequest<{id: string; owner: boolean; editor?: boolean; passkeys?: number; google?: boolean}>('/day/me', {}, token)
 
+/** One daily limit: `max` null where nothing stops this account. `what` a newer server may add is not shown. */
+export interface LimitRow {what: string; used: number; max: number | null}
+/** Today's use of the limits, the account's own and the network's (everybody on this connection). `resets`: seconds since 1970. */
+export interface Limits {resets: number; account: LimitRow[]; network: LimitRow[]}
+export const limits = (token: string) => dayRequest<Limits>('/day/limits', {}, token)
+
 export const adminAction = (id: string, action: AdminAction, token: string) =>
   dayRequest<void>(`/day/admin/${encodeURIComponent(id)}`, json('POST', {action}), token)
 

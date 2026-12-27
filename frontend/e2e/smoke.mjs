@@ -3449,6 +3449,9 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         // The owner's Show on a reports row fetches the upload's cleaned parts.
         if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.2, 12.68], [47.21, 12.69], [47.22, 12.7]]}]});
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
+        if (p === '/day/limits') return json(200, {resets: (Math.floor(Date.now() / 86400_000) + 1) * 86400,
+            account: [{what: 'days', used: 85, max: null}, {what: 'shortcut', used: 85, max: 100}, {what: 'reports', used: 20, max: 20}, {what: 'names', used: 0, max: null}],
+            network: [{what: 'shortcut', used: 90, max: 150}]});
         if (p === '/day/admin/build' && req.method() === 'POST') { build = {state: 'running', started: '2026-12-11T15:02:00Z', finished: null}; return json(202, {}); }
         if (p === '/day/admin/build') return json(200, build);
         if (p === '/day/admin/backup') return json(200, {set_up: true, copies: [50, 26, 2].map(h => new Date(Date.now() - h * 3600_000).toISOString())});
@@ -3899,6 +3902,12 @@ async function dayFlow(browser, scheme) {
     await acct.getByText('SmokeOwnerId0123456789').waitFor({timeout: 10000});
     check(await acct.getByTestId('account-copy').count() === 1, 'Account shows the whole id with Copy');
     await shot('account');
+    const limits = acct.getByTestId('account-limits');
+    await limits.scrollIntoViewIfNeeded();
+    check(/Resets at \d\d:\d\d/.test(await limits.innerText()) && await limits.getByText('No limit').count() === 2, 'Account shows the daily limits and when they start again');
+    const bars = await limits.getByRole('progressbar').evaluateAll(b => b.map(x => [x.firstElementChild.nextElementSibling.dataset.state, Math.round(100 * x.firstElementChild.nextElementSibling.offsetWidth / x.offsetWidth)].join(' ')));
+    check(bars.join() === 'near 85,full 100,fine 60', `the bars are as full as the limits, orange from 80% and red when reached (${bars.join()})`);
+    await shot('account-limits');
     step(`day ${scheme}: the owner's map build in Account`);
     const ownerBuild = page.getByTestId('owner-build');
     await ownerBuild.waitFor({timeout: 10000});

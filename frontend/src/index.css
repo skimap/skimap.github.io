@@ -19,6 +19,7 @@
     --accent-tint: rgba(29, 115, 216, .12);
     --danger: #b3261e;
     --warn: #8a5a00;
+    --near: #d96b00;
     --ok: #1d7a3c;
     --mine: #c2187a;
     --on-accent: #ffffff;
@@ -45,6 +46,7 @@
         --accent-tint: rgba(29, 115, 216, .28);
         --danger: #ff8a80;
         --warn: #e0a030;
+        --near: #f59a2c;
         --ok: #4cc27a;
         --mine: #e0509e;
         --on-accent: #ffffff;

@@ -29,12 +29,20 @@ const WAY_FITS: FilterSpecification = ['all', ['match', ['get', 'k'], ['a', '2',
 const SNOW = '#f6f8fb';
 const ICE = '#eef3f9';
 
+/** In a new tab: an embedded map cannot show another site in its frame, and the app stays open. */
+const link = (href: string, text: string) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+/** Everybody openskidata.org asks to credit wherever its data is shown. */
+const SKI_DATA = `Runs, lifts: ${link('https://openskidata.org', 'OpenSkiData')} / ${link('https://openskimap.org', 'OpenSkiMap.org')} © OpenStreetMap contributors, `
+    + `${link('https://skimap.org', 'Skimap.org')}, ${link('https://whosonfirst.org', 'Who’s On First')}, ${link('https://mapterhorn.com/attribution', '© Mapterhorn')}`;
+
+/** MapLibre leaves out an attribution that another one contains, so `tracks` begins with `europe`. */
 export const ATTRIBUTION = {
-    basemap: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-    hillshade: '<a href="https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model">Copernicus DEM GLO-30</a> © DLR, Airbus',
-    sun: 'Weather: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)',
-    europe: 'Runs: <a href="https://openskidata.org">OpenSkiData</a> © OpenStreetMap contributors',
-    tracks: 'Lifts: <a href="https://openskidata.org">OpenSkiData</a> © OpenStreetMap contributors · Tracks: siterkep.hu',
+    basemap: `${link('https://protomaps.com', 'Protomaps')} © ${link('https://openstreetmap.org/copyright', 'OpenStreetMap contributors')}`,
+    hillshade: `${link('https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model', 'Copernicus DEM GLO-30')} © DLR, Airbus`
+        + ` (${link('https://github.com/skimap/skimap.github.io/blob/main/DATA-LICENSE.md', 'data licences')})`,
+    sun: `Weather: ${link('https://open-meteo.com/', 'Open-Meteo.com')} (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)`,
+    europe: SKI_DATA,
+    tracks: `${SKI_DATA} · Tracks: siterkep.hu`,
 };
 
 /** Line width at the demo's scale, multiplied by k. */

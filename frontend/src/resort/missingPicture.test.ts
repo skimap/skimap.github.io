@@ -32,7 +32,7 @@ describe('missingTexts', () => {
     })
     it('names everybody the map is made of', () => {
         const map = [ATTRIBUTION.basemap, ATTRIBUTION.hillshade, ATTRIBUTION.europe].join(' ')
-        for (const who of ['OpenStreetMap', 'Protomaps', 'OpenSkiData', 'Copernicus', 'DLR', 'Airbus']) {
+        for (const who of ['OpenStreetMap', 'Protomaps', 'OpenSkiData', 'Skimap.org', 'Who’s On First', 'Mapterhorn', 'Copernicus', 'DLR', 'Airbus']) {
             expect(map).toContain(who)
             expect(missingTexts(area(gone(1)), 'hu').credits).toContain(who)
         }

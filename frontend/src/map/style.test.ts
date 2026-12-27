@@ -5,7 +5,7 @@ import {type LayerId, RISE_COLOR} from '../legend'
 
 import {applyEstimate, ATTRIBUTION, buildStyle, selectionPaint, surfacePaint, applySegmentFilters, segmentFilters, trackFilters, visibleHighlight} from './style'
 import {Manifest, TILES_BASE} from './manifest'
-const SUN_CREDIT = 'Weather: <a href=\"https://open-meteo.com/\">Open-Meteo.com</a> (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
+const SUN_CREDIT = 'Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, LIFT_LINE_COLOR, LIFT_NAME_COLOR, PISTE_LEGEND} from '../legend'
 import {GRADE_COLORS} from './segments'
 
@@ -203,6 +203,15 @@ describe('attribution', () => {
         const tracks = (buildStyle(minimal, 'piste', 'en').sources.tracks as { attribution?: string }).attribution ?? '';
         expect(tracks).toContain('OpenStreetMap');
         expect(tracks).toContain('OpenSkiData');
+    });
+    it('credits everybody OpenSkiData names, once: MapLibre drops an attribution that another one contains', () => {
+        for (const name of ['OpenSkiMap.org', 'Skimap.org', 'Who’s On First', 'Mapterhorn']) expect(ATTRIBUTION.europe).toContain(name);
+        expect(ATTRIBUTION.tracks).toContain(ATTRIBUTION.europe);
+    });
+    it('opens every credit in a new tab: another site does not load inside an embedded map', () => {
+        const links = Object.values(ATTRIBUTION).join(' ').match(/<a [^>]*>/g) ?? [];
+        expect(links.length).toBeGreaterThan(0);
+        for (const a of links) expect(a).toContain('target="_blank" rel="noopener"');
     });
 });
 

@@ -1,6 +1,6 @@
 // The picture of the runs that nobody has recorded yet at a ski area: the map with the places, how many are known and
 // which are missing. It is made on the phone, holds nothing about a person, and goes only where the person sends it.
-import {fitText, PICTURE} from '../day/areasPicture'
+import {fitText, PICTURE, PICTURE_CREDITS} from '../day/areasPicture'
 import {shortName} from '../day/myAreas'
 import {countKey, format, STRINGS, type Lang} from '../i18n'
 import {runTitle} from '../map/runTitle'
@@ -29,7 +29,7 @@ export function missingTexts(resort: Resort, lang: Lang): MissingTexts {
         have: format(t[countKey(resort.recordings, 'resort.haveOne', 'resort.have')], {marked: resort.marked, n: knownRuns(resort), rec: resort.recordings}),
         ask: t['resort.ask'],
         site: resortUrl('siterkep.hu/', resort),
-        credits: `${t['areas.map']}: Protomaps · © OpenStreetMap · OpenSkiData · Copernicus DEM © DLR, Airbus`,
+        credits: `${t['areas.map']}: ${PICTURE_CREDITS.join(' · ')}`,
         names: [...missing.slice(0, kept).map(m => ({text: runTitle(m.name, k => t[k]), signed: m.signed})),
             ...(kept < n ? [{text: format(t['areas.more'], {n: n - kept}), signed: undefined}] : [])],
     }
@@ -115,6 +115,6 @@ export function drawMissing(map: HTMLCanvasElement, dots: {x: number; y: number;
 
     say(x.ask, 36, 700, INK, PAD, 1250)
     whole(x.site, 34, 800, ACCENT, 1298)
-    say(x.credits, 17, 400, INK_2, PAD, 1330)
+    whole(x.credits, 17, 400, INK_2, 1330)
     return new Promise(done => canvas.toBlob(done, 'image/png'))
 }

@@ -31,6 +31,9 @@ export default function SuggestName({place, token, onNeedSignIn}: {place: Namele
   const form = useRef<HTMLFormElement>(null)
   // Half of it can lie under the sheet's footer: the button to send comes into sight with the field.
   useEffect(() => { if (open) form.current?.scrollIntoView?.({block: 'nearest'}) }, [open])
+  const thanks = useRef<HTMLParagraphElement>(null)
+  // The thanks is much shorter than the form it replaces: on a small phone it would stay above what is in sight.
+  useEffect(() => { if (done) thanks.current?.scrollIntoView?.({block: 'nearest'}) }, [done])
 
   const type = (v: string) => { draft = {area: place.area, name: v}; setName(v); setProblem(null) }
   const cancel = () => { draft = null; setName(''); setProblem(null); setOpen(false) }
@@ -50,7 +53,7 @@ export default function SuggestName({place, token, onNeedSignIn}: {place: Namele
     })
   }
 
-  if (done) return <p role="status" data-testid="suggest-done" className="m-0 text-subhead font-semibold">{t('suggest.done')}</p>
+  if (done) return <p ref={thanks} role="status" data-testid="suggest-done" className="m-0 text-subhead font-semibold">{t('suggest.done')}</p>
   if (!open) return <Button variant="secondary" full data-testid="suggest-open" onClick={() => setOpen(true)}>{t('suggest.open')}</Button>
   return (
     <form ref={form} data-testid="suggest-form" onSubmit={send} className="bg-surface-2 rounded-tile p-4 flex flex-col gap-3">

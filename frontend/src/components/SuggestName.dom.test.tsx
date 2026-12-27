@@ -27,6 +27,19 @@ it('sends the trimmed name with the place and says thanks', async () => {
   await screen.findByTestId('suggest-done')
   expect(net.suggestName).toHaveBeenCalledWith(PLACE, 'Síkfőkút', 't')
 })
+it('brings the thanks into sight, which takes the place of a taller form', async () => {
+  const seen: (string | undefined)[] = []
+  Element.prototype.scrollIntoView = function (this: HTMLElement) { seen.push(this.dataset.testid) }
+  try {
+    net.suggestName.mockResolvedValue({ok: true, data: undefined})
+    show('t')
+    fireEvent.click(screen.getByTestId('suggest-open'))
+    type('Hill')
+    send()
+    await screen.findByTestId('suggest-done')
+    expect(seen).toEqual(['suggest-form', 'suggest-done'])
+  } finally { delete (Element.prototype as {scrollIntoView?: unknown}).scrollIntoView }
+})
 it('keeps what was typed through the sign-in, for that place only', () => {
   show(null)
   fireEvent.click(screen.getByTestId('suggest-open'))

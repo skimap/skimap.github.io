@@ -55,4 +55,15 @@ describe('detentAfterDrag', () => {
         expect(detentAfterDrag('medium', 10, 400, 0)).toBe('medium');
         expect(detentAfterDrag('large', -50, 700, 0)).toBe('large');
     });
+    it('steps down to small where the sheet has that size, and closes only from there', () => {
+        expect(detentAfterDrag('medium', 300, 400, 0, true)).toBe('small');
+        expect(detentAfterDrag('medium', 10, 400, 0, true)).toBe('medium');
+        expect(detentAfterDrag('large', 600, 700, 2, true)).toBe('medium');
+        expect(detentAfterDrag('small', 40, 90, 0, true)).toBe('close');
+    });
+    it('comes up from small, a short way or a long one', () => {
+        expect(detentAfterDrag('small', -30, 90, 0, true)).toBe('medium');
+        expect(detentAfterDrag('small', -400, 90, -2, true)).toBe('medium');
+        expect(detentAfterDrag('small', -5, 90, 0, true)).toBe('small');
+    });
 });

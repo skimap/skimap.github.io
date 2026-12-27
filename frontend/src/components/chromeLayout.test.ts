@@ -65,10 +65,20 @@ describe('chromeLayout', () => {
         expect(open).toMatchObject({searchHidden: true, bottomBar: false, leftPanel: null});
         for (const route of ['min', 'none'] as const) expect(chromeLayout({wide: false, top: null, route, sharing: false})).toMatchObject({searchHidden: false, bottomBar: true});
     });
-    it('a single panel is 420 wide, or the screen less 16 when narrower', () => {
+    it('a panel leaves a phone held sideways more than half of its width for the map', () => {
+        for (const viewportWidth of [667, 740, 844]) {
+            for (const panel of [{route: 'open'}, {top: 'group', sharing: true}] as const) {
+                const l = L({...panel, viewportWidth}), width = l.leftWidth + l.rightWidth;
+                expect(width).toBeLessThan(viewportWidth / 2);
+                expect(width).toBeGreaterThanOrEqual(320);
+            }
+        }
+    });
+    it('a single panel is 420 wide on a laptop, narrower on a small screen', () => {
         expect(L({route: 'open'})).toMatchObject({leftWidth: 420, rightWidth: 0});
-        expect(L({route: 'open', viewportWidth: 640})).toMatchObject({leftWidth: 420, layersOffset: 436});
-        expect(L({route: 'open', viewportWidth: 400})).toMatchObject({leftWidth: 384, layersOffset: 400});
+        expect(L({route: 'open', viewportWidth: 960})).toMatchObject({leftWidth: 420, layersOffset: 436});
+        expect(L({route: 'open', viewportWidth: 640})).toMatchObject({leftWidth: 320, layersOffset: 336});
+        expect(L({route: 'open', viewportWidth: 300})).toMatchObject({leftWidth: 284, layersOffset: 300});
         expect(L({top: 'group', sharing: true, viewportWidth: 1280})).toMatchObject({rightWidth: 420, toolbarOffset: 436});
     });
     it('both panels at 1100 px share the width without overlapping', () => {
@@ -155,8 +165,9 @@ describe('the docked reports panel', () => {
         expect(chromeLayout({wide: false, top: 'account', route: 'none', sharing: false, dock: true}).rightWidth).toBe(0);
     });
     it('shrinks on a small laptop like the friends panel', () => {
-        expect(L({top: 'account', dock: true, viewportWidth: 640}).rightWidth).toBe(420);
-        expect(L({top: 'account', dock: true, viewportWidth: 400}).rightWidth).toBe(384);
+        expect(L({top: 'account', dock: true, viewportWidth: 960}).rightWidth).toBe(420);
+        expect(L({top: 'account', dock: true, viewportWidth: 640}).rightWidth).toBe(320);
+        expect(L({top: 'account', dock: true, viewportWidth: 300}).rightWidth).toBe(284);
     });
 });
 

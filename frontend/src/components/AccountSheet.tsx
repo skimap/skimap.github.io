@@ -307,19 +307,19 @@ interface BodyProps {
     reloads?: number;
 }
 
-/** The phone's account sheet: sign-in methods, your days, the owner's tools, your id, then leaving. */
+/** The phone's account sheet: what is used often first (your days, your speed), then what is set up once, the owner's tools, your id, and leaving. */
 export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}, keys, onRemovePasskey, onSignOutOthers, reloads}: BodyProps) {
     const {t} = useLang();
     return (
         <div className="flex flex-col gap-5 pb-2">
-            {methods && <SignInMethods methods={methods} keys={keys} busy={linking} googleSlot={googleSlot} onAddPasskey={onAddPasskey} onUsePasskey={onUsePasskey}
-                                       onRemovePasskey={onRemovePasskey} onSignOutOthers={onSignOutOthers}/>}
             <ListGroup label={t('day.mine')}>
                 <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
                 {token && <TellSwitch token={token}/>}
             </ListGroup>
             {token && <MySpeedGroup key={`speed-${reloads}`} token={token}/>}
             {token && <ShortcutKey key={reloads} token={token} owner={!!owner}/>}
+            {methods && <SignInMethods methods={methods} keys={keys} busy={linking} googleSlot={googleSlot} onAddPasskey={onAddPasskey} onUsePasskey={onUsePasskey}
+                                       onRemovePasskey={onRemovePasskey} onSignOutOthers={onSignOutOthers}/>}
             {token && <LimitsGroup key={`limits-${reloads}`} token={token}/>}
             {owner && <>
                 <ListGroup label={t('account.ownerSection')}>
@@ -336,15 +336,13 @@ export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, repo
     );
 }
 
-/** The profile tab of the account window: sign-in methods, your days, your id and the danger zone. */
+/** The profile tab of the account window, in the same order as the phone's sheet. */
 export function ProfileTab({a, onAddDay, onSeeAll, owner, token}: {a: AccountState; onAddDay: () => void; onSeeAll: () => void; token?: string | null; owner?: {token: string; paused?: boolean; areasUrl?: string; statusUrl?: string}}) {
     const {t} = useLang();
     return (
         <div data-testid="account-profile" className="flex flex-col gap-5 pb-2 max-w-[640px]">
             <ActionNote error={a.error}/>
             <MergedNote merged={a.merged} note={a.note}/>
-            {a.methods && <SignInMethods methods={a.methods} busy={a.linking} googleSlot={a.showGoogle ? a.slot : null} onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}
-                                         keys={a.keys} onRemovePasskey={a.dropPasskey} onSignOutOthers={a.signOutOthers}/>}
             <ListGroup label={t('day.mine')}>
                 <ListRow testId="account-add-day" icon={<UploadIcon/>} title={t('day.title')} chevron onClick={onAddDay}/>
                 <ListRow testId="account-see-all" title={t('account.seeAll')} chevron onClick={onSeeAll}/>
@@ -352,6 +350,8 @@ export function ProfileTab({a, onAddDay, onSeeAll, owner, token}: {a: AccountSta
             </ListGroup>
             {token && <MySpeedGroup key={`speed-${a.reloads}`} token={token}/>}
             {token && <ShortcutKey key={a.reloads} token={token} owner={!!owner}/>}
+            {a.methods && <SignInMethods methods={a.methods} busy={a.linking} googleSlot={a.showGoogle ? a.slot : null} onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}
+                                         keys={a.keys} onRemovePasskey={a.dropPasskey} onSignOutOthers={a.signOutOthers}/>}
             {token && <LimitsGroup key={`limits-${a.reloads}`} token={token}/>}
             <AccountIdCard id={a.id}/>
             {owner && <>

@@ -170,12 +170,15 @@ const atTown = (o: Option, q: string): boolean => !!o.towns?.some(t => t.km <= A
 const apartKm = (a: Option, b: Option): number =>
     Math.hypot((a.coords[0] - b.coords[0]) * 111.2, (a.coords[1] - b.coords[1]) * 111.2 * Math.cos(a.coords[0] * Math.PI / 180));
 
-/** The options for a query: none typed gives the places somebody recorded in; else at most cap matches: those whose own
+/** The options for a query: none typed gives the places picked last (`recent`, their values), then those somebody recorded in; else at most cap matches: those whose own
  *  name matches, prefix first, then those found by a town near them, nearest first, which carry that town. Once a town's whole name is typed, the areas at
  *  that town go before one far away with the name inside its own ("Kitzbühel": KitzSki, then a "Podgurski Kitzbühel"). */
-export function matchOptions(options: Option[], query: string, cap = 50): Option[] {
+export function matchOptions(options: Option[], query: string, cap = 50, recent: string[] = []): Option[] {
     const q = fold(query.trim());
-    if (!q) return options.filter(o => o.recorded).sort((a, b) => a.label.localeCompare(b.label));
+    if (!q) {
+        const last = recent.flatMap(v => options.filter(o => o.value === v).map(o => ({...o, recent: true as const})));
+        return last.concat(options.filter(o => o.recorded && !recent.includes(o.value)).sort((a, b) => a.label.localeCompare(b.label)) as typeof last);
+    }
     const prefix: Option[] = [], rest: Option[] = [], byTown: {option: Option; km: number; starts: boolean}[] = [];
     for (const o of options) {
         const keys = o.keys ?? [fold(o.label)];

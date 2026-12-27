@@ -1,6 +1,7 @@
 import {describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {LangProvider, STRINGS} from '../i18n'
+import {readProjectFile} from '../testSupport'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}))
 import AccountSheet, {AccountBody, accountRowValue, finishLink, linkError, type Methods} from './AccountSheet'
@@ -83,6 +84,17 @@ describe('sign-in methods', () => {
         expect(h).not.toContain(en['account.googleLinked'])
     })
 })
+
+describe('order', () => {
+    it('begins with the ski days, then the speed; what is set up once comes after', () => {
+        const src = readProjectFile('src/components/AccountSheet.tsx');
+        for (const part of [src.slice(src.indexOf('export function AccountBody'), src.indexOf('export function ProfileTab')), src.slice(src.indexOf('export function ProfileTab'))]) {
+            const at = ["ListGroup label={t('day.mine')}", '<MySpeedGroup', '<ShortcutKey', '<SignInMethods', '<LimitsGroup', '<AccountIdCard'].map(s => part.indexOf(s));
+            expect(at.every(i => i > 0)).toBe(true);
+            expect(at).toEqual([...at].sort((a, b) => a - b));
+        }
+    });
+});
 
 describe('finishLink', () => {
     it('stores the returned token before the sheet reloads, and reports a merge', () => {

@@ -24,16 +24,17 @@ export function stalenessOf(age: number): Staleness {
 
 /**
  * One point per other member with a position. `name` is the member's text as sent, `label` what the map
- * writes ("name?" once lost). `elapsed` is how many seconds ago the list arrived: the ages in it are as of then.
+ * writes: from two minutes on with the position's age under it (`ageText`), so that nobody takes it for where they are.
+ * `elapsed` is how many seconds ago the list arrived: the ages in it are as of then.
  */
-export function liveFeatures(members: Member[], myId: string, elapsed = 0): FeatureCollection<Point> {
+export function liveFeatures(members: Member[], myId: string, elapsed = 0, ageText: (age: number) => string = () => ''): FeatureCollection<Point> {
     const features: Feature<Point>[] = []
     for (const m of members) {
         if (m.id === myId || m.lat === null || m.lon === null) continue
-        const stale = stalenessOf(m.age + elapsed)
+        const age = m.age + elapsed, stale = stalenessOf(age), old = stale === 'fresh' ? '' : ageText(age)
         features.push({
             type: 'Feature',
-            properties: {id: m.id, name: m.name, color: memberColor(m.id), stale, label: stale === 'lost' ? `${m.name}?` : m.name},
+            properties: {id: m.id, name: m.name, color: memberColor(m.id), stale, label: old ? `${m.name}\n${old}` : m.name},
             geometry: {type: 'Point', coordinates: [m.lon, m.lat]},
         })
     }
@@ -41,19 +42,20 @@ export function liveFeatures(members: Member[], myId: string, elapsed = 0): Feat
 }
 
 const EMPTY: FeatureCollection = {type: 'FeatureCollection', features: []}
-const OPACITY = ['match', ['get', 'stale'], 'fresh', 1, 'old', 0.5, 0.35] as maplibregl.ExpressionSpecification
+/** Over five minutes old the dot is hollow. It never fades: a pale dot is lost in snow and sun when it matters most. */
+const lost = (hollow: unknown, full: unknown) => ['match', ['get', 'stale'], 'lost', hollow, full] as unknown as maplibregl.ExpressionSpecification
 
 function ensure(map: maplibregl.Map) {
     if (map.getSource('live')) return
     map.addSource('live', {type: 'geojson', data: EMPTY})
     map.addLayer({id: 'live-circle', type: 'circle', source: 'live', paint: {
-        'circle-radius': 7, 'circle-color': ['get', 'color'], 'circle-opacity': OPACITY,
-        'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2, 'circle-stroke-opacity': OPACITY,
+        'circle-radius': lost(6, 7), 'circle-color': lost('#ffffff', ['get', 'color']),
+        'circle-stroke-color': lost(['get', 'color'], '#ffffff'), 'circle-stroke-width': lost(4, 2),
     }})
     map.addLayer({id: 'live-label', type: 'symbol', source: 'live',
         layout: {'text-field': ['get', 'label'], 'text-font': ['Noto Sans Medium'], 'text-size': 12, 'text-anchor': 'top',
             'text-offset': [0, 0.9], 'text-max-width': 10, 'text-allow-overlap': true},
-        paint: {'text-color': '#141a26', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6, 'text-opacity': OPACITY}})
+        paint: {'text-color': '#141a26', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})
 }
 
 const GLIDE_MS = 500
@@ -98,8 +100,8 @@ const shown = new WeakMap<maplibregl.Map, {at: Places; frame: number | null}>()
 
 /** Draws the other members; those who moved glide to their new place. An empty list clears them. Throws while the style
  *  is loading. */
-export function setMembers(map: maplibregl.Map, members: Member[], myId: string, elapsed = 0) {
-    const data = liveFeatures(members, myId, elapsed)
+export function setMembers(map: maplibregl.Map, members: Member[], myId: string, elapsed = 0, ageText?: (age: number) => string) {
+    const data = liveFeatures(members, myId, elapsed, ageText)
     const now = shown.get(map) ?? {at: new Map(), frame: null}
     shown.set(map, now)
     if (now.frame !== null) { cancelAnimationFrame(now.frame); now.frame = null }

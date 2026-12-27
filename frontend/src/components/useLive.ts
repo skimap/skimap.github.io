@@ -6,6 +6,7 @@ import {inviteUrl} from '../live/invite'
 import {defaultSession, type EtaSource, type LiveState, type MeetResult} from '../live/session'
 import {noteFix} from '../map/position'
 import {setMembers} from '../map/liveLayer'
+import {ageText} from './GroupSheet'
 import {shareLink} from '../route/share'
 
 const FLY_ZOOM = 15;
@@ -76,7 +77,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         return () => navigator.geolocation.clearWatch(id);
     }, [session, group, visible]);
 
-    // Friends' dots. Ages in the list are as of its arrival, so redraw now and then to let them fade.
+    // Friends' dots. Ages in the list are as of its arrival, so redraw now and then to write the new ones.
     const members = state?.members ?? null;
     const me = state?.member ?? '';
     const arrived = useRef(Date.now());
@@ -87,14 +88,14 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         const draw = () => {
             const secs = (Date.now() - arrived.current) / 1000;
             setElapsed(secs);
-            try { setMembers(map, members, me, secs); } catch { /* style not ready: styledata comes */ }
+            try { setMembers(map, members, me, secs, age => ageText(age, t)); } catch { /* style not ready: styledata comes */ }
         };
         const again = () => { if (members.length && !map.getSource('live')) draw(); };
         draw();
         map.on('styledata', again);
         const timer = window.setInterval(draw, REDRAW_MS);
         return () => { map.off('styledata', again); window.clearInterval(timer); };
-    }, [map, members, me]);
+    }, [map, members, me, t]);
 
     const status = state?.status ?? 'idle';
     const sharing = status === 'sharing' || status === 'offline';

@@ -16,6 +16,8 @@ const LIFT_DASH = [2, 1.2]
 const WALK_DASH = [0.1, 2]
 /** The faster way beside a sunny one: there to compare, not to follow. */
 export const OTHER_COLOR = '#7b8494'
+/** The cross in the middle of the map while a place is chosen: white under the dark, to show on snow, forest and every slope colour. */
+export const CROSS = [{stroke: '#fff', width: 6}, {stroke: '#141a26', width: 2.5}]
 const LINE_LAYERS = ['route-casing', 'route-ski', 'route-lift', 'route-walk']
 const GROW_MS = 1500
 

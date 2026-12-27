@@ -10,10 +10,9 @@ import {areaFeatures, NamedPlace} from '../map/resortNames'
 import {HUT_LAYERS, hutIcon, pickHut, type Hut, type HutFeatures} from '../map/huts'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {recordedVisibility} from '../map/recorded'
-import {pickDescent} from '../map/descents'
-import {flatPattern, pickSegment, wayIcon} from '../map/segments'
+import {flatPattern, wayIcon} from '../map/segments'
 import type {LatLon} from '../route/graph'
-import {Estimate, pickEstimate} from '../map/estimate'
+import {Estimate} from '../map/estimate'
 import {drawSun, lightSun, pickEdge, SUN_LIGHT, SUN_RUNS, sunLines} from '../map/sunLayer'
 import type {Forecast} from '../sun/forecast'
 import type {SunBlock} from '../sun/format'
@@ -23,6 +22,8 @@ import {isMissingTile} from '../map/protocol'
 import {reviveSources} from '../map/reviveSources'
 import {onFlag} from '../map/meetLayer'
 import {TURN_OPTIONS} from '../map/bearing'
+import {runAt} from '../map/tapRun'
+import {AREA_ZOOM} from '../resort/useResort'
 import {sheetPopRecently} from './useBackClose'
 import {startCollapsed} from '../map/attribution'
 import {openingPadding} from './barLayout'
@@ -32,7 +33,6 @@ import {openingPadding} from './barLayout'
 export const HASH_ZOOM_OFFSET = 1;
 /** The first view without a link: the Alpine resorts with recorded ski days (24 of the 35), as [[west, south], [east, north]]. */
 const OPENING_BOUNDS: [[number, number], [number, number]] = [[9.7, 46.4], [14.2, 47.6]];
-export const AREA_ZOOM = 13;
 /** An embedded map opens no closer than this. */
 const EMBED_ZOOM = 14.5;
 /** A finger is wider than a run: a tap finds runs within this many px. */
@@ -231,19 +231,16 @@ export default function MapView(props: MapViewProps) {
             }
             if (latest.current.layer !== 'piste') return;
             const at: LatLon = [e.lngLat.lat, e.lngLat.lng];
-            const segment = map.getLayer('segments-hit')
-                ? pickSegment(map.queryRenderedFeatures(e.point, {layers: ['segments-hit']})) : null;
-            if (segment !== null) {
-                latest.current.onSegment(segment, at);
+            const run = runAt(map, e.point);
+            if (run && 'segment' in run) {
+                latest.current.onSegment(run.segment, at);
                 return;
             }
-            const descent = pickDescent(map.queryRenderedFeatures(e.point, {layers: ['descents-hit']}));
+            const descent = run && 'descent' in run ? run.descent : null;
             latest.current.onDescent(descent, descent === null ? null : at);
             if (descent !== null) return;
             latest.current.onSegment(null, null);
-            // Measured data wins: an estimated run is only asked for where no segment or descent is.
-            const estimate = map.getLayer('eu-runs-hit')
-                ? pickEstimate(map.queryRenderedFeatures(e.point, {layers: ['eu-runs-hit', 'eu-covered-hit']})) : null;
+            const estimate = run && 'estimate' in run ? run.estimate : null;
             latest.current.onEstimate?.(estimate, estimate === null ? null : at);
         });
         const hover = ['huts', 'segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];

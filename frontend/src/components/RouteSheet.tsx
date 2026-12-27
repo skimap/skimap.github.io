@@ -22,9 +22,11 @@ import {fieldClass} from '../ui/field'
 import {BackIcon, LocateIcon, SwapIcon} from '../ui/icons'
 import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
+import MapCross, {placeUnder} from './MapCross'
 import PlacePicker from './PlacePicker'
 import {HUT_LABEL, hutAt} from '../map/huts'
 import {useHutList} from '../map/useHuts'
+import type {SheetBox} from '../map/keepInView'
 import {useBackClose} from './useBackClose'
 
 const CLOSE_KEY = 'skimap-lifts-close'
@@ -108,6 +110,23 @@ export function routeBarSummary(r: RouteOk, t: (k: StringKey) => string): string
 export function shouldRefreshDepart(o: {visible: boolean; wasVisible: boolean; kept: boolean}): boolean {
     return o.visible && !o.wasVisible && o.kept;
 }
+
+/** A point, to look up the name it was chosen by. */
+export const placeKey = ([lat, lon]: LatLon): string => `${lat},${lon}`;
+
+/** What the way goes between: another one when a new start or destination is chosen, not when the person moves or changes an
+ *  option. The phone's sheet shrinks for each. */
+export const planKey = (fromKind: FromPoint['kind'], r: {from: LatLon; to: LatLon}): string =>
+    `${fromKind === 'location' ? 'me' : placeKey(r.from)}|${placeKey(r.to)}`;
+
+/** The small sheet's second line: what makes the arrival above it no plain "now plus so many minutes". */
+export function smallNote(p: {departs?: Departure['why']; depart: Date; closed: number[]}, now: Date, t: (k: StringKey) => string): string | null {
+    if (p.departs === 'stopped' || p.departs === 'chosen') return leavesText(p.depart, now, t);
+    return p.closed.length > 0 ? t('route.small.closed') : null;
+}
+
+const leavesText = (depart: Date, now: Date, t: (k: StringKey) => string) =>
+    format(t(sameDay(depart, now) ? 'route.leaveToday' : 'route.leaveTomorrow'), {time: hhmm(depart)});
 
 export function routeToDraw(open: boolean, computed: {result: RouteResult} | null, following: boolean, lastOk: RouteResult | null): RouteResult | null {
     if (!open || !computed) return null;
@@ -201,7 +220,7 @@ export function RoutePoints(p: PointsProps) {
                 </div>
             </div>
             {p.picker}
-            {p.noLocation === 'hint' && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.locationHint')}</p>}
+            {p.noLocation === 'hint' && !p.picker && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.locationHint')}</p>}
             {p.noLocation === 'failed' && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('route.noLocation')}</p>}
         </>
     );
@@ -303,7 +322,7 @@ function RouteAnswer(p: StepsProps) {
                     {(p.departs === 'stopped' || p.departs === 'chosen') && (
                         <p data-testid="route-leaves" className="m-0 text-subhead text-ink-2">
                             {p.departs === 'stopped' && `${t('route.stopped')} `}
-                            {format(t(sameDay(p.depart, new Date()) ? 'route.leaveToday' : 'route.leaveTomorrow'), {time: hhmm(p.depart)})}:
+                            {leavesText(p.depart, new Date(), t)}:
                         </p>
                     )}
                     <p className="m-0 text-headline font-bold">
@@ -400,8 +419,8 @@ export function RouteCard(p: RouteBodyProps & {onBack: () => void; onSwap?: () =
                 <IconButton label={t('route.back')} onClick={p.onBack}><BackIcon size={20}/></IconButton>
                 <div className="flex-1 min-w-0"><RoutePoints {...p} compact/></div>
             </div>
-            {/* the whole width: on a 375 px phone the three chips then fit in one row */}
-            <div className="mt-1"><RouteModes {...p}/></div>
+            {/* the whole width: on a 375 px phone the three chips then fit in one row. Not while a place is chosen: the map needs the room. */}
+            {!p.picker && <div className="mt-1"><RouteModes {...p}/></div>}
         </section>
     );
 }
@@ -417,7 +436,7 @@ export const canSwap = (from: FromPoint, to: LatLon | null) => from.at !== null 
 /** Space the map keeps free around a fitted route, in px. The phone's card (top) and steps sheet (bottom), or a
  *  laptop's left panel, take room; at least 120 px of map stays between top and bottom, so the route can be framed. */
 export function routeFitPadding(o: {wide: boolean; height: number; cardHeight: number; sheetHeight: number; leftWidth: number}): {top: number; bottom: number; left: number; right: number} {
-    let top = o.wide ? 90 : o.cardHeight + 16;
+    let top = o.wide ? 90 : o.cardHeight + 32; // its 8 px from the top, and the round mark of the end
     let bottom = o.wide ? 60 : o.sheetHeight + 20;
     const room = Math.max(0, o.height - 120);
     if (top + bottom > room) {
@@ -480,6 +499,9 @@ export function routeBounds(steps: {coords: Step['coords']}[]): [number, number,
     const lons = all.map(c => c[0]), lats = all.map(c => c[1]);
     return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
 }
+
+/** About how tall the phone's sheet is once it has shrunk, with the iPhone's home bar. */
+const SMALL_SHEET_PX = 110;
 
 const NOBODY: LatLon[] = [];
 
@@ -630,7 +652,13 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
 
     // Show the whole route above the sheet, once per route: reopening the sheet keeps the person's view.
     const fitted = useRef<string | null>(null);
+    const small = useRef<string | undefined>(undefined);
+    const sheetTop = useRef<number | null>(null);
+    const onSheetBox = useCallback((box: SheetBox | null) => { sheetTop.current = box?.top ?? null; }, []);
+    const plan = computed?.result.ok && !following ? planKey(from.kind, computed.for) : undefined;
     useEffect(() => {
+        const shrinks = plan !== small.current;
+        small.current = plan;
         if (!map || !open || !computed || !computed.result.ok || followingRef.current) return;
         const key = routeFit(fitted.current, computed.for);
         if (key === null) return;
@@ -638,7 +666,9 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         const b = routeBounds([...computed.result.steps, ...insteadOf(computed.sun)?.steps ?? []]);
         if (!b) return;
         const phone = window.innerWidth < 640;
-        const pad = routeFitPadding({wide: !phone, height: window.innerHeight - safeAreaTop(), cardHeight: cardHeight.current || 150, sheetHeight: Math.round(window.innerHeight * 0.5), leftWidth});
+        // The sheet shrinks for a new way at this moment, so its height cannot be measured yet.
+        const sheetHeight = shrinks || sheetTop.current === null ? SMALL_SHEET_PX : window.innerHeight - sheetTop.current;
+        const pad = routeFitPadding({wide: !phone, height: window.innerHeight - safeAreaTop(), cardHeight: cardHeight.current || 150, sheetHeight, leftWidth});
         map.fitBounds(b, fitOptions(map, {
             padding: clearOf({...pad, top: padTop(pad.top, safeAreaTop())}, coveredEdges(), window.innerWidth, window.innerHeight),
             maxZoom: 16, duration: 600,
@@ -646,10 +676,14 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     }, [map, open, computed]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const huts = useHutList(manifest.huts ? tileUrl(manifest, 'huts') : undefined, open);
+    // A place chosen by its name keeps that name: the nearest one can be the slope beside the lift.
+    const [names, setNames] = useState<Record<string, string>>({});
     const nameOf = useCallback((at: LatLon) => {
+        const chosen = names[placeKey(at)];
+        if (chosen) return chosen;
         const hut = hutAt(huts, at);
         return hut ? hut.name ?? t(HUT_LABEL[hut.kind]) : (graph && nearestName(graph, at)) ?? t('route.pointOnMap');
-    }, [graph, huts, t]);
+    }, [names, graph, huts, t]);
 
     const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode, noLifts, ...(sunny ? {sunny: true as const} : {})}) : undefined;
     const shareArrival = to && computed && computed.result.ok ? () => {
@@ -663,12 +697,15 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     useEffect(() => { if (!open) { onPicking(null); } }, [open, onPicking]);
     const wants: Which | null = !open || covered || following || picking ? null : !from.at && from.kind === 'map' ? 'from' : !to ? 'to' : null;
     useEffect(() => { onWants?.(wants); return () => onWants?.(null); }, [wants, onWants]);
-    const choose = (which: Which, at: LatLon) => {
+    const choose = (which: Which, at: LatLon, name?: string) => {
+        if (name) setNames(n => ({...n, [placeKey(at)]: name}));
         if (which === 'from') { setFrom({kind: 'map', at}); setNoLocation(false); } else setTo(at);
         onPicking(null);
     };
-    const picker = picking ? <PlacePicker key={picking} graph={graph} huts={huts} onPick={at => choose(picking, at)}
-        centre={() => { const c = map?.getCenter(); return c ? [c.lat, c.lng] : null; }}/> : undefined;
+    const mark = useRef<HTMLDivElement>(null);
+    const [cardBottom, setCardBottom] = useState(0);
+    const picker = picking ? <PlacePicker key={picking} graph={graph} huts={huts} onPick={(at, name) => choose(picking, at, name)}
+        centre={() => placeUnder(map, mark.current)}/> : undefined;
     const goable = !following && !!computed && computed.result.ok;
     const swap = following ? undefined : () => {
         const sw = swapPoints(from, to);
@@ -686,7 +723,12 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     useEffect(() => {
         const el = card.current;
         if (!cardShown || !el) { cardHeight.current = 0; onCardHeight?.(0); return; }
-        const report = () => { cardHeight.current = Math.ceil(el.getBoundingClientRect().height); onCardHeight?.(cardHeight.current); };
+        const report = () => {
+            const box = el.getBoundingClientRect();
+            cardHeight.current = Math.ceil(box.height);
+            setCardBottom(Math.ceil(box.bottom));
+            onCardHeight?.(cardHeight.current);
+        };
         report();
         if (typeof ResizeObserver === 'undefined') return () => onCardHeight?.(0);
         const ro = new ResizeObserver(report);
@@ -706,6 +748,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
 
     return (
         <>
+            {open && !covered && picking && <MapCross markRef={mark} inset={wide ? {left: leftWidth} : {top: cardBottom, bottom: 76}}/>}
             {open && !covered && picking && (
                 <div role="status" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:right-2 sm:w-[380px] flex items-center gap-3 rounded-sheet glass text-ink p-2 pl-4 shadow-control">
                     <span className="flex-1 min-w-0 text-body font-semibold">{t(picking === 'from' ? 'route.from' : 'route.to')}: {t('route.tapMap')}</span>
@@ -720,7 +763,11 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
             ) : (
                 <>
                     {cardShown && <RouteCard {...body} cardRef={card} onBack={onClose}/>}
-                    <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go}>
+                    <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox}
+                                 small={goable && computed?.result.ok ? {
+                                     text: routeSummary(computed.result, computed.depart, t), note: smallNote({departs: computed.why, depart: computed.depart, closed}, new Date(), t),
+                                     action: <Button data-testid="go" className="shrink-0" onClick={onGo}>{t('follow.go')}</Button>,
+                                 } : undefined} shrink={plan}>
                         {/* the answer first: under the switches it would be below the edge of the sheet */}
                         <RouteSteps {...body}>
                             <RouteSwitches {...body}/>

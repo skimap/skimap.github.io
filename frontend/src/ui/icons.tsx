@@ -33,6 +33,11 @@ export const VerifiedIcon = ({ size = 22 }: P) => (
         <path d="m7 12.5 3.5 3.5L17 9" stroke="var(--surface)" strokeWidth={3} />
     </Svg>
 );
+export const CrossIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 3v6M12 15v6M3 12h6M15 12h6" />
+    </Svg>
+);
 const CLOUD = 'M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.6 1.6A3.2 3.2 0 0 0 7 18z';
 /** The sky of a day: the sun is amber, what falls from a cloud is blue: drops as lines, snow as flakes. */
 export const SkyIcon = ({ sky, size = 22 }: P & { sky: 'sun' | 'part' | 'cloud' | 'rain' | 'snow' }) => (

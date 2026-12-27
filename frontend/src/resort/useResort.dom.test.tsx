@@ -27,8 +27,8 @@ function fakeMap(center: At, zoom: number) {
         getZoom: () => at.zoom, getCenter: () => ({lng: at.center[0], lat: at.center[1]}), isMoving: () => false,
         getBounds: () => ({getWest: () => at.center[0] - half(), getEast: () => at.center[0] + half(), getSouth: () => at.center[1] - half(), getNorth: () => at.center[1] + half()}),
         getContainer: () => ({clientWidth: 375, clientHeight: 812}), getBearing: () => 0, fitBounds: vi.fn(), flyTo: vi.fn(),
-        start: () => on.movestart.forEach(f => f()),
-        go(center: At, zoom: number) { at.center = center; at.zoom = zoom; on.movestart.forEach(f => f()); on.moveend.forEach(f => f()) },
+        start: (e: object = {}) => on.movestart.forEach(f => (f as (e: object) => void)(e)),
+        go(center: At, zoom: number) { at.center = center; at.zoom = zoom; on.movestart.forEach(f => (f as (e: object) => void)({})); on.moveend.forEach(f => f()) },
     }
 }
 
@@ -167,4 +167,38 @@ it('keeps the line of such an area while the tiles of the next view load', async
     expect(t.slug()).toBe('terep-lipka')
     await t.go(AWAY, 13)
     expect(t.slug()).toBeNull()
+})
+
+const picked = async (t: Awaited<ReturnType<typeof setup>>, by: {id?: string; name: string; at: [number, number]}) => {
+    act(() => t.now().pick(by, true))
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+}
+it('shows the whole of a ski area that is picked in the search, clear of the field and the bottom bar', async () => {
+    const t = await setup()
+    await picked(t, {id: 'a', name: 'a', at: [47, 12]})
+    expect(t.map.fitBounds).toHaveBeenCalledTimes(1)
+    const [box, options] = t.map.fitBounds.mock.calls[0]
+    expect(box).toEqual([[11.97, 46.97], [12.03, 47.03]])
+    expect(options.padding.top).toBeGreaterThanOrEqual(120)
+    expect(options.padding.bottom).toBeGreaterThanOrEqual(70)
+    expect(options.padding.bottom).toBeLessThan(200) // no card is open
+})
+it('goes to a picked place without a page as before', async () => {
+    const t = await setup()
+    await picked(t, {id: 'zzz', name: 'zzz', at: [50, 20]})
+    expect(t.map.flyTo.mock.calls[0][0]).toMatchObject({center: [20, 50], zoom: 13})
+    expect(t.map.fitBounds).not.toHaveBeenCalled()
+})
+it('leaves the map alone once the person has moved it', async () => {
+    const t = await setup()
+    act(() => { t.now().pick({id: 'a', name: 'a', at: [47, 12]}, true); t.map.start({originalEvent: {}}) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    expect(t.map.fitBounds).not.toHaveBeenCalled()
+})
+it('does not move the map for a pick that moves it itself', async () => {
+    const t = await setup()
+    act(() => t.now().pick({id: 'a', name: 'a', at: [47, 12]}))
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    expect(t.map.flyTo).not.toHaveBeenCalled()
+    expect(t.map.fitBounds).not.toHaveBeenCalled()
 })

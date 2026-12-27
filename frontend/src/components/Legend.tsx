@@ -103,7 +103,8 @@ function PisteBar({recorded, children}: {recorded: boolean; children?: ReactNode
     );
 }
 
-/** The switch for the tracks and slope sections. */
+/** The switch for the tracks and slope sections. On a phone right under the colours, where the sheet shows it without
+ *  scrolling; in a laptop's panel in the row of the others. */
 function RecordedSwitch({layer, hasSurface, hasNames, recorded = true, onRecorded}: Pick<LayerProps, 'layer' | 'hasSurface' | 'hasNames' | 'recorded' | 'onRecorded'>) {
     const {t} = useLang();
     if (layer !== 'piste' || !hasSurface || !hasNames) return null;
@@ -207,8 +208,9 @@ function MiniStrip({layer}: {layer: LayerId}) {
 }
 
 /** The switches for the slope and lift names, in the views that draw them, and the one for the huts and toilets, in
- *  every view. `two`: beside each other, so that the panel of a laptop covers less of the map. */
-function DrawnSwitches({layer, hasNames, names = NAMES_ON, onNames, hasHuts, huts = true, onHuts, two = false}: Pick<LayerProps, 'layer' | 'hasNames' | 'names' | 'onNames' | 'hasHuts' | 'huts' | 'onHuts'> & {two?: boolean}) {
+ *  every view. `two`: beside each other, so that the panel of a laptop covers less of the map. `children`: a switch
+ *  that goes after them. */
+function DrawnSwitches({layer, hasNames, names = NAMES_ON, onNames, hasHuts, huts = true, onHuts, two = false, children}: Pick<LayerProps, 'layer' | 'hasNames' | 'names' | 'onNames' | 'hasHuts' | 'huts' | 'onHuts'> & {two?: boolean; children?: ReactNode}) {
     const {t} = useLang();
     const named = hasNames && drawsNames(layer);
     if (!named && !hasHuts) return null;
@@ -219,6 +221,7 @@ function DrawnSwitches({layer, hasNames, names = NAMES_ON, onNames, hasHuts, hut
                 <SwitchRow label={t('names.lifts')} checked={names.lifts} onChange={lifts => onNames?.({...names, lifts})}/>
             </>}
             {hasHuts && <SwitchRow label={t('layers.huts')} checked={huts} onChange={on => onHuts?.(on)}/>}
+            {children}
         </div>
     );
 }
@@ -287,13 +290,14 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
                             </div>
                         </div>
                     ))}
-                    <RecordedSwitch layer={layer} hasSurface={hasSurface} hasNames={hasNames} recorded={recorded} onRecorded={onRecorded}/>
                     {recorded && <span className="flex items-center gap-1 whitespace-nowrap">
                         <span className="inline-block w-5 h-[3px]" style={{background: LIFT_DASH}}/>
                         {t('lift')}
                     </span>}
                     {hasSurface && <SurfaceKeys recorded={recorded}/>}
-                    <DrawnSwitches {...drawn} two/>
+                    <DrawnSwitches {...drawn} two>
+                        <RecordedSwitch layer={layer} hasSurface={hasSurface} hasNames={hasNames} recorded={recorded} onRecorded={onRecorded}/>
+                    </DrawnSwitches>
                 </div>
             )}
             {open && layer === 'heat' && <div className="px-3 pb-3 w-56"><HeatKey/><DrawnSwitches {...drawn}/></div>}

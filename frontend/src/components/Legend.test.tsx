@@ -166,15 +166,14 @@ describe('the switch for the recordings', () => {
         renderToStaticMarkup(<LayersSheet open layer="piste" hasHeat hasSun hasSurface hasNames onLayerChange={noop} onClose={noop} {...p}/>),
         renderToStaticMarkup(<Legend layer="piste" hasHeat hasSun hasSurface hasNames onLayerChange={noop} onOpenLayers={noop} {...p}/>),
     ];
-    it('is right under the steepness colours, with its state', () => {
+    it('is right under the colours on a phone, and beside the huts on a laptop, with its state', () => {
         for (const recorded of [true, false]) {
-            for (const h of both({recorded})) {
-                const at = h.indexOf(T['layers.recorded']);
-                expect(at).toBeGreaterThan(h.indexOf(T['group.black']));
-                expect(h.indexOf(T['names.runs'])).toBeGreaterThan(at);
-                expect(h.indexOf('role="switch"')).toBeLessThan(at);
-                expect(h.slice(h.indexOf('role="switch"')).startsWith(`role="switch" aria-checked="${recorded}"`)).toBe(true);
-            }
+            const [sheet, panel] = both({recorded, hasHuts: true}).map(h =>
+                [...h.matchAll(/role="switch" aria-checked="(\w+)".*?<span class="block[^"]*">([^<]+)</g)].map(m => [m[2], m[1]]));
+            const mine = [T['layers.recorded'], String(recorded)];
+            const others = [[T['names.runs'], 'true'], [T['names.lifts'], 'true'], [T['layers.huts'], 'true']];
+            expect(sheet).toEqual([mine, ...others]);
+            expect(panel).toEqual([...others, mine]);
         }
     });
     it('off, takes the keys of the recordings with it and does not say that nobody was there', () => {

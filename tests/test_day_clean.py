@@ -620,6 +620,25 @@ def test_an_end_is_cut_when_only_its_raw_or_its_surviving_point_is_at_a_lift():
     assert got["parts"] == clean_day([seg], fx["resorts"])["parts"]
 
 
-def test_an_end_at_a_lift_outside_every_resort_still_loses_its_circle():
+def test_an_end_at_a_lift_far_from_every_resort_centre_is_left_whole():
     fx = load("open_ends")
-    assert clean_day(fx["segments"], [], on_slope(fx))["parts"] == clean_day(fx["segments"], [])["parts"]
+    far = [["Elsewhere", 46.0, 10.0]]  # the far lifts of a big resort are over 5 km from its centre
+    whole = clean_day(fx["segments"], fx["resorts"], on_slope(fx))["parts"]
+    assert clean_day(fx["segments"], far, on_slope(fx))["parts"] == whole
+    assert clean_day(fx["segments"], None, on_slope(fx))["parts"] == whole
+
+
+def test_a_door_outside_every_resort_keeps_its_circle_when_the_other_end_is_at_a_lift():
+    fx = load("open_start")
+    seg = fx["segments"][0]
+    (part,) = clean_day([seg], [], on_slope(fx))["parts"]
+    assert part["points"][0][:3] == tuple(seg[0][:3])
+    assert all(haversine(p, seg[-1]) >= 300 for p in part["points"])
+
+
+def test_a_circle_stays_when_only_one_point_of_the_end_is_at_a_lift():
+    fx = load("open_start")
+    seg = fx["segments"][0]
+    glitch = [seg[0][0] + 0.018, seg[0][1], seg[0][2], seg[0][3] - 3]
+    parts = clean_day([[glitch] + seg], [], on_slope(fx))["parts"]
+    assert all(haversine(p, seg[0]) >= 300 for part in parts for p in part["points"])

@@ -17,15 +17,13 @@ const line = (area: string) => ({properties: {area}, geometry: {type: 'LineStrin
 const list = [resort('a', A), resort('b', B), resort('pass', A, {pass: true, box: [11.9, 46.9, 12.1, 47.1]})]
 
 function fakeMap(center: At, zoom: number) {
-    const on = {movestart: new Set<() => void>(), moveend: new Set<() => void>(), idle: new Set<() => void>()}
+    const on = {movestart: new Set<() => void>(), moveend: new Set<() => void>(), idle: new Set<() => void>(), sourcedata: new Set<() => void>()}
     const tiles = {loaded: true, runs: [] as {properties: {area: string}; geometry: {type: 'LineString'; coordinates: At[]}}[]}
     const at = {center, zoom}
     const half = () => 0.35 * 2 ** (10 - at.zoom)
     return {
         on: (e: keyof typeof on, f: () => void) => on[e].add(f), off: (e: keyof typeof on, f: () => void) => on[e].delete(f),
-        once: (e: 'idle', f: () => void) => on[e].add(f), tiles,
-        idle: () => [...on.idle].forEach(f => { on.idle.delete(f); f() }),
-        areTilesLoaded: () => tiles.loaded, getSource: () => ({}), querySourceFeatures: () => tiles.loaded ? tiles.runs : [],
+        tiles, sourcedata: () => [...on.sourcedata].forEach(f => f()), isSourceLoaded: () => tiles.loaded, getSource: () => ({}), querySourceFeatures: () => tiles.loaded ? tiles.runs : [],
         getZoom: () => at.zoom, getCenter: () => ({lng: at.center[0], lat: at.center[1]}), isMoving: () => false,
         getBounds: () => ({getWest: () => at.center[0] - half(), getEast: () => at.center[0] + half(), getSouth: () => at.center[1] - half(), getNorth: () => at.center[1] + half()}),
         getContainer: () => ({clientWidth: 375, clientHeight: 812}), getBearing: () => 0, fitBounds: vi.fn(), flyTo: vi.fn(),
@@ -152,8 +150,21 @@ it('finds such an area once its tiles are there', async () => {
     t.map.tiles.runs = [line('p')]
     t.map.tiles.loaded = false
     await t.go(P, 13)
-    expect(t.slug()).toBe('a') // the nearest one it knows so far
+    expect(t.slug()).toBeNull() // not the recorded neighbour in the meantime
+    act(() => t.map.sourcedata())
+    expect(t.slug()).toBeNull()
     t.map.tiles.loaded = true
-    await act(async () => { t.map.idle(); await vi.advanceTimersByTimeAsync(1) })
+    await act(async () => { t.map.sourcedata(); await vi.advanceTimersByTimeAsync(1) })
     expect(t.slug()).toBe('terep-lipka')
+})
+
+it('keeps the line of such an area while the tiles of the next view load', async () => {
+    const t = await setup(AWAY, 13)
+    t.map.tiles.runs = [line('p')]
+    await t.go(P, 13)
+    t.map.tiles.loaded = false
+    await t.go([12.022, 47], 13)
+    expect(t.slug()).toBe('terep-lipka')
+    await t.go(AWAY, 13)
+    expect(t.slug()).toBeNull()
 })

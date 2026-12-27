@@ -60,7 +60,7 @@ interface Props {
     /** The days tab asks for a sign-in when a batch needs one (the account window itself shows it). */
     onNeedSignIn: () => void;
     /** A day tile was chosen: the window closes and the day is drawn on the map. */
-    onShowDay: (id: string, label: string) => void;
+    onShowDay: (day: MyUpload) => void;
     /** All their ski areas on the map: the window closes for it. */
     onAreas?: (days: MyUpload[]) => void;
     /** A day being added is drawn on the map (true) or gone from it. */
@@ -105,7 +105,7 @@ export default function AccountWindow({open, onClose, session, tab, onTab, onSig
 
 /** The person's ski days: the same body as the ski day window. */
 function DaysTab({session, map, resorts, onNeedSignIn, onShowDay, onAreas, onDrawn}: {
-    session: WindowSession; map: maplibregl.Map | null; resorts: Record<string, [number, number]>; onNeedSignIn: () => void; onShowDay: (id: string, label: string) => void;
+    session: WindowSession; map: maplibregl.Map | null; resorts: Record<string, [number, number]>; onNeedSignIn: () => void; onShowDay: (day: MyUpload) => void;
     onAreas?: (days: MyUpload[]) => void; onDrawn?: (drawn: boolean) => void;
 }) {
     return (

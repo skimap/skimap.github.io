@@ -55,9 +55,43 @@ export function fitPadding(wide: boolean, height: number, rightPanel = 0): {top:
   return wide ? {top: 90, left: 60, right: rightPanel > 0 ? rightPanel + PANEL_GAP : 60, bottom: 60} : {top: 90, left: 30, right: 30, bottom: Math.round(height * 0.5)}
 }
 
+/** What a day's card and picture ask of the first view: the card over the map's lower part (`bottom` px, 0 where it stands
+ *  beside the track), and the picture's shape (width over height), so that the whole track fits into it. */
+export interface Frame { bottom: number; aspect: number }
+/** Room between the track and the picture's edge, in the map's px. */
+const FRAME_EDGE = 14
+
+/** `pad`, with more on both sides where the free piece of the map is wider or higher than a picture of this shape can show. */
+export function frameFor(pad: {top: number; left: number; right: number; bottom: number}, aspect: number, width: number, height: number) {
+  const x = Math.max(0, width - pad.left - pad.right - (Math.min(width, height * aspect) - 2 * FRAME_EDGE)) / 2
+  const y = Math.max(0, height - pad.top - pad.bottom - (Math.min(height, width / aspect) - 2 * FRAME_EDGE)) / 2
+  return {top: pad.top + y, left: pad.left + x, right: pad.right + x, bottom: pad.bottom + y}
+}
+
+/** Fits the view to the parts, above the sheet and beside a docked right panel of `rightPanel` px. */
+export function fitParts(map: maplibregl.Map, parts: Part[], rightPanel = 0, frame?: Frame, duration = 600): void {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity
+  for (const p of parts) for (const pt of p.points) {
+    w = Math.min(w, pt[1]); e = Math.max(e, pt[1]); s = Math.min(s, pt[0]); n = Math.max(n, pt[0])
+  }
+  if (!Number.isFinite(w)) return
+  try {
+    const {innerWidth, innerHeight} = window
+    const wide = typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches
+    const base = fitPadding(wide, innerHeight, rightPanel)
+    const pad = clearOf(frame && frame.bottom > 0 ? {...base, bottom: frame.bottom + 16} : base,
+      typeof document === 'undefined' ? {top: 0, left: 0} : covered(), innerWidth, innerHeight)
+    map.fitBounds([[w, s], [e, n]], fitOptions(map, {padding: frame ? frameFor(pad, frame.aspect, innerWidth, innerHeight) : pad, maxZoom: 15, duration}))
+  } catch { /* a map that cannot fit stays where it is */ }
+}
+
+/** The track is seen on the map: its layer is there and no longer draws itself. */
+export const lineShown = (map: Pick<maplibregl.Map, 'getLayer' | 'getPaintProperty'>): boolean =>
+  !!map.getLayer(LAYER) && map.getPaintProperty(LAYER, 'line-opacity') === 1
+
 /** Shows the parts on the map, drawn run after run from the top of each, and fits the view to them (above the sheet, beside a docked right panel of
  * `rightPanel` px). Returns the remover. */
-export function showPreview(map: maplibregl.Map, parts: Part[], rightPanel = 0): () => void {
+export function showPreview(map: maplibregl.Map, parts: Part[], rightPanel = 0, frame?: Frame): () => void {
   let shown = !canGrow()
   const redraw = () => { try { draw(map, parts, shown) } catch { /* style not ready: styledata comes */ } }
   const show = () => {
@@ -66,15 +100,7 @@ export function showPreview(map: maplibregl.Map, parts: Part[], rightPanel = 0):
   }
   redraw()
   map.on('styledata', redraw) // a layer switch replaces the style and drops the source
-  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity
-  for (const p of parts) for (const pt of p.points) {
-    w = Math.min(w, pt[1]); e = Math.max(e, pt[1]); s = Math.min(s, pt[0]); n = Math.max(n, pt[0])
-  }
-  if (Number.isFinite(w)) {
-    try {
-      map.fitBounds([[w, s], [e, n]], fitOptions(map, {padding: clearOf(fitPadding(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches, window.innerHeight, rightPanel), typeof document === 'undefined' ? {top: 0, left: 0} : covered(), window.innerWidth, window.innerHeight), maxZoom: 15, duration: 600}))
-    } catch { /* a map that cannot fit stays where it is */ }
-  }
+  fitParts(map, parts, rightPanel, frame)
   const stop = shown ? null : growLines(map, {
     lines: parts.flatMap(p => steepRuns(p.points)).map(r => ({...r, round: true})),
     width: WIDTH, casing: CASING_WIDTH, ms: growMs(parts.length), done: show,

@@ -14,7 +14,7 @@ const wrap = (el: React.ReactElement, lang = 'en') => {
   vi.stubGlobal('navigator', {language: lang})
   return renderToStaticMarkup(<LangProvider>{el}</LangProvider>)
 }
-const summary = {resort: 'Kaprun', descents: 3, totalDrop: 900, longest: 500, steepestAvg: 30}
+const summary = {resort: 'Kaprun', descents: 3, totalDrop: 900, longest: 500, steepest: 30}
 const item = (name: string, status: BatchItem['status'], extra: Partial<BatchItem> = {}): BatchItem =>
   ({key: name, name, file: null, status, code: null, summary: null, parts: null, tries: 0, ...extra})
 const snap = (items: BatchItem[], extra: Partial<BatchSnapshot> = {}): BatchSnapshot =>

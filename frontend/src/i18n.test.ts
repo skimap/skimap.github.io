@@ -128,7 +128,7 @@ describe('names (UX sequences naming pass)', () => {
     ['day.title', 'Add your ski day', 'Síelős napod hozzáadása'],
     ['day.signIn.title', 'Sign in to add your ski day', 'Jelentkezz be a síelős napod hozzáadásához'],
     ['day.mine', 'Your ski days', 'Síelős napjaim'],
-    ['day.stat.steepest', 'Steepest run (average)', 'Legmeredekebb lesiklás (átl.)'],
+    ['day.stat.steepest', 'Steepest 200 m', 'Legmeredekebb 200 m'],
     ['day.stat.drop', 'Vertical skied', 'Lesiklott szint'],
     ['day.signIn.passkey', 'Continue with a passkey (Face ID, fingerprint or screen lock)', 'Folytatás hozzáférési kulccsal (arc, ujjlenyomat vagy képernyőzár)'],
     ['day.signIn.create', 'Create a passkey (Face ID, fingerprint or screen lock)', 'Hozzáférési kulcs létrehozása (arc, ujjlenyomat vagy képernyőzár)'],

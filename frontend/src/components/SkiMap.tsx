@@ -73,6 +73,11 @@ import {findDay, readDayLink} from '../day/dayLink';
 import {takeShared} from '../day/shared';
 import DaySheet from './DaySheet'
 import {useTrackView} from './useTrackView'
+import ShownDaySheet from './ShownDaySheet'
+import {DAY_ASPECT, useDayPicture} from './useDayPicture'
+import type {ShownDay} from '../day/dayPicture'
+import {dayLabel} from '../day/daysModel'
+import {summarize} from '../day/summary'
 import ShownDayChip from './ShownDayChip'
 import ResortSheet from './ResortSheet'
 import EmbedSheet from './EmbedSheet'
@@ -112,6 +117,8 @@ interface SkiMapProps {
 }
 
 
+/** The day's card from 640 px: BottomSheet's width and the gap beside it. */
+const DAY_CARD_WIDTH = 388
 const LAYER_STORAGE_KEY = 'skimap.layer';
 
 function loadLayer(): LayerId {
@@ -642,21 +649,30 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [shownFrom, setShownFrom] = useState<'days' | 'reports'>('days');
     /** The day being added is on the map: like a shown day, it needs the map to step back. */
     const [dayDrawn, setDayDrawn] = useState(false);
-    const track = useTrackView(trackOn, map, daySession.token, chrome.rightPanel === 'reports' ? chrome.rightWidth : 0);
+    /** The own day on the map: it has a card with its numbers. Null for a track from the reports. */
+    const [shownDay, setShownDay] = useState<ShownDay | null>(null);
+    const dayCard = shownDay !== null && held(sheets, 'shownDay');
+    const track = useTrackView(trackOn, map, daySession.token, chrome.rightPanel === 'reports' ? chrome.rightWidth : dayCard && wide ? DAY_CARD_WIDTH : 0,
+        dayCard ? () => ({aspect: DAY_ASPECT, bottom: wide ? 0 : document.querySelector('[data-testid="shown-day"]')?.closest('section')?.offsetHeight ?? 0}) : undefined);
+    const dayNumbers = useMemo(() => track.parts && shownDay && track.showingId === shownDay.id ? summarize({parts: track.parts}, shownDay.resort) : null, [track.parts, track.showingId, shownDay]);
+    const dayPicture = useDayPicture({map, day: shownDay, parts: dayNumbers && track.parts, numbers: dayNumbers, open: dayCard, plain: activeLayer === 'piste', lang, toast: showToast,
+        before: useCallback(() => { if (activeLayer !== 'piste') setLayer('piste'); }, [activeLayer, setLayer]), refit: track.refit});
+    // The card goes with its track: cleared, signed out, or not loaded.
+    useEffect(() => { if (!trackOn || !daySession.token || track.failedId) hide('shownDay'); }, [trackOn, daySession.token, track.failedId, hide]);
     const daysOpen = isOpen(sheets, 'day') || (isOpen(sheets, 'account') && accountTab === 'days');
     useEffect(() => { if (daysOpen) setTrackOn(false); }, [daysOpen]);
     useEffect(() => { if (track.failedId) showToast('day.showFailed'); }, [track.failedId, showToast]);
     const [shownLabel, setShownLabel] = useState('');
     // A notification's link named a day that is gone: said on the list until it is closed or a day is shown.
     const [linkGone, setLinkGone] = useState(false);
-    const showDay = useCallback((id: string, label: string) => {
+    const showDay = useCallback((day: ShownDay) => {
         setLinkGone(false);
-        setShownLabel(label);
+        setShownDay(day);
         setShownFrom('days');
         setDocked(false);
         setTrackOn(true);
-        void track.toggle(id);
-        setSheets(s => closeSheet(closeSheet(s, 'day'), 'account'));
+        void track.toggle(day.id);
+        setSheets(s => openSheet(closeSheet(closeSheet(s, 'day'), 'account'), 'shownDay'));
     }, [track]);
     // A day named by the address is shown once, as from the list; signed out, after the sign-in.
     const dayAsked = useRef(opening.day);
@@ -674,8 +690,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         const signIn = () => { signInFor.current = 'link'; show('signIn'); };
         if (!token) { signIn(); return; }
         dayAsked.current = null;
-        void findDay(ask.id, token, lang).then(found => {
-            if (found.kind === 'show') { showDay(found.id, found.label); return; }
+        void findDay(ask.id, token).then(found => {
+            if (found.kind === 'show') { showDay(found.day); return; }
             if (found.kind === 'signIn') { dayAsked.current = ask; setToken(null); return; }
             setLinkGone(found.kind === 'gone');
             show('day');
@@ -686,6 +702,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const showReport = useCallback((id: string, label: string) => {
         if (track.showingId === id) { void track.toggle(id); return; }
         setShownLabel(label);
+        setShownDay(null);
         setShownFrom('reports');
         setTrackOn(true);
         void track.toggle(id);
@@ -712,9 +729,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         invite: live.enabled && joining && sheets.top !== 'join',
         update: newVersion && !openWork && !tourShown,
         group: live.enabled && (live.status === 'sharing' || live.status === 'offline'),
-        day: track.showingId !== null,
-        resort: resort !== null && !resortOffered && !held(sheets, 'resort'),
-        zoomed: resort !== null && resortOffered,
+        day: track.showingId !== null && !dayCard,
+        // the day's card names the resort already
+        resort: !dayCard && resort !== null && !resortOffered && !held(sheets, 'resort'),
+        zoomed: !dayCard && resort !== null && resortOffered,
         offline,
         unsaved: offlineAt === 'unsaved',
     });
@@ -780,7 +798,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                         {status?.kind === 'group' && live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
                             <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
                                        meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
-                        {status?.kind === 'day' && <ShownDayChip label={shownLabel} from={shownFrom} onBack={backToShown} onClear={() => setTrackOn(false)}/>}
+                        {status?.kind === 'day' && <ShownDayChip label={shownDay ? dayLabel(shownDay, lang) : shownLabel} from={shownFrom} onOpen={shownDay ? () => show('shownDay') : undefined} onBack={backToShown} onClear={() => setTrackOn(false)}/>}
                         {status?.kind === 'resort' && resort && <ResortChip resort={resort} onClick={() => show('resort')} onClose={closeResortChip}/>}
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline} view={offlineAt}/>}
                     </StatusLine>
@@ -885,6 +903,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
             <EmbedSheet resort={isOpen(sheets, 'embed') ? resort : null} onClose={() => hide('embed')}/>
             <MyAreasSheet mine={ownAreas.mine} open={isOpen(sheets, 'areas')} onClose={() => hide('areas')} onArea={showArea} onShare={() => void ownAreas.share()} busy={ownAreas.busy}/>
+            {shownDay && <ShownDaySheet day={shownDay} numbers={dayNumbers} open={isOpen(sheets, 'shownDay')} onClose={() => hide('shownDay')} onShare={() => void dayPicture.share()} busy={dayPicture.busy}/>}
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} onBox={setCardBox}/>
             <HutSheet hut={isOpen(sheets, 'hut') ? hut : null} onClose={() => hide('hut')} onBox={setCardBox}
                       onRouteHere={hasRoutes(manifest) && hut ? () => routeTo(hut.at) : undefined}

@@ -1,6 +1,6 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import type {MyUpload} from '../day/client'
-import {chipCounts, dayLabel, dayText, filterDays, NO_FILTER, resortsOf, seasonsOf, type DayFilter, type StatusFilter} from '../day/daysModel'
+import {chipCounts, dayText, filterDays, NO_FILTER, resortsOf, seasonsOf, type DayFilter, type StatusFilter} from '../day/daysModel'
 import {countKey, format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {CheckIcon, MoreIcon} from '../ui/icons'
@@ -66,7 +66,7 @@ interface TilesProps {
     /** The tile whose menu is open. */
     menuId: string | null;
     failedId?: string | null;
-    onShow: (id: string, label: string) => void;
+    onShow: (day: MyUpload) => void;
     onMenu: (id: string | null) => void;
     onHide: (id: string, hidden: boolean) => void;
     /** Whether the day is the person's own skiing (absent: the server does not know this). */
@@ -118,7 +118,7 @@ function DayTile({day, ...p}: TilesProps & {day: MyUpload}) {
     const item = 'w-full min-h-[44px] sm:min-h-[32px] px-3 text-left text-callout font-semibold bg-transparent border-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text active:bg-surface-2';
     return (
         <li data-testid="day-tile" className="relative flex flex-col bg-surface-2 rounded-tile min-w-0">
-            <button type="button" onClick={() => p.onShow(day.id, dayLabel(day, lang))}
+            <button type="button" onClick={() => p.onShow(day)}
                     className="flex flex-col gap-2 p-3 text-left bg-transparent border-none cursor-pointer text-ink rounded-tile min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
                 <span className="block w-[calc(100%-36px)] aspect-[4/3] bg-surface rounded-sm overflow-hidden"><TrackSketch sketch={day.sketch} size={96}/></span>
                 <span className="text-footnote text-ink-2">{dayText(day, lang)}</span>

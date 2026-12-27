@@ -108,8 +108,16 @@ export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnkn
         const look = (moved: boolean) => {
             const n = ++turn
             byMove = moved
-            const show = (list: Candidate<Resort>[]) => {
-                if (live && n === turn && !map.isMoving()) setShown(now => !moved && now && !now.offered ? now : nextShown(now, list, viewOf(map), closed.current))
+            // The runs of the areas that nobody has recorded come with the map's tiles. Until those are here the line of the
+            // area that the map is still at stays, and no other one comes: it could be a recorded neighbour's.
+            const early = !!areasUrl && !!map.getSource('europe') && !map.isSourceLoaded('europe')
+            const show = (list: Candidate<Resort>[], early = false) => {
+                if (live && n === turn && !map.isMoving()) setShown(now => {
+                    if (!moved && now && !now.offered) return now
+                    const view = viewOf(map), next = nextShown(now, list, view, closed.current)
+                    if (!early || next === now) return next
+                    return now && isAt(pointsOf(now.resort), view) ? now : null
+                })
             }
             if (quiet || map.getZoom() < FAR_ZOOM - 1) { show([]); return }
             loadResorts(url).then(async list => {
@@ -117,13 +125,13 @@ export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnkn
                 const place = areasUrl ? nearestOf(placesOn(map, new Set(list.map(r => r.id))), center) : null
                 const nearer = place && nearestOf<unknown>([...own, place], center) === place
                 const page = nearer && areasUrl ? await loadPlace(areasUrl, {id: place.area}).catch(() => null) : null
-                show(place && page ? [...own, {area: page, points: place.points}] : own)
+                show(place && page ? [...own, {area: page, points: place.points}] : own, early)
             }).catch(() => show([]))
-            // the runs of the areas that nobody has recorded come with the map's tiles
-            if (areasUrl && !map.areTilesLoaded()) map.once('idle', onIdle)
+            if (early) { map.on('sourcedata', onTiles); map.on('idle', onTiles) }
         }
-        const onIdle = () => look(byMove)
-        const wait = () => { window.clearTimeout(timer); map.off('idle', onIdle) }
+        const stop = () => { map.off('sourcedata', onTiles); map.off('idle', onTiles) }
+        const onTiles = () => { if (map.isSourceLoaded('europe')) { stop(); look(byMove) } }
+        const wait = () => { window.clearTimeout(timer); stop() }
         const soon = (moved: boolean) => { wait(); timer = window.setTimeout(() => look(moved), SETTLE_MS) }
         const onEnd = () => soon(true)
         map.on('movestart', wait)

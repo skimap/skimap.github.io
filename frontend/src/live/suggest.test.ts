@@ -1,4 +1,5 @@
 import {describe, expect, it} from 'vitest'
+import {paced} from '../day/pace'
 import {parseRoutes} from '../route/graph'
 import type {Member} from './client'
 import {suggestMeet} from './suggest'
@@ -29,6 +30,10 @@ describe('where to meet', () => {
         // up from the village: 300 s to the middle; down from A: 120 s
         expect(suggestMeet(graph, [at('a', A), at('v', V)])).toMatchObject({lift: 'Talbahn', end: 'top'})
         expect(suggestMeet(graph, [at('a', A), at('v', V)])!.reach[0]).toMatchObject({id: 'v', seconds: 300})
+    })
+    it('counts this phone\'s person at their own speed, and the friends at everybody\'s', () => {
+        const mine = {id: 'a', graph: paced(graph, {factors: [1, 2, 1, 1], today: 1})}
+        expect(suggestMeet(graph, [at('a', A), at('b', B)], {mine})!.reach).toEqual([{id: 'a', name: 'A', seconds: 240}, {id: 'b', name: 'B', seconds: 180}])
     })
     it('takes no lift once they have stopped', () => {
         const s = suggestMeet(graph, [at('a', A), at('v', V)], {noLifts: true})!

@@ -13,6 +13,7 @@ import OwnerTools from './OwnerTools';
 import PriorityList from './PriorityList';
 import BottomSheet from './BottomSheet'
 import {ActionNote} from './DaySheet'
+import MySpeedGroup from './MySpeed'
 import ShortcutKey from './ShortcutKey'
 import {TellSwitch} from './TellDays'
 import {useBackClose} from './useBackClose'
@@ -316,6 +317,7 @@ export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, repo
                 <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
                 {token && <TellSwitch token={token}/>}
             </ListGroup>
+            {token && <MySpeedGroup key={`speed-${reloads}`} token={token}/>}
             {token && <ShortcutKey key={reloads} token={token} owner={!!owner}/>}
             {owner && <>
                 <ListGroup label={t('account.ownerSection')}>
@@ -346,6 +348,7 @@ export function ProfileTab({a, onAddDay, onSeeAll, owner, token}: {a: AccountSta
                 <ListRow testId="account-see-all" title={t('account.seeAll')} chevron onClick={onSeeAll}/>
                 {token && <TellSwitch token={token}/>}
             </ListGroup>
+            {token && <MySpeedGroup key={`speed-${a.reloads}`} token={token}/>}
             {token && <ShortcutKey key={a.reloads} token={token} owner={!!owner}/>}
             <AccountIdCard id={a.id}/>
             {owner && <>

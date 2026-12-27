@@ -5,6 +5,7 @@ import {anyBadDay, batchCounts, readDay} from '../day/batch'
 import {loadResortCentres} from '../day/resortCentres'
 import {rememberSent} from '../day/sentMemory'
 import {batchRun, refreshAfter, shouldAutoResume, type BatchSnapshot} from '../day/batchRun'
+import {refreshPace, setMine as setDayMine} from '../day/pace'
 import {deleteUpload, hideUpload, me, myUploads, upload, type MyUpload} from '../day/client'
 import {dayOk, localToday} from '../day/dayDate'
 import {afterDelete, afterHide, afterUpload, closeAction, createGuard, createLife, REJECT_CODES, rejectCode, type ActionError, type DayView, type PreviewView, type RejectCode} from '../day/dayState'
@@ -349,6 +350,7 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
         void guard.current.run(async () => {
             setConfirmId(null); setActionError(null);
             const r = await deleteUpload(id, token);
+            if (r.ok) void refreshPace(token, true);
             if (life.current.alive()) settle(afterDelete(r));
         });
     };
@@ -362,6 +364,17 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
         });
     };
 
+    /** Somebody else's recording does not count for the person's speed. */
+    const own = (id: string, isMine: boolean) => {
+        if (!token) return;
+        void guard.current.run(async () => {
+            setActionError(null);
+            const r = await setDayMine(token, id, isMine);
+            if (r.ok) void refreshPace(token, true);
+            if (life.current.alive()) settle(afterHide(r));
+        });
+    };
+
     const addAnother = () => { life.current.invalidate(); setView(PICK); choose(); };
     const finished = view.kind === 'done' || batchFinished(batch);
     const footer = batch || hasPreview(view) || view.kind === 'done'
@@ -370,7 +383,7 @@ export function useDayFlow({open, kept = false, token, onNeedSignIn, onClose, ma
                      offer={token ? <TellOffer token={token}/> : undefined}/>
         : undefined;
     return {view, batch, mine, actionError, confirmId, setConfirmId, menuId, setMenuId, input, close, takeFiles, choose, footer, finished,
-        remove, hide, setDay, setBatchDay: batchRun.setDay, retry: (i: number) => void batchRun.retry(i, token)};
+        remove, hide, own, setDay, setBatchDay: batchRun.setDay, retry: (i: number) => void batchRun.retry(i, token)};
 }
 export type DayFlow = ReturnType<typeof useDayFlow>;
 
@@ -424,7 +437,7 @@ export function YourDaysBody({flow, token, onShowDay, onAreas, onNeedSignIn, inl
                     {mine.status === 'ready' && onAreas && !batch && !hasPreview(view) && <MyAreasButton days={mine.uploads} onClick={() => onAreas(mine.uploads)}/>}
                     {mine.status === 'ready' && (
                         <DaysList days={mine.uploads} confirmId={flow.confirmId} menuId={flow.menuId} onShow={onShowDay} onMenu={flow.setMenuId}
-                                  onHide={flow.hide} onAsk={flow.setConfirmId} onDelete={flow.remove} onCancel={() => flow.setConfirmId(null)}/>
+                                  onHide={flow.hide} onMine={flow.own} onAsk={flow.setConfirmId} onDelete={flow.remove} onCancel={() => flow.setConfirmId(null)}/>
                     )}
                 </>
             ) : !busy && (

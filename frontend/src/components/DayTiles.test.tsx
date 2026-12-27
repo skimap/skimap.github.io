@@ -17,6 +17,16 @@ const tiles = (days: MyUpload[], o: Record<string, unknown> = {}, lang = 'en') =
   wrap(<DayTiles days={days} total={days.length} confirmId={null} menuId={null} onShow={() => {}} onMenu={() => {}} onHide={() => {}} onAsk={() => {}} onDelete={() => {}} onCancel={() => {}} {...o}/>, lang)
 
 describe('DayTiles', () => {
+  it('says "Not my skiing" in the menu, ticked and noted once chosen, and not with an older server', () => {
+    const menu = {menuId: 'a', onMine: () => {}}
+    expect(tiles([day()], menu)).not.toContain('Not my skiing')
+    const own = tiles([day({mine: true})], menu)
+    expect(own).toContain('role="menuitemcheckbox" aria-checked="false"')
+    expect(own).not.toContain('day-tile-not-mine')
+    const other = tiles([day({mine: false})], menu)
+    expect(other).toContain('role="menuitemcheckbox" aria-checked="true"')
+    expect(other).toContain('Not your skiing, so it does not count for your speed')
+  })
   it('a tile has the date, resort, descents and km, a sketch and a status pill', () => {
     const h = tiles([day({added: '2026-12-24', date: '2026-01-10'})])
     expect(h).toContain('>10 January 2026<')

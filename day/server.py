@@ -27,7 +27,8 @@ from .daywatch import DayWatch
 from .google import GoogleError, KeyCache, verify_id_token
 from .gpx import GpxError, first_day, parse_gpx, plain_gpx
 from .mapwatch import MapWatch
-from .nightly import Nightly, fetch_descents, fetch_manifest, parse_at
+from .nightly import Nightly, fetch_descents, fetch_json, fetch_manifest, parse_at
+from .pace import MAX_ROUTES, PaceWatch
 from .passkey import PasskeyError
 from .resorts import guess_resort, load_resorts
 from .slopes import load_slopes
@@ -326,6 +327,24 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "bad_request")
             store.set_user_hidden(parts[1], account, hidden)
             return self._json(200, {"ok": True})
+        if n == 3 and parts[0] == "uploads" and parts[2] == "mine" and method == "POST":
+            account = self._account()
+            if not ID_RE.fullmatch(parts[1]):
+                raise ApiError(404, "not_found")
+            mine = self._read_json().get("mine")
+            if not isinstance(mine, bool):
+                raise ApiError(400, "bad_request")
+            store.set_mine(parts[1], account, mine)
+            return self._json(200, {"ok": True})
+        if parts == ["speed"] and method == "GET":
+            return self._json(200, store.speed_of(self._account()))
+        if parts == ["speed"] and method == "POST":
+            account = self._account()
+            on = self._read_json().get("on")
+            if not isinstance(on, bool):
+                raise ApiError(400, "bad_request")
+            store.set_speed_on(account, on)
+            return self._json(200, store.speed_of(account))
         if n == 2 and parts[0] == "uploads" and method == "DELETE":
             account = self._account()
             if not ID_RE.fullmatch(parts[1]):
@@ -903,6 +922,9 @@ def main() -> None:
         return fetch_descents(tiles + "/" + path)
     # Every tick, so that the list of days follows a new map within five minutes; it reads nothing while no day waits.
     jobs.append(DayWatch(store, manifest, descents, server.push_devices if server.pusher is not None else None).tick)
+    def routes(path):
+        return fetch_json(tiles + "/" + path, limit=MAX_ROUTES)
+    jobs.append(PaceWatch(store, manifest, routes).tick)
     threading.Thread(target=_tick_forever, args=(jobs,), daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:

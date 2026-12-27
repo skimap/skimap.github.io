@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|embed|suggest|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|embed|suggest|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -3469,6 +3469,134 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
     });
 }
 
+/** Route times at the person's own speed: from the second day, offline too, in Hungarian and English, and off again. */
+async function paceScenario(browser) {
+    const pair = routePair();
+    check(pair, 'routes.json has a pair to route');
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block',
+        geolocation: {latitude: pair.from[0], longitude: pair.from[1], accuracy: 10}, permissions: ['geolocation']});
+    const log = [];
+    await fakeDay(context, {log});
+    // A server that knows this person: one day at first, then a slow skier, twice everybody's time on every slope.
+    const slow = {on: true, needed: 2, waiting: false, days: 5, factors: [2, 2, 2, 2], kmh: [14.2, 13.1, 9.8, null]};
+    let speed = {...slow, days: 1, factors: null, kmh: null}, gone = false;
+    const day = {id: 'u1', added: '2026-12-24', date: '2026-12-23', season: '2026-27', parts: 4, resort: 'Kaprun', km: 21.2, status: 'live', sketch: [[12.68, 47.2], [12.7, 47.22]], mine: true};
+    const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS'};
+    const answer = (route, body) => gone ? route.abort() : route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors})
+        : route.fulfill({status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(body())});
+    await context.route(`${DAY_URL}/speed`, route => answer(route, () => {
+        if (route.request().method() === 'POST') speed = route.request().postDataJSON().on ? slow : {...speed, on: false, factors: null, kmh: null};
+        return speed;
+    }));
+    await context.route(`${DAY_URL}/uploads`, route => answer(route, () => ({uploads: [day]})));
+    await context.route(`${DAY_URL}/uploads/u1/mine`, route => answer(route, () => { day.mine = route.request().postDataJSON().mine; return {id: 'u1', mine: day.mine}; }));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const shot = async name => { await page.waitForTimeout(600); await page.screenshot({path: path.join(out, `pace-${name}.png`)}); };
+    const open = async () => {
+        await page.goto('about:blank');
+        await page.goto(`${DAY_SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
+        await mapReady(page);
+    };
+    const sheet = page.getByRole('dialog', {name: 'Plan a route'});
+    const minutes = async () => +(/(\d+) min ·/.exec(await sheet.getByText(ROUTE_SUMMARY).innerText())?.[1] ?? NaN);
+    const own = page.getByTestId('route-pace');
+    const plan = async () => {
+        await planRoute(page, true, pair);
+        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        return minutes();
+    };
+
+    step('pace: signed out, everybody\'s times');
+    await open();
+    const shared = await plan();
+    check(await own.count() === 0 && !log.some(r => r.path === '/day/speed'), 'signed out nothing is asked and nothing is said');
+
+    step('pace: one day is too few');
+    await page.evaluate(t => localStorage.setItem('skimap.day.token', t), DAY_TOKEN);
+    await open();
+    check(await plan() === shared && await own.count() === 0, 'with one day the times stay everybody\'s');
+    await page.keyboard.press('Escape');
+    await openAccount(page);
+    const group = page.getByTestId('account-speed');
+    await group.scrollIntoViewIfNeeded();
+    check(/at least 2 ski days\. So far: 1\./.test(await group.innerText()), 'Account says how many days it takes');
+
+    step('pace: their own speed');
+    speed = slow;
+    await open();
+    const mine = await plan();
+    await own.waitFor({timeout: 5000});
+    check(mine > shared, `the route takes longer for a slow skier (${shared} and ${mine} min)`);
+    await shot('route');
+
+    step('pace: following, and today');
+    const cut = await page.evaluate(async () => {
+        const {features} = await window.__map.getSource('route').getData();
+        const ski = features.find(f => f.geometry.type === 'LineString' && f.properties.kind === 'ski');
+        return ski?.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
+    });
+    check(cut?.length > 2, 'the route has a slope');
+    await context.setGeolocation({latitude: pair.from[0], longitude: pair.from[1], accuracy: 5}); // a position keeps the time it was set, and an old one does not count
+    await sheet.getByTestId('go').click();
+    await page.getByTestId('follow-bar').locator('span[title]').first().waitFor({timeout: 15000});
+    let ahead = 0; // about 20 m a second down the slope
+    for (let i = 0; i < 5; i++) {
+        while (ahead + 1 < cut.length && metres(cut[ahead], cut[0]) < 20 * (i + 1)) ahead++;
+        await context.setGeolocation({latitude: cut[ahead][0], longitude: cut[ahead][1], accuracy: 5});
+        await page.waitForTimeout(1000);
+    }
+    const today = await page.evaluate(() => localStorage.getItem('skimap.pace.today'));
+    check(today !== null, 'the phone compares today with their usual speed');
+    check(!log.some(r => r.method === 'POST' && r.path.startsWith('/day/')), 'and sends nothing');
+
+    step('pace: offline it stays');
+    gone = true;
+    await open();
+    check(await plan() >= shared && await own.count() === 1, 'without the server the last speed is used');
+    gone = false;
+
+    step('pace: Account shows the speeds and turns them off');
+    await open();
+    await openAccount(page);
+    await group.getByText('14 km/h').waitFor({timeout: 5000});
+    await group.scrollIntoViewIfNeeded();
+    await shot('account');
+    await page.evaluate(() => localStorage.setItem('skimap.lang', 'hu'));
+    await open();
+    await openAccount(page);
+    await group.getByText('14 km/h').waitFor({timeout: 5000});
+    await group.scrollIntoViewIfNeeded();
+    const wide = await group.evaluate(e => [...e.querySelectorAll('*')].filter(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== 'inline').map(x => x.textContent));
+    check(wide.length === 0, `no text is wider than its place in Hungarian (${wide.join(' | ')})`);
+    await shot('account-hu');
+    await page.evaluate(() => localStorage.setItem('skimap.lang', 'en'));
+    await open();
+    await openAccount(page);
+    await group.getByRole('switch').click();
+    await group.getByText('deleted from the server', {exact: false}).waitFor({timeout: 5000});
+    check(await page.evaluate(() => localStorage.getItem('skimap.pace') === null && localStorage.getItem('skimap.pace.today') === null), 'the phone forgets it too');
+    await open();
+    check(await plan() === shared && await own.count() === 0, 'and the times are everybody\'s again');
+
+    step('pace: a day that was somebody else');
+    await open();
+    await openDay(page);
+    const tile = page.getByTestId('day-tile').first();
+    await tile.getByRole('button', {name: 'More', exact: false}).or(tile.locator('[aria-haspopup=menu]')).first().click();
+    const item = page.getByTestId('day-not-mine');
+    check((await item.boundingBox()).height >= 44, 'the menu item is a whole touch target');
+    await item.click();
+    await page.getByTestId('day-tile-not-mine').waitFor({timeout: 5000});
+    await tile.locator('[aria-haspopup=menu]').click();
+    check(await item.getAttribute('aria-checked') === 'true', 'the menu shows it ticked');
+    await shot('day');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK pace');
+}
+
 /** The site's descent stats with every file renamed to a visitor's ("day-t<id>.gpx"), so any descent can be reported. */
 async function dayNamedDescents(context) {
     await context.route('**/descents.json', async route => {
@@ -4952,6 +5080,7 @@ try {
     else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
     else if (ONLY === 'calm') { await calmScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
+    else if (ONLY === 'pace') { await paceScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
     else if (ONLY === 'inview') { await allInView(browser); }
     else if (ONLY === 'layout') { await layoutScenario(browser); }
@@ -4990,6 +5119,7 @@ try {
         await routingScenario(browser, 'phone', {width: 375, height: 812}, true);
         await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false);
         await routeViewScenario(browser);
+        await paceScenario(browser);
     } else {
         console.log('skipped routing: the site has no routes');
     }

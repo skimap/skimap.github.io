@@ -1,6 +1,8 @@
 // All times are minutes since local midnight in the resort's time zone.
 export const DAY_START = 480;
 export const DAY_END = 1020;
+/** Ten in the morning: the time shown for a day to come. */
+export const MORNING = 600;
 export const STEP = 10;
 export const CELLS = 54;
 
@@ -58,12 +60,6 @@ export function addDays(ymd: string, n: number): string {
 }
 
 export type Slot = { ymd: string; minutes: number };
-
-export function nowSlot(at: Date, tz: string): Slot {
-  const { ymd, minutes } = localParts(at, tz);
-  if (minutes < DAY_START || minutes > DAY_END) return { ymd, minutes: DAY_START };
-  return { ymd, minutes: Math.floor(minutes / STEP) * STEP };
-}
 
 export function hhmm(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${pad(Math.floor(minutes % 60))}`;

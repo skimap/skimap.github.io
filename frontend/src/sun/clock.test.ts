@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, hhmm, localParts, localToDate, nowSlot } from './clock';
+import { addDays, hhmm, localParts, localToDate } from './clock';
 
 const V = 'Europe/Vienna';
 const at = (iso: string) => new Date(iso);
@@ -39,20 +39,6 @@ describe('localParts', () => {
 describe('addDays', () => {
   it('crosses year end', () => expect(addDays('2026-12-31', 1)).toBe('2027-01-01'));
   it('goes backwards', () => expect(addDays('2026-03-01', -1)).toBe('2026-02-28'));
-});
-
-describe('nowSlot', () => {
-  const slot = (iso: string) => nowSlot(at(iso), V).minutes;
-  it('rounds down to 10 minutes inside the day', () => {
-    expect(slot('2026-01-15T06:59:00Z')).toBe(480); // 07:59
-    expect(slot('2026-01-15T07:00:00Z')).toBe(480); // 08:00
-    expect(slot('2026-01-15T11:34:00Z')).toBe(750); // 12:34
-    expect(slot('2026-01-15T16:00:00Z')).toBe(1020); // 17:00
-    expect(slot('2026-01-15T16:01:00Z')).toBe(480); // 17:01
-  });
-  it('keeps the resort date', () => {
-    expect(nowSlot(at('2026-01-15T23:30:00Z'), V).ymd).toBe('2026-01-16');
-  });
 });
 
 describe('hhmm', () => {

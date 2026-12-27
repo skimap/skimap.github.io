@@ -23,7 +23,7 @@ const clamp = (minutes: number) => Math.min(DAY_END, Math.max(DAY_START, minutes
 export function dragTime(x: number, box: {left: number; width: number}, minutes: number) {
     const travel = Math.max(1, box.width - KNOB);
     const at = (px: number) => (px - box.left - KNOB / 2) / travel * (DAY_END - DAY_START) + DAY_START;
-    const knob = (minutes - DAY_START) / (DAY_END - DAY_START) * travel + box.left + KNOB / 2;
+    const knob = (clamp(minutes) - DAY_START) / (DAY_END - DAY_START) * travel + box.left + KNOB / 2;
     const hold = Math.abs(x - knob) <= GRAB ? x - knob : 0;
     return (px: number) => clamp(at(px - hold));
 }

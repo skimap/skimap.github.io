@@ -1,8 +1,9 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {format, STRINGS, useLang, type Lang, type StringKey} from '../i18n'
-import {addDays, hhmm, localParts} from '../sun/clock'
+import {DAY_END, DAY_START, MORNING, addDays, hhmm, localParts, localToDate} from '../sun/clock'
 import {hourAt, snowLast24h} from '../sun/forecast'
 import {weatherLine} from '../sun/hints'
+import {sunDown} from '../sun/opening'
 import {useSlot, type SlotStore} from '../sun/slot'
 import {buttonClass} from '../ui/Button'
 import {VerifiedIcon} from '../ui/icons'
@@ -35,7 +36,8 @@ export function resortToday(model: Pick<SunModel, 'resort'>): string {
     return localParts(new Date(), model.resort?.tz ?? 'Europe/Budapest').ymd;
 }
 
-export function WeatherIcon({cloudy}: { cloudy: boolean }) {
+export function WeatherIcon({cloudy, dark = false}: { cloudy: boolean; dark?: boolean }) {
+    if (dark && !cloudy) return <svg data-testid="moon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-2"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>;
     return cloudy
         ? <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-2"><path d="M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.6 1.6A3.2 3.2 0 0 0 7 18z"/></svg>
         : <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-warn"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>;
@@ -88,6 +90,8 @@ export default function SunPanel({model, covered, lang, onHeight, onOwnWeather, 
     // The weather is by the hour, so a drag renders the panel once an hour.
     const ymd = useSlot(model.slot, s => s.ymd);
     const minutes = useSlot(model.slot, s => Math.floor(s.minutes / 60) * 60);
+    const {resort} = model;
+    const dark = useSlot(model.slot, s => resort !== null && sunDown(localToDate(resort.tz, s.ymd, s.minutes), resort) ? 1 : 0) === 1;
     const shown = model.available && !covered;
     const root = useRef<HTMLDivElement>(null);
     const latest = useRef(onHeight);
@@ -112,11 +116,17 @@ export default function SunPanel({model, covered, lang, onHeight, onOwnWeather, 
     const msg = (m: { key: StringKey; params?: Record<string, string | number> }) =>
         format(t(m.key), Object.fromEntries(Object.entries(m.params ?? {}).map(([k, v]) => [k, shownNumber(v)])));
     const hour = hourAt(model.forecast, ymd, minutes);
-    const weather = weatherLine(hour, snowLast24h(model.forecast, ymd, minutes), model.source, model.ageMs);
+    const weather = weatherLine(hour, snowLast24h(model.forecast, ymd, minutes), model.source, model.ageMs, dark);
     const weatherText = weather.map(msg).join(' · ');
     // Our own server made this forecast; the free service's has no mark, and neither has "No forecast".
     const ownWeather = model.forecast?.own === true && model.source !== 'none' && hour !== null;
     const cloudy = model.source !== 'none' && hour?.cloud != null && hour.cloud > 80;
+
+    // "Now" can be in the night; another day is then shown in the morning.
+    const pickDay = (day: string) => {
+        const {minutes: at} = model.slot.get();
+        model.setSlot(day, day === ymd || (at >= DAY_START && at <= DAY_END) ? at : MORNING);
+    };
 
     return (
         <div ref={root} data-testid="sun-panel"
@@ -125,7 +135,7 @@ export default function SunPanel({model, covered, lang, onHeight, onOwnWeather, 
                         sm:left-auto sm:right-2 sm:bottom-8 sm:max-[820px]:bottom-[92px] sm:[@media(max-height:480px)]:gap-0 sm:w-[360px] sm:rounded-sheet sm:pb-3 sm:shadow-control`}>
             {ready ? <>
                 <div data-testid="sun-weather" className="relative flex items-center gap-2 text-footnote text-ink-2 min-h-5">
-                    <WeatherIcon cloudy={cloudy}/>
+                    <WeatherIcon cloudy={cloudy} dark={dark}/>
                     <WeatherText key={weatherText} text={weatherText} onOwn={ownWeather ? onOwnWeather ?? (() => {}) : null}/>
                 </div>
                 {soon && <p data-testid="sun-soon" className="m-0 text-footnote text-ink-2">{t('sun.soon')}</p>}
@@ -136,7 +146,7 @@ export default function SunPanel({model, covered, lang, onHeight, onOwnWeather, 
                 </div>
                 <TimeSlider slot={model.slot} label={t('sun.time')} onChange={to => model.setSlot(model.slot.get().ymd, to)}/>
                 <div data-testid="sun-days">
-                    <Segmented truncate label={t('sun.day')} value={ymd} onChange={day => model.setSlot(day, model.slot.get().minutes)}
+                    <Segmented truncate label={t('sun.day')} value={ymd} onChange={pickDay}
                                options={days.map(d => ({value: d.ymd, label: d.label}))}/>
                 </div>
             </> : (

@@ -2721,8 +2721,9 @@ function forecastStub(tz, cloudPct, tempC) {
 }
 
 /** forecast: 'clear' (10 % cloud), 'overcast' (90 %) or 'none' (the request fails). A fresh context, so no kept forecast is reused. */
-async function openSun(browser, size, phone, forecast) {
+async function openSun(browser, size, phone, forecast, at = null) {
     const {context, page, errors} = await freshContext(browser, size, phone);
+    if (at) await page.clock.setFixedTime(at);
     // Only the failing forecast request may log a console error; anything else counts.
     page.on('console', msg => { if (msg.type() === 'error' && !(forecast === 'none' && /ERR_FAILED/i.test(msg.text()))) errors.push(msg.text()); });
     await context.route('https://api.open-meteo.com/**', route => forecast === 'none'
@@ -3197,6 +3198,37 @@ async function sunPanelWidth(browser, size) {
     await context.close();
 }
 
+/** In the evening the view opens on tomorrow at 10:00, "Now" is the current time, and a time chosen then stays. */
+async function sunEvening(browser) {
+    step('sun in the evening');
+    const day = new Intl.DateTimeFormat('en-CA', {timeZone: sunResort.tz}).format(new Date());
+    const utc = new Date(`${day}T21:44:00Z`);
+    const there = Number(new Intl.DateTimeFormat('en-US', {timeZone: sunResort.tz, hour: 'numeric', hourCycle: 'h23'}).format(utc));
+    const {context, page, errors} = await openSun(browser, {width: 375, height: 812}, true, 'clear', new Date(utc.getTime() + (21 - there) * 3600000));
+    const picked = () => page.getByTestId('sun-days').locator('[aria-checked=true]').innerText();
+    const shows = async (time, on, what) => check(await sunLabel(page) === time && await picked() === on, `${what}: ${on} ${time} (got ${await picked()} ${await sunLabel(page)})`);
+    await shows('10:00', 'Tomorrow', 'the view opens on');
+    await page.screenshot({path: path.join(out, 'sun-evening-open.png')});
+    await page.getByTestId('sun-now').click();
+    await shows('21:44', 'Today', 'Now gives');
+    const dark = await sunStates(page);
+    check(Object.keys(dark).join() === '3', `every run is in the shade at night (got ${JSON.stringify(dark)})`);
+    check(await page.getByTestId('moon').count() === 1, 'the weather line has a moon at night');
+    await page.screenshot({path: path.join(out, 'sun-evening-now.png')});
+    for (const layer of ['Steepness', 'Sun and shade']) {
+        const dialog = await openLayers(page);
+        await dialog.getByRole('radio', {name: layer, exact: true}).click();
+        if (layer !== 'Sun and shade') await page.keyboard.press('Escape');
+        await dialog.waitFor({state: 'detached', timeout: 5000});
+    }
+    await page.getByTestId('sun-slider').waitFor({timeout: 10000});
+    await shows('21:44', 'Today', 'the time chosen in the evening stays');
+    await page.getByTestId('sun-days').getByRole('radio', {name: 'Tomorrow'}).click();
+    await shows('10:00', 'Tomorrow', 'another day after Now is shown in the morning');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+}
+
 async function sunScenario(browser, name, size, phone) {
     const shot = (page, what) => page.screenshot({path: path.join(out, `${name}-sun-${what}.png`)});
 
@@ -3240,7 +3272,9 @@ async function sunScenario(browser, name, size, phone) {
     if (phone) await dragSun(page);
     await page.getByTestId('sun-now').click();
     const now = await sunLabel(page);
-    check(/^\d{1,2}:\d0$/.test(now), `Now gives a 10 minute slot (got ${now})`);
+    const clock = new Intl.DateTimeFormat('en-US', {timeZone: sunResort.tz, hour: 'numeric', minute: '2-digit', hourCycle: 'h23'});
+    const times = [0, 60000].map(ago => clock.format(new Date(Date.now() - ago)).replace(/^0(?=\d:)/, ''));
+    check(times.includes(now), `Now gives the current time (want ${times[0]}, got ${now})`);
 
     step(`sun ${name}: the chosen time survives a layer switch`);
     await page.getByTestId('sun-slider').focus();
@@ -5071,7 +5105,7 @@ try {
     else if (ONLY === 'offline') { await offlineScenario(browser, 'phone', {width: 375, height: 812}, true); await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'routing') { await routingScenario(browser, 'phone', {width: 375, height: 812}, true); await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
-    else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunEvening(browser); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sunny') { await sunnyScenario(browser); }
     else if (ONLY === 'resort') { await resortScenario(browser); }
     else if (ONLY === 'embed') { await embedScenario(browser); }
@@ -5149,6 +5183,7 @@ try {
     if (manifest.sun) {
         await sunScenario(browser, 'phone', {width: 375, height: 812}, true);
         await sunPanelWidth(browser, {width: 390, height: 844});
+        await sunEvening(browser);
         await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     } else {
         console.log('skipped sun: the site has no sun data');

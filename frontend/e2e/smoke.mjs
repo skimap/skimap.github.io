@@ -345,6 +345,10 @@ async function segmentSpot(page, target) {
 const TRACK_LAYERS = ['pieces-piste', 'pieces-lifts'];
 const trackCount = page => page.evaluate(layers => window.__map.queryRenderedFeatures({layers}).length, TRACK_LAYERS);
 
+/** Waits until the map stands still. An opened card slides it, and the end of the slide writes the map's own place into
+ *  the address: over a new address, if that came in between. */
+const rested = page => page.waitForFunction(() => !window.__map.isMoving(), null, {timeout: 5000});
+
 /** Goes to a view (address zoom, as in the URL) and waits until its tiles are drawn. */
 async function view(page, zoom, lat, lon) {
     await page.goto(`${SITE}/#${zoom}/${lat.toFixed(5)}/${lon.toFixed(5)}`);
@@ -1625,6 +1629,7 @@ async function viewport(browser, name, size, phone) {
     // A tap on a descent opens the sheet with its numbers; a tap on empty map closes it.
     const hit = await descentPoint(page);
     check(hit, 'a descent is on screen at Kaprun');
+    const place = await placeAt(page, hit);
     await tap(page, phone, hit.x, hit.y);
     const sheet = page.getByTestId('descent-sheet');
     await sheet.getByText('Steepest').waitFor({timeout: 10000});
@@ -1645,7 +1650,9 @@ async function viewport(browser, name, size, phone) {
         await sheet.waitFor({state: 'detached', timeout: 5000});
         check(await page.evaluate(() => JSON.stringify(window.__map.getFilter('descent-selected'))) === JSON.stringify(['==', ['get', 'd'], -1]),
             'closing by pulling clears the highlight');
-        await tap(page, phone, hit.x, hit.y);
+        // The map slid to keep the slope clear of the card and stays there: tap the same place, not the same pixel.
+        const again = await spotOf(page, place);
+        await tap(page, phone, again.x, again.y);
         await sheet.getByText('Steepest').waitFor({timeout: 10000});
     }
     step('empty tap');
@@ -1741,7 +1748,7 @@ async function viewport(browser, name, size, phone) {
             const b = await seg.boundingBox();
             await touchDrag(page, b.x + b.width / 2, b.y + 30, 260, 300);
         } else {
-            await page.getByRole('button', {name: 'Close'}).click();
+            await page.getByRole('dialog').getByRole('button', {name: 'Close'}).click();
         }
         await seg.waitFor({state: 'detached', timeout: 5000});
         check(await filterIs(''), 'closing clears the outline');
@@ -1761,7 +1768,7 @@ async function viewport(browser, name, size, phone) {
             await page.evaluate(([la, lo]) => window.__map.jumpTo({center: [lo, la]}), target);
             await mapReady(page);
             await page.waitForTimeout(200);
-            if (how === 'back') await page.goBack(); else await page.getByRole('button', {name: 'Close'}).click();
+            if (how === 'back') await page.goBack(); else await page.getByRole('dialog').getByRole('button', {name: 'Close'}).click();
             await seg.waitFor({state: 'detached', timeout: 5000});
             await page.waitForTimeout(500);
             const there = await center(page);
@@ -1820,6 +1827,7 @@ async function viewport(browser, name, size, phone) {
 
         step('descent back');
         // The descent sheet closes with the back button too.
+        await rested(page);
         await page.goto(`${SITE}/#14/47.20500/12.69000`);
         await mapReady(page);
         const dh = await descentPoint(page);
@@ -1831,6 +1839,7 @@ async function viewport(browser, name, size, phone) {
 
     step('heat');
     // The heat view from a link.
+    await rested(page);
     await page.goto(`${SITE}/#14/47.20500/12.69000/heat`);
     await mapReady(page);
     const vis = await page.evaluate(() => ['heat', 'pieces-piste'].map(id => window.__map.getLayoutProperty(id, 'visibility') ?? 'visible'));

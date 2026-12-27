@@ -12,6 +12,7 @@ import {ChevronIcon} from '../ui/icons'
 import {Segmented} from '../ui/Segmented'
 import {SWATCH_RING} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
+import SuggestName from './SuggestName'
 import {useBackClose} from './useBackClose'
 
 const COLOUR = ['resort.blue', 'resort.red', 'resort.black'] as const satisfies readonly StringKey[]
@@ -86,8 +87,11 @@ function Missing({name, runs, picture}: {name: string; runs: MissingRun[]; pictu
 /** The colour last picked and where: opening a run and coming back finds the list as it was left. */
 let picked: {resort: string; grade: Grade | 'all'} | null = null
 
+/** For the names people suggest; absent while the day server is off. */
+interface Suggest { token: string | null; onNeedSignIn: () => void }
+
 /** What is known of one ski area: how much of it was recorded, and every measured run beside its marked colour. */
-export function ResortBody({resort, onRun, picture}: {resort: Resort; onRun: (run: ResortRun) => void; picture?: MissingPicture}) {
+export function ResortBody({resort, onRun, picture, suggest}: {resort: Resort; onRun: (run: ResortRun) => void; picture?: MissingPicture; suggest?: Suggest}) {
     const {t} = useLang()
     const grades = gradesOf(resort.runs)
     const [grade, setGrade] = useState<Grade | 'all'>(() => picked?.resort === resort.name && (picked.grade === 'all' || grades.includes(picked.grade)) ? picked.grade : 'all')
@@ -105,6 +109,8 @@ export function ResortBody({resort, onRun, picture}: {resort: Resort; onRun: (ru
                 {resort.last ? ` · ${format(t('resort.last'), {winter: winterName(resort.last)})}` : ''}
             </p>
         </div>}
+        {suggest && resort.unnamed && <SuggestName {...suggest} place={{area: resort.id, lat: resort.unnamed[0], lon: resort.unnamed[1],
+            near: [resort.name || resort.near || t('offline.unnamed'), resort.country].filter(Boolean).join(', ')}}/>}
         {!resort.estimated && within + steeper + few > 0 && <div className="text-subhead" data-testid="resort-summary">
             {within > 0 && <p className="m-0">{format(t(countKey(within, 'resort.withinOne', 'resort.within')), {n: within})}</p>}
             {steeper > 0 && <p className="m-0">{format(t(countKey(steeper, 'resort.steeperOne', 'resort.steeper')), {n: steeper})}</p>}
@@ -120,11 +126,12 @@ export function ResortBody({resort, onRun, picture}: {resort: Resort; onRun: (ru
 }
 
 /** The page of a ski area. A run opens the card of its steepest section over it, and Back returns here. */
-export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay, picture}: {
+export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay, picture, suggest}: {
     resort: Resort | null; onClose: () => void; onRun: (run: ResortRun) => void; onShare: () => void;
     /** Absent while the day server is off. */
     onAddDay?: () => void;
     picture?: MissingPicture;
+    suggest?: Suggest;
 }) {
     const {t} = useLang()
     useBackClose(resort !== null, onClose)
@@ -135,7 +142,7 @@ export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay, 
                          {onAddDay && <Button className="flex-1" onClick={onAddDay}>{t('resort.addDay')}</Button>}
                      </div>}>
             <div className="flex flex-col gap-3 pb-3" data-testid="resort-sheet">
-                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun} picture={picture}/>}
+                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun} picture={picture} suggest={suggest}/>}
             </div>
         </BottomSheet>
     )

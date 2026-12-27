@@ -491,7 +491,7 @@ def test_export_stream_is_the_stored_text_and_valid_json(store):
     body = b"".join(store.export_stream())
     out = json.loads(body)
     assert out == {"priority": [], "parts": store.export(), "archive": [], "decisions": [], "imported": False,
-                   "missing": [], "off_map": 0, "removed": ["day-" + up["id"] + "-1"]}
+                   "missing": [], "off_map": 0, "removed": ["day-" + up["id"] + "-1"], "names": []}
     assert [p["id"] for p in out["parts"]] == ["day-" + up["id"] + "-0"]
     assert b"".join(store.export_stream()) == body
 
@@ -499,7 +499,7 @@ def test_export_stream_is_the_stored_text_and_valid_json(store):
 def test_export_stream_empty(store):
     assert json.loads(b"".join(store.export_stream())) == {
         "priority": [], "parts": [], "archive": [], "decisions": [], "imported": False, "missing": [], "off_map": 0,
-        "removed": []}
+        "removed": [], "names": []}
 
 
 def test_a_staff_members_own_binned_upload_leaves_their_days(tmp_path):

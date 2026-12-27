@@ -35,6 +35,8 @@ export interface Resort {
     estimated?: true;
     /** The nearest town, where the area has no name (`name` is empty then): see placeName. */
     near?: string;
+    /** [lat, lon] of an area whose name is not its own (its lift's, or none): people can suggest one. */
+    unnamed?: [number, number];
     /** A shorter name for the address, where the slug is long. */
     short?: string;
     /** west, south, east, north */

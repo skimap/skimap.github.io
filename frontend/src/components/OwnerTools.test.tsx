@@ -47,7 +47,7 @@ describe('OwnerToolsView', () => {
   })
   it('has the notification switch, with its hints', () => {
     const b: BuildView = {state: 'none', started: null, finished: null}
-    expect(view(b)).toContain('Notify me of new uploads and map problems')
+    expect(view(b)).toContain('Notify me of new uploads, suggested names and map problems')
     expect(view(b, 'install')).toContain('Add siterkep.hu to your Home Screen first')
     expect(view(b, 'unsupported')).toContain('Not available in this browser')
     expect(view(b, 'ok', {blocked: true})).toContain('Notifications are blocked for this site')
@@ -143,7 +143,7 @@ describe('no token and rebuild', () => {
 describe('copy and files', () => {
   it('has Hungarian for every owner string', () => {
     for (const k of Object.keys(STRINGS.en).filter(k => k.startsWith('owner.')) as StringKey[]) expect(STRINGS.hu[k], k).toBeTruthy()
-    expect(STRINGS.hu['owner.push']).toBe('Értesíts az új feltöltésekről és a térkép hibáiról')
+    expect(STRINGS.hu['owner.push']).toBe('Értesíts az új feltöltésekről, a javasolt nevekről és a térkép hibáiról')
   })
   it('SkiMap opens the reports for ?review=1 and keeps the hash', () => {
     const s = readProjectFile('src/components/SkiMap.tsx')
@@ -209,6 +209,13 @@ describe('the service worker on a push', () => {
       'siterkep.hu: a legutóbbi térképfrissítés nem sikerült. A régi térkép marad fent.',
       'siterkep.hu: a térkép újra frissül.',
       'siterkep.hu: valaki hozzáadott egy napot. Koppints az ellenőrzéshez.'])
+  })
+  it('says that a name was suggested, and a tap opens the reports', async () => {
+    const w = worker({answer: kinds('name')})
+    await w.push()
+    expect(titles(w)).toEqual([['siterkep.hu: someone suggested a name for a ski area. Tap to review.', 'day-name']])
+    await w.click('day-name')
+    expect(w.opened[0]).toContain('?review=1')
   })
   it('shows one notification per kind, the newest map news last', async () => {
     const w = worker({answer: kinds('map_old', 'map_ok', 'upload', 'upload', 'map_old')})

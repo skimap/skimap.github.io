@@ -56,6 +56,18 @@ describe('ResortBody', () => {
     });
 });
 
+describe('the button to suggest a name', () => {
+    const suggest = {token: null, onNeedSignIn: () => {}};
+    const body = (over: Partial<Resort>, on = true) => (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider>
+        <ResortBody resort={{...resort([run()]), recordings: 0, estimated: true, ...over}} onRun={() => {}} suggest={on ? suggest : undefined}/></LangProvider>));
+    it('is there for an area without a name of its own, while the day server is on', () => {
+        expect(body({name: '', near: 'Lipka', unnamed: [53, 17]})).toContain('Know its name? Suggest it');
+        expect(body({name: 'Skilift Halblech', unnamed: [47, 10]})).toContain('suggest-open');
+        expect(body({name: 'Vogel'})).not.toContain('suggest-open');
+        expect(body({name: '', unnamed: [53, 17]}, false)).not.toContain('suggest-open');
+    });
+});
+
 describe('the runs that are still missing', () => {
     const gone = (n: number): MissingRun[] => Array.from({length: n}, (_, i) => ({name: `${i + 1}a`, signed: 1, c: [14.9, 47.7]}));
     const body = (missing: MissingRun[] | undefined, lang = 'hu', picture = {url: null as string | null, busy: false, onMake: () => {}, onShare: () => {}}) => (vi.stubGlobal('navigator', {language: lang}),

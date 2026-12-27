@@ -1,13 +1,15 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {setToken} from '../day/auth';
-import {admin, adminAction, adminTrack, deleteUpload, type AdminAction, type AdminView, type RecentUpload, type ReportedItem, type TrackAction} from '../day/client';
+import {admin, adminAction, adminTrack, decideName, deleteUpload, type AdminAction, type AdminView, type NameDecision, type RecentUpload, type ReportedItem, type TrackAction} from '../day/client';
 import {createGuard, createLife} from '../day/dayState';
-import {noteReported} from '../day/owner';
+import {noteReported, toReview} from '../day/owner';
 import {afterAdminAction, type AdminProblem} from '../day/reportState';
 import {countKey, format, StringKey, useLang} from '../i18n';
 import {Button} from '../ui/Button';
 import {ListGroup} from '../ui/List';
+import type {LatLon} from '../route/graph';
 import BottomSheet from './BottomSheet';
+import NameIdeas from './NameIdeas';
 import {useBackClose} from './useBackClose';
 
 const REASON_KEY: Record<string, StringKey> = {
@@ -139,9 +141,10 @@ function TrackRow({item, busy, confirming, onTrack, onAsk, onDelete, onCancel, s
     );
 }
 
-export function ReportsBody({data, problem, busy, confirmId, onAct, onTrack = () => {}, onAsk, onDelete, onCancel, showingId = null, onShow}: {
+export function ReportsBody({data, problem, busy, confirmId, onAct, onTrack = () => {}, onName = () => {}, onAsk, onDelete, onCancel, showingId = null, onShow, onShowPlace}: {
     data: Loaded; problem: AdminProblem | null; busy: boolean; confirmId: string | null; showingId?: string | null; onShow?: (id: string, label: string) => void;
     onAct: (id: string, a: AdminAction) => void; onTrack?: (target: string, a: TrackAction) => void;
+    onName?: (d: NameDecision) => void; onShowPlace?: (at: LatLon, label: string) => void;
     onAsk: (id: string) => void; onDelete: (id: string) => void; onCancel: () => void;
 }) {
     const {t} = useLang();
@@ -165,6 +168,7 @@ export function ReportsBody({data, problem, busy, confirmId, onAct, onTrack = ()
                                          showingId={showingId} onShow={onShow}/>
                         ))}
                 </ListGroup>
+                <NameIdeas names={data.view.names} named={data.view.named} busy={busy} onDecide={onName} onShowPlace={onShowPlace}/>
                 <ListGroup label={t('reports.recent')}>
                     {data.view.recent.length === 0
                         ? <p className="m-0 px-4 py-3 text-subhead text-ink-2">{t('reports.noneRecent')}</p>
@@ -188,6 +192,8 @@ export interface ReportsTrack {
     onShow: (id: string, label: string) => void;
     /** A deleted upload leaves the map too. */
     onStop: () => void;
+    /** Puts a pin on the place a suggested name is for. */
+    onShowPlace?: (at: LatLon, label: string) => void;
 }
 
 interface ReportsPanelProps {
@@ -215,7 +221,7 @@ export function ReportsPanel({open, token, track}: ReportsPanelProps) {
         if (!token) return;
         const r = await admin(token);
         if (!life.current.alive()) return;
-        if (r.ok) { lastView = {token, view: r.data}; setData({status: 'ready', view: r.data}); setProblem(null); noteReported(token, r.data.reported.length); }
+        if (r.ok) { lastView = {token, view: r.data}; setData({status: 'ready', view: r.data}); setProblem(null); noteReported(token, toReview(r.data)); }
         else if (r.status === 401) { lastView = null; setToken(null); setProblem('sign_in'); }
         else setData(d => d.status === 'ready' ? d : {status: 'error'}); // a failed refresh keeps the list
     }, [token]);
@@ -235,13 +241,14 @@ export function ReportsPanel({open, token, track}: ReportsPanelProps) {
     };
     const act = (id: string, a: AdminAction) => { if (token) run(async () => afterAdminAction(await adminAction(id, a, token))); };
     const decide = (target: string, a: TrackAction) => { if (token) run(async () => afterAdminAction(await adminTrack(target, a, token))); };
+    const name = (d: NameDecision) => { if (token) run(async () => afterAdminAction(await decideName(d, token))); };
     const remove = (id: string) => {
         if (track.showingId === id || track.showingId?.startsWith(id + '-')) track.onStop(); // a deleted day leaves the map too
         if (token) run(async () => afterAdminAction(await deleteUpload(id, token))); };
 
     return (
         <>
-            <ReportsBody data={data} problem={problem} busy={busy} confirmId={confirmId} onAct={act} onTrack={decide} onAsk={setConfirmId}
+            <ReportsBody data={data} problem={problem} busy={busy} confirmId={confirmId} onAct={act} onTrack={decide} onName={name} onShowPlace={track.onShowPlace} onAsk={setConfirmId}
                          onDelete={remove} onCancel={() => setConfirmId(null)} showingId={track.showingId} onShow={track.onShow}/>
             {track.failedId && <p role="alert" className="m-0 px-4 text-subhead text-danger">{t('day.showFailed')}</p>}
         </>
@@ -255,7 +262,7 @@ interface ReportsSheetProps {
     track: ReportsTrack;
 }
 
-/** What visitors reported and the latest uploads, with Restore, Mark official and Delete upload. */
+/** What visitors reported, the names they suggested and the latest uploads, with Restore, Mark official and Delete upload. */
 export default function ReportsSheet({open, onClose, token, track}: ReportsSheetProps) {
     const {t} = useLang();
     useBackClose(open, onClose);

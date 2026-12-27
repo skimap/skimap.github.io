@@ -323,8 +323,8 @@ def test_why_has_the_sign_in_limiter(env):
 def test_an_upload_notice_is_queued_as_upload_and_throttled(env):
     api, store, server = env
     owner_devices(server, store, FakePusher())
-    server.notify_upload()
-    server.notify_upload()
+    server.notify_new("upload")
+    server.notify_new("upload")
     assert why(api, EPUSH)[1] == {"kinds": ["upload"]}
 
 

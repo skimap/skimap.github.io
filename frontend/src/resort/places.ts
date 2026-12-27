@@ -30,7 +30,8 @@ export function parseCard(area: EuArea, json: unknown): Resort | null {
     if (version !== 1 || !area.slug || !Array.isArray(box) || box.length !== 4 || !box.every(num) || !Array.isArray(runs)) return null
     const rows = runs.flatMap(parseRun)
     if (!rows.length) return null
-    return {id: area.id, slug: area.slug, name: area.name, ...(area.near ? {near: area.near} : {}), ...(area.country ? {country: area.country} : {}),
+    return {id: area.id, slug: area.slug, name: area.name, ...(area.near ? {near: area.near} : {}), ...(area.unnamed ? {unnamed: [area.lat, area.lon] as [number, number]} : {}),
+        ...(area.country ? {country: area.country} : {}),
         box: box as Resort['box'], recordings: 0, marked: rows.length, runs: rows, estimated: true}
 }
 

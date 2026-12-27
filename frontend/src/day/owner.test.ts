@@ -13,7 +13,7 @@ const stub = (fn: () => Promise<Response>) => { const f = vi.fn(fn); vi.stubGlob
 describe('checkOwner', () => {
   it('asks once per token: 200 is an owner with a count, then no more requests', async () => {
     const o = await load()
-    const f = stub(async () => reply(200, {reported: [{}, {}], recent: []}))
+    const f = stub(async () => reply(200, {reported: [{}], names: [{}], recent: []}))
     expect(await o.checkOwner('t1')).toBe('owner')
     expect(await o.checkOwner('t1')).toBe('owner')
     expect(f).toHaveBeenCalledTimes(1)

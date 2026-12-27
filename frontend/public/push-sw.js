@@ -14,6 +14,10 @@ const COPY = {
     en: 'siterkep.hu: someone added a day. Tap to review.',
     hu: 'siterkep.hu: valaki hozzáadott egy napot. Koppints az ellenőrzéshez.',
   },
+  name: {
+    en: 'siterkep.hu: someone suggested a name for a ski area. Tap to review.',
+    hu: 'siterkep.hu: valaki nevet javasolt egy síterepnek. Koppints az ellenőrzéshez.',
+  },
   // the server answered, but an earlier push already showed what was waiting
   news: {
     en: 'siterkep.hu: there is news on the map.',
@@ -42,12 +46,12 @@ const known = kind => kind.startsWith('day:') ? kind.length > 4 : kind !== 'day'
 /** Its own tag per thing to open; `news` must not replace a map warning, which is sent only once. */
 function tagOf(kind) {
   if (kind.startsWith('day:') || kind === 'days') return 'my-' + kind
-  return kind === 'upload' ? 'day-upload' : kind === 'news' ? 'map-news' : 'map-state'
+  return kind === 'upload' ? 'day-upload' : kind === 'name' ? 'day-name' : kind === 'news' ? 'map-news' : 'map-state'
 }
 
 function pathOf(tag) {
   if (tag.startsWith('my-day:')) return './?day=' + encodeURIComponent(tag.slice('my-day:'.length))
-  return tag === 'my-days' ? './?days=1' : tag === 'day-upload' ? './?review=1' : './'
+  return tag === 'my-days' ? './?days=1' : tag === 'day-upload' || tag === 'day-name' ? './?review=1' : './'
 }
 
 /** What waits for this device on the day server; null when there is no answer. */

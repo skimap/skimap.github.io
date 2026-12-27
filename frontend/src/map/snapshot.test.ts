@@ -24,6 +24,11 @@ describe('hidePersonal', () => {
         hidePersonal(m as never, AREA_BUBBLES)
         expect(Object.fromEntries(m.seen)).toEqual({'ski-areas-points': 'none', slopes: undefined})
     })
+    it('leaves the ski day on the picture of that day', () => {
+        const m = fakeMap([{id: 'day-preview-line', source: 'day-preview'}, {id: 'live-dot', source: 'live'}])
+        hidePersonal(m as never, [], ['day-preview'])
+        expect(Object.fromEntries(m.seen)).toEqual({'day-preview-line': undefined, 'live-dot': 'none'})
+    })
     it('knows every source that the app adds to the map by itself', () => {
         const added = projectFiles('src').filter(([p]) => !p.startsWith('src/studio/') && !/\.test\./.test(p))
             .flatMap(([, text]) => [...text.matchAll(/\.addSource\(('([^']+)'|\w+)/g)].map(m => m[2] ?? PREVIEW))

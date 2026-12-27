@@ -9,7 +9,8 @@ export const MAP_PART = {w: 1080, h: 720}
 /** The places for names; with more areas the last one says how many are left out. */
 const MAX_NAMES = 12
 /** The light theme's colours (index.css): the picture looks the same whatever the phone's theme is. */
-const INK = '#141a26', INK_2 = '#4a5263', ACCENT = '#1d73d8', PAPER = '#ffffff', LINE = '#dfe4ec'
+export const PICTURE_COLORS = {ink: '#141a26', ink2: '#4a5263', accent: '#1d73d8', paper: '#ffffff', line: '#dfe4ec'}
+const {ink: INK, ink2: INK_2, accent: ACCENT, paper: PAPER, line: LINE} = PICTURE_COLORS
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 
 /** Everybody the map in a picture is made of, in two lines: the same people as in map/style.ts. */
@@ -17,17 +18,18 @@ export const PICTURE_CREDITS = ['Protomaps · © OpenStreetMap · Copernicus DEM
 
 export interface PictureTexts { title: string; totals: [string, string][]; names: string[]; site: string; credits: string[] }
 
-const whole = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === 'hu' ? 'hu-HU' : 'en-GB')
+export const wholeNumber = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === 'hu' ? 'hu-HU' : 'en-GB')
+export const pictureCredits = (lang: Lang): string[] => [`${STRINGS[lang]['areas.map']}: ${PICTURE_CREDITS[0]}`, PICTURE_CREDITS[1]]
 
 export function pictureTexts(mine: MyAreas, lang: Lang): PictureTexts {
   const t = STRINGS[lang], n = mine.areas.length
   const kept = n > MAX_NAMES ? MAX_NAMES - 1 : n
   return {
     title: t['areas.pictureTitle'],
-    totals: [[whole(n, lang), t[countKey(n, 'areas.wordOne', 'areas.word')]], [whole(mine.days, lang), t[countKey(mine.days, 'areas.dayWordOne', 'areas.dayWord')]], [whole(mine.km, lang), 'km']],
+    totals: [[wholeNumber(n, lang), t[countKey(n, 'areas.wordOne', 'areas.word')]], [wholeNumber(mine.days, lang), t[countKey(mine.days, 'areas.dayWordOne', 'areas.dayWord')]], [wholeNumber(mine.km, lang), 'km']],
     names: [...mine.areas.slice(0, kept).map(a => shortName(a.name)), ...(kept < n ? [format(t['areas.more'], {n: n - kept})] : [])],
     site: 'siterkep.hu',
-    credits: [`${t['areas.map']}: ${PICTURE_CREDITS[0]}`, PICTURE_CREDITS[1]],
+    credits: pictureCredits(lang),
   }
 }
 
@@ -42,16 +44,32 @@ export function fitText(c: CanvasRenderingContext2D, text: string, room: number)
   return `${s.trimEnd()}…`
 }
 
-export function drawPicture(shot: MapShot, mine: MyAreas, lang: Lang): Promise<Blob | null> {
-  const x = pictureTexts(mine, lang), canvas = document.createElement('canvas')
+/** An empty picture, and what sets its font. */
+export function startPicture() {
+  const canvas = document.createElement('canvas')
   canvas.width = PICTURE.w; canvas.height = PICTURE.h
   const c = canvas.getContext('2d')
+  if (c) {
+    c.fillStyle = PAPER
+    c.fillRect(0, 0, PICTURE.w, PICTURE.h)
+    c.textBaseline = 'alphabetic'
+  }
+  return {canvas, c, font: (px: number, weight = 600) => { if (c) c.font = `${weight} ${px}px ${FONT}` }}
+}
+
+const PAD = 56
+
+/** The site's name and the map's sources, along the lower edge. */
+export function drawFoot(c: CanvasRenderingContext2D, site: string, credits: string[]): void {
+  c.fillStyle = ACCENT; c.font = `800 36px ${FONT}`; c.fillText(site, PAD, PICTURE.h - 46)
+  c.fillStyle = INK_2; c.font = `400 17px ${FONT}`; c.textAlign = 'right'
+  credits.forEach((line, i) => c.fillText(line, PICTURE.w - PAD, PICTURE.h - 70 + i * 24))
+}
+
+export function drawPicture(shot: MapShot, mine: MyAreas, lang: Lang): Promise<Blob | null> {
+  const x = pictureTexts(mine, lang), {canvas, c, font} = startPicture()
   if (!c) return Promise.resolve(null)
-  const font = (px: number, weight = 600) => { c.font = `${weight} ${px}px ${FONT}` }
-  c.fillStyle = PAPER
-  c.fillRect(0, 0, PICTURE.w, PICTURE.h)
-  const PAD = 56, TOP = 150
-  c.textBaseline = 'alphabetic'
+  const TOP = 150
   c.fillStyle = INK; font(68, 800)
   c.fillText(x.title, PAD, 104)
   c.drawImage(shot.image, 0, TOP, MAP_PART.w, MAP_PART.h)
@@ -95,9 +113,7 @@ export function drawPicture(shot: MapShot, mine: MyAreas, lang: Lang): Promise<B
     c.fillText(fitText(c, name, (PICTURE.w - 3 * PAD) / 2), PAD + Math.floor(i / rows) * (PICTURE.w - PAD) / 2, under + (big ? 222 : 208) + (i % rows) * step)
   })
 
-  c.fillStyle = ACCENT; font(36, 800); c.fillText(x.site, PAD, PICTURE.h - 46)
-  c.fillStyle = INK_2; font(17, 400); c.textAlign = 'right'
-  x.credits.forEach((line, i) => c.fillText(line, PICTURE.w - PAD, PICTURE.h - 70 + i * 24))
+  drawFoot(c, x.site, x.credits)
   return new Promise(done => canvas.toBlob(done, 'image/png'))
 }
 

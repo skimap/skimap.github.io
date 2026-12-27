@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
-import {CASING_LAYER, LAYER, partsGeoJSON, showPreview, SOURCE} from './preview'
+import {CASING_LAYER, frameFor, LAYER, partsGeoJSON, showPreview, SOURCE} from './preview'
 
 const parts = [{points: [[47.2, 12.7, 2000, 0], [47.19, 12.71, 1900, 0]] as [number, number, number, number][], drop: 100, length: 800}]
 
@@ -30,6 +30,23 @@ describe('day preview layer', () => {
     remove()
     expect(m.sources.size + m.layers.size).toBe(0)
     expect(m.off).toHaveBeenCalled()
+  })
+})
+
+describe('the first view of a day with a card', () => {
+  const free = (pad: {top: number; left: number; right: number; bottom: number}, w: number, h: number) => [w - pad.left - pad.right, h - pad.top - pad.bottom]
+  it('keeps the track inside the picture on a phone and on a laptop', () => {
+    for (const [w, h, pad] of [[375, 812, {top: 90, left: 30, right: 30, bottom: 380}], [1440, 900, {top: 90, left: 60, right: 396, bottom: 60}], [812, 375, {top: 90, left: 60, right: 396, bottom: 60}]] as const) {
+      const [fw, fh] = free(frameFor(pad, 1.35, w, h), w, h), cut = Math.min(w, h * 1.35)
+      expect(fw).toBeLessThanOrEqual(cut - 28 + 0.01)
+      expect(fh).toBeLessThanOrEqual(cut / 1.35 - 28 + 0.01)
+      expect(Math.min(fw, fh)).toBeGreaterThan(100)
+    }
+  })
+  it('stays in the middle of the free piece, and changes nothing where it is small enough', () => {
+    const pad = {top: 90, left: 30, right: 30, bottom: 400}, f = frameFor(pad, 1.35, 375, 812)
+    expect(f.top - pad.top).toBeCloseTo(f.bottom - pad.bottom)
+    expect(frameFor({top: 200, left: 60, right: 60, bottom: 450}, 1.35, 375, 812)).toEqual({top: 200, left: 60, right: 60, bottom: 450})
   })
 })
 

@@ -6,7 +6,7 @@ import {boundsOf, byFirst, cropFor, dotRadius, isNear, labelCorner, myAreas, typ
 import {loadResortCentres} from '../day/resortCentres'
 import type {Lang, StringKey} from '../i18n'
 import {fitOptions} from '../map/bearing'
-import {AREA_BUBBLES, settled, snapshot} from '../map/snapshot'
+import {hideBubbles, settled, snapshot} from '../map/snapshot'
 import {fitPadding} from '../resort/useResort'
 
 const FAR_ZOOM = 9.5
@@ -62,25 +62,18 @@ function showDots(map: maplibregl.Map, mine: MyAreas, wide: boolean, moved: {cur
             d.label.style.top = `${y - at[i].y + r}px`
         })
     }
-    const bubbles = (seen: boolean) => {
-        // they would stand among the dots
-        for (const id of AREA_BUBBLES) if (map.getLayer(id) && (map.getLayoutProperty(id, 'visibility') !== 'none') !== seen) map.setLayoutProperty(id, 'visibility', seen ? 'visible' : 'none')
-    }
-    const hideBubbles = () => { try { bubbles(false) } catch { /* the style is loading: styledata comes */ } }
     const before = {center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing()}
     const onMove = (e: {originalEvent?: unknown}) => { if (e.originalEvent) moved.current = true }
-    hideBubbles()
+    const bubblesBack = hideBubbles(map) // they would stand among the dots
     fitAll(map, placed, wide, !quick)
     names()
     map.on('move', names)
     map.on('movestart', onMove)
-    map.on('styledata', hideBubbles)
     return () => {
         map.off('move', names)
         map.off('movestart', onMove)
-        map.off('styledata', hideBubbles)
         for (const d of dots) d.marker.remove()
-        try { bubbles(true) } catch { /* the map is already gone */ }
+        bubblesBack()
         if (!moved.current) map.easeTo({...before, duration: 600})
     }
 }

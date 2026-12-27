@@ -73,7 +73,7 @@ export function DayBody({view, onChoose, onDay = noop}: {view: DayView; onChoose
                         <StatTile label={t('day.stat.descents')} value={String(s.descents)}/>
                         <StatTile label={t('day.stat.drop')} value={String(s.totalDrop)} unit="m"/>
                         <StatTile label={t('day.stat.longest')} value={String(s.longest)} unit="m"/>
-                        <StatTile label={t('day.stat.steepest')} value={String(s.steepestAvg)} unit="%"/>
+                        <StatTile label={t('day.stat.steepest')} value={String(s.steepest)} unit="%"/>
                     </div>
                     {view.result.leftOut.length > 0 && (
                         <p data-testid="day-left-out" className="m-0 text-subhead text-ink-2">
@@ -407,7 +407,7 @@ export function DropZone({onFiles, locked, children}: {onFiles: (files: File[]) 
 
 /** The window's, tab's and phone sheet's body: the drop zone with the add flow in it, then the filters and the day tiles. */
 export function YourDaysBody({flow, token, onShowDay, onAreas, onNeedSignIn, inlineFooter, linkGone = false}: {
-    flow: DayFlow; token: string | null; onShowDay: (id: string, label: string) => void; onNeedSignIn: () => void;
+    flow: DayFlow; token: string | null; onShowDay: (day: MyUpload) => void; onNeedSignIn: () => void;
     /** Shows all their ski areas on the map; not while a day is being added. */
     onAreas?: (days: MyUpload[]) => void;
     /** A notification's link named a day that is not there any more. */
@@ -453,7 +453,7 @@ export function YourDaysBody({flow, token, onShowDay, onAreas, onNeedSignIn, inl
 /** The ski days as a tab of the account window: the same body, with its own flow. */
 export function DaysPanel({active, token, map, resorts, onNeedSignIn, onShowDay, onAreas, onDrawn}: {
     active: boolean; token: string | null; map: maplibregl.Map | null; resorts: Record<string, [number, number]>;
-    onNeedSignIn: () => void; onShowDay: (id: string, label: string) => void; onAreas?: (days: MyUpload[]) => void; onDrawn?: (drawn: boolean) => void;
+    onNeedSignIn: () => void; onShowDay: (day: MyUpload) => void; onAreas?: (days: MyUpload[]) => void; onDrawn?: (drawn: boolean) => void;
 }) {
     const flow = useDayFlow({open: active, token, onNeedSignIn, onClose: noop, map, resorts, onDrawn});
     return <YourDaysBody flow={flow} token={token} onShowDay={onShowDay} onAreas={onAreas} onNeedSignIn={onNeedSignIn} inlineFooter/>;
@@ -478,7 +478,7 @@ interface DaySheetProps {
     onSignedIn?: () => void;
     onCloseSignIn?: () => void;
     /** A tile was chosen: the window closes and the day is drawn on the map. */
-    onShowDay?: (id: string, label: string) => void;
+    onShowDay?: (day: MyUpload) => void;
     /** All their ski areas on the map. */
     onAreas?: (days: MyUpload[]) => void;
     /** A notification's link named a day that is not there any more. */

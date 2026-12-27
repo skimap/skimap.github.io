@@ -3454,8 +3454,8 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
             return json(200, {id: 'u1', parts: 1, season: '2026-27', date: new URL(req.url()).searchParams.get('date')});
         }
         if (p === '/day/uploads') return json(200, {uploads});
-        // The owner's Show on a reports row fetches the upload's cleaned parts.
-        if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.2, 12.68], [47.21, 12.69], [47.22, 12.7]]}]});
+        // An own day's card, and the owner's Show on a reports row, fetch the upload's cleaned parts.
+        if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.22, 12.7, 2400, 0], [47.21, 12.69, 2100, 90], [47.2, 12.68, 1950, 200]]}]});
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
         if (p === '/day/limits') return json(200, {resets: (Math.floor(Date.now() / 86400_000) + 1) * 86400,
             account: [{what: 'days', used: 85, max: null}, {what: 'shortcut', used: 85, max: 100}, {what: 'reports', used: 20, max: 20}, {what: 'names', used: 0, max: null}],
@@ -3818,6 +3818,40 @@ async function dayFlow(browser, scheme) {
         check(await page.evaluate(() => window.__map.getZoom()) > 12 && await sheet.count() === 0, 'after a row the map stays at that ski area');
         await openDay(page);
         await sheet.waitFor({timeout: 5000});
+    }
+
+    step(`day ${scheme}: the card of an added day, and its picture`);
+    {
+        await page.getByTestId('day-tile').getByText('13 February 2025', {exact: true}).click();
+        const card = page.getByRole('dialog', {name: 'Kaprun', exact: true}), numbers = page.getByTestId('shown-day');
+        await numbers.getByText('450').waitFor({timeout: 10000});
+        const said = (await numbers.innerText()).replace(/\s+/g, ' ');
+        check(said === 'Descent 1 Vertical skied 450m Distance skied 1.2km Steepest 200 m 22%', `the card has the day's numbers (${said})`);
+        check((await card.innerText()).includes('13 February 2025'), 'and its date');
+        check(await page.getByTestId('shown-day-chip').count() === 0, 'the line at the top does not say the day twice');
+        check(await page.getByTestId('resort-chip').count() === 0, 'nor the name of the resort');
+        await page.waitForFunction(() => window.__map.getLayer('day-preview-line') && window.__map.getPaintProperty('day-preview-line', 'line-opacity') === 1 && !window.__map.isMoving(), null, {timeout: 10000});
+        const box = await card.boundingBox();
+        const ends = [await spotOf(page, [47.22, 12.7]), await spotOf(page, [47.2, 12.68])];
+        check(ends.every(e => e.y > 60 && e.y < box.y && e.x > 0 && e.x < box.x + box.width), `the whole track is seen above the card (${JSON.stringify(ends)}, card at ${box.y})`);
+        await shot('shown-day');
+        const sent = log.length;
+        const [file] = await Promise.all([page.waitForEvent('download', {timeout: 15000}), card.getByRole('button', {name: 'Share picture', exact: true}).click()]);
+        check(file.suggestedFilename() === 'siterkep-2025-02-13.png' && fs.statSync(await file.path()).size > 20000, `the picture of the day is saved (${file.suggestedFilename()})`);
+        await file.saveAs(path.join(DAY_SHOTS, `${scheme}-day-picture.png`));
+        check(log.length === sent, 'nothing goes to the server for it');
+        await page.keyboard.press('Escape');
+        await numbers.waitFor({state: 'detached', timeout: 5000});
+        check(await page.evaluate(() => !!window.__map.getLayer('day-preview-line')), 'closing the card leaves the track');
+        const back = page.getByTestId('shown-day-open');
+        await back.waitFor({timeout: 10000}); // a message may stand there first
+        check((await back.boundingBox()).height >= 44, 'the line at the top is a whole touch target');
+        await back.click();
+        await numbers.waitFor({timeout: 5000});
+        await page.keyboard.press('Escape');
+        await page.getByTestId('shown-day-back').click();
+        await sheet.waitFor({timeout: 5000});
+        check(await page.evaluate(() => !window.__map.getLayer('day-preview-line')), 'back in the list the track is gone');
     }
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached', timeout: 5000});

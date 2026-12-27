@@ -61,3 +61,10 @@ describe('hhmm', () => {
     expect(hhmm(480)).toBe('8:00');
   });
 });
+
+describe('parts of a minute', () => {
+  it('count in the date and not in the figures', () => {
+    expect(localToDate(V, '2026-01-15', 720.5).toISOString()).toBe('2026-01-15T11:00:30.000Z');
+    expect(hhmm(577.9)).toBe('9:37');
+  });
+});

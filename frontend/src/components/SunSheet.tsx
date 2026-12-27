@@ -1,8 +1,10 @@
+import {useMemo} from 'react'
 import {format, useLang, type Lang} from '../i18n'
 import {SUN_COLORS} from '../legend'
 import {CELLS, DAY_END, DAY_START, STEP} from '../sun/clock'
 import {hourAt, snowLast24h} from '../sun/forecast'
 import {hints} from '../sun/hints'
+import {useSlot, type SlotStore} from '../sun/slot'
 import {edgeAspect, edgeStrip} from '../sun/strip'
 import BottomSheet from './BottomSheet'
 import {dayOptions, resortToday} from './SunPanel'
@@ -20,27 +22,38 @@ interface SunSheetProps {
 
 const TICKS = [8, 10, 12, 14, 16, 17];
 
+/** Where the chosen time is on the strip. */
+function Marker({slot}: { slot: SlotStore }) {
+    const left = useSlot(slot, s => (s.minutes - DAY_START) / (DAY_END - DAY_START) * 100);
+    return <div data-testid="sun-marker" aria-hidden="true"
+                className="absolute -top-1 w-[3px] h-[30px] -ml-px rounded-[2px] bg-ink shadow-[0_0_0_1px_var(--surface)]" style={{left: `${left}%`}}/>;
+}
+
 /** The day of one tapped run: its light from 8:00 to 17:00, and what the snow probably does. */
 export default function SunSheet({model, open, onClose, lang, lift}: SunSheetProps) {
     const {t} = useLang();
     useBackClose(open, onClose);
-    const {block, edge, resort} = model;
+    const {block, edge, resort, forecast} = model;
+    const ymd = useSlot(model.slot, s => s.ymd);
+    // By the cells of the strip: a drag renders the card once per cell, and only the marker in between.
+    const cell = useSlot(model.slot, s => Math.floor((s.minutes - DAY_START) / STEP));
+    const minutes = DAY_START + cell * STEP;
     const shown = open && block !== null && edge !== null && block.edges[edge] !== undefined;
+
+    const cells = useMemo(() => shown ? edgeStrip(block, edge, ymd, forecast) : [], [shown, block, edge, ymd, forecast]);
 
     let body = null;
     let title = t('layer.sun');
     if (shown) {
         const name = block.edges[edge].name;
-        const cells = edgeStrip(block, edge, model.ymd, model.forecast);
-        const hour = hourAt(model.forecast, model.ymd, model.minutes);
+        const hour = hourAt(forecast, ymd, minutes);
         const lines = hints({
             cells, aspect: edgeAspect(block, edge), tempC: hour?.temp ?? null,
-            snow24: snowLast24h(model.forecast, model.ymd, model.minutes),
-            slot: Math.floor((model.minutes - DAY_START) / STEP), forecast: model.forecast !== null,
+            snow24: snowLast24h(forecast, ymd, minutes),
+            slot: cell, forecast: forecast !== null,
         });
         title = name?.trim() || t('sun.card.unnamed');
-        const day = dayOptions(resortToday(model), lang).find(d => d.ymd === model.ymd)?.label ?? model.ymd;
-        const left = (model.minutes - DAY_START) / (DAY_END - DAY_START) * 100;
+        const day = dayOptions(resortToday(model), lang).find(d => d.ymd === ymd)?.label ?? ymd;
         body = <div data-testid="sun-card" className="flex flex-col gap-2.5">
             <div className="text-caption font-semibold text-ink-2 uppercase tracking-[.04em]">
                 {format(t('sun.card.strip'), {day})}
@@ -49,8 +62,7 @@ export default function SunSheet({model, open, onClose, lang, lift}: SunSheetPro
                 <div data-testid="sun-strip" className="flex h-[22px] rounded-[2px] overflow-hidden">
                     {cells.slice(0, CELLS).map((c, i) => <div key={i} style={{flex: 1, background: SUN_COLORS[c]}}/>)}
                 </div>
-                <div data-testid="sun-marker" aria-hidden="true"
-                     className="absolute -top-1 w-[3px] h-[30px] -ml-px rounded-[2px] bg-ink shadow-[0_0_0_1px_var(--surface)]" style={{left: `${left}%`}}/>
+                <Marker slot={model.slot}/>
             </div>
             <div className="relative h-4 text-caption text-ink-2 -mt-1" aria-hidden="true">
                 {TICKS.map((h, i) => (

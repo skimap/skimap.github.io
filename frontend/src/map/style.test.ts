@@ -506,10 +506,12 @@ describe('buildStyle, sun view', () => {
         expect(s.sources.sun).toMatchObject({type: 'geojson', attribution: SUN_CREDIT});
         expect(ATTRIBUTION.sun).toBe(SUN_CREDIT);
     });
-    it('colours pieces by state, with a white casing and a wide invisible hit line', () => {
+    it('colours the steps from shade to the light under the clouds, with a white casing and a wide invisible hit line', () => {
         expect(JSON.stringify(layer(s, 'sun-pieces').paint['line-color'])).toBe(
-            JSON.stringify(['match', ['get', 's'], 0, '#f2a93b', 1, '#e8c98c', 2, '#9aa4b2', 3, '#2f5fa8', '#9aa4b2']));
-        expect(layer(s, 'sun-pieces').layout['line-cap']).toBe('butt');
+            JSON.stringify(['interpolate', ['linear'], ['coalesce', ['feature-state', 'lit'], 0], 0, '#2f5fa8',
+                1, ['interpolate', ['linear'], ['coalesce', ['feature-state', 'tone'], 0], 0, '#f2a93b', 1, '#e8c98c', 2, '#9aa4b2']]));
+        expect(layer(s, 'sun-pieces')).toMatchObject({source: 'sun-light', layout: {'line-cap': 'round'}});
+        expect(s.sources['sun-light']).toMatchObject({type: 'geojson', tolerance: 0});
         expect(layer(s, 'sun-casing').paint['line-color']).toBe('#ffffff');
         expect(layer(s, 'sun-hit').paint).toMatchObject({'line-opacity': 0, 'line-width': 16});
         expect(layer(s, 'sun-selected').filter).toEqual(['==', ['get', 'e'], 4]);

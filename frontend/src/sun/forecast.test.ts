@@ -126,6 +126,20 @@ describe('loadForecast through the shared server', () => {
     expect((await load(net({shared: old, direct: canned()}))).ageMs).toBe(0);
     expect(await load(net({shared: old}))).toMatchObject({source: 'network', ageMs: 3 * 3600_000});
   });
+  it('takes an older one from a server with its own weather service, without asking Open-Meteo', async () => {
+    const fetch = net({shared: {age: 3 * 3600, own: true, ...canned()}, direct: canned()});
+    expect(await load(fetch)).toMatchObject({source: 'network', ageMs: 3 * 3600_000});
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('never asks Open-Meteo itself where the free service is switched off', async () => {
+    const old = {age: 3 * 3600, ...canned()};
+    for (const [shared, source] of [[undefined, 'none'], [old, 'network']] as const) {
+      const fetch = net({shared, direct: canned()});
+      const got = await loadForecast(info, {fetch, storage: store(), now: () => NOW, shared: SHARED, free: false});
+      expect(got.source).toBe(source);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
   it('keeps the phone\'s own forecast when it is newer than the old shared one', async () => {
     const s = store();
     await load(net({shared: {age: 0, ...canned()}}), s);

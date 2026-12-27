@@ -11,6 +11,7 @@ The one page for the servers, the site and the map once they are set up. Setting
 | The site | GitHub Pages, behind Cloudflare | every push to `main`, after the checks (`deploy.yml`) |
 | The map files | Cloudflare R2, `tiles.siterkep.hu` | the nightly build, a push that changes `tools/`, or **Update the map now** (`tiles.yml`) |
 | The live group server and the day server | the VM, `/opt/skimap-live` | you, with the script below |
+| Our own weather server | the VM, Docker, `skimap-weather` | you, with `weather.sh` ([setup-weather.md](setup-weather.md)) |
 | Backups | the VM makes one a night, the homeserver fetches it | their timers |
 
 ## Update both servers (on the VM)
@@ -136,5 +137,6 @@ It should print `ok` and the number of uploads you expect.
 |---|---|
 | The map is older than 26 hours, or a build failed | a push from the day server, if **Notify me of new uploads and map problems** is on |
 | The day server or the VM is down | nobody, unless an outside service watches it. Make a free monitor (UptimeRobot, say) for `https://live.siterkep.hu/health` and `https://live.siterkep.hu/day/health` |
+| Our own weather server is down | nobody, unless the monitor for `https://live.siterkep.hu/health` also watches for the words `weather down`. Visitors still get a forecast ([setup-weather.md](setup-weather.md)) |
 | A night has no good backup | an email, if `SKIMAP_BACKUP_PING` is set. The **Backup** row in your Account shows it too, once it is set up, but only when you look ([setup-backups.md](setup-backups.md)) |
 | The app crashed on somebody's phone | the day server's log, on the VM: `journalctl -u skimap-day --since today \| grep "app error"` |

@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
 from live.errors import LiveError
-from live.forecast import Forecasts
+from live.forecast import WARM_EVERY, Forecasts
 from live.version import version
 
 HEALTH = " ".join(["ok", version()]).strip().encode()  # "ok 1a2b3c4": which commit runs here
@@ -359,7 +359,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = self.path.split("?")[0].strip("/").split("/")
         store: Store = self.server.store
         if parts == ["health"] and method == "GET":
-            return self._send(200, HEALTH, "text/plain")
+            weather = self.server.forecasts.health()
+            return self._send(200, HEALTH + (b" " + weather.encode() if weather else b""), "text/plain")
         if parts == ["forecast"] and method == "GET":
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             if any(len(v) != 1 for v in query.values()):
@@ -446,10 +447,23 @@ def _sweep_forever(*kept) -> None:
         sweep_once(kept)
 
 
+def _warm_forever(forecasts: Forecasts) -> None:
+    while True:
+        ok = False
+        try:
+            ok = forecasts.warm()
+        except Exception as e:
+            _report(e, "warm")
+        time.sleep(WARM_EVERY if ok else SWEEP_EVERY)
+
+
 def main() -> None:
     port = int(os.environ.get("LIVE_PORT", "8787"))
     origins = [o.strip() for o in os.environ.get("LIVE_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
-    store, forecasts = Store(), Forecasts()
+    store = Store()
+    forecasts = Forecasts(own=os.environ.get("WEATHER_URL", ""), free=os.environ.get("WEATHER_FREE", "") != "off")
+    if forecasts.own:
+        threading.Thread(target=_warm_forever, args=(forecasts,), daemon=True).start()
     threading.Thread(target=_sweep_forever, args=(store, forecasts), daemon=True).start()
     make_server(port, origins, store, forecasts=forecasts).serve_forever()
 

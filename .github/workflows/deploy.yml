@@ -82,6 +82,8 @@ jobs:
         env:
           # Empty until the repository variable LIVE_URL is set (docs/setup-live.md); empty hides the group feature.
           VITE_LIVE_URL: ${{ vars.LIVE_URL }}
+          # "off" once the site earns money: phones then never ask the free weather service (docs/setup-weather.md).
+          VITE_FREE_WEATHER: ${{ vars.FREE_WEATHER }}
           # Empty hides the "add your day" feature / the Google button.
           VITE_DAY_URL: ${{ vars.DAY_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}

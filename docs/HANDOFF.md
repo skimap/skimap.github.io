@@ -10,7 +10,7 @@ Start here. Trust `git log` and the code over any text.
 |---|---|
 | What the project is, how to run it | [README](../README.md) |
 | Update, go back, restore | [operations.md](operations.md) |
-| Setting up a part from nothing | [setup-live.md](setup-live.md), [setup-day.md](setup-day.md), [setup-r2.md](setup-r2.md), [setup-backups.md](setup-backups.md) |
+| Setting up a part from nothing | [setup-live.md](setup-live.md), [setup-day.md](setup-day.md), [setup-r2.md](setup-r2.md), [setup-backups.md](setup-backups.md), [setup-weather.md](setup-weather.md) |
 | What waits for the owner | [SETUP-TODO.md](SETUP-TODO.md) |
 | Why something is as it is, up to 24 December 2026 | [HANDOFF-history.md](HANDOFF-history.md): search it, do not read it from the top or add to it |
 | Designs and plans, by date | `docs/superpowers/specs/`, `docs/superpowers/plans/` |

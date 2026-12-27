@@ -11,6 +11,8 @@ interface ImportMetaEnv {
   readonly VITE_TILES_BASE?: string;
   /** Base URL of the live group server; empty or unset disables the feature. */
   readonly VITE_LIVE_URL?: string;
+  /** "off": phones never ask Open-Meteo's free service, which is for non-commercial use (docs/setup-weather.md). */
+  readonly VITE_FREE_WEATHER?: string;
   /** Base URL of the "add your day" server; empty or unset hides every day feature. */
   readonly VITE_DAY_URL?: string;
   /** Google sign-in client id; empty or unset hides the Google button. */

@@ -91,7 +91,7 @@ let picked: {resort: string; grade: Grade | 'all'} | null = null
 interface Suggest { token: string | null; onNeedSignIn: () => void }
 
 /** What is known of one ski area: how much of it was recorded, and every measured run beside its marked colour. */
-export function ResortBody({resort, onRun, picture, suggest}: {resort: Resort; onRun: (run: ResortRun) => void; picture?: MissingPicture; suggest?: Suggest}) {
+export function ResortBody({resort, onRun, onEmbed, picture, suggest}: {resort: Resort; onRun: (run: ResortRun) => void; onEmbed?: () => void; picture?: MissingPicture; suggest?: Suggest}) {
     const {t} = useLang()
     const grades = gradesOf(resort.runs)
     const [grade, setGrade] = useState<Grade | 'all'>(() => picked?.resort === resort.name && (picked.grade === 'all' || grades.includes(picked.grade)) ? picked.grade : 'all')
@@ -117,6 +117,7 @@ export function ResortBody({resort, onRun, picture, suggest}: {resort: Resort; o
             {few > 0 && <p className="m-0 text-ink-2">{format(t(countKey(few, 'resort.tooFewOne', 'resort.tooFew')), {n: few})}</p>}
         </div>}
         {resort.missing && <Missing name={resort.name} runs={resort.missing} picture={picture}/>}
+        {onEmbed && <Button variant="plain" small className="self-start !px-0" onClick={onEmbed}>{t('resort.embed')}</Button>}
         {grades.length > 1 && <Segmented label={t('resort.colour')} value={String(grade)} onChange={v => pick(v === 'all' ? 'all' : Number(v) as Grade)}
                                         options={[{value: 'all', label: t('resort.all')}, ...grades.map(g => ({value: String(g), label: t(COLOUR[g])}))]}/>}
         <div className="bg-surface-2 rounded-tile overflow-hidden divide-y divide-separator">
@@ -126,8 +127,10 @@ export function ResortBody({resort, onRun, picture, suggest}: {resort: Resort; o
 }
 
 /** The page of a ski area. A run opens the card of its steepest section over it, and Back returns here. */
-export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay, picture, suggest}: {
+export default function ResortSheet({resort, onClose, onRun, onShare, onEmbed, onAddDay, picture, suggest}: {
     resort: Resort | null; onClose: () => void; onRun: (run: ResortRun) => void; onShare: () => void;
+    /** Opens the code that shows this area's map on another site. */
+    onEmbed: () => void;
     /** Absent while the day server is off. */
     onAddDay?: () => void;
     picture?: MissingPicture;
@@ -142,7 +145,7 @@ export default function ResortSheet({resort, onClose, onRun, onShare, onAddDay, 
                          {onAddDay && <Button className="flex-1" onClick={onAddDay}>{t('resort.addDay')}</Button>}
                      </div>}>
             <div className="flex flex-col gap-3 pb-3" data-testid="resort-sheet">
-                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun} picture={picture} suggest={suggest}/>}
+                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun} onEmbed={onEmbed} picture={picture} suggest={suggest}/>}
             </div>
         </BottomSheet>
     )

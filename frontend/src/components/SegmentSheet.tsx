@@ -115,8 +115,8 @@ export function segmentSubtitle(s: SegmentStats | null, t: (key: StringKey) => s
     return `${format(t('seg.of'), {k: s.k, n: s.n})} · ${len}`;
 }
 
-/** The numbers of one segment, below the title. */
-export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentStats; winter?: number | null; now?: Date }) {
+/** The numbers of one segment, below the title. `verdict`: also how its steepness compares with its sign. */
+export function SegmentBody({s, winter = null, now = new Date(), verdict = true}: { s: SegmentStats; winter?: number | null; now?: Date; verdict?: boolean }) {
     const {t} = useLang();
     const tilt = tiltText(s);
     const drop = dropText(s);
@@ -141,7 +141,7 @@ export function SegmentBody({s, winter = null, now = new Date()}: { s: SegmentSt
             </>}
         </div>
         {rough && <p className="m-0 text-subhead font-semibold text-warn">{t(rough)}</p>}
-        {!uphill && showVerdict(s) && (
+        {verdict && !uphill && showVerdict(s) && (
             <div className="flex items-center gap-3">
                 <div className="flex items-start gap-1 shrink-0">
                     {s.signed !== null && <>

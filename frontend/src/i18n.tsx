@@ -341,6 +341,24 @@ export const STRINGS = {
         'resort.addDay': 'Síelős nap hozzáadása',
         'resort.shareText': '{name}: a pályák mért meredeksége. siterkep.hu',
         'resort.unknown': 'Erről a síterepről még nincs oldal',
+        'resort.embed': 'Beágyazás weboldalba',
+        'embed.title': 'Beágyazás weboldalba',
+        'embed.intro': 'Másold be ezt a kódot a weboldaladba, és ott is megjelenik ennek a síterepnek a térképe. Ingyenes.',
+        'embed.language': 'A térkép nyelve',
+        'embed.height': 'Magasság',
+        'embed.code': 'A kód',
+        'embed.copy': 'Kód másolása',
+        'embed.copied': 'Kód másolva',
+        'embed.copyFailed': 'Nem sikerült másolni. Jelöld ki a kódot, és másold ki kézzel.',
+        'embed.preview': 'Így fog kinézni',
+        'embed.frameTitle': '{name}: a pályák meredeksége térképen',
+        'embed.open': 'Megnyitás a siterkep.hu-n',
+        'embed.estimated': 'Becslés a domborzatból',
+        'embed.zoomIn': 'Nagyítás',
+        'embed.zoomOut': 'Kicsinyítés',
+        'embed.twoFingers': 'A térképet két ujjal mozgathatod',
+        'embed.ctrl': 'Nagyításhoz tartsd lenyomva a Ctrl billentyűt, és görgess',
+        'embed.cmd': 'Nagyításhoz tartsd lenyomva a ⌘ billentyűt, és görgess',
         'place.near': 'Síterep {town} közelében',
         'place.count': '{n} pálya becsült meredeksége',
         'place.countOne': '1 pálya becsült meredeksége',
@@ -1303,6 +1321,24 @@ export const STRINGS = {
         'resort.addDay': 'Add a ski day',
         'resort.shareText': '{name}: the measured steepness of its runs. siterkep.hu',
         'resort.unknown': 'There is no page for this ski area yet',
+        'resort.embed': 'Embed on a website',
+        'embed.title': 'Embed on a website',
+        'embed.intro': 'Paste this code into your website to show the map of this ski area there. It is free.',
+        'embed.language': 'Language of the map',
+        'embed.height': 'Height',
+        'embed.code': 'The code',
+        'embed.copy': 'Copy the code',
+        'embed.copied': 'Code copied',
+        'embed.copyFailed': 'Copying did not work. Select the code and copy it by hand.',
+        'embed.preview': 'How it will look',
+        'embed.frameTitle': '{name}: map of how steep the runs are',
+        'embed.open': 'Open on siterkep.hu',
+        'embed.estimated': 'Estimated from the terrain',
+        'embed.zoomIn': 'Zoom in',
+        'embed.zoomOut': 'Zoom out',
+        'embed.twoFingers': 'Use two fingers to move the map',
+        'embed.ctrl': 'Hold Ctrl and scroll to zoom the map',
+        'embed.cmd': 'Hold ⌘ and scroll to zoom the map',
         'place.near': 'Ski area near {town}',
         'place.count': 'Estimated steepness of {n} runs',
         'place.countOne': 'Estimated steepness of 1 run',
@@ -1961,8 +1997,9 @@ interface LangState {
 
 const LangContext = createContext<LangState>({lang: 'hu', setLang: () => {}, t: k => STRINGS.hu[k]});
 
-export function LangProvider({children}: { children: ReactNode }) {
-    const [lang, setLangState] = useState<Lang>(initialLang);
+/** `fixed`: the language the address asks for, whatever this browser remembers. */
+export function LangProvider({children, fixed}: { children: ReactNode; fixed?: Lang }) {
+    const [lang, setLangState] = useState<Lang>(() => fixed ?? initialLang());
     useEffect(() => { document.documentElement.lang = lang; }, [lang]);
     const setLang = (l: Lang) => {
         setLangState(l);

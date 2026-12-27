@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|suggest|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|embed|suggest|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -33,6 +33,8 @@ const FAKE_LIVE_SITE = `http://localhost:${FAKE_LIVE_SITE_PORT}`;
 // from the browser (see fakeDay). The main build has no day address at all.
 const DAY_SITE_PORT = 4176;
 const DAY_SITE = `http://localhost:${DAY_SITE_PORT}`;
+/** Where the page of "another site" is, for the embedded map. */
+const HOST_PORT = 4177;
 const DAY_OFF_SITE = process.env.SMOKE_DAYOFF_PROOF ? DAY_SITE : SITE; // SMOKE_DAYOFF_PROOF: point the off check at the day-enabled build, to see it fail
 const DAY_API = 'https://day.invalid';
 const DAY_URL = `${DAY_API}/day`;
@@ -2922,6 +2924,139 @@ async function resortScenario(browser) {
     console.log('OK resort');
 }
 
+/** The map inside another site: the code copied from a ski area's card, on a page with another address. */
+async function embedScenario(browser) {
+    const errors = [];
+    const phone = async () => {
+        const context = await browser.newContext({viewport: {width: 375, height: 667}, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block'});
+        const reply = (glob, json) => context.route(glob, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(json)}));
+        await reply('**/latest.json', {...manifest, resorts: 'v/smoke/resorts.json', areas: 'v/smoke/areas.json'});
+        await reply('**/v/smoke/resorts.json', resortStub());
+        await reply('**/v/smoke/areas.json', NAMELESS.areas);
+        await reply('**/cards/eu/smoke.json', NAMELESS.card);
+        const page = await context.newPage();
+        page.on('pageerror', e => errors.push(String(e)));
+        return {context, page};
+    };
+    let {context, page} = await phone();
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin: SITE});
+
+    step('embed: the card of an area gives the code, with a preview');
+    await page.goto(`${SITE}/?terep=kaprun`);
+    await page.getByTestId('resort-sheet').waitFor({timeout: 20000});
+    const open = page.getByRole('button', {name: 'Embed on a website'});
+    check((await open.boundingBox()).height >= 44, 'the button is a 44 px target');
+    await open.click();
+    const sheet = page.getByTestId('embed-sheet');
+    await sheet.getByRole('radio', {name: 'Magyar'}).click();
+    check(/&amp;lang=hu"/.test(await sheet.getByRole('textbox').inputValue()), 'the language is in the code');
+    await sheet.getByRole('radio', {name: 'English'}).click();
+    await sheet.getByRole('radio', {name: '400 px'}).click();
+    await sheet.getByRole('button', {name: 'Copy the code'}).click();
+    await sheet.getByText('Code copied').waitFor({timeout: 5000});
+    const code = await page.evaluate(() => navigator.clipboard.readText());
+    check(/^<iframe [^>]*><\/iframe>$/.test(code) && code.includes('embed/?terep=kaprun&amp;lang=en') && code.includes('height="400"'), `one iframe (${code})`);
+    await page.screenshot({path: path.join(out, 'embed-code-phone.png')});
+    await sheet.locator('iframe').scrollIntoViewIfNeeded();
+    await sheet.frameLocator('iframe').getByTestId('embed-link').waitFor({timeout: 20000});
+    await page.goBack();
+    await page.getByTestId('resort-sheet').waitFor({timeout: 5000});
+
+    // Another site, as the browser sees it (127.0.0.1 is not localhost), and a visitor who never opened ours.
+    await context.close();
+    ({context, page} = await phone());
+    let body = '';
+    const host = http.createServer((_req, res) => res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(
+        `<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;font:16px/1.5 Georgia,serif"><h1 style="margin:12px">Winter in Kaprun</h1>${body}<p style="margin:12px;height:1500px">Lift passes and prices</p>`));
+    await new Promise(resolve => host.listen(HOST_PORT, '127.0.0.1', resolve));
+    const visit = async code => {
+        body = code;
+        await page.goto(`http://127.0.0.1:${HOST_PORT}/`);
+        const frame = await (await page.waitForSelector('iframe')).contentFrame();
+        await frame.getByTestId('embed-link').waitFor({timeout: 20000});
+        await mapReady(frame);
+        return {frame, top: (await page.locator('iframe').boundingBox()).y};
+    };
+    const middle = frame => frame.evaluate(() => window.__map.getCenter().toArray());
+    try {
+        step('embed: another site shows the map at the area, and nothing else of the app');
+        const {frame, top} = await visit(code);
+        const b = await frame.evaluate(() => window.__map.getBounds().toArray().flat());
+        check(b[0] < KAPRUN[1] && b[2] > KAPRUN[1] && b[1] < KAPRUN[0] && b[3] > KAPRUN[0], 'the map shows the area');
+        check(await trackCount(frame) > 0, 'the slopes are drawn');
+        for (const id of ['top-bar', 'legend', 'resort-sheet']) check(await frame.getByTestId(id).count() === 0, `no ${id}`);
+        const link = frame.getByTestId('embed-link');
+        check(await link.getAttribute('target') === '_blank' && await link.getAttribute('href') === `${SITE}/t/kaprun`, 'the link opens the area on the site');
+        check(/^Kaprun\s+Open on siterkep\.hu/.test(await link.innerText()), `the link says where it goes (${await link.innerText()})`);
+        for (const target of [link, frame.getByRole('button', {name: 'Zoom in'}), frame.getByRole('button', {name: 'Zoom out'})]) {
+            const s = await target.boundingBox();
+            check(s.width >= 44 && s.height >= 44, `a 44 px target (${s.width} x ${s.height})`);
+        }
+        await page.screenshot({path: path.join(out, 'embed-host-phone.png')});
+
+        step('embed: one finger scrolls the page around the map, two move the map');
+        const before = await middle(frame);
+        await touchDrag(page, 180, top + 260, -200, 300);
+        await page.waitForTimeout(400);
+        check(await page.evaluate(() => window.scrollY) > 100, 'the page scrolled');
+        check(String(await middle(frame)) === String(before), 'the map stayed');
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.waitForTimeout(300);
+        const zoom = () => frame.evaluate(() => window.__map.getZoom());
+        const far = await zoom();
+        await pinch(page, 187, top + 200, 60, 200);
+        check(await zoom() > far + 0.5, 'two fingers zoom the map');
+
+        step('embed: a tapped slope shows its steepness, without a word about its sign');
+        const entries = await page.evaluate(() => window.history.length);
+        if (segTarget) {
+            await frame.evaluate(c => window.__map.jumpTo({center: c, zoom: 15}), segTarget.c.slice(0, 2));
+            await mapReady(frame);
+            const spot = await segmentSpot(frame, segTarget);
+            check(spot, 'the slope is on the screen');
+            await page.touchscreen.tap(spot.x, spot.y + top);
+            const card = frame.getByTestId('embed-card');
+            await card.getByText('Average steepness').waitFor({timeout: 10000}).catch(async () => { throw new Error(`the card shows numbers (${await card.innerText()})`); });
+            check(!/steeper|marked/i.test(await card.innerText()), `no comparison (${await card.innerText()})`);
+            await page.waitForTimeout(500);
+            await page.screenshot({path: path.join(out, 'embed-card-phone.png')});
+            await frame.getByRole('button', {name: 'Close'}).click();
+            await card.waitFor({state: 'detached', timeout: 5000});
+        }
+        check(await page.evaluate(() => window.history.length) === entries, 'the back button of the other site is left alone');
+
+        step('embed: nothing is kept on the visitor\'s device');
+        const kept = await frame.evaluate(async () => [...Object.keys(localStorage), ...Object.keys(sessionStorage), ...(await indexedDB.databases()).map(d => d.name), ...await caches.keys(), document.cookie].filter(k => k && k !== 'skimap.welcomed')); // that one is this test's own
+        check(kept.length === 0, `nothing kept (${kept})`);
+
+        step('embed: an area nobody recorded says that it is an estimate, in the language of the code');
+        const other = await visit(code.replace('terep=kaprun', 'terep=terep-vogel').replace('lang=en', 'lang=hu'));
+        check(/Vogel[\s\S]*Becslés/.test(await other.frame.getByTestId('embed-link').innerText()), 'it is called an estimate, in Hungarian');
+        step('embed: an address that names no area still shows a map');
+        const lost = await visit(code.replace('terep=kaprun', 'terep=nowhere'));
+        check(await lost.frame.getByTestId('embed-link').getAttribute('href') === `${SITE}/`, 'its link goes to the site');
+
+        step('embed: on a laptop the wheel scrolls the page, and with Ctrl it zooms the map');
+        await page.setViewportSize({width: 1280, height: 800});
+        const wide = await visit(code.replace('height="400"', 'height="600"'));
+        const start = await wide.frame.evaluate(() => window.__map.getZoom());
+        await page.mouse.move(640, wide.top + 300);
+        await page.mouse.wheel(0, 200);
+        await page.waitForTimeout(500);
+        check(await page.evaluate(() => window.scrollY) > 100, 'the page scrolled');
+        check(await wide.frame.evaluate(() => window.__map.getZoom()) === start, 'the map stayed');
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.waitForTimeout(1500); // the hint fades
+        await page.screenshot({path: path.join(out, 'embed-host-desktop.png')});
+    } finally {
+        host.close();
+        host.closeAllConnections();
+    }
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK embed');
+}
+
 /** The planner's switch for sunny slopes: from a link, by hand, remembered, and off without a word about the sun. */
 async function sunnyScenario(browser) {
     const pair = routePair();
@@ -4793,6 +4928,7 @@ try {
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sunny') { await sunnyScenario(browser); }
     else if (ONLY === 'resort') { await resortScenario(browser); }
+    else if (ONLY === 'embed') { await embedScenario(browser); }
     else if (ONLY === 'suggest') { await suggestScenario(browser); }
     else if (ONLY === 'names') { await namesScenario(browser); }
     else if (ONLY === 'recorded') { await recordedScenario(browser); }
@@ -4832,6 +4968,7 @@ try {
     if (manifest.sun) await sunDayHungarianScenario(browser);
     if (manifest.sun && manifest.routes) await sunnyScenario(browser);
     if (manifest.segstats) await resortScenario(browser);
+    if (manifest.segstats) await embedScenario(browser);
     if (manifest.segstats) await suggestScenario(browser);
     await lookScenario(browser);
     if (manifest.offline) {

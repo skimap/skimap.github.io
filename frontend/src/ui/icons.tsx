@@ -152,6 +152,16 @@ export const ShareIcon = ({ size = 22 }: P) => (
         <path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2" />
     </Svg>
 );
+export const PlusIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 5v14M5 12h14" />
+    </Svg>
+);
+export const MinusIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M5 12h14" />
+    </Svg>
+);
 /** The iPhone's Add to Home Screen row. */
 export const AddSquareIcon = ({ size = 22 }: P) => (
     <Svg size={size}>

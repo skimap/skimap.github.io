@@ -33,6 +33,8 @@ export const HASH_ZOOM_OFFSET = 1;
 /** The first view without a link: the Alpine resorts with recorded ski days (24 of the 35), as [[west, south], [east, north]]. */
 const OPENING_BOUNDS: [[number, number], [number, number]] = [[9.7, 46.4], [14.2, 47.6]];
 export const AREA_ZOOM = 13;
+/** An embedded map opens no closer than this. */
+const EMBED_ZOOM = 14.5;
 /** A finger is wider than a run: a tap finds runs within this many px. */
 const SUN_TAP_PAD = 12;
 /** Little: a hut's sign is wide enough by itself, and what lies beside it can be tapped too. */
@@ -86,6 +88,9 @@ interface MapViewProps {
     /** A tapped European run with no tracks (its terrain-model estimate), or null. */
     onEstimate?: (e: Estimate | null, at: LatLon | null) => void;
     onLayer: (l: LayerId) => void;
+    /** Inside another site's page: the area to open on (west, south, east, north), and the hints for a finger or a wheel,
+     *  which scroll that page and not the map. Read once, when the map is made. */
+    embed?: { box: [number, number, number, number] | null; hints: { touch: string; ctrl: string; cmd: string } };
 }
 
 function styleFor(p: MapViewProps): StyleSpecification {
@@ -106,6 +111,17 @@ function styleFor(p: MapViewProps): StyleSpecification {
         light.data = lines.steps;
     }
     return style;
+}
+
+/** What an embedded map is made with. */
+function embedOptions({box, hints}: NonNullable<MapViewProps['embed']>, height: number): Partial<maplibregl.MapOptions> {
+    // room for the link above and the key below, less of it in a low frame
+    const room = Math.min(64, Math.round(height / 6));
+    return {
+        ...(box ? {bounds: box, fitBoundsOptions: {maxZoom: EMBED_ZOOM, padding: {top: room, bottom: room, left: 16, right: 16}}} : {}),
+        cooperativeGestures: true,
+        locale: {'CooperativeGesturesHandler.MobileHelpText': hints.touch, 'CooperativeGesturesHandler.WindowsHelpText': hints.ctrl, 'CooperativeGesturesHandler.MacHelpText': hints.cmd},
+    };
 }
 
 export function writeHash(map: maplibregl.Map, layer: LayerId) {
@@ -131,6 +147,7 @@ export default function MapView(props: MapViewProps) {
             style: styleFor(latest.current),
             ...(view ? {center: [view.center[1], view.center[0]] as [number, number], zoom: view.zoom - HASH_ZOOM_OFFSET}
                 : {bounds: OPENING_BOUNDS, fitBoundsOptions: {maxZoom: 6.5, padding: openingPadding(window.innerWidth, window.innerHeight)}}),
+            ...(latest.current.embed && embedOptions(latest.current.embed, window.innerHeight)),
             maxZoom: 18,
             attributionControl: {compact: true},
             ...TURN_OPTIONS,

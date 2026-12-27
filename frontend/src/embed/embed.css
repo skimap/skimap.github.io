@@ -1,0 +1,9 @@
+/* After index.css, which keeps the app's own page from moving: inside another site a finger on the map scrolls that site. */
+html, body, #root {
+    overscroll-behavior: auto;
+}
+.maplibregl-cooperative-gesture-screen {
+    font-family: inherit;
+    font-size: 18px;
+    line-height: 1.4;
+}

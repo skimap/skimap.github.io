@@ -1,6 +1,6 @@
 # Setting up the live group server
 
-This puts the small "live group dots" server on your Oracle Cloud VM, so friends can see each other on the map. The same server hands out the weather forecast of the sun view: it asks Open-Meteo once an hour per ski area, for everyone. It is optional: until you finish step 9, the website does not show any group feature.
+This puts the small "live group dots" server on your Oracle Cloud VM, so friends can see each other on the map. The same server hands out the weather forecast of the sun view: it asks Open-Meteo, or our own copy of it ([setup-weather.md](setup-weather.md)), once an hour per ski area, for everyone. It is optional: until you finish step 9, the website does not show any group feature.
 
 What you will have at the end: a tiny Python program (no extra packages) that listens only on the VM itself, and a web server in front of it, which gets a free HTTPS certificate automatically. **The live site uses nginx** (the part "If nginx already uses ports 80 and 443" under step 7); steps 4 and 7 with Caddy are for a fresh VM with nothing on ports 80 and 443. The site's address for it will be `https://live.siterkep.hu`.
 
@@ -176,7 +176,7 @@ Check it from your computer:
 curl "https://live.siterkep.hu/forecast?lat=47.2&lon=12.7&elev=1800" | head -c 80
 ```
 
-It should start with `{"age":`. The VM must be able to reach `api.open-meteo.com` on port 443. If it answers `no_forecast`, Open-Meteo did not answer or a limit is reached; the server tries again after five minutes, and until then the phones ask Open-Meteo themselves. Until this server is updated the phones do that too, so nothing breaks in the meantime.
+It should start with `{"age":`. With our own copy ([setup-weather.md](setup-weather.md)) what follows is only for the times when that is down. The VM must be able to reach `api.open-meteo.com` on port 443. If it answers `no_forecast`, Open-Meteo did not answer or a limit is reached; the server tries again after five minutes, and until then the phones ask Open-Meteo themselves. Until this server is updated the phones do that too, so nothing breaks in the meantime.
 
 The server stops itself at 300 new forecasts a minute, 4,000 an hour and 9,000 a day, which is below Open-Meteo's free limits (also the 300,000 a month), and at 120 an hour for one internet address. Asking again for an area someone already looked at in the last hour costs nothing. The free use is for sites without advertising or subscriptions, and it needs the credit the app shows.
 

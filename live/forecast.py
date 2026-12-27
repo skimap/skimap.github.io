@@ -1,8 +1,9 @@
 """The weather forecast of a ski area, asked once an hour for everyone. Standard library only.
 
-A phone asks this server; the server asks Open-Meteo when nobody asked for that area in the last hour. It
-stays under the service's free limits by itself, and when it cannot answer, the phone asks the service directly.
-Everything is in memory: nothing is written to disk.
+A phone asks this server; the server asks the weather service when nobody asked for that area in the last hour.
+The service is our own copy of Open-Meteo where WEATHER_URL names one (docs/setup-weather.md). When that fails, the
+last forecast stands in, and only then is Open-Meteo's free address asked, within its limits. WEATHER_FREE=off never
+asks the free one, which is for non-commercial use. Everything is in memory: nothing is written to disk.
 """
 from __future__ import annotations
 
@@ -20,19 +21,26 @@ from live.errors import LiveError
 
 AREA_TTL = 3600          # one ask an hour per area
 STALE_MAX = 6 * 3600     # an older one stands in this long while the service cannot be asked
-PAUSE = 300              # after a failed ask the service is left alone
+PAUSE = 300              # after a failed ask the free service is left alone
+OWN_PAUSE = 60           # and our own copy
 # Below the service's free limits (600 a minute, 5000 an hour, 10000 a day, 300000 a month), in windows that roll.
 # One ask here is one of its calls (open-meteo.com/en/pricing). Passing the data on is allowed with credit (CC BY 4.0).
 PER_MINUTE, PER_HOUR, PER_DAY = 300, 4000, 9000
 IP_PER_HOUR = 120        # new areas one address can have fetched
 TIMEOUT = 4
+OWN_TIMEOUT = 25         # our own copy fetches what it needs at the first ask for a region; later it takes under a second
+WARM_EVERY = 600         # our own copy is asked this often, so that no visitor waits for that first ask
 MAX_ANSWER = 200_000
 MAX_AREAS = 1000         # kept at once: about 25 MB, and more areas than anyone looks at in six hours
 COLUMNS = ("time", "temperature_2m", "cloud_cover_low", "cloud_cover_mid", "snowfall")
+FREE = "https://api.open-meteo.com"
+# One ski region for each weather model that the service picks from in Europe.
+WARM = (("47.2000", "12.7000", 1800), ("46.0000", "7.7000", 2600), ("42.7000", "0.9500", 2100), ("48.9500", "19.5900", 1600),
+        ("41.7900", "23.4600", 2000), ("63.4000", "13.0800", 900), ("57.1000", "-3.6700", 800))
 
 
-def ask(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=TIMEOUT) as r:
+def ask(url: str, timeout: float = TIMEOUT) -> bytes:
+    with urllib.request.urlopen(url, timeout=timeout) as r:
         return r.read(MAX_ANSWER)
 
 
@@ -46,10 +54,10 @@ def _place(query: Mapping[str, str]) -> tuple[str, str, int]:
     return f"{lat:.4f}", f"{lon:.4f}", round(elev)
 
 
-def _url(place: tuple[str, str, int]) -> str:
+def _url(place: tuple[str, str, int], base: str = FREE) -> str:
     q = {"latitude": place[0], "longitude": place[1], "elevation": place[2], "hourly": ",".join(COLUMNS[1:]),
          "timezone": "auto", "past_days": 1, "forecast_days": 3}
-    return "https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(q, safe=",")
+    return base + "/v1/forecast?" + urllib.parse.urlencode(q, safe=",")
 
 
 def _hourly(raw: bytes) -> dict[str, list]:
@@ -65,15 +73,20 @@ def _hourly(raw: bytes) -> dict[str, list]:
 
 
 class Forecasts:
-    def __init__(self, fetch: Callable[[str], bytes] = ask, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, fetch: Callable[[str, float], bytes] = ask, clock: Callable[[], float] = time.monotonic,
+                 own: str = "", free: bool = True):
         self.fetch = fetch
         self.clock = clock
+        self.own = own.rstrip("/")
+        self.free = free
         self.lock = threading.Lock()
         self.areas: dict[tuple, tuple[float, dict]] = {}
         self.asking: dict[tuple, threading.Event] = {}
         self.asked: deque[float] = deque()
         self.asked_by: dict[str, deque[float]] = {}
         self.paused_until = -math.inf
+        self.own_paused_until = -math.inf
+        self.own_ok: bool | None = None  # None until our own copy was asked
 
     def get(self, query: Mapping[str, str], ip: str) -> dict:
         place = _place(query)
@@ -85,17 +98,22 @@ class Forecasts:
                     return self._view(kept, now)
                 other = self.asking.get(place)
                 if other is None:
-                    if not self._may_ask(ip, now):
+                    stands_in = kept is not None and now - kept[0] <= STALE_MAX
+                    own = bool(self.own) and now >= self.own_paused_until
+                    # With a copy of our own the free service is for when there is nothing else to show.
+                    free = not (self.own and stands_in) and self._may_ask_free(now)
+                    if not (own or free) or not self._may_ask(ip, now):
                         return self._older(kept, now)
                     done = self.asking[place] = threading.Event()
                     break
-            if not other.wait(TIMEOUT * 2):
+            if not other.wait(OWN_TIMEOUT + 2 * TIMEOUT if self.own else 2 * TIMEOUT):
                 raise LiveError(503, "no_forecast")
         fresh = None
         try:
-            fresh = _hourly(self.fetch(_url(place)))
-        except (OSError, http.client.HTTPException, ValueError):  # unreachable, refused, or no forecast in the answer
-            pass
+            if own:
+                fresh = self._ask_own(place, TIMEOUT if stands_in else OWN_TIMEOUT)
+            if fresh is None and free:
+                fresh = self._ask_free(place)
         finally:
             with self.lock:
                 now = self.clock()
@@ -104,36 +122,81 @@ class Forecasts:
                     kept = self.areas[place] = (now, fresh)
                     while len(self.areas) > MAX_AREAS:
                         del self.areas[next(iter(self.areas))]
-                else:
-                    self.paused_until = now + PAUSE
                 del self.asking[place]
                 done.set()
         return self._view(kept, now) if fresh is not None else self._older(kept, now)
 
-    def _may_ask(self, ip: str, now: float) -> bool:
-        """Count one ask, unless the service is resting or a limit is reached. Caller holds the lock."""
-        if now < self.paused_until:
+    def _fetch(self, url: str, timeout: float) -> dict | None:
+        try:
+            return _hourly(self.fetch(url, timeout))
+        except (OSError, http.client.HTTPException, ValueError):  # unreachable, refused, or no forecast in the answer
+            return None
+
+    def _ask_own(self, place: tuple[str, str, int], timeout: float) -> dict | None:
+        fresh = self._fetch(_url(place, self.own), timeout)
+        with self.lock:
+            self.own_ok = fresh is not None
+            self.own_paused_until = -math.inf if fresh is not None else self.clock() + OWN_PAUSE
+        return fresh
+
+    def _ask_free(self, place: tuple[str, str, int]) -> dict | None:
+        with self.lock:
+            now = self.clock()
+            if not self._may_ask_free(now):  # others may have used up the limit while our own copy was asked
+                return None
+            self.asked.append(now)
+        fresh = self._fetch(_url(place), TIMEOUT)
+        if fresh is None:
+            with self.lock:
+                self.paused_until = self.clock() + PAUSE
+        return fresh
+
+    def _may_ask_free(self, now: float) -> bool:
+        """The free service is allowed, not resting, and within its limits. Caller holds the lock."""
+        if not self.free or now < self.paused_until:
             return False
         while self.asked and now - self.asked[0] >= 86400:
             self.asked.popleft()
+        within = lambda n, seconds: len(self.asked) < n or now - self.asked[-n] >= seconds
+        return within(PER_MINUTE, 60) and within(PER_HOUR, 3600) and within(PER_DAY, 86400)
+
+    def _may_ask(self, ip: str, now: float) -> bool:
+        """Count one new area against `ip`, unless it had its share. Caller holds the lock."""
         mine = self.asked_by.setdefault(ip, deque())
         while mine and now - mine[0] >= 3600:
             mine.popleft()
-        within = lambda n, seconds: len(self.asked) < n or now - self.asked[-n] >= seconds
-        if len(mine) >= IP_PER_HOUR or not (within(PER_MINUTE, 60) and within(PER_HOUR, 3600) and within(PER_DAY, 86400)):
+        if len(mine) >= IP_PER_HOUR:
             return False
-        self.asked.append(now)
         mine.append(now)
         return True
+
+    def warm(self) -> bool:
+        """Ask our own copy for one place of each region: it then has what the next visitor needs, and we know it works."""
+        for place in WARM:
+            fresh = self._ask_own(place, OWN_TIMEOUT)
+            if fresh is None:
+                return False
+            if any(v is None for k in COLUMNS for v in fresh[k]):  # it answers, but a weather model is missing
+                with self.lock:
+                    self.own_ok = False
+                return False
+        return True
+
+    def health(self) -> str:
+        """For the health address: empty without a copy of our own."""
+        if not self.own:
+            return ""
+        return {None: "weather starting", True: "weather ok", False: "weather down"}[self.own_ok]
 
     def _older(self, kept: tuple[float, dict] | None, now: float) -> dict:
         if kept is None or now - kept[0] > STALE_MAX:
             raise LiveError(503, "no_forecast")
         return self._view(kept, now)
 
-    @staticmethod
-    def _view(kept: tuple[float, dict], now: float) -> dict:
-        return {"age": max(0, int(now - kept[0])), "hourly": kept[1]}
+    def _view(self, kept: tuple[float, dict], now: float) -> dict:
+        view = {"age": max(0, int(now - kept[0])), "hourly": kept[1]}
+        # Tells the phone to take an older one too, instead of asking the free service itself.
+        return {**view, "own": True} if self.own else view
 
     def sweep(self) -> None:
         with self.lock:

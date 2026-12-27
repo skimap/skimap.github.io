@@ -18,5 +18,6 @@ function forecastStorage(): Storage | undefined {
 
 /** How the app asks for a forecast: the group server shares one, where the site has that server. */
 export function forecastDeps(): ForecastDeps {
-    return {fetch: (...a) => fetch(...a), storage: forecastStorage(), now: Date.now, shared: LIVE_URL};
+    return {fetch: (...a) => fetch(...a), storage: forecastStorage(), now: Date.now, shared: LIVE_URL,
+        free: import.meta.env.VITE_FREE_WEATHER !== 'off'};
 }

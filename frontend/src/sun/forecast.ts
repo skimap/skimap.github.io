@@ -1,5 +1,6 @@
 // Open-Meteo hourly forecast: cloud (low + mid), temperature and snowfall around a resort.
-// Our own server hands out one forecast per area to everyone; the phone asks Open-Meteo itself when it cannot.
+// Our own server hands out one forecast per area to everyone; the phone asks Open-Meteo itself when it cannot,
+// unless the site is built without the free service (docs/setup-weather.md).
 // Anything missing or odd becomes null, and a null cloud means "no forecast" for that hour.
 import {addDays} from './clock'
 import type {SunResortInfo} from './format'
@@ -11,6 +12,8 @@ export const FORECAST_MAX_AGE_MS = 3 * 24 * 3600_000;
 export const FORECAST_REUSE_MS = 30 * 60_000;
 const FETCH_TIMEOUT_MS = 8000;
 const SHARED_TIMEOUT_MS = 5000;
+/** With nobody else to ask, a first ask for a region may take our server this long. */
+const SHARED_ONLY_TIMEOUT_MS = 30_000;
 /** A shared forecast older than this is only used when Open-Meteo gives none. The server asks once an hour. */
 const SHARED_FRESH_MS = 3700_000;
 const CACHE_PREFIX = 'skimap-sun-forecast:';
@@ -108,6 +111,8 @@ export interface ForecastDeps {
     now: () => number;
     /** Address of the server that shares forecasts; without one the phone asks Open-Meteo itself. */
     shared?: string;
+    /** False where the phone must not ask Open-Meteo's free service, which is for non-commercial use. */
+    free?: boolean;
 }
 
 async function ask(url: string, timeoutMs: number, deps: ForecastDeps, fetchedAt: (json: unknown) => number): Promise<Forecast | null> {
@@ -122,12 +127,17 @@ async function ask(url: string, timeoutMs: number, deps: ForecastDeps, fetchedAt
     }
 }
 
-function askShared(info: SunResortInfo, deps: ForecastDeps, now: number): Promise<Forecast | null> {
+/** `enough`: no need to ask Open-Meteo too, because it is fresh or the server has a weather service of its own. */
+async function askShared(info: SunResortInfo, deps: ForecastDeps, now: number): Promise<{forecast: Forecast; enough: boolean} | null> {
     const url = `${deps.shared}/forecast?lat=${info.lat.toFixed(4)}&lon=${info.lon.toFixed(4)}&elev=${Math.round(info.elev)}`;
-    return ask(url, SHARED_TIMEOUT_MS, deps, json => {
-        const age = num((json as {age?: unknown} | null)?.age);
+    let own = false;
+    const forecast = await ask(url, deps.free === false ? SHARED_ONLY_TIMEOUT_MS : SHARED_TIMEOUT_MS, deps, json => {
+        const answer = json as {age?: unknown; own?: unknown} | null;
+        const age = num(answer?.age);
+        own = answer?.own === true;
         return age === null || age < 0 ? NaN : now - age * 1000;
     });
+    return forecast && {forecast, enough: own || now - forecast.fetchedAt <= SHARED_FRESH_MS};
 }
 
 export async function loadForecast(info: SunResortInfo, deps: ForecastDeps): Promise<{forecast: Forecast | null; source: ForecastSource; ageMs: number}> {
@@ -137,8 +147,9 @@ export async function loadForecast(info: SunResortInfo, deps: ForecastDeps): Pro
         return {forecast: cached, source: 'cache', ageMs: now - cached.fetchedAt};
     }
     const shared = deps.shared ? await askShared(info, deps, now) : null;
-    const forecast = shared && now - shared.fetchedAt <= SHARED_FRESH_MS ? shared
-        : await ask(forecastUrl(info.lat, info.lon, info.elev), FETCH_TIMEOUT_MS, deps, () => now) ?? shared;
+    const direct = shared?.enough || deps.free === false ? null
+        : await ask(forecastUrl(info.lat, info.lon, info.elev), FETCH_TIMEOUT_MS, deps, () => now);
+    const forecast = direct ?? shared?.forecast ?? null;
     if (forecast && (!cached || forecast.fetchedAt >= cached.fetchedAt)) {
         try {
             deps.storage?.setItem(CACHE_PREFIX + info.name, JSON.stringify({t: forecast.fetchedAt, name: info.name, forecast} satisfies Stored));

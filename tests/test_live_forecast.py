@@ -6,7 +6,8 @@ import urllib.parse
 
 import pytest
 
-from live.forecast import AREA_TTL, IP_PER_HOUR, PAUSE, PER_DAY, PER_HOUR, PER_MINUTE, STALE_MAX, Forecasts
+from live import weather_check
+from live.forecast import AREA_TTL, IP_PER_HOUR, OWN_PAUSE, OWN_TIMEOUT, PAUSE, PER_DAY, PER_HOUR, PER_MINUTE, STALE_MAX, TIMEOUT, WARM, Forecasts
 from live.server import LiveError, Store, make_server
 from tests.test_live_server import ORIGIN, Clock, call
 
@@ -24,7 +25,7 @@ class Service:
     def __init__(self):
         self.urls, self.reply, self.gate = [], answer(), None
 
-    def __call__(self, url):
+    def __call__(self, url, timeout=None):
         self.urls.append(url)
         if self.gate:
             self.gate.wait(5)
@@ -180,3 +181,113 @@ def test_the_oldest_areas_make_room(shared, service, clock, monkeypatch):
         shared.get({"lat": str(lat), "lon": "12", "elev": "1000"}, f"ip{lat}")
         clock.t += 1
     assert [p[0] for p in shared.areas] == ["48.0000", "49.0000", "47.5000"]
+
+
+OWN = "http://127.0.0.1:8789"
+
+
+class Both:
+    """Our own copy and the free service, each answering or failing as told."""
+
+    def __init__(self):
+        self.own, self.free, self.asked = answer(), answer(), []
+
+    def __call__(self, url, timeout):
+        name = "own" if url.startswith(OWN + "/v1/forecast?") else "free"
+        self.asked.append((name, timeout))
+        reply = getattr(self, name)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def names(self):
+        out, self.asked = [n for n, _ in self.asked], []
+        return out
+
+
+@pytest.fixture
+def both():
+    return Both()
+
+
+@pytest.fixture
+def mine(both, clock):
+    return Forecasts(both, clock=clock, own=OWN + "/")
+
+
+def test_our_own_copy_is_asked_first_and_the_phone_is_told(mine, both):
+    assert mine.get(KAPRUN, "ip")["own"] is True
+    assert both.asked == [("own", OWN_TIMEOUT)]
+
+
+def test_without_our_own_copy_the_answer_is_as_before(shared):
+    assert "own" not in shared.get(KAPRUN, "ip") and shared.health() == ""
+
+
+def test_the_last_forecast_comes_before_the_free_service(mine, both, clock):
+    mine.get(KAPRUN, "ip")
+    both.own = OSError("down")
+    clock.t += AREA_TTL
+    assert mine.get(KAPRUN, "ip")["age"] == AREA_TTL
+    assert both.asked[1:] == [("own", TIMEOUT)]  # nobody waits long when there is something to show
+    both.names()
+    assert mine.get(KAPRUN, "ip")["age"] == AREA_TTL and both.names() == []  # it rests
+    clock.t += STALE_MAX
+    assert mine.get(KAPRUN, "ip")["age"] == 0 and both.names() == ["own", "free"]
+
+
+def test_a_new_area_comes_from_the_free_service_while_our_copy_is_down(mine, both, clock):
+    both.own = OSError("down")
+    assert mine.get(KAPRUN, "ip")["age"] == 0 and both.names() == ["own", "free"]
+    mine.get({**KAPRUN, "lat": "46"}, "ip")
+    assert both.names() == ["free"]
+    both.own = answer()
+    clock.t += OWN_PAUSE
+    mine.get({**KAPRUN, "lat": "45"}, "ip")
+    assert both.names() == ["own"] and mine.health() == "weather ok"
+
+
+def test_the_free_service_is_never_asked_when_switched_off(both, clock):
+    alone = Forecasts(both, clock=clock, own=OWN, free=False)
+    both.own = OSError("down")
+    assert code(alone.get, KAPRUN, "ip") == (503, "no_forecast")
+    assert code(alone.get, KAPRUN, "ip") == (503, "no_forecast")
+    assert both.names() == ["own"]
+
+
+def test_the_free_limits_do_not_hold_back_our_own_copy(mine, both, monkeypatch):
+    monkeypatch.setattr("live.forecast.PER_MINUTE", 1)
+    for i in range(5):
+        mine.get({**KAPRUN, "lat": f"4{i}"}, f"ip{i}")
+    both.own = OSError("down")
+    mine.get({**KAPRUN, "lat": "50"}, "a")
+    assert code(mine.get, {**KAPRUN, "lat": "51"}, "b") == (503, "no_forecast")
+    assert both.names() == ["own"] * 6 + ["free"]
+
+
+def test_warming_up_says_whether_the_weather_works(mine, both, clock):
+    assert mine.health() == "weather starting"
+    assert mine.warm() and mine.health() == "weather ok" and both.names() == ["own"] * len(WARM)
+    both.own = answer(cloud_cover_low=[1] * 95 + [None])
+    assert not mine.warm() and mine.health() == "weather down"
+    both.own = OSError("down")
+    both.names()
+    assert not mine.warm() and mine.health() == "weather down" and both.names() == ["own"]
+
+
+def test_health_tells_about_the_weather(both):
+    srv = make_server(0, [ORIGIN], Store(), forecasts=Forecasts(both, own=OWN))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert call(f"http://127.0.0.1:{srv.server_address[1]}/health")[1] == b"ok weather starting"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.parametrize("free,agrees", [(answer(), True), (answer(snowfall=[1] * 90 + [2] * 6), True),
+                                         (answer(snowfall=[2] * 96), False), (OSError("refused"), False)])
+def test_the_comparison_on_the_vm(both, free, agrees):
+    both.free, lines = free, []
+    assert weather_check.check(OWN, both, lines.append) is agrees
+    assert len(lines) == len(weather_check.PLACES) + 1

@@ -61,13 +61,13 @@ with *Set static* for each line:
 | `X-Content-Type-Options` | `nosniff` |
 | `X-Frame-Options` | `DENY` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
-| `Content-Security-Policy-Report-Only` | the line below |
+| `Content-Security-Policy` | the line below |
 
 ```
 default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://tiles.siterkep.hu https://*.googleusercontent.com; font-src 'self' https://tiles.siterkep.hu; connect-src 'self' https://tiles.siterkep.hu https://live.siterkep.hu https://api.open-meteo.com https://accounts.google.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
 ```
 
-*Report-Only* blocks nothing; it only writes into the browser's console what it would have blocked. Use the app for a few days with it (map, sign-in with Google and with a passkey, friends, sun). If the console stays quiet, rename the header to `Content-Security-Policy`. Take the rule off if anything stops working.
+The browser blocks every address that this line does not name. **Before the app loads from a new host, add the host here and in Cloudflare**, or it stays blocked on the live site. To try a changed line without blocking anything, name the header `Content-Security-Policy-Report-Only` for a while: the browser's console then says what it would have blocked. Take the rule off if anything stops working.
 
 **Rule 2, the map for other sites.** Expression:
 

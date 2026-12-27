@@ -1,6 +1,6 @@
 # UX Block D (a calmer map) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Use superpowers:executing-plans to implement this plan task-by-task, in one session. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** Tasks 1 and 2 are live (pull request 42); the height lines came back later, at the owner's wish. Tasks 3 and 4 are not started.
 
@@ -18,11 +18,11 @@
 - Every user-facing string goes in hu and en in `frontend/src/i18n.tsx`, in the exact words given here. Colours in components come from tokens, or inline from `legend.ts`. No new dependencies.
 - `docs/ux/rules.md` holds: "ski day", "run", "recorded run" and "slope section" each keep one meaning; no silent no-ops.
 - Component tests render with `renderToStaticMarkup`, so behaviour lives in pure functions that are tested, and taps are checked in `frontend/e2e/smoke.mjs`.
-- Stage by explicit path. Never stage `ski_renderer/target`. Never commit a GPX file. Never use R2 credentials or upload.
+- Stage by explicit path. Never commit a GPX file. Never use R2 credentials or upload.
 - Never run the smoke test with `--live`; run `rm -rf /tmp/skimap-e2e-*` after every smoke run.
 - Checks before every commit: `cd frontend && ./node_modules/.bin/vitest run`; `./node_modules/.bin/tsc --noEmit -p tsconfig.json` then `rm -f tsconfig*.tsbuildinfo`.
 - End every commit message with the attribution lines the session gives.
-- Tools: `python -m pytest -q` (only the 2 known "Exec format error" failures of the Mac binaries).
+- Tools: `python -m pytest -q`.
 - Zooms in this plan are MapLibre's; the address bar shows one more.
 
 ## Pull requests

@@ -2,7 +2,7 @@
 
 > Moved here from HANDOFF.md. It is a record, not the current state: what stands now is in [HANDOFF.md](HANDOFF.md).
 
-Pick up from here. Trust `git log` and this file over memory. **UX A, B, C, the calmer map (UX D, tasks 1 and 2), the look pass and the three things the owner asked for on 24 December are merged (pull requests 39 to 48). UX E is under way:** the owner asked for a third cut, one long film that shows everything; scenes 1 to 4 are approved, and the whole film (2 min 20 s) is with the owner (`video/lejto/README.md`). UX D, tasks 3 and 4, are not started.
+**UX A, B, C, the calmer map (UX D, tasks 1 and 2), the look pass and the three things the owner asked for on 24 December are merged (pull requests 39 to 48). UX E is under way:** the owner asked for a third cut, one long film that shows everything; scenes 1 to 4 are approved, and the whole film (2 min 20 s) is with the owner (`video/lejto/README.md`). UX D, tasks 3 and 4, are not started.
 
 The names repeat: "Block A, B, C" further down are the map engine's blocks, done on 23 December. The new ones are called **UX A to UX E** here.
 
@@ -89,7 +89,7 @@ the project: what could look better is improved in the app first, and filmed aft
 - Reachable: siterkep.hu, tiles.siterkep.hu, GitHub, npm, Google Fonts. **Refused on 24 December:** live.siterkep.hu (friends and ski days), api.open-meteo.com (the forecast), slopes.helpscoutdocs.com and support.strava.com (help on GPX files). UX E needs the last three: the owner can allow them in the environment's settings, or the session asks.
 - Pictures of the live site: Playwright with `--use-gl=swiftshader --enable-webgl --ignore-gpu-blocklist`, service workers blocked, and every request other than GET refused, so nothing is ever sent. The map is at `window.__map`. Wait 6 to 9 seconds.
 - The HyperFrames skill was not installed in the planning session and is in neither the owner's skills nor the plugin list. UX E, task 5, says how to get it. Its files were read on GitHub on 24 December (version 0.10.67); nothing was run.
-- How to run the smoke test is below, under "Running the smoke test locally".
+- How to run the smoke test: [browser-test.md](browser-test.md).
 
 ## What only the owner can do
 1. Start "Build and publish tiles" on `main` (Run workflow, not Re-run of the failed one): pull request 46 changed only a test, which starts no build. 38 to 46 are merged.
@@ -251,17 +251,6 @@ On GitHub (3 workers), from the log of run 51439445872 on 23 December, the last 
 - The nightly has 20 minutes for new European sun, counted from after the finished blocks are read: at most about 61 of the 120 minutes allowed, by estimate, until all areas are done.
 - Each stage prints `stage <name>: <s>s`. 4 surface workers peaked at 12.5 GB of memory, so the default is 3 (10.8 GB, the largest single worker 6 GB). On a smaller machine use `--jobs 1` or `--jobs 2`.
 - In the log, "35 listed", "56 tracked" and "39 areas" are three different things: ski areas named by the archive's recordings, ski areas somebody recorded a descent in, connected pieces of skied ground.
-
-## Running the smoke test locally (cloud session)
-The tile build needs things a fresh container lacks:
-- `pip install -r requirements.txt -r requirements-tiles.txt`, and tippecanoe **2.79 built from source, as GitHub uses**: the one `apt-get` installs (2.49) drops slope and lift names, and the smoke test's `names` part then fails.
-- A Linux renderer: `cd ski_renderer && CARGO_TARGET_DIR=/tmp/rtarget cargo build --release`, passed with `--renderer`. The tracked `ski_renderer/target` holds Mac binaries; never stage it.
-- `python merge.py --html-only` (writes `frontend/public/map_data.json`), then `python tools/fetch_lifts.py` and `python tools/fetch_runs.py`.
-- `python -m tools.build_tiles --local DIR --skip-basemap --work WORK --renderer /tmp/rtarget/release/ski_renderer --eu-minutes 0` (`--eu-minutes 0` skips new European sun and terrain shading, about 20 min, and still publishes what DIR already caches; each stage prints its time).
-- `cd frontend && node e2e/smoke.mjs --site DIR [--only X]`, then `rm -rf /tmp/skimap-e2e-*`.
-- Never `--live`.
-- Two runs at once need their own copy of `smoke.mjs` with other port numbers and their own `TMPDIR`. In a network namespace the browser thinks it is offline, and many parts fail.
-- A full build may run out of memory in a cloud container. The compass was tested on a small site of 11 Kaprun tracks with the Europe stage left out.
 
 ## Next steps
 Blocks A, B and C are done. Nothing is planned in detail. Candidates, the most useful first:

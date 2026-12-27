@@ -48,7 +48,7 @@ describe('colour samples', () => {
     it('so do the small strips in the phone\'s key bar', () => {
         vi.stubGlobal('window', {matchMedia: () => ({matches: false, addEventListener: noop, removeEventListener: noop})});
         expect(rings(html({layer: 'piste', hasHeat: false}))).toBe(1);
-        expect(rings(html({layer: 'sun', hasHeat: false, hasSun: true}))).toBe(3);
+        expect(rings(html({layer: 'sun', hasHeat: false, hasSun: true}))).toBe(4);
     });
 });
 
@@ -79,7 +79,7 @@ describe('the key panel from 640 px', () => {
     });
     it('shows the strip of the chosen layer', () => {
         screen(844, 390);
-        expect(panel('sun').split(SWATCH_RING).length - 1).toBe(3);
+        expect(panel('sun').split(SWATCH_RING).length - 1).toBe(4);
     });
 });
 
@@ -97,13 +97,12 @@ describe('Legend', () => {
     it('shows no switcher with piste alone', () => {
         expect(html({layer: 'piste', hasHeat: false})).not.toContain('radiogroup');
     });
-    it('shows the three-swatch key in the sun layer', () => {
+    it('names every light in the key of the sun layer', () => {
         const h = html({layer: 'sun', hasHeat: false, hasSun: true});
-        for (const k of ['sun', 'flat', 'shade'] as const) {
+        for (const k of ['sun', 'dim', 'flat', 'shade'] as const) {
             expect(h).toContain(STRINGS.hu[`sun.light.${k}`]);
             expect(h).toContain(SUN_COLORS[k]);
         }
-        expect(h).not.toContain(SUN_COLORS.dim);
     });
 });
 

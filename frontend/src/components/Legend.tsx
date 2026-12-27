@@ -1,5 +1,6 @@
 import {ReactNode, useEffect, useState} from 'react'
 import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
+import {STATES, type LightState} from '../sun/light'
 import {StringKey, useLang} from '../i18n'
 import {useBackClose} from './useBackClose'
 import {legendForm, legendStartsOpen} from './barLayout'
@@ -158,11 +159,12 @@ function SurfaceKeys({recorded}: {recorded: boolean}) {
     );
 }
 
-const SUN_KEY: {state: 'sun' | 'flat' | 'shade'; label: StringKey}[] = [
-    {state: 'sun', label: 'sun.light.sun'}, {state: 'flat', label: 'sun.light.flat'}, {state: 'shade', label: 'sun.light.shade'},
-];
+const SUN_LABELS: Record<LightState, StringKey> = {
+    sun: 'sun.light.sun', dim: 'sun.light.dim', flat: 'sun.light.flat', shade: 'sun.light.shade',
+};
+const SUN_KEY = STATES.map(state => ({state, label: SUN_LABELS[state]}));
 
-/** Sun key: three swatches, as in the mockup. */
+/** Sun key: a swatch for every light that a run can have. */
 export function SunKey() {
     const {t} = useLang();
     return (

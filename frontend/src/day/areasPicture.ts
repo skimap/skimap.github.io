@@ -12,7 +12,10 @@ const MAX_NAMES = 12
 const INK = '#141a26', INK_2 = '#4a5263', ACCENT = '#1d73d8', PAPER = '#ffffff', LINE = '#dfe4ec'
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 
-export interface PictureTexts { title: string; totals: [string, string][]; names: string[]; site: string; credits: string }
+/** Everybody the map in a picture is made of, in two lines: the same people as in map/style.ts. */
+export const PICTURE_CREDITS = ['Protomaps · © OpenStreetMap · Copernicus DEM © DLR, Airbus', 'OpenSkiData · Skimap.org · Who’s On First · © Mapterhorn'] as const
+
+export interface PictureTexts { title: string; totals: [string, string][]; names: string[]; site: string; credits: string[] }
 
 const whole = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === 'hu' ? 'hu-HU' : 'en-GB')
 
@@ -24,7 +27,7 @@ export function pictureTexts(mine: MyAreas, lang: Lang): PictureTexts {
     totals: [[whole(n, lang), t[countKey(n, 'areas.wordOne', 'areas.word')]], [whole(mine.days, lang), t[countKey(mine.days, 'areas.dayWordOne', 'areas.dayWord')]], [whole(mine.km, lang), 'km']],
     names: [...mine.areas.slice(0, kept).map(a => shortName(a.name)), ...(kept < n ? [format(t['areas.more'], {n: n - kept})] : [])],
     site: 'siterkep.hu',
-    credits: `${t['areas.map']}: Protomaps · © OpenStreetMap · OpenSkiData · Copernicus DEM © DLR, Airbus`,
+    credits: [`${t['areas.map']}: ${PICTURE_CREDITS[0]}`, PICTURE_CREDITS[1]],
   }
 }
 
@@ -94,7 +97,7 @@ export function drawPicture(shot: MapShot, mine: MyAreas, lang: Lang): Promise<B
 
   c.fillStyle = ACCENT; font(36, 800); c.fillText(x.site, PAD, PICTURE.h - 46)
   c.fillStyle = INK_2; font(17, 400); c.textAlign = 'right'
-  c.fillText(x.credits, PICTURE.w - PAD, PICTURE.h - 48)
+  x.credits.forEach((line, i) => c.fillText(line, PICTURE.w - PAD, PICTURE.h - 70 + i * 24))
   return new Promise(done => canvas.toBlob(done, 'image/png'))
 }
 

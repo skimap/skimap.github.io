@@ -107,6 +107,12 @@ describe('InfoSheet', () => {
         expect(h).toContain('ETH Z');
         expect(h).toContain('href="https://langnico.github.io/globalcanopyheight/"');
     });
+    it('credits the sources of OpenSkiData, and says what the heights’ licence asks for, in both languages', () => {
+        const hu = renderToStaticMarkup(<InfoSheet open onClose={noop}/>), eng = en(<InfoSheet open onClose={noop}/>);
+        for (const h of [hu, eng]) for (const who of ['https://skimap.org/', 'https://whosonfirst.org/', 'https://mapterhorn.com/attribution']) expect(h).toContain(`href="${who}"`);
+        expect(hu).toContain('nem vállalnak felelősséget a Copernicus WorldDEM-30');
+        expect(eng).toContain('do not incur any liability for any use of the Copernicus WorldDEM-30');
+    });
     it('opens the privacy notice in a new tab and uses no raw palette classes', () => {
         const h = renderToStaticMarkup(<InfoSheet open onClose={noop}/>);
         expect(h).toMatch(/href="adatvedelem\/"[^>]*target="_blank"[^>]*rel="noopener"|target="_blank"[^>]*rel="noopener"[^>]*href="adatvedelem\/"/);

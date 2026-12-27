@@ -29,9 +29,9 @@ describe('pictureTexts', () => {
     });
     it('names everybody the map is made of', () => {
         const map = [ATTRIBUTION.basemap, ATTRIBUTION.hillshade, ATTRIBUTION.europe].join(' ');
-        for (const who of ['OpenStreetMap', 'Protomaps', 'OpenSkiData', 'Copernicus', 'DLR', 'Airbus']) {
+        for (const who of ['OpenStreetMap', 'Protomaps', 'OpenSkiData', 'Skimap.org', 'Who’s On First', 'Mapterhorn', 'Copernicus', 'DLR', 'Airbus']) {
             expect(map).toContain(who);
-            expect(texts([area('a')]).credits).toContain(who);
+            expect(texts([area('a')]).credits.join(' ')).toContain(who);
         }
     });
     it('is written in both languages', () => {

@@ -9,6 +9,8 @@ The program code is under the licence in [LICENSE](LICENSE). The data is not: th
 | Heights, terrain shading | `base/…`, and inside steepness, sun and routes | Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30 |
 | Tree heights used for the shade | inside `sun` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). ETH Zurich, Lang et al. 2022 |
 | Weather | asked while the app runs, not stored here | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Open-Meteo.com](https://open-meteo.com/) |
+| Which lifts and slopes are open | asked while the app runs, not stored here; the names and measures of the lifts and slopes that are reported on in `tools/status_names.tsv.gz` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). LiftRadar ([liftradar.eu](https://liftradar.eu/)), which reads the resorts' own pages; the app names those that ask for it |
+| Hours of lifts in South Tyrol | in `tools/status_names.tsv.gz` and `status/` on `tiles.siterkep.hu` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). [Open Data Hub](https://opendatahub.com/) |
 | Map lettering (Noto Sans) | `assets/fonts/` on `tiles.siterkep.hu` | [SIL Open Font License 1.1](frontend/font-license.txt) |
 | Recorded ski days | not in this repository any more; its old versions hold some | They belong to the people who recorded them. They were given for making this map; no licence for other uses is given |
 

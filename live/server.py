@@ -1,4 +1,5 @@
-"""Live group positions for a small group of skiers, and the weather forecast they share. Standard library only.
+"""Live group positions for a small group of skiers, and what everyone shares: the weather forecast and which lifts are
+open. Standard library only.
 
 State lives in memory: nothing is written to disk and no access log is kept.
 Run it with `python3 -m live.server` behind a TLS-terminating proxy (see docs/setup-live.md).
@@ -21,6 +22,7 @@ from typing import Callable
 
 from live.errors import LiveError
 from live.forecast import WARM_EVERY, Forecasts
+from live.status import Statuses
 from live.version import version
 
 HEALTH = " ".join(["ok", version()]).strip().encode()  # "ok 1a2b3c4": which commit runs here
@@ -352,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             # What went wrong and in which kind of request: never the path (it holds the group), a name or an address.
             kind = self.path.split("?")[0].strip("/").split("/")[0]
-            _report(e, method, kind if kind in ("g", "forecast", "health") else "?")
+            _report(e, method, kind if kind in ("g", "forecast", "status", "health") else "?")
             self._json(500, {"error": "server_error"})
 
     def _route(self, method: str) -> None:
@@ -361,11 +363,12 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["health"] and method == "GET":
             weather = self.server.forecasts.health()
             return self._send(200, HEALTH + (b" " + weather.encode() if weather else b""), "text/plain")
-        if parts == ["forecast"] and method == "GET":
+        if parts in (["forecast"], ["status"]) and method == "GET":
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             if any(len(v) != 1 for v in query.values()):
                 raise LiveError(400, "bad_request")
-            return self._json(200, self.server.forecasts.get({k: v[0] for k, v in query.items()}, self._client_ip()))
+            shared = self.server.forecasts if parts == ["forecast"] else self.server.statuses
+            return self._json(200, shared.get({k: v[0] for k, v in query.items()}, self._client_ip()))
         if parts == ["g"] and method == "POST":
             self._read_body()
             return self._json(201, {"group": store.create(self._client_ip())})
@@ -424,11 +427,12 @@ class LiveServer(ThreadingHTTPServer):
 
 
 def make_server(port: int, origins, store: Store, host: str = "127.0.0.1",
-                forecasts: Forecasts | None = None) -> ThreadingHTTPServer:
+                forecasts: Forecasts | None = None, statuses: Statuses | None = None) -> ThreadingHTTPServer:
     server = LiveServer((host, port), Handler)
     server.origins = frozenset(origins)
     server.store = store
     server.forecasts = forecasts or Forecasts()
+    server.statuses = statuses or Statuses()
     return server
 
 
@@ -460,12 +464,12 @@ def _warm_forever(forecasts: Forecasts) -> None:
 def main() -> None:
     port = int(os.environ.get("LIVE_PORT", "8787"))
     origins = [o.strip() for o in os.environ.get("LIVE_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
-    store = Store()
+    store, statuses = Store(), Statuses()
     forecasts = Forecasts(own=os.environ.get("WEATHER_URL", ""), free=os.environ.get("WEATHER_FREE", "") != "off")
     if forecasts.own:
         threading.Thread(target=_warm_forever, args=(forecasts,), daemon=True).start()
-    threading.Thread(target=_sweep_forever, args=(store, forecasts), daemon=True).start()
-    make_server(port, origins, store, forecasts=forecasts).serve_forever()
+    threading.Thread(target=_sweep_forever, args=(store, forecasts, statuses), daemon=True).start()
+    make_server(port, origins, store, forecasts=forecasts, statuses=statuses).serve_forever()
 
 
 if __name__ == "__main__":

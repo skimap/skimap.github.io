@@ -66,6 +66,10 @@ from tools.osm_files import env_folder
 from tools.publish_check import check, check_features, read_removed
 from tools.resorts import build_resorts
 from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
+from tools.status_match import PREFIX as STATUS_PREFIX
+from tools.status_match import build_status, mark_status, status_hashes
+from tools.status_names import NAMES_FILE as STATUS_NAMES
+from tools.status_names import load_names
 from tools.surface.decisions import load_decisions
 from tools.tilemath import load_config
 from tools.towns import add_towns, load_towns
@@ -84,7 +88,7 @@ TRACKED = REPO / AREAS_FILE
 AREA_NAMES = REPO / 'build' / 'day' / 'area_names.json'  # names the owner approved, written by tools/fetch_day.py
 PRIORITY_FILE = REPO / 'build' / 'priority.json'  # the owner's priority areas, written by tools/fetch_day.py
 # what later stages and the publish read of the europe stage
-EUROPE_FILES = ['europe.pmtiles', 'areas.json', 'eu_all_runs.geojsonl', 'eu_route_runs.jsonl', 'eu_lifts.jsonl']
+EUROPE_FILES = ['europe.pmtiles', 'areas.json', 'eu_all_runs.geojsonl', 'eu_route_runs.jsonl', 'eu_lifts.jsonl', 'eu_lift_marks.jsonl']
 
 
 def gdal_env():
@@ -161,6 +165,14 @@ def kept_card_hashes(client, bucket: str) -> set[str]:
     hashes: set[str] = set()
     for key in {m['areas'] for m in kept_manifests(client, bucket).values() if m.get('areas')}:
         hashes |= card_hashes(_get_json(client, bucket, key) or {})
+    return hashes
+
+
+def kept_status_hashes(client, bucket: str) -> set[str]:
+    """The files of the resorts' lifts and slopes that every kept build names."""
+    hashes: set[str] = set()
+    for key in {m['areas'] for m in kept_manifests(client, bucket).values() if m.get('areas')}:
+        hashes |= status_hashes(_get_json(client, bucket, key) or {})
     return hashes
 
 
@@ -321,6 +333,29 @@ def cards_stage(cache: StageCache | None, work: Path, areas: Path, resorts: Path
     mark_cards(doc['areas'], json.loads((folder / 'index.json').read_text()))
     areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     return folder
+
+
+def status_stage(cache: StageCache | None, work: Path, areas: Path) -> Path:
+    """The files that say which line of the map each reported lift and slope is, marked in areas.json; from the cache when
+    neither the list of names nor the map's lines changed. Returns their folder."""
+    folder = work / 'status'
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    runs, lifts = areas.parent / 'eu_route_runs.jsonl', areas.parent / 'eu_lift_marks.jsonl'
+    key = cache and digest(code_key('tools.status_match'), _sha(STATUS_NAMES), _sha(runs), _sha(lifts))
+    cached_stage(cache, 'status', key, folder, ['*.json'], lambda: build_status(load_names(), runs, lifts, folder))
+    doc = json.loads(areas.read_text(encoding='utf-8'))
+    mark_status([*doc['areas'], *doc.get('more', [])], json.loads((folder / 'index.json').read_text()))
+    areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    return folder
+
+
+def without_status(areas: Path) -> None:
+    """Takes the marks of status_stage out of areas.json again."""
+    doc = json.loads(areas.read_text(encoding='utf-8'))
+    for a in [*doc['areas'], *doc.get('more', [])]:
+        a.pop('status', None)
+    areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 
 
 def without_cards(areas: Path) -> None:
@@ -578,6 +613,13 @@ def main(argv=None):
         except Exception as e:
             print(f'warning: cards stage failed, publishing without pages where nobody recorded: {type(e).__name__}: {e}',
                   file=sys.stderr)
+    statuses = None  # which line each lift and slope is that LiftRadar reports on: optional
+    if 'areas' in files:
+        try:
+            with stage('status'):
+                statuses = status_stage(cache, work, files['areas'])
+        except Exception as e:
+            print(f'warning: status stage failed, publishing without what is open: {type(e).__name__}: {e}', file=sys.stderr)
     priority = load_priority(PRIORITY_FILE)  # the owner's listed areas go first; the budgets are unchanged
     progress: dict = {}
     if 'areas' in files and client is not None and not args.no_dem:
@@ -732,6 +774,15 @@ def main(argv=None):
                 keep_cards = None
                 without_cards(files['areas'])
                 print(f'warning: area cards not uploaded, publishing without them: {type(e).__name__}: {e}', file=sys.stderr)
+        keep_statuses: set[str] | None = None
+        if statuses:
+            try:
+                keep_statuses = status_hashes(json.loads(files['areas'].read_text(encoding='utf-8')))
+                print(f'uploaded {upload_cards(client, bucket, statuses, keep_statuses, prefix=STATUS_PREFIX)} of {len(keep_statuses)} status files')
+            except Exception as e:
+                keep_statuses = None
+                without_status(files['areas'])
+                print(f'warning: status files not uploaded, publishing without them: {type(e).__name__}: {e}', file=sys.stderr)
         if kept_addresses is not None:
             with bucket_errors('Not published: could not keep the addresses of the ski areas'):
                 write_manifest(client, bucket, ADDRESSES, kept_addresses)
@@ -783,6 +834,12 @@ def main(argv=None):
             print(f'removed {prune_cards(client, bucket, keep_cards)} stale area cards')
         except Exception as e:
             print(f'::warning::area cards not pruned: {type(e).__name__}', flush=True)
+    if keep_statuses is not None:
+        try:
+            keep_statuses |= kept_status_hashes(client, bucket)
+            print(f'removed {prune_cards(client, bucket, keep_statuses, prefix=STATUS_PREFIX)} stale status files')
+        except Exception as e:
+            print(f'::warning::status files not pruned: {type(e).__name__}', flush=True)
 
     finish_cache(cache)
     return manifest

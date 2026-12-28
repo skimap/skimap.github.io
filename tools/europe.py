@@ -104,6 +104,27 @@ def lift_line(f):
             "areas": areas, "c": [[round(x[0], 6), round(x[1], 6)] for x in c]}
 
 
+def length_3d(coords) -> float:
+    """Metres along [lon, lat, height] points, the climb included, as LiftRadar measures a lift or a run."""
+    total = 0.0
+    for a, b in zip(coords, coords[1:]):
+        flat = math.hypot((a[0] - b[0]) * math.cos(math.radians(a[1])), a[1] - b[1]) * 111_195
+        total += math.hypot(flat, b[2] - a[2]) if len(a) > 2 and len(b) > 2 and None not in (a[2], b[2]) else flat
+    return total
+
+
+def lift_mark(f):
+    """What tools/status_match.py finds a lift by: id, name, ref, ski area ids, length, lowest and highest point (m) and
+    where it begins; None for one that lift_line leaves out or that has no heights."""
+    line = lift_line(f)
+    c = (f.get("geometry") or {}).get("coordinates") or []
+    z = [p[2] for p in c if len(p) > 2 and p[2] is not None]
+    if not line or not z:
+        return None
+    return {"id": line["id"], "name": line["name"], "ref": line["ref"], "areas": line["areas"], "len": round(length_3d(c), 1),
+            "lo": min(z), "hi": max(z), "at": line["c"][0]}
+
+
 def keep_lift(line):
     """The lift_line to route on (id, name, type, areas, coordinates), or None: it must belong to at
     least one ski area."""
@@ -321,12 +342,19 @@ def build_europe(out_dir: Path, segments: Path | None = None, dem=None,
     areas.sort(key=lambda a: a["id"])
     lifts = []
     try:  # for the names and the route files (both optional)
-        lifts = [k for k in map(lift_line, stream(LIFTS_URL)) if k]
+        marks = []
+        for f in stream(LIFTS_URL):
+            if k := lift_line(f):
+                lifts.append(k)
+            if m := lift_mark(f):
+                marks.append(m)
+        with open(out_dir / "eu_lift_marks.jsonl", "w", encoding="utf-8") as fm:
+            fm.writelines(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n" for m in marks)
         n_runs, n_lifts = write_route_inputs(runs, [k for k in map(keep_lift, lifts) if k],
                                              out_dir / "eu_route_runs.jsonl", out_dir / "eu_lifts.jsonl")
         print(f"europe routes: {n_runs} runs and {n_lifts} lifts for the area route files")
     except Exception as e:
-        for name in ("eu_route_runs.jsonl", "eu_lifts.jsonl"):
+        for name in ("eu_route_runs.jsonl", "eu_lifts.jsonl", "eu_lift_marks.jsonl"):
             (out_dir / name).unlink(missing_ok=True)
         missing = "" if lifts else ", and lift names are missing from the map"
         print(f"warning: europe route inputs not written{missing}: {type(e).__name__}: {e}", file=sys.stderr)

@@ -20,9 +20,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+import shapely
 
-from tools.routes import routes_doc
-from tools.rungroups import _length_m
+from tools.routes import routes_doc, whole_metres
+from tools.rungroups import M_PER_DEG, _length_m
 from tools.stage_cache import StageCache, digest
 from tools.surface.profiles import SAMPLE_M
 from tools.upload_r2 import _list, _upload
@@ -31,6 +32,7 @@ PREFIX = 'routes/eu/'
 KIND = 'eu-routes'  # in the stage cache: one entry per ski area
 HASH_HEX = 16
 UPHILL_DRAWN_M = 3.0  # a run whose last height is this much above its first is drawn uphill
+HEIGHT_NEAR_M = 40.0  # a node takes its height from a slope this close
 MIN_STEP_M = 1.0  # a last sample shorter than this repeats the one before
 
 
@@ -86,9 +88,28 @@ def _areas(runs: list[dict], lifts: list[dict], skip: set[str]) -> Iterator[tupl
         if len(lf['c']) < 2:
             continue
         for a in lf.get('areas') or []:
-            lifts_by_area[a].append({'name': lf.get('name'), 'type': lf.get('type'), 'coords': lf['c']})
+            lifts_by_area[a].append({'id': lf.get('id'), 'name': lf.get('name'), 'type': lf.get('type'), 'coords': lf['c']})
     for aid in sorted(by_area):
         yield aid, by_area[aid], lifts_by_area.get(aid, [])
+
+
+def node_heights(nodes: list[list[float]], runs: list[dict]) -> np.ndarray:
+    """The height of each node, from the nearest slope within HEIGHT_NEAR_M; NaN where there is none. (The lifts come
+    without heights: their ends that are at no slope have none.)"""
+    lines = [r['c'] for r in runs if all(len(p) > 2 and p[2] is not None for p in r['c'])]
+    out = np.full(len(nodes), np.nan)
+    if not lines or not nodes:
+        return out
+    at = np.asarray(nodes, float)
+    scale = np.array([np.cos(np.radians(at[:, 1].mean())) * M_PER_DEG, M_PER_DEG])
+    flat = [shapely.LineString(np.asarray(c, float)[:, :2] * scale) for c in lines]
+    points = shapely.points(at * scale)
+    ni, li = shapely.STRtree(flat).query_nearest(points, max_distance=HEIGHT_NEAR_M, all_matches=False)
+    for n, i in zip(ni, li):
+        xy = shapely.get_coordinates(flat[i])
+        along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+        out[n] = np.interp(flat[i].project(points[n]), along, [p[2] for p in lines[i]])
+    return out
 
 
 def _area_doc(aid: str, runs: list[dict], lifts: list[dict], speed: Callable) -> dict | None:
@@ -96,7 +117,9 @@ def _area_doc(aid: str, runs: list[dict], lifts: list[dict], speed: Callable) ->
     area_runs = [_downhill(r) for r in runs]
     profiles = {str(r['id']): height_profile(r['c']) for r in area_runs if r.get('id') is not None}
     try:
-        return routes_doc([_feature(r) for r in area_runs], lifts, [], profiles, None, estimated=True, speed=speed)
+        doc = routes_doc([_feature(r) for r in area_runs], lifts, [], profiles, None, estimated=True, speed=speed)
+        doc['z'] = whole_metres(node_heights(doc['nodes'], area_runs))
+        return doc
     except Exception as e:  # one bad area must not lose the others
         print(f'warning: no route file for area {aid}: {type(e).__name__}: {e}', file=sys.stderr)
         return None

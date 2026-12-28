@@ -66,7 +66,7 @@ def test_format_2_shape(tmp_path):
     r = make(tmp_path, [lift('A', 'gondola', (-1000, 0), (0, 660))],
              [run('r', [(50.123, 600.456), (50.3, 0.7)], ref='1')])
     assert r['format'] == 2 and 'ids' not in r
-    assert all(len(e) == 8 and 0 <= e[0] < len(r['nodes']) and 0 <= e[1] < len(r['nodes']) for e in r['edges'])
+    assert all(len(e) == (8 if e[2] == WALK else 9) and 0 <= e[0] < len(r['nodes']) and 0 <= e[1] < len(r['nodes']) for e in r['edges'])
     assert all(isinstance(e[3], int) for e in r['edges'])
     assert all(len(str(c).split('.')[-1]) <= 5 for g in r['geoms'] for p in g for c in p)
     assert all(len(str(c).split('.')[-1]) <= 5 for p in r['nodes'] for c in p)
@@ -213,14 +213,15 @@ def test_measured_edge_typ_is_in_percent(tmp_path):
 GOLDEN_ROUTES = (
     '{"format":2,"nodes":[[12.7,47.2027],[12.70066,47.2],[12.70265,47.2045],[12.69603,47.2]],'
     '"runs":[["1 \\u00b7 Hang",1],["2",0],["A",null,1],["B",null]],'
-    '"edges":[[0,1,1,56,25.1,1,0,0],[2,0,1,49,0.0,1,1,1],[3,0,0,145,null,0,2,2],[0,2,0,183,null,0,3,3]],'
+    '"edges":[[0,1,1,56,25.1,1,0,0,[0]],[2,0,1,49,0.0,1,1,1,[1]],[3,0,0,145,null,0,2,2,[2]],[0,2,0,183,null,0,3,3,[3]]],'
     '"geoms":[[[12.7,47.2027],[12.70132,47.20135],[12.70066,47.2]],'
     '[[12.70265,47.2045],[12.70132,47.20315],[12.7,47.2027]],'
-    '[[12.69603,47.2],[12.7,47.2027]],[[12.7,47.2027],[12.70265,47.2045]]]}')
+    '[[12.69603,47.2],[12.7,47.2027]],[[12.7,47.2027],[12.70265,47.2045]]],'
+    '"z":[null,null,null,null],"lines":["r1","r2","A","B"]}')
 
 
-def test_routes_json_bytes_are_unchanged_by_the_routes_doc_split(tmp_path):
-    """Recorded from build_routes before routes_doc was split out: the tracked routes.json must not change."""
+def test_routes_json_bytes(tmp_path):
+    """The bytes of a whole small file: a change here changes every published route file."""
     make(tmp_path, [lift('A', 'gondola', (-300, 0), (0, 300)), lift('B', 'chair_lift', (0, 300), (200, 500))],
          [run('r1', [(0, 300), (100, 150), (50, 0)], ref='1', name='Hang', difficulty='intermediate'),
           run('r2', [(200, 500), (100, 350), (0, 300)], ref='2', difficulty='easy')],
@@ -261,3 +262,30 @@ def test_a_coordinate_on_the_half_rounds_by_its_own_digits():
     for v in (14.068155, 47.084995, 11.660375, -111.670775):
         noisy = [[v + d, v - d] for d in (0.0, 3e-13, 2e-12)]
         assert len({tuple(p) for p in _round(noisy)} | {tuple(p[::-1]) for p in _round(noisy)}) == 1
+
+
+def test_every_node_has_its_height(tmp_path):
+    r = make(tmp_path, [], [run('r', [(0, 600), (0, 0)])], heights=plane(-12))
+    assert r['z'] == [2072, 2000]
+
+
+def test_a_node_without_a_height_has_none(tmp_path):
+    r = make(tmp_path, [], [run('r', [(0, 600), (0, 0)])])
+    assert r['z'] == [None, None]
+
+
+def test_an_edge_names_the_lines_of_the_map_it_is_made_of(tmp_path):
+    long_id, lift_id = 'a' * 40, 'b' * 40
+    anon = run('x', [(400, 600), (400, 0)])
+    del anon['properties']['id']
+    up = lift('L', 'chair_lift', (0, 0), (0, 600))
+    up['properties']['id'] = lift_id
+    r = make(tmp_path, [up], [run(long_id, [(0, 600), (0, 0)]), anon])
+    named = {e[2]: [r['lines'][i] for i in e[8]] for e in r['edges'] if e[2] != WALK and e[6] != 1}
+    assert named == {SKI: ['a' * 10], LIFT: ['b' * 10]}
+    assert [e[8] for e in of_kind(r, SKI) if r['nodes'][e[0]][0] > LON0 + 0.002] == [[]]
+
+
+def test_a_stretch_of_two_slopes_names_both(tmp_path):
+    r = make(tmp_path, [], [run('long', [(0, 900), (0, 0)]), run('short', [(300, 700), (5, 500), (5, 200), (300, 0)])])
+    assert ['long', 'short'] in [sorted(r['lines'][i] for i in e[8]) for e in of_kind(r, SKI)]

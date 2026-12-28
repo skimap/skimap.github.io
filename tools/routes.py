@@ -1,12 +1,15 @@
 """routes.json, format 2: the official run and lift network for the browser's router.
 
     {"format": 2, "nodes": [[lon, lat], ...], "runs": [[label | null, grade | null], ...],
-     "edges": [[from, to, kind, time_s, typ | null, est 0 | 1, run, geom], ...], "geoms": [[[lon, lat], ...], ...]}
+     "edges": [[from, to, kind, time_s, typ | null, est 0 | 1, run, geom, lines], ...], "geoms": [[[lon, lat], ...], ...],
+     "z": [metres | null, ...], "lines": ["<first 10 signs of an OpenSkiMap id>", ...]}
 
 kind is 0 for a lift, 1 for a ski edge, 2 for a walk. typ is the edge's typical grade in % (see
 tools.edge_grades) and est is 1 when it is not measured by phones. run indexes `runs`: one entry per
 run group ([label, grade]), then one per lift ([name, null], and a 1 when it also takes people down: its edge goes up,
 the browser adds the way down); walks use -1 and have no geometry (-1).
+z is each node's height, null where it is not known. An edge's lines are indexes into `lines`: every lift or slope of
+the map that runs along most of it, so that a report about them can be tied to it; walks have none.
 Ski times come from the speed model fitted to recorded descents; a flat ski edge takes 2 m/s. Every metre
 climbed on a ski edge adds 5 s.
 """
@@ -39,6 +42,7 @@ PASS_STEP_M = 5        # tracks are sampled this finely to measure that
 DEFAULT_SPEED = 2.5
 LIFT_SPEEDS = {'chair_lift': 2.3, 'gondola': 5.0, 'cable_car': 5.0, 'drag_lift': 2.5, 't-bar': 2.5,
                'j-bar': 2.5, 'platter': 2.5, 'rope_tow': 2.5, 'magic_carpet': 0.8, 'funicular': 6.0}
+LINE_ID = 10           # signs of an OpenSkiMap id that name a line, as in tools.status_match
 CARRIES_DOWN = ('gondola', 'cable_car', 'funicular')  # these take skiers down too
 LIFT, SKI, WALK = 0, 1, 2
 
@@ -56,6 +60,10 @@ def _round(coords) -> list[list[float]]:
     return [[round(round(lon, 9), 5), round(round(lat, 9), 5)] for lon, lat in coords]
 
 
+def whole_metres(heights) -> list[int | None]:
+    return [None if math.isnan(h) else round(float(h)) for h in heights]
+
+
 def _simplify(coords: list[tuple[float, float]]) -> list[list[float]]:
     lat0 = sum(c[1] for c in coords) / len(coords)
     k = math.cos(math.radians(lat0))
@@ -71,7 +79,7 @@ def _read_lifts(path: Path) -> list[dict]:
         if not g or g.get('type') != 'LineString' or len(g.get('coordinates', [])) < 2:
             continue
         p = f.get('properties') or {}
-        lifts.append({'name': p.get('name') or None, 'type': p.get('liftType'),
+        lifts.append({'id': p.get('id'), 'name': p.get('name') or None, 'type': p.get('liftType'),
                       'coords': [[c[0], c[1]] for c in g['coordinates']]})
     return lifts
 
@@ -229,6 +237,7 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
 
     difficulty = {(f.get('properties') or {}).get('id') or f'_{n}': (f.get('properties') or {}).get('difficulty')
                   for n, f in enumerate(features)}
+    named = {i for f in features if (i := (f.get('properties') or {}).get('id'))} | {i for lf in lifts if (i := lf.get('id'))}
     safe = _SafeHeights(heights) if heights is not None else None
 
     groups, piece_groups = group_runs(features)
@@ -240,6 +249,7 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
     runs = [[g.label, g.grade] for g in groups] + [[lf['name'], None, *([1] if lf['type'] in CARRIES_DOWN else [])] for lf in lifts]
     edges: list[list] = []
     geoms: list[list[list[float]]] = []
+    lines: dict[str, int] = {}  # shortened OpenSkiMap id -> its place in `lines`
     ski_pairs: set[tuple[int, int]] = set()
     node_runs: dict[int, set[int]] = {}  # ski run groups each node is an endpoint of
     for e in network.edges:
@@ -255,14 +265,18 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
             ski_pairs.add((e.a, e.b))
             node_runs.setdefault(e.a, set()).add(e.run)
             node_runs.setdefault(e.b, set()).add(e.run)
-        edges.append([e.a, e.b, e.kind, round(t), typ, est, run, len(geoms)])
+        ids = [lf.get('id')] if e.kind == 0 else [s.piece for s in e.spans]
+        its = list(dict.fromkeys(lines.setdefault(str(i)[:LINE_ID], len(lines)) for i in ids if i in named))
+        edges.append([e.a, e.b, e.kind, round(t), typ, est, run, len(geoms), its])
         geoms.append(_simplify(e.coords))
     edges += _walk_edges(network.nodes, ski_pairs, node_runs)
 
     if safe is not None and safe.failed_batches:
         print(f'warning: terrain model failed for {safe.failed_batches} batches ({safe.failed_samples} samples); '
               f'steepness there falls back to the run signs', file=sys.stderr)
-    return {'format': 2, 'nodes': _round(network.nodes), 'runs': runs, 'edges': edges, 'geoms': geoms}
+    return {'format': 2, 'nodes': _round(network.nodes), 'runs': runs, 'edges': edges, 'geoms': geoms,
+            'z': whole_metres(network.heights if network.heights is not None else [math.nan] * len(network.nodes)),
+            'lines': list(lines)}
 
 
 def build_routes(points_csv: Path, descents_json: Path, lifts_geojson: Path, runs_geojson: Path,

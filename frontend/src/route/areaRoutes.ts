@@ -48,7 +48,7 @@ export function mergeGraphs(graphs: RouteGraph[]): RouteGraph {
     const nodes: RouteGraph['nodes'] = [], ids: string[] = [], edges: RouteGraph['edges'] = []
     const runs: RouteGraph['runs'] = [], geoms: RouteGraph['geoms'] = [], cum: number[][] = []
     for (const g of graphs) {
-        const nodeAt = nodes.length, geomAt = geoms.length, runAt = runs.length
+        const nodeAt = nodes.length, geomAt = geoms.length, runAt = runs.length, edgeAt = edges.length
         nodes.push(...g.nodes)
         for (let i = 0; i < g.nodes.length; i++) ids.push(g.ids[i] ?? '')
         runs.push(...g.runs)
@@ -56,7 +56,8 @@ export function mergeGraphs(graphs: RouteGraph[]): RouteGraph {
         cum.push(...g.cum)
         for (const e of g.edges) {
             edges.push({...e, from: e.from + nodeAt, to: e.to + nodeAt,
-                geom: e.geom >= 0 ? e.geom + geomAt : -1, run: e.run >= 0 ? e.run + runAt : -1})
+                geom: e.geom >= 0 ? e.geom + geomAt : -1, run: e.run >= 0 ? e.run + runAt : -1,
+                ...(e.up === undefined ? {} : {up: e.up + edgeAt}), ...(e.back === undefined ? {} : {back: e.back + edgeAt})})
         }
     }
     return {nodes, ids, edges, runs, geoms, cum, ...outEdges(nodes.length, edges)}

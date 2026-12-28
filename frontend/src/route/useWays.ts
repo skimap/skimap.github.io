@@ -4,6 +4,7 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import {sunRoute, type SunAnswer, type SunField} from '../sun/routeSun'
 import type {LatLon, Mode, RouteGraph, RouteResult} from './graph'
 import {departure, type Departure} from './plan'
+import {reportedIn, type Reported} from './reported'
 import type {RouteSunStatus} from './useRouteSun'
 import {asWay, backTo, otherWays, trip, wayKey, worthShowing, type Way} from './ways'
 
@@ -13,7 +14,7 @@ export type RouteSun = (SunAnswer & {forecast: boolean}) | 'loading' | 'none' | 
 /** What stands in the way: the avoided places, or a stop (its number among the ones still ahead); `off`: far from every slope and lift. */
 export type Trouble = {kind: 'avoided'} | {kind: 'stop'; stop: number; off: boolean}
 
-export interface WaysFor {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunnier?: boolean; via?: string}
+export interface WaysFor {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunnier?: boolean; via?: string; /** what is left out as closed */ shut?: string}
 
 export interface Ways {
     id: number
@@ -24,6 +25,8 @@ export interface Ways {
     /** The chosen way, or why there is none. */
     result: RouteResult
     trouble: Trouble | null
+    /** What today's reports call closed. `out`: it is left out, though the way would go over it. `only`: there is no way without it, so the ways may use it. */
+    shut: {out: Reported[]; only: boolean}
     /** What the sun does on the first way (with the switch on). */
     sun: RouteSun | null
     depart: Date
@@ -46,6 +49,8 @@ export interface Plan {
     /** The stops still ahead. */
     stops: LatLon[]
     avoid: ReadonlySet<number>
+    /** What today's reports call closed there. */
+    shut?: Reported[]
     leave: string | null
     close: string
     following: boolean
@@ -64,6 +69,7 @@ export function troubleOf(r: RouteResult, stops: number, free: () => boolean): T
 }
 
 let ids = 0
+const NOTHING: Reported[] = []
 
 /** The sun counts for the way only with the switch on: the data is loaded without it too, to say how sunny a way is. */
 export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) => void} {
@@ -74,17 +80,29 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
     const wasFollowing = useRef(false)
     const intent = useRef(p.intent)
     intent.current = p.intent
-    const {graph, open, from, to, mode, noLifts, stops, avoid, leave, close, following, again} = p
+    const {graph, open, from, to, mode, noLifts, stops, avoid, shut = NOTHING, leave, close, following, again} = p
     const field = p.sunny ? p.field : null, sunStatus = p.sunny ? p.sunStatus : 'off'
 
     useEffect(() => {
         if (!open || !graph || !from || !to) { setComputed(null); return }
-        const now = new Date(), opts = {noLifts, stops, avoid}
+        const now = new Date(), all = {noLifts, stops, avoid}
+        const without = {...all, avoid: new Set([...avoid, ...shut.flatMap(r => r.edges)])}
+        let opts = all
         // Until the sun data is here, and where there is none, the plain way shows.
-        const plan = (at: Date) => {
+        const search = (at: Date) => {
             if (field) return sunRoute(graph, from, to, mode, opts, field, at)
             const first = trip(graph, from, to, mode, opts)
             return {...first, plain: first, sun: null}
+        }
+        // The reports are of today, so they say nothing about a way that leaves tomorrow. Where nothing else leads there, the way
+        // goes over what is reported closed: the report may be wrong.
+        const plan = (at: Date) => {
+            opts = shut.length && at.toDateString() === now.toDateString() ? without : all
+            const r = search(at)
+            if (r.result.ok || opts === all) return r
+            opts = all
+            const anyway = search(at)
+            return anyway.result.ok ? anyway : r
         }
         let leaves = departure(now, {leave: following ? null : leave, close, lifts: false})
         let r = plan(leaves.at)
@@ -92,13 +110,15 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
             const next = departure(now, {leave: null, close, lifts: true})
             if (next.why === 'stopped') {
                 leaves = next
-                if (field) r = plan(next.at)
+                if (field || shut.length) r = plan(next.at)
             }
         }
         const depart = leaves.at
         const sun: RouteSun | null = r.sun && field ? {...r.sun, forecast: field.cloud(('day' in r.sun && r.sun.day) || depart) !== null}
             : sunStatus === 'loading' || sunStatus === 'none' || sunStatus === 'failed' ? sunStatus : null
         const first = asWay(r), plain = asWay(r.plain)
+        const today = shut.length > 0 && depart.toDateString() === now.toDateString(), only = today && first !== null && opts === all
+        const out = today && first && !only ? reportedIn(graph, trip(graph, from, to, mode, all).used.keys(), shut) : []
         // Go, and its end, change where the way starts, not what was asked for.
         if (chosen.current && wasFollowing.current !== following) chosen.current.intent = intent.current
         wasFollowing.current = following
@@ -115,26 +135,26 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         if (!following && plain && plain !== first && ways.length < 2 && first && worthShowing(plain, ways)) ways.push(plain)
         const id = ++ids
         setComputed({
-            id, ways, at, result: ways[at]?.result ?? r.result, sun, depart, why: leaves.why, settled: !first || following,
+            id, ways, at, result: ways[at]?.result ?? r.result, shut: {out, only}, sun, depart, why: leaves.why, settled: !first || following,
             trouble: troubleOf(r.result, stops.length, () => avoid.size > 0 && trip(graph, from, to, mode, {noLifts, stops}).result.ok),
-            for: {from, to, mode, noLifts, sunnier: r.sun?.kind === 'sunnier', via: [...stops.map(String), '|', ...avoid].join(' ')},
+            for: {from, to, mode, noLifts, sunnier: r.sun?.kind === 'sunnier', via: [...stops.map(String), '|', ...avoid].join(' '), shut: out.map(r => r.lines[0]).join(' ')},
         })
         if (!first || following) return
-        const search = otherWays(graph, from, to, mode, opts, ways), found = [...ways]
+        const more = otherWays(graph, from, to, mode, opts, ways), found = [...ways]
         let timer = 0
         const turn = () => {
-            const next = search.next()
+            const next = more.next()
             if (!next.done) {
                 if (next.value) found.push(next.value)
                 timer = window.setTimeout(turn)
                 return
             }
-            const all = [found[0], ...found.slice(1).sort((a, b) => a.result.total - b.result.total)]
-            setComputed(c => c?.id === id ? {...c, ways: all, at: Math.max(0, all.indexOf(c.ways[c.at])), settled: true} : c)
+            const sorted = [found[0], ...found.slice(1).sort((a, b) => a.result.total - b.result.total)]
+            setComputed(c => c?.id === id ? {...c, ways: sorted, at: Math.max(0, sorted.indexOf(c.ways[c.at])), settled: true} : c)
         }
         timer = window.setTimeout(turn)
         return () => window.clearTimeout(timer)
-    }, [open, graph, from, to, mode, noLifts, field, sunStatus, stops, avoid, leave, close, following, again])
+    }, [open, graph, from, to, mode, noLifts, field, sunStatus, stops, avoid, shut, leave, close, following, again])
 
     const choose = useCallback((i: number) => {
         const c = latest.current, w = c?.ways[i]

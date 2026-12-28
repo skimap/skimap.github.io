@@ -16,7 +16,7 @@
 ## Map build (tools/routes.py, tools/europe_routes.py)
 
 - `z`: the height of every node, so that the app knows which walks climb: from the terrain model for the recorded areas, from the slopes' own heights for the others. A phone with an older file counts straight walks as flat.
-- `lines`: which lifts and slopes of the map an edge is made of. Not used yet: it is there for the live status in the planner, so that the files are made anew only once.
+- `lines`: which lifts and slopes of the map an edge is made of, for the live status in the planner. It came with this change so that the files are made anew only once.
 
 ## Approaches left out
 

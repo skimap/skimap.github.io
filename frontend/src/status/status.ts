@@ -106,16 +106,20 @@ function byId(all: Iterable<ResortStatus>, counts: (s: ResortStatus) => boolean)
     return out
 }
 
+const oldest = (rows: {at: string}[]) => rows.map(x => x.at).sort((a, b) => Date.parse(a) - Date.parse(b))[0]
 const shut = (s: State) => s === 'c' || s === 'p'
 
 /** The lines to draw faint: closed by today's report of a resort that is open, made once its lifts have started. A resort
  *  that is closed altogether is not marked: its whole map would only fade. */
-export function closedIds(all: Iterable<ResortStatus>, now: Date): string[] {
+export const closedIds = (all: Iterable<ResortStatus>, now: Date): string[] => [...closedAt(all, now).keys()].sort()
+
+/** The same lines, each with the time of the report: of the oldest one where there are more. */
+export function closedAt(all: Iterable<ResortStatus>, now: Date): Map<string, string> {
     const found = byId(all, s => {
         const a = ageOf(s.report.at, now)
         return s.report.open === 'open' && a?.age === 'today' && a.time >= DAY_BEGINS
     })
-    return [...found].filter(([, rows]) => rows.every(x => shut(x.state))).map(([id]) => id).sort()
+    return new Map([...found].filter(([, rows]) => rows.every(x => shut(x.state))).map(([id, rows]) => [id, oldest(rows)]))
 }
 
 /** What was last reported about the lines with these ids (whole ones, or their beginnings): null when nothing was, or
@@ -124,7 +128,7 @@ export function stateOf(lines: string[], all: Iterable<ResortStatus>, now: Date)
     const found = byId(all, s => ageOf(s.report.at, now) !== null)
     const rows = [...new Set(lines.map(id => id.slice(0, ID_LENGTH)))].flatMap(id => found.get(id) ?? [])
     if (!rows.length || rows.some(x => x.state === 'u')) return null
-    const at = rows.map(x => x.at).sort((a, b) => Date.parse(a) - Date.parse(b))[0] // the oldest: it holds for all of them
+    const at = oldest(rows) // the oldest: it holds for all of them
     if (rows.every(x => x.state === 'o')) return {state: 'o', at}
     if (rows.some(x => x.state === 'o')) return null
     return {state: rows.some(x => x.state === 'c') ? 'c' : 'p', at}

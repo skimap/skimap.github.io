@@ -66,7 +66,9 @@ export interface RouteGraph {
         /** a walk up a slope, along its line: the slope's edge */
         up?: number
         /** a slope: the edge of the walk up it */
-        back?: number}[]
+        back?: number
+        /** the lifts and slopes of the map that it is made of: the beginnings of their ids (status/status.ts, ID_LENGTH) */
+        lines?: readonly string[]}[]
     /** format 2: the run each edge belongs to; empty in format 1 */
     runs: {label: string | null; grade: number | null}[]
     geoms: LonLat[][]
@@ -118,7 +120,7 @@ export function outEdges(nodeCount: number, edges: {from: number}[]): {outStart:
 }
 
 export function parseRoutes(json: unknown): RouteGraph {
-    const j = json as {format?: unknown; nodes?: unknown; ids?: unknown; runs?: unknown; edges?: unknown; geoms?: unknown; z?: unknown} | null
+    const j = json as {format?: unknown; nodes?: unknown; ids?: unknown; runs?: unknown; edges?: unknown; geoms?: unknown; z?: unknown; lines?: unknown} | null
     if (!j || typeof j !== 'object' || (j.format !== 1 && j.format !== 2)) throw new Error('routes.json: unsupported format')
     if (!Array.isArray(j.nodes) || !Array.isArray(j.edges) || !Array.isArray(j.geoms)) throw new Error('routes.json: malformed')
     const nodes = j.nodes as LonLat[]
@@ -134,13 +136,14 @@ export function parseRoutes(json: unknown): RouteGraph {
     if (j.format === 2) {
         if (!Array.isArray(j.runs)) throw new Error('routes.json: malformed')
         runs = (j.runs as unknown[][]).map(r => ({label: (r[0] ?? null) as string | null, grade: (r[1] ?? null) as number | null}))
+        const lines = Array.isArray(j.lines) ? j.lines as string[] : []
         edges = (j.edges as unknown[][]).map(e => {
-            const run = e[6] as number
+            const run = e[6] as number, its = Array.isArray(e[8]) ? (e[8] as number[]).map(i => lines[i]) : []
             return {
                 from: e[0] as number, to: e[1] as number, kind: e[2] as number, time: e[3] as number,
                 max: (e[4] ?? null) as number | null, avg: null, n: 0,
                 name: run >= 0 ? runs[run]?.label ?? null : null, geom: e[7] as number,
-                grade: (e[4] ?? null) as number | null, est: e[5] === 1, run, len: lenOf(e[7] as number),
+                grade: (e[4] ?? null) as number | null, est: e[5] === 1, run, len: lenOf(e[7] as number), ...(its.length ? {lines: its} : {}),
             }
         })
     } else {

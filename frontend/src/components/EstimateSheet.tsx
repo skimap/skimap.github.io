@@ -47,7 +47,7 @@ export default function EstimateSheet({estimate, onClose, onRouteHere, place, on
         <BottomSheet open={estimate !== null} onClose={onClose} onBox={onBox} title={estimate ? estimateTitle(estimate, t) : ''}
                      footer={cardFooter(estimate !== null, onRouteHere, place)}>
             <div className="flex flex-col gap-3" data-testid="estimate-sheet">
-                {estimate && status && <StatusNote lines={[estimate.id]} status={status.all} now={status.now}/>}
+                {estimate && status && <StatusNote lines={[estimate.id]} status={status.all} now={status.now} own={status.own}/>}
                 {estimate && <EstimateBody e={estimate}/>}
             </div>
         </BottomSheet>

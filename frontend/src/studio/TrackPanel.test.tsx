@@ -43,6 +43,12 @@ it('shows the state line and the details form: resort only for a day, three fiel
   const a = panel({row: unsortedArchive, editable: false})
   expect(a).toContain('Unsorted, not on the map'); expect(a).toContain('type="date"'); expect(a).toContain('Skier')
 })
+it('shows the date of the ski day and the marks beside the state', () => {
+  const day = {...dayRow, date: '2026-01-05', checked: true} as TrackRow
+  expect(panel({row: day, editable: true, pieces: P})).toContain('2026. január 5. · Checked<')
+  expect(panel({row: {...day, official: true}, editable: true, pieces: P, lang: 'hu'})).toContain('Ellenőrizve, hivatalos<')
+  expect(panel({row: dayRow, editable: true, pieces: P})).toContain('No date · On the map')
+})
 it('lists the reports of the track with the actions the server accepts', () => {
   const reports = [
     {kind: 'track', target: 'day-1', track: 'day-1', reasons: {gps_error: 2}, hidden: false, official: false},

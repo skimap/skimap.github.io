@@ -229,7 +229,8 @@ Keys you can use instead of the buttons:
 | A | Approve |
 | B | Bin |
 | H | Hide run |
-| O | Mark as official |
+| O | Mark as official (this approves the file as well) |
+| U | Take the official mark back; the file stays approved |
 | Z | Undo |
 | K / J | Previous / next file |
 | V, T, X, S | Select, Trim, Cut, Section tools (left side) |

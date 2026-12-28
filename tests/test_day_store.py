@@ -884,7 +884,7 @@ def test_an_archive_track_is_queued_and_hidden_only_by_the_owner(store):
     store.report(b, "track", "Mátra 5", "wrong_place")
     assert store.hidden_files() == []
     item = _track_view(store, "Mátra 5")
-    assert item["archive"] is True and item["hidden"] is False and item["official"] is True
+    assert item["archive"] is True and item["hidden"] is False and item["official"] is False
     store.admin_track("Mátra 5", "hide")
     assert store.hidden_files() == ["Mátra 5"]
     assert all(r["target"] != "Mátra 5" for r in store.admin_view()["reported"])
@@ -1295,9 +1295,9 @@ def test_the_date_is_kept_for_its_own_account_and_sets_the_season(store):
 def test_the_date_goes_nowhere_else(store):
     a = store.create_account("1.1.1.1")
     up = store.add_upload(a, "1.1.1.1", fresh(), result(1), date="2025-02-14")
-    elsewhere = repr((store.export(), store.hidden_files(), store.admin_view(), store.upload_track(up["id"], a),
-                      store.track_row("day-" + up["id"])))
+    elsewhere = repr((store.export(), store.hidden_files(), store.admin_view(), store.upload_track(up["id"], a)))
     assert "2025-02-14" not in elsewhere
+    assert store.track_row("day-" + up["id"])["date"] == "2025-02-14"  # the Studio, for owners and editors
     assert b"2025-02-14" not in b"".join(store.export_stream())
 
 

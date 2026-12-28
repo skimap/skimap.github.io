@@ -80,7 +80,7 @@ REASONS = {
 }
 SKI_DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 SKI_DATE_MIN = "2000-01-01"  # MIN_DAY in the app (frontend/src/day/dayDate.ts)
-TRACK_ACTIONS = ("hide", "restore", "official", "dismiss")
+TRACK_ACTIONS = ("hide", "restore", "accept", "official", "dismiss")
 
 
 SCHEMA = """
@@ -97,6 +97,8 @@ create table if not exists challenges(
 create table if not exists uploads(
   id text primary key, account text not null, added text not null, season text not null, user_hidden integer not null default 0,
   date text);
+-- `parts.official`: a person approved this run, so a report on it waits for one. The Official mark of a file, which
+-- only the Official button gives, is `tracks.official`.
 create table if not exists parts(
   id text primary key, upload text not null, n integer not null, points text not null,
   official integer not null default 0, hidden integer not null default 0);
@@ -132,7 +134,7 @@ create table if not exists tracks(
   id text primary key, source text not null, orig text not null, path text, sha text,
   resort text, skier text, date text, state text not null, was text,
   checked integer not null default 0, edits text, points integer, bbox text,
-  added text not null, changed integer, warn text);
+  added text not null, changed integer, warn text, official integer not null default 0);
 create index if not exists tracks_resort on tracks(resort, state);
 drop index if exists tracks_sha;
 create index if not exists tracks_sha_idx on tracks(sha) where sha is not null;
@@ -205,6 +207,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
         if not any(r[1] == "km" for r in self._db.execute("pragma table_info(tracks)")):
             with self._db:  # a database made before the studio listed each track's length
                 self._db.execute("alter table tracks add column km real")
+        if not any(r[1] == "official" for r in self._db.execute("pragma table_info(tracks)")):
+            with self._db:  # a database made when approving a file also made it official: no file keeps the mark
+                self._db.execute("alter table tracks add column official integer not null default 0")
         if not any(r[1] == "user_hidden" for r in self._db.execute("pragma table_info(uploads)")):
             with self._db:  # a database made before people could hide their own day
                 self._db.execute("alter table uploads add column user_hidden integer not null default 0")
@@ -1054,7 +1059,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
                    "hidden": bool(r[5] or r[6]), "official": bool(r[7])} for r in self._db.execute(
             "select u.id, u.added, u.season, (select count(*) from parts p where p.upload=u.id), t.resort, u.user_hidden, "
             "(select min(p.hidden) from parts p where p.upload=u.id), "
-            "(select max(p.official) from parts p where p.upload=u.id) "
+            "t.official "
             "from uploads u left join tracks t on t.id='day-'||u.id where coalesce(t.state,'map')!='bin' "
             "order by u.rowid desc limit 50")]
         return {"reported": self._report_items(), "recent": recent, "disk_low": self.free_bytes() < MIN_FREE_BYTES,
@@ -1073,7 +1078,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
                 item = index[(kind, target)] = {"kind": kind, "target": target, "reasons": {},
                                                 "hidden": False, "official": False}
                 if kind == "descent":
-                    row = self._db.execute("select hidden, official from parts where id=?", (target,)).fetchone()
+                    row = self._db.execute(
+                        "select p.hidden, t.official from parts p left join tracks t on t.id='day-'||p.upload "
+                        "where p.id=?", (target,)).fetchone()
                     if row:
                         item["hidden"], item["official"] = bool(row[0]), bool(row[1])
                 if kind == "track":
@@ -1084,7 +1091,7 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
 
     @locked
     def admin_action(self, item_id, action, by=None):
-        if action not in ("restore", "official"):
+        if action not in ("restore", "accept", "official"):
             raise StoreError(400, "bad_action")
         part = self._db.execute("select upload from parts where id=?", (item_id,)).fetchone()
         upload = self._db.execute("select 1 from uploads where id=?", (item_id,)).fetchone()
@@ -1096,8 +1103,10 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
         def apply():
             if part or upload:
                 where = "id=?" if part else "upload=?"
-                if action == "official":
+                if action in ("accept", "official"):
                     self._db.execute(f"update parts set official=1, hidden=0 where {where}", (item_id,))
+                    if action == "official":
+                        self._mark_official("day-" + (part[0] if part else item_id))
                 else:
                     self._db.execute(f"update parts set hidden=0 where {where}", (item_id,))
                 # keep the rows (one report per account and target still holds), just resolve them
@@ -1115,22 +1124,27 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
                 apply()
         elif part or upload:
             self._act(by, "report_" + action, "track", "day-" + (part[0] if part else item_id),
-                      ("parts", "open"), apply)
+                      ("parts", "open") if action == "restore" else ("parts", "official", "open"), apply)
         else:
             self._act(by, "report_" + action, "segment", item_id, ("open",), apply)
 
+    def _mark_official(self, track_id):
+        self._db.execute("update tracks set official=1 where id=?", (track_id,))
+
     def _track_state(self, target):
+        marked = self._db.execute("select official from tracks where id=?", (target,)).fetchone()
+        official = bool(marked and marked[0])
         if target.startswith("day-"):
-            row = self._db.execute("select min(hidden), max(official) from parts where upload=?",
+            row = self._db.execute("select min(hidden) from parts where upload=?",
                                    (target[4:],)).fetchone()
-            return {"archive": False, "hidden": bool(row[0]), "official": bool(row[1])}
+            return {"archive": False, "hidden": bool(row[0]), "official": official}
         hidden = self._db.execute("select 1 from hidden_tracks where name=?", (target,)).fetchone()
-        return {"archive": True, "hidden": bool(hidden), "official": True}
+        return {"archive": True, "hidden": bool(hidden), "official": official}
 
     @locked
     def admin_track(self, target, action, by=None):
-        """A decision on a reported track: hide it, restore it, mark a visitor's track
-        official (checked: reports then only queue), or dismiss the reports. Every one resolves them.
+        """A decision on a reported track: hide it, restore it, approve a visitor's track (reports
+        then only queue), approve it and mark it official, or dismiss the reports. Every one resolves them.
         With `by` (an account) the change is logged and can be undone."""
         if action not in TRACK_ACTIONS:
             raise StoreError(400, "bad_action")
@@ -1140,10 +1154,12 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
         visitor = target.startswith("day-")
 
         def apply():
-            if visitor and action in ("hide", "restore", "official"):
+            if visitor and action != "dismiss":
                 hidden = 1 if action == "hide" else 0
-                extra = ", official=1" if action == "official" else ""
+                extra = ", official=1" if action in ("accept", "official") else ""
                 self._db.execute(f"update parts set hidden=?{extra} where upload=?", (hidden, target[4:]))
+                if action == "official":
+                    self._mark_official(target)
             elif not visitor and action == "hide":
                 self._db.execute("insert or ignore into hidden_tracks(name) values(?)", (target,))
             elif not visitor and action == "restore":
@@ -1154,7 +1170,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
                 apply()
         else:
             self._act(by, "report_" + action, "track", target,
-                      ("parts", "open") if visitor else ("hidden", "open"), apply)
+                      ("hidden", "open") if not visitor else
+                      ("parts", "official", "open") if action in ("accept", "official") else ("parts", "open"), apply)
 
     @locked
     def is_owner(self, account):

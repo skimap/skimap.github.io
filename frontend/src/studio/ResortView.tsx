@@ -179,10 +179,11 @@ interface Props {
 interface Selection { row: TrackRow; pieces: (number | null)[][][]; editable: boolean }
 
 /** The bar's action as the server names it. */
-const SERVER_ACTION = {approve: 'accept', bin: 'bin', hide: 'hide', official: 'official'} as const satisfies Record<string, BatchAction>
+const SERVER_ACTION = {approve: 'accept', bin: 'bin', hide: 'hide', official: 'official', unofficial: 'unofficial'} as const satisfies Record<string, BatchAction>
 type BarAction = keyof typeof SERVER_ACTION
 const BATCH_TEXT = {
   accept: 'studio.batch.accept', bin: 'studio.batch.bin', hide: 'studio.batch.hide', official: 'studio.batch.official',
+  unofficial: 'studio.batch.unofficial',
 } as const satisfies Record<BatchAction, StringKey>
 const BATCH_MAX = 500
 /** The body of the edits request for "Cut this jump", or null when the draft does not cover exactly that jump's stretch. */
@@ -367,7 +368,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     if (r && body.resort && body.resort !== before) setNotice(format(t('studio.movedTo'), {name: body.resort}))
   }
   const onReport = (r: StudioReport, action: ReportAction) => selId === null ? Promise.resolve() : change(selId, () =>
-    r.kind === 'descent' ? adminAction(r.target, action as 'restore' | 'official', token) : adminTrack(r.target, action, token))
+    r.kind === 'descent' ? adminAction(r.target, action as 'restore' | 'accept', token) : adminTrack(r.target, action, token))
   const onPoint = (at: [number, number]) => {
     if (sel?.editable && (tool === 'trim' || tool === 'cut')) { const i = nearestIndex(sel.pieces, at); setDraft(d => d && moveHandle(d, i)) }
   }
@@ -423,7 +424,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     if (r) onList(r.ids, r.current)
   }
 
-  /** Approve, Bin, Hide or Official on the selection: one file calls its own action, more are one batch. */
+  /** Approve, Bin, Hide, Official or Unofficial on the selection: one file calls its own action, more are one batch. */
   const runBar = async (a: BarAction) => {
     const action = SERVER_ACTION[a]
     const targets = targetsOf(listRows, [...ids], currentRow).filter(r => applies(a, r))
@@ -519,7 +520,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
         if (sectionOpen && selSeg !== null && segEntry) void onDecide(selSeg, segEntry, a === 'approve' ? {accept: true} : {hide: !sectionHidden})
         else void runBar(a)
         break
-      case 'bin': case 'official': if (!sectionOpen) void runBar(a); break
+      case 'bin': case 'official': case 'unofficial': if (!sectionOpen) void runBar(a); break
     }
   }
   // The shortcuts are read at the window; the latest handler is kept in a ref so the listener is added once.

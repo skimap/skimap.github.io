@@ -82,17 +82,17 @@ it.each([
 describe('report actions per kind', () => {
   const rep = (p: Partial<StudioReport>) => ({reasons: {}, hidden: false, official: false, ...p}) as StudioReport
   it('visitor day report: hide, mark checked, keep as is', () => {
-    expect(reportActions(rep({kind: 'track', target: 'day-ab', archive: false}))).toEqual(['hide', 'official', 'dismiss'])
+    expect(reportActions(rep({kind: 'track', target: 'day-ab', archive: false}))).toEqual(['hide', 'accept', 'dismiss'])
   })
   it('a hidden visitor track offers restore in place of hide', () => {
-    expect(reportActions(rep({kind: 'track', target: 'day-ab', hidden: true}))).toEqual(['restore', 'official', 'dismiss'])
+    expect(reportActions(rep({kind: 'track', target: 'day-ab', hidden: true}))).toEqual(['restore', 'accept', 'dismiss'])
   })
   it('archive track report: hide or restore, keep as is; never official', () => {
     expect(reportActions(rep({kind: 'track', target: 'Mátra 5', archive: true}))).toEqual(['hide', 'dismiss'])
     expect(reportActions(rep({kind: 'track', target: 'Mátra 5', archive: true, hidden: true}))).toEqual(['restore', 'dismiss'])
   })
   it('recorded run report: restore or mark checked only', () => {
-    expect(reportActions(rep({kind: 'descent', target: 'ab-1', hidden: true}))).toEqual(['restore', 'official'])
+    expect(reportActions(rep({kind: 'descent', target: 'ab-1', hidden: true}))).toEqual(['restore', 'accept'])
   })
   it('slope section reports belong to the sections list and offer nothing here', () => {
     expect(reportActions(rep({kind: 'segment', target: 's1'}))).toEqual([])

@@ -118,11 +118,11 @@ export const BUTTON_TEXT = {
 } as const satisfies Record<TrackButton, StringKey>
 
 export const STATE_TEXT = {
-  map: 'studio.state.map', checked: 'studio.state.checked', unsorted: 'studio.state.unsorted', bin: 'studio.state.bin',
-} as const satisfies Record<'map' | 'checked' | 'unsorted' | 'bin', StringKey>
+  map: 'studio.state.map', checked: 'studio.state.checked', official: 'studio.state.official', unsorted: 'studio.state.unsorted', bin: 'studio.state.bin',
+} as const satisfies Record<'map' | 'checked' | 'official' | 'unsorted' | 'bin', StringKey>
 
 export const stateText = (row: TrackRow): StringKey =>
-  row.state === 'map' && row.hidden ? 'studio.state.hidden' : row.state === 'map' && row.checked ? STATE_TEXT.checked : STATE_TEXT[row.state]
+  row.state === 'map' && row.hidden ? 'studio.state.hidden' : row.state === 'map' && row.official ? STATE_TEXT.official : row.state === 'map' && row.checked ? STATE_TEXT.checked : STATE_TEXT[row.state]
 
 export function metaFields(row: TrackRow): ('resort' | 'skier' | 'date')[] {
   return row.source === 'archive' ? ['resort', 'skier', 'date'] : ['resort']
@@ -139,16 +139,16 @@ export function actionProblem(code: string | undefined): StringKey {
     ? PROBLEM_TEXT[code as keyof typeof PROBLEM_TEXT] : 'studio.failed'
 }
 
-export type ReportAction = 'hide' | 'restore' | 'official' | 'dismiss'
+export type ReportAction = 'hide' | 'restore' | 'accept' | 'dismiss'
 /** What the server accepts for a report: a track (visitor's or archive) takes hide/restore/dismiss and, for a
  *  visitor's, official; a recorded run (already hidden) only restore or official. Slope sections have their own list. */
 export function reportActions(report: StudioReport): ReportAction[] {
-  if (report.kind === 'descent') return ['restore', 'official']
+  if (report.kind === 'descent') return ['restore', 'accept']
   if (report.kind !== 'track') return []
   const archive = report.archive ?? !report.target.startsWith('day-')
-  return [report.hidden ? 'restore' : 'hide', ...(archive ? [] : ['official' as const]), 'dismiss']
+  return [report.hidden ? 'restore' : 'hide', ...(archive ? [] : ['accept' as const]), 'dismiss']
 }
 
 export const REPORT_TEXT = {
-  hide: 'reports.hide', restore: 'reports.restore', official: 'studio.accept', dismiss: 'reports.dismiss',
+  hide: 'reports.hide', restore: 'reports.restore', accept: 'studio.accept', dismiss: 'reports.dismiss',
 } as const satisfies Record<ReportAction, StringKey>

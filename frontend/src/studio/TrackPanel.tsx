@@ -2,6 +2,7 @@
 // stretch, edit its details and act on the reports about it.
 import {Fragment, useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
+import {formatDate} from '../map/descents'
 import {reasonCounts} from '../components/ReportsSheet'
 import {Button} from '../ui/Button'
 import type {Tool} from './ToolRail'
@@ -110,7 +111,7 @@ export function TrackPanelView(p: PanelProps) {
   return (
     <section className="border-t border-separator p-3" data-testid="track-panel">
       <h2 className="m-0 break-words text-headline font-semibold text-ink">{row.label ?? row.id}</h2>
-      <p className="m-0 mt-1 text-subhead text-ink-2">{t(stateText(row))}</p>
+      <p className="m-0 mt-1 text-subhead text-ink-2">{[formatDate(row.date, lang.lang) ?? t('studio.list.noDate'), t(stateText(row))].join(' · ')}</p>
       {p.problem && <p role="alert" className="m-0 mt-2 text-subhead font-semibold text-danger">{t(p.problem)}</p>}
       {!p.editable ? <p className="m-0 mt-4 text-subhead text-ink-2">{t('studio.notEditable')}</p> : n > 1 && p.tool === 'trim' && (
         <>

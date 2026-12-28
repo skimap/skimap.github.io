@@ -706,7 +706,7 @@ def test_track_report_and_owner_decision(env, ec_k):
     store._owners.add(store.account_for_token(t1))
     st, adm, _ = api.call("GET", "/day/admin", token=t1)
     assert adm["reported"] == [{"kind": "track", "target": "Mátra 5", "reasons": {"wrong_place": 1},
-                                "hidden": False, "official": True, "archive": True}]
+                                "hidden": False, "official": False, "archive": True}]
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "hide"}, t1)[0] == 204
     assert api.call("GET", "/day/hidden")[1] == {"files": ["Mátra 5"], "segments": {}}
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "nope"}, t1)[0] == 400

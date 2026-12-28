@@ -13,7 +13,7 @@ import {ChevronIcon} from '../ui/icons'
 import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
-import {cardFooter} from './RouteHereButton'
+import {cardFooter, type RoutePlaceActions} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 
 interface SegmentSheetProps {
@@ -35,6 +35,8 @@ interface SegmentSheetProps {
     lastWinterFor?: (ids: number[]) => number | null;
     /** Plans the way to the tapped point; absent on a map without routes. */
     onRouteHere?: () => void;
+    /** While a route is planned. */
+    place?: RoutePlaceActions;
     onBox?: (box: SheetBox | null) => void;
 }
 
@@ -235,7 +237,7 @@ export function SegmentTracks({tracks: all, open, onOpen, onReport, showing = nu
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, onBox}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, place, onBox}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
@@ -297,7 +299,7 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
     };
     return (
         <BottomSheet open={id !== null} onClose={onClose} onBox={onBox} title={segmentTitle(s, t)} subtitle={segmentSubtitle(s, t)}
-                     footer={cardFooter(s !== null, onRouteHere)}>
+                     footer={cardFooter(s !== null, onRouteHere, place)}>
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}

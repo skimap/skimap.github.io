@@ -26,6 +26,21 @@ describe('share links', () => {
     }
   })
 
+  it('round-trips the stops and the avoided places of a route', () => {
+    const link: SharedLink = {kind: 'route', from: [47.1, 12.1], to: [47.2, 12.2], mode: 'red', noLifts: false, stops: [[47.12, 12.13], [47.14, 12.15]],
+      avoided: [{at: [47.16, 12.17], kind: 'slope'}, {at: [47.18, 12.19], kind: 'lift'}, {at: [47.11, 12.11], kind: 'run'}]}
+    expect(parseShared(search(sharedUrl(BASE, link, '')))).toEqual(link)
+  })
+
+  it('leaves out a broken stop or avoided place, and more than five', () => {
+    const base = '?from=47.1,12.1&to=47.2,12.2&mode=fastest'
+    const plain = {kind: 'route', from: [47.1, 12.1], to: [47.2, 12.2], mode: 'fastest', noLifts: false}
+    expect(parseShared(`${base}&via=47.12,12.13;x;999,1&avoid=47.1,12.1;47.1,12.1,q;47.3,12.3,l`))
+      .toEqual({...plain, stops: [[47.12, 12.13]], avoided: [{at: [47.3, 12.3], kind: 'lift'}]})
+    expect(parseShared(`${base}&via=&avoid=nonsense`)).toEqual(plain)
+    expect((parseShared(`${base}&via=${Array(9).fill('47.1,12.1').join(';')}`) as {stops: unknown[]}).stops).toHaveLength(5)
+  })
+
   it('reads an old mode=nolifts link as fastest without lifts', () => {
     expect(parseShared('?from=47.1,12.1&to=47.2,12.2&mode=nolifts'))
       .toEqual({kind: 'route', from: [47.1, 12.1], to: [47.2, 12.2], mode: 'fastest', noLifts: true})

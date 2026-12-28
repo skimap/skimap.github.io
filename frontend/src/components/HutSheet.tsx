@@ -3,13 +3,16 @@ import {HUT_LABEL, type Hut} from '../map/huts'
 import type {SheetBox} from '../map/keepInView'
 import {Button} from '../ui/Button'
 import BottomSheet from './BottomSheet'
+import {RoutePlaceButtons, type RoutePlaceActions} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 
 /** A tapped hut, bar or toilet: what it is, and the way there. */
-export default function HutSheet({hut, onClose, onRouteHere, onMeetHere, onBox}: {
+export default function HutSheet({hut, onClose, onRouteHere, place, onMeetHere, onBox}: {
     hut: Hut | null; onClose: () => void;
     /** Absent on a map without routes. */
     onRouteHere?: () => void;
+    /** While a route is planned. */
+    place?: RoutePlaceActions;
     /** Sets the place as the group's meeting point; absent when there is no group to tell. */
     onMeetHere?: () => void;
     onBox?: (box: SheetBox | null) => void;
@@ -22,6 +25,7 @@ export default function HutSheet({hut, onClose, onRouteHere, onMeetHere, onBox}:
                      footer={hut && (onRouteHere || onMeetHere) ? (
                          <div className="flex flex-col gap-2">
                              {onRouteHere && <Button full onClick={onRouteHere}>{t('pin.routeHere')}</Button>}
+                             <RoutePlaceButtons place={place}/>
                              {onMeetHere && <Button variant="secondary" full onClick={onMeetHere}>{t('meet.here')}</Button>}
                          </div>) : undefined}>
             {hut && <div className="flex flex-col gap-1" data-testid="hut-sheet">

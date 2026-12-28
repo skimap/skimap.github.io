@@ -131,12 +131,12 @@ describe('the way not taken', () => {
     const count = (m: ReturnType<typeof fakeMap>) => (m.sources.get('route-other')!.data as {features: unknown[]}).features.length
     it('lies under the route, and goes with it', () => {
         const m = fakeMap()
-        setRoute(m as never, way('Sun'), undefined, way('Shade'))
+        setRoute(m as never, way('Sun'), undefined, [way('Shade')])
         expect(count(m)).toBe(1)
         expect([...m.layers.keys()].indexOf('route-other')).toBeLessThan([...m.layers.keys()].indexOf('route-casing'))
         setRoute(m as never, way('Sun'))
         expect(count(m)).toBe(0)
-        setRoute(m as never, way('Sun'), undefined, way('Shade'))
+        setRoute(m as never, way('Sun'), undefined, [way('Shade')])
         setRoute(m as never, null)
         expect(count(m)).toBe(0)
     })

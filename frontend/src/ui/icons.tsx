@@ -208,6 +208,36 @@ export const BackIcon = ({ size = 22 }: P) => (
         <path d="m15 5-7 7 7 7" />
     </Svg>
 );
+export const NoEntryIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M7.5 12h9" strokeWidth={3} />
+    </Svg>
+);
+/** A cabin under its cable. */
+export const LiftIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M2 7 22 3M12 5v5" />
+        <rect x="5" y="10" width="14" height="10" rx="3" />
+        <path d="M5 15h14" />
+    </Svg>
+);
+/** How steep: the ground and the slope over it. */
+export const SteepIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M3 5v14h18Z" />
+    </Svg>
+);
+export const UpIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 19V5M6 11l6-6 6 6" />
+    </Svg>
+);
+export const DownIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 5v14M6 13l6 6 6-6" />
+    </Svg>
+);
 export const SwapIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" />

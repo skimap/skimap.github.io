@@ -7,6 +7,7 @@ import {applyEstimate, applySegmentFilters, buildStyle, selectionPaint, surfaceP
 import {Manifest} from '../map/manifest'
 import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {areaFeatures, NamedPlace} from '../map/resortNames'
+import {avoidIcon, OTHER_HIT} from '../map/routeLayer'
 import {HUT_LAYERS, hutIcon, pickHut, type Hut, type HutFeatures} from '../map/huts'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {recordedVisibility} from '../map/recorded'
@@ -75,6 +76,8 @@ interface MapViewProps {
     hutsShown: boolean;
     /** A tapped hut, bar or toilet, or null for a tap beside them. */
     onHut: (h: Hut | null) => void;
+    /** Another way of the planner was tapped: its place in the list that is drawn. */
+    onWay?: (i: number) => void;
     onSunEdge: (e: number | null) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
@@ -160,7 +163,7 @@ export default function MapView(props: MapViewProps) {
         mapRef.current = map;
         // The travel arrows' images and the flat ground's pattern: drawn here, when a style first asks for one.
         map.on('styleimagemissing', e => {
-            const icon = map.hasImage(e.id) ? null : wayIcon(e.id) ?? flatPattern(e.id) ?? hutIcon(e.id);
+            const icon = map.hasImage(e.id) ? null : wayIcon(e.id) ?? flatPattern(e.id) ?? hutIcon(e.id) ?? avoidIcon(e.id);
             if (icon) map.addImage(e.id, icon, {pixelRatio: 2});
         });
         const p = latest.current;
@@ -201,6 +204,8 @@ export default function MapView(props: MapViewProps) {
                 return;
             }
             if (onFlag(map, e.point)) return; // useMeetMarker opens the group
+            const way = latest.current.onWay && map.getLayer(OTHER_HIT) ? map.queryRenderedFeatures(e.point, {layers: [OTHER_HIT]})[0]?.properties.way : undefined;
+            if (typeof way === 'number') { latest.current.onWay?.(way); return; }
             const clusters = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-clusters']});
             if (clusters.length) {
                 const src = map.getSource('ski-areas') as GeoJSONSource;
@@ -243,7 +248,7 @@ export default function MapView(props: MapViewProps) {
             const estimate = run && 'estimate' in run ? run.estimate : null;
             latest.current.onEstimate?.(estimate, estimate === null ? null : at);
         });
-        const hover = ['huts', 'segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];
+        const hover = [OTHER_HIT, 'huts', 'segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'

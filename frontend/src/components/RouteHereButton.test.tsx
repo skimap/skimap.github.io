@@ -4,6 +4,8 @@ import RouteHereButton, {cardFooter} from './RouteHereButton'
 import DescentSheet from './DescentSheet'
 import EstimateSheet from './EstimateSheet'
 import SegmentSheet from './SegmentSheet'
+import HutSheet from './HutSheet'
+import type {Hut} from '../map/huts'
 import {readProjectFile} from '../testSupport'
 import type {Estimate} from '../map/estimate'
 
@@ -20,6 +22,20 @@ describe('RouteHereButton', () => {
     });
     it('is not there without a way to route', () => {
         expect(renderToStaticMarkup(<RouteHereButton/>)).toBe('');
+    });
+});
+
+describe('the place of a card, while a route is planned', () => {
+    it('can be a stop or be avoided; a hut can only be a stop', () => {
+        const slope = renderToStaticMarkup(<RouteHereButton onRouteHere={noop} place={{onStop: noop, onAvoid: noop}}/>);
+        expect(slope).toContain('Megálló ide');
+        expect(slope).toContain('Elkerülöm');
+        const hut = renderToStaticMarkup(<HutSheet hut={{at: [47, 12], kind: 'r', name: 'Alm'} as Hut} onClose={noop} onRouteHere={noop} place={{onStop: noop}}/>);
+        expect(hut).toContain('Megálló ide');
+        expect(hut).not.toContain('Elkerülöm');
+    });
+    it('offers neither without a planned route', () => {
+        expect(renderToStaticMarkup(<RouteHereButton onRouteHere={noop}/>)).not.toContain('Megálló ide');
     });
 });
 

@@ -1,0 +1,154 @@
+// Ways through stops and around avoided places, and other ways to choose from. The search between two points is graph.ts;
+// here the legs are put together, places are turned into closed edges, and the search is asked again for a way that differs.
+import {edgesNear, isLift, isSlope, planned, type LatLon, type Mode, type PassedStop, type Planned, type RouteGraph, type RouteOptions, type RouteResult, type Step} from './graph'
+import type {RouteOk} from './follow'
+
+export const MAX_STOPS = 5
+export const MAX_AVOIDED = 5
+export const MAX_WAYS = 3
+
+/** slope: every slope within 50 m; lift: that lift; run: a whole slope, chosen by its name. */
+export type AvoidKind = 'slope' | 'lift' | 'run'
+export interface Avoided {at: LatLon; kind: AvoidKind}
+export interface TripOptions extends RouteOptions {stops?: LatLon[]}
+/** `used`: the seconds spent on each edge, in the order of the way. */
+export interface Way {result: RouteOk; used: Map<number, number>}
+
+type LonLat = [number, number]
+
+const NEAR_M = 50
+/** Slopes of one name are one slope this far around: the same number may be another slope in the next valley. */
+const SAME_NAME_M = 3000
+const M_PER_DEG = 6371008.8 * Math.PI / 180
+/** As in graph.ts: a shorter walk is none. */
+const SHORT_WALK_M = 25
+
+const metres = (a: LonLat, b: LonLat) =>
+    Math.hypot((b[0] - a[0]) * Math.cos((a[1] + b[1]) / 2 * Math.PI / 180), b[1] - a[1]) * M_PER_DEG
+
+/** What is meant by a tap that hit no card: the nearest lift or slope. Null: there is none within 50 m. */
+export function avoidedAt(g: RouteGraph, at: LatLon): Avoided | null {
+    const near = edgesNear(g, at, NEAR_M)[0]
+    return near ? {at, kind: isLift(g, near.edge) ? 'lift' : 'slope'} : null
+}
+
+/** The edges that one avoided place closes. */
+export function closedBy(g: RouteGraph, {at, kind}: Avoided): number[] {
+    const near = edgesNear(g, at, NEAR_M).map(n => n.edge)
+    if (kind === 'slope') return near.filter(e => isSlope(g, e))
+    const one = near.find(e => kind === 'lift' ? isLift(g, e) : isSlope(g, e))
+    if (one === undefined) return []
+    const {run, from, to, kind: what, name} = g.edges[one]
+    const here: LonLat = [at[1], at[0]]
+    return g.edges.flatMap((e, i) => {
+        if (e.kind !== what) return []
+        if (i === one || (run >= 0 && e.run === run)) return [i]
+        if (kind === 'lift') return run < 0 && e.from === to && e.to === from ? [i] : []
+        return name !== null && e.name === name && metres(here, g.nodes[e.from]) <= SAME_NAME_M ? [i] : []
+    })
+}
+
+/** What the avoided place is called. */
+export function avoidedName(g: RouteGraph, a: Avoided): string | null {
+    const lift = a.kind === 'lift'
+    const near = edgesNear(g, a.at, NEAR_M).find(n => isLift(g, n.edge) === lift && g.edges[n.edge].name !== null)
+    return near ? g.edges[near.edge].name : null
+}
+
+export function closedEdges(g: RouteGraph, avoided: Avoided[]): Set<number> {
+    return new Set(avoided.flatMap(a => closedBy(g, a)))
+}
+
+/** planned() through the stops, in their order. */
+export function trip(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, {stops = [], ...opts}: TripOptions = {}): Planned {
+    if (!stops.length) return planned(g, from, to, mode, opts)
+    const steps: Step[] = [], passed: PassedStop[] = [], used = new Map<number, number>()
+    let time = 0, lifts = 0, steepest: number | null = null, steepestEst = false
+    let here = from
+    const targets = [...stops, to]
+    for (let leg = 0; leg < targets.length; leg++) {
+        const more = {...opts, later: (opts.later ?? 0) + time}
+        let p = planned(g, here, targets[leg], mode, more)
+        // The slope that led here may end nowhere, while the stop itself is beside another one.
+        if (!p.result.ok && leg > 0) p = planned(g, targets[leg - 1], targets[leg], mode, more)
+        const r: RouteResult = p.result
+        if (!r.ok) return {result: {...r, leg}, used: new Map()}
+        const end = steps[steps.length - 1]?.coords.slice(-1)[0], begin = r.steps[0]?.coords[0]
+        const gap = end && begin ? metres(end, begin) : 0
+        if (gap > SHORT_WALK_M) {
+            steps.push({kind: 'walk', name: null, time: gap, grade: null, coords: [end, begin], startOffset: time, est: false, run: -1, runGrade: null})
+            time += gap
+        }
+        for (const s of r.steps) steps.push({...s, startOffset: s.startOffset + time})
+        for (const [e, t] of p.used) used.set(e, (used.get(e) ?? 0) + t)
+        time += r.total
+        lifts += r.lifts
+        if (r.steepest !== null && (steepest === null || r.steepest > steepest)) { steepest = r.steepest; steepestEst = r.steepestEst }
+        if (leg < stops.length) passed.push({step: steps.length, at: time})
+        const last = r.steps[r.steps.length - 1]?.coords.slice(-1)[0]
+        here = last ? [last[1], last[0]] : targets[leg]
+    }
+    return {result: {ok: true, steps, total: time, lifts, steepest, steepestEst, stops: passed}, used}
+}
+
+export const asWay = (p: Planned): Way | null => p.result.ok ? {result: p.result, used: p.used} : null
+
+/** The same way as long as it takes the same edges: the start may move along the first of them. */
+export const wayKey = (w: Way): string => [...w.used.keys()].join('-')
+
+/** How much more a stretch counts for each time a way has used it. */
+const AGAIN = 1.4
+const TRIES = 6
+const NEW_SHARE = 0.3, NEW_S = 120
+const LONGER = 1.4, LONGER_S = 300, LONGEST_S = 1200, WALK_S = 120
+
+/** The longest that a way may take beside one of `total` seconds. */
+const mayTake = (total: number) => Math.min(total + LONGEST_S, Math.max(total * LONGER, total + LONGER_S))
+const walked = (r: RouteOk) => r.steps.reduce((n, s) => s.kind === 'walk' ? n + s.time : n, 0)
+const ridesDown = (r: RouteOk) => r.steps.filter(s => s.down).length
+
+/** Enough of `w` is on stretches that `kept` does not use. */
+function differs(w: Way, kept: Way): boolean {
+    let all = 0, fresh = 0
+    for (const [e, t] of w.used) { all += t; if (!kept.used.has(e)) fresh += t }
+    return fresh >= Math.max(NEW_S, all * NEW_SHARE)
+}
+
+/** `w` is worth showing beside the kept ways; the first of them is the one to measure by. */
+export function worthShowing(w: Way, kept: Way[]): boolean {
+    const [first] = kept
+    return w.result.total <= mayTake(first.result.total) && walked(w.result) <= walked(first.result) + WALK_S
+        && ridesDown(w.result) <= ridesDown(first.result) && kept.every(k => differs(w, k))
+}
+
+/** Looks for other ways than `known` (the first is the one that is chosen). Every try is a turn: it gives a new way, or
+ *  null when that try found none worth showing. */
+export function* otherWays(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: TripOptions, known: Way[]): Generator<Way | null, void> {
+    const kept = [...known], times = new Map<number, number>()
+    const note = (w: Way) => { for (const e of w.used.keys()) times.set(e, (times.get(e) ?? 1) * AGAIN) }
+    kept.forEach(note)
+    for (let i = 0; i < TRIES && kept.length < MAX_WAYS; i++) {
+        const w = asWay(trip(g, from, to, mode, {...opts, weight: e => times.get(e) ?? 1}))
+        if (!w) return
+        note(w)
+        const good = worthShowing(w, kept)
+        if (good) kept.push(w)
+        yield good ? w : null
+    }
+}
+
+/** How much more a stretch off the chosen way counts, on the way back to it. */
+const OFF_IT = 4
+
+/** From where the skier is now, on along the chosen way: it stays the chosen one, unless that has become much longer
+ *  than `plain`. */
+export function backTo(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: TripOptions, chosen: ReadonlySet<number>, plain: Way): Way {
+    const w = asWay(trip(g, from, to, mode, {...opts, weight: e => chosen.has(e) ? 1 : OFF_IT}))
+    return w && w.result.total <= mayTake(plain.result.total) ? w : plain
+}
+
+/** The lines of the closed edges, to draw them. */
+export function closedLines(g: RouteGraph, closed: ReadonlySet<number>): LonLat[][] {
+    const geoms = new Set([...closed].map(e => g.edges[e].geom).filter(i => i >= 0))
+    return [...geoms].map(i => g.geoms[i])
+}

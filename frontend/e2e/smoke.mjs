@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|sun|sunny|resort|embed|suggest|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -3166,6 +3166,160 @@ async function sunnyScenario(browser) {
     console.log('OK sunny');
 }
 
+/** Two places above Kaprun with several ways between them, a stop on another way than the first, and a slope of the first. */
+const WAYS = {from: [47.19118, 12.67754], to: [47.20855, 12.68828], stop: [47.20613, 12.68094], avoid: [47.20553, 12.68291]};
+
+const WAYS_VIEWS = [['phone', {width: 375, height: 812}, true], ['desktop', {width: 1280, height: 800}, false]];
+
+/** Several ways to choose from, a stop, a place to avoid, their list, the slope card's buttons, a link, and following through a stop. */
+async function waysScenario(browser, name, size, phone) {
+    const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111195, (a[1] - b[1]) * 111195 * Math.cos(47.2 * Math.PI / 180));
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US',
+        geolocation: {latitude: WAYS.from[0], longitude: WAYS.from[1], accuracy: 10}, permissions: ['geolocation']});
+    const page = await context.newPage();
+    await page.clock.install();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const sheet = page.getByRole('dialog', {name: 'Plan a route'});
+    const query = `?from=${WAYS.from}&to=${WAYS.to}&mode=fastest`;
+    const boxes = page.getByTestId('ways').getByRole('radio');
+    const button = text => (phone ? page.getByTestId('route-card') : sheet).getByRole('button', {name: text, exact: true});
+    /** What a source of the map holds: [lat, lon] points and properties. */
+    const holds = id => page.evaluate(async id => {
+        const src = window.__map.getSource(id), data = src ? await src.getData() : {features: []};
+        return (data.features ?? [data]).map(f => ({...f.properties, pts: f.geometry.coordinates.flat(Infinity).reduce((all, v, i) => i % 2 ? [...all.slice(0, -1), [v, all.at(-1)]] : [...all, v], [])}));
+    }, id);
+    const far = async at => Math.min(...(await holds('route')).flatMap(f => f.pts).map(p => metres(p, at)));
+    const settled = what => page.waitForFunction(() => document.querySelectorAll('[data-testid=ways] [role=radio]').length > 1, null, {timeout: 20000})
+        .catch(() => check(false, `${what}: there is more than one way`));
+    const tapAt = async at => {
+        const p = await page.evaluate(([la, lo]) => {
+            const m = window.__map;
+            m.jumpTo({center: [lo, la], zoom: 15.5});
+            if (window.innerWidth >= 640) m.panBy([-260, 200], {duration: 0}); // the middle lies under a laptop's legend
+            const p = m.project([lo, la]);
+            return {x: p.x, y: p.y};
+        }, at);
+        await idle(page);
+        await tap(page, phone, p.x, p.y);
+    };
+
+    step(`ways ${name}: to choose from`);
+    await page.goto(`${SITE}/${query}`);
+    await sheet.getByText(ROUTE_SUMMARY).first().waitFor({timeout: 30000});
+    await settled('a plain route');
+    await idle(page);
+    const drawn = async () => JSON.stringify((await holds('route')).map(f => f.pts));
+    const first = await drawn();
+    for (const box of await boxes.all()) {
+        const b = await box.boundingBox();
+        check(b.height >= 44 && b.width >= 44 && b.x >= 0 && b.x + b.width <= size.width, `a way's box is a large target on the screen (${JSON.stringify(b)})`);
+    }
+    await page.screenshot({path: path.join(out, `ways-${name}.png`)});
+    await boxes.nth(1).click();
+    check(await boxes.nth(1).getAttribute('aria-checked') === 'true', 'a tap on a box chooses that way');
+    const second = await drawn();
+    check(second !== first, 'and draws it');
+    await page.getByTestId('way-mark').first().click();
+    check(await boxes.nth(0).getAttribute('aria-checked') === 'true' && await drawn() === first, 'a tap on the minutes on the map chooses that way');
+    await idle(page);
+    const grey = await page.evaluate(() => {
+        const m = window.__map, {width, height} = m.getCanvas().getBoundingClientRect();
+        for (let y = 60; y < height - 60; y += 6) for (let x = 20; x < width - 20; x += 6) {
+            if (document.elementFromPoint(x, y) !== m.getCanvas()) continue;
+            const hit = m.queryRenderedFeatures([x, y], {layers: ['route-other-hit']})[0];
+            if (hit) return {x, y};
+        }
+        return null;
+    });
+    check(grey, 'a grey line is in the open part of the map');
+    await tap(page, phone, grey.x, grey.y);
+    await page.waitForFunction(() => document.querySelector('[data-testid=ways] [role=radio]').getAttribute('aria-checked') === 'false', null, {timeout: 5000})
+        .catch(() => check(false, 'a tap on a grey line chooses that way'));
+
+    step(`ways ${name}: a stop by a tap`);
+    await button('Stop').click();
+    await page.getByText('Stop: Tap the map').waitFor();
+    check(await page.getByTestId('way-mark').count() === 0, 'the other ways are out of the way while a place is chosen');
+    await tapAt(WAYS.stop);
+    await sheet.getByText(ROUTE_SUMMARY).first().waitFor();
+    await page.waitForFunction(async () => (await window.__map.getSource('pins').getData()).features.some(f => f.properties.label === '1'), null, {timeout: 5000})
+        .catch(() => check(false, 'the stop has its number on the map'));
+    check(await far(WAYS.stop) < 30, 'the way leads through the stop');
+
+    step(`ways ${name}: a place to avoid`);
+    await button('Avoid').click();
+    await page.getByText('Tap a slope or a lift').waitFor();
+    await tapAt([47.2, 12.75]);
+    await page.getByText('No slope or lift here').first().waitFor({timeout: 5000});
+    check(await page.getByText('Tap a slope or a lift').count() > 0, 'a tap on nothing says so and waits for another');
+    await tapAt(WAYS.avoid);
+    await sheet.waitFor();
+    await page.waitForFunction(async () => (await window.__map.getSource('route-avoid').getData()).geometry.coordinates.length > 0, null, {timeout: 5000})
+        .catch(() => check(false, 'the avoided slope is marked'));
+    check(await far(WAYS.avoid) > 20 && await far(WAYS.stop) < 30, 'the way keeps off the avoided slope and still leads through the stop');
+    await page.screenshot({path: path.join(out, `ways-${name}-places.png`)});
+
+    step(`ways ${name}: the list`);
+    const list = page.getByTestId('route-places');
+    if (phone) await button('Avoided: 1').click();
+    await list.waitFor();
+    check(await list.getByRole('listitem').count() === 2, 'the list has the stop and the avoided place');
+    if (phone) {
+        await page.goBack();
+        await list.waitFor({state: 'detached', timeout: 5000});
+        await sheet.waitFor({timeout: 5000});
+        await button('Avoided: 1').click();
+    }
+    await list.getByRole('button', {name: /^Remove/}).last().click();
+    check(await list.getByRole('listitem').count() === 1, 'the avoided place is off the list');
+    if (phone) await page.goBack();
+    await sheet.waitFor({timeout: 5000});
+
+    if (segTarget) {
+        step(`ways ${name}: from a slope card`);
+        await putRouteAway(page);
+        await page.getByTestId('route-bar-clear').waitFor({timeout: 5000});
+        await page.evaluate(([lon, lat]) => window.__map.jumpTo({center: [lon, lat], zoom: 16}), segTarget.c);
+        await idle(page);
+        const spot = await segmentSpot(page, segTarget);
+        await tap(page, phone, spot.x, spot.y);
+        await page.getByRole('button', {name: 'Avoid this'}).click({timeout: 15000});
+        await sheet.waitFor({timeout: 5000});
+        await page.waitForFunction(async () => (await window.__map.getSource('pins').getData()).features.some(f => f.properties.kind === 'avoid'), null, {timeout: 5000})
+            .catch(() => check(false, 'the slope of the card is avoided'));
+    }
+
+    step(`ways ${name}: a link carries them`);
+    await page.goto('about:blank');
+    await page.goto(`${SITE}/${query}&via=${WAYS.stop}&avoid=${WAYS.avoid},s`);
+    await sheet.getByText(ROUTE_SUMMARY).first().waitFor({timeout: 30000});
+    await idle(page);
+    check(await far(WAYS.stop) < 30 && await far(WAYS.avoid) > 20, 'the way of the link goes through the stop and keeps off the slope');
+
+    step(`ways ${name}: following through the stop`);
+    const labels = async () => (await holds('pins')).map(p => p.label).filter(l => /^\d$/.test(l ?? ''));
+    await page.getByTestId('go').first().click();
+    const bar = page.getByTestId('follow-bar');
+    await bar.waitFor({timeout: 10000});
+    await page.waitForTimeout(800);
+    check((await labels()).join() === '1' && await far(WAYS.stop) < 30, 'the way from here still leads through the stop');
+    const line = (await holds('route')).flatMap(f => f.pts), at = line.reduce((best, p, i) => metres(p, WAYS.stop) < metres(line[best], WAYS.stop) ? i : best, 0);
+    const go = async ([latitude, longitude]) => { await context.setGeolocation({latitude, longitude, accuracy: 10}); await page.waitForTimeout(300); };
+    for (let i = 0; i <= at + 1; i += Math.max(1, Math.floor(at / 8))) await go(line[i]);
+    await go(line[at]);
+    await go(line[Math.min(line.length - 1, at + 2)]);
+    const beside = line[Math.min(line.length - 1, at + 3)];
+    const off = [beside[0], beside[1] + 90 / (111195 * Math.cos(47.2 * Math.PI / 180))];
+    for (let i = 0; i < 8; i++) { await go(off); await page.clock.runFor(3000); }
+    await page.waitForFunction(async () => !(await window.__map.getSource('pins').getData()).features.some(f => f.properties.label === '1'), null, {timeout: 5000})
+        .catch(() => check(false, 'a new way after the stop does not go back to it'));
+    check(await far(WAYS.avoid) > 20, 'and still keeps off the avoided slope');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log(`OK ways ${name}`);
+}
+
 /** The map has drawn what it has (a repaint, then idle), so screenshots and feature queries are settled. */
 const idle = page => page.evaluate(() => new Promise(r => {
     const m = window.__map;
@@ -5198,6 +5352,7 @@ try {
     else if (ONLY === 'routing') { await routingScenario(browser, 'phone', {width: 375, height: 812}, true); await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunEvening(browser); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'ways') { for (const v of WAYS_VIEWS) await waysScenario(browser, ...v); }
     else if (ONLY === 'sunny') { await sunnyScenario(browser); }
     else if (ONLY === 'resort') { await resortScenario(browser); }
     else if (ONLY === 'embed') { await embedScenario(browser); }
@@ -5239,6 +5394,7 @@ try {
     await liveChipsScenario(browser);
     await dayScenario(browser);
     if (manifest.sun) await sunDayHungarianScenario(browser);
+    if (manifest.routes) for (const v of WAYS_VIEWS) await waysScenario(browser, ...v);
     if (manifest.sun && manifest.routes) await sunnyScenario(browser);
     if (manifest.segstats) await resortScenario(browser);
     if (manifest.segstats) await embedScenario(browser);

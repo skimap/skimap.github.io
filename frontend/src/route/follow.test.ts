@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {LatLon, RouteResult, Step} from './graph'
-import {ARRIVE_M, barInfo, MAX_ACC_M, NO_FIX_S, OFF_M, OFF_S, onFix, onTick, startFollow, stepLength, WINDOW, type Fix, type Follow} from './follow'
+import {ARRIVE_M, barInfo, MAX_ACC_M, NO_FIX_S, OFF_M, OFF_S, onFix, onTick, startFollow, stepLength, stopsPassed, WINDOW, type Fix, type Follow} from './follow'
 
 type Ok = RouteResult & {ok: true}
 const LAT = 46, M = 1 / 111195 // degrees of latitude per metre
@@ -44,6 +44,20 @@ describe('follow', () => {
         expect(b.timeLeft).toBeCloseTo(200 * 0.75 + 300, 3)
         expect(b.distLeft).toBeCloseTo(750 + stepLength(straight.steps[2]), 3)
         expect(b.next).toBe(straight.steps[2])
+    })
+
+    it('leaves a stop behind once its place on the way is reached, and names the one that comes next', () => {
+        const r = {...straight, stops: [{step: 1, at: 100}, {step: 3, at: 600}]}
+        const go = (x: number) => onFix(r, x > 1000 ? {...startFollow(), step: 1} : startFollow(), fix(at(x, 0), 1000), END)
+        expect(stopsPassed(r, startFollow())).toBe(0)
+        expect(barInfo(r, go(500), 1000).stop).toBe(0)
+        expect(stopsPassed(r, go(500))).toBe(0)
+        expect(stopsPassed(r, go(1000 - ARRIVE_M + 5))).toBe(1)
+        expect(barInfo(r, go(1000 - ARRIVE_M + 5), 1000).stop).toBeNull()
+        expect(stopsPassed(r, go(1500))).toBe(1)
+        expect(barInfo(r, go(1500), 1000).stop).toBeNull()
+        expect(barInfo(r, {...go(2500), step: 2}, 1000).stop).toBe(1)
+        expect(stopsPassed(straight, go(1500))).toBe(0)
     })
 
     it('ignores a fix with bad accuracy', () => {

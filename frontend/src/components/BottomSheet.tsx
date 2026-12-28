@@ -22,7 +22,7 @@ interface BottomSheetProps {
     size?: 'card' | 'resizable' | 'full';
     /** A resizable sheet's smallest size on a phone: this line and its button, nothing else. It comes with a pull down from
      *  medium, or by itself when `shrink` becomes another text. Without it medium is the smallest. */
-    small?: {text: string; note?: string | null; action?: ReactNode};
+    small?: {text: string; note?: string | null; action?: ReactNode; /** Above the line: what can be chosen without pulling the sheet up. */ above?: ReactNode};
     shrink?: string;
     /** Pinned at the bottom, outside the scrolling body. */
     footer?: ReactNode;
@@ -198,8 +198,10 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                             ${full ? '' : 'rounded-t-sheet'} shadow-sheet px-4 ${lifted && !full ? 'pb-4' : 'pb-[calc(16px+env(safe-area-inset-bottom))]'}
                             sm:left-auto sm:right-2 sm:w-[380px] sm:rounded-sheet`}>
             {small && detent === 'small' ? (
-                <div ref={head} className="shrink-0 relative flex items-center gap-3 pt-4">
+                <div ref={head} className="shrink-0 relative pt-4">
                     <span className="absolute left-1/2 -translate-x-1/2 top-1.5 block w-9 h-[5px] rounded-full bg-separator" aria-hidden="true"/>
+                    {small.above}
+                    <div className="flex items-center gap-3">
                     <h2 ref={titleEl} tabIndex={-1} className="m-0 flex-1 min-w-0 outline-none">
                         <button type="button" aria-expanded={false} onClick={() => setBoth('medium')}
                                 className="w-full min-h-[44px] bg-transparent border-none p-0 text-left text-ink text-headline font-bold leading-tight cursor-pointer rounded-btn active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
@@ -208,6 +210,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                         </button>
                     </h2>
                     {small.action}
+                    </div>
                 </div>
             ) : (<>
             <div ref={head} className="shrink-0">

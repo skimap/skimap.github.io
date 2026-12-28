@@ -16,7 +16,7 @@ const step = (over: Partial<Step>): Step => ({
     kind: 'ski', name: 'Hausberg', time: 300, grade: 32, coords: [[12, 47], [12, 47.01]], startOffset: 0, est: false, run: -1, runGrade: null, ...over,
 });
 const info = (over: Partial<BarInfo> = {}): BarInfo => ({
-    step: step({}), next: step({kind: 'lift', name: 'Gamsleiten', grade: null}), distLeft: 840, timeLeft: 540, waiting: false, arrived: false, ...over,
+    step: step({}), next: step({kind: 'lift', name: 'Gamsleiten', grade: null}), stop: null, distLeft: 840, timeLeft: 540, waiting: false, arrived: false, ...over,
 });
 const noop = () => {};
 const html = (i: BarInfo | null, over: {noWay?: boolean} = {}) => renderToStaticMarkup(

@@ -14,8 +14,12 @@ const CASING_WIDTH = 10
 /** In line widths, as MapLibre counts them. */
 const LIFT_DASH = [2, 1.2]
 const WALK_DASH = [0.1, 2]
-/** The faster way beside a sunny one: there to compare, not to follow. */
-export const OTHER_COLOR = '#7b8494'
+/** The ways that are not chosen: there to compare, not to follow. */
+const OTHER_COLOR = '#7b8494'
+/** An avoided place and the stretch it closes. */
+const AVOID_COLOR = '#c62828'
+/** The lines of the other ways as wide as a finger. */
+export const OTHER_HIT = 'route-other-hit'
 /** The cross in the middle of the map while a place is chosen: white under the dark, to show on snow, forest and every slope colour. */
 export const CROSS = [{stroke: '#fff', width: 6}, {stroke: '#141a26', width: 2.5}]
 const LINE_LAYERS = ['route-casing', 'route-ski', 'route-lift', 'route-walk']
@@ -41,11 +45,14 @@ export function routeFeatures(r: RouteResult | null): FeatureCollection<LineStri
     return {type: 'FeatureCollection', features}
 }
 
-function pinFeatures(pins: {at: LatLon; label: string | null}[]): FeatureCollection<Point> {
+/** stop: a place on the way; avoid: a place to keep away from; without a kind it is an end of the way, or a dropped pin. */
+export interface Pin {at: LatLon; label: string | null; kind?: 'stop' | 'avoid'}
+
+function pinFeatures(pins: Pin[]): FeatureCollection<Point> {
     return {
         type: 'FeatureCollection',
         features: pins.map(p => ({
-            type: 'Feature', properties: {label: p.label ?? ''},
+            type: 'Feature', properties: {label: p.label ?? '', kind: p.kind ?? 'end'},
             geometry: {type: 'Point', coordinates: [p.at[1], p.at[0]]},
         })),
     }
@@ -73,17 +80,39 @@ function seen(map: maplibregl.Map, yes: boolean) {
     for (const id of LINE_LAYERS) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', yes ? 1 : 0)
 }
 
+const stop = (yes: string, no: string) => ['match', ['get', 'kind'], 'stop', yes, no] as unknown as maplibregl.ExpressionSpecification
+
+const AVOID_ICON = 'pin-avoid', ICON_PX = 60 // drawn at two pixels per point
+/** The mark of an avoided place, as the road sign for "no entry". Null for any other name, or where there is no canvas. */
+export function avoidIcon(name: string): ImageData | null {
+    const c = name === AVOID_ICON && typeof document !== 'undefined' ? document.createElement('canvas') : null
+    if (c) c.width = c.height = ICON_PX
+    const ctx = c?.getContext('2d')
+    if (!ctx) return null
+    const mid = ICON_PX / 2
+    for (const [r, colour] of [[mid - 1, '#ffffff'], [mid - 7, AVOID_COLOR]] as const) {
+        ctx.beginPath(); ctx.arc(mid, mid, r, 0, 2 * Math.PI); ctx.fillStyle = colour; ctx.fill()
+    }
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(mid - 13, mid - 4, 26, 8)
+    return ctx.getImageData(0, 0, ICON_PX, ICON_PX)
+}
+
 /** The sources and layers, added once and kept above the map's own layers. */
 function ensure(map: maplibregl.Map) {
     if (map.getSource('route')) return
     map.addSource('route', {type: 'geojson', data: EMPTY})
     map.addSource('pins', {type: 'geojson', data: EMPTY})
     map.addSource('route-other', {type: 'geojson', data: EMPTY})
+    map.addSource('route-avoid', {type: 'geojson', data: EMPTY})
     const cap = {'line-cap': 'butt' as const, 'line-join': 'round' as const}
     const opacity = {'line-opacity': drawn.get(map)?.hidden ? 0 : 1, 'line-opacity-transition': {duration: 0}}
     const round = {'line-cap': 'round' as const, 'line-join': 'round' as const}
-    map.addLayer({id: 'route-other-casing', type: 'line', source: 'route-other', layout: round, paint: {'line-color': '#ffffff', 'line-width': 7}})
-    map.addLayer({id: 'route-other', type: 'line', source: 'route-other', layout: round, paint: {'line-color': OTHER_COLOR, 'line-width': 4}})
+    map.addLayer({id: 'route-other-casing', type: 'line', source: 'route-other', layout: round, paint: {'line-color': '#ffffff', 'line-width': 9}})
+    map.addLayer({id: 'route-other', type: 'line', source: 'route-other', layout: round, paint: {'line-color': OTHER_COLOR, 'line-width': 5}})
+    map.addLayer({id: OTHER_HIT, type: 'line', source: 'route-other', layout: round, paint: {'line-color': OTHER_COLOR, 'line-width': 28, 'line-opacity': 0}})
+    map.addLayer({id: 'route-avoid-casing', type: 'line', source: 'route-avoid', layout: round, paint: {'line-color': '#ffffff', 'line-width': 8}})
+    map.addLayer({id: 'route-avoid', type: 'line', source: 'route-avoid', layout: cap, paint: {'line-color': AVOID_COLOR, 'line-width': 5, 'line-dasharray': [0.8, 0.7]}})
     map.addLayer({id: 'route-casing', type: 'line', source: 'route', layout: {...cap, 'line-cap': 'round'},
         paint: {'line-color': '#ffffff', 'line-width': CASING_WIDTH, ...opacity}})
     map.addLayer({id: 'route-ski', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'ski'], layout: cap,
@@ -94,16 +123,18 @@ function ensure(map: maplibregl.Map) {
         layout: {...cap, 'line-cap': 'round'},
         paint: {'line-color': UNKNOWN_GRADE, 'line-width': WIDTH, 'line-dasharray': WALK_DASH, ...opacity}})
     map.addLayer({id: 'pins-circle', type: 'circle', source: 'pins',
-        paint: {'circle-radius': 11, 'circle-color': PIN_COLOR, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3}})
+        filter: ['!=', ['get', 'kind'], 'avoid'],
+        paint: {'circle-radius': 11, 'circle-color': stop('#ffffff', PIN_COLOR), 'circle-stroke-color': stop(PIN_COLOR, '#ffffff'), 'circle-stroke-width': 3}})
     map.addLayer({id: 'pins-label', type: 'symbol', source: 'pins',
-        layout: {'text-field': ['get', 'label'], 'text-font': ['Noto Sans Medium'], 'text-size': 12, 'text-allow-overlap': true},
-        paint: {'text-color': '#ffffff'}})
+        layout: {'text-field': ['get', 'label'], 'text-font': ['Noto Sans Medium'], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true,
+            'icon-image': ['match', ['get', 'kind'], 'avoid', AVOID_ICON, ''], 'icon-allow-overlap': true, 'icon-ignore-placement': true},
+        paint: {'text-color': stop(PIN_COLOR, '#ffffff')}})
 }
 
 /** Draws the route (ski steps by grade colour, lifts dashed, walks dotted); null clears it. With `ends` (the places of
- *  A and B, whose markers stay on top) a new route draws itself from A to B. `other`: a way to compare it with, thin
- *  and grey under it. */
-export function setRoute(map: maplibregl.Map, result: RouteResult | null, ends?: LonLat[], other?: RouteResult | null) {
+ *  A and B, whose markers stay on top) a new route draws itself from A to B. `others`: the ways to compare it with,
+ *  grey under it. */
+export function setRoute(map: maplibregl.Map, result: RouteResult | null, ends?: LonLat[], others: RouteResult[] = []) {
     if (!result && !map.getSource('route')) return
     ensure(map)
     const was = drawn.get(map)
@@ -123,11 +154,19 @@ export function setRoute(map: maplibregl.Map, result: RouteResult | null, ends?:
         })
     }
     (map.getSource('route') as GeoJSONSource).setData(routeFeatures(result));
-    (map.getSource('route-other') as GeoJSONSource).setData(routeFeatures(result && other ? other : null))
+    (map.getSource('route-other') as GeoJSONSource).setData({type: 'FeatureCollection', features: result ? others.flatMap((o, way) =>
+        routeFeatures(o).features.map(f => ({...f, properties: {way}}))) : []})
+}
+
+/** Draws the stretches that the avoided places close. */
+export function setAvoided(map: maplibregl.Map, lines: LonLat[][]) {
+    if (!lines.length && !map.getSource('route-avoid')) return
+    ensure(map);
+    (map.getSource('route-avoid') as GeoJSONSource).setData({type: 'Feature', properties: {}, geometry: {type: 'MultiLineString', coordinates: lines}})
 }
 
 /** Draws the markers; an empty list clears them. */
-export function setPins(map: maplibregl.Map, pins: {at: LatLon; label: string | null}[]) {
+export function setPins(map: maplibregl.Map, pins: Pin[]) {
     if (!pins.length && !map.getSource('pins')) return
     ensure(map);
     (map.getSource('pins') as GeoJSONSource).setData(pinFeatures(pins))

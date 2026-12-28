@@ -188,3 +188,18 @@ html, body {
         filter: invert(1);
     }
 }
+
+/* The other ways of the route planner: their boxes in the sheet, and their minutes on the map, which is always light. */
+.ways-enter > * { animation: way-in 220ms ease-out backwards; }
+.ways-enter > :nth-child(2) { animation-delay: 50ms; }
+.ways-enter > :nth-child(3) { animation-delay: 100ms; }
+@keyframes way-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.way-mark { display: grid; place-items: center; min-width: 44px; height: 44px; cursor: pointer; }
+.way-mark > span {
+    padding: 0 9px; border-radius: 9999px; background: #fff; color: #141a26; border: 1.5px solid #7b8494; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+    font-size: 14px; line-height: 24px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; animation: area-name-in 220ms ease-out;
+}
+.way-mark:active > span { background: #e3eaf5; }
+@media (prefers-reduced-motion: reduce) {
+    .ways-enter > *, .way-mark > span { animation: none; }
+}

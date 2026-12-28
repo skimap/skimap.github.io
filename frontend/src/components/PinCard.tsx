@@ -2,10 +2,12 @@ import type {Lang} from '../i18n'
 import {STRINGS, StringKey, useLang} from '../i18n'
 import type {LatLon, Mode} from '../route/graph'
 import type {SheetBox} from '../map/keepInView'
+import type {Avoided} from '../route/ways'
 import type {SharedLink} from '../route/share'
 import {Button} from '../ui/Button'
 import {fieldClass} from '../ui/field'
 import BottomSheet from './BottomSheet'
+import {RoutePlaceButtons, type RoutePlaceActions} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 
 export const MAX_LABEL = 60;
@@ -13,13 +15,14 @@ export const MAX_LABEL = 60;
 /** What a shared link asks the app to open at start. */
 export interface InitialOpen {
     pin?: {at: LatLon; label: string | null; time: string | null};
-    route?: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunny?: boolean};
+    route?: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunny?: boolean; stops?: LatLon[]; avoided?: Avoided[]};
 }
 
 export function initialFromLink(link: SharedLink | null): InitialOpen {
     if (!link) return {};
     if (link.kind === 'pin') return {pin: {at: link.at, label: link.label, time: link.time}};
-    return {route: {from: link.from, to: link.to, mode: link.mode, noLifts: link.noLifts, ...(link.sunny ? {sunny: true} : {})}};
+    return {route: {from: link.from, to: link.to, mode: link.mode, noLifts: link.noLifts, ...(link.sunny ? {sunny: true} : {}),
+        ...(link.stops ? {stops: link.stops} : {}), ...(link.avoided ? {avoided: link.avoided} : {})}};
 }
 
 export interface PinBodyProps {
@@ -31,6 +34,8 @@ export interface PinBodyProps {
     onLabel: (v: string) => void;
     onTime: (v: string) => void;
     onRouteHere: () => void;
+    /** While a route is planned. */
+    place?: RoutePlaceActions;
     onShare: () => void;
     /** Set this pin as the group's meeting point. Absent when there is no group to tell. */
     onMeetHere?: () => void;
@@ -66,6 +71,7 @@ export function PinActions(p: Omit<PinBodyProps, 'label' | 'time' | 'onLabel' | 
         <div className="flex flex-col gap-2">
             {p.editable && <Button full onClick={p.onShare}>{t('pin.share')}</Button>}
             <Button variant={p.editable ? 'secondary' : 'primary'} full onClick={p.onRouteHere}>{t('pin.routeHere')}</Button>
+            <RoutePlaceButtons place={p.place}/>
             {p.onMeetHere && <Button variant="secondary" full onClick={p.onMeetHere}>{t('meet.here')}</Button>}
         </div>
     );
@@ -81,7 +87,7 @@ export default function PinCard({open, onBox, ...body}: PinCardProps) {
     useBackClose(open, body.onClose);
     return (
         <BottomSheet open={open} onBox={onBox} onClose={body.onClose} kind={body.editable ? 'task' : 'info'} title={t('pin.title')}
-                     footer={<PinActions lang={lang} editable={body.editable} onRouteHere={body.onRouteHere} onShare={body.onShare} onMeetHere={body.onMeetHere}/>}>
+                     footer={<PinActions lang={lang} editable={body.editable} onRouteHere={body.onRouteHere} place={body.place} onShare={body.onShare} onMeetHere={body.onMeetHere}/>}>
             <PinBody lang={lang} {...body}/>
         </BottomSheet>
     );

@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest'
 import {parseRoutes} from './graph'
-import {findPlaces} from './places'
+import {findAvoidable, findPlaces} from './places'
+import {g as net} from './testNet'
+import {closedBy} from './ways'
 
 const g = parseRoutes({format: 2, ids: [], nodes: [[12, 47], [12, 47.02], [12.01, 47.01], [13, 48], [13, 48.02]],
     runs: [['Schüttlift', null, 1], ['Schönleiten', 0], ['Schüttlift', null]],
@@ -28,4 +30,22 @@ describe('huts among the places', () => {
         expect(findPlaces(none, 'stube', [47, 12], 6, [alm])[0]).toMatchObject({name: 'Almstube', at: [47.01, 12]})
     })
     it('are not looked for far away', () => expect(findPlaces(none, 'almstube', [46.5, 12], 6, [alm])).toEqual([]))
+})
+
+describe('findAvoidable', () => {
+    it('finds a slope and a lift once each, as a whole', () => {
+        const [mid] = findAvoidable(net, 'mid', [47, 12])
+        expect(mid).toMatchObject({name: 'Mid', kind: 'run'})
+        expect(findAvoidable(net, 'mid', [47, 12])).toHaveLength(1)
+        expect(findAvoidable(net, 'lift', [47, 12]).map(p => p.kind)).toEqual(['lift'])
+    })
+    it('gives a place that closes just that slope or lift', () => {
+        const [mid] = findAvoidable(net, 'mid', [47, 12]), [lift] = findAvoidable(net, 'lift', [47, 12])
+        expect(closedBy(net, mid)).toEqual([0, 1])
+        expect(closedBy(net, lift)).toEqual([7])
+    })
+    it('finds nothing for nothing', () => {
+        expect(findAvoidable(net, ' ', [47, 12])).toEqual([])
+        expect(findAvoidable(net, 'zzz', [47, 12])).toEqual([])
+    })
 })

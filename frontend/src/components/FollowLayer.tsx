@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {setFollowing} from '../offline/following'
 import {positionFeed} from '../map/position'
-import {barInfo, NO_FIX_S, type Fix, type RouteOk} from '../route/follow'
+import {barInfo, NO_FIX_S, stopsPassed, type Fix, type RouteOk} from '../route/follow'
 import {createFollowDriver, type Action} from '../route/followDriver'
 import {createWakeLock} from '../route/wakeLock'
 import type {LatLon} from '../route/graph'
@@ -21,8 +21,10 @@ interface FollowLayerProps {
     showBar: boolean;
     /** The latest fix seen before Go, so a skier standing still is not left waiting. */
     lastFix: Fix | null;
-    /** Plan again from here. */
-    onReroute: (at: LatLon) => void;
+    /** What the route's stops are called, in their order. */
+    stopNames?: string[];
+    /** Plan again from here; `passed`: how many of the route's stops lie behind. */
+    onReroute: (at: LatLon, passed: number) => void;
     onOpen: () => void;
     onStop: () => void;
     /** Pixels at the bottom the bar covers (0 when it is not shown). */
@@ -37,7 +39,7 @@ interface FollowLayerProps {
 
 /** Follows a route while mounted: reads the position feed, ticks the clock, re-routes, ends on arrival.
  * It holds the per-fix state itself, so a fix re-renders the bar and nothing above it. */
-export default function FollowLayer({route, to, showBar, lastFix, onReroute, onOpen, onStop, onHeight, bottom, onProgress, pace = null}: FollowLayerProps) {
+export default function FollowLayer({route, to, stopNames = [], showBar, lastFix, onReroute, onOpen, onStop, onHeight, bottom, onProgress, pace = null}: FollowLayerProps) {
     const driver = useRef(createFollowDriver()).current;
     const [follow, setFollow] = useState(driver.follow);
     const [now, setNow] = useState(() => Date.now());
@@ -59,7 +61,7 @@ export default function FollowLayer({route, to, showBar, lastFix, onReroute, onO
     const run = (actions: Action[]) => {
         setFollow(driver.follow);
         for (const a of actions) {
-            if (a.type === 'reroute') live.current.onReroute(a.at);
+            if (a.type === 'reroute') { const r = planned.current.route; live.current.onReroute(a.at, r ? stopsPassed(r, driver.follow) : 0); }
             else live.current.onStop();
         }
     };
@@ -102,9 +104,10 @@ export default function FollowLayer({route, to, showBar, lastFix, onReroute, onO
 
     if (!showBar) return null;
     const after = route ? route.steps[Math.min(follow.step, route.steps.length - 1) + 2] ?? null : null;
+    const info = route ? barInfo(route, follow, now, today(now)) : null;
     return (
         <div ref={box} className="absolute z-[1050] left-2 right-2 bottom-[calc(8px+env(safe-area-inset-bottom))] sm:left-auto sm:right-2 sm:bottom-8 sm:w-[380px]" style={bottom ? {bottom} : undefined}>
-            <FollowBar info={route ? barInfo(route, follow, now, today(now)) : null} after={after} noWay={route === null} onOpen={onOpen} onStop={onStop}/>
+            <FollowBar info={info} after={after} stop={info && info.stop !== null ? stopNames[info.stop] ?? null : null} noWay={route === null} onOpen={onOpen} onStop={onStop}/>
         </div>
     );
 }

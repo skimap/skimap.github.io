@@ -80,13 +80,15 @@ The `ssh ... true` line prints a refusal from rrsync. That is expected: it only 
 
 ## 4. See the copies in the app
 
-In your Account, under **Running the site**, the **Backup** row shows when the last good copy was saved and which of the last 14 nights have one. It turns red after 36 hours without a new copy. The VM cannot see the homeserver, so the pull reports the names of its dated folders after every good copy, with a token that can do nothing else.
+In your Account, under **Running the site**, the **Backup** row shows when the last good copy was saved and which of the last 14 nights have one. It turns red after 36 hours without the report of a new copy. The VM cannot see the homeserver, so the pull reports the names of its dated folders after every good copy, with a token that can do nothing else.
 
-On the VM, make the token, put it into the settings and restart the server. The last command shows the line for the homeserver:
+On the VM, make the token, put it into the settings and restart the server. A token that is already there is kept, so these can be run again. The last command shows the line for the homeserver:
 
 ```bash
-sudo sed -i -e '/^DAY_BACKUP_TOKEN=/d' -e '$a\' /etc/skimap-day.env
-echo "DAY_BACKUP_TOKEN=$(openssl rand -hex 32)" | sudo tee -a /etc/skimap-day.env > /dev/null
+sudo grep -q '^DAY_BACKUP_TOKEN=.' /etc/skimap-day.env || {
+  sudo sed -i -e '/^DAY_BACKUP_TOKEN=/d' -e '$a\' /etc/skimap-day.env
+  echo "DAY_BACKUP_TOKEN=$(openssl rand -hex 32)" | sudo tee -a /etc/skimap-day.env > /dev/null
+}
 sudo systemctl restart skimap-day
 sudo sed -n 's/^DAY_BACKUP_TOKEN=/SKIMAP_BACKUP_REPORT_TOKEN=/p' /etc/skimap-day.env
 ```
@@ -106,7 +108,7 @@ sudo systemctl start skimap-backup-pull.service
 journalctl -u skimap-backup-pull -n 5 --no-pager
 ```
 
-The journal should say `backup ok`, and not `the site was not told about it`. `SKIMAP_BACKUP_REPORT_URL` changes the address, for a server other than `live.siterkep.hu`.
+The journal should say `backup ok`, and not `the site was not told about it`. If it does say that, with `error: 401` above it, the copy is good but the two tokens differ: run both blocks again, and replace the old `SKIMAP_BACKUP_REPORT_TOKEN=` line. `SKIMAP_BACKUP_REPORT_URL` changes the address, for a server other than `live.siterkep.hu`.
 
 ## What the backup does not hold
 

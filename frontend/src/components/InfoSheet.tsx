@@ -21,6 +21,7 @@ const TEXT = {
     mapData: 'Térkép', mapDataText: 'Az alaptérkép az OpenStreetMap adataiból készül (© OpenStreetMap közreműködők, ODbL) a Protomaps segítségével; a felvonók és a pályák az OpenSkiData adatai (ODbL). Az ezekből készült térképadat szintén az ODbL szerint használható fel.',
     heights: 'Magasságok', heightsText: 'A domborzatárnyékolás, az árnyék és helyenként a meredekség a Copernicus WorldDEM-30 felhasználásával készült, © DLR e.V. 2010–2014 és © Airbus Defence and Space GmbH 2014–2018, a COPERNICUS keretében az Európai Unió és az ESA biztosítja; minden jog fenntartva. A Copernicus programért jogszabály vagy megbízás alapján felelős szervezetek nem vállalnak felelősséget a Copernicus WorldDEM-30 semmilyen felhasználásáért.',
     forecast: 'Előrejelzés', forecastLicence: ' (CC BY 4.0)',
+    open: 'Mi van nyitva', openRest: ' (CC BY 4.0), a síterepek saját oldalairól; a dél-tiroli liftek üzemideje: ',
     trees: 'Fák magassága', treesText: 'ETH Zürich, Globális lombkoronamagasság 2020 (Lang és mtsai.), CC BY 4.0',
     source: 'A projekt forráskódja nyílt, elérhető a ', sourceLink: 'GitHubon', privacy: 'Adatvédelmi tájékoztató', licences: 'Felhasznált programok és betűk licencei',
   },
@@ -35,6 +36,7 @@ const TEXT = {
     mapData: 'Map', mapDataText: 'The basemap is built from OpenStreetMap data (© OpenStreetMap contributors, ODbL) with Protomaps; lifts and runs come from OpenSkiData (ODbL). The map data made from them may be reused under the ODbL too.',
     heights: 'Heights', heightsText: 'The hillshading, the shade and in places the steepness are produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.',
     forecast: 'Forecast', forecastLicence: ' (CC BY 4.0)',
+    open: 'What is open', openRest: " (CC BY 4.0), from the resorts' own pages; the hours of lifts in South Tyrol: ",
     trees: 'Tree heights', treesText: 'ETH Zurich Global Canopy Height 2020 (Lang et al.), CC BY 4.0',
     source: 'The source code is open, available on ', sourceLink: 'GitHub', privacy: 'Privacy notice', licences: 'Licences of the software and fonts used',
   },
@@ -97,6 +99,7 @@ const InfoSheet: React.FC<InfoSheetProps> = ({ open, onClose }) => {
           <p className={CELL}><strong className="text-ink">{x.mapData}:</strong> {x.mapDataText}</p>
           <p className={CELL}><strong className="text-ink">{x.heights}:</strong> {x.heightsText}</p>
           <p className={CELL}><strong className="text-ink">{x.forecast}:</strong> <a href="https://open-meteo.com/" className={LINK}>Open-Meteo.com</a>{x.forecastLicence}</p>
+          <p className={CELL}><strong className="text-ink">{x.open}:</strong> <a href="https://liftradar.eu/" className={LINK}>LiftRadar</a>{x.openRest}<a href="https://opendatahub.com/" className={LINK}>Open Data Hub</a> (CC0)</p>
           <p className={CELL}><strong className="text-ink">{x.trees}:</strong> <a href="https://langnico.github.io/globalcanopyheight/" className={LINK}>{x.treesText}</a></p>
         </ListGroup>
 

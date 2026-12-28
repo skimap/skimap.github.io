@@ -88,17 +88,18 @@ def card_hashes(areas_doc: dict) -> set[str]:
     return {a['card'] for a in areas_doc.get('areas', []) if a.get('card')}
 
 
-def upload_cards(client, bucket: str, folder: Path, hashes: set[str], workers: int = 16) -> int:
-    """Uploads the cards that the bucket does not have yet; returns how many."""
-    have = set(_list(client, bucket, PREFIX))
-    todo = [h for h in sorted(hashes) if f'{PREFIX}{h}.json' not in have]
+def upload_cards(client, bucket: str, folder: Path, hashes: set[str], workers: int = 16, prefix: str = PREFIX) -> int:
+    """Uploads the cards (or, with another prefix, the files of tools/status_match.py) that the bucket does not have yet;
+    returns how many."""
+    have = set(_list(client, bucket, prefix))
+    todo = [h for h in sorted(hashes) if f'{prefix}{h}.json' not in have]
     with ThreadPoolExecutor(workers) as pool:
-        list(pool.map(lambda h: _upload(client, bucket, folder / f'{h}.json', f'{PREFIX}{h}.json', quiet=True), todo))
+        list(pool.map(lambda h: _upload(client, bucket, folder / f'{h}.json', f'{prefix}{h}.json', quiet=True), todo))
     return len(todo)
 
 
-def prune_cards(client, bucket: str, keep: set[str]) -> int:
+def prune_cards(client, bucket: str, keep: set[str], prefix: str = PREFIX) -> int:
     """Removes the cards that no kept build names; returns how many."""
-    doomed = [k for k in _list(client, bucket, PREFIX) if k.removeprefix(PREFIX).removesuffix('.json') not in keep]
+    doomed = [k for k in _list(client, bucket, prefix) if k.removeprefix(prefix).removesuffix('.json') not in keep]
     _delete_keys(client, bucket, doomed)
     return len(doomed)

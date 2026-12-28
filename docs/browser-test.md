@@ -33,6 +33,7 @@ with ThreadPoolExecutor(16) as pool:
     areas = json.load(open(get(live['areas'])))['areas']
     routes = json.load(open(get(live['routeseu'])))['areas']
     list(pool.map(get, [f'cards/eu/{a["card"]}.json' for a in areas if a.get('card')]
+                  + [f'status/{a["status"]}.json' for a in areas if a.get('status')]
                   + [f'routes/eu/{r[5]}.json' for r in routes]))
 PY
 curl -sf https://siterkep.hu/map_data.json -o frontend/public/map_data.json   # git-ignored

@@ -79,7 +79,7 @@ On your computer, in the project folder (replace `ubuntu@VM_IP` with your login 
 scp -r live ubuntu@VM_IP:/opt/skimap-live/
 ```
 
-Check (on the VM): `ls /opt/skimap-live/live` lists `__init__.py`, `errors.py`, `forecast.py`, `server.py` and `deploy`.
+Check (on the VM): `ls /opt/skimap-live/live` lists `__init__.py`, `errors.py`, `forecast.py`, `server.py`, `status.py` and `deploy`.
 
 ## 6. Install and start the service (on the VM)
 
@@ -180,6 +180,16 @@ It should start with `{"age":`. With our own copy ([setup-weather.md](setup-weat
 
 The server stops itself at 300 new forecasts a minute, 4,000 an hour and 9,000 a day, which is below Open-Meteo's free limits (also the 300,000 a month), and at 120 an hour for one internet address. Asking again for an area someone already looked at in the last hour costs nothing. The free use is for sites without advertising or subscriptions, and it needs the credit the app shows.
 
+## Which lifts and slopes are open
+
+Check it from your computer:
+
+```
+curl "https://live.siterkep.hu/status?resort=at/hintertux" | head -c 80
+```
+
+It should start with `{"open":`. The VM must be able to reach `liftradar.eu` on port 443. The server asks [LiftRadar](https://liftradar.eu/api) for a file at most once an hour for everyone, and only when somebody looks at that resort; LiftRadar itself reads the resorts about three times a day. While it does not answer, the last answer of the past day stands in, with its own time. Until this server is updated the app shows nothing about it.
+
 ## Removing it
 
 On the VM:
@@ -194,7 +204,7 @@ Then delete the `LIVE_URL` variable on GitHub and re-run the deploy workflow, so
 
 ## What is stored
 
-Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. A meeting point and each member's ETA (in seconds) live in memory too; the point is forgotten 3 hours after it was set. Forecasts are in memory for 6 hours, and the internet address that asked for a new one for an hour. The server writes no access log. Caddy writes no access log by default either, but it does log proxy errors (for example while the app restarts), and those lines hold the request path (which includes the group id) and the client IP. The supplied Caddyfile sets `log { output discard }` for the site. That certainly discards the site's access log; whether it also silences the proxy-error lines could not be checked here, because Caddy was not available to test with. So check it once after installing:
+Nothing on disk. Groups, names and positions live in the program's memory only, and a restart erases them (phones recreate their group on their next update). A position is forgotten 10 minutes after its last update, and a whole group 12 hours after its last update. A meeting point and each member's ETA (in seconds) live in memory too; the point is forgotten 3 hours after it was set. Forecasts are in memory for 6 hours, what is open for a day, and the internet address that asked for a new one of either for an hour. The server writes no access log. Caddy writes no access log by default either, but it does log proxy errors (for example while the app restarts), and those lines hold the request path (which includes the group id) and the client IP. The supplied Caddyfile sets `log { output discard }` for the site. That certainly discards the site's access log; whether it also silences the proxy-error lines could not be checked here, because Caddy was not available to test with. So check it once after installing:
 
 ```
 sudo systemctl stop skimap-live; curl -s -o /dev/null -X POST https://live.siterkep.hu/g/AAAAAAAAAAAAAAAAAAAAAA; sudo systemctl start skimap-live

@@ -18,6 +18,7 @@ from pmtiles.writer import Writer
 from tools import build_surface as build_surface_module
 from tools import build_tiles, undo_build
 from tools.stage_cache import StageCache
+from tools.status_names import Resort, Thing
 from tools.upload_r2 import LocalClient
 from tools import build_basemap as basemap_mod
 from tools.build_basemap import BasemapUnavailable
@@ -355,6 +356,48 @@ def test_cards_that_fail_to_upload_are_not_named(fake_builders, tmp_path, monkey
     site = tmp_path / 'site'
     row, = json.loads((site / build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])['areas']).read_text())['areas']
     assert 'card' not in row and row['slug'] == 'skilift-halblech'
+
+
+def fake_reported(monkeypatch):
+    """fake_unrecorded, whose one run is a slope that LiftRadar reports on."""
+    fake_unrecorded(monkeypatch, name='Halblech')
+    inner = build_tiles.build_europe
+
+    def build_europe(out_dir, *a, **k):
+        files = inner(out_dir, *a, **k)
+        (out_dir / 'eu_lift_marks.jsonl').write_text(json.dumps(
+            {'id': 'f' * 40, 'name': 'Hornlift', 'ref': None, 'areas': ['a'], 'len': 1000, 'lo': 1300, 'hi': 1500, 'at': [11.0, 47.0]}) + '\n')
+        return files
+
+    monkeypatch.setattr(build_tiles, 'build_europe', build_europe)
+    monkeypatch.setattr(build_tiles, 'load_names', lambda: [
+        Resort('de/halblech', 'Halblech', 47.0, 11.0, '', [Thing('Hornlift', (1000, 1300, 1500), None)], [])])
+
+
+def test_a_reported_resort_has_a_file_that_ties_its_lifts_to_the_map(fake_builders, tmp_path, monkeypatch):
+    fake_reported(monkeypatch)
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work'), '--cache', str(tmp_path / 'cache')]
+    for _ in range(2):  # built, then from the cache
+        row, = json.loads((site / build_tiles.main(args)['areas']).read_text())['areas']
+        doc = json.loads((site / 'status' / f'{row["status"]}.json').read_text())
+        assert [(r['key'], r['lifts']) for r in doc['resorts']] == [('de/halblech', {'Hornlift': ['f' * 10]})]
+    fake_unrecorded(monkeypatch)  # a build without it: the kept builds still name the file
+    build_tiles.main(args)
+    assert [p.stem for p in (site / 'status').iterdir()] == [row['status']]
+
+
+def test_a_failed_status_stage_leaves_the_build_without_marks(fake_builders, tmp_path, monkeypatch, capsys):
+    fake_reported(monkeypatch)
+
+    def boom(*a, **k):
+        raise ValueError('bad list')
+
+    monkeypatch.setattr(build_tiles, 'build_status', boom)
+    site = tmp_path / 'site'
+    row, = json.loads((site / build_tiles.main(['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work')])['areas']).read_text())['areas']
+    assert 'status' not in row and 'card' in row
+    assert 'status stage failed' in capsys.readouterr().err
 
 
 def _during_the_build(monkeypatch, act):

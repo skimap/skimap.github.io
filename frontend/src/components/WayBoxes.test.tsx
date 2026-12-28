@@ -21,6 +21,14 @@ describe('WayBoxes', () => {
         fireEvent.click(b)
         expect(onChoose).toHaveBeenCalledWith(1)
     })
+    it('says how long a way is on foot, but not for a few steps', () => {
+        const walks = (time: number) => { const w = way(18); w.way.steps = [step({kind: 'walk', time}), step()]; return w }
+        render(<WayBoxes lang="hu" ways={[walks(215), walks(40)]} chosen={0} onChoose={() => {}}/>)
+        const [a, b] = screen.getAllByRole('radio')
+        expect(a.textContent).toContain('4 perc')
+        expect(a.getAttribute('aria-label')).toContain('4 perc gyalog')
+        expect(b.getAttribute('aria-label')).not.toContain('gyalog')
+    })
     it('has nothing to choose with one way: only its strip', () => {
         render(<WayBoxes lang="hu" ways={[way(18)]} chosen={0} onChoose={() => {}}/>)
         expect(screen.queryByRole('radio')).toBeNull()

@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {parseRoutes, planned, route, timesFrom, type RouteResult} from './graph'
 import {ll, pt} from './testNet'
+import {asWay, backTo, otherWays, trip, walked, wayKey, type Way} from './ways'
 
 const LIFT = 0, SKI = 1, WALK = 2
 type E = [number, number, number, number, number | null, number, number, number]
@@ -89,5 +90,38 @@ describe('walking along the slopes', () => {
     it('is no way to a meeting', () => {
         const g = net([[0, 150], [0, 0]], [[0, 1, SKI, 30, 10]])
         expect(timesFrom(g, ll(0, 0), 'fastest')![0]).toBeGreaterThanOrEqual(150)
+    })
+})
+
+describe('"Fastest" is the quickest way', () => {
+    // 100 m below the top T of S: up along S to K (160 s and 300 s), or down S, up the lift L and then K (180 + 400 + 300 s)
+    const g = net([[0, 1000], [0, 0], [800, 0]], [[0, 1, SKI, 200, 10], [1, 0, LIFT, 400], [0, 2, SKI, 300, 20]])
+    const from = ll(0, 900), to = ll(800, 0)
+    const way = (p: ReturnType<typeof trip>): Way => { const w = asWay(p); if (!w) throw new Error('no way'); return w }
+    const first = way(trip(g, from, to, 'fastest'))
+    const beside = [...otherWays(g, from, to, 'fastest', {}, [first])].filter(w => w !== null)
+    it('also when it walks more, and skiing comes first with the other two', () => {
+        expect(kinds(first.result)).toEqual(['walk', 'ski'])
+        expect(first.result.total).toBeCloseTo(460, 0)
+        for (const mode of ['red', 'blue'] as const) expect(kinds(route(g, from, to, mode))).toEqual(['ski', 'lift', 'ski'])
+    })
+    it('has the way with less walking beside it, though that takes much longer', () => {
+        expect(beside.map(w => kinds(w.result))).toEqual([['ski', 'lift', 'ski']])
+        expect(beside[0].result.total).toBeCloseTo(880, 0)
+    })
+    it('keeps to either of them once it is chosen', () => {
+        for (const w of [first, beside[0]]) expect(wayKey(backTo(g, from, to, 'fastest', {}, new Set(w.used.keys()), first))).toBe(wayKey(w))
+    })
+    it('has no other way beside it for a few steps less', () => {
+        const near = ll(0, 980), w = way(trip(g, near, to, 'fastest'))
+        expect(walked(w.result)).toBeLessThan(60)
+        expect([...otherWays(g, near, to, 'fastest', {}, [w])].filter(x => x !== null)).toEqual([])
+    })
+    it('never takes longer than up to a colour', () => {
+        // Straight over the snow (100 m) or a slope and a slow lift: the search for the quickest keeps off the snow, up to blue cannot.
+        const h = net([[0, 0], [100, 0], [100, -900], [-500, -500]], [[0, 3, SKI, 100, 35], [3, 1, LIFT, 300], [1, 2, SKI, 200, 20], ...both(0, 1, 100)])
+        const blue = ok(route(h, ll(0, 0), ll(100, -900), 'blue')), fastest = ok(route(h, ll(0, 0), ll(100, -900), 'fastest'))
+        expect(kinds(blue)).toEqual(['walk', 'ski'])
+        expect(fastest.total).toBeLessThanOrEqual(blue.total)
     })
 })

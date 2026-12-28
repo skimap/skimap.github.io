@@ -228,6 +228,12 @@ export const SteepIcon = ({ size = 22 }: P) => (
         <path d="M3 5v14h18Z" />
     </Svg>
 );
+export const WalkIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="13" cy="3.5" r="1.5" />
+        <path d="M12.5 8 11 14l3.5 3 1 5M11 14l-3 8M12.5 8 8 10.5V14M12.5 8l3 3.5 3.5 1" />
+    </Svg>
+);
 export const UpIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="M12 19V5M6 11l6-6 6 6" />

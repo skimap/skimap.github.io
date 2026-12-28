@@ -1,6 +1,6 @@
 // Ways through stops and around avoided places, and other ways to choose from. The search between two points is graph.ts;
 // here the legs are put together, places are turned into closed edges, and the search is asked again for a way that differs.
-import {edgesNear, isLift, isSlope, planned, type LatLon, type Mode, type PassedStop, type Planned, type RouteGraph, type RouteOptions, type RouteResult, type Step} from './graph'
+import {ALL_WALKS, edgesNear, isLift, isSlope, planned, type LatLon, type Mode, type PassedStop, type Planned, type RouteGraph, type RouteOptions, type RouteResult, type Step} from './graph'
 import type {RouteOk} from './follow'
 
 export const MAX_STOPS = 5
@@ -101,10 +101,15 @@ const AGAIN = 1.4
 const TRIES = 6
 const NEW_SHARE = 0.3, NEW_S = 120
 const LONGER = 1.4, LONGER_S = 300, LONGEST_S = 1200, WALK_S = 120
+/** So much less on foot, in seconds, makes a way worth choosing for that alone. */
+const LESS_WALK_S = 60
 
-/** The longest that a way may take beside one of `total` seconds. */
-const mayTake = (total: number) => Math.min(total + LONGEST_S, Math.max(total * LONGER, total + LONGER_S))
-const walked = (r: RouteOk) => r.steps.reduce((n, s) => s.kind === 'walk' ? n + s.time : n, 0)
+/** The seconds on foot. */
+export const walked = (r: RouteOk) => r.steps.reduce((n, s) => s.kind === 'walk' ? n + s.time : n, 0)
+const walksLess = (w: Way, than: Way) => walked(w.result) <= walked(than.result) - LESS_WALK_S
+/** `w` does not take too long to show beside `first`. */
+const inTime = (w: Way, {result: {total}}: Way, less: boolean) =>
+    w.result.total <= (less ? total + LONGEST_S : Math.min(total + LONGEST_S, Math.max(total * LONGER, total + LONGER_S)))
 const ridesDown = (r: RouteOk) => r.steps.filter(s => s.down).length
 
 /** Enough of `w` is on stretches that `kept` does not use. */
@@ -116,22 +121,24 @@ function differs(w: Way, kept: Way): boolean {
 
 /** `w` is worth showing beside the kept ways; the first of them is the one to measure by. */
 export function worthShowing(w: Way, kept: Way[]): boolean {
-    const [first] = kept
-    return w.result.total <= mayTake(first.result.total) && walked(w.result) <= walked(first.result) + WALK_S
-        && ridesDown(w.result) <= ridesDown(first.result) && kept.every(k => differs(w, k))
+    const [first] = kept, less = kept.every(k => walksLess(w, k))
+    return inTime(w, first, less) && walked(w.result) <= walked(first.result) + WALK_S
+        && ridesDown(w.result) <= ridesDown(first.result) && (less || kept.every(k => differs(w, k)))
 }
 
 /** Looks for other ways than `known` (the first is the one that is chosen). Every try is a turn: it gives a new way, or
- *  null when that try found none worth showing. */
+ *  null when that try found none worth showing. Beside the quickest way the first try is the one with less walking. */
 export function* otherWays(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: TripOptions, known: Way[]): Generator<Way | null, void> {
     const kept = [...known], times = new Map<number, number>()
     const note = (w: Way) => { for (const e of w.used.keys()) times.set(e, (times.get(e) ?? 1) * AGAIN) }
+    const quickest = Math.min(...known.map(w => w.result.total))
     kept.forEach(note)
-    for (let i = 0; i < TRIES && kept.length < MAX_WAYS; i++) {
-        const w = asWay(trip(g, from, to, mode, {...opts, weight: e => times.get(e) ?? 1}))
+    for (let i = mode === 'fastest' ? -1 : 0; i < TRIES && kept.length < MAX_WAYS; i++) {
+        const w = asWay(trip(g, from, to, mode, {...opts, lessWalking: ALL_WALKS, ...(i < 0 ? {} : {weight: e => times.get(e) ?? 1})}))
         if (!w) return
         note(w)
-        const good = worthShowing(w, kept)
+        // a quicker one goes further over the open snow, or "Fastest" would have it
+        const good = worthShowing(w, kept) && (mode !== 'fastest' || w.result.total >= quickest)
         if (good) kept.push(w)
         yield good ? w : null
     }
@@ -143,8 +150,8 @@ const OFF_IT = 4
 /** From where the skier is now, on along the chosen way: it stays the chosen one, unless that has become much longer
  *  than `plain`. */
 export function backTo(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: TripOptions, chosen: ReadonlySet<number>, plain: Way): Way {
-    const w = asWay(trip(g, from, to, mode, {...opts, weight: e => chosen.has(e) ? 1 : OFF_IT}))
-    return w && w.result.total <= mayTake(plain.result.total) ? w : plain
+    const w = asWay(trip(g, from, to, mode, {...opts, lessWalking: e => !chosen.has(e), weight: e => chosen.has(e) ? 1 : OFF_IT}))
+    return w && inTime(w, plain, walksLess(w, plain)) ? w : plain
 }
 
 /** The lines of the closed edges, to draw them. */

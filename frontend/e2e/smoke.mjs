@@ -3248,6 +3248,8 @@ async function waysScenario(browser, name, size, phone) {
     await sheet.getByText(ROUTE_SUMMARY).first().waitFor();
     await page.waitForFunction(async () => (await window.__map.getSource('pins').getData()).features.some(f => f.properties.label === '1'), null, {timeout: 5000})
         .catch(() => check(false, 'the stop has its number on the map'));
+    // The number is on the map before the way is planned again.
+    for (let i = 0; i < 20 && await far(WAYS.stop) >= 30; i++) await page.waitForTimeout(100);
     check(await far(WAYS.stop) < 30, 'the way leads through the stop');
 
     step(`ways ${name}: a place to avoid`);

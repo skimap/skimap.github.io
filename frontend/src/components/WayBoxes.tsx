@@ -2,13 +2,16 @@ import {format, STRINGS, type Lang, type StringKey} from '../i18n'
 import {stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import type {Step} from '../route/graph'
-import {LiftIcon, SkyIcon, SteepIcon} from '../ui/icons'
+import {walked} from '../route/ways'
+import {LiftIcon, SkyIcon, SteepIcon, WalkIcon} from '../ui/icons'
 import {radioKeys, radioTab} from '../ui/radioKeys'
 
 /** One way to choose from, with what is said about it. `sun`: 0 to 1, null when there is nothing to say. */
 export interface WayInfo {way: RouteOk; sun: number | null; /** a lift on it will have closed */ closed: boolean}
 
 const minutes = (s: number) => Math.max(1, Math.round(s / 60));
+/** The minutes on foot; null when there is nothing to say: a few steps to the lift are part of every way. */
+const onFoot = (way: RouteOk) => walked(way) >= 60 ? minutes(walked(way)) : null;
 /** The share is an estimate: in steps of 5 %. */
 export const sunPercent = (share: number) => Math.round(share * 20) * 5;
 
@@ -39,13 +42,16 @@ function Strip({steps}: {steps: Step[]}) {
 
 /** `narrow`: under each other, as three boxes on a phone have no room for one line. */
 function Facts({info, t, narrow = false}: {info: WayInfo; t: (k: StringKey) => string; narrow?: boolean}) {
-    const {way, sun} = info;
+    const {way, sun} = info, foot = onFoot(way);
     return (
-        <span className={`flex ${narrow ? 'flex-col items-start' : 'items-center gap-x-2.5'} text-footnote text-ink-2 tabular-nums`}>
+        <span className={`flex ${narrow ? 'flex-col items-start' : 'flex-wrap items-center gap-x-2.5'} text-footnote text-ink-2 tabular-nums`}>
             {way.steepest !== null && (
                 <span className="inline-flex items-center gap-1" title={format(t('route.steepest'), {n: Math.round(way.steepest)})}>
                     <SteepIcon size={12}/>{way.steepestEst ? '≈' : ''}{Math.round(way.steepest)}%
                 </span>
+            )}
+            {foot !== null && (
+                <span className="inline-flex items-center gap-1" title={format(t('route.onFoot'), {n: foot})}><WalkIcon size={13}/>{format(t('route.minutes'), {n: foot})}</span>
             )}
             {sun !== null && (
                 <span className="inline-flex items-center gap-1" title={format(t('route.sun.share'), {n: sunPercent(sun)})}><SkyIcon sky="sun" size={14}/>{sunPercent(sun)}%</span>
@@ -56,9 +62,11 @@ function Facts({info, t, narrow = false}: {info: WayInfo; t: (k: StringKey) => s
 
 /** What a screen reader says of a way. */
 export function wayLabel({way, sun, closed}: WayInfo, t: (k: StringKey) => string): string {
+    const foot = onFoot(way);
     return [
         format(t(way.lifts === 0 ? 'route.bar.summaryNone' : way.lifts === 1 ? 'route.bar.summaryOne' : 'route.bar.summary'), {min: minutes(way.total), lifts: way.lifts}),
         way.steepest !== null ? format(t('route.steepest'), {n: Math.round(way.steepest)}) : null,
+        foot !== null ? format(t('route.onFoot'), {n: foot}) : null,
         sun !== null ? format(t('route.sun.share'), {n: sunPercent(sun)}) : null,
         closed ? t('route.small.closed') : null,
     ].filter(Boolean).join(', ');
@@ -82,7 +90,7 @@ export default function WayBoxes({lang, ways, chosen, onChoose}: {lang: Lang; wa
                 const on = i === chosen, {way, closed} = info;
                 return (
                     <button key={i} type="button" role="radio" aria-checked={on} tabIndex={radioTab(on, i === 0, true)} aria-label={wayLabel(info, t)} onClick={() => onChoose(i)}
-                            className={`flex-1 min-w-0 min-h-[72px] flex flex-col justify-between gap-1 px-2 py-2 rounded-btn text-left text-ink active:opacity-70 transition-shadow motion-reduce:transition-none
+                            className={`flex-1 min-w-0 min-h-[72px] flex flex-col gap-1.5 px-2 py-2 rounded-btn text-left text-ink active:opacity-70 transition-shadow motion-reduce:transition-none
                                 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${on ? 'bg-accent-tint shadow-[inset_0_0_0_2px_var(--accent)]' : 'bg-surface shadow-[inset_0_0_0_1px_var(--field-border)]'}`}>
                         <span className="flex flex-wrap items-center justify-between gap-x-1">
                             <span className="text-callout font-bold tabular-nums whitespace-nowrap">{format(t('route.minutes'), {n: minutes(way.total)})}</span>

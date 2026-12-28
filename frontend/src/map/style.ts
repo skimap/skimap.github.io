@@ -6,6 +6,7 @@ import {CONTOUR_COLOR, LayerId, LIFT_COLOR, LIFT_NAME_COLOR, PISTE_LEGEND, PISTE
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
 import {FLAT_PATTERN, GRADE_COLORS} from './segments'
+import {veilLayers} from './closed'
 import {NAMES_ON, nameLayers, namesDimmed, NamesShown} from './names'
 import {hutLayer, splitPlaces} from './huts'
 import {recordedVisibility} from './recorded'
@@ -207,7 +208,7 @@ export function applyEstimate(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, 
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = [], highlight: number[] = [], dimmed = false,
-                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false, estimate: string | null = null, recorded = true, huts = true): StyleSpecification {
+                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false, estimate: string | null = null, recorded = true, huts = true, closed: string[] = []): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -546,7 +547,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     ];
     // The lift lines go under every estimate and track, so a ridden lift keeps its dashes; the names go over them
     // all and under the basemap's labels, which win a place where both want it.
-    const [liftLines, ...nameLabels] = m.europe ? nameLayers(names, light, namesDimmed(dimmed, highlight, segment)) : [];
+    const [liftLines, ...nameLabels] = m.europe ? nameLayers(names, light, namesDimmed(dimmed, highlight, segment), closed) : [];
     // The ground would break a lift's line off at every slope it crosses: there it goes above the colours, dark
     // enough to read on them, and under the selected section's outline. The recorded rides (`pieces-lifts`) stay
     // behind the sections, like the runs.
@@ -554,6 +555,13 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         surface.splice(surface.findIndex(l => l.id === 'segment-selected-casing'), 0,
             {...liftLines, paint: {...liftLines.paint, 'line-color': LIFT_NAME_COLOR,
                 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 13, 0.8, 14, 1.5, 18, 3.5]}} as LayerSpecification);
+    }
+    // Snow over the closed slopes: above every colour, and under the outline of a picked section.
+    if (m.europe && !detail) {
+        const outline = surface.findIndex(l => l.id === 'segment-selected-casing');
+        const {slopes, lift} = veilLayers(closed, estimate, piste, lineWidth(2));
+        surface.splice(outline < 0 ? surface.length : outline, 0, ...slopes);
+        tracks.splice(tracks.findIndex(l => l.id === 'pieces-lifts') + 1, 0, lift);
     }
     // The surface sits right after the piste lines and below the basemap labels.
     const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;

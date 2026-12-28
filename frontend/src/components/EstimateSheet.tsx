@@ -7,6 +7,7 @@ import {runTitle} from '../map/runTitle'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {cardFooter} from './RouteHereButton'
+import {type CardStatus, StatusNote} from './ResortStatus'
 import {useBackClose} from './useBackClose'
 
 export function estimateTitle(e: Estimate, t: (k: StringKey) => string): string {
@@ -30,11 +31,13 @@ export function EstimateBody({e}: { e: Estimate }) {
 }
 
 /** A tapped European run without tracks: its terrain-model estimate. */
-export default function EstimateSheet({estimate, onClose, onRouteHere, onBox}: {
+export default function EstimateSheet({estimate, onClose, onRouteHere, onBox, status}: {
     estimate: Estimate | null; onClose: () => void;
     /** Plans the way to the tapped point; absent on a map without routes. */
     onRouteHere?: () => void;
     onBox?: (box: SheetBox | null) => void;
+    /** What is open (status/useStatus.ts). */
+    status?: CardStatus;
 }) {
     const {t} = useLang();
     useBackClose(estimate !== null, onClose);
@@ -42,6 +45,7 @@ export default function EstimateSheet({estimate, onClose, onRouteHere, onBox}: {
         <BottomSheet open={estimate !== null} onClose={onClose} onBox={onBox} title={estimate ? estimateTitle(estimate, t) : ''}
                      footer={cardFooter(estimate !== null, onRouteHere)}>
             <div className="flex flex-col gap-3" data-testid="estimate-sheet">
+                {estimate && status && <StatusNote lines={[estimate.id]} status={status.all} now={status.now}/>}
                 {estimate && <EstimateBody e={estimate}/>}
             </div>
         </BottomSheet>

@@ -17,6 +17,8 @@ export interface EuArea { id: string; name: string; lat: number; lon: number; co
     /** The address of its page, and the file with what the page shows where nobody recorded (tools/area_cards.py). */
     slug?: string
     card?: string
+    /** The file that says which of its lines LiftRadar reports on (tools/status_match.py). */
+    status?: string
     /** For the search only: no slope has it as its first area, so nothing is computed for it. */
     more?: boolean
     /** The nearest and the largest towns around, nearest first. */
@@ -49,7 +51,7 @@ function rowsOf(rows: unknown[]): EuArea[] {
     const out: EuArea[] = [];
     for (const r of rows) {
         if (!r || typeof r !== 'object') continue;
-        const {id, name, lat, lon, country, tracked, towns, unnamed, near: town, slug, card, elev} = r as Record<string, unknown>;
+        const {id, name, lat, lon, country, tracked, towns, unnamed, near: town, slug, card, elev, status} = r as Record<string, unknown>;
         const called = typeof name === 'string' ? name.trim() : '';
         if (typeof id !== 'string' || !id || (!called && unnamed !== true)) continue;
         if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
@@ -57,7 +59,8 @@ function rowsOf(rows: unknown[]): EuArea[] {
         out.push({id, name: called, lat, lon, country: typeof country === 'string' && country ? country : null,
             ...(typeof elev === 'number' && Number.isFinite(elev) ? {elev} : {}),
             ...(tracked === true ? {tracked} : {}), ...(near.length ? {towns: near} : {}),
-            ...(unnamed === true ? {unnamed} : {}), ...(text(town) ? {near: town} : {}), ...(text(slug) ? {slug} : {}), ...(text(card) ? {card} : {})});
+            ...(unnamed === true ? {unnamed} : {}), ...(text(town) ? {near: town} : {}), ...(text(slug) ? {slug} : {}), ...(text(card) ? {card} : {}),
+            ...(text(status) ? {status} : {})});
     }
     return out;
 }

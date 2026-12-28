@@ -14,6 +14,7 @@ import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {cardFooter} from './RouteHereButton'
+import {type CardStatus, StatusNote} from './ResortStatus'
 import {useBackClose} from './useBackClose'
 
 interface SegmentSheetProps {
@@ -36,6 +37,9 @@ interface SegmentSheetProps {
     /** Plans the way to the tapped point; absent on a map without routes. */
     onRouteHere?: () => void;
     onBox?: (box: SheetBox | null) => void;
+    /** What is open (status/useStatus.ts), and the official runs under the section. */
+    status?: CardStatus;
+    lines?: string[];
 }
 
 /** True when a row has descents and every one is hidden (reported). A row without ids is not. */
@@ -235,7 +239,7 @@ export function SegmentTracks({tracks: all, open, onOpen, onReport, showing = nu
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, onBox}: SegmentSheetProps) {
+export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, onBox, status, lines}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
@@ -301,6 +305,7 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
+                {s && status && lines && <StatusNote lines={lines} status={status.all} now={status.now}/>}
                 {s && <SegmentBody s={s} winter={s.d && lastWinterFor ? lastWinterFor(s.d) : null}/>}
                 {list && <SegmentTracks tracks={list} open={daysOpen} onOpen={openDays} onReport={onReport} showing={shown.showing} hidden={hidden}
                                         onShow={onShowTrack ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>}

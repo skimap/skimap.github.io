@@ -31,6 +31,9 @@ interface LayerProps {
     hasHuts?: boolean;
     huts?: boolean;
     onHuts?: (on: boolean) => void;
+    /** Closed lifts and slopes are drawn faint; the switch is offered where `onFaint` is given. */
+    faint?: boolean;
+    onFaint?: (on: boolean) => void;
 }
 
 interface LegendProps extends LayerProps {
@@ -210,9 +213,10 @@ function MiniStrip({layer}: {layer: LayerId}) {
 /** The switches for the slope and lift names, in the views that draw them, and the one for the huts and toilets, in
  *  every view. `two`: beside each other, so that the panel of a laptop covers less of the map. `children`: a switch
  *  that goes after them. */
-function DrawnSwitches({layer, hasNames, names = NAMES_ON, onNames, hasHuts, huts = true, onHuts, two = false, children}: Pick<LayerProps, 'layer' | 'hasNames' | 'names' | 'onNames' | 'hasHuts' | 'huts' | 'onHuts'> & {two?: boolean; children?: ReactNode}) {
+function DrawnSwitches({layer, hasNames, names = NAMES_ON, onNames, hasHuts, huts = true, onHuts, faint = true, onFaint, two = false, children}: Pick<LayerProps, 'layer' | 'hasNames' | 'names' | 'onNames' | 'hasHuts' | 'huts' | 'onHuts' | 'faint' | 'onFaint'> & {two?: boolean; children?: ReactNode}) {
     const {t} = useLang();
     const named = hasNames && drawsNames(layer);
+    const closed = named && layer === 'piste' && onFaint;
     if (!named && !hasHuts) return null;
     return (
         <div className={`mt-2 ${two ? 'grid grid-cols-2 gap-x-6' : ''}`}>
@@ -221,17 +225,18 @@ function DrawnSwitches({layer, hasNames, names = NAMES_ON, onNames, hasHuts, hut
                 <SwitchRow label={t('names.lifts')} checked={names.lifts} onChange={lifts => onNames?.({...names, lifts})}/>
             </>}
             {hasHuts && <SwitchRow label={t('layers.huts')} checked={huts} onChange={on => onHuts?.(on)}/>}
+            {closed && <SwitchRow label={t('layers.closed')} checked={faint} onChange={closed}/>}
             {children}
         </div>
     );
 }
 
 /** The layers sheet: the switch above the key of the chosen layer. */
-export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded, hasHuts, huts, onHuts}: LayerProps & {open: boolean; onClose: () => void}) {
+export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded, hasHuts, huts, onHuts, faint, onFaint}: LayerProps & {open: boolean; onClose: () => void}) {
     const {t} = useLang();
     useBackClose(open, onClose);
     const layers = availableLayers(hasHeat, hasSun);
-    const drawn = {layer, hasNames, names, onNames, hasHuts, huts, onHuts};
+    const drawn = {layer, hasNames, names, onNames, hasHuts, huts, onHuts, faint, onFaint};
     return (
         <BottomSheet open={open} onClose={onClose} title={t('layers.title')}>
             {layers.length > 1 && <div className="mb-3"><LayerSwitch layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
@@ -244,14 +249,14 @@ export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSu
 }
 
 /** Phones: a compact key bar bottom-left that opens the layers sheet. From 640 px: the panel bottom-left. */
-export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded, hasHuts, huts, onHuts, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
+export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, hasSurface = false, hasNames = false, names, onNames, recorded = true, onRecorded, hasHuts, huts, onHuts, faint, onFaint, lift = 0, onOpenLayers, bottomBar = false, layersOffset = 0, rightOffset = 0}: LegendProps) {
     const wide = useWide();
     const viewportWidth = useViewportWidth();
     // Only the first screen decides: from then on the key stays as the person left it, whatever the window's size.
     const [open, setOpen] = useState(() => legendStartsOpen(window.innerWidth, window.innerHeight));
     const {t} = useLang();
     const layers = availableLayers(hasHeat, hasSun);
-    const drawn = {layer, hasNames, names, onNames, hasHuts, huts, onHuts};
+    const drawn = {layer, hasNames, names, onNames, hasHuts, huts, onHuts, faint, onFaint};
 
     if (legendForm(wide, viewportWidth, layersOffset, rightOffset, !open) === 'bar') {
         return (

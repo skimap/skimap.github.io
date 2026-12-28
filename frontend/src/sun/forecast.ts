@@ -14,9 +14,12 @@ export interface Forecast { fetchedAt: number; hours: Hour[]; own?: boolean }
 export const FORECAST_MAX_AGE_MS = 3 * 24 * 3600_000;
 export const FORECAST_REUSE_MS = 30 * 60_000;
 const FETCH_TIMEOUT_MS = 8000;
-const SHARED_TIMEOUT_MS = 5000;
-/** With nobody else to ask, a first ask for a region may take our server this long. */
-const SHARED_ONLY_TIMEOUT_MS = 30_000;
+/** Our server may take this long: it fetches what a new region needs, and may ask Open-Meteo itself after that
+ *  (OWN_TIMEOUT and TIMEOUT in live/forecast.py). */
+const SHARED_TIMEOUT_MS = 35_000;
+/** Without an answer by now, the server is asked for a sign of life; without one in the time after it, it is down. */
+const SHARED_SLOW_MS = 5000;
+const ALIVE_TIMEOUT_MS = 5000;
 /** A shared forecast older than this is only used when Open-Meteo gives none. The server asks once an hour. */
 const SHARED_FRESH_MS = 3700_000;
 /** Forecasts kept at once: people look at many ski areas, and the storage is shared with everything the app keeps. */
@@ -141,9 +144,9 @@ export interface ForecastDeps {
     free?: boolean;
 }
 
-async function ask(url: string, timeoutMs: number, deps: ForecastDeps, fetchedAt: (json: unknown) => number): Promise<Forecast | null> {
+async function ask(url: string, signal: AbortSignal, deps: ForecastDeps, fetchedAt: (json: unknown) => number): Promise<Forecast | null> {
     try {
-        const res = await deps.fetch(url, {signal: AbortSignal.timeout(timeoutMs)});
+        const res = await deps.fetch(url, {signal});
         if (!res.ok) return null;
         const json: unknown = await res.json();
         const at = fetchedAt(json);
@@ -153,17 +156,32 @@ async function ask(url: string, timeoutMs: number, deps: ForecastDeps, fetchedAt
     }
 }
 
+async function alive(deps: ForecastDeps): Promise<boolean> {
+    try {
+        return (await deps.fetch(`${deps.shared}/health`, {signal: AbortSignal.timeout(ALIVE_TIMEOUT_MS)})).ok;
+    } catch {
+        return false;
+    }
+}
+
 /** `enough`: no need to ask Open-Meteo too, because it is fresh or the server has a weather service of its own. */
 async function askShared(info: ForecastPlace, deps: ForecastDeps, now: number): Promise<{forecast: Forecast; enough: boolean} | null> {
     const url = `${deps.shared}/forecast?lat=${info.lat.toFixed(4)}&lon=${info.lon.toFixed(4)}&elev=${Math.round(info.elev)}`;
     let own = false, made = false;
-    const forecast = await ask(url, deps.free === false ? SHARED_ONLY_TIMEOUT_MS : SHARED_TIMEOUT_MS, deps, json => {
+    const stop = new AbortController();
+    const long = setTimeout(() => stop.abort(), SHARED_TIMEOUT_MS);
+    // With nobody else to ask there is no reason to give up early.
+    const slow = deps.free === false ? undefined
+        : setTimeout(() => void alive(deps).then(yes => { if (!yes) stop.abort(); }), SHARED_SLOW_MS);
+    const forecast = await ask(url, stop.signal, deps, json => {
         const answer = json as {age?: unknown; own?: unknown; source?: unknown} | null;
         const age = num(answer?.age);
         own = answer?.own === true;
         made = answer?.source === 'own';
         return age === null || age < 0 ? NaN : now - age * 1000;
     });
+    clearTimeout(long);
+    clearTimeout(slow);
     return forecast && {forecast: made ? {...forecast, own: true} : forecast, enough: own || now - forecast.fetchedAt <= SHARED_FRESH_MS};
 }
 
@@ -175,7 +193,7 @@ export async function loadForecast(info: ForecastPlace, deps: ForecastDeps): Pro
     }
     const shared = deps.shared ? await askShared(info, deps, now) : null;
     const direct = shared?.enough || deps.free === false ? null
-        : await ask(forecastUrl(info.lat, info.lon, info.elev), FETCH_TIMEOUT_MS, deps, () => now);
+        : await ask(forecastUrl(info.lat, info.lon, info.elev), AbortSignal.timeout(FETCH_TIMEOUT_MS), deps, () => now);
     const forecast = direct ?? shared?.forecast ?? null;
     if (forecast && (!cached || forecast.fetchedAt >= cached.fetchedAt)) {
         try {

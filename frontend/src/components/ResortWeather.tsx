@@ -7,10 +7,12 @@ import {loadForecast} from '../sun/forecast'
 import {forecastAge, minus} from '../sun/hints'
 import {forecastDeps, openCache} from '../sun/sources'
 import {SkyIcon} from '../ui/icons'
+import {WithOwnWeather} from './OwnWeather'
 
 /** The files that say where an area's weather is asked. */
 export interface WeatherUrls { sun?: string; areas?: string }
-export interface CardWeather { days: SkiDay[]; elev: number; ageMs: number }
+/** `own`: our own weather server made the forecast. */
+export interface CardWeather { days: SkiDay[]; elev: number; ageMs: number; own?: boolean }
 
 const SKY = {sun: 'resort.sky.sun', part: 'resort.sky.part', cloud: 'resort.sky.cloud', rain: 'resort.sky.rain', snow: 'resort.sky.snow'} as const satisfies Record<Sky, StringKey>
 const HOUR = 3600_000
@@ -29,19 +31,23 @@ function useCardWeather(resort: Resort, {sun, areas}: WeatherUrls): CardWeather 
             if (!live) return
             const got = place && await loadForecast(place, forecastDeps())
             const days = place && got?.forecast ? skiDays(got.forecast, new Date(), place.tz) : []
-            if (live) setWeather(place && got && days.length ? {days, elev: place.elev, ageMs: got.ageMs} : null)
+            if (live) setWeather(place && got && days.length ? {days, elev: place.elev, ageMs: got.ageMs, own: got.forecast?.own} : null)
         })().catch(() => { if (live) setWeather(null) })
         return () => { live = false }
     }, [resort, sun, areas])
     return weather
 }
 
+/** The check of our own weather server was tapped. */
+interface OnOwnWeather { onOwnWeather?: () => void }
+
 const TILE = 'bg-surface-2 rounded-tile px-1.5 pt-3 pb-2.5'
 
 /** The next ski days beside each other: the sky, the temperature at noon and the fresh snow. */
-export function WeatherTile({days, elev, ageMs}: CardWeather) {
+export function WeatherTile({days, elev, ageMs, own, onOwnWeather}: CardWeather & OnOwnWeather) {
     const {t, lang} = useLang()
     const age = ageMs > HOUR ? forecastAge(ageMs) : null
+    const note = format(t('resort.weatherNote'), {m: elev.toLocaleString(locale(lang))}) + (age ? ` · ${format(t(age.key), age.params ?? {})}` : '')
     return (
         <section className={TILE} data-testid="resort-weather" aria-label={t('resort.weather')}>
             <ul className="list-none m-0 p-0 grid grid-flow-col auto-cols-fr">
@@ -60,17 +66,16 @@ export function WeatherTile({days, elev, ageMs}: CardWeather) {
                     )
                 })}
             </ul>
-            <p className="m-0 mt-1.5 text-footnote text-ink-2 text-center">
-                {format(t('resort.weatherNote'), {m: elev.toLocaleString(locale(lang))})}
-                {age && <> · {format(t(age.key), age.params ?? {})}</>}
+            <p className="relative m-0 mt-1.5 text-footnote text-ink-2 text-center">
+                {own ? <WithOwnWeather text={note} onTap={onOwnWeather}/> : note}
             </p>
         </section>
     )
 }
 
 /** Holds the tile's place while the forecast is on its way, so that nothing moves under a finger. */
-export default function ResortWeather({resort, urls}: {resort: Resort; urls: WeatherUrls}) {
+export default function ResortWeather({resort, urls, onOwnWeather}: {resort: Resort; urls: WeatherUrls} & OnOwnWeather) {
     const weather = useCardWeather(resort, urls)
     if (weather === null) return null
-    return weather ? <WeatherTile {...weather}/> : <div aria-hidden="true" data-testid="resort-weather-wait" className={`${TILE} h-[142px]`}/>
+    return weather ? <WeatherTile {...weather} onOwnWeather={onOwnWeather}/> : <div aria-hidden="true" data-testid="resort-weather-wait" className={`${TILE} h-[142px]`}/>
 }

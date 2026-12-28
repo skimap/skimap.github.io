@@ -240,10 +240,9 @@ def test_the_last_forecast_comes_before_the_free_service(mine, both, clock):
 def test_the_answer_says_who_made_the_forecast_also_when_it_is_remembered(mine, both, clock):
     both.own = OSError("down")
     assert mine.get(KAPRUN, "ip")["source"] == "free"
+    assert mine.get(KAPRUN, "ip")["source"] == "free"  # remembered: still the free service's
     both.own = answer()
     clock.t += OWN_PAUSE
-    assert mine.get(KAPRUN, "ip")["source"] == "free"  # remembered: still the free service's
-    clock.t += AREA_TTL
     assert mine.get(KAPRUN, "ip")["source"] == "own"
     both.own = OSError("down")
     clock.t += AREA_TTL
@@ -259,6 +258,36 @@ def test_a_new_area_comes_from_the_free_service_while_our_copy_is_down(mine, bot
     clock.t += OWN_PAUSE
     mine.get({**KAPRUN, "lat": "45"}, "ip")
     assert both.names() == ["own"] and mine.health() == "weather ok"
+
+
+def test_what_the_free_service_gave_is_replaced_as_soon_as_our_copy_is_back(mine, both, clock):
+    both.own = OSError("down")
+    mine.get(KAPRUN, "ip")
+    both.names()
+    assert mine.get(KAPRUN, "ip")["source"] == "free" and both.names() == []  # our copy rests
+    clock.t += OWN_PAUSE
+    assert mine.get(KAPRUN, "ip")["source"] == "free" and both.names() == ["own"]  # still down: not asked of the free one again
+    both.own = answer()
+    clock.t += OWN_PAUSE
+    assert mine.get(KAPRUN, "ip") | {"hourly": 0} == {"age": 0, "own": True, "source": "own", "hourly": 0}
+
+
+def test_a_slow_refresh_does_not_send_other_areas_to_the_free_service(mine, both, clock):
+    mine.get(KAPRUN, "ip")
+    clock.t += AREA_TTL
+    both.own = TimeoutError()
+    assert mine.get(KAPRUN, "ip")["age"] == AREA_TTL and mine.health() == "weather ok"
+    both.own = answer()
+    both.names()
+    assert mine.get({**KAPRUN, "lat": "46"}, "ip")["source"] == "own" and both.names() == ["own"]
+
+
+def test_a_copy_that_does_not_answer_in_the_long_time_rests(mine, both):
+    both.own = TimeoutError()
+    assert mine.get(KAPRUN, "ip")["source"] == "free" and mine.health() == "weather down"
+    both.names()
+    mine.get({**KAPRUN, "lat": "46"}, "ip")
+    assert both.names() == ["free"]
 
 
 def test_the_free_service_is_never_asked_when_switched_off(both, clock):

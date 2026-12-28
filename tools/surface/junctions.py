@@ -309,8 +309,8 @@ class Piece:
             if compact and (ndimage.binary_dilation(patch, N8) & owned[sl]).any():
                 self._join_hub(c, ndimage.binary_dilation(free, N8), sl)
                 continue
-            if max(np.ptp(rr), np.ptp(cc)) + 1 < cfg['hub_size_m'] / self.cell:
-                continue
+            if len(c) * self.cell ** 2 < cfg['hub_size_m'] ** 2:
+                continue  # a pocket: the arms that meet there share it
             if compact and _lengths(free) > HUB_LENGTHS:
                 continue
             self.arms.append(Arm(self.cxy[c].mean(0)[None], 'hub'))

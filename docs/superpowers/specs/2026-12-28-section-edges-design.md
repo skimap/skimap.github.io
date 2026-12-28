@@ -8,7 +8,7 @@ An edge between two slopes lay where single skiers happened to pass, so it had b
 
 **Goals:** edges that run beside the middle line of the skiing, at a width that changes slowly; the same for the outside edge and the steepness colours; no strip of one slope inside another.
 
-**Non-goals:** other rules for flat areas, for cuts by steepness, for what counts as a slope; keeping every section's number.
+**Non-goals:** other rules for cuts by steepness, for what counts as a slope; keeping every section's number.
 
 **A failure even if it works:** ground people skied that is no longer in any section; slopes joined across a lift; a build that runs out of memory.
 
@@ -29,7 +29,9 @@ Tried on every resort, with tracks rebuilt from the public map (turning of the e
 
 **After the cuts,** the borders between sections are smoothed over 12 m. A section that would lose half its ground to that keeps it.
 
-**Outside.** The skied ground ends where the bands end, but the edge moves about 10 m at most, and never over a cut along a lift. New ground takes its steepness, height and number of passes from the nearest skied cell. The painted steepness ends at the same edge. No separate part of the skied ground may disappear.
+**No pockets** (the owner, on the first pictures: "These small pockets should be eliminated"). Most were flat areas of 20 to 50 m where two lines cross. A flat area now needs 60 x 60 m of ground, else the slopes that meet there share it. A side piece under 250 cells (about 50 x 50 m) and 120 m joins the neighbour it touches most. A climb and a stretch cut out by steepness stay, however small.
+
+**Outside.** The skied ground ends where the bands end, but the edge moves about 10 m at most, and never over a cut along a lift. New ground takes its steepness, height and number of passes from the nearest skied cell. The painted steepness ends at the same edge. No separate part of the skied ground may disappear. Holes under 120 cells are filled.
 
 **Memory.** The outside edge is worked out in blocks: the largest areas have 70 million cells.
 

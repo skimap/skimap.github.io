@@ -20,6 +20,7 @@ SMOOTH_TIMES = 3
 KEEP_SHARE = 0.5     # a segment that rounding leaves less than this of its ground is a narrow slope and keeps it
 MOVE = 3             # cells the outside edge moves to meet a band, and one more to round it
 ROUND = 3.0          # cells the outside edge is rounded over
+FAR = 12             # cells: skied ground is nearer than this to every new cell
 BLOCK = 1024         # cells: the outside edge is worked out in blocks, the largest areas have 70 million cells
 N4 = ndimage.generate_binary_structure(2, 1)
 N8 = np.ones((3, 3), int)
@@ -166,8 +167,9 @@ def _edge_of(mask, inside, free, strip):
     return out
 
 
-def _whole(mask, want, least):
-    """want without parts under `least` cells, and with every part of the mask that nothing would be left of."""
+def _whole(mask, want, strip, least):
+    """want without parts or holes under `least` cells, and with every part of the mask that nothing would be
+    left of."""
     lab, _ = ndimage.label(want, N8)
     keep = np.bincount(lab.ravel()) >= least
     keep[0] = False
@@ -175,7 +177,11 @@ def _whole(mask, want, least):
     lab, n = ndimage.label(mask, N8)
     gone = np.ones(n + 1, bool)
     gone[lab[want]] = gone[0] = False
-    return want | gone[lab]
+    want |= gone[lab]
+    lab, _ = ndimage.label(~(want | strip))
+    hole = np.bincount(lab.ravel()) < least
+    hole[np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))] = hole[0] = False
+    return want | hole[lab]
 
 
 def move_outside(got, s, sh, strip, cfg):
@@ -184,11 +190,12 @@ def move_outside(got, s, sh, strip, cfg):
     which are like the nearest skied one, and those given up, which are empty."""
     mask = np.asarray(sh.mask, bool)
     strip = np.zeros(mask.shape, bool) if strip is None else np.asarray(strip, bool)
-    want = _whole(mask, _edge_of(mask, *_inside_bands(got, mask, s), strip), cfg['min_piece_cells'])
+    want = _whole(mask, _edge_of(mask, *_inside_bands(got, mask, s), strip), strip,
+                  cfg['min_piece_cells'])
     grids = [g for g in (got.owner, sh.steep, sh.tilt, sh.z, sh.thin, sh.dem_fill, s.along, s.cross, s.hx, s.hy,
                          s.passes) if g is not None]
     for outer, inner, within in _blocks(want & ~mask, 0):
-        around = tuple(slice(max(b.start - 2 * MOVE, 0), b.stop + 2 * MOVE) for b in inner)
+        around = tuple(slice(max(b.start - FAR, 0), b.stop + FAR) for b in inner)
         rr, cc = np.nonzero(want[inner] & ~mask[inner])
         at = ndimage.distance_transform_edt(~mask[around], return_distances=False, return_indices=True)
         r0, c0 = inner[0].start, inner[1].start

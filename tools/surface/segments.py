@@ -37,6 +37,7 @@ TONGUES = [np.hypot(*np.mgrid[-r:r + 1, -r:r + 1]) < r + 0.5 for r in (5, 6)]  #
 OPEN_SHARE = 0.4  # a strip lies between other segments; with more open snow beside it, it is a slope's own edge
 MIXED_TURN = math.cos(math.radians(45))  # a pass heading further off the arm than this goes another way
 MIXED_SHARE = 0.25  # over this share of such passes around a cell, its mean heading does not stand for the arm
+POCKET_CELLS = 250  # a segment of less ground than this, and not a long one, is a pocket in the ones around it
 CHUNK = 5_000       # cells looked up at once
 HUB_END_M = 30  # an arm that ends this close to a hub ends at it
 CHORD_HALF_M = 30  # the heading at the middle of a line
@@ -437,6 +438,8 @@ def _along_arms(a, c, s, sh, cfg, official, unsure, strip, q):
     _no_blobs(labels)
     smooth_borders(labels, s.cell)
     _no_blobs(labels)
+    _no_pockets(labels, pieces, {n for n, p in enumerate(pieces) if got.arms[p[0]].kind == 'hub'}, sh.steep,
+                cfg['min_segment_m'] / s.cell)
 
     segs, number = [], {}
     rr, cc = np.nonzero(labels >= 0)
@@ -546,6 +549,25 @@ def _tidy(labels, arm_of, min_cells, hubs):
         loose = left
     for sl, part, n in loose:  # nothing beside them
         labels[sl][part] = n
+
+
+def _no_pockets(labels, pieces, hubs, steep, min_cells):
+    """A short side arm under POCKET_CELLS, in one segment, joins the neighbour it touches most. One cut out of its
+    own arm by steepness stays, and so do a climb, ground that reaches over min_cells (however long its arm is),
+    a slope with nothing beside it, and the hubs (large enough by junctions.py). In place."""
+    arm_of = np.array([p[0] for p in pieces])
+    stay = set(range(len(pieces)))
+    for n, box in enumerate(ndimage.find_objects(labels + 1)):
+        if box is None or n in hubs or math.hypot(*(b.stop - b.start for b in box)) >= min_cells:
+            continue
+        sl = tuple(slice(max(b.start - 1, 0), b.stop + 1) for b in box)
+        me = labels[sl] == n
+        if me.sum() >= POCKET_CELLS or _nan(np.mean, steep[sl][me]) < RISE_BELOW:
+            continue
+        beside = labels[sl][ndimage.binary_dilation(me, N8) & ~me]
+        if not (arm_of[beside[beside >= 0]] == arm_of[n]).any():
+            stay.remove(n)
+    _tidy(labels, arm_of, POCKET_CELLS, stay)
 
 
 def _grow(boxes, n, rr, cc):

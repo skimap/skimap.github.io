@@ -161,6 +161,16 @@ def test_a_cut_along_a_lift_stays_open_and_is_painted_over():
     assert (sh.edge[10:-10, 25:35] > .9).all()
 
 
+def test_a_small_hole_in_the_ground_is_filled_and_a_large_one_stays():
+    m = slope(lo=10, hi=50)
+    m[100:110, 25:35] = False
+    m[200:240, 21:39] = False
+    got, s, sh = area(m, (90.0, m))
+    move_outside(got, s, sh, None, CFG)
+    assert sh.mask[95:115, 25:35].all() and np.isfinite(sh.steep[95:115, 25:35]).all()
+    assert not sh.mask[210:230, 27:33].any()
+
+
 def test_a_small_slope_and_a_small_flat_area_do_not_disappear():
     m = slope()
     lone, base = np.zeros_like(m), np.zeros_like(m)

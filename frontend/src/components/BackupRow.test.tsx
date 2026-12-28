@@ -18,7 +18,7 @@ describe('BackupRowView', () => {
   it('turns red and says when the last good copy was', () => {
     const h = view({set_up: true, copies: [copy(22), copy(23)]})
     expect(h).toContain('3 days ago')
-    expect(h).toMatch(/Last good copy: 23 December.*05:24\. Check that the home server is on\./)
+    expect(h).toMatch(/Last good copy reported: 23 December.*05:24\. Check the log on the home server/)
     expect(h).toContain('text-danger')
   })
   it('says why there is nothing to show', () => {

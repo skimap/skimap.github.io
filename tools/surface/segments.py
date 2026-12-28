@@ -32,6 +32,8 @@ BLOB_SHARE = 0.2  # a part hanging on by a corner or a short neck is a blob only
 N4 = ndimage.generate_binary_structure(2, 1)
 THIN = np.hypot(*np.mgrid[-2:3, -2:3]) < 2.5  # 5 cells across without its corners: what it cannot reach is a sliver
 SLIVER_CELLS = (6, 60)  # under the first it is only the rounding of a corner, over the second a narrow slope
+TONGUES = [np.hypot(*np.mgrid[-r:r + 1, -r:r + 1]) < r + 0.5 for r in (5, 6)]  # 33 and 39 m across
+OPEN_SHARE = 0.4  # a strip lies between other segments; with more open snow beside it, it is a slope's own edge
 MIXED_TURN = math.cos(math.radians(45))  # a pass heading further off the arm than this goes another way
 MIXED_SHARE = 0.25  # over this share of such passes around a cell, its mean heading does not stand for the arm
 CHUNK = 5_000       # cells looked up at once
@@ -670,16 +672,31 @@ def _slivers(m):
     yield from (lab == i for i in range(1, k + 1) if SLIVER_CELLS[0] <= size[i] < SLIVER_CELLS[1])
 
 
+def _tongues(disk, m):
+    """The strips a segment sends out between the ones beside it, too thin to hold the disk. They come from
+    junctions.py: an arm crosses to the slope beside it wherever a single skier came close to that one."""
+    pad = len(disk) // 2 + 1
+    body = ndimage.binary_opening(np.pad(m, pad), disk)[pad:-pad, pad:-pad]
+    if not body.any():
+        return  # a slope that is narrow all along
+    lab, k = ndimage.label(m & ~body, N4)
+    size = np.bincount(lab.ravel())
+    yield from (lab == i for i in range(1, k + 1) if size[i] >= SLIVER_CELLS[1])
+
+
 def _no_blobs(labels):
-    """Stray parts of a segment (see _lobes and _slivers) that are small go to the neighbour they share the longest
-    border with, if that is longer than what held them. A part whose only neighbour is its own segment is a
-    narrow place in the skied ground and stays. One pass for each kind, in place."""
+    """Stray parts of a segment (see _lobes, _slivers and _tongues) that are small go to the neighbour they share
+    the longest border with, if that is longer than what held them. A part whose only neighbour is its own
+    segment is a narrow place in the skied ground and stays. One pass for each kind, in place."""
     for stray in (_lobes, _slivers):
         _give_away(labels, stray)
+    for disk in TONGUES:
+        _give_away(labels, partial(_tongues, disk), OPEN_SHARE)
 
 
-def _give_away(labels, stray):
-    """_no_blobs for the parts of a segment that `stray` finds."""
+def _give_away(labels, stray, open_share=np.inf):
+    """_no_blobs for the parts of a segment that `stray` finds. One whose border with snow nobody skied is over
+    open_share of that with other segments stays."""
     boxes = ndimage.find_objects(labels + 1)
     for n in range(len(boxes)):
         if boxes[n] is None:
@@ -700,6 +717,8 @@ def _give_away(labels, stray):
             if not borders:
                 continue
             best = max(borders, key=borders.get)
+            if _edges(part, win < 0) > open_share * sum(borders.values()):
+                continue
             if borders[best] <= _edges(part, rest) or _pieces(rest) > _pieces(m):
                 continue
             win[part] = best

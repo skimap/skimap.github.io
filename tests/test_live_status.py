@@ -179,6 +179,15 @@ def test_a_resort_s_own_time_counts_when_it_is_of_an_earlier_day(updated, at):
     assert reported_at(READ, updated) == at
 
 
+@pytest.mark.parametrize("source, at", [
+    ("https://opendatahub.com/", READ), ("https://tourism.opendatahub.com/x", READ),
+    ("https://resort.example/", "2026-12-18T17:20:16+01:00"), ("https://notopendatahub.com/", "2026-12-18T17:20:16+01:00"),
+    (None, "2026-12-18T17:20:16+01:00"), (["x"], "2026-12-18T17:20:16+01:00"), ("https://[", "2026-12-18T17:20:16+01:00")])
+def test_the_open_data_hub_gives_the_time_of_the_last_change_not_of_the_report(shared, radar, source, at):
+    radar.files["at/hintertux.details.json"].update(updated_at="2026-12-18T17:20:16+01:00", source=source)
+    assert shared.get(HINTERTUX, "ip")["at"] == at
+
+
 def test_the_address_of_the_server(radar):
     srv = make_server(0, [ORIGIN], Store(), statuses=Statuses(radar))
     threading.Thread(target=srv.serve_forever, daemon=True).start()

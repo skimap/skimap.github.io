@@ -90,6 +90,11 @@ def reported_at(read: str, updated: str) -> str:
         return read
 
 
+def _keeps_change_times(source: object) -> bool:
+    """The Open Data Hub of South Tyrol moves a lift's time only when its state changes: a week-old one is still true."""
+    return bool(re.match(r"https?://([\w-]+\.)*opendatahub\.com(/|$)", _text(source, 500)))
+
+
 def _things(rows: object, kind: str) -> list[list[str]]:
     """[name, type or difficulty, state] of each lift or slope"""
     out = []
@@ -106,7 +111,9 @@ def _details(raw: bytes) -> bytes:
     doc = json.loads(raw)
     if not isinstance(doc, dict) or "lifts" not in doc:
         raise ValueError("no lifts")
-    at = reported_at(_text(doc.get("fetched_at"), 40), _text(doc.get("updated_at"), 40))
+    at = _text(doc.get("fetched_at"), 40)
+    if not _keeps_change_times(doc.get("source")):
+        at = reported_at(at, _text(doc.get("updated_at"), 40))
     lifts, slopes = _things(doc["lifts"], "type"), _things(doc.get("slopes"), "difficulty")
     return json.dumps({"at": at, "l": lifts, "r": slopes}, ensure_ascii=False, separators=(",", ":")).encode()
 

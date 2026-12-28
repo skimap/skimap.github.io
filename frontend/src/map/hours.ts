@@ -16,7 +16,8 @@ const wordOf = (w: string, lang: Lang): string | null => {
     const day = DAYS.indexOf(w), month = MONTHS.indexOf(w)
     if (day >= 0) return name({weekday: 'short'}, new Date(Date.UTC(2024, 0, 1 + day))) // a Monday
     if (month >= 0) return name({month: 'short'}, new Date(Date.UTC(2024, month, 1)))
-    return Object.prototype.hasOwnProperty.call(WORDS[lang], w) && w !== 'always' ? WORDS[lang][w] : null
+    const known = /^(off|closed|open)$/i.test(w) ? w.toLowerCase() : w // "Mo Off" is met too
+    return Object.prototype.hasOwnProperty.call(WORDS[lang], known) && known !== 'always' ? WORDS[lang][known] : null
 }
 
 /** One line for each rule; null when any part of it is not understood. */

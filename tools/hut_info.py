@@ -56,6 +56,7 @@ def info_of(tags: dict[str, str]) -> Info | None:
     """What the app can show of a place's tags; None when that is nothing."""
     first = lambda keys: next((' '.join(tags[k].split()) for k in keys if tags.get(k, '').strip()), '')
     hours, web, phone = first(HOURS), first(WEB).split(';')[0].strip(), re.split('[;,/]', first(PHONE))[0].strip()
+    phone = re.sub(r'^(\+\d+)\s*\(0\)\s*', r'\1 ', phone)  # that 0 is dialled only inside the country
     if web and not re.match('https?://', web, re.I):
         web = f'https://{web}'
     if not re.fullmatch(r'https?://[^\s"\'<>@]+\.[^\s"\'<>@]+', web, re.I) or len(web) > MAX_WEB:

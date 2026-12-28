@@ -35,6 +35,19 @@ describe('Legend on a phone', () => {
     });
 });
 
+describe('the key of the faint lifts and slopes', () => {
+    const shown = (p: {faint: boolean; onFaint?: () => void}) => {
+        const all = {layer: 'piste' as const, hasHeat: false, hasNames: true, onLayerChange: noop, ...p};
+        return [renderToStaticMarkup(<Legend {...all} onOpenLayers={noop}/>), renderToStaticMarkup(<LayersSheet {...all} open onClose={noop}/>)]
+            .map(h => h.includes(STRINGS.hu['legend.closed']));
+    };
+    it('shows as long as they are drawn faint', () => {
+        expect(shown({faint: true, onFaint: noop})).toEqual([true, true]);
+        expect(shown({faint: false, onFaint: noop})).toEqual([false, false]);
+        expect(shown({faint: true})).toEqual([false, false]);
+    });
+});
+
 describe('colour samples', () => {
     const rings = (h: string) => h.split(SWATCH_RING).length - 1;
     it('each of the eight steepness colours has a ring, in the sheet and in the laptop key', () => {

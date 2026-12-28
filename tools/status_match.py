@@ -106,6 +106,14 @@ class Lines:
                     yield from self.by.get(((cell[0] + i, cell[1] + j), key), ())
 
 
+def _namesakes(name: str, lines: Lines, cell: tuple[int, int]) -> Iterator[Line]:
+    """The lines around that are called exactly so; "13 Krefelderpiste" is also a line with this name and this number."""
+    yield from lines.near(cell, [fold(name)])
+    number, _, rest = name.partition(' ')
+    if fold(rest) and any(c.isdigit() for c in number):
+        yield from (ln for ln in lines.near(cell, [fold(rest)]) if fold(number) in ln.names)
+
+
 def find(thing: Thing, lines: Lines, cell: tuple[int, int]) -> Line | None:
     """The one line with the thing's measures; None when there is none, or more than one that nothing tells apart."""
     if thing.measure is None:
@@ -115,16 +123,24 @@ def find(thing: Thing, lines: Lines, cell: tuple[int, int]) -> Line | None:
     def fitting(among: Iterable[Line], end_m: float, length_m: float) -> dict[frozenset, Line]:
         return {ln.ids: ln for ln in among if abs(ln.lo - lo) <= end_m and abs(ln.hi - hi) <= end_m and abs(ln.length - length) <= length_m}
     fits = fitting(lines.near(cell, range(lo - END_M, lo + END_M + 1)), END_M, LENGTH_M) \
-        or fitting(lines.near(cell, [fold(thing.name)]), NAMED_END_M, NAMED_LENGTH * length)
+        or fitting(_namesakes(thing.name, lines, cell), NAMED_END_M, NAMED_LENGTH * length)
     if len(fits) > 1:
         fits = {k: ln for k, ln in fits.items() if _called(ln, thing.name)}
     return next(iter(fits.values())) if len(fits) == 1 else None
 
 
+def _mixed_up(name: str, line: Line, others: set[str], lines: Lines, cell: tuple[int, int]) -> bool:
+    """Does the map call the line like another of the resort's things, and a line beside it by this name? Then either the
+    map or LiftRadar has taken one for the other."""
+    return not _called(line, name) and bool(line.names & (others - {fold(name)})) \
+        and any(ln.ids != line.ids and ln.areas & line.areas for ln in lines.near(cell, [fold(name)]))
+
+
 def _found(things: list[Thing], lines: Lines, cell: tuple[int, int]) -> dict[str, Line]:
     """{name: line}, without the names that a resort has twice: the status could not be told apart."""
-    times = Counter(t.name for t in things)
-    return {t.name: ln for t in things if times[t.name] == 1 and (ln := find(t, lines, cell))}
+    times, names = Counter(t.name for t in things), {fold(t.name) for t in things}
+    return {t.name: ln for t in things
+            if times[t.name] == 1 and (ln := find(t, lines, cell)) and not _mixed_up(t.name, ln, names, lines, cell)}
 
 
 def match(resorts: Iterable[Resort], runs: Iterable[dict], lifts: Iterable[dict]) -> dict[str, dict]:

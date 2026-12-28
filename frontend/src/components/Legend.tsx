@@ -80,7 +80,7 @@ function LayerSwitch({layer, layers, onLayerChange}: Pick<LayerProps, 'layer' | 
 }
 
 /** The phone key: one bar of the eight steepness colours, as in the approved mockup. */
-function PisteBar({recorded, children}: {recorded: boolean; children?: ReactNode}) {
+function PisteBar({recorded, closed, children}: {recorded: boolean; closed: boolean; children?: ReactNode}) {
     const {t} = useLang();
     const colours = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
     const labels = [`<${PISTE_LIMITS[0]}`, ...PISTE_LIMITS.slice(1).map(String), `>${PISTE_LIMITS[PISTE_LIMITS.length - 1]}`];
@@ -99,9 +99,12 @@ function PisteBar({recorded, children}: {recorded: boolean; children?: ReactNode
                 ))}
             </div>
             {children}
-            {recorded && <span className="flex items-center gap-2 mt-3 text-subhead text-ink">
-                <span className="inline-block w-7 h-[3px]" style={{background: LIFT_DASH}}/>{t('lift')}
-            </span>}
+            {(recorded || closed) && <div className="flex flex-wrap gap-x-5 gap-y-2 mt-3 text-subhead text-ink">
+                {recorded && <span className="flex items-center gap-2">
+                    <span className="inline-block w-7 h-[3px]" style={{background: LIFT_DASH}}/>{t('lift')}
+                </span>}
+                {closed && <ClosedKey/>}
+            </div>}
         </div>
     );
 }
@@ -112,6 +115,17 @@ function RecordedSwitch({layer, hasSurface, hasNames, recorded = true, onRecorde
     const {t} = useLang();
     if (layer !== 'piste' || !hasSurface || !hasNames) return null;
     return <SwitchRow label={t('layers.recorded')} checked={recorded} onChange={on => onRecorded?.(on)}/>;
+}
+
+/** The key of what is drawn faint. */
+function ClosedKey() {
+    const {t} = useLang();
+    return (
+        <span className="flex items-center gap-2" data-testid="key-closed">
+            <span className="inline-block w-7 h-[4px] shrink-0 opacity-30" style={{background: PISTE_LEGEND[0].items[0].color}} aria-hidden="true"/>
+            {t('legend.closed')}
+        </span>
+    );
 }
 
 /** The key of the dashed runs. */
@@ -195,8 +209,8 @@ function HeatKey() {
 }
 
 /** The key for one layer. */
-function LayerKey({layer, hasSurface, recorded, children}: {layer: LayerId; hasSurface: boolean; recorded: boolean; children?: ReactNode}) {
-    return layer === 'piste' ? <><PisteBar recorded={recorded}>{children}</PisteBar>{hasSurface && <SurfaceKeys recorded={recorded}/>}</> : layer === 'sun' ? <SunKey/> : <HeatKey/>;
+function LayerKey({layer, hasSurface, recorded, closed, children}: {layer: LayerId; hasSurface: boolean; recorded: boolean; closed: boolean; children?: ReactNode}) {
+    return layer === 'piste' ? <><PisteBar recorded={recorded} closed={closed}>{children}</PisteBar>{hasSurface && <SurfaceKeys recorded={recorded}/>}</> : layer === 'sun' ? <SunKey/> : <HeatKey/>;
 }
 
 /** A thumbnail of the layer's colours, for the phone key bar. */
@@ -240,7 +254,7 @@ export function LayersSheet({open, onClose, layer, onLayerChange, hasHeat, hasSu
     return (
         <BottomSheet open={open} onClose={onClose} title={t('layers.title')}>
             {layers.length > 1 && <div className="mb-3"><LayerSwitch layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
-            <LayerKey layer={layer} hasSurface={hasSurface} recorded={recorded}>
+            <LayerKey layer={layer} hasSurface={hasSurface} recorded={recorded} closed={hasNames && faint !== false && !!onFaint}>
                 <div className="mt-1"><RecordedSwitch layer={layer} hasSurface={hasSurface} hasNames={hasNames} recorded={recorded} onRecorded={onRecorded}/></div>
             </LayerKey>
             <DrawnSwitches {...drawn}/>
@@ -295,10 +309,13 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
                             </div>
                         </div>
                     ))}
-                    {recorded && <span className="flex items-center gap-1 whitespace-nowrap">
-                        <span className="inline-block w-5 h-[3px]" style={{background: LIFT_DASH}}/>
-                        {t('lift')}
-                    </span>}
+                    <div className="flex flex-wrap gap-x-5 gap-y-2 text-subhead text-ink empty:hidden">
+                        {recorded && <span className="flex items-center gap-2">
+                            <span className="inline-block w-7 h-[3px]" style={{background: LIFT_DASH}}/>
+                            {t('lift')}
+                        </span>}
+                        {hasNames && faint !== false && onFaint && <ClosedKey/>}
+                    </div>
                     {hasSurface && <SurfaceKeys recorded={recorded}/>}
                     <DrawnSwitches {...drawn} two>
                         <RecordedSwitch layer={layer} hasSurface={hasSurface} hasNames={hasNames} recorded={recorded} onRecorded={onRecorded}/>

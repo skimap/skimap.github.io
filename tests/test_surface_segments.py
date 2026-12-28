@@ -346,7 +346,8 @@ def test_an_arm_takes_no_hub_name_from_across_a_cut(monkeypatch):
                 at=660.0 - (left // s.shape[1] * CELL + s.y0)),
             Arm(np.array([[12.0, 645.0]]), 'hub', cells=hub)]
     monkeypatch.setattr(segments, 'find_arms', lambda *args: Arms(arms, _owner(s, arms), [], [], Samples(a, c)))
-    segs, _ = cut_segments(a, c, s, sh, CFG)
+    strip = sh.mask.any(axis=1)[:, None] & (np.abs(s.x0 + (np.arange(s.shape[1]) + .5) * CELL) < 4.5)
+    segs, _ = cut_segments(a, c, s, sh, CFG, strip=strip)
     hubs = {e for sg in segs if sg.kind == 'hub' for e in sg.ends}
     assert hubs and not hubs & {e for sg in segs if sg.kind == 'run' for e in sg.ends}
 

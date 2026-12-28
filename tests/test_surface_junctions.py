@@ -12,7 +12,8 @@ from tools.surface.grid import fit_surface
 from tools.surface import junctions, segments
 from tools.surface.junctions import Junction, find_arms, unhook
 from tools.surface.officials import OfficialRun, match_segments
-from tools.surface.segments import _face_arms, _grow, _junction_names, _no_blobs, _split_apart, cut_segments
+from tools.surface.segments import (_face_arms, _grow, _junction_names, _no_blobs, _no_pockets, _split_apart,
+                                    cut_segments)
 from tools.surface.shape import streamline
 
 SPREAD = (-6, -2, 2, 6)  # metres either side of a line, one pass each
@@ -183,7 +184,7 @@ def cone(x, y):  # a flat base 60 m across with slopes of 20 % down to it
 
 
 def test_a_flat_base_with_four_arrivals_is_one_hub_and_the_arms_end_at_its_edge():
-    _, s, segs, labels, _ = run([p for line in FOUR for p in bundle(*line, offs=(-4, 0, 4))], cone)
+    _, s, segs, labels, _ = run([p for line in FOUR for p in bundle(*line, offs=WIDE)], cone)
     hubs = [sg for sg in segs if sg.kind == 'hub']
     assert len(hubs) == 1
     hub = hubs[0]
@@ -194,6 +195,26 @@ def test_a_flat_base_with_four_arrivals_is_one_hub_and_the_arms_end_at_its_edge(
     for x, y in ((-140, 140), (140, 140), (-140, -140), (140, -140)):
         arm = segs[at(s, labels, x, y)]
         assert arm is not hub and name in arm.ends
+
+
+def test_two_lines_that_cross_on_flat_ground_leave_no_pocket():
+    _, s, segs, labels, _ = run(bundle((-250, 0), (250, 0), offs=(-3, 0, 3)) + bundle((0, 250), (0, -250)), flat)
+    assert all(sg.kind != 'hub' for sg in segs)
+    assert np.bincount(labels[labels >= 0]).min() >= segments.POCKET_CELLS
+
+
+def test_a_short_side_arm_smaller_than_a_pocket_joins_its_neighbour_and_the_others_stay():
+    labels = np.full((120, 60), -1)
+    labels[:, 10:30] = 0
+    labels[50:62, 10:25] = 1    # 180 cells, 45 m, what is left of a longer arm
+    labels[:, 30:32] = 2        # 240 cells, 360 m long
+    labels[:15, 50:60] = 3      # alone
+    labels[90:102, 10:25] = 4   # a climb
+    labels[10:22, 10:25] = 5    # cut out of the arm around it by steepness
+    want = np.where(labels == 1, 0, labels)
+    pieces = [(k, 0.0, m, ()) for k, m in ((0, 360.0), (1, 155.0), (2, 360.0), (3, 45.0), (4, 45.0), (0, 45.0))]
+    _no_pockets(labels, pieces, set(), np.where(labels == 4, -.1, .2), 40)
+    assert np.array_equal(labels, want)
 
 
 def test_a_flat_track_skied_one_way_is_no_hub():
@@ -282,7 +303,7 @@ def test_with_junctions_off_the_skeleton_cuts():
 
 
 def test_a_hub_and_a_link_are_marked_in_the_numbers_and_the_arrows():
-    a, s, segs, labels, _ = run([p for line in FOUR for p in bundle(*line, offs=(-4, 0, 4))], cone)
+    a, s, segs, labels, _ = run([p for line in FOUR for p in bundle(*line, offs=WIDE)], cone)
     st = segment_stats(a, segs, {})
     hub = next(sg for sg in segs if sg.kind == 'hub')
     assert st[hub.id]['kind'] == 'hub' and st[hub.id]['max'] is None and st[hub.id]['fall'] is None

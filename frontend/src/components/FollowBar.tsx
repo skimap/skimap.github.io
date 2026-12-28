@@ -11,6 +11,8 @@ interface FollowBarProps {
     info: BarInfo | null;
     /** The step after the next one, for line 2 while walking. */
     after?: Step | null;
+    /** What the stop at the end of this step is called, when there is one. */
+    stop?: string | null;
     noWay: boolean;
     /** Tap the bar: open the route sheet. */
     onOpen: () => void;
@@ -31,7 +33,7 @@ function StepIcon({kind, down}: {kind: Step['kind']; down?: boolean}) {
 }
 
 /** The two-line bar shown while following a route: big type on a solid background, readable in glare. */
-export default function FollowBar({info, after = null, noWay, onOpen, onStop}: FollowBarProps) {
+export default function FollowBar({info, after = null, stop = null, noWay, onOpen, onStop}: FollowBarProps) {
     const {t, lang} = useLang();
     const message: StringKey | null = noWay ? 'follow.noWay' : !info ? 'follow.waiting'
         : info.arrived ? 'follow.arrived' : info.waiting ? 'follow.waiting' : null;
@@ -43,7 +45,7 @@ export default function FollowBar({info, after = null, noWay, onOpen, onStop}: F
         const walk = step.kind === 'walk';
         const arrive = t('follow.arrive');
         // a walk to the pin ends the route: say "Arrive", not "Walk to arrive"
-        const name = walk ? (next ? format(t('follow.walkTo'), {x: stepName(next, t)}) : arrive.charAt(0).toUpperCase() + arrive.slice(1))
+        const name = walk && stop ? format(t('follow.walkTo'), {x: stop}) : walk ? (next ? format(t('follow.walkTo'), {x: stepName(next, t)}) : arrive.charAt(0).toUpperCase() + arrive.slice(1))
             : stepName(step, t);
         const grade = step.kind === 'ski' && step.grade !== null ? `${step.est ? '≈' : ''}${Math.round(step.grade)}% · ` : '';
         const minutes = Math.max(1, Math.round(info.timeLeft / 60));
@@ -58,7 +60,8 @@ export default function FollowBar({info, after = null, noWay, onOpen, onStop}: F
         // on a walk, line 1 already names the next step: line 2 looks one further
         const then = walk ? (next ? after : null) : next;
         let thenText: string | null = null;
-        if (!(walk && !next)) {
+        if (stop) thenText = walk ? (next && next.kind !== 'walk' ? format(t('follow.then'), {x: stepName(next, t)}) : null) : format(t('follow.thenStop'), {x: stop});
+        else if (!(walk && !next)) {
             // an upcoming walk reads "Walk to <the step after it>"
             const x = !then ? arrive
                 : then.kind === 'walk' ? (!walk && after ? format(t('follow.walkTo'), {x: stepName(after, t)}) : arrive)

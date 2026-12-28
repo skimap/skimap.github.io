@@ -1,7 +1,8 @@
 // The sun on a planned way. The planner's network and the sun data are matched by place, because only the
 // recorded areas number their stretches the same in both. A way is planned plain and with the shade counting more;
 // the sunnier one is taken when it is clearly sunnier and not much longer.
-import {route, type LatLon, type Mode, type RouteGraph, type RouteOptions, type RouteResult} from '../route/graph'
+import type {LatLon, Mode, Planned, RouteGraph} from '../route/graph'
+import {trip, type TripOptions} from '../route/ways'
 import type {RouteOk} from '../route/follow'
 import {MORNING, addDays, localParts, localToDate} from './clock'
 import {hourAt, type Forecast} from './forecast'
@@ -126,6 +127,15 @@ export function litShare(r: RouteOk, field: SunField, depart: Date): number | nu
     return shareOf(measure(r, field, depart))
 }
 
+/** Every slope of the way is under thick cloud when the skier gets there. */
+const clouded = (r: RouteOk, field: SunField, when: Date) => r.steps.every(s => s.kind !== 'ski'
+    || (field.cloud(new Date(when.getTime() + (s.startOffset + s.time / 2) * 1000)) ?? 0) > THICK_CLOUD)
+
+/** litShare() as something to say beside a way: null as well under thick cloud and when the sun is down. */
+export function sunOn(r: RouteOk, field: SunField, when: Date): number | null {
+    return !field.up(when) || clouded(r, field, when) ? null : litShare(r, field, when)
+}
+
 const shareOf = ({all, known, lit}: ReturnType<typeof measure>) => known > 0 && known * 2 >= all ? lit / known : null
 const walked = (r: RouteOk) => r.steps.reduce((n, s) => s.kind === 'walk' ? n + s.time : n, 0)
 
@@ -168,30 +178,29 @@ function shadeFactor(g: RouteGraph, field: SunField, when: Date, weight: number,
     }
 }
 
-/** The way that prefers sunny slopes, and what to say about it; the plain way when there is no better one. */
-export function sunRoute(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOptions, field: SunField, depart: Date):
-    {result: RouteResult; sun: SunAnswer | null} {
-    const plain = route(g, from, to, mode, opts)
-    if (!plain.ok || !plain.steps.some(s => s.kind === 'ski')) return {result: plain, sun: null}
+/** The way that prefers sunny slopes, and what to say about it; the plain way when there is no better one. `plain`: the
+ *  way without the switch, which is the same one unless a sunnier was found. */
+export function sunRoute(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: TripOptions, field: SunField, depart: Date):
+    Planned & {plain: Planned; sun: SunAnswer | null} {
+    const first = trip(g, from, to, mode, opts), plain = first.result
+    const same = (sun: SunAnswer | null) => ({...first, plain: first, sun})
+    if (!plain.ok || !plain.steps.some(s => s.kind === 'ski')) return same(null)
     const {when, day} = sunTime(field, depart)
     const has = measure(plain, field, when)
     const share = shareOf(has)
-    if (share === null) return {result: plain, sun: {kind: 'unknown'}}
-    const slopes = plain.steps.filter(s => s.kind === 'ski')
-    if (slopes.every(s => (field.cloud(new Date(when.getTime() + (s.startOffset + s.time / 2) * 1000)) ?? 0) > THICK_CLOUD)) {
-        return {result: plain, sun: {kind: 'cloud', day}}
-    }
-    let best: {result: RouteOk; share: number; worth: number} | null = null
+    if (share === null) return same({kind: 'unknown'})
+    if (clouded(plain, field, when)) return same({kind: 'cloud', day})
+    let best: {way: Planned; total: number; share: number; worth: number} | null = null
     const samples = new Map<number, number[]>()
     for (const weight of WEIGHTS) {
-        const r = route(g, from, to, mode, {...opts, factor: shadeFactor(g, field, when, weight, samples)})
+        const way = trip(g, from, to, mode, {...opts, factor: shadeFactor(g, field, when, weight, samples)}), r = way.result
         if (!r.ok || r.total > plain.total + MAX_EXTRA_S) continue
         if (walked(r) > walked(plain) + MAX_WALK_S) continue
         const m = measure(r, field, when), s = shareOf(m)
         if (s === null || s < share + MIN_GAIN || m.all < has.all * MIN_SKIED || m.lit <= has.lit) continue
         const worth = s - PER_MINUTE * (r.total - plain.total) / 60
-        if (!best || worth > best.worth) best = {result: r, share: s, worth}
+        if (!best || worth > best.worth) best = {way, total: r.total, share: s, worth}
     }
-    if (!best) return {result: plain, sun: {kind: 'same', share, day}}
-    return {result: best.result, sun: {kind: 'sunnier', share: best.share, plain: share, instead: plain, extra: Math.max(0, best.result.total - plain.total), day}}
+    if (!best) return same({kind: 'same', share, day})
+    return {...best.way, plain: first, sun: {kind: 'sunnier', share: best.share, plain: share, instead: plain, extra: Math.max(0, best.total - plain.total), day}}
 }

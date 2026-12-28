@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import {act, cleanup, renderHook} from '@testing-library/react'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {g, ll} from './testNet'
+import {troubleOf, useWays, type Plan} from './useWays'
+import {closedEdges} from './ways'
+
+const top = ll(0, 3000), valley = ll(0, 0), NONE = new Set<number>()
+const STOPS: Plan['stops'] = []
+const plan = (over: Partial<Plan> = {}): Plan => ({graph: g, open: true, from: top, to: valley, mode: 'fastest', noLifts: false, sunny: false, field: null, sunStatus: 'off',
+    stops: STOPS, avoid: NONE, leave: null, close: '16:00', following: false, again: 0, intent: 'a', ...over})
+const names = (ways: {result: {steps: {name: string | null}[]}}[] | undefined) => ways?.map(w => w.result.steps.map(s => s.name).join())
+
+beforeEach(() => { vi.useFakeTimers({now: new Date(2026, 11, 8, 10, 0)}) })
+afterEach(() => { cleanup(); vi.useRealTimers() })
+const start = (over: Partial<Plan> = {}) => {
+    const h = renderHook((p: Plan) => useWays(p), {initialProps: plan(over)})
+    return {...h, settle: () => act(() => { vi.runAllTimers() })}
+}
+
+describe('the ways to choose from', () => {
+    it('has the first way at once, and the others after it', () => {
+        const {result, settle} = start()
+        expect(names(result.current.computed?.ways)).toEqual(['Mid'])
+        expect(result.current.computed?.settled).toBe(false)
+        settle()
+        expect(names(result.current.computed?.ways)).toEqual(['Mid', 'West', 'East'])
+        expect(result.current.computed).toMatchObject({settled: true, at: 0})
+    })
+    it('keeps the chosen way when the clock is read again or the person has moved, and drops it for another plan', () => {
+        const {result, rerender, settle} = start()
+        settle()
+        act(() => result.current.choose(2))
+        expect(names([result.current.computed!.ways[result.current.computed!.at]])).toEqual(['East'])
+        rerender(plan({again: 1, from: ll(0, 3010)}))
+        expect(names([result.current.computed!.ways[result.current.computed!.at]])).toEqual(['East'])
+        settle()
+        expect(names([result.current.computed!.ways[result.current.computed!.at]])).toEqual(['East'])
+        expect(result.current.computed!.ways).toHaveLength(3)
+        rerender(plan({mode: 'red', intent: 'b'}))
+        expect(result.current.computed!.at).toBe(0)
+    })
+    it('follows the chosen way, alone, also when Go changes where it starts', () => {
+        const {result, rerender, settle} = start()
+        settle()
+        act(() => result.current.choose(1))
+        rerender(plan({following: true, intent: 'me'}))
+        expect(names(result.current.computed?.ways)).toEqual(['West'])
+        rerender(plan({following: true, intent: 'me', from: ll(-750, 2250)}))
+        settle()
+        expect(names(result.current.computed?.ways)).toEqual(['West'])
+    })
+    it('drops a search that the next plan has made old', () => {
+        const {result, rerender, settle} = start()
+        rerender(plan({avoid: new Set([0, 1]), intent: 'b'}))
+        rerender(plan({avoid: new Set([2, 3]), intent: 'c'}))
+        settle()
+        expect(names(result.current.computed?.ways)).toEqual(['Mid', 'East'])
+    })
+    it('says that the avoided places are in the way', () => {
+        const {result} = start({avoid: closedEdges(g, [{at: ll(0, 2000), kind: 'run'}, {at: ll(-1500, 1500), kind: 'run'}, {at: ll(1500, 1500), kind: 'run'}, {at: ll(3000, 1500), kind: 'run'}])})
+        expect(result.current.computed).toMatchObject({ways: [], trouble: {kind: 'avoided'}, settled: true})
+    })
+    it('says which stop is out of reach', () => {
+        const {result} = start({stops: [ll(0, 1500), ll(9000, 9000)]})
+        expect(result.current.computed?.trouble).toEqual({kind: 'stop', stop: 1, off: true})
+    })
+})
+
+describe('troubleOf', () => {
+    const no = (reason: 'start-off-network' | 'end-off-network' | 'no-route', leg?: number) => ({ok: false as const, reason, leg})
+    it('blames nobody when the start or the destination itself is off', () => {
+        expect(troubleOf(no('end-off-network', 2), 2, () => false)).toBeNull()
+        expect(troubleOf(no('start-off-network', 0), 2, () => false)).toBeNull()
+        expect(troubleOf(no('no-route'), 0, () => false)).toBeNull()
+    })
+    it('blames the last stop when there is no way on from it', () => {
+        expect(troubleOf(no('no-route', 2), 2, () => false)).toEqual({kind: 'stop', stop: 1, off: false})
+    })
+})

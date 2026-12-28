@@ -238,7 +238,7 @@ describe('RouteSheet covered', () => {
     const manifest = {routes: 'routes.json'} as Manifest;
     const sheet = (over: {covered?: boolean} = {}) => renderToStaticMarkup(
         <RouteSheet map={null} manifest={manifest} open covered={false} onClose={noop} picking={null} onPicking={noop} picked={null}
-                    onShare={noop} following={false} onGo={noop} fixAt={null} onComputed={noop} {...over}/>);
+                    onShare={noop} following={false} onGo={noop} fix={null} onComputed={noop} {...over}/>);
     // Without a LangProvider the app's default language (Hungarian) is used.
     const dialog = `role="dialog" aria-label="${STRINGS.hu['route.title']}"`;
     it('shows its panel when open', () => {
@@ -257,7 +257,7 @@ describe('RouteSheet picking bar', () => {
         <LangProvider>
             <RouteSheet map={null} manifest={manifest} open={over.open ?? true} covered={over.covered ?? false} onClose={noop}
                         picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
-                        following={false} onGo={noop} fixAt={null} onComputed={noop}/>
+                        following={false} onGo={noop} fix={null} onComputed={noop}/>
         </LangProvider>);
     it('shows the tap-the-map bar while picking', () => {
         expect(sheet({picking: 'from'})).toContain('role="status"');
@@ -284,7 +284,7 @@ describe('RouteSheet Back while picking', () => {
             <LangProvider>
                 <RouteSheet map={null} manifest={manifest} open covered={false} onClose={onClose}
                             picking={picking} onPicking={onPicking} picked={null} onShare={noop}
-                            following={false} onGo={noop} fixAt={null} onComputed={noop}/>
+                            following={false} onGo={noop} fix={null} onComputed={noop}/>
             </LangProvider>);
         return {handler: vi.mocked(useBackClose).mock.calls[0][1], onPicking, onClose};
     };
@@ -376,7 +376,7 @@ describe('RouteSheet on a laptop: the left panel', () => {
         <LangProvider>
             <RouteSheet map={null} manifest={manifest} open covered={over.covered ?? false} onClose={noop} wide leftWidth={over.leftWidth ?? 420}
                         picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
-                        following={over.following ?? false} onGo={noop} fixAt={null} onComputed={noop} onTop={over.onTop}/>
+                        following={over.following ?? false} onGo={noop} fix={null} onComputed={noop} onTop={over.onTop}/>
         </LangProvider>);
     it('is a full-height left panel with From, To, swap, the mode chips and Avoid lifts, not a bottom sheet', () => {
         vi.stubGlobal('navigator', {language: 'en'});
@@ -432,7 +432,7 @@ describe('RouteSheet on a phone: top card and steps sheet', () => {
         <LangProvider>
             <RouteSheet map={null} manifest={manifest} open covered={over.covered ?? false} onClose={over.onClose ?? noop}
                         picking={over.picking ?? null} onPicking={noop} picked={null} onShare={noop}
-                        following={false} onGo={noop} fixAt={null} onComputed={noop}/>
+                        following={false} onGo={noop} fix={null} onComputed={noop}/>
         </LangProvider>);
     it('shows the card with a back button, From, To, swap and the chips above the steps sheet', () => {
         vi.stubGlobal('navigator', {language: 'en'});
@@ -549,9 +549,9 @@ describe('the sunny switch', () => {
         expect(line({kind: 'sunnier', share: 0.97, plain: 0.41, instead: PLAIN, extra: 70, day: null, forecast: true})).toContain('≈95% napon ≈40% helyett · 1 perccel hosszabb · becslés<');
         expect(line({kind: 'sunnier', share: 0.8, plain: 0, instead: PLAIN, extra: 10, day: null, forecast: true})).toContain('≈80% napon ≈0% helyett, ugyanannyi idő alatt · becslés<');
     });
-    it('says what the grey line on the map is, only beside a sunnier way', () => {
-        expect(line({kind: 'sunnier', share: 0.8, plain: 0, extra: 90, day: null, forecast: true, instead: PLAIN})).toContain('Szürke vonal: a gyorsabb út');
-        expect(line({kind: 'same', share: 0.62, day: null, forecast: true})).not.toContain('Szürke vonal');
+    it('says nothing of the sunny way once another one is chosen, but still why there is no sun', () => {
+        expect(line({kind: 'same', share: 0.62, day: null, forecast: true}, {way: 1})).not.toContain('route-sun');
+        expect(line('failed', {way: 1})).toContain('A napadat most nem érhető el<');
     });
     it('says that there is no much sunnier way', () => {
         expect(line({kind: 'same', share: 0.62, day: null, forecast: false})).toContain('≈60% napon, nincs jóval naposabb út · becslés előrejelzés nélkül<');
@@ -658,5 +658,38 @@ describe('smallNote', () => {
     });
     it('is silent for a way that starts now', () => {
         expect(smallNote({departs: 'now', depart: now, closed: []}, now, t)).toBeNull();
+    });
+});
+
+describe('stops and places to avoid', () => {
+    const stops = [{name: 'Gipfelbahn', time: '14:10', done: false}, {name: 'Alm', time: '14:20', done: false}], avoided = [{name: 'Piste 5', kind: 'run' as const}];
+    const none = {ok: false as const, reason: 'no-route' as const};
+    it('lists them on a laptop, with the ones at the ends not to be moved further', () => {
+        const h = html({stops, avoided});
+        expect(h).toContain('there at 14:10');
+        expect(h).toMatch(/aria-label="Move Gipfelbahn up"[^>]*disabled=""|disabled=""[^>]*aria-label="Move Gipfelbahn up"/);
+        expect(h).toContain('aria-label="Remove Piste 5"');
+    });
+    it('names a stop between the steps, with the time there', () => {
+        const step = {kind: 'ski' as const, name: '1', time: 300, grade: 20, coords: [[12, 47], [12, 47.01]] as [number, number][], startOffset: 0, est: false, run: 0, runGrade: null};
+        const h = html({stops, avoided: [], depart: new Date(2026, 11, 8, 14, 0), result: {ok: true, steps: [step, {...step, startOffset: 300}], total: 600, lifts: 0, steepest: 20, steepestEst: false, stops: [{step: 1, at: 300}, {step: 2, at: 600}]}});
+        const list = h.slice(h.indexOf('<ol'));
+        expect(list.match(/data-testid="route-stop"/g)).toHaveLength(2);
+        expect(list.indexOf('Gipfelbahn')).toBeGreaterThan(list.indexOf('Run 1'));
+        expect(list).toContain('14:05');
+    });
+    it('says which stop is the trouble, and offers to remove it', () => {
+        expect(html({result: none, trouble: {kind: 'stop', stop: 1, off: false}})).toContain('Stop 2: no way there, or on from there');
+        expect(html({result: {ok: false, reason: 'end-off-network'}, trouble: {kind: 'stop', stop: 0, off: true}})).toContain('Remove the stop');
+        expect(html({mode: 'blue', result: none, trouble: {kind: 'stop', stop: 0, off: false}})).toContain('fastest');
+    });
+    it('says that the avoided places are in the way', () => {
+        const h = html({result: none, trouble: {kind: 'avoided'}});
+        expect(h).toContain('No route because of the avoided places');
+        expect(h).toContain('Remove the avoided places');
+    });
+    it('counts another stop as another plan, so the map and the sheet follow it', () => {
+        const r = {from: [47, 12] as [number, number], to: [47.1, 12.1] as [number, number], mode: 'fastest' as const, noLifts: false, via: ' |'};
+        expect(routeFit(routeFit(null, r), {...r, via: '47.05,12.05 |'})).not.toBeNull();
     });
 });

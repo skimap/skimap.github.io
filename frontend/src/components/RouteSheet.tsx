@@ -7,14 +7,18 @@ import {radioKeys, radioTab} from '../ui/radioKeys'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {fitOptions} from '../map/bearing'
 import {locate} from '../map/position'
-import {OTHER_COLOR, setPins, setRoute, stepColor} from '../map/routeLayer'
+import {setAvoided as drawAvoided, setPins, setRoute, stepColor, type Pin} from '../map/routeLayer'
+import {markPlace, showWayMarks} from '../map/wayMarks'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
 import type {Pace} from '../day/pace'
 import {useRouteSun} from '../route/useRouteSun'
-import {sunRoute, type SunAnswer} from '../sun/routeSun'
-import {liftsCloseFlag, route, nearestName, type LatLon, type Mode, type RouteResult, type Step} from '../route/graph'
-import {departure, type Departure} from '../route/plan'
+import {sunOn} from '../sun/routeSun'
+import {useWays, type RouteSun, type Trouble, type WaysFor} from '../route/useWays'
+import {addAvoided, addStop, removeStop, swapStops, usePlaces, type Places} from '../route/usePlaces'
+import {avoidedName, closedEdges, closedLines, type Avoided, type AvoidKind} from '../route/ways'
+import {liftsCloseFlag, nearestName, type LatLon, type Mode, type RouteResult, type Step} from '../route/graph'
+import type {Departure} from '../route/plan'
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
 import {SwitchRow} from '../ui/SwitchRow'
@@ -24,6 +28,8 @@ import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
 import MapCross, {placeUnder} from './MapCross'
 import PlacePicker from './PlacePicker'
+import RouteStops, {AddMore, StopButtons, StopMark, type AvoidRow, type StopRow} from './RouteStops'
+import WayBoxes, {sunPercent, type WayInfo} from './WayBoxes'
 import {HUT_LABEL, hutAt} from '../map/huts'
 import {useHutList} from '../map/useHuts'
 import type {SheetBox} from '../map/keepInView'
@@ -36,7 +42,10 @@ const MODES: {mode: Mode; key: StringKey}[] = [
     {mode: 'fastest', key: 'route.fastest'}, {mode: 'blue', key: 'route.blue'}, {mode: 'red', key: 'route.red'},
 ]
 
-export type Which = 'from' | 'to';
+export type {RouteSun} from '../route/useWays'
+
+/** The point that the next tap on the map sets: an end of the way, one more stop, or one more place to avoid. */
+export type Which = 'from' | 'to' | 'stop' | 'avoid';
 /** "My location" (at: its position once known) or a point tapped on the map (at: null until tapped). */
 export interface FromPoint { kind: 'location' | 'map'; at: LatLon | null }
 
@@ -82,9 +91,9 @@ function readSunny(): boolean {
 /** Which route the map was last fitted to. Returns the new key when the map should be fitted to this route
  *  (a new start, destination, mode or lift choice), or null when it already was: reopening the sheet keeps
  *  the view the person left. Points are compared to about 10 m, so GPS jitter on "from me" does not refit. */
-export function routeFit(last: string | null, r: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunnier?: boolean}): string | null {
+export function routeFit(last: string | null, r: WaysFor): string | null {
     const p = (a: LatLon) => `${a[0].toFixed(4)},${a[1].toFixed(4)}`;
-    const key = `${p(r.from)}|${p(r.to)}|${r.mode}|${r.noLifts ? 1 : 0}${r.sunnier ? '|sun' : ''}`;
+    const key = `${p(r.from)}|${p(r.to)}|${r.mode}|${r.noLifts ? 1 : 0}${r.sunnier ? '|sun' : ''}${r.via ? `|${r.via}` : ''}`;
     return key === last ? null : key;
 }
 
@@ -116,8 +125,8 @@ export const placeKey = ([lat, lon]: LatLon): string => `${lat},${lon}`;
 
 /** What the way goes between: another one when a new start or destination is chosen, not when the person moves or changes an
  *  option. The phone's sheet shrinks for each. */
-export const planKey = (fromKind: FromPoint['kind'], r: {from: LatLon; to: LatLon}): string =>
-    `${fromKind === 'location' ? 'me' : placeKey(r.from)}|${placeKey(r.to)}`;
+export const planKey = (fromKind: FromPoint['kind'], r: {from: LatLon; to: LatLon; via?: string}): string =>
+    `${fromKind === 'location' ? 'me' : placeKey(r.from)}|${placeKey(r.to)}${r.via ? `|${r.via}` : ''}`;
 
 /** The small sheet's second line: what makes the arrival above it no plain "now plus so many minutes". */
 export function smallNote(p: {departs?: Departure['why']; depart: Date; closed: number[]}, now: Date, t: (k: StringKey) => string): string | null {
@@ -132,9 +141,6 @@ export function routeToDraw(open: boolean, computed: {result: RouteResult} | nul
     if (!open || !computed) return null;
     return following && !computed.result.ok && lastOk ? lastOk : computed.result;
 }
-
-/** `forecast`: the clouds are in it. */
-export type RouteSun = (SunAnswer & {forecast: boolean}) | 'loading' | 'none' | 'failed'
 
 export interface RouteBodyProps {
     lang: Lang;
@@ -180,6 +186,21 @@ export interface RouteBodyProps {
     onShareArrival?: () => void;
     /** Send the destination to the group as the meeting point. */
     onSendToGroup?: () => void;
+    /** The ways to choose from, and which one is chosen (`result` is that one). */
+    ways?: WayInfo[];
+    way?: number;
+    onWay?: (i: number) => void;
+    /** The stops, and the places to avoid. */
+    stops?: StopRow[];
+    avoided?: AvoidRow[];
+    onSwapStops?: (i: number) => void;
+    onRemoveStop?: (i: number) => void;
+    onRemoveAvoided?: (i: number) => void;
+    /** Opens the list (absent on a laptop, where it is always there). */
+    onPlaces?: () => void;
+    /** Why there is no way, when a stop or the avoided places are the reason; `onTrouble` removes those. */
+    trouble?: Trouble | null;
+    onTrouble?: () => void;
 }
 
 const SELECT = `${fieldClass} flex-1 min-w-0 py-1 text-left leading-tight active:opacity-70`;
@@ -193,7 +214,7 @@ type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 
     onSwap?: () => void;
 };
 type ModesProps = Pick<RouteBodyProps, 'lang' | 'mode' | 'onMode'>;
-type StepsProps = Pick<RouteBodyProps, 'pace' | 'sun' | 'sunny' | 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'departs' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
+type StepsProps = Pick<RouteBodyProps, 'ways' | 'way' | 'onWay' | 'stops' | 'trouble' | 'onTrouble' | 'pace' | 'sun' | 'sunny' | 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'departs' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
     & {onWithoutLifts?: () => void; onShowFastest?: () => void};
 
 /** From and To with the swap button, and the hints about a missing position. */
@@ -226,14 +247,14 @@ export function RoutePoints(p: PointsProps) {
     );
 }
 
-const CHIP = 'min-h-[44px] px-3.5 rounded-full whitespace-nowrap shrink-0 text-callout font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text active:opacity-70';
+const CHIP = 'min-h-[44px] px-2.5 min-[360px]:px-3.5 rounded-full whitespace-nowrap shrink-0 text-callout font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text active:opacity-70';
 const chipTone = (on: boolean) => on ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink';
 
 /** Fastest, Up to blue and Up to red: pick one. They wrap when they do not fit. */
 export function RouteModes(p: ModesProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     return (
-        <div data-testid="route-chips" role="radiogroup" aria-label={t('route.title')} onKeyDown={radioKeys} className="flex flex-wrap items-center gap-2">
+        <div data-testid="route-chips" role="radiogroup" aria-label={t('route.title')} onKeyDown={radioKeys} className="flex flex-wrap items-center gap-1.5 min-[360px]:gap-2">
             {MODES.map(({mode, key}, i) => (
                 <button key={mode} type="button" role="radio" aria-checked={p.mode === mode} tabIndex={radioTab(p.mode === mode, i === 0, true)} onClick={() => p.onMode(mode)}
                         className={`${CHIP} ${chipTone(p.mode === mode)}`}>{t(key)}</button>
@@ -252,9 +273,6 @@ function RouteSwitches(p: Pick<RouteBodyProps, 'lang' | 'sunny' | 'onSunny' | 'n
     );
 }
 
-/** The way that a sunny one is compared with, else null. */
-export const insteadOf = (sun: RouteSun | null | undefined): RouteOk | null => sun && typeof sun === 'object' && sun.kind === 'sunnier' ? sun.instead : null;
-
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 /** What the sun does on the way, in one sentence. The share is an estimate, so it is rounded to 5 %. */
@@ -264,7 +282,7 @@ export function sunText(sun: RouteSun, depart: Date, t: (k: StringKey) => string
     if (sun === 'failed') return t('route.sun.failed');
     if (sun.kind === 'unknown') return t('route.sun.unknown');
     if (sun.kind === 'cloud') return t('route.sun.cloud');
-    const about = (share: number) => `≈${Math.round(share * 20) * 5}`;
+    const about = (share: number) => `≈${sunPercent(share)}`;
     const n = about(sun.share);
     const said = sun.kind === 'same' ? format(t('route.sun.same'), {n})
         : sun.extra < 30 ? format(t('route.sun.sunnierFree'), {n, p: about(sun.plain)})
@@ -309,7 +327,15 @@ function RouteAnswer(p: StepsProps) {
         <>
             {p.loading && !r && <p className="m-0 mt-3 text-subhead text-ink-2" role="status">…</p>}
             {p.loadFailed && <p role="alert" className="m-0 mt-3 text-subhead text-danger">{t('route.loadFailed')}</p>}
-            {failure && (
+            {failure && p.trouble && (
+                <div className="mt-3 flex flex-col gap-2">
+                    <p role="alert" className="m-0 text-body">{p.trouble.kind === 'avoided' ? t('route.noneAvoid')
+                        : format(t(p.trouble.off ? 'route.stopOff' : 'route.noneStop'), {x: format(t('route.stopNth'), {n: p.trouble.stop + 1})})}</p>
+                    <Button variant="secondary" onClick={p.onTrouble}>{t(p.trouble.kind === 'avoided' ? 'route.clearAvoid' : 'route.removeStop')}</Button>
+                    {p.trouble.kind === 'stop' && !p.trouble.off && p.mode !== 'fastest' && <Button variant="secondary" onClick={p.onShowFastest}>{t('route.showFastest')}</Button>}
+                </div>
+            )}
+            {failure && !p.trouble && (
                 <div className="mt-3 flex flex-col gap-2">
                     <p role="alert" className="m-0 text-body">{t(failure)}</p>
                     {failure === noRoute && p.mode !== 'fastest' && (
@@ -319,6 +345,7 @@ function RouteAnswer(p: StepsProps) {
             )}
             {r && r.ok && (
                 <div className="mt-3">
+                    {!!p.ways?.length && <div className="mb-3"><WayBoxes lang={p.lang} ways={p.ways} chosen={p.way ?? 0} onChoose={i => p.onWay?.(i)}/></div>}
                     {(p.departs === 'stopped' || p.departs === 'chosen') && (
                         <p data-testid="route-leaves" className="m-0 text-subhead text-ink-2">
                             {p.departs === 'stopped' && `${t('route.stopped')} `}
@@ -331,8 +358,7 @@ function RouteAnswer(p: StepsProps) {
                     {p.pace && r.steps.some(s => s.kind === 'ski') && (
                         <p data-testid="route-pace" className="m-0 text-subhead text-ink-2">{t(Math.abs(p.pace.today - 1) < 0.05 ? 'route.ownPace' : 'route.ownPaceToday')}</p>
                     )}
-                    {p.sunny && p.sun && <p data-testid="route-sun" className="m-0 text-subhead text-ink-2">{sunText(p.sun, p.depart, t)}</p>}
-                    {p.sunny && insteadOf(p.sun) && <p className="m-0 text-subhead text-ink-2"><i aria-hidden="true" className="inline-block w-5 h-1 mr-2 rounded-full align-middle" style={{background: OTHER_COLOR}}/>{t('route.sun.other')}</p>}
+                    {p.sunny && p.sun && !(p.way && typeof p.sun === 'object') && <p data-testid="route-sun" className="m-0 text-subhead text-ink-2">{sunText(p.sun, p.depart, t)}</p>}
                     {r.steepest !== null && (
                         <p className="m-0 text-subhead text-ink-2">
                             {format(t('route.steepest'), {n: `${r.steepestEst ? '≈' : ''}${Math.round(r.steepest)}`})}
@@ -350,14 +376,23 @@ function RouteList(p: StepsProps) {
     const r = p.result;
     if (!r || !r.ok) return null;
     const stepLabel = (s: Step) => stepName(s, t);
+    // Stops already behind (while following) are in the list of places, not in this way.
+    const behind = (p.stops ?? []).filter(s => s.done).length;
+    const stopsAt = (step: number) => (r.stops ?? []).flatMap((s, i) => s.step === step ? [(
+        <li key={`stop${i}`} data-testid="route-stop" className="flex items-center gap-3 min-h-[44px] py-1 -ml-[11px] text-body">
+            <StopMark n={behind + i + 1}/>
+            <span className="flex-1 min-w-0 font-semibold line-clamp-2 [overflow-wrap:anywhere]">{p.stops?.[behind + i]?.name ?? format(t('route.stopNth'), {n: behind + i + 1})}</span>
+            <span className="tabular-nums shrink-0">{arrival(p.depart, s.at)}</span>
+        </li>
+    )] : []);
     return (
         <div>
-            <ol className="list-none m-0 mt-2 p-0 flex flex-col gap-1">
-                {r.steps.map((s, i) => {
+            <ol className={`list-none m-0 mt-2 p-0 flex flex-col gap-1 ${r.stops?.length ? 'pl-[11px]' : ''}`}>
+                {r.steps.flatMap((s, i) => {
                     const board = s.kind === 'lift'
                         ? format(t('route.board'), {time: hhmm(new Date(p.depart.getTime() + s.startOffset * 1000))}) : null;
                     const flagged = p.closed.includes(i);
-                    return (
+                    return [...stopsAt(i),
                         <li key={i} className="flex items-center gap-3 min-h-[44px] text-body">
                             <span aria-hidden="true" className="w-1.5 self-stretch rounded-[2px] shrink-0"
                                   style={{background: stepColor(s)}}/>
@@ -372,9 +407,10 @@ function RouteList(p: StepsProps) {
                                 )}
                             </span>
                             <span className="tabular-nums shrink-0">{format(t('route.minutes'), {n: minutes(s.time)})}</span>
-                        </li>
-                    );
+                        </li>,
+                    ];
                 })}
+                {stopsAt(r.steps.length)}
             </ol>
             {r.steps.some(s => s.est) && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.estimated')}</p>}
             {(p.closed.length > 0 || p.departs === 'stopped') && !p.noLifts && (
@@ -401,12 +437,32 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
     return (
         <>
             <div className="mt-3"><RoutePoints {...p}/></div>
+            {p.stops && p.avoided && !p.picker && (
+                <div className="mt-3">
+                    <PlacesList {...p} stops={p.stops} avoided={p.avoided}/>
+                    <PlaceButtons {...p}/>
+                </div>
+            )}
             <div className="mt-4"><RouteModes {...p}/></div>
-            <RouteSwitches {...p}/>
-            <RouteTimes {...p}/>
-            <RouteSteps {...p}/>
+            {/* the answer first: under the switches and a list of stops it would be below the edge of a laptop's window */}
+            <RouteSteps {...p}>
+                <RouteSwitches {...p}/>
+                <RouteTimes {...p}/>
+            </RouteSteps>
         </>
     );
+}
+
+const PlacesList = (p: Pick<RouteBodyProps, 'lang' | 'onSwapStops' | 'onRemoveStop' | 'onRemoveAvoided'> & {stops: StopRow[]; avoided: AvoidRow[]}) => (
+    <RouteStops lang={p.lang} stops={p.stops} avoided={p.avoided} onSwap={i => p.onSwapStops?.(i)} onRemoveStop={i => p.onRemoveStop?.(i)} onRemoveAvoided={i => p.onRemoveAvoided?.(i)}/>
+);
+
+/** "+ Stop" and "Avoid". With a list to open, they open it once there is something in it. */
+function PlaceButtons(p: Pick<RouteBodyProps, 'lang' | 'to' | 'stops' | 'avoided' | 'onPick' | 'onPlaces'>) {
+    const stops = p.stops?.length ?? 0, avoided = p.avoided?.length ?? 0, any = stops + avoided > 0;
+    if (!p.onPlaces && any) return <div className="mt-2"><AddMore lang={p.lang} stops={stops} avoided={avoided} onStop={() => p.onPick('stop')} onAvoid={() => p.onPick('avoid')}/></div>;
+    return <StopButtons lang={p.lang} stops={stops} avoided={avoided} off={!p.to && !any}
+                        onStop={() => stops ? p.onPlaces?.() : p.onPick('stop')} onAvoid={() => avoided ? p.onPlaces?.() : p.onPick('avoid')}/>;
 }
 
 /** The phone's top card: back (minimises the route), From and To with swap, and the mode chips. */
@@ -420,6 +476,7 @@ export function RouteCard(p: RouteBodyProps & {onBack: () => void; onSwap?: () =
                 <div className="flex-1 min-w-0"><RoutePoints {...p} compact/></div>
             </div>
             {/* the whole width: on a 375 px phone the three chips then fit in one row. Not while a place is chosen: the map needs the room. */}
+            {!p.picker && p.stops && <div className="mt-1"><PlaceButtons {...p}/></div>}
             {!p.picker && <div className="mt-1"><RouteModes {...p}/></div>}
         </section>
     );
@@ -452,6 +509,13 @@ export function leaveRouteWindow(picking: Which | null, onPicking: (w: Which | n
     onClose();
 }
 
+/** What a new route starts with. */
+export interface RouteInitial {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean; stops?: LatLon[]; avoided?: Avoided[]}
+/** A stop or a place to avoid from another card; a new object each time. `kind`: what was tapped, when the card knows. */
+export interface AddPlace {what: 'stop' | 'avoid'; at: LatLon; kind?: AvoidKind; name?: string | null}
+/** The route as the rest of the app sees it. `stops`: what its stops are called. */
+export interface PlannedRoute {route: RouteOk; to: LatLon; depart: Date; stops: string[]}
+
 export interface RouteSheetProps {
     map: maplibregl.Map | null;
     manifest: Manifest;
@@ -461,7 +525,7 @@ export interface RouteSheetProps {
     /** The route is the top sheet. On a laptop it stays beside the friends panel, a pin or a segment card, which then hold the back-button entry instead. */
     onTop?: boolean;
     onClose: () => void;
-    initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean};
+    initial?: RouteInitial;
     /** Which point the next map tap sets (held by SkiMap, which gives it to the map). */
     picking: Which | null;
     onPicking: (which: Which | null) => void;
@@ -474,11 +538,16 @@ export interface RouteSheetProps {
     /** The route is being followed: From is the latest fix, the map is not refitted, no position is asked for. */
     following: boolean;
     onGo: () => void;
-    /** The latest fix while following. A new value re-plans from there (same To, mode and No lifts). */
-    fixAt: LatLon | null;
+    /** The latest fix while following, and how many of the route's stops lie behind. A new object re-plans from there (same To, mode and No lifts). */
+    fix: {at: LatLon; passed: number} | null;
+    add?: AddPlace | null;
+    /** Tells the person something in a word. */
+    onSay?: (k: StringKey) => void;
+    /** Gets what chooses a way by its line on the map. */
+    wayTap?: {current: ((i: number) => void) | null};
     /** The planned route and where it goes (null: none, or no way). Reported whenever it is computed anew. */
     /** `settled` is false while nothing has been computed yet (data loading, no start); true once there is a plan or "no way". */
-    onComputed: (r: {route: RouteOk; to: LatLon; depart: Date} | null, settled: boolean) => void;
+    onComputed: (r: PlannedRoute | null, settled: boolean) => void;
     /** Send the destination to the group as the meeting point (absent: no group to tell). */
     onSendToGroup?: (m: {at: LatLon; mode: Mode; noLifts: boolean}) => void;
     /** From 640 px the route is a left panel instead of a bottom sheet (default: phone). */
@@ -500,17 +569,23 @@ export function routeBounds(steps: {coords: Step['coords']}[]): [number, number,
     return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
 }
 
-/** About how tall the phone's sheet is once it has shrunk, with the iPhone's home bar. */
-const SMALL_SHEET_PX = 110;
+/** About how tall the phone's sheet is once it has shrunk, with the ways to choose from and the iPhone's home bar. */
+const SMALL_SHEET_PX = 200;
 
-const NOBODY: LatLon[] = [];
+type Box = [number, number, number, number];
+const inside = (a: Box, b: Box) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+const lonLat = ([lat, lon]: LatLon): [number, number] => [lon, lat];
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fixAt, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true, pace = null}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fix, add = null, onSay, wayTap, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true, pace = null}: RouteSheetProps) {
     const {t, lang} = useLang();
     // Back while choosing a point on the map cancels the choice and keeps the window. On a laptop the
     // side panel holds the back-button entry itself (same handler), so this one is off.
-    const leave = () => leaveRouteWindow(picking, onPicking, onClose);
+    const [listOpen, setListOpen] = useState(false);
+    const leave = () => {
+        if (listOpen && !picking && !wide) { setListOpen(false); return 'stay' as const; }
+        return leaveRouteWindow(picking, onPicking, onClose);
+    };
     useBackClose(open && !covered && !wide, leave);
     const [from, setFrom] = useState<FromPoint>(() => initial?.from ? {kind: 'map', at: initial.from} : {kind: 'location', at: null});
     const [to, setTo] = useState<LatLon | null>(initial?.to ?? null);
@@ -526,7 +601,8 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     /** Counts the times the clock is read again. */
     const [again, setAgain] = useState(0);
     const [noLocation, setNoLocation] = useState<false | 'hint' | 'failed'>(false);
-    const [computed, setComputed] = useState<{result: RouteResult; sun: RouteSun | null; depart: Date; why: Departure['why']; for: Parameters<typeof routeFit>[1]} | null>(null);
+    const {places, setPlaces, ahead} = usePlaces(initial);
+    const {stops, avoided, done} = places;
 
     const setClose = (v: string) => {
         setCloseState(v);
@@ -534,10 +610,14 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     };
 
     // The router's data loads when the sheet first opens: routes.json and the area files of the From and To points.
-    const {graph, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to, NOBODY, pace);
+    const {graph, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to, stops, pace);
+    const avoid = useMemo(() => graph ? closedEdges(graph, avoided) : new Set<number>(), [graph, avoided]);
 
     const hasSun = !!(manifest.sun || manifest.suneu);
-    const {status: sunStatus, field} = useRouteSun({manifest, enabled: open && sunny && hasSun, at: from.at});
+    const {status: sunStatus, field} = useRouteSun({manifest, enabled: open && hasSun && (sunny || to !== null), at: from.at});
+    // Moving is no change of plan: the way that was chosen stays chosen.
+    const intent = JSON.stringify([following || from.kind === 'location' ? 'me' : from.at, to, mode, noLifts, sunny, stops, avoided]);
+    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to, mode, noLifts, sunny, field, sunStatus, stops: ahead, avoid, leave: leaveAt, close, following, again, intent});
 
     // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
     // start the person tapped meanwhile alone.
@@ -576,104 +656,19 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     useEffect(() => {
         if (shouldAskLocation({visible, fromKind: fromKind.current, following: followingRef.current, kept: keptRef.current})) refreshLocation(false);
     }, [visible, refreshLocation]);
+    /** A fix counts its passed stops once, and never for a route that was opened after it. */
+    const countedFix = useRef(fix);
     useEffect(() => {
         if (!following) return;
         request.current++; // an answer still on its way must not move the start
         setNoLocation(false);
-        setFrom(f => ({kind: 'location', at: fixAt ?? f.at}));
-    }, [following, fixAt]);
-
-    // A map tap while picking.
-    useEffect(() => {
-        if (!picked) return;
-        if (picked.which === 'from') { setFrom({kind: 'map', at: picked.at}); setNoLocation(false); } else setTo(picked.at);
-    }, [picked]);
-
-    // The route follows its inputs.
-    useEffect(() => {
-        if (!open || !graph || !from.at || !to) { setComputed(null); return; }
-        const now = new Date(), start = from.at;
-        // Until the sun data is here, and where there is none, the plain route shows.
-        const plan = (at: Date) => field ? sunRoute(graph, start, to, mode, {noLifts}, field, at) : {result: route(graph, start, to, mode, {noLifts}), sun: null};
-        let leaves = departure(now, {leave: following ? null : leaveAt, close, lifts: false});
-        let r = plan(leaves.at);
-        if (!following && leaves.why === 'now' && r.result.ok && r.result.lifts > 0) {
-            const next = departure(now, {leave: null, close, lifts: true});
-            if (next.why === 'stopped') {
-                leaves = next;
-                if (field) r = plan(next.at);
-            }
-        }
-        const depart = leaves.at;
-        const sun: RouteSun | null = r.sun && field ? {...r.sun, forecast: field.cloud(('day' in r.sun && r.sun.day) || depart) !== null}
-            : sunStatus === 'loading' || sunStatus === 'none' || sunStatus === 'failed' ? sunStatus : null;
-        setComputed({result: r.result, sun, depart, why: leaves.why, for: {from: from.at, to, mode, noLifts, sunnier: r.sun?.kind === 'sunnier'}});
-    }, [open, graph, from.at, to, mode, noLifts, field, sunStatus, leaveAt, close, following, again]);
-
-    const toRef = useRef(to);
-    toRef.current = to;
-    const reported = useRef(onComputed);
-    reported.current = onComputed;
-    useEffect(() => {
-        reported.current(computed && computed.result.ok && toRef.current ? {route: computed.result, to: toRef.current, depart: computed.depart} : null, computed !== null);
-    }, [computed]);
-
-    const closed = useMemo(
-        () => computed && computed.result.ok ? liftsCloseFlag(computed.result, computed.depart, close) : [],
-        [computed, close],
-    );
-
-    // Drawing: route and markers while open; cleared on close.
-    // While following, the last good route stays drawn when a re-route finds no way.
-    const lastOk = useRef<RouteResult | null>(null);
-    if (!following) lastOk.current = null;
-    else if (computed && computed.result.ok) lastOk.current = computed.result;
-    const draw = useCallback(() => {
-        if (!map) return;
-        // Following redraws the route on the way: that one is just there. A planned one draws itself from A to B.
-        const ends = !following && from.at && to ? [from.at, to].map(([lat, lon]): [number, number] => [lon, lat]) : undefined;
-        const pins: {at: LatLon; label: string | null}[] = [];
-        if (open && from.at) pins.push({at: from.at, label: 'A'});
-        if (open && to) pins.push({at: to, label: 'B'});
-        // A route link can be here before the map's style is, on a slow phone or in a tab in the background.
-        try {
-            setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends, following ? null : insteadOf(computed?.sun));
-            setPins(map, pins);
-        } catch { /* style not ready: styledata comes */ }
-    }, [map, open, computed, following, from.at, to]);
-    useEffect(draw, [draw]);
-    // A style change (language, layer) can drop the layers, and the style may still be loading: draw then.
-    useEffect(() => {
-        if (!map || !open) return;
-        const again = () => { if (!map.getSource('route')) draw(); };
-        map.on('styledata', again);
-        return () => { map.off('styledata', again); };
-    }, [map, open, draw]);
-
-    // Show the whole route above the sheet, once per route: reopening the sheet keeps the person's view.
-    const fitted = useRef<string | null>(null);
-    const small = useRef<string | undefined>(undefined);
-    const sheetTop = useRef<number | null>(null);
-    const onSheetBox = useCallback((box: SheetBox | null) => { sheetTop.current = box?.top ?? null; }, []);
-    const plan = computed?.result.ok && !following ? planKey(from.kind, computed.for) : undefined;
-    useEffect(() => {
-        const shrinks = plan !== small.current;
-        small.current = plan;
-        if (!map || !open || !computed || !computed.result.ok || followingRef.current) return;
-        const key = routeFit(fitted.current, computed.for);
-        if (key === null) return;
-        fitted.current = key;
-        const b = routeBounds([...computed.result.steps, ...insteadOf(computed.sun)?.steps ?? []]);
-        if (!b) return;
-        const phone = window.innerWidth < 640;
-        // The sheet shrinks for a new way at this moment, so its height cannot be measured yet.
-        const sheetHeight = shrinks || sheetTop.current === null ? SMALL_SHEET_PX : window.innerHeight - sheetTop.current;
-        const pad = routeFitPadding({wide: !phone, height: window.innerHeight - safeAreaTop(), cardHeight: cardHeight.current || 150, sheetHeight, leftWidth});
-        map.fitBounds(b, fitOptions(map, {
-            padding: clearOf({...pad, top: padTop(pad.top, safeAreaTop())}, coveredEdges(), window.innerWidth, window.innerHeight),
-            maxZoom: 16, duration: 600,
-        }));
-    }, [map, open, computed]); // eslint-disable-line react-hooks/exhaustive-deps
+        setFrom(f => ({kind: 'location', at: fix?.at ?? f.at}));
+        if (fix === countedFix.current) return;
+        countedFix.current = fix;
+        if (fix?.passed) setPlaces(p => ({...p, done: Math.min(p.stops.length, p.done + fix.passed)}));
+    }, [following, fix, setPlaces]);
+    // The stops already behind are no part of a plan made after the way was left.
+    useEffect(() => { if (!following) setPlaces(p => p.done ? {...p, stops: p.stops.slice(p.done), done: 0} : p); }, [following, setPlaces]);
 
     const huts = useHutList(manifest.huts ? tileUrl(manifest, 'huts') : undefined, open);
     // A place chosen by its name keeps that name: the nearest one can be the slope beside the lift.
@@ -685,7 +680,111 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         return hut ? hut.name ?? t(HUT_LABEL[hut.kind]) : (graph && nearestName(graph, at)) ?? t('route.pointOnMap');
     }, [names, graph, huts, t]);
 
-    const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode, noLifts, ...(sunny ? {sunny: true as const} : {})}) : undefined;
+    const stopNames = useRef<string[]>([]);
+    stopNames.current = ahead.map(nameOf);
+
+    const toRef = useRef(to);
+    toRef.current = to;
+    const reported = useRef(onComputed);
+    reported.current = onComputed;
+    useEffect(() => {
+        reported.current(computed && computed.result.ok && toRef.current ? {route: computed.result, to: toRef.current, depart: computed.depart, stops: stopNames.current} : null, computed !== null);
+    }, [computed]);
+
+    const closed = useMemo(
+        () => computed && computed.result.ok ? liftsCloseFlag(computed.result, computed.depart, close) : [],
+        [computed, close],
+    );
+    const infos = useMemo((): WayInfo[] => {
+        if (!computed) return [];
+        const sun = computed.sun, when = (typeof sun === 'object' && sun && 'day' in sun && sun.day) || computed.depart;
+        return computed.ways.map(({result}) => ({way: result, sun: field && sunOn(result, field, when), closed: liftsCloseFlag(result, computed.depart, close).length > 0}));
+    }, [computed, field, close]);
+
+    // Drawing: route and markers while open; cleared on close.
+    // While following, the last good route stays drawn when a re-route finds no way.
+    const lastOk = useRef<RouteResult | null>(null);
+    if (!following) lastOk.current = null;
+    else if (computed && computed.result.ok) lastOk.current = computed.result;
+    // The ways that are not chosen are there to choose from: only while the route window is.
+    const choosing = open && !covered && !picking && !following;
+    const others = useMemo(() => choosing && computed ? computed.ways.map((way, i) => ({way: way.result, i})).filter(({i}) => i !== computed.at) : [], [choosing, computed]);
+    const drawnId = useRef<number | null>(null);
+    const draw = useCallback(() => {
+        if (!map) return;
+        // Following redraws the route on the way: that one is just there, and so is another way of the same plan. A new plan draws itself from A to B.
+        const chosen = computed !== null && drawnId.current === computed.id;
+        const ends = !following && !chosen && from.at && to ? [from.at, ...ahead, to].map(lonLat) : undefined;
+        const pins: Pin[] = [];
+        if (open) {
+            for (const a of avoided) pins.push({at: a.at, label: null, kind: 'avoid'});
+            stops.forEach((at, i) => { if (i >= done) pins.push({at, label: String(i + 1), kind: 'stop'}); });
+            if (from.at) pins.push({at: from.at, label: 'A'});
+            if (to) pins.push({at: to, label: 'B'});
+        }
+        // A route link can be here before the map's style is, on a slow phone or in a tab in the background.
+        try {
+            setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends, others.map(o => o.way));
+            drawAvoided(map, open && graph ? closedLines(graph, avoid) : []);
+            setPins(map, pins);
+            drawnId.current = computed?.id ?? null;
+        } catch { /* style not ready: styledata comes */ }
+    }, [map, open, computed, following, from.at, to, stops, done, ahead, avoided, avoid, graph, others]);
+    useEffect(draw, [draw]);
+    // A style change (language, layer) can drop the layers, and the style may still be loading: draw then.
+    useEffect(() => {
+        if (!map || !open) return;
+        const again = () => { if (!map.getSource('route')) draw(); };
+        map.on('styledata', again);
+        return () => { map.off('styledata', again); };
+    }, [map, open, draw]);
+
+    // The minutes of the other ways on their lines.
+    useEffect(() => {
+        if (!map || !computed || !others.length) return;
+        const shown = computed.ways[computed.at].result;
+        const taken: [number, number][] = [];
+        return showWayMarks(map, others.flatMap(({way, i}) => {
+            const at = markPlace(way, [shown, ...others.filter(o => o.i !== i).map(o => o.way)], taken);
+            if (at) taken.push(at);
+            return at ? [{at, text: format(t('route.minutes'), {n: minutes(way.total)}), onTap: () => chooseWay(i)}] : [];
+        }));
+    }, [map, computed, others, chooseWay, t]);
+    // A tap on a line names it by its place among the lines drawn.
+    if (wayTap) wayTap.current = k => { const o = others[k]; if (o) chooseWay(o.i); };
+
+    // Show the whole route above the sheet, once per route: reopening the sheet keeps the person's view.
+    const fitted = useRef<string | null>(null);
+    /** What the map was fitted to, until the other ways are there too. */
+    const fittedTo = useRef<Box | null>(null);
+    const small = useRef<string | undefined>(undefined);
+    const sheetTop = useRef<number | null>(null);
+    const onSheetBox = useCallback((box: SheetBox | null) => { sheetTop.current = box?.top ?? null; }, []);
+    const plan = computed?.result.ok && !following ? planKey(from.kind, computed.for) : undefined;
+    useEffect(() => {
+        const shrinks = plan !== small.current;
+        small.current = plan;
+        if (!map || !open || !computed || !computed.result.ok || followingRef.current) return;
+        const key = routeFit(fitted.current, computed.for);
+        if (key === null && !(computed.settled && fittedTo.current)) return;
+        if (key !== null) fitted.current = key;
+        const b = routeBounds(computed.ways.flatMap(w => w.result.steps));
+        // The first way is shown at once. When the other ways are there, the map moves again only if one of them would be cut off.
+        const cut = key !== null || (b !== null && !inside(b, fittedTo.current!));
+        fittedTo.current = computed.settled ? null : b;
+        if (!b || !cut) return;
+        const phone = window.innerWidth < 640;
+        // The sheet shrinks for a new way at this moment, so its height cannot be measured yet.
+        const sheetHeight = shrinks || sheetTop.current === null ? SMALL_SHEET_PX : Math.max(SMALL_SHEET_PX, window.innerHeight - sheetTop.current);
+        const pad = routeFitPadding({wide: !phone, height: window.innerHeight - safeAreaTop(), cardHeight: cardHeight.current || 150, sheetHeight, leftWidth});
+        map.fitBounds(b, fitOptions(map, {
+            padding: clearOf({...pad, top: padTop(pad.top, safeAreaTop())}, coveredEdges(), window.innerWidth, window.innerHeight),
+            maxZoom: 16, duration: 600,
+        }));
+    }, [map, open, computed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode, noLifts, ...(sunny ? {sunny: true as const} : {}),
+        ...(ahead.length ? {stops: ahead} : {}), ...(avoided.length ? {avoided} : {})}) : undefined;
     const shareArrival = to && computed && computed.result.ok ? () => {
         const r = computed.result;
         if (!r.ok) return;
@@ -694,17 +793,41 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
 
     const sendToGroup = onSendToGroup && to && computed && computed.result.ok ? () => onSendToGroup({at: to, mode, noLifts}) : undefined;
 
-    useEffect(() => { if (!open) { onPicking(null); } }, [open, onPicking]);
+    useEffect(() => { if (!open) { onPicking(null); setListOpen(false); } }, [open, onPicking]);
     const wants: Which | null = !open || covered || following || picking ? null : !from.at && from.kind === 'map' ? 'from' : !to ? 'to' : null;
     useEffect(() => { onWants?.(wants); return () => onWants?.(null); }, [wants, onWants]);
-    const choose = (which: Which, at: LatLon, name?: string) => {
+    /** False: it cannot be, and the person was told why. */
+    const put = (next: Places | StringKey): boolean => {
+        if (typeof next === 'string') { onSay?.(next); return false; }
+        setPlaces(next);
+        return true;
+    };
+    const choose = (which: Which, at: LatLon, name?: string | null, kind?: AvoidKind) => {
+        if (which === 'avoid' && !graph) return;
+        // Nothing to avoid under the tap: the next tap can be a better one.
+        if (which === 'stop' ? !put(addStop(places, at)) : which === 'avoid' && !put(addAvoided(places, graph!, at, kind))) return;
         if (name) setNames(n => ({...n, [placeKey(at)]: name}));
-        if (which === 'from') { setFrom({kind: 'map', at}); setNoLocation(false); } else setTo(at);
+        if (which === 'from') { setFrom({kind: 'map', at}); setNoLocation(false); } else if (which === 'to') setTo(at);
+        setListOpen(false);
         onPicking(null);
     };
+    // A map tap while picking, and a place added from another card. One that was there before this route is not for it.
+    const chooseRef = useRef(choose);
+    chooseRef.current = choose;
+    const seen = useRef({picked, add});
+    useEffect(() => {
+        if (!picked || seen.current.picked === picked) return;
+        seen.current.picked = picked;
+        chooseRef.current(picked.which, picked.at);
+    }, [picked]);
+    useEffect(() => {
+        if (!add || seen.current.add === add) return;
+        seen.current.add = add;
+        chooseRef.current(add.what, add.at, add.name, add.kind);
+    }, [add]);
     const mark = useRef<HTMLDivElement>(null);
     const [cardBottom, setCardBottom] = useState(0);
-    const picker = picking ? <PlacePicker key={picking} graph={graph} huts={huts} onPick={(at, name) => choose(picking, at, name)}
+    const picker = picking ? <PlacePicker key={picking} graph={graph} huts={huts} avoid={picking === 'avoid'} onPick={(at, name, kind) => choose(picking, at, name, kind)}
         centre={() => placeUnder(map, mark.current)}/> : undefined;
     const goable = !following && !!computed && computed.result.ok;
     const swap = following ? undefined : () => {
@@ -713,6 +836,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         setNoLocation(false);
         setFrom(sw.from);
         setTo(sw.to);
+        setPlaces(p => ({...p, stops: [...p.stops].reverse()}));
     };
 
     // Phone: the top card shows while the route is open (also while picking a point, so the person can switch
@@ -736,11 +860,23 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         return () => { ro.disconnect(); onCardHeight?.(0); };
     }, [cardShown, onCardHeight]);
 
+    const passed = computed?.result.ok ? computed.result.stops ?? [] : [];
+    const stopRows: StopRow[] = stops.map((at, i) => ({name: nameOf(at), done: i < done, time: computed && i >= done && passed[i - done] ? arrival(computed.depart, passed[i - done].at) : null}));
+    const avoidRows: AvoidRow[] = avoided.map(a => ({kind: a.kind, name: names[placeKey(a.at)] ?? (graph && avoidedName(graph, a)) ?? t(a.kind === 'lift' ? 'route.lift' : 'route.ski')}));
+    const trouble: Trouble | null = computed?.trouble?.kind === 'stop' ? {...computed.trouble, stop: computed.trouble.stop + done} : computed?.trouble ?? null;
+    const list = {
+        lang, stops: stopRows, avoided: avoidRows, onPick: onPicking,
+        onSwapStops: (i: number) => setPlaces(p => swapStops(p, i)), onRemoveStop: (i: number) => setPlaces(p => removeStop(p, i)),
+        onRemoveAvoided: (i: number) => setPlaces(p => ({...p, avoided: p.avoided.filter((_, k) => k !== i)})),
+    };
+
     const body = {
-        lang, from, to, mode, noLifts, close, sunny, onSunny: hasSun ? setSunny : undefined, sun: computed?.sun ?? null,
+        ...list, ways: infos, way: computed?.at ?? 0, onWay: chooseWay, trouble, onPlaces: wide ? undefined : () => setListOpen(true),
+        onTrouble: () => trouble && setPlaces(p => trouble.kind === 'stop' ? removeStop(p, trouble.stop) : {...p, avoided: []}),
+        from, to, mode, noLifts, close, sunny, onSunny: hasSun ? setSunny : undefined, sun: computed?.sun ?? null,
         pace, result: computed?.result ?? null, depart: computed?.depart ?? new Date(), closed,
         noLocation, nameOf, loadFailed, loading: !graph && !loadFailed,
-        onPick: onPicking, onLocation: useLocation, onMode: setMode, onNoLifts: setNoLifts, onClose: setClose, leave: leaveAt, onLeave: following ? undefined : setLeaveAt, departs: computed?.why, picker,
+        onLocation: useLocation, onMode: setMode, onNoLifts: setNoLifts, onClose: setClose, leave: leaveAt, onLeave: following ? undefined : setLeaveAt, departs: computed?.why, picker,
         onShareRoute: shareRoute, onShareArrival: shareArrival, onSendToGroup: sendToGroup,
         onWithoutLifts: () => setNoLifts(true), onShowFastest: () => setMode('fastest'), onSwap: swap,
     };
@@ -751,7 +887,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
             {open && !covered && picking && <MapCross markRef={mark} inset={wide ? {left: leftWidth} : {top: cardBottom, bottom: 76}}/>}
             {open && !covered && picking && (
                 <div role="status" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:right-2 sm:w-[380px] flex items-center gap-3 rounded-sheet glass text-ink p-2 pl-4 shadow-control">
-                    <span className="flex-1 min-w-0 text-body font-semibold">{t(picking === 'from' ? 'route.from' : 'route.to')}: {t('route.tapMap')}</span>
+                    <span className="flex-1 min-w-0 text-body font-semibold">{picking === 'avoid' ? t('route.tapAvoid') : `${t(`route.${picking}`)}: ${t('route.tapMap')}`}</span>
                     <Button variant="plain" small className="shrink-0" onClick={() => onPicking(null)}>{t('route.cancel')}</Button>
                 </div>
             )}
@@ -763,8 +899,9 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
             ) : (
                 <>
                     {cardShown && <RouteCard {...body} cardRef={card} onBack={onClose}/>}
-                    <BottomSheet open={open && !picking && !covered} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox}
+                    <BottomSheet open={open && !picking && !covered && !listOpen} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox}
                                  small={goable && computed?.result.ok ? {
+                                     above: infos.length > 0 && <div className="mb-1"><WayBoxes lang={lang} ways={infos} chosen={computed.at} onChoose={chooseWay}/></div>,
                                      text: routeSummary(computed.result, computed.depart, t), note: smallNote({departs: computed.why, depart: computed.depart, closed}, new Date(), t),
                                      action: <Button data-testid="go" className="shrink-0" onClick={onGo}>{t('follow.go')}</Button>,
                                  } : undefined} shrink={plan}>
@@ -773,6 +910,10 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                             <RouteSwitches {...body}/>
                             <RouteTimes {...body}/>
                         </RouteSteps>
+                    </BottomSheet>
+                    <BottomSheet open={open && !picking && !covered && listOpen} onClose={() => setListOpen(false)} title={t('route.places')}
+                                 footer={<AddMore lang={lang} stops={stops.length} avoided={avoided.length} onStop={() => onPicking('stop')} onAvoid={() => onPicking('avoid')}/>}>
+                        <PlacesList {...list}/>
                     </BottomSheet>
                 </>
             )}

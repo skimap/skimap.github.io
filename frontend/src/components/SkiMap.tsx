@@ -39,7 +39,8 @@ import GroupChip from './GroupChip'
 import {Button} from '../ui/Button'
 import GroupSheet, {JoinCard} from './GroupSheet'
 import LinkSheet from './LinkSheet'
-import RouteSheet, {liftsStopped, type Which} from './RouteSheet'
+import type {RoutePlaceActions} from './RouteHereButton'
+import RouteSheet, {liftsStopped, type AddPlace, type PlannedRoute, type RouteInitial, type Which} from './RouteSheet'
 import FollowLayer from './FollowLayer'
 import RouteBar from './RouteBar'
 import {useBackClose} from './useBackClose'
@@ -114,7 +115,7 @@ import {subscribeOffer, updatedNotice, updateOffered, UpdateResult} from '../off
 import {updateAppAndMap} from '../map/newBuild'
 import {holdPage} from '../offline/openWork'
 import {positionFeed} from '../map/position'
-import type {Fix, RouteOk} from '../route/follow'
+import type {Fix} from '../route/follow'
 
 interface SkiMapProps {
     skiAreas: Record<string, [number, number]>;
@@ -170,7 +171,7 @@ function loadHutsShown(): boolean {
 
 /** The pin card: a pin a friend shared (read-only) or one the person dropped (label and time to fill in). */
 interface PinState { at: LatLon; label: string | null; time: string | null; mine: boolean }
-interface RouteStart { key: string; initial?: {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean} }
+interface RouteStart { key: string; initial?: RouteInitial }
 const PIN_ZOOM = 15;
 const PLACE_ZOOM = 13; // a small ski area fits the screen
 /** The meeting point being named before it is sent to the group. */
@@ -178,7 +179,7 @@ interface MeetDraft { at: LatLon; label: string; mode: Mode; noLifts: boolean; s
 
 /** The route sheet's starting values from a shared route, shown as the friend saw it (their choice of the sun, not this
  *  phone's); a new `nonce` makes the sheet start afresh for a link opened again. */
-function routeFromLink(route: NonNullable<RouteStart['initial']> & {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunny?: boolean}, nonce = ''): RouteStart {
+function routeFromLink(route: RouteInitial, nonce = ''): RouteStart {
     return {key: `link:${route.from}:${route.to}:${route.mode}:${route.noLifts}:${!!route.sunny}${nonce}`, initial: {...route, sunny: !!route.sunny}};
 }
 
@@ -358,23 +359,23 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [picked, setPicked] = useState<{ which: Which; at: LatLon } | null>(null);
 
     // Following a planned route: the route sheet reports its route, the follow layer asks for a new one from the
-    // latest fix (`fixAt`), and the bar's height pads the map so the dot sits above it.
-    const [planned, setPlanned] = useState<{route: RouteOk; to: LatLon; depart: Date} | null>(null);
+    // latest fix (`fix`), and the bar's height pads the map so the dot sits above it.
+    const [planned, setPlanned] = useState<PlannedRoute | null>(null);
     // Closing the route sheet minimises a plan to a bar; with nothing planned there is nothing to keep.
     const plannedRef = useRef(planned);
     plannedRef.current = planned;
     const closeRoute = useCallback(() => setSheets(s => leaveRoute(s, plannedRef.current !== null)), []);
-    const [fixAt, setFixAt] = useState<LatLon | null>(null);
+    const [fix, setFix] = useState<{at: LatLon; passed: number} | null>(null);
     const [barHeight, setBarHeight] = useState(0);
     const lastFix = useRef<Fix | null>(null);
     useEffect(() => positionFeed.subscribe(f => { lastFix.current = f; }), []);
     const go = useCallback(() => {
         // no position source: say so and stay on the plan (LocateControl shows the message)
         if (!navigator.geolocation) { positionFeed.fail('locate.unavailable'); return; }
-        setFixAt(null);
+        setFix(null);
         setSheets(s => startFollowing(s));
     }, []);
-    const stopFollow = useCallback(() => { setFixAt(null); setSheets(s => stopFollowing(s)); }, []);
+    const stopFollow = useCallback(() => { setFix(null); setSheets(s => stopFollowing(s)); }, []);
     const openFromBar = useCallback(() => show('route'), [show]);
     // Back: sheets close themselves first; with nothing on top it ends following, and never leaves the site.
     const following = sheets.follow;
@@ -497,7 +498,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (meetPicking) { setMeetPicking(false); openMeetSet(at, '', 'fastest', false); return; }
         const which = picking ?? wants;
         if (which) setPicked({which, at});
-        setPicking(null);
+        // A tap beside every slope closes nothing: the route window ends that wait itself.
+        if (which !== 'avoid') setPicking(null);
     }, [picking, wants, meetPicking, openMeetSet]);
     const dropPin = useCallback((at: LatLon) => {
         setPin({at, label: null, time: null, mine: true});
@@ -517,6 +519,16 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const routeHere = (id: 'segment' | 'descent' | 'estimate') => {
         const at = taps[id];
         return hasRoutes(manifest) && at ? () => routeTo(at) : undefined;
+    };
+    // A route is planned: the cards then also offer their place as a stop, or as a place to keep away from.
+    const [add, setAdd] = useState<AddPlace | null>(null);
+    const wayTap = useRef<((i: number) => void) | null>(null);
+    const onWay = useCallback((i: number) => wayTap.current?.(i), []);
+    const placeOn = (id: 'segment' | 'descent' | 'estimate' | 'pin' | 'hut', say: Pick<AddPlace, 'kind' | 'name'>): RoutePlaceActions | undefined => {
+        const at = id === 'hut' ? hut?.at : taps[id];
+        if (!sheets.route || !planned || !at) return undefined;
+        const put = (what: AddPlace['what']) => () => { hide(id); setAdd({at, ...say, what}); show('route'); };
+        return {onStop: put('stop'), onAvoid: id === 'hut' ? undefined : put('avoid')};
     };
     const share = useCallback(async (link: SharedLink) => {
         const base = window.location.origin + window.location.pathname;
@@ -787,7 +799,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} circles={circles} otherAreas={others} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faint && activeLayer === 'piste' ? reports.closed : NO_LINES} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={sun.selectEdge} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faint && activeLayer === 'piste' ? reports.closed : NO_LINES} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={sun.selectEdge} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
@@ -900,7 +912,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
             {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}
-                             onRouteHere={routeFromMe} onBox={setCardBox}
+                             onRouteHere={routeFromMe} place={placeOn('pin', {name: pin.label?.trim() || null})} onBox={setCardBox}
                              onMeetHere={live.canMeet ? () => openMeetSet(pin.at, cleanLabel(pin.label), 'fastest', false) : undefined}
                              onShare={() => void share({kind: 'pin', at: pin.at, label: pin.label?.trim() || null, time: pin.time})}/>}
             {live.enabled && <MeetSetCard open={isOpen(sheets, 'meetSet')} label={meetDraft?.label ?? ''} suggestion={meetDraft?.suggestion}
@@ -914,11 +926,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                           }}/>}
             {hasRoutes(manifest) && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets, together)} onTop={sheets.top === 'route'} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} onWants={setWants} picked={picked} onShare={share}
-                                           following={following} onGo={go} fixAt={fixAt} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
+                                           following={following} onGo={go} fix={fix} add={add} onSay={showToast} wayTap={wayTap} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}
                                            wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={followBarShown} lastFix={lastFix.current}
-                                       onReroute={setFixAt} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
+                                       stopNames={planned?.stops} onReroute={(at, passed) => setFix({at, passed})} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
                                        onProgress={p => { progress.current = p; }} pace={pace}/>}
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
@@ -931,12 +943,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <EmbedSheet resort={isOpen(sheets, 'embed') ? resort : null} onClose={() => hide('embed')}/>
             <MyAreasSheet mine={ownAreas.mine} open={isOpen(sheets, 'areas')} onClose={() => hide('areas')} onArea={showArea} onShare={() => void ownAreas.share()} busy={ownAreas.busy}/>
             {shownDay && <ShownDaySheet day={shownDay} numbers={dayNumbers} open={isOpen(sheets, 'shownDay')} onClose={() => hide('shownDay')} onShare={() => void dayPicture.share()} busy={dayPicture.busy}/>}
-            <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} onBox={setCardBox}/>
+            <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} place={placeOn('descent', {kind: 'slope'})} onBox={setCardBox}/>
             <HutSheet hut={isOpen(sheets, 'hut') ? hut : null} onClose={() => hide('hut')} onBox={setCardBox}
-                      onRouteHere={hasRoutes(manifest) && hut ? () => routeTo(hut.at) : undefined}
+                      onRouteHere={hasRoutes(manifest) && hut ? () => routeTo(hut.at) : undefined} place={placeOn('hut', {name: hut?.name ?? (hut && t(HUT_LABEL[hut.kind]))})}
                       onMeetHere={live.canMeet && hut ? () => openMeetSet(hut.at, cleanLabel(hut.name ?? t(HUT_LABEL[hut.kind])), 'fastest', false) : undefined}/>
-            <EstimateSheet status={reports} estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} onBox={setCardBox}/>
-            {manifest.segstats && <SegmentSheet status={reports} lines={segmentLines} statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} onBox={setCardBox}/>}
+            <EstimateSheet status={reports} estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} place={placeOn('estimate', {kind: 'slope'})} onBox={setCardBox}/>
+            {manifest.segstats && <SegmentSheet status={reports} lines={segmentLines} statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} place={placeOn('segment', {kind: 'slope'})} onBox={setCardBox}/>}
             {tourShown && <Tour intro={tour === 'first'} parts={{routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled()}} wide={wide} onEnd={endTour}
                                 onSignIn={dayEnabled() && !daySession.signedIn ? () => { endTour(); openAccount(); } : undefined}/>}
         </div>

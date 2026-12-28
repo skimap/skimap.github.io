@@ -7,7 +7,7 @@ import type {SheetBox} from '../map/keepInView'
 import {Button} from '../ui/Button'
 import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
-import {cardFooter} from './RouteHereButton'
+import {cardFooter, type RoutePlaceActions} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 
 interface DescentSheetProps {
@@ -19,6 +19,8 @@ interface DescentSheetProps {
     onReport?: (target: string) => void;
     /** Plans the way to the tapped point; absent on a map without routes. */
     onRouteHere?: () => void;
+    /** While a route is planned. */
+    place?: RoutePlaceActions;
     onBox?: (box: SheetBox | null) => void;
 }
 
@@ -41,7 +43,7 @@ export function DescentBody({stats, onReport}: { stats: DescentStats; onReport?:
 }
 
 /** Numbers for one tapped descent. Project 2's segment sheet replaces it. */
-export default function DescentSheet({statsUrl, id, onClose, onReport, onRouteHere, onBox}: DescentSheetProps) {
+export default function DescentSheet({statsUrl, id, onClose, onReport, onRouteHere, place, onBox}: DescentSheetProps) {
     const {lang, t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     useBackClose(id !== null, onClose);
@@ -61,7 +63,7 @@ export default function DescentSheet({statsUrl, id, onClose, onReport, onRouteHe
     const date = state.status === 'ready' ? formatDate(state.stats.date, lang) : null;
     return (
         <BottomSheet open={id !== null} onClose={onClose} onBox={onBox} title={t('sheet.title')} subtitle={date}
-                     footer={cardFooter(state.status === 'ready', onRouteHere)}>
+                     footer={cardFooter(state.status === 'ready', onRouteHere, place)}>
             <div className="flex flex-col gap-3" data-testid="descent-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}

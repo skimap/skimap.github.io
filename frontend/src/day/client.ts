@@ -53,8 +53,8 @@ export const NAME_MIN = 2
 export const NAME_MAX = 80
 /** An older day server sends no names. */
 export interface AdminView { reported: ReportedItem[]; recent: RecentUpload[]; disk_low?: boolean; names?: NameIdea[]; named?: AreaName[] }
-export type AdminAction = 'restore' | 'official'
-export type TrackAction = 'hide' | 'restore' | 'official' | 'dismiss'
+export type AdminAction = 'restore' | 'accept' | 'official'
+export type TrackAction = 'hide' | 'restore' | 'accept' | 'official' | 'dismiss'
 
 const TIMEOUT_MS = 8000
 /** A GPX can be 5 MB, sent from a phone on a slope: an abort mid-upload could leave a stored upload the user then repeats. */

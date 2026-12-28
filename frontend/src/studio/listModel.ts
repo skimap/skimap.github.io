@@ -14,8 +14,7 @@ const MATCH: Record<Filter, (r: Row) => boolean> = {
   reported: r => live(r) && !!r.reported,
   warnings: r => live(r) && (r.warnings?.length ?? 0) > 0,
   approved: r => live(r) && r.checked,
-  // For a skier's day `checked` is the server's official flag.
-  official: r => live(r) && (r.source === 'archive' || r.checked),
+  official: r => live(r) && !!r.official,
   all: live,
 }
 

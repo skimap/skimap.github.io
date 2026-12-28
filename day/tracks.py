@@ -24,7 +24,7 @@ from .resorts import RESORT_KM, bbox_of, guess_resort
 
 STATES = ("map", "unsorted", "bin")
 ACTIONS = ("accept", "bin", "restore", "meta", "edits")
-BATCH_ACTIONS = ("accept", "bin", "hide", "official")
+BATCH_ACTIONS = ("accept", "bin", "hide", "official", "unofficial")
 BATCH_MAX = 500
 JUMP_MS = 55.0  # a step faster than this is a jump (nobody skis it)
 FAST_MS = 25.0  # a 95th-percentile speed over this is a road or a car
@@ -33,17 +33,21 @@ OUTSIDE_KM = 2.0
 M_DEG = 111_195.0  # metres per degree of latitude
 META_DAY = ("resort",)
 META_ARCHIVE = ("resort", "skier", "date")
-FIELD_COLS = ("state", "was", "checked", "resort", "skier", "date", "edits")
+FIELD_COLS = ("state", "was", "checked", "official", "resort", "skier", "date", "edits")
+FLAG_COLS = ("checked", "official")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 DATE_MIN = datetime(1990, 1, 1, tzinfo=timezone.utc)
+# A skier's day has its date in `uploads`. Only the staff routes give these rows out.
 ROW_SQL = (
-    "select t.id, t.source, t.path, t.resort, t.skier, t.date, t.state, t.checked, t.edits, t.points, "
+    "select t.id, t.source, t.path, t.resort, t.skier, "
+    "case when t.source='day' then (select u.date from uploads u where u.id=t.orig) else t.date end, "
+    "t.state, t.checked, t.edits, t.points, "
     "t.bbox, t.added, t.changed, "
     "case when t.source='day' then (select count(*) from parts p where p.upload=t.orig) else 0 end, "
     "case when t.source='day' then coalesce((select max(p.official) from parts p where p.upload=t.orig), 0) "
     "else t.checked end, "
     "case when t.source='day' then coalesce((select min(p.hidden) from parts p where p.upload=t.orig), 0) "
-    "else exists(select 1 from hidden_tracks h where h.name=t.id) end "
+    "else exists(select 1 from hidden_tracks h where h.name=t.id) end, t.official "
     "from tracks t ")
 
 
@@ -158,7 +162,7 @@ class TracksMixin:
                 out[k] = self._open_targets(name)
             elif k in FIELD_COLS and core is not None:
                 (v,) = db.execute(f"select {k} from tracks where id=?", (target,)).fetchone()
-                out[k] = bool(v) if k == "checked" else v
+                out[k] = bool(v) if k in FLAG_COLS else v
         return out
 
     def _open_targets(self, target):
@@ -190,7 +194,11 @@ class TracksMixin:
         cols = [k for k in FIELD_COLS if k in fields]
         if cols:
             db.execute("update tracks set " + ", ".join(f"{k}=?" for k in cols) + " where id=?",
-                       [int(fields[k]) if k == "checked" else fields[k] for k in cols] + [target])
+                       [int(fields[k]) if k in FLAG_COLS else fields[k] for k in cols] + [target])
+        if "parts" in fields or "checked" in fields:  # an approval taken back takes the Official mark with it
+            db.execute("update tracks set official=0 where id=? and official=1 and not case when source='day' "
+                       "then exists(select 1 from parts p where p.upload=orig and p.official=1) else checked end",
+                       (target,))
         if "resort" in cols or "edits" in cols:  # warnings follow the resort and the edited points
             db.execute("update tracks set warn=null where id=?", (target,))
         if "open" in fields:
@@ -208,9 +216,10 @@ class TracksMixin:
 
     def _row_of(self, r):
         (tid, source, path, resort, skier, date, state, _checked, edits, points, bbox, added, changed,
-         parts, checked, hidden) = r
+         parts, checked, hidden, official) = r
         return {"id": tid, "source": source, "label": path if source == "archive" else None,
                 "resort": resort, "skier": skier, "date": date, "state": state, "checked": bool(checked),
+                "official": bool(official),
                 "edits": json.loads(edits) if edits else None, "points": points, "parts": parts,
                 "hidden": bool(hidden), "added": added, "changed": changed,
                 "bbox": json.loads(bbox) if bbox else None}
@@ -497,41 +506,54 @@ class TracksMixin:
         def stamp():
             self._db.execute("update tracks set changed=? where id=?", (now, track_id))
 
-        if action in ("hide", "official"):
+        if action == "unofficial":  # the approval stays, and nothing on the map waits for this: no stamp
+            def apply():
+                self._db.execute("update tracks set official=0 where id=?", (track_id,))
+            keys = ("official",)
+        elif action == "hide":
             if source == "day":
                 def apply():
-                    self._db.execute("update parts set hidden=?, official=case when ? then 1 else official end "
-                                     "where upload=?", (int(action == "hide"), int(action == "official"), orig))
+                    self._db.execute("update parts set hidden=1 where upload=?", (orig,))
                     self._resolve_reports(track_id, source, orig)
                     stamp()
                 keys = ("parts", "open")
-            elif action == "hide":
+            else:
                 def apply():
                     self._db.execute("insert or ignore into hidden_tracks(name) values(?)", (track_id,))
                     self._resolve_reports(track_id, source, orig)
                     stamp()
                 keys = ("hidden", "open")
+        elif action == "official":  # approves the file as well
+            if source == "day":
+                def apply():
+                    self._db.execute("update parts set official=1, hidden=0 where upload=?", (orig,))
+                    self._db.execute("update tracks set official=1 where id=?", (track_id,))
+                    self._resolve_reports(track_id, source, orig)
+                    stamp()
+                keys = ("parts", "official", "open")
             else:
                 def apply():
-                    self._db.execute("update tracks set checked=1 where id=?", (track_id,))
+                    self._db.execute("update tracks set checked=1, official=1, "
+                                     "state=case when state='unsorted' then 'map' else state end where id=?",
+                                     (track_id,))
                     self._db.execute("delete from hidden_tracks where name=?", (track_id,))
                     self._resolve_reports(track_id, source, orig)
                     stamp()
-                keys = ("checked", "hidden", "open")
-        elif action == "accept":
+                keys = ("state", "checked", "official", "hidden", "open")
+        elif action == "accept":  # `official` is read only: Undo is refused while a later Official stands on this
             if source == "day":
                 def apply():
                     self._db.execute("update parts set official=1, hidden=0 where upload=?", (orig,))
                     self._resolve_reports(track_id, source, orig)
                     stamp()
-                keys = ("parts", "open")
+                keys = ("parts", "official", "open")
             else:
                 def apply():
                     self._db.execute("update tracks set checked=1, "
                                      "state=case when state='unsorted' then 'map' else state end where id=?",
                                      (track_id,))
                     stamp()
-                keys = ("state", "checked")
+                keys = ("state", "checked", "official")
         elif action == "bin":
             def apply():
                 self._db.execute("update tracks set was=state, state='bin' where id=?", (track_id,))

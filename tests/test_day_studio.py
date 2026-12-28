@@ -672,6 +672,101 @@ def test_undo_of_a_batch_reverts_every_track(store):
     assert code(e) == (409, "already_undone")
 
 
+def _marks(store, t):
+    row = store.track_row(t)
+    return row["checked"], row["official"]
+
+
+def _archive(store, state="unsorted"):
+    with store._db:
+        store._db.execute("insert into tracks(id, source, orig, path, state, added) values('a1','archive','x','a1.gpx',?,'2026-01-01')",
+                          (state,))
+    return "a1"
+
+
+def test_approving_does_not_make_a_file_official(store):
+    one, two = _days(store, 2)
+    store.track_action("editor1", one, "accept", {})
+    store.track_actions("editor1", [two, _archive(store)], "accept", {})
+    assert [_marks(store, t) for t in (one, two, "a1")] == [(True, False)] * 3
+
+
+def test_official_approves_and_unofficial_takes_back_the_mark_only(store, clock):
+    day, arch = _days(store, 1)[0], _archive(store)
+    store.track_actions("editor1", [day, arch], "official", {})
+    assert _marks(store, day) == _marks(store, arch) == (True, True)
+    assert store.track_row(arch)["state"] == "map"
+    changed = store.track_row(day)["changed"]
+    clock.t += 60
+    out = store.track_actions("editor1", [day, arch], "unofficial", {})
+    assert _marks(store, day) == _marks(store, arch) == (True, False)
+    assert store.track_row(day)["changed"] == changed  # the map does not wait for it
+    store.undo("editor1", out["log"])
+    assert _marks(store, day) == _marks(store, arch) == (True, True)
+
+
+def test_unofficial_leaves_a_hidden_day_hidden_and_reports_waiting(store):
+    day = _days(store, 1)[0]
+    store.track_actions("editor1", [day], "official", {})
+    store.track_actions("editor1", [day], "unofficial", {})
+    store.report(store.create_account("1.1.1.1"), "track", day, "gps_error")
+    assert store.track_row(day)["hidden"] is False  # still approved: the report waits for a person
+    assert [r["target"] for r in store.staff_reports()] == [day]
+    store.track_actions("editor1", [day], "hide", {})
+    store.track_actions("editor1", [day], "unofficial", {})
+    assert store.track_row(day)["hidden"] is True
+
+
+def test_marking_a_report_checked_does_not_make_the_day_official(store):
+    up, b = hidden_upload(store)
+    t = "day-" + up["id"]
+    store.admin_track(t, "accept", by="editor1")
+    assert _marks(store, t) == (True, False) and not store.track_row(t)["hidden"]
+    assert store.staff_reports() == []
+    store.undo("editor1", store.log_entries()["entries"][0]["id"])
+    assert _marks(store, t) == (False, False)
+    pid = up["id"] + "-0"
+    store.admin_action(pid, "accept", by="editor1")
+    assert _marks(store, t) == (True, False)
+    store.admin_action(pid, "official", by="editor1")
+    assert _marks(store, t) == (True, True)
+    store.undo("editor1", store.log_entries()["entries"][0]["id"])
+    assert _marks(store, t) == (True, False)
+    store.admin_track(t, "official", by="editor1")
+    assert _marks(store, t) == (True, True)
+
+
+def test_an_undone_approval_never_leaves_the_mark(store):
+    day, arch = _days(store, 1)[0], _archive(store)
+    out = store.track_actions("editor1", [day, arch], "accept", {})
+    store.track_actions("editor1", [day, arch], "official", {})
+    with pytest.raises(StoreError) as e:
+        store.undo("owner1", out["log"])
+    assert code(e) == (409, "changed_since")
+    # a row from when Approve did not note the mark
+    with store._db:
+        for col in ("before", "after"):
+            old = json.loads(store._db.execute(f"select {col} from log where id=?", (out["log"],)).fetchone()[0])
+            for fields in old.values():
+                fields.pop("official")
+            store._db.execute(f"update log set {col}=? where id=?", (json.dumps(old), out["log"]))
+    store.undo("owner1", out["log"])
+    assert _marks(store, day) == _marks(store, arch) == (False, False)
+
+
+def test_no_file_of_an_older_database_is_official(tmp_path, clock):
+    def opened():
+        return DayStore(str(tmp_path / "old"), SECRET, {"owner1"}, clock=clock, editors={"editor1"})
+    s = opened()
+    day, arch = _days(s, 1)[0], _archive(s)
+    s.track_actions("editor1", [day, arch], "accept", {})
+    with s._db:
+        s._db.execute("alter table tracks drop column official")
+    s._db.close()
+    s = opened()
+    assert _marks(s, day) == _marks(s, arch) == (True, False)
+
+
 def test_undo_of_a_batch_refuses_when_one_track_changed(store):
     a, b = _days(store, 2)
     out = store.track_actions("editor1", [a, b], "accept", {})

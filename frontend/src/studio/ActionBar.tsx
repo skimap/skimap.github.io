@@ -4,11 +4,11 @@ import {format, useLang, type StringKey} from '../i18n'
 import type {Row} from './listModel'
 import {KEY_CHIP, type Action} from './shortcuts'
 
-type Batch = 'approve' | 'bin' | 'hide' | 'official'
-export const BATCH_ACTIONS: Batch[] = ['approve', 'bin', 'hide', 'official']
+type Batch = 'approve' | 'bin' | 'hide' | 'official' | 'unofficial'
+export const BATCH_ACTIONS: Batch[] = ['approve', 'bin', 'hide', 'official', 'unofficial']
 
 const LABEL = {
-  approve: 'studio.do.approve', bin: 'studio.do.bin', hide: 'studio.do.hide', official: 'studio.do.official',
+  approve: 'studio.do.approve', bin: 'studio.do.bin', hide: 'studio.do.hide', official: 'studio.do.official', unofficial: 'studio.do.unofficial',
   undo: 'studio.act.undo', prev: 'studio.do.prev', next: 'studio.do.next',
 } as const satisfies Partial<Record<Action, StringKey>>
 
@@ -19,12 +19,13 @@ export function applies(action: Batch, r: Row): boolean {
     case 'approve': return !r.checked
     case 'bin': return true
     case 'hide': return !r.hidden
-    case 'official': return r.source === 'day' || r.hidden
+    case 'official': return !r.official || r.hidden
+    case 'unofficial': return !!r.official
   }
 }
 
-/** Which call an action makes: one file's Approve or Bin has its own route; Hide and Official (which have no
- *  single-file route for an unreported file) and anything on several files are one batch. */
+/** Which call an action makes: one file's Approve or Bin has its own route; Hide, Official and Unofficial (which have
+ *  no single-file route for an unreported file) and anything on several files are one batch. */
 export function callFor(action: Batch, count: number): 'track' | 'batch' {
   return count === 1 && (action === 'approve' || action === 'bin') ? 'track' : 'batch'
 }

@@ -21,7 +21,7 @@ it('names the resort and counts its files', () => {
 })
 it('shows each action with its key', () => {
   const h = render(['a'], [row('a')])
-  for (const [label, key] of [['Approve', 'A'], ['Bin', 'B'], ['Hide run', 'H'], ['Official', 'O'], ['Undo', 'Z'], ['‹ Prev', 'K'], ['Next ›', 'J']]) {
+  for (const [label, key] of [['Approve', 'A'], ['Bin', 'B'], ['Hide run', 'H'], ['Official', 'O'], ['Unofficial', 'U'], ['Undo', 'Z'], ['‹ Prev', 'K'], ['Next ›', 'J']]) {
     expect(button(h, label)).toContain(`>${key}</kbd>`)
   }
 })
@@ -47,17 +47,21 @@ it('works on the open file when nothing is ticked', () => {
 it('with a section open only Approve and Hide are on', () => {
   const h = render([], [row('a')], {section: {hidden: false}})
   expect(off(button(h, 'Approve'))).toBe(false); expect(off(button(h, 'Hide run'))).toBe(false)
-  expect(off(button(h, 'Bin'))).toBe(true); expect(off(button(h, 'Official'))).toBe(true)
+  expect(off(button(h, 'Bin'))).toBe(true); expect(off(button(h, 'Official'))).toBe(true); expect(off(button(h, 'Unofficial'))).toBe(true)
 })
-it('Official applies to a ski day or a hidden file, not an archive file already public', () => {
-  expect(applies('official', row('a'))).toBe(true)
-  expect(applies('official', row('a', {source: 'archive'}))).toBe(false)
-  expect(applies('official', row('a', {source: 'archive', hidden: true}))).toBe(true)
+it('Official applies to a file without the mark or a hidden one, Unofficial to one with it', () => {
+  for (const source of ['day', 'archive'] as const) {
+    const plain = row('a', {source, checked: true}), marked = row('a', {source, checked: true, official: true})
+    expect([applies('official', plain), applies('unofficial', plain)]).toEqual([true, false])
+    expect([applies('official', marked), applies('unofficial', marked)]).toEqual([false, true])
+    expect([applies('official', {...marked, hidden: true}), applies('unofficial', {...marked, hidden: true})]).toEqual([true, true])
+    expect(applies('unofficial', {...marked, state: 'bin'})).toBe(false)
+  }
 })
 
 it('routes one file to its own call for Approve and Bin, and everything else to a batch', () => {
   expect(callFor('approve', 1)).toBe('track'); expect(callFor('bin', 1)).toBe('track')
-  expect(callFor('hide', 1)).toBe('batch'); expect(callFor('official', 1)).toBe('batch')
+  expect(callFor('hide', 1)).toBe('batch'); expect(callFor('official', 1)).toBe('batch'); expect(callFor('unofficial', 1)).toBe('batch')
   expect(callFor('approve', 2)).toBe('batch'); expect(callFor('bin', 40)).toBe('batch')
 })
 

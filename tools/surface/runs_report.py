@@ -72,7 +72,7 @@ def report(points_csv, runs_path, lifts_path, cfg, label=''):
             tot[k] += d.stats[k]
         sh = replace(sh, mask=d.mask)
         s.gx = s.gy = s.fitted = s.covered = None
-        segs, _ = cut_segments(a, c, s, sh, cfg)
+        segs, _ = cut_segments(a, c, s, sh, cfg, strip=d.strip)
         n_seg += len(segs)
         widths += [sg.width_m for sg in segs]
         multi += sum(1 for n in on_runs(segs, s, rl) if n >= 2)

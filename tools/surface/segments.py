@@ -17,6 +17,7 @@ from scipy.spatial import cKDTree
 from skimage.morphology import skeletonize
 
 from tools.surface.area import to_lonlat
+from tools.surface.bands import move_outside, smooth_borders
 from tools.surface.colors import RISE_BELOW
 from tools.surface.junctions import CRUMB_CELLS, HALF, STEP, find_arms, headings
 from tools.surface.passes import covering_passes, piece_grade, read_passes
@@ -242,17 +243,18 @@ def _flatten(s, sh, rr, cc, value):
         grid[rr[no], cc[no]] = max(value, 0.0)
 
 
-def cut_segments(a, c, s, sh, cfg, official=None, unsure=None):
+def cut_segments(a, c, s, sh, cfg, official=None, unsure=None, strip=None):
     """(segments, label grid). Where the surface fits a climb that the passes do not make, s.along and
     sh.steep are corrected in place. With cfg['junctions']: official (load_runs output) votes on the
-    junctions, and the forks that may be junctions are added to the list `unsure`."""
+    junctions, the forks that may be junctions are added to the list `unsure`, and the edge of the skied ground
+    moves a little (bands.move_outside): in place too, and not over `strip`, the cells cut out along lifts."""
     mask = np.asarray(sh.mask, bool)
     labels = np.full(mask.shape, -1, np.int32)
     if not mask.any():
         return [], labels
     q = read_passes(a, c)
     if cfg['junctions']:
-        segs, labels = _along_arms(a, c, s, sh, cfg, official, unsure, q)
+        segs, labels = _along_arms(a, c, s, sh, cfg, official, unsure, strip, q)
     else:
         segs, labels = _along_skeleton(a, s, sh, cfg, q)
     counted = covering_passes(a, c, labels, s, segs, [sg.line for sg in segs], cfg, q)
@@ -360,9 +362,10 @@ def _face_arms(s, sh, cfg, arms, sm):
         sh.thin[rr[new], cc[new]] = s.passes[rr[new], cc[new]] < cfg['thin_passes']
 
 
-def _along_arms(a, c, s, sh, cfg, official, unsure, q):
+def _along_arms(a, c, s, sh, cfg, official, unsure, strip, q):
     """Segments of the arms: each cut across at its junctions, then by steepness; a hub is one segment."""
     got = find_arms(a, c, s, sh, cfg, official)
+    move_outside(got, s, sh, strip, cfg)
     _face_arms(s, sh, cfg, got.arms, got.samples)
     key, nx = a.key, got.owner.shape[1]
     hubs = [k for k, g in enumerate(got.arms) if g.kind == 'hub']
@@ -386,6 +389,8 @@ def _along_arms(a, c, s, sh, cfg, official, unsure, q):
     pieces = []  # (arm index, from, to, ends)
     for k, arm in enumerate(got.arms):
         rr, cc = np.divmod(arm.cells, nx)
+        if not len(rr):
+            continue
         if arm.kind == 'hub':
             size = max(float(np.ptp(rr)), float(np.ptp(cc))) * s.cell + s.cell
             labels[rr, cc] = len(pieces)
@@ -429,6 +434,8 @@ def _along_arms(a, c, s, sh, cfg, official, unsure, q):
           {n for n, p in enumerate(pieces) if got.arms[p[0]].kind == 'hub'})
     _split_apart(labels, pieces, s, got.arms, cfg['min_segment_m'])
     _straighten(labels)
+    _no_blobs(labels)
+    smooth_borders(labels, s.cell)
     _no_blobs(labels)
 
     segs, number = [], {}

@@ -12,10 +12,10 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+from tools.surface.bands import STEP, Band, deal
 from tools.surface.officials import _densify, group_key
 from tools.surface.passes import MAX_BRIDGE_M
 
-STEP = 5.0
 HALF = 6            # samples either side of a heading: a 60 m chord
 GRADE_HALF = 3      # samples either side of a grade: about 30 m
 REACH = 12.0        # a pass covers the cells this close to it
@@ -51,6 +51,7 @@ class Arm:
     at: np.ndarray = None       # metres along the path, one per cell
     cuts: list = field(default_factory=list)  # metres along the path where a junction cuts it
     trim: tuple = (0.0, 0.0)    # metres of hook taken off its two ends: still skied, so still its length
+    band: Band = None           # the ground beside the path that is the arm's (bands.py); a hub or a stub has none
 
 
 @dataclass
@@ -550,7 +551,6 @@ class Piece:
         unless it is a side arm (a real junction ties it to some arm) or lies further out than the other one could
         have claimed: two slopes side by side would become one, too wide to lie on either official run."""
         tied = {j.side for j in js if j.valid}
-        merged = False
         g = self._grid()
         for k in range(len(self.arms) - 1, -1, -1):
             mine = np.flatnonzero(self.owner == k)
@@ -583,8 +583,20 @@ class Piece:
             if best:
                 self.owner[mine] = best[1]
                 g.ravel()[self.cells[mine]] = best[1]
-                merged = True
-        return merged
+
+    def bands(self):
+        """The ground dealt out anew, to the arm in whose band it lies deepest."""
+        lines = [None if arm.kind == 'hub' else smooth(arm.path) for arm in self.arms]
+        lines = [None if p is None else (p, headings(p, HALF)) for p in lines]
+        self.owner, bands = deal(lines, self.owner, self.cxy, self.cell)
+        for arm, band in zip(self.arms, bands):
+            arm.band = band
+        for _ in range(3):  # a bit cut off from its arm goes to a neighbour, which may cut off another
+            bad = self._crumbs()
+            if not len(bad):
+                break
+            self.owner[bad] = -1
+            self._give(bad, np.flatnonzero(self.owner >= 0))
 
     # ---- junctions
     def junctions(self, official=None):
@@ -698,9 +710,9 @@ class Piece:
                 head = int(np.flatnonzero((arm.path == path[0]).all(axis=1))[0])
                 arm.trim = (head * STEP, (len(arm.path) - head - len(path)) * STEP)
                 arm.path = path
+        self.merge_parallel(self.junctions(official))
+        self.bands()
         js = self.junctions(official)
-        if self.merge_parallel(js):
-            js = self.junctions(official)
         self.links()
         used = np.unique(self.owner)
         new = {int(k): n for n, k in enumerate(used)}

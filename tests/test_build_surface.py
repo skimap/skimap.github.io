@@ -362,7 +362,7 @@ def test_studio_json_lists_the_unsure_forks_between_published_segments(tmp_path,
     fork = {'c': [10.0, 47.0], 'angle': 30, 'passes': 1, 'segs': ['s1', 's2']}
 
     def cut(*args):
-        args[-1].extend([fork, dict(fork, segs=['s1', 'gone'])])
+        args[6].extend([fork, dict(fork, segs=['s1', 'gone'])])
         return [], None
     monkeypatch.setattr(bs, 'cut_segments', cut)
     out = build_surface(tmp_path / 'p.csv', None, tmp_path / 'out', load_config()['surface'])

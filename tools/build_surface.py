@@ -194,7 +194,7 @@ def _area_work(job: AreaJob, folder: Path) -> dict:
     # the segment stage reads only these grids; the rest is dead weight on the big areas
     s.gx = s.gy = s.covered = s.fitted = None
     unsure = []  # forks that may be junctions, for the studio
-    segs, labels = cut_segments(a, cc, s, sh, cfg, rl or None, unsure)
+    segs, labels = cut_segments(a, cc, s, sh, cfg, rl or None, unsure, d.strip)
     s.passes = None  # the cuts weigh their bins by it
     matches = {}
     if job.runs is not None and segs:

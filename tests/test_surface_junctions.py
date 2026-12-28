@@ -433,6 +433,33 @@ def test_a_thin_spike_along_a_flat_area_goes_to_the_flat_area():
     assert np.array_equal(labels, want)
 
 
+def test_a_strip_between_two_other_slopes_goes_to_them():
+    labels = np.full((80, 90), -1)
+    labels[5:75, 5:42] = 0
+    labels[5:75, 42:80] = 1
+    want = labels.copy()
+    labels[35:42, 25:42] = 1  # 21 m wide, 51 m into the slope beside it
+    _no_blobs(labels)
+    assert (labels == want).mean() > 0.995
+    # the same strip over open snow borders nothing else, and a slope narrow all along has no strips
+    labels = np.full((80, 90), -1)
+    labels[5:75, 42:80] = 1
+    labels[35:42, 25:42] = 1
+    labels[5:75, 82:89] = 0
+    want = labels.copy()
+    _no_blobs(labels)
+    assert np.array_equal(labels, want)
+
+
+def test_skiers_near_the_slope_beside_do_not_cut_a_strip_out_of_it():
+    left = [track((x, 600), (x, 0)) for x in range(-20, 21, 5)]
+    right = [track((x, 600), (x, 0)) for x in range(70, 131, 10)]
+    near = [track((70, 600), (70, 350), (x, 325), (x, 285), (70, 260), (70, 0)) for x in (38, 54)]
+    _, s, segs, labels, _ = run(left + right + near)
+    assert {at(s, labels, 100, y) for y in range(100, 501, 10)} == {at(s, labels, 100, 300)}
+    assert at(s, labels, 0, 300) != at(s, labels, 100, 300)
+
+
 def test_a_large_cut_off_part_is_a_segment_of_its_own_and_a_short_one_joins_its_neighbour():
     labels = np.full((150, 40), -1)
     labels[:100, 5:20] = 0

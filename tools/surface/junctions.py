@@ -406,6 +406,11 @@ class Piece:
         beside = np.flatnonzero(turn <= par)
         take = np.zeros(len(f), bool)
         take[beside] = _chain(j[beside], u[beside], gap_m)
+        hop = self._hops(f[beside], take[beside]) if len(beside) else take[beside]
+        if hop.any():  # what hung on by them goes too
+            stay = beside[take[beside] & ~hop]
+            take[beside] = False
+            take[stay] = _chain(j[stay], u[stay], gap_m)
         rest = np.flatnonzero(turn > par)
         if len(rest):
             room = gap_m * np.clip(1 - (turn[rest] - par) / max(self.turn - par, 1e-9), 0, 1)
@@ -413,6 +418,22 @@ class Piece:
             held = np.r_[np.c_[np.arange(len(path)) * 1000.0, np.zeros(len(path))], np.c_[j[take] * 1000.0, u[take]]]
             take[rest] = cKDTree(held).query(np.c_[j[rest] * 1000.0, u[rest]])[0] <= room
         return take
+
+    def _hops(self, f, take):
+        """Which of the samples f the chain took from a pass of the slope beside this one: it left out what the same
+        pass skied before and after, over less than min_segment_m between. The chain crosses to that slope wherever
+        a single skier came close to it, and a strip right across it would cut it in two."""
+        o = np.argsort(f)
+        g, t = f[o], take[o]
+        new = np.flatnonzero(np.r_[True, (np.diff(t) != 0) | (self.lo[g[1:]] != self.lo[g[:-1]])])
+        last = np.r_[new[1:], len(g)] - 1
+        line, took = self.lo[g[new]], t[new]
+        between = np.zeros(len(new), bool)  # the stretches either side are the same pass, left out
+        between[1:-1] = (line[1:-1] == line[:-2]) & (line[1:-1] == line[2:])
+        short = (g[last] - g[new] + 1) * STEP < self.cfg['min_segment_m']
+        out = np.zeros(len(f), bool)
+        out[o] = np.repeat(took & between & short, last - new + 1)
+        return out
 
     def _claim(self, path, k):
         """The cells of the passes that ski along the path, side by side with gaps up to strip_gap_m."""

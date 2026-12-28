@@ -1,6 +1,6 @@
 # The third cut: "A lejtő" (the slope)
 
-One long film (2 min 37 s, 1080x1920) for people who have never seen the app. The owner said yes to its storyboard on 24 December and to the new order on 26 December: one ski day, from what is missing to the upload that fills a gap. When the film is approved it takes the place of the second cut (`../SPEC.md`), and the lower shape is made too.
+One long film (2 min 47 s, 1080x1920) for people who have never seen the app. The owner said yes to its storyboard on 24 December and to the new order on 26 December: one ski day, from what is missing to the upload that fills a gap. When the film is approved it takes the place of the second cut (`../SPEC.md`), and the lower shape is made too.
 
 **One idea leads it.** The line of a slope opens, and the app is inside; it closes, and is a slope again. There are few other changes between scenes: the recorded runs lie where the map then opens, and the picture closes into the icon on a phone, whose tiles grow into the bars of the signal.
 
@@ -8,30 +8,35 @@ Scenes 1 to 3 and the way with a child (`film.js`) are written in the first stor
 
 | Film s | Words | Picture | True because |
 |---|---|---|---|
-| 0–6 | Kék pálya. Könnyű. / Aztán hirtelen meredek. | drawn: a skier on 18 %, then on 37 % | the angle is the true one of 37 %, the average of the opening case (`../FACTS.md`); the line turns red where the app does, at 25 % |
+| 0–6 | Kék pálya. Könnyű. / Aztán hirtelen meredek. | drawn: a skier on 18 %, then on 34 % | the angle is the true one of 34 %, the average of the opening case (`../FACTS.md`); the line turns red where the app does, at 25 % |
 | 6–9 | Ez a térkép előre mutatja. | take `dive`, the real map at that place | marked blue, red on the map |
 | 9–14 | A szín itt a meredekség. Kék 25 %-ig, Piros 25–40 %, Fekete 40 % felett | drawn: 15, 32 and 52 % | blue to 25 %, red to 40 %, black above (`frontend/src/legend.ts`) |
-| 14–22 | Koppints egy szakaszra. / 37 % az átlag ezen a szakaszon. A pályát kéknek jelölik. | `dive`: the whole ski area, down to the section, a tap | the app's own card, in the picture at the same time |
-| 22–36 | Honnan tudja? / 4 700+ lesiklás. Mindet síelők rögzítették. / Ebből lett a térkép. | drawn: a phone leaves a line; it becomes the first of the real recorded runs of Kaprun (`runs.mjs`), and the map opens over them | the number is that of all recorded runs on the map, rounded down, because it changes every night (`COUNT` in `film.js`, `../FACTS.md`); the lines are the live map's own |
+| 14–22 | Koppints egy szakaszra. / 34 % az átlag ezen a szakaszon. A pályát kéknek jelölik. | `dive`: the whole ski area, down to the section, a tap | the app's own card, in the picture at the same time |
+| 22–36 | Honnan tudja? / 4 900+ lesiklás. Mindet síelők rögzítették. / Ebből lett a térkép. | drawn: a phone leaves a line; it becomes the first of the real recorded runs of Kaprun (`runs.mjs`), and the map opens over them | the number is that of all recorded runs on the map, rounded down, because it changes every night (`COUNT` in `film.js`, `../FACTS.md`); the lines are the live map's own |
 | 36–49 | Hochkaron 25 pálya van. / 17-ről már van adat. / 8-ról még nincs. / Ehhez te kellesz. | `resort`, then 25 drawn slopes; a skier sets off on one of the missing ones | "A 25 jelölt pályából 17 pályáról van felvétel", in the picture; which of the drawn ones are missing means nothing |
 | 49–60 | Előző este. Nem tudod a síterep nevét? / Írj be egy közeli települést. / Megvan: Síaréna Vibe Park. | `town`: "Eplény" typed, the ski area chosen, the map flies there | the app's own list: "Eplény" stands under the name |
-| 60–66 | Kiteheted a főképernyődre. A menüben: Offline térképek. | drawn: the picture closes into the icon on a phone | the sheet "Offline térképek" has the way to do it. It comes before the saved map on purpose: on an iPhone the app on the home screen does not see what was saved in Safari |
-| 66–76 | Nem lesz térerő? / Mentsd el előre. / Utána internet nélkül is megy. | `offline`: saved, then the network of the filming browser is switched off and the map is moved | what is on the screen comes from the saved area; the app says "Offline · mentett térkép" |
-| 76–90 | Reggel. Gyerekkel mennél le? A leggyorsabb úton van fekete rész. / Kérj csak kék utat. / Végig kéken. 3 perccel hosszabb, és sehol sem meredekebb 22 %-nál. | `route`: Leggyorsabb, then Kékig | the app's own numbers, shown below: 11 minutes and 41 %, 14 minutes and 22 % |
-| 90–95 | Indulsz? Egy gomb. / Megmondja, merre tovább. | `ride`: "Indítás", then a time-lapse on the same blue way | the app's own bar; the place is given by `shots.mjs`, it is nobody's position |
-| 95–106 | Délelőtt. Hol süt a nap? / Kék: még árnyékban. / Sárga: itt már süt. Itt a szín a napsütés, előrejelzésből. | drawn: the sun comes over a slope; take `sun`, 8:00 to 11:00 | the app's own colours; the real forecast for 26 December, in the picture |
-| 106–111 | Kérj odáig napos utat. / Másik pálya, ugyanoda. | `sunny`: the same top and bottom, two runs side by side | the app's own line, in the picture: "≈95% napon ≈30% helyett · 1 perccel hosszabb · becslés" |
-| 111–122 | Délután. Hol lehet Peti? / Koppints: itt találkozunk. / A barátaid látják, mikor érsz oda. All the while: A nevek és a helyek kitaláltak. | `friends`, on a server on this machine | made-up names and places |
-| 122–125 | Csak megnyitva küldi a helyed. | drawn: the app closes, and the dot over the skier goes out | posting stops while the page is hidden (`useLive.ts`); a web page has no location in the background |
-| 125–141 | Este. 1. Töltsd le a síelésed. GPX vagy FIT, a sportappodból. / 2. Válaszd ki a fájlt. siterkep.hu, Új nap. Be kell lépned. / 3. Nézd meg, és tedd fel. Név és dátum nélkül kerül fel. | drawn: the line of the day becomes a file; `add`, the owner's own day, with their yes | the app's own words; no app is named, on the owner's wish; "dátum, pontos idő, név és fiók nélkül" is in the privacy page |
-| 141–147 | Másnap már rajta van. Egy pályával kevesebb hiányzik. | drawn: the 25 slopes again, one of the missing ones is skied and gets its colours | the map is made again every night; the slope and its colours are an example |
-| 147–157 | siterkep.hu. Ingyenes. Síelők rajzolják, síelőknek. / Keresd meg a síterepedet, és tedd fel egy síelős napodat! | drawn | the slopes in colour come from the ski days people added |
+| 60–71 | 3 000+ síterepnek van saját oldala. / Ötnapos előrejelzés. Hőmérséklet és friss hó. / Mi van nyitva? Liftek és pályák, ahol a síterep közli. | `page`: the name of the ski area is touched, its page opens, then the list of lifts | `areas.json` has over 3 000 ski areas with a page; the weather and the count of open lifts are the live ones of the evening of filming, with the time of the last report beside them, so the scene stands in the evening |
+| 71–77 | Kiteheted a főképernyődre. A menüben: Offline térképek. | drawn: the picture closes into the icon on a phone | the sheet "Offline térképek" has the way to do it. It comes before the saved map on purpose: on an iPhone the app on the home screen does not see what was saved in Safari |
+| 77–87 | Nem lesz térerő? / Mentsd el előre. / Utána internet nélkül is megy. | `offline`: saved, then the network of the filming browser is switched off and the map is moved | what is on the screen comes from the saved area; the app says "Offline · mentett térkép" |
+| 87–101 | Reggel. Gyerekkel mennél le? A leggyorsabb úton van fekete rész. / Kérj csak kék utat. / Végig kéken. 5 perccel hosszabb, és sehol sem meredekebb 22 %-nál. | `route`: Leggyorsabb, then Kékig | the app's own numbers, shown below: 9 minutes and 41 %, 14 minutes and 22 % |
+| 101–106 | Indulsz? Egy gomb. / Megmondja, merre tovább. | `ride`: "Indítás", then a time-lapse on the same blue way | the app's own bar; the place is given by `shots.mjs`, it is nobody's position |
+| 106–117 | Délelőtt. Hol süt a nap? / Kék: még árnyékban. / Sárga: itt már süt. Itt a szín a napsütés, előrejelzésből. | drawn: the sun comes over a slope; take `sun`, 8:00 to 11:00 | the app's own colours; the real forecast for 26 December, in the picture |
+| 117–122 | Válaszd a naposat. / Másik pálya, ugyanoda. | `sunny`: the same top and bottom, two runs side by side | the app offers both ways, and says in the picture how much of each is in the sun: 30 % and 90 %, 4 minutes each |
+| 122–133 | Délután. Hol lehet Peti? / Koppints: itt találkozunk. / A barátaid látják, mikor érsz oda. All the while: A nevek és a helyek kitaláltak. | `friends`, on a server on this machine | made-up names and places |
+| 133–136 | Csak megnyitva küldi a helyed. | drawn: the app closes, and the dot over the skier goes out | posting stops while the page is hidden (`useLive.ts`); a web page has no location in the background |
+| 136–152 | Este. 1. Töltsd le a síelésed. GPX vagy FIT, a sportappodból. / 2. Válaszd ki a fájlt. siterkep.hu, Új nap. Be kell lépned. / 3. Nézd meg, és tedd fel. Név és dátum nélkül kerül fel. | drawn: the line of the day becomes a file; `add`, the owner's own day, with their yes | the app's own words; no app is named, on the owner's wish; "dátum, pontos idő, név és fiók nélkül" is in the privacy page |
+| 152–158 | Másnap már rajta van. Egy pályával kevesebb hiányzik. | drawn: the 25 slopes again, one of the missing ones is skied and gets its colours | the map is made again every night; the slope and its colours are an example |
+| 158–167 | siterkep.hu. Ingyenes. Síelők rajzolják, síelőknek. / Keresd meg a síterepedet, és tedd fel egy síelős napodat! | drawn | the slopes in colour come from the ski days people added |
 
-**The day in the middle** (from 46 s to 144 s) has a small word for the time over the headings (`.when`), a light of its own behind everything (`.sky`), and the line of the day at the top, which grows until it becomes the GPX file (`dayline` in `film2.js`).
+**The day in the middle** (from 46 s to 155 s) has a small word for the time over the headings (`.when`), a light of its own behind everything (`.sky`), and the line of the day at the top, which grows until it becomes the GPX file (`dayline` in `film2.js`).
 
 **Reading time** (the owner, 26 December: long enough to read, and not to be misread). A line needs 0.7 s and one second more for every 15 letters, never less than 2 s. Where a scene is too short for its words, it gets a bar more; the music then needs that bar too. "Adat" for what people recorded: "felvétel" sounds like a video, and the owner did not like "nyomvonal". No disclaimer on the last card (the owner, 26 December); it stands in the post (`../POST.md`). A colour that does not mean steepness says so.
 
 **Touch marks.** Wherever the app is touched, a small, soft dot comes down on the place and one faint ring goes out (the owner: "more subtle"). Place and moment are those of the takes: `prepare.mjs` writes them to `assets/made/touches.js`.
+
+**What is closed is drawn faintly** on the day of the report, from 9:00 on. Only `page` is about that, so the scenes in which the colours speak are filmed with the clock on another day (`at` in `../shots.mjs`). Film `page` after 13:40, when the last report of the day is in.
+
+**The ways are the planner's.** When it changes, `route` and `ride` may need another start: a fastest way with a black part and no lift, and a longer one on blue with next to no walking.
 
 **The sun scenes have a date.** Under clouds the app says so and does not plan by the sun, so they are filmed for a day with sun in the real forecast. Film them again near the day of posting, and read the numbers again: the fastest way changes as people add ski days, so `sunny` may need two other points.
 
@@ -69,7 +74,8 @@ node video/film.mjs --shot town --size 1080x1920 --keep      # the same for ride
 node video/film.mjs --shot dive --size 1188x2112 --keep      # the camera goes a little closer here, and on `route`
 node video/film.mjs --shot route --size 1620x3240 --keep
 node video/film.mjs --shot sun --size 1080x2160 --keep       # the same for sunny
-node video/film.mjs --shot resort --size 1080x2700 --keep
+node video/film.mjs --shot resort --size 1080x3600 --keep
+node video/film.mjs --shot page --size 1080x2700 --keep
 node video/film.mjs --shot huts --size 1080x2160 --keep      # for the short film `features`
 node video/film.mjs --shot friends --size 1080x1920 --keep --site http://localhost:5199
 node video/film.mjs --shot add --size 1080x1920 --keep --site http://localhost:5199 --token T --gpx FILE

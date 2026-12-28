@@ -5,13 +5,13 @@
   const tl = gsap.timeline({ paused: true }), kit = window.KIT(tl), { W, H, TOP, el, back, front, band, show, stroke, hill, ridges, rider, light, sayAt, at } = kit, film = { t: 0 };
   // The scenes are written in the storyboard's seconds; BARS sets their changes on the bars of the music (score.py).
   const BARS = [[0, 0], [3.15, 3.15], [5.85, 5.85], [8.6, 8.55], [10.3, 10.25], [11.25, 13.95], [12.1, 14.8], [16.1, 16.65], [17, 17.6], [18.6, 22.05], [19.5, 22.89], [21.5, 27.45], [24.25, 32.85],
-    [27.2, 35.55], [27.21, 76.05], // between these two: what is missing, and the evening before (film2.js)
-    [28.7, 77.55], [30.35, 81.45], [31.7, 83.47], [32.5, 84.15], [37.5, 89.55]];
+    [27.2, 35.55], [27.21, 86.85], // between these two: what is missing, and the evening before (film2.js)
+    [28.7, 88.35], [30.35, 92.25], [31.7, 94.27], [32.5, 94.95], [37.5, 100.35]];
   const warp = (from, to) => v => { const i = Math.min(BARS.length - 2, Math.max(0, BARS.findIndex(b => b[from] > v) - 1 + (v >= BARS[BARS.length - 1][from] ? BARS.length : 0))), a = BARS[i], b = BARS[i + 1]; return a[to] + (v - a[from]) * (b[to] - a[to]) / (b[from] - a[from]); };
   const onBar = warp(0, 1), told = warp(1, 0);
 
   // ---- 1: the blue slope that turns steep
-  const pct1 = t => mix(18, 37, span(t, 3.15, 3.85));
+  const pct1 = t => mix(18, 34, span(t, 3.15, 3.85));
   const run1 = t => 300 * t + 210 * Math.max(0, t - 3.4) ** 1.35;
   const line1 = t => x => 1290 + (x - 470) * pct1(t) / 100;
   // ---- 2: three slopes, three colours
@@ -23,8 +23,8 @@
   const own3 = () => 18.6 + (film.t - 22.05) * 1.074; // this scene is a bar longer than in the storyboard, and has its own even clock
   const LEAVE = 24.2, x3 = t => mix(-170, 560, out((t - 19.35) / 1.95)) + 12 * Math.max(0, t - 21.3) + 700 * Math.max(0, t - LEAVE) ** 1.6;
   // The real recorded runs of this ski area (runs.mjs), in the pixels of the picture that follows: the map opens exactly over them.
-  // COUNT is the number of all recorded runs of the map (../FACTS.md), rounded down: it changes every night, and "4 700+" stays true.
-  const COUNT = 4700, AREA = 190, onCard = (x, y) => [36 + 0.93333 * x, TOP + 0.93333 * (y - AREA)];
+  // COUNT is the number of all recorded runs of the map (../FACTS.md), rounded down: it changes every night, and "4 900+" stays true.
+  const COUNT = 4900, AREA = 190, onCard = (x, y) => [36 + 0.93333 * x, TOP + 0.93333 * (y - AREA)];
   const RUNS = window.RUNS.map(run => run.map(flat => Array.from({ length: flat.length / 2 }, (_, i) => onCard(flat[2 * i], flat[2 * i + 1]))))
     .map((run, i) => [rnd(i + 200), run]).sort((a, b) => a[0] - b[0]).map(r => r[1]);
   const FROM = 27.85, ALL_IN = 31.9, GROW = 0.55; // the film's own seconds
@@ -122,13 +122,13 @@
     .fromTo('#dive .cam', { x: 0, y: -190, scale: 1 }, { x: 0, y: -190, scale: 1, duration: 0.1 }, 13.9)
     .to('#dive .cam', { x: -30, y: -300, scale: 1.056, duration: 1.0, ease: 'power2.inOut' }, onBar(16.3))
     .to('#dive .cam', { ...at(905, 1.6, 10), duration: 0.8, ease: 'power2.inOut' }, 18.0).to('#dive .cam', { ...at(560, 1.04, 20), duration: 0.8, ease: 'power2.inOut' }, 19.65)
-    .fromTo('#route-cam', at(500, 1.7, 215), { ...at(500, 1.7, 215), duration: 0.1 }, 76)
+    .fromTo('#route-cam', at(745, 1.55, 300), { ...at(745, 1.55, 300), duration: 0.1 }, 86.8)
     .to('#light', { opacity: 1, duration: 0.35, ease: 'none' }, onBar(29.0)).to('#light', { opacity: 0, duration: 0.3, ease: 'none' }, onBar(30.2))
-    .to('#route-cam', { ...at(323.5, 1.6, 180), duration: 0.95, ease: 'power2.inOut' }, onBar(30.35))
-    .to('#route-cam', { ...at(325.5, 1.57, 187), duration: 0.09, ease: 'power2.in' }, onBar(31.7) - 0.09)
-    .to('#route-cam', { ...at(323.5, 1.28, 118), duration: 1.0, ease: 'power2.inOut' }, onBar(31.7) + 0.1);
+    .to('#route-cam', { ...at(440, 1.5, 230), duration: 0.95, ease: 'power2.inOut' }, onBar(30.35))
+    .to('#route-cam', { ...at(442, 1.47, 237), duration: 0.09, ease: 'power2.in' }, onBar(31.7) - 0.09)
+    .to('#route-cam', { ...at(645, 1.06, 30), duration: 1.0, ease: 'power2.inOut' }, onBar(31.7) + 0.1);
   light('dive', 18.4, 19.75, [48, 1000, 472, 292]); light('dive', 20.3, 0, [24, 1312, 1032, 352]); // the average, then marked blue and red on average
-  gsap.set('#facts-cam', at(1396, 1.25, 26));
+  tl.fromTo('#facts-cam', at(1702, 0.87, 0), { ...at(1862, 0.87, 0), duration: 0.01, immediateRender: true }, onBar(31.7) + 0.02); // the ways to choose from, then the one on blue
   tl.fromTo('#facts', { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, onBar(28.95));
   window.FILM = { ...kit, line1, END, film };
   window.redraw = draw;

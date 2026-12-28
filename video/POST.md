@@ -1,6 +1,6 @@
 # Texts for posting
 
-On the day of posting run `node video/facts.mjs` again: the film says 16 recorded runs, marked blue, red on average.
+On the day of posting run `node video/facts.mjs` again: the film says marked blue, 34 % and red on average.
 
 ## With the long film
 
@@ -10,26 +10,27 @@ On the day of posting run `node video/facts.mjs` again: the film says 16 recorde
 >
 > Amit még tud:
 > 🔎 ha nem tudod a síterep nevét, írj be egy közeli települést
-> ☀️ megmutatja, hol süthet a nap, és kérhetsz naposabb utat
+> 🌨️ ötnapos időjárás és friss hó a síterepek oldalán, és az is, mi van nyitva, ahol a síterep közli
+> ☀️ megmutatja, hol süthet a nap, és választhatsz naposabb utat
 > 👨‍👧 tervez csak kék utat, ha gyerekkel vagy kezdővel mész
 > 📍 kijelölhettek rajta találkozót a barátaiddal
 > 📶 ha előre elmented, térerő nélkül is megy
 >
-> Már több mint 4 700 lesiklás van rajta, de a szakaszok csaknem fele még egyetlen lesikláson alapul. Ebben kérem a segítségeteket: ha rögzíteni szoktad a síelésedet, tedd fel egy napodat! Egy GPX- vagy FIT-fájl kell hozzá és egy belépés, a videó végén lépésről lépésre megmutatom. A térképre név és dátum nélkül kerül.
+> Már több mint 4 900 lesiklás van rajta, de a szakaszok csaknem fele még egyetlen lesikláson alapul. Ebben kérem a segítségeteket: ha rögzíteni szoktad a síelésedet, tedd fel egy napodat! Egy GPX- vagy FIT-fájl kell hozzá és egy belépés, a videó végén lépésről lépésre megmutatom. A térképre név és dátum nélkül kerül.
 >
 > 👉 https://siterkep.hu/?add=1
 >
 > Saját projekt, úgyhogy kérdezzetek, kritizáljatok nyugodtan!
 >
-> A napsütés és a meredekség becslés, a helyszíni táblák az irányadók. Térkép: © OpenStreetMap közreműködők · Időjárás: Open-Meteo.com
+> A napsütés és a meredekség becslés, a helyszíni táblák az irányadók. Térkép: © OpenStreetMap közreműködők · Időjárás: Open-Meteo.com · Nyitvatartás: LiftRadar (CC BY 4.0), kitzsteinhorn.at, intermaps.com, lawine.salzburg.at, lawinenwarndienst-niederoesterreich.at
 
-4,786 recorded runs, rounded down as in the film (`COUNT` in `lejto/film.js`), because the number changes every night; and 4,198 of 9,488 sections (44 %) resting on one recorded run: `video/facts.mjs`, 26 December. Read them again on the day of posting. The number of ski areas is left out on purpose: it counts some twice, a wide region beside its parts.
+4,931 recorded runs, rounded down as in the film (`COUNT` in `lejto/film.js`), because the number changes every night; and 4,181 of 9,524 sections (44 %) resting on one recorded run: `video/facts.mjs`, 28 December. Read them again on the day of posting. The number of ski areas is left out on purpose: it counts some twice, a wide region beside its parts.
 
 ## With the short film on uploads
 
 > Rögzíted a síelésedet telefonnal vagy órával? Akkor sítérképet is rajzolhatsz vele.
 >
-> A siterkep.hu síelők felvett lesiklásaiból számolja ki, melyik pályaszakasz mennyire meredek. Már több mint 4 700 lesiklás van rajta, de a szakaszok csaknem fele még egyetlen lesikláson alapul, és sok pályáról nincs adat.
+> A siterkep.hu síelők felvett lesiklásaiból számolja ki, melyik pályaszakasz mennyire meredek. Már több mint 4 900 lesiklás van rajta, de a szakaszok csaknem fele még egyetlen lesikláson alapul, és sok pályáról nincs adat.
 >
 > Így teheted fel egy napodat:
 > 1. Töltsd le a síelésedet a sportappodból, GPX- vagy FIT-fájlként.

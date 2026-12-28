@@ -1,5 +1,5 @@
 // The drawn half of the film: slopes seen from the side, and skiers. Everything is a function of the film's time alone.
-// The steepness of a drawn slope is true: an angle of atan(0.37) where the film speaks of 37 %, and its colour follows
+// The steepness of a drawn slope is true: an angle of atan(0.34) where the film speaks of 34 %, and its colour follows
 // the app's own limits (frontend/src/legend.ts): blue to 25 %, red to 40 %, black above.
 (() => {
   const C = { blue: '#1f6fe0', red: '#d7262b', black: '#16181d', ink: '#141a26', snow: '#e6eef9', groove: '#d0ddf0', edge: '#bccde6' };

@@ -17,7 +17,7 @@ const TEXT = {
     keyTitle: 'Színmagyarázat',
     key: 'A színek az európai pályajelölést követik (kék 25%-ig, piros 25–40%, fekete 40% felett), mindegyik árnyalatokra bontva. A meredekséget 60 méteres szakaszokra átlagoljuk.',
     heatBefore: 'A ', heatName: 'Népszerű pályák', heatAfter: ' nézet azt mutatja, merre síelnek a legtöbben: minél világosabb a vonal, annál több felvett lesiklás halad ott.',
-    creditsTitle: 'Készítők', idea: 'Ötlet', dev: 'Fejlesztés', data: 'Adatok', dataText: 'OpenSkiData / OpenSkiMap.org és közösségi beküldések. Az OpenSkiData forrásai: ',
+    creditsTitle: 'Készítők', idea: 'Ötlet', dev: 'Fejlesztés', frontend: 'Közreműködés (frontend)', data: 'Adatok', dataText: 'OpenSkiData / OpenSkiMap.org és közösségi beküldések. Az OpenSkiData forrásai: ',
     mapData: 'Térkép', mapDataText: 'Az alaptérkép az OpenStreetMap adataiból készül (© OpenStreetMap közreműködők, ODbL) a Protomaps segítségével; a felvonók és a pályák az OpenSkiData adatai (ODbL). Az ezekből készült térképadat szintén az ODbL szerint használható fel.',
     heights: 'Magasságok', heightsText: 'A domborzatárnyékolás, az árnyék és helyenként a meredekség a Copernicus WorldDEM-30 felhasználásával készült, © DLR e.V. 2010–2014 és © Airbus Defence and Space GmbH 2014–2018, a COPERNICUS keretében az Európai Unió és az ESA biztosítja; minden jog fenntartva. A Copernicus programért jogszabály vagy megbízás alapján felelős szervezetek nem vállalnak felelősséget a Copernicus WorldDEM-30 semmilyen felhasználásáért.',
     forecast: 'Előrejelzés', forecastLicence: ' (CC BY 4.0)',
@@ -31,7 +31,7 @@ const TEXT = {
     keyTitle: 'Colour key',
     key: 'Colours follow the European piste convention (blue up to 25%, red 25–40%, black above 40%), each split into shades. Steepness is averaged over 60 m of track.',
     heatBefore: 'The ', heatName: 'Popular runs', heatAfter: ' view shows where people ski most: the brighter the line, the more recorded runs pass there.',
-    creditsTitle: 'Credits', idea: 'Idea', dev: 'Development', data: 'Data', dataText: 'OpenSkiData / OpenSkiMap.org and community submissions. OpenSkiData is made from: ',
+    creditsTitle: 'Credits', idea: 'Idea', dev: 'Development', frontend: 'Contributions (frontend)', data: 'Data', dataText: 'OpenSkiData / OpenSkiMap.org and community submissions. OpenSkiData is made from: ',
     mapData: 'Map', mapDataText: 'The basemap is built from OpenStreetMap data (© OpenStreetMap contributors, ODbL) with Protomaps; lifts and runs come from OpenSkiData (ODbL). The map data made from them may be reused under the ODbL too.',
     heights: 'Heights', heightsText: 'The hillshading, the shade and in places the steepness are produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.',
     forecast: 'Forecast', forecastLicence: ' (CC BY 4.0)',
@@ -91,6 +91,7 @@ const InfoSheet: React.FC<InfoSheetProps> = ({ open, onClose }) => {
         <ListGroup label={x.creditsTitle}>
           <p className={CELL}><strong className="text-ink">{x.idea}:</strong> Zsélyné Ujvári Mária</p>
           <p className={CELL}><strong className="text-ink">{x.dev}:</strong> Zsély Bence {lang === 'hu' ? 'és' : 'and'} Zsély István</p>
+          <p className={CELL}><strong className="text-ink">{x.frontend}:</strong> Raisz Olivér</p>
           <p className={CELL}><strong className="text-ink">{x.data}:</strong> {x.dataText}
             {SKI_DATA_SOURCES.map(([name, href], i) => <React.Fragment key={href}>{i > 0 && ', '}<a href={href} target="_blank" rel="noopener" className={LINK}>{name}</a></React.Fragment>)}.</p>
           <p className={CELL}><strong className="text-ink">{x.mapData}:</strong> {x.mapDataText}</p>

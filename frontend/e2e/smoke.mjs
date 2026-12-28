@@ -5234,6 +5234,7 @@ async function statusScenario(browser) {
         const where = await openLayers(page);
         const sw = where.getByRole('switch', {name: 'Fade what is closed', exact: true});
         check((await sw.boundingBox()).height >= 44 && await sw.getAttribute('aria-checked') === 'true', 'the switch is on, and easy to hit');
+        check(await where.getByTestId('key-closed').isVisible(), 'the key says what faint means');
         await sw.click();
         await idle(page);
         got = await veiled();

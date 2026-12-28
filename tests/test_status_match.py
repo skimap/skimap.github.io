@@ -54,6 +54,27 @@ def test_a_slope_of_several_pieces_is_found_by_its_number():
     assert one(match([resort(slopes=[slope])], pieces, []))['slopes'] == {'9 Olperer 1': ['1' * 10, '2' * 10]}
 
 
+def test_an_edited_slope_is_found_by_its_number_and_its_name_where_the_map_has_them_apart():
+    def ties(name, ref='13'):
+        got = match([resort(slopes=[Thing(name, (1050, 1808, 2008))])], [run('1', name='Krefelderpiste', ref=ref)], [])
+        return one(got)['slopes'] if got else {}
+    assert ties('13 Krefelderpiste') == {'13 Krefelderpiste': ['1' * 10]}
+    assert ties('13 • Krefelderpiste') == {'13 • Krefelderpiste': ['1' * 10]}
+    assert ties('13 Krefelderpiste', ref='14') == {}  # the same name with another number is another slope
+    assert ties('Alte Krefelderpiste') == {}
+
+
+def test_a_line_with_the_name_of_another_lift_is_left_out_when_this_name_is_there_too():
+    a, b = Thing('Lift A', (1200, 1000, 1400)), Thing('Lift B', (900, 1000, 1400))
+    other = Thing('Bahn', (700, 1000, 1400))
+    swapped = [lift('1', name='Lift B'), lift('2', name='Lift A', length=900.0), lift('3', name='Bahn', length=700.0)]
+    assert one(match([resort([a, b, other])], [], swapped))['lifts'] == {'Bahn': ['3' * 10]}
+    # nothing else is called so, or the line's name is no other lift's: only spelled otherwise
+    assert one(match([resort([a, b])], [], [lift('1', name='Lift B')]))['lifts'] == {'Lift A': ['1' * 10]}
+    spelled = [lift('1', name='Der Lift A'), lift('2', name='Lift A', length=900.0)]
+    assert one(match([resort([a])], [], spelled))['lifts'] == {'Lift A': ['1' * 10]}
+
+
 def test_a_name_that_a_resort_has_twice_is_left_out():
     twice = [Thing('Babylift', (1200, 1000, 1400)), Thing('Babylift'), Thing('Bahn', (900, 1000, 1400))]
     assert one(match([resort(twice)], [], [lift('1'), lift('2', length=900.0)]))['lifts'] == {'Bahn': ['2' * 10]}

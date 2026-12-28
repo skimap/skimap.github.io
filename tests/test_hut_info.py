@@ -13,6 +13,7 @@ TAGS = {'opening_hours': 'Dec-Apr 09:00-16:30'}
     ({'website': 'www.huette.at ', 'phone': '+43 6547 7780;+43 1 2'}, Info('', 'https://www.huette.at', '+43 6547 7780')),
     ({'contact:website': 'http://a.at/x', 'opening_hours': 'Mo-Su  09:00-17:00'}, Info('Mo-Su 09:00-17:00', 'http://a.at/x', '')),
     ({'website': 'javascript:alert(1)'}, None), ({'website': 'https://a.at/"><b>'}, None), ({'website': 'me@a.at'}, None),
+    ({'phone': '+386 (0) 57 101 447'}, Info('', '', '+386 57 101 447')),
     ({'phone': 'ask at the bar'}, None), ({'opening_hours': 'x' * 200}, None), ({'opening_hours': ' '}, None), ({}, None)])
 def test_takes_only_what_can_be_shown(tags, info):
     assert info_of(tags) == info

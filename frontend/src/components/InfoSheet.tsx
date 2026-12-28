@@ -89,7 +89,7 @@ const InfoSheet: React.FC<InfoSheetProps> = ({ open, onClose }) => {
         </ListGroup>
 
         <ListGroup label={x.creditsTitle}>
-          <p className={CELL}><strong className="text-ink">{x.idea}:</strong> Zsélyé Ujvári Mária</p>
+          <p className={CELL}><strong className="text-ink">{x.idea}:</strong> Zsélyné Ujvári Mária</p>
           <p className={CELL}><strong className="text-ink">{x.dev}:</strong> Zsély Bence {lang === 'hu' ? 'és' : 'and'} Zsély István</p>
           <p className={CELL}><strong className="text-ink">{x.data}:</strong> {x.dataText}
             {SKI_DATA_SOURCES.map(([name, href], i) => <React.Fragment key={href}>{i > 0 && ', '}<a href={href} target="_blank" rel="noopener" className={LINK}>{name}</a></React.Fragment>)}.</p>

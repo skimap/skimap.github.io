@@ -656,11 +656,15 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     useEffect(() => {
         if (shouldAskLocation({visible, fromKind: fromKind.current, following: followingRef.current, kept: keptRef.current})) refreshLocation(false);
     }, [visible, refreshLocation]);
+    /** A fix counts its passed stops once, and never for a route that was opened after it. */
+    const countedFix = useRef(fix);
     useEffect(() => {
         if (!following) return;
         request.current++; // an answer still on its way must not move the start
         setNoLocation(false);
         setFrom(f => ({kind: 'location', at: fix?.at ?? f.at}));
+        if (fix === countedFix.current) return;
+        countedFix.current = fix;
         if (fix?.passed) setPlaces(p => ({...p, done: Math.min(p.stops.length, p.done + fix.passed)}));
     }, [following, fix, setPlaces]);
     // The stops already behind are no part of a plan made after the way was left.

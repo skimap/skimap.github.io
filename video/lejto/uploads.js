@@ -4,10 +4,10 @@
   const line = (y, s) => x => y + (x - 540) * s, B = (bar, beat = 0) => 0.45 + 2.7 * bar + 0.675 * beat;
   const THREE = [[line(1210, 0.2), 480, 'sun'], [line(860, 0.2), 760, 'rose'], [line(1560, 0.2), 840, 'green']];
   window.CUT = {
-    length: 28, end: 156.6, steps: true, windows: ['fly'], from: { resort: 'fly' }, left: THREE.map(([y]) => [y, W + 10]),
-    until: { u18: B(18), u14: B(46), w4: B(46) },
+    length: 28, end: 167.4, steps: true, windows: ['fly'], from: { resort: 'fly' }, left: THREE.map(([y]) => [y, W + 10]),
+    until: { u18: B(18), u14: B(50), w4: B(50) },
     // at: bar of this film; long: bar of the long film from there on; or a scene of its own, while the long film rests at a bar
-    parts: [{ at: 0, scene: 'open', rest: 10 }, { at: 3, long: 10 }, { at: 6, scene: 'fly', rest: 13 }, { at: 8, long: 13 }, { at: 13, long: 46 }, { at: 19, scene: 'ends', rest: 52 }, { at: 21, scene: 'share', rest: 52 }, { at: 23, long: 52 }, { at: 26.5, long: 56.5 }],
+    parts: [{ at: 0, scene: 'open', rest: 10 }, { at: 3, long: 10 }, { at: 6, scene: 'fly', rest: 13 }, { at: 8, long: 13 }, { at: 13, long: 50 }, { at: 19, scene: 'ends', rest: 56 }, { at: 21, scene: 'share', rest: 56 }, { at: 23, long: 56 }, { at: 26.5, long: 60.5 }],
     tune: { open: [0, 1, 2], fly: [5, 6], ends: [32, 33], share: [34, 15] }, taps: [[22, 1]], // bars of the tune (score.py), and touches
     clips: { fly: [B(6) - 0.05, 6.8] }, text: { home: 'Tedd fel egy síelős napodat!' },
     scenes({ tl, el, back, front, show, slit, ridges, rider, hill, stroke, trace, DAY, sayAt, cam, at, ALL, END }) {

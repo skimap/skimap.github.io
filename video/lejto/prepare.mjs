@@ -41,16 +41,18 @@ function run(out, shot, seconds, points) {
 // bar(k, beat) is where the music is (film2.js); every number after a minus is the second at which the clip starts (index.html).
 const bar = (k, beat = 0) => 0.45 + 2.7 * k + 0.675 * beat, [sunny] = taps('sunny'), [ride] = taps('ride'), off = taps('offline'), pals = taps('friends'), [add] = taps('add'), town = taps('town')
 run('dive', 'dive', 9.6, [[0, 30], [0.5, 60], [2.2, 126], [bar(6) - 13.9, dive], [bar(6) - 13.9 + 3, last('dive')]]) // the flight, and the finger lands on the bar
-clip('route', 'route', 14.7, route, bar(30, 3) + 0.02 - 76)
+clip('route', 'route', 14.7, route, bar(34, 3) + 0.02 - 86.8)
 run('town', 'town', 12, [[bar(19) - 49.04, town[0] - 1], [bar(19) - 49, town[0]], [bar(20, 3) - 49, town[1] - 12], [bar(21) - 49, town[1]], [bar(21) + 4.3 - 49, last('town')]])
-run('sun', 'sun', 9.5, [[bar(36, 1.2) - 97.6, taps('sun')[0]], [bar(38, 3) - 97.6, taps('sun')[1]], [9.5, last('sun')]]) // the drag runs at its own speed: a picture shown twice would look jerky
-clip('sunny', 'sunny', 6.8, sunny, bar(39, 3) - 105.7)
-clip('ride', 'ride', 3.4, ride, bar(33, 3) - 89.5)
+const [chip, open, pull, end] = taps('page')
+run('page', 'page', 12, [[bar(22, 2.2) - 59.84, chip - 1], [bar(22, 2.2) - 59.8, chip], [bar(22, 2.2) - 56.9, chip + 87], [bar(24, 2) - 59.84, open - 1], [bar(24, 2) - 59.8, open], [bar(24, 2) - 59.8 + (last('page') - open) / 30, last('page')]])
+run('sun', 'sun', 9.5, [[bar(40, 1.2) - 108.4, taps('sun')[0]], [bar(42, 3) - 108.4, taps('sun')[1]], [9.5, last('sun')]]) // the drag runs at its own speed: a picture shown twice would look jerky
+clip('sunny', 'sunny', 6.8, sunny, bar(43, 3) - 116.5)
+clip('ride', 'ride', 3.4, ride, bar(37, 3) - 100.3)
 run('ride2', 'ride', 3.0, [[0, 70], [3, 160]])
 const saved = last('offline') - 120 - 36 // the take ends with a rest of 1.2 s and four seconds without a network
-run('offline', 'offline', 9.5, [[bar(25, 1.2) - 67.9, off[0] - 3], [bar(25, 2) - 67.9, off[1]], [bar(26) - 67.9, off[2]], [bar(26, 1.6) - 67.9, saved], [bar(26, 2.8) - 67.9, saved + 34], [bar(26, 2.8) - 67.86, saved + 37], [9.4, last('offline')]])
-run('friends', 'friends', 11.9, [[bar(42, 1) - 111.8, 3], [bar(42, 1) - 111.1, pals[0]], [bar(42, 3) - 111.1, pals[1]], [bar(43, 3.6) - 111.1, pals[2]], [11, last('friends')]])
-run('add', 'add', 11.9, [[0, 0], [bar(50) - 130.04, 20], [bar(50) - 130, 37], [bar(50, 3) - 130, add], [bar(50, 3) + 1.4 - 130, last('add')]])
+run('offline', 'offline', 9.5, [[bar(29, 1.2) - 78.7, off[0] - 3], [bar(29, 2) - 78.7, off[1]], [bar(30) - 78.7, off[2]], [bar(30, 1.6) - 78.7, saved], [bar(30, 2.8) - 78.7, saved + 34], [bar(30, 2.8) - 78.66, saved + 37], [9.4, last('offline')]])
+run('friends', 'friends', 11.9, [[bar(46, 1) - 122.6, 3], [bar(46, 1) - 121.9, pals[0]], [bar(46, 3) - 121.9, pals[1]], [bar(47, 3.6) - 121.9, pals[2]], [11, last('friends')]])
+run('add', 'add', 11.9, [[0, 0], [bar(54) - 140.84, 20], [bar(54) - 140.8, 37], [bar(54, 3) - 140.8, add], [bar(54, 3) + 1.4 - 140.8, last('add')]])
 // The windows of the shorter films (uploads.js, features.js; their own seconds), and the picture that a ski area's link shows
 run('fly', 'dive', 6.8, [[0.5, 60], [2.4, 126], [2.6, dive - 1]])
 if (fs.existsSync(path.join(video, 'footage/huts.json'))) { const [pin, way] = taps('huts'); run('huts', 'huts', 9.5, [[0, 0], [bar(33, 1) - bar(32) + 0.05, pin], [bar(33, 3.2) - bar(32) + 0.05, way], [bar(33, 3.2) - bar(32) + 0.05 + (last('huts') - way) / 30, last('huts')]]) }
@@ -59,8 +61,8 @@ if (!skip('link')) fs.writeFileSync(path.join(made, 'link.jpg'), Buffer.from(awa
 const spots = shot => { const j = JSON.parse(fs.readFileSync(path.join(video, 'footage', `${shot}.json`), 'utf8')); return j.taps.map(t => [Math.round(t.x * 1080 / j.size[0]), Math.round(t.y * 1080 / j.size[0])]) }
 const touch = (id, when, i = 0) => [id, +when.toFixed(3), ...spots(id)[i]]
 fs.writeFileSync(path.join(made, 'touches.js'), `window.TOUCHES = ${JSON.stringify([
-  touch('dive', bar(6)), touch('town', bar(19)), touch('town', bar(21), 1), touch('offline', bar(25, 1.2)), touch('offline', bar(25, 2), 1), touch('offline', bar(26), 2), touch('route', bar(30, 3) + 0.02), touch('ride', bar(33, 3)),
-  [...touch('sun', bar(36, 1.2)), ...spots('sun')[1], +(bar(38, 3) - bar(36, 1.2)).toFixed(3)], touch('sunny', bar(39, 3)), touch('friends', bar(42, 1)), touch('friends', bar(42, 3), 1), touch('friends', bar(43, 3.6), 2), touch('add', bar(50, 3)),
+  touch('dive', bar(6)), touch('town', bar(19)), touch('town', bar(21), 1), touch('page', bar(22, 2.2)), touch('page', bar(24, 2), 1), [...touch('page', bar(24, 2) + (pull - open) / 30, 2), ...spots('page')[3], +((end - pull) / 30).toFixed(3)], touch('offline', bar(29, 1.2)), touch('offline', bar(29, 2), 1), touch('offline', bar(30), 2), touch('route', bar(34, 3) + 0.02), touch('ride', bar(37, 3)),
+  [...touch('sun', bar(40, 1.2)), ...spots('sun')[1], +(bar(42, 3) - bar(40, 1.2)).toFixed(3)], touch('sunny', bar(43, 3)), touch('friends', bar(46, 1)), touch('friends', bar(46, 3), 1), touch('friends', bar(47, 3.6), 2), touch('add', bar(54, 3)),
 ])}\n`)
 fs.copyFileSync(frame('resort', last('resort')), path.join(made, 'resort.jpg'))
 fs.copyFileSync(path.join(video, '../frontend/public/apple-touch-icon.png'), path.join(made, 'icon.png'))

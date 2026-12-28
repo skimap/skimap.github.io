@@ -2,7 +2,7 @@
 // `local`: the shot needs a build with the servers of local_servers.py (--site http://localhost:5199 --token ...).
 import {fileURLToPath} from 'node:url'
 
-const HOOK = [47.1978, 12.6784] // the opening case, see FACTS.md
+const HOOK = [47.1975, 12.6783] // the opening case, see FACTS.md
 const LIVE = 'http://localhost:8787'
 const id = () => crypto.randomUUID().replaceAll('-', '').slice(0, 22)
 /** Drags a finger from one point to another, slowing down at the end; `soft`: also setting off softly. */
@@ -33,6 +33,7 @@ export const SHOTS = {
   },
   dive: { // the whole ski area, then down to the section of the opening case, and a tap on it: one take
     open: '/#13.55/47.2005/12.6800',
+    at: '2026-12-26T12:00:00+01:00', // not today: today's reports would draw what is closed faintly
     film: async ({page, roll, tapAt, spot, wait}) => {
       await wait(1)
       await roll(2)
@@ -69,7 +70,7 @@ export const SHOTS = {
     },
   },
   route: { // from the top of the Kohlmaisbahn to the valley, first the fastest way, then on blue only
-    open: '/?from=47.40089,12.64633&to=47.39038,12.63523&mode=fastest',
+    open: '/?from=47.40102,12.64702&to=47.39038,12.63523&mode=fastest',
     at: '2026-12-24T10:00:00+01:00',
     film: async ({page, roll, tap}) => {
       await roll(1)
@@ -78,11 +79,11 @@ export const SHOTS = {
     },
   },
   ride: { // the way on blue from `route`, started, then a time-lapse of the skiing; the place comes from this file, not from a skier
-    open: '/?from=47.40089,12.64633&to=47.39038,12.63523&mode=blue',
+    open: '/?from=47.40102,12.64702&to=47.39038,12.63523&mode=blue',
     at: '2026-12-24T10:00:00+01:00',
-    context: {geolocation: {latitude: 47.40089, longitude: 12.64633, accuracy: 6}, permissions: ['geolocation']},
+    context: {geolocation: {latitude: 47.40102, longitude: 12.64702, accuracy: 6}, permissions: ['geolocation']},
     init: () => { // the browser's own made-up place drops out while the clock stands still; this one is told where it is
-      const heard = new Map(); let here = [12.64633, 47.40089], n = 0
+      const heard = new Map(); let here = [12.64702, 47.40102], n = 0
       const position = () => ({coords: {longitude: here[0], latitude: here[1], accuracy: 6, altitude: null, altitudeAccuracy: null, heading: null, speed: null}, timestamp: Date.now()})
       window.__place = p => { here = p; for (const f of heard.values()) f(position()) }
       Object.defineProperty(navigator, 'geolocation', {value: {
@@ -123,8 +124,23 @@ export const SHOTS = {
     open: '/?terep=hochkar',
     film: async ({roll, wait}) => { await wait(3); await roll(0.2) },
   },
+  page: { // a ski area's own page: the weather, and what is open; `at` is an evening, when the last report of the day is in
+    open: '/#13.55/47.2005/12.6800',
+    film: async s => {
+      const {page, roll, wait, tap} = s
+      await wait(2)
+      await roll(1)
+      await tap(page.getByText('mért pálya').first())
+      await roll(3)
+      await tap(page.getByText(/lift és .* pálya nyitva/).first())
+      await roll(0.8)
+      await drag(s, [180, 760], [180, 590], 1.4, s.fps, true) // the line with the numbers stays in the picture
+      await roll(3)
+    },
+  },
   offline: {
     open: '/#13/47.2000/12.6830',
+    at: '2026-12-26T12:00:00+01:00', // not today: today's reports would draw what is closed faintly
     film: async ({page, roll, wait, tap, fps}) => {
       await roll(0.4)
       await tap(page.getByTestId('bottom-more'))
@@ -194,11 +210,10 @@ export const SHOTS = {
   sunny: { // two runs side by side, one top and one bottom: the switch takes the other one, and the app says what it brings
     open: '/?from=46.10331,12.50155&to=46.10482,12.51059&mode=fastest#15/46.1046/12.5063/sun',
     at: '2026-12-26T11:00:00+01:00',
-    film: async ({page, roll, wait, tapAt}) => {
+    film: async ({page, roll, wait, tap}) => {
       await wait(3) // the forecast arrives
       await roll(1)
-      const b = await page.getByRole('switch', {name: 'Inkább napos úton'}).boundingBox()
-      await tapAt(b.x + b.width - 26, b.y + b.height / 2)
+      await tap(page.getByRole('radio', {name: /90%/}).first()) // the way with the most sun
       await roll(3.5)
     },
   },

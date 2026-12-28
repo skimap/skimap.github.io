@@ -3,11 +3,11 @@
   const { C, clamp, mix, io, out, span, fir, snow, rnd } = window.WORLD, W = 1080, H = 1920;
   const line = (y, s) => x => y + (x - 540) * s, B = (bar, beat = 0) => 0.45 + 2.7 * bar + 0.675 * beat;
   window.CUT = {
-    length: 43, end: 156.6, bars: true, arrive: true, windows: ['huts'], from: { town: 'dive', friends: 'huts' },
-    until: { t7: B(8), u18: B(18), v3: B(22, 0.4), u5: B(41), w3: B(41), u14: B(46), w4: B(46), u29: B(54, -0.4) },
+    length: 43, end: 167.4, bars: true, arrive: true, windows: ['huts'], from: { town: 'dive', friends: 'huts' },
+    until: { t7: B(8), u18: B(18), v3: B(22, 0.4), u5: B(45), w3: B(45), u14: B(50), w4: B(50), u29: B(58, -0.4) },
     // how much of the day has gone by, for its line at the top, and how much of that line can be seen
     day: () => [clamp((window.CUT.now - B(8, 2)) / (B(39) - B(8, 2))), 1 - span(window.CUT.now, B(39, 3), B(40, 0.6))],
-    parts: [{ at: 0, long: 0 }, { at: 8, long: 18 }, { at: 12, scene: 'link', rest: 22 }, { at: 14, long: 24 }, { at: 31, scene: 'hut', rest: 41 }, { at: 35, long: 41 }, { at: 40, long: 54 }, { at: 41.5, long: 56.5 }],
+    parts: [{ at: 0, long: 0 }, { at: 8, long: 18 }, { at: 12, scene: 'link', rest: 22 }, { at: 14, long: 28 }, { at: 31, scene: 'hut', rest: 45 }, { at: 35, long: 45 }, { at: 40, long: 58 }, { at: 41.5, long: 60.5 }],
     tune: { link: [54, 55], hut: [27, 28, 53, 20] }, taps: [[33, 1], [33, 3.2]], // bars of the tune (score.py), and touches
     clips: { huts: [B(32) - 0.05, 9.5] }, longer: { dive: 9.6 }, text: { home: 'Keresd meg a síterepedet!' }, touches: [['huts', B(33, 1), 0], ['huts', B(33, 3.2), 1]],
     scenes({ tl, back, front, show, slit, shrink, ridges, rider, stroke, sayAt, cam, at, touch, ALL }) {

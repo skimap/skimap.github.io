@@ -22,13 +22,13 @@ const hu = recorded.filter(a => a.country === 'HU').map(a => a.name)
 
 // Section ids can change with a build, so the opening case is found by what it is.
 const [id, hook] = segs.filter(([, s]) => /Alpincenterpiste/.test(s.run ?? '') && s.signed === 0 && s.verdict === 'steeper')
-  .sort((a, b) => b[1].passes - a[1].passes || b[1].max - a[1].max)[0] ?? []
+  .sort((a, b) => b[1].passes - a[1].passes || b[1].avg - a[1].avg)[0] ?? []
 
 const rows = [
   ['Recorded runs, their length, their height', `${n(descents.length)}; ${n(sum(descents, 'len') / 1000)} km; ${n(sum(descents, 'drop') / 1000)} km`, '`descents.json`: count, sum of `len`, sum of `drop`'],
   ['Ski areas somebody recorded in; of these in Hungary', `${recorded.length}; ${hu.length} (${hu.join(', ')})`, '`areas.json`: `tracked` in `areas` and `more`, `country`'],
   ['Slope sections; resting on one recorded run', `${n(segs.length)}; ${n(single)} (${Math.round(100 * single / segs.length)} %)`, '`segments.json`: count, `passes` = 1'],
-  ['The opening case', hook ? `section \`${id}\`: run ${hook.run}, marked blue, average ${hook.avg} %, steepest part ${hook.max} %, ${hook.passes} recorded runs, at ${hook.c[1]}, ${hook.c[0]}` : '**NOT FOUND: the opening shot is not true any more**', '`segments.json`: `run`, `signed` 0, verdict `steeper`, most `passes`'],
+  ['The opening case', hook ? `section \`${id}\`: run ${hook.run}, marked blue, average ${hook.avg} %, steepest part ${hook.max} %, ${hook.passes} recorded runs, at ${hook.c[1]}, ${hook.c[0]}` : '**NOT FOUND: the opening shot is not true any more**', '`segments.json`: `run`, `signed` 0, verdict `steeper`, most `passes`, then the highest `avg`'],
 ]
 const text = `# Facts for the film
 

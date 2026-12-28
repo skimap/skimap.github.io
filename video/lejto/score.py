@@ -17,7 +17,7 @@ from functools import lru_cache
 
 import numpy as np
 
-R, LENGTH = 48000, 156.6
+R, LENGTH = 48000, 167.4
 BEAT, FIRST = 0.675, 0.45
 rng = np.random.default_rng(5)
 NOTE = {n: i for i, n in enumerate("C C# D D# E F F# G G# A A# B".split())}
@@ -29,10 +29,10 @@ times = lambda sec: np.arange(int(sec * R)) / R
 # TAPS, WAIT and the notes of the filling slopes count in the bars of the film.
 ORDER = [0, 1, 2, 3, 4, 6, 7, 8, 9, 5, 10, 14, 11,  # what it is, and where it comes from
          39, 40, 41, 42, 43,  # what is missing
-         12, 13, 14, 15, 54, 55, 31, 32, 33, 34,  # the evening before
+         12, 13, 14, 15, 56, 57, 28, 49, 54, 55, 31, 32, 33, 34,  # the evening before
          16, 17, 18, 19, 20, 29, 30, 21, 22, 23, 24, 25, 26, 35, 36, 37, 38, 39,  # the day
          44, 45, 46, 47, 48, 50, 51, 52, 58, 59, 60, 61]  # the last evening, the next day, the name
-WAIT = {24: (5, 8), 30: (5, 8), 50: (6, 8)}  # film bar: eighths in which the marimba is silent, for the signal and for a tap
+WAIT = {28: (5, 8), 34: (5, 8), 54: (6, 8)}  # film bar: eighths in which the marimba is silent, for the signal and for a tap
 # ---- the tune: (bar, beat, beats long, note)
 TUNE = [(2, 0, 1.5, "B4"), (2, 1.5, .5, "D5"), (2, 2, 1, "G5"), (2, 3, 1, "F#5"), (3, 0, 2, "E5"), (3, 2, 1, "C#5"), (3, 3, 1, "E5"),
         (5, 0, 1.5, "F#5"), (5, 1.5, .5, "E5"), (5, 2, 1, "D5"), (5, 3, 1, "A4"), (6, 0, 1, "B4"), (6, 1, 1, "D5"), (6, 2, 1, "E5"), (6, 3, 1, "A5"),
@@ -91,8 +91,8 @@ PUSH = (1, 2, 3, 4, 5, 6, 10, 11, 12, 14, 15, 19, 23, 24, 25, 26, 28, 29, 30, 33
 ALONE = (8, 9, 13, 16, 17, 18, 31, 32, 39, 40, 42, 54, 55)  # the harp has the tune alone
 DEEP = (6, 10, 11, 12, 15, 19, 20, 24, 26, 28, 30, 34, 38, 44, 45, 47, 48, 51, 52, 53, 56, 58, 59, 61)  # the double bass joins
 THIN = (8, 9, 13, 16, 21, 32, 39, 40, 54, 61)  # the marimba plays every other note
-TAPS = [(6, 0), (19, 0), (21, 0), (25, 1.2), (25, 2), (26, 0), (30, 3), (33, 3), (39, 3), (42, 1), (42, 3), (43, 3.6), (50, 3)]
-SEVENTEEN, FILLED = 15, 52  # the bars in which the recorded slopes fill, and the missing one
+TAPS = [(6, 0), (19, 0), (21, 0), (22, 2.2), (24, 2), (29, 1.2), (29, 2), (30, 0), (34, 3), (37, 3), (43, 3), (46, 1), (46, 3), (47, 3.6), (54, 3)]
+SEVENTEEN, FILLED = 15, 56  # the bars in which the recorded slopes fill, and the missing one
 
 
 def chord_at(bar, beat):

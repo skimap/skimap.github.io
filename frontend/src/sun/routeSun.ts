@@ -1,8 +1,8 @@
 // The sun on a planned way. The planner's network and the sun data are matched by place, because only the
 // recorded areas number their stretches the same in both. A way is planned plain and with the shade counting more;
 // the sunnier one is taken when it is clearly sunnier and not much longer.
-import type {LatLon, Mode, Planned, RouteGraph} from '../route/graph'
-import {trip, type TripOptions} from '../route/ways'
+import {ALL_WALKS, type LatLon, type Mode, type Planned, type RouteGraph} from '../route/graph'
+import {trip, walked, type TripOptions} from '../route/ways'
 import type {RouteOk} from '../route/follow'
 import {MORNING, addDays, localParts, localToDate} from './clock'
 import {hourAt, type Forecast} from './forecast'
@@ -137,7 +137,6 @@ export function sunOn(r: RouteOk, field: SunField, when: Date): number | null {
 }
 
 const shareOf = ({all, known, lit}: ReturnType<typeof measure>) => known > 0 && known * 2 >= all ? lit / known : null
-const walked = (r: RouteOk) => r.steps.reduce((n, s) => s.kind === 'walk' ? n + s.time : n, 0)
 
 /** `day`: the time the way was chosen for when the sun is down now. `share`: 0 to 1; `plain`: the same
  *  on the way without the switch, and `instead` is that way. `extra`: seconds. */
@@ -193,7 +192,7 @@ export function sunRoute(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, op
     let best: {way: Planned; total: number; share: number; worth: number} | null = null
     const samples = new Map<number, number[]>()
     for (const weight of WEIGHTS) {
-        const way = trip(g, from, to, mode, {...opts, factor: shadeFactor(g, field, when, weight, samples)}), r = way.result
+        const way = trip(g, from, to, mode, {...opts, lessWalking: ALL_WALKS, factor: shadeFactor(g, field, when, weight, samples)}), r = way.result
         if (!r.ok || r.total > plain.total + MAX_EXTRA_S) continue
         if (walked(r) > walked(plain) + MAX_WALK_S) continue
         const m = measure(r, field, when), s = shareOf(m)

@@ -32,13 +32,13 @@
 
 **Produces:** `load_names(path) -> list[Resort]`; `match(resorts, runs, lifts) -> dict[area id, doc]`; doc `{"format": 1, "resorts": [{"key", "name", "site", "lifts": {name: [id10, ...]}, "slopes": {...}, "hours": {name: [from, to, open, close]}}]}`; `build_status(...)` writes `<hash>.json` and `index.json`.
 
-- [ ] Tests: a lift is found by its three measures whatever its name; two equal fits are settled by name, else left out; a slope of several pieces is found by its number; a name twice in a resort is left out; a resort goes to the area that holds half of what it matched.
+- [x] Tests: a lift is found by its three measures whatever its name; two equal fits are settled by name, else left out; a slope of several pieces is found by its number; a name twice in a resort is left out; a resort goes to the area that holds half of what it matched.
 
 ### Task 2: In the build
 
 **Files:** Modify `tools/build_tiles.py`, `tools/area_cards.py` (`upload_cards`, `prune_cards` take a prefix), `DATA-LICENSE.md`. Test `tests/test_build_tiles.py`.
 
-- [ ] Test: `areas.json` rows get `status`; a second build uploads nothing; a failure publishes without it.
+- [x] Test: `areas.json` rows get `status`; a second build uploads nothing; a failure publishes without it.
 
 ### Task 3: The server
 
@@ -46,7 +46,7 @@
 
 **Produces:** `GET /status?resort=at/hintertux` -> `{"open", "at", "lifts": [open, total], "slopes": [open, total] or null, "l": [[name, type, o|c|p|u], ...], "r": [[name, difficulty, status], ...], "credit": [url, ...]}`.
 
-- [ ] Tests: one ask an hour for everybody; the ETag is sent and a 304 keeps the answer; a failure rests five minutes and the kept answer stands in; an unknown resort is 404 without an ask; the resort's own older time wins.
+- [x] Tests: one ask an hour for everybody; the ETag is sent and a 304 keeps the answer; a failure rests five minutes and the kept answer stands in; an unknown resort is 404 without an ask; the resort's own older time wins.
 
 ### Task 4: The phone's side of it
 
@@ -64,8 +64,8 @@
 
 ### Task 7: Huts
 
-**Files:** Create `tools/hut_info.py`. Modify `tools/huts.py`, `tools/huts.tsv.gz`, `map/huts.ts`, `HutSheet.tsx`; `map/hours.ts` writes OpenStreetMap's hours in the person's language, or gives nothing for what it cannot read.
+**Files:** Create `tools/hut_info.py`, `tools/hut_info.tsv.gz`. Modify `tools/huts.py`, `map/huts.ts`, `HutSheet.tsx`; `map/hours.ts` writes OpenStreetMap's hours in the person's language, or gives nothing for what it cannot read.
 
 ### Task 8: Checks
 
-- [ ] All checks of the handoff, the browser test with `--only status`, pictures at 375 px, a review of the whole branch, the pull request.
+- [x] All checks of the handoff, the browser test with `--only status`, pictures at 375 px, a review of the whole branch, the pull request.

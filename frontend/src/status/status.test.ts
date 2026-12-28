@@ -32,6 +32,10 @@ describe('the closed lines', () => {
     it('are those whose every report today says closed or being prepared', () =>
         expect(closedIds([known()], NOON)).toEqual(['aaaaaaaaa2', 'aaaaaaaaa4', 'bbbbbbbbb2']))
     it('are none with a report of yesterday', () => expect(closedIds([known()], now('2026-12-29T08:00:00+01:00'))).toEqual([]))
+    it('are none by a report from before the lifts start', () => {
+        expect(closedIds([known({at: '2026-12-28T08:20:00+01:00'})], NOON)).toEqual([])
+        expect(closedIds([known({at: '2026-12-28T09:40:00+01:00'})], NOON)).toHaveLength(3)
+    })
     it('are none at a resort that is closed altogether, or does not report', () => {
         expect(closedIds([known({open: 'closed'})], NOON)).toEqual([])
         expect(closedIds([known({open: null})], NOON)).toEqual([])

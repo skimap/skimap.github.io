@@ -11,6 +11,9 @@ A line is latitude, longitude, the kind (a letter of KINDS) and the name, which 
 huts.json, from south to north:
 
     {"format": 1, "huts": [[lat, lon, kind, name or nothing], ...]}
+
+A place with hours, a website or a phone (tools/hut_info.py) has them after its name, "" where it has none:
+{"h": hours, "w": website, "p": phone}, each only where it is known.
 """
 from __future__ import annotations
 
@@ -59,9 +62,12 @@ def save_huts(huts: Iterable[Hut], path: Path) -> None:
     path.write_bytes(gzip.compress(text.encode(), 9, mtime=0))
 
 
-def write_huts(out: Path, huts: list[Hut]) -> Path:
-    """huts.json for the app."""
-    rows = [[h.lat, h.lon, h.kind, *([h.name] if h.name else [])] for h in sorted(huts)]
+def write_huts(out: Path, huts: list[Hut], info: dict[tuple[float, float, str], tuple[str, str, str]] | None = None) -> Path:
+    """huts.json for the app. `info`: hours, website and phone by latitude, longitude and kind."""
+    rows = []
+    for h in sorted(huts):
+        more = {k: v for k, v in zip('hwp', (info or {}).get(h[:3], ())) if v}
+        rows.append([*h[:3], *([h.name] if h.name or more else []), *([more] if more else [])])
     out.write_text(json.dumps({'format': 1, 'huts': rows}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     return out
 

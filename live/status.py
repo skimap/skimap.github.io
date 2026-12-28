@@ -97,7 +97,7 @@ def _things(rows: object, kind: str) -> list[list[str]]:
         # tools/status_names.py names them the same way: the app joins the two by the name
         name = _text(x.get("name"), 200) or _text(x.get("ref"), 200) if isinstance(x, dict) else ""
         if name:
-            out.append([name, _text(x.get(kind), 20), STATES.get(x.get("status"), "u")])
+            out.append([name, _text(x.get(kind), 20), STATES.get(_text(x.get("status"), 20), "u")])
     return out
 
 

@@ -76,3 +76,15 @@ describe('in the style', () => {
         expect(hutLayer(true, true).layout?.visibility).toBe('visible')
     })
 })
+
+describe('hours, website and phone', () => {
+    const rows = (info: unknown) => parseHuts({format: 1, huts: [[47, 12, 'r', '', info]]})
+    it('are read where they can be used', () => {
+        expect(rows({h: 'Mo 10:00-12:00', w: 'https://a.example/', p: '+43 1'})).toEqual([{at: [47, 12], kind: 'r', name: null, h: 'Mo 10:00-12:00', w: 'https://a.example/', p: '+43 1'}])
+        expect(rows({w: 'javascript:alert(1)', p: 'x', h: 3})).toEqual([{at: [47, 12], kind: 'r', name: null}])
+    })
+    it('come back with a tapped place', () => {
+        const all = rows({h: 'Mo 10:00-12:00', p: '+43 1'})
+        expect(pickHut(hutFeatures(all).features, [47, 12])).toEqual(all[0])
+    })
+})

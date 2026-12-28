@@ -27,6 +27,8 @@ export interface ResortStatus { ties: Ties; report: Report }
 export const ID_LENGTH = 10
 export const REUSE_MS = 10 * 60_000
 const MAX_AGE_DAYS = 7
+/** Before this a lift that a report calls closed may only not have started yet. */
+const DAY_BEGINS = '09:00'
 const DAY = 86_400_000
 const PREFIX = 'skimap.status:'
 const KEEP = 12
@@ -106,10 +108,13 @@ function byId(all: Iterable<ResortStatus>, counts: (s: ResortStatus) => boolean)
 
 const shut = (s: State) => s === 'c' || s === 'p'
 
-/** The lines to draw faint: closed by today's report of a resort that is open. A resort that is closed altogether is
- *  not marked: its whole map would only fade. */
+/** The lines to draw faint: closed by today's report of a resort that is open, made once its lifts have started. A resort
+ *  that is closed altogether is not marked: its whole map would only fade. */
 export function closedIds(all: Iterable<ResortStatus>, now: Date): string[] {
-    const found = byId(all, s => s.report.open === 'open' && ageOf(s.report.at, now)?.age === 'today')
+    const found = byId(all, s => {
+        const a = ageOf(s.report.at, now)
+        return s.report.open === 'open' && a?.age === 'today' && a.time >= DAY_BEGINS
+    })
     return [...found].filter(([, rows]) => rows.every(x => shut(x.state))).map(([id]) => id).sort()
 }
 

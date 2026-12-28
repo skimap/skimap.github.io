@@ -9,6 +9,8 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+from tools.surface.shape import _disk
+
 STEP = 5.0           # metres between the points of an arm's line
 LASTS = 24           # points either side over which a width has to last: 120 m
 EVEN = 3             # points: the rows of cells fall unevenly on the points, over this many they even out
@@ -153,16 +155,18 @@ def _inside_bands(got, mask, s):
     return inside, free
 
 
-def _edge_of(mask, inside, free, strip):
-    """The skied ground with its edge moved to the bands' and rounded."""
+def _edge_of(mask, inside, free, strip, thin):
+    """The skied ground with its edge moved to the bands' and rounded. What is left of a stub beside a band, too
+    narrow to hold a disk `thin` cells in radius, goes."""
     out = np.zeros(mask.shape, bool)
-    for outer, inner, within in _blocks(mask, 4 * int(np.ceil(ROUND)) + MOVE + 2):
+    for outer, inner, within in _blocks(mask, 4 * int(np.ceil(ROUND)) + MOVE + 2 + 2 * thin):
         m = np.pad(mask[outer] | strip[outer], 1)  # a cut is no edge; beyond the grid nothing is skied
         deep = ndimage.distance_transform_cdt(m, 'taxicab')[1:-1, 1:-1]
         m = m[1:-1, 1:-1]
         want = inside[outer] | (m & (free[outer] | (deep > MOVE)))
         want = ndimage.gaussian_filter(want.astype(np.float32), ROUND) > .5
         want = np.where(m, want | (deep > MOVE + 1), want & ndimage.binary_dilation(m, N4, iterations=MOVE + 1))
+        want = ndimage.binary_opening(np.pad(want | strip[outer], thin, 'edge'), _disk(thin))[thin:-thin, thin:-thin]
         out[inner] = (want & ~strip[outer])[within]
     return out
 
@@ -190,7 +194,7 @@ def move_outside(got, s, sh, strip, cfg):
     which are like the nearest skied one, and those given up, which are empty."""
     mask = np.asarray(sh.mask, bool)
     strip = np.zeros(mask.shape, bool) if strip is None else np.asarray(strip, bool)
-    want = _whole(mask, _edge_of(mask, *_inside_bands(got, mask, s), strip), strip,
+    want = _whole(mask, _edge_of(mask, *_inside_bands(got, mask, s), strip, cfg['open_r']), strip,
                   cfg['min_piece_cells'])
     grids = [g for g in (got.owner, sh.steep, sh.tilt, sh.z, sh.thin, sh.dem_fill, s.along, s.cross, s.hx, s.hy,
                          s.passes) if g is not None]

@@ -3,15 +3,17 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy import ndimage
 
 from tests.test_surface_junctions import at, run, track
 from tools.surface import bands
 from tools.surface.bands import band_of, deal, move_outside, smooth_borders
 from tools.surface.junctions import HALF, Arm, headings
 from tools.surface.segments import cut_segments
+from tools.surface.shape import _disk
 
 CELL = 3.0
-CFG = {'min_piece_cells': 120, 'edge_sigma': 1.6}
+CFG = {'min_piece_cells': 120, 'edge_sigma': 1.6, 'open_r': 2}
 
 
 def line(x=0.0, top=900.0, end=0.0):
@@ -209,3 +211,13 @@ def test_an_arm_left_without_ground_is_no_segment(monkeypatch):
                         lambda *_: t.Arms(arms, t._owner(s, arms), [], [], t.Samples(a, c)))
     segs, _ = cut_segments(a, c, s, sh, t.CFG)
     assert [sg.kind for sg in segs] == ['run']
+
+
+def test_a_stub_of_ground_beside_a_slope_leaves_no_thin_tail():
+    m = slope(nx=80)
+    for i in range(40):  # 30 m wide, leaning off the slope
+        m[100 + i // 2:110 + i // 2, 38 + i] = True
+    got, s, sh = area(m, (90.0, m))
+    move_outside(got, s, sh, None, CFG)
+    assert np.array_equal(ndimage.binary_opening(sh.mask, _disk(2))[10:-10], sh.mask[10:-10])
+    assert ndimage.label(sh.mask)[1] == 1

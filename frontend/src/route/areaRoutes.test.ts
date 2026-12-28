@@ -77,15 +77,18 @@ describe('mergeGraphs', () => {
 
     it('offsets nodes, edges, geometries and runs', () => {
         expect(merged.nodes).toHaveLength(6)
-        expect(merged.edges).toHaveLength(6)
+        expect(merged.edges).toHaveLength(a.edges.length + b.edges.length)
         expect(merged.geoms).toHaveLength(6)
         expect(merged.cum).toHaveLength(6)
         expect(merged.runs).toHaveLength(4)
         expect(merged.ids).toHaveLength(6)
-        const e = merged.edges[3]
+        const second = a.edges.length, e = merged.edges[second]
         expect([e.from, e.to, e.geom, e.run]).toEqual([3, 4, 3, 2])
-        expect(merged.edges[4].name).toBe('B run')
-        expect(merged.edges[4].run).toBe(3)
+        expect(merged.edges[second + 1].name).toBe('B run')
+        expect(merged.edges[second + 1].run).toBe(3)
+        // a slope and the walk up it keep pointing at each other
+        merged.edges.forEach((x, i) => { if (x.back !== undefined) expect(merged.edges[x.back].up).toBe(i) })
+        expect(merged.edges[second + 1].back).toBeGreaterThan(second)
         expect(merged.outStart.length).toBe(7)
         // every node's out edges leave that node
         for (let n = 0; n < 6; n++) for (let k = merged.outStart[n]; k < merged.outStart[n + 1]; k++) expect(merged.edges[merged.out[k]].from).toBe(n)

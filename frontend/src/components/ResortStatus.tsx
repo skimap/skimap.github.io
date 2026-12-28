@@ -1,12 +1,14 @@
 import {useId, useState} from 'react'
 import {type Lang, type StringKey, useLang} from '../i18n'
 import {GRADE_COLORS} from '../map/segments'
-import {ageOf, hoursToday, type ResortStatus as Known, stateOf, type Thing} from '../status/status'
+import type {OwnStatus} from '../status/corrections'
+import {ageOf, closedAt, hoursToday, ID_LENGTH, type ResortStatus as Known, stateOf, type Thing} from '../status/status'
 import {listTitle, resortLine, slopeLine, STATE_KEY} from '../status/words'
+import {Button} from '../ui/Button'
 import {ChevronIcon} from '../ui/icons'
 
 /** What the cards need of useStatus. */
-export interface CardStatus { all: Known[]; now: Date }
+export interface CardStatus { all: Known[]; now: Date; own?: OwnStatus }
 
 const LIFT: Partial<Record<string, StringKey>> = {
     gondola: 'status.lift.gondola', cable_car: 'status.lift.cable_car', chairlift: 'status.lift.chairlift',
@@ -95,10 +97,23 @@ export default function ResortStatus({known, now}: {known: Known[] | undefined; 
     )
 }
 
-/** The line on a slope's card: open or closed, and when that was reported. `lines`: its ids on the map. */
-export function StatusNote({lines, status, now}: {lines: string[]; status: Known[]; now: Date}) {
+/** The line on a slope's card: open or closed, and when that was reported. `lines`: its ids on the map. `own`: the person can
+ *  say that it is open although today's report calls it closed. */
+export function StatusNote({lines, status, now, own}: {lines: string[]; status: Known[]; now: Date; own?: OwnStatus}) {
     const {t, lang}: {t: (k: StringKey) => string; lang: Lang} = useLang()
     const state = stateOf(lines, status, now)
     const line = state && slopeLine(state, now, t, lang)
-    return line ? <p className="m-0 text-callout font-semibold tabular-nums" data-testid="slope-status">{line}</p> : null
+    if (!line) return null
+    const closed = own ? closedAt(status, now) : null
+    const its = [...new Set(lines.map(l => l.slice(0, ID_LENGTH)))].filter(l => closed?.has(l))
+    const open = its.length > 0 && its.every(l => own?.open.has(l))
+    return (
+        <div className="flex items-center gap-3">
+            <div className="flex-1 min-w-0">
+                <p className="m-0 text-callout font-semibold tabular-nums" data-testid="slope-status">{line}</p>
+                {open && <p className="m-0 text-subhead text-ink-2">{t('route.markedOpen')}</p>}
+            </div>
+            {own && its.length > 0 && <Button variant="secondary" small className="shrink-0" onClick={() => own.mark(its, !open)}>{t(open ? 'route.undoOpen' : 'route.itIsOpen')}</Button>}
+        </div>
+    )
 }

@@ -307,7 +307,7 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
-                {s && status && lines && <StatusNote lines={lines} status={status.all} now={status.now}/>}
+                {s && status && lines && <StatusNote lines={lines} status={status.all} now={status.now} own={status.own}/>}
                 {s && <SegmentBody s={s} winter={s.d && lastWinterFor ? lastWinterFor(s.d) : null}/>}
                 {list && <SegmentTracks tracks={list} open={daysOpen} onOpen={openDays} onReport={onReport} showing={shown.showing} hidden={hidden}
                                         onShow={onShowTrack ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>}

@@ -1637,6 +1637,9 @@ async function viewport(browser, name, size, phone) {
         geolocation: {latitude: KAPRUN[0], longitude: KAPRUN[1]},
         permissions: ['geolocation', 'accelerometer', 'gyroscope', 'magnetometer'],
     });
+    // a planned route asks for the forecast: never from the real network
+    await context.route('https://api.open-meteo.com/**', route => route.fulfill({status: 200, contentType: 'application/json',
+        headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(forecastStub('Europe/Vienna', 10, -1))}));
     const page = await context.newPage();
     const errors = [];
     const areaRequests = [];
@@ -5262,7 +5265,91 @@ async function statusScenario(browser) {
         check(errors.length === 0, `no page errors (${errors.join('; ')})`);
         await context.close();
         console.log(`OK status ${name} ${size.width}x${size.height}`);
+        if (manifest.routes) await statusRouteScenario(browser, area, rows, name, size, phone);
     }
+}
+
+/** A route keeps off the lift that is reported closed, until the person says that it is open. The route file gets the names of
+ *  its lines here: the site can be from before they were in it. */
+async function statusRouteScenario(browser, area, rows, name, size, phone) {
+    const routes = JSON.parse(fs.readFileSync(path.join(site, manifest.routes), 'utf8'));
+    const line = run => `r${String(run).padStart(9, '0')}`;
+    routes.lines = routes.runs.map((_, i) => line(i));
+    routes.edges = routes.edges.map(e => e[2] === 2 ? e : [...e.slice(0, 8), [e[6]]]);
+    const context = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: phone, hasTouch: phone, locale: 'en-US', serviceWorkers: 'block'});
+    const reply = (glob, json) => context.route(glob, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(json())}));
+    const page = await context.newPage(), errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const noon = new Date(); noon.setHours(12, 0, 0, 0);
+    await page.clock.setFixedTime(noon);
+    await context.route('https://api.open-meteo.com/**', route => route.abort());
+    let closed = [];
+    await reply('**/routes.json', () => routes);
+    await reply('**/areas.json', () => ({...rows, areas: rows.areas.map(a => ({...a, status: a.id === area.id ? 'smoke' : undefined}))}));
+    await reply('**/status/smoke.json', () => ({format: 1, resorts: [{key: 'at/smoke', name: 'Smoke', site: '', lifts: Object.fromEntries(closed.map(c => [c, [line(c)]])), slopes: {}, hours: {}}]}));
+    const at = `${noon.toISOString().slice(0, 10)}T11:40:00+00:00`;
+    await context.route(`${LIVE_ADDRESS}/status?**`, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
+        body: JSON.stringify({open: 'open', at, lifts: [1, 2], slopes: null, credit: [], l: closed.map(c => [String(c), 'gondola', 'c']), r: []})}));
+    const sheet = page.getByRole('dialog', {name: 'Plan a route'}), box = page.getByTestId('route-reports');
+    const steps = async () => (await sheet.locator('ol li').allInnerTexts()).map(t => t.replace(/\s+/g, ' '));
+    const go = async () => {
+        await page.evaluate(() => localStorage.clear()).catch(() => {});
+        await page.goto('about:blank');
+        await page.goto(`${FAKE_LIVE_SITE}/?from=${WAYS.to}&to=${WAYS.from}&mode=fastest`); // back up to the glacier
+        await sheet.getByText(ROUTE_SUMMARY).first().waitFor({timeout: 30000});
+        if (phone && closed.length === 1) {
+            await sheet.getByText(/^Closed, so left out: /).waitFor({timeout: 20000});
+            await idle(page);
+            await page.screenshot({path: path.join(out, `status-route-${name}-small.png`)});
+        }
+        if (phone) await sheet.locator('button[aria-expanded=false]').first().click();
+        await sheet.locator('ol li').first().waitFor();
+    };
+
+    step(`status route ${name}: without reports there is nothing about them`);
+    await go();
+    await idle(page);
+    const plain = await steps(), first = plain.find(t => / board \d\d:\d\d/.test(t));
+    check(first, `the way takes a lift (${plain})`);
+    check(await box.count() === 0 && await sheet.getByRole('switch', {name: 'Use live status'}).count() === 0, 'no box and no switch');
+    const lift = first.split(' board ')[0].replace(/, down$/, '');
+    const near = routes.edges.filter(e => e[2] === 0 && routes.runs[e[6]][0] === lift).map(e => e[6]);
+    check(near.length > 0, `the lift is in the route file (${lift})`);
+
+    step(`status route ${name}: left out, and taken after "It is open"`);
+    closed = [...new Set(near)];
+    await go();
+    await box.waitFor({timeout: 20000});
+    check((await box.innerText()).includes('Left out, reported closed') && (await box.innerText()).includes(lift), `the box names the lift (${await box.innerText()})`);
+    check(!(await steps()).some(t => t.startsWith(`${lift} board`)), 'the way does not take it');
+    await box.scrollIntoViewIfNeeded();
+    await idle(page);
+    await page.screenshot({path: path.join(out, `status-route-${name}-out.png`)});
+    const open = box.getByRole('button', {name: `${lift}: It is open`}), b = await open.boundingBox();
+    check(b.height >= 44 && b.x + b.width <= size.width, `the button is a large target on the screen (${JSON.stringify(b)})`);
+    await open.click();
+    await box.getByText('You marked it open for today').waitFor({timeout: 5000});
+    check((await steps()).some(t => t.startsWith(`${lift} board`)), 'the way takes it again');
+    await page.screenshot({path: path.join(out, `status-route-${name}-open.png`)});
+    await box.getByRole('button', {name: `${lift}: Undo`}).click();
+    await box.getByText('Left out, reported closed').waitFor({timeout: 5000});
+
+    step(`status route ${name}: the switch, and no other way`);
+    const sw = sheet.getByRole('switch', {name: 'Use live status'});
+    await sw.click();
+    await box.waitFor({state: 'detached', timeout: 5000});
+    check((await steps()).some(t => t.startsWith(`${lift} board`)), 'switched off, the reports change nothing');
+    await sw.scrollIntoViewIfNeeded();
+    await page.screenshot({path: path.join(out, `status-route-${name}-switch.png`)});
+    closed = [...new Set(routes.edges.filter(e => e[2] === 0).map(e => e[6]))];
+    await go();
+    await box.getByRole('alert').waitFor({timeout: 20000});
+    check((await box.getByRole('alert').innerText()).startsWith('There is no other way'), 'with every lift closed the way shows, with a warning');
+    await box.scrollIntoViewIfNeeded();
+    await page.screenshot({path: path.join(out, `status-route-${name}-only.png`)});
+    check(errors.length === 0, `no page errors (${errors.join('; ')})`);
+    await context.close();
+    console.log(`OK status route ${name}`);
 }
 
 /** The switch that leaves only the official runs: the recordings go, the dashes close up, and a tap finds them. */

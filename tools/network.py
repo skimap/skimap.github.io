@@ -55,6 +55,7 @@ class NetEdge:
 class Network:
     nodes: list[list[float]]
     edges: list[NetEdge]
+    heights: np.ndarray | None = None  # per node, from the terrain model; NaN where it has none
 
 
 class _Piece:
@@ -386,4 +387,4 @@ def build_network(features: list[dict], groups: list[RunGroup], piece_groups: di
             edges.append(NetEdge(ia, ib, 1, coords, run, spans))
         else:
             edges.append(NetEdge(ib, ia, 1, coords[::-1], run, spans, reverse=True))
-    return Network(nodes, edges)
+    return Network(nodes, edges, h)

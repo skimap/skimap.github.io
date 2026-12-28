@@ -2,6 +2,7 @@
 import {act, cleanup, renderHook} from '@testing-library/react'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {g, ll} from './testNet'
+import type {Reported} from './reported'
 import {troubleOf, useWays, type Plan} from './useWays'
 import {closedEdges} from './ways'
 
@@ -64,6 +65,35 @@ describe('the ways to choose from', () => {
     it('says which stop is out of reach', () => {
         const {result} = start({stops: [ll(0, 1500), ll(9000, 9000)]})
         expect(result.current.computed?.trouble).toEqual({kind: 'stop', stop: 1, off: true})
+    })
+})
+
+describe('what is reported closed', () => {
+    const of = (name: string, ...edges: number[]): Reported => ({name, lift: name === 'Lift', grade: 1, lines: [name], edges, at: '2026-12-08T09:40:00+01:00'})
+    const mid = of('Mid', 0, 1), west = of('West', 2, 3), lift = of('Lift', 7)
+    it('is left out, and named where the way would go over it', () => {
+        const {result, settle} = start({shut: [mid, lift]})
+        settle()
+        expect(names(result.current.computed?.ways)).toEqual(['West', 'East'])
+        expect(result.current.computed?.shut).toEqual({out: [mid], only: false})
+    })
+    it('is not named where the way would not go there anyway', () => {
+        expect(start({shut: [west]}).result.current.computed?.shut).toEqual({out: [], only: false})
+    })
+    it('is used where nothing else leads there', () => {
+        const {result} = start({from: valley, to: top, shut: [lift]})
+        expect(names(result.current.computed?.ways)).toEqual(['Lift'])
+        expect(result.current.computed).toMatchObject({shut: {out: [], only: true}, trouble: null})
+    })
+    it('counts for today only: with the lifts stopped the way is of tomorrow', () => {
+        vi.setSystemTime(new Date(2026, 11, 8, 17, 0))
+        const {result} = start({from: valley, to: top, shut: [lift]})
+        expect(result.current.computed).toMatchObject({why: 'stopped', shut: {out: [], only: false}})
+        expect(names(result.current.computed?.ways)).toEqual(['Lift'])
+    })
+    it('is not what an avoided place is blamed for', () => {
+        const avoid = closedEdges(g, [{at: ll(0, 1500), kind: 'lift'}])
+        expect(start({from: valley, to: top, avoid, shut: [mid]}).result.current.computed?.trouble).toEqual({kind: 'avoided'})
     })
 })
 

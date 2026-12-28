@@ -11,6 +11,8 @@ import {setAvoided as drawAvoided, setPins, setRoute, stepColor, type Pin} from 
 import {markPlace, showWayMarks} from '../map/wayMarks'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
+import {reportedIn, reportedOn, type Reported} from '../route/reported'
+import {type Status, useClosedAround} from '../status/useStatus'
 import type {Pace} from '../day/pace'
 import {useRouteSun} from '../route/useRouteSun'
 import {sunOn} from '../sun/routeSun'
@@ -28,6 +30,7 @@ import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
 import MapCross, {placeUnder} from './MapCross'
 import PlacePicker from './PlacePicker'
+import ReportedClosed, {type RouteReports} from './ReportedClosed'
 import RouteStops, {AddMore, StopButtons, StopMark, type AvoidRow, type StopRow} from './RouteStops'
 import WayBoxes, {sunPercent, type WayInfo} from './WayBoxes'
 import {HUT_LABEL, hutAt} from '../map/huts'
@@ -66,6 +69,9 @@ export function stepName(s: Step, t: (k: StringKey) => string): string {
         : s.name ?? (s.runGrade === 0 || s.runGrade === 1 || s.runGrade === 2 ? t(`route.unnamed${s.runGrade}`) : t('route.ski'));
 }
 
+const reportedName = (r: Reported, t: (k: StringKey) => string) =>
+    stepName({kind: r.lift ? 'lift' : 'ski', name: r.name, runGrade: r.grade} as Step, t);
+
 const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60));
 /** The start and the minutes as they are shown, added up: "09:00" and "11 min" never arrive at "09:10". */
@@ -93,7 +99,7 @@ function readSunny(): boolean {
  *  the view the person left. Points are compared to about 10 m, so GPS jitter on "from me" does not refit. */
 export function routeFit(last: string | null, r: WaysFor): string | null {
     const p = (a: LatLon) => `${a[0].toFixed(4)},${a[1].toFixed(4)}`;
-    const key = `${p(r.from)}|${p(r.to)}|${r.mode}|${r.noLifts ? 1 : 0}${r.sunnier ? '|sun' : ''}${r.via ? `|${r.via}` : ''}`;
+    const key = `${p(r.from)}|${p(r.to)}|${r.mode}|${r.noLifts ? 1 : 0}${r.sunnier ? '|sun' : ''}${r.via ? `|${r.via}` : ''}${r.shut ? `|${r.shut}` : ''}`;
     return key === last ? null : key;
 }
 
@@ -129,9 +135,10 @@ export const planKey = (fromKind: FromPoint['kind'], r: {from: LatLon; to: LatLo
     `${fromKind === 'location' ? 'me' : placeKey(r.from)}|${placeKey(r.to)}${r.via ? `|${r.via}` : ''}`;
 
 /** The small sheet's second line: what makes the arrival above it no plain "now plus so many minutes". */
-export function smallNote(p: {departs?: Departure['why']; depart: Date; closed: number[]}, now: Date, t: (k: StringKey) => string): string | null {
+export function smallNote(p: {departs?: Departure['why']; depart: Date; closed: number[]; shut?: boolean; out?: string}, now: Date, t: (k: StringKey) => string): string | null {
+    if (p.shut) return t('route.small.shut');
     if (p.departs === 'stopped' || p.departs === 'chosen') return leavesText(p.depart, now, t);
-    return p.closed.length > 0 ? t('route.small.closed') : null;
+    return p.closed.length > 0 ? t('route.small.closed') : p.out ? format(t('route.small.out'), {x: p.out}) : null;
 }
 
 const leavesText = (depart: Date, now: Date, t: (k: StringKey) => string) =>
@@ -201,6 +208,10 @@ export interface RouteBodyProps {
     /** Why there is no way, when a stop or the avoided places are the reason; `onTrouble` removes those. */
     trouble?: Trouble | null;
     onTrouble?: () => void;
+    /** What today's reports call closed; `onUseStatus` switches them off for today (absent where nothing is reported). */
+    reports?: RouteReports;
+    useStatus?: boolean;
+    onUseStatus?: (v: boolean) => void;
 }
 
 const SELECT = `${fieldClass} flex-1 min-w-0 py-1 text-left leading-tight active:opacity-70`;
@@ -214,7 +225,7 @@ type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 
     onSwap?: () => void;
 };
 type ModesProps = Pick<RouteBodyProps, 'lang' | 'mode' | 'onMode'>;
-type StepsProps = Pick<RouteBodyProps, 'ways' | 'way' | 'onWay' | 'stops' | 'trouble' | 'onTrouble' | 'pace' | 'sun' | 'sunny' | 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'departs' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
+type StepsProps = Pick<RouteBodyProps, 'reports' | 'ways' | 'way' | 'onWay' | 'stops' | 'trouble' | 'onTrouble' | 'pace' | 'sun' | 'sunny' | 'lang' | 'mode' | 'noLifts' | 'result' | 'depart' | 'departs' | 'closed' | 'loadFailed' | 'loading' | 'onShareRoute' | 'onShareArrival' | 'onSendToGroup'>
     & {onWithoutLifts?: () => void; onShowFastest?: () => void};
 
 /** From and To with the swap button, and the hints about a missing position. */
@@ -264,11 +275,12 @@ export function RouteModes(p: ModesProps) {
 }
 
 /** Avoid lifts and sunny slopes, each in a row of its own so that neither is hidden at the end of the chips. */
-function RouteSwitches(p: Pick<RouteBodyProps, 'lang' | 'sunny' | 'onSunny' | 'noLifts' | 'onNoLifts'>) {
+function RouteSwitches(p: Pick<RouteBodyProps, 'lang' | 'sunny' | 'onSunny' | 'noLifts' | 'onNoLifts' | 'useStatus' | 'onUseStatus'>) {
     return (
         <>
             <SwitchRow label={STRINGS[p.lang]['route.nolifts']} checked={p.noLifts} onChange={p.onNoLifts}/>
             {p.onSunny && <SwitchRow label={STRINGS[p.lang]['route.sunny']} checked={!!p.sunny} onChange={p.onSunny}/>}
+            {p.onUseStatus && <SwitchRow label={STRINGS[p.lang]['route.useStatus']} detail={p.useStatus ? undefined : STRINGS[p.lang]['route.useStatusOff']} checked={!!p.useStatus} onChange={p.onUseStatus}/>}
         </>
     );
 }
@@ -364,6 +376,7 @@ function RouteAnswer(p: StepsProps) {
                             {format(t('route.steepest'), {n: `${r.steepestEst ? '≈' : ''}${Math.round(r.steepest)}`})}
                         </p>
                     )}
+                    {p.reports && <ReportedClosed lang={p.lang} reports={p.reports} nameOf={x => reportedName(x, t)}/>}
                 </div>
             )}
         </>
@@ -558,6 +571,8 @@ export interface RouteSheetProps {
     onCardHeight?: (h: number) => void;
     /** The person's own speed; null: everybody's times. */
     pace?: Pace | null;
+    /** What is open (status/useStatus.ts). */
+    status?: Status;
 }
 
 /** West, south, east, north of the steps. A person who is already there has a way without steps: null, because the
@@ -577,7 +592,7 @@ const inside = (a: Box, b: Box) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] 
 const lonLat = ([lat, lon]: LatLon): [number, number] => [lon, lat];
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fix, add = null, onSay, wayTap, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true, pace = null}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fix, add = null, onSay, wayTap, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true, pace = null, status}: RouteSheetProps) {
     const {t, lang} = useLang();
     // Back while choosing a point on the map cancels the choice and keeps the window. On a laptop the
     // side panel holds the back-button entry itself (same handler), so this one is off.
@@ -613,11 +628,17 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const {graph, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to, stops, pace);
     const avoid = useMemo(() => graph ? closedEdges(graph, avoided) : new Set<number>(), [graph, avoided]);
 
+    const ends = useMemo(() => open ? [from.at, to, ...stops].filter(p => p !== null) : [], [open, from.at, to, stops]);
+    const reportedAt = useClosedAround(ends, manifest.areas ? tileUrl(manifest, 'areas') : undefined, status);
+    const allShut = useMemo(() => graph ? reportedOn(graph, reportedAt) : [], [graph, reportedAt]);
+    const known = status?.own.open, off = !!status?.own.off;
+    const shut = useMemo(() => off ? [] : allShut.filter(r => !r.lines.some(l => known?.has(l))), [allShut, known, off]);
+
     const hasSun = !!(manifest.sun || manifest.suneu);
     const {status: sunStatus, field} = useRouteSun({manifest, enabled: open && hasSun && (sunny || to !== null), at: from.at});
     // Moving is no change of plan: the way that was chosen stays chosen.
-    const intent = JSON.stringify([following || from.kind === 'location' ? 'me' : from.at, to, mode, noLifts, sunny, stops, avoided]);
-    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to, mode, noLifts, sunny, field, sunStatus, stops: ahead, avoid, leave: leaveAt, close, following, again, intent});
+    const intent = JSON.stringify([following || from.kind === 'location' ? 'me' : from.at, to, mode, noLifts, sunny, stops, avoided, [...known ?? []], off]);
+    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to, mode, noLifts, sunny, field, sunStatus, stops: ahead, avoid, shut, leave: leaveAt, close, following, again, intent});
 
     // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
     // start the person tapped meanwhile alone.
@@ -695,6 +716,13 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         () => computed && computed.result.ok ? liftsCloseFlag(computed.result, computed.depart, close) : [],
         [computed, close],
     );
+    const reports = useMemo((): RouteReports | undefined => {
+        const way = computed?.ways[computed.at];
+        if (!way || !graph || !status || off || computed.depart.toDateString() !== status.now.toDateString()) return undefined;
+        const used = [...way.used.keys()];
+        return {out: computed.shut.out, on: computed.shut.only ? reportedIn(graph, used, shut) : [], mine: reportedIn(graph, used, allShut.filter(r => !shut.includes(r))),
+            now: status.now, onMark: (r, isOpen) => status.own.mark(r.lines, isOpen)};
+    }, [computed, graph, status, off, shut, allShut]);
     const infos = useMemo((): WayInfo[] => {
         if (!computed) return [];
         const sun = computed.sun, when = (typeof sun === 'object' && sun && 'day' in sun && sun.day) || computed.depart;
@@ -871,7 +899,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     };
 
     const body = {
-        ...list, ways: infos, way: computed?.at ?? 0, onWay: chooseWay, trouble, onPlaces: wide ? undefined : () => setListOpen(true),
+        ...list, reports, useStatus: !off, onUseStatus: status && allShut.length ? (v: boolean) => status.own.setOff(!v) : undefined, ways: infos, way: computed?.at ?? 0, onWay: chooseWay, trouble, onPlaces: wide ? undefined : () => setListOpen(true),
         onTrouble: () => trouble && setPlaces(p => trouble.kind === 'stop' ? removeStop(p, trouble.stop) : {...p, avoided: []}),
         from, to, mode, noLifts, close, sunny, onSunny: hasSun ? setSunny : undefined, sun: computed?.sun ?? null,
         pace, result: computed?.result ?? null, depart: computed?.depart ?? new Date(), closed,
@@ -902,7 +930,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                     <BottomSheet open={open && !picking && !covered && !listOpen} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox}
                                  small={goable && computed?.result.ok ? {
                                      above: infos.length > 0 && <div className="mb-1"><WayBoxes lang={lang} ways={infos} chosen={computed.at} onChoose={chooseWay}/></div>,
-                                     text: routeSummary(computed.result, computed.depart, t), note: smallNote({departs: computed.why, depart: computed.depart, closed}, new Date(), t),
+                                     text: routeSummary(computed.result, computed.depart, t), note: smallNote({departs: computed.why, depart: computed.depart, closed, shut: !!reports?.on.length, out: reports?.out.map(r => reportedName(r, t)).join(', ')}, new Date(), t),
                                      action: <Button data-testid="go" className="shrink-0" onClick={onGo}>{t('follow.go')}</Button>,
                                  } : undefined} shrink={plan}>
                         {/* the answer first: under the switches it would be below the edge of the sheet */}

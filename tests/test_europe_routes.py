@@ -234,3 +234,21 @@ def test_prune_deletes_keys_not_kept_under_routes_eu_only(tmp_path):
     assert deleted == ['routes/eu/bbbb.json']
     left = sorted(p.relative_to(tmp_path / 'bucket').as_posix() for p in (tmp_path / 'bucket').rglob('*') if p.is_file())
     assert left == ['routes.json', 'routes/eu/aaaa.json', 'routes/eu/cccc.json', 'v/1/routes.json']
+
+
+def test_nodes_take_their_heights_from_the_slopes():
+    docs = area_docs([kr('r1', [(0, 300, 2300), (0, 0, 2000)])], [lf('L1', (0, 5), (900, 300))], speed, skip=set())
+    doc = docs['A']
+    by_y = {round((n[1] - LAT0) / M_LAT, -1): z for n, z in zip(doc['nodes'], doc['z']) if n[0] < LON0 + 0.001}
+    assert by_y == {300: 2300, 0: pytest.approx(2002, abs=3)}
+    assert [z for n, z in zip(doc['nodes'], doc['z']) if n[0] > LON0 + 0.001] == [None]  # the lift's top is at no slope
+
+
+def test_nodes_have_no_heights_where_the_slopes_have_none():
+    doc = area_docs([kr('r1', [(0, 300), (0, 0)])], [], speed, skip=set())['A']
+    assert doc['z'] == [None] * len(doc['nodes'])
+
+
+def test_an_edge_names_its_slope_or_lift():
+    doc = area_docs([kr('r1', [(0, 300, 2300), (0, 0, 2000)])], [lf('L1', (0, 0), (0, 300))], speed, skip=set())['A']
+    assert {(e[2], *(doc['lines'][i] for i in e[8])) for e in doc['edges']} == {(SKI, 'r1'), (LIFT, 'L1')}

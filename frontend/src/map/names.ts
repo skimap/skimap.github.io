@@ -1,7 +1,8 @@
 // Slope and lift names, written along their lines from the `names` layer of europe.pmtiles (the contract is
 // in tools/europe.py), and the choice of which to show. Tiles of a build without that layer draw nothing.
-import type {LayerSpecification, SymbolLayerSpecification} from 'maplibre-gl'
+import type {ExpressionSpecification, LayerSpecification, SymbolLayerSpecification} from 'maplibre-gl'
 import {LayerId, LIFT_LINE_COLOR, LIFT_NAME_COLOR, NAME_HALO_COLOR, RUN_NAME_COLOR} from '../legend'
+import {faint} from './closed'
 
 export interface NamesShown { runs: boolean; lifts: boolean }
 export const NAMES_ON: NamesShown = {runs: true, lifts: true};
@@ -32,16 +33,17 @@ export function namesDimmed(dimmed: boolean | undefined, highlight: number[], se
     return !!dimmed || highlight.length > 0 || segment !== null;
 }
 
-/** [paint property, opacity] per layer: faded while something else on the map is being looked at. */
-export function namesPaint(dimmed: boolean): Record<NameLayerId, [string, number]> {
-    const opacity = dimmed ? 0.35 : 1;
+/** [paint property, opacity] per layer: faded while something else on the map is being looked at, and each of the
+ *  `closed` lifts and slopes by itself. */
+export function namesPaint(dimmed: boolean, closed: string[] = []): Record<NameLayerId, [string, number | ExpressionSpecification]> {
+    const opacity = faint(dimmed ? 0.35 : 1, closed);
     return {'lift-lines': ['line-opacity', opacity], 'run-names': ['text-opacity', opacity], 'lift-names': ['text-opacity', opacity]};
 }
 
 /** The three layers, bottom to top; see namesVisibility for `light`. */
-export function nameLayers(shown: NamesShown, light: boolean, dimmed: boolean): LayerSpecification[] {
+export function nameLayers(shown: NamesShown, light: boolean, dimmed: boolean, closed: string[] = []): LayerSpecification[] {
     const visibility = namesVisibility(shown, light);
-    const paint = namesPaint(dimmed);
+    const paint = namesPaint(dimmed, closed);
     const from = (kind: 'run' | 'lift') => ({source: 'europe', 'source-layer': 'names',
         filter: ['==', ['get', 'kind'], kind] as ['==', ['get', string], string]});
     const label = (id: 'run-names' | 'lift-names', kind: 'run' | 'lift', minzoom: number,

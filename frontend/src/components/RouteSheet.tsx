@@ -247,7 +247,7 @@ export function RoutePoints(p: PointsProps) {
     );
 }
 
-const CHIP = 'min-h-[44px] px-3.5 rounded-full whitespace-nowrap shrink-0 text-callout font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text active:opacity-70';
+const CHIP = 'min-h-[44px] px-2.5 min-[360px]:px-3.5 rounded-full whitespace-nowrap shrink-0 text-callout font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text active:opacity-70';
 const chipTone = (on: boolean) => on ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink';
 
 /** Fastest, Up to blue and Up to red: pick one. They wrap when they do not fit. */

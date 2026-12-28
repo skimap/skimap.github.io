@@ -48,6 +48,16 @@ sudo systemctl restart skimap-day
 
 The second command must print `DAY_MAX_UPLOADS=40000`. If it prints nothing, add that line with `sudo nano /etc/skimap-day.env`. Look at the free space too (`df -h /var/lib`): below 500 MB uploads stop whatever the limit is.
 
+## The lists made by hand, about once a season
+
+A build only reads these files in `tools/`; each program says at its top what it needs and how long it takes. Run them on a computer with the repository, then open a pull request with the changed file.
+
+| File | What it is for | Program |
+|---|---|---|
+| `status_names.tsv.gz` | the names and measures by which the reports on lifts and slopes find their lines, and the hours of lifts in South Tyrol. Make it again when a resort shows a list but nothing turns faint | `python -m tools.status_names KEEP_DIR` |
+| `huts.tsv.gz` | the huts, bars and toilets | `python -m tools.huts` |
+| `hut_info.tsv.gz` | their hours, websites and phones, after `huts.tsv.gz` | `python -m tools.hut_info WORK_DIR` |
+
 ## Going back
 
 ### The servers (on the VM)

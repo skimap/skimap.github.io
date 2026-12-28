@@ -8,8 +8,10 @@ import type {LatLon} from '../route/graph'
 
 /** r: a hut or restaurant, b: a bar, t: toilets. */
 export type HutKind = 'r' | 'b' | 't'
-export interface Hut { at: LatLon; kind: HutKind; name: string | null }
-export type HutFeatures = FeatureCollection<Point, {k: HutKind; name?: string}>
+/** Hours in OpenStreetMap's notation (map/hours.ts), website and phone, each only where it is known (tools/hut_info.py). */
+export type HutInfo = {h?: string; w?: string; p?: string}
+export interface Hut extends HutInfo { at: LatLon; kind: HutKind; name: string | null }
+export type HutFeatures = FeatureCollection<Point, {k: HutKind; name?: string} & HutInfo>
 
 export const HUT_LABEL = {r: 'hut.r', b: 'hut.b', t: 'hut.t'} as const satisfies Record<HutKind, StringKey>
 
@@ -24,15 +26,25 @@ const HUT_NAMES_FROM = 14.5
 
 const isKind = (k: unknown): k is HutKind => k === 'r' || k === 'b' || k === 't'
 
+/** The parts of `v` that can be shown and followed. */
+function infoOf(v: unknown): HutInfo {
+    const {h, w, p} = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    return {
+        ...(typeof h === 'string' && h ? {h} : {}),
+        ...(typeof w === 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(w) ? {w} : {}),
+        ...(typeof p === 'string' && /^\+?[\d\s().-]+$/.test(p) ? {p} : {}),
+    }
+}
+
 /** Rows of an unknown kind or without a place are left out. */
 export function parseHuts(json: unknown): Hut[] {
     const doc = json as {format?: unknown; huts?: unknown} | null
     if (doc?.format !== 1 || !Array.isArray(doc.huts)) throw new Error('huts.json: not a list of places')
     return (doc.huts as unknown[]).flatMap(row => {
         if (!Array.isArray(row)) return []
-        const [lat, lon, kind, name] = row as unknown[]
+        const [lat, lon, kind, name, info] = row as unknown[]
         return typeof lat === 'number' && typeof lon === 'number' && isKind(kind)
-            ? [{at: [lat, lon] as LatLon, kind, name: typeof name === 'string' && name ? name : null}] : []
+            ? [{at: [lat, lon] as LatLon, kind, name: typeof name === 'string' && name ? name : null, ...infoOf(info)}] : []
     })
 }
 
@@ -54,8 +66,8 @@ export const NO_HUTS: HutFeatures = {type: 'FeatureCollection', features: []}
 export function hutFeatures(huts: Hut[]): HutFeatures {
     return {
         type: 'FeatureCollection',
-        features: huts.map(({at: [lat, lon], kind, name}) => ({
-            type: 'Feature', properties: name ? {k: kind, name} : {k: kind}, geometry: {type: 'Point', coordinates: [lon, lat]},
+        features: huts.map(({at: [lat, lon], kind, name, ...info}) => ({
+            type: 'Feature', properties: {k: kind, ...(name ? {name} : {}), ...info}, geometry: {type: 'Point', coordinates: [lon, lat]},
         })),
     }
 }
@@ -103,7 +115,7 @@ export function pickHut(features: {properties: Record<string, unknown> | null; g
         if (!isKind(k) || g.type !== 'Point' || !g.coordinates) continue
         const [lon, lat] = g.coordinates
         const d = Math.hypot((lon - near[1]) * Math.cos(near[0] * Math.PI / 180), lat - near[0])
-        if (d < least) { least = d; best = {at: [lat, lon], kind: k, name: typeof name === 'string' ? name : null} }
+        if (d < least) { least = d; best = {at: [lat, lon], kind: k, name: typeof name === 'string' ? name : null, ...infoOf(f.properties)} }
     }
     return best
 }

@@ -9,6 +9,7 @@ import {hashFor, parseHash, resolveLayer} from '../map/hash'
 import {areaFeatures, NamedPlace} from '../map/resortNames'
 import {avoidIcon, OTHER_HIT} from '../map/routeLayer'
 import {HUT_LAYERS, hutIcon, pickHut, type Hut, type HutFeatures} from '../map/huts'
+import {veilFilters} from '../map/closed'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {recordedVisibility} from '../map/recorded'
 import {flatPattern, wayIcon} from '../map/segments'
@@ -71,6 +72,8 @@ interface MapViewProps {
     names: NamesShown;
     /** The tracks and slope sections are switched on; off, only the dashed official runs are drawn. */
     recorded: boolean;
+    /** The lifts and slopes that are closed today (the beginnings of their ids), to be drawn faint. */
+    closed: string[];
     /** The huts, bars and toilets beside the slopes, and whether they are drawn. */
     huts: HutFeatures;
     hutsShown: boolean;
@@ -98,7 +101,7 @@ interface MapViewProps {
 
 function styleFor(p: MapViewProps): StyleSpecification {
     const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim, p.names,
-        p.hiddenSegments, false, p.estimate, p.recorded, p.hutsShown);
+        p.hiddenSegments, false, p.estimate, p.recorded, p.hutsShown, p.closed);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areaFeatures(p.circles);
     (style.sources['resort-names'] as { data: unknown }).data = areaFeatures(p.otherAreas);
@@ -114,6 +117,14 @@ function styleFor(p: MapViewProps): StyleSpecification {
         light.data = lines.steps;
     }
     return style;
+}
+
+/** How strong the slope and lift names and the lift lines are, and the snow over the closed slopes. */
+function applyClosed(map: maplibregl.Map, p: Pick<MapViewProps, 'dim' | 'highlight' | 'segment' | 'closed' | 'estimate'>): void {
+    if (!map.getLayer('run-names')) return;
+    const faded = namesDimmed(p.dim, p.highlight, p.segment);
+    for (const [id, [prop, value]] of Object.entries(namesPaint(faded, p.closed))) map.setPaintProperty(id, prop, value);
+    for (const [id, filter] of Object.entries(veilFilters(p.closed, p.estimate))) if (map.getLayer(id)) map.setFilter(id, filter);
 }
 
 /** What an embedded map is made with. */
@@ -173,6 +184,7 @@ export default function MapView(props: MapViewProps) {
 
         // A hidden list that arrived before the style loaded found no layer to filter.
         map.once('style.load', () => applySegmentFilters(map, latest.current.segment, latest.current.hiddenSegments, latest.current.recorded));
+        map.once('style.load', () => applyClosed(map, latest.current));
 
         // Tiles an archive does not hold are expected (see map/protocol.ts); report anything else.
         map.on('error', e => { if (!isMissingTile(e.error)) console.error(e.error); });
@@ -316,11 +328,9 @@ export default function MapView(props: MapViewProps) {
     }, [props.names, props.layer]);
 
     useEffect(() => {
-        const map = mapRef.current;
-        if (!map?.getLayer('run-names')) return;
-        const faded = namesDimmed(props.dim, props.highlight, props.segment);
-        for (const [id, [prop, value]] of Object.entries(namesPaint(faded))) map.setPaintProperty(id, prop, value);
-    }, [props.dim, props.highlight, props.segment]);
+        if (mapRef.current) applyClosed(mapRef.current, props);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [props.dim, props.highlight, props.segment, props.closed, props.estimate]);
 
     useEffect(() => {
         const map = mapRef.current;

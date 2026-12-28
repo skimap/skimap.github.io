@@ -101,7 +101,7 @@ export default function EmbedMap({manifest, resort}: {manifest: Manifest; resort
     const site = new URL('../', window.location.href.split(/[?#]/)[0]).href
     return (
         <main className="relative h-full w-full overflow-hidden">
-            <MapView manifest={manifest} circles={NONE} otherAreas={NONE} layer="piste" lang={lang} selected={descent} segment={segment} estimate={estimate?.id ?? null}
+            <MapView manifest={manifest} circles={NONE} otherAreas={NONE} layer="piste" lang={lang} selected={descent} segment={segment} estimate={estimate?.id ?? null} closed={NONE}
                      tilt={tilt} sunBlock={null} sunForecast={null} sunSlot={NO_SUN} sunEdge={null} hidden={hidden} hiddenSegments={hiddenSegments} highlight={NONE}
                      names={NAMES_ON} recorded huts={NO_HUTS} hutsShown={false} onHut={nothing} onSunEdge={nothing} picking={false} onPick={nothing} onDrop={nothing}
                      onLayer={nothing} onMap={setMap}

@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -5163,6 +5163,107 @@ async function namesScenario(browser) {
     }
 }
 
+/** What is open at a ski area: the card, its list, the snow on the map and its switch. The live server's answer and the
+ *  build's list are made up here, around a lift and a slope that the map has. */
+async function statusScenario(browser) {
+    const rows = manifest.areas ? JSON.parse(fs.readFileSync(path.join(site, manifest.areas), 'utf8')) : null;
+    const area = rows?.areas.find(a => /Kitzsteinhorn/.test(a.name ?? ''));
+    if (!area || !manifest.europe) {
+        console.log('skipped status: the site has no list of areas, or no official runs');
+        return;
+    }
+    const VEIL = ['closed-runs', 'closed-covered', 'closed-lifts'];
+    const open = async (page, lines) => {
+        await page.goto('about:blank');
+        await page.goto(`${FAKE_LIVE_SITE}/${lines ? `#14.5/${lines.at[1]}/${lines.at[0]}` : `?terep=${area.slug}`}`);
+        await mapReady(page);
+    };
+    // the report is of midday at the resort, whatever time it is here
+    const shift = 12 - new Date().getUTCHours();
+    const at = days => `${new Date(Date.now() + shift * 3600e3 - days * 86400e3).toISOString().slice(0, 19)}${shift < 0 ? '-' : '+'}${String(Math.abs(shift)).padStart(2, '0')}:00`;
+    let lines = null;
+    for (const [name, size, phone] of [['phone', {width: 375, height: 812}, true], ['desktop', {width: 1280, height: 800}, false]]) {
+        const context = await browser.newContext({viewport: size, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, locale: 'en-US', serviceWorkers: 'block'});
+        const reply = (glob, json) => context.route(glob, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'}, body: JSON.stringify(json())}));
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        await context.route('https://api.open-meteo.com/**', route => route.abort());
+        if (!lines) {
+            step('status: a lift and a slope of the map');
+            await page.goto(`${SITE}/#14.5/47.1945/12.679`);
+            await mapReady(page);
+            await idle(page);
+            lines = await page.evaluate(() => {
+                const all = window.__map.querySourceFeatures('europe', {sourceLayer: 'names'}).filter(f => f.properties.id);
+                const lift = all.find(f => f.properties.kind === 'lift');
+                const run = window.__map.querySourceFeatures('europe', {sourceLayer: 'eu_covered'}).concat(window.__map.querySourceFeatures('europe', {sourceLayer: 'eu_runs'})).find(f => f.properties.id);
+                return lift && run ? {lift: lift.properties.id, run: run.properties.id, at: [12.679, 47.1945]} : null;
+            });
+            check(lines, 'the map has a lift and a slope at Kaprun');
+        }
+        let days = 0, down = false;
+        await reply('**/areas.json', () => ({...rows, areas: rows.areas.map(a => a.id === area.id ? {...a, status: 'smoke'} : {...a, status: undefined})}));
+        await reply('**/status/smoke.json', () => ({format: 1, resorts: [{key: 'at/smoke', name: 'Smoke', site: 'https://example.com/',
+            lifts: {Gipfelbahn: [lines.lift.slice(0, 10)]}, slopes: {'Piste 1': [lines.run.slice(0, 10)]}, hours: {}}]}));
+        await context.route(`${LIVE_ADDRESS}/status?**`, route => down ? route.fulfill({status: 503, body: ''}) : route.fulfill({
+            contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
+            body: JSON.stringify({open: 'open', at: at(days), lifts: [1, 2], slopes: [0, 1], credit: ['https://example.com/'],
+                l: [['Gipfelbahn', 'gondola', 'c'], ['Talbahn', 'chairlift', 'o']], r: [['Piste 1', 'easy', 'c']]})}));
+
+        step(`status ${name}: the card says what is open`);
+        await open(page);
+        const tile = page.getByTestId('resort-status');
+        await tile.waitFor({timeout: 20000});
+        const button = tile.getByRole('button');
+        const says = (await button.innerText()).replace(/\s+/g, ' ');
+        check(/^1 of 2 lifts and 0 of 1 slope open, as of 1[23]:\d\d$/.test(says), `what is open, and when that was reported (${says})`);
+        check((await button.boundingBox()).height >= 44, 'the line is a 44 px target');
+        await button.click();
+        check(await tile.getByTestId('status-c').count() === 2 && await tile.getByTestId('status-o').count() === 1, 'each lift and slope has its state');
+        check(await tile.evaluate(e => e.scrollWidth <= e.clientWidth), 'the list fits its width');
+        await page.screenshot({path: path.join(out, `status-${name}-card.png`)});
+
+        step(`status ${name}: snow over what is closed, and its switch`);
+        await open(page, lines);
+        const veiled = () => page.evaluate(ids => ids.map(id => window.__map.getLayer(id)?.visibility === 'none' ? 0 : window.__map.queryRenderedFeatures({layers: [id]}).length), VEIL);
+        let got = [0, 0, 0];
+        for (let i = 0; i < 40 && !(got[0] + got[1] > 0 && got[2] > 0); i++) { await page.waitForTimeout(250); got = await veiled(); }
+        check(got[0] + got[1] > 0 && got[2] > 0, `the closed slope and lift are faint (got ${got})`);
+        await page.screenshot({path: path.join(out, `status-${name}-map.png`)});
+        const where = await openLayers(page);
+        const sw = where.getByRole('switch', {name: 'Fade what is closed', exact: true});
+        check((await sw.boundingBox()).height >= 44 && await sw.getAttribute('aria-checked') === 'true', 'the switch is on, and easy to hit');
+        await sw.click();
+        await idle(page);
+        got = await veiled();
+        check(got.every(n => n === 0), `switched off, nothing is faint (got ${got})`);
+        await sw.click();
+
+        step(`status ${name}: a report of yesterday says so and marks nothing; without the server the last one stays`);
+        for (const [what, set] of [['yesterday', () => { days = 1; }], ['no server', () => { down = true; }]]) {
+            set();
+            // the kept answer is good for ten minutes: make it older, or drop it
+            await page.evaluate(old => {
+                for (const k of Object.keys(localStorage).filter(k => k.startsWith('skimap.status:'))) {
+                    localStorage.setItem(k, localStorage.getItem(k).replace(/^\{"t":\d+/, `{"t":${old}`));
+                }
+            }, Date.now() - 3600e3);
+            await open(page);
+            await tile.waitFor({timeout: 20000});
+            const line = await tile.getByRole('button').innerText();
+            check(/^Yesterday at/.test(line), `${what}: the line begins with the day (${line})`);
+        }
+        await open(page, lines);
+        await page.waitForTimeout(2000);
+        got = await veiled();
+        check(got.every(n => n === 0), `yesterday's report marks nothing (got ${got})`);
+        check(errors.length === 0, `no page errors (${errors.join('; ')})`);
+        await context.close();
+        console.log(`OK status ${name} ${size.width}x${size.height}`);
+    }
+}
+
 /** The switch that leaves only the official runs: the recordings go, the dashes close up, and a tap finds them. */
 async function recordedScenario(browser) {
     if (!manifest.segments || !manifest.europe) {
@@ -5362,6 +5463,7 @@ try {
     else if (ONLY === 'resortnames') { await resortNamesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
     else if (ONLY === 'oldlink') { await oldLinkScenario(browser); }
+    else if (ONLY === 'status') { await statusScenario(browser); }
     else if (ONLY === 'huts') { await hutsScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     else if (ONLY === 'addlink') { await addLinkScenario(browser); }
@@ -5387,6 +5489,7 @@ try {
     await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false);
     await namesScenario(browser);
     await recordedScenario(browser);
+    await statusScenario(browser);
     await hutsScenario(browser);
     await oldLinkScenario(browser);
     await resortNamesScenario(browser);

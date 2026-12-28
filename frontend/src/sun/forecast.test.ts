@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {FORECAST_MAX_AGE_MS, forecastUrl, hourAt, KEEP, loadForecast, parseForecast, snowLast24h} from './forecast'
 import {weatherLine} from './hints'
 import type {ForecastStorage} from './forecast'
@@ -186,6 +186,42 @@ describe('loadForecast through the shared server', () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     }
   });
+  describe('when the server is slow', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    /** The server's forecast comes after `ms`, unless the phone gives up; its sign of life is there or not. */
+    const slow = (ms: number, alive: boolean) => vi.fn((u: string | URL | Request, init?: RequestInit) => {
+      const url = String(u);
+      const answer = (body: unknown) => ({ok: true, json: async () => body}) as Response;
+      if (url === `${SHARED}/health`) return alive ? Promise.resolve(answer('ok')) : Promise.reject(new Error('down'));
+      if (!url.startsWith(SHARED)) return Promise.resolve(answer(canned()));
+      return new Promise<Response>((done, fail) => {
+        setTimeout(() => done(answer({age: 0, own: true, source: 'own', ...canned()})), ms);
+        init!.signal!.addEventListener('abort', () => fail(new Error('gave up')));
+      });
+    }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+    const run = async (ms: number, alive: boolean) => {
+      const fetch = slow(ms, alive), started = Date.now();
+      let took = -1;
+      const got = load(fetch).then(r => { took = Date.now() - started; return r; });
+      await vi.runAllTimersAsync();
+      return {own: (await got).forecast?.own === true, took, asked: fetch.mock.calls.map(c => String(c[0]).replace(/\?.*/, ''))};
+    };
+    const FORECAST = `${SHARED}/forecast`, HEALTH = `${SHARED}/health`, FREE = 'https://api.open-meteo.com/v1/forecast';
+
+    it('does not ask for a sign of life when the answer comes in time', async () => {
+      expect(await run(4900, true)).toEqual({own: true, took: 4900, asked: [FORECAST]});
+    });
+    it('waits on for a server that is alive', async () => {
+      expect(await run(30_000, true)).toEqual({own: true, took: 30_000, asked: [FORECAST, HEALTH]});
+    });
+    it('gives up after a long time, though the server is alive', async () => {
+      expect(await run(60_000, true)).toEqual({own: false, took: 35_000, asked: [FORECAST, HEALTH, FREE]});
+    });
+    it('turns to Open-Meteo soon when there is no sign of life', async () => {
+      expect(await run(30_000, false)).toEqual({own: false, took: 5000, asked: [FORECAST, HEALTH, FREE]});
+    });
+  });
   it('keeps the phone\'s own forecast when it is newer than the old shared one', async () => {
     const s = store();
     await load(net({shared: {age: 0, ...canned()}}), s);
@@ -279,6 +315,9 @@ describe('an old forecast', () => {
 });
 
 describe('weatherLine', () => {
+  it('says that the forecast is on its way', () => {
+    expect(weatherLine(null, null, 'loading', 0)).toEqual([{key: 'sun.weather.loading'}]);
+  });
   const h = (cloud: number | null, temp: number | null) => ({t: 'x', temp, cloud, snow: 0});
   const keys = (l: {key: string}[]) => l.map(m => m.key);
   it('describes clear weather without a sky word', () => {

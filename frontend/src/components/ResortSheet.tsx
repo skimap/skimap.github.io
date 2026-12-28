@@ -94,7 +94,7 @@ let picked: {resort: string; grade: Grade | 'all'} | null = null
 interface Suggest { token: string | null; onNeedSignIn: () => void }
 
 /** What is known of one ski area: how much of it was recorded, and every measured run beside its marked colour. */
-export function ResortBody({resort, onRun, onEmbed, picture, suggest, weather, status}: {resort: Resort; onRun: (run: ResortRun) => void; onEmbed?: () => void; picture?: MissingPicture; suggest?: Suggest; weather?: WeatherUrls; status?: Pick<Status, 'here' | 'now'>}) {
+export function ResortBody({resort, onRun, onEmbed, picture, suggest, weather, onOwnWeather, status}: {resort: Resort; onRun: (run: ResortRun) => void; onEmbed?: () => void; picture?: MissingPicture; suggest?: Suggest; weather?: WeatherUrls; onOwnWeather?: () => void; status?: Pick<Status, 'here' | 'now'>}) {
     const {t} = useLang()
     const grades = gradesOf(resort.runs)
     const [grade, setGrade] = useState<Grade | 'all'>(() => picked?.resort === resort.name && (picked.grade === 'all' || grades.includes(picked.grade)) ? picked.grade : 'all')
@@ -102,7 +102,7 @@ export function ResortBody({resort, onRun, onEmbed, picture, suggest, weather, s
     const {within, steeper, few} = summary(resort.runs)
     const n = resort.recordings
     return <>
-        {weather && <ResortWeather resort={resort} urls={weather}/>}
+        {weather && <ResortWeather resort={resort} urls={weather} onOwnWeather={onOwnWeather}/>}
         {status && <ResortStatus known={status.here} now={status.now}/>}
         {resort.estimated ? <div data-testid="resort-estimated">
             <p className="m-0 text-callout font-semibold">{format(t(countKey(resort.runs.length, 'place.countOne', 'place.count')), {n: resort.runs.length})}</p>
@@ -132,7 +132,7 @@ export function ResortBody({resort, onRun, onEmbed, picture, suggest, weather, s
 }
 
 /** The page of a ski area. A run opens the card of its steepest section over it, and Back returns here. */
-export default function ResortSheet({resort, onClose, onRun, onShare, onEmbed, onAddDay, picture, suggest, weather, status}: {
+export default function ResortSheet({resort, onClose, onRun, onShare, onEmbed, onAddDay, picture, suggest, weather, onOwnWeather, status}: {
     resort: Resort | null; onClose: () => void; onRun: (run: ResortRun) => void; onShare: () => void;
     /** Opens the code that shows this area's map on another site. */
     onEmbed: () => void;
@@ -142,6 +142,8 @@ export default function ResortSheet({resort, onClose, onRun, onShare, onEmbed, o
     suggest?: Suggest;
     /** Absent where the map's files do not say where the areas are. */
     weather?: WeatherUrls;
+    /** The check of our own weather server was tapped. */
+    onOwnWeather?: () => void;
     /** What is open there (status/useStatus.ts). */
     status?: Pick<Status, 'here' | 'now'>;
 }) {
@@ -154,7 +156,7 @@ export default function ResortSheet({resort, onClose, onRun, onShare, onEmbed, o
                          {onAddDay && <Button className="flex-1" onClick={onAddDay}>{t('resort.addDay')}</Button>}
                      </div>}>
             <div className="flex flex-col gap-3 pb-3" data-testid="resort-sheet">
-                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun} onEmbed={onEmbed} picture={picture} suggest={suggest} weather={weather} status={status}/>}
+                {resort && <ResortBody key={resort.slug} resort={resort} onRun={onRun} onEmbed={onEmbed} picture={picture} suggest={suggest} weather={weather} onOwnWeather={onOwnWeather} status={status}/>}
             </div>
         </BottomSheet>
     )

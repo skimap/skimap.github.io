@@ -2,8 +2,9 @@
 
 A phone asks this server; the server asks the weather service when nobody asked for that area in the last hour.
 The service is our own copy of Open-Meteo where WEATHER_URL names one (docs/setup-weather.md). When that fails, the
-last forecast stands in, and only then is Open-Meteo's free address asked, within its limits. WEATHER_FREE=off never
-asks the free one, which is for non-commercial use. Everything is in memory: nothing is written to disk.
+last forecast stands in, and only then is Open-Meteo's free address asked, within its limits; what it gave is replaced
+as soon as our own copy answers again. WEATHER_FREE=off never asks the free one, which is for
+non-commercial use. Everything is in memory: nothing is written to disk.
 """
 from __future__ import annotations
 
@@ -38,6 +39,10 @@ FREE = "https://api.open-meteo.com"
 # One ski region for each weather model that the service picks from in Europe.
 WARM = (("47.2000", "12.7000", 1800), ("46.0000", "7.7000", 2600), ("42.7000", "0.9500", 2100), ("48.9500", "19.5900", 1600),
         ("41.7900", "23.4600", 2000), ("63.4000", "13.0800", 900), ("57.1000", "-3.6700", 800))
+
+
+# Unreachable, refused, or no forecast in the answer.
+FAILED = (OSError, http.client.HTTPException, ValueError)
 
 
 def ask(url: str, timeout: float = TIMEOUT) -> bytes:
@@ -95,7 +100,7 @@ class Forecasts:
             with self.lock:
                 now = self.clock()
                 kept = self.areas.get(place)
-                if kept and now - kept[0] < AREA_TTL:
+                if kept and now - kept[0] < (OWN_PAUSE if self.own and kept[2] == "free" else AREA_TTL):
                     return self._view(kept, now)
                 other = self.asking.get(place)
                 if other is None:
@@ -130,11 +135,16 @@ class Forecasts:
     def _fetch(self, url: str, timeout: float) -> dict | None:
         try:
             return _hourly(self.fetch(url, timeout))
-        except (OSError, http.client.HTTPException, ValueError):  # unreachable, refused, or no forecast in the answer
+        except FAILED:
             return None
 
     def _ask_own(self, place: tuple[str, str, int], timeout: float) -> dict | None:
-        fresh = self._fetch(_url(place, self.own), timeout)
+        try:
+            fresh = _hourly(self.fetch(_url(place, self.own), timeout))
+        except FAILED as e:
+            if isinstance(e, TimeoutError) and timeout < OWN_TIMEOUT:
+                return None  # only slow: it is not down, and other areas can still ask it
+            fresh = None
         with self.lock:
             self.own_ok = fresh is not None
             self.own_paused_until = -math.inf if fresh is not None else self.clock() + OWN_PAUSE

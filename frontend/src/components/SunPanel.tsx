@@ -6,9 +6,9 @@ import {weatherLine} from '../sun/hints'
 import {sunDown} from '../sun/opening'
 import {useSlot, type SlotStore} from '../sun/slot'
 import {buttonClass} from '../ui/Button'
-import {VerifiedIcon} from '../ui/icons'
 import {decimal} from '../ui/num'
 import {Segmented} from '../ui/Segmented'
+import {OwnWeatherCheck, WithOwnWeather} from './OwnWeather'
 import TimeSlider from './TimeSlider'
 import type {SunModel} from './useSun'
 
@@ -44,15 +44,12 @@ export function WeatherIcon({cloudy, dark = false}: { cloudy: boolean; dark?: bo
 }
 
 /**
- * The weather in at most two lines, and after its last word the check of our own weather server (`onOwn`).
- * The finger-sized area is laid over the check without taking room. It hangs on the row (`relative`), because the
- * text cuts off what stands out of it. A text too long for two lines ends in "…", and then the check stands beside it.
+ * The weather in at most two lines, and after its last word the check of our own weather server (`own`).
+ * A text too long for two lines ends in "…", and then the check stands beside it.
  */
-function WeatherText({text, onOwn}: { text: string; onOwn: (() => void) | null }) {
-    const {t} = useLang();
+function WeatherText({text, own, onOwn}: { text: string; own: boolean; onOwn?: () => void }) {
     const el = useRef<HTMLSpanElement>(null);
     const [cut, setCut] = useState(false);
-    const own = onOwn !== null;
     useLayoutEffect(() => {
         const e = el.current;
         if (!e || !own) return;
@@ -63,17 +60,11 @@ function WeatherText({text, onOwn}: { text: string; onOwn: (() => void) | null }
         ro?.observe(e);
         return () => ro?.disconnect();
     }, [own]);
-    const check = onOwn && <button type="button" data-testid="sun-own-weather" onClick={onOwn}
-                                   aria-label={t('sun.weather.own')} title={t('sun.weather.own')}
-                                   className="shrink-0 inline-block align-[-3px] text-ok before:block before:absolute before:w-11 before:h-11 before:-ml-3.5 before:-mt-3.5">
-        <VerifiedIcon size={16}/>
-    </button>;
-    const last = text.lastIndexOf(' ') + 1;
     return <>
         <span ref={el} className="line-clamp-2 min-w-0" title={text}>
-            {check && !cut ? <>{text.slice(0, last)}<span className="whitespace-nowrap">{text.slice(last)} {check}</span></> : text}
+            {own && !cut ? <WithOwnWeather text={text} onTap={onOwn}/> : text}
         </span>
-        {cut && <span className="self-end leading-none">{check}</span>}
+        {cut && <span className="self-end leading-none"><OwnWeatherCheck onTap={onOwn}/></span>}
     </>;
 }
 
@@ -136,7 +127,7 @@ export default function SunPanel({model, covered, lang, onHeight, onOwnWeather, 
             {ready ? <>
                 <div data-testid="sun-weather" className="relative flex items-center gap-2 text-footnote text-ink-2 min-h-5">
                     <WeatherIcon cloudy={cloudy} dark={dark}/>
-                    <WeatherText key={weatherText} text={weatherText} onOwn={ownWeather ? onOwnWeather ?? (() => {}) : null}/>
+                    <WeatherText key={weatherText} text={weatherText} own={ownWeather} onOwn={onOwnWeather}/>
                 </div>
                 {soon && <p data-testid="sun-soon" className="m-0 text-footnote text-ink-2">{t('sun.soon')}</p>}
                 <div className="flex items-center justify-between">

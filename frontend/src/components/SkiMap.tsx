@@ -217,6 +217,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         // The name of a picked area gives way soon: the area's own button waits in the same place.
         toastTimer.current = window.setTimeout(() => setToast(null), k === 'area.showing' ? 1800 : toastMs(format(words.current(k), vars ?? {})));
     }, []);
+    const explainOwnWeather = useCallback(() => showToast('sun.weather.own'), [showToast]);
     const closeToast = useCallback(() => { window.clearTimeout(toastTimer.current); setToast(null); }, []);
     useEffect(() => () => window.clearTimeout(toastTimer.current), []);
     useEffect(() => { if (updatedNotice) showToast('app.updated'); }, [showToast]);
@@ -809,7 +810,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     bottomBar={chrome.bottomBar} layersOffset={chrome.layersOffset} rightOffset={chrome.rightWidth}/>
             </div>
 
-            {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight} onOwnWeather={() => showToast('sun.weather.own')} raised={chrome.bottomBar}/>}
+            {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight} onOwnWeather={explainOwnWeather} raised={chrome.bottomBar}/>}
             <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
 
             <div data-testid="top-bar" style={topBarStyle({leftWidth: chrome.leftWidth, rightWidth: chrome.rightWidth, cardHeight: wide ? 0 : routeCardHeight, belowToolbar: wide && chrome.searchHidden})} className={`absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none ${topBarGrid(chrome.searchHidden && wide)}`}>
@@ -937,7 +938,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
             <ResortSheet status={reports} resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onEmbed={() => show('embed')} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
                          suggest={dayEnabled() ? {token: daySession.token, onNeedSignIn: needNameSignIn} : undefined}
-                         weather={{sun: manifest.sun ? tileUrl(manifest, 'sun') : undefined, areas: manifest.areas ? tileUrl(manifest, 'areas') : undefined}}
+                         weather={{sun: manifest.sun ? tileUrl(manifest, 'sun') : undefined, areas: manifest.areas ? tileUrl(manifest, 'areas') : undefined}} onOwnWeather={explainOwnWeather}
                          onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t(resort.estimated ? 'place.shareText' : 'resort.shareText'), {name: placeName(resort, t)}))
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
             <EmbedSheet resort={isOpen(sheets, 'embed') ? resort : null} onClose={() => hide('embed')}/>

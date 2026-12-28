@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import {cleanup, render, screen, waitFor} from '@testing-library/react'
+import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {LangProvider} from '../i18n'
 import type {Resort} from '../resort/resorts'
 import {addDays, localParts} from '../sun/clock'
 import ResortWeather, {WeatherTile} from './ResortWeather'
+
+vi.mock('../live/client', async original => ({...await original<object>(), LIVE_URL: 'https://live.example'}))
 
 const RESORT: Resort = {id: 'a1', slug: 'berg', name: 'Berg', country: 'AT', box: [12, 47, 12.2, 47.2], recordings: 0, marked: 1, runs: [], estimated: true}
 let n = 0
@@ -19,7 +21,7 @@ function answers(forecast: boolean) {
     vi.stubGlobal('fetch', vi.fn(async (u: string) => {
         if (u.startsWith('u://')) return {ok: true, json: async () => ({areas: [{id: 'a1', name: 'Berg', lat: 47.1, lon: 12.1, elev: 1560}]})}
         if (!forecast) throw new Error('offline')
-        return {ok: true, json: async () => ({age: 0, own: true, hourly: {time, temperature_2m: col(-3), cloud_cover_low: col(0), cloud_cover_mid: col(0), snowfall: col(0.25), rain: col(0), showers: col(0)}})}
+        return {ok: true, json: async () => ({age: 0, own: true, source: 'own', hourly: {time, temperature_2m: col(-3), cloud_cover_low: col(0), cloud_cover_mid: col(0), snowfall: col(0.25), rain: col(0), showers: col(0)}})}
     }))
 }
 beforeEach(() => localStorage.clear())
@@ -34,6 +36,18 @@ it('holds the place, then shows five days', async () => {
     expect(tile.textContent).toContain('−3°6 cm')
     expect(tile.textContent).toContain('Noon temperature and fresh snow at 1,560 m')
     expect(screen.queryByTestId('resort-weather-wait')).toBeNull()
+    expect(tile.querySelector('[data-testid="own-weather"]')).toBeTruthy()
+})
+it('has the check of our own weather server, only when that made the forecast, and a tap explains it', () => {
+    const onOwnWeather = vi.fn()
+    show(<WeatherTile days={[day('2026-12-28')]} elev={980} ageMs={0} own onOwnWeather={onOwnWeather}/>)
+    const check = screen.getByRole('button', {name: 'From our own weather server, with Open-Meteo data'})
+    expect(check.parentElement!.textContent).toBe('m ')
+    fireEvent.click(check)
+    expect(onOwnWeather).toHaveBeenCalledTimes(1)
+    cleanup()
+    show(<WeatherTile days={[day('2026-12-28')]} elev={980} ageMs={0}/>)
+    expect(screen.queryByRole('button')).toBeNull()
 })
 it('is gone where there is no forecast, and for a lift pass', async () => {
     answers(false)

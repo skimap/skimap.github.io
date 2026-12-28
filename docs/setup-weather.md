@@ -26,11 +26,11 @@ The forecast of the sun view, of the sunny routes and on the ski areas' cards co
 
 Back to the free service at any time: the same command with `off`. To delete it too: `remove`.
 
-A small check at the end of the weather line in the sun view shows that our own copy made that forecast. There is none when it came from the free service.
+A small check after the weather in the sun view and on a ski area's card shows that our own copy made that forecast. There is none when it came from the free service.
 
 ## When it stops
 
-Visitors get the last forecast of an area for up to 6 hours, and after that the free service. `https://live.siterkep.hu/health` says `weather down` in place of `weather ok`; a monitor can watch for those words. Why it stopped:
+Visitors get the last forecast of an area for up to 6 hours, and after that the free service; an area nobody asked for before gets the free service at once. What came from there is replaced as soon as our copy answers again. A phone asks the free service itself only when the live server gives no sign of life (`/health`), no forecast, or no answer in 35 seconds. `https://live.siterkep.hu/health` says `weather down` in place of `weather ok`; a monitor can watch for those words. Why it stopped:
 
 ```bash
 sudo docker logs --tail 50 skimap-weather

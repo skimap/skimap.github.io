@@ -97,8 +97,9 @@ export const forecastAge = (ageMs: number): Msg => {
 /** What the weather line says, most important first (phones show about two lines): the forecast's age when it
  *  is over an hour old, no forecast or flat light, temperature, cloud, fresh snow, good light. The sky word is
  *  left out: the icon carries it. With the sun down (`dark`) nothing is said about the light. */
-export function weatherLine(h: Hour | null, snow24: number | null, source: ForecastSource, ageMs: number, dark = false): Msg[] {
+export function weatherLine(h: Hour | null, snow24: number | null, source: ForecastSource | 'loading', ageMs: number, dark = false): Msg[] {
     const out: Msg[] = [];
+    if (source === 'loading') return [{key: 'sun.weather.loading'}];
     if (source === 'none' || !h) return [{key: 'sun.weather.noForecast'}];
     if (ageMs > 3600_000) out.push(forecastAge(ageMs));
     const c = h.cloud;

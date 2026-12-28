@@ -28,7 +28,7 @@ export interface SunModel {
     /** Back to the present moment at the resort, also when it is outside the slider's hours. */
     now(): void;
     forecast: Forecast | null;
-    source: ForecastSource;
+    source: ForecastSource | 'loading';
     ageMs: number;
     edge: number | null;
     selectEdge(e: number | null): void;
@@ -55,7 +55,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
     const [block, setBlock] = useState<SunBlock | null>(null);
     const [status, setStatus] = useState<SunModel['status']>('idle');
     const [slot] = useState(() => createSlotStore(localParts(new Date(), 'Europe/Budapest')));
-    const [fc, setFc] = useState<{forecast: Forecast | null; source: ForecastSource; ageMs: number}>({forecast: null, source: 'none', ageMs: 0});
+    const [fc, setFc] = useState<{forecast: Forecast | null; source: SunModel['source']; ageMs: number}>({forecast: null, source: 'none', ageMs: 0});
     const [edge, setEdge] = useState<number | null>(null);
 
     const dirs = useRef(new Map<string, Promise<SunDirectory>>());
@@ -111,7 +111,7 @@ export function useSun(p: {manifest: Manifest; map: maplibregl.Map | null; activ
                 slot.set(nextSlot(setAt.current && {slot: before, at: setAt.current}, at, info, !opened.current));
                 if (!setAt.current || slot.get() !== before) setAt.current = at;
                 opened.current = true;
-                setFc({forecast: null, source: 'none', ageMs: 0});
+                setFc({forecast: null, source: 'loading', ageMs: 0});
                 fetchForecast(info, t);
             };
             try {

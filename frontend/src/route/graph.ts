@@ -448,6 +448,19 @@ export interface Planned {result: RouteResult; used: Map<number, number>}
 
 /** route(), with the edges it takes. */
 export function planned(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOptions = {}): Planned {
+    let best = plannedBy(g, from, to, mode, opts)
+    if (mode !== 'fastest' || opts.lessWalking) return best
+    // The search keeps off the open snow at the cost of minutes, and gives a long climb up as a whole. "Fastest" is still
+    // never longer than what the other choices of the planner give.
+    const down = (p: Planned) => [...p.used.keys()].filter(e => g.edges[e].down).length
+    for (const m of FROM_MODE.fastest) {
+        const p = plannedBy(g, from, to, m, {...opts, lessWalking: ALL_WALKS})
+        if (p.result.ok && (!best.result.ok || (p.result.total < best.result.total && down(p) <= down(best)))) best = p
+    }
+    return best
+}
+
+function plannedBy(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOptions): Planned {
     const p = search(g, from, to, mode, opts, false)
     // They are on a closed slope, or its place is the only one near: skiing it to its end is the way out.
     return p.result.ok || !opts.avoid?.size || p.result.reason === 'end-off-network' ? p : search(g, from, to, mode, opts, true)
@@ -460,9 +473,7 @@ function search(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: Route
             for (const [e, t] of used) if (g.edges[e].up !== undefined) climbed += t / (g.edges[e].time || 1) * g.edges[e].len
             return climbed > LONGEST_CLIMB_M
         }
-        let p = look(g, from, to, mode, opts, startAnywhere, far, true)
-        // The quickest way climbs too far, but one with less walking may climb a little.
-        if (mode === 'fastest' && !opts.lessWalking && tooHigh(p)) p = look(g, from, to, mode, {...opts, lessWalking: ALL_WALKS}, startAnywhere, far, true)
+        const p = look(g, from, to, mode, opts, startAnywhere, far, true)
         return tooHigh(p) ? look(g, from, to, mode, opts, startAnywhere, far, false) : p
     }
     const p = find(false)

@@ -20,11 +20,11 @@ The planner gives one answer. Two ways of the same length can be very different 
 
 ## What it does
 
-**Ways.** Up to three. Another way is kept when at least 30 % of its time and 2 minutes are on stretches that no kept way uses, it takes at most 40 % or 5 minutes longer (whichever is more) and never more than 20 minutes longer, has at most 2 minutes more walking, and rides down no more gondolas. Six tries at most, each in a turn of its own, so the first way shows as fast as before and the screen never waits.
+**Ways.** Up to three. Another way is kept when at least 30 % of its time and 2 minutes are on stretches that no kept way uses, it takes at most 40 % or 5 minutes longer (whichever is more) and never more than 20 minutes longer, has at most 2 minutes more walking, and rides down no more gondolas. One with at least a minute less on foot than all the kept ones needs no other difference and may take 20 minutes longer. Six tries at most, each in a turn of its own, so the first way shows as fast as before and the screen never waits.
 
 **With sunny slopes on,** the sunny way is first and the faster one it is compared with is the second, when it is different enough. Without the switch the ways are not chosen by the sun, but every way still says how much of it is in the sun, where that is known and the sky is not covered.
 
-**The box of a way:** the minutes and the lifts, a strip of its steps in their colours (as long as they take), the steepest part and the share in the sun. A lift that will have closed turns the lifts red. The chosen box has a blue ring. On the map the others are grey lines with their minutes; a tap on the line or the minutes chooses it.
+**The box of a way:** the minutes and the lifts, a strip of its steps in their colours (as long as they take), the steepest part, the minutes on foot (from one on) and the share in the sun. A lift that will have closed turns the lifts red. The chosen box has a blue ring. On the map the others are grey lines with their minutes; a tap on the line or the minutes chooses it.
 
 **Stops** (up to five) have white marks with a blue number, and stand between the steps with the time of arrival. A leg starts where the one before it ended; when that is not the same place, the walk is counted.
 

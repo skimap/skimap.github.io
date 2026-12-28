@@ -7,8 +7,10 @@
 ## Rules (frontend/src/route/graph.ts)
 
 - The shown time stays the true one; only the comparison of ways changes.
-- A second on foot counts as 5, one spent climbing as 10. Every metre climbed takes 6 s more.
-- Straight across the snow is for up to 60 m, the few steps between a slope and a lift. Every metre beyond counts 10 s more, so it is left only where nothing else leads there. Leaving it out altogether lost a quarter to a half of the ways in areas where a lift stands apart from its slope.
+- "Fastest" is always the quickest way: a walk along a slope counts its true time there. The way with less walking (the rules below) stands beside it when it saves at least a minute on foot and takes at most 20 minutes longer. The owner decided this on 28 December, after "Fastest" gave 18 minutes instead of 12 to save 126 m on foot.
+- For everything else (up to blue, up to red, the other ways, sunny slopes) skiing comes first: a second on foot counts as 5, one spent climbing as 10.
+- Every metre climbed takes 6 s more.
+- For every way, the quickest too: straight across the snow is for up to 60 m, the few steps between a slope and a lift. Every metre beyond counts 10 s more, so it is left only where nothing else leads there. Leaving it out altogether lost a quarter to a half of the ways in areas where a lift stands apart from its slope.
 - A slope of at most 25 % can be walked up along its line, 200 m at the most in one way.
 - Who stands at a slope reaches the network along it, not straight to a node that is further than 60 m, unless there is no other way.
 - An avoided slope is not walked up either.

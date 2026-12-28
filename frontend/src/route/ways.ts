@@ -131,12 +131,14 @@ export function worthShowing(w: Way, kept: Way[]): boolean {
 export function* otherWays(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: TripOptions, known: Way[]): Generator<Way | null, void> {
     const kept = [...known], times = new Map<number, number>()
     const note = (w: Way) => { for (const e of w.used.keys()) times.set(e, (times.get(e) ?? 1) * AGAIN) }
+    const quickest = Math.min(...known.map(w => w.result.total))
     kept.forEach(note)
     for (let i = mode === 'fastest' ? -1 : 0; i < TRIES && kept.length < MAX_WAYS; i++) {
         const w = asWay(trip(g, from, to, mode, {...opts, lessWalking: ALL_WALKS, ...(i < 0 ? {} : {weight: e => times.get(e) ?? 1})}))
         if (!w) return
         note(w)
-        const good = worthShowing(w, kept)
+        // a quicker one goes further over the open snow, or "Fastest" would have it
+        const good = worthShowing(w, kept) && (mode !== 'fastest' || w.result.total >= quickest)
         if (good) kept.push(w)
         yield good ? w : null
     }

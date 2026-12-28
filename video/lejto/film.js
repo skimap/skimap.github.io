@@ -11,7 +11,7 @@
   const onBar = warp(0, 1), told = warp(1, 0);
 
   // ---- 1: the blue slope that turns steep
-  const pct1 = t => mix(18, 34, span(t, 3.15, 3.85));
+  const pct1 = t => mix(18, 35, span(t, 3.15, 3.85));
   const run1 = t => 300 * t + 210 * Math.max(0, t - 3.4) ** 1.35;
   const line1 = t => x => 1290 + (x - 470) * pct1(t) / 100;
   // ---- 2: three slopes, three colours

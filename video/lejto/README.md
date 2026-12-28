@@ -8,10 +8,10 @@ Scenes 1 to 3 and the way with a child (`film.js`) are written in the first stor
 
 | Film s | Words | Picture | True because |
 |---|---|---|---|
-| 0–6 | Kék pálya. Könnyű. / Aztán hirtelen meredek. | drawn: a skier on 18 %, then on 34 % | the angle is the true one of 34 %, the average of the opening case (`../FACTS.md`); the line turns red where the app does, at 25 % |
+| 0–6 | Kék pálya. Könnyű. / Aztán hirtelen meredek. | drawn: a skier on 18 %, then on 35 % | the angle is the true one of 35 %, the average of the opening case (`../FACTS.md`); the line turns red where the app does, at 25 % |
 | 6–9 | Ez a térkép előre mutatja. | take `dive`, the real map at that place | marked blue, red on the map |
 | 9–14 | A szín itt a meredekség. Kék 25 %-ig, Piros 25–40 %, Fekete 40 % felett | drawn: 15, 32 and 52 % | blue to 25 %, red to 40 %, black above (`frontend/src/legend.ts`) |
-| 14–22 | Koppints egy szakaszra. / 34 % az átlag ezen a szakaszon. A pályát kéknek jelölik. | `dive`: the whole ski area, down to the section, a tap | the app's own card, in the picture at the same time |
+| 14–22 | Koppints egy szakaszra. / 35 % az átlag ezen a szakaszon. A pályát kéknek jelölik. | `dive`: the whole ski area, down to the section, a tap | the app's own card, in the picture at the same time |
 | 22–36 | Honnan tudja? / 4 900+ lesiklás. Mindet síelők rögzítették. / Ebből lett a térkép. | drawn: a phone leaves a line; it becomes the first of the real recorded runs of Kaprun (`runs.mjs`), and the map opens over them | the number is that of all recorded runs on the map, rounded down, because it changes every night (`COUNT` in `film.js`, `../FACTS.md`); the lines are the live map's own |
 | 36–49 | Hochkaron 25 pálya van. / 17-ről már van adat. / 8-ról még nincs. / Ehhez te kellesz. | `resort`, then 25 drawn slopes; a skier sets off on one of the missing ones | "A 25 jelölt pályából 17 pályáról van felvétel", in the picture; which of the drawn ones are missing means nothing |
 | 49–60 | Előző este. Nem tudod a síterep nevét? / Írj be egy közeli települést. / Megvan: Síaréna Vibe Park. | `town`: "Eplény" typed, the ski area chosen, the map flies there | the app's own list: "Eplény" stands under the name |

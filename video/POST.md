@@ -1,6 +1,6 @@
 # Texts for posting
 
-On the day of posting run `node video/facts.mjs` again: the film says marked blue, 34 % and red on average.
+On the day of posting run `node video/facts.mjs` again: the film says marked blue, 35 % and red on average.
 
 ## With the long film
 

@@ -35,7 +35,7 @@ export interface SectionCardProps {
 
 const LEVELS = [0, 1, 2] as const
 const Dot = ({level, size = 12}: {level: Level | null; size?: number}) => (
-  <span aria-hidden="true" className="inline-block shrink-0 rounded-full border border-field-border" style={{width: size, height: size, background: level === null ? 'transparent' : GRADE_COLORS[level]}}/>
+  <span aria-hidden="true" className={`inline-block shrink-0 rounded-full border border-field-border ${level === null ? 'border-dashed' : ''}`} style={{width: size, height: size, background: level === null ? 'transparent' : GRADE_COLORS[level]}}/>
 )
 
 type Tip = 'avg' | 'max' | 'run' | 'measured'

@@ -29,10 +29,10 @@
 - [x] `shortcuts`: no tools, S switches the tab, O toggles.
 
 ### Task 2: the parts of the card
-- [ ] `dock.tsx` (card, buttons, switch, notice), `Timeline`, `DetailsForm`, `FileCard`, `SeveralCard`, `SectionCard`, `SectionList`.
+- [x] `dock.tsx` (card, buttons, switch, notice), `Timeline`, `DetailsForm`, `FileCard`, `SeveralCard`, `SectionCard`, `SectionList`.
 
 ### Task 3: the view
-- [ ] `ResortView` layout for both sizes, trim on release, map clicks, advance after a decision; `StudioMap` padding and lit tracks; `StudioApp` without its header in a resort. Remove `ActionBar`, `ToolRail`, `TrackPanel`, `SegmentPanel` and unused texts.
+- [x] `ResortView` layout for both sizes, trim on release, map clicks, advance after a decision; `StudioMap` padding and lit tracks; `StudioApp` without its header in a resort. Remove `ActionBar`, `ToolRail`, `TrackPanel`, `SegmentPanel` and unused texts.
 
 ### Task 4: finish
-- [ ] All checks of the handoff, phone and laptop, light and dark in a browser, pull request.
+- [x] All checks of the handoff, phone and laptop, light and dark in a browser, pull request.

@@ -326,8 +326,16 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const pickRows = useMemo(() => overlap.flatMap(id => listRows.find(r => r.id === id) ?? []), [overlap, listRows])
   const currentRow = listRows.find(r => r.id === currentId) ?? null
 
-  const sectionItems = useMemo(() => loaded && loaded !== 'failed' ? todoGroups(loaded, segItems, resort).segments : [],
-    [loaded, segItems, resort])
+  const parts = useMemo(() => sectionParts(data, published, resort), [data, published, resort])
+  // Within each reason in the order of the names, so that run 2 comes before run 10 and its parts follow each other.
+  const sectionItems = useMemo(() => {
+    if (!loaded || loaded === 'failed') return []
+    const names = new Intl.Collator(lang, {numeric: true})
+    const rank = {reported: 0, drift: 1, low: 2}, runOf = (seg: string | null) => seg !== null ? published?.[seg]?.run ?? '' : ''
+    return [...todoGroups(loaded, segItems, resort).segments].sort((a, b) => rank[a.reason] - rank[b.reason]
+      || Number(runOf(a.seg) === '') - Number(runOf(b.seg) === '') || names.compare(runOf(a.seg), runOf(b.seg))
+      || (parts.get(a.seg ?? '') ?? 0) - (parts.get(b.seg ?? '') ?? 0))
+  }, [loaded, segItems, resort, published, parts, lang])
   const onList = (next: Set<string>, picked: string | null, several = false) => {
     const current = several && next.size === 0 ? null : picked
     setIds(next); setTicking(several && next.size > 0); setCurrentId(current); setQueueEnd(false)
@@ -437,7 +445,6 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const segReport = selSeg !== null ? reports.find(r => r.kind === 'segment' && r.target === selSeg) ?? null : null
   const segDecision = selSeg !== null ? decisionFor(selSeg, data, decisions, manifest.version, manifest.segments) : null
   const segReason = selSeg !== null ? sectionItems.find(i => i.seg === selSeg)?.reason ?? null : null
-  const parts = useMemo(() => sectionParts(data, published, resort), [data, published, resort])
   const aboutSection = (seg: string | null) => {
     const entry = seg !== null ? data.segments[seg] : undefined
     const st = seg !== null && entry ? statsFor(published, seg, entry) : null
@@ -539,20 +546,21 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       )}
 
       <aside ref={list} aria-label={title} style={!wide && !cardOpen ? {paddingBottom: cardH} : undefined}
-        className={`absolute flex flex-col overflow-hidden bg-surface ${wide ? 'bottom-4 left-4 top-4 w-[376px] rounded-sheet shadow-[0_6px_24px_var(--scrim-shadow)]' : 'inset-x-0 bottom-0 top-[40%] rounded-t-sheet shadow-sheet'} ${!wide && cardOpen ? 'invisible' : ''}`}>
+        className={`absolute flex flex-col overflow-hidden bg-surface ${wide ? 'bottom-4 left-4 top-4 w-[376px] rounded-sheet shadow-[0_6px_24px_var(--scrim-shadow)]' : `inset-x-0 bottom-0 rounded-t-sheet shadow-sheet ${ticking ? 'top-[18%]' : 'top-[40%]'}`} ${!wide && cardOpen ? 'invisible' : ''}`}>
         <div className="flex shrink-0 items-center gap-0.5 py-1.5 pl-1 pr-4 md:pt-2.5">
           <HeadButton label={t('studio.bar.back')} onClick={onBack}><BackIcon size={24}/></HeadButton>
           <h1 className="m-0 min-w-0 flex-1 truncate text-title font-bold">{title}</h1>
         </div>
-        <div className="shrink-0 px-4 pb-2.5">
+        {/* While files are ticked on a phone the card takes the bottom, so the list gets this room. */}
+        <div className={`shrink-0 px-4 pb-2.5 ${!wide && ticking ? 'hidden' : ''}`}>
           <Segmented label={title} value={tab} onChange={openTab} options={[
             {value: 'files', label: `${t('studio.list.files')} ${listRows.length}`}, {value: 'sections', label: `${t('studio.sections.tab')} ${sectionItems.length}`}]}/>
         </div>
-        {pending > 0 && <p className="m-0 shrink-0 px-4 pb-2 text-footnote text-ink-2">{t('studio.pending')}</p>}
+        {pending > 0 && (wide || !ticking) && <p className="m-0 shrink-0 px-4 pb-2 text-footnote text-ink-2">{t('studio.pending')}</p>}
         {loaded === 'failed' && <p role="alert" className="m-0 px-4 pb-3 text-body text-danger">{t('studio.loadFailed')}</p>}
         {tab === 'sections' ? <SectionList items={sectionItems} current={selSeg} about={aboutSection} onOpen={openSection}/> : (
           <>
-            {cleanList.length > 0 && (
+            {cleanList.length > 0 && (wide || !ticking) && (
               <button type="button" disabled={busy} onClick={() => setCleanOpen(true)}
                 className="mx-4 mb-2 min-h-[44px] shrink-0 rounded-btn border-0 bg-surface-2 px-3 text-subhead font-semibold text-accent-text active:opacity-70 disabled:opacity-40">{t('studio.do.clean')}</button>
             )}

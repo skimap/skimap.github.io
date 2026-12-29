@@ -12,7 +12,8 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('./StudioMap', () => ({default: (p: unknown) => { mapProps.current = p; return null }}))
 vi.mock('./api', () => api)
-vi.mock('./data', () => ({loadPublishedStats: async () => ({})}))
+const published = vi.hoisted(() => ({current: {} as Record<string, object>}))
+vi.mock('./data', () => ({loadPublishedStats: async () => published.current}))
 vi.mock('../map/descents', async orig => ({...await orig<object>(), loadDescentStats: async () => new Map()}))
 import ResortView from './ResortView'
 
@@ -41,7 +42,7 @@ beforeEach(() => {
   api.decide.mockImplementation(async () => ({ok: true, data: {log: ++log}}))
   api.undo.mockResolvedValue({ok: true})
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
+afterEach(() => { published.current = {}; cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
 async function open() {
   const manifest = {version: 'v1', built: '2026-01-01T00:00:00Z', descents: 'd'} as any
@@ -128,4 +129,11 @@ it('slope sections have their own tab, and Approve goes on to the next one', asy
   expect(api.decide).toHaveBeenLastCalledWith(expect.objectContaining({accept: true, seg: 's1'}), 't')
   expect(heading()).toBeTruthy(); expect(current()).toBe(1)
   await press('Undo'); expect(api.undo).toHaveBeenLastCalledWith(1, 't')
+})
+it('sections are in the order of their names, 2 before 10', async () => {
+  const st = (run: string) => ({run, signed: 0, measured: 0, avg: 20, max: 30, passes: 1})
+  published.current = {s1: st('10'), s2: st('2')}
+  await open(); await key('s')
+  await waitFor(() => expect(screen.getAllByRole('listitem').map(li => li.textContent)[0]).toMatch(/2/))
+  expect(screen.getAllByRole('listitem')[1].textContent).toMatch(/10/)
 })

@@ -105,7 +105,6 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
   const onKeyDown = (e: KeyboardEvent) => {
     if (isTypingTarget(e.target as HTMLInputElement)) return
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll() }
-    else if (e.key === 'Escape') clear()
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1, e.shiftKey) }
   }
 
@@ -144,7 +143,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
           className="mt-2 box-border min-h-[36px] w-full rounded-btn border border-field-border bg-surface px-2 text-body text-ink"/>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-footnote text-ink-2">
           {filtered.length > 0 && (
-            <button type="button" onClick={selectAll} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent underline">
+            <button type="button" onClick={selectAll} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent-text underline">
               {format(t('studio.list.selectAll'), {n: filtered.length})}
             </button>
           )}
@@ -152,7 +151,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
             <>
               <span className="tabular-nums">{format(t('studio.list.selected'), {n: selected.size})}</span>
               {hiddenSelected > 0 && <span className="tabular-nums">{format(t('studio.list.hiddenSel'), {n: hiddenSelected})}</span>}
-              <button type="button" onClick={clear} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent underline">
+              <button type="button" onClick={clear} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent-text underline">
                 {t('studio.list.clear')}
               </button>
             </>

@@ -5,6 +5,7 @@ import {useEffect, useMemo, useRef} from 'react'
 import maplibregl, {GeoJSONSource, MapMouseEvent, type ExpressionSpecification, type LayerSpecification, type StyleSpecification} from 'maplibre-gl'
 import type {Feature, FeatureCollection, MultiPolygon, Polygon} from 'geojson'
 import type {Lang} from '../i18n'
+import {startCollapsed} from '../map/attribution'
 import {pickSegment} from '../map/segments'
 import type {Manifest} from '../map/manifest'
 import {buildStyle, segmentFilters, trackFilters, visibleHighlight} from '../map/style'
@@ -131,6 +132,10 @@ export default function StudioMap(props: Props) {
     })
     // At the top: the card lies over the bottom of the map.
     map.addControl(new maplibregl.AttributionControl({compact: true}), 'top-right')
+    startCollapsed(map.getContainer(), close => {
+      for (const ev of ['dragstart', 'click'] as const) map.on(ev, close)
+      return () => { for (const ev of ['dragstart', 'click'] as const) map.off(ev, close) }
+    })
     for (const type of ['dragstart', 'zoomstart'] as const) map.on(type, e => { if (e.originalEvent) moved.current = true })
     mapRef.current = map
     applied.current = [p.manifest, p.lang]
@@ -226,5 +231,5 @@ export default function StudioMap(props: Props) {
     if (map && fit) map.fitBounds(fit, {padding: within(padding(), map.getContainer().clientWidth, map.getContainer().clientHeight), maxZoom: 16, duration})
   }
 
-  return <div ref={container} className="absolute inset-0" data-testid="studio-map"/>
+  return <div ref={container} className="absolute inset-0 [&_.maplibregl-ctrl-top-right]:top-2 md:[&_.maplibregl-ctrl-top-right]:max-w-[calc(100vw-416px)]" data-testid="studio-map"/>
 }
